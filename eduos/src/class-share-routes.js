@@ -302,8 +302,10 @@ export function registerClassShareRoutes(app, providers = historyMedia()) {
     if (!s.live) throw new HttpError(409, "session_ended");
     const me = await one(c, "SELECT member_role, fingerprint FROM class_share_members WHERE session_id=$1 AND user_id=$2", [s.id, req.actor.userId]);
     if (me?.member_role !== "teacher") throw new HttpError(403, "teachers_hand_out");
-    const body = Buffer.isBuffer(req.body) ? req.body : null;
-    if (!body?.length) throw new HttpError(400, "file_required");
+    // express.raw gives a Buffer; anything else (an array, an object) is refused here.
+    const raw = req.body;
+    if (Array.isArray(raw) || !Buffer.isBuffer(raw) || raw.length === 0) throw new HttpError(400, "file_required");
+    const body = raw;
     // Query values can arrive as arrays (?fileName=a&fileName=b): only a single string is accepted.
     const rawName = typeof req.query.fileName === "string" ? req.query.fileName : "";
     const rawTo = req.query.recipientUserId;

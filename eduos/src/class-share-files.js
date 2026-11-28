@@ -27,7 +27,7 @@ function isPlainText(b) {
  * `name` is the cleaned file name; its extension must fit what the bytes are.
  */
 export function detectKind(b, name) {
-  if (!Buffer.isBuffer(b) || b.length < 4 || typeof name !== "string") return null;
+  if (Array.isArray(b) || !Buffer.isBuffer(b) || typeof name !== "string" || b.length < 4) return null;
   const e = ext(name);
   if (ascii(b, 0, "%PDF-")) return e === "pdf" ? { kind: "pdf", mime: "application/pdf" } : null;
   if (starts(b, 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a)) return e === "png" ? { kind: "image", mime: "image/png" } : null;
