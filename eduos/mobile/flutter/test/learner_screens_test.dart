@@ -261,14 +261,21 @@ void main() {
     await tester.tap(find.text('Larger'));
     await tester.tap(find.text('High contrast'));
     await tester.tap(find.text('Reduce motion'));
+    await tester.scrollUntilVisible(find.text('More space between lines and letters'), 100);
+    await tester.tap(find.text('More space between lines and letters'));
     await tester.pump();
+    await tester.scrollUntilVisible(find.text('Save settings'), 100);
     await tester.tap(find.text('Save settings'));
     await tester.pumpAndSettle();
-    expect(saved, {'textSize': 'larger', 'theme': 'high_contrast', 'reduceMotion': true});
+    expect(saved, {'textSize': 'larger', 'theme': 'high_contrast', 'reduceMotion': true, 'readingSpacing': true, 'readAloud': false},
+        reason: 'read aloud is a web setting the mobile app keeps as it is');
     final mq = MediaQuery.of(tester.element(find.text('Save settings')));
     expect(mq.highContrast, isTrue);
     expect(mq.disableAnimations, isTrue);
     expect(mq.textScaler.scale(10), closeTo(13, 0.01));
+    final body = Theme.of(tester.element(find.text('Save settings'))).textTheme.bodyMedium!;
+    expect(body.height, 1.5);
+    expect(body.letterSpacing, closeTo((body.fontSize ?? 14) * 0.12, 0.001), reason: 'WCAG 1.4.12 text spacing');
   });
 
   testWidgets('practising with Christie: start, answer, ask, and finish', (tester) async {

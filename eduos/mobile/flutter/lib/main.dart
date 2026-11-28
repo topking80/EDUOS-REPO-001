@@ -48,7 +48,7 @@ class EduOsApp extends StatelessWidget {
             debugShowCheckedModeBanner: false,
             // TV remotes: OK / select and game-pad A press the focused control.
             shortcuts: tv ? tvShortcuts : null,
-            theme: ThemeData(
+            theme: readingSpaced(ThemeData(
               colorScheme: scheme,
               scaffoldBackgroundColor: brand.surface,
               extensions: [brand],
@@ -56,7 +56,7 @@ class EduOsApp extends StatelessWidget {
               // 10-foot UI: roomier controls and a strong focus highlight.
               visualDensity: tv ? VisualDensity.comfortable : null,
               focusColor: tv ? scheme.primary.withOpacity(0.28) : null,
-            ),
+            ), display.readingSpacing),
             builder: (context, child) {
               // TV: larger text. Everyone: their own display settings, on top of the device's.
               final mq = MediaQuery.of(context);
@@ -139,4 +139,23 @@ class _ActivityWatcherState extends State<ActivityWatcher> with WidgetsBindingOb
         onPointerSignal: (_) => widget.controller.noteActivity(),
         child: widget.child,
       );
+}
+
+/// db/187 reading spacing: WCAG 1.4.12 text-spacing values on every text style
+/// (line height 1.5, letter spacing 0.12em, word spacing 0.16em).
+ThemeData readingSpaced(ThemeData theme, bool on) {
+  if (!on) return theme;
+  TextStyle? s(TextStyle? x) {
+    if (x == null) return null;
+    final size = x.fontSize ?? 14;
+    return x.copyWith(height: 1.5, letterSpacing: size * 0.12, wordSpacing: size * 0.16);
+  }
+  final t = theme.textTheme;
+  return theme.copyWith(textTheme: t.copyWith(
+    displayLarge: s(t.displayLarge), displayMedium: s(t.displayMedium), displaySmall: s(t.displaySmall),
+    headlineLarge: s(t.headlineLarge), headlineMedium: s(t.headlineMedium), headlineSmall: s(t.headlineSmall),
+    titleLarge: s(t.titleLarge), titleMedium: s(t.titleMedium), titleSmall: s(t.titleSmall),
+    bodyLarge: s(t.bodyLarge), bodyMedium: s(t.bodyMedium), bodySmall: s(t.bodySmall),
+    labelLarge: s(t.labelLarge), labelMedium: s(t.labelMedium), labelSmall: s(t.labelSmall),
+  ));
 }

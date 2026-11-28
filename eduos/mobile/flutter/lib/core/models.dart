@@ -47,16 +47,27 @@ class Brand {
 /// Student app Phase E: the person's display settings, kept with their account
 /// (PUT /api/me/preferences) so they follow them to every device.
 class DisplayPrefs {
-  const DisplayPrefs({this.textSize = 'standard', this.highContrast = false, this.reduceMotion = false});
+  const DisplayPrefs({this.textSize = 'standard', this.highContrast = false, this.reduceMotion = false, this.readingSpacing = false, this.readAloud = false});
   factory DisplayPrefs.fromJson(Json j) => DisplayPrefs(
         textSize: const {'large', 'larger'}.contains(j['textSize']) ? str(j['textSize']) : 'standard',
         highContrast: j['theme'] == 'high_contrast',
         reduceMotion: boolean(j['reduceMotion']),
+        readingSpacing: boolean(j['readingSpacing']),
+        readAloud: boolean(j['readAloud']),
       );
   final String textSize;
   final bool highContrast, reduceMotion;
+  /// db/187: WCAG 1.4.12 text spacing (line height 1.5, letter 0.12em, word 0.16em).
+  final bool readingSpacing;
+  /// db/187: Read aloud buttons in the web app. The mobile app leaves reading
+  /// to the device's own screen reader, and keeps this setting as it is.
+  final bool readAloud;
   double get textScale => switch (textSize) { 'large' => 1.15, 'larger' => 1.3, _ => 1.0 };
-  Json toJson() => {'textSize': textSize, 'theme': highContrast ? 'high_contrast' : 'school', 'reduceMotion': reduceMotion};
+  DisplayPrefs copyWith({String? textSize, bool? highContrast, bool? reduceMotion, bool? readingSpacing}) => DisplayPrefs(
+      textSize: textSize ?? this.textSize, highContrast: highContrast ?? this.highContrast, reduceMotion: reduceMotion ?? this.reduceMotion,
+      readingSpacing: readingSpacing ?? this.readingSpacing, readAloud: readAloud);
+  Json toJson() => {'textSize': textSize, 'theme': highContrast ? 'high_contrast' : 'school', 'reduceMotion': reduceMotion,
+      'readingSpacing': readingSpacing, 'readAloud': readAloud};
 }
 
 /// One profile the person can use: a role at a school (or district office) in a district.

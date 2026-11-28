@@ -436,5 +436,9 @@ html[data-contrast="more"] .card, html[data-contrast="more"] .btn, html[data-con
 html[data-contrast="more"] a { text-decoration: underline; }
 html[data-contrast="more"] :focus-visible { outline-width: 4px; }
 html[data-motion="reduce"] * { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
+/* db/187 reading spacing: WCAG 1.4.12 text-spacing values (line 1.5, paragraph 2x, letter 0.12em, word 0.16em). */
+html[data-spacing="more"] body { line-height: 1.5; letter-spacing: 0.12em; word-spacing: 0.16em; }
+html[data-spacing="more"] #main p, html[data-spacing="more"] #main li { margin-block-end: 2em; }
+html[data-spacing="more"] #main .list li { margin-block-end: 1em; }
 @media (prefers-contrast: more) { html:not([data-contrast]) { --muted: #dfe6f3; --line: #9aa6c2; } }
 .help-list li { margin-bottom: 6px; }
