@@ -1167,9 +1167,35 @@ function learnerTodayCard(sched, loans, activities) {
   return h("section", { class: "card", "aria-label": "Today at school" }, h("h2", {}, "Today at school"), ...items,
     h("div", { class: "btns" }, h("button", { class: "btn", type: "button", onclick: () => go("schedule") }, icon("calendar"), "My week")));
 }
+// Student app, Phase D: the learner's own attendance (GET /api/learning/attendance).
+const MY_ATT = { present: ["present", "Present"], tardy: ["tardy", "Late"], absent: ["absent", "Absent"], excused: ["expected", "Excused"], other: ["expected", "Other"] };
+function myAttendanceCard(a) {
+  if (!a?.counts) return null;
+  const c = a.counts;
+  return h("section", { class: "card", "aria-label": "My attendance" }, h("h2", {}, "My attendance"),
+    h("p", {}, a.todayStatus ? `Today: ${MY_ATT[a.todayStatus]?.[1] || a.todayStatus}` : "Today: not marked yet"),
+    h("p", { class: "small muted" }, `Last ${a.days} days: ${c.present} present · ${c.tardy} late · ${c.absent} absent · ${c.excused} excused`),
+    h("button", { class: "btn", type: "button", onclick: () => go("myattendance") }, icon("check"), "See my attendance"));
+}
+VIEWS.myattendance = async () => {
+  const days = state.myAttDays || 30;
+  const a = (await api.get(`/api/learning/attendance?days=${days}`)).data;
+  const c = a.counts;
+  return [h("h2", {}, "My attendance"),
+    h("div", { class: "btns", role: "group", "aria-label": "How far back" }, [30, 90, 180].map(d =>
+      h("button", { class: `btn small${d === days ? " primary" : ""}`, type: "button", "aria-pressed": String(d === days), onclick: () => { state.myAttDays = d; go("myattendance", { push: false }); } }, `${d} days`))),
+    h("section", { class: "card", "aria-label": "Totals" },
+      h("div", { class: "stats" }, stat(c.present, "present"), stat(c.tardy, "late", true), stat(c.absent, "absent", true), stat(c.excused, "excused")),
+      h("p", { class: "small muted" }, `Today is ${fmtDay(`${a.today}T12:00:00`)}. ${a.todayStatus ? `You're marked ${MY_ATT[a.todayStatus]?.[1].toLowerCase() || a.todayStatus} today.` : "You're not marked yet today."}`)),
+    a.marks.length ? h("section", { class: "card", "aria-label": "Each day" }, h("h3", {}, "Each day"),
+      h("ul", { class: "list" }, a.marks.map(m => h("li", { class: "row" }, h("span", { class: "grow" }, fmtDay(`${m.date}T12:00:00`)), chip(...(MY_ATT[m.status] || MY_ATT.other))))))
+      : empty("No attendance marks in this time."),
+    h("p", { class: "notice" }, "Does a mark look wrong? Tell your teacher or the school office. Only school staff can change attendance.")];
+};
 VIEWS.home = async () => {
-  const [path, bus, news, home, courses, sched, loans, acts] = await Promise.all([safe(api.get("/api/christie/path")), safe(api.get("/api/transport/today")), safe(api.get("/api/comms/announcements")), safe(api.get("/api/home")), safe(api.get("/api/learning/courses")),
-    state.me.role === "pupil" ? safe(api.get("/api/learning/schedule?days=1")) : null, state.me.role === "pupil" ? safe(api.get("/api/library/my-loans")) : null, state.me.role === "pupil" ? safe(api.get("/api/activities")) : null]);
+  const [path, bus, news, home, courses, sched, loans, acts, att] = await Promise.all([safe(api.get("/api/christie/path")), safe(api.get("/api/transport/today")), safe(api.get("/api/comms/announcements")), safe(api.get("/api/home")), safe(api.get("/api/learning/courses")),
+    state.me.role === "pupil" ? safe(api.get("/api/learning/schedule?days=1")) : null, state.me.role === "pupil" ? safe(api.get("/api/library/my-loans")) : null, state.me.role === "pupil" ? safe(api.get("/api/activities")) : null,
+    state.me.role === "pupil" ? safe(api.get("/api/learning/attendance?days=30")) : null]);
   const myCourses = courses?.data?.courses || [];
   const young = Boolean(home?.data?.youngLearner);
   document.body.classList.toggle("young", young);
@@ -1186,6 +1212,7 @@ VIEWS.home = async () => {
           h("p", { class: "muted small" }, `${mastered} of ${skills.length} skills mastered`))),
       current ? h("button", { class: "btn primary block big", type: "button", onclick: () => startSkill(current.id) }, icon("spark"), "Practice with Christie") : null),
     state.me.role === "pupil" ? learnerTodayCard(sched?.data, loans?.data, acts?.data) : null,
+    state.me.role === "pupil" ? myAttendanceCard(att?.data) : null,
     myCourses.length ? h("section", { class: "card", "aria-label": "My courses" }, h("h2", {}, "My courses"), h("ul", { class: "list" }, myCourses.map(c => h("li", { class: "row" },
       h("div", { class: "grow" }, h("h3", {}, c.title), h("p", { class: "small muted" }, c.next ? `Next: ${c.next.title}${c.next.due_at ? ` · due ${fmtDay(c.next.due_at)}` : ""}` : "All caught up")),
       h("button", { class: "btn", type: "button", "aria-label": `Open ${c.title}`, onclick: () => openView("course", { courseId: c.id }) }, "Open"))))) : null,
