@@ -600,6 +600,17 @@ function mockApi(role, pathname, failWebhookLoads = false) {
     case "/api/history/legal-holds": return { data: [{ id: "lh1", student: { id: "c9", name: "Alice A" }, school: "Maple", reason: "Records request in litigation", matterRef: "Case 26-CV-0142", placedBy: "Principal S1", placedAt: now }] };
     case "/api/students/c9/legal-holds": return { data: { student: { id: "c9", name: "Alice A" }, onHold: true, canRelease: role === "superintendent",
       holds: [{ id: "lh1", reason: "Records request in litigation", matterRef: "Case 26-CV-0142", placedBy: "Principal S1", placedAt: now, releasedAt: null }] } };
+    // COS-01: the Chief of Staff's overview and tracker (counts only; staff owners).
+    case "/api/cos/overview": return { data: { generatedAt: now, followups: { open: 2, overdue: 1, dueThisWeek: 1, doneThisWeek: 0 },
+      district: { waiting: { access_request: { count: 1, oldestDays: 3 } } },
+      schools: [{ schoolId: "s1", name: "Maple", day: now.slice(0, 10), attendance: { marked: 120, present: 112, absent: 6, tardy: null },
+        activeSafetyIncidents: 0, openServiceWork: 3, coverageNeeded: 1, waiting: { app_request: { count: 2, oldestDays: 5 } } }] } };
+    case "/api/cos/staff": return { data: [{ userId: "u-t1", name: "Teacher S1", role: "teacher", schoolId: "s1", schoolName: "Maple" }] };
+    case "/api/cos/followups": return { data: [
+      { id: "f1", title: "Send the volunteer schedule to the board", detail: "Due before Friday's meeting.", schoolId: "s1", schoolName: "Maple", ownerUserId: "u-t1", ownerName: "Teacher S1",
+        dueOn: "2026-12-04", status: "open", closeNote: null, createdAt: now, updatedAt: now, closedAt: null, overdue: true },
+      { id: "f2", title: "Confirm the bus contract renewal", detail: null, schoolId: null, schoolName: null, ownerUserId: "u-t1", ownerName: "Teacher S1",
+        dueOn: null, status: "in_progress", closeNote: null, createdAt: now, updatedAt: now, closedAt: null, overdue: false }] };
     default:
       if (pathname.startsWith("/api/node/")) return null; // no local node: 404
       if (/^\/api\/family\/children\/[^/]+\/history-items\/pending$/.test(pathname))
