@@ -159,13 +159,15 @@ const ROLE_TABS = {
   // TC-13: gift accounts once the superintendent designates them (db/140).
   school_secretary: [["gifts", "Gift accounts", "check"], ["staffing", "Staffing", "people"], ["messages", "Messages", "chat"]],
   principal: [["overview", "School", "grid"], ["apps", "Apps", "apps"], ["capsules", "Time Capsules", "spark"], ["history", "Student history", "book"], ["staffing", "Staffing", "people"], ["library", "Library", "book"], ["pickup", "Pick-up", "car"], ["transport", "Transport", "bus"], ["activities", "Clubs & Sports", "trophy"], ["messages", "Messages", "chat"], ["network", "Colleagues", "people"], ["devices", "Rooms & devices", "server"], ["alerts", "Alerts", "bell"]],
-  superintendent: [["overview", "District", "grid"], ["apps", "Apps", "apps"], ["capsules", "Time Capsules", "spark"], ["history", "Student history", "book"], ["staffing", "Staffing", "people"], ["library", "Library", "book"], ["alerts", "Alerts", "bell"], ["transport", "Transport", "bus"], ["nodes", "Nodes", "server"], ["integrations", "Data links", "link"]],
+  superintendent: [["overview", "District", "grid"], ["apps", "Apps", "apps"], ["capsules", "Time Capsules", "spark"], ["history", "Student history", "book"], ["staffing", "Staffing", "people"], ["library", "Library", "book"], ["alerts", "Alerts", "bell"], ["transport", "Transport", "bus"], ["nodes", "Nodes", "server"], ["integrations", "Data links", "link"], ["followups", "Follow-ups", "check"]],
   driver: [["route", "Route", "bus"], ["messages", "Messages", "chat"], ["alerts", "Alerts", "bell"]],
   sro: [["safety", "Safety", "shield"], ["alerts", "Alerts", "bell"]],
   coach: [["teams", "My teams", "trophy"], ["alerts", "Alerts", "bell"]],
+  // COS-01: the district Chief of Staff, coordination only (db/186).
+  chief_of_staff: [["cos", "District", "grid"], ["followups", "Follow-ups", "check"], ["alerts", "Alerts", "bell"]],
   it_admin: [["apps", "Apps", "apps"], ["devices", "Classroom devices", "server"], ["nodes", "Nodes", "server"], ["integrations", "Data links", "link"], ["library", "Library", "book"]]
 };
-const APP_NAME = { coach: "Coach", pupil: "Student", teacher: "Teacher", parent: "Family", principal: "School leader", superintendent: "District leader", driver: "Driver", sro: "School Resource Officer", librarian: "Librarian", vice_principal: "Vice Principal", counselor: "Guidance Counselor", nurse: "School Nurse", maintenance: "Maintenance", lunch_staff: "Lunch Staff", school_secretary: "School Secretary", it_admin: "District IT" };
+const APP_NAME = { chief_of_staff: "Chief of Staff", coach: "Coach", pupil: "Student", teacher: "Teacher", parent: "Family", principal: "School leader", superintendent: "District leader", driver: "Driver", sro: "School Resource Officer", librarian: "Librarian", vice_principal: "Vice Principal", counselor: "Guidance Counselor", nurse: "School Nurse", maintenance: "Maintenance", lunch_staff: "Lunch Staff", school_secretary: "School Secretary", it_admin: "District IT" };
 const state = { me: null, brand: null, tab: null, unread: 0, home: null, safety: [], safetySig: "" };
 const STAFF_ROLES = ["teacher", "principal", "vice_principal", "superintendent"];
 
@@ -4137,6 +4139,76 @@ function seatingChartPanel(courseId) {
   return h("section", { class: "card", "aria-label": "Seating chart" }, h("h2", {}, "Seating chart"), box);
 }
 
+// ---------------- CS-01: Class Share (db/189) ----------------
+// The teacher opens a session for the class, sees who joined and every file
+// offered, pauses a learner's sending and ends it. Files move in the mobile
+// app (CS-02, CS-03); the web never receives files for learners.
+const CS_STATUS = { offered: ["expected", "Waiting"], accepted: ["present", "Accepted"], declined: ["absent", "Declined"], removed: ["absent", "Removed"] };
+const csSize = b => b >= 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`;
+async function classShareCard(c) {
+  const card = h("section", { class: "card", "aria-label": "Class Share" }, h("h2", {}, "Class Share"));
+  const refresh = () => go("course", { push: false });
+  const live = (await safe(api.get(`/api/class-share/course-session?courseId=${c.id}`)))?.data;
+  if (!live) {
+    const minutes = h("select", { id: `cs-min-${c.id}` }, [30, 55, 90, 120].map(m => h("option", { value: m, selected: m === 55 }, `${m} minutes`)));
+    const peer = h("input", { type: "checkbox", id: `cs-peer-${c.id}` });
+    card.append(h("p", { class: "small muted" }, "Hand out files to this class on the school network. Learners join from the EduOS app; nobody outside the class can."),
+      h("form", { class: "stack", onsubmit: async e => {
+        e.preventDefault();
+        try { await api.post("/api/class-share/sessions", { courseId: c.id, minutes: Number(minutes.value), peerSharing: peer.checked }); toast("Class Share is open."); refresh(); }
+        catch (err) { toast({ class_share_off_in_district: "Your district hasn't turned on Class Share.", peer_sharing_off_in_district: "Your district doesn't allow students to share with each other.", already_open: "A session is already open for this class." }[err.body?.error] || "Couldn't open Class Share."); }
+      } },
+        h("label", { for: minutes.id }, "How long"), minutes,
+        h("label", { class: "inline", for: peer.id }, peer, " Let students share with each other (checked and logged, and you can stop it)"),
+        h("button", { class: "btn primary", type: "submit" }, "Open Class Share")));
+    return card;
+  }
+  const [view, log] = await Promise.all([api.get(`/api/class-share/sessions/${live.id}`), api.get(`/api/class-share/sessions/${live.id}/transfers`)]);
+  const v = view.data, students = v.members.filter(m => m.role === "student");
+  const toggle = async (m) => { try { await api.post(`/api/class-share/sessions/${live.id}/members/${m.userId}/${m.sendPaused ? "resume" : "pause"}`); refresh(); } catch { toast("Couldn't change that."); } };
+  card.append(
+    h("p", {}, `Open until ${fmtTime(v.session.expiresAt)}${v.session.peerSharing ? " · students can share with each other" : " · handouts only"} · ${csSize(v.limits.usedBytes)} of ${v.limits.maxSessionMb} MB used`),
+    h("h3", {}, `Joined (${students.length})`),
+    students.length ? h("ul", { class: "list" }, students.map(m => h("li", { class: "row" }, h("span", { class: "grow" }, m.name),
+      v.session.peerSharing ? h("button", { class: "btn small", type: "button", onclick: () => toggle(m) }, m.sendPaused ? `Resume ${m.name}` : `Pause ${m.name}`) : null)))
+      : empty("Nobody has joined yet."),
+    h("h3", {}, "Files"),
+    log.data.length ? h("ul", { class: "list" }, log.data.map(t => h("li", { class: "row wrap" },
+      h("span", { class: "grow" }, h("b", {}, t.fileName), h("span", { class: "small muted" }, ` · ${csSize(t.sizeBytes)} · ${t.sender} → ${t.recipient || "the class"} · ${fmtTime(t.createdAt)}`)),
+      chip(...(CS_STATUS[t.status] || ["expected", t.status])),
+      t.status === "offered" ? h("button", { class: "btn small", type: "button", onclick: async () => {
+        try { await api.post(`/api/class-share/transfers/${t.id}/decision`, { remove: true }); toast("Removed."); refresh(); } catch { toast("Couldn't remove it."); } } }, `Remove ${t.fileName}`) : null)))
+      : empty("No files yet."),
+    h("button", { class: "btn block", type: "button", onclick: async () => { try { await api.post(`/api/class-share/sessions/${live.id}/end`); toast("Class Share ended."); refresh(); } catch { toast("Couldn't end it."); } } }, "End Class Share"));
+  return card;
+}
+// The superintendent's Class Share rules (LSV-00).
+async function classShareSettingsCard() {
+  if (state.me.role !== "superintendent") return null;
+  const r = (await safe(api.get("/api/class-share/settings")))?.data;
+  if (!r) return null;
+  const on = h("input", { type: "checkbox", id: "css-on", checked: r.enabled });
+  const peer = h("input", { type: "checkbox", id: "css-peer", checked: r.peerSharingAllowed });
+  const num = (id, v, min, max) => h("input", { id, type: "number", min, max, value: v, required: true });
+  const file = num("css-file", r.maxFileMb, 1, 500), sess = num("css-sess", r.maxSessionMb, 1, 5000), keep = num("css-keep", r.retentionDays, 1, 30);
+  const kinds = ["document", "image", "pdf", "audio", "video"].map(k => h("input", { type: "checkbox", id: `css-k-${k}`, value: k, checked: r.allowedKinds.includes(k) }));
+  return h("section", { class: "card", "aria-label": "Class Share" }, h("h3", {}, "Class Share"),
+    h("form", { class: "stack", onsubmit: async e => {
+      e.preventDefault();
+      try {
+        await api.req("PUT", "/api/class-share/settings", { enabled: on.checked, peerSharingAllowed: peer.checked, maxFileMb: Number(file.value), maxSessionMb: Number(sess.value),
+          retentionDays: Number(keep.value), allowedKinds: kinds.filter(k => k.checked).map(k => k.value) });
+        toast("Saved.");
+      } catch (err) { toast(err.body?.error === "file_limit_above_session_limit" ? "The file limit can't be bigger than the session limit." : "Couldn't save. Check the values."); }
+    } },
+      h("label", { class: "inline", for: on.id }, on, " Teachers may open Class Share sessions"),
+      h("label", { class: "inline", for: peer.id }, peer, " Teachers may let students share with each other (through the school node, checked and logged)"),
+      h("fieldset", {}, h("legend", {}, "File types"), h("div", { class: "row wrap" }, kinds.map(k => h("label", { class: "inline", for: k.id }, k, ` ${k.value}`)))),
+      h("div", { class: "row wrap" }, h("div", {}, h("label", { for: file.id }, "Largest file (MB)"), file), h("div", {}, h("label", { for: sess.id }, "Per session (MB)"), sess),
+        h("div", {}, h("label", { for: keep.id }, "Keep student files (days)"), keep)),
+      h("p", { class: "small muted" }, "Programs, scripts, installers and archives are always refused. The log keeps names, sizes and checksums, never the files."),
+      h("button", { class: "btn primary", type: "submit" }, "Save")));
+}
 VIEWS.course = async () => {
   if (!state.courseId) return VIEWS.courses();
   const c = (await api.get(`/api/learning/courses/${state.courseId}${learnerQuery()}`)).data;
@@ -4217,6 +4289,7 @@ VIEWS.course = async () => {
             return h("li", {}, h("label", { for: box.id, class: "row" }, box, h("span", {}, `Share the class list with ${t.appName}`))); }))
         : h("ul", { class: "list" }, (sharing.shared || []).map(t => h("li", {}, t.appName)))));
   }
+  if (c.canManage && ["teacher", "principal"].includes(state.me.role)) out.push(await classShareCard(c));
   out.push(h("section", { class: "card", "aria-label": "Assignments and quizzes" }, h("h2", {}, "Assignments & quizzes"),
     c.assignments.length ? h("ul", { class: "list" }, c.assignments.map(a => h("li", {}, h("div", { class: "row" }, h("div", { class: "grow" }, h("h3", {}, a.title),
       h("p", { class: "small muted" }, `${kindText[a.kind]} · ${a.points} pts${a.due_at ? ` · due ${fmtDay(a.due_at)}` : ""}${a.time_limit_minutes ? ` · ${a.time_limit_minutes} min` : ""}`)),
@@ -5715,11 +5788,97 @@ VIEWS.apps = async () => {
   return out;
 };
 
+// ---------------- COS-01: Chief of Staff (coordination only) ----------------
+const COS_WAITING = { access_request: "Access requests", app_request: "App requests", enrollment_review: "Enrollment reviews", coverage_request: "Coverage requests" };
+const COS_STATUS = { open: "Open", in_progress: "In progress", done: "Done", cancelled: "Cancelled" };
+const cosCount = n => (n === null || n === undefined ? "fewer than 5" : String(n));
+const cosWaiting = w => Object.entries(w || {}).map(([k, v]) => h("li", {}, `${COS_WAITING[k] || k}: ${v.count}${v.oldestDays ? ` (oldest ${v.oldestDays} day${v.oldestDays === 1 ? "" : "s"})` : ""}`));
+VIEWS.cos = async () => {
+  const o = (await api.get("/api/cos/overview")).data;
+  const f = o.followups;
+  const district = cosWaiting(o.district?.waiting);
+  return [h("h2", {}, "District at a glance"),
+    h("p", { class: "small muted" }, "Counts only. Attendance totals under 5 are withheld. Decisions stay with the superintendent and school leaders."),
+    h("section", { class: "card", "aria-label": "Follow-ups" }, h("h3", {}, "Follow-ups"),
+      h("div", { class: "stats" }, stat(f.open, "open"), stat(f.overdue, "overdue", true), stat(f.dueThisWeek, "due this week"), stat(f.doneThisWeek, "done this week")),
+      h("button", { class: "btn block", type: "button", onclick: () => go("followups") }, icon("check"), "Open the follow-up tracker")),
+    district.length ? h("section", { class: "card", "aria-label": "Waiting at the district" }, h("h3", {}, "Waiting for a decision at the district"), h("ul", {}, district)) : null,
+    ...(o.schools || []).map(x => {
+      const waiting = cosWaiting(x.waiting);
+      return h("section", { class: "card", "aria-label": x.name },
+        h("h3", {}, x.name),
+        h("div", { class: "stats" }, stat(x.activeSafetyIncidents, "active safety alerts", true), stat(x.openServiceWork, "open work orders"), stat(x.coverageNeeded, "coverage needed", true)),
+        h("p", { class: "small" }, `Attendance today: ${cosCount(x.attendance.marked)} marked · ${cosCount(x.attendance.present)} present · ${cosCount(x.attendance.absent)} absent · ${cosCount(x.attendance.tardy)} tardy`),
+        waiting.length ? h("div", {}, h("h4", {}, "Waiting for a decision"), h("ul", {}, waiting)) : h("p", { class: "small muted" }, "Nothing waiting for a decision."));
+    })];
+};
+// One follow-up, with the actions this person may take on it.
+function cosFollowupCard(x, office, after) {
+  const slot = h("div", { class: "btns" });
+  const set = async (body, msg) => { try { await api.patch(`/api/cos/followups/${x.id}`, body); toast(msg); after(); } catch (e) { toast(e.body?.error === "follow_up_names_a_student" ? "Leave students' names and numbers out of follow-ups." : "That didn't save. Try again."); } };
+  const active = ["open", "in_progress"].includes(x.status);
+  if (x.status === "open") slot.append(h("button", { class: "btn small", type: "button", onclick: () => set({ status: "in_progress" }, "Marked in progress.") }, "Start"));
+  if (active) slot.append(h("button", { class: "btn small primary", type: "button", onclick: () => reasonForm(slot, `What was done: ${x.title}`, note => set({ status: "done", closeNote: note }, "Marked done.")) }, "Done"));
+  if (active && office) slot.append(h("button", { class: "btn small", type: "button", onclick: () => reasonForm(slot, `Why cancel: ${x.title}`, note => set({ status: "cancelled", closeNote: note }, "Cancelled.")) }, "Cancel"));
+  if (!active && (office || x.status === "done")) slot.append(h("button", { class: "btn small", type: "button", onclick: () => set({ status: "open", closeNote: null }, "Reopened.") }, "Reopen"));
+  return h("section", { class: "card", "aria-label": x.title },
+    h("div", { class: "row" }, h("div", { class: "grow" }, h("h3", {}, x.title),
+      h("p", { class: "small muted" }, [x.ownerName ? `Owner: ${x.ownerName}` : null, x.schoolName, x.dueOn ? `Due ${fmtDay(`${x.dueOn}T12:00:00`)}` : "No due date"].filter(Boolean).join(" · "))),
+      chip(x.overdue ? "absent" : x.status === "done" ? "present" : "pending", x.overdue ? "Overdue" : COS_STATUS[x.status])),
+    x.detail ? h("p", {}, x.detail) : null,
+    x.closeNote ? h("p", { class: "small" }, `Note: ${x.closeNote}`) : null,
+    slot);
+}
+VIEWS.followups = async () => {
+  const office = ["chief_of_staff", "superintendent"].includes(state.me.role);
+  const filter = state.cosFilter || "active";
+  const list = (await api.get(`/api/cos/followups${filter === "all" ? "" : `?status=${filter}`}`)).data;
+  const out = [h("h2", {}, office ? "Follow-ups" : "Follow-ups for you"),
+    h("div", { class: "btns", role: "group", "aria-label": "Show" }, [["active", "Open"], ["done", "Done"], ["all", "All"]].map(([k, label]) =>
+      h("button", { class: `btn small${k === filter ? " primary" : ""}`, type: "button", "aria-pressed": String(k === filter), onclick: () => { state.cosFilter = k; go("followups", { push: false }); } }, label)))];
+  if (office) {
+    const staff = (await api.get("/api/cos/staff")).data;
+    const schools = (await safe(api.get("/api/schools")))?.data || [];
+    const title = h("input", { id: "cos-title", required: true, minlength: 3, maxlength: 160 });
+    const detail = h("textarea", { id: "cos-detail", rows: 2, maxlength: 2000 });
+    const owner = h("select", { id: "cos-owner", required: true }, h("option", { value: "" }, "Choose a person"), staff.map(p => h("option", { value: p.userId }, `${p.name} (${p.role.replace(/_/g, " ")}${p.schoolName ? `, ${p.schoolName}` : ""})`)));
+    const school = h("select", { id: "cos-school" }, h("option", { value: "" }, "District-wide"), schools.map(x => h("option", { value: x.id }, x.name)));
+    const due = h("input", { id: "cos-due", type: "date" });
+    out.push(h("section", { class: "card", "aria-label": "New follow-up" }, h("h3", {}, "New follow-up"),
+      h("p", { class: "small muted" }, "For coordination: leave students' names and numbers out."),
+      h("form", { onsubmit: async e => {
+        e.preventDefault();
+        try {
+          await api.post("/api/cos/followups", { title: title.value.trim(), detail: detail.value.trim() || null, ownerUserId: owner.value, schoolId: school.value || null, dueOn: due.value || null });
+          toast("Follow-up added."); go("followups", { push: false });
+        } catch (err) { toast(err.body?.error === "follow_up_names_a_student" ? "Leave students' names and numbers out of follow-ups." : err.body?.error === "owner_must_be_district_staff" ? "Choose a staff member as the owner." : "That didn't save. Check the fields and try again."); }
+      } },
+        h("label", { for: "cos-title" }, "What needs to happen"), title,
+        h("label", { for: "cos-detail" }, "Details (optional)"), detail,
+        h("label", { for: "cos-owner" }, "Owner"), owner,
+        h("label", { for: "cos-school" }, "School"), school,
+        h("label", { for: "cos-due" }, "Due (optional)"), due,
+        h("button", { class: "btn primary block", type: "submit" }, "Add follow-up"))));
+  }
+  out.push(...(list.length ? list.map(x => cosFollowupCard(x, office, () => go("followups", { push: false }))) : [empty(filter === "done" ? "Nothing done yet." : "No open follow-ups.")]));
+  return out;
+};
+// Staff who aren't in the office see what's assigned to them on their account page.
+async function cosMineCard() {
+  if (["chief_of_staff", "superintendent", "parent", "pupil"].includes(state.me.role) || state.me.tenantKind && state.me.tenantKind !== "district") return null;
+  const mine = (await safe(api.get("/api/cos/followups?status=active")))?.data || [];
+  if (!mine.length) return null;
+  return h("section", { class: "card", "aria-label": "Follow-ups for you" }, h("h3", {}, `Follow-ups for you (${mine.length})`),
+    h("p", { class: "small muted" }, "Assigned by the superintendent's office."),
+    h("button", { class: "btn block", type: "button", onclick: () => go("followups") }, icon("check"), "Open my follow-ups"));
+}
 VIEWS.me = async () => {
   await loadProfiles();
   const memberships = state.profiles;
   return [h("h2", {}, "Account"), h("section", { class: "card" }, h("h3", {}, state.me.displayName), h("p", { class: "muted" }, `${roleName()} · ${state.brand?.school?.name || state.brand?.districtName || ""}`)),
     memberships.length > 1 ? h("section", { class: "card", "aria-label": "Switch profile" }, h("h3", {}, "Switch profile"), profileList(switchProfile)) : null,
+    await cosMineCard(),
+    await classShareSettingsCard(),
     await homeschoolEntryCard(),
     await privateSchoolEntryCard(),
     LICENSED.includes(state.me.role) ? await licenseCard() : null,
