@@ -1057,6 +1057,11 @@ GRANT EXECUTE ON FUNCTION eduos_media_consent_totals(uuid), eduos_media_unconsen
 GRANT UPDATE (redactions) ON ai_usage TO eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_redaction_counts_ok(jsonb) TO eduos_app;
 
+-- 188: student schedule reminders (district setting, learner opt-in, quiet hours).
+GRANT SELECT, INSERT, UPDATE ON student_reminder_settings TO eduos_app;
+REVOKE DELETE, TRUNCATE ON student_reminder_settings FROM eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_schedule_reminder_targets(uuid, uuid) TO eduos_app;
+
 -- 186 (COS-01): the Chief of Staff's follow-ups, staff list and count-only overview.
 GRANT SELECT, INSERT, UPDATE ON cos_followups TO eduos_app;
 REVOKE DELETE, TRUNCATE ON cos_followups FROM eduos_app;

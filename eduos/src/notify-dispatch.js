@@ -47,6 +47,7 @@ export async function dispatchPending({ db = pool, limit = 500, batch = 50, leas
           WHERE o.id IN (SELECT id FROM notification_outbox
                           WHERE district_id=$1 AND status='pending' AND channel<>'in_app'
                             AND (next_attempt_at IS NULL OR next_attempt_at<=now())
+                            AND (not_before IS NULL OR not_before<=now()) -- db/188 quiet hours
                             AND (lease_expires_at IS NULL OR lease_expires_at<=now())
                           ORDER BY created_at,id LIMIT $4 FOR UPDATE SKIP LOCKED)
           RETURNING o.id,o.channel,o.recipient_user_id,o.attempts,o.created_at`,

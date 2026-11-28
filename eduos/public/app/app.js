@@ -5646,6 +5646,40 @@ async function schoolCalendarCard() {
 // Student app Phase E: the student's Help page. Who to ask, where help with
 // work is, the school's approved resources, and display settings. Nothing here
 // adds a way for students to message each other or anyone outside school.
+// db/188: schedule reminders. The learner turns them on once the district offers them.
+async function remindersCard() {
+  if (state.me.role !== "pupil") return null;
+  const r = (await safe(api.get("/api/schedule-reminders/me")))?.data;
+  if (!r?.offered) return null;
+  const box = h("input", { type: "checkbox", id: "pref-remind", checked: r.on });
+  box.addEventListener("change", async () => {
+    try { await api.req("PUT", "/api/schedule-reminders/me", { on: box.checked }); toast(box.checked ? "You'll get a notice when your classes change." : "Schedule reminders are off."); }
+    catch { box.checked = !box.checked; toast("Couldn't save that. Try again."); }
+  });
+  return h("section", { class: "card", "aria-label": "Schedule reminders" }, h("h3", {}, "Schedule reminders"),
+    h("label", { class: "inline", for: box.id }, box, " Tell me when my classes change"),
+    h("p", { class: "small muted" }, `When a class is cancelled, moved or retimed, or there's a no-school or changed day, in the next week. Nothing goes to your phone between ${r.quietStart} and ${r.quietEnd}; you'll see it in Alerts.`));
+}
+// db/188: the superintendent offers schedule reminders to students and sets quiet hours.
+async function reminderSettingsCard() {
+  if (state.me.role !== "superintendent") return null;
+  const r = (await safe(api.get("/api/schedule-reminders/settings")))?.data;
+  if (!r) return null;
+  const on = h("input", { type: "checkbox", id: "rs-on", checked: r.enabled });
+  const qs = h("input", { type: "time", id: "rs-qs", value: r.quietStart, required: true });
+  const qe = h("input", { type: "time", id: "rs-qe", value: r.quietEnd, required: true });
+  return h("section", { class: "card", "aria-label": "Student schedule reminders" }, h("h3", {}, "Student schedule reminders"),
+    h("form", { class: "stack", onsubmit: async e => {
+      e.preventDefault();
+      try { await api.req("PUT", "/api/schedule-reminders/settings", { enabled: on.checked, quietStart: qs.value, quietEnd: qe.value }); toast("Saved."); }
+      catch { toast("Couldn't save. Check the times."); }
+    } },
+      h("label", { class: "inline", for: on.id }, on, " Offer schedule reminders to students"),
+      h("p", { class: "small muted" }, "Off until you turn it on. Each student still chooses. Reminders cover class changes and calendar days in the next week."),
+      h("div", { class: "row wrap" }, h("div", {}, h("label", { for: qs.id }, "Quiet from"), qs), h("div", {}, h("label", { for: qe.id }, "until"), qe)),
+      h("p", { class: "small muted" }, "In quiet hours, at each school's own time, nothing goes to email, text or push; students see it in the app."),
+      h("button", { class: "btn primary", type: "submit" }, "Save")));
+}
 VIEWS.help = async () => {
   const [wb, courses, resources] = await Promise.all([safe(api.get("/api/wellbeing/status")), safe(api.get("/api/learning/courses")), safe(api.get("/api/resources"))]);
   const crisis = wb?.data?.crisis;
@@ -5686,6 +5720,7 @@ VIEWS.help = async () => {
       res.length ? h("ul", { class: "list" }, res.map(r => h("li", { class: "row wrap" }, h("span", { class: "grow" }, r.title, h("span", { class: "muted small" }, ` · ${r.source.name}`)),
         h("a", { class: "btn small secondary", href: r.source.url, target: "_blank", rel: "noopener noreferrer", "aria-label": `Open: ${r.title}` }, "Open")))) : h("p", { class: "small muted" }, "Your school hasn't chosen digital resources yet."),
       h("button", { class: "btn", type: "button", onclick: () => go("library") }, icon("book"), "My library")),
+    await remindersCard(),
     h("section", { class: "card", "aria-label": "Make EduOS easier to read" }, h("h3", {}, "Make EduOS easier to read"),
       h("form", { class: "stack", onsubmit: save },
         h("fieldset", {}, h("legend", {}, "Text size"), h("div", { class: "row wrap" }, size.map((x, i) => h("label", { class: "inline", for: x.id }, x, ` ${["Standard", "Large", "Larger"][i]}`)))),
@@ -5894,6 +5929,7 @@ VIEWS.me = async () => {
   const memberships = state.profiles;
   return [h("h2", {}, "Account"), h("section", { class: "card" }, h("h3", {}, state.me.displayName), h("p", { class: "muted" }, `${roleName()} · ${state.brand?.school?.name || state.brand?.districtName || ""}`)),
     memberships.length > 1 ? h("section", { class: "card", "aria-label": "Switch profile" }, h("h3", {}, "Switch profile"), profileList(switchProfile)) : null,
+    await reminderSettingsCard(),
     await cosMineCard(),
     await classShareSettingsCard(),
     await homeschoolEntryCard(),

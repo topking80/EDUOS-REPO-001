@@ -601,6 +601,9 @@ function mockApi(role, pathname, failWebhookLoads = false) {
     case "/api/history/legal-holds": return { data: [{ id: "lh1", student: { id: "c9", name: "Alice A" }, school: "Maple", reason: "Records request in litigation", matterRef: "Case 26-CV-0142", placedBy: "Principal S1", placedAt: now }] };
     case "/api/students/c9/legal-holds": return { data: { student: { id: "c9", name: "Alice A" }, onHold: true, canRelease: role === "superintendent",
       holds: [{ id: "lh1", reason: "Records request in litigation", matterRef: "Case 26-CV-0142", placedBy: "Principal S1", placedAt: now, releasedAt: null }] } };
+    // db/188 schedule reminders.
+    case "/api/schedule-reminders/me": return { data: { offered: true, on: false, quietStart: "20:00", quietEnd: "07:00" } };
+    case "/api/schedule-reminders/settings": return { data: { enabled: true, quietStart: "20:00", quietEnd: "07:00" } };
     // Student app Phase D: the learner's own attendance.
     case "/api/learning/attendance": return { data: { studentId: "c1", name: "Alice A", today: now.slice(0, 10), days: 30, todayStatus: "present",
       counts: { present: 17, tardy: 1, absent: 1, excused: 1, other: 0, marked: 20 },

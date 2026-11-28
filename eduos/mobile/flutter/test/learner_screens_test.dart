@@ -302,6 +302,34 @@ void main() {
     expect(body.letterSpacing, closeTo((body.fontSize ?? 14) * 0.12, 0.001), reason: 'WCAG 1.4.12 text spacing');
   });
 
+  testWidgets('Help: schedule reminders appear once the district offers them, and the choice is saved', (tester) async {
+    Map<String, Object?>? saved;
+    final fake = FakeServer({
+      'GET /api/schedule-reminders/me': (_) => {'data': {'offered': true, 'on': false, 'quietStart': '20:00', 'quietEnd': '07:00'}},
+      'PUT /api/schedule-reminders/me': (r) { saved = jsonDecode(r.body) as Map<String, Object?>; return {'data': {'offered': true, 'on': true, 'quietStart': '20:00', 'quietEnd': '07:00'}}; },
+    });
+    await launch(tester, fake);
+    await tester.tap(find.text('More'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Help'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('Tell me when my classes change'), 200);
+    expect(find.textContaining('between 20:00 and 07:00'), findsOneWidget);
+    await tester.tap(find.text('Tell me when my classes change'));
+    await tester.pumpAndSettle();
+    expect(saved, {'on': true});
+    expect(tester.widget<SwitchListTile>(find.widgetWithText(SwitchListTile, 'Tell me when my classes change')).value, isTrue);
+  });
+
+  testWidgets('Help: no reminders switch while the district hasn\'t offered them', (tester) async {
+    await launch(tester, FakeServer({'GET /api/schedule-reminders/me': (_) => {'data': {'offered': false, 'on': false, 'quietStart': '20:00', 'quietEnd': '07:00'}}}));
+    await tester.tap(find.text('More'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Help'));
+    await tester.pumpAndSettle();
+    expect(find.text('Tell me when my classes change'), findsNothing);
+  });
+
   testWidgets('practising with Christie: start, answer, ask, and finish', (tester) async {
     final fake = FakeServer({
       'POST /api/christie/sessions': (_) => {'data': {'session': {'id': session}, 'resumed': false}},
