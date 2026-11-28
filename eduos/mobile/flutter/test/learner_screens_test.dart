@@ -3,7 +3,9 @@ import 'dart:convert';
 import 'package:eduos_mobile_branding/app/app_controller.dart';
 import 'package:eduos_mobile_branding/core/key_value_store.dart';
 import 'package:eduos_mobile_branding/core/session.dart';
+import 'package:crypto/crypto.dart';
 import 'package:eduos_mobile_branding/main.dart';
+import 'package:eduos_mobile_branding/ui/screens/class_share_screen.dart';
 import 'package:eduos_mobile_branding/ui/screens/courses_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -401,6 +403,70 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Charlotte\'s Web'), findsOneWidget);
     expect(fake.sent('GET', '/api/library/my-loans'), hasLength(2), reason: 'Home (Today at school) and My library');
+  });
+
+  testWidgets('Class Share: join from Courses, accept a handout, open it only after its SHA-256 checks out', (tester) async {
+    const cs = 'eeeeeeee-0000-4000-8000-0000000000c5';
+    final notes = utf8.encode('Bring your library book on Friday.\n');
+    final tampered = utf8.encode('Something else entirely.\n');
+    final opened = <Uri>[];
+    ClassShareScreen.opener = (u) async { opened.add(u); return true; };
+    addTearDown(() => ClassShareScreen.opener = (u) async => false);
+    var offered = true;
+    final files = <String, (String, List<int>, String)>{
+      't-notes': ('notes.txt', notes, sha256.convert(notes).toString()),
+      't-bad': ('quiz.txt', tampered, sha256.convert(notes).toString()),
+      't-pdf': ('worksheet.pdf', notes, sha256.convert(notes).toString()),
+    };
+    Map<String, Object?> row(String id, String name, {String status = 'accepted', String? to}) =>
+        {'id': id, 'fileName': name, 'sizeBytes': 2048, 'sender': 'Ms. Rivera', 'recipient': to == null ? null : 'Ada', 'recipientUserId': to, 'status': status, 'stored': true};
+    final fake = FakeServer({
+      'GET /api/class-share/my-sessions': (_) => {'data': [{'id': cs, 'courseId': course, 'course': 'Grade 4 Math', 'expiresAt': '2030-01-01T15:00:00Z', 'joined': false}]},
+      'POST /api/class-share/sessions/$cs/join': (_) => {'data': {}},
+      'GET /api/class-share/sessions/$cs/transfers': (_) => {'data': [
+        row('t-notes', 'notes.txt'), row('t-bad', 'quiz.txt'), row('t-pdf', 'worksheet.pdf'),
+        row('t-mine', 'my chart.png', status: offered ? 'offered' : 'accepted', to: 'u-a'),
+        row('t-gone', 'old.txt', status: 'removed'),
+      ]},
+      'POST /api/class-share/transfers/t-mine/decision': (_) { offered = false; return {'data': {}}; },
+      for (final e in files.entries)
+        'POST /api/class-share/transfers/${e.key}/link': (_) => {'data': {
+          'url': '/api/class-share/files/tok-${e.key}', 'fileName': e.value.$1, 'sizeBytes': e.value.$2.length, 'sha256': e.value.$3,
+          'mimeType': e.value.$1.endsWith('.pdf') ? 'application/pdf' : 'text/plain'}},
+      for (final e in files.entries)
+        'GET /api/class-share/files/tok-${e.key}': (_) => http.Response.bytes(e.value.$2, 200),
+    });
+    final app = await launch(tester, fake);
+    await tester.tap(find.text('Courses').first);
+    await tester.pumpAndSettle();
+    expect(find.text('Class Share'), findsOneWidget);
+    await tester.tap(find.bySemanticsLabel('Join Class Share: Grade 4 Math'));
+    await tester.pumpAndSettle();
+    final pin = jsonDecode(fake.sent('POST', '/api/class-share/sessions/$cs/join').single.body)['fingerprint'] as String;
+    expect(pin, matches(RegExp(r'^[0-9a-f]{64}$')));
+    expect(await app.classSharePin(), pin, reason: 'one pin per install');
+    expect(find.text('old.txt'), findsNothing, reason: 'removed files are hidden');
+
+    await tester.tap(find.bySemanticsLabel('Accept my chart.png'));
+    await tester.pumpAndSettle();
+    expect(jsonDecode(fake.sent('POST', '/api/class-share/transfers/t-mine/decision').single.body), {'accept': true});
+    expect(find.bySemanticsLabel('Open my chart.png'), findsOneWidget);
+
+    await tester.tap(find.bySemanticsLabel('Open notes.txt'));
+    await tester.pumpAndSettle();
+    expect(find.text('Bring your library book on Friday.\n'), findsOneWidget);
+    expect(fake.sent('GET', '/api/class-share/files/tok-t-notes').single.headers['authorization'], isNull, reason: 'the link is the key');
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.bySemanticsLabel('Open quiz.txt'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('didn\'t match the file your teacher handed out'), findsOneWidget);
+    expect(find.text('Something else entirely.\n'), findsNothing);
+
+    await tester.tap(find.bySemanticsLabel('Open worksheet.pdf'));
+    await tester.pumpAndSettle();
+    expect(opened, [server.resolve('/api/class-share/files/tok-t-pdf')], reason: 'other kinds open in the browser with a fresh link');
   });
 }
 

@@ -146,7 +146,7 @@ The district sees the same log through its audit.
 |---|---|---|
 | LSV-00 | District decisions: Class Share on or off by default per district; peer sharing allowed; retention days; size limits (**built**: settings for the superintendent, all off or conservative by default; `docs/CLASS-SHARE.md`) | — |
 | CS-01 | Class Share sessions: API and tables (session, roster, device fingerprints, transfer log), RLS, audit; school-node mirror for offline (**built** except the school-node mirror: `db/189_class_share.sql`, `src/class-share-routes.js`, `docs/CLASS-SHARE.md`) | LSV-00 |
-| CS-02 | Flutter teacher-to-class handout: pinned TLS, offer/accept, per-file token, required SHA-256, type and size checks | CS-01 |
+| CS-02 | Teacher-to-class handout. **Done:** through the EduOS server or school node: magic-byte type check, ClamAV, offer/accept, one-time per-file link, SHA-256 checked by the server and by the web page or app, retention sweep (docs/CLASS-SHARE.md). Device-to-device with pinned TLS is a later step | CS-01 |
 | CS-03 | Student-to-student via the school node: ClamAV scan, recipient accept, teacher console (see, pause, remove, stop), Report | CS-01, CS-02 |
 | CS-04 | Tests: a stock LocalSend client and an out-of-session device are refused; an executable is refused; hash mismatch; teacher stop; no names in discovery packets | CS-02 |
 | MP-01 | Format check: what platform players play from real school media and LRH resources, and what only libVLC plays | — |

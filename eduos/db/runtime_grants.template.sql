@@ -1061,3 +1061,8 @@ GRANT EXECUTE ON FUNCTION eduos_redaction_counts_ok(jsonb) TO eduos_app;
 GRANT SELECT, INSERT, UPDATE ON class_share_settings, class_share_sessions, class_share_members, class_share_transfers TO eduos_app;
 REVOKE DELETE, TRUNCATE ON class_share_settings, class_share_sessions, class_share_members, class_share_transfers FROM eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_class_share_member(uuid), eduos_class_share_manager(uuid), eduos_class_share_joinable(uuid), eduos_class_share_my_sessions() TO eduos_app;
+
+-- 190 (CS-02): handouts stored and scanned on the server; one-time download links.
+GRANT SELECT, INSERT ON class_share_links TO eduos_app;
+REVOKE UPDATE, DELETE, TRUNCATE ON class_share_links FROM eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_class_share_redeem(text), eduos_class_share_due_purge(integer), eduos_class_share_mark_purged(uuid) TO eduos_app;

@@ -31,6 +31,7 @@ const CHECKS = {
   "lti-client-assertion": { source: /client_assertion/ },               // OAuth client-credentials JWT
   "lti-service-token": { source: /serviceToken\(req/ },                 // LTI service bearer token
   "metrics-token": { source: /metrics_token_required/ },                // Prometheus bearer token
+  "class-share-link": { source: /link_not_valid/ },                     // one-time, one-minute Class Share download link (CS-02)
 };
 
 // limit: "route" = its own limiter on top of the prefix ceiling;
@@ -61,6 +62,7 @@ const PUBLIC = {
   "GET /api/association/attestations/:id": { why: "athletic association reads one attestation", check: "association-key", limit: "route", cache: "no-store" },
   "GET /api/public/wallet/:districtId/:token": { why: "a credential holder's share link", check: "wallet-capability", limit: "route", cache: "no-store" },
   "POST /api/public/wallet/verify": { why: "anyone may verify a signed credential", check: "public", limit: "route", cache: "no-store" },
+  "GET /api/class-share/files/:token": { why: "a learner's one-time download of a Class Share handout; works once, for a minute", check: "class-share-link", limit: "route", cache: "no-store" },
   "POST /api/edge/health": { why: "edge device health report", check: "edge-device-token", limit: "route", cache: "no-store" },
   "GET /api/edge/update-target": { why: "edge device asks which release to run", check: "edge-device-token", limit: "route", cache: "no-store" },
   "GET /lti/authorize": { why: "LTI 1.3 OIDC launch from a tool", check: "lti-signed-launch", limit: "prefix", cache: "no-store" },
