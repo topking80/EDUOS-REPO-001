@@ -4110,6 +4110,76 @@ function seatingChartPanel(courseId) {
   return h("section", { class: "card", "aria-label": "Seating chart" }, h("h2", {}, "Seating chart"), box);
 }
 
+// ---------------- CS-01: Class Share (db/189) ----------------
+// The teacher opens a session for the class, sees who joined and every file
+// offered, pauses a learner's sending and ends it. Files move in the mobile
+// app (CS-02, CS-03); the web never receives files for learners.
+const CS_STATUS = { offered: ["expected", "Waiting"], accepted: ["present", "Accepted"], declined: ["absent", "Declined"], removed: ["absent", "Removed"] };
+const csSize = b => b >= 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`;
+async function classShareCard(c) {
+  const card = h("section", { class: "card", "aria-label": "Class Share" }, h("h2", {}, "Class Share"));
+  const refresh = () => go("course", { push: false });
+  const live = (await safe(api.get(`/api/class-share/course-session?courseId=${c.id}`)))?.data;
+  if (!live) {
+    const minutes = h("select", { id: `cs-min-${c.id}` }, [30, 55, 90, 120].map(m => h("option", { value: m, selected: m === 55 }, `${m} minutes`)));
+    const peer = h("input", { type: "checkbox", id: `cs-peer-${c.id}` });
+    card.append(h("p", { class: "small muted" }, "Hand out files to this class on the school network. Learners join from the EduOS app; nobody outside the class can."),
+      h("form", { class: "stack", onsubmit: async e => {
+        e.preventDefault();
+        try { await api.post("/api/class-share/sessions", { courseId: c.id, minutes: Number(minutes.value), peerSharing: peer.checked }); toast("Class Share is open."); refresh(); }
+        catch (err) { toast({ class_share_off_in_district: "Your district hasn't turned on Class Share.", peer_sharing_off_in_district: "Your district doesn't allow students to share with each other.", already_open: "A session is already open for this class." }[err.body?.error] || "Couldn't open Class Share."); }
+      } },
+        h("label", { for: minutes.id }, "How long"), minutes,
+        h("label", { class: "inline", for: peer.id }, peer, " Let students share with each other (checked and logged, and you can stop it)"),
+        h("button", { class: "btn primary", type: "submit" }, "Open Class Share")));
+    return card;
+  }
+  const [view, log] = await Promise.all([api.get(`/api/class-share/sessions/${live.id}`), api.get(`/api/class-share/sessions/${live.id}/transfers`)]);
+  const v = view.data, students = v.members.filter(m => m.role === "student");
+  const toggle = async (m) => { try { await api.post(`/api/class-share/sessions/${live.id}/members/${m.userId}/${m.sendPaused ? "resume" : "pause"}`); refresh(); } catch { toast("Couldn't change that."); } };
+  card.append(
+    h("p", {}, `Open until ${fmtTime(v.session.expiresAt)}${v.session.peerSharing ? " · students can share with each other" : " · handouts only"} · ${csSize(v.limits.usedBytes)} of ${v.limits.maxSessionMb} MB used`),
+    h("h3", {}, `Joined (${students.length})`),
+    students.length ? h("ul", { class: "list" }, students.map(m => h("li", { class: "row" }, h("span", { class: "grow" }, m.name),
+      v.session.peerSharing ? h("button", { class: "btn small", type: "button", onclick: () => toggle(m) }, m.sendPaused ? `Resume ${m.name}` : `Pause ${m.name}`) : null)))
+      : empty("Nobody has joined yet."),
+    h("h3", {}, "Files"),
+    log.data.length ? h("ul", { class: "list" }, log.data.map(t => h("li", { class: "row wrap" },
+      h("span", { class: "grow" }, h("b", {}, t.fileName), h("span", { class: "small muted" }, ` · ${csSize(t.sizeBytes)} · ${t.sender} → ${t.recipient || "the class"} · ${fmtTime(t.createdAt)}`)),
+      chip(...(CS_STATUS[t.status] || ["expected", t.status])),
+      t.status === "offered" ? h("button", { class: "btn small", type: "button", onclick: async () => {
+        try { await api.post(`/api/class-share/transfers/${t.id}/decision`, { remove: true }); toast("Removed."); refresh(); } catch { toast("Couldn't remove it."); } } }, `Remove ${t.fileName}`) : null)))
+      : empty("No files yet."),
+    h("button", { class: "btn block", type: "button", onclick: async () => { try { await api.post(`/api/class-share/sessions/${live.id}/end`); toast("Class Share ended."); refresh(); } catch { toast("Couldn't end it."); } } }, "End Class Share"));
+  return card;
+}
+// The superintendent's Class Share rules (LSV-00).
+async function classShareSettingsCard() {
+  if (state.me.role !== "superintendent") return null;
+  const r = (await safe(api.get("/api/class-share/settings")))?.data;
+  if (!r) return null;
+  const on = h("input", { type: "checkbox", id: "css-on", checked: r.enabled });
+  const peer = h("input", { type: "checkbox", id: "css-peer", checked: r.peerSharingAllowed });
+  const num = (id, v, min, max) => h("input", { id, type: "number", min, max, value: v, required: true });
+  const file = num("css-file", r.maxFileMb, 1, 500), sess = num("css-sess", r.maxSessionMb, 1, 5000), keep = num("css-keep", r.retentionDays, 1, 30);
+  const kinds = ["document", "image", "pdf", "audio", "video"].map(k => h("input", { type: "checkbox", id: `css-k-${k}`, value: k, checked: r.allowedKinds.includes(k) }));
+  return h("section", { class: "card", "aria-label": "Class Share" }, h("h3", {}, "Class Share"),
+    h("form", { class: "stack", onsubmit: async e => {
+      e.preventDefault();
+      try {
+        await api.req("PUT", "/api/class-share/settings", { enabled: on.checked, peerSharingAllowed: peer.checked, maxFileMb: Number(file.value), maxSessionMb: Number(sess.value),
+          retentionDays: Number(keep.value), allowedKinds: kinds.filter(k => k.checked).map(k => k.value) });
+        toast("Saved.");
+      } catch (err) { toast(err.body?.error === "file_limit_above_session_limit" ? "The file limit can't be bigger than the session limit." : "Couldn't save. Check the values."); }
+    } },
+      h("label", { class: "inline", for: on.id }, on, " Teachers may open Class Share sessions"),
+      h("label", { class: "inline", for: peer.id }, peer, " Teachers may let students share with each other (through the school node, checked and logged)"),
+      h("fieldset", {}, h("legend", {}, "File types"), h("div", { class: "row wrap" }, kinds.map(k => h("label", { class: "inline", for: k.id }, k, ` ${k.value}`)))),
+      h("div", { class: "row wrap" }, h("div", {}, h("label", { for: file.id }, "Largest file (MB)"), file), h("div", {}, h("label", { for: sess.id }, "Per session (MB)"), sess),
+        h("div", {}, h("label", { for: keep.id }, "Keep student files (days)"), keep)),
+      h("p", { class: "small muted" }, "Programs, scripts, installers and archives are always refused. The log keeps names, sizes and checksums, never the files."),
+      h("button", { class: "btn primary", type: "submit" }, "Save")));
+}
 VIEWS.course = async () => {
   if (!state.courseId) return VIEWS.courses();
   const c = (await api.get(`/api/learning/courses/${state.courseId}${learnerQuery()}`)).data;
@@ -4190,6 +4260,7 @@ VIEWS.course = async () => {
             return h("li", {}, h("label", { for: box.id, class: "row" }, box, h("span", {}, `Share the class list with ${t.appName}`))); }))
         : h("ul", { class: "list" }, (sharing.shared || []).map(t => h("li", {}, t.appName)))));
   }
+  if (c.canManage && ["teacher", "principal"].includes(state.me.role)) out.push(await classShareCard(c));
   out.push(h("section", { class: "card", "aria-label": "Assignments and quizzes" }, h("h2", {}, "Assignments & quizzes"),
     c.assignments.length ? h("ul", { class: "list" }, c.assignments.map(a => h("li", {}, h("div", { class: "row" }, h("div", { class: "grow" }, h("h3", {}, a.title),
       h("p", { class: "small muted" }, `${kindText[a.kind]} · ${a.points} pts${a.due_at ? ` · due ${fmtDay(a.due_at)}` : ""}${a.time_limit_minutes ? ` · ${a.time_limit_minutes} min` : ""}`)),
@@ -5693,6 +5764,7 @@ VIEWS.me = async () => {
   const memberships = state.profiles;
   return [h("h2", {}, "Account"), h("section", { class: "card" }, h("h3", {}, state.me.displayName), h("p", { class: "muted" }, `${roleName()} · ${state.brand?.school?.name || state.brand?.districtName || ""}`)),
     memberships.length > 1 ? h("section", { class: "card", "aria-label": "Switch profile" }, h("h3", {}, "Switch profile"), profileList(switchProfile)) : null,
+    await classShareSettingsCard(),
     await homeschoolEntryCard(),
     await privateSchoolEntryCard(),
     LICENSED.includes(state.me.role) ? await licenseCard() : null,

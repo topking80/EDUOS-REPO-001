@@ -1056,3 +1056,8 @@ GRANT EXECUTE ON FUNCTION eduos_media_consent_totals(uuid), eduos_media_unconsen
 -- the counts-only check runs as the writer.
 GRANT UPDATE (redactions) ON ai_usage TO eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_redaction_counts_ok(jsonb) TO eduos_app;
+
+-- 189 (CS-01): Class Share settings, sessions, roster and transfer log (metadata only).
+GRANT SELECT, INSERT, UPDATE ON class_share_settings, class_share_sessions, class_share_members, class_share_transfers TO eduos_app;
+REVOKE DELETE, TRUNCATE ON class_share_settings, class_share_sessions, class_share_members, class_share_transfers FROM eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_class_share_member(uuid), eduos_class_share_manager(uuid), eduos_class_share_joinable(uuid), eduos_class_share_my_sessions() TO eduos_app;
