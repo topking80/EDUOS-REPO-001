@@ -304,14 +304,18 @@ export function registerClassShareRoutes(app, providers = historyMedia()) {
     if (me?.member_role !== "teacher") throw new HttpError(403, "teachers_hand_out");
     const body = Buffer.isBuffer(req.body) ? req.body : null;
     if (!body?.length) throw new HttpError(400, "file_required");
-    const name = cleanFileName(req.query.fileName);
+    // Query values can arrive as arrays (?fileName=a&fileName=b): only a single string is accepted.
+    const rawName = typeof req.query.fileName === "string" ? req.query.fileName : "";
+    const rawTo = req.query.recipientUserId;
+    if (rawTo !== undefined && typeof rawTo !== "string") throw new HttpError(400, "recipient_not_in_session");
+    const name = cleanFileName(rawName);
     const found = name && detectKind(body, name);
     if (!found || !st.allowedKinds.includes(found.kind)) throw new HttpError(400, "file_type_not_allowed");
     let recipient = null;
-    if (req.query.recipientUserId !== undefined) {
-      if (!validId(req.query.recipientUserId) || !(await one(c, "SELECT 1 FROM class_share_members WHERE session_id=$1 AND user_id=$2 AND member_role='student'", [s.id, req.query.recipientUserId])))
+    if (typeof rawTo === "string") {
+      if (!validId(rawTo) || !(await one(c, "SELECT 1 FROM class_share_members WHERE session_id=$1 AND user_id=$2 AND member_role='student'", [s.id, rawTo])))
         throw new HttpError(400, "recipient_not_in_session");
-      recipient = req.query.recipientUserId;
+      recipient = rawTo;
     }
     const used = Number((await one(c, "SELECT coalesce(sum(size_bytes),0)::bigint AS b FROM class_share_transfers WHERE session_id=$1 AND status<>'removed'", [s.id])).b);
     if (used + body.length > st.maxSessionMb * MB) throw new HttpError(413, "session_limit_reached", { maxSessionMb: st.maxSessionMb });

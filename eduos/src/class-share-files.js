@@ -8,7 +8,7 @@
 
 const starts = (b, ...bytes) => bytes.every((x, i) => b[i] === x);
 const ascii = (b, at, s) => b.length >= at + s.length && b.toString("latin1", at, at + s.length) === s;
-const ext = name => (/\.([a-z0-9]{1,8})$/i.exec(name || "")?.[1] || "").toLowerCase();
+const ext = name => typeof name === "string" ? (/\.([a-z0-9]{1,8})$/i.exec(name)?.[1] || "").toLowerCase() : "";
 
 const OFFICE = { docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
   xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -27,7 +27,7 @@ function isPlainText(b) {
  * `name` is the cleaned file name; its extension must fit what the bytes are.
  */
 export function detectKind(b, name) {
-  if (!Buffer.isBuffer(b) || b.length < 4) return null;
+  if (!Buffer.isBuffer(b) || b.length < 4 || typeof name !== "string") return null;
   const e = ext(name);
   if (ascii(b, 0, "%PDF-")) return e === "pdf" ? { kind: "pdf", mime: "application/pdf" } : null;
   if (starts(b, 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a)) return e === "png" ? { kind: "image", mime: "image/png" } : null;

@@ -105,6 +105,8 @@ describe("CS-02 Class Share handouts through the server", { skip }, () => {
     assert.equal(objects.size, before, "nothing refused was stored");
     assert.equal((await upload("t1", crypto.randomBytes(MBYTES(1.5)), "big.pdf")).body.error, "file_too_large", "refused before the body is read");
     assert.equal((await upload("pu", PDF, "mine.pdf")).body.error, "teachers_hand_out");
+    assert.equal((await upload("t1", PDF, "a.pdf", "&fileName=b.pdf")).body.error, "file_type_not_allowed", "a repeated name is not a name");
+    assert.equal((await upload("t1", PDF, "a.pdf", `&recipientUserId=${PU2}&recipientUserId=${PU2}`)).body.error, "recipient_not_in_session");
     assert.equal(ok(await upload("t1", Buffer.from("Bring your library book on Friday.\n"), "reminder.txt"), 201).kind, "document");
   });
 
