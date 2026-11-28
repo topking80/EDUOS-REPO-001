@@ -57,7 +57,7 @@ The student experience must remain age-appropriate, accessible, privacy-preservi
 ### Phase D — School day services
 
 - [x] Consolidate the learner's own library loans, bus rider status, approved clubs/sports participation, and school announcements in a student-friendly "Today" view ("Today at school" leads the student's Home on web and Flutter: today's classes and changes, the school-day notice, club and team events, books due within three days or overdue, and the clubs and teams they belong to; the bus and school news cards stay below).
-- [ ] Add a student-facing attendance summary only after a dedicated self-only endpoint is verified; do not expose class rosters, other learners, discipline records, or private staff notes. *(Waiting for that endpoint.)*
+- [x] Add a student-facing attendance summary only after a dedicated self-only endpoint is verified; do not expose class rosters, other learners, discipline records, or private staff notes. (`GET /api/learning/attendance`, `src/learner-attendance-routes.js`: the pupil's own marks, or a linked parent's child, on top of attendance row security from db/178; dates, statuses and totals only, each read audited. Web "My attendance" card and screen, Flutter `student_attendance_screen.dart`; tested in `test/integration/learner-attendance.test.js` and `learner_screens_test.dart`.)
 - [ ] Add meal/menu information only when the school menu and student dietary privacy boundaries are supported by a suitable API. *(No such API yet.)*
 - [x] Keep transport status event-based (boarding / stop check-in), not GPS or continuous location tracking (the Today view adds no transport data; the bus card is unchanged).
 
