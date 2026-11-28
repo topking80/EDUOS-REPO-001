@@ -68,11 +68,69 @@ class StudentHelpScreen extends StatelessWidget {
                 },
               ),
           ]),
+          const _RemindersCard(),
           const _DisplayCard(),
           const Notice('There\'s no student-to-student messaging in EduOS. If anything here worries you, tell an adult at school.'),
         ]);
       },
     );
+  }
+}
+
+/// db/188: schedule reminders, offered by the district and chosen by the learner.
+class _RemindersCard extends StatefulWidget {
+  const _RemindersCard();
+  @override
+  State<_RemindersCard> createState() => _RemindersCardState();
+}
+
+class _RemindersCardState extends State<_RemindersCard> {
+  Json? _r;
+  bool _busy = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_r == null) _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final r = obj((await AppScope.read(context).api.get('/api/schedule-reminders/me'))['data']);
+      if (mounted) setState(() => _r = r);
+    } on ApiException {
+      // Not offered, offline or not a learner: the card stays hidden.
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final r = _r;
+    if (r == null || r['offered'] != true) return const SizedBox.shrink();
+    return SectionCard(title: 'Schedule reminders', children: [
+      SwitchListTile(
+        contentPadding: EdgeInsets.zero,
+        title: const Text('Tell me when my classes change'),
+        value: r['on'] == true,
+        onChanged: _busy
+            ? null
+            : (v) async {
+                setState(() => _busy = true);
+                final messenger = ScaffoldMessenger.of(context);
+                try {
+                  final saved = obj((await AppScope.read(context).api.put('/api/schedule-reminders/me', {'on': v}))['data']);
+                  if (mounted) setState(() => _r = saved);
+                } on ApiException {
+                  messenger.showSnackBar(const SnackBar(content: Text('Couldn\'t save that. Try again.')));
+                } finally {
+                  if (mounted) setState(() => _busy = false);
+                }
+              },
+      ),
+      Text('When a class is cancelled, moved or retimed, or there\'s a no-school or changed day, in the next week. '
+          'Nothing goes to your phone between ${str(r['quietStart'])} and ${str(r['quietEnd'])}; you\'ll see it in Alerts.',
+          style: Theme.of(context).textTheme.bodySmall),
+    ]);
   }
 }
 

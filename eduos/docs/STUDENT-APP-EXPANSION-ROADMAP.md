@@ -43,7 +43,7 @@ The student experience must remain age-appropriate, accessible, privacy-preservi
 - [x] Define a student-scoped schedule read model that combines class periods, approved room/location details, and school-approved activity sessions (migration 172, `eduos_learner_schedule`; see `docs/STUDENT-DAY-PLANNER.md`).
 - [x] Display today's schedule and a week view, with clear timezone and schedule-update timestamps (web Schedule tab and Flutter Schedule screen).
 - [x] Show teacher/school-published changes and cancellations without exposing staff-only notes or other students' schedules.
-- [ ] Add accessible reminders only after district notification preferences and quiet-hour rules are applied.
+- [x] Add accessible reminders only after district notification preferences and quiet-hour rules are applied. (db/188: off until the superintendent offers them, with quiet hours at each school's time; each learner opts in; a class change or calendar day in the next week sends an in-app notice, and email, SMS and push wait out quiet hours with the usual generic text. `docs/STUDENT-DAY-PLANNER.md`, tested in `test/integration/day-planner.test.js` and Flutter `learner_screens_test.dart`.)
 - [x] Test schedule changes, no-school days, daylight-saving transitions, stale/offline state, and student transfer/withdrawal (`test/integration/day-planner.test.js`, Flutter `learner_screens_test.dart`).
 
 ### Phase C — Progress and feedback

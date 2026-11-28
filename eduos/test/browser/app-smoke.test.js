@@ -600,6 +600,9 @@ function mockApi(role, pathname, failWebhookLoads = false) {
     case "/api/history/legal-holds": return { data: [{ id: "lh1", student: { id: "c9", name: "Alice A" }, school: "Maple", reason: "Records request in litigation", matterRef: "Case 26-CV-0142", placedBy: "Principal S1", placedAt: now }] };
     case "/api/students/c9/legal-holds": return { data: { student: { id: "c9", name: "Alice A" }, onHold: true, canRelease: role === "superintendent",
       holds: [{ id: "lh1", reason: "Records request in litigation", matterRef: "Case 26-CV-0142", placedBy: "Principal S1", placedAt: now, releasedAt: null }] } };
+    // db/188 schedule reminders.
+    case "/api/schedule-reminders/me": return { data: { offered: true, on: false, quietStart: "20:00", quietEnd: "07:00" } };
+    case "/api/schedule-reminders/settings": return { data: { enabled: true, quietStart: "20:00", quietEnd: "07:00" } };
     default:
       if (pathname.startsWith("/api/node/")) return null; // no local node: 404
       if (/^\/api\/family\/children\/[^/]+\/history-items\/pending$/.test(pathname))

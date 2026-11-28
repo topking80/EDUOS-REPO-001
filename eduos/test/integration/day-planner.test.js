@@ -106,6 +106,56 @@ describe("Student app Phase B: day planner", { skip }, () => {
     } finally { await app.end(); }
   });
 
+  it("schedule reminders (db/188): off until the district offers them and the learner turns them on; next week only; quiet hours hold outside channels", async () => {
+    const tz = "America/New_York";
+    const local = (h = 0) => new Date(Date.now() + h * 3600_000);
+    const ymdIn = d => new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
+    const hhIn = d => new Intl.DateTimeFormat("en-GB", { timeZone: tz, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(d);
+    const tomorrow = ymdIn(local(24)), later = ymdIn(local(24 * 10));
+    const notices = async () => ok(await as("pu")("GET", "/api/notifications")).items.filter(n => n.kind === "schedule");
+    // Off by default: nothing is offered, and a learner can't turn it on.
+    assert.deepEqual(ok(await as("pu")("GET", "/api/schedule-reminders/me")), { offered: false, on: false, quietStart: "20:00", quietEnd: "07:00" });
+    assert.equal((await as("pu")("PUT", "/api/schedule-reminders/me", { on: true })).body.error, "reminders_not_offered");
+    for (const who of ["t1", "p1", "pu"]) assert.equal((await as(who)("PUT", "/api/schedule-reminders/settings", { enabled: true })).status, 403, who);
+    // The superintendent offers them, with quiet hours that don't include now.
+    ok(await as("supt1")("PUT", "/api/schedule-reminders/settings", { enabled: true, quietStart: hhIn(local(2)), quietEnd: hhIn(local(3)) }));
+    ok(await as("t1")("POST", `/api/courses/${C1}/changes`, { day: tomorrow, kind: "retimed", starts: "11:00", ends: "11:30" }), 201);
+    assert.equal((await notices()).length, 0, "not until the learner turns them on");
+    assert.equal(ok(await as("pu")("PUT", "/api/schedule-reminders/me", { on: true })).on, true);
+    await admin.query("DELETE FROM course_meeting_changes WHERE course_id=$1 AND day=$2", [C1, tomorrow]);
+    const sent = ok(await as("t1")("POST", `/api/courses/${C1}/changes`, { day: tomorrow, kind: "cancelled", studentNote: "Field trip" }), 201);
+    assert.equal(sent.reminded, true);
+    const mine = await notices();
+    assert.equal(mine.length, 1);
+    assert.match(mine[0].title, /^Math 3 is cancelled on \w{3}, \w{3} \d{1,2}$/);
+    assert.equal(mine[0].body, "Field trip");
+    assert.equal(ok(await as("t1")("POST", `/api/courses/${C1}/changes`, { day: later, kind: "cancelled" }), 201).reminded, false, "more than a week out");
+    // A no-school day at the learner's school reaches them too.
+    assert.equal(ok(await as("p1")("POST", "/api/school-calendar", { day: tomorrow, kind: "early_release", label: "Conferences" }), 201).reminded, true);
+    assert.match((await notices())[0].title, /^Early release on .*: Conferences$/);
+    // Quiet hours: outside channels wait until they end (the in-app notice is there regardless).
+    ok(await as("supt1")("PUT", "/api/schedule-reminders/settings", { quietStart: hhIn(local(-1)), quietEnd: hhIn(local(1)) }));
+    const app = new pg.Client(db.appUrl); await app.connect();
+    try {
+      await app.query("BEGIN");
+      await app.query("SELECT set_config('app.district_id',$1,true),set_config('app.user_id',$2,true),set_config('app.role','teacher',true),set_config('app.school_id',$3,true)", [ID.d1, USERS.t1[0], ID.s1]);
+      const t = (await app.query("SELECT user_id, not_before, not_before > now() AS later FROM eduos_schedule_reminder_targets($1, $2)", [ID.s1, C1])).rows;
+      assert.deepEqual(t.map(x => [x.user_id, x.later]), [[USERS.pu[0], true]], "held until quiet hours end");
+      assert.ok(t[0].not_before - Date.now() <= 3600_000 + 120_000, "no later than the end of quiet hours");
+      // The learners' preferences stay their own: staff can't read them directly.
+      assert.equal((await app.query("SELECT count(*)::int AS n FROM user_preferences")).rows[0].n, 0);
+      await app.query("ROLLBACK");
+      await app.query("BEGIN");
+      await app.query("SELECT set_config('app.district_id',$1,true),set_config('app.user_id',$2,true),set_config('app.role','teacher',true),set_config('app.school_id',$3,true)", [ID.d1, USERS.p2[0], ID.s2]);
+      assert.equal((await app.query("SELECT count(*)::int AS n FROM eduos_schedule_reminder_targets($1, $2)", [ID.s1, C1])).rows[0].n, 0, "staff at another school get nobody");
+      await app.query("ROLLBACK");
+    } finally { await app.end(); }
+    // Turning them off stops them.
+    ok(await as("pu")("PUT", "/api/schedule-reminders/me", { on: false }));
+    assert.equal(ok(await as("p1")("POST", "/api/school-calendar", { day: ymdIn(local(48)), kind: "late_start", label: "Snow" }), 201).reminded, false);
+    assert.ok((await admin.query("SELECT 1 FROM audit_events WHERE action='update' AND resource_type='student_reminder_settings'")).rowCount >= 1);
+  });
+
   it("a dropped course, a move to another school, or an ended link removes what's shown; actions are audited", async () => {
     await admin.query("UPDATE course_enrollments SET status='dropped' WHERE course_id=$1 AND student_id=$2", [C1, ID.alice]);
     assert.deepEqual(day(await week(), "2027-03-08").classes, []);

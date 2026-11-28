@@ -42,3 +42,12 @@ Every change by staff is audited (`course_meeting`, `course_meeting_change`, `sc
   hours are applied; not built.
 - A parent's Schedule view on the web and in the app (the API already serves a parent's own child).
 - Rotating (A/B) day schedules beyond what calendar days with bell schedules cover.
+
+## Schedule reminders (db/188)
+
+A learner can get a notice when their week changes.
+- **The district decides first.** Reminders are off until the superintendent turns them on, on the Account page (`PUT /api/schedule-reminders/settings`). The superintendent also sets quiet hours, which default to 20:00–07:00 and apply at each school's own time.
+- **Then the learner decides.** In Help, "Tell me when my classes change" appears only once the district offers reminders (`GET/PUT /api/schedule-reminders/me`). It's off until the learner turns it on.
+- **What sends one:** a class cancelled, moved or retimed (`POST /api/courses/:id/changes`), or a no-school, early-release, late-start or changed day (`POST /api/school-calendar`), dated within the next 7 days at the school. Each notice reaches enrolled learners (or everyone at the school, for a calendar day) who turned reminders on. The response says `reminded: true|false`.
+- **Quiet hours:** the in-app notice appears in Alerts straight away and makes no sound. Email, SMS and push (when a district has them) wait until quiet hours end (`notification_outbox.not_before`), and carry only the generic "new EduOS notification" line.
+- **Privacy:** staff never read a learner's preferences. `eduos_schedule_reminder_targets()` resolves who to remind, answers only staff at that school or the superintendent, and returns nothing while the district has reminders off.
