@@ -611,6 +611,15 @@ function mockApi(role, pathname, failWebhookLoads = false) {
         dueOn: "2026-12-04", status: "open", closeNote: null, createdAt: now, updatedAt: now, closedAt: null, overdue: true },
       { id: "f2", title: "Confirm the bus contract renewal", detail: null, schoolId: null, schoolName: null, ownerUserId: "u-t1", ownerName: "Teacher S1",
         dueOn: null, status: "in_progress", closeNote: null, createdAt: now, updatedAt: now, closedAt: null, overdue: false }] };
+    // CS-01 Class Share: one open session on the teacher's course, and the district's rules.
+    case "/api/class-share/course-session": return { data: { id: "css1", courseId: "k1", course: "Math 3", status: "open", peerSharing: true, autoAccept: true, openedAt: now, expiresAt: now, endedAt: null, endReason: null } };
+    case "/api/class-share/sessions/css1": return { data: { session: { id: "css1", courseId: "k1", course: "Math 3", status: "open", peerSharing: true, expiresAt: now }, manager: true,
+      limits: { maxFileMb: 25, maxSessionMb: 200, allowedKinds: ["pdf"], usedBytes: 2097152 }, me: { opaqueId: "0".repeat(32), role: "teacher", sendPaused: false, deviceRegistered: true },
+      members: [{ userId: "u-t1", name: "Teacher S1", role: "teacher", opaqueId: "1".repeat(32), fingerprint: "a".repeat(64), sendPaused: false },
+        { userId: "u-c1", name: "Alice A", role: "student", opaqueId: "2".repeat(32), fingerprint: "b".repeat(64), sendPaused: false }] } };
+    case "/api/class-share/sessions/css1/transfers": return { data: [{ id: "x1", sender: "Teacher S1", senderUserId: "u-t1", recipient: null, recipientUserId: null, fileName: "Unit 3 worksheet.pdf",
+      kind: "pdf", sizeBytes: 2097152, sha256: "c".repeat(64), route: "direct", status: "accepted", createdAt: now, decidedAt: now }] };
+    case "/api/class-share/settings": return { data: { enabled: true, peerSharingAllowed: false, retentionDays: 7, maxFileMb: 25, maxSessionMb: 200, allowedKinds: ["document", "image", "pdf", "audio", "video"] } };
     default:
       if (pathname.startsWith("/api/node/")) return null; // no local node: 404
       if (/^\/api\/family\/children\/[^/]+\/history-items\/pending$/.test(pathname))
