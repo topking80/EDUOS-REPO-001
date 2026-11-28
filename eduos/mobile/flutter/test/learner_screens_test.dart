@@ -208,6 +208,30 @@ void main() {
     expect(find.textContaining('Grade 4 Math'), findsNothing);
   });
 
+  testWidgets('My attendance: today and the totals on Home; each day and longer ranges on its own screen', (tester) async {
+    final fake = FakeServer({
+      'GET /api/learning/attendance': (r) => {'data': {
+        'studentId': 'c1', 'today': '2027-03-08', 'days': int.parse(r.url.queryParameters['days'] ?? '30'), 'todayStatus': 'tardy',
+        'counts': {'present': 15, 'tardy': 1, 'absent': 2, 'excused': 0, 'other': 0, 'marked': 18},
+        'marks': [{'date': '2027-03-08', 'status': 'tardy'}, {'date': '2027-03-05', 'status': 'absent'}, {'date': '2027-03-04', 'status': 'present'}],
+      }},
+    });
+    await launch(tester, fake);
+    expect(find.text('My attendance'), findsOneWidget);
+    expect(find.text('Today: Late'), findsOneWidget);
+    expect(find.text('Last 30 days: 15 present · 1 late · 2 absent · 0 excused'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('See my attendance'), 200);
+    await tester.tap(find.text('See my attendance'));
+    await tester.pumpAndSettle();
+    expect(find.text('Fri, Mar 5'), findsOneWidget);
+    expect(find.text('Absent'), findsOneWidget);
+    expect(find.textContaining('Only school staff can change attendance'), findsOneWidget);
+    await tester.tap(find.text('90 days'));
+    await tester.pumpAndSettle();
+    expect(fake.sent('GET', '/api/learning/attendance').last.url.queryParameters['days'], '90');
+    expect(find.text('Last 90 days'), findsOneWidget);
+  });
+
   testWidgets('Grades says what each number is; missing and ungraded work is listed but not counted', (tester) async {
     final fake = FakeServer({
       'GET /api/learning/progress': (_) => {'data': {
