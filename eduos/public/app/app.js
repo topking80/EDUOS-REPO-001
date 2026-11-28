@@ -110,7 +110,10 @@ function applyDisplayPrefs(p) {
   if (p?.theme === "high_contrast") d.contrast = "more"; else delete d.contrast;
   if (p?.reduceMotion) d.motion = "reduce"; else delete d.motion;
   if (["large", "larger"].includes(p?.textSize)) d.text = p.textSize; else delete d.text;
+  if (p?.readingSpacing) d.spacing = "more"; else delete d.spacing;
 }
+// db/187: Read aloud buttons on reading content when the person turned them on.
+const readAloudOn = () => Boolean(state.brand?.preferences?.readAloud);
 function applyBranding(b) {
   const root = document.documentElement.style;
   const primary = hex(b?.branding?.primary) || hex("#2f6fbf");
@@ -1070,6 +1073,10 @@ async function go(tab, { push = true } = {}) {
     main.replaceChildren(h("div", { class: "card" }, h("h2", {}, "Something went wrong"), h("p", { class: "muted" }, navigator.onLine ? "Please try again." : "You're offline. EduOS needs a connection to show school data."),
       h("button", { class: "btn", type: "button", onclick: () => go(tab, { push: false }) }, "Retry")));
   }
+  // WCAG 2.4.2: each screen has its own title, and the main region its name, for screen readers and history.
+  const heading = main.querySelector("h2")?.textContent?.trim();
+  document.title = heading ? `${heading} · EduOS` : "EduOS";
+  if (heading) main.setAttribute("aria-label", heading); else main.removeAttribute("aria-label");
   main.focus({ preventScroll: true });
   window.scrollTo(0, 0);
   refreshUnread();
@@ -1126,7 +1133,7 @@ function announcementsCard(list, { limit = 20 } = {}) {
   if (!list?.length) return empty("No announcements yet.");
   return h("ul", { class: "list" }, list.slice(0, limit).map(a => h("li", {},
     h("div", { class: "row" }, h("h3", { class: "grow" }, a.title), a.read === false ? h("span", { class: "chip current" }, "New") : null),
-    h("p", {}, a.body),
+    h("p", {}, a.body), readAloud(`${a.title}. ${a.body}`, `announcement ${a.title}`),
     h("p", { class: "small muted" }, `${a.scope === "class" ? `Class · ${a.class_teacher_name || a.author_name}` : "Whole school"} · ${a.author_name} · ${ago(a.created_at)}${a.read_count != null ? ` · read by ${a.read_count}` : ""}`),
     a.read === false ? h("button", { class: "btn", type: "button", onclick: async (e) => { await api.post(`/api/comms/announcements/${a.id}/read`); e.target.remove(); toast("Marked as read"); } }, "Mark read") : null)));
 }
@@ -1243,6 +1250,7 @@ VIEWS.christie = async () => {
   const chat = h("div", { class: "chat", "aria-live": "polite", "aria-label": "Conversation with Christie" });
   const addTurn = (t) => chat.append(h("div", { class: `bubble ${t.speaker === "student" ? "me" : "them"}${t.kind === "item" ? " item" : ""}` },
     h("span", { class: "sr" }, t.speaker === "student" ? "You said: " : "Christie: "), t.text,
+    t.speaker !== "student" ? readAloud(t.text, "what Christie said") : null,
     t.kind === "hint" && t.hintLevel ? h("span", { class: "meta" }, `Hint ${t.hintLevel}`) : null,
     t.kind === "item" ? h("span", { class: "meta" }, "Practice problem") : null));
   s.turns.forEach(addTurn);
@@ -3996,6 +4004,8 @@ function speak(text) {
   ss.speak(u);
 }
 const sayBtn = (text, label) => h("button", { class: "btn small-btn", type: "button", "aria-label": `Read aloud: ${label}`, onclick: () => speak(text) }, "🔊 Read aloud");
+// A Read aloud button only for someone who turned the setting on (Help), and only when there's text.
+const readAloud = (text, label) => readAloudOn() && String(text || "").trim() ? sayBtn(String(text), label) : null;
 
 function sourceCard(s, { prompts = s.prompts } = {}) {
   return h("article", { class: "card source", "aria-label": `Primary source: ${s.title}` },
@@ -4320,6 +4330,7 @@ VIEWS.lesson = async () => {
     h("section", { class: "card", "aria-label": l.title }, h("p", { class: "small muted" }, `${l.unit}`), h("h2", {}, l.title),
       h("p", { class: "objective" }, h("b", {}, "Goal: "), l.objective),
       h("div", { class: "btns" }, l.standards.map(s => h("span", { class: "chip" }, s.code))),
+      readAloud(`${l.title}. Goal: ${l.objective}. ${l.content}`, `lesson ${l.title}`),
       h("div", { class: "lesson-text" }, l.content.split(/\n+/).map(p => h("p", {}, p))),
       l.canManage ? h("p", { class: "small muted" }, l.approved ? "Approved: Christie may use this lesson's text for hints." : "Waiting for a school leader to approve it for Christie.") : null,
       l.adaptedFrom ? h("p", { class: "small muted" }, l.adaptedFrom.withdrawn ? "Adapted from a colleague's shared lesson (no longer shared)." : `Adapted from “${l.adaptedFrom.title}” by ${l.adaptedFrom.author}, ${l.adaptedFrom.school}.`) : null,
@@ -4340,7 +4351,7 @@ VIEWS.quiz = async () => {
   if (!state.assignmentId) return VIEWS.courses();
   const a = (await api.get(`/api/learning/assignments/${state.assignmentId}${learnerQuery()}`)).data;
   const head = [back("course", "Course"), h("section", { class: "card", "aria-label": a.title }, h("p", { class: "small muted" }, `${kindText[a.kind]} · ${a.points} points · ${a.standards.map(s => s.code).join(", ")}`),
-    h("h2", {}, a.title), a.instructions ? h("p", {}, a.instructions) : null,
+    h("h2", {}, a.title), a.instructions ? h("p", {}, a.instructions) : null, readAloud(a.instructions, `instructions for ${a.title}`),
     a.dueAt ? h("p", { class: "small" }, `Due ${fmtDay(a.dueAt)}`) : null)];
   if (a.kind === "work") {
     const s = a.submission;
@@ -4416,7 +4427,7 @@ VIEWS.attempt = async () => {
     const key = it.answerKey ? (it.kind === "mc" ? it.choices[it.answerKey.index] : it.kind === "numeric" ? it.answerKey.value : (it.answerKey.accepted || []).join(" or ")) : null;
     out.push(h("section", { class: "card item", "aria-label": `Question ${it.seq}` },
       h("div", { class: "row" }, h("h3", { class: "grow" }, `${it.seq}. ${it.prompt}`), result),
-      a.readAloud && live ? sayBtn(`${it.prompt}${it.choices ? `. Choices: ${it.choices.join(", ")}` : ""}`, `question ${it.seq}`) : null,
+      (a.readAloud || readAloudOn()) && live ? sayBtn(`${it.prompt}${it.choices ? `. Choices: ${it.choices.join(", ")}` : ""}`, `question ${it.seq}`) : null,
       it.source ? h("div", { class: "source-ref" }, it.source.excerpt ? h("blockquote", {}, it.source.excerpt) : null,
         h("a", { href: it.source.url, target: "_blank", rel: "noopener noreferrer" }, `${it.source.title} (${it.source.archive})`)) : null,
       itemInput(it, a.id, !live),
@@ -5644,10 +5655,13 @@ VIEWS.help = async () => {
   const size = ["standard", "large", "larger"].map(v => h("input", { type: "radio", name: "pref-size", id: `pref-size-${v}`, value: v, checked: (p.textSize || "standard") === v }));
   const contrast = h("input", { type: "checkbox", id: "pref-contrast", checked: p.theme === "high_contrast" });
   const motion = h("input", { type: "checkbox", id: "pref-motion", checked: Boolean(p.reduceMotion) });
+  const spacing = h("input", { type: "checkbox", id: "pref-spacing", checked: Boolean(p.readingSpacing) });
+  const aloud = h("input", { type: "checkbox", id: "pref-aloud", checked: Boolean(p.readAloud) });
   const save = async e => {
     e.preventDefault();
     try {
-      const r = (await api.req("PUT", "/api/me/preferences", { textSize: size.find(x => x.checked)?.value || "standard", theme: contrast.checked ? "high_contrast" : "school", reduceMotion: motion.checked })).data;
+      const r = (await api.req("PUT", "/api/me/preferences", { textSize: size.find(x => x.checked)?.value || "standard", theme: contrast.checked ? "high_contrast" : "school", reduceMotion: motion.checked,
+        readingSpacing: spacing.checked, readAloud: aloud.checked })).data;
       if (state.brand) state.brand.preferences = r;
       applyDisplayPrefs(r); toast("Saved. These settings follow you to every device you sign in on.");
     } catch { toast("Couldn't save your settings."); }
@@ -5677,6 +5691,9 @@ VIEWS.help = async () => {
         h("fieldset", {}, h("legend", {}, "Text size"), h("div", { class: "row wrap" }, size.map((x, i) => h("label", { class: "inline", for: x.id }, x, ` ${["Standard", "Large", "Larger"][i]}`)))),
         h("label", { class: "inline", for: contrast.id }, contrast, " High contrast"),
         h("label", { class: "inline", for: motion.id }, motion, " Reduce motion"),
+        h("label", { class: "inline", for: spacing.id }, spacing, " More space between lines and letters"),
+        h("label", { class: "inline", for: aloud.id }, aloud, " Show Read aloud buttons"),
+        h("p", { class: "small muted" }, "Read aloud uses a voice on this device only. What it reads is never sent anywhere."),
         h("p", { class: "small muted" }, "Saved with your account, so they follow you to every device. Your device's own reduce-motion and contrast settings are respected too."),
         h("button", { class: "btn primary", type: "submit" }, "Save settings"))),
     h("p", { class: "notice" }, "There's no student-to-student messaging in EduOS. If anything here worries you, tell an adult at school.")];

@@ -91,10 +91,11 @@ const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(
 let withCourse = false;
 // UI-02: the school theme the app receives; the light pass switches its appearance.
 let appearance = "dark";
-const BRAND = () => ({ data: { school: { id: "s1", name: "Maple" }, districtName: "Riverside", mascot: null, publicKey: null,
+const BRAND = (role) => ({ data: { school: { id: "s1", name: "Maple" }, districtName: "Riverside", mascot: null, publicKey: null,
   branding: { primary: "#1f4e79", secondary: "#2f6f73", accent: "#f2b134", font: "system", appAppearance: appearance, mascotUploadId: null,
     tiles: { preset: "bold", base: { shape: "square", bg: "cycle", glyphMode: "color", glyphColor: "auto", labelColor: "auto", badge: false }, overrides: {} } },
-  preferences: { theme: "school", reduceMotion: false } } });
+  // db/187: the pupil screens run with reading spacing and Read aloud on, so axe and the 320px reflow check cover them.
+  preferences: role === "pupil" ? { theme: "school", reduceMotion: false, textSize: "standard", readingSpacing: true, readAloud: true } : { theme: "school", reduceMotion: false } } });
 let mockSchool = "s1", switches = [], copies = [], draftSaves = [], planSaves = [], commandsSent = [], pairedRoom = false, checkins = [], attendanceSent = [], remoteJoins = [], adultStudent = false, liveLockdown = false, roomReports = [], sosCaps = false;
 function mockApi(role, pathname, failWebhookLoads = false) {
   const now = new Date().toISOString();
@@ -120,7 +121,7 @@ function mockApi(role, pathname, failWebhookLoads = false) {
       candidates: role === "teacher" ? [{ appId: "app1", appName: "Practice Tool" }] : [] } };
   }
   switch (pathname) {
-    case "/api/branding/current": return BRAND();
+    case "/api/branding/current": return BRAND(role);
     // UI-01: the Apps view for leaders.
     case "/api/lti/grade-approvals": return { data: { policy: { enabled: true, teacherReviewRequired: true }, canApprove: role === "principal",
       approvals: [{ id: "g1", appId: "app1", appName: "Practice Tool", schoolId: "s1", schoolName: "Maple", approvedBy: "Pat Principal", approvedAt: now, scores30d: 3 }],
@@ -760,6 +761,12 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
           : !text ? "blank"
           : hash !== `#/${tab}` ? `was sent to ${hash}` : null;
         if (problem) failures.push(`${role} #/${tab}: ${problem}`);
+        // WCAG 2.4.2: each screen's title, and the main region's name, follow its heading.
+        if (!problem) {
+          const named = await page.eval(`(() => { const h = document.querySelector("#main h2")?.textContent?.trim();
+            return h ? document.title === h + " · EduOS" && document.getElementById("main").getAttribute("aria-label") === h : document.title === "EduOS"; })()`);
+          if (!named) failures.push(`${role} #/${tab}: page title doesn't follow the screen heading`);
+        }
         await axeScan(page, `${role} #/${tab}`, a11y);
         if (AXE_SOURCE) await focusScan(page, `${role} #/${tab}`, a11y);
         // Phone width: axe again (target size, WCAG 2.5.8), then reflow at 320 CSS px (WCAG 1.4.10).
