@@ -1057,6 +1057,11 @@ GRANT EXECUTE ON FUNCTION eduos_media_consent_totals(uuid), eduos_media_unconsen
 GRANT UPDATE (redactions) ON ai_usage TO eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_redaction_counts_ok(jsonb) TO eduos_app;
 
+-- 186 (COS-01): the Chief of Staff's follow-ups, staff list and count-only overview.
+GRANT SELECT, INSERT, UPDATE ON cos_followups TO eduos_app;
+REVOKE DELETE, TRUNCATE ON cos_followups FROM eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_cos_office(), eduos_cos_staff(), eduos_cos_overview(), eduos_is_district_staff(uuid) TO eduos_app;
+
 -- 189 (CS-01): Class Share settings, sessions, roster and transfer log (metadata only).
 GRANT SELECT, INSERT, UPDATE ON class_share_settings, class_share_sessions, class_share_members, class_share_transfers TO eduos_app;
 REVOKE DELETE, TRUNCATE ON class_share_settings, class_share_sessions, class_share_members, class_share_transfers FROM eduos_app;
