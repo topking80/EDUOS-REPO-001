@@ -64,7 +64,9 @@ export async function applySisBatch(client,actor,batch,requestId){
   }
   for(let k=0;k<attendance.length;k+=SIS_CHUNK){
     const chunk=attendance.slice(k,k+SIS_CHUNK);
-    const args=[actor.districtId,schoolId,chunk.map(a=>a.sourceEventId.trim()),chunk.map(a=>String(a.localStudentNumber).trim()),chunk.map(a=>a.eventDate),chunk.map(a=>a.status),src,run.rows[0].id];
+    // IMP-07: when the SIS recorded each mark (null: the start of that school day).
+    const args=[actor.districtId,schoolId,chunk.map(a=>a.sourceEventId.trim()),chunk.map(a=>String(a.localStudentNumber).trim()),chunk.map(a=>a.eventDate),chunk.map(a=>a.status),src,run.rows[0].id,
+      chunk.map(a=>a.recordedAt??null)];
     const missing=await client.query(
       `SELECT count(*)::int AS n FROM unnest($3::text[]) AS t(num)
         WHERE NOT EXISTS(SELECT 1 FROM students s WHERE s.district_id=$1 AND s.school_id=$2 AND s.local_student_number=t.num)`,
@@ -77,14 +79,18 @@ export async function applySisBatch(client,actor,batch,requestId){
     // Events already imported (by source_event_id) are skipped, as before.
     const inserted=await client.query(
       `WITH input AS (
-         SELECT DISTINCT ON (eid) eid,num,d,st
-           FROM unnest($3::text[],$4::text[],$5::date[],$6::text[]) WITH ORDINALITY AS t(eid,num,d,st,ord)
+         SELECT DISTINCT ON (eid) eid,num,d,st,rec
+           FROM unnest($3::text[],$4::text[],$5::date[],$6::text[],$9::timestamptz[]) WITH ORDINALITY AS t(eid,num,d,st,rec,ord)
           ORDER BY eid,ord),
        fresh AS MATERIALIZED (
-         SELECT gen_random_uuid() AS new_id,i.eid,i.d,i.st,s.id AS sid FROM input i
+         SELECT gen_random_uuid() AS new_id,i.eid,i.d,i.st,s.id AS sid,
+                -- Observed when the SIS recorded it, or at the start of that school day, so
+                -- an import never outranks a mark made in EduOS later than the SIS's own.
+                coalesce(i.rec,(i.d::timestamp AT TIME ZONE coalesce((SELECT sc.timezone FROM schools sc WHERE sc.id=$2),'UTC'))) AS obs
+           FROM input i
            JOIN students s ON s.district_id=$1 AND s.school_id=$2 AND s.local_student_number=i.num
           WHERE NOT EXISTS(SELECT 1 FROM sis_attendance_imports x WHERE x.district_id=$1 AND x.source_system=$7 AND x.source_event_id=i.eid)),
-       ev AS (INSERT INTO attendance_events(id,district_id,student_id,event_date,status) SELECT new_id,$1,sid,d,st FROM fresh RETURNING id),
+       ev AS (INSERT INTO attendance_events(id,district_id,student_id,event_date,status,observed_at) SELECT new_id,$1,sid,d,st,obs FROM fresh RETURNING id),
        imp AS (INSERT INTO sis_attendance_imports(district_id,source_system,source_event_id,attendance_event_id,sync_run_id)
                SELECT $1,$7,f.eid,f.new_id,$8 FROM fresh f JOIN ev ON ev.id=f.new_id RETURNING 1)
        SELECT count(*)::int AS n FROM imp`,args);

@@ -126,7 +126,7 @@ import { registerLeoRoutes } from "./ai/leo.js";
 import { registerEdisonRoutes } from "./ai/edison.js";
 import { registerEdenHub } from "./eden/hub.js";
 import { registerEdenNode, startAgent } from "./eden/node.js";
-import { parseSisCsv, isCalendarDate } from "./csv.js";
+import { parseSisCsv, isCalendarDate, validRecordedAt } from "./csv.js";
 import { metricsMiddleware, metricsHandler, cachedBacklog } from "./metrics.js";
 import { federationMetrics } from "./federation-metrics.js";
 import { pageOf, pageSql, paged } from "./paging.js";
@@ -601,7 +601,7 @@ async function importSisBatch(batch,req,res,next){
   for(const a of attendance){
     if(!a||!cleanText(a.sourceEventId,160)||!cleanText(a.localStudentNumber,80)||
        typeof a.eventDate!=="string"||!isCalendarDate(a.eventDate)||
-       !["present","absent","tardy","excused"].includes(a.status))
+       !["present","absent","tardy","excused"].includes(a.status)||(a.recordedAt!==undefined&&a.recordedAt!==null&&!validRecordedAt(a.recordedAt)))
       return res.status(400).json({error:"invalid_sis_attendance_record"});
   }
   try{

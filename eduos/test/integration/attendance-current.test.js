@@ -76,4 +76,20 @@ describe("attendance: one current mark per learner per day", { skip }, () => {
       assert.ok(def.includes("attendance_current") && !def.includes("attendance_events"), fn);
     }
   });
+
+  it("IMP-07: an SIS import doesn't outrank a later EduOS correction, unless the SIS recorded it later", async () => {
+    const current = async () => (await admin.query("SELECT status FROM attendance_current WHERE student_id=$1 AND event_date=$2", [ID.alice, today])).rows[0].status;
+    const csv = (id, extra = "") => ({ schoolId: ID.s1, sourceSystem: "csv-imp07", sourceBatchId: id,
+      attendanceCsv: `source_event_id,local_student_number,event_date,status${extra ? ",recorded_at" : ""}\r\n${id},S1-A,${today},absent${extra}\r\n` });
+    assert.equal(await current(), "present", "corrected in EduOS today");
+    // The SIS says absent, with no time of its own: it counts from the start of the day, so the correction stands.
+    assert.equal((await as("supt1")("POST", "/api/integrations/sis/import-csv", csv("b-1"))).status, 201);
+    assert.equal(await current(), "present");
+    // A future recorded_at is refused.
+    const future = new Date(Date.now() + 86400e3).toISOString();
+    assert.equal((await as("supt1")("POST", "/api/integrations/sis/import-csv", csv("b-2", `,${future}`))).body.error, "csv_invalid_recorded_at");
+    // The SIS recorded it after the correction: it's the latest observation.
+    assert.equal((await as("supt1")("POST", "/api/integrations/sis/import-csv", csv("b-3", `,${new Date().toISOString()}`))).status, 201);
+    assert.equal(await current(), "absent");
+  });
 });
