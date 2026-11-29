@@ -1117,3 +1117,7 @@ GRANT EXECUTE ON FUNCTION eduos_storage_deletions_due(integer), eduos_storage_de
 
 -- 201 (IMP-05): Health Office visit edits change only the named fields, with a stale-edit check.
 GRANT EXECUTE ON FUNCTION eduos_ho_update_visit(uuid, text, text, text, text, text[], timestamptz) TO eduos_app;
+
+-- 202 (IMP-06): co-teachers on an assignment; owners add and remove them.
+GRANT SELECT, INSERT, DELETE ON assignment_co_teachers TO eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_owns_assignment(uuid) TO eduos_app;

@@ -93,4 +93,23 @@ describe("grade integrity", { skip }, () => {
     assert.equal((await as("t1")("POST", "/api/rosters", { teacherUserId: USERS.t1[0], studentId: ID.bob })).status, 403);
     ok(await { status: (await as("p1")("POST", "/api/rosters", { teacherUserId: USERS.t1[0], studentId: ID.bob })).status, body: { data: true } }, 201);
   });
+
+  it("IMP-06: the owner names a co-teacher, who then grades; co-teachers don't change the list", async () => {
+    const grade = who => as(who)("POST", `/api/assignments/${a.id}/submissions/${sub.id}/grade`, { score: 90, feedback: "Co-taught" });
+    assert.equal(err(await grade("tp")), "not_your_assignment", "before: a colleague can't");
+    assert.equal(err(await as("tp")("POST", `/api/assignments/${a.id}/co-teachers`, { userId: USERS.tp[0] })), "assignment_not_found", "nor add themselves");
+    assert.equal(err(await as("t1")("POST", `/api/assignments/${a.id}/co-teachers`, { userId: USERS.pu[0] })), "not_a_teacher_at_this_school");
+    const list = ok(await as("t1")("POST", `/api/assignments/${a.id}/co-teachers`, { userId: USERS.tp[0] }), 201);
+    assert.deepEqual(list.map(x => x.userId), [USERS.tp[0]]);
+    ok(await grade("tp"));
+    assert.equal((await row(sub.id)).score, 90);
+    assert.deepEqual(ok(await as("tp")("GET", `/api/assignments/${a.id}/co-teachers`)).map(x => x.userId), [USERS.tp[0]], "a co-teacher sees the list");
+    assert.equal(err(await as("tp")("DELETE", `/api/assignments/${a.id}/co-teachers/${USERS.tp[0]}`)), "assignment_owner_only");
+    // The database holds the same line: a co-teacher can't add anyone.
+    await assert.rejects(asRuntime("teacher", USERS.tp[0], ID.s1, "INSERT INTO assignment_co_teachers(district_id,school_id,assignment_id,user_id,added_by) VALUES ($1,$2,$3,$4,$4)", [ID.d1, ID.s1, a.id, USERS.t1[0]]), /row-level security/);
+    ok(await as("t1")("DELETE", `/api/assignments/${a.id}/co-teachers/${USERS.tp[0]}`));
+    assert.equal(err(await grade("tp")), "not_your_assignment", "after removal");
+    const audit = (await admin.query("SELECT action FROM audit_events WHERE resource_type='assignment' AND resource_id=$1 AND action LIKE '%co_teacher' ORDER BY occurred_at", [a.id])).rows.map(r => r.action);
+    assert.deepEqual(audit, ["add_co_teacher", "remove_co_teacher"]);
+  });
 });

@@ -1291,6 +1291,48 @@ app.patch("/api/assignments/:assignmentId",requireSession,requireCsrf,requirePer
   }catch(e){next(e)}
 });
 
+// IMP-06 (db/202): co-teachers on an assignment. Its owner (creator, course
+// teacher, school leader, superintendent) adds teachers at its school; a
+// co-teacher grades and edits it but doesn't change the list.
+//   GET    /api/assignments/:assignmentId/co-teachers
+//   POST   /api/assignments/:assignmentId/co-teachers {userId}
+//   DELETE /api/assignments/:assignmentId/co-teachers/:userId
+const coTeacherRoute=fn=>async(req,res,next)=>{
+  if(!validId(req.params.assignmentId)||(req.params.userId!==undefined&&!validId(req.params.userId)))return res.status(400).json({error:"invalid_id"});
+  try{
+    const r=await withTenantTransaction(req.actor,async client=>{
+      const a=(await client.query(`SELECT id,school_id,eduos_owns_assignment(id) AS owns,eduos_can_manage_assignment(id) AS manages FROM assignments WHERE id=$1`,[req.params.assignmentId])).rows[0];
+      if(!a||!a.manages)throw new HttpError(404,"assignment_not_found");
+      return fn(client,req,a);
+    });
+    res.status(r.status||200).json({data:r.data});
+  }catch(e){if(e instanceof HttpError)return res.status(e.status).json({error:e.code});next(e)}
+};
+const coTeachers=async(client,id)=>(await client.query(`SELECT t.user_id,u.display_name,t.added_at FROM assignment_co_teachers t JOIN users u ON u.id=t.user_id
+    WHERE t.assignment_id=$1 ORDER BY u.display_name`,[id])).rows.map(r=>({userId:r.user_id,name:r.display_name,addedAt:r.added_at}));
+app.get("/api/assignments/:assignmentId/co-teachers",requireSession,coTeacherRoute(async(client,req,a)=>({data:await coTeachers(client,a.id)})));
+app.post("/api/assignments/:assignmentId/co-teachers",requireSession,requireCsrf,coTeacherRoute(async(client,req,a)=>{
+  if(!a.owns)throw new HttpError(403,"assignment_owner_only");
+  const userId=req.body?.userId;
+  if(!validId(userId))throw new HttpError(400,"invalid_user_id");
+  const teacher=await client.query(`SELECT 1 FROM memberships WHERE user_id=$1 AND district_id=$2 AND school_id=$3 AND role='teacher' AND status='active'`,
+    [userId,req.actor.districtId,a.school_id]);
+  if(!teacher.rowCount)throw new HttpError(400,"not_a_teacher_at_this_school");
+  await client.query(`INSERT INTO assignment_co_teachers(district_id,school_id,assignment_id,user_id,added_by) VALUES($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING`,
+    [req.actor.districtId,a.school_id,a.id,userId,req.actor.userId]);
+  await client.query(`INSERT INTO audit_events(district_id,actor_user_id,actor_role,action,resource_type,resource_id,outcome,detail,request_id)
+    VALUES($1,$2,$3,'add_co_teacher','assignment',$4,'success',$5,$6)`,[req.actor.districtId,req.actor.userId,req.actor.role,a.id,`teacher=${userId}`,req.requestId]);
+  return {status:201,data:await coTeachers(client,a.id)};
+}));
+app.delete("/api/assignments/:assignmentId/co-teachers/:userId",requireSession,requireCsrf,coTeacherRoute(async(client,req,a)=>{
+  if(!a.owns)throw new HttpError(403,"assignment_owner_only");
+  const del=await client.query(`DELETE FROM assignment_co_teachers WHERE assignment_id=$1 AND user_id=$2`,[a.id,req.params.userId]);
+  if(!del.rowCount)throw new HttpError(404,"co_teacher_not_found");
+  await client.query(`INSERT INTO audit_events(district_id,actor_user_id,actor_role,action,resource_type,resource_id,outcome,detail,request_id)
+    VALUES($1,$2,$3,'remove_co_teacher','assignment',$4,'success',$5,$6)`,[req.actor.districtId,req.actor.userId,req.actor.role,a.id,`teacher=${req.params.userId}`,req.requestId]);
+  return {data:await coTeachers(client,a.id)};
+}));
+
 app.get("/api/assignments/:assignmentId/submissions",requireSession,requirePermission("assignments","grade"),async(req,res,next)=>{
   if(!validId(req.params.assignmentId))return res.status(400).json({error:"invalid_assignment_id"});
   try{
