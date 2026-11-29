@@ -25,6 +25,8 @@ const required = process.env.EDUOS_REQUIRE_BROWSER === "1";
 // at its axe.min.js. Required in CI (EDUOS_REQUIRE_AXE=1).
 const AXE_PATH = process.env.EDUOS_AXE_PATH && fs.existsSync(process.env.EDUOS_AXE_PATH) ? process.env.EDUOS_AXE_PATH : null;
 const AXE_SOURCE = AXE_PATH ? fs.readFileSync(AXE_PATH, "utf8") : null;
+// UI-03: the widths every screen is checked at (Hallmark's lint set): small phones to a wide desktop.
+const WIDTHS = [320, 375, 414, 768, 1024, 1280, 1440, 1920];
 // WCAG 2.0, 2.1 and 2.2, levels A and AA.
 export const AXE_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22a", "wcag22aa"];
 // Keyboard focus, for checks axe can't make: every focusable control shows a
@@ -63,6 +65,32 @@ async function focusScan(page, label, out) {
     help: id === "focus-visible" ? "Focused control has no visible focus indicator (WCAG 2.4.7)" : "Focused control is hidden behind fixed or sticky content (WCAG 2.4.11)", nodes: nodes.slice(0, 4) });
 }
 
+// UI-03 (informed by Hallmark's lint widths): no sideways scrolling and every bottom
+// tab reachable at each width, from 320 CSS px (WCAG 1.4.10) to a 1920 px desktop.
+async function layoutScan(page, label, out) {
+  for (const width of WIDTHS) {
+    await page.send("Emulation.setDeviceMetricsOverride", { width, height: width < 768 ? 800 : 1000, deviceScaleFactor: 1, mobile: width < 768 });
+    const overflow = await page.eval(`(() => { const w = document.documentElement.clientWidth;
+      const wide = [...document.querySelectorAll("#main *")].filter(e => { const r = e.getBoundingClientRect(); return r.width && r.right > w + 1 && getComputedStyle(e).position !== "fixed"
+        && !e.closest("table, pre, [data-scroll-x]") && ![...document.querySelectorAll("#main *")].some(p => p !== e && p.contains(e) && ["auto","scroll","hidden"].includes(getComputedStyle(p).overflowX)); });
+      return document.documentElement.scrollWidth > w + 1 ? wide.slice(0, 3).map(e => e.tagName.toLowerCase() + (e.className ? "." + String(e.className).split(" ")[0] : "") + " " + Math.round(e.getBoundingClientRect().right) + "px") : []; })()`);
+    const lostTabs = await page.eval(`[...document.querySelectorAll("#tabs a")].filter(a => { const r = a.getBoundingClientRect(), nav = a.parentElement;
+      return (r.right > innerWidth + 1 || r.left < -1) && !(nav.scrollWidth > nav.clientWidth && ["auto", "scroll"].includes(getComputedStyle(nav).overflowX)); }).map(a => a.textContent)`);
+    if (lostTabs?.length) out.push({ screen: `${label} (${width}px)`, id: "tabs-off-screen", impact: "serious", help: "Bottom tabs are off the screen and can't be reached", nodes: lostTabs });
+    if (overflow?.length) out.push({ screen: `${label} (${width}px)`, id: "reflow", impact: "serious", help: `Content needs sideways scrolling at ${width} CSS px (WCAG 1.4.10)`, nodes: overflow });
+  }
+  await page.send("Emulation.clearDeviceMetricsOverride");
+}
+// UI-03: with "reduce motion" asked for, nothing on the screen animates or transitions (WCAG 2.3.3).
+async function motionScan(page, label, out) {
+  await page.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
+  const moving = await page.eval(`[...document.querySelectorAll("body *")].filter(e => { const c = getComputedStyle(e);
+      const secs = v => Math.max(...v.split(",").map(x => parseFloat(x) * (x.trim().endsWith("ms") ? 0.001 : 1) || 0));
+      return (c.animationName !== "none" && secs(c.animationDuration) > 0.01) || secs(c.transitionDuration) > 0.01; })
+    .slice(0, 3).map(e => e.tagName.toLowerCase() + (e.className ? "." + String(e.className).split(" ")[0] : ""))`);
+  if (moving?.length) out.push({ screen: label, id: "reduced-motion", impact: "serious", help: "Something still moves when reduced motion is asked for (WCAG 2.3.3)", nodes: moving });
+  await page.send("Emulation.setEmulatedMedia", { features: [] });
+}
 async function axeScan(page, label, out) {
   if (!AXE_SOURCE) return;
   if (!(await page.eval("Boolean(window.axe)"))) await page.send("Runtime.evaluate", { expression: AXE_SOURCE });
@@ -796,23 +824,16 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
         }
         await axeScan(page, `${role} #/${tab}`, a11y);
         if (AXE_SOURCE) await focusScan(page, `${role} #/${tab}`, a11y);
-        // Phone width: axe again (target size, WCAG 2.5.8), then reflow at 320 CSS px (WCAG 1.4.10).
+        // Phone width: axe again (target size, WCAG 2.5.8).
         if (AXE_SOURCE) {
           await page.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
           await axeScan(page, `${role} #/${tab} (390px)`, a11y);
           await focusScan(page, `${role} #/${tab} (390px)`, a11y);
-          await page.send("Emulation.setDeviceMetricsOverride", { width: 320, height: 640, deviceScaleFactor: 1, mobile: true });
-          const overflow = await page.eval(`(() => { const w = document.documentElement.clientWidth;
-            const wide = [...document.querySelectorAll("#main *")].filter(e => { const r = e.getBoundingClientRect(); return r.width && r.right > w + 1 && getComputedStyle(e).position !== "fixed"
-              && !e.closest("table, pre, [data-scroll-x]") && ![...document.querySelectorAll("#main *")].some(p => p !== e && p.contains(e) && ["auto","scroll","hidden"].includes(getComputedStyle(p).overflowX)); });
-            return document.documentElement.scrollWidth > w + 1 ? wide.slice(0, 3).map(e => e.tagName.toLowerCase() + (e.className ? "." + String(e.className).split(" ")[0] : "") + " " + Math.round(e.getBoundingClientRect().right) + "px") : []; })()`);
-          // Every bottom tab is on screen or can be scrolled to within the bar.
-          const lostTabs = await page.eval(`[...document.querySelectorAll("#tabs a")].filter(a => { const r = a.getBoundingClientRect(), nav = a.parentElement;
-            return (r.right > innerWidth + 1 || r.left < -1) && !(nav.scrollWidth > nav.clientWidth && ["auto", "scroll"].includes(getComputedStyle(nav).overflowX)); }).map(a => a.textContent)`);
-          if (lostTabs?.length) a11y.push({ screen: `${role} #/${tab} (320px)`, id: "tabs-off-screen", impact: "serious", help: "Bottom tabs are off the screen and can't be reached", nodes: lostTabs });
-          if (overflow?.length) a11y.push({ screen: `${role} #/${tab} (320px)`, id: "reflow", impact: "serious", help: "Content needs sideways scrolling at 320 CSS px (WCAG 1.4.10)", nodes: overflow });
-          await page.send("Emulation.clearDeviceMetricsOverride");
         }
+        // UI-03 (informed by Hallmark's lint widths): no sideways scrolling and every
+        // bottom tab reachable, from 320 CSS px (WCAG 1.4.10) to a 1920 px desktop.
+        await layoutScan(page, `${role} #/${tab}`, a11y);
+        await motionScan(page, `${role} #/${tab}`, a11y);
         // Time Capsules: each screen shows its sample items and actions.
         const capsuleExpect = { "parent/capsules": ["Capsules for you", "From Grandma Rose", "Accept", "Opened for you", "Kindergarten memories", "Make a Time Capsule", "Capsules you made", "For Alice at 18", "Manage"],
           "pupil/capsules": ["Capsules for you", "Opened for you"],
@@ -1813,6 +1834,24 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       if (state.endpointOps.issued !== 2 || state.endpointOps.revoked !== 1)
         failures.push(`superintendent #/payments: expected 2 issue/rotate calls and 1 revoke call, got ${JSON.stringify(state.endpointOps)}`);
       if (page.errors.length) failures.push(`superintendent #/payments endpoint controls: ${page.errors[0].split("\\n")[0]}`);
+    } finally { page.close(); }
+  }
+  // UI-03: the layout and motion checks catch what they are for (so a clean run means something).
+  {
+    state.role = "teacher";
+    const page = await Page.open(chrome.port);
+    try {
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/home` });
+      await page.mainText();
+      await page.eval(`(() => { const s = document.createElement("style"); s.textContent = "@keyframes eduosSpin { to { transform: rotate(1turn) } } .eduos-moves { animation: eduosSpin 2s infinite !important; }";
+        document.head.append(s); const d = document.createElement("div"); d.className = "eduos-wide"; d.style.width = "2000px"; d.textContent = "too wide";
+        const m = document.createElement("p"); m.className = "eduos-moves"; m.textContent = "spinning"; document.getElementById("main").append(d, m); return true; })()`);
+      const seen = [];
+      await layoutScan(page, "self-test", seen);
+      await motionScan(page, "self-test", seen);
+      const widths = seen.filter(v => v.id === "reflow").map(v => v.screen);
+      assert.deepEqual(widths, WIDTHS.map(w => `self-test (${w}px)`), "a 2000px element overflows every width checked");
+      assert.ok(seen.some(v => v.id === "reduced-motion" && v.nodes.includes("p.eduos-moves")), "an animation that ignores reduced motion is caught");
     } finally { page.close(); }
   }
   if (AXE_SOURCE) assert.ok(a11y.scanned >= 40, `axe scanned only ${a11y.scanned} screens`);
