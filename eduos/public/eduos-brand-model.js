@@ -82,14 +82,22 @@
     return null;
   }
   const pick = (v, d) => (v === undefined || v === null ? d : v);
+  const LOCKABLE_FIELDS = Object.freeze(["mascotName", "motto", "primary", "secondary", "accent", "font", "appAppearance", "mascotUploadId", "tiles"]);
   /** Effective branding: school published -> district published -> system default. Profiles use API field names. */
   function effective(...layers) {
+    const ordered = [...layers].reverse();
     const out = { ...SYSTEM_DEFAULT, tiles: SYSTEM_DEFAULT.tiles };
-    for (const p of layers.reverse()) { // last argument = lowest priority
-      if (!p) continue;
-      for (const k of ["mascotName", "motto", "primary", "secondary", "accent", "font", "appAppearance", "mascotUploadId"]) out[k] = pick(p[k], out[k]);
-      if (p.tiles && p.tiles.preset) out.tiles = p.tiles;
-    }
+    const apply = (target, p) => {
+      if (!p) return;
+      for (const k of ["mascotName", "motto", "primary", "secondary", "accent", "font", "appAppearance", "mascotUploadId"]) target[k] = pick(p[k], target[k]);
+      if (p.tiles && p.tiles.preset) target.tiles = p.tiles;
+    };
+    const district = { ...SYSTEM_DEFAULT, tiles: SYSTEM_DEFAULT.tiles };
+    apply(district, ordered[0]);
+    for (const p of ordered) apply(out, p);
+    const locks = Array.isArray(ordered[0]?.lockedFields) ? ordered[0].lockedFields.filter(k => LOCKABLE_FIELDS.includes(k)) : [];
+    for (const k of locks) out[k] = district[k];
+    out.lockedFields = locks;
     return out;
   }
   function resolveColor(ref, b, fallback) {
@@ -153,5 +161,5 @@
     return `<svg aria-hidden="true" focusable="false" width="${size}" height="${size}" viewBox="0 0 24 24"><path fill="${fg}" fill-rule="evenodd" d="${GLYPHS[name] || GLYPHS.star}"/></svg>`;
   }
   root.EduOSBrandModel = Object.freeze({ HEX, FONTS, FONT_NAMES, APPEARANCES, APPEARANCE_NAMES, SHAPES, GLYPH_MODES, GLYPHS, GLYPH_NAMES, BUILTIN_TILES, SYSTEM_DEFAULT, PRESETS, SURFACE,
-    SAMPLE_TILES, validateTiles, effective, resolveColor, tileStyle, contrastPairs, summarize, presetTiles, glyphSvg, isColorRef });
+    SAMPLE_TILES, LOCKABLE_FIELDS, validateTiles, effective, resolveColor, tileStyle, contrastPairs, summarize, presetTiles, glyphSvg, isColorRef });
 })(typeof window !== "undefined" ? window : globalThis);
