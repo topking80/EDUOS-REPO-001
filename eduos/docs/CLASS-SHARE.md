@@ -1,6 +1,6 @@
-# Class Share (CS-01, CS-02, LSV-00)
+# Class Share (CS-01, CS-02, CS-03, LSV-00)
 
-Class Share lets a teacher hand out files to their class over the school network. When the district allows it, the teacher can also let learners share with each other. The design is in `docs/LOCALSEND-VLC-INTEGRATION-PLAN.md` §2.3. CS-01 is the record and the rules: settings, sessions, roster, pinned devices and the transfer log. CS-02 moves the teacher's handouts through the EduOS server (or the school node, which runs the same server), virus-checked, each downloaded with a one-time link and a checked SHA-256. CS-03 is learner to learner through the node.
+Class Share lets a teacher hand out files to their class over the school network. When the district allows it, the teacher can also let learners share with each other. The design is in `docs/LOCALSEND-VLC-INTEGRATION-PLAN.md` §2.3. CS-01 is the record and the rules: settings, sessions, roster, pinned devices and the transfer log. CS-02 moves the teacher's handouts through the EduOS server (or the school node, which runs the same server), virus-checked, each downloaded with a one-time link and a checked SHA-256. CS-03 lets learners share with one classmate the same way, through the node, with Report.
 
 ## The district decides first (LSV-00)
 
@@ -31,7 +31,7 @@ Turning learner sharing off applies at once to sessions already open. Turning it
 | Sender | To | Route | Rules |
 |---|---|---|---|
 | Teacher | the class, or one learner | `direct` (device to device) | accepted automatically if the teacher set it so; otherwise the learner accepts |
-| Learner | one classmate in the session | `node` (through the school node) | only when sharing is on for the session and the learner isn't paused; the classmate accepts or declines |
+| Learner | one classmate in the session | `node` (through the school node) | only when sharing is on for the session and the learner isn't paused; the file itself goes up (CS-03), and the classmate accepts, declines or reports it |
 
 `POST /api/class-share/transfers/:id/decision` records the recipient's accept or decline, or the teacher's remove. The teacher and the school's leaders see the whole log. A learner sees what they sent, what was sent to them, and handouts to the class. Every step is audited.
 
@@ -69,21 +69,44 @@ The teacher's course page has **Hand out a file**: to the whole class, or to one
 
 **Deleted on schedule.** Every hour, `runClassShareRetention` deletes stored files older than the district's retention days (1–30, default 7). The log keeps the name, size and SHA-256, with the file marked as no longer kept; asking for a link then answers 410.
 
+## Learner to learner (CS-03, db/191)
+
+A learner shares with one classmate only when the district allows it **and** the teacher turned it on for that session. Switching it off at the district applies at once to open sessions.
+
+- **Sending.** `POST /api/class-share/sessions/:id/shares?fileName=…&recipientUserId=…`, with the file as the body. It's on the web course page; the app has no file picker yet.
+  - The recipient must be one classmate who has joined: never the whole class, the teacher or the sender.
+  - A paused learner can't send.
+  - The checks are the handout's: size, magic bytes, ClamAV, SHA-256, private storage.
+  - A classmate's file always waits for the recipient to accept it.
+  - An offer with no file (`POST …/transfers` from a learner) is refused, so nothing passes between learners unscanned.
+- **Report.** The recipient can report a classmate's file, whether waiting or accepted: `POST /api/class-share/transfers/:id/report {reason}` (3–500 characters).
+  - The file becomes `reported`. The reporter can't open it any more.
+  - The session's teacher gets a notification. The reason stays in EduOS, not in the notification.
+  - The reporter and the session's managers can see the reason. The sender sees only that the file was reported.
+  - Reports can't be changed or deleted by the app.
+  - A teacher's own handouts aren't reported this way.
+- **The teacher's console.** The course page shows every file, with any report and its reason. The teacher can:
+  - **Review** a reported file with a one-time review link that only managers get;
+  - **Remove** any file still held (waiting, accepted or reported), which deletes the stored copy at once;
+  - pause a learner's sending, or end the session.
+- **Deleting.** Declined and removed files are deleted at the next hourly sweep. Others are deleted after the district's retention days.
+
 ## Security (db/189)
 
-- **Row security** on all five tables (`class_share_links` from db/190):
+- **Row security** on all six tables (`class_share_links` from db/190, `class_share_reports` from db/191):
   - sessions are visible to those who run the class and to the session's members;
   - the roster is visible to managers and fellow members;
   - transfers are visible as described in the transfer log section above;
-  - a link is visible only to the person it was made for, and only for a file they can see.
+  - a link is visible only to the person it was made for, and only for a file they can see;
+  - a report is visible to the reporter and the session's managers. Only a file's recipient can add one, and only for a file from a classmate.
 - **The database enforces joining too.** A learner can insert only their own row, and only for a session their enrollment opens (`eduos_class_share_joinable`). A trigger stops a learner lifting their own pause.
 - **Before joining,** a learner finds sessions only through `eduos_class_share_my_sessions()`, which lists open sessions for their own classes.
-- **The Chief of Staff (COS-01)**, if present, is closed out of all five tables.
+- **The Chief of Staff (COS-01)**, if present, is closed out of all six tables.
 
 ## Not in this slice
 
 - Device-to-device handouts with pinned TLS (LocalSend-style, no server in the middle). CS-02 sends handouts through the server instead, so no new app dependency was needed. Direct transfer is a later step.
-- Learner-to-learner through the node, with ClamAV and Report, is CS-03.
+- Sending to a classmate from the app: it needs a file picker, which would be a new app dependency.
 - The tests with a stock LocalSend client and with hostile files are CS-04.
 - Running sessions on a school node while the internet is down, and sending a node's log up to the district hub. The same API ships in every tier, but offline operation hasn't been tested yet.
 - Teachers handing out from the app. CS-02's upload is on the web course page.

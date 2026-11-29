@@ -626,9 +626,12 @@ function mockApi(role, pathname, failWebhookLoads = false) {
       members: [{ userId: "u-t1", name: "Teacher S1", role: "teacher", opaqueId: "1".repeat(32), fingerprint: "a".repeat(64), sendPaused: false },
         { userId: "u-c1", name: "Alice A", role: "student", opaqueId: "2".repeat(32), fingerprint: "b".repeat(64), sendPaused: false }] } };
     case "/api/class-share/sessions/css1/transfers": return { data: [{ id: "x1", sender: "Teacher S1", senderUserId: "u-t1", recipient: null, recipientUserId: null, fileName: "Unit 3 worksheet.pdf",
-      kind: "pdf", sizeBytes: 2097152, sha256: "c".repeat(64), route: "node", status: "accepted", createdAt: now, decidedAt: now, stored: true }] };
+      kind: "pdf", sizeBytes: 2097152, sha256: "c".repeat(64), route: "node", status: "accepted", createdAt: now, decidedAt: now, stored: true },
+      // CS-03: a classmate's file the teacher sees reported (with the reason), and one the pupil received.
+      { id: "x2", sender: "Alice A", senderUserId: "u-c1", recipient: "Smoke Test", recipientUserId: "u1", fileName: "party.txt", kind: "document", sizeBytes: 40, sha256: "d".repeat(64),
+        route: "node", status: role === "pupil" ? "accepted" : "reported", createdAt: now, decidedAt: now, stored: true, report: role === "pupil" ? null : { reason: "It's mean about me", at: now } }] };
     // CS-02: the pupil sees the open session for their class and the handout to download.
-    case "/api/class-share/my-sessions": return { data: [{ id: "css1", courseId: "k1", course: "Math 3", expiresAt: now, peerSharing: false, joined: true }] };
+    case "/api/class-share/my-sessions": return { data: [{ id: "css1", courseId: "k1", course: "Math 3", expiresAt: now, peerSharing: true, joined: true }] };
     case "/api/class-share/settings": return { data: { enabled: true, peerSharingAllowed: false, retentionDays: 7, maxFileMb: 25, maxSessionMb: 200, allowedKinds: ["document", "image", "pdf", "audio", "video"] } };
     default:
       if (pathname.startsWith("/api/node/")) return null; // no local node: 404
@@ -1632,12 +1635,16 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
   }
   // LTI-02: tool links on a course assignment, for a pupil (open) and a teacher (open, remove, add).
   withCourse = true;
-  for (const [role, wants] of [["pupil", ["Fractions practice · Practice Tool", "Open", "Class list sharing", "These tools can read this course's class list", "Download Unit 3 worksheet.pdf"]],
+  for (const [role, wants] of [["pupil", ["Fractions practice · Practice Tool", "Open", "Class list sharing", "These tools can read this course's class list", "Download Unit 3 worksheet.pdf",
+      // CS-03: share with a classmate; report a classmate's file.
+      "Share a file with a classmate", "Report party.txt"]],
     ["teacher", ["Fractions practice · Practice Tool", "Remove", "Add from Practice Tool", "Share the class list with Practice Tool", "Send grades to EduOS (Fractions practice)", "Review scores from tools",
       // Student app Phase B: the teacher's class times and one-day changes.
       "Class times", "Mon, Wed, Fri 09:00–09:50", "Staff only: Sub unavailable", "Cancel, move or retime one day",
       // CS-02: the teacher hands out a file through the server.
-      "Hand out a file", "virus-checked"]]]) {
+      "Hand out a file", "virus-checked",
+      // CS-03: a reported file, its reason, and the teacher's review.
+      "Reported: It's mean about me", "Review party.txt", "Remove party.txt"]]]) {
     state.role = role;
     const page = await Page.open(chrome.port);
     try {

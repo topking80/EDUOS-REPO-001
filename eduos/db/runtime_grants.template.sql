@@ -1076,3 +1076,7 @@ GRANT EXECUTE ON FUNCTION eduos_class_share_member(uuid), eduos_class_share_mana
 GRANT SELECT, INSERT ON class_share_links TO eduos_app;
 REVOKE UPDATE, DELETE, TRUNCATE ON class_share_links FROM eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_class_share_redeem(text), eduos_class_share_due_purge(integer), eduos_class_share_mark_purged(uuid) TO eduos_app;
+
+-- 191 (CS-03): learner-to-learner sharing; reports are read and added, never changed.
+GRANT SELECT, INSERT ON class_share_reports TO eduos_app;
+REVOKE UPDATE, DELETE, TRUNCATE ON class_share_reports FROM eduos_app;
