@@ -68,11 +68,69 @@ class StudentHelpScreen extends StatelessWidget {
                 },
               ),
           ]),
+          const _RemindersCard(),
           const _DisplayCard(),
           const Notice('There\'s no student-to-student messaging in EduOS. If anything here worries you, tell an adult at school.'),
         ]);
       },
     );
+  }
+}
+
+/// db/188: schedule reminders, offered by the district and chosen by the learner.
+class _RemindersCard extends StatefulWidget {
+  const _RemindersCard();
+  @override
+  State<_RemindersCard> createState() => _RemindersCardState();
+}
+
+class _RemindersCardState extends State<_RemindersCard> {
+  Json? _r;
+  bool _busy = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_r == null) _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final r = obj((await AppScope.read(context).api.get('/api/schedule-reminders/me'))['data']);
+      if (mounted) setState(() => _r = r);
+    } on ApiException {
+      // Not offered, offline or not a learner: the card stays hidden.
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final r = _r;
+    if (r == null || r['offered'] != true) return const SizedBox.shrink();
+    return SectionCard(title: 'Schedule reminders', children: [
+      SwitchListTile(
+        contentPadding: EdgeInsets.zero,
+        title: const Text('Tell me when my classes change'),
+        value: r['on'] == true,
+        onChanged: _busy
+            ? null
+            : (v) async {
+                setState(() => _busy = true);
+                final messenger = ScaffoldMessenger.of(context);
+                try {
+                  final saved = obj((await AppScope.read(context).api.put('/api/schedule-reminders/me', {'on': v}))['data']);
+                  if (mounted) setState(() => _r = saved);
+                } on ApiException {
+                  messenger.showSnackBar(const SnackBar(content: Text('Couldn\'t save that. Try again.')));
+                } finally {
+                  if (mounted) setState(() => _busy = false);
+                }
+              },
+      ),
+      Text('When a class is cancelled, moved or retimed, or there\'s a no-school or changed day, in the next week. '
+          'Nothing goes to your phone between ${str(r['quietStart'])} and ${str(r['quietEnd'])}; you\'ll see it in Alerts.',
+          style: Theme.of(context).textTheme.bodySmall),
+    ]);
   }
 }
 
@@ -102,19 +160,25 @@ class _DisplayCardState extends State<_DisplayCard> {
           ButtonSegment(value: 'larger', label: Text('Larger')),
         ],
         selected: {d.textSize},
-        onSelectionChanged: (s) => set((c) => DisplayPrefs(textSize: s.first, highContrast: c.highContrast, reduceMotion: c.reduceMotion)),
+        onSelectionChanged: (s) => set((c) => c.copyWith(textSize: s.first)),
       ),
       SwitchListTile(
         contentPadding: EdgeInsets.zero,
         title: const Text('High contrast'),
         value: d.highContrast,
-        onChanged: (v) => set((c) => DisplayPrefs(textSize: c.textSize, highContrast: v, reduceMotion: c.reduceMotion)),
+        onChanged: (v) => set((c) => c.copyWith(highContrast: v)),
       ),
       SwitchListTile(
         contentPadding: EdgeInsets.zero,
         title: const Text('Reduce motion'),
         value: d.reduceMotion,
-        onChanged: (v) => set((c) => DisplayPrefs(textSize: c.textSize, highContrast: c.highContrast, reduceMotion: v)),
+        onChanged: (v) => set((c) => c.copyWith(reduceMotion: v)),
+      ),
+      SwitchListTile(
+        contentPadding: EdgeInsets.zero,
+        title: const Text('More space between lines and letters'),
+        value: d.readingSpacing,
+        onChanged: (v) => set((c) => c.copyWith(readingSpacing: v)),
       ),
       const Text('Saved with your account, so they follow you to every device. Your device\'s own settings are respected too.'),
       const SizedBox(height: 8),

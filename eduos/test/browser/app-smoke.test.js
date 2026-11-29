@@ -91,10 +91,11 @@ const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(
 let withCourse = false;
 // UI-02: the school theme the app receives; the light pass switches its appearance.
 let appearance = "dark";
-const BRAND = () => ({ data: { school: { id: "s1", name: "Maple" }, districtName: "Riverside", mascot: null, publicKey: null,
+const BRAND = (role) => ({ data: { school: { id: "s1", name: "Maple" }, districtName: "Riverside", mascot: null, publicKey: null,
   branding: { primary: "#1f4e79", secondary: "#2f6f73", accent: "#f2b134", font: "system", appAppearance: appearance, mascotUploadId: null,
     tiles: { preset: "bold", base: { shape: "square", bg: "cycle", glyphMode: "color", glyphColor: "auto", labelColor: "auto", badge: false }, overrides: {} } },
-  preferences: { theme: "school", reduceMotion: false } } });
+  // db/187: the pupil screens run with reading spacing and Read aloud on, so axe and the 320px reflow check cover them.
+  preferences: role === "pupil" ? { theme: "school", reduceMotion: false, textSize: "standard", readingSpacing: true, readAloud: true } : { theme: "school", reduceMotion: false } } });
 let mockSchool = "s1", switches = [], copies = [], draftSaves = [], planSaves = [], commandsSent = [], pairedRoom = false, checkins = [], attendanceSent = [], remoteJoins = [], adultStudent = false, liveLockdown = false, roomReports = [], sosCaps = false;
 function mockApi(role, pathname, failWebhookLoads = false) {
   const now = new Date().toISOString();
@@ -120,7 +121,7 @@ function mockApi(role, pathname, failWebhookLoads = false) {
       candidates: role === "teacher" ? [{ appId: "app1", appName: "Practice Tool" }] : [] } };
   }
   switch (pathname) {
-    case "/api/branding/current": return BRAND();
+    case "/api/branding/current": return BRAND(role);
     // UI-01: the Apps view for leaders.
     case "/api/lti/grade-approvals": return { data: { policy: { enabled: true, teacherReviewRequired: true }, canApprove: role === "principal",
       approvals: [{ id: "g1", appId: "app1", appName: "Practice Tool", schoolId: "s1", schoolName: "Maple", approvedBy: "Pat Principal", approvedAt: now, scores30d: 3 }],
@@ -600,6 +601,24 @@ function mockApi(role, pathname, failWebhookLoads = false) {
     case "/api/history/legal-holds": return { data: [{ id: "lh1", student: { id: "c9", name: "Alice A" }, school: "Maple", reason: "Records request in litigation", matterRef: "Case 26-CV-0142", placedBy: "Principal S1", placedAt: now }] };
     case "/api/students/c9/legal-holds": return { data: { student: { id: "c9", name: "Alice A" }, onHold: true, canRelease: role === "superintendent",
       holds: [{ id: "lh1", reason: "Records request in litigation", matterRef: "Case 26-CV-0142", placedBy: "Principal S1", placedAt: now, releasedAt: null }] } };
+    // db/188 schedule reminders.
+    case "/api/schedule-reminders/me": return { data: { offered: true, on: false, quietStart: "20:00", quietEnd: "07:00" } };
+    case "/api/schedule-reminders/settings": return { data: { enabled: true, quietStart: "20:00", quietEnd: "07:00" } };
+    // Student app Phase D: the learner's own attendance.
+    case "/api/learning/attendance": return { data: { studentId: "c1", name: "Alice A", today: now.slice(0, 10), days: 30, todayStatus: "present",
+      counts: { present: 17, tardy: 1, absent: 1, excused: 1, other: 0, marked: 20 },
+      marks: [{ date: now.slice(0, 10), status: "present" }, { date: "2026-11-20", status: "tardy" }, { date: "2026-11-19", status: "absent" }] } };
+    // COS-01: the Chief of Staff's overview and tracker (counts only; staff owners).
+    case "/api/cos/overview": return { data: { generatedAt: now, followups: { open: 2, overdue: 1, dueThisWeek: 1, doneThisWeek: 0 },
+      district: { waiting: { access_request: { count: 1, oldestDays: 3 } } },
+      schools: [{ schoolId: "s1", name: "Maple", day: now.slice(0, 10), attendance: { marked: 120, present: 112, absent: 6, tardy: null },
+        activeSafetyIncidents: 0, openServiceWork: 3, coverageNeeded: 1, waiting: { app_request: { count: 2, oldestDays: 5 } } }] } };
+    case "/api/cos/staff": return { data: [{ userId: "u-t1", name: "Teacher S1", role: "teacher", schoolId: "s1", schoolName: "Maple" }] };
+    case "/api/cos/followups": return { data: [
+      { id: "f1", title: "Send the volunteer schedule to the board", detail: "Due before Friday's meeting.", schoolId: "s1", schoolName: "Maple", ownerUserId: "u-t1", ownerName: "Teacher S1",
+        dueOn: "2026-12-04", status: "open", closeNote: null, createdAt: now, updatedAt: now, closedAt: null, overdue: true },
+      { id: "f2", title: "Confirm the bus contract renewal", detail: null, schoolId: null, schoolName: null, ownerUserId: "u-t1", ownerName: "Teacher S1",
+        dueOn: null, status: "in_progress", closeNote: null, createdAt: now, updatedAt: now, closedAt: null, overdue: false }] };
     // CS-01 Class Share: one open session on the teacher's course, and the district's rules.
     case "/api/class-share/course-session": return { data: { id: "css1", courseId: "k1", course: "Math 3", status: "open", peerSharing: true, autoAccept: true, openedAt: now, expiresAt: now, endedAt: null, endReason: null } };
     case "/api/class-share/sessions/css1": return { data: { session: { id: "css1", courseId: "k1", course: "Math 3", status: "open", peerSharing: true, expiresAt: now }, manager: true,
@@ -747,6 +766,12 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
           : !text ? "blank"
           : hash !== `#/${tab}` ? `was sent to ${hash}` : null;
         if (problem) failures.push(`${role} #/${tab}: ${problem}`);
+        // WCAG 2.4.2: each screen's title, and the main region's name, follow its heading.
+        if (!problem) {
+          const named = await page.eval(`(() => { const h = document.querySelector("#main h2")?.textContent?.trim();
+            return h ? document.title === h + " · EduOS" && document.getElementById("main").getAttribute("aria-label") === h : document.title === "EduOS"; })()`);
+          if (!named) failures.push(`${role} #/${tab}: page title doesn't follow the screen heading`);
+        }
         await axeScan(page, `${role} #/${tab}`, a11y);
         if (AXE_SOURCE) await focusScan(page, `${role} #/${tab}`, a11y);
         // Phone width: axe again (target size, WCAG 2.5.8), then reflow at 320 CSS px (WCAG 1.4.10).

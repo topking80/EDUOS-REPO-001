@@ -207,10 +207,16 @@ describe("EduOS 32.3.0 school branding against real PostgreSQL", { skip }, () =>
     assert.equal((await as("t1")("GET", "/api/branding/current")).body.data.preferences.theme, "school");
     assert.equal((await as("pu")("PUT", "/api/me/preferences", { theme: "neon" })).status, 400);
     // Student app Phase E: text size and reduced motion, kept with the theme.
-    assert.deepEqual((await as("pu")("PUT", "/api/me/preferences", { textSize: "larger", reduceMotion: true })).body.data, { theme: "high_contrast", reduceMotion: true, textSize: "larger" });
-    assert.deepEqual((await as("pu")("GET", "/api/branding/current")).body.data.preferences, { theme: "high_contrast", reduceMotion: true, textSize: "larger" });
+    const base = { theme: "high_contrast", reduceMotion: true, textSize: "larger", readingSpacing: false, readAloud: false };
+    assert.deepEqual((await as("pu")("PUT", "/api/me/preferences", { textSize: "larger", reduceMotion: true })).body.data, base);
+    assert.deepEqual((await as("pu")("GET", "/api/branding/current")).body.data.preferences, base);
     assert.equal((await as("t1")("GET", "/api/branding/current")).body.data.preferences.textSize, "standard");
     assert.equal((await as("pu")("PUT", "/api/me/preferences", { textSize: "huge" })).status, 400);
+    // db/187: reading spacing and read-aloud, kept with the rest; one change leaves the others alone.
+    assert.deepEqual((await as("pu")("PUT", "/api/me/preferences", { readingSpacing: true, readAloud: true })).body.data, { ...base, readingSpacing: true, readAloud: true });
+    assert.deepEqual((await as("pu")("GET", "/api/branding/current")).body.data.preferences, { ...base, readingSpacing: true, readAloud: true });
+    assert.equal((await as("t1")("GET", "/api/branding/current")).body.data.preferences.readAloud, false);
+    for (const bad of [{ readAloud: "yes" }, { readingSpacing: 1 }]) assert.equal((await as("pu")("PUT", "/api/me/preferences", bad)).status, 400, JSON.stringify(bad));
     const others = await asRole("teacher", USERS.t1[0], ID.s1, "SELECT count(*)::int AS n FROM user_preferences");
     assert.equal(others[0].n, 0);
   });

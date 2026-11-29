@@ -210,6 +210,30 @@ void main() {
     expect(find.textContaining('Grade 4 Math'), findsNothing);
   });
 
+  testWidgets('My attendance: today and the totals on Home; each day and longer ranges on its own screen', (tester) async {
+    final fake = FakeServer({
+      'GET /api/learning/attendance': (r) => {'data': {
+        'studentId': 'c1', 'today': '2027-03-08', 'days': int.parse(r.url.queryParameters['days'] ?? '30'), 'todayStatus': 'tardy',
+        'counts': {'present': 15, 'tardy': 1, 'absent': 2, 'excused': 0, 'other': 0, 'marked': 18},
+        'marks': [{'date': '2027-03-08', 'status': 'tardy'}, {'date': '2027-03-05', 'status': 'absent'}, {'date': '2027-03-04', 'status': 'present'}],
+      }},
+    });
+    await launch(tester, fake);
+    expect(find.text('My attendance'), findsOneWidget);
+    expect(find.text('Today: Late'), findsOneWidget);
+    expect(find.text('Last 30 days: 15 present · 1 late · 2 absent · 0 excused'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('See my attendance'), 200);
+    await tester.tap(find.text('See my attendance'));
+    await tester.pumpAndSettle();
+    expect(find.text('Fri, Mar 5'), findsOneWidget);
+    expect(find.text('Absent'), findsOneWidget);
+    expect(find.textContaining('Only school staff can change attendance'), findsOneWidget);
+    await tester.tap(find.text('90 days'));
+    await tester.pumpAndSettle();
+    expect(fake.sent('GET', '/api/learning/attendance').last.url.queryParameters['days'], '90');
+    expect(find.text('Last 90 days'), findsOneWidget);
+  });
+
   testWidgets('Grades says what each number is; missing and ungraded work is listed but not counted', (tester) async {
     final fake = FakeServer({
       'GET /api/learning/progress': (_) => {'data': {
@@ -263,14 +287,49 @@ void main() {
     await tester.tap(find.text('Larger'));
     await tester.tap(find.text('High contrast'));
     await tester.tap(find.text('Reduce motion'));
+    await tester.scrollUntilVisible(find.text('More space between lines and letters'), 100);
+    await tester.tap(find.text('More space between lines and letters'));
     await tester.pump();
+    await tester.scrollUntilVisible(find.text('Save settings'), 100);
     await tester.tap(find.text('Save settings'));
     await tester.pumpAndSettle();
-    expect(saved, {'textSize': 'larger', 'theme': 'high_contrast', 'reduceMotion': true});
+    expect(saved, {'textSize': 'larger', 'theme': 'high_contrast', 'reduceMotion': true, 'readingSpacing': true, 'readAloud': false},
+        reason: 'read aloud is a web setting the mobile app keeps as it is');
     final mq = MediaQuery.of(tester.element(find.text('Save settings')));
     expect(mq.highContrast, isTrue);
     expect(mq.disableAnimations, isTrue);
     expect(mq.textScaler.scale(10), closeTo(13, 0.01));
+    final body = Theme.of(tester.element(find.text('Save settings'))).textTheme.bodyMedium!;
+    expect(body.height, 1.5);
+    expect(body.letterSpacing, closeTo((body.fontSize ?? 14) * 0.12, 0.001), reason: 'WCAG 1.4.12 text spacing');
+  });
+
+  testWidgets('Help: schedule reminders appear once the district offers them, and the choice is saved', (tester) async {
+    Map<String, Object?>? saved;
+    final fake = FakeServer({
+      'GET /api/schedule-reminders/me': (_) => {'data': {'offered': true, 'on': false, 'quietStart': '20:00', 'quietEnd': '07:00'}},
+      'PUT /api/schedule-reminders/me': (r) { saved = jsonDecode(r.body) as Map<String, Object?>; return {'data': {'offered': true, 'on': true, 'quietStart': '20:00', 'quietEnd': '07:00'}}; },
+    });
+    await launch(tester, fake);
+    await tester.tap(find.text('More'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Help'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('Tell me when my classes change'), 200);
+    expect(find.textContaining('between 20:00 and 07:00'), findsOneWidget);
+    await tester.tap(find.text('Tell me when my classes change'));
+    await tester.pumpAndSettle();
+    expect(saved, {'on': true});
+    expect(tester.widget<SwitchListTile>(find.widgetWithText(SwitchListTile, 'Tell me when my classes change')).value, isTrue);
+  });
+
+  testWidgets('Help: no reminders switch while the district hasn\'t offered them', (tester) async {
+    await launch(tester, FakeServer({'GET /api/schedule-reminders/me': (_) => {'data': {'offered': false, 'on': false, 'quietStart': '20:00', 'quietEnd': '07:00'}}}));
+    await tester.tap(find.text('More'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Help'));
+    await tester.pumpAndSettle();
+    expect(find.text('Tell me when my classes change'), findsNothing);
   });
 
   testWidgets('practising with Christie: start, answer, ask, and finish', (tester) async {

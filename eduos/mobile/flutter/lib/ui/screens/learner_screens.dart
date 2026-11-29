@@ -8,6 +8,7 @@ import '../../core/models.dart';
 import '../widgets.dart';
 import 'courses_screen.dart';
 import 'messages_screen.dart';
+import 'student_attendance_screen.dart';
 import 'student_schedule_screen.dart';
 
 /// A mastery ring: percent in the middle, the label read by screen readers.
@@ -68,7 +69,7 @@ Future<void> startSkill(BuildContext context, String skillId) async {
 
 class _Home {
   const _Home({required this.path, required this.courses, required this.riders, required this.news, required this.young,
-      this.today, this.loans = const [], this.clubs = const []});
+      this.today, this.loans = const [], this.clubs = const [], this.attendance});
   final LearningPath? path;
   final List<LearnerCourse> courses;
   final List<Rider> riders;
@@ -78,6 +79,29 @@ class _Home {
   final Json? today;
   final List<Json> loans;
   final List<String> clubs;
+  // The learner's own attendance for the last 30 days (counts and today's mark).
+  final Json? attendance;
+}
+
+class _MyAttendanceCard extends StatelessWidget {
+  const _MyAttendanceCard(this.a);
+  final Json a;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = obj(a['counts']);
+    final today = a['todayStatus'] as String?;
+    return SectionCard(title: 'My attendance', children: [
+      Text(today == null ? 'Today: not marked yet' : 'Today: ${attendanceLabels[today] ?? today}'),
+      Text('Last ${integer(a['days'])} days: ${integer(c['present'])} present · ${integer(c['tardy'])} late · ${integer(c['absent'])} absent · ${integer(c['excused'])} excused',
+          style: Theme.of(context).textTheme.bodySmall),
+      Align(alignment: Alignment.centerLeft, child: TextButton(
+        onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
+            builder: (_) => Scaffold(appBar: AppBar(title: const Text('My attendance')), body: const StudentAttendanceScreen()))),
+        child: const Text('See my attendance'),
+      )),
+    ]);
+  }
 }
 
 const _todayKind = {'no_school': 'No school', 'early_release': 'Early release', 'late_start': 'Late start', 'modified': 'Modified day'};
@@ -171,6 +195,7 @@ class LearnerHomeScreen extends StatelessWidget {
       optional('/api/learning/schedule?days=1'),
       optional('/api/library/my-loans'),
       optional('/api/activities'),
+      optional('/api/learning/attendance?days=30'),
     ]);
     final days = objs(obj(r[5]?['data'])['days']);
     final soon = DateTime.now().add(const Duration(days: 3));
@@ -184,6 +209,7 @@ class LearnerHomeScreen extends StatelessWidget {
       today: days.isEmpty ? null : days.first,
       loans: loans,
       clubs: objs(r[7]?['data']).where((a) => a['myStatus'] == 'active').map((a) => str(a['title'])).toList(),
+      attendance: r[8] == null ? null : obj(r[8]!['data']),
     );
   }
 
@@ -222,6 +248,7 @@ class LearnerHomeScreen extends StatelessWidget {
           if (h.today != null || h.loans.isNotEmpty || h.clubs.isNotEmpty)
             _TodayCard(h, onWeek: () => Navigator.of(context).push(MaterialPageRoute<void>(
                 builder: (_) => Scaffold(appBar: AppBar(title: const Text('My schedule')), body: const StudentScheduleScreen())))),
+          if (h.attendance != null) _MyAttendanceCard(h.attendance!),
           if (h.courses.isNotEmpty)
             SectionCard(title: 'My courses', children: [
               for (final c in h.courses)

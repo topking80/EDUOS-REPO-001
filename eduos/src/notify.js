@@ -33,15 +33,21 @@ export function enabledExternalChannels(cfg = config) {
 const clip = (v, n) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, n) : null);
 
 /** Rows to insert for one notification (pure, for unit tests). */
+// A recipient may be a user id, or { userId, notBefore } to hold external
+// channels (email, SMS, push) until then: quiet hours (db/188). In-app rows are never held.
 export function outboxRows({ districtId, schoolId = null, recipients, kind, title, body = null, refType = null, refId = null }, cfg = config) {
   if (!KINDS.includes(kind)) throw new TypeError(`unknown notification kind ${kind}`);
-  const unique = [...new Set(recipients.filter(Boolean))];
+  const holds = new Map();
+  for (const r of recipients.filter(Boolean)) {
+    const id = typeof r === "object" ? r.userId : r;
+    if (id && !holds.has(id)) holds.set(id, typeof r === "object" && r.notBefore ? new Date(r.notBefore) : null);
+  }
   const rows = [];
-  for (const recipient of unique) {
+  for (const [recipient, notBefore] of holds) {
     rows.push({ districtId, schoolId, recipient, channel: "in_app", kind, title: clip(title, 160) || "Notification", body: clip(body, 500),
-      refType, refId, status: "delivered" });
+      refType, refId, status: "delivered", notBefore: null });
     for (const channel of enabledExternalChannels(cfg))
-      rows.push({ districtId, schoolId, recipient, channel, kind, title: EXTERNAL_TEXT.slice(0, 160), body: null, refType, refId, status: "pending" });
+      rows.push({ districtId, schoolId, recipient, channel, kind, title: EXTERNAL_TEXT.slice(0, 160), body: null, refType, refId, status: "pending", notBefore });
   }
   return rows;
 }
@@ -52,11 +58,11 @@ export async function enqueueNotifications(client, input, cfg = config) {
   for (let i = 0; i < rows.length; i += 500) {
     const b = rows.slice(i, i + 500), col = k => b.map(r => r[k] ?? null);
     await client.query(
-      `INSERT INTO notification_outbox(district_id,school_id,recipient_user_id,channel,kind,title,body,ref_type,ref_id,status,delivered_at)
-       SELECT d,s,u,c,k,t,bd,rt,ri,st,CASE WHEN st='delivered' THEN now() END
-         FROM unnest($1::uuid[],$2::uuid[],$3::uuid[],$4::text[],$5::text[],$6::text[],$7::text[],$8::text[],$9::uuid[],$10::text[])
-           AS x(d,s,u,c,k,t,bd,rt,ri,st)`,
-      [col("districtId"), col("schoolId"), col("recipient"), col("channel"), col("kind"), col("title"), col("body"), col("refType"), col("refId"), col("status")]);
+      `INSERT INTO notification_outbox(district_id,school_id,recipient_user_id,channel,kind,title,body,ref_type,ref_id,status,delivered_at,not_before)
+       SELECT d,s,u,c,k,t,bd,rt,ri,st,CASE WHEN st='delivered' THEN now() END,nb
+         FROM unnest($1::uuid[],$2::uuid[],$3::uuid[],$4::text[],$5::text[],$6::text[],$7::text[],$8::text[],$9::uuid[],$10::text[],$11::timestamptz[])
+           AS x(d,s,u,c,k,t,bd,rt,ri,st,nb)`,
+      [col("districtId"), col("schoolId"), col("recipient"), col("channel"), col("kind"), col("title"), col("body"), col("refType"), col("refId"), col("status"), col("notBefore")]);
   }
   return rows.length;
 }

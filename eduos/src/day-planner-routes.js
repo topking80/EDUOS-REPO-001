@@ -17,6 +17,22 @@ import { requireSession, requireCsrf } from "./auth.js";
 import { withTenantTransaction } from "./db.js";
 import { resolveLearner } from "./learning-service.js";
 import { audit, rows, one, validId, cleanText, HttpError, sendError } from "./role-app-util.js";
+import { enqueueNotifications, registerNotificationKind } from "./notify.js";
+
+// db/188: schedule reminders. A change within the next week reaches learners
+// who turned reminders on, if the district offers them; outside channels wait
+// out the school's quiet hours.
+registerNotificationKind("schedule");
+const REMINDER_WINDOW_DAYS = 7;
+const dayLabel = day => { const [y, m, d] = day.split("-").map(Number); return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" }); };
+async function remindLearners(c, req, { schoolId, courseId = null, day, title, body = null, refType, refId }) {
+  const soon = await one(c, "SELECT ($1::date BETWEEN eduos_school_today($2) AND eduos_school_today($2) + $3::int) AS ok", [day, schoolId, REMINDER_WINDOW_DAYS]);
+  if (!soon?.ok) return 0;
+  const to = await rows(c, "SELECT user_id, not_before FROM eduos_schedule_reminder_targets($1, $2)", [schoolId, courseId]);
+  if (!to.length) return 0;
+  return enqueueNotifications(c, { districtId: req.actor.districtId, schoolId, kind: "schedule", title, body, refType, refId,
+    recipients: to.map(t => ({ userId: t.user_id, notBefore: t.not_before })) });
+}
 
 const isDay = v => {
   if (typeof v !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return false;
@@ -114,7 +130,11 @@ export function registerDayPlannerRoutes(app) {
       [req.actor.districtId, k.school_id, k.id, b.day, b.kind, b.kind === "moved" ? b.roomId : null, b.kind === "retimed" ? b.starts : null, b.kind === "retimed" ? b.ends : null,
         b.studentNote?.trim() || null, b.staffNote?.trim() || null, req.actor.userId]);
     await audit(c, req, b.kind, "course_meeting_change", x.id, `course=${k.id};day=${b.day}`);
-    return { id: x.id };
+    const when = dayLabel(b.day);
+    const title = b.kind === "cancelled" ? `${k.title} is cancelled on ${when}`
+      : b.kind === "moved" ? `${k.title} is in a different room on ${when}` : `${k.title} has a new time on ${when}: ${b.starts}–${b.ends}`;
+    const reminded = await remindLearners(c, req, { schoolId: k.school_id, courseId: k.id, day: b.day, title, body: b.studentNote?.trim() || null, refType: "course_meeting_change", refId: x.id });
+    return { id: x.id, reminded: reminded > 0 };
   }, 201));
   app.post("/api/course-meeting-changes/:id/withdraw", limiter, requireSession, requireCsrf, run(async (c, req) => {
     if (!validId(req.params.id)) throw new HttpError(400, "invalid_id");
@@ -122,6 +142,46 @@ export function registerDayPlannerRoutes(app) {
     if (!r.rowCount) throw new HttpError(404, "change_not_found");
     await audit(c, req, "withdraw", "course_meeting_change", req.params.id, `course=${r.rows[0].course_id}`);
     return { withdrawn: true };
+  }));
+
+  // ---------- schedule reminders (db/188) ----------
+  const reminderSettings = async c => {
+    const r = await one(c, "SELECT enabled, to_char(quiet_start,'HH24:MI') AS qs, to_char(quiet_end,'HH24:MI') AS qe FROM student_reminder_settings");
+    return { enabled: Boolean(r?.enabled), quietStart: r?.qs || "20:00", quietEnd: r?.qe || "07:00" };
+  };
+  app.get("/api/schedule-reminders/settings", requireSession, run(async (c, req) => {
+    if (req.actor.role !== "superintendent") throw new HttpError(403, "superintendent_only");
+    return reminderSettings(c);
+  }));
+  app.put("/api/schedule-reminders/settings", limiter, requireSession, requireCsrf, run(async (c, req) => {
+    if (req.actor.role !== "superintendent") throw new HttpError(403, "superintendent_only");
+    const b = req.body || {}, cur = await reminderSettings(c);
+    if ((b.enabled !== undefined && typeof b.enabled !== "boolean") || (b.quietStart !== undefined && !isTime(b.quietStart)) || (b.quietEnd !== undefined && !isTime(b.quietEnd)))
+      throw new HttpError(400, "invalid_reminder_settings");
+    const next = { enabled: b.enabled ?? cur.enabled, quietStart: b.quietStart ?? cur.quietStart, quietEnd: b.quietEnd ?? cur.quietEnd };
+    await c.query(`INSERT INTO student_reminder_settings(district_id, enabled, quiet_start, quiet_end, updated_by) VALUES ($1,$2,$3,$4,$5)
+      ON CONFLICT (district_id) DO UPDATE SET enabled=$2, quiet_start=$3, quiet_end=$4, updated_by=$5, updated_at=now()`,
+      [req.actor.districtId, next.enabled, next.quietStart, next.quietEnd, req.actor.userId]);
+    await audit(c, req, "update", "student_reminder_settings", req.actor.districtId, `enabled=${next.enabled};quiet=${next.quietStart}-${next.quietEnd}`);
+    return next;
+  }));
+  // The learner's own choice, offered only when the district turned reminders on.
+  app.get("/api/schedule-reminders/me", requireSession, run(async (c, req) => {
+    if (req.actor.role !== "pupil") throw new HttpError(403, "learners_only");
+    const s = await reminderSettings(c);
+    const p = await one(c, "SELECT schedule_reminders FROM user_preferences WHERE user_id=$1 AND district_id=$2", [req.actor.userId, req.actor.districtId]);
+    return { offered: s.enabled, on: s.enabled && Boolean(p?.schedule_reminders), quietStart: s.quietStart, quietEnd: s.quietEnd };
+  }));
+  app.put("/api/schedule-reminders/me", limiter, requireSession, requireCsrf, run(async (c, req) => {
+    if (req.actor.role !== "pupil") throw new HttpError(403, "learners_only");
+    const on = req.body?.on;
+    if (typeof on !== "boolean") throw new HttpError(400, "on_must_be_true_or_false");
+    const s = await reminderSettings(c);
+    if (on && !s.enabled) throw new HttpError(409, "reminders_not_offered");
+    await c.query(`INSERT INTO user_preferences(user_id, district_id, schedule_reminders) VALUES ($1,$2,$3)
+      ON CONFLICT (user_id, district_id) DO UPDATE SET schedule_reminders=$3, updated_at=now()`, [req.actor.userId, req.actor.districtId, on]);
+    await audit(c, req, "update", "schedule_reminders", req.actor.userId, `on=${on}`);
+    return { offered: s.enabled, on, quietStart: s.quietStart, quietEnd: s.quietEnd };
   }));
 
   // ---------- the school calendar ----------
@@ -141,7 +201,9 @@ export function registerDayPlannerRoutes(app) {
     const k = await one(c, "INSERT INTO school_calendar_days(district_id, school_id, day, kind, label, bell_schedule_id, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id",
       [req.actor.districtId, req.actor.schoolId, b.day, b.kind, b.label.trim(), b.bellScheduleId || null, req.actor.userId]);
     await audit(c, req, "create", "school_calendar_day", k.id, `${b.day};${b.kind}`);
-    return { id: k.id };
+    const kindText = { no_school: "No school", early_release: "Early release", late_start: "Late start", modified: "Changed schedule" }[b.kind];
+    const reminded = await remindLearners(c, req, { schoolId: req.actor.schoolId, day: b.day, title: `${kindText} on ${dayLabel(b.day)}: ${b.label.trim()}`, refType: "school_calendar_day", refId: k.id });
+    return { id: k.id, reminded: reminded > 0 };
   }, 201));
   app.post("/api/school-calendar/:id/remove", limiter, requireSession, requireCsrf, run(async (c, req) => {
     lead(req);
