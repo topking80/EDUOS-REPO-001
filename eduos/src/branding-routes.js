@@ -85,6 +85,11 @@ async function tilesFor(client, schoolId) {
   return [...Object.entries(M.BUILTIN_TILES).map(([key, t]) => ({ key, name: t.label })),
     ...apps.rows.map(a => ({ key: `app:${a.id}`, name: a.name, category: a.category }))];
 }
+async function districtLockedFields(client, schoolId) {
+  if (schoolId === null) return [];
+  const [district] = await profiles(client, null, ["published"]);
+  return Array.isArray(district?.locked_fields) ? district.locked_fields : [];
+}
 async function inheritedFor(client, schoolId) {
   if (schoolId === null) return M.effective();
   const d = await profiles(client, null, ["published"]);
@@ -227,12 +232,9 @@ export function registerBrandingRoutes(app, { emitServerFlow }) {
     const body = req.body || {};
     const err = validateDraftInput(body, { isSchool: scope.schoolId !== null });
     if (err) return fail(400, err);
-    if (scope.schoolId !== null) {
-      const [district] = await profiles(client, null, ["published"]);
-      const locks = Array.isArray(district?.locked_fields) ? district.locked_fields : [];
-      const attempted = Object.keys(body).filter(k => locks.includes(k));
-      if (attempted.length) return fail(403, "district_field_locked", { fields: attempted });
-    }
+    const locks = await districtLockedFields(client, scope.schoolId);
+    const attempted = Object.keys(body).filter(k => locks.includes(k));
+    if (attempted.length) return fail(403, "district_field_locked", { fields: attempted });
     const d = await ensureDraft(req, client, scope);
     const sets = [], vals = [];
     for (const [k, col] of Object.entries(FIELDS)) if (body[k] !== undefined) {
@@ -252,6 +254,8 @@ export function registerBrandingRoutes(app, { emitServerFlow }) {
   app.post("/api/branding/:scope/mascot", requireSession, requireCsrf, requirePermission("branding", "manage"),
     (req, res, next) => rawImage(req, res, err => err ? res.status(err.status === 413 ? 413 : 400).json({ error: err.status === 413 ? "image_too_large" : "invalid_body" }) : next()),
     editor(async (req, client, scope) => {
+      if ((await districtLockedFields(client, scope.schoolId)).includes("mascotUploadId"))
+        return fail(403, "district_field_locked", { fields: ["mascotUploadId"] });
       const buf = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
       const out = await processMascot(buf, { maxBytes: config.brandingUploadMaxBytes });
       const up = await client.query(`INSERT INTO branding_uploads(district_id,school_id,source_type,source_sha256,removed,created_by) VALUES($1,$2,$3,$4,$5,$6) RETURNING id`,
@@ -267,6 +271,8 @@ export function registerBrandingRoutes(app, { emitServerFlow }) {
     }));
 
   app.delete("/api/branding/:scope/mascot", requireSession, requireCsrf, requirePermission("branding", "manage"), editor(async (req, client, scope) => {
+    if ((await districtLockedFields(client, scope.schoolId)).includes("mascotUploadId"))
+      return fail(403, "district_field_locked", { fields: ["mascotUploadId"] });
     const d = await ensureDraft(req, client, scope);
     await client.query("UPDATE branding_profiles SET mascot_upload_id=NULL, updated_by=$1, updated_at=now() WHERE id=$2", [req.actor.userId, d.id]);
     await audit(client, req, "mascot.remove", d.id, null, scope.schoolId);
