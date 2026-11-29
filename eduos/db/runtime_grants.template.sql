@@ -1105,3 +1105,8 @@ REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON assignment_submission_versions FROM e
 
 -- 197: one current attendance mark per learner per day (a security_invoker view over attendance_events).
 GRANT SELECT ON attendance_current TO eduos_app;
+
+-- 198: learner record deletion covers every learner table. The renamed chain is internal.
+REVOKE ALL ON FUNCTION eduos_purge_student_pre_sweep(uuid), eduos_purge_rows(uuid, text[]), eduos_purge_kept_tables(boolean) FROM eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_purge_student(uuid, boolean), eduos_purge_ps_learner(uuid), eduos_purge_family_learner(uuid) TO eduos_app;
+REVOKE ALL ON FUNCTION eduos_purge_descendants(text, text, text[], int) FROM eduos_app;

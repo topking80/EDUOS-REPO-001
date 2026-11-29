@@ -199,7 +199,9 @@ const rosterSql=(studentCol,userParam)=>`EXISTS(SELECT 1 FROM teacher_student_ro
  *   pupil                       themselves (their active pupil link)
  * The arguments are SQL expressions (column and parameter references).
  */
-const studentVisibleSql=(st,role,school,user)=>`(
+// A learner whose records were deleted (db/198) is a row kept only for the
+// records the district retains (health office, Student History); no list shows it.
+const studentVisibleSql=(st,role,school,user)=>`${st}.records_deleted_at IS NULL AND (
   ${role}='superintendent'
   OR (${role} IN ('principal','vice_principal') AND ${st}.school_id=${school})
   OR (${role}='teacher' AND ${st}.school_id=${school} AND ${rosterSql(`${st}.id`,user)})
@@ -1775,8 +1777,11 @@ app.post("/api/students/:studentId/records-export",requireSession,requireCsrf,as
 app.post("/api/students/:studentId/records-delete",requireSession,requireCsrf,async(req,res,next)=>{
   if(req.actor.role!=="superintendent")return res.status(403).json({error:"superintendent_required"});
   if(!validId(req.params.studentId))return res.status(400).json({error:"invalid_student_id"});
-  const {confirmLocalStudentNumber,reason}=req.body||{};
-  if(!cleanText(confirmLocalStudentNumber,80)||typeof reason!=="string"||reason.trim().length<20||reason.trim().length>1000)
+  // deleteStudentHistory: only when the family asked for Student History and
+  // time capsules to go too; otherwise they're kept for the family (db/198).
+  // Health office visits are always kept, for health history.
+  const {confirmLocalStudentNumber,reason,deleteStudentHistory=false}=req.body||{};
+  if(!cleanText(confirmLocalStudentNumber,80)||typeof reason!=="string"||reason.trim().length<20||reason.trim().length>1000||typeof deleteStudentHistory!=="boolean")
     return res.status(400).json({error:"invalid_deletion_request"});
   try{
     const result=await withTenantTransaction(req.actor,async client=>{
@@ -1788,10 +1793,10 @@ app.post("/api/students/:studentId/records-delete",requireSession,requireCsrf,as
       if((await rulesInForce(client)).legalHold)return {status:409,error:"legal_hold"};
       const held=await client.query(`SELECT 1 FROM history_legal_holds WHERE student_id=$1 AND released_at IS NULL LIMIT 1`,[req.params.studentId]);
       if(held.rowCount)return {status:409,error:"legal_hold"};
-      const purged=await client.query(`SELECT eduos_purge_student($1) AS counts`,[req.params.studentId]);
+      const purged=await client.query(`SELECT eduos_purge_student($1,$2) AS counts`,[req.params.studentId,deleteStudentHistory]);
       await client.query(`INSERT INTO audit_events(district_id,actor_user_id,actor_role,action,resource_type,resource_id,outcome,detail,request_id)
         VALUES($1,$2,$3,'delete','student_record',$4,'success',$5,$6)`,
-        [req.actor.districtId,req.actor.userId,req.actor.role,req.params.studentId,JSON.stringify({reason:reason.trim(),counts:purged.rows[0].counts}),req.requestId]);
+        [req.actor.districtId,req.actor.userId,req.actor.role,req.params.studentId,JSON.stringify({reason:reason.trim(),deleteStudentHistory,counts:purged.rows[0].counts}),req.requestId]);
       return {status:200,counts:purged.rows[0].counts};
     });
     if(result.status!==200)return res.status(result.status).json({error:result.error});
