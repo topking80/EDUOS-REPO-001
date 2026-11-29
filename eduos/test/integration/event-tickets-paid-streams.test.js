@@ -207,6 +207,9 @@ describe("live event tickets & paywalled streams against real PostgreSQL", { ski
     assert.equal(saved.body.data.secrets_enc, undefined);
     const raw = JSON.stringify(saved.body);
     assert.equal(raw.includes("mux-live-token-should-never-return"), false);
+    // SEC-02: saving without new credentials keeps the stored ones (the API can't read them to copy them).
+    const kept = await as("supt1")("PUT", "/api/stream-provider", { provider: "mux" });
+    assert.deepEqual([kept.status, kept.body.data.hasCredentials], [200, true], JSON.stringify(kept.body));
 
     const again = await as("pa")("GET", "/api/stream-provider");
     assert.equal(again.status, 200);

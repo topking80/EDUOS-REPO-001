@@ -78,7 +78,7 @@ describe("EduOS against real PostgreSQL", { skip }, () => {
   });
   it("H2: every tenant table used by the API is granted to the runtime role", async () => {
     const r = await sql(`SELECT t.tablename FROM pg_tables t WHERE t.schemaname='public'
-      AND NOT has_table_privilege($1, format('%I.%I', t.schemaname, t.tablename), 'SELECT')`, [db.names.app]);
+      AND NOT has_any_column_privilege($1, format('%I.%I', t.schemaname, t.tablename), 'SELECT')`, [db.names.app]);
     // 32.6.0: edal_heads (the ledger's chain head) is deliberately reachable only through definer functions;
     // so is webhook_delivery_slots (2026-11-17 audit, the deployment-wide delivery ceiling; migration 067),
     // classroom_pair_codes (DEV-02, migration 109) and classroom_checkin_codes (ROOM-01, migration 111): codes

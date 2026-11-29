@@ -525,7 +525,8 @@ export function registerIntegrationRoutes(app) {
       return res.json({ data: out });
     };
     try {
-      conn = await withTenantTransaction(a, (c) => one(c, "SELECT * FROM integration_connectors WHERE id=$1 AND district_id=$2", [req.params.id, a.districtId]));
+      conn = await withTenantTransaction(a, (c) => one(c, `SELECT x.*, eduos_integration_connector_secret(x.id) AS client_secret_enc FROM (SELECT id, district_id, kind, name, base_url, token_url, client_id, scope, data_scope, status, config_version,
+        last_sync_at, last_sync_status, sync_watermark, last_full_sync_at FROM integration_connectors WHERE id=$1 AND district_id=$2) x`, [req.params.id, a.districtId]));
       if (!conn) throw new HttpError(404, "connector_not_found");
       if (conn.status !== "active") throw new HttpError(409, "connector_not_approved");
       if (conn.kind === "canvas") return await canvasSync();
