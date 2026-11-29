@@ -101,4 +101,27 @@ describe("pick-up follows the family's standing", { skip }, () => {
     ok(await as("p1")("POST", `/api/students/${ID.alice}/guardians/${USERS.pa[0]}/enable`, { reason: "Order lifted by the court" }));
     assert.equal((await verify(await pass("pa", (await myRow("pa")).id))).students[0].eligible, true);
   });
+
+  it("IMP-09: adults a guardian added go back for school review when the guardian loses standing", async () => {
+    const statusOf = async id => (await admin.query("SELECT status, decision_note FROM pickup_adults WHERE id=$1", [id])).rows[0];
+    const vic = ok(await as("pa")("POST", "/api/pickup/adults", { studentId: ID.alice, fullName: "Uncle Vic", relationship: "Uncle" }), 201).id;
+    ok(await as("p1")("POST", `/api/pickup/adults/${vic}/decision`, { decision: "approve" }));
+    const vicPass = await pass("pa", vic);
+    assert.equal((await verify(vicPass)).students[0].eligible, true);
+    // The guardian who added him loses their link: he goes back for review, and his pass stops.
+    ok(await as("p1")("POST", `/api/students/${ID.alice}/guardians/${USERS.pa[0]}/disable`, { reason: "Court order on file" }));
+    assert.deepEqual(Object.values(await statusOf(vic)).map(String), ["pending", "Back for school review: the guardian who added this adult no longer has access."]);
+    assert.equal((await verify(vicPass)).students[0].reason, "pass_revoked");
+    assert.ok(ok(await as("p1")("GET", "/api/pickup/admin")).pendingAdults.some(x => x.id === vic), "the school sees him to review");
+    // Grandma, added by the same guardian earlier, went back too; adults the other guardian added didn't.
+    assert.equal((await statusOf(grandma)).status, "pending");
+    // Restoring the link doesn't re-approve him; the school decides.
+    ok(await as("p1")("POST", `/api/students/${ID.alice}/guardians/${USERS.pa[0]}/enable`, { reason: "Order lifted by the court" }));
+    assert.equal((await statusOf(vic)).status, "pending");
+    ok(await as("p1")("POST", `/api/pickup/adults/${vic}/decision`, { decision: "approve" }));
+    assert.equal((await verify(await pass("tp", vic))).students[0].eligible, true);
+    // A custody restriction naming that guardian does the same.
+    ok(await as("p1")("POST", `/api/students/${ID.alice}/custody-restrictions`, { userId: USERS.pa[0], kind: "disputed", basis: "Disputed guardianship, under review" }), 201);
+    assert.equal((await statusOf(vic)).status, "pending");
+  });
 });

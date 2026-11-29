@@ -1121,3 +1121,6 @@ GRANT EXECUTE ON FUNCTION eduos_ho_update_visit(uuid, text, text, text, text, te
 -- 202 (IMP-06): co-teachers on an assignment; owners add and remove them.
 GRANT SELECT, INSERT, DELETE ON assignment_co_teachers TO eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_owns_assignment(uuid) TO eduos_app;
+
+-- 203 (IMP-09): pick-up adults a guardian added go back for review when the guardian loses standing (triggers; internal).
+REVOKE ALL ON FUNCTION eduos_pickup_adults_back_to_review(uuid, uuid, text) FROM eduos_app;
