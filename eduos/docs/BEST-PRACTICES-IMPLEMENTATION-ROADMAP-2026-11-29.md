@@ -28,7 +28,7 @@ This roadmap is an implementation plan, not evidence that any work package is co
 
 Use small PRs, one coherent work package per PR, all new branches based on current `main`. Keep documentation, architecture decisions, and implementation separate where that improves reviewability.
 
-Known documentation dependency at plan creation: PRs #275, #276, and #277 update the same external-capability evaluation file and are described as sequential. Reconcile and merge them in their documented order (#275 → #276 → #277) or rebase/rework them against current `main` before treating their roadmap entries as authoritative. Do not merge solely because this roadmap lists them.
+The documentation dependencies recorded at plan creation have since been reconciled: PRs #275, #276, and #277 are merged into `main` in order (#275 → #276 → #277). Treat their findings as research inputs, then revalidate current code, licenses, dependencies, security advisories, and data flows before implementation.
 
 The 2026-11-28 roadmap status records the security-closure phase as largely complete, with guardian custody verification still open, and OPS-02/OPS-03 still outstanding. Revalidate those items against current code and CI before marking them complete.
 
@@ -57,8 +57,18 @@ Adopt the useful Ponytail practices as EduOS-owned guidance; do not install agen
 - BP-01.5 / ENG-05 Decide whether local developer metrics are useful. If adopted, opt-in and local-only; never collect source code, student data, prompts, or transcript contents.
 - BP-01.6 Strengthen CI gates for migrations, RLS coverage, runtime-role integration tests, secrets, dependency/SBOM, CodeQL, container scanning, accessibility, and Flutter analysis.
 - BP-01.7 Require reproducible test evidence and distinguish tests actually run from checks merely configured.
+- BP-01.8 / GRAPH-01 Complete Graphify license, dependency/SBOM, security, and data-flow review before any use; verify the mixed Apache-2.0/MIT provenance and dependency obligations.
+- BP-01.9 / GRAPH-02 Run a sanitized, developer-only Graphify proof of concept on repository source and approved technical documentation. Exclude secrets, environment files, logs, database dumps, production records, student/family content, uploaded media, and local credentials. Prefer AST-only extraction or an approved local/private model.
+- BP-01.10 / GRAPH-03 Map API routes, services, database tables, migrations, and tests to support engineering impact analysis.
+- BP-01.11 / GRAPH-04 Evaluate RLS and authorization dependency mapping as a review aid; verify every finding against source code and runtime-role tests. The graph is never proof that access control is correct.
+- BP-01.12 / GRAPH-05 Map EDEN and Master Control architecture relationships using approved technical sources only.
+- BP-01.13 / GRAPH-06 Generate an internal engineering wiki and architecture reports from reviewed source references; label generated content as derived and potentially stale.
+- BP-01.14 / GRAPH-07 Evaluate local stdio MCP for developer workflows only. Keep HTTP/network MCP disabled; no student-facing MCP, no school-node or production deployment, and no unreviewed agent/git hooks.
+- BP-01.15 / GRAPH-08 Define incremental updates, rebuild triggers, provenance, and stale-graph detection.
+- BP-01.16 / GRAPH-09 Evaluate CI change-impact summaries only after the local proof of concept; use pinned tooling, bounded permissions, offline execution where feasible, and synthetic fixtures.
+- BP-01.17 / GRAPH-10 Defer any district-approved operational knowledge-graph service to a separate architecture and privacy review (P2); it is not part of the developer-tool pilot.
 
-**Exit evidence:** contributor/agent guidance, audit template, PR template, hook review register, and green required CI checks on a reviewed PR.
+**Exit evidence:** contributor/agent guidance, audit template, PR template, hook review register, and green required CI checks on a reviewed PR. Graphify pilot exit evidence: documented license/SBOM and threat review; sanitized input inventory; local-only execution; source-linked graph results; stale-data behavior; no secrets or student data; reproducible evaluation against manually verified code paths.
 
 ### Phase 2 — Close security and privacy gaps (P0 release gate)
 
@@ -167,6 +177,7 @@ Whisper is a candidate transcription engine, not a decision system or an end-use
 |---|---|---|
 | P0 now | BP-00 baseline and PR reconciliation | Prevent duplicate or stale implementation |
 | P0 now | BP-01 engineering standards and CI evidence | Make every subsequent change safer and reviewable |
+| P0 controlled | GRAPH-01 to GRAPH-04 sanitized local knowledge-graph pilot | Improve engineering traceability without exposing student or production data |
 | P0 now | BP-02 remaining privacy/security verification | Release blocker |
 | P0 design | BP-06 speech service and consent architecture | Prevent unsafe audio collection or vendor egress |
 | P1 next | BP-03 design system/accessibility | Establish consistent, accessible foundations |
@@ -211,6 +222,9 @@ A research assessment, open PR, design mockup, or passing unit test alone does n
 - Do not enable Impeccable live mode, unreviewed agent hooks, or telemetry-connected design workflows.
 - Do not enable third-party AI providers for student data by default.
 - Do not deploy student-facing MCP or unrestricted local agent execution.
+- Do not deploy Graphify to production, EDEN school nodes, or learner devices; do not ingest student/family records, uploads, logs, secrets, or production data.
+- Do not expose Graphify over HTTP/network MCP or install unreviewed Graphify hooks; do not treat its derived graph as an authorization source or security certification.
+- Do not send EduOS source or documentation to an external semantic-model provider without explicit security, privacy, and district approval.
 - Do not adopt the Omni-HuB prototype or public Jitsi rooms as a school meeting system.
 - Do not enable ArtCraft's consumer-account AI provider integrations.
 - Do not enable physical CAD fabrication from the initial Text-to-CAD pilot.
