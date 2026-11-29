@@ -1080,3 +1080,10 @@ GRANT EXECUTE ON FUNCTION eduos_class_share_redeem(text), eduos_class_share_due_
 -- 191 (CS-03): learner-to-learner sharing; reports are read and added, never changed.
 GRANT SELECT, INSERT ON class_share_reports TO eduos_app;
 REVOKE UPDATE, DELETE, TRUNCATE ON class_share_reports FROM eduos_app;
+
+-- 192 (HO-01): Health Office. No table grants at all: the definers are the only way in.
+REVOKE ALL ON ho_settings, ho_visits, ho_visit_versions, ho_read_log FROM eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_ho_nurse_of(uuid), eduos_ho_guardian_of(uuid), eduos_ho_settings(), eduos_ho_save_settings(integer, text, text[]),
+  eduos_ho_find_students(text), eduos_ho_check_in(uuid, text), eduos_ho_update_visit(uuid, text, text, text, text), eduos_ho_check_out(uuid, text),
+  eduos_ho_day(date), eduos_ho_visit(uuid), eduos_ho_family_visits(uuid), eduos_ho_course_status(uuid), eduos_ho_visit_targets(uuid),
+  eduos_ho_mark_notified(uuid, boolean, boolean), eduos_ho_reads(uuid) TO eduos_app;

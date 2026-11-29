@@ -16,6 +16,7 @@ import 'screens/courses_screen.dart';
 import 'screens/driver_route_screen.dart';
 import 'screens/family_library_screen.dart';
 import 'screens/family_pickup_screen.dart';
+import 'screens/health_office_screen.dart';
 import 'screens/learner_screens.dart';
 import 'screens/messages_screen.dart';
 import 'screens/library_desk_screen.dart';
@@ -115,6 +116,8 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
       'safety' when role != 'sro' => const SafetyCenterScreen(embedded: true),
       'safety' => const SafetyScreen(),
       'operations' => const OperationsScreen(),
+      // HO-01: the nurse's Health office has visits; others keep the operations queue.
+      'healthoffice' when role == 'nurse' => HealthOfficeScreen(key: ValueKey(tab.id)),
       'guidance' || 'healthoffice' || 'facilities' || 'meals' => OperationsScreen(key: ValueKey(tab.id), domain: opsTabDomains[tab.id]),
       'attendance' => const AttendanceTodayScreen(),
       'transport' => const TransportScreen(),

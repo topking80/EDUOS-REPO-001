@@ -65,6 +65,7 @@ import { registerLearningResourceRoutes } from "./learning-resource-routes.js";
 import { registerDayPlannerRoutes } from "./day-planner-routes.js";
 import { registerLearnerAttendanceRoutes } from "./learner-attendance-routes.js";
 import { registerClassShareRoutes, startClassShareSweep } from "./class-share-routes.js";
+import { registerHealthOfficeRoutes } from "./health-office-routes.js";
 import { registerGuardianLinkRoutes } from "./guardian-link-routes.js";
 import { registerChiefOfStaffRoutes } from "./chief-of-staff-routes.js";
 import { registerSportsConnectorRoutes } from "./sports-connector-routes.js";
@@ -2110,6 +2111,7 @@ registerLearningResourceRoutes(app);
 registerDayPlannerRoutes(app);
 registerLearnerAttendanceRoutes(app); // student app: own attendance
 registerClassShareRoutes(app); // CS-01
+registerHealthOfficeRoutes(app); // HO-01: Health Office visits (docs/HEALTH-OFFICE-ARCHITECTURE.md)
 registerGuardianLinkRoutes(app);
 registerChiefOfStaffRoutes(app); // COS-01
 registerSportsConnectorRoutes(app);

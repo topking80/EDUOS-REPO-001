@@ -3008,6 +3008,11 @@ VIEWS.children = async () => {
     const ride = (bus?.data?.riders || []).find(r => r.id === k.id && r.direction === (new Date().getHours() < 12 ? "am" : "pm")) || (bus?.data?.riders || []).find(r => r.id === k.id);
     const familyMemories = await familyContributionsCard(k);
     const fromTeachers = await teacherItemsCard(k);
+    // HO-01: the child's health office visits (what the nurse shares with families).
+    const visits = (await safe(api.get(`/api/health/family/visits?studentId=${k.id}`)))?.data || [];
+    const health = visits.length ? h("div", {}, h("h3", {}, "Health office"), h("ul", { class: "list" }, visits.slice(0, 5).map(v => h("li", {},
+      h("div", { class: "row wrap" }, h("span", { class: "grow" }, `${fmtDay(v.arrivedAt)} ${fmtTime(v.arrivedAt)} · ${hoWords(v.reasonCategory)}`), chip(v.leftAt ? "present" : "expected", v.leftAt ? HO_OUTCOME[v.outcome] : "In the health office")),
+      v.careGiven ? h("p", { class: "small" }, `Care: ${v.careGiven}`) : null, v.familyNote ? h("p", { class: "small" }, `From ${v.nurse}: ${v.familyNote}`) : null)))) : null;
     out.push(h("section", { class: "card", "aria-label": k.display_name },
       h("div", { class: "row" }, h("div", { class: "grow" }, h("h2", {}, k.display_name), h("p", { class: "small muted" }, `Grade ${k.grade_level} · ${k.school_name}`)),
         ride ? chip(ride.status) : null),
@@ -3015,6 +3020,7 @@ VIEWS.children = async () => {
       days.length ? h("div", {}, h("h3", {}, "Recent attendance"), h("div", { class: "btns" }, days.map(a => h("span", { class: `chip ${a.status}` }, `${fmtDay(a.event_date)}: ${STATUS_TEXT[a.status] || a.status}`)))) : null,
       familyMemories,
       fromTeachers,
+      health,
       h("button", { class: "btn block", type: "button", "aria-label": `History & portfolio: ${k.display_name}`, onclick: () => openView("portfolio", { learnerId: k.id, portfolioFilters: {} }) }, icon("book"), "History & portfolio"),
       h("button", { class: "btn primary block", type: "button", "aria-label": `Grades & progress: ${k.display_name}`, onclick: () => openView("progress", { learnerId: k.id }) }, icon("book"), "Grades & progress"),
       ride ? h("button", { class: "btn block", type: "button", onclick: () => go("arrival") }, icon("bus"), `Bus: ${STATUS_TEXT[ride.status] || ride.status}`) : null));
@@ -4300,6 +4306,24 @@ async function classShareLearnerCard(c) {
   return card;
 }
 // The superintendent's Class Share rules (LSV-00).
+// HO-01: the superintendent sets how long visits are kept (required before any is recorded) and when families hear.
+async function healthSettingsCard() {
+  if (state.me.role !== "superintendent") return null;
+  const r = (await safe(api.get("/api/health/settings")))?.data;
+  if (!r) return null;
+  const days = h("input", { id: "hos-days", type: "number", min: 30, max: 36500, value: r.visitRetentionDays ?? "", required: true });
+  const notify = h("select", { id: "hos-notify" }, [["every_visit", "After every visit"], ["sent_home_or_emergency", "Only when sent home or emergency services are called"], ["none", "Never"]]
+    .map(([v, t]) => h("option", { value: v, selected: r.notifyGuardians === v }, t)));
+  return h("section", { class: "card", "aria-label": "Health office" }, h("h3", {}, "Health office"),
+    r.retentionSet ? null : h("p", { class: "notice" }, "Nurses can't record visits until you set how long they're kept. Check your state's requirements and district policy."),
+    h("form", { class: "stack", onsubmit: async e => { e.preventDefault();
+      try { await api.req("PUT", "/api/health/settings", { visitRetentionDays: Number(days.value), notifyGuardians: notify.value, reasonCategories: r.reasonCategories }); toast("Saved."); go("me", { push: false }); }
+      catch { toast("Couldn't save (keep visits 30 to 36,500 days)."); } } },
+      h("label", { for: days.id }, "Keep health office visits for (days)"), days,
+      h("label", { for: notify.id }, "Tell families"), notify,
+      h("p", { class: "small muted" }, "Family notices never say why: \"Health office update for Alice. Open EduOS to see it.\""),
+      h("button", { class: "btn primary", type: "submit" }, "Save")));
+}
 async function classShareSettingsCard() {
   if (state.me.role !== "superintendent") return null;
   const r = (await safe(api.get("/api/class-share/settings")))?.data;
@@ -4408,6 +4432,12 @@ VIEWS.course = async () => {
   }
   if (c.canManage && ["teacher", "principal"].includes(state.me.role)) out.push(await classShareCard(c));
   if (state.me.role === "pupil") { const ls = await classShareLearnerCard(c); if (ls) out.push(ls); }
+  // HO-01: who from this class is in the health office now (never why).
+  if (c.canManage && ["teacher", "principal", "vice_principal"].includes(state.me.role)) {
+    const away = (await safe(api.get(`/api/health/courses/${c.id}/status`)))?.data || [];
+    if (away.length) out.push(h("section", { class: "card", "aria-label": "In the health office" }, h("h2", {}, "In the health office"),
+      h("ul", { class: "list" }, away.map(x => h("li", {}, `${x.student} · since ${fmtTime(x.since)}`)))));
+  }
   out.push(h("section", { class: "card", "aria-label": "Assignments and quizzes" }, h("h2", {}, "Assignments & quizzes"),
     c.assignments.length ? h("ul", { class: "list" }, c.assignments.map(a => h("li", {}, h("div", { class: "row" }, h("div", { class: "grow" }, h("h3", {}, a.title),
       h("p", { class: "small muted" }, `${kindText[a.kind]} · ${a.points} pts${a.due_at ? ` · due ${fmtDay(a.due_at)}` : ""}${a.time_limit_minutes ? ` · ${a.time_limit_minutes} min` : ""}`)),
@@ -5451,7 +5481,58 @@ async function specializedOpsView() {
 }
 VIEWS.operations = specializedOpsView;
 VIEWS.guidance = specializedOpsView;
-VIEWS.healthoffice = specializedOpsView;
+// ---------------- HO-01: Health Office visits (db/192) ----------------
+// Clinical notes live only here, in the nurse's own view; the operations
+// queue below stays free of student health details.
+const HO_OUTCOME = { returned_to_class: "Back to class", sent_home: "Sent home", emergency_services: "Emergency services", other: "Other" };
+const hoWords = k => String(k || "").replace(/_/g, " ").replace(/^./, c => c.toUpperCase());
+async function healthVisitsSection() {
+  const [st, day] = await Promise.all([api.get("/api/health/settings"), safe(api.get("/api/health/visits"))]);
+  const refresh = () => go("healthoffice", { push: false });
+  const card = h("section", { class: "card", "aria-label": "Health office visits" }, h("h2", {}, "Health office visits"));
+  if (!st.data.retentionSet) return [h("section", { class: "card", "aria-label": "Health office visits" }, h("h2", {}, "Health office visits"),
+    h("p", { class: "notice" }, "Your district hasn't set how long health records are kept, so visits can't be recorded yet. Ask your superintendent to set it on their Account page."))];
+  const cats = st.data.reasonCategories;
+  const q = h("input", { id: "ho-q", type: "search", placeholder: "Name or student number", minlength: 2, "aria-label": "Find a learner" });
+  const reason = h("select", { id: "ho-reason", "aria-label": "Reason" }, cats.map(c => h("option", { value: c }, hoWords(c))));
+  const found = h("ul", { class: "list" });
+  const find = async e => {
+    e.preventDefault();
+    const r = (await safe(api.get(`/api/health/students?q=${encodeURIComponent(q.value)}`)))?.data || [];
+    found.replaceChildren(...(r.length ? r.map(x => h("li", { class: "row" }, h("span", { class: "grow" }, `${x.name} · grade ${x.grade ?? "?"} · ${x.studentNumber}`),
+      x.openVisitId ? chip("expected", "In the health office") : h("button", { class: "btn small primary", type: "button", onclick: async () => {
+        try { await api.post("/api/health/visits", { studentId: x.id, reasonCategory: reason.value }); toast(`${x.name} checked in.`); refresh(); }
+        catch (err) { toast({ already_in_the_health_office: "Already checked in.", retention_not_set: "Retention isn't set yet." }[err.body?.error] || "Couldn't check in."); } } }, `Check in ${x.name}`)))
+      : [h("li", { class: "muted small" }, "Nobody at your school matches.")]));
+  };
+  card.append(h("form", { class: "row wrap", onsubmit: find }, q, reason, h("button", { class: "btn", type: "submit" }, "Find")), found);
+  const visits = day?.data?.visits || [];
+  const detail = async (v, slot) => {
+    const d = (await api.get(`/api/health/visits/${v.id}`)).data;
+    const ta = (id, label, val, max) => [h("label", { for: id }, label), h("textarea", { id, maxlength: max, rows: 3 }, val || "")];
+    const [aL, a] = ta(`ho-a-${v.id}`, "Nurse notes (only nurses see these)", d.assessment, 4000);
+    const [cL, c] = ta(`ho-c-${v.id}`, "Care given (the family sees this)", d.careGiven, 2000);
+    const [fL, f] = ta(`ho-f-${v.id}`, "Note to the family", d.familyNote, 1000);
+    const out = h("select", { id: `ho-o-${v.id}`, "aria-label": "Outcome" }, Object.entries(HO_OUTCOME).map(([k, t]) => h("option", { value: k }, t)));
+    slot.replaceChildren(h("form", { class: "stack", onsubmit: async e => { e.preventDefault();
+      try { await api.req("PATCH", `/api/health/visits/${v.id}`, { assessment: a.value, careGiven: c.value, familyNote: f.value }); toast("Saved."); }
+      catch (err) { toast(err.body?.error === "visit_locked_after_24_hours" ? "This visit is locked: it ended more than a day ago." : "Couldn't save."); } } },
+      aL, a, cL, c, fL, f, h("button", { class: "btn", type: "submit" }, "Save notes"),
+      d.leftAt ? h("p", { class: "small muted" }, `${HO_OUTCOME[d.outcome]} at ${fmtTime(d.leftAt)}${d.versions ? ` · ${d.versions} earlier version${d.versions > 1 ? "s" : ""} kept` : ""}`)
+        : h("div", { class: "row wrap" }, out, h("button", { class: "btn primary", type: "button", onclick: async () => {
+            try { await api.req("PATCH", `/api/health/visits/${v.id}`, { assessment: a.value, careGiven: c.value, familyNote: f.value });
+              await api.post(`/api/health/visits/${v.id}/checkout`, { outcome: out.value }); toast("Checked out."); refresh(); }
+            catch { toast("Couldn't check out."); } } }, "Check out"))));
+  };
+  card.append(h("h3", {}, `Today (${visits.length})`),
+    visits.length ? h("ul", { class: "list" }, visits.map(v => { const slot = h("div", {});
+      return h("li", {}, h("div", { class: "row wrap" }, h("span", { class: "grow" }, h("b", {}, v.student), h("span", { class: "small muted" }, ` · ${hoWords(v.reasonCategory)} · arrived ${fmtTime(v.arrivedAt)}`)),
+        chip(v.leftAt ? "present" : "expected", v.leftAt ? HO_OUTCOME[v.outcome] : "In the health office"),
+        h("button", { class: "btn small", type: "button", onclick: () => detail(v, slot) }, `Open ${v.student}`)), slot); }))
+      : empty("No visits yet today."));
+  return [card];
+}
+VIEWS.healthoffice = async () => state.me.role === "nurse" ? [...await healthVisitsSection(), ...[await specializedOpsView()].flat()] : specializedOpsView();
 VIEWS.facilities = specializedOpsView;
 VIEWS.meals = specializedOpsView;
 // ----- 37.6.0 Well-being check-ins (opt-in) and crisis support -----
@@ -6040,6 +6121,7 @@ VIEWS.me = async () => {
     await reminderSettingsCard(),
     await cosMineCard(),
     await classShareSettingsCard(),
+    await healthSettingsCard(),
     await homeschoolEntryCard(),
     await privateSchoolEntryCard(),
     LICENSED.includes(state.me.role) ? await licenseCard() : null,

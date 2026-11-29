@@ -8,6 +8,7 @@ import 'dart:async';
 import 'package:eduos_mobile_branding/app/role_tabs.dart';
 import 'package:eduos_mobile_branding/ui/screens/alerts_screen.dart';
 import 'package:eduos_mobile_branding/ui/screens/arrival_screen.dart';
+import 'package:eduos_mobile_branding/ui/screens/health_office_screen.dart';
 import 'package:eduos_mobile_branding/ui/screens/student_help_screen.dart';
 import 'package:eduos_mobile_branding/ui/screens/student_progress_screen.dart';
 import 'package:eduos_mobile_branding/ui/screens/student_schedule_screen.dart';
@@ -69,6 +70,7 @@ Type expectedScreen(String role, String tab) => switch (tab) {
       'overview' => OverviewScreen,
       'safety' when role == 'sro' => SafetyScreen,
       'safety' => SafetyCenterScreen,
+      'healthoffice' when role == 'nurse' => HealthOfficeScreen, // HO-01
       'operations' || 'guidance' || 'healthoffice' || 'facilities' || 'meals' => OperationsScreen,
       'attendance' => AttendanceTodayScreen,
       'transport' => TransportScreen,
