@@ -131,7 +131,7 @@ The web app is plain JavaScript with CSS custom properties, and the apps are Flu
 
 1. Merge #255 (PR template) and clear the 22 safe branches.
 2. Review the remaining 22 branches read-only against main.
-3. Phase 2, starting with the nurse app: clinical records separated from operations under their own row security.
+3. Phase 2, starting with the nurse app: clinical records separated from operations under their own row security. The design and threat model are in `docs/HEALTH-OFFICE-ARCHITECTURE.md` (HO-00); slices HO-01 to HO-08 start once it's approved.
 4. Build the release-readiness dashboard alongside Phase 2, so each capability is marked complete only with tests and evidence.
 5. ENG-01 to ENG-04 as documentation alongside Phase 2; ENG-05 only as a decision. No third-party agent hooks are installed or enabled until ENG-04 approves them.
 6. UI-01 and UI-03 first: the standard, and the gate that holds it. Then UI-05 with OSS-11's tokens, then UI-02 and UI-04.
