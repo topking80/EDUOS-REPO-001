@@ -167,6 +167,56 @@ include reference or hypothesis text.
 
 The first controlled evaluation candidate is pinned in [the whisper.cpp candidate review](../../docs/SPEECH-WHISPER-CPP-CANDIDATE-REVIEW-2026-11-29.md). This is an evaluation-only pin; no engine or model has been selected for production.
 
+## Native whisper.cpp adapter
+
+A first native C++ adapter implementation is provided under
+\`whisper_adapter/\`. It links directly to the pinned upstream C API, loads one
+model for the life of the process, computes the model SHA-256 locally, and
+speaks the benchmark runner's JSONL protocol. It is intentionally CPU-only for
+the first comparable baseline.
+
+Build it only after staging and verifying the exact upstream source checkout
+from commit
+\`96ec4d9823e9d0211944172da35f9f29134af990\` (release v1.9.6), with its
+pinned submodules and complete dependency inventory:
+
+\`\`\`sh
+cmake -S eduos/tools/speech-benchmark/whisper_adapter \\
+  -B build/speech-whisper-adapter \\
+  -DWHISPER_CPP_SOURCE_DIR=/restricted/src/whisper.cpp \\
+  -DWHISPER_BUILD_IS_DEV=OFF
+cmake --build build/speech-whisper-adapter --parallel 2
+\`\`\`
+
+Stage a verified PCM16 mono 16 kHz model/audio corpus in the restricted
+benchmark workspace. Then invoke the generic runner:
+
+\`\`\`sh
+python3 eduos/tools/speech-benchmark/run_adapter.py \\
+  --manifest /restricted/benchmark/manifest.json \\
+  --audio-dir /restricted/benchmark/audio \\
+  --adapter /restricted/build/eduos-whisper-adapter \\
+  --adapter-arg /restricted/models/ggml-base.bin \\
+  --adapter-arg base-multilingual \\
+  --adapter-arg /restricted/benchmark/audio \\
+  --output-dir /restricted/benchmark/whisper-base-run-001 \\
+  --run-id whisper-base-cpu-run-001 \\
+  --hardware-profile district-cpu-host-01
+\`\`\`
+
+The native adapter rejects unsupported WAV formats and paths outside the
+approved corpus root. It accepts only PCM16, mono, 16 kHz WAV; no resampling,
+microphone capture, translation, diarization, HTTP server or network access is
+implemented. It reports process peak RSS from the operating system; this is a
+high-water mark for the adapter process, not an isolated per-clip measurement.
+The runner and adapter do not enforce sandbox/network/resource limits. Apply
+those controls externally before execution.
+
+CI checks that this adapter compiles against the pinned upstream source. That
+build is not an audio accuracy benchmark, does not validate the model license,
+and does not qualify district or EDEN hardware. The actual target-hardware
+benchmark remains outstanding.
+
 ## Persistent engine adapter runner
 
 `run_adapter.py` runs one locally installed adapter process for a complete
