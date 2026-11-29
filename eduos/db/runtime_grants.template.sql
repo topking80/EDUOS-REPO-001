@@ -1098,3 +1098,7 @@ GRANT EXECUTE ON FUNCTION eduos_pickup_family(uuid), eduos_pickup_retire_passes(
 REVOKE ALL ON custody_scope_settings FROM eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_custody_scope(uuid, text), eduos_custody_scope_settings(), eduos_save_custody_scope(uuid, boolean, boolean),
   eduos_family_member_ok(uuid, uuid) TO eduos_app;
+
+-- 196: grade integrity. Earlier graded versions are read like submissions; only the trigger (a definer) writes them.
+GRANT SELECT ON assignment_submission_versions TO eduos_app;
+REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON assignment_submission_versions FROM eduos_app;

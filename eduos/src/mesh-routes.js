@@ -1176,6 +1176,8 @@ export function registerMeshRoutes(app, { emitServerFlow }) {
           await c.query("UPDATE lti_scores SET status='dismissed',reviewed_by=$2,reviewed_at=now(),updated_at=now() WHERE id=$1", [s.id, req.actor.userId]);
         } else {
           if (s.status === "not_final" || s.score_given === null) return fail(409, "score_not_final");
+          // Only the assignment's teacher (or course teacher) records it in the gradebook (db/196).
+          if (!(await c.query("SELECT eduos_can_manage_assignment($1) AS ok", [s.assignment_id])).rows[0].ok) return fail(403, "not_your_assignment");
           const existing = (await c.query("SELECT grade_source FROM assignment_submissions WHERE assignment_id=$1 AND student_id=$2 AND graded_at IS NOT NULL",
             [s.assignment_id, s.student_id])).rows[0];
           // A teacher's own grade is replaced only when they say so.

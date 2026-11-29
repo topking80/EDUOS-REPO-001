@@ -1264,6 +1264,8 @@ app.patch("/api/assignments/:assignmentId",requireSession,requireCsrf,requirePer
       const found=await client.query(`SELECT id,school_id,status FROM assignments WHERE id=$1 FOR UPDATE`,[req.params.assignmentId]);
       if(!found.rowCount)return {status:404,error:"assignment_not_found"};
       if(req.actor.role!=="superintendent"&&found.rows[0].school_id!==req.actor.schoolId)return {status:403,error:"school_scope_denied"};
+      // Its teacher (or the course teacher), a school leader or the superintendent; not a colleague (db/196).
+      if(!(await client.query(`SELECT eduos_can_manage_assignment($1) AS ok`,[req.params.assignmentId])).rows[0].ok)return {status:403,error:"not_your_assignment"};
       if(status==="draft"&&found.rows[0].status!=="draft"){
         const subs=await client.query(`SELECT 1 FROM assignment_submissions WHERE assignment_id=$1 LIMIT 1`,[req.params.assignmentId]);
         if(subs.rowCount)return {status:409,error:"assignment_has_submissions"};
@@ -1326,7 +1328,9 @@ app.post("/api/assignments/:assignmentId/submit",requireSession,requireCsrf,requ
          VALUES($1,$2,$3,$4)
          ON CONFLICT(assignment_id,student_id) DO UPDATE
            SET response_text=EXCLUDED.response_text,submitted_at=now(),
-               score=NULL,feedback=NULL,graded_by=NULL,graded_at=NULL
+               -- A resubmission needs grading again. The earlier graded version
+               -- is kept in assignment_submission_versions (db/196).
+               score=NULL,feedback=NULL,graded_by=NULL,graded_at=NULL,points_earned=NULL,rubric_scores=NULL,returned_at=NULL,held_at=NULL
          RETURNING id,assignment_id,student_id,response_text,submitted_at,score,feedback`,
         [req.actor.districtId,req.params.assignmentId,studentId,responseText]
       );
@@ -1349,6 +1353,13 @@ app.post("/api/assignments/:assignmentId/submissions/:submissionId/grade",requir
     return res.status(400).json({error:"invalid_grade_payload"});
   try{
     const result=await withTenantTransaction(req.actor,async client=>{
+      // Only those who manage the assignment grade it: its teacher or the course
+      // teacher, a school leader, the superintendent (db/196). Others still read it.
+      const prior=(await client.query(
+        `SELECT sub.score::float8 AS score,sub.feedback,sub.graded_at,eduos_can_manage_assignment(sub.assignment_id) AS can_grade
+           FROM assignment_submissions sub WHERE sub.id=$1 AND sub.assignment_id=$2`,[req.params.submissionId,req.params.assignmentId])).rows[0];
+      if(!prior)return null;
+      if(!prior.can_grade)return {forbidden:true};
       const updated=await client.query(
         `UPDATE assignment_submissions sub SET score=$1,feedback=$2,graded_by=$3,graded_at=now(),grade_source='teacher'
           FROM assignments a
@@ -1359,14 +1370,17 @@ app.post("/api/assignments/:assignmentId/submissions/:submissionId/grade",requir
         [score,feedback,req.actor.userId,req.params.submissionId,req.params.assignmentId,req.actor.role,req.actor.schoolId]
       );
       if(!updated.rowCount)return null;
+      // The audit says what changed: the earlier score (if any), the new one, and whether the feedback changed.
+      const detail=JSON.stringify({from:prior.graded_at?prior.score:null,to:score,feedbackChanged:prior.graded_at?(prior.feedback??"")!==feedback:feedback!==""});
       await client.query(
-        `INSERT INTO audit_events(district_id,actor_user_id,actor_role,action,resource_type,resource_id,outcome,request_id)
-         VALUES($1,$2,$3,'grade','assignment_submission',$4,'success',$5)`,
-        [req.actor.districtId,req.actor.userId,req.actor.role,req.params.submissionId,req.requestId]
+        `INSERT INTO audit_events(district_id,actor_user_id,actor_role,action,resource_type,resource_id,outcome,detail,request_id)
+         VALUES($1,$2,$3,'grade','assignment_submission',$4,'success',$5,$6)`,
+        [req.actor.districtId,req.actor.userId,req.actor.role,req.params.submissionId,detail,req.requestId]
       );
       return updated.rows[0];
     });
     if(!result)return res.status(404).json({error:"submission_not_found"});
+    if(result.forbidden)return res.status(403).json({error:"not_your_assignment"});
     res.json({data:result});
   }catch(e){next(e)}
 });

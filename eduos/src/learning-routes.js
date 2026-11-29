@@ -428,6 +428,7 @@ export function registerLearningRoutes(app) {
       earned = points;
     }
     const pct = Math.round((earned / Number(a.points_possible)) * 10000) / 100;
+    const before = await one(client, `SELECT points_earned::float8 AS points FROM assignment_submissions WHERE assignment_id=$1 AND student_id=$2 AND graded_at IS NOT NULL`, [a.id, learner.id]);
     const s = await one(client, `INSERT INTO assignment_submissions(district_id,assignment_id,student_id,response_text,submitted_at,score,points_earned,rubric_scores,feedback,graded_by,graded_at,returned_at,grade_source,held_at)
         VALUES($1,$2,$3,'(graded in class)',now(),$4,$5,$6,$7,$8,now(),CASE WHEN $9 THEN now() END,'teacher',CASE WHEN $9 THEN NULL ELSE now() END)
         ON CONFLICT(assignment_id,student_id) DO UPDATE SET score=$4,points_earned=$5,rubric_scores=$6,feedback=$7,graded_by=$8,graded_at=now(),grade_source='teacher',
@@ -441,7 +442,7 @@ export function registerLearningRoutes(app) {
         label: `${a.title}: ${r.title}`, score: r.max ? r.points / r.max : 0 });
       evidence.push({ standardId: r.standardId, mastery: m.mastery, level: m.level, milestone: Boolean(m.milestone) });
     }
-    await audit(client, req, "grade", "assignment_submission", s.id, `points=${earned};returned=${Boolean(returnToStudent)}`);
+    await audit(client, req, "grade", "assignment_submission", s.id, `${before ? `from=${before.points};` : ""}points=${earned};returned=${Boolean(returnToStudent)}`);
     return { submissionId: s.id, earned, possible: Number(a.points_possible), percent: pct, rubric: rubricRows, evidence, held: !returnToStudent };
   }));
 
