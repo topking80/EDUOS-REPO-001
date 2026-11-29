@@ -46,9 +46,20 @@ describe("sealed provider secrets", { skip: !PG_URL && "EDUOS_TEST_PG_URL not se
   });
 
   it("no column that looks like a stored secret is readable (catches a new one)", async () => {
-    const r = await admin.query(`SELECT table_name||'.'||column_name AS c FROM information_schema.columns WHERE table_schema='public'
-      AND column_name ~* '(secret|_enc$|access_token|refresh_token|api_key|password)' AND column_name !~* '(hash|_set_at$|_fields$|_hint$)'
-      AND has_column_privilege($1, format('public.%I', table_name), column_name, 'SELECT')`, [db.names.app]);
+    // Resolve columns through pg_catalog OIDs rather than constructing relation
+    // names from information_schema rows. This avoids search_path-dependent
+    // resolution (including accidental public.pg_authid lookups) and keeps the
+    // privilege assertion scoped strictly to real public-schema relations.
+    const r = await admin.query(`SELECT c.relname||'.'||a.attname AS c
+      FROM pg_catalog.pg_class c
+      JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+      JOIN pg_catalog.pg_attribute a ON a.attrelid = c.oid
+      WHERE n.nspname = 'public' AND c.relkind IN ('r','p','v','m','f')
+        AND a.attnum > 0 AND NOT a.attisdropped
+        AND a.attname ~* '(secret|_enc$|access_token|refresh_token|api_key|password)'
+        AND a.attname !~* '(hash|_set_at$|_fields$|_hint$)'
+        AND has_column_privilege($1, c.oid, a.attname, 'SELECT')
+      ORDER BY c.relname, a.attname`, [db.names.app]);
     assert.deepEqual(r.rows.map(x => x.c), []);
   });
 
