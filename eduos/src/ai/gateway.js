@@ -95,7 +95,7 @@ export async function opsContext(c, actor) {
   if (actor.role !== "superintendent" && !school) throw Object.assign(new Error("school_scope_required"), { status: 403 });
   const args = [actor.districtId, school];
   const one = async (sql) => (await c.query(sql, args)).rows[0];
-  const att = (await c.query(`SELECT ae.status, count(*)::int AS n FROM attendance_events ae
+  const att = (await c.query(`SELECT ae.status, count(*)::int AS n FROM attendance_current ae
       JOIN students s ON s.id = ae.student_id AND s.district_id = ae.district_id
      WHERE ae.district_id = $1 AND ($2::uuid IS NULL OR s.school_id = $2) AND ae.event_date = eduos_school_today(s.school_id)
      GROUP BY ae.status`, args)).rows;

@@ -1102,3 +1102,6 @@ GRANT EXECUTE ON FUNCTION eduos_custody_scope(uuid, text), eduos_custody_scope_s
 -- 196: grade integrity. Earlier graded versions are read like submissions; only the trigger (a definer) writes them.
 GRANT SELECT ON assignment_submission_versions TO eduos_app;
 REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON assignment_submission_versions FROM eduos_app;
+
+-- 197: one current attendance mark per learner per day (a security_invoker view over attendance_events).
+GRANT SELECT ON attendance_current TO eduos_app;

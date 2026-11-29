@@ -331,7 +331,7 @@ app.get("/api/family/children/:studentId/summary",requireSession,requireGuardian
       const [attendance,assignments]=await inSequence([
         ()=>client.query(
           `SELECT event_date,status,family_acknowledged_at
-             FROM attendance_events
+             FROM attendance_current
             WHERE district_id=$1 AND student_id=$2
             ORDER BY event_date DESC LIMIT 60`,
           [req.actor.districtId,req.params.studentId]
@@ -1423,9 +1423,10 @@ app.get("/api/attendance",requireSession,requirePermission("attendance","read"),
   try{
     const result=await withTenantTransaction(req.actor,client=>client.query(
       `SELECT e.id,e.event_date,e.status,e.family_acknowledged_at,e.student_id,s.display_name
-         FROM attendance_events e JOIN students s ON s.id=e.student_id AND s.district_id=e.district_id
+         FROM attendance_current e JOIN students s ON s.id=e.student_id AND s.district_id=e.district_id
         WHERE ${studentVisibleSql("s","$1::text","$2::uuid","$3::uuid")}
-        ORDER BY e.event_date DESC ${pageSql(pgn)}`,[req.actor.role,req.actor.schoolId,req.actor.userId]
+        -- One current mark per learner and day (db/197), in a stable order so pages don't skip or repeat rows.
+        ORDER BY e.event_date DESC,s.display_name,e.student_id ${pageSql(pgn)}`,[req.actor.role,req.actor.schoolId,req.actor.userId]
     ));
     res.json(paged(result.rows,pgn));
   }catch(e){next(e)}
@@ -1519,7 +1520,7 @@ app.get("/api/student-360/:studentId",requireSession,requirePermission("students
       if(!profile.rowCount)return null;
       const studentId=req.params.studentId;
       const [attendance,assignments,cases,timeline]=await inSequence([
-        ()=>client.query(`SELECT id,event_date,status,family_acknowledged_at FROM attendance_events WHERE student_id=$1 ORDER BY event_date DESC LIMIT 100`,[studentId]),
+        ()=>client.query(`SELECT id,event_date,status,family_acknowledged_at FROM attendance_current WHERE student_id=$1 ORDER BY event_date DESC LIMIT 100`,[studentId]),
         ()=>client.query(`SELECT a.id,a.title,a.due_at,a.status,CASE WHEN sub.held_at IS NOT NULL AND $3 IN ('parent','pupil') THEN NULL ELSE sub.score END AS score,CASE WHEN sub.held_at IS NOT NULL AND $3 IN ('parent','pupil') THEN NULL ELSE sub.feedback END AS feedback,sub.submitted_at FROM assignments a LEFT JOIN assignment_submissions sub ON sub.assignment_id=a.id AND sub.student_id=$1 WHERE a.school_id=$2 AND (a.status<>'draft' OR $3 IN ('superintendent','principal','teacher')) ORDER BY a.created_at DESC LIMIT 100`,[studentId,profile.rows[0].school_id,req.actor.role]),
         ()=>client.query(`SELECT c.id,c.category,c.priority,c.status,c.title,c.summary,c.family_visible,c.follow_up_at,c.created_at,c.updated_at,owner.display_name AS owner_name
            FROM student_intervention_cases c LEFT JOIN users owner ON owner.id=c.owner_user_id

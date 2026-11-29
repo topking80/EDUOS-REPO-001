@@ -163,7 +163,7 @@ export function registerArrivalRoutes(app) {
         const override=isFirstAttendanceOverride({actorUserId:a.userId,receivedByUserId:h.received_by});
         const day=await one(client,`SELECT eduos_school_today($1)::text AS day`,[h.school_id]);
         await lockStudentDay(client,h.student_id,day.day);
-        const existing=await one(client,`SELECT id,status FROM attendance_events WHERE district_id=$1 AND student_id=$2 AND event_date=$3::date ORDER BY id LIMIT 1`,[a.districtId,h.student_id,day.day]);
+        const existing=await one(client,`SELECT id,status FROM attendance_events WHERE district_id=$1 AND student_id=$2 AND event_date=$3::date ORDER BY observed_at DESC NULLS LAST,id DESC LIMIT 1`,[a.districtId,h.student_id,day.day]);
         if(existing) return {attendance:existing,created:false};
         const attendance=await one(client,`INSERT INTO attendance_events(district_id,student_id,event_date,status) VALUES($1,$2,$3,$4) RETURNING id,status,event_date`,
           [a.districtId,h.student_id,day.day,status]);

@@ -2,6 +2,7 @@
 // A pupil sees only their own marks; a parent or guardian sees a child they
 // are actively linked to (the same rule as every learner read, resolveLearner).
 // Row security on attendance_events (db/178) enforces the same thing again
+// (one current mark per day: attendance_current, db/197)
 // underneath. No class roster, other learners, notes, who marked it or who
 // acknowledged it: dates, statuses and totals only.
 //
@@ -24,7 +25,7 @@ export function registerLearnerAttendanceRoutes(app) {
         const learner = await resolveLearner(c, req.actor, req.query.studentId);
         const today = (await one(c, "SELECT to_char(eduos_school_today($1), 'YYYY-MM-DD') AS d", [learner.school_id])).d;
         const marks = await rows(c, `SELECT to_char(event_date, 'YYYY-MM-DD') AS date, status
-            FROM attendance_events WHERE student_id=$1 AND event_date > eduos_school_today($2) - $3::int AND event_date <= eduos_school_today($2)
+            FROM attendance_current WHERE student_id=$1 AND event_date > eduos_school_today($2) - $3::int AND event_date <= eduos_school_today($2)
             ORDER BY event_date DESC`, [learner.id, learner.school_id, days]);
         // FERPA: an education-record read, audited like the family summary.
         await audit(c, req, "read", "student_attendance", learner.id, `days=${days}`);
