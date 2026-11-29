@@ -110,7 +110,7 @@ The findings this session's audits left open ([`AUDIT-STANDARD.md`](AUDIT-STANDA
 | IMP-08 | Staff couldn't reach families beyond the first 500 contacts | Thread creation checks that learner's guardians; contacts take `?q=` and `?studentId=`; web search |
 | IMP-09 | Adults a guardian added stayed approved for pick-up after the guardian lost standing | db/203: back to pending for school review, passes stopped |
 
-Still open: Flutter has no contact search (IMP-08), and the Flutter changes in IMP-05 weren't compiled in this session.
+Flutter: done natively too, verified with Flutter 3.24.5 (`flutter analyze --fatal-infos`, `flutter test`): contact search (IMP-08), the IMP-05 save, co-teachers (IMP-06), custody-restriction settings (db/195) and the grading queue's filter. Not built here: the Android APK (no Android SDK in this environment); CI builds it.
 
 ## Interface quality (UI), informed by Hallmark
 
