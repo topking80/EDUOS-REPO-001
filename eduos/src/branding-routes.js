@@ -239,7 +239,7 @@ export function registerBrandingRoutes(app, { emitServerFlow }) {
       let v = body[k]; if (typeof v === "string") v = ["primary", "secondary", "accent"].includes(k) ? v.toLowerCase() : v.trim();
       vals.push(v); sets.push(`${col}=$${vals.length}`);
     }
-    if (body.tiles !== undefined) { vals.push(body.tiles === null ? {} : body.tiles); sets.push(`tiles=${vals.length}`); }
+    if (body.tiles !== undefined) { vals.push(body.tiles === null ? {} : body.tiles); sets.push(`tiles=${vals.length}::jsonb`); }
     if (body.lockedFields !== undefined) { vals.push(body.lockedFields); sets.push(`locked_fields=${vals.length}`); }
     vals.push(req.actor.userId); sets.push(`updated_by=$${vals.length}`, "updated_at=now()");
     vals.push(d.id);
