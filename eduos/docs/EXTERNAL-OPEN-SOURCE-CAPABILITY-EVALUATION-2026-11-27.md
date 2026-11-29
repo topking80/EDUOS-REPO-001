@@ -438,8 +438,8 @@ The `rei` GitHub account is REI Co-op's, the outdoor retailer, not a single proj
 | DD-02 | Templates for architecture, federation and EDEN node diagrams, as Mermaid sources | P1 | Mermaid templates in `docs/diagrams/`; the federation and EDEN docs each use one |
 | DD-03 | Diagrams use the shared design tokens (OSS-11), not their own colours | P1 | A Mermaid theme generated from the token source; no hard-coded colours in committed diagrams |
 | DD-04 | Import evaluation: only if non-Mermaid diagrams appear (none today); convert them to Mermaid sources | P2 | A decision note; conversions reviewed like code |
-| DD-05 | SVG checks in CI for any committed SVG: text alternative (`<title>`/`aria-label`), contrast, no clipping, no `<script>`, `on*` handlers or external references | P1 | A unit test over `docs/**/*.svg` that fails on any of these |
-| DD-06 | Offline-safe font and asset policy for docs and diagrams: local or system fonts, no remote assets | P1 | Part of DD-05's check: no `fonts.googleapis.com`, `fonts.gstatic.com` or other remote URL in committed diagrams |
+| DD-05 | SVG checks in CI for any committed SVG: text alternative (`<title>`/`aria-label`), contrast, no clipping, no `<script>`, `on*` handlers or external references | P1 | A unit test over `docs/**/*.svg` that fails on any of these. **Static checks delivered** (`test/svg-safety.test.js`, over every committed SVG): name, no script/handlers/`javascript:`/embedded HTML/entities, no external href or `url()`. Contrast and clipping need a renderer and are still open |
+| DD-06 | Offline-safe font and asset policy for docs and diagrams: local or system fonts, no remote assets | P1 | Part of DD-05's check: no `fonts.googleapis.com`, `fonts.gstatic.com` or other remote URL in committed diagrams. **Delivered**, plus every `font-family` must end in a generic family (15 diagrams had bare `Arial`; fixed) |
 | DD-07 | Docs export and publishing: render Mermaid to SVG at build time for the published docs site or PDF, offline | P2 | A build script and a CI artifact; the published output passes DD-05 |
 
 ### 13. Impeccable — agent design-review skill and detector
