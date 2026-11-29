@@ -21,6 +21,7 @@ from typing import Any
 
 SCHEMA_VERSION = 1
 EXPECTED_SOURCE_COMMIT = "73b24b42432e63fa18897403496f73605b514412"
+EXPECTED_ALLOWLIST_SHA256 = "b1036bf42451005f399626a00dc80f73b27fa088e05f0f8d3229b179aa8085dc"
 
 
 class GateError(Exception):
@@ -66,6 +67,8 @@ def _git(source: Path, *args: str) -> str:
 
 
 def _validate_manifest(path: Path) -> dict[str, Any]:
+    if _sha256_file(path) != EXPECTED_ALLOWLIST_SHA256:
+        raise GateError("Allowlist file hash differs from the reviewed manifest; create a separately reviewed revision")
     manifest = _read_json(path, "Allowlist manifest")
     if manifest.get("schema_version") != SCHEMA_VERSION:
         raise GateError("Unsupported allowlist schema_version")
@@ -280,14 +283,24 @@ def _validate_timestamp(value: Any, label: str) -> None:
 
 
 def verify(args: argparse.Namespace) -> dict[str, Any]:
+    if args.snapshot.expanduser().is_symlink():
+        raise GateError("Snapshot root must not be a symlink")
+    if args.inventory.expanduser().is_symlink() or args.scan_report.expanduser().is_symlink() or args.approval.expanduser().is_symlink():
+        raise GateError("Evidence files must not be symlinks")
     snapshot = args.snapshot.expanduser().resolve(strict=True)
     inventory_path = args.inventory.expanduser().resolve(strict=True)
     scan_path = args.scan_report.expanduser().resolve(strict=True)
     approval_path = args.approval.expanduser().resolve(strict=True)
+    allowlist_path = args.allowlist.expanduser().resolve(strict=True)
+    manifest = _validate_manifest(allowlist_path)
     for evidence in (inventory_path, scan_path, approval_path):
         if evidence.is_relative_to(snapshot):
             raise GateError("Evidence files must remain outside the snapshot")
     inventory = _validate_snapshot(snapshot, inventory_path)
+    if inventory.get("allowlist_sha256") != _sha256_file(allowlist_path):
+        raise GateError("Inventory was created from a different allowlist file")
+    if set(manifest["files"]) != {entry["path"] for entry in inventory["files"]}:
+        raise GateError("Inventory paths do not exactly match the reviewed allowlist")
     digest = inventory["snapshot_sha256"]
     commit = inventory["source_commit"]
 
@@ -352,6 +365,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_prepare.set_defaults(func=prepare)
     p_verify = sub.add_parser("verify", help="verify snapshot, scanner evidence, and independent approval")
     p_verify.add_argument("--snapshot", type=Path, required=True)
+    p_verify.add_argument("--allowlist", type=Path, required=True)
     p_verify.add_argument("--inventory", type=Path, required=True)
     p_verify.add_argument("--scan-report", type=Path, required=True)
     p_verify.add_argument("--approval", type=Path, required=True)
