@@ -66,7 +66,7 @@ The engine adapter/operator exports one UTF-8 JSON object per line (JSONL):
 
 - Every manifest clip must have exactly one hypothesis row.
 - `inference_seconds` is engine inference wall time for that clip, excluding
-  upload/dispatch and separately reporting cold model-load time.
+  upload/dispatch. Cold model-load time is outside this scorer and must be captured in the companion run evidence.
 - `peak_rss_bytes` is optional; when supplied, it must be a non-negative number.
 - Keep JSONL files in restricted scratch storage; they contain transcript text.
 
