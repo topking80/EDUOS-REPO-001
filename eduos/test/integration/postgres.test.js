@@ -97,7 +97,9 @@ describe("EduOS against real PostgreSQL", { skip }, () => {
       // HO-01 (migration 192): clinical records have no table grants at all; definer functions are the only way in.
       "ho_settings", "ho_visits", "ho_visit_versions", "ho_read_log",
       // Migration 195: how far a custody restriction reaches; read and written only through its definers.
-      "custody_scope_settings"];
+      "custody_scope_settings",
+      // IMP-02 (migration 199): files queued for removal after record deletion; definers only.
+      "storage_deletions"];
     assert.deepEqual(r.rows.map(x => x.tablename).filter(t => !definerOnly.includes(t)), []);
     for (const fn of ["eduos_webhook_slot_acquire(integer,integer)", "eduos_webhook_slot_release(uuid)", "eduos_webhook_slots_free(integer)"])
       assert.ok((await sql("SELECT has_function_privilege($1,$2,'EXECUTE') AS ok", [db.names.app, fn])).rows[0].ok, fn);

@@ -1,4 +1,5 @@
 import { rulesInForce } from "./jurisdiction-rules.js";
+import { drainStorageDeletions } from "./storage-deletions.js";
 import express from "express";
 import helmet from "helmet";
 import compression from "compression";
@@ -1836,7 +1837,11 @@ app.post("/api/students/:studentId/records-delete",requireSession,requireCsrf,as
       return {status:200,counts:purged.rows[0].counts};
     });
     if(result.status!==200)return res.status(result.status).json({error:result.error});
-    res.json({deleted:true,counts:result.counts});
+    // IMP-02: the learner's own stored files, removed once the deletion has
+    // committed. Anything left (no bucket, a failed removal) is retried by the
+    // nightly retention run.
+    const files=await withTenantTransaction(req.actor,client=>drainStorageDeletions(client,historyMedia().storage)).catch(()=>({removed:0,failed:0,waiting:null}));
+    res.json({deleted:true,counts:result.counts,files});
   }catch(e){next(e)}
 });
 

@@ -9,9 +9,11 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import pg from "pg";
+import { drainStorageDeletions } from "../../src/storage-deletions.js";
 import { PG_URL, ID, USERS, startIdp, baseEnv, run, createDatabase, seed, startServer, login, client } from "./harness.js";
 
 const skip = PG_URL ? false : "set EDUOS_TEST_PG_URL to a PostgreSQL 15+ superuser URL to run";
+const PHOTO = "a9900000-0000-4000-8000-000000000001";
 const REASON = "The family asked the district to delete these records (ticket 4471).";
 
 describe("learner record deletion (198)", { skip }, () => {
@@ -39,9 +41,15 @@ describe("learner record deletion (198)", { skip }, () => {
     }
     await admin.query("INSERT INTO ho_visits(district_id,school_id,student_id,nurse_user_id,reason_category,updated_by) VALUES ($1,$2,$3,$4,'illness',$4)", [ID.d1, ID.s1, ID.alice, USERS.p1[0]]);
     // Alice and Carol have Student History; Bob has none.
+    const entry = {};
     for (const [sid, school] of [[ID.alice, ID.s1], [ID.carol, ID.s2]])
-      await admin.query(`INSERT INTO student_history_entries(district_id,school_id,student_id,entry_type,classification,title,occurred_at,source_type,status)
-        VALUES ($1,$2,$3,'achievement','family_memory','Science fair',now(),'guardian','published')`, [ID.d1, school, sid]);
+      entry[sid] = (await admin.query(`INSERT INTO student_history_entries(district_id,school_id,student_id,entry_type,classification,title,occurred_at,source_type,status)
+        VALUES ($1,$2,$3,'achievement','family_memory','Science fair',now(),'guardian','published') RETURNING id`, [ID.d1, school, sid])).rows[0].id;
+    // IMP-02: Carol's history entry has a photo in the bucket.
+    await admin.query(`INSERT INTO private_media_objects(asset_id,district_id,school_id,storage_key,media_kind,mime_type,byte_size,purpose)
+      VALUES ($1,$2,$3,'history/carol-fair.jpg','image','image/jpeg',1200,'history')`, [PHOTO, ID.d1, ID.s2]);
+    await admin.query(`INSERT INTO student_history_entry_attachments(district_id,school_id,student_id,entry_id,asset_id) VALUES ($1,$2,$3,$4,$5)`,
+      [ID.d1, ID.s2, ID.carol, entry[ID.carol], PHOTO]);
   });
   after(async () => { await server?.stop(); await admin?.end(); await idp?.close(); await db?.drop?.(); });
 
@@ -74,6 +82,20 @@ describe("learner record deletion (198)", { skip }, () => {
     assert.deepEqual([r.counts.learner, r.counts.kept.studentHistory], ["deleted", false]);
     assert.equal(await count("student_history_entries", "student_id", ID.carol), 0);
     assert.equal(await count("students", "id", ID.carol), 0);
+    // IMP-02: her photo leaves the registry and is queued for the bucket.
+    assert.equal(r.counts.other.files_queued_for_deletion, 1);
+    assert.equal(await count("private_media_objects", "asset_id", PHOTO), 0);
+    const queued = (await admin.query("SELECT storage_key, done_at FROM storage_deletions")).rows;
+    assert.deepEqual(queued.map(q => [q.storage_key, q.done_at]), [["history/carol-fair.jpg", null]], "no bucket in tests: it waits");
+    assert.deepEqual(r.files, { removed: 0, failed: 0, waiting: 1 });
+    // The retry (as retention or the next deletion would run it) removes it from the bucket, once.
+    const removed = [], storage = { remove: async key => { removed.push(key); } };
+    await admin.query("BEGIN"); await admin.query("SELECT set_config('app.role','superintendent',true)");
+    assert.deepEqual(await drainStorageDeletions(admin, storage), { removed: 1, failed: 0, waiting: 0 });
+    assert.deepEqual(await drainStorageDeletions(admin, storage), { removed: 0, failed: 0, waiting: 0 });
+    await admin.query("COMMIT");
+    assert.deepEqual(removed, ["history/carol-fair.jpg"]);
+    assert.notEqual((await admin.query("SELECT done_at FROM storage_deletions")).rows[0].done_at, null);
   });
 
   it("structurally, no kept table blocks a deletion and every table pointing at a learner is reachable", async () => {

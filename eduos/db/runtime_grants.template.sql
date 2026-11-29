@@ -1110,3 +1110,7 @@ GRANT SELECT ON attendance_current TO eduos_app;
 REVOKE ALL ON FUNCTION eduos_purge_student_pre_sweep(uuid), eduos_purge_rows(uuid, text[]), eduos_purge_kept_tables(boolean) FROM eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_purge_student(uuid, boolean), eduos_purge_ps_learner(uuid), eduos_purge_family_learner(uuid) TO eduos_app;
 REVOKE ALL ON FUNCTION eduos_purge_descendants(text, text, text[], int) FROM eduos_app;
+
+-- 199 (IMP-02): files of deleted learner records are queued and removed. No table grants.
+REVOKE ALL ON storage_deletions FROM eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_storage_deletions_due(integer), eduos_storage_deletion_result(uuid, text) TO eduos_app;
