@@ -18,6 +18,9 @@
 //   POST    /api/class-share/transfers/:id/decision      recipient {accept: true|false}; teacher {remove: true}
 //   CS-02, handouts through the server (db/190):
 //   POST    /api/class-share/sessions/:id/handouts?fileName=[&recipientUserId=]   the teacher uploads the file itself
+//   CS-03, learner to learner through the node (db/191):
+//   POST    /api/class-share/sessions/:id/shares?fileName=&recipientUserId=   a learner's file for one classmate
+//   POST    /api/class-share/transfers/:id/report        the recipient reports a classmate's file {reason}
 //   POST    /api/class-share/transfers/:id/link          a one-time link for one file (a minute, once, for me)
 //   GET     /api/class-share/files/:token                the file, once; no session needed, the link is the key
 import crypto from "node:crypto";
@@ -28,6 +31,7 @@ import { withTenantTransaction } from "./db.js";
 import { pool } from "./db.js";
 import { audit, rows, one, validId, HttpError, sendError } from "./role-app-util.js";
 import { detectKind } from "./class-share-files.js";
+import { enqueueNotifications } from "./notify.js";
 import { historyMedia } from "./history-media-routes.js";
 
 export const KINDS = Object.freeze(["document", "image", "pdf", "audio", "video"]);
@@ -212,9 +216,11 @@ export function registerClassShareRoutes(app, providers = historyMedia()) {
   // ---------- the transfer log ----------
   const transferView = t => ({ id: t.id, sender: t.sender_name, senderUserId: t.sender_user_id, recipient: t.recipient_name, recipientUserId: t.recipient_user_id,
     fileName: t.file_name, kind: t.kind, sizeBytes: Number(t.size_bytes), sha256: t.sha256, route: t.route, status: t.status, createdAt: t.created_at, decidedAt: t.decided_at,
-    stored: Boolean(t.object_key && !t.purged_at) }); // CS-02: a handout the server still holds
-  const TRANSFERS = `SELECT t.*, su.display_name AS sender_name, ru.display_name AS recipient_name FROM class_share_transfers t
-      JOIN users su ON su.id=t.sender_user_id LEFT JOIN users ru ON ru.id=t.recipient_user_id`;
+    stored: Boolean(t.object_key && !t.purged_at), // CS-02: a file the server still holds
+    report: t.report_reason ? { reason: t.report_reason, at: t.report_at } : null }); // CS-03: visible to the reporter and the teacher only
+  const TRANSFERS = `SELECT t.*, su.display_name AS sender_name, ru.display_name AS recipient_name, rp.reason AS report_reason, rp.created_at AS report_at
+      FROM class_share_transfers t JOIN users su ON su.id=t.sender_user_id LEFT JOIN users ru ON ru.id=t.recipient_user_id
+      LEFT JOIN class_share_reports rp ON rp.transfer_id=t.id`;
   app.get("/api/class-share/sessions/:id/transfers", requireSession, run(async (c, req) => {
     const s = await sessionFor(c, req.params.id);
     // Row security returns the whole log to the teacher and the learner's own to a learner.
@@ -243,13 +249,9 @@ export function registerClassShareRoutes(app, providers = historyMedia()) {
         recipient = b.recipientUserId;
       }
     } else {
-      // Learner to learner: only when the teacher turned it on, never paused, one named classmate, always through the node.
-      if (!s.peer_sharing) throw new HttpError(403, "student_sharing_off");
-      if (me.send_paused) throw new HttpError(403, "your_sending_is_paused");
-      if (!validId(b.recipientUserId) || b.recipientUserId === req.actor.userId
-          || !(await one(c, "SELECT 1 FROM class_share_members WHERE session_id=$1 AND user_id=$2 AND member_role='student'", [s.id, b.recipientUserId])))
-        throw new HttpError(400, "recipient_not_in_session");
-      recipient = b.recipientUserId; route = "node";
+      // CS-03: a learner's file goes up to the node itself (POST …/shares) so it can be
+      // checked and scanned; an offer with no file is refused.
+      throw new HttpError(409, "upload_the_file");
     }
     const used = Number((await one(c, "SELECT coalesce(sum(size_bytes),0)::bigint AS b FROM class_share_transfers WHERE session_id=$1 AND status<>'removed'", [s.id])).b);
     if (used + b.sizeBytes > st.maxSessionMb * MB) throw new HttpError(413, "session_limit_reached", { maxSessionMb: st.maxSessionMb });
@@ -268,7 +270,15 @@ export function registerClassShareRoutes(app, providers = historyMedia()) {
     let status;
     if (b.remove === true) {
       if (!t.manager) throw new HttpError(403, "teacher_or_leader_only");
-      status = "removed";
+      // CS-03: a file still held (waiting, accepted or reported) can be removed; the stored copy goes now.
+      if (!["offered", "accepted", "reported"].includes(t.status)) throw new HttpError(409, "already_decided");
+      await c.query("UPDATE class_share_transfers SET status='removed', decided_at=now(), decided_by=$2 WHERE id=$1", [t.id, req.actor.userId]);
+      if (t.object_key && providers.storage) {
+        try { await providers.storage.remove(t.object_key); await c.query("SELECT eduos_class_share_mark_purged($1)", [t.id]); }
+        catch (e) { console.error("class share: remove failed; the sweep will retry", { transfer: t.id, message: e.message }); }
+      }
+      await audit(c, req, "removed", "class_share_transfer", t.id, `session=${t.session_id}`);
+      return transferView(await one(c, `${TRANSFERS} WHERE t.id=$1`, [t.id]));
     } else {
       if (typeof b.accept !== "boolean") throw new HttpError(400, "accept_true_or_false");
       if (t.recipient_user_id !== req.actor.userId) throw new HttpError(403, "not_your_transfer");
@@ -294,14 +304,23 @@ export function registerClassShareRoutes(app, providers = historyMedia()) {
       express.raw({ type: () => true, limit: max * MB })(req, res, next);
     } catch (e) { sendError(res, next, e); }
   };
-  app.post("/api/class-share/sessions/:id/handouts", uploadLimiter, requireSession, requireCsrf, handoutGate, run(async (c, req) => {
+  // One upload path for both: the teacher's handout (CS-02) and a learner's
+  // file for one classmate (CS-03). Either way the file comes up to the node,
+  // its bytes decide its type, ClamAV must pass it, and its SHA-256 is kept.
+  const upload = mode => run(async (c, req) => {
     const { storage, scanner } = providers;
     if (!storage) throw new HttpError(503, "file_storage_not_configured");
     if (!scanner) throw new HttpError(503, "scanning_not_configured");
     const s = await sessionFor(c, req.params.id), st = await settings(c);
     if (!s.live) throw new HttpError(409, "session_ended");
-    const me = await one(c, "SELECT member_role, fingerprint FROM class_share_members WHERE session_id=$1 AND user_id=$2", [s.id, req.actor.userId]);
-    if (me?.member_role !== "teacher") throw new HttpError(403, "teachers_hand_out");
+    const me = await one(c, "SELECT member_role, fingerprint, send_paused FROM class_share_members WHERE session_id=$1 AND user_id=$2", [s.id, req.actor.userId]);
+    if (mode === "handout" && me?.member_role !== "teacher") throw new HttpError(403, "teachers_hand_out");
+    if (mode === "share") {
+      if (me?.member_role !== "student") throw new HttpError(403, "not_in_this_session");
+      if (!me.fingerprint) throw new HttpError(409, "register_your_device_first");
+      if (!s.peer_sharing) throw new HttpError(403, "student_sharing_off");
+      if (me.send_paused) throw new HttpError(403, "your_sending_is_paused");
+    }
     // express.raw gives a Buffer; anything else (an array, an object) is refused here.
     const raw = req.body;
     if (Array.isArray(raw) || !Buffer.isBuffer(raw) || raw.length === 0) throw new HttpError(400, "file_required");
@@ -310,6 +329,7 @@ export function registerClassShareRoutes(app, providers = historyMedia()) {
     const rawName = typeof req.query.fileName === "string" ? req.query.fileName : "";
     const rawTo = req.query.recipientUserId;
     if (rawTo !== undefined && typeof rawTo !== "string") throw new HttpError(400, "recipient_not_in_session");
+    if (mode === "share" && (typeof rawTo !== "string" || rawTo === req.actor.userId)) throw new HttpError(400, "recipient_not_in_session");
     const name = cleanFileName(rawName);
     const found = name && detectKind(body, name);
     if (!found || !st.allowedKinds.includes(found.kind)) throw new HttpError(400, "file_type_not_allowed");
@@ -327,28 +347,56 @@ export function registerClassShareRoutes(app, providers = historyMedia()) {
       throw new HttpError(scan.verdict === "infected" ? 422 : 503, scan.verdict === "infected" ? "file_failed_virus_scan" : "scanning_unavailable");
     }
     const sum = sha256(body);
-    // A handout to the whole class needs no acceptance; one to a learner follows the session's setting.
-    const status = recipient && !s.auto_accept ? "offered" : "accepted";
-    const t = await one(c, `INSERT INTO class_share_transfers(session_id, district_id, sender_user_id, recipient_user_id, file_name, kind, size_bytes, sha256, route, status, decided_at, mime_type, scanned_at)
-        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'node',$9, CASE WHEN $9='accepted' THEN now() END, $10, now()) RETURNING id`,
-      [s.id, req.actor.districtId, req.actor.userId, recipient, name, found.kind, body.length, sum, status, found.mime]);
-    const key = `class-share/${req.actor.districtId}/${s.id}/${t.id}`;
+    // A handout to the whole class needs no acceptance; one to a learner follows
+    // the session's setting. A classmate's file always waits for the recipient.
+    const status = mode === "share" ? "offered" : recipient && !s.auto_accept ? "offered" : "accepted";
+    // The key is written with the row: a learner can't update their own transfer afterwards (row security).
+    const id = crypto.randomUUID(), key = `class-share/${req.actor.districtId}/${s.id}/${id}`;
+    const t = await one(c, `INSERT INTO class_share_transfers(id, session_id, district_id, sender_user_id, recipient_user_id, file_name, kind, size_bytes, sha256, route, status, decided_at, mime_type, scanned_at, object_key)
+        VALUES ($11,$1,$2,$3,$4,$5,$6,$7,$8,'node',$9, CASE WHEN $9='accepted' THEN now() END, $10, now(), $12) RETURNING id`,
+      [s.id, req.actor.districtId, req.actor.userId, recipient, name, found.kind, body.length, sum, status, found.mime, id, key]);
+    // Stored inside the transaction: if storing fails, the row goes too.
     await storage.put(key, body, found.mime);
-    await c.query("UPDATE class_share_transfers SET object_key=$2 WHERE id=$1", [t.id, key]);
-    await audit(c, req, "hand_out", "class_share_transfer", t.id, `session=${s.id};kind=${found.kind};bytes=${body.length}`);
+    await audit(c, req, mode === "share" ? "share" : "hand_out", "class_share_transfer", t.id, `session=${s.id};kind=${found.kind};bytes=${body.length}`);
     return transferView(await one(c, `${TRANSFERS} WHERE t.id=$1`, [t.id]));
-  }, 201));
+  }, 201);
+  app.post("/api/class-share/sessions/:id/handouts", uploadLimiter, requireSession, requireCsrf, handoutGate, upload("handout"));
+  app.post("/api/class-share/sessions/:id/shares", uploadLimiter, requireSession, requireCsrf, handoutGate, upload("share"));
+
+  // CS-03: the recipient reports a classmate's file. It can't be downloaded
+  // by them any more; the teacher is told and can review, remove or pause.
+  app.post("/api/class-share/transfers/:id/report", limiter, requireSession, requireCsrf, run(async (c, req) => {
+    const reason = typeof req.body?.reason === "string" ? req.body.reason.replace(/[\u0000-\u001f\u007f]/g, " ").trim() : "";
+    if (reason.length < 3 || reason.length > 500) throw new HttpError(400, "reason_3_to_500_characters");
+    const t = await one(c, `SELECT t.*, m.member_role AS sender_role, s.course_id, s.teacher_user_id, k.school_id
+        FROM class_share_transfers t JOIN class_share_sessions s ON s.id=t.session_id JOIN courses k ON k.id=s.course_id
+        LEFT JOIN class_share_members m ON m.session_id=t.session_id AND m.user_id=t.sender_user_id WHERE t.id=$1 FOR UPDATE OF t`, [req.params.id]);
+    if (!t || t.recipient_user_id !== req.actor.userId) throw new HttpError(404, "transfer_not_found");
+    if (t.sender_role !== "student") throw new HttpError(409, "report_classmates_files_only");
+    if (!["offered", "accepted"].includes(t.status)) throw new HttpError(409, "already_decided");
+    await c.query("INSERT INTO class_share_reports(district_id, session_id, transfer_id, reporter_user_id, reason) VALUES ($1,$2,$3,$4,$5)",
+      [t.district_id, t.session_id, t.id, req.actor.userId, reason]);
+    await c.query("UPDATE class_share_transfers SET status='reported', decided_at=now(), decided_by=$2 WHERE id=$1", [t.id, req.actor.userId]);
+    // The teacher hears about it at once; the reason stays in EduOS.
+    await enqueueNotifications(c, { districtId: t.district_id, schoolId: t.school_id, recipients: [t.teacher_user_id], kind: "moderation",
+      title: "A Class Share file was reported", body: `A learner reported "${t.file_name}". Open the course's Class Share to review it.`, refType: "class_share_transfer", refId: t.id });
+    await audit(c, req, "report", "class_share_transfer", t.id, `session=${t.session_id}`);
+    return transferView(await one(c, `${TRANSFERS} WHERE t.id=$1`, [t.id]));
+  }));
 
   // One file, once, within a minute, for the person who asked: the link is the key.
   app.post("/api/class-share/transfers/:id/link", limiter, requireSession, requireCsrf, run(async (c, req) => {
-    const t = await one(c, `SELECT t.*, (s.status='open' AND s.expires_at > now()) AS live FROM class_share_transfers t JOIN class_share_sessions s ON s.id=t.session_id WHERE t.id=$1`, [req.params.id]);
+    const t = await one(c, `SELECT t.*, (s.status='open' AND s.expires_at > now()) AS live, eduos_class_share_manager(t.session_id) AS manager
+        FROM class_share_transfers t JOIN class_share_sessions s ON s.id=t.session_id WHERE t.id=$1`, [req.params.id]);
     if (!t) throw new HttpError(404, "transfer_not_found");
     if (!t.object_key || t.purged_at) throw new HttpError(410, "file_no_longer_kept");
-    if (t.status !== "accepted") throw new HttpError(409, t.status === "offered" ? "accept_it_first" : "file_not_available");
+    // A reported file is held for review: only the session's teacher or a school leader can open it.
+    const review = t.status === "reported" && t.manager;
+    if (t.status !== "accepted" && !review) throw new HttpError(409, t.status === "offered" ? "accept_it_first" : "file_not_available");
     const token = crypto.randomBytes(32).toString("base64url");
-    await c.query("INSERT INTO class_share_links(token_hash, transfer_id, district_id, user_id, expires_at) VALUES ($1,$2,$3,$4, now() + make_interval(secs => $5))",
-      [sha256(token), t.id, req.actor.districtId, req.actor.userId, LINK_SECONDS]);
-    await audit(c, req, "link", "class_share_transfer", t.id, null);
+    await c.query("INSERT INTO class_share_links(token_hash, transfer_id, district_id, user_id, expires_at, review) VALUES ($1,$2,$3,$4, now() + make_interval(secs => $5), $6)",
+      [sha256(token), t.id, req.actor.districtId, req.actor.userId, LINK_SECONDS, review]);
+    await audit(c, req, review ? "review" : "link", "class_share_transfer", t.id, null);
     return { url: `/api/class-share/files/${token}`, expiresInSeconds: LINK_SECONDS, fileName: t.file_name, kind: t.kind, mimeType: t.mime_type, sizeBytes: Number(t.size_bytes), sha256: t.sha256 };
   }));
 

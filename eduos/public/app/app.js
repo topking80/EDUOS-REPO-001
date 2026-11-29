@@ -4155,18 +4155,19 @@ function seatingChartPanel(courseId) {
 // out a file through the server; each learner downloads it with a one-time
 // link and the page checks its SHA-256 before saving it. Nothing is kept in
 // the browser: this page's device pin is new on every load.
-const CS_STATUS = { offered: ["expected", "Waiting"], accepted: ["present", "Accepted"], declined: ["absent", "Declined"], removed: ["absent", "Removed"] };
+const CS_STATUS = { offered: ["expected", "Waiting"], accepted: ["present", "Accepted"], declined: ["absent", "Declined"], removed: ["absent", "Removed"], reported: ["absent", "Reported"] };
 const CS_ACCEPT = ".pdf,.png,.jpg,.jpeg,.gif,.webp,.mp3,.m4a,.wav,.ogg,.flac,.mp4,.mov,.webm,.docx,.xlsx,.pptx,.odt,.ods,.odp,.rtf,.txt,.csv,.md";
 const CS_UPLOAD_ERR = { file_type_not_allowed: "That kind of file can't be handed out. Use a document, picture, PDF, audio or video file.", file_too_large: "That file is over your district's limit.",
   session_limit_reached: "This session has reached its size limit.", file_failed_virus_scan: "That file failed the virus check and wasn't handed out.",
   scanning_unavailable: "The virus check isn't available right now, so nothing was handed out.", scanning_not_configured: "Your district hasn't set up file checking for Class Share.",
-  file_storage_not_configured: "Your district hasn't set up file storage for Class Share.", session_ended: "This Class Share has ended." };
+  file_storage_not_configured: "Your district hasn't set up file storage for Class Share.", session_ended: "This Class Share has ended.",
+  student_sharing_off: "Sharing with classmates is off for this class.", your_sending_is_paused: "Your teacher has paused your sending.", recipient_not_in_session: "Choose a classmate who has joined." };
 const csHex = buf => [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, "0")).join("");
 const CS_PIN = csHex(crypto.getRandomValues(new Uint8Array(32))); // this page's device pin; new on every load
-async function csUpload(sessionId, file, recipientUserId) {
+async function csUpload(sessionId, file, recipientUserId, path = "handouts") {
   if (!api.csrf) api.csrf = (await api.req("GET", "/api/csrf")).csrfToken;
   const q = `fileName=${encodeURIComponent(file.name)}${recipientUserId ? `&recipientUserId=${encodeURIComponent(recipientUserId)}` : ""}`;
-  const r = await fetch(`/api/class-share/sessions/${sessionId}/handouts?${q}`,
+  const r = await fetch(`/api/class-share/sessions/${sessionId}/${path}?${q}`,
     { method: "POST", credentials: "same-origin", headers: { "content-type": "application/octet-stream", "x-csrf-token": api.csrf }, body: file });
   if (!r.ok) throw Object.assign(new Error("upload"), { body: await r.json().catch(() => ({})) });
 }
@@ -4229,8 +4230,12 @@ async function classShareCard(c) {
     log.data.length ? h("ul", { class: "list" }, log.data.map(t => h("li", { class: "row wrap" },
       h("span", { class: "grow" }, h("b", {}, t.fileName), h("span", { class: "small muted" }, ` · ${csSize(t.sizeBytes)} · ${t.sender} → ${t.recipient || "the class"} · ${fmtTime(t.createdAt)}`)),
       chip(...(CS_STATUS[t.status] || ["expected", t.status])),
-      t.status === "offered" ? h("button", { class: "btn small", type: "button", onclick: async () => {
-        try { await api.post(`/api/class-share/transfers/${t.id}/decision`, { remove: true }); toast("Removed."); refresh(); } catch { toast("Couldn't remove it."); } } }, `Remove ${t.fileName}`) : null)))
+      // CS-03: what the learner said, and the teacher's review of a reported file.
+      t.report ? h("p", { class: "notice grow" }, `Reported: ${t.report.reason}`) : null,
+      t.status === "reported" && t.stored ? h("button", { class: "btn small", type: "button", onclick: async () => {
+        try { await csDownload(t); } catch (e) { toast(e.integrity ? "That download didn't match the stored file, so it wasn't saved." : "Couldn't open it."); } } }, `Review ${t.fileName}`) : null,
+      ["offered", "accepted", "reported"].includes(t.status) ? h("button", { class: "btn small", type: "button", onclick: async () => {
+        try { await api.post(`/api/class-share/transfers/${t.id}/decision`, { remove: true }); toast("Removed and deleted."); refresh(); } catch { toast("Couldn't remove it."); } } }, `Remove ${t.fileName}`) : null)))
       : empty("No files yet."),
     h("button", { class: "btn block", type: "button", onclick: async () => { try { await api.post(`/api/class-share/sessions/${live.id}/end`); toast("Class Share ended."); refresh(); } catch { toast("Couldn't end it."); } } }, "End Class Share"));
   return card;
@@ -4250,18 +4255,48 @@ async function classShareLearnerCard(c) {
   }
   // The web page pins itself again on each load; the app keeps its own.
   await safe(api.post(`/api/class-share/sessions/${s.id}/join`, { fingerprint: CS_PIN }));
-  const log = ((await safe(api.get(`/api/class-share/sessions/${s.id}/transfers`)))?.data || []).filter(t => t.status !== "removed");
+  const [logR, viewR] = await Promise.all([safe(api.get(`/api/class-share/sessions/${s.id}/transfers`)), safe(api.get(`/api/class-share/sessions/${s.id}`))]);
+  const log = (logR?.data || []).filter(t => t.status !== "removed"), v = viewR?.data;
+  const classmates = (v?.members || []).filter(m => m.role === "student" && m.userId !== state.me.userId);
+  const fromClassmate = t => (v?.members || []).some(m => m.userId === t.senderUserId && m.role === "student");
   const decide = async (t, accept) => { try { await api.post(`/api/class-share/transfers/${t.id}/decision`, { accept }); refresh(); } catch { toast("Couldn't do that."); } };
+  // CS-03: Report a classmate's file. The teacher is told; the file can't be opened any more.
+  const report = (t, slot) => reasonForm(slot, `Why are you reporting ${t.fileName}?`, async reason => {
+    try { await api.post(`/api/class-share/transfers/${t.id}/report`, { reason }); toast("Reported. Your teacher will look at it."); refresh(); } catch { toast("Couldn't report it."); } });
+  const reportBtn = t => { const slot = h("span", {}); slot.append(h("button", { class: "btn small", type: "button", onclick: () => report(t, slot) }, `Report ${t.fileName}`)); return slot; };
+  let share = null;
+  if (s.peerSharing && v?.session?.peerSharing && classmates.length) {
+    if (v.me?.sendPaused) share = h("p", { class: "notice" }, "Your teacher has paused your sending.");
+    else {
+      const file = h("input", { id: `csl-file-${c.id}`, type: "file", accept: CS_ACCEPT });
+      const to = h("select", { id: `csl-to-${c.id}`, required: true }, h("option", { value: "" }, "Choose a classmate"), classmates.map(m => h("option", { value: m.userId }, m.name)));
+      share = h("form", { class: "stack", onsubmit: async e => {
+        e.preventDefault();
+        if (!file.files[0] || !to.value) return toast("Choose a file and a classmate.");
+        const btn = e.submitter; if (btn) btn.disabled = true;
+        try { await csUpload(s.id, file.files[0], to.value, "shares"); toast("Sent. Your classmate can accept it."); refresh(); }
+        catch (err) { toast(CS_UPLOAD_ERR[err.body?.error] || "Couldn't send that file."); }
+        finally { if (btn) btn.disabled = false; }
+      } },
+        h("label", { for: file.id }, "Share a file with a classmate"), file,
+        h("label", { for: to.id }, "To"), to,
+        h("p", { class: "small muted" }, "It's virus-checked first. Your teacher can see what you send."),
+        h("button", { class: "btn", type: "submit" }, "Send"));
+    }
+  }
   card.append(h("p", { class: "small muted" }, `Open until ${fmtTime(s.expiresAt)}. Files are virus-checked, and each download is checked before it's saved.`),
     log.length ? h("ul", { class: "list" }, log.map(t => h("li", { class: "row wrap" },
-      h("span", { class: "grow" }, h("b", {}, t.fileName), h("span", { class: "small muted" }, ` · ${csSize(t.sizeBytes)} · from ${t.sender}${t.recipient ? "" : " to the class"}`)),
+      h("span", { class: "grow" }, h("b", {}, t.fileName), h("span", { class: "small muted" }, ` · ${csSize(t.sizeBytes)} · ${t.senderUserId === state.me.userId ? `you sent it to ${t.recipient}` : `from ${t.sender}${t.recipient ? "" : " to the class"}`}`)),
       t.status === "offered" && t.recipientUserId === state.me.userId ? [
         h("button", { class: "btn small primary", type: "button", onclick: () => decide(t, true) }, `Accept ${t.fileName}`),
-        h("button", { class: "btn small", type: "button", onclick: () => decide(t, false) }, `Decline ${t.fileName}`)]
-      : t.status === "accepted" && t.stored ? h("button", { class: "btn small", type: "button", onclick: async () => {
-          try { await csDownload(t); } catch (e) { toast(e.integrity ? "That download didn't match the file your teacher handed out, so it wasn't saved." : "Couldn't download it."); } } }, `Download ${t.fileName}`)
+        h("button", { class: "btn small", type: "button", onclick: () => decide(t, false) }, `Decline ${t.fileName}`),
+        fromClassmate(t) ? reportBtn(t) : null]
+      : t.status === "accepted" && t.stored && t.senderUserId !== state.me.userId ? [h("button", { class: "btn small", type: "button", onclick: async () => {
+          try { await csDownload(t); } catch (e) { toast(e.integrity ? "That download didn't match the file that was sent, so it wasn't saved." : "Couldn't download it."); } } }, `Download ${t.fileName}`),
+          fromClassmate(t) && t.recipientUserId === state.me.userId ? reportBtn(t) : null]
       : chip(...(CS_STATUS[t.status] || ["expected", t.status])))))
-      : empty("No files yet."));
+      : empty("No files yet."),
+    share);
   return card;
 }
 // The superintendent's Class Share rules (LSV-00).

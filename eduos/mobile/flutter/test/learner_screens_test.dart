@@ -471,21 +471,25 @@ void main() {
     final opened = <Uri>[];
     ClassShareScreen.opener = (u) async { opened.add(u); return true; };
     addTearDown(() => ClassShareScreen.opener = (u) async => false);
-    var offered = true;
+    var offered = true, reported = false;
     final files = <String, (String, List<int>, String)>{
       't-notes': ('notes.txt', notes, sha256.convert(notes).toString()),
       't-bad': ('quiz.txt', tampered, sha256.convert(notes).toString()),
       't-pdf': ('worksheet.pdf', notes, sha256.convert(notes).toString()),
     };
     Map<String, Object?> row(String id, String name, {String status = 'accepted', String? to}) =>
-        {'id': id, 'fileName': name, 'sizeBytes': 2048, 'sender': 'Ms. Rivera', 'recipient': to == null ? null : 'Ada', 'recipientUserId': to, 'status': status, 'stored': true};
+        {'id': id, 'fileName': name, 'sizeBytes': 2048, 'sender': 'Ms. Rivera', 'senderUserId': 'u-t', 'recipient': to == null ? null : 'Ada', 'recipientUserId': to, 'status': status, 'stored': true};
     final fake = FakeServer({
       'GET /api/class-share/my-sessions': (_) => {'data': [{'id': cs, 'courseId': course, 'course': 'Grade 4 Math', 'expiresAt': '2030-01-01T15:00:00Z', 'joined': false}]},
       'POST /api/class-share/sessions/$cs/join': (_) => {'data': {}},
+      'GET /api/class-share/sessions/$cs': (_) => {'data': {'members': [
+        {'userId': 'u-t', 'role': 'teacher', 'name': 'Ms. Rivera'}, {'userId': 'u-a', 'role': 'student', 'name': 'Ada'}, {'userId': 'u-b', 'role': 'student', 'name': 'Bo'}]}},
+      'POST /api/class-share/transfers/t-peer/report': (_) { reported = true; return {'data': {}}; },
       'GET /api/class-share/sessions/$cs/transfers': (_) => {'data': [
         row('t-notes', 'notes.txt'), row('t-bad', 'quiz.txt'), row('t-pdf', 'worksheet.pdf'),
         row('t-mine', 'my chart.png', status: offered ? 'offered' : 'accepted', to: 'u-a'),
         row('t-gone', 'old.txt', status: 'removed'),
+        {...row('t-peer', 'party.txt', status: reported ? 'reported' : 'offered', to: 'u-a'), 'sender': 'Bo', 'senderUserId': 'u-b'},
       ]},
       'POST /api/class-share/transfers/t-mine/decision': (_) { offered = false; return {'data': {}}; },
       for (final e in files.entries)
@@ -510,6 +514,17 @@ void main() {
     await tester.pumpAndSettle();
     expect(jsonDecode(fake.sent('POST', '/api/class-share/transfers/t-mine/decision').single.body), {'accept': true});
     expect(find.bySemanticsLabel('Open my chart.png'), findsOneWidget);
+    expect(find.bySemanticsLabel('Report my chart.png'), findsNothing, reason: 'the teacher\'s handouts aren\'t reported here');
+
+    // CS-03: a classmate's file can be reported; the teacher is told.
+    await tester.tap(find.bySemanticsLabel('Report party.txt'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'It is mean about me');
+    await tester.tap(find.widgetWithText(FilledButton, 'Report'));
+    await tester.pumpAndSettle();
+    expect(jsonDecode(fake.sent('POST', '/api/class-share/transfers/t-peer/report').single.body), {'reason': 'It is mean about me'});
+    expect(find.text('Reported'), findsOneWidget);
+    expect(find.bySemanticsLabel('Open party.txt'), findsNothing);
 
     await tester.tap(find.bySemanticsLabel('Open notes.txt'));
     await tester.pumpAndSettle();

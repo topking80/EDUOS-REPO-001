@@ -30,6 +30,9 @@ describe("CS-01 Class Share sessions", { skip }, () => {
       return (await appDb.query(sql, params)).rows;
     } finally { await appDb.query("ROLLBACK"); }
   };
+  // A learner's file to a classmate, as CS-03's upload leaves it (the upload itself is tested in class-share-learners.test.js).
+  const nodeFile = async (from, to, size = MB) => (await admin.query(`INSERT INTO class_share_transfers(session_id, district_id, sender_user_id, recipient_user_id, file_name, kind, size_bytes, sha256, route, status)
+      VALUES ($1,$2,$3,$4,'my drawing.pdf','pdf',$5,$6,'node','offered') RETURNING id`, [session, ID.d1, from, to, size, sha()])).rows[0];
   const offer = (who, body) => as(who)("POST", `/api/class-share/sessions/${session}/transfers`, { fileName: "notes.pdf", kind: "pdf", sizeBytes: MB, sha256: sha(), ...body });
 
   before(async () => {
@@ -114,37 +117,24 @@ describe("CS-01 Class Share sessions", { skip }, () => {
     assert.ok(!cols.some(c => /content|data|bytes$|blob|body/.test(c) && c !== "size_bytes"), `metadata only: ${cols}`);
   });
 
-  it("learner to learner needs the district's allowance and the teacher's switch, goes through the node, and can be paused", async () => {
-    assert.equal(err(await offer("pu", { recipientUserId: PU2 })), "student_sharing_off");
+  it("a learner's file must go up to the node; the teacher can pause a learner, who can't lift it", async () => {
+    assert.equal(err(await offer("pu", { recipientUserId: PU2 })), "upload_the_file", "CS-03: no offer without the file, so it can be scanned");
     ok(await as("supt1")("PUT", "/api/class-share/settings", { peerSharingAllowed: true }));
     ok(await as("t1")("POST", `/api/class-share/sessions/${session}/end`));
     session = ok(await as("t1")("POST", "/api/class-share/sessions", { courseId: C1, peerSharing: true }), 201).id;
     for (const who of ["pu", "pu2", "t1"]) ok(await as(who)("POST", `/api/class-share/sessions/${session}/join`, { fingerprint: fp() }));
-    assert.equal(err(await offer("pu", {})), "recipient_not_in_session", "a learner names one classmate, never the whole class");
-    assert.equal(err(await offer("pu", { recipientUserId: USERS.pu[0] })), "recipient_not_in_session", "not to themselves");
-    const x = ok(await offer("pu", { recipientUserId: PU2, fileName: "my drawing.pdf" }), 201);
-    assert.deepEqual([x.route, x.status], ["node", "offered"]);
+    const x = await nodeFile(USERS.pu[0], PU2);
     assert.equal((await as("pu")("POST", `/api/class-share/transfers/${x.id}/decision`, { accept: true })).status, 404, "the sender can't accept their own offer");
     assert.equal(ok(await as("pu2")("POST", `/api/class-share/transfers/${x.id}/decision`, { accept: true })).status, "accepted");
     assert.equal(err(await as("pu2")("POST", `/api/class-share/transfers/${x.id}/decision`, { accept: false })), "already_decided");
     ok(await as("t1")("POST", `/api/class-share/sessions/${session}/members/${USERS.pu[0]}/pause`));
-    assert.equal(err(await offer("pu", { recipientUserId: PU2 })), "your_sending_is_paused");
     await assert.rejects(asRole("pupil", USERS.pu[0], ID.s1, "UPDATE class_share_members SET send_paused=false WHERE session_id=$1 AND user_id=$2", [session, USERS.pu[0]]),
       /class_share_member_may_only_register_a_device/, "a learner can't lift their own pause");
     ok(await as("t1")("POST", `/api/class-share/sessions/${session}/members/${USERS.pu[0]}/resume`));
-    // The district turning learner sharing off applies to sessions already open.
-    ok(await as("supt1")("PUT", "/api/class-share/settings", { peerSharingAllowed: false }));
-    assert.equal(err(await offer("pu", { recipientUserId: PU2 })), "student_sharing_off");
-    ok(await as("supt1")("PUT", "/api/class-share/settings", { peerSharingAllowed: true }));
-    assert.equal(err(await offer("pu", { recipientUserId: PU2 })), "student_sharing_off", "allowing it again doesn't switch an open session back on");
-    // The teacher opens a fresh session with sharing on for what follows.
-    ok(await as("t1")("POST", `/api/class-share/sessions/${session}/end`));
-    session = ok(await as("t1")("POST", "/api/class-share/sessions", { courseId: C1, peerSharing: true }), 201).id;
-    for (const who of ["pu", "pu2", "t1"]) ok(await as(who)("POST", `/api/class-share/sessions/${session}/join`, { fingerprint: fp() }));
   });
 
   it("the teacher sees the whole log; a learner only theirs and the class handouts", async () => {
-    const pending = ok(await offer("pu2", { recipientUserId: USERS.pu[0] }), 201);
+    const pending = await nodeFile(PU2, USERS.pu[0]);
     const h = ok(await offer("t1", { fileName: "answer key.pdf", recipientUserId: PU2 }), 201);
     const all = ok(await as("t1")("GET", `/api/class-share/sessions/${session}/transfers`));
     assert.ok(all.some(t => t.id === pending.id) && all.some(t => t.id === h.id));
@@ -162,7 +152,7 @@ describe("CS-01 Class Share sessions", { skip }, () => {
     const used = ok(await as("t1")("GET", `/api/class-share/sessions/${session}`)).limits.usedBytes;
     assert.ok(used >= MB, "sizes count toward the session");
     assert.equal(err(await offer("t1", { sizeBytes: 2 * MB })), "session_limit_reached");
-    const waiting = ok(await offer("pu", { recipientUserId: PU2, sizeBytes: 10 }), 201);
+    const waiting = await nodeFile(USERS.pu[0], PU2, 10);
     ok(await as("t1")("POST", `/api/class-share/sessions/${session}/end`));
     assert.equal((await admin.query("SELECT status FROM class_share_transfers WHERE id=$1", [waiting.id])).rows[0].status, "removed", "files waiting at the node go too");
     assert.equal(err(await offer("t1", {})), "session_ended");

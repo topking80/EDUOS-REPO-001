@@ -16,6 +16,9 @@ import '../widgets.dart';
 /// and the app checks the file's SHA-256 against the one the server logged
 /// before showing it. Pictures and text open here; other files open in the
 /// browser with a fresh link. Nothing downloaded is kept on the device.
+/// CS-03: a file from a classmate can be reported; the teacher is told and it
+/// can't be opened any more. Sending to a classmate is on the web for now:
+/// the app has no file picker.
 class ClassShareBanner extends StatelessWidget {
   const ClassShareBanner({super.key});
 
@@ -71,10 +74,49 @@ class ClassShareScreen extends StatefulWidget {
 class _ClassShareScreenState extends State<ClassShareScreen> {
   int _round = 0;
 
+  Set<String> _classmates = {};
+  final _reason = TextEditingController();
+
+  @override
+  void dispose() {
+    _reason.dispose();
+    super.dispose();
+  }
+
   Future<List<Json>> _load() async {
     final app = AppScope.read(context);
     await app.api.post('/api/class-share/sessions/${widget.sessionId}/join', {'fingerprint': await app.classSharePin()});
+    final view = obj((await app.api.get('/api/class-share/sessions/${widget.sessionId}'))['data']);
+    _classmates = {for (final m in objs(view['members'])) if (m['role'] == 'student') str(m['userId'])};
     return objs((await app.api.get('/api/class-share/sessions/${widget.sessionId}/transfers'))['data']).where((t) => t['status'] != 'removed').toList();
+  }
+
+  Future<void> _report(Json t) async {
+    final reason = _reason..clear();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('Report ${str(t['fileName'])}'),
+        content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Text('Your teacher will be told and can look at it. You won\'t be able to open it.'),
+          TextField(controller: reason, maxLength: 500, decoration: const InputDecoration(labelText: 'What\'s wrong with it?')),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Report')),
+        ],
+      ),
+    );
+    final text = reason.text.trim();
+    if (ok != true || !mounted) return;
+    if (text.length < 3) return toast(context, 'Say a few words about what\'s wrong.');
+    try {
+      await AppScope.read(context).api.post('/api/class-share/transfers/${t['id']}/report', {'reason': text});
+      if (mounted) toast(context, 'Reported. Your teacher will look at it.');
+      setState(() => _round++);
+    } on ApiException {
+      if (mounted) toast(context, 'Couldn\'t report it.');
+    }
   }
 
   Future<void> _decide(Json t, bool accept) async {
@@ -134,11 +176,17 @@ class _ClassShareScreenState extends State<ClassShareScreen> {
                     ? Wrap(spacing: 8, children: [
                         FilledButton(onPressed: () => _decide(t, true), child: Text('Accept', semanticsLabel: 'Accept ${str(t['fileName'])}')),
                         OutlinedButton(onPressed: () => _decide(t, false), child: Text('Decline', semanticsLabel: 'Decline ${str(t['fileName'])}')),
+                        if (_classmates.contains(str(t['senderUserId'])))
+                          TextButton(onPressed: () => _report(t), child: Text('Report', semanticsLabel: 'Report ${str(t['fileName'])}')),
                       ])
-                    : t['status'] == 'accepted' && t['stored'] == true
-                        ? OutlinedButton(onPressed: () => _open(t), child: Text('Open', semanticsLabel: 'Open ${str(t['fileName'])}'))
+                    : t['status'] == 'accepted' && t['stored'] == true && t['senderUserId'] != me
+                        ? Wrap(spacing: 8, children: [
+                            OutlinedButton(onPressed: () => _open(t), child: Text('Open', semanticsLabel: 'Open ${str(t['fileName'])}')),
+                            if (t['recipientUserId'] == me && _classmates.contains(str(t['senderUserId'])))
+                              TextButton(onPressed: () => _report(t), child: Text('Report', semanticsLabel: 'Report ${str(t['fileName'])}')),
+                          ])
                         : StatusChip(t['status'] == 'declined' ? 'absent' : 'expected',
-                            text: {'declined': 'Declined', 'offered': 'Waiting'}[t['status']] ?? (t['stored'] == false ? 'No longer kept' : str(t['status']))),
+                            text: {'declined': 'Declined', 'offered': 'Waiting', 'reported': 'Reported', 'accepted': 'Accepted'}[t['status']] ?? (t['stored'] == false ? 'No longer kept' : str(t['status']))),
               ),
           ]),
         ]),
