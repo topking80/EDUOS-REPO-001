@@ -606,7 +606,7 @@ async function importSisBatch(batch,req,res,next){
     if(result.status!==201)return res.status(result.status).json({error:result.error,runId:result.runId});
     res.status(201).json(result);
   }catch(e){
-    if(e.code==="SIS_STUDENT_SCHOOL_CONFLICT"||e.code==="SIS_STUDENT_NOT_FOUND")
+    if(e.code==="SIS_STUDENT_SCHOOL_CONFLICT"||e.code==="SIS_STUDENT_NOT_FOUND"||e.code==="SIS_ATTENDANCE_DATE_IN_FUTURE")
       return res.status(409).json({error:e.code.toLowerCase()});
     if(e.code==="DISTRICT_LIMIT_MAX_STUDENTS")return res.status(409).json({error:"district_limit_reached",limit:"max_students"});
     if(e.code==="23505")return res.status(409).json({error:"duplicate_sis_batch_or_event"});
@@ -1407,8 +1407,9 @@ app.get("/api/attendance",requireSession,requirePermission("attendance","read"),
 });
 
 app.post("/api/attendance",requireSession,requireCsrf,requirePermission("attendance","create"),async(req,res,next)=>{
-  const {studentId,eventDate,status}=req.body||{};
-  if(!validId(studentId)||typeof eventDate!=="string"||!isCalendarDate(eventDate)||!["present","absent","tardy","excused"].includes(status))
+  const {studentId,eventDate,status,reason}=req.body||{};
+  if(!validId(studentId)||typeof eventDate!=="string"||!isCalendarDate(eventDate)||!["present","absent","tardy","excused"].includes(status)||
+     (reason!==undefined&&reason!==null&&!cleanText(reason,500)))
     return res.status(400).json({error:"invalid_attendance_payload"});
   let observed;
   try{observed=queuedAt(req);idempotencyKey(req);}catch(e){return res.status(e.status).json({error:e.code});}
@@ -1421,6 +1422,17 @@ app.post("/api/attendance",requireSession,requireCsrf,requirePermission("attenda
         [studentId,req.actor.role,req.actor.schoolId,req.actor.userId]
       );
       if(!student.rowCount)return null;
+      // The date window, in the learner's school's own time: never a day that
+      // hasn't happened yet; back to the start of this school year (1 July,
+      // as eduos_school_year); earlier only for a school lead or the
+      // superintendent, with a reason that goes in the audit record.
+      const win=(await client.query(
+        `SELECT $1::date > t AS future, $1::date < make_date(extract(year FROM t)::int - CASE WHEN extract(month FROM t) >= 7 THEN 0 ELSE 1 END, 7, 1) AS earlier_year
+           FROM eduos_school_today($2) AS t`,[eventDate,student.rows[0].school_id])).rows[0];
+      if(win.future)throw new HttpError(400,"attendance_date_in_future");
+      const earlierYearReason=win.earlier_year?(typeof reason==="string"?reason.trim():""):null;
+      if(win.earlier_year&&!["principal","superintendent"].includes(req.actor.role))throw new HttpError(403,"attendance_date_before_school_year");
+      if(win.earlier_year&&!earlierYearReason)throw new HttpError(400,"reason_required_before_school_year");
       // Attendance is an append-only log of observations; the latest observed
       // one is the day's status (offline replays and corrections append). The
       // release gate adds, under one lock per student and day shared with the
@@ -1449,9 +1461,10 @@ app.post("/api/attendance",requireSession,requireCsrf,requirePermission("attenda
         [req.actor.districtId,studentId,eventDate,status,observed]
       );
       await client.query(
-        `INSERT INTO audit_events(district_id,actor_user_id,actor_role,action,resource_type,resource_id,outcome,request_id)
-         VALUES($1,$2,$3,'record','attendance',$4,'success',$5)`,
-        [req.actor.districtId,req.actor.userId,req.actor.role,saved.rows[0].id,req.requestId]
+        `INSERT INTO audit_events(district_id,actor_user_id,actor_role,action,resource_type,resource_id,outcome,request_id,detail)
+         VALUES($1,$2,$3,'record','attendance',$4,'success',$5,$6)`,
+        [req.actor.districtId,req.actor.userId,req.actor.role,saved.rows[0].id,req.requestId,
+         earlierYearReason?`earlier school year (${eventDate}); reason: ${earlierYearReason}`:null]
       );
       // Scoped to the learner's school and subject so only linked families see it.
       await emitServerFlow(req,"attendance.recorded",saved.rows[0].id,student.rows[0].school_id,saved.rows[0].student_id,client);

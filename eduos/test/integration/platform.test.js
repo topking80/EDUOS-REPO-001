@@ -123,14 +123,16 @@ describe("EduOS 32.1.0 platform flows against real PostgreSQL", { skip }, () => 
   });
 
   it("a vice principal reads their own school's attendance, and only theirs", async () => {
-    assert.equal((await as("p1")("POST", "/api/attendance", { studentId: ID.bob, eventDate: "2026-11-03", status: "tardy" })).status, 201);
-    assert.equal((await as("p2")("POST", "/api/attendance", { studentId: ID.carol, eventDate: "2026-11-03", status: "absent" })).status, 201);
+    // A recent past day (attendance takes no future dates); the reason covers the days just after 1 July.
+    const day = new Date(Date.now() - 2 * 86400_000).toISOString().slice(0, 10);
+    assert.equal((await as("p1")("POST", "/api/attendance", { studentId: ID.bob, eventDate: day, status: "tardy", reason: "test" })).status, 201);
+    assert.equal((await as("p2")("POST", "/api/attendance", { studentId: ID.carol, eventDate: day, status: "absent", reason: "test" })).status, 201);
     const r = await as("vp1")("GET", "/api/attendance?limit=500");
     assert.equal(r.status, 200, JSON.stringify(r.body));
     const names = new Set(r.body.data.map(e => e.display_name));
     assert.ok(names.has("Bob B"), "sees a learner at their school");
     assert.ok(!names.has("Carol C"), "never sees another school's learners");
-    assert.equal(r.body.data.find(e => e.display_name === "Bob B" && e.event_date === "2026-11-03")?.status, "tardy");
+    assert.equal(r.body.data.find(e => e.display_name === "Bob B" && e.event_date === day)?.status, "tardy");
   });
 
   it("assignments can be saved as drafts and published later; pupils only see published work", async () => {
