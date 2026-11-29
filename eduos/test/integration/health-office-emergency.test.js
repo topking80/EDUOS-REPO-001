@@ -143,4 +143,13 @@ describe("HO-03 emergency access", { skip }, () => {
     await assert.rejects(asRuntime("sro", USERS.supt1[0], ID.s1, "SELECT * FROM eduos_ho_open_emergency($1,'just looking')", [ID.alice]), /not_allowed/);
     await assert.rejects(asRuntime("chief_of_staff", USERS.supt1[0], null, "SELECT * FROM eduos_ho_emergency_cards($1)", [ID.alice]), /no_emergency_access/);
   });
+
+  it("the break-glass audit event names the grant, never the learner (IT can read the audit log)", async () => {
+    const ev = (await admin.query("SELECT resource_id, detail FROM audit_events WHERE action='break_glass'")).rows;
+    assert.ok(ev.length > 0, "break-glass was audited");
+    for (const e of ev) {
+      assert.ok(e.resource_id, "the event names the grant");
+      for (const s of [ID.alice, ID.bob]) assert.ok(!String(e.detail ?? "").includes(s), "no student ID in the audit detail");
+    }
+  });
 });
