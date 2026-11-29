@@ -34,3 +34,26 @@ jobs:
           python3 eduos/tools/speech-benchmark/score.py score --help
           python3 eduos/tools/speech-benchmark/prepare_corpus.py --help
           python3 eduos/tools/speech-benchmark/run_adapter.py --help
+
+  native-adapter-build:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Checkout pinned whisper.cpp source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          repository: ggml-org/whisper.cpp
+          ref: 96ec4d9823e9d0211944172da35f9f29134af990
+          path: .build-deps/whisper.cpp
+          persist-credentials: false
+          submodules: recursive
+      - name: Configure native CPU adapter
+        run: >-
+          cmake -S eduos/tools/speech-benchmark/whisper_adapter
+          -B build/speech-whisper-adapter
+          -DWHISPER_CPP_SOURCE_DIR=${{ github.workspace }}/.build-deps/whisper.cpp
+          -DWHISPER_BUILD_IS_DEV=OFF
+      - name: Build native adapter
+        run: cmake --build build/speech-whisper-adapter --parallel 2
