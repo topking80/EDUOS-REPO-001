@@ -70,11 +70,34 @@ Not yet built from the audit's lists:
 - **Teacher:** the daily command center and coverage.
 - **Principal and vice principal:** command center, attendance exceptions and discipline workflows.
 
+## Engineering process (ENG), informed by Ponytail
+
+[DietrichGebert/ponytail](https://github.com/DietrichGebert/ponytail) is an MIT-licensed set of coding-agent instructions, skills and hooks (`@dietrichgebert/ponytail` 5.3.3). It pushes agents to reuse existing code, keep changes small, review a change against the code around it, and audit whole repositories.
+
+Checked from a shallow clone on 2026-11-28 (last commit 2026-11-22):
+- **Integrations.** It has 16 hook scripts and configs for Claude Code, Codex, Copilot, Cursor, Gemini and others.
+- **Processes.** Some hooks start processes: `execFileSync` in `ponytail-activate.js` and `ponytail-map.js`; `spawn` in `ponytail-mode-tracker.js`, which starts the band import in the background.
+- **The band import.** `ponytail-band-import.js` reads Claude Code transcripts (`~/.claude/projects/*.jsonl`) and writes per-project CSVs of cost, tokens and agent time under `~/.config/ponytail/band`. No network calls were found in it.
+- **Not done.** Its tests weren't run, and this wasn't a full security review. The benchmark figures in its README are the author's own.
+
+**Disposition: adopt the practices in EduOS's own guidance; don't install the hooks yet.** EduOS keeps its existing rules on top: tenant isolation and forced row security, consent, clinical records kept apart, role authorization, accessibility, and the six governance rules. A minimal change never removes a safeguard.
+
+| ID | Work package | Exit evidence |
+|---|---|---|
+| ENG-01 | Minimal-change engineering standard: reuse existing helpers and patterns; no new dependency, service or abstraction without a stated reason; one item per PR. Written into EduOS's own `AGENTS.md` and contributor guide | `AGENTS.md` and `CONTRIBUTING` updated; the PR template links them; it says explicitly that security, validation, accessibility, error handling, RLS and audit are never trimmed |
+| ENG-02 | Repository audit standard: a ranked findings format (severity, file and line, a concrete failure scenario, evidence), with EduOS checks added: RLS on every table, `no_chief_of_staff`, route inventory, CSRF and session order, rate limiters after `requireSession`, grants for new functions, consent and retention | An audit template in `docs/`; one subsystem audited with it as the worked example |
+| ENG-03 | Pull-request review standard: trace callers and data flows, analyse regressions, require focused tests for security-sensitive or non-trivial logic, and list anything left unverified | The PR template gains "Callers checked", "Regression risk" and "Not verified" headings; the template test is updated |
+| ENG-04 | Agent hook security review: an approved list of agent hooks and tools, with the filesystem and process access of each; banned from production containers, school nodes and CI runners | `docs/AGENT-HOOKS.md` with the review of each Ponytail hook before any is enabled; nothing enabled by this item |
+| ENG-05 | Optional developer metrics: evaluate local-only usage reporting (tokens, time, cost) that never collects source code, student information or prompts, and never sends transcripts to a shared EduOS service | A written decision; if adopted, opt-in only and local-only, with what's read and written documented |
+
+An example ENG-02 would catch, found while writing CS-04 (#264): in 23 route files, a per-account rate limiter runs before `requireSession`. `req.actor` isn't set yet, so every account shares one counter. Fixing those is a separate SEC item.
+
 ## Recommended order
 
 1. Merge #255 (PR template) and clear the 22 safe branches.
 2. Review the remaining 22 branches read-only against main.
 3. Phase 2, starting with the nurse app: clinical records separated from operations under their own row security.
 4. Build the release-readiness dashboard alongside Phase 2, so each capability is marked complete only with tests and evidence.
+5. ENG-01 to ENG-04 as documentation alongside Phase 2; ENG-05 only as a decision. No third-party agent hooks are installed or enabled until ENG-04 approves them.
 
 Standing requirements carried forward: no bus-driver GPS tracking, no camera access, nothing stored in browser localStorage, and the six governance rules in the PR template.
