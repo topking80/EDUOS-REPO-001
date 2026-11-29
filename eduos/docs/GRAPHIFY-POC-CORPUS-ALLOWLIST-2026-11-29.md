@@ -48,7 +48,7 @@ Test fixtures are **not** included by default. If a selected test imports a fixt
 
 - `eduos/docs/API-ROUTE-INVENTORY.md`
 - `eduos/README-32.0.51-TENANT-ISOLATION-CONTRACT.md`
-- `eduos/docs/AI-PRIVACY-GOVERNANCE.md)
+- `eduos/docs/AI-PRIVACY-GOVERNANCE.md`
 - `eduos/docs/TIME-CAPSULE-THREAT-MODEL.md`
 
 Documentation is included only after manual content review. Exclude any document containing incident details, real identifiers, operational secrets, or production-specific configuration.
