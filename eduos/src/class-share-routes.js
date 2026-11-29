@@ -29,6 +29,7 @@ import rateLimit from "express-rate-limit";
 import { requireSession, requireCsrf } from "./auth.js";
 import { withTenantTransaction } from "./db.js";
 import { pool } from "./db.js";
+import { config } from "./config.js";
 import { audit, rows, one, validId, HttpError, sendError } from "./role-app-util.js";
 import { detectKind } from "./class-share-files.js";
 import { enqueueNotifications } from "./notify.js";
@@ -53,6 +54,8 @@ const TOKEN_RE = /^[A-Za-z0-9_-]{43}$/;
 export const LINK_SECONDS = 60;
 
 export function registerClassShareRoutes(app, providers = historyMedia()) {
+  // Per-account limits: each limiter runs after requireSession, so req.actor is
+  // known (before it, every account would share one counter; found by CS-04).
   const limiter = rateLimit({ windowMs: 60_000, limit: 240, standardHeaders: true, legacyHeaders: false, keyGenerator: req => `cs:${req.actor?.userId}` });
   const run = (fn, code = 200) => async (req, res, next) => {
     try {
@@ -90,7 +93,7 @@ export function registerClassShareRoutes(app, providers = historyMedia()) {
     if (req.actor.role !== "superintendent") throw new HttpError(403, "superintendent_only");
     return settings(c);
   }));
-  app.put("/api/class-share/settings", limiter, requireSession, requireCsrf, run(async (c, req) => {
+  app.put("/api/class-share/settings", requireSession, limiter, requireCsrf, run(async (c, req) => {
     if (req.actor.role !== "superintendent") throw new HttpError(403, "superintendent_only");
     const b = req.body || {}, cur = await settings(c);
     const int = (v, lo, hi) => v === undefined || (Number.isInteger(v) && v >= lo && v <= hi);
@@ -112,7 +115,7 @@ export function registerClassShareRoutes(app, providers = historyMedia()) {
   }));
 
   // ---------- sessions ----------
-  app.post("/api/class-share/sessions", limiter, requireSession, requireCsrf, run(async (c, req) => {
+  app.post("/api/class-share/sessions", requireSession, limiter, requireCsrf, run(async (c, req) => {
     if (!["teacher", "principal"].includes(req.actor.role)) throw new HttpError(403, "teachers_only");
     const b = req.body || {}, st = await settings(c);
     if (!st.enabled) throw new HttpError(409, "class_share_off_in_district");
@@ -151,7 +154,7 @@ export function registerClassShareRoutes(app, providers = historyMedia()) {
       .map(s => ({ id: s.id, courseId: s.course_id, course: s.course_title, expiresAt: s.expires_at, peerSharing: s.peer_sharing, joined: s.joined }));
   }));
 
-  app.post("/api/class-share/sessions/:id/join", limiter, requireSession, requireCsrf, run(async (c, req) => {
+  app.post("/api/class-share/sessions/:id/join", requireSession, limiter, requireCsrf, run(async (c, req) => {
     const fp = req.body?.fingerprint;
     if (typeof fp !== "string" || !HEX64.test(fp)) throw new HttpError(400, "fingerprint_sha256_hex_required");
     // A learner sees an open session only through their enrollment, before joining.
@@ -190,7 +193,7 @@ export function registerClassShareRoutes(app, providers = historyMedia()) {
   };
   app.get("/api/class-share/sessions/:id", requireSession, run(async (c, req) => viewFor(c, req, await sessionFor(c, req.params.id))));
 
-  app.post("/api/class-share/sessions/:id/end", limiter, requireSession, requireCsrf, run(async (c, req) => {
+  app.post("/api/class-share/sessions/:id/end", requireSession, limiter, requireCsrf, run(async (c, req) => {
     const s = await sessionFor(c, req.params.id);
     if (!s.manager) throw new HttpError(403, "teacher_or_leader_only");
     const reason = s.teacher_user_id === req.actor.userId ? "teacher" : "leader";
@@ -210,8 +213,8 @@ export function registerClassShareRoutes(app, providers = historyMedia()) {
     await audit(c, req, paused ? "pause" : "resume", "class_share_member", s.id, `member=${req.params.userId}`);
     return { userId: req.params.userId, sendPaused: paused };
   });
-  app.post("/api/class-share/sessions/:id/members/:userId/pause", limiter, requireSession, requireCsrf, pause(true));
-  app.post("/api/class-share/sessions/:id/members/:userId/resume", limiter, requireSession, requireCsrf, pause(false));
+  app.post("/api/class-share/sessions/:id/members/:userId/pause", requireSession, limiter, requireCsrf, pause(true));
+  app.post("/api/class-share/sessions/:id/members/:userId/resume", requireSession, limiter, requireCsrf, pause(false));
 
   // ---------- the transfer log ----------
   const transferView = t => ({ id: t.id, sender: t.sender_name, senderUserId: t.sender_user_id, recipient: t.recipient_name, recipientUserId: t.recipient_user_id,
@@ -227,7 +230,7 @@ export function registerClassShareRoutes(app, providers = historyMedia()) {
     return (await rows(c, `${TRANSFERS} WHERE t.session_id=$1 ORDER BY t.created_at DESC LIMIT 500`, [s.id])).map(transferView);
   }));
 
-  app.post("/api/class-share/sessions/:id/transfers", limiter, requireSession, requireCsrf, run(async (c, req) => {
+  app.post("/api/class-share/sessions/:id/transfers", requireSession, limiter, requireCsrf, run(async (c, req) => {
     const s = await sessionFor(c, req.params.id), b = req.body || {}, st = await settings(c);
     if (!s.live) throw new HttpError(409, "session_ended");
     const me = await one(c, "SELECT member_role, fingerprint, send_paused FROM class_share_members WHERE session_id=$1 AND user_id=$2", [s.id, req.actor.userId]);
@@ -263,7 +266,7 @@ export function registerClassShareRoutes(app, providers = historyMedia()) {
     return transferView(await one(c, `${TRANSFERS} WHERE t.id=$1`, [t.id]));
   }, 201));
 
-  app.post("/api/class-share/transfers/:id/decision", limiter, requireSession, requireCsrf, run(async (c, req) => {
+  app.post("/api/class-share/transfers/:id/decision", requireSession, limiter, requireCsrf, run(async (c, req) => {
     const t = await one(c, "SELECT t.*, eduos_class_share_manager(t.session_id) AS manager FROM class_share_transfers t WHERE t.id=$1 FOR UPDATE", [req.params.id]);
     if (!t) throw new HttpError(404, "transfer_not_found");
     const b = req.body || {};
@@ -293,7 +296,7 @@ export function registerClassShareRoutes(app, providers = historyMedia()) {
   // ---------- CS-02: handouts through the server ----------
   // The size limit is known only after the session is read, so the body is
   // read last, by a parser sized to the district's limit.
-  const uploadLimiter = rateLimit({ windowMs: 60_000, limit: 30, standardHeaders: true, legacyHeaders: false, keyGenerator: req => `csu:${req.actor?.userId}` });
+  const uploadLimiter = rateLimit({ windowMs: 60_000, limit: config.classShareUploadsPerMinute, standardHeaders: true, legacyHeaders: false, keyGenerator: req => `csu:${req.actor?.userId}` });
   const handoutGate = async (req, res, next) => {
     try {
       if (!validId(req.params.id)) throw new HttpError(400, "invalid_id");
@@ -343,7 +346,8 @@ export function registerClassShareRoutes(app, providers = historyMedia()) {
     if (used + body.length > st.maxSessionMb * MB) throw new HttpError(413, "session_limit_reached", { maxSessionMb: st.maxSessionMb });
     const scan = await scanner.scan(body);
     if (scan.verdict !== "clean") {
-      await audit(c, req, "blocked", "class_share_transfer", null, `session=${s.id};verdict=${scan.verdict}`, "failure");
+      // Its own transaction: the refusal below rolls this one back (CS-04 found the audit was lost).
+      await withTenantTransaction(req.actor, c2 => audit(c2, req, "blocked", "class_share_transfer", null, `session=${s.id};verdict=${scan.verdict}`, "failure"));
       throw new HttpError(scan.verdict === "infected" ? 422 : 503, scan.verdict === "infected" ? "file_failed_virus_scan" : "scanning_unavailable");
     }
     const sum = sha256(body);
@@ -360,12 +364,12 @@ export function registerClassShareRoutes(app, providers = historyMedia()) {
     await audit(c, req, mode === "share" ? "share" : "hand_out", "class_share_transfer", t.id, `session=${s.id};kind=${found.kind};bytes=${body.length}`);
     return transferView(await one(c, `${TRANSFERS} WHERE t.id=$1`, [t.id]));
   }, 201);
-  app.post("/api/class-share/sessions/:id/handouts", uploadLimiter, requireSession, requireCsrf, handoutGate, upload("handout"));
-  app.post("/api/class-share/sessions/:id/shares", uploadLimiter, requireSession, requireCsrf, handoutGate, upload("share"));
+  app.post("/api/class-share/sessions/:id/handouts", requireSession, uploadLimiter, requireCsrf, handoutGate, upload("handout"));
+  app.post("/api/class-share/sessions/:id/shares", requireSession, uploadLimiter, requireCsrf, handoutGate, upload("share"));
 
   // CS-03: the recipient reports a classmate's file. It can't be downloaded
   // by them any more; the teacher is told and can review, remove or pause.
-  app.post("/api/class-share/transfers/:id/report", limiter, requireSession, requireCsrf, run(async (c, req) => {
+  app.post("/api/class-share/transfers/:id/report", requireSession, limiter, requireCsrf, run(async (c, req) => {
     const reason = typeof req.body?.reason === "string" ? req.body.reason.replace(/[\u0000-\u001f\u007f]/g, " ").trim() : "";
     if (reason.length < 3 || reason.length > 500) throw new HttpError(400, "reason_3_to_500_characters");
     const t = await one(c, `SELECT t.*, m.member_role AS sender_role, s.course_id, s.teacher_user_id, k.school_id
@@ -385,7 +389,7 @@ export function registerClassShareRoutes(app, providers = historyMedia()) {
   }));
 
   // One file, once, within a minute, for the person who asked: the link is the key.
-  app.post("/api/class-share/transfers/:id/link", limiter, requireSession, requireCsrf, run(async (c, req) => {
+  app.post("/api/class-share/transfers/:id/link", requireSession, limiter, requireCsrf, run(async (c, req) => {
     const t = await one(c, `SELECT t.*, (s.status='open' AND s.expires_at > now()) AS live, eduos_class_share_manager(t.session_id) AS manager
         FROM class_share_transfers t JOIN class_share_sessions s ON s.id=t.session_id WHERE t.id=$1`, [req.params.id]);
     if (!t) throw new HttpError(404, "transfer_not_found");
@@ -411,10 +415,17 @@ export function registerClassShareRoutes(app, providers = historyMedia()) {
       if (!f) return res.status(404).json({ error: "link_not_valid" });
       // The stored file must still be the one that was scanned and logged;
       // one that grew fails the size cap and gets the same answer.
+      let gone = false;
       const body = await storage.get(f.object_key, Number(f.size_bytes)).catch(e => {
         if (/too large/.test(e.message)) return null;
+        // CS-04: a stored copy that vanished answers like a purged one, not with a server error.
+        if (/ 404$/.test(e.message)) { gone = true; return null; }
         throw e;
       });
+      if (gone) {
+        console.error("class share: stored file is missing", { transfer: f.transfer_id });
+        return res.status(410).json({ error: "file_no_longer_kept" });
+      }
       if (!body || body.length !== Number(f.size_bytes) || sha256(body) !== f.sha256) {
         console.error("class share: stored file failed its integrity check", { transfer: f.transfer_id });
         return res.status(502).json({ error: "file_failed_integrity_check" });

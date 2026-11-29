@@ -148,7 +148,7 @@ The district sees the same log through its audit.
 | CS-01 | Class Share sessions: API and tables (session, roster, device fingerprints, transfer log), RLS, audit; school-node mirror for offline (**built** except the school-node mirror: `db/189_class_share.sql`, `src/class-share-routes.js`, `docs/CLASS-SHARE.md`) | LSV-00 |
 | CS-02 | Teacher-to-class handout. **Done:** through the EduOS server or school node: magic-byte type check, ClamAV, offer/accept, one-time per-file link, SHA-256 checked by the server and by the web page or app, retention sweep (docs/CLASS-SHARE.md). Device-to-device with pinned TLS is a later step | CS-01 |
 | CS-03 | Student-to-student via the school node: ClamAV scan, recipient accept, teacher console (see, pause, remove, stop), Report. **Done** (docs/CLASS-SHARE.md); sending from the app waits for a file picker | CS-01, CS-02 |
-| CS-04 | Tests: a stock LocalSend client and an out-of-session device are refused; an executable is refused; hash mismatch; teacher stop; no names in discovery packets | CS-02 |
+| CS-04 | Tests: a stock LocalSend client and an out-of-session device are refused; an executable is refused; hash mismatch; teacher stop; no names in discovery packets. **Done on the node path** (docs/CLASS-SHARE.md); peer-protocol tests wait for device-to-device transfer | CS-02 |
 | MP-01 | Format check: what platform players play from real school media and LRH resources, and what only libVLC plays | — |
 | MP-02 | `MediaPlayer` interface in Flutter; platform player default; VLC on Android behind it if MP-01 shows a need; allowed sources; casting off | MP-01 |
 | MP-03 | LGPL notices and source-availability page; iOS legal review | MP-02 |

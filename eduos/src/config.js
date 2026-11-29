@@ -71,6 +71,8 @@ export const config = {
   streamSessionRecheckMs: Number(process.env.STREAM_SESSION_RECHECK_MS || 15_000),
   // Concurrent active sessions per user; the oldest are revoked beyond this.
   sessionMaxPerUser: Number(process.env.SESSION_MAX_PER_USER || 5),
+  // CS-04: Class Share uploads a member may make per minute (handouts and shares), 1–1000.
+  classShareUploadsPerMinute: Math.min(1000, Math.max(1, Number(process.env.CLASS_SHARE_UPLOADS_PER_MINUTE) || 30)),
   // Optional in-process session-validation cache. 0 (default) = disabled:
   // every authenticated request re-validates against the database, so revoked
   // or expired sessions are rejected immediately. A positive value is the
