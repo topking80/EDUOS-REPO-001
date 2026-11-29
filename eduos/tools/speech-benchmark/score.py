@@ -57,6 +57,12 @@ def require_number(obj: dict[str, Any], key: str, where: str) -> float:
     return value
 
 
+def require_sha256(value: str, where: str) -> str:
+    if not re.fullmatch(r"[0-9a-fA-F]{64}", value):
+        raise ValueError(f"{where}: model_sha256 must be a 64-character hexadecimal SHA-256 digest")
+    return value
+
+
 def require_nonnegative_integer(obj: dict[str, Any], key: str, where: str) -> int:
     value = obj.get(key)
     if isinstance(value, bool) or not isinstance(value, int) or value < 0:
@@ -185,8 +191,7 @@ def score(args: argparse.Namespace) -> int:
     )
     for key in required_meta:
         require_string(metadata, key, "metadata")
-    if not re.fullmatch(r"[0-9a-fA-F]{64}", metadata["model_sha256"]):
-        raise ValueError("metadata model_sha256 must be a 64-character hexadecimal SHA-256 digest")
+    require_sha256(metadata["model_sha256"], "metadata")
     if metadata["corpus_id"] != manifest["corpus_id"]:
         raise ValueError("metadata corpus_id does not match manifest")
     if not isinstance(metadata.get("no_egress_verified"), bool):
