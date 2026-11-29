@@ -203,4 +203,13 @@ describe("HO-01 Health Office visits", { skip }, () => {
       ok(await as("n2")("POST", `/api/health/visits/${there.id}/checkout`, { outcome: "returned_to_class" }));
     } finally { await admin.query("UPDATE students SET school_id=$1 WHERE id=$2", [ID.s1, ID.alice]); }
   });
+
+  it("IMP-04: saving settings keeps what the request leaves out", async () => {
+    ok(await as("supt1")("PUT", "/api/health/settings", { visitRetentionDays: 3650, notifyGuardians: "none", reasonCategories: ["illness", "injury", "asthma"] }));
+    let st = ok(await as("supt1")("PUT", "/api/health/settings", { visitRetentionDays: 4000 }));
+    assert.deepEqual([st.visitRetentionDays, st.notifyGuardians, st.reasonCategories], [4000, "none", ["illness", "injury", "asthma"]]);
+    st = ok(await as("supt1")("PUT", "/api/health/settings", { notifyGuardians: "every_visit" }));
+    assert.deepEqual([st.visitRetentionDays, st.notifyGuardians, st.reasonCategories.length], [4000, "every_visit", 3], "retention can be left out once it's set");
+    assert.equal(err(await as("supt1")("PUT", "/api/health/settings", { notifyGuardians: "sometimes" })), "invalid_notify_guardians");
+  });
 });

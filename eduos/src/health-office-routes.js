@@ -6,7 +6,7 @@
 // clinical fields in the same statement.
 //
 //   GET  /api/health/settings                  superintendent, nurse, principal/VP
-//   PUT  /api/health/settings                  superintendent {visitRetentionDays, notifyGuardians, reasonCategories}
+//   PUT  /api/health/settings                  superintendent {visitRetentionDays, notifyGuardians, reasonCategories}; omitted fields keep their value
 //   GET  /api/health/students?q=               nurse: learners at my school (name or student number)
 //   GET  /api/health/visits?day=YYYY-MM-DD     nurse: the day's visits, open ones first (logged)
 //   POST /api/health/visits                    nurse: check a learner in {studentId, reasonCategory}
@@ -95,14 +95,17 @@ export function registerHealthOfficeRoutes(app) {
   app.put("/api/health/settings", requireSession, limiter, requireCsrf, run(async (c, req) => {
     if (req.actor.role !== "superintendent") throw new HttpError(403, "superintendent_only");
     const b = req.body || {};
-    const days = b.visitRetentionDays;
+    // IMP-04: a field left out keeps its current value (the default only before anything is saved).
+    const cur = settingsView(await one(c, "SELECT * FROM eduos_ho_settings()"));
+    const days = b.visitRetentionDays ?? cur.visitRetentionDays;
     if (!Number.isInteger(days) || days < 30 || days > 36500) throw new HttpError(400, "retention_days_30_to_36500");
-    if (!NOTIFY.includes(b.notifyGuardians ?? "every_visit")) throw new HttpError(400, "invalid_notify_guardians");
-    const cats = b.reasonCategories ?? settingsView(null).reasonCategories;
+    const notify = b.notifyGuardians ?? cur.notifyGuardians;
+    if (!NOTIFY.includes(notify)) throw new HttpError(400, "invalid_notify_guardians");
+    const cats = b.reasonCategories ?? cur.reasonCategories;
     if (!Array.isArray(cats) || !cats.length || cats.length > 30 || !cats.every(x => typeof x === "string" && CATEGORY.test(x)) || new Set(cats).size !== cats.length)
       throw new HttpError(400, "invalid_reason_categories");
-    await c.query("SELECT eduos_ho_save_settings($1,$2,$3)", [days, b.notifyGuardians ?? "every_visit", cats]);
-    await audit(c, req, "update", "ho_settings", req.actor.districtId, `retention_days=${days};notify=${b.notifyGuardians ?? "every_visit"}`);
+    await c.query("SELECT eduos_ho_save_settings($1,$2,$3)", [days, notify, cats]);
+    await audit(c, req, "update", "ho_settings", req.actor.districtId, `retention_days=${days};notify=${notify}`);
     return settingsView(await one(c, "SELECT * FROM eduos_ho_settings()"));
   }));
 
