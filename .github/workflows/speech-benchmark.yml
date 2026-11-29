@@ -1,0 +1,29 @@
+name: speech-benchmark-scorer
+
+on:
+  pull_request:
+    paths:
+      - "eduos/tools/speech-benchmark/**"
+      - ".github/workflows/speech-benchmark.yml"
+  push:
+    paths:
+      - "eduos/tools/speech-benchmark/**"
+      - ".github/workflows/speech-benchmark.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  scorer-tests:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Check Python runtime
+        run: python3 --version
+      - name: Run dependency-free scorer unit tests
+        run: python3 -m unittest discover -s eduos/tools/speech-benchmark -p "test_*.py" -v
+      - name: Verify scorer CLI
+        run: |
+          python3 eduos/tools/speech-benchmark/score.py --help
+          python3 eduos/tools/speech-benchmark/score.py validate --help
+          python3 eduos/tools/speech-benchmark/score.py score --help
