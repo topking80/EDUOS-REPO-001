@@ -1087,3 +1087,6 @@ GRANT EXECUTE ON FUNCTION eduos_ho_nurse_of(uuid), eduos_ho_guardian_of(uuid), e
   eduos_ho_find_students(text), eduos_ho_check_in(uuid, text), eduos_ho_update_visit(uuid, text, text, text, text), eduos_ho_check_out(uuid, text),
   eduos_ho_day(date), eduos_ho_visit(uuid), eduos_ho_family_visits(uuid), eduos_ho_course_status(uuid), eduos_ho_visit_targets(uuid),
   eduos_ho_mark_notified(uuid, boolean, boolean), eduos_ho_reads(uuid) TO eduos_app;
+
+-- 193 (HO-01 follow-up): a visit belongs to the school where it happened. No new grants:
+-- eduos_ho_nurse_at(uuid) is called only by the definers above.

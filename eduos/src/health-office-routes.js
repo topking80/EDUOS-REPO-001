@@ -30,6 +30,8 @@ const OUTCOMES = ["returned_to_class", "sent_home", "emergency_services", "other
 const NOTIFY = ["every_visit", "sent_home_or_emergency", "none"];
 const CATEGORY = /^[a-z][a-z0-9_]{1,39}$/;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
+// A real calendar day (2026-02-31 matches DAY but isn't one: PostgreSQL would reject it).
+const isDay = v => typeof v === "string" && DAY.test(v) && !Number.isNaN(Date.parse(`${v}T00:00:00Z`)) && new Date(`${v}T00:00:00Z`).toISOString().slice(0, 10) === v;
 const text = (v, max) => {
   if (v === undefined || v === null) return null;
   if (typeof v !== "string") throw new HttpError(400, "text_expected");
@@ -113,8 +115,8 @@ export function registerHealthOfficeRoutes(app) {
 
   app.get("/api/health/visits", requireSession, limiter, run(async (c, req) => {
     if (req.actor.role !== "nurse") throw new HttpError(403, "nurses_only");
-    const day = typeof req.query.day === "string" && DAY.test(req.query.day) ? req.query.day
-      : (await one(c, "SELECT eduos_school_today($1)::text AS d", [req.actor.schoolId])).d;
+    if (req.query.day !== undefined && !isDay(req.query.day)) throw new HttpError(400, "invalid_day");
+    const day = req.query.day ?? (await one(c, "SELECT eduos_school_today($1)::text AS d", [req.actor.schoolId])).d;
     return { day, visits: (await rows(c, "SELECT * FROM eduos_ho_day($1::date)", [day])).map(visitView) };
   }));
 

@@ -167,4 +167,37 @@ describe("HO-01 Health Office visits", { skip }, () => {
     assert.equal(n.filter(x => x.body.startsWith("Health office update")).length, 2, "both parents when sent home");
     assert.ok(n.some(x => x.recipient_user_id === USERS.t1[0] && x.body === "Alice has gone home from the health office."));
   });
+
+  it("a malformed or impossible day is a 400, not a server error", async () => {
+    for (const day of ["2026-02-31", "2026-13-01", "yesterday", ""])
+      assert.equal(err(await as("n1")("GET", `/api/health/visits?day=${encodeURIComponent(day)}`)), "invalid_day", day);
+    const today = ok(await as("n1")("GET", "/api/health/visits")).day;
+    assert.equal(ok(await as("n1")("GET", `/api/health/visits?day=${today}`)).day, today);
+  });
+
+  it("a visit stays with the school where it happened when the learner moves school", async () => {
+    const open = ok(await as("n1")("POST", "/api/health/visits", { studentId: ID.alice, reasonCategory: "illness" }), 201);
+    ok(await as("n1")("PATCH", `/api/health/visits/${open.id}`, { assessment: SECRET }));
+    await admin.query("UPDATE students SET school_id=$1 WHERE id=$2", [ID.s2, ID.alice]);
+    try {
+      // The new school's nurse finds the learner but not the old school's visit, and can't read, change or close it.
+      const found = ok(await as("n2")("GET", "/api/health/students?q=Alice"));
+      assert.deepEqual(found.map(x => [x.name, x.openVisitId]), [["Alice A", null]]);
+      for (const [method, path, body] of [["GET", `/api/health/visits/${open.id}`], ["PATCH", `/api/health/visits/${open.id}`, { assessment: "mine now" }],
+        ["POST", `/api/health/visits/${open.id}/checkout`, { outcome: "sent_home" }]])
+        assert.equal((await as("n2")(method, path, body)).status, 404, `${method} ${path}`);
+      assert.deepEqual(await asRuntime("nurse", N2, ID.s2, "SELECT * FROM eduos_ho_visit($1)", [open.id]), []);
+      assert.ok(!JSON.stringify(ok(await as("n2")("GET", "/api/health/visits"))).includes(open.id));
+      assert.equal(err(await as("n2")("POST", "/api/health/visits", { studentId: ID.alice, reasonCategory: "illness" })), "already_in_the_health_office");
+      // The nurse who recorded it still has it: it's on her day list, she reads it and checks it out.
+      assert.ok(ok(await as("n1")("GET", "/api/health/visits")).visits.some(v => v.id === open.id && v.leftAt === null));
+      assert.equal(ok(await as("n1")("GET", `/api/health/visits/${open.id}`)).assessment, SECRET);
+      ok(await as("n1")("POST", `/api/health/visits/${open.id}/checkout`, { outcome: "sent_home" }));
+      // Now the new school checks her in; that visit is theirs, not the old school's.
+      const there = ok(await as("n2")("POST", "/api/health/visits", { studentId: ID.alice, reasonCategory: "injury" }), 201);
+      assert.equal(ok(await as("n2")("GET", `/api/health/visits/${there.id}`)).nurse, "Nurse Two");
+      assert.equal((await as("n1")("GET", `/api/health/visits/${there.id}`)).status, 404);
+      ok(await as("n2")("POST", `/api/health/visits/${there.id}/checkout`, { outcome: "returned_to_class" }));
+    } finally { await admin.query("UPDATE students SET school_id=$1 WHERE id=$2", [ID.s1, ID.alice]); }
+  });
 });
