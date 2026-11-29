@@ -22,8 +22,15 @@ jobs:
         run: python3 --version
       - name: Run dependency-free scorer unit tests
         run: python3 -m unittest discover -s eduos/tools/speech-benchmark -p "test_*.py" -v
-      - name: Verify scorer CLI
+      - name: Compile benchmark tools
+        run: |
+          python3 -m py_compile eduos/tools/speech-benchmark/score.py
+          python3 -m py_compile eduos/tools/speech-benchmark/prepare_corpus.py
+          python3 -m py_compile eduos/tools/speech-benchmark/run_adapter.py
+      - name: Verify benchmark CLIs
         run: |
           python3 eduos/tools/speech-benchmark/score.py --help
           python3 eduos/tools/speech-benchmark/score.py validate --help
           python3 eduos/tools/speech-benchmark/score.py score --help
+          python3 eduos/tools/speech-benchmark/prepare_corpus.py --help
+          python3 eduos/tools/speech-benchmark/run_adapter.py --help
