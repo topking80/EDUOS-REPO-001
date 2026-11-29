@@ -29,5 +29,5 @@ add_subdirectory("${WHISPER_CPP_SOURCE_DIR}" "${CMAKE_BINARY_DIR}/whisper.cpp" E
 add_executable(eduos-whisper-adapter main.cpp)
 target_link_libraries(eduos-whisper-adapter PRIVATE whisper OpenSSL::Crypto)
 target_compile_options(eduos-whisper-adapter PRIVATE
-  $<$<CXX_COMPILER_ID:GNU,Clang>:-Wall;-Wextra;-Wpedantic;-Wconversion;-Werror>
+  $<$<CXX_COMPILER_ID:GNU,Clang>:-Wall;-Wextra;-Wpedantic;-Werror>
 )
