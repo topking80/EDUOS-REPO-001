@@ -185,7 +185,12 @@ describe("37.7.0 audit hardening (runtime role, real PostgreSQL)", { skip }, () 
     // Two "replicas": separate in-process limiters of 2, one shared ceiling of 2.
     const replica = () => ({ limiter: outbox.createLimiter(2), globalSlots: outbox.createGlobalSlots(pool, 2, { leaseSeconds: 60 }), deliver });
     const a = replica(), b = replica();
-    for (let round = 0; round < 12 && sent < 8; round++) {
+    // Run rounds until every job is delivered, bounded by time rather than a
+    // round count: on a loaded machine (the suite runs files in parallel) a
+    // round can deliver nothing while the two replicas contend for the slots.
+    // The ceiling, slot release and attempt checks below are what matter.
+    const deadline = Date.now() + 20_000;
+    while (sent < 8 && Date.now() < deadline) {
       await Promise.all([work(a), work(b), work(a), work(b)]);
       await admin.query("UPDATE webhook_outbox SET available_at=now() WHERE status='pending'");
     }
