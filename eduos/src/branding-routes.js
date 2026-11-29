@@ -214,10 +214,10 @@ export function registerBrandingRoutes(app, { emitServerFlow }) {
     const [d] = await profiles(client, scope.schoolId, ["draft"]);
     if (d) return d;
     const [p] = await profiles(client, scope.schoolId, ["published"]);
-    const r = await client.query(`INSERT INTO branding_profiles(district_id,school_id,status,mascot_name,motto,primary_color,secondary_color,accent_color,font,mascot_upload_id,tiles,based_on_version,created_by,updated_by,app_appearance)
-       VALUES($1,$2,'draft',$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$12,$13) RETURNING *`,
+    const r = await client.query(`INSERT INTO branding_profiles(district_id,school_id,status,mascot_name,motto,primary_color,secondary_color,accent_color,font,mascot_upload_id,tiles,locked_fields,based_on_version,created_by,updated_by,app_appearance)
+       VALUES($1,$2,'draft',$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$13,$14) RETURNING *`,
       [req.actor.districtId, scope.schoolId, p?.mascot_name ?? null, p?.motto ?? null, p?.primary_color ?? null, p?.secondary_color ?? null, p?.accent_color ?? null,
-       p?.font ?? null, p?.mascot_upload_id ?? null, p?.tiles ?? {}, p?.version ?? null, req.actor.userId, p?.app_appearance ?? null]);
+       p?.font ?? null, p?.mascot_upload_id ?? null, p?.tiles ?? {}, p?.locked_fields ?? [], p?.version ?? null, req.actor.userId, p?.app_appearance ?? null]);
     return r.rows[0];
   }
 
@@ -293,9 +293,9 @@ export function registerBrandingRoutes(app, { emitServerFlow }) {
     const src = (await client.query(`SELECT * FROM branding_profiles WHERE ${sameScope} AND version=$2`, [scope.schoolId, version])).rows[0];
     if (!src) return fail(404, "version_not_found");
     await client.query(`DELETE FROM branding_profiles WHERE ${sameScope} AND status='draft'`, [scope.schoolId]);
-    const r = await client.query(`INSERT INTO branding_profiles(district_id,school_id,status,mascot_name,motto,primary_color,secondary_color,accent_color,font,mascot_upload_id,tiles,based_on_version,created_by,updated_by,app_appearance)
-       VALUES($1,$2,'draft',$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$12,$13) RETURNING id`,
-      [req.actor.districtId, scope.schoolId, src.mascot_name, src.motto, src.primary_color, src.secondary_color, src.accent_color, src.font, src.mascot_upload_id, src.tiles, version, req.actor.userId, src.app_appearance]);
+    const r = await client.query(`INSERT INTO branding_profiles(district_id,school_id,status,mascot_name,motto,primary_color,secondary_color,accent_color,font,mascot_upload_id,tiles,locked_fields,based_on_version,created_by,updated_by,app_appearance)
+       VALUES($1,$2,'draft',$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$13,$14) RETURNING id`,
+      [req.actor.districtId, scope.schoolId, src.mascot_name, src.motto, src.primary_color, src.secondary_color, src.accent_color, src.font, src.mascot_upload_id, src.tiles, src.locked_fields || [], version, req.actor.userId, src.app_appearance]);
     await audit(client, req, "restore", r.rows[0].id, { version }, scope.schoolId);
     return { status: 200, data: await view(client, scope) };
   }));
