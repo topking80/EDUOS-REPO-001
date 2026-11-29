@@ -17,7 +17,7 @@ class ScorerTests(unittest.TestCase):
     def test_word_and_character_errors(self):
         we, wt, ce, ct = score.error_counts("red blue", "red green")
         self.assertEqual((we, wt), (1, 2))
-        self.assertEqual((ce, ct), (5, 7))
+        self.assertEqual((ce, ct), (4, 7))
 
     def test_empty_hypothesis_is_scored_as_deletions(self):
         we, wt, ce, ct = score.error_counts("one two", "")
