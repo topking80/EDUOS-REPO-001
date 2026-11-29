@@ -340,6 +340,7 @@ Repository names, default branches, public/non-archived status, README feature d
 | OSS-09 | text-to-cad supervised STEM/CTE lab proof-of-concept and isolation assessment | P1 | Synthetic-data demo; threat model; per-learner isolation test; teacher approval workflow; artifact scanning and retention plan; human fabrication safety gate |
 | — | Omni-HuB and its Video_Conferencing_App (§10) | — | Not adopted; video work stays under §8 (Jitsi Meet) and §2 (BigBlueButton) |
 | OSS-11 | EduOS design tokens and component guide, informed by REI Cedar (§11): one semantic token source generating the web's CSS custom properties and the Flutter theme; documented accessible components; per-component accessibility tests | P2 | Token source and generator in the repo; web and Flutter read generated tokens with no hand-copied values; district, private school and homeschool themes as token sets; component guide with keyboard, focus and contrast notes; axe checks per shared component in CI; no Cedar code, REI marks or third-party brand icons imported |
+| DD-01…07 | Diagram practice informed by diagram-design (§12): standard, Mermaid templates, shared tokens, SVG and offline-font checks, docs export | P1/P2 | See §12 |
 
 **Suggested pilot sequence**
 1. Use a district-controlled, single-purpose lab workstation or disposable isolated runner; do not connect it to production EduOS databases.
@@ -402,3 +403,38 @@ The `rei` GitHub account is REI Co-op's, the outdoor retailer, not a single proj
 - If any icon or token file is ever copied, keep the MIT or ISC notice and check each asset's origin. Trademarked brand icons are excluded whatever the code licence says.
 - Cedar is maintained for REI.com, so its versions and breaking changes follow REI's needs. EduOS shouldn't depend on it at runtime.
 - Tokens alone don't make a UI accessible. Contrast, focus and motion rules need tests on EduOS's own themes.
+
+### 12. diagram-design — agent skill for branded HTML/SVG diagrams
+
+- Repository: https://github.com/cathrynlavery/diagram-design (shallow clone read on 2026-11-28; last commit 2026-11-26).
+- Licence: MIT. `THIRD_PARTY_LICENSES.md` lists bundled Tabler icons (MIT) and Simple Icons (CC0). Simple Icons are other companies' logos: CC0 covers the files, not the trademarks.
+- It's an agent skill: instructions, HTML templates and small local Python scripts. It produces standalone HTML with inline SVG, with SVG and PNG export.
+  - **Diagram types.** There are 52 type references (`skills/diagram-design/references/type-*.md`), including trust boundaries, data flow and lifecycle states.
+  - **Imports.** It redraws Mermaid, draw.io, Excalidraw and PlantUML diagrams.
+  - **Checks.** It has local lint and render scripts (`lint-render.py`, `lint-skin.py`, `css_property_scan.py`).
+- **Privacy, from `PRIVACY.md`.** It has no server, accounts, analytics or telemetry, and brand profiles are kept locally (`~/.diagram-design/profiles/`). But **generated diagrams and templates load Google Fonts** (`fonts.googleapis.com`, `fonts.gstatic.com`), so every viewer's browser contacts Google. PNG export makes the same request from wherever the agent runs, and SVG export keeps the font import. 268 files in the repository reference those hosts. Every font falls back to a system font when the link is removed.
+
+**Fit with EduOS.** EduOS documentation is Markdown in `docs/`. Today it has one Mermaid diagram and no SVG, draw.io, Excalidraw or PlantUML sources, so there's little to import yet. The web app is plain JavaScript and the apps are Flutter. A generated HTML file is a documentation artifact, not an EduOS component. School themes (the branding editor) style each school's apps, not the platform's engineering docs. Diagrams use EduOS's own tokens (OSS-11).
+
+**Recommended disposition:** **A reference for an EduOS-owned diagram practice. Don't install it as a dependency, and don't publish its output unchanged.** What to take from it:
+- **Choose the diagram by meaning.** Use a trust-boundary map for a security design, a lifecycle diagram for states, and a data-flow diagram for privacy. This suits EduOS's architecture docs (row security, federation in `OPERATIONS-FEDERATION.md`, EDEN school nodes, the Health Office design in HO-00).
+- **One set of tokens for every diagram** (from OSS-11), rather than per-diagram colours.
+- **Automatic checks:** contrast, text alternatives, clipping and geometry for any SVG kept in the repo.
+
+**Boundaries**
+- **No third-party fonts or assets.** Diagrams kept in EduOS are self-contained: fonts are local or system fonts, and there are no remote `<link>`, `@import` or `<script>`. This applies to docs opened on school networks, and to EDEN nodes that may be offline.
+- **Text-first diagrams stay the source.** Diagrams that change often stay as Mermaid in Markdown (easy to diff and review). A rendered SVG is an output, generated from that source, never hand-edited.
+- **Imported or generated HTML/SVG is untrusted.** Strip scripts, event handlers and external references before committing, and use no brand logos.
+- **No student data in diagrams.** Use synthetic names and ids only.
+
+**Proposed work packages**
+
+| ID | Work package | Priority | Exit evidence |
+|---|---|---:|---|
+| DD-01 | EduOS diagram standard: which diagram type for which question (trust boundary, data flow, lifecycle, sequence, topology), with worked examples | P1 | `docs/DIAGRAMS.md`; HO-00's data classes and break-glass drawn as the first worked examples |
+| DD-02 | Templates for architecture, federation and EDEN node diagrams, as Mermaid sources | P1 | Mermaid templates in `docs/diagrams/`; the federation and EDEN docs each use one |
+| DD-03 | Diagrams use the shared design tokens (OSS-11), not their own colours | P1 | A Mermaid theme generated from the token source; no hard-coded colours in committed diagrams |
+| DD-04 | Import evaluation: only if non-Mermaid diagrams appear (none today); convert them to Mermaid sources | P2 | A decision note; conversions reviewed like code |
+| DD-05 | SVG checks in CI for any committed SVG: text alternative (`<title>`/`aria-label`), contrast, no clipping, no `<script>`, `on*` handlers or external references | P1 | A unit test over `docs/**/*.svg` that fails on any of these |
+| DD-06 | Offline-safe font and asset policy for docs and diagrams: local or system fonts, no remote assets | P1 | Part of DD-05's check: no `fonts.googleapis.com`, `fonts.gstatic.com` or other remote URL in committed diagrams |
+| DD-07 | Docs export and publishing: render Mermaid to SVG at build time for the published docs site or PDF, offline | P2 | A build script and a CI artifact; the published output passes DD-05 |
