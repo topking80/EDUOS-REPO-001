@@ -589,3 +589,45 @@ The order is to design (01, 08), evaluate (02, 10), then pilot teachers' own voi
 | GRAPH-10 | District-approved knowledge graph architecture | P2 | Separate privacy, security, legal, data-governance, and operations approval |
 
 **GRAPH-01 status:** static review and upstream CI-log inspection are documented in `eduos/docs/GRAPHIFY-SECURITY-REVIEW-2026-11-29.md`. The work package remains **incomplete / adoption hold** until the executable SBOM, license, and vulnerability evidence is produced and all high/medium scanner findings are triaged. This review does not certify Graphify or authorize deployment.
+
+
+### 8. Astryx — React design system
+
+- Repository: https://github.com/meta/astryx
+- Default branch observed: `main`; repository is public and not archived at time of review.
+- License declared in the root `package.json`: MIT (retain required copyright and license notices for any reuse).
+- README describes Astryx as **currently in beta**, built on React 19+ and StyleX.
+- The project describes 150+ accessible React components, theme packages, a CLI, Storybook, and design patterns. The root build script covers core, themes, charts, rich text, native, and other packages; the README states that charts and Vega packages are published only under a canary dist-tag, not as stable releases.
+
+**Current EduOS compatibility findings**
+
+- EduOS's production web/PWA is plain JavaScript with a custom `h()` element helper and CSS custom properties; it is not a React application.
+- EduOS also ships a separate Flutter application for phones, tablets, and desktop.
+- EduOS already has a single JSON design-token source at `design-tokens/eduos-tokens.json`, with a generator for web CSS and Flutter theme output (`scripts/build-tokens.mjs`).
+- The existing school branding model already supports scoped branding, published themes, typography, appearance, tile presets and overrides, live previews, and contrast validation. Its API-side publish gate must remain authoritative.
+- The 2026-11-29 best-practices roadmap already defines UI-01 design governance, UI-02 the school/district theme generator, and UI-03 responsive/accessibility quality gates.
+
+**Potential EduOS value**
+
+- Reference material for component API consistency, accessible interaction patterns, composable primitives, theme organization, documentation, and design-system tooling.
+- A source of test cases and design-review questions for EduOS-owned web and Flutter components.
+- Inspiration for the theme generator's preview and token-authoring experience, provided district policy continues to control locked tokens and scope.
+
+**Compatibility and operational risks**
+
+- Astryx React components cannot be imported into the current plain-JavaScript frontend without introducing React and a second UI runtime.
+- Its StyleX-based package build and React 19 peer dependency would add runtime, build, dependency, and maintenance surface that is not justified for a design-reference use case.
+- Astryx's React Native package does not replace EduOS's Flutter application; adopting it would create a third client technology rather than improve web/Flutter parity.
+- Beta status and canary-only chart packages are unsuitable grounds for a production-wide dependency decision.
+- Astryx themes are not a substitute for EduOS's district-locked token precedence, tenant-scoped branding, server-side contrast gate, or generated web/Flutter token parity.
+
+**Recommended disposition:** **Reference and selectively adopt practices; do not integrate Astryx runtime components or migrate EduOS to React as part of the school-theme-generator work.**
+
+**Implementation direction**
+1. Keep `design-tokens/eduos-tokens.json` as the sole source of truth and retain generated CSS/Flutter outputs.
+2. Use Astryx as a review reference when defining EduOS-owned component conventions and accessibility acceptance criteria.
+3. Extend the existing EduOS theme generator rather than replacing it: preserve district-locked tokens, school-level permitted choices, and separate homeschool/private-school scopes.
+4. Keep all contrast validation and publish authorization on the server; client previews are advisory only.
+5. If a future React rewrite is proposed independently, require a separate architecture decision covering migration scope, coexistence, bundle/performance impact, accessibility parity, Flutter parity, security review, rollback, and beta-to-stable dependency maturity.
+
+**Decision:** No Astryx package installed, no external source copied, and no production code or deployment changed by this evaluation.
