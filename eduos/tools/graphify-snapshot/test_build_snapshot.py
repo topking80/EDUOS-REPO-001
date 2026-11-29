@@ -60,6 +60,9 @@ class SnapshotBuilderTests(unittest.TestCase):
         test_script.write_text(source_text.replace(
             'EXPECTED_SOURCE_COMMIT = "73b24b42432e63fa18897403496f73605b514412"',
             f'EXPECTED_SOURCE_COMMIT = "{self.commit}"'
+        ).replace(
+            'EXPECTED_ALLOWLIST_SHA256 = "b1036bf42451005f399626a00dc80f73b27fa088e05f0f8d3229b179aa8085dc"',
+            f'EXPECTED_ALLOWLIST_SHA256 = "{hashlib.sha256(self.allowlist.read_bytes()).hexdigest()}"'
         ), encoding="utf-8")
         return test_script
 
@@ -99,10 +102,7 @@ class SnapshotBuilderTests(unittest.TestCase):
         subprocess.run(["git", "-C", str(self.source), "commit", "-qm", "symlink fixture"], check=True)
         self.commit = subprocess.check_output(["git", "-C", str(self.source), "rev-parse", "HEAD"], text=True).strip()
         self.write_allowlist()
-        script.write_text(script.read_text().replace(
-            f'EXPECTED_SOURCE_COMMIT = "{script.read_text().split("EXPECTED_SOURCE_COMMIT = ")[1].splitlines()[0].strip(chr(34))}"',
-            f'EXPECTED_SOURCE_COMMIT = "{self.commit}"'
-        ), encoding="utf-8")
+        script = self.make_valid_fixture()
         result = self.run_test_tool(script, *self.prepare_args())
         self.assertEqual(result.returncode, 2)
         self.assertIn("Symlink", result.stderr)
@@ -120,7 +120,7 @@ class SnapshotBuilderTests(unittest.TestCase):
         self.assertEqual(prepared.returncode, 0, prepared.stderr)
         (self.snapshot / "extra.txt").write_text("unexpected", encoding="utf-8")
         scan, approval = self.write_evidence()
-        result = self.run_test_tool(script, "verify", "--snapshot", self.snapshot, "--inventory", self.inventory,
+        result = self.run_test_tool(script, "verify", "--snapshot", self.snapshot, "--allowlist", self.allowlist, "--inventory", self.inventory,
                                     "--scan-report", scan, "--approval", approval, "--attestation", self.root / "ready.json")
         self.assertEqual(result.returncode, 2)
         self.assertIn("file set mismatch", result.stderr)
