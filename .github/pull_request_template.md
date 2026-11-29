@@ -1,5 +1,5 @@
 <!--
-EduOS pull request. Fill in every section; write "None" where nothing applies.
+EduOS pull request. Working rules: AGENTS.md at the repository root. Fill in every section; write "None" where nothing applies.
 A section left blank is a review question, not an answer. Progress is measured
 by completed, tested capabilities, not by merged PRs (repository audit, Nov 27).
 -->
@@ -48,6 +48,14 @@ by completed, tested capabilities, not by merged PRs (repository audit, Nov 27).
 - Unit:
 - Integration:
 - Other:
+
+## Callers and regression risk
+
+<!-- ENG-03 (AGENTS.md, "Reviewing"). Changed functions and who calls them; what could break for which roles, schools or districts; how a negative test proves nobody gained access they shouldn't. -->
+
+## Not verified
+
+<!-- What you didn't run or couldn't check (for example "Flutter tested locally; iOS build not run", "no load test"). Say what CI will run separately from what you ran. "None" only if everything was run. -->
 
 ## Release dependencies
 
