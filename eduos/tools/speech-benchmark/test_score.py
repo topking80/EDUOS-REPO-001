@@ -82,7 +82,7 @@ class ScorerTests(unittest.TestCase):
             hypotheses_path.write_text(json.dumps({
                 "clip_id": "clip-1", "hypothesis_text": "hello world",
                 "inference_seconds": 2, "peak_rss_bytes": 4096
-            }) + "\\n", encoding="utf-8")
+            }) + "\n", encoding="utf-8")
             metadata_path.write_text(json.dumps({
                 "run_id": "test-run", "engine": "test", "model": "test-model",
                 "runtime_version": "1.0", "model_sha256": "a" * 64,
