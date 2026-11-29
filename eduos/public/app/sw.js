@@ -5,7 +5,7 @@
 // service worker. The only other on-device data is the encrypted offline
 // write queue in app.js (see docs/UPGRADING-32.7.0.md, "What a phone keeps").
 const SHELL = "eduos-app-shell-37.7.4";
-const ASSETS = ["/app/", "/app/index.html", "/app/app.css", "/app/app.js", "/app/icon.svg", "/app/manifest.webmanifest"];
+const ASSETS = ["/app/", "/app/index.html", "/app/eduos-tokens.css", "/app/app.css", "/app/eduos-visual-system.css", "/app/app.js", "/app/icon.svg", "/app/manifest.webmanifest"];
 self.addEventListener("install", e => { e.waitUntil(caches.open(SHELL).then(c => c.addAll(ASSETS)).then(() => self.skipWaiting())); });
 self.addEventListener("activate", e => {
   e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k.startsWith("eduos-app-shell-") && k !== SHELL).map(k => caches.delete(k)))).then(() => self.clients.claim()));

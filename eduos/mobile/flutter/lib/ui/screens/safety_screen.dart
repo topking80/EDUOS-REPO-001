@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../app/app_scope.dart';
+import '../../branding/eduos_tokens.dart';
 import '../../core/format.dart';
 import '../../core/models.dart';
 import '../widgets.dart';
@@ -78,7 +79,7 @@ class IncidentBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = i.reunification ? const Color(0xFF1E3A8A) : const Color(0xFF991B1B);
+    final color = i.reunification ? EduOsTokens.reunification : EduOsTokens.alert;
     const onColor = Colors.white;
     final title = i.reunification ? 'REUNIFICATION' : (_kindText[i.kind] ?? i.kind.toUpperCase());
     return Semantics(

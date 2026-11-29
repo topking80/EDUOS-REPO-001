@@ -1,15 +1,17 @@
 import 'package:flutter/material.dart';
 
+import 'eduos_tokens.dart';
+
 /// Centralized, replaceable school-brand tokens. District deployments should
 /// load approved tenant branding from a trusted configuration endpoint.
 @immutable
 class EduOsBrandTheme extends ThemeExtension<EduOsBrandTheme> {
   const EduOsBrandTheme({
-    this.primary = const Color(0xFF173B63),
-    this.secondary = const Color(0xFF20A4A8),
-    this.accent = const Color(0xFFF2B544),
-    this.surface = const Color(0xFFF4F7FB),
-    this.ink = const Color(0xFF18283A),
+    this.primary = EduOsTokens.primary,
+    this.secondary = EduOsTokens.secondary,
+    this.accent = EduOsTokens.accent,
+    this.surface = EduOsTokens.surface,
+    this.ink = EduOsTokens.ink,
   });
 
   final Color primary;
