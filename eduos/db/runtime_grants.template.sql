@@ -1093,3 +1093,8 @@ GRANT EXECUTE ON FUNCTION eduos_ho_nurse_of(uuid), eduos_ho_guardian_of(uuid), e
 
 -- 194: pick-up follows the family's standing (active link, no custody restriction).
 GRANT EXECUTE ON FUNCTION eduos_pickup_family(uuid), eduos_pickup_retire_passes(uuid) TO eduos_app;
+
+-- 195: how far a custody restriction reaches (district choice, school override). No table grants: definers only.
+REVOKE ALL ON custody_scope_settings FROM eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_custody_scope(uuid, text), eduos_custody_scope_settings(), eduos_save_custody_scope(uuid, boolean, boolean),
+  eduos_family_member_ok(uuid, uuid) TO eduos_app;

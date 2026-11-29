@@ -1,0 +1,108 @@
+// db/195, against real PostgreSQL as the runtime role:
+//  - a family thread about a learner is open to a parent only while they may
+//    see that learner: a parent whose link ended doesn't read, write or hear;
+//  - how far a custody restriction reaches beyond History, the Health Office
+//    and pick-up is the district's choice (off by default), which a school
+//    may override for itself: the rest of the parent app, and emergency notices.
+import { describe, it, before, after } from "node:test";
+import assert from "node:assert/strict";
+import pg from "pg";
+import { PG_URL, ID, USERS, startIdp, baseEnv, run, createDatabase, seed, startServer, login, client } from "./harness.js";
+
+const skip = PG_URL ? false : "set EDUOS_TEST_PG_URL to a PostgreSQL 15+ superuser URL to run";
+
+describe("custody restriction reach and family threads", { skip }, () => {
+  let db, idp, server, admin; const s = {};
+  const as = name => client(server.base, s[name]);
+  const ok = (r, code = 200) => { assert.equal(r.status, code, JSON.stringify(r.body)); return r.body.data; };
+  const err = r => r.body?.error;
+  const notes = async (user, kind, since) => (await admin.query(
+    "SELECT title FROM notification_outbox WHERE recipient_user_id=$1 AND kind=$2 AND created_at>=$3 AND channel='in_app'", [user, kind, since])).rows.map(r => r.title);
+  // What the parent app shows a parent about Alice.
+  const sees = async who => ({
+    children: ok(await as(who)("GET", "/api/family/children")).map(k => k.id).includes(ID.alice),
+    summary: (await as(who)("GET", `/api/family/children/${ID.alice}/summary`)).status,
+    attendance: (await as(who)("GET", `/api/learning/attendance?studentId=${ID.alice}`)).status,
+    thread: (await as(who)("GET", `/api/comms/threads/${thread}`)).status });
+  let thread;
+
+  before(async () => {
+    db = await createDatabase(); idp = await startIdp();
+    const env = baseEnv({ OIDC_ISSUER: idp.issuer, EDUOS_APP_ROLE: db.names.app });
+    const m = await run(["src/migrate.js"], { ...env, DATABASE_URL: db.ownerUrl }); assert.equal(m.code, 0, m.out);
+    await seed(db.adminUrl, idp.issuer);
+    admin = new pg.Client(db.adminUrl); await admin.connect();
+    await admin.query("SELECT set_config('app.district_id',$1,false)", [ID.d1]);
+    await admin.query("INSERT INTO teacher_student_rosters(district_id,school_id,teacher_user_id,student_id,created_by) VALUES ($1,$2,$3,$4,$5)", [ID.d1, ID.s1, USERS.t1[0], ID.alice, USERS.p1[0]]);
+    await admin.query("UPDATE memberships SET is_default = (role = 'parent') WHERE user_id=$1", [USERS.tp[0]]);
+    server = await startServer({ ...env, DATABASE_URL: db.appUrl });
+    for (const n of ["supt1", "p1", "t1", "pa", "tp"]) s[n] = await login(server.base, idp, n, { email_verified: true, email: USERS[n][2] });
+    thread = ok(await as("t1")("POST", "/api/comms/threads", { kind: "family", subject: "Alice this week", studentId: ID.alice,
+      participantIds: [USERS.pa[0], USERS.tp[0]], body: "Hello both" }), 201).id;
+  });
+  after(async () => { await server?.stop(); await admin?.end(); await idp?.close(); await db?.drop?.(); });
+
+  it("a parent whose link ended no longer reads, writes or hears about the family thread; restoring the link restores it", async () => {
+    ok(await as("p1")("POST", `/api/students/${ID.alice}/guardians/${USERS.pa[0]}/disable`, { reason: "Court order on file" }));
+    const since = new Date();
+    ok(await as("t1")("POST", `/api/comms/threads/${thread}/messages`, { body: "Field trip bus leaves at 3pm" }), 201);
+    assert.equal((await as("pa")("GET", `/api/comms/threads/${thread}`)).status, 404);
+    assert.equal((await as("pa")("POST", `/api/comms/threads/${thread}/messages`, { body: "I'll be there" })).status, 404);
+    assert.ok(!ok(await as("pa")("GET", "/api/comms/threads")).some(t => t.id === thread));
+    assert.deepEqual(await notes(USERS.pa[0], "message", since), [], "no notice of the reply");
+    assert.ok((await notes(USERS.tp[0], "message", since)).length >= 1, "the other parent still hears");
+    assert.ok(ok(await as("tp")("GET", `/api/comms/threads/${thread}`)).messages.some(m => m.body === "Field trip bus leaves at 3pm"));
+    ok(await as("p1")("POST", `/api/students/${ID.alice}/guardians/${USERS.pa[0]}/enable`, { reason: "Order lifted" }));
+    assert.equal((await as("pa")("GET", `/api/comms/threads/${thread}`)).status, 200);
+  });
+
+  it("by default a custody restriction stops at History, the health office and pick-up; the office is told what it covers", async () => {
+    const r = ok(await as("p1")("POST", `/api/students/${ID.alice}/custody-restrictions`, { userId: USERS.pa[0], kind: "court_order", basis: "Court order on file, case 77" }), 201);
+    assert.deepEqual(r.covers, { studentHistory: true, timeCapsules: true, healthOffice: true, pickup: true, parentApp: false, safetyAlerts: false });
+    assert.deepEqual(await sees("pa"), { children: true, summary: 200, attendance: 200, thread: 200 });
+    const scope = ok(await as("p1")("GET", "/api/custody-scope"));
+    assert.deepEqual([scope.district.parentApp, scope.district.safetyAlerts, scope.school.parentApp, scope.effective.parentApp], [false, false, null, false]);
+  });
+
+  it("only the superintendent sets the district's choice; only that school's leaders (or the superintendent) override it", async () => {
+    assert.equal((await as("p1")("PUT", "/api/custody-scope", { level: "district", parentApp: true, safetyAlerts: true })).status, 403);
+    for (const who of ["t1", "pa"]) assert.equal((await as(who)("PUT", "/api/custody-scope", { level: "school", parentApp: true })).status, 403, who);
+    assert.equal(err(await as("supt1")("PUT", "/api/custody-scope", { level: "district", parentApp: true })), "district_choice_required");
+    assert.equal(err(await as("supt1")("PUT", "/api/custody-scope", { level: "school", schoolId: "00000000-0000-4000-8000-000000000000", parentApp: true })), "school_not_found");
+    // Nothing reached the table directly.
+    await assert.rejects(admin.query("SET ROLE " + db.names.app + "; SELECT * FROM custody_scope_settings").finally(() => admin.query("RESET ROLE")), /permission denied/);
+  });
+
+  it("when the district extends it to the parent app, the child disappears from that guardian's family views, and only theirs", async () => {
+    ok(await as("supt1")("PUT", "/api/custody-scope", { level: "district", parentApp: true, safetyAlerts: false }));
+    assert.deepEqual(await sees("pa"), { children: false, summary: 404, attendance: 403, thread: 404 });
+    assert.deepEqual(await sees("tp"), { children: true, summary: 200, attendance: 200, thread: 200 }, "the other parent is unaffected");
+    const since = new Date();
+    ok(await as("t1")("POST", `/api/comms/threads/${thread}/messages`, { body: "Reminder: picture day" }), 201);
+    assert.deepEqual(await notes(USERS.pa[0], "message", since), []);
+    // The school may decide otherwise for itself, and go back to following the district.
+    const mine = ok(await as("p1")("PUT", "/api/custody-scope", { level: "school", parentApp: false, safetyAlerts: null }));
+    assert.deepEqual([mine.effective.parentApp, mine.effective.safetyAlerts], [false, false]);
+    assert.equal((await sees("pa")).children, true);
+    ok(await as("p1")("PUT", "/api/custody-scope", { level: "school", parentApp: null, safetyAlerts: null }));
+    assert.equal((await sees("pa")).children, false, "following the district again");
+    const audit = (await admin.query("SELECT detail FROM audit_events WHERE resource_type='custody_scope' ORDER BY occurred_at")).rows.map(r => r.detail);
+    assert.deepEqual(audit, ["level=district;parent_app=true;safety_alerts=false", "level=school;parent_app=false;safety_alerts=district", "level=school;parent_app=district;safety_alerts=district"]);
+  });
+
+  it("emergency notices leave out the restricted guardian only where the choice says so", async () => {
+    const run = async () => {
+      const since = new Date();
+      const inc = ok(await as("p1")("POST", "/api/safety/incidents", { kind: "lockdown", isDrill: true }), 201);
+      ok(await as("p1")("POST", `/api/safety/incidents/${inc.id}/confirm`, { kind: "lockdown", isDrill: true }));
+      const got = { pa: (await notes(USERS.pa[0], "safety", since)).length > 0, tp: (await notes(USERS.tp[0], "safety", since)).length > 0 };
+      await admin.query("UPDATE safety_incidents SET status='closed', closed_at=now() WHERE id=$1", [inc.id]);
+      return got;
+    };
+    assert.deepEqual(await run(), { pa: true, tp: true }, "off: every guardian hears");
+    ok(await as("supt1")("PUT", "/api/custody-scope", { level: "district", parentApp: true, safetyAlerts: true }));
+    assert.deepEqual(await run(), { pa: false, tp: true });
+    ok(await as("p1")("PUT", "/api/custody-scope", { level: "school", parentApp: null, safetyAlerts: false }));
+    assert.deepEqual(await run(), { pa: true, tp: true }, "the school's own choice wins");
+  });
+});
