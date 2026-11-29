@@ -9,6 +9,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <iterator>
 #include <limits>
 #include <memory>
 #include <stdexcept>
@@ -111,6 +112,9 @@ static uint32_t u32(const unsigned char *p) {
 }
 
 static std::vector<float> read_pcm16_wav(const fs::path &path) {
+    const auto file_size = fs::file_size(path);
+    if (file_size > 128ULL * 1024ULL * 1024ULL)
+        throw std::runtime_error("WAV exceeds 128 MiB safety limit");
     std::ifstream file(path, std::ios::binary);
     if (!file) throw std::runtime_error("cannot open WAV");
     std::vector<unsigned char> bytes((std::istreambuf_iterator<char>(file)), {});
@@ -172,6 +176,8 @@ int main(int argc, char **argv) {
         if (argc != 4) throw std::runtime_error("usage: eduos-whisper-adapter MODEL MODEL_NAME AUDIO_ROOT");
         const fs::path model = fs::canonical(argv[1]);
         const std::string model_name = argv[2];
+        if (model_name.empty() || model_name.size() > 128)
+            throw std::runtime_error("model name must contain 1-128 characters");
         const fs::path audio_root = fs::canonical(argv[3]);
         if (!fs::is_regular_file(model) || !fs::is_directory(audio_root))
             throw std::runtime_error("model/audio root must be regular file/directory");
