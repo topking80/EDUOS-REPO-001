@@ -62,7 +62,7 @@ export function registerHistoryPreservationRoutes(app, providers = historyMedia(
       donationsAffectLimits: false };
   }));
 
-  app.put("/api/history/preservation-policy", limiter, requireSession, requireCsrf, only(["superintendent"]), run(async (c, req) => {
+  app.put("/api/history/preservation-policy", requireSession, limiter, requireCsrf, only(["superintendent"]), run(async (c, req) => {
     const b = req.body || {};
     const int = (v, lo, hi) => Number.isSafeInteger(v) && v >= lo && v <= hi;
     if (!int(b.verifyEveryDays, 7, 365) || !(b.archiveAfterDays === null || int(b.archiveAfterDays, 30, 3650)) || !int(b.capacityAlertPercent, 50, 99)
@@ -85,7 +85,7 @@ export function registerHistoryPreservationRoutes(app, providers = historyMedia(
     return { student: { id: s.id, name: s.display_name }, onHold: holds.some(h => !h.released_at), canRelease: req.actor.role === "superintendent", holds: holds.map(holdOut) };
   }));
 
-  app.post("/api/students/:id/legal-holds", limiter, requireSession, requireCsrf, only(OFFICE), run(async (c, req) => {
+  app.post("/api/students/:id/legal-holds", requireSession, limiter, requireCsrf, only(OFFICE), run(async (c, req) => {
     if (!validId(req.params.id)) throw new HttpError(400, "invalid_id");
     const reason = typeof req.body?.reason === "string" ? req.body.reason.trim() : "";
     const matter = req.body?.matterRef == null ? null : typeof req.body.matterRef === "string" ? req.body.matterRef.trim() : undefined;
@@ -98,7 +98,7 @@ export function registerHistoryPreservationRoutes(app, providers = historyMedia(
   app.get("/api/history/legal-holds", requireSession, only(["superintendent"]), run(async c =>
     (await rows(c, `${HOLDS_SQL} WHERE h.released_at IS NULL ORDER BY h.placed_at DESC LIMIT 500`)).map(holdOut)));
 
-  app.post("/api/legal-holds/:id/release", limiter, requireSession, requireCsrf, only(["superintendent"]), run(async (c, req) => {
+  app.post("/api/legal-holds/:id/release", requireSession, limiter, requireCsrf, only(["superintendent"]), run(async (c, req) => {
     if (!validId(req.params.id)) throw new HttpError(400, "invalid_id");
     const note = typeof req.body?.note === "string" ? req.body.note.trim() : "";
     if (note.length < 5 || note.length > 500) throw new HttpError(400, "invalid_release_note");

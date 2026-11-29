@@ -48,7 +48,7 @@ export function registerExchangeRoutes(app) {
     res.json({ data: { configured: !!k, termsKeyConfigured: mcRing().configured, publicKey: k?.public || null, fingerprint: k?.fingerprint || null, datasets: DATASETS, purposes: PURPOSES, minCellFloor: MIN_CELL_FLOOR, defaultMinCell: DEFAULT_MIN_CELL } });
   });
 
-  app.post("/api/district/exchange/reports", limiter, requireSession, requireCsrf, superintendent, async (req, res, next) => {
+  app.post("/api/district/exchange/reports", requireSession, limiter, requireCsrf, superintendent, async (req, res, next) => {
     try {
       const k = keys();
       if (!k) throw new HttpError(503, "exchange_signing_not_configured");

@@ -48,6 +48,6 @@ export function registerGuardianLinkRoutes(app) {
     (await rows(c, `SELECT l.user_id, u.display_name, l.relationship, l.status, l.disabled_at, l.disabled_reason
         FROM student_user_links l JOIN users u ON u.id=l.user_id WHERE l.student_id=$1 AND l.relationship IN ('parent','guardian') ORDER BY l.status, u.display_name`, [st.id]))
       .map(l => ({ userId: l.user_id, name: l.display_name, relationship: l.relationship, status: l.status, disabledAt: l.disabled_at, disabledReason: l.disabled_reason }))));
-  app.post("/api/students/:studentId/guardians/:userId/disable", limiter, requireSession, requireCsrf, change(false));
-  app.post("/api/students/:studentId/guardians/:userId/enable", limiter, requireSession, requireCsrf, change(true));
+  app.post("/api/students/:studentId/guardians/:userId/disable", requireSession, limiter, requireCsrf, change(false));
+  app.post("/api/students/:studentId/guardians/:userId/enable", requireSession, limiter, requireCsrf, change(true));
 }

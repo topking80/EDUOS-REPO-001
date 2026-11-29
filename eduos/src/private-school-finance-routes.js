@@ -73,7 +73,7 @@ export function registerPrivateSchoolFinanceRoutes(app) {
     needFinance(req);
     return (await rows(c, "SELECT * FROM ps_payment_providers ORDER BY proposed_at")).map(p => ({ id: p.id, provider: p.provider, label: p.label, accountReference: p.account_reference, status: p.status }));
   }));
-  app.post(`${B}/providers`, limiter, requireSession, requireCsrf, school(async (c, req) => {
+  app.post(`${B}/providers`, requireSession, limiter, requireCsrf, school(async (c, req) => {
     needFinance(req);
     const b = req.body || {};
     if (!PROVIDERS.includes(b.provider) || !cleanText(b.label, 80, 2) || (b.accountReference != null && !cleanText(b.accountReference, 120, 2))) throw new HttpError(400, "invalid_provider");
@@ -96,8 +96,8 @@ export function registerPrivateSchoolFinanceRoutes(app) {
     await psAudit(c, req, req.params.act, "ps_payment_provider", p0.id);
     return { id: p0.id, status: req.params.act === "approve" ? "approved" : "disabled" };
   });
-  app.post(`${B}/providers/:id/approve`, limiter, requireSession, requireCsrf, providerAct("approve"));
-  app.post(`${B}/providers/:id/disable`, limiter, requireSession, requireCsrf, providerAct("disable"));
+  app.post(`${B}/providers/:id/approve`, requireSession, limiter, requireCsrf, providerAct("approve"));
+  app.post(`${B}/providers/:id/disable`, requireSession, limiter, requireCsrf, providerAct("disable"));
 
   // ---------- accounts ----------
   app.get(`${B}/learners`, requireSession, school(async (c, req) => { needFinance(req); return (await rows(c, "SELECT * FROM eduos_ps_billing_learners()")).map(l => ({ id: l.id, displayName: l.display_name, enrolled: l.enrollment_status === "enrolled" })); }));
@@ -113,7 +113,7 @@ export function registerPrivateSchoolFinanceRoutes(app) {
     }
     return out;
   }));
-  app.post(`${B}/accounts`, limiter, requireSession, requireCsrf, school(async (c, req) => {
+  app.post(`${B}/accounts`, requireSession, limiter, requireCsrf, school(async (c, req) => {
     needFinance(req);
     const b = req.body || {}, learnerIds = Array.isArray(b.learnerIds) ? [...new Set(b.learnerIds)] : [];
     if (!cleanText(b.name, 120, 2) || !validId(b.payerMembershipId) || learnerIds.some(x => !validId(x)) || learnerIds.length > 20) throw new HttpError(400, "invalid_account");
@@ -142,7 +142,7 @@ export function registerPrivateSchoolFinanceRoutes(app) {
     const out = []; for (const x of list) out.push(invoiceOut(await invoiceFull(c, x.id)));
     return out;
   }));
-  app.post(`${B}/invoices`, limiter, requireSession, requireCsrf, school(async (c, req) => {
+  app.post(`${B}/invoices`, requireSession, limiter, requireCsrf, school(async (c, req) => {
     needFinance(req);
     const b = req.body || {}, lines = Array.isArray(b.lines) ? b.lines : [];
     if (!validId(b.accountId) || !cleanText(b.title, 160) || (b.dueOn != null && !DAY(b.dueOn)) || lines.length > 50 || lines.some(l => !lineOk(l)))
@@ -155,7 +155,7 @@ export function registerPrivateSchoolFinanceRoutes(app) {
     return invoiceOut(await invoiceFull(c, i.id));
   }, 201));
   app.get(`${B}/invoices/:id`, requireSession, school(async (c, req) => invoiceOut(await invoiceFull(c, req.params.id))));
-  app.post(`${B}/invoices/:id/lines`, limiter, requireSession, requireCsrf, school(async (c, req) => {
+  app.post(`${B}/invoices/:id/lines`, requireSession, limiter, requireCsrf, school(async (c, req) => {
     needFinance(req);
     const f = await invoiceFull(c, req.params.id), l = req.body || {};
     if (f.i.status !== "draft") throw new HttpError(409, "invoice_not_draft");
@@ -165,7 +165,7 @@ export function registerPrivateSchoolFinanceRoutes(app) {
     await psAudit(c, req, "add_line", "ps_invoice", f.i.id, l.kind);
     return invoiceOut(await invoiceFull(c, f.i.id));
   }, 201));
-  app.delete(`${B}/invoices/:id/lines/:lineId`, limiter, requireSession, requireCsrf, school(async (c, req) => {
+  app.delete(`${B}/invoices/:id/lines/:lineId`, requireSession, limiter, requireCsrf, school(async (c, req) => {
     needFinance(req);
     if (!validId(req.params.id) || !validId(req.params.lineId)) throw new HttpError(400, "invalid_id");
     const r = await c.query("DELETE FROM ps_invoice_lines WHERE id=$1 AND invoice_id=$2", [req.params.lineId, req.params.id]);
@@ -173,7 +173,7 @@ export function registerPrivateSchoolFinanceRoutes(app) {
     await psAudit(c, req, "remove_line", "ps_invoice", req.params.id);
     return { removed: true };
   }));
-  app.post(`${B}/invoice-lines/:id/approve`, limiter, requireSession, requireCsrf, school(async (c, req) => {
+  app.post(`${B}/invoice-lines/:id/approve`, requireSession, limiter, requireCsrf, school(async (c, req) => {
     needAdmin(req);
     if (!validId(req.params.id)) throw new HttpError(400, "invalid_id");
     const l = await one(c, "SELECT x.*, i.status FROM ps_invoice_lines x JOIN ps_invoices i ON i.id=x.invoice_id WHERE x.id=$1", [req.params.id]);
@@ -185,7 +185,7 @@ export function registerPrivateSchoolFinanceRoutes(app) {
     await psAudit(c, req, "approve", "ps_invoice_line", l.id, `${l.kind};${l.amount_cents}`);
     return { approved: true };
   }));
-  app.post(`${B}/invoices/:id/issue`, limiter, requireSession, requireCsrf, school(async (c, req) => {
+  app.post(`${B}/invoices/:id/issue`, requireSession, limiter, requireCsrf, school(async (c, req) => {
     needFinance(req);
     const f = await invoiceFull(c, req.params.id);
     if (f.i.status !== "draft") throw new HttpError(409, "invoice_not_draft");
@@ -197,7 +197,7 @@ export function registerPrivateSchoolFinanceRoutes(app) {
     await psAudit(c, req, "issue", "ps_invoice", f.i.id, `${number};${f.total}`);
     return invoiceOut(await invoiceFull(c, f.i.id));
   }));
-  app.post(`${B}/invoices/:id/void`, limiter, requireSession, requireCsrf, school(async (c, req) => {
+  app.post(`${B}/invoices/:id/void`, requireSession, limiter, requireCsrf, school(async (c, req) => {
     needFinance(req);
     const reason = req.body?.reason;
     if (!cleanText(reason, 300, 3)) throw new HttpError(400, "reason_required");
@@ -210,7 +210,7 @@ export function registerPrivateSchoolFinanceRoutes(app) {
   }));
 
   // ---------- payments, receipts, refunds ----------
-  app.post(`${B}/invoices/:id/payments`, limiter, requireSession, requireCsrf, school(async (c, req) => {
+  app.post(`${B}/invoices/:id/payments`, requireSession, limiter, requireCsrf, school(async (c, req) => {
     needFinance(req);
     const b = req.body || {};
     if (!Number.isInteger(b.amountCents) || b.amountCents <= 0 || b.amountCents > 100000000 || !METHODS.includes(b.method) || !DAY(b.receivedOn) || b.receivedOn > today()
@@ -235,7 +235,7 @@ export function registerPrivateSchoolFinanceRoutes(app) {
       amountCents: Number(p.amount_cents), method: p.method, reference: p.reference, receivedOn: ymd(p.received_on),
       statement: "A receipt for a payment recorded by the school. EduOS keeps no card or bank details. For tax purposes, ask the school." };
   }));
-  app.post(`${B}/payments/:id/refunds`, limiter, requireSession, requireCsrf, school(async (c, req) => {
+  app.post(`${B}/payments/:id/refunds`, requireSession, limiter, requireCsrf, school(async (c, req) => {
     needFinance(req);
     const b = req.body || {};
     if (!validId(req.params.id) || !Number.isInteger(b.amountCents) || b.amountCents <= 0 || !cleanText(b.reason, 300, 3)) throw new HttpError(400, "invalid_refund");
@@ -248,7 +248,7 @@ export function registerPrivateSchoolFinanceRoutes(app) {
     await psAudit(c, req, "request_refund", "ps_refund", r.id, `${b.amountCents}`);
     return r;
   }, 201));
-  app.post(`${B}/refunds/:id/decide`, limiter, requireSession, requireCsrf, school(async (c, req) => {
+  app.post(`${B}/refunds/:id/decide`, requireSession, limiter, requireCsrf, school(async (c, req) => {
     needAdmin(req);
     if (!validId(req.params.id) || typeof req.body?.approve !== "boolean") throw new HttpError(400, "invalid_decision");
     const r0 = await one(c, "SELECT * FROM ps_refunds WHERE id=$1", [req.params.id]);
@@ -264,7 +264,7 @@ export function registerPrivateSchoolFinanceRoutes(app) {
   // ---------- reconciliation ----------
   const period = q => { const from = DAY(q.from) ? q.from : null, to = DAY(q.to) ? q.to : null; if (!from || !to || to < from) throw new HttpError(400, "invalid_period"); return { from, to }; };
   app.get(`${B}/reconciliation`, requireSession, school(async (c, req) => { needFinance(req); const { from, to } = period(req.query); return { from, to, ...(await periodTotals(c, from, to)) }; }));
-  app.post(`${B}/reconciliations`, limiter, requireSession, requireCsrf, school(async (c, req) => {
+  app.post(`${B}/reconciliations`, requireSession, limiter, requireCsrf, school(async (c, req) => {
     needFinance(req);
     const { from, to } = period(req.body || {}), note = req.body?.note;
     if (note != null && (typeof note !== "string" || note.length > 1000)) throw new HttpError(400, "invalid_note");
@@ -280,7 +280,7 @@ export function registerPrivateSchoolFinanceRoutes(app) {
         ORDER BY r.period_to DESC, r.prepared_at DESC LIMIT 50`)).map(r => ({ id: r.id, from: ymd(r.period_from), to: ymd(r.period_to), totals: r.totals, note: r.note, preparedBy: r.prepared,
         signedOffBy: r.signed, signedOffAt: r.signed_off_at }));
   }));
-  app.post(`${B}/reconciliations/:id/sign-off`, limiter, requireSession, requireCsrf, school(async (c, req) => {
+  app.post(`${B}/reconciliations/:id/sign-off`, requireSession, limiter, requireCsrf, school(async (c, req) => {
     needAdmin(req);
     if (!validId(req.params.id)) throw new HttpError(400, "invalid_id");
     const r = await one(c, "SELECT * FROM ps_reconciliations WHERE id=$1", [req.params.id]);

@@ -104,7 +104,7 @@ export function registerLearningResourceRoutes(app) {
     return { resources, collections: collections.map(k => ({ id: k.id, name: k.name, description: k.description, reviewBy: ymd(k.review_by), status: k.status, items: k.items, schools: k.schools })),
       notice: "Metadata only for now: files are provisioned to schools in a later step. Nothing is published without an approved licence and a checksum." };
   }));
-  app.post("/api/resources", limiter, requireSession, requireCsrf, run(async (c, req) => {
+  app.post("/api/resources", requireSession, limiter, requireCsrf, run(async (c, req) => {
     manager(req);
     const b = req.body || {};
     validate(b, false);
@@ -115,7 +115,7 @@ export function registerLearningResourceRoutes(app) {
     await audit(c, req, "create", "learning_resource", r.id, `${b.resourceType};${b.licenseName}`);
     return resourceOut(r, true);
   }, 201));
-  app.patch("/api/resources/:id", limiter, requireSession, requireCsrf, run(async (c, req) => {
+  app.patch("/api/resources/:id", requireSession, limiter, requireCsrf, run(async (c, req) => {
     manager(req);
     const r0 = await resourceOf(c, req.params.id), b = req.body || {};
     if (r0.status !== "draft") throw new HttpError(409, "only_drafts_change", { hint: "Retire it and add a new version." });
@@ -128,7 +128,7 @@ export function registerLearningResourceRoutes(app) {
     await audit(c, req, "update", "learning_resource", r.id, `${cols.join(",")}${reReview ? ";licence back to review" : ""}`);
     return resourceOut(r, true);
   }));
-  app.post("/api/resources/:id/license-review", limiter, requireSession, requireCsrf, run(async (c, req) => {
+  app.post("/api/resources/:id/license-review", requireSession, limiter, requireCsrf, run(async (c, req) => {
     manager(req);
     const r0 = await resourceOf(c, req.params.id), b = req.body || {};
     if (!["approved", "rejected"].includes(b.decision) || !cleanText(b.note, 1000, 3)) throw new HttpError(400, "decision_and_note_required", { hint: "decision: approved or rejected; note: what was checked (licence terms, redistribution, attribution)" });
@@ -138,7 +138,7 @@ export function registerLearningResourceRoutes(app) {
     await audit(c, req, `license_${b.decision}`, "learning_resource", r0.id, b.note.trim().slice(0, 300));
     return { licenseStatus: b.decision };
   }));
-  app.post("/api/resources/:id/publish", limiter, requireSession, requireCsrf, run(async (c, req) => {
+  app.post("/api/resources/:id/publish", requireSession, limiter, requireCsrf, run(async (c, req) => {
     superintendent(req);
     const r0 = await resourceOf(c, req.params.id);
     if (r0.status !== "draft") throw new HttpError(409, "not_a_draft");
@@ -148,7 +148,7 @@ export function registerLearningResourceRoutes(app) {
     await audit(c, req, "publish", "learning_resource", r0.id, `${r0.version};sha256=${r0.sha256}`);
     return { status: "published" };
   }));
-  app.post("/api/resources/:id/retire", limiter, requireSession, requireCsrf, run(async (c, req) => {
+  app.post("/api/resources/:id/retire", requireSession, limiter, requireCsrf, run(async (c, req) => {
     manager(req);
     const r0 = await resourceOf(c, req.params.id), why = req.body?.reason;
     if (!cleanText(why, 300, 3)) throw new HttpError(400, "reason_required");
@@ -159,7 +159,7 @@ export function registerLearningResourceRoutes(app) {
   }));
 
   // ---------- collections ----------
-  app.post("/api/resource-collections", limiter, requireSession, requireCsrf, run(async (c, req) => {
+  app.post("/api/resource-collections", requireSession, limiter, requireCsrf, run(async (c, req) => {
     manager(req);
     const b = req.body || {};
     if (!cleanText(b.name, 160, 2) || (b.description != null && (typeof b.description !== "string" || b.description.length > 2000)) || (b.reviewBy != null && !/^\d{4}-\d{2}-\d{2}$/.test(b.reviewBy)))
@@ -169,7 +169,7 @@ export function registerLearningResourceRoutes(app) {
     await audit(c, req, "create", "learning_resource_collection", k.id, b.name.trim());
     return { id: k.id };
   }, 201));
-  app.post("/api/resource-collections/:id/items", limiter, requireSession, requireCsrf, run(async (c, req) => {
+  app.post("/api/resource-collections/:id/items", requireSession, limiter, requireCsrf, run(async (c, req) => {
     manager(req);
     const k = await collectionOf(c, req.params.id);
     if (k.status !== "draft") throw new HttpError(409, "only_draft_collections_change");
@@ -181,7 +181,7 @@ export function registerLearningResourceRoutes(app) {
     await audit(c, req, "add_item", "learning_resource_collection", k.id, r.id);
     return { added: true };
   }, 201));
-  app.delete("/api/resource-collections/:id/items/:resourceId", limiter, requireSession, requireCsrf, run(async (c, req) => {
+  app.delete("/api/resource-collections/:id/items/:resourceId", requireSession, limiter, requireCsrf, run(async (c, req) => {
     manager(req);
     const k = await collectionOf(c, req.params.id);
     if (k.status !== "draft") throw new HttpError(409, "only_draft_collections_change");
@@ -191,7 +191,7 @@ export function registerLearningResourceRoutes(app) {
     await audit(c, req, "remove_item", "learning_resource_collection", k.id, req.params.resourceId);
     return { removed: true };
   }));
-  app.post("/api/resource-collections/:id/publish", limiter, requireSession, requireCsrf, run(async (c, req) => {
+  app.post("/api/resource-collections/:id/publish", requireSession, limiter, requireCsrf, run(async (c, req) => {
     superintendent(req);
     const k = await collectionOf(c, req.params.id);
     if (k.status !== "draft") throw new HttpError(409, "not_a_draft");
@@ -202,7 +202,7 @@ export function registerLearningResourceRoutes(app) {
     await audit(c, req, "publish", "learning_resource_collection", k.id, `items=${items.length}`);
     return { status: "published" };
   }));
-  app.post("/api/resource-collections/:id/retire", limiter, requireSession, requireCsrf, run(async (c, req) => {
+  app.post("/api/resource-collections/:id/retire", requireSession, limiter, requireCsrf, run(async (c, req) => {
     manager(req);
     const k = await collectionOf(c, req.params.id);
     if (k.status === "retired") throw new HttpError(409, "already_retired");
@@ -219,7 +219,7 @@ export function registerLearningResourceRoutes(app) {
       FROM learning_resource_collections k WHERE k.status='published' ORDER BY k.name`, [req.actor.schoolId]))
       .map(k => ({ id: k.id, name: k.name, description: k.description, reviewBy: ymd(k.review_by), items: k.items, selected: k.selected }));
   }));
-  app.post("/api/resource-collections/:id/select", limiter, requireSession, requireCsrf, run(async (c, req) => {
+  app.post("/api/resource-collections/:id/select", requireSession, limiter, requireCsrf, run(async (c, req) => {
     lead(req);
     const k = await collectionOf(c, req.params.id);
     if (k.status !== "published") throw new HttpError(409, "collection_not_published");
@@ -228,7 +228,7 @@ export function registerLearningResourceRoutes(app) {
     if (r.rowCount) await audit(c, req, "select", "learning_resource_collection", k.id, `school=${req.actor.schoolId}`);
     return { selected: true };
   }));
-  app.post("/api/resource-collections/:id/unselect", limiter, requireSession, requireCsrf, run(async (c, req) => {
+  app.post("/api/resource-collections/:id/unselect", requireSession, limiter, requireCsrf, run(async (c, req) => {
     lead(req);
     if (!validId(req.params.id)) throw new HttpError(400, "invalid_id");
     const r = await c.query("UPDATE learning_resource_school_selections SET removed_by=$3, removed_at=now() WHERE collection_id=$1 AND school_id=$2 AND removed_at IS NULL",

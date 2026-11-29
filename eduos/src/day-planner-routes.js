@@ -92,7 +92,7 @@ export function registerDayPlannerRoutes(app) {
         effectiveFrom: ymd(m.effective_from), effectiveUntil: ymd(m.effective_until) })),
       changes: changes.map(x => ({ id: x.id, day: ymd(x.day), kind: x.kind, roomId: x.room_id, room: x.room, starts: hm(x.starts), ends: hm(x.ends), studentNote: x.student_note, staffNote: x.staff_note })) };
   }));
-  app.post("/api/courses/:id/meetings", limiter, requireSession, requireCsrf, run(async (c, req) => {
+  app.post("/api/courses/:id/meetings", requireSession, limiter, requireCsrf, run(async (c, req) => {
     const k = await course(c, req.params.id), b = req.body || {};
     const bad = [];
     if (!Array.isArray(b.weekdays) || !b.weekdays.length || b.weekdays.length > 7 || !b.weekdays.every(d => Number.isInteger(d) && d >= 1 && d <= 7) || new Set(b.weekdays).size !== b.weekdays.length) bad.push("weekdays");
@@ -108,14 +108,14 @@ export function registerDayPlannerRoutes(app) {
     await audit(c, req, "create", "course_meeting", m.id, `course=${k.id};days=${b.weekdays.join("")};${b.starts}-${b.ends}`);
     return { id: m.id };
   }, 201));
-  app.post("/api/course-meetings/:id/end", limiter, requireSession, requireCsrf, run(async (c, req) => {
+  app.post("/api/course-meetings/:id/end", requireSession, limiter, requireCsrf, run(async (c, req) => {
     if (!validId(req.params.id)) throw new HttpError(400, "invalid_id");
     const r = await c.query("UPDATE course_meetings SET ended_by=$2, ended_at=now(), updated_at=now() WHERE id=$1 AND ended_at IS NULL RETURNING course_id", [req.params.id, req.actor.userId]);
     if (!r.rowCount) throw new HttpError(404, "meeting_not_found");
     await audit(c, req, "end", "course_meeting", req.params.id, `course=${r.rows[0].course_id}`);
     return { ended: true };
   }));
-  app.post("/api/courses/:id/changes", limiter, requireSession, requireCsrf, run(async (c, req) => {
+  app.post("/api/courses/:id/changes", requireSession, limiter, requireCsrf, run(async (c, req) => {
     const k = await course(c, req.params.id), b = req.body || {};
     const bad = [];
     if (!isDay(b.day)) bad.push("day");
@@ -136,7 +136,7 @@ export function registerDayPlannerRoutes(app) {
     const reminded = await remindLearners(c, req, { schoolId: k.school_id, courseId: k.id, day: b.day, title, body: b.studentNote?.trim() || null, refType: "course_meeting_change", refId: x.id });
     return { id: x.id, reminded: reminded > 0 };
   }, 201));
-  app.post("/api/course-meeting-changes/:id/withdraw", limiter, requireSession, requireCsrf, run(async (c, req) => {
+  app.post("/api/course-meeting-changes/:id/withdraw", requireSession, limiter, requireCsrf, run(async (c, req) => {
     if (!validId(req.params.id)) throw new HttpError(400, "invalid_id");
     const r = await c.query("UPDATE course_meeting_changes SET withdrawn_by=$2, withdrawn_at=now() WHERE id=$1 AND withdrawn_at IS NULL RETURNING course_id, day", [req.params.id, req.actor.userId]);
     if (!r.rowCount) throw new HttpError(404, "change_not_found");
@@ -153,7 +153,7 @@ export function registerDayPlannerRoutes(app) {
     if (req.actor.role !== "superintendent") throw new HttpError(403, "superintendent_only");
     return reminderSettings(c);
   }));
-  app.put("/api/schedule-reminders/settings", limiter, requireSession, requireCsrf, run(async (c, req) => {
+  app.put("/api/schedule-reminders/settings", requireSession, limiter, requireCsrf, run(async (c, req) => {
     if (req.actor.role !== "superintendent") throw new HttpError(403, "superintendent_only");
     const b = req.body || {}, cur = await reminderSettings(c);
     if ((b.enabled !== undefined && typeof b.enabled !== "boolean") || (b.quietStart !== undefined && !isTime(b.quietStart)) || (b.quietEnd !== undefined && !isTime(b.quietEnd)))
@@ -172,7 +172,7 @@ export function registerDayPlannerRoutes(app) {
     const p = await one(c, "SELECT schedule_reminders FROM user_preferences WHERE user_id=$1 AND district_id=$2", [req.actor.userId, req.actor.districtId]);
     return { offered: s.enabled, on: s.enabled && Boolean(p?.schedule_reminders), quietStart: s.quietStart, quietEnd: s.quietEnd };
   }));
-  app.put("/api/schedule-reminders/me", limiter, requireSession, requireCsrf, run(async (c, req) => {
+  app.put("/api/schedule-reminders/me", requireSession, limiter, requireCsrf, run(async (c, req) => {
     if (req.actor.role !== "pupil") throw new HttpError(403, "learners_only");
     const on = req.body?.on;
     if (typeof on !== "boolean") throw new HttpError(400, "on_must_be_true_or_false");
@@ -193,7 +193,7 @@ export function registerDayPlannerRoutes(app) {
         AND ($3::date IS NULL OR k.day <= $3::date) ORDER BY k.day LIMIT 200`, [req.actor.schoolId, from, to]);
     return list.map(k => ({ id: k.id, day: ymd(k.day), kind: k.kind, label: k.label, bellScheduleId: k.bell_schedule_id, bellSchedule: k.bell_schedule }));
   }));
-  app.post("/api/school-calendar", limiter, requireSession, requireCsrf, run(async (c, req) => {
+  app.post("/api/school-calendar", requireSession, limiter, requireCsrf, run(async (c, req) => {
     lead(req);
     const b = req.body || {};
     if (!isDay(b.day) || !DAY_KINDS.includes(b.kind) || !cleanText(b.label, 120, 2) || (b.bellScheduleId != null && (!validId(b.bellScheduleId) || b.kind === "no_school")))
@@ -205,7 +205,7 @@ export function registerDayPlannerRoutes(app) {
     const reminded = await remindLearners(c, req, { schoolId: req.actor.schoolId, day: b.day, title: `${kindText} on ${dayLabel(b.day)}: ${b.label.trim()}`, refType: "school_calendar_day", refId: k.id });
     return { id: k.id, reminded: reminded > 0 };
   }, 201));
-  app.post("/api/school-calendar/:id/remove", limiter, requireSession, requireCsrf, run(async (c, req) => {
+  app.post("/api/school-calendar/:id/remove", requireSession, limiter, requireCsrf, run(async (c, req) => {
     lead(req);
     if (!validId(req.params.id)) throw new HttpError(400, "invalid_id");
     const r = await c.query("UPDATE school_calendar_days SET removed_by=$2, removed_at=now() WHERE id=$1 AND school_id=$3 AND removed_at IS NULL", [req.params.id, req.actor.userId, req.actor.schoolId]);

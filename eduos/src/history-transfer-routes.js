@@ -32,7 +32,7 @@ export function registerHistoryTransferRoutes(app, { keys = transferKeys() } = {
     catch (e) { sendError(res, next, e); }
   };
 
-  app.post("/api/students/:id/history-transfers", limiter, requireSession, requireCsrf, office, run(async (c, req) => {
+  app.post("/api/students/:id/history-transfers", requireSession, limiter, requireCsrf, office, run(async (c, req) => {
     if (!keys) throw new HttpError(503, "transfer_signing_not_configured");
     const b = req.body || {};
     if (!validId(req.params.id) || !cleanText(b.receivingDistrict, 200, 2) || !TRANSFER_BASES.includes(b.basis) || !cleanText(b.note, 500, 5)
@@ -50,7 +50,7 @@ export function registerHistoryTransferRoutes(app, { keys = transferKeys() } = {
     return { signingReady: Boolean(keys), keyFingerprint: keys?.fingerprint || null, transfers: list.map(out) };
   }));
 
-  app.post("/api/history-transfers/:id/cancel", limiter, requireSession, requireCsrf, office, run(async (c, req) => {
+  app.post("/api/history-transfers/:id/cancel", requireSession, limiter, requireCsrf, office, run(async (c, req) => {
     if (!validId(req.params.id) || !cleanText(req.body?.note, 300, 3)) throw new HttpError(400, "note_required");
     const r = (await one(c, `SELECT eduos_history_transfer_cancel($1,$2) AS s`, [req.params.id, req.body.note.trim()])).s;
     if (!["cancelled", "cancelled_and_withdrawn"].includes(r)) throw new HttpError(r === "not_found" ? 404 : 409, r);
@@ -80,7 +80,7 @@ export function registerHistoryTransferRoutes(app, { keys = transferKeys() } = {
     return { t, items, signed: signTransfer(body, keys) };
   };
 
-  app.get("/api/history-transfers/:id/package", limiter, requireSession, office, async (req, res, next) => {
+  app.get("/api/history-transfers/:id/package", requireSession, limiter, office, async (req, res, next) => {
     if (!keys) return res.status(503).json({ error: "transfer_signing_not_configured" });
     if (!validId(req.params.id)) return res.status(400).json({ error: "invalid_transfer_id" });
     try {
@@ -103,7 +103,7 @@ export function registerHistoryTransferRoutes(app, { keys = transferKeys() } = {
     (await rows(c, "SELECT * FROM eduos_history_delivery_directory()")).map(d => ({ id: d.district_id, name: d.name }))));
   app.get("/api/history-delivery/settings", requireSession, office, run(async c =>
     ({ accepting: !!(await one(c, "SELECT accepting FROM history_delivery_settings WHERE district_id=eduos_ctx_district()"))?.accepting })));
-  app.put("/api/history-delivery/settings", limiter, requireSession, requireCsrf, run(async (c, req) => {
+  app.put("/api/history-delivery/settings", requireSession, limiter, requireCsrf, run(async (c, req) => {
     if (req.actor.role !== "superintendent") throw new HttpError(403, "superintendent_only");
     if (typeof req.body?.accepting !== "boolean") throw new HttpError(400, "invalid_setting");
     await c.query(`INSERT INTO history_delivery_settings(district_id, accepting, changed_by) VALUES ($1,$2,$3)
@@ -111,7 +111,7 @@ export function registerHistoryTransferRoutes(app, { keys = transferKeys() } = {
     await audit(c, req, req.body.accepting ? "accept_online" : "stop_online", "history_delivery_settings", req.actor.districtId);
     return { accepting: req.body.accepting };
   }));
-  app.post("/api/history-transfers/:id/deliver", limiter, requireSession, requireCsrf, office, run(async (c, req) => {
+  app.post("/api/history-transfers/:id/deliver", requireSession, limiter, requireCsrf, office, run(async (c, req) => {
     if (!keys) throw new HttpError(503, "transfer_signing_not_configured");
     if (!validId(req.params.id) || !validId(req.body?.districtId)) throw new HttpError(400, "district_required");
     const { t, signed } = await buildPackage(c, req.params.id);
@@ -128,7 +128,7 @@ export function registerHistoryTransferRoutes(app, { keys = transferKeys() } = {
     (await rows(c, `SELECT * FROM eduos_history_transfer_family_pending()`)).map(t => ({ id: t.id, studentId: t.student_id, studentName: t.student_name,
       school: t.school_name, receivingDistrict: t.receiving_district, basis: t.basis, note: t.basis_note, createdAt: t.created_at }))));
 
-  app.post("/api/family/history-transfers/:id", limiter, requireSession, requireCsrf, run(async (c, req) => {
+  app.post("/api/family/history-transfers/:id", requireSession, limiter, requireCsrf, run(async (c, req) => {
     const d = req.body?.decision;
     if (!validId(req.params.id) || !["approve", "decline"].includes(d)) throw new HttpError(400, "invalid_decision");
     const r = (await one(c, `SELECT eduos_history_transfer_family_decide($1,$2) AS s`, [req.params.id, d === "approve"])).s;

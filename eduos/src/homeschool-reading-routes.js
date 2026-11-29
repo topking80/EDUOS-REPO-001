@@ -33,7 +33,7 @@ export function registerHomeschoolReadingRoutes(app) {
     return { canEdit: l.teach, books, totals: { finishedThisSchoolYear: books.filter(b => b.finishedOn && b.finishedOn >= since).length, reading: books.filter(b => b.status === "reading").length,
       minutes: books.reduce((n, b) => n + b.minutes, 0) } };
   }));
-  app.post("/api/homeschool/learners/:id/reading", limiter, requireSession, requireCsrf, family(async (c, req) => {
+  app.post("/api/homeschool/learners/:id/reading", requireSession, limiter, requireCsrf, family(async (c, req) => {
     const l = await learnerOf(c, req.params.id);
     if (!l.teach) throw new HttpError(403, "not_allowed_for_this_learner");
     const b = req.body || {}, status = b.status || "to_read";
@@ -46,7 +46,7 @@ export function registerHomeschoolReadingRoutes(app) {
     await familyAudit(c, req, "add", "family_reading", r.id, `learner=${l.id};${status}`);
     return bookOut(r);
   }, 201));
-  app.patch("/api/homeschool/reading/:id", limiter, requireSession, requireCsrf, family(async (c, req) => {
+  app.patch("/api/homeschool/reading/:id", requireSession, limiter, requireCsrf, family(async (c, req) => {
     if (!validId(req.params.id)) throw new HttpError(400, "invalid_id");
     const b0 = await one(c, "SELECT r.*, eduos_family_can_teach(r.learner_id) AS teach FROM family_reading r WHERE r.id=$1", [req.params.id]);
     if (!b0) throw new HttpError(404, "book_not_found");

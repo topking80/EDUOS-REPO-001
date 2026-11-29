@@ -64,7 +64,7 @@ export function registerHistoryMediaRoutes(app, providers = historyMedia()) {
     } catch (e) { sendError(res, next, e); }
   });
 
-  app.put("/api/history/media-policy", limiter, requireSession, requireCsrf, async (req, res, next) => {
+  app.put("/api/history/media-policy", requireSession, limiter, requireCsrf, async (req, res, next) => {
     if (req.actor.role !== "superintendent") return res.status(403).json({ error: "superintendent_only" });
     const b = req.body || {};
     const int = (v, lo, hi) => Number.isSafeInteger(v) && v >= lo && v <= hi;
@@ -134,11 +134,11 @@ export function registerHistoryMediaRoutes(app, providers = historyMedia()) {
     } catch (e) { sendError(res, next, e); }
   };
 
-  app.post("/api/history/entries/:id/photos", limiter, requireSession, requireCsrf, raw, acceptPhoto("entry", "id"));
+  app.post("/api/history/entries/:id/photos", requireSession, limiter, requireCsrf, raw, acceptPhoto("entry", "id"));
   // MEDIA-02: a guardian's photos on their own family memory, while the school reviews it.
-  app.post("/api/family/children/:studentId/history-contributions/:contributionId/photos", limiter, requireSession, requireCsrf, raw, acceptPhoto("contribution", "contributionId"));
+  app.post("/api/family/children/:studentId/history-contributions/:contributionId/photos", requireSession, limiter, requireCsrf, raw, acceptPhoto("contribution", "contributionId"));
   // MEDIA-03: the owner's own photos in a draft Time Capsule.
-  app.post("/api/history/capsules/:id/photos", limiter, requireSession, requireCsrf, raw, acceptPhoto("capsule", "id"));
+  app.post("/api/history/capsules/:id/photos", requireSession, limiter, requireCsrf, raw, acceptPhoto("capsule", "id"));
 
   // ?format=json answers {data: {url, expiresIn}} instead of redirecting, for
   // clients that can't send the session with an image request (the Roku

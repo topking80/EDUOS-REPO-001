@@ -70,7 +70,7 @@ export function registerHomeschoolLearningRoutes(app) {
       courses: courses.map(courseOut), goals: goals.map(goalOut) };
   }));
 
-  app.post("/api/homeschool/learners/:id/courses", limiter, requireSession, requireCsrf, family(async (c, req) => {
+  app.post("/api/homeschool/learners/:id/courses", requireSession, limiter, requireCsrf, family(async (c, req) => {
     const l = await learner(c, req.params.id); mustTeach(l);
     const b = req.body || {};
     if (!cleanText(b.title, 160) || !YEAR(b.schoolYear) || (b.subject != null && !cleanText(b.subject, 80)) || (b.description != null && (typeof b.description !== "string" || b.description.length > 2000)))
@@ -81,7 +81,7 @@ export function registerHomeschoolLearningRoutes(app) {
     return courseOut(k);
   }, 201));
 
-  app.patch("/api/homeschool/courses/:id", limiter, requireSession, requireCsrf, family(async (c, req) => {
+  app.patch("/api/homeschool/courses/:id", requireSession, limiter, requireCsrf, family(async (c, req) => {
     if (!validId(req.params.id)) throw new HttpError(400, "invalid_course_id");
     const k0 = await one(c, "SELECT * FROM family_courses WHERE id=$1", [req.params.id]);
     if (!k0) throw new HttpError(404, "course_not_found");
@@ -100,7 +100,7 @@ export function registerHomeschoolLearningRoutes(app) {
     return courseOut(k);
   }));
 
-  app.post("/api/homeschool/learners/:id/goals", limiter, requireSession, requireCsrf, family(async (c, req) => {
+  app.post("/api/homeschool/learners/:id/goals", requireSession, limiter, requireCsrf, family(async (c, req) => {
     const l = await learner(c, req.params.id); mustTeach(l);
     const b = req.body || {};
     if (!cleanText(b.text, 500) || (b.targetOn != null && !DAY(b.targetOn))) throw new HttpError(400, "invalid_goal");
@@ -111,7 +111,7 @@ export function registerHomeschoolLearningRoutes(app) {
     return goalOut(g);
   }, 201));
 
-  app.patch("/api/homeschool/goals/:id", limiter, requireSession, requireCsrf, family(async (c, req) => {
+  app.patch("/api/homeschool/goals/:id", requireSession, limiter, requireCsrf, family(async (c, req) => {
     if (!validId(req.params.id)) throw new HttpError(400, "invalid_goal_id");
     const g0 = await one(c, "SELECT * FROM family_goals WHERE id=$1", [req.params.id]);
     if (!g0) throw new HttpError(404, "goal_not_found");
@@ -133,7 +133,7 @@ export function registerHomeschoolLearningRoutes(app) {
     return { from, to, totals: attendanceTotals(list), sessions: list.map(attOut) };
   }));
 
-  app.post("/api/homeschool/learners/:id/attendance", limiter, requireSession, requireCsrf, family(async (c, req) => {
+  app.post("/api/homeschool/learners/:id/attendance", requireSession, limiter, requireCsrf, family(async (c, req) => {
     const l = await learner(c, req.params.id); mustTeach(l);
     const b = req.body || {}, kind = b.kind || "instruction";
     if (!DAY(b.day) || b.day > today() || !ATT.includes(kind) || !Number.isInteger(b.minutes) || b.minutes < 0 || b.minutes > 1440 || (kind === "absent" && b.minutes !== 0)
@@ -156,7 +156,7 @@ export function registerHomeschoolLearningRoutes(app) {
     await familyAudit(c, req, "void", type, r0.id, reason.trim());
     return { voided: true };
   });
-  app.post("/api/homeschool/attendance/:id/void", limiter, requireSession, requireCsrf, voidRoute("family_attendance", "family_attendance"));
+  app.post("/api/homeschool/attendance/:id/void", requireSession, limiter, requireCsrf, voidRoute("family_attendance", "family_attendance"));
 
   // ---------- work and evidence ----------
   app.get("/api/homeschool/learners/:id/work", requireSession, family(async (c, req) => {
@@ -165,7 +165,7 @@ export function registerHomeschoolLearningRoutes(app) {
         ORDER BY done_on DESC, recorded_at DESC LIMIT 1000`, [l.id, from, to])).map(workOut);
   }));
 
-  app.post("/api/homeschool/learners/:id/work", limiter, requireSession, requireCsrf, family(async (c, req) => {
+  app.post("/api/homeschool/learners/:id/work", requireSession, limiter, requireCsrf, family(async (c, req) => {
     const l = await learner(c, req.params.id); mustTeach(l);
     const b = req.body || {}, kind = b.kind || "assignment";
     const scoreOk = (b.score == null && b.maxScore == null) || (typeof b.score === "number" && typeof b.maxScore === "number" && b.score >= 0 && b.maxScore > 0 && b.score <= b.maxScore * 2)
@@ -180,7 +180,7 @@ export function registerHomeschoolLearningRoutes(app) {
     await familyAudit(c, req, "record", "family_work", w.id, `learner=${l.id};kind=${kind}${b.source ? ";external" : ""}`);
     return workOut(w);
   }, 201));
-  app.post("/api/homeschool/work/:id/void", limiter, requireSession, requireCsrf, voidRoute("family_work", "family_work"));
+  app.post("/api/homeschool/work/:id/void", requireSession, limiter, requireCsrf, voidRoute("family_work", "family_work"));
 
   // ---------- reports and exports ----------
   const gather = async (c, l) => ({
@@ -196,7 +196,7 @@ export function registerHomeschoolLearningRoutes(app) {
     return builders.progress_report({ ...(await gather(c, l)), id: null, learner: l, from, to, generatedOn: today(), generatedBy: req.actor.displayName });
   }));
 
-  app.post("/api/homeschool/learners/:id/exports", exportLimiter, requireSession, requireCsrf, family(async (c, req) => {
+  app.post("/api/homeschool/learners/:id/exports", requireSession, exportLimiter, requireCsrf, family(async (c, req) => {
     const l = await learner(c, req.params.id);
     if (l.authority !== "full") throw new HttpError(403, "export_needs_full_authority");
     const b = req.body || {};

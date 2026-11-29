@@ -108,7 +108,7 @@ export function registerChiefOfStaffRoutes(app) {
         ORDER BY (f.status IN ('done','cancelled')), f.due_on NULLS LAST, f.created_at LIMIT 300`, params)).map(view);
   }));
 
-  app.post("/api/cos/followups", limiter, requireSession, requireCsrf, run("office", async (c, req) => {
+  app.post("/api/cos/followups", requireSession, limiter, requireCsrf, run("office", async (c, req) => {
     const b = req.body || {};
     if (!cleanText(b.title, 160, 3)) throw new HttpError(400, "invalid_title");
     if (b.detail !== undefined && b.detail !== null && !cleanText(b.detail, 2000, 0)) throw new HttpError(400, "invalid_detail");
@@ -122,7 +122,7 @@ export function registerChiefOfStaffRoutes(app) {
     return { created: true, item: view(await one(c, `${SELECT} WHERE f.id=$1`, [r.id])) };
   }));
 
-  app.patch("/api/cos/followups/:id", limiter, requireSession, requireCsrf, run("staff", async (c, req, office) => {
+  app.patch("/api/cos/followups/:id", requireSession, limiter, requireCsrf, run("staff", async (c, req, office) => {
     if (!validId(req.params.id)) throw new HttpError(400, "invalid_id");
     const b = req.body || {};
     const cur = await one(c, "SELECT *, to_char(due_on, 'YYYY-MM-DD') AS due_str FROM cos_followups WHERE id=$1 FOR UPDATE", [req.params.id]);
