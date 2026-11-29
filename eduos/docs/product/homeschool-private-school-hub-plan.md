@@ -36,7 +36,15 @@ The selector is a navigation and tenancy context, never an authorization mechani
 ### Family resources
 - Multi-child calendar and daily plan, reading/library lists, expenses/resources links, announcements, secure family-to-educator communication, and optional homeschool co-op groups.
 - Co-op participation is invite-only, adult-sponsored, moderated, and has no open stranger-to-child messaging.
-- Family data storage quotas remain governed by the existing district/product storage policy, not expanded automatically by this feature.
+### Family data custody and storage
+
+- The homeschool family is the controlling workspace for homeschool-created records. Parents or guardians with full authority create, enter, organize, correct, archive, export, and manage the retention of learner records.
+- Family records include learning plans, schedules, attendance, assignments, assessments, parent-entered grades, work samples, portfolios, reading logs, photos, videos, documents, and family-issued reports or transcripts. Preserve provenance so parent-entered evidence is never misrepresented as school- or state-issued.
+- Homeschool data is stored under the family tenant, not under a district or private-school tenant. A learner's participation in another education environment does not automatically copy, transfer, expose, or change custody of family records.
+- Parents with full authority configure the family's storage allowance and may set per-learner limits and category limits (for example, documents, photos, and video). Show usage, remaining capacity, file-size/count limits, and any cost implications before upload. Product defaults may be offered as recommendations, but district storage policies must not silently govern or override family quotas.
+- EduOS operates the secure storage infrastructure as a service; parents control the family workspace, its records, sharing, and configured limits. Enforce private object storage, encryption, malware scanning, safe media processing, access checks, backups, and audit logging. Never expose raw storage credentials or object keys to clients.
+- Only family members with the required active, per-learner authority may access records. Parents explicitly authorize co-educator, tutor, co-op, or school sharing; access is purpose-scoped, revocable, time-bounded where appropriate, and audited. No district or private school receives family records by default.
+- Provide parent-initiated export and deletion/archive workflows, with clear retention, backup-expiry, legal-hold, and account-closure behavior. Deletion must not bypass applicable retention obligations or silently delete records already lawfully transferred to another tenant.
 
 ## Independent private school workspace
 
