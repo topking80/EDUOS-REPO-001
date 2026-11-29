@@ -561,3 +561,31 @@ The first-pass items SC-04 (PhotoCraft and VectorCraft) and SC-07 to SC-10 (offl
 | SPEECH-07 | Translation drafts (needs `medium`/`large`, not `turbo`), clearly labelled, reviewed before use with families | P2 | Follows SPEECH-10 |
 
 The order is to design (01, 08), evaluate (02, 10), then pilot teachers' own voice first (04, 06, 09), before any learner audio (05) or translation (07).
+
+
+### 16. Graphify — developer-only engineering knowledge graph
+
+- Repository: https://github.com/Graphify-Labs/graphify
+- Reviewed ref: `v8`, commit `5d962d2da8a9d8f50d632aaa8686d63dcf2450ff`, package `graphifyy 0.9.123` (2026-11-29).
+- **License:** top-level Apache-2.0, with prior portions retained under MIT; `LICENSE`, `LICENSE-MIT`, and `NOTICE` must be reviewed together.
+- **Dependency posture:** committed `uv.lock` with 204 package records; optional extras cover MCP/HTTP, graph databases, document/media formats, model providers, and additional parsers. No generated SBOM or complete third-party license report was found in the reviewed tree.
+- **Security CI:** Python 3.11–3.14 test jobs passed on the reviewed commit. The security job's overall status was green because Bandit and pip-audit use `continue-on-error`; Bandit reported 5 high, 8 medium and 128 low findings. pip-audit failed before producing a complete dependency result because it could not find `graphifyy (0.9.123)` on PyPI. See [the upstream job log](https://github.com/Graphify-Labs/graphify/actions/runs/46187306547/job/141109977448).
+- **Material risks:** semantic extraction can send source/document content to configured model providers; optional HTTP MCP can be exposed on wildcard interfaces without authentication if configured that way; installer/Git hooks modify local developer configuration and can trigger rebuilds; secret redaction is pattern-based, not a guarantee; untrusted XML parser findings require triage.
+- **Positive controls:** code AST extraction is local and deterministic; explicit URL ingestion has SSRF/redirect/size protections; stdio is the default MCP transport; graph path validation constrains MCP graph access to `graphify-out/`.
+
+**Recommended disposition: conditional developer-only evaluation; not approved for production, EDEN school nodes, learner devices, or student/family data.** The first pilot must use a sanitized local repository, AST-only extraction, no URL ingestion, no hooks, no HTTP/network MCP, and outbound network blocked. Do not send source or documentation to an external semantic provider.
+
+| ID | Work package | Priority | Exit evidence |
+|---|---|---:|---|
+| GRAPH-01 | License, dependency/SBOM, security, and data-flow review | P0 before any adoption | Standalone review report; SBOM and license inventory; complete vulnerability scan; Bandit triage; approved data-flow boundary |
+| GRAPH-02 | Sanitized repository-only knowledge-graph proof of concept | P0 | Disposable local run, AST-only, no egress, source-linked results and verified exclusions |
+| GRAPH-03 | API, database, migration, and test relationship mapping | P0 | Manually verified traceability sample |
+| GRAPH-04 | RLS and authorization dependency analysis | P0 | Review aid validated against source and runtime-role tests; never treated as proof of access control |
+| GRAPH-05 | EDEN and Master Control architecture graph | P1 | Approved technical-only corpus and diagrams |
+| GRAPH-06 | Internal engineering wiki and architecture reports | P1 | Source-linked, reviewed, stale-data-labelled outputs |
+| GRAPH-07 | Developer-only local stdio MCP evaluation | P1 | ENG-04 review, explicit opt-in, no network listener |
+| GRAPH-08 | Incremental refresh and stale-graph detection | P1 | Rebuild/update correctness and provenance tests |
+| GRAPH-09 | CI change-impact summaries | P1 | Pinned, bounded, offline/synthetic CI experiment |
+| GRAPH-10 | District-approved knowledge graph architecture | P2 | Separate privacy, security, legal, data-governance, and operations approval |
+
+**GRAPH-01 status:** static review and upstream CI-log inspection are documented in `eduos/docs/GRAPHIFY-SECURITY-REVIEW-2026-11-29.md`. The work package remains **incomplete / adoption hold** until the executable SBOM, license, and vulnerability evidence is produced and all high/medium scanner findings are triaged. This review does not certify Graphify or authorize deployment.
