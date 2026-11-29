@@ -1,4 +1,4 @@
-# Class Share (CS-01, CS-02, CS-03, LSV-00)
+# Class Share (CS-01 to CS-04, LSV-00)
 
 Class Share lets a teacher hand out files to their class over the school network. When the district allows it, the teacher can also let learners share with each other. The design is in `docs/LOCALSEND-VLC-INTEGRATION-PLAN.md` §2.3. CS-01 is the record and the rules: settings, sessions, roster, pinned devices and the transfer log. CS-02 moves the teacher's handouts through the EduOS server (or the school node, which runs the same server), virus-checked, each downloaded with a one-time link and a checked SHA-256. CS-03 lets learners share with one classmate the same way, through the node, with Report.
 
@@ -91,6 +91,44 @@ A learner shares with one classmate only when the district allows it **and** the
   - pause a learner's sending, or end the session.
 - **Deleting.** Declined and removed files are deleted at the next hourly sweep. Others are deleted after the district's retention days.
 
+## Hostile clients and files (CS-04)
+
+`test/integration/class-share-hostile.test.js` runs these against the node path (with real PostgreSQL and S3 and ClamAV stand-ins); `test/class-share-no-discovery.test.js` checks the code. There is no device-to-device transport yet, so tests of a peer protocol wait for one.
+
+- **A stock LocalSend client gets nothing.**
+  - The LocalSend v1 and v2 API paths (`info`, `register`, `prepare-upload`, `upload`, `prepare-download`, `download`, `send-request`, `cancel`) answer 401, 403 or 404, with no names or ids.
+  - An upload straight at Class Share needs a signed-in member and a CSRF token.
+  - Neither the server nor the app opens a UDP socket or a multicast group, or uses port 53317.
+- **Outsiders are refused.**
+  - A learner at the school but not in the class, a parent and another district's superintendent all get 404.
+  - A second account can't reuse a device already pinned in the session.
+  - Malformed pins are refused, and recipients outside the session are refused.
+  - Links are single-use; forged and replayed links get 404.
+- **Hostile files are refused before anything is logged or stored.**
+  - Programs: Windows, Linux and macOS executables, under any name, including double extensions and a right-to-left override.
+  - Scripts: shell scripts dressed as `.txt` or `.md` (a leading `#!` is refused), and batch or PowerShell files.
+  - Archives and packages: Java and Android packages dressed as Office files; plain archives.
+  - Macro Office files.
+  - SVG and HTML, under their own names or disguised.
+  - Anything whose bytes don't match its name, binary "text", empty files, and over-long names.
+  - A virus inside an otherwise valid PDF.
+
+  Refusals are audited, and names are cleaned: no paths, no control or direction characters, and no header splitting in the download. Text that looks like a web page is still sent as a `text/plain` attachment with `nosniff` and a sandbox CSP.
+- **A changed stored file is never sent.** A flipped byte, a truncated file or another file's bytes answers 502. A stored copy that vanished answers 410.
+- **The teacher's controls work at once.**
+  - Pause stops the next send.
+  - Remove kills links already issued and deletes the stored copy.
+  - Ending the session stops uploads and joins, and removes waiting files; the next sweep deletes them.
+  - Accepted files stay downloadable until the retention days, as handouts do.
+- **No names outside the class.** Opaque ids are random, 32 hex characters, new in every session and not derived from the account. Public responses and download headers carry no names. A report's notification names neither the reporter nor the reason.
+- **Floods are cut off per account.** Each account gets `CLASS_SHARE_UPLOADS_PER_MINUTE` uploads (default 30), and one account's flood doesn't block the class.
+
+**Fixed by these tests:**
+- the rate limiters ran before sign-in, so every account shared one counter;
+- a virus refusal's audit entry was rolled back with the refused upload;
+- a script named `.txt` was accepted;
+- a missing stored copy gave a server error.
+
 ## Security (db/189)
 
 - **Row security** on all six tables (`class_share_links` from db/190, `class_share_reports` from db/191):
@@ -107,6 +145,6 @@ A learner shares with one classmate only when the district allows it **and** the
 
 - Device-to-device handouts with pinned TLS (LocalSend-style, no server in the middle). CS-02 sends handouts through the server instead, so no new app dependency was needed. Direct transfer is a later step.
 - Sending to a classmate from the app: it needs a file picker, which would be a new app dependency.
-- The tests with a stock LocalSend client and with hostile files are CS-04.
+- Tests of a peer protocol (pinned TLS, discovery packets) wait for device-to-device transfer.
 - Running sessions on a school node while the internet is down, and sending a node's log up to the district hub. The same API ships in every tier, but offline operation hasn't been tested yet.
 - Teachers handing out from the app. CS-02's upload is on the web course page.

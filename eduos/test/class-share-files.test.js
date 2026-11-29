@@ -47,7 +47,9 @@ it("refuses mismatched names, programs, macros, archives, SVG and binary text", 
     [b([0xc3, 0x28]), "a.txt"],
     [b(""), "a.txt"],
     [b("%PDF-1.7\n"), "noextension"],
-    [b("%PDF-1.7\n"), ["a.pdf"]]
+    [b("%PDF-1.7\n"), ["a.pdf"]],
+    [b("#!/bin/sh\nrm -rf ~\n"), "a.txt"],
+    [Buffer.from("\uFEFF  #!/usr/bin/env node\n", "utf8"), "a.md"]
   ];
   for (const [bytes, name] of no) assert.equal(detectKind(bytes, name), null, name);
 });

@@ -58,6 +58,7 @@ export function detectKind(b, name) {
     if (ooxml && b.includes("vbaProject.bin")) return null;
     return ooxml || odf ? { kind: "document", mime: OFFICE[e] } : null;
   }
-  if (TEXT[e] && isPlainText(b)) return { kind: "document", mime: `${TEXT[e]}; charset=utf-8` };
+  // CS-04: a script dressed as text ("#!/bin/sh" in notes.txt) is refused too.
+  if (TEXT[e] && isPlainText(b) && !/^(\uFEFF)?\s*#!/.test(b.toString("utf8", 0, Math.min(b.length, 64)))) return { kind: "document", mime: `${TEXT[e]}; charset=utf-8` };
   return null;
 }
