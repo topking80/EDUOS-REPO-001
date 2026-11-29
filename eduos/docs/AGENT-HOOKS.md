@@ -29,7 +29,7 @@ On Claude Code, `hooks/claude-codex-hooks.json` runs three scripts: activate, su
 | `ponytail-map.js` | Inside activate (off with `PONYTAIL_MAP=0`) | `git ls-files`, then the repo's source files, for symbol names | Nothing; up to 2,000 characters of names into the agent's context | `git ls-files` | None | Acceptable on its own. EduOS's tracked files hold no learner data, only generated test fixtures. |
 | `ponytail-subagent.js` | Every subagent start | The skill text; `PONYTAIL_SUBAGENT_MATCHER` (a regular expression from the environment) | Hook output only | None | None | Acceptable. |
 | `ponytail-mode-tracker.js` | Every prompt sent | The prompt, for `/ponytail` commands | Mode and band flags under `~/.claude`, `~/.config/ponytail` | **`/ponytail band import` starts `ponytail-band-import.js` detached, in the background** | None | Not approved while it can start the band import (below). |
-| `ponytail-band-import.js` | On `/ponytail band import` | **Every Claude Code transcript under `~/.claude/projects`, for every project on the machine** | Per-project CSVs of cost, tokens and agent time under `~/.config/ponytail/band` | `git rev-parse` | None found | **Not approved.** Reading every project's transcripts is ENG-05's decision (local-only metrics), not ENG-04's. |
+| `ponytail-band-import.js` | On `/ponytail band import` | **Every Claude Code transcript under `~/.claude/projects`, for every project on the machine** | Per-project CSVs of cost, tokens and agent time under `~/.config/ponytail/band` | `git rev-parse` | None found | **Not approved.** Reading every project's transcripts; ENG-05 decided against adopting it ([`DEVELOPER-METRICS.md`](DEVELOPER-METRICS.md)). |
 | Band module `hooks/band/register.tsx` (`claude-band.json`) | Inside Claude Code, on session start and end, prompt, every tool call, turn end, and render | Transcripts (with `grep`); **the old contents of every file the agent edits or writes**; the band files | CSVs and `board.html` under `~/.config/ponytail/band` | `grep`, `git grep`, `uname`, and `open` or `xdg-open` for the board | **Optional webhook**: when `webhookUrl` is set, each session row is POSTed there (HTTPS, or HTTP to localhost), with a bearer token if given | **Not approved.** The row includes the session's name, which is **the first line of its first prompt (up to 60 characters)**, and names are sent unless `sendNames` is `false`. A prompt can name a learner, so the webhook would send learner details off the machine. |
 | `ponytail-statusline.sh` / `.ps1` | When Claude Code draws its status line | The mode flag | Nothing | None | None | Acceptable. |
 | `ponytail-config.js`, `ponytail-runtime.js`, `ponytail-instructions.js` | Libraries for the hooks above | Config and mode files; environment variables naming the host | Config and mode files under the host's config directory | None | None | Acceptable as libraries. |
@@ -43,9 +43,9 @@ The 2026-11-28 check said no network calls were found. That holds for `ponytail-
 
 ### Decision
 
-**Ponytail stays uninstalled. No hook is approved.** The guidance it would add is already in `AGENTS.md`. A developer who wants it on their own workstation should wait for ENG-05 to decide on the band. If any part is approved later, it is at commit `ebd8654`, with:
+**Ponytail stays uninstalled. No hook is approved.** The guidance it would add is already in `AGENTS.md`. ENG-05 decided against the band and band import ([`DEVELOPER-METRICS.md`](DEVELOPER-METRICS.md)). If any other part is approved later, it is at commit `ebd8654`, with:
 
 - `PONYTAIL_MAP` left as is (the map is acceptable);
 - the status-line nudge removed, or the status line configured by hand first so the nudge never fires;
-- no band webhook configured, ever, and `sendNames: false` if the band is adopted under ENG-05;
+- the band and band import left off (ENG-05);
 - never on production containers, school nodes or CI runners.

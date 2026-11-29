@@ -34,3 +34,9 @@ test("the hook review lists Ponytail's hooks and approves none", () => {
     assert.ok(doc.includes(hook), hook);
   assert.match(doc, /## Approved hooks\s+None yet\./);
 });
+
+test("ENG-05: developer metrics are not adopted, and a reconsidered proposal keeps counts only and stays local", () => {
+  const doc = readFileSync(join(eduos, "docs/DEVELOPER-METRICS.md"), "utf8");
+  assert.match(doc, /## Decision\s+\*\*Not adopted\.\*\*/);
+  for (const rule of ["Opt-in, per developer", "Keeps counts only", "No network."]) assert.ok(doc.includes(rule), rule);
+});
