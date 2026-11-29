@@ -341,6 +341,7 @@ Repository names, default branches, public/non-archived status, README feature d
 | — | Omni-HuB and its Video_Conferencing_App (§10) | — | Not adopted; video work stays under §8 (Jitsi Meet) and §2 (BigBlueButton) |
 | OSS-11 | EduOS design tokens and component guide, informed by REI Cedar (§11): one semantic token source generating the web's CSS custom properties and the Flutter theme; documented accessible components; per-component accessibility tests | P2 | Token source and generator in the repo; web and Flutter read generated tokens with no hand-copied values; district, private school and homeschool themes as token sets; component guide with keyboard, focus and contrast notes; axe checks per shared component in CI; no Cedar code, REI marks or third-party brand icons imported |
 | DD-01…07 | Diagram practice informed by diagram-design (§12): standard, Mermaid templates, shared tokens, SVG and offline-font checks, docs export | P1/P2 | See §12 |
+| IMP-04, IMP-05 | Informed by Impeccable (§13): a Flutter native audit checklist; evaluation of its detector in CI only (pinned, offline, telemetry off, SARIF). IMP-01…09 otherwise map to UI-01…05, OSS-11 and ENG-03/04 | P1 | See §13 |
 
 **Suggested pilot sequence**
 1. Use a district-controlled, single-purpose lab workstation or disposable isolated runner; do not connect it to production EduOS databases.
@@ -438,3 +439,45 @@ The `rei` GitHub account is REI Co-op's, the outdoor retailer, not a single proj
 | DD-05 | SVG checks in CI for any committed SVG: text alternative (`<title>`/`aria-label`), contrast, no clipping, no `<script>`, `on*` handlers or external references | P1 | A unit test over `docs/**/*.svg` that fails on any of these |
 | DD-06 | Offline-safe font and asset policy for docs and diagrams: local or system fonts, no remote assets | P1 | Part of DD-05's check: no `fonts.googleapis.com`, `fonts.gstatic.com` or other remote URL in committed diagrams |
 | DD-07 | Docs export and publishing: render Mermaid to SVG at build time for the published docs site or PDF, offline | P2 | A build script and a CI artifact; the published output passes DD-05 |
+
+### 13. Impeccable — agent design-review skill and detector
+
+- Repository: https://github.com/pbakaus/impeccable (`impeccable` 4.12.0; shallow clone read on 2026-11-29; last commit 2026-11-28).
+- Licence: **Apache-2.0** (not MIT), with a `NOTICE.md` to keep with any copied code.
+- What it is: design commands for coding agents (critique, audit, polish, harden, adapt and others). Product and design conventions are recorded in `PRODUCT.md` and `DESIGN.md`. A Rust detector (`crates/detect`) has 62 deterministic rules, with CLI, JSON, GitHub annotations and SARIF output, plus a live in-browser mode. The native audit guidance (`skill/reference/audit.native.md`) reviews source for SwiftUI, UIKit, Compose, React Native and **Flutter**; the browser detector covers web pages only.
+
+**Security and privacy, checked in the source**
+- **Hooks.** Hook configs for Claude Code, Codex, Cursor and others (`plugin/hooks/hooks.json`, `.codex/hooks.json`, `.cursor/hooks.json` and more). They run in the developer's environment.
+- **Live mode can launch an agent with every safeguard off.** If no chat session has polled in the last minute, **Apply** runs the `codex` CLI from `PATH` (or `claude`) with `--dangerously-bypass-approvals-and-sandbox` or `--permission-mode bypassPermissions`, inheriting the environment. The prompt carries the edited HTML, nearby text, the page URL and source paths (README, "Live mode"). `IMPECCABLE_LIVE_COPY_AGENT=chat` keeps Apply in the chat session. Applying edits also runs the repo's `impeccable:manual-edit-validate` script with the user's permissions.
+- **Network.** The skill calls `api.impeccable.style`, and also has account features for critiques and uploads (`crates/account`).
+  - Starting a new design **always fetches visual directions** from its catalog, even with telemetry off.
+  - Telemetry (which directions were shown and picked) is off with `DO_NOT_TRACK=1`, `npx impeccable telemetry off` or `"telemetry": false` in `.impeccable/config.json`.
+  - The README says project names, files, code and `PRODUCT.md` are never sent. That's the author's statement, not something verified here.
+
+**Fit with EduOS.** This overlaps the work packages already recorded:
+- UI-01 to UI-05 (from Hallmark), the design standards, presets, CI gate, safe redesign and token parity;
+- OSS-11 (from Cedar), the token source;
+- ENG-03 and ENG-04 (from Ponytail), the review standard and the hook review.
+
+Its distinct value is a **written review vocabulary**, a **native (Flutter) audit checklist**, and a **detector that reports in SARIF**, which EduOS's CI already surfaces through code scanning. EduOS's web app is plain JavaScript with CSS custom properties, and its apps are Flutter.
+
+**Recommended disposition: controlled adoption as a reference. Don't install the plugin or its hooks, and don't use live mode.** The IMP items below are an index onto the existing work packages, so the design work stays one initiative. Two are new.
+
+| ID | Work package | Delivered by | Priority |
+|---|---|---|---:|
+| IMP-01 | EduOS UI/UX design governance | **UI-01** (design standards), with ENG-03 for review | P0 |
+| IMP-02 | Document the existing design system and tokens (EduOS's own `PRODUCT.md`/`DESIGN.md` equivalent) | **OSS-11** token source plus the UI-01 document | P0 |
+| IMP-03 | Audit the student, parent and teacher interfaces | **UI-01** worked audit, using the UI-03 gate's findings | P1 |
+| IMP-04 | Audit the Flutter apps: semantics, text scaling, touch targets, platform conventions, adaptive layouts | **New: IMP-04** checklist adapted from `audit.native.md`, written into EduOS docs and run against each role's screens | P1 |
+| IMP-05 | Automated design checks in CI | **UI-03**, plus **new: IMP-05**: evaluate running the detector in CI only (pinned version, no network, telemetry off, against synthetic pages), with SARIF to code scanning | P1 |
+| IMP-06 | Accessibility and responsive behaviour | **UI-03** gate and CMP-02 | P1 |
+| IMP-07 | Controlled design review in the PR workflow | **UI-04** checklist and ENG-03 headings | P1 |
+| IMP-08 | School and district theme constraints | **UI-02** presets on the existing branding editor (AA gate, draft, publish and restore) | P1 |
+| IMP-09 | Security review of hooks, CLI and live mode | **ENG-04**, with Impeccable's hooks, the live-mode bypass fallback and its network calls named explicitly | P0 |
+
+**Boundaries**
+- No Impeccable hooks, MCP server or live mode in EduOS development environments until ENG-04 approves them.
+- Never on production containers, school nodes, or any machine with student data.
+- If the detector is adopted (IMP-05), it runs in CI only, pinned to a version, with outbound network blocked, `DO_NOT_TRACK=1` and telemetry off, against pages rendered from synthetic data.
+- No student records, district content or credentials go to `api.impeccable.style` or any other outside service.
+- Copied rule text or code keeps the Apache-2.0 licence and the `NOTICE.md`.
