@@ -127,6 +127,8 @@ test("branding model: presets, inheritance, tile validation and the publish gate
   assert.equal(M.validateTiles({ preset: "custom", base: { label: "x" }, overrides: {} }), "label_only_on_tiles");
   const eff = M.effective({ primary: "#123a6b", secondary: null }, { primary: "#000000", secondary: "#5b2a86", accent: "#e8a33d" });
   assert.equal(eff.primary, "#123a6b"); assert.equal(eff.secondary, "#5b2a86"); assert.equal(eff.accent, "#e8a33d"); assert.equal(eff.font, "system");
+  const locked = M.effective({ primary: "#123a6b", font: "serif" }, { primary: "#000000", font: "rounded", lockedFields: ["primary", "font"] });
+  assert.equal(locked.primary, "#000000"); assert.equal(locked.font, "rounded"); assert.deepEqual(locked.lockedFields, ["primary", "font"]);
   for (const p of Object.keys(M.PRESETS)) {
     const b = M.effective({ primary: "#123a6b", secondary: "#0f7c80", accent: "#f6c445", tiles: M.presetTiles(p) });
     assert.equal(M.summarize(M.contrastPairs(b, M.SAMPLE_TILES)).ok, true, `${p} passes with auto text colours`);
@@ -137,6 +139,9 @@ test("branding model: presets, inheritance, tile validation and the publish gate
   assert.ok(rep.filter(r => r.level === "error").every(r => r.kind === "text" && r.suggestion));
   assert.equal(validateDraftInput({ primary: null }, { isSchool: true }), null);
   assert.equal(validateDraftInput({ primary: null }, { isSchool: false }), "invalid_primary");
+  assert.equal(validateDraftInput({ lockedFields: ["primary"] }, { isSchool: false }), null);
+  assert.equal(validateDraftInput({ lockedFields: ["primary"] }, { isSchool: true }), "invalid_locked_fields");
+  assert.equal(validateDraftInput({ lockedFields: ["unknown"] }, { isSchool: false }), "invalid_locked_fields");
   assert.equal(validateDraftInput({ evil: 1 }, { isSchool: true }), "unknown_field_evil");
   assert.equal(validateDraftInput({ mascotName: "<img onerror=x>" }, { isSchool: true }), "invalid_mascot_name");
 });
