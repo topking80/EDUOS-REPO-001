@@ -343,6 +343,7 @@ Repository names, default branches, public/non-archived status, README feature d
 | DD-01…07 | Diagram practice informed by diagram-design (§12): standard, Mermaid templates, shared tokens, SVG and offline-font checks, docs export | P1/P2 | See §12 |
 | IMP-04, IMP-05 | Informed by Impeccable (§13): a Flutter native audit checklist; evaluation of its detector in CI only (pinned, offline, telemetry off, SARIF). IMP-01…09 otherwise map to UI-01…05, OSS-11 and ENG-03/04 | P1 | See §13 |
 | SC-01, SC-06 | Storytold Craft apps (§14): licence/dependency/advisory audit before any pilot; AI-provider rule (no consumer accounts, no student data to outside models). WordCraft/PdfCraft/CADCraft watched until stable; ArtCraft not adopted | P0 | See §14 |
+| SPEECH-01…10 | Whisper speech recognition (§15): district-hosted transcription service designed first (architecture, consent, retention; no voice biometrics; transcripts are reviewed drafts, never decision inputs), then engine and per-language accuracy evaluation, then teacher-voice pilots | P0/P1 | See §15 |
 
 **Suggested pilot sequence**
 1. Use a district-controlled, single-purpose lab workstation or disposable isolated runner; do not connect it to production EduOS databases.
@@ -522,3 +523,41 @@ Storytold publishes a family of open-source Rust applications: WordCraft, PdfCra
 | SC-06 | AI-provider governance for any creative tool: only district-contracted providers, no consumer accounts, no student data to outside models | P0 (policy) | Written rule in the AI governance docs; ArtCraft stays excluded until met |
 
 The first-pass items SC-04 (PhotoCraft and VectorCraft) and SC-07 to SC-10 (offline EDEN deployment, assignment and grading integration, cross-platform testing) wait for SC-02's pilot design and a stable release. They aren't scheduled.
+
+### 15. OpenAI Whisper — speech recognition model
+
+- Repository: https://github.com/openai/whisper (shallow clone read on 2026-11-29; last commit 2026-08-31).
+- **Licence:** MIT. The README says the "code and model weights are released under the MIT License".
+- **What it does:** multilingual speech-to-text, translation of speech into English, language identification, and segment and word timestamps. It's a Python and PyTorch package.
+- **Model sizes** (README): tiny 39 M parameters at about 1 GB of VRAM, up to large at 1.55 B and about 10 GB. **`turbo`** (809 M, about 6 GB) is the default. It's "not trained for translation tasks" and returns the original language even when asked to translate, so translation needs `medium` or `large`.
+
+**The model card's own cautions**, which shape EduOS's design:
+- **Hallucination.** The model can produce "texts that are not actually spoken in the audio input", and repeated text.
+- **Uneven accuracy.** It performs unevenly across languages, with lower accuracy for low-resource languages, and disparate accuracy across accents and demographic groups.
+- **Consent.** It cautions against transcribing "recordings of individuals taken without their consent".
+- **Classification and decisions.** It warns against "any kind of subjective classification", and against "use in high-risk domains like decision-making contexts".
+
+**Fit with EduOS.** EduOS has no speech features today; its "captions" are photo captions in Student History. It's a Node service, so Whisper would run as a **separate, district-hosted transcription service**: in district infrastructure or on an EDEN school node. EduOS calls it, and it never calls out. Running Python and PyTorch on school nodes is heavy. A C/C++ port such as whisper.cpp may suit CPU-only nodes better; that's to be evaluated in SPEECH-02, not assumed. Audio and transcripts reuse EduOS's media storage (ClamAV, retention and legal holds) and the existing consent patterns.
+
+**Recommended disposition: a strong candidate. Design first (SPEECH-01 and SPEECH-08), then a controlled pilot.** Hard rules:
+- **A transcript is a draft.** A person reviews and corrects it before it becomes a record, a caption or anything shared, and it's labelled as machine-made until then.
+- **No speaker identification, voiceprints or voice-based inference** (identity, emotion, age, accent, "engagement"). That's the same line as the blocked capabilities: no biometric identification or profiling of minors. Voice recordings may count as biometric or sensitive data under some state laws, so that needs legal review. This is a caution, not a compliance claim.
+- **Never an input to grades, discipline, attendance or any other consequential decision**, as the model card says.
+- **Consent before recording**, under district policy. No ambient or always-on classroom listening. A person starts and stops every recording.
+- **Audio stays on district-controlled infrastructure.** No outside transcription provider unless the district contracts it, and EduOS never sends audio to one by default.
+- **Accuracy is measured per language** (SPEECH-10) before a language is offered. Low-accuracy languages are labelled, or not offered.
+
+| ID | Work package | Priority | Exit evidence |
+|---|---|---:|---|
+| SPEECH-01 | Speech service architecture: a district-hosted transcription service behind EduOS (authentication, a job queue, no outbound calls), with a replaceable engine interface | P0 | Design doc with threat model, approved before code (like HO-00) |
+| SPEECH-08 | Consent, retention and access: who may record whom, consent records, retention per type, legal holds, read logging; no voice biometrics | P0 | Part of the SPEECH-01 doc; RLS and definer design reviewed |
+| SPEECH-02 | Engine evaluation: Whisper (PyTorch) against a CPU-friendly port on district hardware and EDEN nodes; model size per use | P1 | Benchmark report: speed, memory, accuracy on synthetic and consented test audio |
+| SPEECH-10 | Accuracy per language and accent, with a minimum bar to offer a language | P1 | Word-error-rate report per language; the offered list follows from it |
+| SPEECH-09 | Transcript review and correction: the draft label, an editor, who approved it | P1 | Correction UI; nothing is published unreviewed |
+| SPEECH-04 | Teacher voice-to-text (notes, announcement drafts), the first pilot | P1 | Pilot with teachers' own voices only |
+| SPEECH-06 | Captions for teacher-made lesson recordings, reviewed before publishing | P1 | Caption files (WebVTT) attached to media after review |
+| SPEECH-05 | Learner speech-to-text as an accommodation, with family consent | P1 | Accommodation setting; on-device or district-node only |
+| SPEECH-03 | Offline transcription on EDEN nodes | P2 | Follows SPEECH-02's engine choice |
+| SPEECH-07 | Translation drafts (needs `medium`/`large`, not `turbo`), clearly labelled, reviewed before use with families | P2 | Follows SPEECH-10 |
+
+The order is to design (01, 08), evaluate (02, 10), then pilot teachers' own voice first (04, 06, 09), before any learner audio (05) or translation (07).
