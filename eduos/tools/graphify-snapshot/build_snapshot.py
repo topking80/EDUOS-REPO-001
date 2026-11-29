@@ -171,6 +171,8 @@ def prepare(args: argparse.Namespace) -> dict[str, Any]:
         raise GateError("Manifest output must not exist; refusing to overwrite")
     if manifest_output == destination or destination in manifest_output.parents:
         raise GateError("Inventory manifest must be outside the snapshot directory")
+    if manifest_output == source_real or source_real in manifest_output.parents:
+        raise GateError("Inventory manifest must be outside the source checkout")
     if manifest_output.parent != destination.parent:
         raise GateError("Inventory manifest must be a sibling of the snapshot directory")
 
@@ -251,6 +253,7 @@ def _validate_snapshot(snapshot: Path, inventory_path: Path) -> dict[str, Any]:
     if snapshot.is_symlink() or not snapshot.is_dir():
         raise GateError("Snapshot must be a real directory, not a symlink")
     actual: set[str] = set()
+    actual_dirs: set[str] = set()
     for current, dirs, files in os.walk(snapshot, followlinks=False):
         current_path = Path(current)
         for name in list(dirs):
@@ -259,6 +262,7 @@ def _validate_snapshot(snapshot: Path, inventory_path: Path) -> dict[str, Any]:
                 raise GateError(f"Symlink directory found in snapshot: {path}")
             if not path.is_dir():
                 raise GateError(f"Non-directory path found in snapshot: {path}")
+            actual_dirs.add(path.relative_to(snapshot).as_posix())
         for name in files:
             path = current_path / name
             if path.is_symlink() or not path.is_file():
@@ -268,6 +272,9 @@ def _validate_snapshot(snapshot: Path, inventory_path: Path) -> dict[str, Any]:
         missing = sorted(set(expected) - actual)
         extra = sorted(actual - set(expected))
         raise GateError(f"Snapshot file set mismatch; missing={missing}, extra={extra}")
+    expected_dirs = {parent.as_posix() for rel in expected for parent in list(PurePosixPath(rel).parents)[:-1] if parent.as_posix() != "."}
+    if actual_dirs != expected_dirs:
+        raise GateError(f"Snapshot directory set mismatch; missing={sorted(expected_dirs - actual_dirs)}, extra={sorted(actual_dirs - expected_dirs)}")
     for relative, entry in expected.items():
         path = snapshot.joinpath(*PurePosixPath(relative).parts)
         if path.stat().st_size != entry["size_bytes"] or _sha256_file(path) != entry["sha256"]:
@@ -287,6 +294,8 @@ def _validate_timestamp(value: Any, label: str) -> None:
 def verify(args: argparse.Namespace) -> dict[str, Any]:
     if args.snapshot.expanduser().is_symlink():
         raise GateError("Snapshot root must not be a symlink")
+    if args.allowlist.expanduser().is_symlink():
+        raise GateError("Allowlist manifest must not be a symlink")
     if args.inventory.expanduser().is_symlink() or args.scan_report.expanduser().is_symlink() or args.approval.expanduser().is_symlink():
         raise GateError("Evidence files must not be symlinks")
     snapshot = args.snapshot.expanduser().resolve(strict=True)
@@ -314,8 +323,9 @@ def verify(args: argparse.Namespace) -> dict[str, Any]:
         raise GateError("Secret-scan report must identify scanner name and version")
     if scan.get("source_commit") != commit or scan.get("snapshot_sha256") != digest:
         raise GateError("Secret-scan report does not match this source commit and snapshot digest")
-    if scan.get("findings") != 0 or scan.get("suppressed_errors") != 0:
-        raise GateError("Secret scan must report zero findings and zero suppressed errors")
+    if (type(scan.get("findings")) is not int or scan["findings"] != 0
+            or type(scan.get("suppressed_errors")) is not int or scan["suppressed_errors"] != 0):
+        raise GateError("Secret scan must report integer zero findings and zero suppressed errors")
     _validate_timestamp(scan.get("scanned_at_utc"), "Secret-scan")
 
     approval = _read_json(approval_path, "Independent review approval")
