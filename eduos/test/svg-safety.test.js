@@ -3,7 +3,7 @@
 //  - nothing that runs: no <script>, on* handlers, javascript: URLs,
 //    <foreignObject>, <iframe>/<embed>/<object>, or entity/DOCTYPE declarations;
 //  - nothing fetched: no external href or url(), no @import, no @font-face,
-//    no fonts.googleapis.com / fonts.gstatic.com;
+//    and no remote URL anywhere (hosted fonts included);
 //  - fonts that work offline: every font-family stack ends in a generic family.
 import { it } from "node:test";
 import assert from "node:assert/strict";
@@ -27,7 +27,8 @@ export function svgProblems(svg) {
   if (/\shref\s*=\s*["']\s*(?!#|data:image\/(png|jpeg|gif|webp);)/i.test(svg)) p.push("an href to something other than #fragment or an inline image");
   if (/url\(\s*["']?\s*(?!#)/i.test(svg)) p.push("a url() to something other than #fragment");
   if (/@import|@font-face/i.test(svg)) p.push("@import or @font-face");
-  if (/fonts\.(googleapis|gstatic)\.com/i.test(svg)) p.push("a hosted web font");
+  // Any remote URL, hosted fonts included. xmlns values are namespace names, never fetched.
+  if (/(?:https?:)?\/\/[a-z0-9-]/i.test(svg.replace(/\sxmlns(?::[a-z]+)?\s*=\s*(["'])[^"']*\1/gi, ""))) p.push("a remote URL");
   for (const m of svg.matchAll(/font-family\s*(?:=\s*["']([^"']*)["']|:\s*([^;"'}]*))/gi)) {
     const last = (m[1] ?? m[2]).split(",").pop().trim().replace(/^["']|["']$/g, "");
     if (!GENERIC.test(last)) p.push(`font-family "${(m[1] ?? m[2]).trim()}" has no generic fallback`);
@@ -55,10 +56,11 @@ it("the check catches each hazard", () => {
     "an href to something other": ok.replace('href="#g"', 'href="https://example.com/x.svg#g"'),
     "a url() to something other": ok.replace("url(#g)", "url(https://example.com/p.png)"),
     "@import": ok.replace("</svg>", "<style>@import url(#x);</style></svg>"),
-    "hosted web font": ok.replace("</svg>", "<!-- fonts.googleapis.com --></svg>"),
+    "remote URL": ok.replace("</svg>", "<style>text{src: local(x)} /* https://fonts.googleapis.com/css2 */</style></svg>"),
+    "remote URL (protocol-relative)": ok.replace("<title>Map</title>", '<title>Map</title><metadata>//cdn.example.com/x</metadata>'),
     'font-family "Arial" has no generic': ok.replace("Inter, Arial, sans-serif", "Arial"),
     'font-family "Inter" has no generic': ok.replace("</svg>", '<style>text{font-family: Inter}</style></svg>'),
   };
   for (const [want, svg] of Object.entries(cases))
-    assert.ok(svgProblems(svg).some(p => p.includes(want.replace(/^(an?|the) /, ""))), `${want}: ${JSON.stringify(svgProblems(svg))}`);
+    assert.ok(svgProblems(svg).some(p => p.includes(want.replace(/^(an?|the) /, "").replace(/ \(.*\)$/, ""))), `${want}: ${JSON.stringify(svgProblems(svg))}`);
 });
