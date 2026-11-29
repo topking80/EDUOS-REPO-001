@@ -3453,8 +3453,14 @@ async function report(messageId, threadId) {
   if (!reason) return;
   try { await api.post(`/api/comms/messages/${messageId}/report`, { reason }); toast("Reported to the school"); openThread(threadId); } catch { toast("Couldn't report."); }
 }
-async function compose() {
-  const contacts = (await api.get("/api/comms/contacts")).data;
+async function compose(q = "") {
+  let find;
+  // IMP-08: staff in a large school search by guardian or learner name.
+  const res = await api.get(`/api/comms/contacts${q ? `?q=${encodeURIComponent(q)}` : ""}`);
+  const contacts = res.data;
+  const search = state.me.role === "parent" ? null : h("form", { class: "row wrap", role: "search", onsubmit: e => { e.preventDefault(); compose(find.value.trim()); } },
+    find = h("input", { id: "contact-q", type: "search", maxlength: 80, value: q, placeholder: "Guardian or learner name", "aria-label": "Find a family by guardian or learner name" }),
+    h("button", { class: "btn small", type: "submit" }, "Find"));
   const role = state.me.role;
   const family = role === "parent" || role === "teacher" || role === "principal";
   const opts = contacts.map((c, i) => h("option", { value: String(i) }, `${c.name} (${c.role})${c.student_name ? ` · about ${c.student_name}` : ""}`));
@@ -3462,6 +3468,7 @@ async function compose() {
   const subject = h("input", { id: "subject", maxlength: 160, required: true });
   const body = h("textarea", { id: "body", maxlength: 4000, required: true });
   put(h("button", { class: "btn", type: "button", onclick: () => go("messages", { push: false }) }, "‹ Back"), h("h2", {}, "New message"),
+    search, res.more ? h("p", { class: "small muted" }, "Showing the first families. Search by name to find others.") : null,
     contacts.length ? h("form", { class: "card", onsubmit: async (e) => {
       e.preventDefault();
       const c = contacts[Number(who.value)];
