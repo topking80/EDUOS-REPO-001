@@ -9,8 +9,9 @@
 --                  assignments, library, clubs, permission slips, photo
 --                  consent, messages about the child), as if the link had ended;
 --   safety_alerts  emergency and reunification notices for the child's school.
--- Both default to off (no change from before). A school's own value, when
--- set, wins over the district's; null means "follow the district".
+-- Both default to off (no change from before). The district's choice is the
+-- minimum: a school may extend a restriction further for itself (true), never
+-- less than the district (a school row holds true or null, "follow the district").
 --
 -- Also (independent of the setting): a family thread about a learner is open
 -- to a parent participant only while they may see that learner, so a parent
@@ -20,11 +21,12 @@ CREATE TABLE custody_scope_settings (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   district_id uuid NOT NULL REFERENCES districts(id),
   school_id uuid,                -- NULL: the district's choice
-  parent_app boolean,            -- NULL on a school row: follow the district
+  parent_app boolean,            -- on a school row: true (also at this school) or NULL (follow the district)
   safety_alerts boolean,
   updated_by uuid NOT NULL REFERENCES users(id),
   updated_at timestamptz NOT NULL DEFAULT now(),
   CHECK (school_id IS NOT NULL OR (parent_app IS NOT NULL AND safety_alerts IS NOT NULL)),
+  CHECK (school_id IS NULL OR (parent_app IS NOT FALSE AND safety_alerts IS NOT FALSE)),
   FOREIGN KEY (district_id, school_id) REFERENCES schools(district_id, id)
 );
 CREATE UNIQUE INDEX custody_scope_one_per_level ON custody_scope_settings(district_id, coalesce(school_id, '00000000-0000-0000-0000-000000000000'::uuid));
@@ -37,15 +39,14 @@ CREATE POLICY tenant_isolation ON custody_scope_settings
 CREATE POLICY definers_only ON custody_scope_settings AS RESTRICTIVE FOR ALL
   USING (eduos_is_table_owner()) WITH CHECK (eduos_is_table_owner());
 
--- Does a custody restriction reach p_what ('parent_app' | 'safety_alerts') at p_school?
+-- Does a custody restriction reach p_what ('parent_app' | 'safety_alerts') at
+-- p_school? Yes where the district says so, or where the school adds it.
 CREATE FUNCTION eduos_custody_scope(p_school uuid, p_what text) RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
-  SELECT coalesce(
-    (SELECT CASE p_what WHEN 'parent_app' THEN c.parent_app WHEN 'safety_alerts' THEN c.safety_alerts END
-       FROM custody_scope_settings c WHERE c.district_id = eduos_ctx_district() AND c.school_id = p_school),
-    (SELECT CASE p_what WHEN 'parent_app' THEN c.parent_app WHEN 'safety_alerts' THEN c.safety_alerts END
-       FROM custody_scope_settings c WHERE c.district_id = eduos_ctx_district() AND c.school_id IS NULL),
-    false)
+  SELECT coalesce((SELECT CASE p_what WHEN 'parent_app' THEN c.parent_app WHEN 'safety_alerts' THEN c.safety_alerts END
+                     FROM custody_scope_settings c WHERE c.district_id = eduos_ctx_district() AND c.school_id IS NULL), false)
+      OR coalesce((SELECT CASE p_what WHEN 'parent_app' THEN c.parent_app WHEN 'safety_alerts' THEN c.safety_alerts END
+                     FROM custody_scope_settings c WHERE c.district_id = eduos_ctx_district() AND c.school_id = p_school), false)
 $$;
 
 -- The settings the caller manages: the district's and, for a school lead, their school's.
@@ -60,7 +61,8 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
 $$;
 
 -- District level: the superintendent. School level: the school's principal or
--- vice principal (or the superintendent); NULLs there mean "follow the district".
+-- vice principal (or the superintendent): true adds the reach at that school,
+-- NULL follows the district; a school can't set less than the district.
 CREATE FUNCTION eduos_save_custody_scope(p_school uuid, p_parent_app boolean, p_safety_alerts boolean) RETURNS void
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
 BEGIN
@@ -71,6 +73,8 @@ BEGIN
     RAISE EXCEPTION 'school_leaders_only' USING ERRCODE = '42501';
   ELSIF NOT EXISTS (SELECT 1 FROM schools WHERE id = p_school AND district_id = eduos_ctx_district()) THEN
     RAISE EXCEPTION 'school_not_found' USING ERRCODE = 'P0002';
+  ELSIF p_parent_app IS FALSE OR p_safety_alerts IS FALSE THEN
+    RAISE EXCEPTION 'schools_can_only_add' USING ERRCODE = 'P0001';
   END IF;
   INSERT INTO custody_scope_settings(district_id, school_id, parent_app, safety_alerts, updated_by)
     VALUES (eduos_ctx_district(), p_school, p_parent_app, p_safety_alerts, eduos_ctx_user())

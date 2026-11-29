@@ -2,8 +2,9 @@
 //  - a family thread about a learner is open to a parent only while they may
 //    see that learner: a parent whose link ended doesn't read, write or hear;
 //  - how far a custody restriction reaches beyond History, the Health Office
-//    and pick-up is the district's choice (off by default), which a school
-//    may override for itself: the rest of the parent app, and emergency notices.
+//    and pick-up is the district's choice (off by default), the minimum for
+//    every school; a school may extend it for itself, never less: the rest of
+//    the parent app, and emergency notices.
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import pg from "pg";
@@ -64,7 +65,7 @@ describe("custody restriction reach and family threads", { skip }, () => {
     assert.deepEqual([scope.district.parentApp, scope.district.safetyAlerts, scope.school.parentApp, scope.effective.parentApp], [false, false, null, false]);
   });
 
-  it("only the superintendent sets the district's choice; only that school's leaders (or the superintendent) override it", async () => {
+  it("only the superintendent sets the district's choice; only that school's leaders (or the superintendent) extend it", async () => {
     assert.equal((await as("p1")("PUT", "/api/custody-scope", { level: "district", parentApp: true, safetyAlerts: true })).status, 403);
     for (const who of ["t1", "pa"]) assert.equal((await as(who)("PUT", "/api/custody-scope", { level: "school", parentApp: true })).status, 403, who);
     assert.equal(err(await as("supt1")("PUT", "/api/custody-scope", { level: "district", parentApp: true })), "district_choice_required");
@@ -80,14 +81,22 @@ describe("custody restriction reach and family threads", { skip }, () => {
     const since = new Date();
     ok(await as("t1")("POST", `/api/comms/threads/${thread}/messages`, { body: "Reminder: picture day" }), 201);
     assert.deepEqual(await notes(USERS.pa[0], "message", since), []);
-    // The school may decide otherwise for itself, and go back to following the district.
-    const mine = ok(await as("p1")("PUT", "/api/custody-scope", { level: "school", parentApp: false, safetyAlerts: null }));
-    assert.deepEqual([mine.effective.parentApp, mine.effective.safetyAlerts], [false, false]);
+    // The district's choice is the minimum: a school can't set less.
+    assert.equal(err(await as("p1")("PUT", "/api/custody-scope", { level: "school", parentApp: false, safetyAlerts: null })), "schools_can_only_add");
+    assert.equal(err(await as("supt1")("PUT", "/api/custody-scope", { level: "school", schoolId: ID.s1, parentApp: false })), "schools_can_only_add");
+    await assert.rejects(admin.query("INSERT INTO custody_scope_settings(district_id,school_id,parent_app,updated_by) VALUES ($1,$2,false,$3)", [ID.d1, ID.s1, USERS.p1[0]]), /check constraint/);
+    assert.equal((await sees("pa")).children, false);
+    // With the district off, a school may still go further for itself, and back to following the district.
+    ok(await as("supt1")("PUT", "/api/custody-scope", { level: "district", parentApp: false, safetyAlerts: false }));
     assert.equal((await sees("pa")).children, true);
+    const mine = ok(await as("p1")("PUT", "/api/custody-scope", { level: "school", parentApp: true, safetyAlerts: null }));
+    assert.deepEqual([mine.effective.parentApp, mine.effective.safetyAlerts], [true, false]);
+    assert.equal((await sees("pa")).children, false, "this school extends it");
     ok(await as("p1")("PUT", "/api/custody-scope", { level: "school", parentApp: null, safetyAlerts: null }));
-    assert.equal((await sees("pa")).children, false, "following the district again");
+    assert.equal((await sees("pa")).children, true, "following the district again");
     const audit = (await admin.query("SELECT detail FROM audit_events WHERE resource_type='custody_scope' ORDER BY occurred_at")).rows.map(r => r.detail);
-    assert.deepEqual(audit, ["level=district;parent_app=true;safety_alerts=false", "level=school;parent_app=false;safety_alerts=district", "level=school;parent_app=district;safety_alerts=district"]);
+    assert.deepEqual(audit, ["level=district;parent_app=true;safety_alerts=false", "level=district;parent_app=false;safety_alerts=false",
+      "level=school;parent_app=true;safety_alerts=district", "level=school;parent_app=district;safety_alerts=district"]);
   });
 
   it("emergency notices leave out the restricted guardian only where the choice says so", async () => {
@@ -100,9 +109,11 @@ describe("custody restriction reach and family threads", { skip }, () => {
       return got;
     };
     assert.deepEqual(await run(), { pa: true, tp: true }, "off: every guardian hears");
-    ok(await as("supt1")("PUT", "/api/custody-scope", { level: "district", parentApp: true, safetyAlerts: true }));
-    assert.deepEqual(await run(), { pa: false, tp: true });
-    ok(await as("p1")("PUT", "/api/custody-scope", { level: "school", parentApp: null, safetyAlerts: false }));
-    assert.deepEqual(await run(), { pa: true, tp: true }, "the school's own choice wins");
+    ok(await as("p1")("PUT", "/api/custody-scope", { level: "school", parentApp: null, safetyAlerts: true }));
+    assert.deepEqual(await run(), { pa: false, tp: true }, "the school goes further for itself");
+    ok(await as("p1")("PUT", "/api/custody-scope", { level: "school", parentApp: null, safetyAlerts: null }));
+    ok(await as("supt1")("PUT", "/api/custody-scope", { level: "district", parentApp: false, safetyAlerts: true }));
+    assert.deepEqual(await run(), { pa: false, tp: true }, "the district's choice holds at every school");
+    assert.equal(err(await as("p1")("PUT", "/api/custody-scope", { level: "school", safetyAlerts: false })), "schools_can_only_add");
   });
 });

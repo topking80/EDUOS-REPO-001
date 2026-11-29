@@ -82,10 +82,11 @@ export function registerHistoryPrivacyRoutes(app) {
   }, 201));
 
   // How far a custody restriction reaches beyond History, the Health Office and
-  // pick-up (always covered): the district's choice, which a school may override.
+  // pick-up (always covered): the district's choice is the minimum, and a
+  // school may extend it for itself.
   //   GET /api/custody-scope                         superintendent, principal / VP
   //   PUT /api/custody-scope {level: "district"|"school", parentApp, safetyAlerts}
-  //       school level: true/false, or null to follow the district
+  //       school level: true (also at this school) or null (follow the district)
   const SCOPE_ROLES = ["principal", "superintendent"];
   app.get("/api/custody-scope", requireSession, only(SCOPE_ROLES), run(async (c, req) => {
     const rowsAll = await rows(c, "SELECT * FROM eduos_custody_scope_settings()");
@@ -104,11 +105,12 @@ export function registerHistoryPrivacyRoutes(app) {
     if (!["district", "school"].includes(b.level)) throw new HttpError(400, "invalid_level");
     if (b.level === "district" && (typeof b.parentApp !== "boolean" || typeof b.safetyAlerts !== "boolean")) throw new HttpError(400, "district_choice_required");
     if (b.level === "school" && (!isBoolOrNull(b.parentApp ?? null) || !isBoolOrNull(b.safetyAlerts ?? null))) throw new HttpError(400, "invalid_school_choice");
+    if (b.level === "school" && (b.parentApp === false || b.safetyAlerts === false)) throw new HttpError(400, "schools_can_only_add");
     if (b.level === "district" && req.actor.role !== "superintendent") throw new HttpError(403, "superintendent_only");
     const school = b.level === "school" ? (req.actor.role === "superintendent" ? b.schoolId : req.actor.schoolId) : null;
     if (b.level === "school" && !validId(school)) throw new HttpError(400, "school_id_required");
     try { await c.query("SELECT eduos_save_custody_scope($1,$2,$3)", [school, b.parentApp ?? null, b.safetyAlerts ?? null]); }
-    catch (e) { if (e.code === "42501") throw new HttpError(403, e.message); if (e.code === "P0002") throw new HttpError(404, e.message); throw e; }
+    catch (e) { if (e.code === "42501") throw new HttpError(403, e.message); if (e.code === "P0002") throw new HttpError(404, e.message); if (e.code === "P0001") throw new HttpError(400, e.message); throw e; }
     await audit(c, req, "update", "custody_scope", school || req.actor.districtId, `level=${b.level};parent_app=${b.parentApp ?? "district"};safety_alerts=${b.safetyAlerts ?? "district"}`);
     return school ? { level: b.level, schoolId: school, effective: await covers(c, school) } : { level: b.level, parentApp: b.parentApp, safetyAlerts: b.safetyAlerts };
   }));
