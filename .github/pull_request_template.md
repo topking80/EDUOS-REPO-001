@@ -2,6 +2,10 @@
 EduOS pull request. Fill in every section; write "None" where nothing applies.
 A section left blank is a review question, not an answer. Progress is measured
 by completed, tested capabilities, not by merged PRs (repository audit, Nov 27).
+
+How to make the change: AGENTS.md (smallest change that works, one item per PR).
+Security, validation, accessibility, error handling, RLS and audit are never
+trimmed to make a change smaller. Findings use eduos/docs/AUDIT-STANDARD.md.
 -->
 
 ## What and why
@@ -48,6 +52,19 @@ by completed, tested capabilities, not by merged PRs (repository audit, Nov 27).
 - Unit:
 - Integration:
 - Other:
+- Fails without the fix: <!-- for a bug fix: yes, checked by running the new test without the change -->
+
+## Callers checked
+
+<!-- Every caller of what you changed (routes, definers, triggers, other modules, the web and Flutter clients), and the data it feeds. Name them; "searched for X" with the result is enough. -->
+
+## Regression risk
+
+<!-- What could break, for whom, and what covers it. Name any behaviour that changes on purpose, and any existing test you updated because it encoded the old rule. -->
+
+## Not verified
+
+<!-- What you didn't run or check (a client, a platform, load, an upgrade path), and anything you noticed but left for another PR. -->
 
 ## Release dependencies
 

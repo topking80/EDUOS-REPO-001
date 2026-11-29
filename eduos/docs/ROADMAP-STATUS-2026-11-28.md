@@ -90,6 +90,8 @@ Checked from a shallow clone on 2026-11-28 (last commit 2026-11-22):
 | ENG-04 | Agent hook security review: an approved list of agent hooks and tools, with the filesystem and process access of each; banned from production containers, school nodes and CI runners | `docs/AGENT-HOOKS.md` with the review of each Ponytail hook before any is enabled; nothing enabled by this item |
 | ENG-05 | Optional developer metrics: evaluate local-only usage reporting (tokens, time, cost) that never collects source code, student information or prompts, and never sends transcripts to a shared EduOS service | A written decision; if adopted, opt-in only and local-only, with what's read and written documented |
 
+**Status (2026-11-29):** ENG-01 to ENG-03 are done: [`AGENTS.md`](../../AGENTS.md) and [`CONTRIBUTING.md`](../../CONTRIBUTING.md) hold the minimal-change standard, [`docs/AUDIT-STANDARD.md`](AUDIT-STANDARD.md) the audit format with HO-01 as its worked example, and the PR template the review headings (checked by `test/pr-template.test.js`). ENG-04 and ENG-05 are open; no hooks are installed.
+
 An example ENG-02 would catch, found while writing CS-04 (#264): in 23 route files, a per-account rate limiter runs before `requireSession`. `req.actor` isn't set yet, so every account shares one counter. Fixing those is a separate SEC item.
 
 ## Interface quality (UI), informed by Hallmark
