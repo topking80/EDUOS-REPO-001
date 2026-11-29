@@ -1,0 +1,31 @@
+{
+  "schema_version": 1,
+  "source_repository": "topking80/EDUOS-REPO-001",
+  "source_commit": "73b24b42432e63fa18897403496f73605b514412",
+  "description": "GRAPH-02 reviewed Student History / Time Capsule engineering-only corpus; exact paths only",
+  "files": [
+    "eduos/src/student-history-capsule-routes.js",
+    "eduos/src/student-history-contribution-routes.js",
+    "eduos/src/student-history-portfolio-routes.js",
+    "eduos/src/student-history-teacher-routes.js",
+    "eduos/src/history-privacy-routes.js",
+    "eduos/src/media-delivery-authorization.js",
+    "eduos/db/083_timeline_authorization_foundation.sql",
+    "eduos/db/086_student_history_time_capsule.sql",
+    "eduos/db/087_student_history_guardian_contributions.sql",
+    "eduos/db/088_student_history_relationship_rls.sql",
+    "eduos/db/090_history_teacher_contributions.sql",
+    "eduos/db/091_time_capsule_lifecycle.sql",
+    "eduos/db/118_history_privacy_controls.sql",
+    "eduos/test/history-preservation.test.js",
+    "eduos/test/integration/student-history-privacy.test.js",
+    "eduos/test/integration/history-media.test.js",
+    "eduos/test/integration/guardian-revocation.test.js",
+    "eduos/test/integration/history-privacy.test.js",
+    "eduos/test/integration/rls-coverage.test.js",
+    "eduos/docs/API-ROUTE-INVENTORY.md",
+    "eduos/README-32.0.51-TENANT-ISOLATION-CONTRACT.md",
+    "eduos/docs/AI-PRIVACY-GOVERNANCE.md",
+    "docs/TIME-CAPSULE-THREAT-MODEL.md"
+  ]
+}
