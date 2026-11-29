@@ -135,5 +135,6 @@ The web app is plain JavaScript with CSS custom properties, and the apps are Flu
 4. Build the release-readiness dashboard alongside Phase 2, so each capability is marked complete only with tests and evidence.
 5. ENG-01 to ENG-04 as documentation alongside Phase 2; ENG-05 only as a decision. No third-party agent hooks are installed or enabled until ENG-04 approves them.
 6. UI-01 and UI-03 first: the standard, and the gate that holds it. Then UI-05 with OSS-11's tokens, then UI-02 and UI-04. The Impeccable review (IMP-01…09, evaluation §13) maps onto these items, adding IMP-04 (a Flutter native audit) and IMP-05 (its detector in CI, offline). Its hooks and live mode wait for ENG-04.
+7. Speech (SPEECH-01 and SPEECH-08, evaluation §15): a design and threat model for a district-hosted transcription service, approved before any code, as HO-00 was for health records.
 
 Standing requirements carried forward: no bus-driver GPS tracking, no camera access, nothing stored in browser localStorage, and the six governance rules in the PR template.
