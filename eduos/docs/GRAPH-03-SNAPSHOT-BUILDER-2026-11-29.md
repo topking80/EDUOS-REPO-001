@@ -22,7 +22,7 @@ The builder does not perform a secret scan, inspect personal information, establ
 - `eduos/tools/graphify-snapshot/allowlist.v1.json` — exact reviewed 23-path manifest.
 - `eduos/tools/graphify-snapshot/build_snapshot.py` — builder and evidence gate.
 - `eduos/tools/graphify-snapshot/test_build_snapshot.py` — stdlib unit tests.
-- `.github/workflows/graphify-snapshot.yml` — path-scoped Python test workflow.
+- `.github/workflows/ci.yml` — required CI job for Python compilation and synthetic safety tests.
 
 ## Prepare a snapshot
 
