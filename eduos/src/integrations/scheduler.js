@@ -124,7 +124,7 @@ async function processScheduledSisSyncLeased(job, { db = pool, tx = schedulerTen
       `SELECT j.id,j.connector_id,j.schedule_id,j.config_version,j.attempts,j.lease_token,
               s.enabled,s.paused_at,s.config_version AS schedule_version,
               x.kind,x.status,x.config_version AS connector_version,x.base_url,x.token_url,
-              x.client_id,x.client_secret_enc,x.scope,x.data_scope,x.sync_watermark,x.last_full_sync_at,
+              x.client_id,eduos_integration_connector_secret(x.id) AS client_secret_enc,x.scope,x.data_scope,x.sync_watermark,x.last_full_sync_at,
               s.incremental,s.full_sync_hours
          FROM integration_sync_jobs j
          JOIN integration_sync_schedules s ON s.id=j.schedule_id AND s.district_id=j.district_id

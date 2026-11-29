@@ -1098,3 +1098,24 @@ GRANT EXECUTE ON FUNCTION eduos_ho_care_plans(uuid), eduos_ho_save_care_plan(uui
 REVOKE ALL ON ho_access_grants FROM eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_ho_can_break_glass(uuid), eduos_ho_open_emergency(uuid, text), eduos_ho_emergency_cards(uuid),
   eduos_ho_emergency_contacts(uuid), eduos_ho_access_grants(boolean), eduos_ho_review_grant(uuid, text), eduos_ho_family_access(uuid) TO eduos_app;
+
+-- 195 (SEC-02, 2026-11-29 audit): stored provider secrets are write-only for the runtime role.
+-- Kept last, so it overrides any table-wide SELECT granted above or by an older migration.
+-- Each table gets column-level SELECT on every column except its secrets (a new column is
+-- picked up on the next migrate). The ciphertext is read only through the definers.
+DO $$
+DECLARE t record; cols text;
+BEGIN
+  FOR t IN SELECT * FROM (VALUES
+      ('commerce_provider_accounts', ARRAY['secrets_enc']),
+      ('district_stream_settings', ARRAY['secrets_enc']),
+      ('integration_connectors', ARRAY['client_secret_enc']),
+      ('integration_canvas_oauth_grants', ARRAY['access_token_enc', 'refresh_token_enc']),
+      ('sports_connectors', ARRAY['secret_enc'])) v(tbl, secret) LOOP
+    EXECUTE format('REVOKE SELECT ON %I FROM eduos_app', t.tbl);
+    SELECT string_agg(quote_ident(column_name), ', ' ORDER BY ordinal_position) INTO cols
+      FROM information_schema.columns WHERE table_schema = 'public' AND table_name = t.tbl AND column_name <> ALL (t.secret);
+    EXECUTE format('GRANT SELECT (%s) ON %I TO eduos_app', cols, t.tbl);
+  END LOOP;
+END $$;
+GRANT EXECUTE ON FUNCTION eduos_integration_connector_secret(uuid), eduos_canvas_grant_tokens(uuid), eduos_sports_connector_secret(uuid) TO eduos_app;

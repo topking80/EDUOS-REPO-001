@@ -71,13 +71,13 @@ export async function getCanvasAccessToken(actor, connectorId) {
   for (let attempt = 0; attempt < 40; attempt++) {
     const claim = await withTenantTransaction(actor, async c => {
       const connector = await one(c,
-        "SELECT id,kind,status,base_url,token_url,client_id,client_secret_enc,config_version FROM integration_connectors WHERE id=$1 AND district_id=$2",
+        "SELECT id,kind,status,base_url,token_url,client_id,eduos_integration_connector_secret(id) AS client_secret_enc,config_version FROM integration_connectors WHERE id=$1 AND district_id=$2",
         [connectorId,actor.districtId]);
       if (!connector || connector.kind !== "canvas") throw new HttpError(404,"canvas_connector_not_found");
       if (connector.status !== "active") throw new HttpError(409,"connector_not_approved");
       const grant = await one(c,
-        "SELECT access_token_enc,refresh_token_enc,expires_at FROM integration_canvas_oauth_grants WHERE connector_id=$1 AND district_id=$2",
-        [connectorId,actor.districtId]);
+        "SELECT access_token_enc,refresh_token_enc,expires_at FROM eduos_canvas_grant_tokens($1)",
+        [connectorId]);
       if (!grant) throw new HttpError(409,"canvas_authorization_required");
       if (new Date(grant.expires_at).getTime() > Date.now() + 60_000) {
         return { accessToken: decryptCanvasSecret(actor.districtId,`${connectorId}:canvas-access`,grant.access_token_enc) };
@@ -91,10 +91,11 @@ export async function getCanvasAccessToken(actor, connectorId) {
             -- Re-checked under the row lock: another request may have refreshed
             -- (and released its lease) since this one read the expired token.
             AND expires_at<=now()+interval '60 seconds'
-          RETURNING refresh_token_enc`,
+          RETURNING connector_id`,
         [actor.districtId,connectorId,leaseToken]);
       if (!leased) return { waiting: true };
-      return { leaseToken, refreshTokenEnc: leased.refresh_token_enc, connector };
+      const { refresh_token_enc: refreshTokenEnc } = await one(c, "SELECT refresh_token_enc FROM eduos_canvas_grant_tokens($1)", [connectorId]);
+      return { leaseToken, refreshTokenEnc, connector };
     });
     if (claim.accessToken) return claim.accessToken;
     if (claim.waiting) {
@@ -242,7 +243,7 @@ export function registerCanvasOAuthRoutes(app) {
           [consumed.id,req.actor.districtId,consumed.connector_id]);
         if (!stateStillValid) throw new HttpError(409,"canvas_authorization_cancelled");
         const connector = await one(c,
-          "SELECT id,kind,status,base_url,token_url,client_id,client_secret_enc,scope,config_version FROM integration_connectors WHERE id=$1 AND district_id=$2 FOR UPDATE",
+          "SELECT id,kind,status,base_url,token_url,client_id,eduos_integration_connector_secret(id) AS client_secret_enc,scope,config_version FROM integration_connectors WHERE id=$1 AND district_id=$2 FOR UPDATE",
           [consumed.connector_id, req.actor.districtId]);
         if (!connector || connector.kind !== "canvas" || connector.status !== "active" ||
             connector.config_version !== consumed.config_version)
@@ -295,8 +296,8 @@ export function registerCanvasOAuthRoutes(app) {
              access_token_enc,refresh_token_enc,expires_at,granted_scope,authorized_by,authorized_at,updated_at)
            VALUES($1,$2,$3,$4,$5,$6,now()+make_interval(secs=>$7),$8,$9,now(),now())
            ON CONFLICT(district_id,connector_id) DO UPDATE SET canvas_user_id=EXCLUDED.canvas_user_id,
-             canvas_user_name=EXCLUDED.canvas_user_name,access_token_enc=EXCLUDED.access_token_enc,
-             refresh_token_enc=EXCLUDED.refresh_token_enc,expires_at=EXCLUDED.expires_at,
+             canvas_user_name=EXCLUDED.canvas_user_name,access_token_enc=$5,
+             refresh_token_enc=$6,expires_at=EXCLUDED.expires_at,
              granted_scope=EXCLUDED.granted_scope,authorized_by=EXCLUDED.authorized_by,
              authorized_at=now(),updated_at=now(),refresh_lease_token=NULL,refresh_lease_until=NULL`,
           [req.actor.districtId,result.connector.id,String(userId),typeof token.user?.name==="string"?token.user.name.slice(0,200):null,
