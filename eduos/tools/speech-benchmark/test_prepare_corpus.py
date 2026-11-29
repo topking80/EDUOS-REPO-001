@@ -17,7 +17,7 @@ class PrepareCorpusTests(unittest.TestCase):
             audio.setnchannels(1)
             audio.setsampwidth(2)
             audio.setframerate(rate)
-            audio.writeframes(b"\\x00\\x00" * frames)
+            audio.writeframes(b"\x00\x00" * frames)
 
     def args(self, root: Path):
         return Namespace(
