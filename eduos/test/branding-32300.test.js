@@ -140,6 +140,7 @@ test("branding model: presets, inheritance, tile validation and the publish gate
   assert.equal(validateDraftInput({ primary: null }, { isSchool: true }), null);
   assert.equal(validateDraftInput({ primary: null }, { isSchool: false }), "invalid_primary");
   assert.equal(validateDraftInput({ lockedFields: ["primary"] }, { isSchool: false }), null);
+  assert.equal(validateDraftInput({ lockedFields: [] }, { isSchool: true }), null);
   assert.equal(validateDraftInput({ lockedFields: ["primary"] }, { isSchool: true }), "invalid_locked_fields");
   assert.equal(validateDraftInput({ lockedFields: ["unknown"] }, { isSchool: false }), "invalid_locked_fields");
   assert.equal(validateDraftInput({ evil: 1 }, { isSchool: true }), "unknown_field_evil");
