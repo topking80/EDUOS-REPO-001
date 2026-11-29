@@ -50,7 +50,7 @@ export function toApi(r) {
 export function validateDraftInput(body, { isSchool }) {
   if (!body || typeof body !== "object" || Array.isArray(body)) return "invalid_body";
   for (const k of Object.keys(body)) if (!(k in FIELDS) && k !== "tiles" && k !== "lockedFields") return `unknown_field_${k}`;
-  if (body.lockedFields !== undefined && (isSchool || !Array.isArray(body.lockedFields) || body.lockedFields.length > LOCKABLE_FIELDS.length || new Set(body.lockedFields).size !== body.lockedFields.length || body.lockedFields.some(k => !LOCKABLE_FIELDS.includes(k)))) return "invalid_locked_fields";
+  if (body.lockedFields !== undefined && ( (isSchool && Array.isArray(body.lockedFields) && body.lockedFields.length > 0) || !Array.isArray(body.lockedFields) || body.lockedFields.length > LOCKABLE_FIELDS.length || new Set(body.lockedFields).size !== body.lockedFields.length || body.lockedFields.some(k => !LOCKABLE_FIELDS.includes(k)))) return "invalid_locked_fields";
   const nullable = v => v === null && isSchool; // schools may clear a field to inherit the district default
   for (const k of ["primary", "secondary", "accent"]) {
     const v = body[k];
