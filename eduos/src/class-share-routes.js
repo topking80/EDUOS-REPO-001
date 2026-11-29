@@ -16,11 +16,19 @@
 //   GET     /api/class-share/sessions/:id/transfers      log (all for the teacher, mine for a learner)
 //   POST    /api/class-share/sessions/:id/transfers      log an offer {fileName, kind, sizeBytes, sha256, recipientUserId?}
 //   POST    /api/class-share/transfers/:id/decision      recipient {accept: true|false}; teacher {remove: true}
+//   CS-02, handouts through the server (db/190):
+//   POST    /api/class-share/sessions/:id/handouts?fileName=[&recipientUserId=]   the teacher uploads the file itself
+//   POST    /api/class-share/transfers/:id/link          a one-time link for one file (a minute, once, for me)
+//   GET     /api/class-share/files/:token                the file, once; no session needed, the link is the key
 import crypto from "node:crypto";
+import express from "express";
 import rateLimit from "express-rate-limit";
 import { requireSession, requireCsrf } from "./auth.js";
 import { withTenantTransaction } from "./db.js";
+import { pool } from "./db.js";
 import { audit, rows, one, validId, HttpError, sendError } from "./role-app-util.js";
+import { detectKind } from "./class-share-files.js";
+import { historyMedia } from "./history-media-routes.js";
 
 export const KINDS = Object.freeze(["document", "image", "pdf", "audio", "video"]);
 const MB = 1024 * 1024;
@@ -36,7 +44,11 @@ export function cleanFileName(name) {
   return base;
 }
 
-export function registerClassShareRoutes(app) {
+const sha256 = b => crypto.createHash("sha256").update(b).digest("hex");
+const TOKEN_RE = /^[A-Za-z0-9_-]{43}$/;
+export const LINK_SECONDS = 60;
+
+export function registerClassShareRoutes(app, providers = historyMedia()) {
   const limiter = rateLimit({ windowMs: 60_000, limit: 240, standardHeaders: true, legacyHeaders: false, keyGenerator: req => `cs:${req.actor?.userId}` });
   const run = (fn, code = 200) => async (req, res, next) => {
     try {
@@ -167,7 +179,7 @@ export function registerClassShareRoutes(app) {
     const used = (await one(c, "SELECT coalesce(sum(size_bytes),0)::bigint AS b FROM class_share_transfers WHERE session_id=$1 AND status<>'removed'", [s.id])).b;
     const st = await settings(c);
     return { session: sessionView(s), manager: s.manager,
-      limits: { maxFileMb: st.maxFileMb, maxSessionMb: st.maxSessionMb, allowedKinds: st.allowedKinds, usedBytes: Number(used) },
+      limits: { maxFileMb: st.maxFileMb, maxSessionMb: st.maxSessionMb, allowedKinds: st.allowedKinds, retentionDays: st.retentionDays, usedBytes: Number(used) },
       me: me ? { opaqueId: me.opaque_id, role: me.member_role, sendPaused: me.send_paused, deviceRegistered: Boolean(me.fingerprint) } : null,
       members: members.map(m => ({ userId: m.user_id, name: m.display_name, role: m.member_role, opaqueId: m.opaque_id,
         fingerprint: m.fingerprint, sendPaused: m.send_paused })) };
@@ -199,7 +211,8 @@ export function registerClassShareRoutes(app) {
 
   // ---------- the transfer log ----------
   const transferView = t => ({ id: t.id, sender: t.sender_name, senderUserId: t.sender_user_id, recipient: t.recipient_name, recipientUserId: t.recipient_user_id,
-    fileName: t.file_name, kind: t.kind, sizeBytes: Number(t.size_bytes), sha256: t.sha256, route: t.route, status: t.status, createdAt: t.created_at, decidedAt: t.decided_at });
+    fileName: t.file_name, kind: t.kind, sizeBytes: Number(t.size_bytes), sha256: t.sha256, route: t.route, status: t.status, createdAt: t.created_at, decidedAt: t.decided_at,
+    stored: Boolean(t.object_key && !t.purged_at) }); // CS-02: a handout the server still holds
   const TRANSFERS = `SELECT t.*, su.display_name AS sender_name, ru.display_name AS recipient_name FROM class_share_transfers t
       JOIN users su ON su.id=t.sender_user_id LEFT JOIN users ru ON ru.id=t.recipient_user_id`;
   app.get("/api/class-share/sessions/:id/transfers", requireSession, run(async (c, req) => {
@@ -266,4 +279,134 @@ export function registerClassShareRoutes(app) {
     await audit(c, req, status, "class_share_transfer", t.id, `session=${t.session_id}`);
     return transferView(await one(c, `${TRANSFERS} WHERE t.id=$1`, [t.id]));
   }));
+
+  // ---------- CS-02: handouts through the server ----------
+  // The size limit is known only after the session is read, so the body is
+  // read last, by a parser sized to the district's limit.
+  const uploadLimiter = rateLimit({ windowMs: 60_000, limit: 30, standardHeaders: true, legacyHeaders: false, keyGenerator: req => `csu:${req.actor?.userId}` });
+  const handoutGate = async (req, res, next) => {
+    try {
+      if (!validId(req.params.id)) throw new HttpError(400, "invalid_id");
+      const max = await withTenantTransaction(req.actor, async c => (await settings(c)).maxFileMb);
+      const declared = Number(req.get("content-length") || 0);
+      if (!declared) throw new HttpError(411, "content_length_required");
+      if (declared > max * MB) throw new HttpError(413, "file_too_large", { maxFileMb: max });
+      express.raw({ type: () => true, limit: max * MB })(req, res, next);
+    } catch (e) { sendError(res, next, e); }
+  };
+  app.post("/api/class-share/sessions/:id/handouts", uploadLimiter, requireSession, requireCsrf, handoutGate, run(async (c, req) => {
+    const { storage, scanner } = providers;
+    if (!storage) throw new HttpError(503, "file_storage_not_configured");
+    if (!scanner) throw new HttpError(503, "scanning_not_configured");
+    const s = await sessionFor(c, req.params.id), st = await settings(c);
+    if (!s.live) throw new HttpError(409, "session_ended");
+    const me = await one(c, "SELECT member_role, fingerprint FROM class_share_members WHERE session_id=$1 AND user_id=$2", [s.id, req.actor.userId]);
+    if (me?.member_role !== "teacher") throw new HttpError(403, "teachers_hand_out");
+    // express.raw gives a Buffer; anything else (an array, an object) is refused here.
+    const raw = req.body;
+    if (Array.isArray(raw) || !Buffer.isBuffer(raw) || raw.length === 0) throw new HttpError(400, "file_required");
+    const body = raw;
+    // Query values can arrive as arrays (?fileName=a&fileName=b): only a single string is accepted.
+    const rawName = typeof req.query.fileName === "string" ? req.query.fileName : "";
+    const rawTo = req.query.recipientUserId;
+    if (rawTo !== undefined && typeof rawTo !== "string") throw new HttpError(400, "recipient_not_in_session");
+    const name = cleanFileName(rawName);
+    const found = name && detectKind(body, name);
+    if (!found || !st.allowedKinds.includes(found.kind)) throw new HttpError(400, "file_type_not_allowed");
+    let recipient = null;
+    if (typeof rawTo === "string") {
+      if (!validId(rawTo) || !(await one(c, "SELECT 1 FROM class_share_members WHERE session_id=$1 AND user_id=$2 AND member_role='student'", [s.id, rawTo])))
+        throw new HttpError(400, "recipient_not_in_session");
+      recipient = rawTo;
+    }
+    const used = Number((await one(c, "SELECT coalesce(sum(size_bytes),0)::bigint AS b FROM class_share_transfers WHERE session_id=$1 AND status<>'removed'", [s.id])).b);
+    if (used + body.length > st.maxSessionMb * MB) throw new HttpError(413, "session_limit_reached", { maxSessionMb: st.maxSessionMb });
+    const scan = await scanner.scan(body);
+    if (scan.verdict !== "clean") {
+      await audit(c, req, "blocked", "class_share_transfer", null, `session=${s.id};verdict=${scan.verdict}`, "failure");
+      throw new HttpError(scan.verdict === "infected" ? 422 : 503, scan.verdict === "infected" ? "file_failed_virus_scan" : "scanning_unavailable");
+    }
+    const sum = sha256(body);
+    // A handout to the whole class needs no acceptance; one to a learner follows the session's setting.
+    const status = recipient && !s.auto_accept ? "offered" : "accepted";
+    const t = await one(c, `INSERT INTO class_share_transfers(session_id, district_id, sender_user_id, recipient_user_id, file_name, kind, size_bytes, sha256, route, status, decided_at, mime_type, scanned_at)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'node',$9, CASE WHEN $9='accepted' THEN now() END, $10, now()) RETURNING id`,
+      [s.id, req.actor.districtId, req.actor.userId, recipient, name, found.kind, body.length, sum, status, found.mime]);
+    const key = `class-share/${req.actor.districtId}/${s.id}/${t.id}`;
+    await storage.put(key, body, found.mime);
+    await c.query("UPDATE class_share_transfers SET object_key=$2 WHERE id=$1", [t.id, key]);
+    await audit(c, req, "hand_out", "class_share_transfer", t.id, `session=${s.id};kind=${found.kind};bytes=${body.length}`);
+    return transferView(await one(c, `${TRANSFERS} WHERE t.id=$1`, [t.id]));
+  }, 201));
+
+  // One file, once, within a minute, for the person who asked: the link is the key.
+  app.post("/api/class-share/transfers/:id/link", limiter, requireSession, requireCsrf, run(async (c, req) => {
+    const t = await one(c, `SELECT t.*, (s.status='open' AND s.expires_at > now()) AS live FROM class_share_transfers t JOIN class_share_sessions s ON s.id=t.session_id WHERE t.id=$1`, [req.params.id]);
+    if (!t) throw new HttpError(404, "transfer_not_found");
+    if (!t.object_key || t.purged_at) throw new HttpError(410, "file_no_longer_kept");
+    if (t.status !== "accepted") throw new HttpError(409, t.status === "offered" ? "accept_it_first" : "file_not_available");
+    const token = crypto.randomBytes(32).toString("base64url");
+    await c.query("INSERT INTO class_share_links(token_hash, transfer_id, district_id, user_id, expires_at) VALUES ($1,$2,$3,$4, now() + make_interval(secs => $5))",
+      [sha256(token), t.id, req.actor.districtId, req.actor.userId, LINK_SECONDS]);
+    await audit(c, req, "link", "class_share_transfer", t.id, null);
+    return { url: `/api/class-share/files/${token}`, expiresInSeconds: LINK_SECONDS, fileName: t.file_name, kind: t.kind, mimeType: t.mime_type, sizeBytes: Number(t.size_bytes), sha256: t.sha256 };
+  }));
+
+  const fileLimiter = rateLimit({ windowMs: 60_000, limit: 120, standardHeaders: true, legacyHeaders: false });
+  app.get("/api/class-share/files/:token", fileLimiter, async (req, res, next) => {
+    res.setHeader("Cache-Control", "no-store");
+    if (!TOKEN_RE.test(req.params.token)) return res.status(404).json({ error: "link_not_valid" });
+    try {
+      const { storage } = providers;
+      if (!storage) return res.status(503).json({ error: "file_storage_not_configured" });
+      const f = (await pool.query("SELECT * FROM eduos_class_share_redeem($1)", [sha256(req.params.token)])).rows[0];
+      if (!f) return res.status(404).json({ error: "link_not_valid" });
+      // The stored file must still be the one that was scanned and logged;
+      // one that grew fails the size cap and gets the same answer.
+      const body = await storage.get(f.object_key, Number(f.size_bytes)).catch(e => {
+        if (/too large/.test(e.message)) return null;
+        throw e;
+      });
+      if (!body || body.length !== Number(f.size_bytes) || sha256(body) !== f.sha256) {
+        console.error("class share: stored file failed its integrity check", { transfer: f.transfer_id });
+        return res.status(502).json({ error: "file_failed_integrity_check" });
+      }
+      res.setHeader("Content-Type", f.mime_type || "application/octet-stream");
+      res.setHeader("Content-Length", String(body.length));
+      res.setHeader("X-Content-Type-Options", "nosniff");
+      res.setHeader("Content-Security-Policy", "sandbox; default-src 'none'");
+      res.setHeader("X-Content-SHA256", f.sha256);
+      res.setHeader("Content-Disposition", `attachment; filename="${f.file_name.replace(/[^\w .()-]/g, "_")}"; filename*=UTF-8''${encodeURIComponent(f.file_name)}`);
+      res.end(body);
+    } catch (e) { next(e); }
+  });
+}
+
+// CS-02 retention: stored Class Share files are deleted after the district's
+// retention days (1–30, default 7). The log keeps the metadata, marked purged.
+export async function runClassShareRetention({ db = pool, storage = historyMedia().storage, limit = 200 } = {}) {
+  const out = { purged: 0, errors: 0 };
+  if (!storage) return { ...out, storageReady: false };
+  for (const o of (await db.query("SELECT * FROM eduos_class_share_due_purge($1)", [limit])).rows) {
+    try {
+      await storage.remove(o.object_key);
+      await db.query("SELECT eduos_class_share_mark_purged($1)", [o.transfer_id]);
+      out.purged++;
+    } catch (e) {
+      out.errors++;
+      console.error("class share retention: delete failed", { transfer: o.transfer_id, message: e.message });
+    }
+  }
+  return { ...out, storageReady: true };
+}
+let sweeping = false;
+export function startClassShareSweep(storage = historyMedia().storage, everySeconds = 3600) {
+  if (!storage) return null;
+  const timer = setInterval(() => {
+    if (sweeping) return;
+    sweeping = true;
+    runClassShareRetention({ storage }).catch(e => console.error("class share retention failed", { message: e.message })).finally(() => { sweeping = false; });
+  }, everySeconds * 1000);
+  timer.unref?.();
+  return timer;
 }

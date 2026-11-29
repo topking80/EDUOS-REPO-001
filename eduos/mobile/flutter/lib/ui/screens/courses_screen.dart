@@ -9,6 +9,7 @@ import '../../core/api_client.dart';
 import '../../core/format.dart';
 import '../../core/models.dart';
 import '../widgets.dart';
+import 'class_share_screen.dart';
 import 'learner_screens.dart';
 import 'teacher_screens.dart';
 
@@ -34,6 +35,7 @@ class LearnerCoursesScreen extends StatelessWidget {
       builder: (context, courses, _) => ListView(padding: const EdgeInsets.all(16), children: [
         Semantics(header: true, child: Text('My courses', style: Theme.of(context).textTheme.titleLarge)),
         const SizedBox(height: 8),
+        const ClassShareBanner(), // CS-02: a class's open Class Share
         if (courses.isEmpty) const EmptyState('You\'re not in any courses yet.'),
         for (final c in courses)
           SectionCard(children: [

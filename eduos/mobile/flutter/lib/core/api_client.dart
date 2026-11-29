@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io' show SocketException;
 import 'dart:isolate';
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 
@@ -154,6 +155,15 @@ class ApiClient {
     }
     if (res.statusCode < 200 || res.statusCode >= 300) throw ApiException(res.statusCode, _errorCode(res));
     return null;
+  }
+
+  /// CS-02: fetches a one-time Class Share link. The link is the key, so no
+  /// session token is sent with it. Refuses anything bigger than [maxBytes].
+  Future<Uint8List> download(String path, {required int maxBytes}) async {
+    final res = await _sendRaw(() => _http.get(_uri(path), headers: const {'accept': '*/*'}));
+    if (res.statusCode < 200 || res.statusCode >= 300) throw ApiException(res.statusCode, _errorCode(res));
+    if (res.bodyBytes.length > maxBytes) throw const ApiException(502, 'file_too_large');
+    return res.bodyBytes;
   }
 
   /// Sends queued writes now (call when the app resumes or the network returns).

@@ -64,7 +64,7 @@ import { registerComplianceRoutes } from "./compliance-routes.js";
 import { registerLearningResourceRoutes } from "./learning-resource-routes.js";
 import { registerDayPlannerRoutes } from "./day-planner-routes.js";
 import { registerLearnerAttendanceRoutes } from "./learner-attendance-routes.js";
-import { registerClassShareRoutes } from "./class-share-routes.js";
+import { registerClassShareRoutes, startClassShareSweep } from "./class-share-routes.js";
 import { registerGuardianLinkRoutes } from "./guardian-link-routes.js";
 import { registerChiefOfStaffRoutes } from "./chief-of-staff-routes.js";
 import { registerSportsConnectorRoutes } from "./sports-connector-routes.js";
@@ -2250,6 +2250,7 @@ if(process.argv[1]&&fileURLToPath(import.meta.url)===path.resolve(process.argv[1
     startCommerceReconcile();
     startCapsuleReleaseSweep();
     startHistoryPreservationSweep(historyMedia().storage);
+    startClassShareSweep(); // CS-02: stored Class Share files past retention
     startDonationScheduleSweep();
     if(config.nodeTier==="school"&&process.env.EDEN_AGENT!=="off")startAgent();
   });

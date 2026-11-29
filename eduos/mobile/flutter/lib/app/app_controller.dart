@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
@@ -87,6 +89,20 @@ class AppController extends ChangeNotifier {
   Timer? _poll;
 
   ApiClient get api => _api ?? (throw StateError('Not signed in'));
+
+  /// CS-02: this install's Class Share device pin, the SHA-256 of a random
+  /// key kept in the device's secure storage. A teacher's session lists it so
+  /// one device can't join twice; reinstalling the app makes a new one.
+  Future<String> classSharePin() async {
+    const k = 'class_share_install_key';
+    var key = await _store.read(k);
+    if (key == null) {
+      final r = Random.secure();
+      key = base64Url.encode(List<int>.generate(32, (_) => r.nextInt(256)));
+      await _store.write(k, key);
+    }
+    return sha256.convert(utf8.encode(key)).toString();
+  }
 
   /// The identity offline writes are saved under: server, user, district and
   /// membership. null until the profile has loaded (nothing is queued then).

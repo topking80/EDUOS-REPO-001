@@ -1,6 +1,6 @@
-# Class Share (CS-01, LSV-00)
+# Class Share (CS-01, CS-02, LSV-00)
 
-Class Share lets a teacher hand out files to their class over the school network. When the district allows it, the teacher can also let learners share with each other. The design is in `docs/LOCALSEND-VLC-INTEGRATION-PLAN.md` §2.3. This first slice is the record and the rules: settings, sessions, roster, pinned devices and the transfer log. It moves no files: devices move them in CS-02 (handouts) and CS-03 (learner to learner through the school node, scanned).
+Class Share lets a teacher hand out files to their class over the school network. When the district allows it, the teacher can also let learners share with each other. The design is in `docs/LOCALSEND-VLC-INTEGRATION-PLAN.md` §2.3. CS-01 is the record and the rules: settings, sessions, roster, pinned devices and the transfer log. CS-02 moves the teacher's handouts through the EduOS server (or the school node, which runs the same server), virus-checked, each downloaded with a one-time link and a checked SHA-256. CS-03 is learner to learner through the node.
 
 ## The district decides first (LSV-00)
 
@@ -10,12 +10,12 @@ Class Share lets a teacher hand out files to their class over the school network
 |---|---|---|
 | Teachers may open sessions | **off** | on / off |
 | Teachers may let learners share with each other | **off** | on / off |
-| Keep learner-to-learner files at the node | 7 days | 1–30 |
+| Keep stored files (handouts, and learner files from CS-03) | 7 days | 1–30 |
 | Largest file | 25 MB | 1–500, never above the session limit |
 | Per session | 200 MB | 1–5000 |
 | File types | documents, images, PDFs, audio, video | any of those five |
 
-Turning learner sharing off applies at once to sessions already open. Turning it back on doesn't silently switch them on again. Programs, scripts, installers and archives are always refused. In this slice that's by file name; CS-02 and CS-03 also check the file's magic bytes.
+Turning learner sharing off applies at once to sessions already open. Turning it back on doesn't silently switch them on again. Programs, scripts, installers and archives are always refused. The log checks the file name. A handout's bytes are also checked: see below.
 
 ## Sessions
 
@@ -35,19 +35,55 @@ Turning learner sharing off applies at once to sessions already open. Turning it
 
 `POST /api/class-share/transfers/:id/decision` records the recipient's accept or decline, or the teacher's remove. The teacher and the school's leaders see the whole log. A learner sees what they sent, what was sent to them, and handouts to the class. Every step is audited.
 
+## Handouts through the server (CS-02, db/190)
+
+The teacher's course page has **Hand out a file**: to the whole class, or to one learner who has joined. The file goes up once:
+
+`POST /api/class-share/sessions/:id/handouts?fileName=…[&recipientUserId=…]`, with the file as the body.
+
+- **Size first.** Before the body is read, the declared length is checked against the district's largest file. The body parser's limit is the same number. The session's running total is checked too.
+- **The bytes decide the type.** `src/class-share-files.js` reads the file's magic bytes and the name must agree:
+  - PDF;
+  - PNG, JPEG, GIF and WebP (SVG is refused: it can carry script);
+  - WAV, Ogg, FLAC, MP3 and M4A;
+  - MP4, MOV and WebM;
+  - RTF; Office files without macros (docx, xlsx, pptx); OpenDocument (odt, ods, odp);
+  - plain text, CSV and Markdown, only when they're valid UTF-8 with no control bytes.
+
+  Programs, scripts, archives, web pages, macro files and anything whose name doesn't match its bytes are refused.
+- **ClamAV must pass it.** No scanner, or a scanner that can't answer, means nothing is handed out (503). A file that fails the scan is refused, audited and never stored.
+- **Stored privately.** The server records the SHA-256 and stores the file in the media bucket at `class-share/<district>/<session>/<transfer>`. The route is `node`.
+- **Status.** A handout to the class is accepted. One to a single learner is accepted if the session accepts automatically; otherwise the learner accepts or declines first.
+
+**Downloading.** A learner who can see a handout asks for a link: `POST /api/class-share/transfers/:id/link`.
+
+- The link is for them and for that one file. It works once, within 60 seconds.
+- Only the token's SHA-256 is stored (`class_share_links`).
+- `GET /api/class-share/files/:token` needs no session: the link is the key. It checks the token's shape before touching the database, then redeems it through `eduos_class_share_redeem`. The file must still be accepted, still stored, and the link unused and unexpired.
+- The server checks the stored file's size and SHA-256 again before sending it. A file that changed in storage is never sent (502).
+- The response is `Content-Disposition: attachment`, `nosniff`, a sandbox CSP, `no-store`, and `X-Content-SHA256`.
+
+**Checked again on the device.**
+- The web page hashes the download and saves it only if it matches. Its device pin is new on each page load, and nothing is kept in the browser.
+- The app keeps a random install key in secure storage; its SHA-256 is the device pin. It opens pictures and text itself after checking the hash, and keeps nothing it downloaded. Other kinds open in the browser with a fresh link.
+
+**Deleted on schedule.** Every hour, `runClassShareRetention` deletes stored files older than the district's retention days (1–30, default 7). The log keeps the name, size and SHA-256, with the file marked as no longer kept; asking for a link then answers 410.
+
 ## Security (db/189)
 
-- **Row security** on all four tables:
+- **Row security** on all five tables (`class_share_links` from db/190):
   - sessions are visible to those who run the class and to the session's members;
   - the roster is visible to managers and fellow members;
-  - transfers are visible as described in the transfer log section above.
+  - transfers are visible as described in the transfer log section above;
+  - a link is visible only to the person it was made for, and only for a file they can see.
 - **The database enforces joining too.** A learner can insert only their own row, and only for a session their enrollment opens (`eduos_class_share_joinable`). A trigger stops a learner lifting their own pause.
 - **Before joining,** a learner finds sessions only through `eduos_class_share_my_sessions()`, which lists open sessions for their own classes.
-- **The Chief of Staff (COS-01)**, if present, is closed out of all four tables.
+- **The Chief of Staff (COS-01)**, if present, is closed out of all five tables.
 
 ## Not in this slice
 
-- Moving files: the device-to-device handout with pinned TLS, the offer and accept, the per-file token and the hash check are CS-02. Learner-to-learner through the node, with ClamAV and Report, is CS-03.
+- Device-to-device handouts with pinned TLS (LocalSend-style, no server in the middle). CS-02 sends handouts through the server instead, so no new app dependency was needed. Direct transfer is a later step.
+- Learner-to-learner through the node, with ClamAV and Report, is CS-03.
 - The tests with a stock LocalSend client and with hostile files are CS-04.
 - Running sessions on a school node while the internet is down, and sending a node's log up to the district hub. The same API ships in every tier, but offline operation hasn't been tested yet.
-- Deleting learner files after the retention period: there are no stored files yet. That comes with CS-03.
+- Teachers handing out from the app. CS-02's upload is on the web course page.

@@ -4151,9 +4151,37 @@ function seatingChartPanel(courseId) {
 
 // ---------------- CS-01: Class Share (db/189) ----------------
 // The teacher opens a session for the class, sees who joined and every file
-// offered, pauses a learner's sending and ends it. Files move in the mobile
-// app (CS-02, CS-03); the web never receives files for learners.
+// offered, pauses a learner's sending and ends it. CS-02: the teacher hands
+// out a file through the server; each learner downloads it with a one-time
+// link and the page checks its SHA-256 before saving it. Nothing is kept in
+// the browser: this page's device pin is new on every load.
 const CS_STATUS = { offered: ["expected", "Waiting"], accepted: ["present", "Accepted"], declined: ["absent", "Declined"], removed: ["absent", "Removed"] };
+const CS_ACCEPT = ".pdf,.png,.jpg,.jpeg,.gif,.webp,.mp3,.m4a,.wav,.ogg,.flac,.mp4,.mov,.webm,.docx,.xlsx,.pptx,.odt,.ods,.odp,.rtf,.txt,.csv,.md";
+const CS_UPLOAD_ERR = { file_type_not_allowed: "That kind of file can't be handed out. Use a document, picture, PDF, audio or video file.", file_too_large: "That file is over your district's limit.",
+  session_limit_reached: "This session has reached its size limit.", file_failed_virus_scan: "That file failed the virus check and wasn't handed out.",
+  scanning_unavailable: "The virus check isn't available right now, so nothing was handed out.", scanning_not_configured: "Your district hasn't set up file checking for Class Share.",
+  file_storage_not_configured: "Your district hasn't set up file storage for Class Share.", session_ended: "This Class Share has ended." };
+const csHex = buf => [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, "0")).join("");
+const CS_PIN = csHex(crypto.getRandomValues(new Uint8Array(32))); // this page's device pin; new on every load
+async function csUpload(sessionId, file, recipientUserId) {
+  if (!api.csrf) api.csrf = (await api.req("GET", "/api/csrf")).csrfToken;
+  const q = `fileName=${encodeURIComponent(file.name)}${recipientUserId ? `&recipientUserId=${encodeURIComponent(recipientUserId)}` : ""}`;
+  const r = await fetch(`/api/class-share/sessions/${sessionId}/handouts?${q}`,
+    { method: "POST", credentials: "same-origin", headers: { "content-type": "application/octet-stream", "x-csrf-token": api.csrf }, body: file });
+  if (!r.ok) throw Object.assign(new Error("upload"), { body: await r.json().catch(() => ({})) });
+}
+// A one-time link, then the bytes are checked against the SHA-256 the server logged before they're saved.
+async function csDownload(t) {
+  const link = (await api.post(`/api/class-share/transfers/${t.id}/link`)).data;
+  const r = await fetch(link.url, { credentials: "omit", cache: "no-store" });
+  if (!r.ok) throw new Error("download");
+  const buf = await r.arrayBuffer();
+  if (csHex(await crypto.subtle.digest("SHA-256", buf)) !== link.sha256) throw Object.assign(new Error("integrity"), { integrity: true });
+  const url = URL.createObjectURL(new Blob([buf], { type: link.mimeType || "application/octet-stream" }));
+  const a = h("a", { href: url, download: link.fileName, hidden: true });
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 30_000);
+}
 const csSize = b => b >= 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`;
 async function classShareCard(c) {
   const card = h("section", { class: "card", "aria-label": "Class Share" }, h("h2", {}, "Class Share"));
@@ -4176,12 +4204,27 @@ async function classShareCard(c) {
   const [view, log] = await Promise.all([api.get(`/api/class-share/sessions/${live.id}`), api.get(`/api/class-share/sessions/${live.id}/transfers`)]);
   const v = view.data, students = v.members.filter(m => m.role === "student");
   const toggle = async (m) => { try { await api.post(`/api/class-share/sessions/${live.id}/members/${m.userId}/${m.sendPaused ? "resume" : "pause"}`); refresh(); } catch { toast("Couldn't change that."); } };
+  const file = h("input", { id: `cs-file-${c.id}`, type: "file", accept: CS_ACCEPT });
+  const to = h("select", { id: `cs-to-${c.id}` }, h("option", { value: "" }, "The whole class"), students.map(m => h("option", { value: m.userId }, m.name)));
+  const handOut = h("form", { class: "stack", onsubmit: async e => {
+    e.preventDefault();
+    if (!file.files[0]) return toast("Choose a file.");
+    const btn = e.submitter; if (btn) btn.disabled = true;
+    try { await csUpload(live.id, file.files[0], to.value); toast("Handed out."); refresh(); }
+    catch (err) { toast(CS_UPLOAD_ERR[err.body?.error] || "Couldn't hand out that file."); }
+    finally { if (btn) btn.disabled = false; }
+  } },
+    h("label", { for: file.id }, "Hand out a file"), file,
+    h("label", { for: to.id }, "To"), to,
+    h("p", { class: "small muted" }, `Up to ${v.limits.maxFileMb} MB. It's virus-checked, kept for ${v.limits.retentionDays ?? 7} days, then deleted. Programs, archives and web pages can't be handed out.`),
+    h("button", { class: "btn primary", type: "submit" }, "Hand out"));
   card.append(
     h("p", {}, `Open until ${fmtTime(v.session.expiresAt)}${v.session.peerSharing ? " · students can share with each other" : " · handouts only"} · ${csSize(v.limits.usedBytes)} of ${v.limits.maxSessionMb} MB used`),
     h("h3", {}, `Joined (${students.length})`),
     students.length ? h("ul", { class: "list" }, students.map(m => h("li", { class: "row" }, h("span", { class: "grow" }, m.name),
       v.session.peerSharing ? h("button", { class: "btn small", type: "button", onclick: () => toggle(m) }, m.sendPaused ? `Resume ${m.name}` : `Pause ${m.name}`) : null)))
       : empty("Nobody has joined yet."),
+    handOut,
     h("h3", {}, "Files"),
     log.data.length ? h("ul", { class: "list" }, log.data.map(t => h("li", { class: "row wrap" },
       h("span", { class: "grow" }, h("b", {}, t.fileName), h("span", { class: "small muted" }, ` · ${csSize(t.sizeBytes)} · ${t.sender} → ${t.recipient || "the class"} · ${fmtTime(t.createdAt)}`)),
@@ -4190,6 +4233,35 @@ async function classShareCard(c) {
         try { await api.post(`/api/class-share/transfers/${t.id}/decision`, { remove: true }); toast("Removed."); refresh(); } catch { toast("Couldn't remove it."); } } }, `Remove ${t.fileName}`) : null)))
       : empty("No files yet."),
     h("button", { class: "btn block", type: "button", onclick: async () => { try { await api.post(`/api/class-share/sessions/${live.id}/end`); toast("Class Share ended."); refresh(); } catch { toast("Couldn't end it."); } } }, "End Class Share"));
+  return card;
+}
+// The learner's side on the web: join this class's open Class Share, accept
+// or decline a handout sent to them, and download one with a checked hash.
+async function classShareLearnerCard(c) {
+  const s = ((await safe(api.get("/api/class-share/my-sessions")))?.data || []).find(x => x.courseId === c.id);
+  if (!s) return null;
+  const card = h("section", { class: "card", "aria-label": "Class Share" }, h("h2", {}, "Class Share"));
+  const refresh = () => go("course", { push: false });
+  if (!s.joined) {
+    card.append(h("p", {}, `Your teacher has opened Class Share until ${fmtTime(s.expiresAt)}.`),
+      h("button", { class: "btn primary", type: "button", onclick: async () => {
+        try { await api.post(`/api/class-share/sessions/${s.id}/join`, { fingerprint: CS_PIN }); refresh(); } catch { toast("Couldn't join Class Share."); } } }, "Join Class Share"));
+    return card;
+  }
+  // The web page pins itself again on each load; the app keeps its own.
+  await safe(api.post(`/api/class-share/sessions/${s.id}/join`, { fingerprint: CS_PIN }));
+  const log = ((await safe(api.get(`/api/class-share/sessions/${s.id}/transfers`)))?.data || []).filter(t => t.status !== "removed");
+  const decide = async (t, accept) => { try { await api.post(`/api/class-share/transfers/${t.id}/decision`, { accept }); refresh(); } catch { toast("Couldn't do that."); } };
+  card.append(h("p", { class: "small muted" }, `Open until ${fmtTime(s.expiresAt)}. Files are virus-checked, and each download is checked before it's saved.`),
+    log.length ? h("ul", { class: "list" }, log.map(t => h("li", { class: "row wrap" },
+      h("span", { class: "grow" }, h("b", {}, t.fileName), h("span", { class: "small muted" }, ` · ${csSize(t.sizeBytes)} · from ${t.sender}${t.recipient ? "" : " to the class"}`)),
+      t.status === "offered" && t.recipientUserId === state.me.userId ? [
+        h("button", { class: "btn small primary", type: "button", onclick: () => decide(t, true) }, `Accept ${t.fileName}`),
+        h("button", { class: "btn small", type: "button", onclick: () => decide(t, false) }, `Decline ${t.fileName}`)]
+      : t.status === "accepted" && t.stored ? h("button", { class: "btn small", type: "button", onclick: async () => {
+          try { await csDownload(t); } catch (e) { toast(e.integrity ? "That download didn't match the file your teacher handed out, so it wasn't saved." : "Couldn't download it."); } } }, `Download ${t.fileName}`)
+      : chip(...(CS_STATUS[t.status] || ["expected", t.status])))))
+      : empty("No files yet."));
   return card;
 }
 // The superintendent's Class Share rules (LSV-00).
@@ -4300,6 +4372,7 @@ VIEWS.course = async () => {
         : h("ul", { class: "list" }, (sharing.shared || []).map(t => h("li", {}, t.appName)))));
   }
   if (c.canManage && ["teacher", "principal"].includes(state.me.role)) out.push(await classShareCard(c));
+  if (state.me.role === "pupil") { const ls = await classShareLearnerCard(c); if (ls) out.push(ls); }
   out.push(h("section", { class: "card", "aria-label": "Assignments and quizzes" }, h("h2", {}, "Assignments & quizzes"),
     c.assignments.length ? h("ul", { class: "list" }, c.assignments.map(a => h("li", {}, h("div", { class: "row" }, h("div", { class: "grow" }, h("h3", {}, a.title),
       h("p", { class: "small muted" }, `${kindText[a.kind]} · ${a.points} pts${a.due_at ? ` · due ${fmtDay(a.due_at)}` : ""}${a.time_limit_minutes ? ` · ${a.time_limit_minutes} min` : ""}`)),
