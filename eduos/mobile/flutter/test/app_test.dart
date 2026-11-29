@@ -196,4 +196,25 @@ void main() {
     expect(find.text('Ada Lovelace'), findsOneWidget);
     expect(kv.values['eduos.session'], contains('tok-1'));
   });
+
+  testWidgets('HO-01/02: a parent sees health visits and care plans, and decides whether staff see the card', (tester) async {
+    final fake = FakeEduOs();
+    fake.extra['GET /api/health/family/visits'] = {'data': [{'id': 'v1', 'arrivedAt': DateTime.now().toIso8601String(), 'reasonCategory': 'injury',
+      'careGiven': 'Ice pack', 'familyNote': 'Bumped her knee.', 'outcome': 'returned_to_class', 'leftAt': DateTime.now().toIso8601String(), 'nurse': 'Nurse One'}]};
+    fake.extra['GET /api/health/family/care-plans'] = {'data': [{'id': 'cp1', 'planType': 'allergy', 'status': 'active', 'clinicalText': 'Confirmed by her allergist.',
+      'conditionName': 'Severe peanut allergy', 'whatToDo': 'Use her EpiPen, call 911.', 'sharedWithStaff': false}]};
+    fake.extra['POST /api/health/family/care-plans/cp1/sharing'] = {'data': {'id': 'cp1', 'sharedWithStaff': true}};
+    await signedInApp(tester, fake);
+    await tester.scrollUntilVisible(find.text('Care plans'), 200);
+    expect(find.text('Health office'), findsOneWidget);
+    expect(find.textContaining('From Nurse One: Bumped her knee.'), findsOneWidget);
+    expect(find.textContaining('Confirmed by her allergist.'), findsOneWidget);
+    expect(find.text('Not shared'), findsOneWidget);
+    await tester.ensureVisible(find.bySemanticsLabel('Share Severe peanut allergy with staff'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.bySemanticsLabel('Share Severe peanut allergy with staff'));
+    await tester.pumpAndSettle();
+    final sent = fake.requests.where((r) => r.method == 'POST' && r.url.path == '/api/health/family/care-plans/cp1/sharing').single;
+    expect(jsonDecode(sent.body), {'share': true});
+  });
 }

@@ -326,4 +326,39 @@ void main() {
     expect(find.text('Check a learner in'), findsNothing);
     expect(find.text('Open the work queue'), findsOneWidget);
   });
+
+  testWidgets('nurse: write a care plan, then activate it so the family is asked to review it', (tester) async {
+    final plans = <Map<String, Object?>>[];
+    final fake = FakeServer({
+      'GET /api/health/students': (r) => {'data': [{'id': 's-a', 'name': 'Alice A', 'grade': '3', 'studentNumber': 'S1-A', 'openVisitId': null}]},
+      'GET /api/health/students/s-a/care-plans': (_) => {'data': plans},
+      'POST /api/health/students/s-a/care-plans': (r) {
+        plans.add({...jsonDecode(r.body) as Map<String, Object?>, 'id': 'cp1', 'status': 'draft', 'sharedWithStaff': false});
+        return {'data': plans.last};
+      },
+      'POST /api/health/care-plans/cp1/status': (r) { plans.last['status'] = 'active'; return {'data': {'id': 'cp1', 'status': 'active'}}; },
+    }, role: 'nurse');
+    await launch(tester, fake);
+    await tester.enterText(find.widgetWithText(TextField, 'Name or student number'), 'Ali');
+    await tester.tap(find.text('Find'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.bySemanticsLabel('Care plans for Alice A'));
+    await tester.pumpAndSettle();
+    expect(find.text('No care plans yet.'), findsOneWidget);
+    await tester.tap(find.text('New care plan'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.widgetWithText(TextField, 'Condition, in plain words'), 'Severe peanut allergy');
+    await tester.enterText(find.widgetWithText(TextField, 'What to do'), 'Use her EpiPen, call 911.');
+    await tester.enterText(find.widgetWithText(TextField, 'Clinical details (nurses and the family only)'), 'Confirmed by her allergist.');
+    await tester.tap(find.text('Save plan'));
+    await tester.pumpAndSettle();
+    expect(jsonDecode(fake.sent('POST', '/api/health/students/s-a/care-plans').single.body),
+        {'planType': 'allergy', 'conditionName': 'Severe peanut allergy', 'whatToDo': 'Use her EpiPen, call 911.', 'medicineLocation': '', 'whoToCall': '',
+         'clinicalText': 'Confirmed by her allergist.'});
+    expect(find.text('Draft'), findsOneWidget);
+    await tester.tap(find.bySemanticsLabel('Activate Severe peanut allergy'));
+    await tester.pumpAndSettle();
+    expect(jsonDecode(fake.sent('POST', '/api/health/care-plans/cp1/status').single.body), {'status': 'active'});
+    expect(find.text('Waiting for the family'), findsOneWidget);
+  });
 }

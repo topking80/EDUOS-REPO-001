@@ -1087,3 +1087,9 @@ GRANT EXECUTE ON FUNCTION eduos_ho_nurse_of(uuid), eduos_ho_guardian_of(uuid), e
   eduos_ho_find_students(text), eduos_ho_check_in(uuid, text), eduos_ho_update_visit(uuid, text, text, text, text), eduos_ho_check_out(uuid, text),
   eduos_ho_day(date), eduos_ho_visit(uuid), eduos_ho_family_visits(uuid), eduos_ho_course_status(uuid), eduos_ho_visit_targets(uuid),
   eduos_ho_mark_notified(uuid, boolean, boolean), eduos_ho_reads(uuid) TO eduos_app;
+
+-- 193 (HO-02): care plans and action cards. Definers only, as for visits.
+REVOKE ALL ON ho_care_plans, ho_care_plan_versions FROM eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_ho_care_plans(uuid), eduos_ho_save_care_plan(uuid, uuid, text, text, text, text, text, text, date),
+  eduos_ho_care_plan_status(uuid, text), eduos_ho_family_care_plans(uuid), eduos_ho_care_plan_sharing(uuid, boolean), eduos_ho_cards(uuid[], boolean),
+  eduos_ho_course_students(uuid), eduos_ho_school_students(), eduos_ho_my_student(), eduos_ho_save_card_settings(boolean, boolean), eduos_ho_care_plan_student(uuid) TO eduos_app;
