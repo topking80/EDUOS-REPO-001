@@ -222,7 +222,7 @@ def score(args: argparse.Namespace) -> int:
             "wer_tokenization": "whitespace-delimited words (not a language-specific tokenizer)",
             "cer_tokenization": "Unicode code points excluding whitespace after normalization",
             "warning": "WER is not directly comparable across scripts/languages without an approved language-specific tokenization policy. Synthetic voices do not establish accent or demographic accuracy.",
-            "no_egress_status": "VERIFIED_BY_OPERATOR" if metadata["no_egress_verified"] else "NOT_VERIFIED",
+            "no_egress_status": "ATTESTED_BY_OPERATOR" if metadata["no_egress_verified"] else "NOT_VERIFIED",
         },
         "overall": summarize(rows),
         "by_language_condition": [
