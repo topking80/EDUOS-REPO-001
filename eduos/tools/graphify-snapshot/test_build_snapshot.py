@@ -148,7 +148,7 @@ class SnapshotBuilderTests(unittest.TestCase):
         self.assertEqual(prepared.returncode, 0, prepared.stderr)
         scan, approval = self.write_evidence()
         attestation = self.root / "ready.json"
-        result = self.run_test_tool(script, "verify", "--snapshot", self.snapshot, "--inventory", self.inventory,
+        result = self.run_test_tool(script, "verify", "--snapshot", self.snapshot, "--allowlist", self.allowlist, "--inventory", self.inventory,
                                     "--scan-report", scan, "--approval", approval, "--attestation", attestation)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(json.loads(attestation.read_text())["status"], "ready_for_separate_environment_gate_only")
@@ -161,7 +161,7 @@ class SnapshotBuilderTests(unittest.TestCase):
         data = json.loads(scan.read_text())
         data["findings"] = 1
         scan.write_text(json.dumps(data), encoding="utf-8")
-        result = self.run_test_tool(script, "verify", "--snapshot", self.snapshot, "--inventory", self.inventory,
+        result = self.run_test_tool(script, "verify", "--snapshot", self.snapshot, "--allowlist", self.allowlist, "--inventory", self.inventory,
                                     "--scan-report", scan, "--approval", approval, "--attestation", self.root / "ready.json")
         self.assertEqual(result.returncode, 2)
         self.assertIn("zero findings", result.stderr)
@@ -174,7 +174,7 @@ class SnapshotBuilderTests(unittest.TestCase):
         data = json.loads(approval.read_text())
         data["snapshot_sha256"] = "0" * 64
         approval.write_text(json.dumps(data), encoding="utf-8")
-        result = self.run_test_tool(script, "verify", "--snapshot", self.snapshot, "--inventory", self.inventory,
+        result = self.run_test_tool(script, "verify", "--snapshot", self.snapshot, "--allowlist", self.allowlist, "--inventory", self.inventory,
                                     "--scan-report", scan, "--approval", approval, "--attestation", self.root / "ready.json")
         self.assertEqual(result.returncode, 2)
         self.assertIn("does not match", result.stderr)
