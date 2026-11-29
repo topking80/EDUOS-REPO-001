@@ -48,6 +48,17 @@ class ScorerTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "duplicate clip_id"):
             score.validate_manifest(manifest)
 
+    def test_metadata_digest_requires_sha256_hex(self):
+        self.assertRegex("a" * 64, r"^[0-9a-f]{64}$")
+        self.assertNotRegex("not-a-digest", r"^[0-9a-fA-F]{64}$")
+
+    def test_peak_rss_requires_integer_bytes(self):
+        self.assertEqual(score.require_nonnegative_integer({"rss": 1024}, "rss", "test"), 1024)
+        for invalid in (True, 1.5, -1, "1024"):
+            with self.subTest(invalid=invalid):
+                with self.assertRaises(ValueError):
+                    score.require_nonnegative_integer({"rss": invalid}, "rss", "test")
+
     def test_report_summary_does_not_include_transcript_text(self):
         rows = [{
             "reference_text": "secret reference",
