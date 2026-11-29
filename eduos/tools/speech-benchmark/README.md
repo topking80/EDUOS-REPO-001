@@ -163,6 +163,10 @@ include reference or hypothesis text.
   SPEECH-02 evaluation plan.
 
 
+## Candidate engine review
+
+The first controlled evaluation candidate is pinned in [the whisper.cpp candidate review](../../docs/SPEECH-WHISPER-CPP-CANDIDATE-REVIEW-2026-11-29.md). This is an evaluation-only pin; no engine or model has been selected for production.
+
 ## Persistent engine adapter runner
 
 `run_adapter.py` runs one locally installed adapter process for a complete
