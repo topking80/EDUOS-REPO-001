@@ -339,6 +339,7 @@ Repository names, default branches, public/non-archived status, README feature d
 |---|---|---:|---|
 | OSS-09 | text-to-cad supervised STEM/CTE lab proof-of-concept and isolation assessment | P1 | Synthetic-data demo; threat model; per-learner isolation test; teacher approval workflow; artifact scanning and retention plan; human fabrication safety gate |
 | — | Omni-HuB and its Video_Conferencing_App (§10) | — | Not adopted; video work stays under §8 (Jitsi Meet) and §2 (BigBlueButton) |
+| OSS-11 | EduOS design tokens and component guide, informed by REI Cedar (§11): one semantic token source generating the web's CSS custom properties and the Flutter theme; documented accessible components; per-component accessibility tests | P2 | Token source and generator in the repo; web and Flutter read generated tokens with no hand-copied values; district, private school and homeschool themes as token sets; component guide with keyboard, focus and contrast notes; axe checks per shared component in CI; no Cedar code, REI marks or third-party brand icons imported |
 
 **Suggested pilot sequence**
 1. Use a district-controlled, single-purpose lab workstation or disposable isolated runner; do not connect it to production EduOS databases.
@@ -375,3 +376,29 @@ Repository names, default branches, public/non-archived status, README feature d
 - Anyone who knows or guesses the room name could join.
 - Without a licence, the code can't legally be reused.
 - Releases signed with a debug key can't be trusted as updates.
+
+### 11. REI Cedar — design system (components, tokens, icons)
+
+The `rei` GitHub account is REI Co-op's, the outdoor retailer, not a single project. The relevant repositories form its design system, Cedar. All four were cloned shallowly and read on 2026-11-28.
+
+| Repository | What it is | Licence (file) | Last commit | Disposition |
+|---|---|---|---|---|
+| https://github.com/rei/rei-cedar | Vue 3 + TypeScript component library (`@rei/cedar` 17.1.1-rc.0), about 52 components, Storybook docs, Playwright accessibility tests (`test/playwright/a11y.spec.ts`) | MIT | 2026-11-17 | Design and testing reference only |
+| https://github.com/rei/rei-cedar-tokens | Design tokens (`@rei/cdr-tokens` 15.0.0) built with Style Dictionary; outputs CSS, SCSS, JS, JSON, types, Figma and iOS (Swift); semantic token schema | ISC | 2026-11-25 | Pattern to follow for EduOS tokens |
+| https://github.com/rei/cedar-icons | SVG icon set (`@rei/cedar-icons` 2.6.1, 186 icons) and sprite build | MIT | 2025-10-28 | Reference only; don't copy brand icons |
+| https://github.com/rei/rei-cedar-vue-2 | The old Vue 2 library (`@rei/cedar` 12.1.0) | MIT | 2022-09-28 | Not for new work |
+
+**Fit with EduOS.** The EduOS web app is plain JavaScript (an `h()` element helper in `public/app/app.js`) styled with CSS custom properties (`public/app/eduos-visual-system.css`, `app.css`). The mobile and TV apps are Flutter (`mobile/flutter/lib/branding/eduos_brand_theme.dart`). EduOS has no React or Vue, so Cedar's components can't be used as they are, and bringing in Vue for them would add a second UI stack.
+
+**Recommended disposition:** **Adopt practices, not code.** Cedar's useful ideas for EduOS:
+- **One token source, many outputs.** Keep semantic tokens (colour roles, spacing, type scale, radii, breakpoints, focus rings, status colours) in one JSON source. Generate the web's CSS custom properties and the Flutter theme constants from it, so the web and the app can't drift apart. Cedar does this with Style Dictionary; EduOS can use a small script.
+- **Semantic names over raw values.** For example `--eduos-surface-raised` or `status-danger`, never a hex value in a screen. This also makes the district, private school and homeschool themes, and the existing display preferences (contrast, reading spacing), a matter of swapping token values.
+- **Documented components with their accessibility contract.** Cards, status chips, forms, tables and banners, each with keyboard behaviour, focus order, ARIA and colour-contrast notes.
+- **Accessibility tests per component.** EduOS already runs axe in the browser smoke test in CI. Cedar's per-component Playwright checks are a pattern for extending that to every shared element.
+
+**Keep EduOS's own identity.** Cedar's palette, type and retail presentation are REI's. Don't take REI marks or other brands' logos: `cedar-icons` includes `brand-rei-ice-axes.svg` and third-party brand icons (GitHub, LinkedIn, TikTok, Facebook, Twitter), which carry trademark terms beyond the MIT code licence.
+
+**Risks / checks**
+- If any icon or token file is ever copied, keep the MIT or ISC notice and check each asset's origin. Trademarked brand icons are excluded whatever the code licence says.
+- Cedar is maintained for REI.com, so its versions and breaking changes follow REI's needs. EduOS shouldn't depend on it at runtime.
+- Tokens alone don't make a UI accessible. Contrast, focus and motion rules need tests on EduOS's own themes.
