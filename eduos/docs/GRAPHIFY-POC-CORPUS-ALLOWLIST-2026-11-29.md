@@ -12,7 +12,7 @@ This allowlist is a starting manifest, not permission to copy the listed files a
 
 ## 2. Exact candidate allowlist
 
-All paths below were confirmed to exist in the reviewed `main` tree. Copy only these files, preserving their relative paths.
+All paths below were confirmed to exist in the reviewed `main` tree. This manifest was corrected after checking each path against the recursive Git tree; do not substitute similarly named files. Copy only these files, preserving their relative paths.
 
 ### First-party source
 
@@ -36,8 +36,8 @@ All paths below were confirmed to exist in the reviewed `main` tree. Copy only t
 ### Tests — source code only
 
 - `eduos/test/history-preservation.test.js`
-- `eduos/test/history-privacy.test.js`
-- `eduos/test/history-media.test.js`
+- `eduos/test/integration/student-history-privacy.test.js`
+- `eduos/test/integration/history-media.test.js`
 - `eduos/test/integration/guardian-revocation.test.js`
 - `eduos/test/integration/history-privacy.test.js`
 - `eduos/test/integration/rls-coverage.test.js`
@@ -49,7 +49,7 @@ Test fixtures are **not** included by default. If a selected test imports a fixt
 - `eduos/docs/API-ROUTE-INVENTORY.md`
 - `eduos/README-32.0.51-TENANT-ISOLATION-CONTRACT.md`
 - `eduos/docs/AI-PRIVACY-GOVERNANCE.md`
-- `eduos/docs/TIME-CAPSULE-THREAT-MODEL.md`
+- `docs/TIME-CAPSULE-THREAT-MODEL.md`
 
 Documentation is included only after manual content review. Exclude any document containing incident details, real identifiers, operational secrets, or production-specific configuration.
 
@@ -117,4 +117,4 @@ Keep the snapshot and raw graph output outside the EduOS repository. Commit only
 
 ## 7. Current status
 
-**Candidate allowlist prepared — snapshot not built.** No source files were copied, scanned, installed, or executed as part of preparing this manifest. GRAPH-01 remains incomplete / adoption hold. This document does not authorize Graphify adoption or use of any student, family, production, or uploaded data.
+**Candidate allowlist prepared — snapshot not built.** All listed paths were checked for existence against the reviewed Git tree. A lightweight pattern scan of fetched source found no email-like strings, private-key markers, credential literals, or phone-like strings in the selected files; this is not a secret scan, PII review, or approval. No source files were copied, installed, or executed as part of preparing this manifest. Manual review and an approved secret scan are still required. GRAPH-01 remains incomplete / adoption hold. This document does not authorize Graphify adoption or use of any student, family, production, or uploaded data.
