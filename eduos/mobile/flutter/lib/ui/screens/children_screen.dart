@@ -5,6 +5,7 @@ import '../../core/api_client.dart';
 import '../../core/format.dart';
 import '../../core/models.dart';
 import '../widgets.dart';
+import 'health_office_screen.dart';
 import 'tickets_screen.dart';
 
 class ChildCardData {
@@ -104,6 +105,7 @@ class _ChildCard extends StatelessWidget {
           for (final d in data.days) StatusChip(d.status, text: '${fmtDay(d.day)}: ${statusLabel(d.status)}'),
         ]),
       ],
+      FamilyHealthVisits(studentId: k.id), // HO-01
       if (ride != null) ...[
         const SizedBox(height: 12),
         OutlinedButton.icon(

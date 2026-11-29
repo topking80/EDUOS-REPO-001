@@ -1,6 +1,6 @@
 # Health Office architecture and threat model (HO-00)
 
-Status: **proposal for approval.** No code, schema or data change comes with this document. Nothing in it is a legal or compliance conclusion. State law, district policy and counsel decide what a school health record must hold, who may see it and how long it is kept. The design leaves those choices to district settings and records the evidence for review.
+Status: **approved 2026-11-28**, with the six decisions below taken as proposed. HO-01 is built (see the HO-01 section). Nothing in it is a legal or compliance conclusion. State law, district policy and counsel decide what a school health record must hold, who may see it and how long it is kept. The design leaves those choices to district settings and records the evidence for review.
 
 ## Why this comes first
 
@@ -135,7 +135,7 @@ Residual risks for review: a malicious nurse at the right school (mitigated by t
 
 Every slice: native Flutter nurse screens (no new app dependency), the web view, integration tests against real PostgreSQL as the runtime role, and a PR in the template format with the governance checklist.
 
-## Decisions needed before HO-01
+## Decisions (approved 2026-11-28, as proposed; the district can revisit them)
 
 1. **Who may see an action card.** Proposed: teachers of the learner's courses, the principal and VP, SafetyOS incident leads, the guardians, and the learner if the district allows. Should **bus drivers** see cards for their riders (for example seizure or anaphylaxis plans)? Proposed default: **no**, with a district setting to allow it later.
 2. **Guardian approval for staff sharing of an action card:** required by default (proposed), or nurse discretion?
@@ -144,4 +144,21 @@ Every slice: native Flutter nurse screens (no new app dependency), the web view,
 5. **District health coordinator:** a district-level clinical supervisor role that sees H1 across schools (with the read log)? Proposed: **not in HO-01**; counts only for district roles until a district asks for it.
 6. **Break-glass window:** 30 minutes (proposed)?
 
-On approval, HO-01 starts on main with these answers recorded here.
+Recorded: drivers don't see action cards; guardian approval is required for staff sharing; guardians hear about every visit (the district can narrow it); learners don't see their own card by default; no district health coordinator yet; the break-glass window is 30 minutes.
+
+## HO-01: visits (built)
+
+`db/192_health_office_visits.sql`, `src/health-office-routes.js`, the web Health office view, and the Flutter `HealthOfficeScreen`.
+
+- **No table access for the app.** The runtime role has no grants on `ho_settings`, `ho_visits`, `ho_visit_versions` or `ho_read_log`. Every read and write goes through a definer that checks the caller. Forced RLS adds a second wall: a `definers_only` restrictive policy, plus `tenant_isolation` and `no_chief_of_staff`.
+- **Retention first.** The superintendent sets visit retention (30 to 36,500 days) on their Account page. Until it's set, check-in answers `retention_not_set`.
+- **The nurse.**
+  - Finds learners at their own school, and checks one in with a reason from the district's list (one open visit per learner).
+  - Writes nurse-only notes, the care given and a note to the family. Notes can change while the visit is open or within a day of check-out; every earlier version is kept.
+  - Checks the learner out with an outcome.
+  - Sees the day's list. Reading the list and each visit is logged.
+- **The teacher whose class meets now** (school time, with that day's class changes applied) hears where, never why: "Alice is in the health office." When the learner checks out, they hear "may return to class", "has gone home" or "has left the health office". The course page shows who's in the health office now. The principal and VP see it too.
+- **Guardians** get one generic notice per visit, at check-out ("Health office update for Alice. Open EduOS to see it."), or only when sent home or emergency services are called, if the district narrows it. Their view shows the reason category, care given, family note and outcome, but **not** the nurse's working notes. A custody restriction removes access. Learners don't see visit notes.
+- **Review.** The school's nurses and principal or VP see who read a learner's health records and when, never what.
+- **Devices.** Health saves never enter the app's offline queue: offline, the app says the note wasn't saved. Nothing clinical is cached on the device.
+- **Not in HO-01.** The retention sweep (HO-07). Changes to attendance for "sent home" remain the attendance staff's job. A Flutter view of the course status (the web shows it).

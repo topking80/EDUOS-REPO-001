@@ -633,6 +633,15 @@ function mockApi(role, pathname, failWebhookLoads = false) {
     // CS-02: the pupil sees the open session for their class and the handout to download.
     case "/api/class-share/my-sessions": return { data: [{ id: "css1", courseId: "k1", course: "Math 3", expiresAt: now, peerSharing: true, joined: true }] };
     case "/api/class-share/settings": return { data: { enabled: true, peerSharingAllowed: false, retentionDays: 7, maxFileMb: 25, maxSessionMb: 200, allowedKinds: ["document", "image", "pdf", "audio", "video"] } };
+    // HO-01: Health Office visits for the nurse, the family view, a course's status and the district setting.
+    case "/api/health/settings": return { data: { retentionSet: true, visitRetentionDays: 3650, notifyGuardians: "every_visit", staffSharingNeedsGuardian: true, learnerSeesCard: false,
+      breakGlassMinutes: 30, reasonCategories: ["illness", "injury", "medication", "scheduled_care", "check_up", "other"] } };
+    case "/api/health/visits": return { data: { day: now.slice(0, 10), visits: [
+      { id: "hv1", studentId: "c1", student: "Alice A", grade: "3", arrivedAt: now, reasonCategory: "illness", outcome: null, leftAt: null, nurse: "Nurse One" },
+      { id: "hv2", studentId: "c2", student: "Bob B", grade: "3", arrivedAt: now, reasonCategory: "injury", outcome: "returned_to_class", leftAt: now, nurse: "Nurse One" }] } };
+    case "/api/health/family/visits": return { data: [{ id: "hv2", arrivedAt: now, reasonCategory: "injury", careGiven: "Ice pack", familyNote: "Bumped knee at recess.",
+      outcome: "returned_to_class", leftAt: now, nurse: "Nurse One", school: "Maple" }] };
+    case "/api/health/courses/k1/status": return { data: [{ studentId: "c1", student: "Alice A", since: now }] };
     default:
       if (pathname.startsWith("/api/node/")) return null; // no local node: 404
       if (/^\/api\/family\/children\/[^/]+\/history-items\/pending$/.test(pathname))
@@ -1532,6 +1541,23 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       await axeScan(page, "nurse: room status", a11y);
     } finally { page?.close(); liveLockdown = false; }
   }
+  // HO-01: the nurse's visits above the operations queue; the family's view; the teacher's course card; the superintendent's setting.
+  for (const [role, hash, label, wants] of [
+    ["nurse", "healthoffice", "Health office visits", ["Health office visits", "Today (2)", "Alice A", "In the health office", "Back to class", "Open Alice A", "Work queue"]],
+    ["parent", "children", "Alice A", ["Health office", "Ice pack", "From Nurse One: Bumped knee at recess.", "Back to class"]],
+    ["superintendent", "me", "Health office", ["Keep health office visits for (days)", "Tell families", "never say why"]]]) {
+    state.role = role;
+    const page = await Page.open(chrome.port);
+    try {
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/${hash}` });
+      await page.mainText();
+      let text = "";
+      for (const end = Date.now() + 6000; Date.now() < end && !wants.every(w => text.includes(w)); await new Promise(r => setTimeout(r, 50))) text = await page.mainText();
+      for (const want of wants) if (!text.includes(want)) failures.push(`${role} health office: "${want}" is missing`);
+      await axeScan(page, `${role} health office`, a11y);
+      if (page.errors.length) failures.push(`${role} health office: ${page.errors[0].split("\n")[0]}`);
+    } finally { page.close(); }
+  }
   // SAFE-03: the principal's shelter areas, and the start-an-alert hazard picker. Both pass axe.
   {
     let page;
@@ -1641,6 +1667,8 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
     ["teacher", ["Fractions practice · Practice Tool", "Remove", "Add from Practice Tool", "Share the class list with Practice Tool", "Send grades to EduOS (Fractions practice)", "Review scores from tools",
       // Student app Phase B: the teacher's class times and one-day changes.
       "Class times", "Mon, Wed, Fri 09:00–09:50", "Staff only: Sub unavailable", "Cancel, move or retime one day",
+      // HO-01: who from this class is in the health office (never why).
+      "In the health office", "Alice A · since",
       // CS-02: the teacher hands out a file through the server.
       "Hand out a file", "virus-checked",
       // CS-03: a reported file, its reason, and the teacher's review.

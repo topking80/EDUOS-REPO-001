@@ -39,6 +39,8 @@ class FakeServer {
             'summary': [{'domain': 'health_office', 'status': 'open', 'priority': 'urgent', 'count': 2, 'urgent': 2, 'overdue': 1},
                         {'domain': 'facilities', 'status': 'open', 'priority': 'normal', 'count': 3, 'urgent': 0, 'overdue': 0}],
             'work': [{'id': 'w9', 'domain': 'facilities', 'kind': 'repair', 'status': 'open', 'priority': 'high', 'summary': 'Gym door sticks', 'escalation_level': 1, 'created_at': now}]}},
+          'GET /api/health/settings': (_) => {'data': {'retentionSet': true, 'visitRetentionDays': 3650, 'reasonCategories': ['illness', 'injury', 'other']}},
+          'GET /api/health/visits': (_) => {'data': {'day': today(), 'visits': []}},
           'GET /api/school-operations/health_office': (_) => {'data': [{'id': 'w1', 'domain': 'health_office', 'kind': 'supply', 'status': 'open', 'priority': 'urgent', 'summary': 'Restock first-aid kits', 'created_at': now}]},
         };
         final handler = routes[key] ?? common[key];
@@ -87,6 +89,8 @@ void main() {
       'POST /api/school-operations/health_office/w1/status': (_) => {'data': {'ok': true}},
     }, role: 'nurse');
     await launch(tester, fake);
+    await tester.tap(find.text('Open the work queue'));
+    await tester.pumpAndSettle();
     expect(find.text('School Nurse Console'), findsOneWidget);
     expect(find.text('Restock first-aid kits'), findsOneWidget);
     expect(find.widgetWithText(TextField, 'Details (optional)'), findsNothing);
@@ -267,5 +271,59 @@ void main() {
     await tester.tap(find.text('End failover').last);
     await tester.pumpAndSettle();
     expect(fake.sent('POST', '/api/eden/admin/failovers/f1/end'), hasLength(1));
+  });
+
+  testWidgets('nurse: check a learner in, write notes, check out; nothing waits offline', (tester) async {
+    var visits = <Map<String, Object?>>[];
+    final visit = {'id': 'v1', 'studentId': 's-a', 'student': 'Alice A', 'arrivedAt': now, 'reasonCategory': 'illness', 'outcome': null, 'leftAt': null,
+      'assessment': null, 'careGiven': null, 'familyNote': null, 'versions': 0};
+    var offline = false;
+    final fake = FakeServer({
+      'GET /api/health/visits': (_) => {'data': {'day': today(), 'visits': visits}},
+      'GET /api/health/students': (r) => {'data': [{'id': 's-a', 'name': 'Alice A', 'grade': '3', 'studentNumber': 'S1-A', 'openVisitId': null}]},
+      'POST /api/health/visits': (_) { visits = [visit]; return {'data': visit}; },
+      'GET /api/health/visits/v1': (_) => {'data': visit},
+      'PATCH /api/health/visits/v1': (_) => offline ? throw http.ClientException('network down') : {'data': visit},
+      'POST /api/health/visits/v1/checkout': (_) { visit['outcome'] = 'sent_home'; visit['leftAt'] = now; return {'data': visit}; },
+    }, role: 'nurse');
+    final app = await launch(tester, fake);
+    expect(find.text('Check a learner in'), findsOneWidget);
+    await tester.enterText(find.widgetWithText(TextField, 'Name or student number'), 'Ali');
+    await tester.tap(find.text('Find'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.bySemanticsLabel('Check in Alice A'));
+    await tester.pumpAndSettle();
+    expect(jsonDecode(fake.sent('POST', '/api/health/visits').single.body), {'studentId': 's-a', 'reasonCategory': 'illness'});
+    expect(find.text('Today (1)'), findsOneWidget);
+    await tester.tap(find.text('Alice A'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.widgetWithText(TextField, 'Nurse notes (only nurses see these)'), 'Temp 38.9');
+    await tester.enterText(find.widgetWithText(TextField, 'Note to the family'), 'Please pick her up.');
+    // Offline: the save says so and nothing is queued.
+    offline = true;
+    await tester.tap(find.text('Save notes'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('wasn\'t saved'), findsOneWidget);
+    expect(await app.queue.counts(app.queueOwner), (0, 0), reason: 'health records never wait in the offline queue');
+    offline = false;
+    ScaffoldMessenger.of(tester.element(find.text('Save notes'))).removeCurrentSnackBar();
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(DropdownButtonFormField<String>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Sent home').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Check out'));
+    await tester.pumpAndSettle();
+    expect(jsonDecode(fake.sent('PATCH', '/api/health/visits/v1').last.body), {'assessment': 'Temp 38.9', 'careGiven': '', 'familyNote': 'Please pick her up.'});
+    expect(jsonDecode(fake.sent('POST', '/api/health/visits/v1/checkout').single.body), {'outcome': 'sent_home'});
+    expect(find.text('Sent home'), findsOneWidget, reason: 'back on the day list');
+  });
+
+  testWidgets('nurse: until the district sets retention, no visits can be recorded', (tester) async {
+    final fake = FakeServer({'GET /api/health/settings': (_) => {'data': {'retentionSet': false, 'reasonCategories': ['illness']}}}, role: 'nurse');
+    await launch(tester, fake);
+    expect(find.textContaining('hasn\'t set how long health records are kept'), findsOneWidget);
+    expect(find.text('Check a learner in'), findsNothing);
+    expect(find.text('Open the work queue'), findsOneWidget);
   });
 }
