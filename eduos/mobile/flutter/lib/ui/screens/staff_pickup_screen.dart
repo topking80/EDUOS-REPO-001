@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../app/app_scope.dart';
+import '../../branding/eduos_tokens.dart';
 import '../../core/api_client.dart';
 import '../../core/format.dart';
 import '../../core/models.dart';
@@ -135,7 +136,7 @@ class _PickupLineState extends State<_PickupLine> {
       if (_error != null)
         Semantics(
           liveRegion: true,
-          child: SectionCard(color: const Color(0xFFFDE2E1), children: [
+          child: SectionCard(color: EduOsTokens.badBg, children: [
             Text(switch (_error) {
               'not_recognised' => 'Pass not recognised',
               'too_many' => 'Too many tries',
@@ -251,7 +252,7 @@ class _PassResultState extends State<_PassResult> {
     if (v.blocked) {
       return Semantics(
         liveRegion: true,
-        child: SectionCard(color: const Color(0xFF991B1B), children: [
+        child: SectionCard(color: EduOsTokens.alert, children: [
           const Text('DO NOT RELEASE', style: TextStyle(color: Colors.white, fontSize: 26, fontWeight: FontWeight.w800)),
           const SizedBox(height: 8),
           Text(v.instructions, style: const TextStyle(color: Colors.white)),
@@ -264,7 +265,7 @@ class _PassResultState extends State<_PassResult> {
     return Semantics(
       liveRegion: true,
       container: true,
-      child: SectionCard(color: eligible.isEmpty ? const Color(0xFFFDE2E1) : const Color(0xFFDDF3E4), children: [
+      child: SectionCard(color: eligible.isEmpty ? EduOsTokens.badBg : EduOsTokens.goodBg, children: [
         Text(v.reunification ? 'Reunification release' : v.pass == 'valid' ? 'Valid pass' : 'Pass ${v.pass}', style: Theme.of(context).textTheme.bodySmall),
         Text(v.adultName, style: Theme.of(context).textTheme.headlineSmall),
         Text('${v.relationship} · ${v.adultKind == 'guardian' ? 'guardian' : 'authorized adult'}'),

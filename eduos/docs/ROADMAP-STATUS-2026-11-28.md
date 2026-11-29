@@ -107,6 +107,7 @@ Checked from a shallow clone on 2026-11-28 (last commit 2026-11-11):
 - Display preferences: high contrast, reduced motion and reading spacing.
 - axe in the CI browser smoke test.
 - REI Cedar is recorded as the reference for design tokens (OSS-11, #266).
+- OSS-11 / UI-05 delivered: `design-tokens/eduos-tokens.json` is the one source; `scripts/build-tokens.mjs` generates the web app's and landing page's CSS variables and the Flutter `EduOsTokens`. `test/design-tokens.test.js` fails on stale generated files, hand-copied values (any CSS token definition or Flutter `Color(0x…)` literal elsewhere), or an unrecorded web/Flutter difference. No visual change; the two known differences (primary and accent) are listed for UI-01 to settle.
 
 The web app is plain JavaScript with CSS custom properties, and the apps are Flutter. EduOS has no React, and none is needed.
 
@@ -120,7 +121,7 @@ The web app is plain JavaScript with CSS custom properties, and the apps are Flu
 | UI-02 | School theme presets on the existing branding editor: a small set of approved presets (type pairing, surfaces, accent use) that a school can pick and adjust, still blocked below WCAG AA, still draft, publish and restore, with no change to behaviour | Presets in the branding editor; contrast and motion checks pass for every preset at each display preference; RLS and role limits unchanged |
 | UI-03 | Responsive and accessibility quality gate in CI: render key screens at the 8 widths above, checking overflow, contrast, a visible keyboard focus, focus order and reduced motion, on top of the axe run | A CI job that fails on overflow, contrast or focus regressions; baseline screenshots stored as CI artifacts only, with synthetic data |
 | UI-04 | Safe redesign and audit workflow: audit is report-only; a redesign must keep routes, controls, labels, form fields and event wiring, proven by the existing smoke and widget tests before and after; no agent redesign without a human review | A checklist in the PR template for UI changes; the smoke test's expected-text lists stand as the "nothing removed" proof |
-| UI-05 | Web and Flutter consistency: both read the generated OSS-11 tokens, with the same names for status, surface and type roles | A token-parity test between the generated CSS and the Flutter theme |
+| UI-05 | Web and Flutter consistency: both read the generated OSS-11 tokens, with the same names for status, surface and type roles | A token-parity test between the generated CSS and the Flutter theme. **Delivered** (tokens, generator, parity test); the primary and accent differences wait for UI-01 |
 
 **Boundaries:**
 - Browser rendering for UI-03 runs in CI or a developer machine against synthetic data, never against a live district.

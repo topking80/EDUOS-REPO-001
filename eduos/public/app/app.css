@@ -1,16 +1,9 @@
 /* EduOS 32.4.0 mobile role apps (SafetyOS and pick-up styles added in 32.5.0). Dark by default; school colours arrive as
    CSS variables from /api/branding/current (adjusted in app.js so text keeps
-   WCAG AA contrast on the dark surfaces). */
-:root {
-  --bg: #0b0f19; --surface: #141a29; --surface-2: #1c2436; --line: #2b3550;
-  --text: #eef2fa; --muted: #aab5ca; --danger: #ff8a8a; --ok: #6fe3a5; --warn: #ffd166;
-  --school: #2f6fbf; --on-school: #ffffff;       /* fills (buttons, badges) */
-  --accent: #f6c445; --on-accent: #0b0f19;        /* highlights */
-  --ink: #9cc3ff;                                  /* school colour readable as text on --surface */
-  --radius: 18px; --tab-h: 68px;
-  --font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  color-scheme: dark;
-}
+   WCAG AA contrast on the dark surfaces). The colour, size and font tokens
+   (--bg, --school, --radius, --font, …) come from eduos-tokens.css, generated
+   from design-tokens/eduos-tokens.json (OSS-11 / UI-05). */
+:root { color-scheme: dark; }
 * { box-sizing: border-box; }
 html, body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.45 var(--font); -webkit-text-size-adjust: 100%; }
 body { min-height: 100dvh; padding-bottom: calc(var(--tab-h) + env(safe-area-inset-bottom)); }
@@ -331,11 +324,7 @@ code.token { display: block; margin-top: 6px; padding: 8px; word-break: break-al
 
 /* UI-02: light appearance, chosen in the school's theme. School colours are
    darkened in app.js until text reaches AA on these surfaces. */
-html[data-appearance="light"] {
-  --bg: #f3f6fa; --surface: #ffffff; --surface-2: #eef2f7; --line: #d3dbe6;
-  --text: #0f1a2a; --muted: #4a5a70; --danger: #b42318; --ok: #1b7a46; --warn: #8a5300;
-  color-scheme: light;
-}
+html[data-appearance="light"] { color-scheme: light; } /* its colour tokens are in eduos-tokens.css */
 html[data-appearance="light"] .top { background: var(--school) !important; color: var(--on-school); border-bottom: 1px solid rgba(0,0,0,.12); }
 html[data-appearance="light"] .top .who .school { color: inherit; opacity: .9; }
 html[data-appearance="light"] .top .iconbtn { background: rgba(255,255,255,.95); border-color: transparent; color: #0f1a2a; }
@@ -430,8 +419,7 @@ fieldset.caps label.check { display: flex; align-items: center; gap: 6px; min-he
    to read), stored with their account (user_preferences) and applied on load. */
 html[data-text="large"] body { zoom: 1.15; }
 html[data-text="larger"] body { zoom: 1.3; }
-html[data-contrast="more"] { --muted: #dfe6f3; --line: #9aa6c2; }
-html[data-contrast="more"][data-appearance="light"] { --muted: #1f2b3d; --line: #5d6b80; }
+/* The more-contrast colours are in eduos-tokens.css. */
 html[data-contrast="more"] .card, html[data-contrast="more"] .btn, html[data-contrast="more"] input, html[data-contrast="more"] select, html[data-contrast="more"] textarea { border-width: 2px; }
 html[data-contrast="more"] a { text-decoration: underline; }
 html[data-contrast="more"] :focus-visible { outline-width: 4px; }
@@ -440,5 +428,4 @@ html[data-motion="reduce"] * { transition: none !important; animation: none !imp
 html[data-spacing="more"] body { line-height: 1.5; letter-spacing: 0.12em; word-spacing: 0.16em; }
 html[data-spacing="more"] #main p, html[data-spacing="more"] #main li { margin-block-end: 2em; }
 html[data-spacing="more"] #main .list li { margin-block-end: 1em; }
-@media (prefers-contrast: more) { html:not([data-contrast]) { --muted: #dfe6f3; --line: #9aa6c2; } }
 .help-list li { margin-bottom: 6px; }
