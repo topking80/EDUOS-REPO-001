@@ -162,3 +162,22 @@ Recorded: drivers don't see action cards; guardian approval is required for staf
 - **Review.** The school's nurses and principal or VP see who read a learner's health records and when, never what.
 - **Devices.** Health saves never enter the app's offline queue: offline, the app says the note wasn't saved. Nothing clinical is cached on the device.
 - **Not in HO-01.** The retention sweep (HO-07). Changes to attendance for "sent home" remain the attendance staff's job. A Flutter view of the course status (the web shows it).
+
+## HO-02: care plans and action cards (built)
+
+`db/193_health_office_care_plans.sql` and the care-plan routes in `src/health-office-routes.js`, with web and Flutter screens.
+
+- **The nurse** at the learner's school writes a plan. It has a type (allergy, asthma, diabetes, seizure, cardiac or other) and **clinical details**, which only nurses and the family see. It also has the **action card**: the condition in plain words, what to do, where the medicine is, and who to call. A plan starts as a draft and nobody else sees it. Activating it asks the family to review it, with a notice that says nothing clinical. Retiring it removes the card. Every change keeps the earlier version.
+- **Guardians** see the whole active plan, and **decide whether staff see the card** (required by default; the superintendent can change it). Changing anything on the card **clears the approval**, so staff never see a card the family hasn't seen. A clinical-only change doesn't clear it. A guardian can withdraw sharing at any time.
+- **Who sees a shared card** (what to do, never the clinical text):
+  - teachers of the learner's active courses (on the course page);
+  - the principal and VP of the learner's school (on the safety page and per learner);
+  - the superintendent, only while a SafetyOS incident is open at that school;
+  - the learner, if the district allows (on Help);
+  - the school's nurses.
+
+  Other staff, other schools, other families, the Chief of Staff, SROs and district roles outside an incident see nothing.
+- **Every read is logged**: the nurse's plan list, the family's plans, each card and each card list. The tables are definer-only, as for visits.
+- **A trap avoided.** The existing SafetyOS check `eduos_safety_lead()` trusts the table owner. Every definer runs as the table owner, so calling it from a definer would have opened cards to everyone during an incident. The card checks test the role directly instead. No existing definer calls it (checked).
+- **Not in HO-02.** Break-glass access (HO-03) and care-plan attachments, such as the prescriber's document (HO-06).
+

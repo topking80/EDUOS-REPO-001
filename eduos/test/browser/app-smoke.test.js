@@ -642,6 +642,11 @@ function mockApi(role, pathname, failWebhookLoads = false) {
     case "/api/health/family/visits": return { data: [{ id: "hv2", arrivedAt: now, reasonCategory: "injury", careGiven: "Ice pack", familyNote: "Bumped knee at recess.",
       outcome: "returned_to_class", leftAt: now, nurse: "Nurse One", school: "Maple" }] };
     case "/api/health/courses/k1/status": return { data: [{ studentId: "c1", student: "Alice A", since: now }] };
+    // HO-02: action cards (what to do, never the clinical text) and the family's care plans.
+    case "/api/health/courses/k1/cards": case "/api/health/school/cards": case "/api/health/my-cards": return { data: [{ id: "cp1", studentId: "c1", student: "Alice A",
+      planType: "allergy", conditionName: "Severe peanut allergy", whatToDo: "Use her EpiPen in the outer thigh, call 911, then the nurse.", medicineLocation: "Nurse's office", whoToCall: "911, then the nurse", updatedAt: now }] };
+    case "/api/health/family/care-plans": return { data: [{ id: "cp1", planType: "allergy", status: "active", clinicalText: "Confirmed by her allergist.", conditionName: "Severe peanut allergy",
+      whatToDo: "Use her EpiPen in the outer thigh, call 911, then the nurse.", medicineLocation: "Nurse's office", whoToCall: "911", reviewBy: null, sharedWithStaff: false, approvedBy: null, approvedAt: null, updatedAt: now }] };
     default:
       if (pathname.startsWith("/api/node/")) return null; // no local node: 404
       if (/^\/api\/family\/children\/[^/]+\/history-items\/pending$/.test(pathname))
@@ -1544,8 +1549,11 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
   // HO-01: the nurse's visits above the operations queue; the family's view; the teacher's course card; the superintendent's setting.
   for (const [role, hash, label, wants] of [
     ["nurse", "healthoffice", "Health office visits", ["Health office visits", "Today (2)", "Alice A", "In the health office", "Back to class", "Open Alice A", "Work queue"]],
-    ["parent", "children", "Alice A", ["Health office", "Ice pack", "From Nurse One: Bumped knee at recess.", "Back to class"]],
-    ["superintendent", "me", "Health office", ["Keep health office visits for (days)", "Tell families", "never say why"]]]) {
+    ["parent", "children", "Alice A", ["Health office", "Ice pack", "From Nurse One: Bumped knee at recess.", "Back to class",
+      // HO-02: the family sees the whole plan and decides whether staff see the card.
+      "Care plans", "Confirmed by her allergist.", "Not shared with staff", "Share Severe peanut allergy with staff"]],
+    ["superintendent", "me", "Health office", ["Keep health office visits for (days)", "Tell families", "never say why", "A guardian approves before staff see a health action card"]],
+    ["pupil", "help", "My health card", ["My health card", "Severe peanut allergy"]]]) {
     state.role = role;
     const page = await Page.open(chrome.port);
     try {
@@ -1669,6 +1677,8 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       "Class times", "Mon, Wed, Fri 09:00–09:50", "Staff only: Sub unavailable", "Cancel, move or retime one day",
       // HO-01: who from this class is in the health office (never why).
       "In the health office", "Alice A · since",
+      // HO-02: the class's health action cards.
+      "Health action cards", "Alice A: Severe peanut allergy", "Medicine: Nurse's office",
       // CS-02: the teacher hands out a file through the server.
       "Hand out a file", "virus-checked",
       // CS-03: a reported file, its reason, and the teacher's review.
