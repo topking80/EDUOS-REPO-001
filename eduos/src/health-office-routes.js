@@ -12,6 +12,7 @@
 //   POST /api/health/visits                    nurse: check a learner in {studentId, reasonCategory}
 //   GET  /api/health/visits/:id                nurse: one visit in full (logged)
 //   PATCH /api/health/visits/:id               nurse: notes while open or within a day of check-out
+//                                              {assessment?, careGiven?, familyNote?, reasonCategory?, updatedAt?}: only those sent change
 //   POST /api/health/visits/:id/checkout       nurse {outcome}
 //   GET  /api/health/family/visits?studentId=  guardian: own child's visits, no nurse working notes (logged)
 //   GET  /api/health/courses/:id/status        the course's teacher, principal/VP: who is in the health office now (never why)
@@ -142,11 +143,13 @@ export function registerHealthOfficeRoutes(app) {
   app.patch("/api/health/visits/:id", requireSession, limiter, requireCsrf, run(async (c, req) => {
     const b = req.body || {};
     if (b.reasonCategory !== undefined && (typeof b.reasonCategory !== "string" || !CATEGORY.test(b.reasonCategory))) throw new HttpError(400, "invalid_reason_category");
-    const cur = await one(c, "SELECT * FROM eduos_ho_visit($1)", [req.params.id]);
-    if (!cur) throw new HttpError(404, "visit_not_found");
-    const pick = (k, max, from) => b[k] === undefined ? from : text(b[k], max);
-    await c.query("SELECT eduos_ho_update_visit($1,$2,$3,$4,$5)", [req.params.id, b.reasonCategory ?? null,
-      pick("assessment", 4000, cur.assessment), pick("careGiven", 2000, cur.care_given), pick("familyNote", 1000, cur.family_note)]);
+    // IMP-05 (db/201): only the fields sent change, under the row lock; with
+    // updatedAt (what the nurse opened) a save that crossed another is refused.
+    if (b.updatedAt !== undefined && (typeof b.updatedAt !== "string" || Number.isNaN(Date.parse(b.updatedAt)))) throw new HttpError(400, "invalid_updated_at");
+    const set = ["reasonCategory", "assessment", "careGiven", "familyNote"].filter(k => b[k] !== undefined);
+    await c.query("SELECT eduos_ho_update_visit($1,$2,$3,$4,$5,$6,$7)", [req.params.id, b.reasonCategory ?? null,
+      b.assessment === undefined ? null : text(b.assessment, 4000), b.careGiven === undefined ? null : text(b.careGiven, 2000),
+      b.familyNote === undefined ? null : text(b.familyNote, 1000), set, b.updatedAt ?? null]);
     await audit(c, req, "update", "ho_visit", req.params.id, null);
     return visitView(await one(c, "SELECT * FROM eduos_ho_visit($1)", [req.params.id]));
   }));

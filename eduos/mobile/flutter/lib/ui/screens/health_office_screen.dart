@@ -179,12 +179,21 @@ class _HealthVisitScreenState extends State<HealthVisitScreen> {
 
   Future<bool> _save() async {
     try {
-      await AppScope.read(context).api.patch('/api/health/visits/${widget.visitId}',
-          {'assessment': _notes.text, 'careGiven': _care.text, 'familyNote': _family.text});
+      // IMP-05: only what changed, with the version opened; a save that crossed
+      // another nurse's is refused (visit_changed_since_opened), not overwritten.
+      final Json v = _v ?? const {};
+      final body = <String, Object?>{'updatedAt': v['updatedAt']};
+      if (_notes.text != str(v['assessment'])) body['assessment'] = _notes.text;
+      if (_care.text != str(v['careGiven'])) body['careGiven'] = _care.text;
+      if (_family.text != str(v['familyNote'])) body['familyNote'] = _family.text;
+      if (body.length == 1) return true;
+      final saved = obj((await AppScope.read(context).api.patch('/api/health/visits/${widget.visitId}', body))['data']);
+      if (mounted) setState(() => _v = saved);
       return true;
     } on ApiException catch (e) {
       if (mounted) {
-        toast(context, e.isOffline ? _offline : e.error == 'visit_locked_after_24_hours' ? 'This visit is locked: it ended more than a day ago.' : 'Couldn\'t save.');
+        toast(context, e.isOffline ? _offline : e.error == 'visit_locked_after_24_hours' ? 'This visit is locked: it ended more than a day ago.'
+            : e.error == 'visit_changed_since_opened' ? 'Another nurse saved this visit after you opened it. Reopen it to see their changes.' : 'Couldn\'t save.');
       }
       return false;
     }

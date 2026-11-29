@@ -5541,15 +5541,25 @@ async function healthVisitsSection() {
     const [cL, c] = ta(`ho-c-${v.id}`, "Care given (the family sees this)", d.careGiven, 2000);
     const [fL, f] = ta(`ho-f-${v.id}`, "Note to the family", d.familyNote, 1000);
     const out = h("select", { id: `ho-o-${v.id}`, "aria-label": "Outcome" }, Object.entries(HO_OUTCOME).map(([k, t]) => h("option", { value: k }, t)));
+    // IMP-05: send only what changed, with the version opened; another nurse's save in between is refused, not overwritten.
+    const save = async () => {
+      const body = { updatedAt: d.updatedAt };
+      for (const [k, el] of [["assessment", a], ["careGiven", c], ["familyNote", f]]) if ((el.value || "") !== (d[k] || "")) body[k] = el.value;
+      if (Object.keys(body).length === 1) return;
+      const r = (await api.req("PATCH", `/api/health/visits/${v.id}`, body)).data;
+      Object.assign(d, { assessment: r.assessment, careGiven: r.careGiven, familyNote: r.familyNote, updatedAt: r.updatedAt });
+    };
+    const saveError = err => ({ visit_locked_after_24_hours: "This visit is locked: it ended more than a day ago.",
+      visit_changed_since_opened: "Another nurse saved this visit after you opened it. Reopen it to see their changes." })[err.body?.error];
     slot.replaceChildren(h("form", { class: "stack", onsubmit: async e => { e.preventDefault();
-      try { await api.req("PATCH", `/api/health/visits/${v.id}`, { assessment: a.value, careGiven: c.value, familyNote: f.value }); toast("Saved."); }
-      catch (err) { toast(err.body?.error === "visit_locked_after_24_hours" ? "This visit is locked: it ended more than a day ago." : "Couldn't save."); } } },
+      try { await save(); toast("Saved."); }
+      catch (err) { toast(saveError(err) || "Couldn't save."); } } },
       aL, a, cL, c, fL, f, h("button", { class: "btn", type: "submit" }, "Save notes"),
       d.leftAt ? h("p", { class: "small muted" }, `${HO_OUTCOME[d.outcome]} at ${fmtTime(d.leftAt)}${d.versions ? ` · ${d.versions} earlier version${d.versions > 1 ? "s" : ""} kept` : ""}`)
         : h("div", { class: "row wrap" }, out, h("button", { class: "btn primary", type: "button", onclick: async () => {
-            try { await api.req("PATCH", `/api/health/visits/${v.id}`, { assessment: a.value, careGiven: c.value, familyNote: f.value });
+            try { await save();
               await api.post(`/api/health/visits/${v.id}/checkout`, { outcome: out.value }); toast("Checked out."); refresh(); }
-            catch { toast("Couldn't check out."); } } }, "Check out"))));
+            catch (err) { toast(saveError(err) || "Couldn't check out."); } } }, "Check out"))));
   };
   card.append(h("h3", {}, `Today (${visits.length})`),
     visits.length ? h("ul", { class: "list" }, visits.map(v => { const slot = h("div", {});

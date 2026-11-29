@@ -1114,3 +1114,6 @@ REVOKE ALL ON FUNCTION eduos_purge_descendants(text, text, text[], int) FROM edu
 -- 199 (IMP-02): files of deleted learner records are queued and removed. No table grants.
 REVOKE ALL ON storage_deletions FROM eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_storage_deletions_due(integer), eduos_storage_deletion_result(uuid, text) TO eduos_app;
+
+-- 201 (IMP-05): Health Office visit edits change only the named fields, with a stale-edit check.
+GRANT EXECUTE ON FUNCTION eduos_ho_update_visit(uuid, text, text, text, text, text[], timestamptz) TO eduos_app;

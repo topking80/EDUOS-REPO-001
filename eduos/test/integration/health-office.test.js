@@ -212,4 +212,20 @@ describe("HO-01 Health Office visits", { skip }, () => {
     assert.deepEqual([st.visitRetentionDays, st.notifyGuardians, st.reasonCategories.length], [4000, "every_visit", 3], "retention can be left out once it's set");
     assert.equal(err(await as("supt1")("PUT", "/api/health/settings", { notifyGuardians: "sometimes" })), "invalid_notify_guardians");
   });
+
+  it("IMP-05: two saves of one visit don't overwrite each other", async () => {
+    const v = ok(await as("n1")("POST", "/api/health/visits", { studentId: ID.alice, reasonCategory: "illness" }), 201);
+    const opened = ok(await as("n1")("GET", `/api/health/visits/${v.id}`)).updatedAt;
+    // Two tabs (or two nurses) opened the same visit; the first saves its notes.
+    ok(await as("n1")("PATCH", `/api/health/visits/${v.id}`, { assessment: "First nurse's notes", updatedAt: opened }));
+    // The second, still holding what it opened, is refused instead of writing over them.
+    assert.equal(err(await as("n1")("PATCH", `/api/health/visits/${v.id}`, { assessment: "Second nurse's stale screen", careGiven: "Water", updatedAt: opened })), "visit_changed_since_opened");
+    // A save that sends only its own field changes only that field.
+    const after = ok(await as("n1")("PATCH", `/api/health/visits/${v.id}`, { careGiven: "Water" }));
+    assert.deepEqual([after.assessment, after.careGiven], ["First nurse's notes", "Water"]);
+    // The current version is accepted.
+    ok(await as("n1")("PATCH", `/api/health/visits/${v.id}`, { familyNote: "She rested well.", updatedAt: after.updatedAt }));
+    assert.equal(err(await as("n1")("PATCH", `/api/health/visits/${v.id}`, { familyNote: "x", updatedAt: "yesterday" })), "invalid_updated_at");
+    ok(await as("n1")("POST", `/api/health/visits/${v.id}/checkout`, { outcome: "returned_to_class" }));
+  });
 });
