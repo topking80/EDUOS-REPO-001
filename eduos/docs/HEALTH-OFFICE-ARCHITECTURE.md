@@ -181,3 +181,16 @@ Recorded: drivers don't see action cards; guardian approval is required for staf
 - **A trap avoided.** The existing SafetyOS check `eduos_safety_lead()` trusts the table owner. Every definer runs as the table owner, so calling it from a definer would have opened cards to everyone during an incident. The card checks test the role directly instead. No existing definer calls it (checked).
 - **Not in HO-02.** Break-glass access (HO-03) and care-plan attachments, such as the prescriber's document (HO-06).
 
+## HO-03: emergency access (built)
+
+`db/194_health_office_emergency_access.sql` and the emergency-access routes in `src/health-office-routes.js`, with web and Flutter screens.
+
+- **Who.** A teacher of one of the learner's active courses, or the principal or VP of the learner's school. The superintendent can open it only while a SafetyOS incident is open at that school, and their access ends when the incident closes. Nobody else: not other teachers, other schools, families, learners, the Chief of Staff or SROs. Nurses already have the full record.
+- **How.** The person picks the learner on the course page (web or app) and says briefly what's happening (3 to 200 characters).
+- **What it opens.** For the district's window (default 30 minutes): **every active plan's action card, whether or not the family shared it**, and the **emergency contacts**. Contacts are the learner's guardians (custody restrictions applied), each with their verified phone, plus approved pick-up adults. Never the clinical text, visits or anything else.
+- **Never extended.** Asking again while the window is open returns the same grant. Once it ends, a new reason opens a new one.
+- **Told at once.** The school's nurses, principal and VP are notified straight away: "Teacher S1 opened emergency access to Alice's health card. Review it in the Health office." The notice doesn't include the reason or the condition.
+- **Reviewed.** A queue for the school's nurses (the Health office) and principal or VP (the safety page). Each grant takes one review, **never by the person who opened it**. The queue shows how often the opener used emergency access in the last 30 days.
+- **The family sees it.** The child's card shows who opened emergency access, their role, when, why, and whether it has been reviewed.
+- **Logged.** Every read of the cards and contacts is logged with the grant's reason. Grants are never deleted, and the only change allowed is the one review. Definer-only, like the rest of the Health Office.
+

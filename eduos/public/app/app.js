@@ -3016,6 +3016,10 @@ VIEWS.children = async () => {
     // HO-02: the child's care plans; the family decides whether staff see the action card.
     const plans = (await safe(api.get(`/api/health/family/care-plans?studentId=${k.id}`)))?.data || [];
     const share = async (pl, on) => { try { await api.post(`/api/health/family/care-plans/${pl.id}/sharing`, { share: on }); toast(on ? "Shared with your child's teachers and school leaders." : "No longer shared with staff."); go("children", { push: false }); } catch { toast("Couldn't change it."); } };
+    // HO-03: who opened emergency access to the child's health card, when and why.
+    const glassLog = (await safe(api.get(`/api/health/family/emergency-access?studentId=${k.id}`)))?.data || [];
+    const emergencyLog = glassLog.length ? h("div", {}, h("h3", {}, "Emergency health access"), h("ul", { class: "list" }, glassLog.slice(0, 5).map(g =>
+      h("li", { class: "small" }, `${fmtDay(g.openedAt)} ${fmtTime(g.openedAt)} · ${g.openedBy} (${hoWords(g.role)}): ${g.reason}${g.reviewed ? " · reviewed" : ""}`)))) : null;
     const carePlans = plans.length ? h("div", {}, h("h3", {}, "Care plans"), h("ul", { class: "list" }, plans.map(pl => h("li", { class: "stack" },
       h("div", { class: "row wrap" }, h("b", { class: "grow" }, `${pl.conditionName} (${hoWords(pl.planType)})`), chip(pl.sharedWithStaff ? "present" : "expected", pl.sharedWithStaff ? "Shared with staff" : "Not shared with staff")),
       pl.clinicalText ? h("p", { class: "small" }, pl.clinicalText) : null,
@@ -3031,6 +3035,7 @@ VIEWS.children = async () => {
       fromTeachers,
       health,
       carePlans,
+      emergencyLog,
       h("button", { class: "btn block", type: "button", "aria-label": `History & portfolio: ${k.display_name}`, onclick: () => openView("portfolio", { learnerId: k.id, portfolioFilters: {} }) }, icon("book"), "History & portfolio"),
       h("button", { class: "btn primary block", type: "button", "aria-label": `Grades & progress: ${k.display_name}`, onclick: () => openView("progress", { learnerId: k.id }) }, icon("book"), "Grades & progress"),
       ride ? h("button", { class: "btn block", type: "button", onclick: () => go("arrival") }, icon("bus"), `Bus: ${STATUS_TEXT[ride.status] || ride.status}`) : null));
@@ -3864,7 +3869,9 @@ VIEWS.sos = async () => {
     const out = [await base()].flat();
     if (!state.safetyCaps?.canLead) return out;
     const cards = actionCardsSection((await safe(api.get("/api/health/school/cards")))?.data || [], "Health action cards for this school");
-    return cards ? [...out, cards] : out;
+    // HO-03: the principal/VP review emergency access at their school.
+    const review = ["principal", "vice_principal"].includes(state.me.role) ? await healthEmergencyReviewCard() : null;
+    return [...out, cards, review].filter(Boolean);
   };
 }
 
@@ -4465,6 +4472,9 @@ VIEWS.course = async () => {
     // HO-02: what to do for learners in this class with a shared care plan.
     const cards = actionCardsSection((await safe(api.get(`/api/health/courses/${c.id}/cards`)))?.data || []);
     if (cards) out.push(cards);
+    // HO-03: emergency access for a learner in this class.
+    const glass = await emergencyAccessCard(c);
+    if (glass) out.push(glass);
   }
   out.push(h("section", { class: "card", "aria-label": "Assignments and quizzes" }, h("h2", {}, "Assignments & quizzes"),
     c.assignments.length ? h("ul", { class: "list" }, c.assignments.map(a => h("li", {}, h("div", { class: "row" }, h("div", { class: "grow" }, h("h3", {}, a.title),
@@ -5544,6 +5554,40 @@ async function hoPlansPanel(x, slot) {
       pl.status !== "retired" ? editor(pl) : null)),
     h("h4", {}, "New care plan"), editor());
 }
+// HO-03: emergency access when the nurse isn't there. It opens a learner's action
+// cards (shared or not) and emergency contacts for the district's window, never the
+// clinical record; the school's nurses and leaders are told and review it.
+const emergencyPanel = (e, until) => h("div", { class: "stack", role: "region", "aria-label": "Emergency health information" },
+  h("p", { class: "notice" }, `Emergency access until ${fmtTime(until)}. Call 911 first in an emergency.`),
+  e.cards.length ? h("ul", { class: "list" }, e.cards.map(actionCard)) : h("p", {}, "No active care plan. Use your school's first-aid steps and call 911 if needed."),
+  h("h4", {}, "Who to call"), e.contacts.length ? h("ul", { class: "list" }, e.contacts.map(k => h("li", {}, `${k.name} (${k.relationship})${k.phone ? ` · ${k.phone}` : ""}`))) : empty("No contacts on file."));
+async function emergencyAccessCard(c) {
+  const learners = (await safe(api.get(`/api/health/courses/${c.id}/learners`)))?.data || [];
+  if (!learners.length) return null;
+  const who = h("select", { id: `hoe-who-${c.id}`, "aria-label": "Learner" }, learners.map(x => h("option", { value: x.id }, x.name)));
+  const why = h("input", { id: `hoe-why-${c.id}`, maxlength: 200, minlength: 3, required: true, placeholder: "What's happening" });
+  const slot = h("div", {});
+  return h("section", { class: "card", "aria-label": "Emergency health access" }, h("h2", {}, "Emergency health access"),
+    h("p", { class: "small muted" }, "Only when the nurse isn't there. It shows what to do and who to call for 30 minutes. The nurse and your school leaders are told."),
+    h("form", { class: "row wrap", onsubmit: async e => { e.preventDefault();
+      try { const g = (await api.post(`/api/health/students/${who.value}/emergency-access`, { reason: why.value })).data;
+        slot.replaceChildren(emergencyPanel((await api.get(`/api/health/students/${who.value}/emergency`)).data, g.expiresAt)); }
+      catch (err) { toast(err.body?.error === "reason_3_to_200_characters" ? "Say briefly what's happening." : "Couldn't open emergency access."); } } },
+      h("label", { for: who.id }, "Learner"), who, h("label", { for: why.id }, "Why"), why, h("button", { class: "btn danger", type: "submit" }, "Open emergency access")), slot);
+}
+// The review queue for the school's nurses and principal/VP.
+async function healthEmergencyReviewCard() {
+  const q = (await safe(api.get("/api/health/emergency-access?pending=1")))?.data;
+  if (!q?.length) return null;
+  return h("section", { class: "card", "aria-label": "Emergency access to review" }, h("h2", {}, `Emergency access to review (${q.length})`),
+    h("ul", { class: "list" }, q.map(g => { const note = h("input", { id: `hor-${g.id}`, maxlength: 500, placeholder: "What happened (optional)", "aria-label": `Review note for ${g.student}` });
+      return h("li", { class: "stack" }, h("div", { class: "row wrap" }, h("b", { class: "grow" }, `${g.student}: opened by ${g.openedBy} (${hoWords(g.role)})`),
+        g.openerUses30d > 2 ? chip("absent", `${g.openerUses30d} times in 30 days`) : null),
+        h("p", { class: "small" }, `${fmtDay(g.openedAt)} ${fmtTime(g.openedAt)}: ${g.reason}`),
+        h("div", { class: "row wrap" }, note, h("button", { class: "btn small", type: "button", onclick: async () => {
+          try { await api.post(`/api/health/emergency-access/${g.id}/review`, { note: note.value }); toast("Reviewed."); go(state.tab, { push: false }); }
+          catch (err) { toast(err.body?.error === "someone_else_reviews_your_own" ? "Someone else reviews your own." : "Couldn't review it."); } } }, `Mark ${g.student} reviewed`))); })));
+}
 async function healthVisitsSection() {
   const [st, day] = await Promise.all([api.get("/api/health/settings"), safe(api.get("/api/health/visits"))]);
   const refresh = () => go("healthoffice", { push: false });
@@ -5592,7 +5636,8 @@ async function healthVisitsSection() {
       : empty("No visits yet today."));
   return [card];
 }
-VIEWS.healthoffice = async () => state.me.role === "nurse" ? [...await healthVisitsSection(), ...[await specializedOpsView()].flat()] : specializedOpsView();
+VIEWS.healthoffice = async () => state.me.role === "nurse"
+  ? [...await healthVisitsSection(), await healthEmergencyReviewCard(), ...[await specializedOpsView()].flat()].filter(Boolean) : specializedOpsView();
 VIEWS.facilities = specializedOpsView;
 VIEWS.meals = specializedOpsView;
 // ----- 37.6.0 Well-being check-ins (opt-in) and crisis support -----
