@@ -125,6 +125,32 @@ class SnapshotBuilderTests(unittest.TestCase):
         self.assertEqual(result.returncode, 2)
         self.assertIn("file set mismatch", result.stderr)
 
+    def test_verify_rejects_unapproved_empty_directory(self):
+        script = self.make_valid_fixture()
+        prepared = self.run_test_tool(script, *self.prepare_args())
+        self.assertEqual(prepared.returncode, 0, prepared.stderr)
+        (self.snapshot / "empty-extra").mkdir()
+        scan, approval = self.write_evidence()
+        result = self.run_test_tool(script, "verify", "--snapshot", self.snapshot, "--allowlist", self.allowlist,
+                                    "--inventory", self.inventory, "--scan-report", scan, "--approval", approval,
+                                    "--attestation", self.root / "ready.json")
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("directory set mismatch", result.stderr)
+
+    def test_verify_rejects_boolean_scan_count(self):
+        script = self.make_valid_fixture()
+        prepared = self.run_test_tool(script, *self.prepare_args())
+        self.assertEqual(prepared.returncode, 0, prepared.stderr)
+        scan, approval = self.write_evidence()
+        data = json.loads(scan.read_text())
+        data["findings"] = False
+        scan.write_text(json.dumps(data), encoding="utf-8")
+        result = self.run_test_tool(script, "verify", "--snapshot", self.snapshot, "--allowlist", self.allowlist,
+                                    "--inventory", self.inventory, "--scan-report", scan, "--approval", approval,
+                                    "--attestation", self.root / "ready.json")
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("integer zero", result.stderr)
+
     def write_evidence(self):
         inventory = json.loads(self.inventory.read_text(encoding="utf-8"))
         scan = self.root / "scan.json"
