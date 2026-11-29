@@ -277,4 +277,15 @@ void main() {
         {'scope': 'school', 'title': 'Picture day', 'body': 'Friday, wear a smile.', 'audience': ['teacher', 'parent', 'pupil', 'driver']});
     expect(find.text('Posted to 380 people'), findsOneWidget);
   });
+
+  // db/194: a guardian whose link the school ended is refused at the curb, and the desk says why.
+  testWidgets('a guardian whose link ended is refused, with the reason', (tester) async {
+    final r = passResult();
+    final students = (r['data'] as Map)['students'] as List;
+    (students[0] as Map)..['eligible'] = false..['reason'] = 'guardian_link_ended';
+    final fake = FakeServer({'POST /api/pickup/verify': (_) => r});
+    await launch(tester, fake);
+    await openPickupAndCheck(tester, 'CODE2');
+    expect(find.text('Guardian\'s link to this learner has ended'), findsOneWidget);
+  });
 }

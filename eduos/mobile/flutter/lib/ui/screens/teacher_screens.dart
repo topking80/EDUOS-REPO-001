@@ -5,6 +5,7 @@ import '../../core/api_client.dart';
 import '../../core/format.dart';
 import '../../core/models.dart';
 import '../widgets.dart';
+import 'co_teachers_screen.dart';
 import 'courses_screen.dart';
 import 'learner_screens.dart';
 
@@ -347,9 +348,11 @@ class _GradebookScreenState extends State<GradebookScreen> {
 }
 
 class _Queue {
-  const _Queue(this.reviews, this.rubric, this.handIns, this.graded);
+  const _Queue(this.reviews, this.rubric, this.handIns, this.graded, [this.owned = const []]);
   final List<Json> reviews, rubric, handIns;
   final int graded;
+  /// Assignments this teacher owns, so they can name co-teachers (db/202).
+  final List<Json> owned;
 }
 
 /// Grading tab: quizzes with open answers, rubric work and hand-ins.
@@ -379,6 +382,7 @@ class _GradingScreenState extends State<GradingScreen> {
     // Only work this teacher grades: their own, or as a co-teacher (db/196, db/202).
     final all = objs((await api.get('/api/assignments'))['data']);
     final assignments = all.where((a) => a['status'] == 'published' && integer(a['submission_count']) > 0 && a['can_grade'] != false).toList();
+    final owned = all.where((a) => a['is_owner'] == true && a['status'] != 'closed').toList();
     final subs = <Json>[];
     for (final (i, r) in (await Future.wait([for (final a in assignments) optional('/api/assignments/${a['id']}/submissions')])).indexed) {
       subs.addAll([for (final s in objs(r?['data'])) {...s, '_assignment': assignments[i]}]);
@@ -397,7 +401,7 @@ class _GradingScreenState extends State<GradingScreen> {
         }
       }
     }
-    return _Queue(review, rubric, subs.where((s) => s['score'] == null).toList(), subs.where((s) => s['score'] != null).length);
+    return _Queue(review, rubric, subs.where((s) => s['score'] == null).toList(), subs.where((s) => s['score'] != null).length, owned);
   }
 
   @override
@@ -448,6 +452,19 @@ class _GradingScreenState extends State<GradingScreen> {
         Semantics(header: true, child: Text('Hand-ins', style: Theme.of(context).textTheme.titleMedium)),
         if (q.handIns.isEmpty) const SectionCard(children: [EmptyState('All caught up. Nothing to grade.')]),
         for (final s in q.handIns) _HandInCard(s, key: ValueKey(s['id']), onGraded: _reload),
+        if (q.owned.isNotEmpty)
+          SectionCard(title: 'Co-teachers', children: [
+            const Text('A colleague you name grades the assignment with you.'),
+            for (final a in q.owned.take(50))
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(str(a['title'])),
+                trailing: OutlinedButton(
+                  onPressed: () => _push(context, CoTeachersScreen(assignmentId: str(a['id']), title: str(a['title']))),
+                  child: Text('Co-teachers', semanticsLabel: 'Co-teachers for ${str(a['title'])}'),
+                ),
+              ),
+          ]),
       ]),
     );
   }

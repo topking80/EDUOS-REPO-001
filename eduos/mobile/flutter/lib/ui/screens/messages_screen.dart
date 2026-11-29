@@ -256,16 +256,33 @@ class ComposeScreen extends StatefulWidget {
 }
 
 class _ComposeScreenState extends State<ComposeScreen> {
-  final _subject = TextEditingController(), _body = TextEditingController();
+  final _subject = TextEditingController(), _body = TextEditingController(), _find = TextEditingController();
   Contact? _to;
   bool _sending = false;
+  // IMP-08: staff in a large school search families by guardian or learner name.
+  String _q = '';
+  Key _key = UniqueKey();
 
   @override
   void dispose() {
     _subject.dispose();
     _body.dispose();
+    _find.dispose();
     super.dispose();
   }
+
+  Future<(List<Contact>, bool)> _contacts() async {
+    final api = AppScope.read(context).api;
+    // An empty q is no filter.
+    final res = await api.get('/api/comms/contacts?q=${Uri.encodeQueryComponent(_q)}');
+    return (objs(res['data']).map(Contact.fromJson).toList(), res['more'] == true);
+  }
+
+  void _search() => setState(() {
+        _q = _find.text.trim();
+        _to = null;
+        _key = UniqueKey();
+      });
 
   Future<void> _send() async {
     final app = AppScope.read(context);
@@ -301,9 +318,28 @@ class _ComposeScreenState extends State<ComposeScreen> {
     final app = AppScope.read(context);
     return Scaffold(
       appBar: AppBar(title: const Text('New message')),
-      body: Loader<List<Contact>>(
-        load: () async => objs((await app.api.get('/api/comms/contacts'))['data']).map(Contact.fromJson).toList(),
-        builder: (context, contacts, _) => ListView(padding: const EdgeInsets.all(16), children: [
+      body: Loader<(List<Contact>, bool)>(
+        key: _key,
+        load: _contacts,
+        builder: (context, found, _) {
+          final (contacts, more) = found;
+          return ListView(padding: const EdgeInsets.all(16), children: [
+          if (app.me?.role != 'parent') ...[
+            Row(children: [
+              Expanded(
+                child: TextField(
+                  controller: _find,
+                  maxLength: 80,
+                  textInputAction: TextInputAction.search,
+                  onSubmitted: (_) => _search(),
+                  decoration: const InputDecoration(labelText: 'Find a family', hintText: 'Guardian or learner name', counterText: ''),
+                ),
+              ),
+              const SizedBox(width: 8),
+              OutlinedButton(onPressed: _search, child: const Text('Find')),
+            ]),
+            if (more) const Notice('Showing the first families. Search by name to find others.'),
+          ],
           if (contacts.isEmpty)
             const EmptyState('There\'s nobody you can message yet.')
           else ...[
@@ -322,7 +358,8 @@ class _ComposeScreenState extends State<ComposeScreen> {
             const Notice('Family conversations are between a learner\'s guardians and the staff who work with them. School leaders can review reported messages.'),
             FilledButton.icon(onPressed: _sending ? null : _send, icon: const Icon(Icons.send), label: const Text('Send')),
           ],
-        ]),
+        ]);
+        },
       ),
     );
   }

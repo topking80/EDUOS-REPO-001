@@ -13,6 +13,7 @@ const _reasonText = {
   'adult_not_approved': 'Adult not approved',
   'safety_incident_live': 'Paused: safety alert',
   'do_not_release': 'Do not release',
+  'guardian_link_ended': 'Guardian\'s link to this learner has ended',
 };
 
 /// Staff pick-up (GET /api/pickup/queue, POST /api/pickup/verify|release|deny).
