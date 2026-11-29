@@ -1722,6 +1722,36 @@ app.delete("/api/rosters/:teacherUserId/:studentId",requireSession,requireCsrf,a
   }catch(e){next(e)}
 });
 
+// IMP-01 (records export): learner tables the shaped export above doesn't cover.
+const EXPORT_SHAPED=new Set(["attendance_events","assignment_submissions","student_intervention_cases","student_case_notes","family_messages",
+  "student_user_links","transport_rider_assignments","transport_checkins","christie_sessions","christie_turns","student_skill_mastery",
+  "comms_threads","safety_rollcall_entries","pickup_adults","pickup_restrictions","pickup_early_dismissals","pickup_events","course_enrollments",
+  "quiz_attempts","student_accommodations","mastery_evidence","standard_mastery","course_final_grades","credentials","edal_entries"]);
+// Never exported: clinical records (HO-00), audit logs (accessLog above), redaction tokens.
+const EXPORT_NEVER=/^(ho_|audit_events$|family_audit_events$|private_school_audit_events$|student_redact_tokens$)/;
+const EXPORT_SECRET_COLUMN=/(hash|token|secret|password|storage_key|object_key)$/i;
+async function otherLearnerRecords(client,studentId){
+  const cols=(await client.query(`SELECT c.table_name::text AS t,c.column_name::text AS col FROM information_schema.columns c
+      JOIN pg_tables p ON p.schemaname='public' AND p.tablename=c.table_name
+     WHERE c.table_schema='public' AND c.data_type='uuid' AND c.column_name IN ('student_id','subject_student_id','learner_id','family_learner_id','ps_learner_id')
+     ORDER BY 1,2`)).rows.filter(r=>!EXPORT_SHAPED.has(r.t)&&!EXPORT_NEVER.test(r.t)&&r.t!=="students");
+  const otherRecords={},notReadable=[];
+  for(const {t,col} of cols){
+    await client.query("SAVEPOINT export_table");
+    try{
+      const r=await client.query(`SELECT * FROM ${JSON.stringify(t)} WHERE ${JSON.stringify(col)}=$1`,[studentId]);   // complete: a records request has no cap
+      await client.query("RELEASE SAVEPOINT export_table");
+      if(r.rows.length)(otherRecords[t]||=[]).push(...r.rows.map(row=>Object.fromEntries(Object.entries(row).filter(([k])=>!EXPORT_SECRET_COLUMN.test(k)))));
+    }catch(e){
+      await client.query("ROLLBACK TO SAVEPOINT export_table");
+      if(e.code!=="42501")throw e;
+      notReadable.push(t);   // a table only its own definers read (its owner exports it)
+    }
+  }
+  return {otherRecords,notReadableByYourRole:[...new Set(notReadable)],
+    healthOffice:"Health office records are clinical records, exported separately by the health office (HO-00), never in this export."};
+}
+
 // ---- 32.0.53: FERPA record requests (export / delete) ----
 // Export: superintendent (any school) or principal (own school). Delete:
 // superintendent only, with the student number re-typed as confirmation.
@@ -1764,6 +1794,12 @@ app.post("/api/students/:studentId/records-export",requireSession,requireCsrf,as
         credentials:await q(`SELECT id,kind,title,description,issued_at,revoked_at,revoke_reason,edal_entry_id FROM credentials WHERE student_id=$1 ORDER BY issued_at`),
         edalRecords:await q(`SELECT e.id,e.seq,e.kind,e.entry_hash,e.recorded_at,p.payload FROM edal_entries e LEFT JOIN edal_payloads p ON p.entry_id=e.id WHERE e.subject_student_id=$1 ORDER BY e.seq`),
         accessLog:await q(`SELECT occurred_at,actor_role,action,resource_type,outcome FROM audit_events WHERE resource_id=$1::text ORDER BY occurred_at`)};
+      // IMP-01: every other table holding this learner's data, so a records
+      // request isn't limited to the sections above (written before most of
+      // EduOS existed). Read as the caller, under row security. Secrets
+      // (hashes, tokens, storage keys) are left out. Health office records
+      // are clinical and exported on their own (HO-00), never here.
+      Object.assign(out,await otherLearnerRecords(client,id));
       await client.query(`INSERT INTO audit_events(district_id,actor_user_id,actor_role,action,resource_type,resource_id,outcome,request_id)
         VALUES($1,$2,$3,'export','student_record',$4,'success',$5)`,[req.actor.districtId,req.actor.userId,req.actor.role,id,req.requestId]);
       return out;
