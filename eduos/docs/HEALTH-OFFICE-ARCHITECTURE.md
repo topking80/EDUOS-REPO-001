@@ -1,0 +1,147 @@
+# Health Office architecture and threat model (HO-00)
+
+Status: **proposal for approval.** No code, schema or data change comes with this document. Nothing in it is a legal or compliance conclusion. State law, district policy and counsel decide what a school health record must hold, who may see it and how long it is kept. The design leaves those choices to district settings and records the evidence for review.
+
+## Why this comes first
+
+The November audit (`docs/PRINCIPAL-VICE-PRINCIPAL-NURSE-APPS-AUDIT.md`) found:
+- the nurse app is an operations queue only;
+- the generic queue already refuses clinical text (`sensitive_notes_not_supported_use_approved_student_health_or_counseling_system`);
+- clinical records need their own architecture, authorization, emergency access, audit, consent and retention, approved before any are stored.
+
+This document is that proposal. The slices that build it (HO-01 onwards) start only after it's approved.
+
+What exists today and stays as it is:
+- **The health-office operations queue** (`school-operations-routes.js`, the `health_office` domain): supplies, screening logistics and room coverage, with no student health details.
+- **Sports physical clearance dates** (db/154), which nurses and athletic staff already record.
+- **Accommodations** (db/014): extra time and read-aloud. They're teaching supports, not health records, and stay there.
+
+## Principles
+
+1. **Clinical records are a separate class of data.** They get their own tables (`ho_*`), their own row-security predicates and their own grants. No existing table gains health columns. No generic queue, message, notification, export, search index, AI prompt or analytics job reads them.
+2. **Need to know, by layer.** Most people who need to act on a health fact need only what to do, not why. The record is split so each role sees the narrowest layer that lets them act (see the data classes below).
+3. **School-scoped, like the rest of EduOS.** A school nurse works at their own school. District roles see counts, never records, with small cells suppressed. Cross-school access exists only when a student is enrolled at both schools, or is moving with an approved transfer.
+4. **Every read of a clinical record is audited, not just every write.** The audit names who, what, when and why, never the clinical content.
+5. **Emergencies are never blocked.** When the nurse isn't there, the people responsible for a child can open the emergency card at once ("break glass"). It's time-limited, audited and reviewed afterwards.
+6. **Families are in the loop.** Guardians see their own child's record, consent to what staff may see, and are told about visits. Custody restrictions apply.
+7. **Nothing clinical leaves the device or the district by accident.**
+   - Notifications and push messages say "health office update" and nothing more.
+   - The app never caches clinical records or queues clinical writes offline.
+   - No third party receives health data.
+8. **The four blocked capabilities stay blocked.** There's no predictive health scoring, risk profiling or behavioural analytics of a learner. Counts are descriptive only.
+
+## Data classes
+
+| Class | What | Who reads it | Who writes it |
+|---|---|---|---|
+| **H1 Clinical record** | Visits (reason, assessment, care given, outcome); medication orders and the administration log; immunizations; screenings; care-plan full text; clinical attachments | The school's nurses. Guardians see their own child's record, through the family view, with nurse-only notes excluded | Nurses at that school |
+| **H2 Action card** | For a learner with a care plan: the condition's **plain name**, what to do, where the medicine is, who to call. Written for a non-clinician | Teachers of the learner's active courses; the principal and VP; staff leading a SafetyOS incident; the learner's guardians; the learner (district setting) | The nurse writes it; a guardian approves sharing it with staff |
+| **H3 Status signal** | Where the learner is right now: in the health office since 10:12, returned to class, sent home, with no reason | The teacher whose class the learner is due in now; attendance staff; the principal and VP | Set by the visit workflow |
+| **H4 Counts** | Visits per day, care plans by broad category, immunization compliance rates; cells under 5 suppressed | The principal, the superintendent and district health coordinators | Computed, never stored per learner |
+
+Roles with **no** access to H1 or H2:
+- the Chief of Staff (closed out, as with every table);
+- IT admin;
+- counsellors, who have their own records;
+- coaches, beyond the existing physical clearance;
+- librarians, lunch staff, maintenance and drivers. A driver's need for, say, a seizure plan on the bus is an open question below; the default is no.
+- LTI tools, integrations and vendors;
+- Christie and every other AI feature.
+
+An SRO sees an H2 card only through break-glass during an incident they're assigned to.
+
+## Model (indicative; each slice finalises its own)
+
+- `ho_settings` (district): retention per record type; whether learners see their own action card; whether guardians must approve staff sharing (default **yes**); visit-notification policy; the break-glass window (default 30 minutes).
+- `ho_visits`: student, school, nurse, `arrived_at`, reason category (a district-configurable list, not free text), assessment (`text`, nurse-only), care given, outcome (`returned_to_class` / `sent_home` / `emergency_services` / `other`), `left_at`, guardian notified at, and whether a return-to-class note was sent.
+- `ho_care_plans`: student, type (allergy, asthma, diabetes, seizure, other, from a district list), status (`draft` / `active` / `retired`), clinical text (H1), action-card text (H2), guardian approval for staff sharing (who and when), review-by date, and an attachment ref (the prescriber's document, through media storage with ClamAV).
+- `ho_medication_orders` and `ho_medication_doses`, with the order's source document, guardian authorization, self-carry authorization, and each dose as given, refused, missed or late. Controlled-substance counts get a second staff witness.
+- `ho_immunizations` and `ho_screenings`: kind, date, source (record or guardian-reported), result category. An exemption is recorded only as `medical` or `non_medical` (district setting); **the reason for a non-medical exemption is not stored**.
+- `ho_access_grants` (break-glass): who, which learner, the reason (3–200 characters), opened, expires, and reviewed by the nurse or principal.
+- `ho_read_log`: append-only, one row per H1 or H2 read (user, role, learner, record type, record id, reason when break-glass). Written by the definer functions that serve reads, so a read can't happen without its log row.
+
+## Row security
+
+Every `ho_*` table has:
+- `ENABLE` and `FORCE ROW LEVEL SECURITY`;
+- `tenant_isolation`;
+- `no_chief_of_staff`;
+- restrictive policies built from three definers:
+  - **`eduos_ho_nurse_of(student)`:** the caller's role is `nurse` and their selected school is a school where the learner is actively enrolled.
+  - **`eduos_ho_guardian_of(student)`:** an active `student_user_links` row (parent or guardian) and no active `student_custody_restrictions` row for that user and learner.
+  - **`eduos_ho_card_reader_of(student)`:** a teacher of an active course enrollment, the principal or VP of the learner's school, an active break-glass grant for the caller, or the learner themselves when the district allows it. This covers **H2 columns only**: H2 is served through a definer view that returns the action-card fields and never the H1 columns.
+- **Column grants as well as rows.** The runtime role has no direct SELECT on H1 text columns. They're read only through `SECURITY DEFINER` functions that check the caller and write `ho_read_log` in the same statement.
+- Writes go only through definers that check `eduos_ho_nurse_of`. Guardians can do two things: approve or withdraw sharing, and submit a guardian-reported immunization (it goes in as `pending_review`).
+- No `INSERT … ON CONFLICT` where the row isn't visible yet (the CS-01 lesson). New functions are granted explicitly (the template revokes PUBLIC).
+
+## Emergency access (break-glass)
+
+- **Who.** A teacher of the learner, the principal or VP, or the lead of an open SafetyOS incident at the school, when the nurse isn't available.
+- **How.** `POST /api/health/students/:id/emergency-access {reason}`. It opens H2 and the emergency contacts for the district's window (default 30 minutes); never H1.
+- **Afterwards.** The school's nurses and the principal are notified at once; the notification has no clinical words. The grant shows in a review queue until a nurse or the principal marks it reviewed. A guardian sees that emergency access happened, and by whom, in the family view.
+- **Limits.** Repeated grants by the same person show up in the review queue. Grants can't be extended, only reopened with a new reason.
+
+## Families
+
+- Guardians see visits (date, time, reason category, outcome, the nurse's note to the family), care plans, medication doses given, immunizations and screenings. Nurse-only working notes are excluded.
+- Guardians approve or withdraw staff sharing of an action card. Withdrawing doesn't block break-glass in an emergency.
+- Notifications follow the district's policy: every visit, or only when sent home or emergency services are called. The text is generic: "Health office update for Alice. Open EduOS to see it."
+- A custody restriction (db/118) removes a restricted user from all of this.
+- **The learner.** A district setting decides whether a learner sees their own action card and immunization record. Visit notes stay out of the learner view by default.
+
+## Devices and apps
+
+- The Flutter nurse screens:
+  - never write H1 to local storage;
+  - never add health paths to the offline queue (`OfflineQueue.queueablePaths`), so a failed save says so, as quiz answers do;
+  - need the app's privacy lock on shared devices.
+- The web app keeps nothing in browser storage (a standing rule).
+- Health attachments go through media storage with ClamAV and one-time links, as Class Share and history media do. They're never public, and never in a CDN cache.
+- No camera capture: attachments are uploaded files (a standing rule).
+
+## Retention and deletion
+
+- Retention is a district setting per record type, with **no default that claims to meet a law**. The district must set it before the first record is stored; until then, HO routes answer `retention_not_set`.
+- The existing legal-hold mechanism (history legal holds) applies to health records too.
+- An hourly sweep deletes records past their period, along with their attachments. The read log keeps who accessed what and when, without content, for the audit period.
+- When a learner transfers, records move only through the existing learner-transfer approval (no automatic transfers), and only the record types the receiving district accepts.
+
+## Threat model (STRIDE)
+
+| Threat | Example | Control | Test that proves it |
+|---|---|---|---|
+| Spoofing | Someone signs in as a nurse at another school, or switches profile into a nurse role | Selected-school checks in every definer; membership re-checked on each request | A nurse at S2 gets nothing for an S1 learner; a profile switch is re-checked |
+| Tampering | A record is edited after the fact; a dose is backdated | Append-only correction rows (amend, never overwrite); server clock; dose rows immutable after 24 hours | A direct UPDATE as the runtime role fails; an amendment keeps the original |
+| Repudiation | "I never opened that record" | `ho_read_log`, written by the read definer in the same statement | Every H1 or H2 read leaves exactly one log row; no read path exists without one |
+| Information disclosure | A teacher sees a diagnosis; a notification leaks a condition; the Chief of Staff, IT or an AI reads records; health text ends up in logs | Data classes; H2-only view; column grants; generic notification text; log redaction (SEC-03); no AI access | Direct SQL as each role; notification body scan; a log scan for seeded clinical words; Christie context excludes `ho_*` |
+| Information disclosure (cross-tenant) | IDOR across students, schools or districts | `tenant_isolation`, school checks, restrictive policies | Cross-student, cross-school, cross-district, revoked-link and custody-restricted tests (audit requirement) |
+| Denial of service | The health office can't record during an emergency because of rate limits or an outage | Limiters after `requireSession` (#269); a break-glass path with its own limit; the nurse's screens degrade to "can't save, write it down", never a silent loss | Flood test; the offline save shows an error and doesn't queue |
+| Elevation of privilege | Break-glass used as a back door | Time-limited, H2 only, notified, reviewed; repeat-use review | Expiry test; H1 stays unreachable with a grant; the review queue shows repeats |
+
+Residual risks for review: a malicious nurse at the right school (mitigated by the read log and principal review, not prevented); guardians screenshotting their own child's record (out of scope); state-specific record rules (district settings and legal review).
+
+## Slices
+
+| ID | Slice | Depends on |
+|---|---|---|
+| **HO-01** | `ho_settings` (including retention-must-be-set) and visits: check-in and check-out, reason categories, the H3 status signal to the current teacher, the return-to-class note, the guardian notification, the nurse's day list, and the read log from day one | HO-00 approved |
+| **HO-02** | Care plans and action cards: guardian approval of staff sharing, the H2 view for teachers and leaders, the SafetyOS incident view | HO-01 |
+| **HO-03** | Emergency access (break-glass) and its review queue | HO-02 |
+| **HO-04** | Medication orders, guardian authorization, the dose log, missed-dose prompts, controlled-substance counts with a witness | HO-01 |
+| **HO-05** | Immunizations and screenings: guardian-reported entries for review, a district compliance view (counts) | HO-01 |
+| **HO-06** | Health attachments (prescriber documents), with ClamAV and one-time links | HO-02, HO-04 |
+| **HO-07** | Retention sweep, legal holds, transfer of health records through the existing approval | HO-01…HO-06 |
+| **HO-08** | Hostile and role-matrix test pack: every role and every negative case in the threat model, direct SQL, log and notification scans, a backup and restore drill | Runs alongside each slice; completes with HO-07 |
+
+Every slice: native Flutter nurse screens (no new app dependency), the web view, integration tests against real PostgreSQL as the runtime role, and a PR in the template format with the governance checklist.
+
+## Decisions needed before HO-01
+
+1. **Who may see an action card.** Proposed: teachers of the learner's courses, the principal and VP, SafetyOS incident leads, the guardians, and the learner if the district allows. Should **bus drivers** see cards for their riders (for example seizure or anaphylaxis plans)? Proposed default: **no**, with a district setting to allow it later.
+2. **Guardian approval for staff sharing of an action card:** required by default (proposed), or nurse discretion?
+3. **Visit notifications:** every visit, or only sent home and emergency (proposed default: every visit, district can narrow)?
+4. **Learner access to their own action card:** proposed off by default; the district turns it on per grade band.
+5. **District health coordinator:** a district-level clinical supervisor role that sees H1 across schools (with the read log)? Proposed: **not in HO-01**; counts only for district roles until a district asks for it.
+6. **Break-glass window:** 30 minutes (proposed)?
+
+On approval, HO-01 starts on main with these answers recorded here.
