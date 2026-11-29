@@ -28,6 +28,13 @@
 //   GET  /api/health/school/cards              principal/VP, nurse; incident leads while an incident is open (logged)
 //   GET  /api/health/my-cards                  a learner, when the district allows (logged)
 //   PUT  /api/health/settings/cards            superintendent {staffSharingNeedsGuardian, learnerSeesCard}
+//   HO-03, emergency access when the nurse isn't there (db/194):
+//   POST /api/health/students/:id/emergency-access   a teacher of the learner, principal/VP; superintendent during an incident {reason}
+//   GET  /api/health/courses/:id/learners            the course's teacher, principal/VP: who to pick from
+//   GET  /api/health/students/:id/emergency          with a live grant: action cards (shared or not) and emergency contacts (logged)
+//   GET  /api/health/emergency-access?pending=1      nurse, principal/VP: the school's grants to review
+//   POST /api/health/emergency-access/:id/review     nurse, principal/VP {note}: never your own
+//   GET  /api/health/family/emergency-access?studentId=  guardian: who opened it, when and why
 //
 // Notifications never carry clinical words: "Health office update for Alice."
 import rateLimit from "express-rate-limit";
@@ -270,5 +277,48 @@ export function registerHealthOfficeRoutes(app) {
     await c.query("SELECT eduos_ho_save_card_settings($1,$2)", [b.staffSharingNeedsGuardian, b.learnerSeesCard]);
     await audit(c, req, "update", "ho_settings", req.actor.districtId, `staff_sharing_needs_guardian=${b.staffSharingNeedsGuardian};learner_sees_card=${b.learnerSeesCard}`);
     return settingsView(await one(c, "SELECT * FROM eduos_ho_settings()"));
+  }));
+
+  // ---------- HO-03: emergency access ----------
+  const glassLimiter = rateLimit({ windowMs: 60_000, limit: 20, standardHeaders: true, legacyHeaders: false, keyGenerator: req => `hog:${req.actor?.userId}` });
+  app.post("/api/health/students/:id/emergency-access", requireSession, glassLimiter, requireCsrf, run(async (c, req) => {
+    const reason = text(req.body?.reason, 200);
+    if (!reason || reason.length < 3) throw new HttpError(400, "reason_3_to_200_characters");
+    const g = await one(c, "SELECT * FROM eduos_ho_open_emergency($1,$2)", [req.params.id, reason]);
+    if (g.newly_opened) {
+      await audit(c, req, "break_glass", "ho_access_grant", g.grant_id, `student=${req.params.id}`);
+      // The school's nurses and leaders hear at once; no clinical words, and the reason stays in EduOS.
+      if (g.tell.length) await enqueueNotifications(c, { districtId: req.actor.districtId, schoolId: g.school_id, recipients: g.tell, kind: "health",
+        title: "Emergency health access", body: `${g.opener_name} opened emergency access to ${firstName(g.student_name)}'s health card. Review it in the Health office.`,
+        refType: "ho_access_grant", refId: g.grant_id });
+    }
+    return { grantId: g.grant_id, expiresAt: g.expires_at, newlyOpened: g.newly_opened };
+  }, 201));
+  // The course's learners, for picking who needs emergency access (existing row security decides who may list them).
+  app.get("/api/health/courses/:id/learners", requireSession, limiter, run(async (c, req) => {
+    if (!["teacher", "principal", "vice_principal"].includes(req.actor.role)) throw new HttpError(403, "not_allowed");
+    return (await rows(c, `SELECT s.id, s.display_name FROM course_enrollments e JOIN students s ON s.id=e.student_id
+        WHERE e.course_id=$1 AND e.status='active' AND eduos_can_manage_course($1) ORDER BY s.display_name`, [req.params.id])).map(x => ({ id: x.id, name: x.display_name }));
+  }));
+  app.get("/api/health/students/:id/emergency", requireSession, glassLimiter, run(async (c, req) => {
+    const cards = (await rows(c, "SELECT * FROM eduos_ho_emergency_cards($1)", [req.params.id])).map(cardView);
+    const contacts = (await rows(c, "SELECT * FROM eduos_ho_emergency_contacts($1)", [req.params.id])).map(k => ({ name: k.name, relationship: k.relationship, phone: k.phone, kind: k.kind }));
+    return { cards, contacts };
+  }));
+  app.get("/api/health/emergency-access", requireSession, limiter, run(async (c, req) =>
+    (await rows(c, "SELECT * FROM eduos_ho_access_grants($1)", [req.query.pending === "1"])).map(g => ({
+      id: g.id, studentId: g.student_id, student: g.student_name, openedBy: g.user_name, role: g.role, reason: g.reason, openedAt: g.opened_at,
+      expiresAt: g.expires_at, reviewedBy: g.reviewed_by, reviewedAt: g.reviewed_at, reviewNote: g.review_note, openerUses30d: g.opener_uses_30d }))));
+  app.post("/api/health/emergency-access/:id/review", requireSession, limiter, requireCsrf, run(async (c, req) => {
+    const note = text(req.body?.note, 500);
+    await c.query("SELECT eduos_ho_review_grant($1,$2)", [req.params.id, note]);
+    await audit(c, req, "review", "ho_access_grant", req.params.id, null);
+    return { id: req.params.id, reviewed: true };
+  }));
+  app.get("/api/health/family/emergency-access", requireSession, limiter, run(async (c, req) => {
+    if (!validId(req.query.studentId)) throw new HttpError(400, "invalid_student");
+    if (req.actor.role !== "parent") throw new HttpError(403, "families_only");
+    return (await rows(c, "SELECT * FROM eduos_ho_family_access($1)", [req.query.studentId]))
+      .map(g => ({ openedBy: g.user_name, role: g.role, reason: g.reason, openedAt: g.opened_at, reviewed: g.reviewed }));
   }));
 }

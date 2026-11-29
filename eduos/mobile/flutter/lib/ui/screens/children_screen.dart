@@ -107,6 +107,7 @@ class _ChildCard extends StatelessWidget {
       ],
       FamilyHealthVisits(studentId: k.id), // HO-01
       FamilyCarePlans(studentId: k.id), // HO-02
+      FamilyEmergencyAccess(studentId: k.id), // HO-03
       if (ride != null) ...[
         const SizedBox(height: 12),
         OutlinedButton.icon(

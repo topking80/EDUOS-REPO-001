@@ -1093,3 +1093,8 @@ REVOKE ALL ON ho_care_plans, ho_care_plan_versions FROM eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_ho_care_plans(uuid), eduos_ho_save_care_plan(uuid, uuid, text, text, text, text, text, text, date),
   eduos_ho_care_plan_status(uuid, text), eduos_ho_family_care_plans(uuid), eduos_ho_care_plan_sharing(uuid, boolean), eduos_ho_cards(uuid[], boolean),
   eduos_ho_course_students(uuid), eduos_ho_school_students(), eduos_ho_my_student(), eduos_ho_save_card_settings(boolean, boolean), eduos_ho_care_plan_student(uuid) TO eduos_app;
+
+-- 194 (HO-03): emergency access. Definer-only.
+REVOKE ALL ON ho_access_grants FROM eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_ho_can_break_glass(uuid), eduos_ho_open_emergency(uuid, text), eduos_ho_emergency_cards(uuid),
+  eduos_ho_emergency_contacts(uuid), eduos_ho_access_grants(boolean), eduos_ho_review_grant(uuid, text), eduos_ho_family_access(uuid) TO eduos_app;

@@ -110,6 +110,7 @@ class CourseScreen extends StatelessWidget {
           ]),
           if (c.canManage) AccommodationsCard(courseId: c.id),
           if (c.canManage) CourseHealthCards(courseId: c.id), // HO-02
+          if (c.canManage) EmergencyAccessButton(courseId: c.id), // HO-03
         ]),
       ),
     );
