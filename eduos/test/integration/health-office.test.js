@@ -132,8 +132,11 @@ describe("HO-01 Health Office visits", { skip }, () => {
     assert.ok(log.some(r => r.user_id === N1 && r.record_type === "visit"), "the nurse's reads");
     assert.ok(log.some(r => r.user_id === USERS.pa[0] && r.record_type === "family_visits" && r.rows_read === 1), "the parent's read");
     ok(await as("n1")("GET", "/api/health/visits"));
-    assert.equal((await admin.query("SELECT count(*)::int AS n FROM ho_read_log WHERE record_type='visit_list' AND user_id=$1", [N1])).rows[0].n, 1, "the day list is logged");
+    assert.equal((await admin.query("SELECT count(*)::int AS n FROM ho_read_log WHERE record_type='visit_list' AND user_id=$1 AND student_id IS NULL", [N1])).rows[0].n, 1, "the day list is logged");
+    // IMP-03: and once for each learner it showed, so it's in their read review.
+    assert.equal((await admin.query("SELECT count(*)::int AS n FROM ho_read_log WHERE record_type='visit_list' AND user_id=$1 AND student_id=$2", [N1, ID.alice])).rows[0].n, 1);
     const reads = ok(await as("p1")("GET", `/api/health/students/${ID.alice}/reads`));
+    assert.ok(reads.some(r => r.recordType === "visit_list" && r.user === "Nurse One"), "the day-list view shows in her read review");
     assert.ok(reads.length >= 2 && reads.every(r => Object.keys(r).sort().join() === "readAt,recordType,role,rows,user"));
     assert.ok(!JSON.stringify(reads).includes(SECRET));
     for (const who of ["t1", "pa", "supt1"]) assert.equal((await as(who)("GET", `/api/health/students/${ID.alice}/reads`)).status, 403, who);
