@@ -286,7 +286,8 @@ export function registerHealthOfficeRoutes(app) {
     if (!reason || reason.length < 3) throw new HttpError(400, "reason_3_to_200_characters");
     const g = await one(c, "SELECT * FROM eduos_ho_open_emergency($1,$2)", [req.params.id, reason]);
     if (g.newly_opened) {
-      await audit(c, req, "break_glass", "ho_access_grant", g.grant_id, `student=${req.params.id}`);
+      // The grant (definer-only, in ho_access_grants) says whose card; the audit log, which IT can read, doesn't.
+      await audit(c, req, "break_glass", "ho_access_grant", g.grant_id, null);
       // The school's nurses and leaders hear at once; no clinical words, and the reason stays in EduOS.
       if (g.tell.length) await enqueueNotifications(c, { districtId: req.actor.districtId, schoolId: g.school_id, recipients: g.tell, kind: "health",
         title: "Emergency health access", body: `${g.opener_name} opened emergency access to ${firstName(g.student_name)}'s health card. Review it in the Health office.`,
