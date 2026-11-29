@@ -162,6 +162,75 @@ include reference or hypothesis text.
   impact on core EduOS services. Collect these separately as specified in the
   SPEECH-02 evaluation plan.
 
+
+## Persistent engine adapter runner
+
+`run_adapter.py` runs one locally installed adapter process for a complete
+corpus, so model initialization is measured once rather than once per clip. The
+adapter uses a newline-delimited JSON protocol over stdin/stdout and must flush
+each response. Adapter stderr is discarded by the runner to avoid accidental
+transcript logging.
+
+### Adapter protocol v1
+
+1. Runner starts the adapter executable directly (no shell) and waits for one
+   `ready` JSON object:
+   ```json
+   {
+     "type": "ready",
+     "engine": "engine-name",
+     "model": "model-name",
+     "runtime_version": "pinned-runtime-version",
+     "model_sha256": "64-character-model-artifact-digest",
+     "model_load_seconds": 1.23
+   }
+   ```
+2. For each manifest clip, runner sends one `transcribe` object containing
+   the clip ID, absolute local WAV path, language and condition.
+3. Adapter returns one `result` object with the same clip ID, draft
+   `hypothesis_text`, `inference_seconds`, and optional integer
+   `peak_rss_bytes`.
+4. Runner sends `shutdown` after the final clip. Adapter exits with status 0.
+
+The runner verifies each audio file against the manifest SHA-256 before starting
+the adapter, rejects path-like clip IDs and duplicate IDs, applies startup and
+per-response timeouts, caps each protocol line at 4 MiB, and writes the
+`hypotheses.jsonl` and `run-metadata.json` files expected by the scorer.
+It also writes `run-evidence.json` with adapter startup/model-load and aggregate
+timing. The adapter is responsible for truthful per-clip inference and RSS
+measurements.
+
+Example (replace the executable and args with a reviewed local adapter wrapper):
+
+```sh
+python3 eduos/tools/speech-benchmark/run_adapter.py \\
+  --manifest /restricted/benchmark/manifest.json \\
+  --audio-dir /restricted/benchmark/audio \\
+  --adapter /restricted/approved/bin/eduos-speech-adapter \\
+  --output-dir /restricted/benchmark/run-001 \\
+  --run-id district-cpu-engine-model-run-001 \\
+  --hardware-profile district-server-cpu-01 \\
+  --startup-timeout-seconds 600 \\
+  --timeout-seconds 300
+```
+
+Then score the generated run:
+
+```sh
+python3 eduos/tools/speech-benchmark/score.py score \\
+  --manifest /restricted/benchmark/manifest.json \\
+  --hypotheses /restricted/benchmark/run-001/hypotheses.jsonl \\
+  --metadata /restricted/benchmark/run-001/run-metadata.json \\
+  --output /restricted/benchmark/run-001/aggregate-report.json
+```
+
+**Important isolation limitation:** this runner does not create a sandbox,
+block network access, enforce CPU/RAM/disk quotas, independently measure RSS,
+or verify operator attestations. Run it only inside the separately approved
+disposable no-egress environment with OS/container resource limits already
+applied. The optional `--no-egress-attested` switch records an operator
+attestation only; it is not a network test. Never use production credentials.
+
 ## Validation status
 
 This tool is an initial reproducible scoring component, not an engine benchmark.
