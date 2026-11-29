@@ -67,6 +67,8 @@ def _git(source: Path, *args: str) -> str:
 
 
 def _validate_manifest(path: Path) -> dict[str, Any]:
+    if path.is_symlink() or not path.is_file():
+        raise GateError("Allowlist manifest must be a regular, non-symlink file")
     if _sha256_file(path) != EXPECTED_ALLOWLIST_SHA256:
         raise GateError("Allowlist file hash differs from the reviewed manifest; create a separately reviewed revision")
     manifest = _read_json(path, "Allowlist manifest")
