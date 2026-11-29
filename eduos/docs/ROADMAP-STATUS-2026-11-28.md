@@ -92,6 +92,41 @@ Checked from a shallow clone on 2026-11-28 (last commit 2026-11-22):
 
 An example ENG-02 would catch, found while writing CS-04 (#264): in 23 route files, a per-account rate limiter runs before `requireSession`. `req.actor` isn't set yet, so every account shares one counter. Fixing those is a separate SEC item.
 
+## Interface quality (UI), informed by Hallmark
+
+[Nutlope/hallmark](https://github.com/Nutlope/hallmark) (MIT, `hallmark` 2.0.0, by Together AI) is a web-design skill for coding agents. It has a build mode, `audit` (report only), `redesign` (keep the content and wiring, change the visual layer) and `study`.
+
+Checked from a shallow clone on 2026-11-28 (last commit 2026-11-11):
+- **Themes.** 50 theme files (`references/themes/*.md`) describe materials, type, colour and components.
+- **Browser lint.** `sloplint-render.mjs` renders pages in a local Chrome through `puppeteer` at 8 widths (320, 375, 414, 768, 1024, 1280, 1440 and 1920).
+- **Photos.** `photos.json` lists 755 photographs **hot-linked from Wikimedia Commons**, each with its own licence. Most are CC BY-SA 4.0 (405) or CC BY-SA 3.0 (106): attribution is required, and share-alike applies to adapted images. 73 are CC0.
+- **Image generation.** `imagegen.mjs` sends prompts to Together AI's image API only when `TOGETHER_API_KEY` is set. It's opt-in, and it's off by default.
+
+**What EduOS already has.**
+- Per-school and district-default branding with draft, publish and restore, and editors limited by role (`src/branding-routes.js`, db/011). Publishing is blocked below WCAG AA 4.5:1.
+- Display preferences: high contrast, reduced motion and reading spacing.
+- axe in the CI browser smoke test.
+- REI Cedar is recorded as the reference for design tokens (OSS-11, #266).
+
+The web app is plain JavaScript with CSS custom properties, and the apps are Flutter. EduOS has no React, and none is needed.
+
+**Disposition: a design reference; don't install it or let it redesign screens.** Two things stay out of EduOS pages:
+- **Hot-linked third-party photos.** Every view would send the learner's IP address to Wikimedia. Any photo EduOS uses is copied in, reviewed and credited.
+- **Image generation.** It would send prompts to an outside API, which is third-party data sharing.
+
+| ID | Work package | Exit evidence |
+|---|---|---|
+| UI-01 | EduOS design standards and visual identity: one written direction for every role's screens (cards, status, hierarchy, density) built on the OSS-11 tokens; EduOS's own identity, not a borrowed theme | A design standards doc; Student, Parent, Teacher, Principal and district screens checked against it |
+| UI-02 | School theme presets on the existing branding editor: a small set of approved presets (type pairing, surfaces, accent use) that a school can pick and adjust, still blocked below WCAG AA, still draft, publish and restore, with no change to behaviour | Presets in the branding editor; contrast and motion checks pass for every preset at each display preference; RLS and role limits unchanged |
+| UI-03 | Responsive and accessibility quality gate in CI: render key screens at the 8 widths above, checking overflow, contrast, a visible keyboard focus, focus order and reduced motion, on top of the axe run | A CI job that fails on overflow, contrast or focus regressions; baseline screenshots stored as CI artifacts only, with synthetic data |
+| UI-04 | Safe redesign and audit workflow: audit is report-only; a redesign must keep routes, controls, labels, form fields and event wiring, proven by the existing smoke and widget tests before and after; no agent redesign without a human review | A checklist in the PR template for UI changes; the smoke test's expected-text lists stand as the "nothing removed" proof |
+| UI-05 | Web and Flutter consistency: both read the generated OSS-11 tokens, with the same names for status, surface and type roles | A token-parity test between the generated CSS and the Flutter theme |
+
+**Boundaries:**
+- Browser rendering for UI-03 runs in CI or a developer machine against synthetic data, never against a live district.
+- No third-party hosted images, fonts or scripts in EduOS pages.
+- Photo use follows each photo's licence, with credits shown.
+
 ## Recommended order
 
 1. Merge #255 (PR template) and clear the 22 safe branches.
@@ -99,5 +134,6 @@ An example ENG-02 would catch, found while writing CS-04 (#264): in 23 route fil
 3. Phase 2, starting with the nurse app: clinical records separated from operations under their own row security.
 4. Build the release-readiness dashboard alongside Phase 2, so each capability is marked complete only with tests and evidence.
 5. ENG-01 to ENG-04 as documentation alongside Phase 2; ENG-05 only as a decision. No third-party agent hooks are installed or enabled until ENG-04 approves them.
+6. UI-01 and UI-03 first: the standard, and the gate that holds it. Then UI-05 with OSS-11's tokens, then UI-02 and UI-04.
 
 Standing requirements carried forward: no bus-driver GPS tracking, no camera access, nothing stored in browser localStorage, and the six governance rules in the PR template.
