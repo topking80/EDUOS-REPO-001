@@ -1090,3 +1090,6 @@ GRANT EXECUTE ON FUNCTION eduos_ho_nurse_of(uuid), eduos_ho_guardian_of(uuid), e
 
 -- 193 (HO-01 follow-up): a visit belongs to the school where it happened. No new grants:
 -- eduos_ho_nurse_at(uuid) is called only by the definers above.
+
+-- 194: pick-up follows the family's standing (active link, no custody restriction).
+GRANT EXECUTE ON FUNCTION eduos_pickup_family(uuid), eduos_pickup_retire_passes(uuid) TO eduos_app;

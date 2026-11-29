@@ -67,7 +67,8 @@ export function registerPickupRoutes(app) {
     try {
       const data = await withTenantTransaction(a, async client => {
         const kids = await rows(client, `SELECT s.id,s.display_name,s.grade_level,s.school_id,sc.name AS school_name FROM students s JOIN schools sc ON sc.id=s.school_id
-            JOIN student_user_links l ON l.student_id=s.id WHERE l.user_id=$1 AND l.status='active' AND l.relationship IN ('parent','guardian') ORDER BY s.display_name`, [a.userId]);
+            JOIN student_user_links l ON l.student_id=s.id WHERE l.user_id=$1 AND l.status='active' AND l.relationship IN ('parent','guardian')
+              AND NOT eduos_custody_blocked(s.id,$1) ORDER BY s.display_name`, [a.userId]);
         for (const k of kids) {
           await client.query(`SELECT eduos_pickup_ensure_guardian($1)`, [k.id]);
           k.adults = await rows(client, `SELECT pa.id,pa.full_name,pa.relationship,pa.kind,pa.status,pa.user_id=$2 AS is_me,pa.decision_note,
@@ -121,7 +122,7 @@ export function registerPickupRoutes(app) {
         const row = await one(client, `SELECT id,kind,user_id FROM pickup_adults WHERE id=$1 AND status IN ('pending','approved')`, [req.params.id]);
         if (!row) throw new HttpError(404, "adult_not_found");
         if (row.kind === "guardian" && req.actor.role === "parent") throw new HttpError(409, "guardian_row_managed_by_school");
-        await client.query(`UPDATE pickup_tags SET revoked_at=now() WHERE adult_id=$1 AND revoked_at IS NULL`, [row.id]);
+        await client.query(`SELECT eduos_pickup_retire_passes($1)`, [row.id]);
         await client.query(`UPDATE pickup_adults SET status='revoked' WHERE id=$1`, [row.id]);
         await audit(client, req, "revoke", "pickup_adult", row.id);
         return { id: row.id, status: "revoked" };
@@ -130,7 +131,7 @@ export function registerPickupRoutes(app) {
     } catch (e) { sendError(res, next, e); }
   });
 
-  // A pass for an approved adult. Issuing a new one revokes the old one.
+  // A pass for an approved adult. Issuing a new one revokes every earlier one (db/194).
   app.post("/api/pickup/tags", limiter, requireSession, requireCsrf, async (req, res, next) => {
     const a = req.actor;
     if (!["parent", "principal", "superintendent"].includes(a.role)) return res.status(403).json({ error: "role_not_allowed" });
@@ -141,8 +142,11 @@ export function registerPickupRoutes(app) {
         const adult = await one(client, `SELECT id,school_id,kind,status,full_name,user_id FROM pickup_adults WHERE id=$1`, [adultId]);
         if (!adult) throw new HttpError(404, "adult_not_found");
         if (adult.status !== "approved") throw new HttpError(409, "adult_not_approved");
+        // A parent issues their own guardian pass or one for an authorized adult, never another guardian's.
+        if (a.role === "parent" && adult.kind === "guardian" && adult.user_id !== a.userId) throw new HttpError(403, "another_guardians_pass");
         const valid = days ?? (adult.kind === "guardian" ? 30 : 1);
-        await client.query(`UPDATE pickup_tags SET revoked_at=now() WHERE adult_id=$1 AND revoked_at IS NULL`, [adult.id]);
+        // Every earlier pass for this adult stops working, whoever issued it.
+        await client.query(`SELECT eduos_pickup_retire_passes($1)`, [adult.id]);
         const code = newPassCode();
         const norm = normalizePassCode(code);
         const t = await one(client, `INSERT INTO pickup_tags(district_id,school_id,adult_id,code_hash,code_hint,issued_by,expires_at)

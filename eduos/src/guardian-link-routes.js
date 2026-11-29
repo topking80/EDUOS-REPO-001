@@ -3,8 +3,9 @@
 // links and can end a parent's or guardian's link, with a reason, or restore
 // it. Every family view of that child stops at once, because each one checks
 // for an active link. A court order or do-not-release instruction still goes
-// in pick-up restrictions (src/pickup-routes.js); ending a link stops portal
-// access, it doesn't stop a release at the curb.
+// in pick-up restrictions (src/pickup-routes.js). Ending a link stops portal
+// access and cancels that guardian's pick-up passes; the pass lookup also
+// refuses a guardian whose link has ended (db/194).
 //
 //   GET  /api/students/:studentId/guardians
 //   POST /api/students/:studentId/guardians/:userId/disable {reason}
@@ -39,9 +40,15 @@ export function registerGuardianLinkRoutes(app) {
       WHERE student_id=$1 AND user_id=$2 AND relationship IN ('parent','guardian') AND status<>$3 RETURNING relationship`,
       [st.id, req.params.userId, enable ? "active" : "disabled", req.actor.userId, reason.trim()]);
     if (!r) throw new HttpError(404, enable ? "no_disabled_guardian_link" : "no_active_guardian_link");
+    // Ending the link also ends their pick-up passes for this child (the lookup
+    // refuses a guardian whose link has ended in any case; db/194).
+    const passes = enable ? 0 : (await one(c, `WITH t AS (UPDATE pickup_tags SET revoked_at=now() WHERE revoked_at IS NULL
+        AND adult_id IN (SELECT id FROM pickup_adults WHERE student_id=$1 AND user_id=$2 AND kind='guardian') RETURNING 1) SELECT count(*)::int AS n FROM t`,
+      [st.id, req.params.userId])).n;
     await audit(c, req, enable ? "enable_guardian_link" : "disable_guardian_link", "student", st.id, `guardian=${req.params.userId};${reason.trim().slice(0, 200)}`);
     return { studentId: st.id, userId: req.params.userId, status: enable ? "active" : "disabled",
-      ...(enable ? {} : { note: "Portal access for this child ended. For a court order or do-not-release instruction, also add a pick-up restriction." }) };
+      ...(enable ? {} : { passesCancelled: passes,
+        note: "Portal access and pick-up passes for this child ended. For a court order or do-not-release instruction, also add a pick-up restriction or a custody restriction." }) };
   });
 
   app.get("/api/students/:studentId/guardians", requireSession, run(async (c, req, st) =>

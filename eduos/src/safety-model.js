@@ -94,6 +94,7 @@ export const hashPassCode = normalized => createHash("sha256").update(`eduos-pic
 export function releaseDecision(row, { incidentStatus = null } = {}) {
   if (!row) return { ok: false, reason: "unknown_pass" };
   if (row.tag_state !== "valid") return { ok: false, reason: `pass_${row.tag_state}` };
+  if (row.adult_status === "link_ended") return { ok: false, reason: "guardian_link_ended" };
   if (row.adult_status !== "approved") return { ok: false, reason: "adult_not_approved" };
   if (row.do_not_release) return { ok: false, reason: "do_not_release", blocked: true };
   if (incidentStatus === "active") return { ok: false, reason: "safety_incident_live" };
