@@ -79,13 +79,14 @@ The sample values above are format examples only, not approval or evidence. Neve
 \`\`\`bash
 python eduos/tools/graphify-snapshot/build_snapshot.py verify \\
   --snapshot /staging/eduos-sanitized \\
+  --allowlist /staging/eduos-source/eduos/tools/graphify-snapshot/allowlist.v1.json \\
   --inventory /staging/eduos-sanitized.manifest.json \\
   --scan-report /restricted/evidence/scan-summary.json \\
   --approval /restricted/evidence/independent-review.json \\
   --attestation /restricted/evidence/snapshot-readiness.json
 \`\`\`
 
-Verification recomputes the inventory and snapshot digest, rejects added/removed/changed files and symlinks, and requires the scanner report and independent approval to reference the exact same source commit and digest. The attestation is written outside the snapshot and records hashes of the evidence files.
+Verification revalidates the allowlist file hash and exact 23-path set, recomputes the inventory and snapshot digest, rejects added/removed/changed files and symlinks, and requires the scanner report and independent approval to reference the exact same source commit and digest. The attestation is written outside the snapshot and records hashes of the evidence files.
 
 The attestation status is deliberately named \`ready_for_separate_environment_gate_only\`. It is not a Graphify go decision.
 
