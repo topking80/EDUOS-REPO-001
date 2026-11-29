@@ -77,7 +77,7 @@ Not yet built from the audit's lists:
 Checked from a shallow clone on 2026-11-28 (last commit 2026-11-22):
 - **Integrations.** It has 16 hook scripts and configs for Claude Code, Codex, Copilot, Cursor, Gemini and others.
 - **Processes.** Some hooks start processes: `execFileSync` in `ponytail-activate.js` and `ponytail-map.js`; `spawn` in `ponytail-mode-tracker.js`, which starts the band import in the background.
-- **The band import.** `ponytail-band-import.js` reads Claude Code transcripts (`~/.claude/projects/*.jsonl`) and writes per-project CSVs of cost, tokens and agent time under `~/.config/ponytail/band`. No network calls were found in it.
+- **The band import.** `ponytail-band-import.js` reads Claude Code transcripts (`~/.claude/projects/*.jsonl`) and writes per-project CSVs of cost, tokens and agent time under `~/.config/ponytail/band`. No network calls were found in it. (The band module itself can POST each session's row to a configured webhook; see `docs/AGENT-HOOKS.md`.)
 - **Not done.** Its tests weren't run, and this wasn't a full security review. The benchmark figures in its README are the author's own.
 
 **Disposition: adopt the practices in EduOS's own guidance; don't install the hooks yet.** EduOS keeps its existing rules on top: tenant isolation and forced row security, consent, clinical records kept apart, role authorization, accessibility, and the six governance rules. A minimal change never removes a safeguard.
@@ -90,7 +90,7 @@ Checked from a shallow clone on 2026-11-28 (last commit 2026-11-22):
 | ENG-04 | Agent hook security review: an approved list of agent hooks and tools, with the filesystem and process access of each; banned from production containers, school nodes and CI runners | `docs/AGENT-HOOKS.md` with the review of each Ponytail hook before any is enabled; nothing enabled by this item |
 | ENG-05 | Optional developer metrics: evaluate local-only usage reporting (tokens, time, cost) that never collects source code, student information or prompts, and never sends transcripts to a shared EduOS service | A written decision; if adopted, opt-in only and local-only, with what's read and written documented |
 
-**Status (2026-11-29):** ENG-01 to ENG-03 are done: [`AGENTS.md`](../../AGENTS.md) and [`CONTRIBUTING.md`](../../CONTRIBUTING.md) hold the minimal-change standard, [`docs/AUDIT-STANDARD.md`](AUDIT-STANDARD.md) the audit format with HO-01 as its worked example, and the PR template the review headings (checked by `test/pr-template.test.js`). ENG-04 and ENG-05 are open; no hooks are installed.
+**Status (2026-11-29):** ENG-01 to ENG-03 are done: [`AGENTS.md`](../../AGENTS.md) and [`CONTRIBUTING.md`](../../CONTRIBUTING.md) hold the minimal-change standard, [`docs/AUDIT-STANDARD.md`](AUDIT-STANDARD.md) the audit format with HO-01 as its worked example, and the PR template the review headings (checked by `test/pr-template.test.js`). ENG-04 is done: [`docs/AGENT-HOOKS.md`](AGENT-HOOKS.md) reviews each Ponytail hook from source and approves none, and `test/agent-hooks.test.js` keeps hooks out of the repo, containers, school nodes and CI. The review corrects the line above: the band module has an optional webhook that would send each session's first prompt line. ENG-05 is open; no hooks are installed.
 
 An example ENG-02 would catch, found while writing CS-04 (#264): in 23 route files, a per-account rate limiter runs before `requireSession`. `req.actor` isn't set yet, so every account shares one counter. Fixing those is a separate SEC item.
 
