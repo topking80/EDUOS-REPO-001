@@ -56,6 +56,42 @@ python3 eduos/tools/speech-benchmark/score.py validate \
   --manifest /restricted/benchmark/manifest.json
 ```
 
+
+## Prepare a local corpus manifest
+
+`prepare_corpus.py` packages already-staged, approved PCM WAV files and their
+UTF-8 reference transcripts into a deterministic manifest. It does **not** generate
+speech, record audio, download TTS models, or make network requests.
+
+Use matching basenames in separate directories (for example,
+`audio/clip-0001.wav` and `transcripts/clip-0001.txt`). Keep both directories
+outside Git in the restricted benchmark workspace. Generate the WAV files only
+with an approved, locally staged TTS system or use audio with documented rights
+and provenance.
+
+```sh
+python3 eduos/tools/speech-benchmark/prepare_corpus.py \\
+  --audio-dir /restricted/benchmark/audio \\
+  --transcript-dir /restricted/benchmark/transcripts \\
+  --corpus-id synthetic-en-v1 \\
+  --corpus-version 1.0.0 \\
+  --language en \\
+  --condition clean \\
+  --split smoke \\
+  --source-license "Synthetic; generated locally under approved TTS" \\
+  --source-id-prefix "tts-recipe-sha256:RECIPE_DIGEST" \\
+  --output /restricted/benchmark/manifest.json
+```
+
+The packager reads WAV headers to record actual duration, sample rate, channels,
+and sample width; computes SHA-256 digests for each audio file and reference
+transcript; and rejects missing/mismatched pairs, empty references, compressed
+WAV, invalid dimensions, and symlinked inputs. It does not validate that the
+license or source identifier is truthful, review transcript correctness, detect
+personal information, or certify that the TTS engine is safe. Those remain
+operator/reviewer gates. Use separate invocations or independently prepared
+input directories for each language and acoustic condition.
+
 ## Engine output
 
 The engine adapter/operator exports one UTF-8 JSON object per line (JSONL):
