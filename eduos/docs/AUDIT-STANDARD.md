@@ -67,4 +67,5 @@ All from 2026-11-29, with their fixes:
 | Parent app: pick-up, links, custody | an ended link or custody restriction didn't stop pick-up; a re-invitation restored an ended link; co-parent passes | db/194 |
 | Parent app: the rest | an ended link kept message threads; custody reach a district choice | db/195 |
 | Teacher app | colleagues could overwrite grades without trace; resubmission erased grades; rosters writable by staff | db/196 |
-| Principal app | record deletion failed for most learners; the records export misses newer record types (open) | db/198 |
+| Principal app | record deletion failed for most learners; the records export missed newer record types | db/198; IMP-01 |
+| Follow-ups | the nine findings left open above | IMP-01 to IMP-09 (`ROADMAP-STATUS-2026-11-28.md`) |
