@@ -61,7 +61,7 @@ function routes(app, base, wrap, here, learnerColumn, learnerPath = "learners") 
   app.get(`${base}/transfers`, requireSession, wrap(async (c, req) =>
     (await rows(c, `SELECT id, source_kind, source_tenant, source_learner, source_label, purpose, note, sections, snapshot, sha256, status, prepared_at, released_at, expires_at,
         receiver_kind, receiver_tenant, receiver_label, receiver_learner, decided_at, decline_reason, revoke_reason FROM learner_transfers ORDER BY prepared_at DESC LIMIT 100`)).map(t => transferOut(t, here(req)))));
-  app.post(`${base}/transfers`, limiter, requireSession, requireCsrf, wrap(async (c, req) => {
+  app.post(`${base}/transfers`, requireSession, limiter, requireCsrf, wrap(async (c, req) => {
     const b = req.body || {}, sections = Array.isArray(b.sections) ? [...new Set(b.sections)] : [];
     if (!validId(b.learnerId) || !PURPOSES.includes(b.purpose) || !sections.length || sections.some(x => typeof x !== "string") || (b.note != null && (typeof b.note !== "string" || b.note.length > 500)))
       throw new HttpError(400, "invalid_transfer", { hint: "learnerId, purpose (enrollment, records_request, return_to_homeschool, other), sections, note" });
@@ -71,28 +71,28 @@ function routes(app, base, wrap, here, learnerColumn, learnerPath = "learners") 
       ? { id: out.id, status: out.status, items: out.items, code: token, note: "Shown once. Give this code only to the school or family that should receive these records. It works for 14 days." }
       : { id: out.id, status: out.status, items: out.items, note: "A guardian with full authority has to release it before anyone can receive it." };
   }, 201));
-  app.post(`${base}/transfers/:id/revoke`, limiter, requireSession, requireCsrf, wrap(async (c, req) => {
+  app.post(`${base}/transfers/:id/revoke`, requireSession, limiter, requireCsrf, wrap(async (c, req) => {
     if (!validId(req.params.id)) throw new HttpError(400, "invalid_id");
     return check((await one(c, "SELECT eduos_transfer_revoke($1,$2) AS out", [req.params.id, reason(req.body?.reason)])).out) && { revoked: true };
   }));
-  app.post(`${base}/transfers/receive/preview`, limiter, requireSession, requireCsrf, wrap(async (c, req) => {
+  app.post(`${base}/transfers/receive/preview`, requireSession, limiter, requireCsrf, wrap(async (c, req) => {
     const p = check((await one(c, "SELECT eduos_transfer_preview($1) AS out", [code(req.body)])).out);
     return { id: p.id, from: p.from, fromKind: p.fromKind, purpose: p.purpose, note: p.note, sections: p.sections, learner: p.snapshot.learner, provenance: p.snapshot.provenance,
       items: p.snapshot.items, sha256: p.sha256, expiresAt: p.expiresAt };
   }));
-  app.post(`${base}/transfers/receive/accept`, limiter, requireSession, requireCsrf, wrap(async (c, req) => {
+  app.post(`${base}/transfers/receive/accept`, requireSession, limiter, requireCsrf, wrap(async (c, req) => {
     const campus = req.body?.campusId ?? req.body?.studentId ?? null;
     if (campus != null && !validId(campus)) throw new HttpError(400, "invalid_id");
     const out = check((await one(c, "SELECT eduos_transfer_accept($1,$2) AS out", [code(req.body), campus])).out);
     return { transferId: out.id, learnerId: out.learnerId, records: out.records };
   }));
-  app.post(`${base}/transfers/receive/decline`, limiter, requireSession, requireCsrf, wrap(async (c, req) =>
+  app.post(`${base}/transfers/receive/decline`, requireSession, limiter, requireCsrf, wrap(async (c, req) =>
     check((await one(c, "SELECT eduos_transfer_decline($1,$2) AS out", [code(req.body), reason(req.body?.reason)])).out) && { declined: true }));
   app.get(`${base}/${learnerPath}/:id/transferred-records`, requireSession, wrap(async (c, req) => {
     if (!validId(req.params.id)) throw new HttpError(400, "invalid_id");
     return (await rows(c, `SELECT * FROM transferred_records WHERE ${learnerColumn}=$1 ORDER BY kind, title`, [req.params.id])).map(recordOut);
   }));
-  app.post(`${base}/transferred-records/:id/void`, limiter, requireSession, requireCsrf, wrap(async (c, req) => {
+  app.post(`${base}/transferred-records/:id/void`, requireSession, limiter, requireCsrf, wrap(async (c, req) => {
     if (!validId(req.params.id)) throw new HttpError(400, "invalid_id");
     return check((await one(c, "SELECT eduos_transferred_record_void($1,$2) AS out", [req.params.id, reason(req.body?.reason)])).out) && { voided: true };
   }));

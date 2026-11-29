@@ -82,7 +82,7 @@ export function registerPrivateSchoolAcademicsRoutes(app) {
         ORDER BY CASE status WHEN 'waitlisted' THEN 0 ELSE 1 END, waitlist_position NULLS LAST, updated_at DESC LIMIT 500`, [year, status])).map(appOut);
   }));
 
-  app.post("/api/private-school/admissions", limiter, requireSession, requireCsrf, school(async (c, req) => {
+  app.post("/api/private-school/admissions", requireSession, limiter, requireCsrf, school(async (c, req) => {
     await mustBeActive(c);
     const b = req.body || {};
     if (!YEAR(b.schoolYear) || (b.documents !== undefined && !docsOk(b.documents)) || (b.notes != null && (typeof b.notes !== "string" || b.notes.length > 4000)))
@@ -115,7 +115,7 @@ export function registerPrivateSchoolAcademicsRoutes(app) {
     return { ...appOut(a), history: events.map(e => ({ from: e.from_status, to: e.to_status, note: e.note, at: e.occurred_at, by: e.display_name })) };
   }));
 
-  app.patch("/api/private-school/admissions/:id", limiter, requireSession, requireCsrf, school(async (c, req) => {
+  app.patch("/api/private-school/admissions/:id", requireSession, limiter, requireCsrf, school(async (c, req) => {
     const a0 = await application(c, req.params.id), b = req.body || {};
     if (["enrolled", "withdrawn", "declined", "not_offered"].includes(a0.status)) throw new HttpError(409, "application_closed");
     if ((b.documents !== undefined && !docsOk(b.documents)) || (b.notes != null && (typeof b.notes !== "string" || b.notes.length > 4000)) || (b.guardianName != null && !cleanText(b.guardianName, 120))
@@ -129,7 +129,7 @@ export function registerPrivateSchoolAcademicsRoutes(app) {
     return appOut(a);
   }));
 
-  app.post("/api/private-school/admissions/:id/status", limiter, requireSession, requireCsrf, school(async (c, req) => {
+  app.post("/api/private-school/admissions/:id/status", requireSession, limiter, requireCsrf, school(async (c, req) => {
     const a0 = await application(c, req.params.id), b = req.body || {};
     if (!NEXT[b.status] || (b.note != null && (typeof b.note !== "string" || b.note.length > 1000))) throw new HttpError(400, "invalid_status");
     if (!NEXT[a0.status].includes(b.status)) throw new HttpError(409, "not_a_next_step", { allowed: NEXT[a0.status] });
@@ -148,7 +148,7 @@ export function registerPrivateSchoolAcademicsRoutes(app) {
     return appOut(a);
   }));
 
-  app.post("/api/private-school/admissions/:id/enroll", limiter, requireSession, requireCsrf, school(async (c, req) => {
+  app.post("/api/private-school/admissions/:id/enroll", requireSession, limiter, requireCsrf, school(async (c, req) => {
     const a0 = await application(c, req.params.id), b = req.body || {};
     if (a0.status !== "accepted") throw new HttpError(409, "not_accepted");
     if ((b.enrolledOn != null && !DAY(b.enrolledOn)) || (b.localNumber != null && !cleanText(b.localNumber, 40))) throw new HttpError(400, "invalid_enrollment");
@@ -183,7 +183,7 @@ export function registerPrivateSchoolAcademicsRoutes(app) {
     if (!m) throw new HttpError(400, "teacher_not_on_campus");
     return m.id;
   };
-  app.post("/api/private-school/classes", limiter, requireSession, requireCsrf, school(async (c, req) => {
+  app.post("/api/private-school/classes", requireSession, limiter, requireCsrf, school(async (c, req) => {
     const b = req.body || {};
     if (!validId(b.campusId) || !cleanText(b.name, 120) || !YEAR(b.schoolYear) || (b.subject != null && !cleanText(b.subject, 80)) || (b.gradeLevel != null && !GRADES.includes(b.gradeLevel))
       || (b.term != null && !cleanText(b.term, 40))) throw new HttpError(400, "invalid_class", { hint: "campusId, name, schoolYear, subject, gradeLevel, term, teacherMembershipId" });
@@ -205,7 +205,7 @@ export function registerPrivateSchoolAcademicsRoutes(app) {
       roster: roster.map(l => ({ id: l.id, displayName: l.display_name, gradeLevel: l.grade_level })) };
   }));
 
-  app.patch("/api/private-school/classes/:id", limiter, requireSession, requireCsrf, school(async (c, req) => {
+  app.patch("/api/private-school/classes/:id", requireSession, limiter, requireCsrf, school(async (c, req) => {
     const k0 = await klass(c, req.params.id), b = req.body || {};
     await mustRun(c, k0.campus_id);
     if ((b.name !== undefined && !cleanText(b.name, 120)) || (b.status !== undefined && !["active", "ended"].includes(b.status)) || (b.term !== undefined && !cleanText(b.term, 40))) throw new HttpError(400, "invalid_class");
@@ -216,7 +216,7 @@ export function registerPrivateSchoolAcademicsRoutes(app) {
     return classOut(k);
   }));
 
-  app.put("/api/private-school/classes/:id/meetings", limiter, requireSession, requireCsrf, school(async (c, req) => {
+  app.put("/api/private-school/classes/:id/meetings", requireSession, limiter, requireCsrf, school(async (c, req) => {
     const k = await klass(c, req.params.id), list = req.body;
     await mustRun(c, k.campus_id);
     if (!Array.isArray(list) || list.length > 20 || list.some(m => !m || !Number.isInteger(m.weekday) || m.weekday < 1 || m.weekday > 7 || !TIME(m.starts) || !TIME(m.ends) || m.ends <= m.starts
@@ -227,7 +227,7 @@ export function registerPrivateSchoolAcademicsRoutes(app) {
     return { meetings: list.length };
   }));
 
-  app.post("/api/private-school/classes/:id/roster", limiter, requireSession, requireCsrf, school(async (c, req) => {
+  app.post("/api/private-school/classes/:id/roster", requireSession, limiter, requireCsrf, school(async (c, req) => {
     const k = await klass(c, req.params.id), learnerId = req.body?.learnerId;
     await mustRun(c, k.campus_id);
     if (!validId(learnerId)) throw new HttpError(400, "invalid_learner_id");
@@ -240,7 +240,7 @@ export function registerPrivateSchoolAcademicsRoutes(app) {
     return { added: true };
   }, 201));
 
-  app.post("/api/private-school/classes/:id/roster/:learnerId/remove", limiter, requireSession, requireCsrf, school(async (c, req) => {
+  app.post("/api/private-school/classes/:id/roster/:learnerId/remove", requireSession, limiter, requireCsrf, school(async (c, req) => {
     const k = await klass(c, req.params.id);
     await mustRun(c, k.campus_id);
     if (!validId(req.params.learnerId)) throw new HttpError(400, "invalid_learner_id");
@@ -269,7 +269,7 @@ export function registerPrivateSchoolAcademicsRoutes(app) {
     return { day, classId, learners: learners.map(l => ({ id: l.id, displayName: l.display_name, status: marks.find(m => m.learner_id === l.id)?.status || null, note: marks.find(m => m.learner_id === l.id)?.note || null })) };
   }));
 
-  app.post("/api/private-school/attendance", limiter, requireSession, requireCsrf, school(async (c, req) => {
+  app.post("/api/private-school/attendance", requireSession, limiter, requireCsrf, school(async (c, req) => {
     const b = req.body || {};
     if (!DAY(b.day) || b.day > today() || !Array.isArray(b.marks) || !b.marks.length || b.marks.length > 200 || b.marks.some(m => !m || !validId(m.learnerId) || !MARKS.includes(m.status)
       || (m.note != null && (typeof m.note !== "string" || m.note.length > 300))) || (b.classId != null && !validId(b.classId)))
@@ -313,7 +313,7 @@ export function registerPrivateSchoolAcademicsRoutes(app) {
         WHERE ($1::text IS NULL OR r.school_year=$1) AND ($2::text IS NULL OR r.term=$2) ORDER BY r.school_year DESC, r.term, l.display_name`, [year, term])).map(r => cardOut(r));
   }));
 
-  app.post("/api/private-school/report-cards", limiter, requireSession, requireCsrf, school(async (c, req) => {
+  app.post("/api/private-school/report-cards", requireSession, limiter, requireCsrf, school(async (c, req) => {
     const b = req.body || {};
     if (!validId(b.learnerId) || !YEAR(b.schoolYear) || !cleanText(b.term, 40)) throw new HttpError(400, "invalid_report_card", { hint: "learnerId, schoolYear, term" });
     const l = await one(c, "SELECT id, campus_id FROM private_school_learners WHERE id=$1", [b.learnerId]);
@@ -339,7 +339,7 @@ export function registerPrivateSchoolAcademicsRoutes(app) {
     return { ...cardOut(r, lines), missing: missing.map(m => ({ classId: m.id, class: m.name })) };
   }));
 
-  app.put("/api/private-school/report-cards/:id/lines/:classId", limiter, requireSession, requireCsrf, school(async (c, req) => {
+  app.put("/api/private-school/report-cards/:id/lines/:classId", requireSession, limiter, requireCsrf, school(async (c, req) => {
     if (!validId(req.params.id)) throw new HttpError(400, "invalid_id");
     const b = req.body || {};
     if ((b.grade != null && !cleanText(b.grade, 20)) || (b.comment != null && (typeof b.comment !== "string" || b.comment.length > 1000)) || (b.grade == null && b.comment == null)) throw new HttpError(400, "invalid_line");
@@ -356,7 +356,7 @@ export function registerPrivateSchoolAcademicsRoutes(app) {
     return { saved: true };
   }));
 
-  app.post("/api/private-school/report-cards/:id/publish", limiter, requireSession, requireCsrf, school(async (c, req) => {
+  app.post("/api/private-school/report-cards/:id/publish", requireSession, limiter, requireCsrf, school(async (c, req) => {
     if (!validId(req.params.id)) throw new HttpError(400, "invalid_id");
     const comment = req.body?.comment;
     if (comment != null && (typeof comment !== "string" || comment.length > 2000)) throw new HttpError(400, "invalid_comment");

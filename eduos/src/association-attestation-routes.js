@@ -71,7 +71,7 @@ export function registerAssociationAttestationRoutes(app) {
       reads: reads.filter(r => r.agreement_id === a.id).slice(0, 20).map(r => ({ action: r.action, outcome: r.outcome, reason: r.reason, attestationId: r.attestation_id, at: r.read_at })) })) };
   }));
 
-  app.post("/api/district/athletic-associations", limiter, requireSession, requireCsrf, only(["superintendent"]), run(async (c, req) => {
+  app.post("/api/district/athletic-associations", requireSession, limiter, requireCsrf, only(["superintendent"]), run(async (c, req) => {
     const b = req.body || {};
     const from = b.effectiveFrom || today();
     if (!REF.test(b.associationRef || "") || !cleanText(b.associationName, 200, 2) || !cleanText(b.legalBasis, 500, 3) || !DAY.test(from) || !DAY.test(b.effectiveTo || "") || b.effectiveTo < from)
@@ -83,7 +83,7 @@ export function registerAssociationAttestationRoutes(app) {
     return { status: 201, data: { ...agreementOut(a), accessToken: `${a.id}.${token}`, note: "Give this token to the association once, over a secure channel. It isn't shown again." } };
   }));
 
-  app.post("/api/district/athletic-associations/:id/revoke", limiter, requireSession, requireCsrf, only(["superintendent"]), run(async (c, req) => {
+  app.post("/api/district/athletic-associations/:id/revoke", requireSession, limiter, requireCsrf, only(["superintendent"]), run(async (c, req) => {
     const reason = req.body?.reason;
     if (!validId(req.params.id) || !cleanText(reason, 500, 3)) throw new HttpError(400, "reason_required");
     const a = await one(c, `UPDATE athletic_association_agreements SET status='revoked', revoked_by=$2, revoked_at=now(), revoke_reason=$3 WHERE id=$1 AND status='active' RETURNING *`,
@@ -93,7 +93,7 @@ export function registerAssociationAttestationRoutes(app) {
     return { data: agreementOut(a) };
   }));
 
-  app.post("/api/district/athletic-associations/:id/token", limiter, requireSession, requireCsrf, only(["superintendent"]), run(async (c, req) => {
+  app.post("/api/district/athletic-associations/:id/token", requireSession, limiter, requireCsrf, only(["superintendent"]), run(async (c, req) => {
     if (!validId(req.params.id)) throw new HttpError(400, "invalid_agreement_id");
     const token = newToken();
     const a = await one(c, "UPDATE athletic_association_agreements SET token_hash=$2 WHERE id=$1 AND status='active' RETURNING id", [req.params.id, sha256(token)]);
@@ -116,7 +116,7 @@ export function registerAssociationAttestationRoutes(app) {
       shares: "If you agree, the school's athletic director can confirm to the association your child's name, grade, school, team and whether they are eligible, not eligible or pending. Grades, attendance and reasons are never shared." };
   }));
 
-  app.put("/api/family/association-consents/:studentId", limiter, requireSession, requireCsrf, only(["parent"]), run(async (c, req) => {
+  app.put("/api/family/association-consents/:studentId", requireSession, limiter, requireCsrf, only(["parent"]), run(async (c, req) => {
     const sid = req.params.studentId, b = req.body || {};
     if (!validId(sid) || !validId(b.agreementId) || typeof b.share !== "boolean") throw new HttpError(400, "invalid_choice");
     const kid = await one(c, "SELECT id, school_id FROM students WHERE id=$1 AND eduos_is_family_of(id)", [sid]);
@@ -153,7 +153,7 @@ export function registerAssociationAttestationRoutes(app) {
         attestedAt: e.attested_at, by: e.by, withdrawnAt: e.withdrawn_at, withdrawReason: e.withdraw_reason })) };
   }));
 
-  app.post("/api/activities/:id/attestations", limiter, requireSession, requireCsrf, async (req, res, next) => {
+  app.post("/api/activities/:id/attestations", requireSession, limiter, requireCsrf, async (req, res, next) => {
     try {
       const k = keys();
       if (!k) throw new HttpError(503, "exchange_signing_not_configured");
@@ -185,7 +185,7 @@ export function registerAssociationAttestationRoutes(app) {
     } catch (e) { sendError(res, next, e); }
   });
 
-  app.post("/api/attestations/:id/withdraw", limiter, requireSession, requireCsrf, run(async (c, req) => {
+  app.post("/api/attestations/:id/withdraw", requireSession, limiter, requireCsrf, run(async (c, req) => {
     const reason = req.body?.reason;
     if (!validId(req.params.id) || !cleanText(reason, 500, 3)) throw new HttpError(400, "reason_required");
     const e = await one(c, "SELECT id, activity_id, school_id FROM eligibility_attestations WHERE id=$1 AND withdrawn_at IS NULL", [req.params.id]);

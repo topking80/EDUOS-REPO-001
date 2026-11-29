@@ -52,7 +52,7 @@ export function registerHistoryImportRoutes(app) {
     return i;
   };
 
-  app.post("/api/history-imports", limiter, requireSession, requireCsrf, office, fileJson, run(async (c, req) => {
+  app.post("/api/history-imports", requireSession, limiter, requireCsrf, office, fileJson, run(async (c, req) => {
     const v = verifyTransfer(req.body);
     if (!v.ok) throw new HttpError(400, v.reason);
     const r = readTransfer(v.body);
@@ -96,7 +96,7 @@ export function registerHistoryImportRoutes(app) {
     } catch (e) { sendError(res, next, e); }
   });
 
-  app.post("/api/history-imports/:id/confirm", limiter, requireSession, requireCsrf, office, run(async (c, req) => {
+  app.post("/api/history-imports/:id/confirm", requireSession, limiter, requireCsrf, office, run(async (c, req) => {
     const b = req.body || {};
     // An online delivery (TC-06c) needs no fingerprint: EduOS attests the sender. The database enforces it for files.
     if (!validId(req.params.id) || !validId(b.studentId) || (b.fingerprint != null && !cleanText(b.fingerprint, 100, 8))) throw new HttpError(400, "fingerprint_and_student_required");
@@ -106,7 +106,7 @@ export function registerHistoryImportRoutes(app) {
     return summary(await load(c, req.params.id));
   }));
 
-  app.post("/api/history-imports/:id/decisions", limiter, requireSession, requireCsrf, office, run(async (c, req) => {
+  app.post("/api/history-imports/:id/decisions", requireSession, limiter, requireCsrf, office, run(async (c, req) => {
     const list = req.body?.decisions;
     if (!validId(req.params.id) || !Array.isArray(list) || !list.length || list.length > 500
         || !list.every(d => d && Number.isInteger(d.pos) && d.pos >= 1 && d.decision in DECISIONS && (d.note === undefined || d.note === null || cleanText(d.note, 300, 0))))
@@ -122,7 +122,7 @@ export function registerHistoryImportRoutes(app) {
     return { results, import: summary(await load(c, req.params.id)) };
   }));
 
-  app.post("/api/history-imports/:id/close", limiter, requireSession, requireCsrf, office, run(async (c, req) => {
+  app.post("/api/history-imports/:id/close", requireSession, limiter, requireCsrf, office, run(async (c, req) => {
     if (!validId(req.params.id) || !cleanText(req.body?.note, 300, 3)) throw new HttpError(400, "note_required");
     const r = (await one(c, `SELECT eduos_history_import_close($1,$2) AS s`, [req.params.id, req.body.note.trim()])).s;
     if (!["completed", "rejected"].includes(r)) throw new HttpError(r === "not_found" ? 404 : 409, r);

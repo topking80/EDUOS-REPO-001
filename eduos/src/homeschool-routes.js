@@ -102,7 +102,7 @@ export function registerHomeschoolRoutes(app) {
       familyEventsThisWeek: upcoming.find(u => u.learner_id === null)?.n || 0 };
   }));
 
-  app.patch("/api/homeschool/family", limiter, requireSession, requireCsrf, family(async (c, req) => {
+  app.patch("/api/homeschool/family", requireSession, limiter, requireCsrf, family(async (c, req) => {
     ownerOnly(req);
     const b = req.body || {};
     if ((b.name !== undefined && !cleanText(b.name, 120, 2)) || (b.timeZone !== undefined && !isTz(b.timeZone)) || (b.jurisdiction != null && !/^US-[A-Z]{2}$/.test(b.jurisdiction)))
@@ -122,7 +122,7 @@ export function registerHomeschoolRoutes(app) {
       invitations: invitations.map(i => ({ id: i.id, email: i.email, role: i.role, authority: i.authority, learnerIds: i.learner_ids, invitedAt: i.invited_at, expiresAt: i.expires_at })) };
   }));
 
-  app.post("/api/homeschool/invitations", limiter, requireSession, requireCsrf, family(async (c, req) => {
+  app.post("/api/homeschool/invitations", requireSession, limiter, requireCsrf, family(async (c, req) => {
     ownerOnly(req);
     const b = req.body || {};
     const learnerIds = Array.isArray(b.learnerIds) ? [...new Set(b.learnerIds)] : [];
@@ -140,7 +140,7 @@ export function registerHomeschoolRoutes(app) {
     return { id: i.id, expiresAt: i.expires_at, token, link: `/app/#/homeschool-invite/${token}`, note: "Shown once. Send it to that person only; they accept it signed in with that email." };
   }, 201));
 
-  app.post("/api/homeschool/invitations/:id/revoke", limiter, requireSession, requireCsrf, family(async (c, req) => {
+  app.post("/api/homeschool/invitations/:id/revoke", requireSession, limiter, requireCsrf, family(async (c, req) => {
     ownerOnly(req);
     if (!validId(req.params.id)) throw new HttpError(400, "invalid_id");
     const r = await one(c, "UPDATE family_invitations SET revoked_at=now() WHERE id=$1 AND accepted_at IS NULL AND revoked_at IS NULL RETURNING id", [req.params.id]);
@@ -149,7 +149,7 @@ export function registerHomeschoolRoutes(app) {
     return { revoked: true };
   }));
 
-  app.post("/api/homeschool/members/:id/role", limiter, requireSession, requireCsrf, family(async (c, req) => {
+  app.post("/api/homeschool/members/:id/role", requireSession, limiter, requireCsrf, family(async (c, req) => {
     ownerOnly(req);
     const role = req.body?.role;
     if (!validId(req.params.id) || !ROLES.includes(role)) throw new HttpError(400, "invalid_role");
@@ -159,7 +159,7 @@ export function registerHomeschoolRoutes(app) {
     return { id: m.id, role: m.role };
   }));
 
-  app.post("/api/homeschool/members/:id/revoke", limiter, requireSession, requireCsrf, family(async (c, req) => {
+  app.post("/api/homeschool/members/:id/revoke", requireSession, limiter, requireCsrf, family(async (c, req) => {
     ownerOnly(req);
     const reason = req.body?.reason;
     if (!validId(req.params.id) || !cleanText(reason, 500, 3)) throw new HttpError(400, "reason_required");
@@ -176,7 +176,7 @@ export function registerHomeschoolRoutes(app) {
   app.get("/api/homeschool/learners", requireSession, family(async c =>
     (await rows(c, "SELECT l.*, eduos_family_authority(l.id) AS authority FROM family_learners l ORDER BY l.status, l.display_name")).map(learnerOut)));
 
-  app.post("/api/homeschool/learners", limiter, requireSession, requireCsrf, family(async (c, req) => {
+  app.post("/api/homeschool/learners", requireSession, limiter, requireCsrf, family(async (c, req) => {
     ownerOnly(req);
     const b = req.body || {};
     if (!cleanText(b.displayName, 120) || (b.gradeBand != null && !GRADES.includes(b.gradeBand)) || (b.birthYear != null && !(Number.isInteger(b.birthYear) && b.birthYear >= 1900 && b.birthYear <= 2100)))
@@ -189,7 +189,7 @@ export function registerHomeschoolRoutes(app) {
     return learnerOut({ ...l, authority: "full" });
   }, 201));
 
-  app.patch("/api/homeschool/learners/:id", limiter, requireSession, requireCsrf, family(async (c, req) => {
+  app.patch("/api/homeschool/learners/:id", requireSession, limiter, requireCsrf, family(async (c, req) => {
     ownerOnly(req);
     const b = req.body || {};
     if (!validId(req.params.id) || (b.displayName !== undefined && !cleanText(b.displayName, 120)) || (b.gradeBand != null && !GRADES.includes(b.gradeBand))) throw new HttpError(400, "invalid_learner");
@@ -200,7 +200,7 @@ export function registerHomeschoolRoutes(app) {
     return learnerOut({ ...l, authority: "full" });
   }));
 
-  app.post("/api/homeschool/learners/:id/archive", limiter, requireSession, requireCsrf, family(async (c, req) => {
+  app.post("/api/homeschool/learners/:id/archive", requireSession, limiter, requireCsrf, family(async (c, req) => {
     ownerOnly(req);
     if (!validId(req.params.id)) throw new HttpError(400, "invalid_id");
     const l = await one(c, "UPDATE family_learners SET status='archived', archived_at=now() WHERE id=$1 AND status='active' RETURNING id", [req.params.id]);
@@ -209,7 +209,7 @@ export function registerHomeschoolRoutes(app) {
     return { archived: true };
   }));
 
-  app.post("/api/homeschool/learners/:id/relationships", limiter, requireSession, requireCsrf, family(async (c, req) => {
+  app.post("/api/homeschool/learners/:id/relationships", requireSession, limiter, requireCsrf, family(async (c, req) => {
     ownerOnly(req);
     const b = req.body || {};
     if (!validId(req.params.id) || !validId(b.membershipId) || !RELATIONSHIPS.includes(b.relationship) || !AUTHORITY.includes(b.authority))
@@ -226,7 +226,7 @@ export function registerHomeschoolRoutes(app) {
     return { id: r.id };
   }, 201));
 
-  app.post("/api/homeschool/relationships/:id/revoke", limiter, requireSession, requireCsrf, family(async (c, req) => {
+  app.post("/api/homeschool/relationships/:id/revoke", requireSession, limiter, requireCsrf, family(async (c, req) => {
     ownerOnly(req);
     const reason = req.body?.reason;
     if (!validId(req.params.id) || !cleanText(reason, 500, 3)) throw new HttpError(400, "reason_required");
@@ -252,7 +252,7 @@ export function registerHomeschoolRoutes(app) {
     if (b.notes != null && (typeof b.notes !== "string" || b.notes.length > 2000)) return null;
     return true;
   };
-  app.post("/api/homeschool/calendar", limiter, requireSession, requireCsrf, family(async (c, req) => {
+  app.post("/api/homeschool/calendar", requireSession, limiter, requireCsrf, family(async (c, req) => {
     const b = req.body || {};
     if (!eventFields(b, false)) throw new HttpError(400, "invalid_event", { hint: "title, startsAt, endsAt (ISO times), kind, learnerId (optional), notes" });
     if (b.learnerId && !(await one(c, "SELECT id FROM family_learners WHERE id=$1 AND status='active'", [b.learnerId]))) throw new HttpError(404, "learner_not_found");
@@ -264,7 +264,7 @@ export function registerHomeschoolRoutes(app) {
     } catch (err) { if (err.code === "42501") throw new HttpError(403, "not_allowed_for_this_learner"); throw err; }
   }, 201));
 
-  app.patch("/api/homeschool/calendar/:id", limiter, requireSession, requireCsrf, family(async (c, req) => {
+  app.patch("/api/homeschool/calendar/:id", requireSession, limiter, requireCsrf, family(async (c, req) => {
     const b = req.body || {};
     if (!validId(req.params.id) || !eventFields(b, true) || "learnerId" in b) throw new HttpError(400, "invalid_event");
     const e = await one(c, `UPDATE family_calendar_events SET title=coalesce($2, title), kind=coalesce($3, kind), starts_at=coalesce($4, starts_at), ends_at=coalesce($5, ends_at),
@@ -275,7 +275,7 @@ export function registerHomeschoolRoutes(app) {
     return eventOut(e);
   }));
 
-  app.post("/api/homeschool/calendar/:id/cancel", limiter, requireSession, requireCsrf, family(async (c, req) => {
+  app.post("/api/homeschool/calendar/:id/cancel", requireSession, limiter, requireCsrf, family(async (c, req) => {
     if (!validId(req.params.id)) throw new HttpError(400, "invalid_id");
     const e = await one(c, "UPDATE family_calendar_events SET cancelled_by=$2, cancelled_at=now() WHERE id=$1 AND cancelled_at IS NULL RETURNING id", [req.params.id, req.actor.userId]);
     if (!e) throw new HttpError(404, "event_not_found");

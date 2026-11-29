@@ -111,7 +111,7 @@ export function registerPrivateSchoolRoutes(app) {
     return { school: schoolOut(s), role: role(req), campus, displayName: req.actor.displayName, learnersYouCanSee: counts.learners, campuses: counts.campuses };
   }));
 
-  app.patch("/api/private-school/school", limiter, requireSession, requireCsrf, school(async (c, req) => {
+  app.patch("/api/private-school/school", requireSession, limiter, requireCsrf, school(async (c, req) => {
     needRole(req, ["school_admin"], "school_admin_only");
     const b = req.body || {}, domain = b.websiteDomain === undefined ? undefined : b.websiteDomain === null ? null : String(b.websiteDomain).trim().toLowerCase();
     if ((b.displayName !== undefined && !cleanText(b.displayName, 120, 2)) || (b.timeZone !== undefined && !isTz(b.timeZone)) || (b.jurisdiction != null && !/^US-[A-Z]{2}$/.test(b.jurisdiction))
@@ -125,7 +125,7 @@ export function registerPrivateSchoolRoutes(app) {
     return schoolOut(s);
   }));
 
-  app.post("/api/private-school/closure", limiter, requireSession, requireCsrf, school(async (c, req) => {
+  app.post("/api/private-school/closure", requireSession, limiter, requireCsrf, school(async (c, req) => {
     needRole(req, ["school_admin"], "school_admin_only");
     const reason = req.body?.reason;
     if (!cleanText(reason, 500, 5)) throw new HttpError(400, "reason_required");
@@ -150,7 +150,7 @@ export function registerPrivateSchoolRoutes(app) {
 
   // ---------- campuses ----------
   app.get("/api/private-school/campuses", requireSession, school(async c => rows(c, "SELECT id, name, city, status FROM private_school_campuses ORDER BY status, name")));
-  app.post("/api/private-school/campuses", limiter, requireSession, requireCsrf, school(async (c, req) => {
+  app.post("/api/private-school/campuses", requireSession, limiter, requireCsrf, school(async (c, req) => {
     needRole(req, ["school_admin"], "school_admin_only");
     const b = req.body || {};
     if (!cleanText(b.name, 120) || (b.city != null && !cleanText(b.city, 120))) throw new HttpError(400, "invalid_campus");
@@ -159,7 +159,7 @@ export function registerPrivateSchoolRoutes(app) {
     await psAudit(c, req, "create", "private_school_campus", k.id);
     return k;
   }, 201));
-  app.patch("/api/private-school/campuses/:id", limiter, requireSession, requireCsrf, school(async (c, req) => {
+  app.patch("/api/private-school/campuses/:id", requireSession, limiter, requireCsrf, school(async (c, req) => {
     needRole(req, ["school_admin"], "school_admin_only");
     const b = req.body || {};
     if (!validId(req.params.id) || (b.name !== undefined && !cleanText(b.name, 120)) || (b.status !== undefined && !["active", "closed"].includes(b.status))) throw new HttpError(400, "invalid_campus");
@@ -181,7 +181,7 @@ export function registerPrivateSchoolRoutes(app) {
       invitations: invitations.map(i => ({ id: i.id, email: i.email, role: i.role, campusId: i.campus_id, invitedAt: i.invited_at, expiresAt: i.expires_at })) };
   }));
 
-  app.post("/api/private-school/invitations", limiter, requireSession, requireCsrf, school(async (c, req) => {
+  app.post("/api/private-school/invitations", requireSession, limiter, requireCsrf, school(async (c, req) => {
     const b = req.body || {};
     const learnerIds = Array.isArray(b.learnerIds) ? [...new Set(b.learnerIds)] : [];
     if (!emailOk(b.email) || !ROLES.includes(b.role) || (b.campusId != null && !validId(b.campusId)) || learnerIds.some(x => !validId(x)) || learnerIds.length > 20)
@@ -201,7 +201,7 @@ export function registerPrivateSchoolRoutes(app) {
     return { id: i.id, expiresAt: i.expires_at, token, link: `/app/#/private-school-invite/${token}`, note: "Shown once. They accept it signed in with that email." };
   }, 201));
 
-  app.post("/api/private-school/invitations/:id/revoke", limiter, requireSession, requireCsrf, school(async (c, req) => {
+  app.post("/api/private-school/invitations/:id/revoke", requireSession, limiter, requireCsrf, school(async (c, req) => {
     if (!validId(req.params.id)) throw new HttpError(400, "invalid_id");
     const r = await one(c, "UPDATE private_school_invitations SET revoked_at=now() WHERE id=$1 AND accepted_at IS NULL AND revoked_at IS NULL RETURNING id", [req.params.id]);
     if (!r) throw new HttpError(404, "invitation_not_found");
@@ -209,7 +209,7 @@ export function registerPrivateSchoolRoutes(app) {
     return { revoked: true };
   }));
 
-  app.post("/api/private-school/members/:id/role", limiter, requireSession, requireCsrf, school(async (c, req) => {
+  app.post("/api/private-school/members/:id/role", requireSession, limiter, requireCsrf, school(async (c, req) => {
     needRole(req, ["school_admin"], "school_admin_only");
     const b = req.body || {};
     if (!validId(req.params.id) || !STAFF.includes(b.role) || (b.campusId != null && !validId(b.campusId))) throw new HttpError(400, "invalid_role");
@@ -222,7 +222,7 @@ export function registerPrivateSchoolRoutes(app) {
     return { id: m.id, role: m.role, campusId: m.campus_id };
   }));
 
-  app.post("/api/private-school/members/:id/revoke", limiter, requireSession, requireCsrf, school(async (c, req) => {
+  app.post("/api/private-school/members/:id/revoke", requireSession, limiter, requireCsrf, school(async (c, req) => {
     needRole(req, ["school_admin"], "school_admin_only");
     const reason = req.body?.reason;
     if (!validId(req.params.id) || !cleanText(reason, 500, 3)) throw new HttpError(400, "reason_required");
@@ -239,7 +239,7 @@ export function registerPrivateSchoolRoutes(app) {
   app.get("/api/private-school/learners", requireSession, school(async c =>
     (await rows(c, "SELECT * FROM private_school_learners ORDER BY enrollment_status, display_name")).map(learnerOut)));
 
-  app.post("/api/private-school/learners", limiter, requireSession, requireCsrf, school(async (c, req) => {
+  app.post("/api/private-school/learners", requireSession, limiter, requireCsrf, school(async (c, req) => {
     needRole(req, ["school_admin", "registrar", "campus_admin"]);
     await needActive(c);
     const b = req.body || {};
@@ -255,7 +255,7 @@ export function registerPrivateSchoolRoutes(app) {
     } catch (e) { if (e.code === "23505") throw new HttpError(409, "local_number_in_use"); throw e; }
   }, 201));
 
-  app.patch("/api/private-school/learners/:id", limiter, requireSession, requireCsrf, school(async (c, req) => {
+  app.patch("/api/private-school/learners/:id", requireSession, limiter, requireCsrf, school(async (c, req) => {
     needRole(req, ["school_admin", "registrar", "campus_admin"]);
     const b = req.body || {};
     if (!validId(req.params.id) || (b.displayName !== undefined && !cleanText(b.displayName, 120)) || (b.gradeLevel != null && !GRADES.includes(b.gradeLevel))
@@ -268,7 +268,7 @@ export function registerPrivateSchoolRoutes(app) {
     return learnerOut(l);
   }));
 
-  app.post("/api/private-school/learners/:id/withdraw", limiter, requireSession, requireCsrf, school(async (c, req) => {
+  app.post("/api/private-school/learners/:id/withdraw", requireSession, limiter, requireCsrf, school(async (c, req) => {
     needRole(req, ["school_admin", "registrar", "campus_admin"]);
     const b = req.body || {};
     if (!validId(req.params.id) || !cleanText(b.reason, 300, 3) || (b.on != null && !DAY(b.on))) throw new HttpError(400, "reason_required");
@@ -279,7 +279,7 @@ export function registerPrivateSchoolRoutes(app) {
     return learnerOut(l);
   }));
 
-  app.post("/api/private-school/learners/:id/guardians", limiter, requireSession, requireCsrf, school(async (c, req) => {
+  app.post("/api/private-school/learners/:id/guardians", requireSession, limiter, requireCsrf, school(async (c, req) => {
     needRole(req, ["school_admin", "registrar", "campus_admin"]);
     await needActive(c);
     const b = req.body || {};
@@ -295,7 +295,7 @@ export function registerPrivateSchoolRoutes(app) {
     return { id: g.id };
   }, 201));
 
-  app.post("/api/private-school/guardian-links/:id/revoke", limiter, requireSession, requireCsrf, school(async (c, req) => {
+  app.post("/api/private-school/guardian-links/:id/revoke", requireSession, limiter, requireCsrf, school(async (c, req) => {
     needRole(req, ["school_admin", "registrar", "campus_admin"]);
     if (!validId(req.params.id)) throw new HttpError(400, "invalid_id");
     const g = await one(c, "UPDATE private_school_guardian_links SET revoked_by=$2, revoked_at=now() WHERE id=$1 AND revoked_at IS NULL RETURNING id", [req.params.id, req.actor.userId]);
@@ -313,7 +313,7 @@ export function registerPrivateSchoolRoutes(app) {
         WHERE e.cancelled_at IS NULL AND e.starts_at < $2 AND e.ends_at >= $1 ORDER BY e.starts_at`, [from, to]))
       .map(e => ({ id: e.id, title: e.title, kind: e.kind, audience: e.audience, campusId: e.campus_id, campus: e.campus, startsAt: e.starts_at, endsAt: e.ends_at }));
   }));
-  app.post("/api/private-school/calendar", limiter, requireSession, requireCsrf, school(async (c, req) => {
+  app.post("/api/private-school/calendar", requireSession, limiter, requireCsrf, school(async (c, req) => {
     needRole(req, ["school_admin", "campus_admin"]);
     const b = req.body || {};
     if (!cleanText(b.title, 200) || (b.kind != null && !KINDS.includes(b.kind)) || (b.audience != null && !["everyone", "staff"].includes(b.audience))
@@ -325,7 +325,7 @@ export function registerPrivateSchoolRoutes(app) {
     await psAudit(c, req, "create", "private_school_event", e.id);
     return { id: e.id };
   }, 201));
-  app.post("/api/private-school/calendar/:id/cancel", limiter, requireSession, requireCsrf, school(async (c, req) => {
+  app.post("/api/private-school/calendar/:id/cancel", requireSession, limiter, requireCsrf, school(async (c, req) => {
     needRole(req, ["school_admin", "campus_admin"]);
     if (!validId(req.params.id)) throw new HttpError(400, "invalid_id");
     const e = await one(c, "UPDATE private_school_calendar_events SET cancelled_by=$2, cancelled_at=now() WHERE id=$1 AND cancelled_at IS NULL RETURNING id", [req.params.id, req.actor.userId]);

@@ -79,7 +79,7 @@ function routes(app, base, wrap, kind) {
       subjects: r.subjects || [], deadlines, documents: items(r.documents, true), assessments: items(r.assessments, false) };
   }));
 
-  app.post(`${base}/compliance`, limiter, requireSession, requireCsrf, wrap(async (c, req) => {
+  app.post(`${base}/compliance`, requireSession, limiter, requireCsrf, wrap(async (c, req) => {
     need(canAdopt(req), isFamily ? "family_owner_only" : "school_admin_only");
     const b = req.body || {};
     if (!SY(b.schoolYear)) throw new HttpError(400, "invalid_school_year");
@@ -109,7 +109,7 @@ function routes(app, base, wrap, kind) {
     if (!p) throw new HttpError(404, "profile_not_found");
     return p;
   };
-  app.post(`${base}/compliance/:id/end`, limiter, requireSession, requireCsrf, wrap(async (c, req) => {
+  app.post(`${base}/compliance/:id/end`, requireSession, limiter, requireCsrf, wrap(async (c, req) => {
     need(canAdopt(req), isFamily ? "family_owner_only" : "school_admin_only");
     const p = await profileOf(c, req.params.id);
     if (p.status !== "active") throw new HttpError(409, "already_ended");
@@ -117,7 +117,7 @@ function routes(app, base, wrap, kind) {
     await audit(c, req, "end", p.id, p.school_year);
     return { ended: true };
   }));
-  app.post(`${base}/compliance/:id/retention`, limiter, requireSession, requireCsrf, wrap(async (c, req) => {
+  app.post(`${base}/compliance/:id/retention`, requireSession, limiter, requireCsrf, wrap(async (c, req) => {
     need(canAdopt(req), isFamily ? "family_owner_only" : "school_admin_only");
     const p = await profileOf(c, req.params.id), y = req.body?.years;
     if (!(y === null || (Number.isInteger(y) && y >= 1 && y <= 100))) throw new HttpError(400, "invalid_years");
@@ -125,7 +125,7 @@ function routes(app, base, wrap, kind) {
     await audit(c, req, "set_retention", p.id, String(y));
     return { retentionYears: y };
   }));
-  app.put(`${base}/compliance/:id/checklist/:key`, limiter, requireSession, requireCsrf, wrap(async (c, req) => {
+  app.put(`${base}/compliance/:id/checklist/:key`, requireSession, limiter, requireCsrf, wrap(async (c, req) => {
     need(canCheck(req), "not_allowed");
     const p = await profileOf(c, req.params.id), key = req.params.key, b = req.body || {};
     if (p.status !== "active") throw new HttpError(409, "profile_ended");

@@ -41,7 +41,7 @@ export function registerPolicyBundleRoutes(app) {
     return { data: { ...rules, residency: residencyStatus(rules) } };
   }));
 
-  app.post("/api/district/policy-bundles", limiter, requireSession, requireCsrf, roles(["superintendent"]), run(async (c, req) => {
+  app.post("/api/district/policy-bundles", requireSession, limiter, requireCsrf, roles(["superintendent"]), run(async (c, req) => {
     const ring = trusted();
     if (!ring.configured) throw new HttpError(503, "policy_key_not_configured");
     const v = verifyWithRing(verifyBundle, req.body, ring);

@@ -60,12 +60,12 @@ export function registerHomeschoolCoopRoutes(app) {
 
   app.get(`${H}/coops`, requireSession, family(async c => (await rows(c, `SELECT c.id, c.name, c.status, eduos_coop_role(c.id) AS role,
       (SELECT count(*)::int FROM coop_members m WHERE m.coop_id=c.id AND m.status='active') AS families FROM coops c ORDER BY c.name`)).map(k => ({ id: k.id, name: k.name, role: k.role, families: k.families }))));
-  app.post(`${H}/coops`, limiter, requireSession, requireCsrf, family(async (c, req) => {
+  app.post(`${H}/coops`, requireSession, limiter, requireCsrf, family(async (c, req) => {
     const b = req.body || {};
     if (!cleanText(b.name, 120, 2) || (b.description != null && (typeof b.description !== "string" || b.description.length > 2000))) throw new HttpError(400, "invalid_coop");
     return { id: check((await one(c, "SELECT eduos_coop_create($1,$2) AS out", [b.name, b.description ?? null])).out).id };
   }, 201));
-  app.post(`${H}/coops/join`, limiter, requireSession, requireCsrf, family(async (c, req) => {
+  app.post(`${H}/coops/join`, requireSession, limiter, requireCsrf, family(async (c, req) => {
     const code = req.body?.code;
     if (typeof code !== "string" || !CODE.test(code.trim())) throw new HttpError(400, "invalid_code");
     return { coopId: check((await one(c, "SELECT eduos_coop_join($1) AS out", [sha256(code.trim())])).out).coopId };
@@ -92,7 +92,7 @@ export function registerHomeschoolCoopRoutes(app) {
   }));
 
   // ---------- membership ----------
-  app.post(`${H}/coops/:id/invitations`, limiter, requireSession, requireCsrf, family(async (c, req) => {
+  app.post(`${H}/coops/:id/invitations`, requireSession, limiter, requireCsrf, family(async (c, req) => {
     owner(req); const k = await coopOf(c, req.params.id); needOrganizer(k.role);
     if (!cleanText(req.body?.label, 120, 2)) throw new HttpError(400, "label_required", { hint: "Who it's for, e.g. the family's name" });
     const token = crypto.randomBytes(32).toString("base64url");
@@ -101,7 +101,7 @@ export function registerHomeschoolCoopRoutes(app) {
     await audit(c, k.id, "invite", "coop_invitation", i.id, req.body.label.trim());
     return { id: i.id, code: token, expiresAt: i.expires_at, note: "Shown once. Give it to that family's owner yourself; they enter it under Co-ops." };
   }, 201));
-  app.post(`${H}/coops/:id/invitations/:inv/revoke`, limiter, requireSession, requireCsrf, family(async (c, req) => {
+  app.post(`${H}/coops/:id/invitations/:inv/revoke`, requireSession, limiter, requireCsrf, family(async (c, req) => {
     owner(req); const k = await coopOf(c, req.params.id); needOrganizer(k.role);
     if (!validId(req.params.inv)) throw new HttpError(400, "invalid_id");
     const r = await c.query("UPDATE coop_invitations SET revoked_at=now() WHERE id=$1 AND coop_id=$2 AND accepted_at IS NULL AND revoked_at IS NULL", [req.params.inv, k.id]);
@@ -115,7 +115,7 @@ export function registerHomeschoolCoopRoutes(app) {
     if (!m) throw new HttpError(404, "member_not_found");
     return m;
   };
-  app.post(`${H}/coops/:id/members/:mid/role`, limiter, requireSession, requireCsrf, family(async (c, req) => {
+  app.post(`${H}/coops/:id/members/:mid/role`, requireSession, limiter, requireCsrf, family(async (c, req) => {
     owner(req); const k = await coopOf(c, req.params.id); needOrganizer(k.role);
     if (!["organizer", "moderator", "member"].includes(req.body?.role)) throw new HttpError(400, "invalid_role");
     const m = await member(c, k, req.params.mid);
@@ -124,7 +124,7 @@ export function registerHomeschoolCoopRoutes(app) {
     await audit(c, k.id, "set_role", "coop_member", m.id, `${m.family_label};${req.body.role}`);
     return { role: req.body.role };
   }));
-  app.post(`${H}/coops/:id/members/:mid/remove`, limiter, requireSession, requireCsrf, family(async (c, req) => {
+  app.post(`${H}/coops/:id/members/:mid/remove`, requireSession, limiter, requireCsrf, family(async (c, req) => {
     owner(req); const k = await coopOf(c, req.params.id); needOrganizer(k.role);
     const why = reason(req.body?.reason), m = await member(c, k, req.params.mid);
     if (m.family_id === req.actor.familyId) throw new HttpError(409, "leave_instead");
@@ -132,13 +132,13 @@ export function registerHomeschoolCoopRoutes(app) {
     await audit(c, k.id, "remove", "coop_member", m.id, `${m.family_label};${why}`);
     return { removed: true };
   }));
-  app.post(`${H}/coops/:id/leave`, limiter, requireSession, requireCsrf, family(async (c, req) => {
+  app.post(`${H}/coops/:id/leave`, requireSession, limiter, requireCsrf, family(async (c, req) => {
     owner(req); const k = await coopOf(c, req.params.id);
     if (k.role === "organizer") await keepsOrganizer(c, k.id, (await one(c, "SELECT id FROM coop_members WHERE coop_id=$1 AND family_id=$2 AND status='active'", [k.id, req.actor.familyId])).id);
     check((await one(c, "SELECT eduos_coop_leave($1) AS out", [req.params.id])).out);
     return { left: true };
   }));
-  app.post(`${H}/coops/:id/close`, limiter, requireSession, requireCsrf, family(async (c, req) => {
+  app.post(`${H}/coops/:id/close`, requireSession, limiter, requireCsrf, family(async (c, req) => {
     owner(req); const k = await coopOf(c, req.params.id); needOrganizer(k.role);
     await audit(c, k.id, "close", "coop", k.id);
     await c.query("UPDATE coops SET status='closed', closed_at=now() WHERE id=$1", [k.id]);
@@ -146,7 +146,7 @@ export function registerHomeschoolCoopRoutes(app) {
   }));
 
   // ---------- sessions, signups, attendance ----------
-  app.post(`${H}/coops/:id/sessions`, limiter, requireSession, requireCsrf, family(async (c, req) => {
+  app.post(`${H}/coops/:id/sessions`, requireSession, limiter, requireCsrf, family(async (c, req) => {
     owner(req); const k = await coopOf(c, req.params.id); needManager(k.role);
     const b = req.body || {};
     if (!cleanText(b.title, 160) || !isTime(b.startsAt) || !isTime(b.endsAt) || (b.location != null && !cleanText(b.location, 200)) || (b.description != null && (typeof b.description !== "string" || b.description.length > 2000))
@@ -160,7 +160,7 @@ export function registerHomeschoolCoopRoutes(app) {
     await audit(c, k.id, "schedule", "coop_session", s.id, b.title.trim());
     return { id: s.id };
   }, 201));
-  app.post(`${H}/coop-sessions/:id/cancel`, limiter, requireSession, requireCsrf, family(async (c, req) => {
+  app.post(`${H}/coop-sessions/:id/cancel`, requireSession, limiter, requireCsrf, family(async (c, req) => {
     owner(req); const s = await sessionOf(c, req.params.id); needManager(s.role);
     const why = reason(req.body?.reason);
     if (s.status === "cancelled") throw new HttpError(409, "already_cancelled");
@@ -175,7 +175,7 @@ export function registerHomeschoolCoopRoutes(app) {
         LEFT JOIN coop_session_attendance a ON a.signup_id=g.id WHERE g.session_id=$1 AND g.status='signed_up' ORDER BY m.family_label, g.learner_label`, [s.id]))
       .map(r => ({ signupId: r.id, name: r.learner_label, family: r.family_label, present: r.present }));
   }));
-  app.post(`${H}/coop-sessions/:id/signups`, limiter, requireSession, requireCsrf, family(async (c, req) => {
+  app.post(`${H}/coop-sessions/:id/signups`, requireSession, limiter, requireCsrf, family(async (c, req) => {
     owner(req); const s = await sessionOf(c, req.params.id);
     if (!validId(req.body?.learnerId)) throw new HttpError(400, "invalid_learner");
     if (s.status !== "scheduled" || new Date(s.starts_at) <= new Date()) throw new HttpError(409, "session_not_open");
@@ -190,7 +190,7 @@ export function registerHomeschoolCoopRoutes(app) {
     await audit(c, s.coop_id, "sign_up", "coop_signup", g.id);
     return { signupId: g.id, name: first };
   }, 201));
-  app.post(`${H}/coop-signups/:id/withdraw`, limiter, requireSession, requireCsrf, family(async (c, req) => {
+  app.post(`${H}/coop-signups/:id/withdraw`, requireSession, limiter, requireCsrf, family(async (c, req) => {
     owner(req);
     if (!validId(req.params.id)) throw new HttpError(400, "invalid_id");
     const g = await one(c, "SELECT * FROM coop_signups WHERE id=$1 AND family_id=$2 AND status='signed_up'", [req.params.id, req.actor.familyId]);
@@ -199,7 +199,7 @@ export function registerHomeschoolCoopRoutes(app) {
     await audit(c, g.coop_id, "withdraw", "coop_signup", g.id);
     return { withdrawn: true };
   }));
-  app.post(`${H}/coop-sessions/:id/attendance`, limiter, requireSession, requireCsrf, family(async (c, req) => {
+  app.post(`${H}/coop-sessions/:id/attendance`, requireSession, limiter, requireCsrf, family(async (c, req) => {
     owner(req); const s = await sessionOf(c, req.params.id);
     if (!manages(s.role) && !s.leads) throw new HttpError(403, "organizers_and_session_leaders_only");
     if (s.status !== "scheduled" || new Date(s.starts_at) > new Date()) throw new HttpError(409, "session_not_started");
@@ -218,7 +218,7 @@ export function registerHomeschoolCoopRoutes(app) {
         LEFT JOIN family_attendance f ON f.coop_attendance_id=a.id WHERE g.family_id=$1 ORDER BY s.starts_at DESC LIMIT 200`, [req.actor.familyId]))
       .map(r => ({ id: r.id, present: r.present, learnerId: r.learner_id, name: r.learner_label, session: r.title, coop: r.coop, startsAt: r.starts_at,
         minutes: Math.round((new Date(r.ends_at) - new Date(r.starts_at)) / 60000), logged: !!r.logged }))));
-  app.post(`${H}/coop-attendance/:id/log`, limiter, requireSession, requireCsrf, family(async (c, req) => {
+  app.post(`${H}/coop-attendance/:id/log`, requireSession, limiter, requireCsrf, family(async (c, req) => {
     if (!validId(req.params.id)) throw new HttpError(400, "invalid_id");
     const a = await one(c, `SELECT a.id, a.present, g.learner_id, s.title, s.starts_at, s.ends_at, k.name AS coop, (s.starts_at AT TIME ZONE f.time_zone)::date AS day, k.id AS coop_id
         FROM coop_session_attendance a JOIN coop_signups g ON g.id=a.signup_id AND g.family_id=$2 JOIN coop_sessions s ON s.id=g.session_id JOIN coops k ON k.id=g.coop_id
@@ -236,7 +236,7 @@ export function registerHomeschoolCoopRoutes(app) {
   }, 201));
 
   // ---------- posts and moderation ----------
-  app.post(`${H}/coops/:id/posts`, limiter, requireSession, requireCsrf, family(async (c, req) => {
+  app.post(`${H}/coops/:id/posts`, requireSession, limiter, requireCsrf, family(async (c, req) => {
     owner(req); const k = await coopOf(c, req.params.id);
     const b = req.body || {};
     if (!["announcement", "resource"].includes(b.kind) || !cleanText(b.title, 160) || (b.body != null && (typeof b.body !== "string" || b.body.length > 4000)) || (b.url != null && !httpsUrl(b.url))
@@ -254,7 +254,7 @@ export function registerHomeschoolCoopRoutes(app) {
     if (!p || !p.role) throw new HttpError(404, "post_not_found");
     return p;
   };
-  app.post(`${H}/coop-posts/:id/decide`, limiter, requireSession, requireCsrf, family(async (c, req) => {
+  app.post(`${H}/coop-posts/:id/decide`, requireSession, limiter, requireCsrf, family(async (c, req) => {
     owner(req); const p = await postOf(c, req.params.id); needManager(p.role);
     if (typeof req.body?.publish !== "boolean") throw new HttpError(400, "invalid_decision");
     if (p.status !== "pending") throw new HttpError(409, "already_decided");
@@ -264,7 +264,7 @@ export function registerHomeschoolCoopRoutes(app) {
     await audit(c, p.coop_id, status === "published" ? "approve_post" : "reject_post", "coop_post", p.id, why);
     return { status };
   }));
-  app.post(`${H}/coop-posts/:id/remove`, limiter, requireSession, requireCsrf, family(async (c, req) => {
+  app.post(`${H}/coop-posts/:id/remove`, requireSession, limiter, requireCsrf, family(async (c, req) => {
     owner(req); const p = await postOf(c, req.params.id); needManager(p.role);
     const why = reason(req.body?.reason);
     if (p.status === "removed") throw new HttpError(409, "already_removed");
@@ -272,7 +272,7 @@ export function registerHomeschoolCoopRoutes(app) {
     await audit(c, p.coop_id, "remove_post", "coop_post", p.id, why);
     return { removed: true };
   }));
-  app.post(`${H}/coop-posts/:id/flag`, limiter, requireSession, requireCsrf, family(async (c, req) => {
+  app.post(`${H}/coop-posts/:id/flag`, requireSession, limiter, requireCsrf, family(async (c, req) => {
     owner(req); const p = await postOf(c, req.params.id);
     const why = reason(req.body?.reason);
     if (p.status !== "published") throw new HttpError(409, "post_not_published");

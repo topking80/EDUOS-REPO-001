@@ -74,7 +74,7 @@ export function registerPrivateSchoolMessageRoutes(app) {
       messages: msgs.map(m => ({ id: m.id, from: who.get(m.author_membership)?.name ?? "Former member", role: who.get(m.author_membership)?.role, you: m.author_membership === req.actor.privateSchoolMembershipId, sentAt: m.sent_at,
         body: m.hidden_at && !admin(req) ? null : m.body, hidden: !!m.hidden_at, hideReason: m.hide_reason })) };
   }));
-  app.post(`${M}/:id/reply`, limiter, requireSession, requireCsrf, school(async (c, req) => {
+  app.post(`${M}/:id/reply`, requireSession, limiter, requireCsrf, school(async (c, req) => {
     const t = await threadOf(c, req.params.id);
     if (!bodyOk(req.body?.body)) throw new HttpError(400, "invalid_message");
     if (!t.mine) throw new HttpError(403, "not_in_this_thread");
@@ -84,7 +84,7 @@ export function registerPrivateSchoolMessageRoutes(app) {
     await c.query("UPDATE ps_message_participants SET last_read_at=now() WHERE thread_id=$1 AND membership_id=$2", [t.id, req.actor.privateSchoolMembershipId]);
     return { id: m.id };
   }, 201));
-  app.post(`${M}/:id/close`, limiter, requireSession, requireCsrf, school(async (c, req) => {
+  app.post(`${M}/:id/close`, requireSession, limiter, requireCsrf, school(async (c, req) => {
     const t = await threadOf(c, req.params.id);
     if (!t.mine && !admin(req)) throw new HttpError(403, "not_in_this_thread");
     if (t.status !== "open") throw new HttpError(409, "thread_closed");
@@ -92,7 +92,7 @@ export function registerPrivateSchoolMessageRoutes(app) {
     await psAudit(c, req, "close", "ps_message_thread", t.id);
     return { closed: true };
   }));
-  app.post(`${M}/:id/messages/:mid/hide`, limiter, requireSession, requireCsrf, school(async (c, req) => {
+  app.post(`${M}/:id/messages/:mid/hide`, requireSession, limiter, requireCsrf, school(async (c, req) => {
     if (!admin(req)) throw new HttpError(403, "school_admin_only");
     const t = await threadOf(c, req.params.id);
     if (!validId(req.params.mid) || !cleanText(req.body?.reason, 300, 3)) throw new HttpError(400, "reason_required");
