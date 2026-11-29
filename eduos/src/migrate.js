@@ -29,6 +29,16 @@ async function applyRuntimeGrants(appRole) {
   const template = await readFile(new URL("../db/runtime_grants.template.sql", import.meta.url), "utf8");
   await pool.query(renderRuntimeGrants(template, { appRole, database: db }));
   console.log(`runtime grants applied to ${appRole}`);
+  // SEC-04: migrations up to 194 also granted straight to a role literally named eduos_app,
+  // when it existed. Where the runtime role is called something else, that role isn't EduOS's
+  // runtime role, so it keeps nothing here.
+  if (appRole !== "eduos_app" && (await pool.query("SELECT 1 FROM pg_roles WHERE rolname='eduos_app'")).rowCount) {
+    await pool.query(`REVOKE ALL ON ALL TABLES IN SCHEMA public FROM eduos_app;
+      REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM eduos_app;
+      REVOKE ALL ON ALL FUNCTIONS IN SCHEMA public FROM eduos_app;
+      REVOKE ALL ON SCHEMA public FROM eduos_app;`);
+    console.log(`privileges removed from eduos_app, which is not the runtime role (${appRole}) here`);
+  }
 }
 
 async function main() {
