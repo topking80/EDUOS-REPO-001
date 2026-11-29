@@ -43,7 +43,7 @@ Take the first option that fully works:
 
 ## EduOS patterns that have bitten before
 
-- **Migrations** are `eduos/db/NNN_name.sql`. `runtime_grants.template.sql` runs `REVOKE EXECUTE ON ALL FUNCTIONS … FROM PUBLIC`, so every new function needs an explicit `GRANT EXECUTE`, both in its migration and in the template.
+- **Migrations** are `eduos/db/NNN_name.sql`. Grants go **only** in `runtime_grants.template.sql`, never in a migration: the template revokes everything from the runtime role and from PUBLIC first, then grants, so it's the one place to read who can do what. Every new table and function needs its grant there (functions included: nothing is executable until granted). `test/migration-grants.test.js` fails on a new migration that names `eduos_app`.
 - **New tables** get `ENABLE` and `FORCE ROW LEVEL SECURITY`, a `tenant_isolation` policy, and `eduos_close_to_chief_of_staff('<table>')` when that helper exists. `test/integration/rls-coverage.test.js` checks this.
 - **`SECURITY DEFINER` functions** use `SET search_path = public, pg_temp`. They run as the table owner, so `eduos_is_table_owner()` is **true** inside them. Never call a helper that trusts the owner from inside a definer (for example `eduos_safety_lead()`), or it opens access to everyone. Test roles directly with `eduos_ctx_role()`. `eduos_can_manage_course()` is safe: it uses `session_user`.
 - **`INSERT … ON CONFLICT DO UPDATE`** also applies the SELECT policy, so it fails when the row isn't visible yet. Use UPDATE, then INSERT. **`SELECT … FOR UPDATE`** needs the UPDATE policy's USING clause. **A row the caller can't update** must be fully written in its INSERT.

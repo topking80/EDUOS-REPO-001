@@ -12,6 +12,13 @@ REVOKE ALL ON ALL TABLES IN SCHEMA public FROM PUBLIC;
 -- role gets EXECUTE, function by function, below. Re-applied after every
 -- migration, so new functions start revoked too.
 REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA public FROM PUBLIC;
+-- SEC-04 (2026-11-29 audit): this file is the only source of the runtime role's
+-- privileges. It starts from nothing, so a grant made anywhere else (an older
+-- migration, or by hand) doesn't survive the next migrate. The whole file runs
+-- as one statement batch, so the role is never left without its grants.
+REVOKE ALL ON ALL TABLES IN SCHEMA public FROM eduos_app;
+REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM eduos_app;
+REVOKE ALL ON ALL FUNCTIONS IN SCHEMA public FROM eduos_app;
 GRANT CONNECT ON DATABASE eduos TO eduos_app;
 GRANT USAGE ON SCHEMA public TO eduos_app;
 -- 32.0.54: the API checks at startup that every migration has been applied.
