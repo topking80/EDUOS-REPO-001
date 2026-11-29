@@ -2227,7 +2227,8 @@ function announceForm(scope) {
   return form;
 }
 VIEWS.grading = async () => {
-  const list = (await api.get("/api/assignments")).data.filter(a => a.status === "published" && a.submission_count > 0);
+  // Only work this teacher grades: their own, or as a co-teacher (db/196, db/202).
+  const list = (await api.get("/api/assignments")).data.filter(a => a.status === "published" && a.submission_count > 0 && a.can_grade !== false);
   const subs = (await Promise.all(list.map(a => safe(api.get(`/api/assignments/${a.id}/submissions`), { data: [] }).then(r => r.data.map(s => ({ ...s, assignment: a })))))).flat();
   const queue = subs.filter(s => s.score === null);
   const done = subs.filter(s => s.score !== null);

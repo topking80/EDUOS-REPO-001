@@ -376,7 +376,9 @@ class _GradingScreenState extends State<GradingScreen> {
       }
     }
 
-    final assignments = objs((await api.get('/api/assignments'))['data']).where((a) => a['status'] == 'published' && integer(a['submission_count']) > 0).toList();
+    // Only work this teacher grades: their own, or as a co-teacher (db/196, db/202).
+    final all = objs((await api.get('/api/assignments'))['data']);
+    final assignments = all.where((a) => a['status'] == 'published' && integer(a['submission_count']) > 0 && a['can_grade'] != false).toList();
     final subs = <Json>[];
     for (final (i, r) in (await Future.wait([for (final a in assignments) optional('/api/assignments/${a['id']}/submissions')])).indexed) {
       subs.addAll([for (final s in objs(r?['data'])) {...s, '_assignment': assignments[i]}]);
@@ -489,8 +491,8 @@ class _HandInCardState extends State<_HandInCard> {
             if (!context.mounted) return;
             toast(context, 'Graded ${firstName(name)}');
             widget.onGraded();
-          } on ApiException {
-            if (context.mounted) toast(context, 'Couldn\'t save that grade.');
+          } on ApiException catch (e) {
+            if (context.mounted) toast(context, e.error == 'not_your_assignment' ? 'Only its teacher or a co-teacher grades this assignment.' : 'Couldn\'t save that grade.');
           }
         },
         child: Text('Save grade', semanticsLabel: 'Save grade for $name'),

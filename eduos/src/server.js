@@ -1207,7 +1207,9 @@ app.get("/api/assignments",requireSession,requirePermission("assignments","read"
   try {
     const result=await withTenantTransaction(req.actor,client=>client.query(
       `SELECT a.id,a.title,a.instructions,a.due_at,a.status,a.school_id,sc.name AS school_name,
-              (SELECT COUNT(*)::int FROM assignment_submissions sub WHERE sub.assignment_id=a.id) AS submission_count
+              (SELECT COUNT(*)::int FROM assignment_submissions sub WHERE sub.assignment_id=a.id) AS submission_count,
+              -- db/196, db/202: whether the caller grades it (owner or co-teacher) and owns it (names co-teachers).
+              eduos_can_manage_assignment(a.id) AS can_grade,eduos_owns_assignment(a.id) AS is_owner
          FROM assignments a JOIN schools sc ON sc.id=a.school_id AND sc.district_id=a.district_id
         WHERE $1='superintendent'
            OR ($1 IN ('teacher','principal') AND a.school_id=$2)

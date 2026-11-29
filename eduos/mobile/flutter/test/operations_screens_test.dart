@@ -276,14 +276,15 @@ void main() {
   testWidgets('nurse: check a learner in, write notes, check out; nothing waits offline', (tester) async {
     var visits = <Map<String, Object?>>[];
     final visit = {'id': 'v1', 'studentId': 's-a', 'student': 'Alice A', 'arrivedAt': now, 'reasonCategory': 'illness', 'outcome': null, 'leftAt': null,
-      'assessment': null, 'careGiven': null, 'familyNote': null, 'versions': 0};
-    var offline = false;
+      'assessment': null, 'careGiven': null, 'familyNote': null, 'versions': 0, 'updatedAt': now};
+    var offline = false, stale = false;
     final fake = FakeServer({
       'GET /api/health/visits': (_) => {'data': {'day': today(), 'visits': visits}},
       'GET /api/health/students': (r) => {'data': [{'id': 's-a', 'name': 'Alice A', 'grade': '3', 'studentNumber': 'S1-A', 'openVisitId': null}]},
       'POST /api/health/visits': (_) { visits = [visit]; return {'data': visit}; },
       'GET /api/health/visits/v1': (_) => {'data': visit},
-      'PATCH /api/health/visits/v1': (_) => offline ? throw http.ClientException('network down') : {'data': visit},
+      'PATCH /api/health/visits/v1': (_) => offline ? throw http.ClientException('network down')
+          : stale ? http.Response(jsonEncode({'error': 'visit_changed_since_opened'}), 409) : {'data': visit},
       'POST /api/health/visits/v1/checkout': (_) { visit['outcome'] = 'sent_home'; visit['leftAt'] = now; return {'data': visit}; },
     }, role: 'nurse');
     final app = await launch(tester, fake);
@@ -308,13 +309,22 @@ void main() {
     offline = false;
     ScaffoldMessenger.of(tester.element(find.text('Save notes'))).removeCurrentSnackBar();
     await tester.pumpAndSettle();
+    // IMP-05: another nurse saved after this one opened the visit: refused, and said plainly.
+    stale = true;
+    await tester.tap(find.text('Save notes'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Another nurse saved this visit'), findsOneWidget);
+    stale = false;
+    ScaffoldMessenger.of(tester.element(find.text('Save notes'))).removeCurrentSnackBar();
+    await tester.pumpAndSettle();
     await tester.tap(find.byType(DropdownButtonFormField<String>));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Sent home').last);
     await tester.pumpAndSettle();
     await tester.tap(find.text('Check out'));
     await tester.pumpAndSettle();
-    expect(jsonDecode(fake.sent('PATCH', '/api/health/visits/v1').last.body), {'assessment': 'Temp 38.9', 'careGiven': '', 'familyNote': 'Please pick her up.'});
+    // IMP-05: only the fields that changed, with the version opened (the care field wasn't touched).
+    expect(jsonDecode(fake.sent('PATCH', '/api/health/visits/v1').last.body), {'updatedAt': now, 'assessment': 'Temp 38.9', 'familyNote': 'Please pick her up.'});
     expect(jsonDecode(fake.sent('POST', '/api/health/visits/v1/checkout').single.body), {'outcome': 'sent_home'});
     expect(find.text('Sent home'), findsOneWidget, reason: 'back on the day list');
   });
