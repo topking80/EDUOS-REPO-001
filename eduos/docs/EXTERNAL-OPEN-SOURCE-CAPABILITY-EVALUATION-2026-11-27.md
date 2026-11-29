@@ -342,6 +342,7 @@ Repository names, default branches, public/non-archived status, README feature d
 | OSS-11 | EduOS design tokens and component guide, informed by REI Cedar (§11): one semantic token source generating the web's CSS custom properties and the Flutter theme; documented accessible components; per-component accessibility tests | P2 | Token source and generator in the repo; web and Flutter read generated tokens with no hand-copied values; district, private school and homeschool themes as token sets; component guide with keyboard, focus and contrast notes; axe checks per shared component in CI; no Cedar code, REI marks or third-party brand icons imported |
 | DD-01…07 | Diagram practice informed by diagram-design (§12): standard, Mermaid templates, shared tokens, SVG and offline-font checks, docs export | P1/P2 | See §12 |
 | IMP-04, IMP-05 | Informed by Impeccable (§13): a Flutter native audit checklist; evaluation of its detector in CI only (pinned, offline, telemetry off, SARIF). IMP-01…09 otherwise map to UI-01…05, OSS-11 and ENG-03/04 | P1 | See §13 |
+| SC-01, SC-06 | Storytold Craft apps (§14): licence/dependency/advisory audit before any pilot; AI-provider rule (no consumer accounts, no student data to outside models). WordCraft/PdfCraft/CADCraft watched until stable; ArtCraft not adopted | P0 | See §14 |
 
 **Suggested pilot sequence**
 1. Use a district-controlled, single-purpose lab workstation or disposable isolated runner; do not connect it to production EduOS databases.
@@ -481,3 +482,43 @@ Its distinct value is a **written review vocabulary**, a **native (Flutter) audi
 - If the detector is adopted (IMP-05), it runs in CI only, pinned to a version, with outbound network blocked, `DO_NOT_TRACK=1` and telemetry off, against pages rendered from synthetic data.
 - No student records, district content or credentials go to `api.impeccable.style` or any other outside service.
 - Copied rule text or code keeps the Apache-2.0 licence and the `NOTICE.md`.
+
+### 14. Storytold — the "Craft" desktop applications (WordCraft, PdfCraft, CADCraft, ArtCraft)
+
+Storytold publishes a family of open-source Rust applications: WordCraft, PdfCraft, CADCraft, ArtCraft, PhotoCraft, VectorCraft, DesignCraft, DeckCraft and others. The technical audit below covers the four the first-pass review ranked highest. Each repository was cloned shallowly on 2026-11-29. Dependency licences and security advisories still need `cargo deny` / `cargo audit` runs (not done here).
+
+| | WordCraft | PdfCraft | CADCraft | ArtCraft |
+|---|---|---|---|---|
+| What | Word processor: DOCX, track changes, references | PDF viewing, editing, forms, annotations | 2D/3D CAD: DXF, DWG R13–2018, SVG/PNG export | AI image, video, audio and 3D creation |
+| Licence (files) | MIT OR Apache-2.0, `NOTICE`, `ATTRIBUTION.md` | MIT OR Apache-2.0, `NOTICE`, `ATTRIBUTION.toml`, `LICENSES.toml` | MIT OR Apache-2.0, `NOTICE`, bundled `licenses/` | MIT OR Apache-2.0, `NOTICE` |
+| Stated maturity | **alpha** (README) | **alpha**; about 57% of tracked features (README, Oct 2026) | **early development** (README badge) | not stated; actively developed |
+| Size | 15 workspace crates; 894 crates in `Cargo.lock` | 34; 981 | 10; 738 | 8 Rust crates plus a TypeScript frontend; 1,114 |
+| Tests | about 5,900 `#[test]` | about 9,600 | about 5,300 | about 5,300 |
+| Releases | 23 tags | 26 tags | 25 tags | 30 tags |
+| Last commit | 2026-11-29 | 2026-11-29 | 2026-11-29 | 2026-11-28 |
+| Dependency policy | none in repo | `deny.toml` present | none in repo | none in repo |
+| Network | no hosted service found | the UI says it works offline, with "no telemetry, no account, and no cloud processing unless you add a provider" | none found | **the product is outside AI providers** (below) |
+| Agent interface | an `mcp` crate | none found | an `mcp` crate | none found |
+
+**ArtCraft's provider clients** (`crates/api_clients`): fal, GMI Cloud, Grok, Midjourney, OpenAI Sora, World Labs, Kinovi, and ArtCraft's own service. Several are **consumer or web clients** (`grok_consumer_client`, `worldlabs_consumer_client`, `kinovi_web_client`), not only paid APIs. Using consumer accounts this way may breach those services' terms. It would also send students' prompts and media to companies the district has no agreement with.
+
+**Fit with EduOS**
+- These are desktop applications (Rust, egui, native file formats). They aren't EduOS components, and can't be embedded in the web app or the Flutter apps.
+- The realistic integration is the one EduOS already uses for outside tools. Files move through EduOS assignments and media storage: uploaded, ClamAV-scanned and retained by district policy. EduOS stays the system of record for who may see what, and for teacher review and grades.
+- The applications run on district-managed devices or in an isolated lab.
+
+**Recommended disposition**
+- **WordCraft, PdfCraft and CADCraft: watch, then pilot later.** All three call themselves alpha or early-stage, so they aren't ready for classrooms now. Revisit when a release says it's stable. Then run a supervised pilot on district-managed devices with synthetic files, after licence, dependency and advisory checks (`cargo deny`, `cargo audit`) and an accessibility review. CADCraft joins the STEM/CTE lab evaluation already recorded for text-to-cad (§9, OSS-09). DWG support needs a legal check: DWG is Autodesk's proprietary format and trademark.
+- **ArtCraft: not adopted.** It's built around outside generative-AI providers, including consumer-account clients. For learners, that's unapproved third-party data sharing. It could only be reconsidered with a district-approved, contracted provider, and under the AI governance EduOS applies to Christie.
+- **Craft Anything** (self-described early alpha) and the other Crafts: not reviewed in depth. They're for developer research only.
+- **The names and logos** (ArtCraft, the "Craft" marks, the Storyteller app IDs) aren't licensed by the code licence. EduOS doesn't use them.
+
+| ID | Work package | Priority | Exit evidence |
+|---|---|---:|---|
+| SC-01 | Licence, dependency and advisory audit of any Craft app before a pilot: `cargo deny` (licences, bans, sources) and `cargo audit` on the release being piloted; NOTICE and attribution kept | P0 (before any pilot) | Audit report per app; no copyleft or unknown licences in the shipped binary; advisories triaged |
+| SC-02 | Pilot design: district-managed devices or an isolated lab; files only through EduOS assignments and media storage (ClamAV, retention); no MCP or agent access for learners | P1 (when a stable release exists) | Pilot plan approved by the district; MCP disabled on learner devices |
+| SC-03 | WordCraft/PdfCraft classroom pilot (documents, PDF forms), with synthetic files first | P2 | Pilot findings, including accessibility (screen reader, keyboard) |
+| SC-05 | CADCraft in the STEM/CTE lab evaluation (with OSS-09), including a legal check on DWG | P2 | Folded into the OSS-09 proof of concept |
+| SC-06 | AI-provider governance for any creative tool: only district-contracted providers, no consumer accounts, no student data to outside models | P0 (policy) | Written rule in the AI governance docs; ArtCraft stays excluded until met |
+
+The first-pass items SC-04 (PhotoCraft and VectorCraft) and SC-07 to SC-10 (offline EDEN deployment, assignment and grading integration, cross-platform testing) wait for SC-02's pilot design and a stable release. They aren't scheduled.
