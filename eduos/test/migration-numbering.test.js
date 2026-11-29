@@ -3,6 +3,8 @@
 // upgraded one, so their schemas can differ. New migrations take the next free
 // number. The two pairs below shipped before this check and can't be renamed:
 // upgraded databases record migrations by file name.
+// test/integration/migration-duplicate-order.test.js shows each pair builds the same
+// schema in either order (DB-01).
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync } from "node:fs";
