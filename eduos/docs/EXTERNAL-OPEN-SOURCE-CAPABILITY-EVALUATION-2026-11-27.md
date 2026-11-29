@@ -338,6 +338,7 @@ Repository names, default branches, public/non-archived status, README feature d
 | ID | Work package | Priority | Exit evidence |
 |---|---|---:|---|
 | OSS-09 | text-to-cad supervised STEM/CTE lab proof-of-concept and isolation assessment | P1 | Synthetic-data demo; threat model; per-learner isolation test; teacher approval workflow; artifact scanning and retention plan; human fabrication safety gate |
+| — | Omni-HuB and its Video_Conferencing_App (§10) | — | Not adopted; video work stays under §8 (Jitsi Meet) and §2 (BigBlueButton) |
 
 **Suggested pilot sequence**
 1. Use a district-controlled, single-purpose lab workstation or disposable isolated runner; do not connect it to production EduOS databases.
@@ -347,3 +348,30 @@ Repository names, default branches, public/non-archived status, README feature d
 5. Add EduOS assignment/project metadata and teacher review only after isolation is demonstrated.
 6. Keep PCB fabrication, CNC/laser cutting, 3D printing, and physical robotics actuation disabled until separate district safety and supervision approvals are documented.
 
+
+### 10. Omni-HuB — profile repository and its Jitsi video app
+
+- Repositories: https://github.com/Omni-HuB/Omni-HuB (a GitHub profile README) and the app it links to, https://github.com/Omni-HuB/Video_Conferencing_App.
+- The profile repository holds only a README that describes the developer's interests and links to the app. It contains no reusable code.
+- The app was cloned and its source read on 2026-11-28:
+  - **Platform.** A native Android (Kotlin) client. `app/build.gradle` depends on `org.jitsi.react:jitsi-meet-sdk:9.2.2`.
+  - **Server.** It joins the public `https://meet.jit.si` server (`secondPage.kt`), with a code comment saying to replace it for JaaS. Room names are typed in by the user.
+  - **Access control.** No district, school, class or participant authorization. No recording consent and no retention controls.
+  - **Permissions.** The `AndroidManifest.xml` requests `ACCESS_COARSE_LOCATION` and `SYSTEM_ALERT_WINDOW` in addition to camera, microphone and network.
+  - **Signing.** Release builds are signed with the debug key (`signingConfig signingConfigs.debug`).
+  - **Licence.** No licence file, so there's no grant to reuse the code.
+  - **Maintenance.** The last commit is 2024-05-23. There are no tests.
+
+**Recommended disposition:** **Do not adopt either repository.** The profile repository has nothing to reuse. The app is a basic Jitsi SDK prototype pointed at a public server, without a licence, and it would compete with the Jitsi Meet and BigBlueButton evaluations above (§2, §8).
+
+**What EduOS keeps from it:** only the confirmation that a native Jitsi client is straightforward with the official SDK. Any EduOS video work should follow §8, in the EduOS apps, against a district-controlled deployment:
+- EduOS-issued short-lived meeting credentials, scoped by role, class enrollment and conference type (for example, guardian conferences);
+- teacher moderation and waiting rooms;
+- recording consent, retention and audit logs;
+- no location or overlay permissions.
+
+**Risks if adopted anyway**
+- Classes would meet on a public third-party server, outside district control. That conflicts with "no unapproved third-party data sharing".
+- Anyone who knows or guesses the room name could join.
+- Without a licence, the code can't legally be reused.
+- Releases signed with a debug key can't be trusted as updates.
