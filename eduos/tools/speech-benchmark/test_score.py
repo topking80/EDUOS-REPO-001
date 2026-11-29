@@ -49,8 +49,10 @@ class ScorerTests(unittest.TestCase):
             score.validate_manifest(manifest)
 
     def test_metadata_digest_requires_sha256_hex(self):
-        self.assertRegex("a" * 64, r"^[0-9a-f]{64}$")
-        self.assertNotRegex("not-a-digest", r"^[0-9a-fA-F]{64}$")
+        self.assertEqual(score.require_sha256("a" * 64, "test"), "a" * 64)
+        self.assertEqual(score.require_sha256("A" * 64, "test"), "A" * 64)
+        with self.assertRaisesRegex(ValueError, "SHA-256"):
+            score.require_sha256("not-a-digest", "test")
 
     def test_peak_rss_requires_integer_bytes(self):
         self.assertEqual(score.require_nonnegative_integer({"rss": 1024}, "rss", "test"), 1024)
