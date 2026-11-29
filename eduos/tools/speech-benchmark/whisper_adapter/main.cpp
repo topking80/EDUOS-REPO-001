@@ -215,7 +215,7 @@ int main(int argc, char **argv) {
             std::vector<float> samples = read_pcm16_wav(requested);
 
             whisper_full_params params = whisper_full_default_params(WHISPER_SAMPLING_GREEDY);
-            params.n_threads = std::max(1u, std::thread::hardware_concurrency() > 4 ? 4u : std::thread::hardware_concurrency());
+            params.n_threads = static_cast<int>(std::max(1u, std::thread::hardware_concurrency() > 4 ? 4u : std::thread::hardware_concurrency()));
             params.language = language.c_str();
             params.translate = false;
             params.no_context = true;
