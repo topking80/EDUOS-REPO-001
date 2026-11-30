@@ -187,3 +187,12 @@ export function client(base, session) {
     return { status: res.status, body: json ?? text, headers: res.headers };
   };
 }
+
+/**
+ * A date (YYYY-MM-DD) n days ago in a school's or family's zone. Seeded schools,
+ * homeschool families and private schools all default to America/New_York,
+ * and EduOS dates are theirs, not UTC's: between UTC midnight and New York's,
+ * the UTC date is a day that hasn't happened there yet.
+ */
+export const localDay = (n = 0, tz = "America/New_York") =>
+  new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(Date.now() - n * 86400_000));

@@ -5,11 +5,11 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import pg from "pg";
-import { PG_URL, ID, USERS, startIdp, baseEnv, run, createDatabase, seed, startServer, login, client } from "./harness.js";
+import { PG_URL, ID, USERS, startIdp, baseEnv, run, createDatabase, seed, startServer, login, client, localDay } from "./harness.js";
 
 const skip = PG_URL ? false : "set EDUOS_TEST_PG_URL to a PostgreSQL 15+ superuser URL to run";
 const TABLES = ["ps_payment_providers", "ps_billing_accounts", "ps_billing_account_learners", "ps_invoices", "ps_invoice_lines", "ps_payments", "ps_refunds", "ps_reconciliations"];
-const today = () => new Date().toISOString().slice(0, 10);
+const today = () => localDay();
 const YEAR = new Date().getUTCFullYear();
 
 describe("HSP-05 private school tuition and finance", { skip }, () => {

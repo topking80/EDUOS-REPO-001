@@ -5,7 +5,7 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import pg from "pg";
-import { PG_URL, ID, USERS, startIdp, baseEnv, run, createDatabase, seed, startServer, login, client } from "./harness.js";
+import { PG_URL, ID, USERS, startIdp, baseEnv, run, createDatabase, seed, startServer, login, client, localDay } from "./harness.js";
 
 const skip = PG_URL ? false : "set EDUOS_TEST_PG_URL to a PostgreSQL 15+ superuser URL to run";
 
@@ -98,7 +98,7 @@ describe("clubs & sports attendance and physicals against real PostgreSQL", { sk
   });
 
   it("the principal records physical dates; the coach sees status, the family sees their own learner only", async () => {
-    const today = new Date().toISOString().slice(0, 10);
+    const today = localDay();
     const exp = new Date(Date.now() + 300 * 864e5).toISOString().slice(0, 10);
     assert.equal((await as("t1")("POST", `/api/students/${ID.alice}/physical-clearance`, { clearedOn: today, expiresOn: exp })).status, 403);
     const nurseRec = await as("ns1")("POST", `/api/students/${ID.bob}/physical-clearance`, { clearedOn: today, expiresOn: exp });

@@ -5,10 +5,10 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import pg from "pg";
-import { PG_URL, ID, USERS, startIdp, baseEnv, run, createDatabase, seed, startServer, login, client } from "./harness.js";
+import { PG_URL, ID, USERS, startIdp, baseEnv, run, createDatabase, seed, startServer, login, client, localDay } from "./harness.js";
 
 const skip = PG_URL ? false : "set EDUOS_TEST_PG_URL to a PostgreSQL 15+ superuser URL to run";
-const today = () => new Date().toISOString().slice(0, 10);
+const today = () => localDay();
 
 describe("HSP-06 learner transfers", { skip }, () => {
   let db, idp, server, admin, env, s = {}, ids = {}, codes = {};

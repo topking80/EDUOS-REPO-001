@@ -125,7 +125,7 @@ export function registerSportsEligibilityRoutes(app) {
     const activity = await activityIn(c, a, req.params.id);
     if (!activity) throw new HttpError(404, "activity_not_found");
     if (!await canManageRoster(c, activity)) throw new HttpError(403, "activity_assignment_required");
-    if (b.dueOn < new Date().toISOString().slice(0, 10)) throw new HttpError(400, "due_date_in_past");
+    if (b.dueOn < (await one(c, "SELECT eduos_school_today($1)::text AS d", [activity.school_id])).d) throw new HttpError(400, "due_date_in_past");
     const s = await one(c, `INSERT INTO activity_permission_slips(district_id,school_id,activity_id,event_id,title,body,body_sha256,due_on,created_by)
       VALUES($1,$2,$3,$4,$5,$6,repeat('0',64),$7,$8) RETURNING *`,
       [a.districtId, activity.school_id, activity.id, b.eventId || null, b.title.trim(), b.body.trim(), b.dueOn, a.userId]);

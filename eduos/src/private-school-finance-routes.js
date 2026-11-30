@@ -26,7 +26,6 @@ const KINDS = ["tuition", "fee", "aid", "discount", "credit"];
 const METHODS = ["check", "ach", "cash", "provider", "other"];
 const DAY = v => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v));
 const cents = v => Number.isInteger(v) && Math.abs(v) <= 100000000;
-const today = () => new Date().toISOString().slice(0, 10);
 const ymd = v => v instanceof Date ? v.toISOString().slice(0, 10) : v;
 const num = v => v == null ? null : Number(v);
 const finance = req => ["finance", "school_admin"].includes(req.actor.privateSchoolRole);
@@ -54,10 +53,11 @@ const invoiceOut = f => ({ id: f.i.id, accountId: f.i.account_id, account: f.i.a
   refunds: f.refunds.map(r => ({ id: r.id, paymentId: r.payment_id, amountCents: Number(r.amount_cents), reason: r.reason, status: r.status })) });
 
 // Period totals for reconciliation: issued invoices, payments received, approved refunds, by method.
-async function periodTotals(c, from, to) {
-  const inv = await one(c, "SELECT count(*)::int AS n, coalesce(sum(total_cents), 0)::bigint AS cents FROM ps_invoices WHERE status='issued' AND issued_at::date BETWEEN $1 AND $2", [from, to]);
+// Invoices and refunds are timestamps: their day is the school's (tz), like a payment's received_on.
+async function periodTotals(c, from, to, tz) {
+  const inv = await one(c, "SELECT count(*)::int AS n, coalesce(sum(total_cents), 0)::bigint AS cents FROM ps_invoices WHERE status='issued' AND (issued_at AT TIME ZONE $3)::date BETWEEN $1 AND $2", [from, to, tz]);
   const pays = await rows(c, "SELECT method, count(*)::int AS n, coalesce(sum(amount_cents), 0)::bigint AS cents FROM ps_payments WHERE received_on BETWEEN $1 AND $2 GROUP BY method ORDER BY method", [from, to]);
-  const ref = await one(c, "SELECT count(*)::int AS n, coalesce(sum(amount_cents), 0)::bigint AS cents FROM ps_refunds WHERE status='approved' AND decided_at::date BETWEEN $1 AND $2", [from, to]);
+  const ref = await one(c, "SELECT count(*)::int AS n, coalesce(sum(amount_cents), 0)::bigint AS cents FROM ps_refunds WHERE status='approved' AND (decided_at AT TIME ZONE $3)::date BETWEEN $1 AND $2", [from, to, tz]);
   const pending = await one(c, "SELECT count(*)::int AS n FROM ps_refunds WHERE status='requested'");
   const received = pays.reduce((n, p) => n + Number(p.cents), 0);
   return { invoices: inv.n, invoicedCents: Number(inv.cents), payments: pays.reduce((n, p) => n + p.n, 0), receivedCents: received,
@@ -213,7 +213,7 @@ export function registerPrivateSchoolFinanceRoutes(app) {
   app.post(`${B}/invoices/:id/payments`, requireSession, limiter, requireCsrf, school(async (c, req) => {
     needFinance(req);
     const b = req.body || {};
-    if (!Number.isInteger(b.amountCents) || b.amountCents <= 0 || b.amountCents > 100000000 || !METHODS.includes(b.method) || !DAY(b.receivedOn) || b.receivedOn > today()
+    if (!Number.isInteger(b.amountCents) || b.amountCents <= 0 || b.amountCents > 100000000 || !METHODS.includes(b.method) || !DAY(b.receivedOn) || b.receivedOn > req.today
       || (b.reference != null && !cleanText(b.reference, 120)) || (b.method === "provider") !== validId(b.providerId))
       throw new HttpError(400, "invalid_payment", { hint: "amountCents, method (check, ach, cash, provider with providerId, other), reference, receivedOn (not in the future)" });
     const f = await invoiceFull(c, req.params.id);
@@ -263,12 +263,12 @@ export function registerPrivateSchoolFinanceRoutes(app) {
 
   // ---------- reconciliation ----------
   const period = q => { const from = DAY(q.from) ? q.from : null, to = DAY(q.to) ? q.to : null; if (!from || !to || to < from) throw new HttpError(400, "invalid_period"); return { from, to }; };
-  app.get(`${B}/reconciliation`, requireSession, school(async (c, req) => { needFinance(req); const { from, to } = period(req.query); return { from, to, ...(await periodTotals(c, from, to)) }; }));
+  app.get(`${B}/reconciliation`, requireSession, school(async (c, req) => { needFinance(req); const { from, to } = period(req.query); return { from, to, ...(await periodTotals(c, from, to, req.timeZone)) }; }));
   app.post(`${B}/reconciliations`, requireSession, limiter, requireCsrf, school(async (c, req) => {
     needFinance(req);
     const { from, to } = period(req.body || {}), note = req.body?.note;
     if (note != null && (typeof note !== "string" || note.length > 1000)) throw new HttpError(400, "invalid_note");
-    const totals = await periodTotals(c, from, to);
+    const totals = await periodTotals(c, from, to, req.timeZone);
     const r = await one(c, "INSERT INTO ps_reconciliations(school_id, period_from, period_to, totals, note, prepared_by) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id",
       [req.actor.privateSchoolId, from, to, JSON.stringify(totals), note ?? null, req.actor.userId]);
     await psAudit(c, req, "prepare", "ps_reconciliation", r.id, `${from}..${to};net=${totals.netCents}`);
@@ -287,7 +287,7 @@ export function registerPrivateSchoolFinanceRoutes(app) {
     if (!r) throw new HttpError(404, "reconciliation_not_found");
     if (r.signed_off_by) throw new HttpError(409, "already_signed_off");
     if (r.prepared_by === req.actor.userId) throw new HttpError(409, "sign_off_someone_elses_reconciliation");
-    const now = await periodTotals(c, ymd(r.period_from), ymd(r.period_to));
+    const now = await periodTotals(c, ymd(r.period_from), ymd(r.period_to), req.timeZone);
     // jsonb reorders keys, so compare a canonical form.
     const canon = o => JSON.stringify(o, (k, v) => v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => a < b ? -1 : 1)) : v);
     if (canon({ ...now, pendingRefunds: 0 }) !== canon({ ...r.totals, pendingRefunds: 0 })) throw new HttpError(409, "totals_changed_since_prepared", { now });

@@ -27,3 +27,13 @@ export function sendError(res, next, e) {
 }
 export const roleIn = (...roles) => (req, res, next) =>
   roles.includes(req.actor?.role) ? next() : res.status(403).json({ error: "role_not_allowed", allowed: roles });
+
+/**
+ * Today's date (YYYY-MM-DD) in a time zone: a school's or a family's day, not
+ * the server's or UTC's (an evening in the Americas is already tomorrow in UTC).
+ * An unknown zone falls back to UTC.
+ */
+export function dayIn(timeZone, at = new Date()) {
+  try { return new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(at); }
+  catch { return at.toISOString().slice(0, 10); }
+}

@@ -21,7 +21,6 @@ import { validateRequirements, schoolYearRange, deadlineDate, currentSchoolYear,
 
 const SY = v => typeof v === "string" && /^\d{4}-\d{4}$/.test(v) && Number(v.slice(5)) === Number(v.slice(0, 4)) + 1;
 const DAY = v => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v));
-const today = () => new Date().toISOString().slice(0, 10);
 const ymd = v => v instanceof Date ? v.toISOString().slice(0, 10) : v;
 const templateOut = t => ({ id: t.id, jurisdiction: t.jurisdiction, title: t.title, version: t.version, requirements: t.requirements, sources: t.sources,
   authority: { name: t.authority_name, url: t.authority_url }, effectiveFrom: ymd(t.effective_from), lastReviewedOn: ymd(t.last_reviewed_on), reviewedBy: t.reviewed_by, status: t.status });
@@ -55,14 +54,14 @@ function routes(app, base, wrap, kind) {
 
   app.get(`${base}/compliance`, requireSession, wrap(async (c, req) => {
     need(canRead(req), "not_allowed");
-    const sy = SY(req.query.schoolYear) ? req.query.schoolYear : currentSchoolYear();
+    const sy = SY(req.query.schoolYear) ? req.query.schoolYear : currentSchoolYear(new Date(`${req.today}T00:00:00Z`));
     const p = await one(c, "SELECT p.*, t.title AS t_title, t.version, t.sources, t.authority_name, t.authority_url, t.last_reviewed_on, t.reviewed_by, t.effective_from, t.jurisdiction, t.status AS t_status FROM compliance_profiles p LEFT JOIN compliance_templates t ON t.id=p.template_id WHERE p.school_year=$1 AND p.status='active'", [sy]);
     if (!p) return { schoolYear: sy, profile: null, disclaimer: DISCLAIMER, canAdopt: canAdopt(req) };
     const r = p.requirements, checks = await rows(c, "SELECT * FROM compliance_checklist WHERE profile_id=$1", [p.id]);
     const learners = isFamily ? await rows(c, "SELECT id, display_name FROM family_learners WHERE status='active' ORDER BY display_name") : [];
     const state = (key, learnerId = null) => { const x = checks.find(k => k.item_key === key && (k.learner_id ?? null) === learnerId);
       return x ? { status: x.status, doneOn: ymd(x.done_on), evidenceRef: x.evidence_ref, note: x.note } : { status: "to_do" }; };
-    const now = today(), soon = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10);
+    const now = req.today, soon = new Date(Date.parse(`${now}T00:00:00Z`) + 30 * 86400000).toISOString().slice(0, 10);
     const deadlines = (r.deadlines || []).map(d => { const due = deadlineDate(sy, d.month, d.day), s = state(d.key);
       return { key: d.key, label: d.label, note: d.note, due, ...s, flag: s.status !== "to_do" ? null : due < now ? "overdue" : due <= soon ? "due_soon" : null }; });
     const items = (list, perLearnerOk) => (list || []).map(x => ({ key: x.key, label: x.label, note: x.note, grades: x.grades,
@@ -131,13 +130,13 @@ function routes(app, base, wrap, kind) {
     if (p.status !== "active") throw new HttpError(409, "profile_ended");
     const r = p.requirements, item = [...(r.deadlines || []), ...(r.documents || []), ...(r.assessments || [])].find(x => x.key === key);
     if (!item) throw new HttpError(404, "item_not_found");
-    if (!["done", "not_applicable", "to_do"].includes(b.status) || (b.doneOn != null && (!DAY(b.doneOn) || b.doneOn > today())) || (b.evidenceRef != null && !cleanText(b.evidenceRef, 300, 2))
+    if (!["done", "not_applicable", "to_do"].includes(b.status) || (b.doneOn != null && (!DAY(b.doneOn) || b.doneOn > req.today)) || (b.evidenceRef != null && !cleanText(b.evidenceRef, 300, 2))
       || (b.note != null && (typeof b.note !== "string" || b.note.length > 500)) || (b.learnerId != null && !validId(b.learnerId)))
       throw new HttpError(400, "invalid_item", { hint: "status (done, not_applicable, to_do), doneOn, evidenceRef (where you keep it), note, learnerId (per-learner documents)" });
     const perLearner = isFamily && (r.documents || []).some(d => d.key === key && d.perLearner);
     if (perLearner !== (b.learnerId != null)) throw new HttpError(400, perLearner ? "learner_required" : "not_a_per_learner_item");
     if (b.learnerId && !(await one(c, "SELECT 1 FROM family_learners WHERE id=$1", [b.learnerId]))) throw new HttpError(404, "learner_not_found");
-    const doneOn = b.status === "done" ? (b.doneOn ?? today()) : null, t = tenant(req);
+    const doneOn = b.status === "done" ? (b.doneOn ?? req.today) : null, t = tenant(req);
     await c.query(`INSERT INTO compliance_checklist(profile_id, family_id, school_id, item_key, learner_id, status, done_on, evidence_ref, note, recorded_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
       ON CONFLICT (profile_id, item_key, coalesce(learner_id, '00000000-0000-0000-0000-000000000000'::uuid))
       DO UPDATE SET status=EXCLUDED.status, done_on=EXCLUDED.done_on, evidence_ref=EXCLUDED.evidence_ref, note=EXCLUDED.note, recorded_by=EXCLUDED.recorded_by, recorded_at=now()`,

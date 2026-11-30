@@ -8,12 +8,12 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import pg from "pg";
-import { PG_URL, ID, USERS, startIdp, baseEnv, run, createDatabase, seed, startServer, login, client } from "./harness.js";
+import { PG_URL, ID, USERS, startIdp, baseEnv, run, createDatabase, seed, startServer, login, client, localDay } from "./harness.js";
 import { currentSchoolYear } from "../../src/compliance-requirements.js";
 
 const skip = PG_URL ? false : "set EDUOS_TEST_PG_URL to a PostgreSQL 15+ superuser URL to run";
 const SY = currentSchoolYear();
-const today = () => new Date().toISOString().slice(0, 10);
+const today = () => localDay();
 
 describe("HSP-06 part 2 compliance profiles", { skip }, () => {
   let db, idp, server, admin, env, s = {}, ids = {}, tmp;
