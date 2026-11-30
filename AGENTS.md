@@ -19,7 +19,8 @@ These come before everything else in this file, including "smallest change":
 ## Before you write
 
 - For initiatives spanning multiple pull requests, applications, or staged releases, use `eduos/docs/ENG-05-ROADMAP-EXECUTION.md` to define vertical slices, dependencies, integration gates, and completion evidence. Keep routine single-PR work lightweight.
-- For ambiguous or cross-application work, use `eduos/docs/ENG-04-REQUIREMENTS.md` to agree on the problem and acceptance criteria before implementation. Keep routine, self-contained fixes lightweight; ENG-04 is a scoping aid, not a paperwork gate.
+
+- For work that is ambiguous or crosses applications, roles, data stores, or school boundaries, use `eduos/docs/ENG-04-REQUIREMENTS.md` to agree on the problem and acceptance criteria before implementation. Keep routine, self-contained fixes lightweight; ENG-04 is a scoping aid, not a paperwork gate.
 - Read the task and the code it touches. List every place the change must reach: callers, tests, fixtures, migrations, grants, the web app, the Flutter app, docs. That's the scope. Extra features aren't.
 - Check what the change could break for users: data it could expose or destroy, a role that loses or gains access, a caller that stops working.
 - One roadmap item per pull request, branched from `main`. Merge, never rebase or force-push.
