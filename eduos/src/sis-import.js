@@ -62,6 +62,7 @@ export async function applySisBatch(client,actor,batch,requestId){
     const n=(await client.query("SELECT count(*)::int AS n FROM students WHERE district_id=$1",[actor.districtId])).rows[0].n;
     if(n>cap)throw Object.assign(new Error("district_student_limit"),{code:"DISTRICT_LIMIT_MAX_STUDENTS"});
   }
+  let schoolToday=null;
   for(let k=0;k<attendance.length;k+=SIS_CHUNK){
     const chunk=attendance.slice(k,k+SIS_CHUNK);
     // IMP-07: when the SIS recorded each mark (null: the start of that school day).
@@ -74,7 +75,10 @@ export async function applySisBatch(client,actor,batch,requestId){
     if(missing.rows[0].n)throw Object.assign(new Error("attendance_student_not_found"),{code:"SIS_STUDENT_NOT_FOUND"});
     // No attendance for a day that hasn't happened yet at this school. Earlier
     // school years are allowed: a district backfills them when it connects.
-    const future=await client.query(`SELECT count(*)::int AS n FROM unnest($1::date[]) AS t(d) WHERE t.d > eduos_school_today($2)`,[args[4],schoolId]);
+    // The school's date once per batch: eduos_school_today() checks the zone against pg_timezone_names,
+    // which is slow, and per row it made a 6,000-mark import take minutes.
+    schoolToday??=(await client.query("SELECT eduos_school_today($1)::text AS d",[schoolId])).rows[0].d;
+    const future=await client.query(`SELECT count(*)::int AS n FROM unnest($1::date[]) AS t(d) WHERE t.d > $2::date`,[args[4],schoolToday]);
     if(future.rows[0].n)throw Object.assign(new Error("attendance_date_in_future"),{code:"SIS_ATTENDANCE_DATE_IN_FUTURE"});
     // Events already imported (by source_event_id) are skipped, as before.
     const inserted=await client.query(
