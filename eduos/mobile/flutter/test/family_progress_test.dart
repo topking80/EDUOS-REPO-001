@@ -4,6 +4,7 @@ import 'package:eduos_mobile_branding/app/app_controller.dart';
 import 'package:eduos_mobile_branding/app/app_scope.dart';
 import 'package:eduos_mobile_branding/core/key_value_store.dart';
 import 'package:eduos_mobile_branding/core/session.dart';
+import 'package:eduos_mobile_branding/ui/screens/children_screen.dart';
 import 'package:eduos_mobile_branding/ui/screens/family_progress_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -47,6 +48,11 @@ Future<FakeServer> pumpFamily(WidgetTester tester, List<Map<String, Object?>> ki
           'k2' => weekFor('Reading 4'),
           _ => null,
         },
+    'GET /api/home': (_) => {'data': {'children': [
+          for (final k in kids) {'id': k['id'], 'display_name': k['name'], 'grade_level': '7', 'school_name': 'Maple Middle'},
+        ]}},
+    'GET /api/family/children/k1/summary': (_) => {'attendance': []},
+    'GET /api/family/children/k2/summary': (_) => {'attendance': []},
     'POST /api/session/membership': (_) => {'sessionToken': 'tok2', 'csrfToken': 'csrf2', 'expiresAt': DateTime.now().add(const Duration(hours: 8)).toIso8601String()},
   } as Map<String, Handler>, role: 'parent');
   final kv = MemoryKeyValueStore();
@@ -120,5 +126,23 @@ void main() {
     expect(find.text('Ben\'s schedule'), findsOneWidget);
     await app.switchMembership('m2');
     expect(app.familyChild.value, isNull, reason: 'one education context\'s child never carries into another');
+  });
+
+  testWidgets('each child\'s card opens that child\'s grades or schedule', (tester) async {
+    final opened = <String>[];
+    await pumpFamily(tester, [{'id': 'k1', 'name': 'Ava Lopez'}, {'id': 'k2', 'name': 'Ben Lopez'}],
+        home: ChildrenScreen(onOpenTab: opened.add));
+    expect(find.text('Ava\'s grades'), findsOneWidget);
+    await tester.tap(find.text('Ben\'s schedule'));
+    await tester.pumpAndSettle();
+    expect([app.familyChild.value, ...opened], ['k2', 'schedule']);
+    await tester.tap(find.text('Ava\'s grades'));
+    await tester.pumpAndSettle();
+    expect([app.familyChild.value, ...opened], ['k1', 'schedule', 'progress']);
+  });
+
+  testWidgets('without a tab to open (outside the shell) the card has no grades or schedule buttons', (tester) async {
+    await pumpFamily(tester, [{'id': 'k1', 'name': 'Ava Lopez'}], home: const ChildrenScreen());
+    expect(find.text('Ava\'s grades'), findsNothing);
   });
 }

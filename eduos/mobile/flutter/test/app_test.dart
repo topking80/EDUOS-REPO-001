@@ -119,6 +119,19 @@ void main() {
     expect(find.text('On loan'), findsOneWidget);
   });
 
+  testWidgets('a child\'s card opens the Grades tab on that child (Parent App phase 2)', (tester) async {
+    final fake = FakeEduOs();
+    fake.extra['GET /api/learning/progress'] = {'data': {
+      'children': [{'id': kid, 'name': 'Ada Lovelace', 'grade': '4'}],
+      'courses': [{'id': 'c1', 'title': 'Grade 4 Math', 'teacher': 'Ms. Rivera', 'term': 'Fall', 'grade': {'percent': 88, 'letter': 'B+'}, 'counts': {'graded': 1}, 'mastery': {}, 'work': []}],
+      'finalGrades': [], 'practice': []}};
+    await signedInApp(tester, fake);
+    await tester.tap(find.text('Ada\'s grades'));
+    await tester.pumpAndSettle();
+    expect(find.text('Grade 4 Math'), findsOneWidget);
+    expect(fake.requests.where((r) => r.url.path == '/api/learning/progress').map((r) => r.url.queryParameters['studentId']), contains(kid));
+  });
+
   testWidgets('pick-up makes a one-time pass with a QR code', (tester) async {
     final fake = FakeEduOs();
     await signedInApp(tester, fake);
