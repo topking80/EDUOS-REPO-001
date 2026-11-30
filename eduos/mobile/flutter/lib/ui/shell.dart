@@ -88,7 +88,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
   Widget _screen(RoleTab tab, String role) {
     if (!tab.native) return WebFallbackScreen(tab: tab);
     return switch (tab.id) {
-      'children' => ChildrenScreen(onOpenArrival: () => _go('arrival')),
+      'children' => ChildrenScreen(onOpenArrival: () => _go('arrival'), onOpenTab: _go),
       'teams' => const CoachTeamsScreen(),
       'route' => const DriverRouteScreen(),
       'dashboard' when role == 'teacher' => const TeacherDashboardScreen(),
