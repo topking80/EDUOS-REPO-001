@@ -55,6 +55,7 @@ Type expectedScreen(String role, String tab) => switch (tab) {
       'classes' => ClassRegisterScreen,
       'schoolday' when role == 'teacher' => TeacherConnectionsScreen,
       'progress' when role == 'parent' => FamilyProgressScreen,
+      'schedule' when role == 'parent' => FamilyScheduleScreen,
       'library' when role == 'parent' || role == 'pupil' => FamilyLibraryScreen,
       'library' => LibraryDeskScreen,
       'home' => LearnerHomeScreen,

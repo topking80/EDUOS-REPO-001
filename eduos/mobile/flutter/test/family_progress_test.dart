@@ -1,4 +1,5 @@
-// Parent App phase 3: native Grades & progress for each linked child.
+// Parent App phases 3 and 4: native Grades & progress and Schedule for each
+// linked child, with one child choice shared between them.
 import 'package:eduos_mobile_branding/app/app_controller.dart';
 import 'package:eduos_mobile_branding/app/app_scope.dart';
 import 'package:eduos_mobile_branding/core/key_value_store.dart';
@@ -22,7 +23,15 @@ Map<String, Object?> progressFor(String course, String letter, {String? feedback
       'finalGrades': [], 'practice': [],
     }};
 
-Future<FakeServer> pumpFamily(WidgetTester tester, List<Map<String, Object?>> kids) async {
+Map<String, Object?> weekFor(String course) => {'data': {
+      'timezone': 'America/New_York', 'today': '2027-03-08', 'from': '2027-03-08', 'to': '2027-03-14',
+      'days': [{'date': '2027-03-08', 'weekday': 1, 'calendar': null,
+        'classes': [{'title': course, 'teacher': 'Ms. Rivera', 'starts': '09:00', 'ends': '09:50', 'room': 'Room 202', 'status': 'scheduled'}], 'events': []}],
+    }};
+
+late AppController app;
+
+Future<FakeServer> pumpFamily(WidgetTester tester, List<Map<String, Object?>> kids, {Widget home = const FamilyProgressScreen()}) async {
   tester.view.physicalSize = const Size(800, 2400);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
@@ -33,15 +42,21 @@ Future<FakeServer> pumpFamily(WidgetTester tester, List<Map<String, Object?>> ki
           'k2' => progressFor('Reading', 'B+'),
           _ => null,
         },
+    'GET /api/learning/schedule': (r) => switch (r.url.queryParameters['studentId']) {
+          'k1' => weekFor('Biology 7'),
+          'k2' => weekFor('Reading 4'),
+          _ => null,
+        },
+    'POST /api/session/membership': (_) => {'sessionToken': 'tok2', 'csrfToken': 'csrf2', 'expiresAt': DateTime.now().add(const Duration(hours: 8)).toIso8601String()},
   } as Map<String, Handler>, role: 'parent');
   final kv = MemoryKeyValueStore();
   final sessions = SessionStore(kv);
   await sessions.saveServer(server);
   await sessions.save(Session(serverUrl: server, token: 'tok', csrfToken: 'csrf', expiresAt: DateTime.now().add(const Duration(hours: 8))));
-  final app = AppController(store: kv, httpClientFactory: fake.client, safetyPollInterval: null);
+  app = AppController(store: kv, httpClientFactory: fake.client, safetyPollInterval: null);
   addTearDown(app.dispose);
   await app.start();
-  await tester.pumpWidget(AppScope(controller: app, child: const MaterialApp(home: Scaffold(body: FamilyProgressScreen()))));
+  await tester.pumpWidget(AppScope(controller: app, child: MaterialApp(home: Scaffold(body: home))));
   await tester.pumpAndSettle();
   return fake;
 }
@@ -81,5 +96,29 @@ void main() {
     final fake = await pumpFamily(tester, []);
     expect(find.text('No children are linked to your account yet.'), findsOneWidget);
     expect(askedFor(fake), [null]);
+  });
+
+  testWidgets('Schedule shows the chosen child\'s week, asked for that child', (tester) async {
+    final fake = await pumpFamily(tester, [{'id': 'k1', 'name': 'Ava Lopez'}, {'id': 'k2', 'name': 'Ben Lopez'}], home: const FamilyScheduleScreen());
+    expect(find.text('Ava\'s schedule'), findsOneWidget);
+    expect(find.textContaining('Biology 7'), findsOneWidget);
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Ben Lopez'));
+    await tester.pumpAndSettle();
+    expect(find.text('Ben\'s schedule'), findsOneWidget);
+    expect(find.textContaining('Reading 4'), findsOneWidget);
+    expect(find.textContaining('Biology 7'), findsNothing);
+    expect(fake.sent('GET', '/api/learning/schedule').map((r) => r.url.queryParameters['studentId']), ['k1', 'k2']);
+  });
+
+  testWidgets('the child chosen in Grades is the one Schedule opens; a context switch forgets it', (tester) async {
+    await pumpFamily(tester, [{'id': 'k1', 'name': 'Ava Lopez'}, {'id': 'k2', 'name': 'Ben Lopez'}]);
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Ben Lopez'));
+    await tester.pumpAndSettle();
+    expect(app.familyChild.value, 'k2');
+    await tester.pumpWidget(AppScope(controller: app, child: const MaterialApp(home: Scaffold(body: FamilyScheduleScreen()))));
+    await tester.pumpAndSettle();
+    expect(find.text('Ben\'s schedule'), findsOneWidget);
+    await app.switchMembership('m2');
+    expect(app.familyChild.value, isNull, reason: 'one education context\'s child never carries into another');
   });
 }
