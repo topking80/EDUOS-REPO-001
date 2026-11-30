@@ -47,4 +47,14 @@ describe("family attendance acknowledgement", { skip: !PG_URL && "EDUOS_TEST_PG_
     assert.equal((await as("pb")("GET", `/api/family/children/${ID.alice}/summary`)).status, 404);
     assert.deepEqual(await pending(), [ev.tardy], "still waiting");
   });
+
+  it("a day marked absent, then corrected to present, isn't waiting for the family (attendance_current)", async () => {
+    const wrong = (await admin.query(`INSERT INTO attendance_events(district_id,student_id,event_date,status,observed_at)
+      VALUES($1,$2,current_date-5,'absent',now()-interval '1 hour') RETURNING id`, [ID.d1, ID.alice])).rows[0].id;
+    assert.ok((await pending()).includes(wrong), "waiting while it's the day's only mark");
+    await admin.query(`INSERT INTO attendance_events(district_id,student_id,event_date,status,observed_at) VALUES($1,$2,current_date-5,'present',now())`, [ID.d1, ID.alice]);
+    assert.ok(!(await pending()).includes(wrong), "the correction ends it");
+    const shown = (await as("pa")("GET", `/api/family/children/${ID.alice}/summary`)).body.attendance.filter(x => x.id === wrong);
+    assert.deepEqual(shown, [], "the summary shows the day's current mark only");
+  });
 });
