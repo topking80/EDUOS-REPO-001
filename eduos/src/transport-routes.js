@@ -188,6 +188,8 @@ export function registerTransportRoutes(app) {
 
   app.post("/api/transport/routes/:routeId/inspections", requireSession, requireCsrf, requirePermission("transport", "checkin"), async (req, res, next) => {
     if (!validId(req.params.routeId)) return res.status(400).json({ error: "invalid_route_id" });
+    for (const key of ["lat", "lng", "latitude", "longitude", "location", "coords", "gps"])
+      if (key in (req.body || {})) return res.status(400).json({ error: "location_not_accepted" });
     const inspectionType = req.body?.inspectionType;
     const runId = req.body?.runId ?? null;
     const inspection = normalizeVehicleInspection(req.body);

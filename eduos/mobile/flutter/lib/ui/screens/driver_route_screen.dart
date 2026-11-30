@@ -296,7 +296,7 @@ const _vehicleInspectionLabels = <String, String>{
 };
 
 Future<Map<String, Object?>?> collectVehicleInspection(BuildContext context, {required String title}) async {
-  final checks = <String, bool>{for (final key in _vehicleInspectionLabels.keys) key: true};
+  final checks = <String, bool?>{for (final key in _vehicleInspectionLabels.keys) key: null};
   final notes = TextEditingController();
   String? validation;
   final result = await showDialog<Map<String, Object?>>(
@@ -304,8 +304,9 @@ Future<Map<String, Object?>?> collectVehicleInspection(BuildContext context, {re
     barrierDismissible: false,
     builder: (dialogContext) => StatefulBuilder(
       builder: (dialogContext, setDialogState) {
-        final criticalFailure = checks.entries.any((e) => !e.value && e.key != 'cleanliness');
-        final anyFailure = checks.values.any((value) => !value);
+        final allAnswered = checks.values.every((value) => value != null);
+        final criticalFailure = checks.entries.any((e) => e.value == false && e.key != 'cleanliness');
+        final anyFailure = checks.values.any((value) => value == false);
         return AlertDialog(
           title: Text(title),
           scrollable: true,
@@ -318,16 +319,23 @@ Future<Map<String, Object?>?> collectVehicleInspection(BuildContext context, {re
                 const Text('Check each item before continuing. Any failed safety item marks this bus OUT OF SERVICE.'),
                 const SizedBox(height: 8),
                 for (final entry in _vehicleInspectionLabels.entries)
-                  CheckboxListTile(
-                    contentPadding: EdgeInsets.zero,
-                    controlAffinity: ListTileControlAffinity.leading,
-                    value: checks[entry.key],
-                    onChanged: (value) => setDialogState(() {
-                      checks[entry.key] = value ?? false;
-                      validation = null;
-                    }),
-                    title: Text(entry.value),
-                    subtitle: entry.key == 'cleanliness' ? const Text('A cleanliness issue can be reported for attention.') : null,
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 5),
+                    child: Row(children: [
+                      Expanded(child: Text(entry.value)),
+                      SegmentedButton<bool>(
+                        showSelectedIcon: false,
+                        segments: const [
+                          ButtonSegment(value: true, label: Text('Pass')),
+                          ButtonSegment(value: false, label: Text('Fail')),
+                        ],
+                        selected: checks[entry.key] == null ? <bool>{} : <bool>{checks[entry.key]!},
+                        onSelectionChanged: (selection) => setDialogState(() {
+                          checks[entry.key] = selection.first;
+                          validation = null;
+                        }),
+                      ),
+                    ]),
                   ),
                 const SizedBox(height: 8),
                 TextField(
@@ -353,6 +361,10 @@ Future<Map<String, Object?>?> collectVehicleInspection(BuildContext context, {re
             TextButton(onPressed: () => Navigator.of(dialogContext).pop(), child: const Text('Cancel')),
             FilledButton(
               onPressed: () {
+                if (!allAnswered) {
+                  setDialogState(() => validation = 'Mark every item Pass or Fail before submitting.');
+                  return;
+                }
                 if (anyFailure && notes.text.trim().isEmpty) {
                   setDialogState(() => validation = 'Add a short note describing the failed item.');
                   return;
