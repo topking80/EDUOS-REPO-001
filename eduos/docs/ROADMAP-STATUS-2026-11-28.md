@@ -148,9 +148,9 @@ A first-class native iPhone and Android parent app in the Flutter project, not t
 | Phase | Deliverable | Status |
 |---|---|---|
 | PARENT-01 | Grade privacy and authorization blockers (RP-01, RP-02) | **Done before this plan:** db/173 student-scoped `assignment_submissions` RLS; db/174 held-back grades hidden from learners and families until returned |
-| PARENT-02 | Parent dashboard and multi-child navigation | Children tab exists (a card per child: attendance, work due, health, bus); a shared child switcher across tabs is open |
+| PARENT-02 | Parent dashboard and multi-child navigation | Children tab exists (a card per child: attendance, work due, health, bus). **Shared child switcher delivered with PARENT-04:** Grades and Schedule show the same chosen child, held in memory for the session and cleared on sign-out and on an education-context switch. Open: link from a child's card straight to their grades and schedule |
 | PARENT-03 | Native Grades & Progress | **Delivered:** Grades tab, child picker, the learner Grades screen asked for the chosen child, family wording, no learner-only actions |
-| PARENT-04 | Native Schedule and calendar | Open (`/api/learning/schedule?studentId=` exists; the web app uses it) |
+| PARENT-04 | Native Schedule and calendar | **Delivered:** Schedule tab (first under More), the learner's Schedule screen asked for the chosen child, week by week in school time, no-school days and club events |
 | PARENT-05 | Messaging and notifications | Messages and Alerts tabs exist; gaps to audit |
 | PARENT-06 | Transportation, attendance and lunchroom | Arrival and Pick-up exist; lunchroom open |
 | PARENT-07 | Payments, forms and permissions | Tickets and stream passes exist (#304); forms and permission slips open |

@@ -9,8 +9,14 @@ import '../widgets.dart';
 /// learner's active enrollments at their school; club and sport events from
 /// their own memberships. Times are the school's local time. Nothing is kept
 /// on the device: offline, the screen says so instead of showing old data.
+/// Parent App phase 4: with [studentId] it shows a parent's linked child
+/// (FamilyScheduleScreen); the server checks the link.
 class StudentScheduleScreen extends StatefulWidget {
-  const StudentScheduleScreen({super.key});
+  const StudentScheduleScreen({super.key, this.studentId, this.childName});
+
+  /// A parent's linked child; null for the learner's own week.
+  final String? studentId;
+  final String? childName;
 
   @override
   State<StudentScheduleScreen> createState() => _StudentScheduleScreenState();
@@ -32,7 +38,8 @@ class _StudentScheduleScreenState extends State<StudentScheduleScreen> {
 
   Future<Json> _load() async {
     final api = AppScope.read(context).api;
-    final r = await api.get('/api/learning/schedule?days=7${_from == null ? '' : '&from=$_from'}');
+    final child = widget.studentId == null ? '' : '&studentId=${Uri.encodeQueryComponent(widget.studentId!)}';
+    final r = await api.get('/api/learning/schedule?days=7${_from == null ? '' : '&from=$_from'}$child');
     return obj(r['data']);
   }
 
@@ -47,7 +54,7 @@ class _StudentScheduleScreenState extends State<StudentScheduleScreen> {
           final today = str(d['today']);
           final updated = date(d['updatedAt']);
           return ListView(padding: const EdgeInsets.all(16), children: [
-            SectionCard(title: 'My schedule', children: [
+            SectionCard(title: widget.childName == null ? 'My schedule' : '${widget.childName}\'s schedule', children: [
               Text('Times are school time (${str(d['timezone'])}).${updated != null ? ' Last changed ${ago(updated)}.' : ''}',
                   style: Theme.of(context).textTheme.bodySmall),
               const SizedBox(height: 8),
