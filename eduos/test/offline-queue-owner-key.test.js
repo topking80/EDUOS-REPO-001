@@ -3,9 +3,9 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 
 // The mobile offline queue replays a write only under the identity that made it.
-// It names a membership by (user, district, school, role) instead of a membership
-// id, which is sound only while the database keeps that tuple unique. If the
-// constraint changes, this fails so the queue owner key gets revisited too.
+// It includes the database membership tuple and the non-district tenant context.
+// Membership identity is not sufficient by itself for homeschool/private-school
+// sessions, where district and school ids can both be null.
 const db = (f) => fs.readFileSync(new URL(`../db/${f}`, import.meta.url), "utf8");
 const queue = fs.readFileSync(new URL("../mobile/flutter/lib/core/offline_queue.dart", import.meta.url), "utf8");
 
@@ -21,6 +21,9 @@ test("a membership is unique by (user, district, school, role), NULL school incl
   assert.deepEqual(current, ["user_id", "district_id", "school_id", "role"]);
 });
 
-test("the queue owner key is exactly server + that tuple", () => {
-  assert.match(queue, /String get key => \[server, userId, districtId, role, schoolId \?\? '-'\]\.join\('\|'\);/);
+test("the queue owner key includes server, membership tuple and tenant context", () => {
+  assert.match(queue, /String get key => \[server, userId, districtId, role, schoolId \?\? '-', tenantKind, contextId \?\? '-'\]\.join\('\|'\);/);
+  assert.match(queue, /'tenantKind': tenantKind/);
+  assert.match(queue, /'contextId': contextId/);
+  assert.match(queue, /json\['tenantKind'\] \?\? 'district'/);
 });
