@@ -109,7 +109,14 @@ class AppController extends ChangeNotifier {
   QueueOwner? get queueOwner {
     final s = _session, m = me;
     if (s == null || m == null || m.userId.isEmpty) return null;
-    return QueueOwner(server: s.serverUrl.origin, userId: m.userId, districtId: m.districtId, role: m.role, schoolId: m.schoolId);
+    // For family/private-school sessions, never infer membership from role or
+    // null district/school IDs: without the exact context ID, fail closed and
+    // do not count or replay any queued write.
+    final contextId = currentContextMembershipId ??
+        (m.inDistrict ? profiles.where((p) => p.current).firstOrNull?.id : null);
+    if (!m.inDistrict && (contextId == null || contextId.isEmpty)) return null;
+    return QueueOwner(server: s.serverUrl.origin, userId: m.userId, districtId: m.districtId,
+      role: m.role, schoolId: m.schoolId, tenantKind: m.tenantKind, contextId: contextId);
   }
 
   Future<void> _countQueue() async {
@@ -294,6 +301,7 @@ class AppController extends ChangeNotifier {
   /// profiles, private schools, homeschool families), and the one in use.
   List<EduContext> contexts = const [];
   String? currentContextKey;
+  String? currentContextMembershipId;
   static String contextKey(String kind, String? membershipId) => kind == 'district' ? 'district' : '$kind/$membershipId';
 
   Future<void> switchMembership(String membershipId) => _switch(api.post('/api/session/membership', {'membershipId': membershipId}), 'district');
@@ -445,7 +453,8 @@ class AppController extends ChangeNotifier {
     final d = obj(json?['data']);
     contexts = objs(d['contexts']).map(EduContext.fromJson).toList();
     final current = obj(d['current']);
-    currentContextKey = contextKey(str(current['kind'], me!.tenantKind), strOrNull(current['membershipId']));
+    currentContextMembershipId = strOrNull(current['membershipId']);
+    currentContextKey = contextKey(str(current['kind'], me!.tenantKind), currentContextMembershipId);
   }
 
   /// Branding, safety status and district profiles: district sessions only.
