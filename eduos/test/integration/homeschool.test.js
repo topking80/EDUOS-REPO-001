@@ -156,7 +156,7 @@ describe("HSP-01 homeschool family workspace", { skip }, () => {
     assert.ok(!(await contexts("t1")).some(c => c.kind === "homeschool_family"), "no family left to switch to");
   });
 
-  // db/198: the family is the record holder; its owner deletes a learner's records.
+  // db/205: the family is the record holder; its owner deletes a learner's records.
   it("the owner deletes a learner's records, with the name re-typed; others can't", async () => {
     const nia = (await as("pa")("POST", "/api/homeschool/learners", { displayName: "Nia", gradeBand: "2" })).body.data.id;
     assert.equal((await as("pa")("POST", "/api/homeschool/calendar", { title: "Museum day", learnerId: nia, ...soon(4) })).status, 201);

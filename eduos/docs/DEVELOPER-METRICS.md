@@ -11,7 +11,7 @@ A developer can still see their own usage in their agent's built-in display (in 
 ## Why
 
 - **It reads more than it reports.** To produce cost and time per session, the band import reads every Claude Code transcript on the machine, for every project, not just EduOS. A transcript holds every prompt, every file the agent read and every command's output. A developer who looked into a support issue may have real learner details in one.
-- **What it keeps isn't only numbers.** Each row is named after the first line of the session's first prompt, kept in plain-text CSV and an HTML board under `~/.config/ponytail/band`. That's prompt text, outside EduOS's retention and deletion (db/198).
+- **What it keeps isn't only numbers.** Each row is named after the first line of the session's first prompt, kept in plain-text CSV and an HTML board under `~/.config/ponytail/band`. That's prompt text, outside EduOS's retention and deletion (db/205).
 - **One setting away from leaving the machine.** The band can POST each row to a webhook, with names on by default. Local-only would depend on nobody ever setting it.
 - **What it would tell us, we can get without it.** The things worth tracking are already in the repository: change size and churn in git, test results in CI, the time from audit finding to fix in the PR history. Agent cost is a budget question for whoever pays for the accounts, and the provider's own billing answers it.
 

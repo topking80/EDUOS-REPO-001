@@ -2,7 +2,7 @@
 // A pupil sees only their own marks; a parent or guardian sees a child they
 // are actively linked to (the same rule as every learner read, resolveLearner).
 // Row security on attendance_events (db/178) enforces the same thing again
-// (one current mark per day: attendance_current, db/197)
+// (one current mark per day: attendance_current, db/204)
 // underneath. No class roster, other learners, notes, who marked it or who
 // acknowledged it: dates, statuses and totals only.
 //

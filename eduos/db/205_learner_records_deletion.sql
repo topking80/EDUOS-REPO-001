@@ -155,7 +155,7 @@ END $$;
 CREATE FUNCTION eduos_purge_student(p_student uuid) RETURNS jsonb
 LANGUAGE sql SECURITY DEFINER SET search_path = public, pg_temp AS $$ SELECT eduos_purge_student(p_student, false) $$;
 
--- Earlier graded versions (db/196) are removed with the learner.
+-- Earlier graded versions (db/203) are removed with the learner.
 CREATE OR REPLACE FUNCTION eduos_submission_versions_append_only() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
   IF TG_OP = 'DELETE' AND current_setting('eduos.retention_purge', true) = 'on' THEN RETURN OLD; END IF;

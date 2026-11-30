@@ -1,6 +1,6 @@
--- IMP-06 (db/014, db/196): co-teachers on an assignment.
+-- IMP-06 (db/014, db/203): co-teachers on an assignment.
 --
--- Since db/196 only those who manage an assignment grade it: its creator, the
+-- Since db/203 only those who manage an assignment grade it: its creator, the
 -- course teacher, a school leader or the superintendent. A colleague who
 -- co-teaches a standalone assignment couldn't grade it.
 --

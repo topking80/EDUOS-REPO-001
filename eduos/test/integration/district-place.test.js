@@ -1,4 +1,4 @@
-// db/204: a district gives its location and time zone at setup, and the
+// db/211: a district gives its location and time zone at setup, and the
 // setup refuses a server whose clock is wrong; afterwards the superintendent
 // or IT administrator changes them, new schools start in the district's zone,
 // and the Account page shows the server's clock against the time server.

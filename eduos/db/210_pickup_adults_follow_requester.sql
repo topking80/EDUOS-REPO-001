@@ -1,7 +1,7 @@
--- IMP-09 (db/194): adults a guardian added for pick-up go back for school
+-- IMP-09 (db/201): adults a guardian added for pick-up go back for school
 -- review when that guardian loses their standing.
 --
--- db/194 made a guardian's own pass stop at the curb once their link ended or
+-- db/201 made a guardian's own pass stop at the curb once their link ended or
 -- a custody restriction named them. But adults they'd added (a grandparent, a
 -- neighbour) stayed approved with working passes, so a restricted guardian
 -- could still have the child collected by someone they chose.

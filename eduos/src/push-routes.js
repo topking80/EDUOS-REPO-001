@@ -1,4 +1,4 @@
-// Push notifications (db/205): the app registers the phone it's signed in on,
+// Push notifications (db/212): the app registers the phone it's signed in on,
 // and unregisters it when the person signs out. A push only ever says "You have
 // a new EduOS notification"; the person reads it in the app.
 //

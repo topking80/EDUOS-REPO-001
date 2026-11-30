@@ -176,7 +176,7 @@ export function registerAdminRoutes(app) {
         if (await districtCapReached(client, req.actor.districtId, "maxSchools", "SELECT count(*) AS n FROM schools WHERE district_id=$1 AND status='active'"))
           return fail(409, "district_limit_reached");
         const created = await client.query(
-          // A new school starts in the district's time zone (db/204), if it has one.
+          // A new school starts in the district's time zone (db/211), if it has one.
           `INSERT INTO schools(district_id,name,school_level,timezone)
            VALUES($1,$2,$3,coalesce((SELECT time_zone FROM district_place WHERE district_id=$1),'America/New_York')) RETURNING id,name,school_level,status,timezone`,
           [req.actor.districtId, name.trim(), schoolLevel]);

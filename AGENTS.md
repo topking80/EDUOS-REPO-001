@@ -32,8 +32,8 @@ A smaller change never removes or weakens any of these:
 - **Migrations are append-only.** Add `db/NNN_lowercase_words.sql` with the next free number. Never edit a migration that has merged; replace a function with `CREATE OR REPLACE` in a new one. (An unmerged migration on your own branch may still change.)
 - **Grants.** Every new function or table the runtime role uses is granted in `db/runtime_grants.template.sql` as well as in the migration. Every new `SECURITY DEFINER` function gets `REVOKE ALL ... FROM PUBLIC`.
 - **Definers and owners.** Inside a definer, `current_user` is the owner and `session_user` is still the app role. A check meant to let owner-run code through uses `eduos_is_table_owner()` in a function that is *not* itself a definer.
-- **Learner data.** A new table holding a learner's data uses a learner column (`student_id`, `learner_id`, ...) so record deletion reaches it (db/198), and is considered for the records export.
-- **Attendance.** Read a day's status from `attendance_current` (db/197), never by counting `attendance_events`.
+- **Learner data.** A new table holding a learner's data uses a learner column (`student_id`, `learner_id`, ...) so record deletion reaches it (db/205), and is considered for the records export.
+- **Attendance.** Read a day's status from `attendance_current` (db/204), never by counting `attendance_events`.
 
 ## Routes
 

@@ -1,4 +1,4 @@
--- IMP-03 (db/192, db/193): the nurse's day list is in each learner's read review.
+-- IMP-03 (db/192, db/200): the nurse's day list is in each learner's read review.
 --
 -- Opening the day list (names and visit reasons) wrote one read-log row with
 -- no learner on it, so eduos_ho_reads, which looks rows up by learner, never

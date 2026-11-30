@@ -9,7 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
-// Push (db/205): the phone registers after sign-in, re-registers when its
+// Push (db/212): the phone registers after sign-in, re-registers when its
 // token rotates, and unregisters before sign-out. Without a token source the
 // app sends nothing.
 final server = Uri.parse('https://eduos.example.test');

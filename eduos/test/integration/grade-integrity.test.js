@@ -1,4 +1,4 @@
-// db/196, against real PostgreSQL as the runtime role:
+// db/203, against real PostgreSQL as the runtime role:
 //  - only those who manage an assignment (its teacher or the course teacher,
 //    a school leader, the superintendent) grade or change it; a colleague who
 //    also teaches the learner reads it but can't;

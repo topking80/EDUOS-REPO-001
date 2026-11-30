@@ -3,7 +3,7 @@
 //   DATABASE_URL=<owner url> node src/notify-dispatch.js
 //   docker compose --profile ops run --rm notify
 // SMTP email and Twilio SMS require channel-specific verified recipient consent.
-// Push (db/205) goes to the phones the person registered and is still signed in
+// Push (db/212) goes to the phones the person registered and is still signed in
 // on, while their account and district membership are active; installs Apple
 // or Google say are gone are turned off.
 //

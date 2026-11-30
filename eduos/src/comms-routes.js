@@ -26,7 +26,7 @@ const STAFF = ["principal", "teacher", "driver", "sro"];
 
 // A parent participant reaches a family thread about a learner only while they
 // may see that learner: an active link and, where the school's choice extends
-// custody restrictions to the parent app, no restriction (db/195).
+// custody restrictions to the parent app, no restriction (db/202).
 const FAMILY_OK = (p, t) => `(${p}.role<>'parent' OR ${t}.kind<>'family' OR ${t}.student_id IS NULL OR eduos_family_member_ok(${t}.student_id, ${p}.user_id))`;
 
 /** People the current user may start a thread with (and, for families, about whom). */

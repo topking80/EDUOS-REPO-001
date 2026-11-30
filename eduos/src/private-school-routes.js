@@ -284,7 +284,7 @@ export function registerPrivateSchoolRoutes(app) {
   }));
 
   // A learner's records, deleted on request by the administrator or registrar,
-  // with the learner's name re-typed and a reason (db/198).
+  // with the learner's name re-typed and a reason (db/205).
   app.post("/api/private-school/learners/:id/records-delete", requireSession, limiter, requireCsrf, school(async (c, req) => {
     needRole(req, ["school_admin", "registrar"]);
     const b = req.body || {};

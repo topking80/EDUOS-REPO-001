@@ -5,7 +5,7 @@
 // for an active link. A court order or do-not-release instruction still goes
 // in pick-up restrictions (src/pickup-routes.js). Ending a link stops portal
 // access and cancels that guardian's pick-up passes; the pass lookup also
-// refuses a guardian whose link has ended (db/194).
+// refuses a guardian whose link has ended (db/201).
 //
 //   GET  /api/students/:studentId/guardians
 //   POST /api/students/:studentId/guardians/:userId/disable {reason}
@@ -41,7 +41,7 @@ export function registerGuardianLinkRoutes(app) {
       [st.id, req.params.userId, enable ? "active" : "disabled", req.actor.userId, reason.trim()]);
     if (!r) throw new HttpError(404, enable ? "no_disabled_guardian_link" : "no_active_guardian_link");
     // Ending the link also ends their pick-up passes for this child (the lookup
-    // refuses a guardian whose link has ended in any case; db/194).
+    // refuses a guardian whose link has ended in any case; db/201).
     const passes = enable ? 0 : (await one(c, `WITH t AS (UPDATE pickup_tags SET revoked_at=now() WHERE revoked_at IS NULL
         AND adult_id IN (SELECT id FROM pickup_adults WHERE student_id=$1 AND user_id=$2 AND kind='guardian') RETURNING 1) SELECT count(*)::int AS n FROM t`,
       [st.id, req.params.userId])).n;

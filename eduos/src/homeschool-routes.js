@@ -214,7 +214,7 @@ export function registerHomeschoolRoutes(app) {
   }));
 
   // The family is the record holder: its owner deletes a learner's records,
-  // with the learner's name re-typed and a reason (db/198).
+  // with the learner's name re-typed and a reason (db/205).
   app.post("/api/homeschool/learners/:id/records-delete", requireSession, limiter, requireCsrf, family(async (c, req) => {
     ownerOnly(req);
     const b = req.body || {};

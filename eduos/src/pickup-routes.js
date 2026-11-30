@@ -131,7 +131,7 @@ export function registerPickupRoutes(app) {
     } catch (e) { sendError(res, next, e); }
   });
 
-  // A pass for an approved adult. Issuing a new one revokes every earlier one (db/194).
+  // A pass for an approved adult. Issuing a new one revokes every earlier one (db/201).
   app.post("/api/pickup/tags", limiter, requireSession, requireCsrf, async (req, res, next) => {
     const a = req.actor;
     if (!["parent", "principal", "superintendent"].includes(a.role)) return res.status(403).json({ error: "role_not_allowed" });

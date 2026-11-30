@@ -202,7 +202,7 @@ const rosterSql=(studentCol,userParam)=>`EXISTS(SELECT 1 FROM teacher_student_ro
  *   pupil                       themselves (their active pupil link)
  * The arguments are SQL expressions (column and parameter references).
  */
-// A learner whose records were deleted (db/198) is a row kept only for the
+// A learner whose records were deleted (db/205) is a row kept only for the
 // records the district retains (health office, Student History); no list shows it.
 const studentVisibleSql=(st,role,school,user)=>`${st}.records_deleted_at IS NULL AND (
   ${role}='superintendent'
@@ -1210,7 +1210,7 @@ app.get("/api/assignments",requireSession,requirePermission("assignments","read"
     const result=await withTenantTransaction(req.actor,client=>client.query(
       `SELECT a.id,a.title,a.instructions,a.due_at,a.status,a.school_id,sc.name AS school_name,
               (SELECT COUNT(*)::int FROM assignment_submissions sub WHERE sub.assignment_id=a.id) AS submission_count,
-              -- db/196, db/202: whether the caller grades it (owner or co-teacher) and owns it (names co-teachers).
+              -- db/203, db/209: whether the caller grades it (owner or co-teacher) and owns it (names co-teachers).
               eduos_can_manage_assignment(a.id) AS can_grade,eduos_owns_assignment(a.id) AS is_owner
          FROM assignments a JOIN schools sc ON sc.id=a.school_id AND sc.district_id=a.district_id
         WHERE $1='superintendent'
@@ -1271,7 +1271,7 @@ app.patch("/api/assignments/:assignmentId",requireSession,requireCsrf,requirePer
       const found=await client.query(`SELECT id,school_id,status FROM assignments WHERE id=$1 FOR UPDATE`,[req.params.assignmentId]);
       if(!found.rowCount)return {status:404,error:"assignment_not_found"};
       if(req.actor.role!=="superintendent"&&found.rows[0].school_id!==req.actor.schoolId)return {status:403,error:"school_scope_denied"};
-      // Its teacher (or the course teacher), a school leader or the superintendent; not a colleague (db/196).
+      // Its teacher (or the course teacher), a school leader or the superintendent; not a colleague (db/203).
       if(!(await client.query(`SELECT eduos_can_manage_assignment($1) AS ok`,[req.params.assignmentId])).rows[0].ok)return {status:403,error:"not_your_assignment"};
       if(status==="draft"&&found.rows[0].status!=="draft"){
         const subs=await client.query(`SELECT 1 FROM assignment_submissions WHERE assignment_id=$1 LIMIT 1`,[req.params.assignmentId]);
@@ -1295,7 +1295,7 @@ app.patch("/api/assignments/:assignmentId",requireSession,requireCsrf,requirePer
   }catch(e){next(e)}
 });
 
-// IMP-06 (db/202): co-teachers on an assignment. Its owner (creator, course
+// IMP-06 (db/209): co-teachers on an assignment. Its owner (creator, course
 // teacher, school leader, superintendent) adds teachers at its school; a
 // co-teacher grades and edits it but doesn't change the list.
 //   GET    /api/assignments/:assignmentId/co-teachers
@@ -1378,7 +1378,7 @@ app.post("/api/assignments/:assignmentId/submit",requireSession,requireCsrf,requ
          ON CONFLICT(assignment_id,student_id) DO UPDATE
            SET response_text=EXCLUDED.response_text,submitted_at=now(),
                -- A resubmission needs grading again. The earlier graded version
-               -- is kept in assignment_submission_versions (db/196).
+               -- is kept in assignment_submission_versions (db/203).
                score=NULL,feedback=NULL,graded_by=NULL,graded_at=NULL,points_earned=NULL,rubric_scores=NULL,returned_at=NULL,held_at=NULL
          RETURNING id,assignment_id,student_id,response_text,submitted_at,score,feedback`,
         [req.actor.districtId,req.params.assignmentId,studentId,responseText]
@@ -1403,7 +1403,7 @@ app.post("/api/assignments/:assignmentId/submissions/:submissionId/grade",requir
   try{
     const result=await withTenantTransaction(req.actor,async client=>{
       // Only those who manage the assignment grade it: its teacher or the course
-      // teacher, a school leader, the superintendent (db/196). Others still read it.
+      // teacher, a school leader, the superintendent (db/203). Others still read it.
       const prior=(await client.query(
         `SELECT sub.score::float8 AS score,sub.feedback,sub.graded_at,eduos_can_manage_assignment(sub.assignment_id) AS can_grade
            FROM assignment_submissions sub WHERE sub.id=$1 AND sub.assignment_id=$2`,[req.params.submissionId,req.params.assignmentId])).rows[0];
@@ -1474,7 +1474,7 @@ app.get("/api/attendance",requireSession,requirePermission("attendance","read"),
       `SELECT e.id,e.event_date,e.status,e.family_acknowledged_at,e.student_id,s.display_name
          FROM attendance_current e JOIN students s ON s.id=e.student_id AND s.district_id=e.district_id
         WHERE ${studentVisibleSql("s","$1::text","$2::uuid","$3::uuid")}
-        -- One current mark per learner and day (db/197), in a stable order so pages don't skip or repeat rows.
+        -- One current mark per learner and day (db/204), in a stable order so pages don't skip or repeat rows.
         ORDER BY e.event_date DESC,s.display_name,e.student_id ${pageSql(pgn)}`,[req.actor.role,req.actor.schoolId,req.actor.userId]
     ));
     res.json(paged(result.rows,pgn));
@@ -1861,7 +1861,7 @@ app.post("/api/students/:studentId/records-delete",requireSession,requireCsrf,as
   if(req.actor.role!=="superintendent")return res.status(403).json({error:"superintendent_required"});
   if(!validId(req.params.studentId))return res.status(400).json({error:"invalid_student_id"});
   // deleteStudentHistory: only when the family asked for Student History and
-  // time capsules to go too; otherwise they're kept for the family (db/198).
+  // time capsules to go too; otherwise they're kept for the family (db/205).
   // Health office visits are always kept, for health history.
   const {confirmLocalStudentNumber,reason,deleteStudentHistory=false}=req.body||{};
   if(!cleanText(confirmLocalStudentNumber,80)||typeof reason!=="string"||reason.trim().length<20||reason.trim().length>1000||typeof deleteStudentHistory!=="boolean")
@@ -2187,7 +2187,7 @@ app.get("/api/webhooks/:webhookId/deliveries",requireSession,requirePermission("
 
 // 32.1.0: schools, users and memberships (district administration).
 registerAdminRoutes(app);
-registerPushRoutes(app); // db/205: phones for push notifications
+registerPushRoutes(app); // db/212: phones for push notifications
 registerMeshRoutes(app,{emitServerFlow});
 registerMarketplaceRoutes(app);
 // Public provider callbacks: exact raw request bytes were captured by smallJson above.

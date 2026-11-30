@@ -1,4 +1,4 @@
-// IMP-02 (db/199): remove files queued when a learner's records were deleted.
+// IMP-02 (db/206): remove files queued when a learner's records were deleted.
 // Runs right after the deletion commits, and again in the nightly retention
 // run for anything left (no bucket configured, or a removal that failed).
 // The caller supplies a client already in the district's context.

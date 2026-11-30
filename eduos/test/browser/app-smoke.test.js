@@ -636,7 +636,7 @@ function mockApi(role, pathname, failWebhookLoads = false) {
         route: "node", status: role === "pupil" ? "accepted" : "reported", createdAt: now, decidedAt: now, stored: true, report: role === "pupil" ? null : { reason: "It's mean about me", at: now } }] };
     // CS-02: the pupil sees the open session for their class and the handout to download.
     case "/api/class-share/my-sessions": return { data: [{ id: "css1", courseId: "k1", course: "Math 3", expiresAt: now, peerSharing: true, joined: true }] };
-    // db/204: the district's location and time zone, with the clock off, so the warning is scanned too.
+    // db/211: the district's location and time zone, with the clock off, so the warning is scanned too.
     case "/api/admin/district-place": return ["superintendent", "it_admin"].includes(role) ? { data: { location: null, timeZone: null, needsSetup: true,
       clock: { server: "pool.ntp.org", ok: false, offsetMs: 45000, checkedAt: now, summary: "The clock is 45.0 s behind pool.ntp.org. Turn on time sync on the host (chrony or systemd-timesyncd) and check again." } } } : null;
     case "/api/class-share/settings": return { data: { enabled: true, peerSharingAllowed: false, retentionDays: 7, maxFileMb: 25, maxSessionMb: 200, allowedKinds: ["document", "image", "pdf", "audio", "video"] } };
@@ -792,7 +792,7 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
             return h ? document.title === h + " · EduOS" && document.getElementById("main").getAttribute("aria-label") === h : document.title === "EduOS"; })()`);
           if (!named) failures.push(`${role} #/${tab}: page title doesn't follow the screen heading`);
         }
-        // db/204: a district without a time zone starts on "Choose a time zone", never the list's first
+        // db/211: a district without a time zone starts on "Choose a time zone", never the list's first
         // zone (this headless browser's own zone, UTC, isn't in Chrome's list), and the checkbox is the small inline kind.
         if (!problem && tab === "me" && role === "superintendent") {
           const place = await page.eval(`(() => { const s = document.getElementById("dp-tz"), c = document.getElementById("dp-follow");

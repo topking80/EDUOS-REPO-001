@@ -4,7 +4,7 @@ import 'dart:math';
 import 'api_client.dart';
 import 'key_value_store.dart';
 
-/// Where this phone's push token comes from (db/205 on the server).
+/// Where this phone's push token comes from (db/212 on the server).
 ///
 /// The app is built without one: a token needs the publisher's Firebase
 /// project (Android, FCM) and Apple push entitlement (iOS, APNs). Plug a

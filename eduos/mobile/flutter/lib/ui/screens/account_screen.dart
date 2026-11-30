@@ -50,7 +50,7 @@ class AccountScreen extends StatelessWidget {
               onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const PrivacyScreen())),
             ),
           ]),
-          // db/195: school leaders and the superintendent decide how far custody restrictions reach.
+          // db/202: school leaders and the superintendent decide how far custody restrictions reach.
           if (const {'principal', 'superintendent'}.contains(me?.role) && !app.readOnly)
             SectionCard(title: 'District and school settings', children: [
               ListTile(
@@ -61,7 +61,7 @@ class AccountScreen extends StatelessWidget {
                 onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const CustodyScopeScreen())),
               ),
             ]),
-          // db/204: the district's location and time zone, and the server's clock.
+          // db/211: the district's location and time zone, and the server's clock.
           if (const {'superintendent', 'it_admin'}.contains(me?.role) && !app.readOnly)
             SectionCard(title: 'District', children: [
               ListTile(

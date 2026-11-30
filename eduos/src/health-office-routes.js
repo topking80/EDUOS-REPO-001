@@ -143,7 +143,7 @@ export function registerHealthOfficeRoutes(app) {
   app.patch("/api/health/visits/:id", requireSession, limiter, requireCsrf, run(async (c, req) => {
     const b = req.body || {};
     if (b.reasonCategory !== undefined && (typeof b.reasonCategory !== "string" || !CATEGORY.test(b.reasonCategory))) throw new HttpError(400, "invalid_reason_category");
-    // IMP-05 (db/201): only the fields sent change, under the row lock; with
+    // IMP-05 (db/208): only the fields sent change, under the row lock; with
     // updatedAt (what the nurse opened) a save that crossed another is refused.
     if (b.updatedAt !== undefined && (typeof b.updatedAt !== "string" || Number.isNaN(Date.parse(b.updatedAt)))) throw new HttpError(400, "invalid_updated_at");
     const set = ["reasonCategory", "assessment", "careGiven", "familyNote"].filter(k => b[k] !== undefined);

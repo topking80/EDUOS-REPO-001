@@ -5,7 +5,7 @@ import '../../core/api_client.dart';
 import '../../core/models.dart';
 import '../widgets.dart';
 
-/// The district's location and time zone (db/204), asked for when the
+/// The district's location and time zone (db/211), asked for when the
 /// district is set up, and the server's clock against the time server. Same
 /// as the web Account page. GET/PUT /api/admin/district-place.
 class DistrictPlaceScreen extends StatefulWidget {

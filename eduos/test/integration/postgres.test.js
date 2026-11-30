@@ -93,7 +93,7 @@ describe("EduOS against real PostgreSQL", { skip }, () => {
       "tenants",
       // HSP-05 (migration 164): invoice and receipt numbers come only from eduos_ps_next_number().
       "ps_invoice_counters", "ps_receipt_counters",
-      // Push (migration 205): devices are registered and listed only through eduos_push_* definers.
+      // Push (migration 212): devices are registered and listed only through eduos_push_* definers.
       "push_devices",
       // SEC-01 (migration 179): redaction reads the token index through eduos_student_identifiers_match().
       "student_redact_tokens",
@@ -103,7 +103,7 @@ describe("EduOS against real PostgreSQL", { skip }, () => {
       "ho_settings", "ho_visits", "ho_visit_versions", "ho_read_log",
       // Migration 195: how far a custody restriction reaches; read and written only through its definers.
       "custody_scope_settings",
-      // IMP-02 (migration 199): files queued for removal after record deletion; definers only.
+      // IMP-02 (migration 206): files queued for removal after record deletion; definers only.
       "storage_deletions"];
     assert.deepEqual(r.rows.map(x => x.tablename).filter(t => !definerOnly.includes(t)), []);
     for (const fn of ["eduos_webhook_slot_acquire(integer,integer)", "eduos_webhook_slot_release(uuid)", "eduos_webhook_slots_free(integer)"])

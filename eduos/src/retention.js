@@ -50,7 +50,7 @@ export function featureRetentionSettings(env = process.env) {
   return Object.fromEntries(Object.entries(env).filter(([k, v]) => /^RETENTION_[A-Z_]+_DAYS$/.test(k) && /^[0-9]{1,5}$/.test(String(v))).map(([k, v]) => [k, Number(v)]));
 }
 
-// IMP-02: files queued by record deletion (db/199). Retried here nightly; a
+// IMP-02: files queued by record deletion (db/206). Retried here nightly; a
 // legal hold doesn't stop it (the records themselves are already deleted).
 async function storageRetry(client, storage) {
   if (storage === undefined) {

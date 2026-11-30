@@ -1,4 +1,4 @@
-// The push relay (db/205, src/push.js). The publisher of the EduOS app runs
+// The push relay (db/212, src/push.js). The publisher of the EduOS app runs
 // this with the app's Apple and Google credentials, so a self-hosted district
 // server can send pushes without holding them: it sets
 // NOTIFY_PUSH_ADAPTER=relay, PUSH_RELAY_URL and the PUSH_RELAY_KEY it was given.

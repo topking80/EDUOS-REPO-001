@@ -42,7 +42,7 @@ class AppController extends ChangeNotifier {
     pushRegistrar = PushRegistrar(_store, push);
   }
 
-  /// Push notifications for this phone (db/205); does nothing without a token source.
+  /// Push notifications for this phone (db/212); does nothing without a token source.
   late final PushRegistrar pushRegistrar;
 
   /// Registers this phone for push once signed in (not on view-only TV sessions).

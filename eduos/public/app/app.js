@@ -2227,7 +2227,7 @@ function announceForm(scope) {
   return form;
 }
 VIEWS.grading = async () => {
-  // Only work this teacher grades: their own, or as a co-teacher (db/196, db/202).
+  // Only work this teacher grades: their own, or as a co-teacher (db/203, db/209).
   const list = (await api.get("/api/assignments")).data.filter(a => a.status === "published" && a.submission_count > 0 && a.can_grade !== false);
   const subs = (await Promise.all(list.map(a => safe(api.get(`/api/assignments/${a.id}/submissions`), { data: [] }).then(r => r.data.map(s => ({ ...s, assignment: a })))))).flat();
   const queue = subs.filter(s => s.score === null);
@@ -4332,7 +4332,7 @@ async function healthSettingsCard() {
       h("p", { class: "small muted" }, "Family notices never say why: \"Health office update for Alice. Open EduOS to see it.\""),
       h("button", { class: "btn primary", type: "submit" }, "Save")));
 }
-// db/195: how far a custody restriction reaches. The district sets the
+// db/202: how far a custody restriction reaches. The district sets the
 // minimum; a school may extend it for itself, never less.
 async function custodyScopeCard() {
   if (!["superintendent", "principal"].includes(state.me.role)) return null;
@@ -4359,7 +4359,7 @@ async function custodyScopeCard() {
       appLabel, app, alertLabel, alerts,
       h("button", { class: "btn primary", type: "submit" }, "Save")));
 }
-// db/204: the district's location and time zone (asked for at setup), and the
+// db/211: the district's location and time zone (asked for at setup), and the
 // server's clock against the time server. Superintendent and IT administrator.
 async function districtPlaceCard() {
   if (!["superintendent", "it_admin"].includes(state.me.role)) return null;

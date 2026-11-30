@@ -43,7 +43,7 @@ export function registerHistoryPrivacyRoutes(app) {
     if (!s) throw new HttpError(404, "student_not_found");
     return s;
   };
-  // What a custody restriction covers at a school (db/195).
+  // What a custody restriction covers at a school (db/202).
   const covers = async (c, schoolId) => {
     const r = await one(c, "SELECT eduos_custody_scope($1,'parent_app') AS app, eduos_custody_scope($1,'safety_alerts') AS alerts", [schoolId]);
     return { studentHistory: true, timeCapsules: true, healthOffice: true, pickup: true, parentApp: r.app, safetyAlerts: r.alerts };
@@ -77,7 +77,7 @@ export function registerHistoryPrivacyRoutes(app) {
     const r = await one(c, `INSERT INTO student_custody_restrictions(district_id,school_id,student_id,restricted_user_id,kind,basis,document_ref,set_by,ends_on)
         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`, [req.actor.districtId, s.school_id, s.id, b.userId, b.kind, b.basis.trim(), b.documentRef?.trim() || null, req.actor.userId, b.endsOn || null]);
     await audit(c, req, "create", "custody_restriction", r.id, b.kind);
-    // Tell the office what this restriction does at this school (db/195).
+    // Tell the office what this restriction does at this school (db/202).
     return { ...r, covers: await covers(c, s.school_id) };
   }, 201));
 

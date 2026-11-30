@@ -1,6 +1,6 @@
 # Push notifications
 
-EduOS can send a push to the phones people are signed in on (db/205). A push
+EduOS can send a push to the phones people are signed in on (db/212). A push
 only ever says "You have a new EduOS notification. Open the EduOS app to read
 it." The title, the body and anything about a learner stay in the app.
 

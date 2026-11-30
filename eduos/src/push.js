@@ -1,4 +1,4 @@
-// Push notifications to phones (db/205), with no npm dependency: Apple's APNs
+// Push notifications to phones (db/212), with no npm dependency: Apple's APNs
 // over HTTP/2 with an ES256 token, and Google's FCM HTTP v1 API with a
 // service-account (RS256) token, both signed with node:crypto.
 //

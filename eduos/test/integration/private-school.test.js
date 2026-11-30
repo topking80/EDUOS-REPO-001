@@ -128,7 +128,7 @@ describe("HSP-03 private school foundation", { skip }, () => {
     } finally { await app.end(); }
   });
 
-  // db/198: the administrator or registrar deletes a learner's records on request.
+  // db/205: the administrator or registrar deletes a learner's records on request.
   it("the registrar deletes a learner's records, with the name re-typed; a teacher can't", async () => {
     const cal = ok(await as("p1")("POST", "/api/private-school/learners", { displayName: "Cal", campusId: ids.main, gradeLevel: "5" }), 201).id;
     const body = { confirmName: "Cal", reason: "The family asked the school to delete Cal's records." };

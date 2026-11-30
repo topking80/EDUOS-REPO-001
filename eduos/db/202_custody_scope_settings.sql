@@ -1,5 +1,5 @@
 -- How far a custody restriction reaches: a district choice, which a school
--- may override for itself (db/118, db/194).
+-- may override for itself (db/118, db/201).
 --
 -- A custody restriction (court order or disputed guardianship) always keeps
 -- the restricted guardian out of Student History and capsules, the Health

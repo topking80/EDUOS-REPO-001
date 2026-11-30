@@ -1,4 +1,4 @@
-// db/194: pick-up follows the family's standing with the school, against real
+// db/201: pick-up follows the family's standing with the school, against real
 // PostgreSQL as the runtime role.
 //  - a guardian whose link the school ended can't collect the child, and
 //    ending the link cancels their passes;

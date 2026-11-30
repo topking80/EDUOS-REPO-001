@@ -1,4 +1,4 @@
-// db/205: push notifications against real PostgreSQL as the runtime role.
+// db/212: push notifications against real PostgreSQL as the runtime role.
 // A person registers the phone they're signed in on and unregisters it at
 // sign-out; a token moves with the phone (no double delivery, nobody gets
 // another person's notices); the runtime role can't read tokens; the

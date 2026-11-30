@@ -65,7 +65,7 @@ describe("assignment_submissions row security (173)", { skip }, () => {
     await assert.rejects(as("pu", "pupil", ID.s1, () => app.query("DELETE FROM assignment_submissions WHERE student_id=$1", [ID.alice])), /permission denied/);
   });
 
-  // db/196: staff who teach the learner read the work; only those who manage the assignment grade it.
+  // db/203: staff who teach the learner read the work; only those who manage the assignment grade it.
   it("the assignment's teacher grades; a colleague who also teaches the learner, or another school, can't", async () => {
     assert.equal(await as("t1", "teacher", ID.s1, async () => (await app.query("UPDATE assignment_submissions SET score=95, graded_at=now() WHERE student_id=$1 AND assignment_id=$2", [ID.alice, A1])).rowCount), 1);
     assert.equal(await as("p2", "principal", ID.s2, async () => (await app.query("UPDATE assignment_submissions SET score=0 WHERE assignment_id=$1", [A1])).rowCount), 0);

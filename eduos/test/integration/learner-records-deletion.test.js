@@ -1,4 +1,4 @@
-// db/198: deleting a learner's records covers every learner table, against
+// db/205: deleting a learner's records covers every learner table, against
 // real PostgreSQL.
 //  - Health office visits are always kept (health history); Student History,
 //    time capsules and what guards them are kept unless the family asked.

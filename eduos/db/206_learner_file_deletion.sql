@@ -1,6 +1,6 @@
 -- IMP-02: deleting a learner's records deletes their stored files too.
 --
--- Record deletion (db/198) removed the rows that point at a learner's photos
+-- Record deletion (db/205) removed the rows that point at a learner's photos
 -- and documents (Student History attachments, family photos, guardian
 -- documents, capsule photos) but left the files in the bucket, and their
 -- entries in private_media_objects.
@@ -12,7 +12,7 @@
 -- (src/storage-deletions.js); the nightly retention run retries anything left.
 -- Group media (club and team photos, activity_media_assets) aren't the
 -- learner's own and stay. Kept records (Student History unless the family
--- asked, db/198) keep their files.
+-- asked, db/205) keep their files.
 
 CREATE TABLE storage_deletions (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),

@@ -351,7 +351,7 @@ class _Queue {
   const _Queue(this.reviews, this.rubric, this.handIns, this.graded, [this.owned = const []]);
   final List<Json> reviews, rubric, handIns;
   final int graded;
-  /// Assignments this teacher owns, so they can name co-teachers (db/202).
+  /// Assignments this teacher owns, so they can name co-teachers (db/209).
   final List<Json> owned;
 }
 
@@ -379,7 +379,7 @@ class _GradingScreenState extends State<GradingScreen> {
       }
     }
 
-    // Only work this teacher grades: their own, or as a co-teacher (db/196, db/202).
+    // Only work this teacher grades: their own, or as a co-teacher (db/203, db/209).
     final all = objs((await api.get('/api/assignments'))['data']);
     final assignments = all.where((a) => a['status'] == 'published' && integer(a['submission_count']) > 0 && a['can_grade'] != false).toList();
     final owned = all.where((a) => a['is_owner'] == true && a['status'] != 'closed').toList();

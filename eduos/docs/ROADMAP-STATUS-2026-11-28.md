@@ -102,16 +102,16 @@ The findings this session's audits left open ([`AUDIT-STANDARD.md`](AUDIT-STANDA
 | ID | Finding | Fix |
 |---|---|---|
 | IMP-01 | The records export missed most record types added since 32.0.53 | `otherRecords`: every other learner table, as the records officer, secrets left out; health office records never included |
-| IMP-02 | Deleting records left the learner's photos and documents in the bucket | db/199: files no remaining row points at are queued and removed after the deletion commits; retention retries |
-| IMP-03 | The nurse's day list was missing from learners' read reviews | db/200: one read-log row per learner the list showed |
+| IMP-02 | Deleting records left the learner's photos and documents in the bucket | db/206: files no remaining row points at are queued and removed after the deletion commits; retention retries |
+| IMP-03 | The nurse's day list was missing from learners' read reviews | db/207: one read-log row per learner the list showed |
 | IMP-04 | Saving Health Office settings reset fields the request left out | Omitted fields keep their value |
-| IMP-05 | Two saves of one visit could overwrite each other | db/201: only the fields sent change, under the lock; a stale `updatedAt` is refused (web and Flutter send it) |
-| IMP-06 | A co-teacher couldn't grade a colleague's standalone assignment | db/202: co-teachers, named by the assignment's owner |
+| IMP-05 | Two saves of one visit could overwrite each other | db/208: only the fields sent change, under the lock; a stale `updatedAt` is refused (web and Flutter send it) |
+| IMP-06 | A co-teacher couldn't grade a colleague's standalone assignment | db/209: co-teachers, named by the assignment's owner |
 | IMP-07 | SIS imports outranked later EduOS attendance corrections | Imported marks are observed at `recorded_at`, or the start of that school day |
 | IMP-08 | Staff couldn't reach families beyond the first 500 contacts | Thread creation checks that learner's guardians; contacts take `?q=` and `?studentId=`; web search |
-| IMP-09 | Adults a guardian added stayed approved for pick-up after the guardian lost standing | db/203: back to pending for school review, passes stopped |
+| IMP-09 | Adults a guardian added stayed approved for pick-up after the guardian lost standing | db/210: back to pending for school review, passes stopped |
 
-Flutter: done natively too, verified with Flutter 3.24.5 (`flutter analyze --fatal-infos`, `flutter test`): contact search (IMP-08), the IMP-05 save, co-teachers (IMP-06), custody-restriction settings (db/195) and the grading queue's filter. Not built here: the Android APK (no Android SDK in this environment); CI builds it.
+Flutter: done natively too, verified with Flutter 3.24.5 (`flutter analyze --fatal-infos`, `flutter test`): contact search (IMP-08), the IMP-05 save, co-teachers (IMP-06), custody-restriction settings (db/202) and the grading queue's filter. Not built here: the Android APK (no Android SDK in this environment); CI builds it.
 
 ## Interface quality (UI), informed by Hallmark
 
