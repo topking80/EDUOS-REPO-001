@@ -160,6 +160,41 @@ describe("native app sign-in (RFC 8252)", { skip }, () => {
       headers: { cookie: web.cookie, "x-csrf-token": web.csrf, "content-type": "application/json" }, body: JSON.stringify({ membershipId: target.id }) }).then(r => r.json());
     assert.equal(webSwitch.sessionToken, undefined, "browsers never see the session token in a response body");
   });
+
+  // PARENT-08 (P8-1): the native app switches environment with POST /api/session/context.
+  it("switching to a homeschool family and back hands a bearer client each replacement token; each session sees only its environment", async () => {
+    const { verifier, challenge } = pkce();
+    const tok = (await exchange({ code: new URL((await browserSignIn("pa", { challenge })).location).searchParams.get("code"), code_verifier: verifier })).body;
+    let api = bearer(tok.sessionToken, tok.csrfToken);
+    const fam = await api("POST", "/api/homeschool/families", { name: "Native Test Family" });
+    assert.equal(fam.status, 201, JSON.stringify(fam.body));
+    const ctx = (await api("GET", "/api/session/contexts")).body.data;
+    assert.deepEqual(ctx.current, { kind: "district" });
+    const home = ctx.contexts.find(c => c.kind === "homeschool_family" && c.membershipId === fam.body.data.membershipId);
+    const districtCtx = ctx.contexts.find(c => c.kind === "district");
+    assert.equal(home.label, "Native Test Family"); assert.equal(home.role, "owner");
+    assert.ok(districtCtx, "the district membership is listed too");
+
+    const sw = await api("POST", "/api/session/context", { kind: "homeschool_family", membershipId: home.membershipId, role: "superintendent" });
+    assert.equal(sw.status, 200, JSON.stringify(sw.body));
+    assert.ok(sw.body.sessionToken && sw.body.csrfToken && sw.body.expiresAt);
+    assert.equal(sw.body.familyRole, "owner", "the server derives the role; a client-sent role is ignored");
+    assert.equal((await api("GET", "/api/me")).status, 401, "the district token ended");
+    api = bearer(sw.body.sessionToken, sw.body.csrfToken);
+    const me = (await api("GET", "/api/me")).body;
+    assert.deepEqual([me.tenantKind, me.role, me.familyRole, me.districtId], ["homeschool_family", "family_member", "owner", null]);
+    for (const path of ["/api/home", "/api/branding/current", "/api/memberships", "/api/learning/progress"])
+      assert.equal((await api("GET", path)).status, 403, `${path} is a district route`);
+    assert.equal((await api("GET", "/api/homeschool/me")).body.data.family.name, "Native Test Family");
+    assert.deepEqual((await api("GET", "/api/session/contexts")).body.data.current, { kind: "homeschool_family", membershipId: home.membershipId });
+
+    const back = await api("POST", "/api/session/context", { kind: "district", membershipId: districtCtx.membershipId });
+    assert.equal(back.status, 200, JSON.stringify(back.body)); assert.ok(back.body.sessionToken);
+    assert.equal((await api("GET", "/api/me")).status, 401, "the family token ended");
+    const d = bearer(back.body.sessionToken, back.body.csrfToken);
+    assert.equal((await d("GET", "/api/me")).body.tenantKind, "district");
+    assert.equal((await d("GET", "/api/homeschool/me")).status, 403, "family routes refuse a district session");
+  });
 });
 
 describe("native app sign-in disabled by default", { skip }, () => {

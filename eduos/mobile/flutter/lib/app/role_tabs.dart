@@ -25,6 +25,16 @@ class RoleTab {
 /// leads, "My history" for learners and "History items" for teachers. They
 /// come last so each role's everyday tabs keep their place in the bar.
 const roleTabs = <String, List<RoleTab>>{
+  // PARENT-08: a homeschool family or a private school is its own session; these
+  // tabs call only that environment's routes. The deeper views come in P8-2 and P8-4.
+  'family_member': [
+    RoleTab('home', 'Home', Icons.cottage_outlined, native: true),
+    RoleTab('calendar', 'Calendar', Icons.event_outlined, native: true),
+  ],
+  'private_school_member': [
+    RoleTab('home', 'Home', Icons.school_outlined, native: true),
+    RoleTab('calendar', 'Calendar', Icons.event_outlined, native: true),
+  ],
   'parent': [
     RoleTab('children', 'Children', Icons.child_care, native: true),
     // Parent App phase 3: Grades in the bar; Pick-up and Arrival stay there (daily,
@@ -105,6 +115,8 @@ const roleTabs = <String, List<RoleTab>>{
 };
 
 const roleNames = {
+  'family_member': 'Homeschool',
+  'private_school_member': 'Private school',
   'parent': 'Family',
   'pupil': 'Learner',
   'teacher': 'Teacher',

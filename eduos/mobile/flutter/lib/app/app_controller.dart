@@ -109,7 +109,20 @@ class AppController extends ChangeNotifier {
   QueueOwner? get queueOwner {
     final s = _session, m = me;
     if (s == null || m == null || m.userId.isEmpty) return null;
-    return QueueOwner(server: s.serverUrl.origin, userId: m.userId, districtId: m.districtId, role: m.role, schoolId: m.schoolId);
+    // A district membership is already unique by (user, district, school, role),
+    // enforced by the database (test/offline-queue-owner-key.test.js), so district
+    // owners carry no context ID: their key stays exactly what it was before
+    // PARENT-08, and roll calls or check-ins queued before an update, or while
+    // /api/memberships is unavailable, still replay. Homeschool and private-school
+    // sessions have no district or school ID, so they need the exact membership;
+    // without it, fail closed (nothing is counted, queued or replayed).
+    if (m.inDistrict) {
+      return QueueOwner(server: s.serverUrl.origin, userId: m.userId, districtId: m.districtId, role: m.role, schoolId: m.schoolId);
+    }
+    final contextId = currentContextMembershipId;
+    if (contextId == null || contextId.isEmpty) return null;
+    return QueueOwner(server: s.serverUrl.origin, userId: m.userId, districtId: m.districtId,
+      role: m.role, schoolId: m.schoolId, tenantKind: m.tenantKind, contextId: contextId);
   }
 
   Future<void> _countQueue() async {
@@ -290,17 +303,37 @@ class AppController extends ChangeNotifier {
   /// Every profile this person can switch to (loaded with the profile; empty if unavailable).
   List<Membership> profiles = const [];
 
-  Future<void> switchMembership(String membershipId) async {
-    final res = await api.post('/api/session/membership', {'membershipId': membershipId});
+  /// PARENT-08: every education environment this person can switch to (district
+  /// profiles, private schools, homeschool families), and the one in use.
+  List<EduContext> contexts = const [];
+  String? currentContextKey;
+  String? currentContextMembershipId;
+  static String contextKey(String kind, String? membershipId) => kind == 'district' ? 'district' : '$kind/$membershipId';
+
+  Future<void> switchMembership(String membershipId) => _switch(api.post('/api/session/membership', {'membershipId': membershipId}), 'district');
+
+  /// PARENT-08: switches to another education environment. The server revokes
+  /// this session, looks the membership up and issues a new session for exactly
+  /// that environment; nothing from the previous one carries over (the chosen
+  /// child, incidents, the profile, brand and lists are all reloaded or cleared,
+  /// and the offline queue is keyed to the new owner).
+  Future<void> switchContext(EduContext c) =>
+      _switch(api.post('/api/session/context', {'kind': c.kind, 'membershipId': c.membershipId}), c.kind);
+
+  Future<void> _switch(Future<WriteResult> request, String kind) async {
+    final res = await request;
     final json = res.json ?? const {};
     final token = json['sessionToken'], csrf = json['csrfToken'];
     final expires = DateTime.tryParse('${json['expiresAt']}');
     if (token is! String || csrf is! String || expires == null) throw const ApiException(500, 'invalid_switch_response');
-    final next = _session!.copyWith(token: token, csrfToken: csrf, expiresAt: expires);
+    final next = _session!.copyWith(token: token, csrfToken: csrf, expiresAt: expires, tenantKind: kind);
     await _sessions.save(next);
     _useSession(next);
     familyChild.value = null;
     incidents = const [];
+    brand = null;
+    profiles = const [];
+    me = null; // the new session's profile decides what loads (safety status only in a district)
     await _loadProfile();
     notifyListeners();
   }
@@ -319,6 +352,7 @@ class AppController extends ChangeNotifier {
   /// when something they show has changed.
   Future<void> refreshStatus() async {
     if (_api == null) return;
+    if (me != null && !me!.inDistrict) return; // safety status and alerts are district features
     final client = api;
     final (statusJson, unreadJson) = await (
       _attempt(() => client.get('/api/safety/status')),
@@ -385,22 +419,62 @@ class AppController extends ChangeNotifier {
   /// unread count, requested together (one round trip in sequence).
   Future<void> _loadProfile() async {
     final client = api;
-    final (profile, branding, _, mems) = await (
-      client.get('/api/me'),
+    // Switching is optional: any failure here leaves the app working, with no switcher.
+    final contextsCall = _attempt(() => client.get('/api/session/contexts')).catchError((Object _) => (null, null));
+    if (_session!.tenantKind != 'district') {
+      // A homeschool or private-school session: district routes would only answer 403.
+      final (profile, ctx) = await (client.get('/api/me'), contextsCall)
+          .wait
+          .onError<ParallelWaitError<(Map<String, Object?>, (Map<String, Object?>?, ApiException?)), (AsyncError?, AsyncError?)>>(
+              (e, _) => throw e.errors.$1?.error ?? e);
+      me = Me.fromJson(profile);
+      _useContexts(ctx.$1);
+      if (me!.inDistrict) {
+        await _loadDistrictParts(client); // the hint was wrong: the server decides
+      } else {
+        brand = null;
+        profiles = const [];
+        incidents = const [];
+      }
+    } else {
+      // A district session: everything at once, as before.
+      final (profile, ctx, _) = await (client.get('/api/me'), contextsCall, _loadDistrictParts(client))
+          .wait
+          .onError<ParallelWaitError<(Map<String, Object?>, (Map<String, Object?>?, ApiException?), void), (AsyncError?, AsyncError?, AsyncError?)>>(
+              (e, _) => throw e.errors.$1?.error ?? e.errors.$3?.error ?? e);
+      me = Me.fromJson(profile);
+      _useContexts(ctx.$1);
+      if (!me!.inDistrict) {
+        brand = null;
+        profiles = const [];
+        incidents = const [];
+      }
+    }
+    // The queue counts depend on who signed in (now known).
+    await _countQueue();
+    _statusSignature = '';
+  }
+
+  void _useContexts(Map<String, Object?>? json) {
+    final d = obj(json?['data']);
+    contexts = objs(d['contexts']).map(EduContext.fromJson).toList();
+    final current = obj(d['current']);
+    currentContextMembershipId = strOrNull(current['membershipId']);
+    currentContextKey = contextKey(str(current['kind'], me!.tenantKind), currentContextMembershipId);
+  }
+
+  /// Branding, safety status and district profiles: district sessions only.
+  Future<void> _loadDistrictParts(ApiClient client) async {
+    final (branding, _, mems) = await (
       _attempt(() => client.get('/api/branding/current')),
       refreshStatus(),
       _attempt(() => client.get('/api/memberships')),
-    ).wait.onError<
-        ParallelWaitError<(Map<String, Object?>, (Map<String, Object?>?, ApiException?), void, (Map<String, Object?>?, ApiException?)),
-            (AsyncError?, AsyncError?, AsyncError?, AsyncError?)>>((e, _) => throw e.errors.$1?.error ?? e.errors.$3?.error ?? e);
-    me = Me.fromJson(profile);
+    ).wait.onError<ParallelWaitError<((Map<String, Object?>?, ApiException?), void, (Map<String, Object?>?, ApiException?)), (AsyncError?, AsyncError?, AsyncError?)>>(
+        (e, _) => throw e.errors.$2?.error ?? e);
     final brandError = branding.$2;
     if (brandError != null && brandError.isUnauthorized) throw brandError;
     brand = branding.$1 == null ? null : Brand.fromJson(obj(branding.$1!['data']));
     profiles = mems.$1 == null ? const [] : objs(mems.$1!['data']).map(Membership.fromJson).toList();
-    // The queue counts depend on who signed in (now known).
-    await _countQueue();
-    _statusSignature = '';
   }
 
   void _useSession(Session session) {

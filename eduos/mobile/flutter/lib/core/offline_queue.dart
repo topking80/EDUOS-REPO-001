@@ -11,20 +11,29 @@ import 'key_value_store.dart';
 /// membership switch or a new server can never send someone else's attendance
 /// or check-ins under their own name.
 class QueueOwner {
-  const QueueOwner({required this.server, required this.userId, required this.districtId, required this.role, this.schoolId});
+  const QueueOwner({required this.server, required this.userId, required this.districtId, required this.role, this.schoolId,
+    this.tenantKind = 'district', this.contextId});
 
-  final String server, userId, districtId, role;
-  final String? schoolId;
+  final String server, userId, districtId, role, tenantKind;
+  final String? schoolId, contextId;
 
-  String get key => [server, userId, districtId, role, schoolId ?? '-'].join('|');
+  // A person may hold the same role in multiple families or private schools.
+  // The environment membership is therefore part of the queue's security boundary.
+  String get key => [server, userId, districtId, role, schoolId ?? '-', tenantKind, contextId ?? '-'].join('|');
 
-  Map<String, Object?> toJson() => {'server': server, 'userId': userId, 'districtId': districtId, 'role': role, 'schoolId': schoolId};
+  Map<String, Object?> toJson() => {
+    'server': server, 'userId': userId, 'districtId': districtId, 'role': role,
+    'schoolId': schoolId, 'tenantKind': tenantKind, if (contextId != null) 'contextId': contextId,
+  };
 
   static QueueOwner? fromJson(Object? json) {
     if (json is! Map) return null;
     final server = json['server'], user = json['userId'], district = json['districtId'], role = json['role'], school = json['schoolId'];
-    if (server is! String || user is! String || district is! String || role is! String || (school != null && school is! String)) return null;
-    return QueueOwner(server: server, userId: user, districtId: district, role: role, schoolId: school as String?);
+    final kind = json['tenantKind'] ?? 'district', context = json['contextId'];
+    if (server is! String || user is! String || district is! String || role is! String ||
+        (school != null && school is! String) || kind is! String || (context != null && context is! String)) return null;
+    return QueueOwner(server: server, userId: user, districtId: district, role: role, schoolId: school as String?,
+      tenantKind: kind, contextId: context as String?);
   }
 
   @override

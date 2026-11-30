@@ -48,7 +48,8 @@ class FakeServer {
         if (body is Future) body = await body; // a handler can hold its reply (in-flight tests)
         if (body == null) return http.Response('{"error":"not_found"}', 404);
         if (body is http.Response) return body;
-        return http.Response(jsonEncode(body), r.method == 'POST' ? 201 : 200);
+        // UTF-8, as the server sends it (labels carry "·").
+        return http.Response(jsonEncode(body), r.method == 'POST' ? 201 : 200, headers: {'content-type': 'application/json; charset=utf-8'});
       });
 }
 
