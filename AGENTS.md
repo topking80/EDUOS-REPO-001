@@ -40,6 +40,7 @@ Take the first option that fully works:
 - Comment only the why the code can't show, in a line.
 - **Fixing a bug:** grep every caller of the function first, then fix the root cause once in the shared code.
 - **Diagnosing a bug (ENG-06):** use `eduos/docs/ENG-06-REPRODUCTION-FIRST-DIAGNOSIS.md`: capture sanitized evidence, reproduce safely before hypothesizing, trace the full caller/auth/tenant/database/output path, add regression coverage, and report only checks actually run.
+- **Release review (ENG-07):** use `eduos/docs/ENG-07-RELEASE-EVIDENCE-REVIEW.md` before release, pilot expansion, production deployment, or consequential enablement. Tie the go/no-go decision to the exact commit, artifact, target environment, approvals, rollback plan, and post-deployment evidence. This standard does not itself authorize deployment.
 - Code you move keeps its validation and error handling.
 - Between options of equal size, take the one that's correct on edge cases.
 - New non-trivial logic leaves a test that fails when it breaks. Every new permission gets a **negative** test (who must not get in).
