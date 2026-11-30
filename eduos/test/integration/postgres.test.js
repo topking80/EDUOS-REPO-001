@@ -7,7 +7,9 @@ import { readdir } from "node:fs/promises";
 import { PG_URL, ID, USERS, startIdp, baseEnv, run, createDatabase, seed, startServer, login, client } from "./harness.js";
 
 const skip = PG_URL ? false : "set EDUOS_TEST_PG_URL to a PostgreSQL 15+ superuser URL to run";
-const today = new Date().toISOString().slice(0, 10);
+// The school's own date: between UTC midnight and the school's midnight the
+// UTC date is tomorrow there, and attendance refuses a day that hasn't come.
+let today;
 
 describe("EduOS against real PostgreSQL", { skip }, () => {
   let db, idp, server, admin, env, s = {};
@@ -22,6 +24,7 @@ describe("EduOS against real PostgreSQL", { skip }, () => {
     assert.equal(migrated.code, 0, migrated.out);
     await seed(db.adminUrl, idp.issuer);
     admin = new pg.Client(db.adminUrl); await admin.connect();
+    today = (await admin.query("SELECT (now() AT TIME ZONE timezone)::date::text AS d FROM schools WHERE id=$1", [ID.s1])).rows[0].d;
     server = await startServer({ ...env, DATABASE_URL: db.appUrl });
     for (const name of ["supt1", "p1", "p2", "t1", "pa", "pu", "pb", "tp"])
       s[name] = await login(server.base, idp, name, { email_verified: true });
