@@ -19,8 +19,7 @@ These come before everything else in this file, including "smallest change":
 ## Before you write
 
 - For initiatives spanning multiple pull requests, applications, or staged releases, use `eduos/docs/ENG-05-ROADMAP-EXECUTION.md` to define vertical slices, dependencies, integration gates, and completion evidence. Keep routine single-PR work lightweight.
-
-- For work that is ambiguous or crosses applications, roles, data stores, or school boundaries, use `eduos/docs/ENG-04-REQUIREMENTS.md` to agree on the problem and acceptance criteria before implementation. Keep routine, self-contained fixes lightweight; ENG-04 is a scoping aid, not a paperwork gate.
+- For ambiguous or cross-application work, use `eduos/docs/ENG-04-REQUIREMENTS.md` to agree on the problem and acceptance criteria before implementation. Keep routine, self-contained fixes lightweight; ENG-04 is a scoping aid, not a paperwork gate.
 - Read the task and the code it touches. List every place the change must reach: callers, tests, fixtures, migrations, grants, the web app, the Flutter app, docs. That's the scope. Extra features aren't.
 - Check what the change could break for users: data it could expose or destroy, a role that loses or gains access, a caller that stops working.
 - One roadmap item per pull request, branched from `main`. Merge, never rebase or force-push.
@@ -40,6 +39,7 @@ Take the first option that fully works:
 - Comment only the why the code can't show, in a line.
 - **Fixing a bug:** grep every caller of the function first, then fix the root cause once in the shared code.
 - **Diagnosing a bug (ENG-06):** use `eduos/docs/ENG-06-REPRODUCTION-FIRST-DIAGNOSIS.md`: capture sanitized evidence, reproduce safely before hypothesizing, trace the full caller/auth/tenant/database/output path, add regression coverage, and report only checks actually run.
+- **Release review (ENG-07):** use `eduos/docs/ENG-07-RELEASE-EVIDENCE-REVIEW.md` before release, pilot expansion, production deployment, or consequential enablement. Tie the go/no-go decision to the exact commit, artifact, target environment, approvals, rollback plan, and post-deployment evidence. This standard does not itself authorize deployment.
 - Code you move keeps its validation and error handling.
 - Between options of equal size, take the one that's correct on edge cases.
 - New non-trivial logic leaves a test that fails when it breaks. Every new permission gets a **negative** test (who must not get in).
