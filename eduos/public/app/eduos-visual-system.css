@@ -10,4 +10,5 @@
 }
 .top{background:linear-gradient(115deg,#102b43,#173b57)!important;border-bottom:1px solid #ffffff20}
 .top .brand,.top strong{color:#f5f9fb}
-button:focus-visible,a:focus-visible,[tabindex]:focus-visible{outline:3px solid var(--eduos-amber);outline-offset:3px}
+/* Not on script-only focus targets (tabindex=-1, e.g. main after navigation): app.css keeps those without a ring. */
+button:focus-visible,a:focus-visible,[tabindex]:not([tabindex="-1"]):focus-visible{outline:3px solid var(--eduos-amber);outline-offset:3px}

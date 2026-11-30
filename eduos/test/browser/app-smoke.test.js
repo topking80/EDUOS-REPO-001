@@ -52,6 +52,10 @@ async function focusScan(page, label, out) {
       const seen = pts.some(([x, y]) => { const hit = document.elementFromPoint(x, y); return hit && (hit === e || e.contains(hit) || hit.contains(e) || (e.labels && [...e.labels].some(l => l.contains(hit)))); });
       if (!seen) bad.push({ id: "focus-obscured", node: name(e) + " at y=" + Math.round(r.top) + ".." + Math.round(r.bottom) + " of " + innerHeight });
     }
+    // The app moves focus to <main tabindex="-1"> after each screen change, for screen readers;
+    // that region shows no ring (app.css), or the whole screen is outlined after every tab change.
+    const main = document.getElementById("main");
+    if (main) { main.focus(); const ms = getComputedStyle(main); if (ms.outlineStyle !== "none" && parseFloat(ms.outlineWidth) > 0) bad.push({ id: "focus-main-ring", node: "main#main" }); }
     document.activeElement?.blur?.();
     scrollTo(0, 0);
     return bad;
@@ -60,7 +64,7 @@ async function focusScan(page, label, out) {
   const groups = {};
   for (const b of found) (groups[b.id] ||= []).push(b.node);
   for (const [id, nodes] of Object.entries(groups)) out.push({ screen: label, id, impact: "serious",
-    help: id === "focus-visible" ? "Focused control has no visible focus indicator (WCAG 2.4.7)" : "Focused control is hidden behind fixed or sticky content (WCAG 2.4.11)", nodes: nodes.slice(0, 4) });
+    help: id === "focus-visible" ? "Focused control has no visible focus indicator (WCAG 2.4.7)" : id === "focus-main-ring" ? "The main region is outlined when the app moves focus to it" : "Focused control is hidden behind fixed or sticky content (WCAG 2.4.11)", nodes: nodes.slice(0, 4) });
 }
 
 async function axeScan(page, label, out) {
@@ -632,6 +636,9 @@ function mockApi(role, pathname, failWebhookLoads = false) {
         route: "node", status: role === "pupil" ? "accepted" : "reported", createdAt: now, decidedAt: now, stored: true, report: role === "pupil" ? null : { reason: "It's mean about me", at: now } }] };
     // CS-02: the pupil sees the open session for their class and the handout to download.
     case "/api/class-share/my-sessions": return { data: [{ id: "css1", courseId: "k1", course: "Math 3", expiresAt: now, peerSharing: true, joined: true }] };
+    // db/204: the district's location and time zone, with the clock off, so the warning is scanned too.
+    case "/api/admin/district-place": return ["superintendent", "it_admin"].includes(role) ? { data: { location: null, timeZone: null, needsSetup: true,
+      clock: { server: "pool.ntp.org", ok: false, offsetMs: 45000, checkedAt: now, summary: "The clock is 45.0 s behind pool.ntp.org. Turn on time sync on the host (chrony or systemd-timesyncd) and check again." } } } : null;
     case "/api/class-share/settings": return { data: { enabled: true, peerSharingAllowed: false, retentionDays: 7, maxFileMb: 25, maxSessionMb: 200, allowedKinds: ["document", "image", "pdf", "audio", "video"] } };
     // HO-01: Health Office visits for the nurse, the family view, a course's status and the district setting.
     case "/api/health/settings": return { data: { retentionSet: true, visitRetentionDays: 3650, notifyGuardians: "every_visit", staffSharingNeedsGuardian: true, learnerSeesCard: false,
@@ -765,7 +772,8 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
   // 37.7.1: district payment setup from Ticketing & revenue or Data links.
   const SUBVIEWS = { parent: ["tickets", "portfolio", "capsule"], pupil: ["tickets"], principal: ["commerce"], superintendent: ["commerce", "payments"], it_admin: ["payments"] };
   for (const [role, roleTabList] of Object.entries(roleTabs)) {
-    for (const tab of [...roleTabList, ...(SUBVIEWS[role] || [])]) {
+    // The Account page ("me") is opened from the header, not a tab: visit it for every role too.
+    for (const tab of [...roleTabList, ...(SUBVIEWS[role] || []), ...(roleTabList.includes("me") ? [] : ["me"])]) {
       state.role = role;
       const page = await Page.open(chrome.port);
       try {
@@ -783,6 +791,17 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
           const named = await page.eval(`(() => { const h = document.querySelector("#main h2")?.textContent?.trim();
             return h ? document.title === h + " · EduOS" && document.getElementById("main").getAttribute("aria-label") === h : document.title === "EduOS"; })()`);
           if (!named) failures.push(`${role} #/${tab}: page title doesn't follow the screen heading`);
+        }
+        // db/204: a district without a time zone starts on "Choose a time zone", never the list's first
+        // zone (this headless browser's own zone, UTC, isn't in Chrome's list), and the checkbox is the small inline kind.
+        if (!problem && tab === "me" && role === "superintendent") {
+          const place = await page.eval(`(() => { const s = document.getElementById("dp-tz"), c = document.getElementById("dp-follow");
+            return s && c ? { zone: s.value, box: Math.round(c.getBoundingClientRect().width) } : null; })()`);
+          if (!place) failures.push("superintendent #/me: the district location and time zone card is missing");
+          else {
+            if (place.zone !== "") failures.push(`superintendent #/me: the time zone list starts on ${place.zone}, not "Choose a time zone"`);
+            if (place.box > 30) failures.push(`superintendent #/me: the "Move schools" checkbox is ${place.box}px wide`);
+          }
         }
         await axeScan(page, `${role} #/${tab}`, a11y);
         if (AXE_SOURCE) await focusScan(page, `${role} #/${tab}`, a11y);

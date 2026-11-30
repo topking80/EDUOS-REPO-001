@@ -4365,10 +4365,15 @@ async function districtPlaceCard() {
   if (!["superintendent", "it_admin"].includes(state.me.role)) return null;
   const r = (await safe(api.get("/api/admin/district-place")))?.data;
   if (!r) return null;
-  const zones = (Intl.supportedValuesOf ? Intl.supportedValuesOf("timeZone") : []).concat(r.timeZone && !(Intl.supportedValuesOf?.("timeZone") || []).includes(r.timeZone) ? [r.timeZone] : []);
-  const current = r.timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone;
+  // The saved zone, else this device's guess, but only if it's a real choice in the list:
+  // never let the list's first entry (Africa/Abidjan) stand in for "not chosen".
+  const known = Intl.supportedValuesOf ? Intl.supportedValuesOf("timeZone") : [];
+  const guess = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const zones = r.timeZone && !known.includes(r.timeZone) ? [r.timeZone, ...known] : known;
+  const current = r.timeZone || (known.includes(guess) ? guess : "");
   const where = h("input", { id: "dp-loc", type: "text", required: true, maxlength: 160, value: r.location || "", placeholder: "City, region, country", autocomplete: "address-level2" });
-  const zone = zones.length ? h("select", { id: "dp-tz", required: true }, zones.map(z => h("option", { value: z, selected: z === current }, z.replace(/_/g, " "))))
+  const zone = zones.length ? h("select", { id: "dp-tz", required: true }, h("option", { value: "", selected: !current }, "Choose a time zone"),
+      zones.map(z => h("option", { value: z, selected: z === current }, z.replace(/_/g, " "))))
     : h("input", { id: "dp-tz", type: "text", required: true, value: current });
   const follow = h("input", { type: "checkbox", id: "dp-follow", checked: true });
   const clock = r.clock || {};
@@ -4380,7 +4385,7 @@ async function districtPlaceCard() {
       catch { toast("Couldn't save. Check the location and time zone."); } } },
       h("label", { for: where.id }, "Location"), where,
       h("label", { for: zone.id }, "Time zone"), zone,
-      h("label", { class: "check" }, follow, " Move schools still on the district's previous time zone to this one"),
+      h("label", { class: "inline", for: follow.id }, follow, " Move schools still on the district's previous time zone to this one"),
       h("button", { class: "btn primary", type: "submit" }, "Save")),
     h("h4", {}, "Server clock"),
     h("p", { class: clock.ok === false ? "notice" : "small muted", role: clock.ok === false ? "alert" : null }, clock.summary || "Not checked yet."),
@@ -7369,9 +7374,11 @@ async function preservationCard() {
     h("p", { class: "small muted" }, `Photos are checked against their checksums every ${p.verifyEveryDays} days${d.lastCheckedAt ? ` (last check ${fmtDay(d.lastCheckedAt)})` : ""}. Limits are the district's; donations never change them.`),
     !d.storageReady ? h("p", { class: "small muted" }, "Private photo storage isn't connected yet, so there's nothing to check.") : null,
     d.problems.length ? h("ul", { class: "list small" }, d.problems.map(x => h("li", {}, chip("absent", x.kind === "archive_failed" ? "Archive" : "Check"), ` ${x.text} · ${fmtDay(x.at)}`))) : null,
-    h("table", { class: "table small" }, h("thead", {}, h("tr", {}, ["School", "Students with photos", "Used", "In archive", `Over ${p.capacityAlertPercent}%`, "Full", "Checked OK", "Problems", "Holds"].map(t => h("th", {}, t)))),
-      h("tbody", {}, d.schools.map(x => h("tr", {}, h("td", {}, x.school), h("td", {}, String(x.studentsWithMedia)), h("td", {}, fmtBytes(x.usedBytes)), h("td", {}, fmtBytes(x.archiveBytes)),
-        h("td", {}, String(x.nearLimit)), h("td", {}, String(x.atLimit)), h("td", {}, String(x.integrity.ok)), h("td", {}, String(x.integrity.mismatch + x.integrity.missing)), h("td", {}, String(x.activeHolds)))))),
+    // A table wider than a phone scrolls in its own labelled region, never the page.
+    h("div", { class: "tablewrap", role: "region", "aria-label": "Preservation by school", tabindex: 0 }, h("table", {}, h("caption", { class: "sr" }, "Photo storage and checks by school"),
+      h("thead", {}, h("tr", {}, ["School", "Students with photos", "Used", "In archive", `Over ${p.capacityAlertPercent}%`, "Full", "Checked OK", "Problems", "Holds"].map(t => h("th", {}, t)))),
+      h("tbody", {}, d.schools.map(x => h("tr", {}, h("th", { scope: "row" }, x.school), h("td", {}, String(x.studentsWithMedia)), h("td", {}, fmtBytes(x.usedBytes)), h("td", {}, fmtBytes(x.archiveBytes)),
+        h("td", {}, String(x.nearLimit)), h("td", {}, String(x.atLimit)), h("td", {}, String(x.integrity.ok)), h("td", {}, String(x.integrity.mismatch + x.integrity.missing)), h("td", {}, String(x.activeHolds))))))),
     d.canEdit ? h("details", {}, h("summary", {}, "Preservation settings"),
       h("div", { class: "row wrap" }, h("div", {}, h("label", { for: "pp-verify" }, "Check every (days)"), verify),
         h("div", {}, h("label", { for: "pp-archive" }, "Move to archive storage after (days)"), archive),
