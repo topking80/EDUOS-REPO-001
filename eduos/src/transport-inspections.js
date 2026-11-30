@@ -18,5 +18,6 @@ export function normalizeVehicleInspection(input) {
   const result = criticalFailure ? "out_of_service" : failed.length ? "needs_attention" : "pass";
   const notes = input.notes == null ? null : typeof input.notes === "string" ? input.notes.trim() : null;
   if (input.notes != null && (notes === null || notes.length > 500)) return null;
+  if (result !== "pass" && !notes) return null;
   return { checks: Object.fromEntries(VEHICLE_INSPECTION_ITEMS.map(k => [k, checks[k]])), result, notes };
 }

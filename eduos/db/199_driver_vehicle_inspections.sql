@@ -27,6 +27,7 @@ CREATE TABLE transport_vehicle_inspections (
   notes text CHECK(notes IS NULL OR length(notes)<=500),
   created_at timestamptz NOT NULL DEFAULT now(),
   CHECK((inspection_type='pre_trip' AND run_id IS NULL) OR (inspection_type='post_trip' AND run_id IS NOT NULL)),
+  CHECK(result='pass' OR length(btrim(coalesce(notes,'')))>0),
   CHECK(
     (result='pass' AND checks->'brakes'='true'::jsonb AND checks->'tires'='true'::jsonb
       AND checks->'lights'='true'::jsonb AND checks->'mirrors'='true'::jsonb AND checks->'horn'='true'::jsonb
@@ -55,6 +56,7 @@ CREATE POLICY tenant_isolation ON transport_vehicle_inspections
   WITH CHECK (district_id=nullif(current_setting('app.district_id',true),'')::uuid);
 CREATE POLICY scope_read ON transport_vehicle_inspections AS RESTRICTIVE FOR SELECT
   USING (eduos_is_table_owner()
+    OR eduos_ctx_role()='superintendent'
     OR (school_id=eduos_ctx_school() AND (
       (driver_user_id=eduos_ctx_user() AND eduos_drives_route(route_id))
       OR eduos_transport_manager(school_id)

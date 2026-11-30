@@ -19,12 +19,15 @@ test("clean inspection passes; cleanliness issue is flagged for attention", () =
 test("any safety-critical failure takes the vehicle out of service", () => {
   for (const item of VEHICLE_INSPECTION_ITEMS.filter(k => k !== "cleanliness")) {
     const result = normalizeVehicleInspection({ checks: { ...checks, [item]: false } });
-    assert.equal(result.result, "out_of_service", item);
+    assert.equal(result, null, "defect notes are required");
+    const documented = normalizeVehicleInspection({ checks: { ...checks, [item]: false }, notes: "Defect observed" });
+    assert.equal(documented.result, "out_of_service", item);
   }
 });
 
 test("notes are bounded", () => {
   assert.equal(normalizeVehicleInspection({ checks, notes: "x".repeat(501) }), null);
   assert.equal(normalizeVehicleInspection({ checks, notes: 12 }), null);
+  assert.equal(normalizeVehicleInspection({ checks: { ...checks, brakes: false } }), null);
   assert.equal(normalizeVehicleInspection({ checks, notes: "mirror adjusted" }).notes, "mirror adjusted");
 });
