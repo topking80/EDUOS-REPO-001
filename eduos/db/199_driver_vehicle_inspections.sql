@@ -1,5 +1,8 @@
 -- D-01: append-only, route-scoped vehicle inspections for bus drivers.
 -- Bus labels are captured from the assigned route; no fleet registry or GPS is added.
+ALTER TABLE transport_runs ADD CONSTRAINT transport_runs_inspection_identity
+  UNIQUE(district_id,id,route_id,driver_user_id);
+
 CREATE TABLE transport_vehicle_inspections (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   district_id uuid NOT NULL REFERENCES districts(id),
@@ -44,7 +47,8 @@ CREATE TABLE transport_vehicle_inspections (
   ),
   UNIQUE(district_id,id),
   FOREIGN KEY(district_id,route_id) REFERENCES transport_routes(district_id,id),
-  FOREIGN KEY(district_id,run_id) REFERENCES transport_runs(district_id,id),
+  FOREIGN KEY(district_id,run_id,route_id,driver_user_id)
+    REFERENCES transport_runs(district_id,id,route_id,driver_user_id),
   FOREIGN KEY(district_id,school_id) REFERENCES schools(district_id,id)
 );
 CREATE INDEX transport_vehicle_inspections_route_date
@@ -63,7 +67,34 @@ CREATE POLICY scope_read ON transport_vehicle_inspections AS RESTRICTIVE FOR SEL
     )));
 CREATE POLICY scope_insert ON transport_vehicle_inspections AS RESTRICTIVE FOR INSERT
   WITH CHECK (driver_user_id=eduos_ctx_user() AND school_id=eduos_ctx_school()
-    AND eduos_ctx_role()='driver' AND eduos_drives_route(route_id));
+    AND eduos_ctx_role()='driver' AND eduos_drives_route(route_id)
+    AND (inspection_type='pre_trip' OR EXISTS(
+      SELECT 1 FROM transport_runs x WHERE x.id=run_id AND x.status='completed'
+    )));
 CREATE TRIGGER transport_vehicle_inspections_append_only
   BEFORE UPDATE OR DELETE ON transport_vehicle_inspections
   FOR EACH ROW EXECUTE FUNCTION reject_append_only_mutation();
+
+-- Enforce the pre-trip gate again at the database boundary. API validation is
+-- not the security boundary: even a direct runtime-role INSERT cannot start a
+-- route without a same-service-day inspection, or override an out-of-service
+-- result by submitting a second checklist.
+DROP POLICY scope_insert ON transport_runs;
+CREATE POLICY scope_insert ON transport_runs AS RESTRICTIVE FOR INSERT
+  WITH CHECK (eduos_is_table_owner()
+    OR (eduos_ctx_role()='driver' AND school_id=eduos_ctx_school()
+      AND driver_user_id=eduos_ctx_user() AND eduos_drives_route(route_id)
+      AND EXISTS (
+        SELECT 1 FROM transport_vehicle_inspections i
+        WHERE i.route_id=transport_runs.route_id
+          AND i.driver_user_id=transport_runs.driver_user_id
+          AND i.service_date=transport_runs.service_date
+          AND i.inspection_type='pre_trip'
+      )
+      AND NOT EXISTS (
+        SELECT 1 FROM transport_vehicle_inspections i
+        WHERE i.route_id=transport_runs.route_id
+          AND i.driver_user_id=transport_runs.driver_user_id
+          AND i.service_date=transport_runs.service_date
+          AND i.inspection_type='pre_trip' AND i.result='out_of_service'
+      )));
