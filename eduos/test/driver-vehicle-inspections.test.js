@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { VEHICLE_INSPECTION_ITEMS, normalizeVehicleInspection } from "../src/transport-routes.js";
+import { VEHICLE_INSPECTION_ITEMS, normalizeVehicleInspection } from "../src/transport-inspections.js";
 
 const checks = Object.fromEntries(VEHICLE_INSPECTION_ITEMS.map(k => [k, true]));
 

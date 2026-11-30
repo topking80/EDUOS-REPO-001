@@ -17,31 +17,9 @@ import { enqueueNotifications } from "./notify.js";
 import { audit, rows, one, validId, cleanText, HttpError, sendError, roleIn } from "./role-app-util.js";
 import { queuedAt, idempotencyKey, claimReplay } from "./offline-replay.js";
 import { groupTransportEvents } from "./transport-rider-events.js";
+import { normalizeVehicleInspection } from "./transport-inspections.js";
 
 const EVENTS = ["boarded", "alighted", "not_riding"];
-
-export const VEHICLE_INSPECTION_ITEMS = Object.freeze([
-  "brakes", "tires", "lights", "mirrors", "horn", "doors", "lift",
-  "emergency_equipment", "cleanliness"
-]);
-const CRITICAL_INSPECTION_ITEMS = new Set([
-  "brakes", "tires", "lights", "mirrors", "horn", "doors", "lift", "emergency_equipment"
-]);
-
-export function normalizeVehicleInspection(input) {
-  if (!input || typeof input !== "object" || Array.isArray(input)) return null;
-  const checks = input.checks;
-  if (!checks || typeof checks !== "object" || Array.isArray(checks)) return null;
-  const keys = Object.keys(checks).sort();
-  if (keys.join("|") !== [...VEHICLE_INSPECTION_ITEMS].sort().join("|") ||
-      VEHICLE_INSPECTION_ITEMS.some(k => typeof checks[k] !== "boolean")) return null;
-  const failed = VEHICLE_INSPECTION_ITEMS.filter(k => checks[k] === false);
-  const criticalFailure = failed.some(k => CRITICAL_INSPECTION_ITEMS.has(k));
-  const result = criticalFailure ? "out_of_service" : failed.length ? "needs_attention" : "pass";
-  const notes = input.notes == null ? null : typeof input.notes === "string" ? input.notes.trim() : null;
-  if (input.notes != null && (notes === null || notes.length > 500)) return null;
-  return { checks: Object.fromEntries(VEHICLE_INSPECTION_ITEMS.map(k => [k, checks[k]])), result, notes };
-}
 
 const EVENT_TEXT = { boarded: "boarded", alighted: "got off", not_riding: "is not riding today" };
 
@@ -194,7 +172,7 @@ export function registerTransportRoutes(app) {
         if (req.actor.role === "driver") {
           allowed = route.school_id === req.actor.schoolId &&
             Boolean(await one(client, "SELECT 1 FROM transport_routes WHERE id=$1 AND driver_user_id=$2", [route.id, req.actor.userId]));
-        } else if (["principal", "vice_principal", "superintendent"].includes(req.actor.role)) {
+        } else if (["principal", "superintendent"].includes(req.actor.role)) {
           allowed = req.actor.role === "superintendent" || route.school_id === req.actor.schoolId;
         }
         if (!allowed) throw new HttpError(403, "inspection_access_denied");
