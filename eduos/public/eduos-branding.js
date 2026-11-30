@@ -234,7 +234,7 @@ ${hcRules('html[data-eduos-theme="high_contrast"]')}
 
   // ---------- designer ----------
   const isSchool = () => st.scope && st.scope !== "district";
-  const working = v => { const w = v.draft || v.published || {}; return { mascotName: w.mascotName ?? null, motto: w.motto ?? null, primary: w.primary ?? null, secondary: w.secondary ?? null, accent: w.accent ?? null, font: w.font ?? null, appAppearance: w.appAppearance ?? null, tiles: w.tiles ? JSON.parse(JSON.stringify(w.tiles)) : null, mascotUploadId: w.mascotUploadId ?? null }; };
+  const working = v => { const w = v.draft || v.published || {}; return { mascotName: w.mascotName ?? null, motto: w.motto ?? null, primary: w.primary ?? null, secondary: w.secondary ?? null, accent: w.accent ?? null, font: w.font ?? null, appAppearance: w.appAppearance ?? null, lockedFields: Array.isArray(w.lockedFields) ? [...w.lockedFields] : [], tiles: w.tiles ? JSON.parse(JSON.stringify(w.tiles)) : null, mascotUploadId: w.mascotUploadId ?? null }; };
   const effWork = () => M.effective(st.work, st.view.inherited);
   const draftBody = () => { const { mascotUploadId, ...rest } = st.work; return rest; };
   async function load(ctx) {
@@ -353,7 +353,8 @@ ${hcRules('html[data-eduos-theme="high_contrast"]')}
           <p class="api-muted">Photos are re-encoded, cropped square and stripped of location and camera data. SVGs are cleaned: scripts, links, embedded content and event handlers are removed.</p>
           ${w.mascotUploadId ? `<button type="button" data-action="brand-mascot-remove">Remove mascot</button>` : ""}
         </fieldset>
-        <fieldset><legend>School colors</legend>${colorField("primary", "Primary (header)")}${colorField("secondary", "Secondary (home banner)")}${colorField("accent", "Accent (highlights)")}</fieldset>
+${!isSchool() ? '<fieldset><legend>District policy locks</legend><p class="api-muted">Locked settings are enforced for every school in this district, including direct API requests.</p><label class="eb-check"><input type="checkbox" data-eb-lock="mascotName"${(w.lockedFields || []).includes("mascotName") ? " checked" : ""}> Lock mascot name</label><label class="eb-check"><input type="checkbox" data-eb-lock="motto"${(w.lockedFields || []).includes("motto") ? " checked" : ""}> Lock motto</label><label class="eb-check"><input type="checkbox" data-eb-lock="primary"${(w.lockedFields || []).includes("primary") ? " checked" : ""}> Lock primary color</label><label class="eb-check"><input type="checkbox" data-eb-lock="secondary"${(w.lockedFields || []).includes("secondary") ? " checked" : ""}> Lock secondary color</label><label class="eb-check"><input type="checkbox" data-eb-lock="accent"${(w.lockedFields || []).includes("accent") ? " checked" : ""}> Lock accent color</label><label class="eb-check"><input type="checkbox" data-eb-lock="font"${(w.lockedFields || []).includes("font") ? " checked" : ""}> Lock font</label><label class="eb-check"><input type="checkbox" data-eb-lock="appAppearance"${(w.lockedFields || []).includes("appAppearance") ? " checked" : ""}> Lock app appearance</label><label class="eb-check"><input type="checkbox" data-eb-lock="mascotUploadId"${(w.lockedFields || []).includes("mascotUploadId") ? " checked" : ""}> Lock mascot image</label><label class="eb-check"><input type="checkbox" data-eb-lock="tiles"${(w.lockedFields || []).includes("tiles") ? " checked" : ""}> Lock app tile design</label></fieldset>' : ""}
+                <fieldset><legend>School colors</legend>${colorField("primary", "Primary (header)")}${colorField("secondary", "Secondary (home banner)")}${colorField("accent", "Accent (highlights)")}</fieldset>
         <fieldset><legend>Tile design</legend>${presetPicker()}<div id="eb-tile-editor">${tileEditor()}</div></fieldset>
       </div>
       <div class="api-row eb-row">
@@ -398,6 +399,7 @@ ${hcRules('html[data-eduos-theme="high_contrast"]')}
       refreshLive(); return;
     }
     if (e.type !== "change" && el.tagName === "SELECT") return;
+    if (d.ebLock) { const locks = new Set(st.work.lockedFields || []); if (el.checked) locks.add(d.ebLock); else locks.delete(d.ebLock); st.work.lockedFields = [...locks]; st.dirty = true; refreshLive(true); return; }
     if (d.ebInherit) { st.work[d.ebInherit] = el.checked ? null : effWork()[d.ebInherit]; st.dirty = true; refreshLive(true); return; }
     if (d.ebTilepick !== undefined) { st.tileKey = el.value; document.getElementById("eb-tile-editor").innerHTML = tileEditor(); return; }
     if (d.ebTile) {

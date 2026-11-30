@@ -220,4 +220,37 @@ describe("EduOS 32.3.0 school branding against real PostgreSQL", { skip }, () =>
     const others = await asRole("teacher", USERS.t1[0], ID.s1, "SELECT count(*)::int AS n FROM user_preferences");
     assert.equal(others[0].n, 0);
   });
+
+  it("district branding locks override school themes and block every school edit path", async () => {
+    const saved = await as("supt1")("PUT", "/api/branding/district/draft", {
+      primary: "#1f4e79",
+      motto: "Together we learn",
+      lockedFields: ["primary", "motto", "tiles", "mascotUploadId"]
+    });
+    assert.equal(saved.status, 200, JSON.stringify(saved.body));
+    assert.deepEqual(saved.body.data.draft.lockedFields, ["primary", "motto", "tiles", "mascotUploadId"]);
+    const published = await as("supt1")("POST", "/api/branding/district/publish");
+    assert.equal(published.status, 200, JSON.stringify(published.body));
+
+    const schoolView = (await as("p1")("GET", `/api/branding/${ID.s1}`)).body.data;
+    assert.deepEqual(schoolView.districtLocks, ["primary", "motto", "tiles", "mascotUploadId"]);
+    assert.equal((await as("t1")("GET", "/api/branding/current")).body.data.branding.primary, "#1f4e79",
+      "a published district lock wins over the school's published value");
+
+    for (const body of [{ primary: "#123a6b" }, { motto: "School motto" }, { tiles: null }]) {
+      const blocked = await as("p1")("PUT", `/api/branding/${ID.s1}/draft`, body);
+      assert.equal(blocked.status, 403, JSON.stringify({ body, response: blocked.body }));
+      assert.equal(blocked.body.error, "district_field_locked");
+    }
+    const uploadBlocked = await upload("p1", ID.s1, Buffer.from("not an image"), "image/png");
+    assert.equal(uploadBlocked.status, 403, JSON.stringify(uploadBlocked.body));
+    assert.equal(uploadBlocked.body.error, "district_field_locked");
+    const removeBlocked = await as("p1")("DELETE", `/api/branding/${ID.s1}/mascot`);
+    assert.equal(removeBlocked.status, 403, JSON.stringify(removeBlocked.body));
+    assert.equal(removeBlocked.body.error, "district_field_locked");
+
+    const allowed = await as("p1")("PUT", `/api/branding/${ID.s1}/draft`, { accent: "#0b5d3b" });
+    assert.equal(allowed.status, 200, "unlocked school fields remain editable");
+  });
+
 });
