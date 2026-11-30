@@ -31,8 +31,10 @@ Map<String, Object?> weekFor(String course) => {'data': {
     }};
 
 late AppController app;
+late List<String> waiting;
 
-Future<FakeServer> pumpFamily(WidgetTester tester, List<Map<String, Object?>> kids, {Widget home = const FamilyProgressScreen()}) async {
+Future<FakeServer> pumpFamily(WidgetTester tester, List<Map<String, Object?>> kids, {Widget home = const FamilyProgressScreen(), List<String>? toAcknowledge}) async {
+  waiting = [...?toAcknowledge];
   tester.view.physicalSize = const Size(800, 2400);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
@@ -51,7 +53,10 @@ Future<FakeServer> pumpFamily(WidgetTester tester, List<Map<String, Object?>> ki
     'GET /api/home': (_) => {'data': {'children': [
           for (final k in kids) {'id': k['id'], 'display_name': k['name'], 'grade_level': '7', 'school_name': 'Maple Middle'},
         ]}},
-    'GET /api/family/children/k1/summary': (_) => {'attendance': []},
+    'GET /api/family/children/k1/summary': (_) => {'attendance': [], 'toAcknowledge': [
+          for (final e in waiting) {'id': e, 'event_date': '2027-03-0${e == 'ev1' ? 5 : 4}', 'status': e == 'ev1' ? 'absent' : 'tardy'},
+        ]},
+    'POST /api/attendance/ev1/acknowledge': (_) { waiting.remove('ev1'); return {'acknowledged': true}; },
     'GET /api/family/children/k2/summary': (_) => {'attendance': []},
     'POST /api/session/membership': (_) => {'sessionToken': 'tok2', 'csrfToken': 'csrf2', 'expiresAt': DateTime.now().add(const Duration(hours: 8)).toIso8601String()},
   } as Map<String, Handler>, role: 'parent');
@@ -144,5 +149,21 @@ void main() {
   testWidgets('without a tab to open (outside the shell) the card has no grades or schedule buttons', (tester) async {
     await pumpFamily(tester, [{'id': 'k1', 'name': 'Ava Lopez'}], home: const ChildrenScreen());
     expect(find.text('Ava\'s grades'), findsNothing);
+  });
+
+  testWidgets('absences and late arrivals waiting for the family are acknowledged one by one (phase 6)', (tester) async {
+    final fake = await pumpFamily(tester, [{'id': 'k1', 'name': 'Ava Lopez'}], home: ChildrenScreen(onOpenTab: (_) {}), toAcknowledge: ['ev1', 'ev2']);
+    expect(find.text('Waiting for you'), findsOneWidget);
+    expect(find.textContaining('This doesn\'t excuse them or change the record.'), findsOneWidget);
+    expect(find.text('Acknowledge'), findsNWidgets(2));
+    await tester.tap(find.text('Acknowledge').first);
+    await tester.pumpAndSettle();
+    expect(fake.sent('POST', '/api/attendance/ev1/acknowledge'), hasLength(1));
+    expect(find.text('Acknowledge'), findsOneWidget, reason: 'the card reloads without the acknowledged one');
+  });
+
+  testWidgets('with nothing waiting there is no acknowledgement section', (tester) async {
+    await pumpFamily(tester, [{'id': 'k1', 'name': 'Ava Lopez'}], home: ChildrenScreen(onOpenTab: (_) {}));
+    expect(find.text('Waiting for you'), findsNothing);
   });
 }
