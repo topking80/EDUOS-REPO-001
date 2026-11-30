@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 // 35.8.0: auditable school library circulation, returns and holds.
 import { requireSession, requireCsrf } from "./auth.js";
 import { withTenantTransaction } from "./db.js";
-import { audit, rows, one, validId, cleanText, HttpError, sendError } from "./role-app-util.js";
+import { audit, rows, one, validId, HttpError, sendError } from "./role-app-util.js";
 const STAFF = ["superintendent", "it_admin", "principal", "teacher", "librarian"];
 const MANAGERS = ["superintendent", "it_admin", "principal", "librarian"];
 const wrap = fn => async (req,res,next) => { try { const data=await withTenantTransaction(req.actor,c=>fn(c,req)); res.setHeader("Cache-Control","no-store"); res.json({data}); } catch(e) { sendError(res,next,e); } };

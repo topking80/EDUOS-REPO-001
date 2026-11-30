@@ -8,7 +8,7 @@ import { randomUUID } from "node:crypto";
 import { requireSession, requireCsrf } from "./auth.js";
 import { pool, withTenantTransaction } from "./db.js";
 import { config } from "./config.js";
-import { audit, one, validId, cleanText, HttpError, sendError } from "./role-app-util.js";
+import { audit, one, validId, cleanText, HttpError, sendError, validTimeZone as validTimezone } from "./role-app-util.js";
 
 export const MILESTONES = ["grade_5_completion", "grade_8_completion", "graduation", "age_18"];
 const RECIPIENT_TYPES = ["student", "guardian", "teacher", "school_staff"];
@@ -29,7 +29,6 @@ const handler = fn => async (req, res, next) => {
   } catch (error) { sendError(res, next, mapError(error)); }
 };
 const onlyKeys = (b, keys) => b && typeof b === "object" && !Array.isArray(b) && Object.keys(b).every(k => keys.includes(k));
-const validTimezone = tz => typeof tz === "string" && tz.length <= 64 && (() => { try { new Intl.DateTimeFormat("en", { timeZone: tz }); return true; } catch { return false; } })();
 // Row-level security refusals on insert mean "not yours to do".
 async function guarded(client, code, fn) {
   await client.query("SAVEPOINT guarded");

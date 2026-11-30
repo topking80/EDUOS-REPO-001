@@ -27,11 +27,11 @@ import pg from "pg";
 import { parseArgs } from "node:util";
 import readline from "node:readline/promises";
 import { checkClock, describeClock, DEFAULT_TIME_SERVER, DEFAULT_MAX_OFFSET_MS } from "./clock-check.js";
+import { validTimeZone as validZone } from "./role-app-util.js";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const SUBJECT_RE = /^[A-Za-z0-9._:@|-]{1,255}$/;
 
-const validZone = tz => { try { return typeof tz === "string" && tz.length <= 64 && Boolean(new Intl.DateTimeFormat("en-US", { timeZone: tz })); } catch { return false; } };
 
 export async function bootstrapDistrict({ databaseUrl, issuer, district, sub, name, email, location, timeZone,
   timeServer = process.env.TIME_SERVER || DEFAULT_TIME_SERVER, maxOffsetMs = Number(process.env.CLOCK_MAX_OFFSET_MS || DEFAULT_MAX_OFFSET_MS), clockCheck = checkClock }) {

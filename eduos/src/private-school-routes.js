@@ -27,8 +27,8 @@
 import crypto from "node:crypto";
 import rateLimit from "express-rate-limit";
 import { requireSession, requireCsrf } from "./auth.js";
-import { withPrivateSchoolTransaction, withUserTransaction, pool } from "./db.js";
-import { rows, one, validId, cleanText, HttpError, sendError, dayIn } from "./role-app-util.js";
+import { withPrivateSchoolTransaction, withUserTransaction } from "./db.js";
+import { rows, one, validId, cleanText, HttpError, sendError, dayIn, validTimeZone as isTz } from "./role-app-util.js";
 
 const sha256 = s => crypto.createHash("sha256").update(s).digest("hex");
 const ROLES = ["school_admin", "campus_admin", "registrar", "finance", "teacher", "staff", "guardian"];
@@ -40,7 +40,6 @@ const DOMAIN = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a
 const COLOR = /^#[0-9a-f]{6}$/i;
 const DAY = v => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v));
 const isTime = v => typeof v === "string" && v.length <= 40 && !Number.isNaN(Date.parse(v));
-const isTz = tz => { try { new Intl.DateTimeFormat("en-US", { timeZone: tz }); return typeof tz === "string" && tz.length <= 64; } catch { return false; } };
 const emailOk = v => typeof v === "string" && v.length <= 320 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
 const ymd = v => v instanceof Date ? v.toISOString().slice(0, 10) : v;
 

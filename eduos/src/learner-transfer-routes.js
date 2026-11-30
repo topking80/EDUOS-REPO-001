@@ -22,11 +22,10 @@
 import crypto from "node:crypto";
 import rateLimit from "express-rate-limit";
 import { requireSession, requireCsrf } from "./auth.js";
-import { rows, one, validId, cleanText, HttpError } from "./role-app-util.js";
+import { rows, one, validId, cleanText, HttpError, audit, sendError } from "./role-app-util.js";
 import { family } from "./homeschool-routes.js";
 import { school } from "./private-school-routes.js";
 import { withTenantTransaction } from "./db.js";
-import { audit, sendError } from "./role-app-util.js";
 
 const sha256 = s => crypto.createHash("sha256").update(s).digest("hex");
 const PURPOSES = ["enrollment", "records_request", "return_to_homeschool", "other"];

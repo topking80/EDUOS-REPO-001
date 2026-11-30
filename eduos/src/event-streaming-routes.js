@@ -8,7 +8,6 @@ import { sealSecrets, SecretsKeyMissing } from "./commerce/secrets.js";
 
 const DISTRICT = role => ["superintendent", "it_admin"].includes(role);
 const LEAD = role => ["superintendent", "principal"].includes(role);
-const EVENT_CREATOR = role => LEAD(role) || ["vice_principal", "teacher"].includes(role);
 const STREAM_PROVIDERS = ["mux", "cloudflare_stream", "vimeo", "youtube_unlisted"];
 const signingSecret = () => config.commerceSecretsKey || config.oidcClientSecret;
 

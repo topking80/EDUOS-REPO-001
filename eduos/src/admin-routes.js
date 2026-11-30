@@ -24,6 +24,7 @@ import { pageOf, pageSql, paged } from "./paging.js";
 import { withTenantTransaction } from "./db.js";
 import { config } from "./config.js";
 import { clockState, describeClock } from "./clock-check.js";
+import { validTimeZone as isTimeZone } from "./role-app-util.js";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const validId = v => typeof v === "string" && UUID_RE.test(v);
@@ -71,10 +72,8 @@ export async function districtCapReached(client, districtId, key, countSql) {
 const fail = (status, error) => ({ status, error });
 
 // 32.5.0: IANA time zone for the school's "today" (bus runs, pick-up).
-export function validTimeZone(tz) {
-  if (typeof tz !== "string" || tz.length > 64 || !/^[A-Za-z_]+(\/[A-Za-z0-9_+-]+){0,2}$/.test(tz)) return false;
-  try { new Intl.DateTimeFormat("en-US", { timeZone: tz }); return true; } catch { return false; }
-}
+// A school's zone also has the shape the schools.timezone CHECK constraint requires.
+export const validTimeZone = tz => typeof tz === "string" && /^[A-Za-z_]+(\/[A-Za-z0-9_+-]+){0,2}$/.test(tz) && isTimeZone(tz);
 
 export function registerAdminRoutes(app) {
   // 35.6.0: district-owned SRO deployment controls. Only the superintendent

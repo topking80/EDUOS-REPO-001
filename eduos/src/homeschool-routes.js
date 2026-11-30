@@ -27,7 +27,7 @@ import crypto from "node:crypto";
 import rateLimit from "express-rate-limit";
 import { requireSession, requireCsrf } from "./auth.js";
 import { withFamilyTransaction, withUserTransaction, pool } from "./db.js";
-import { rows, one, validId, cleanText, HttpError, sendError, dayIn } from "./role-app-util.js";
+import { rows, one, validId, cleanText, HttpError, sendError, dayIn, validTimeZone as isTz } from "./role-app-util.js";
 
 const sha256 = s => crypto.createHash("sha256").update(s).digest("hex");
 const GRADES = ["pre_k", "k", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "adult"];
@@ -36,7 +36,6 @@ const ROLES = ["owner", "co_educator", "guardian_viewer"];
 const RELATIONSHIPS = ["parent", "legal_guardian", "co_educator"];
 const AUTHORITY = ["full", "educational", "view"];
 const INVITE_DAYS = 7;
-const isTz = tz => { try { new Intl.DateTimeFormat("en-US", { timeZone: tz }); return typeof tz === "string" && tz.length <= 64; } catch { return false; } };
 const isTime = v => typeof v === "string" && v.length <= 40 && !Number.isNaN(Date.parse(v));
 const emailOk = v => typeof v === "string" && v.length <= 320 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
 

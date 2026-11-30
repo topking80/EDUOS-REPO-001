@@ -11,7 +11,7 @@ import { config } from "../config.js";
 import { withTenantTransaction } from "../db.js";
 import { requireSession, requireCsrf } from "../auth.js";
 import { requirePermission } from "../policy.js";
-import { verifyReleased, GateError } from "./aggregation-gate.js";
+import { verifyReleased } from "./aggregation-gate.js";
 import { issueCertificate, verifyRequestSignature, checkProofOfPossession, signBundle, verifyBundle, canonical, sha256, BUNDLE_KINDS, verifyCertificate } from "./crypto.js";
 import { districtIdentity, withSystem, SYSTEM_USER } from "./runtime.js";
 

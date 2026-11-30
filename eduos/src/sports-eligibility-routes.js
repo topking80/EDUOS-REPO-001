@@ -108,7 +108,7 @@ export function registerSportsEligibilityRoutes(app) {
 
   // Eligibility: pass/fail by rule for the active roster. Anyone else gets 404.
   app.get("/api/activities/:id/eligibility", requireSession, wrap(async (c, req) => {
-    const a = req.actor; if (!validId(req.params.id)) throw new HttpError(400, "invalid_activity_id");
+    if (!validId(req.params.id)) throw new HttpError(400, "invalid_activity_id");
     if (!(await one(c, "SELECT eduos_can_see_eligibility($1) AS ok", [req.params.id])).ok) throw new HttpError(404, "activity_not_found");
     const inputs = (await one(c, "SELECT eduos_sports_eligibility_inputs($1) AS j", [req.params.id])).j;
     const team = evaluateTeam(inputs);

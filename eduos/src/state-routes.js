@@ -16,7 +16,7 @@ import rateLimit from "express-rate-limit";
 import { requireSession, requireCsrf } from "./auth.js";
 import { withTenantTransaction } from "./db.js";
 import { audit, rows, one, validId, cleanText, HttpError, sendError } from "./role-app-util.js";
-import { CATEGORIES, JURISDICTIONS, STATE_NAME, ENTRIES, NATIONAL, curatedFor } from "./state-index-data.js";
+import { CATEGORIES, JURISDICTIONS, STATE_NAME, ENTRIES, curatedFor } from "./state-index-data.js";
 
 const EDUCATORS = ["teacher", "principal", "vice_principal", "superintendent", "coach", "librarian", "counselor"];
 const DATE = /^\d{4}-\d{2}-\d{2}$/;

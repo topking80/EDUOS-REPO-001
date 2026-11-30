@@ -37,3 +37,9 @@ export function dayIn(timeZone, at = new Date()) {
   try { return new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(at); }
   catch { return at.toISOString().slice(0, 10); }
 }
+
+/** An IANA time zone this runtime knows (at most 64 characters). One check for every caller. */
+export function validTimeZone(tz) {
+  if (typeof tz !== "string" || tz.length > 64) return false;
+  try { new Intl.DateTimeFormat("en-US", { timeZone: tz }); return true; } catch { return false; }
+}

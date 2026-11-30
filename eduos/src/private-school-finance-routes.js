@@ -27,7 +27,6 @@ const METHODS = ["check", "ach", "cash", "provider", "other"];
 const DAY = v => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v));
 const cents = v => Number.isInteger(v) && Math.abs(v) <= 100000000;
 const ymd = v => v instanceof Date ? v.toISOString().slice(0, 10) : v;
-const num = v => v == null ? null : Number(v);
 const finance = req => ["finance", "school_admin"].includes(req.actor.privateSchoolRole);
 const needFinance = req => { if (!finance(req)) throw new HttpError(403, "finance_only"); };
 const needAdmin = req => { if (req.actor.privateSchoolRole !== "school_admin") throw new HttpError(403, "school_admin_only"); };
