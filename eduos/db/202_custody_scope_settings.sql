@@ -122,11 +122,6 @@ $$;
 DO $$ BEGIN
   REVOKE ALL ON FUNCTION eduos_custody_scope(uuid, text), eduos_custody_scope_settings(), eduos_save_custody_scope(uuid, boolean, boolean),
     eduos_family_member_ok(uuid, uuid) FROM PUBLIC;
-  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'eduos_app') THEN
-    REVOKE ALL ON custody_scope_settings FROM eduos_app;
-    GRANT EXECUTE ON FUNCTION eduos_custody_scope(uuid, text), eduos_custody_scope_settings(), eduos_save_custody_scope(uuid, boolean, boolean),
-      eduos_family_member_ok(uuid, uuid) TO eduos_app;
-  END IF;
   IF to_regprocedure('eduos_close_to_chief_of_staff(regclass)') IS NOT NULL THEN
     PERFORM eduos_close_to_chief_of_staff('custody_scope_settings');
   END IF;

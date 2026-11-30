@@ -7,10 +7,8 @@ import '../../core/models.dart';
 import '../widgets.dart';
 
 /// Bus driver: today's run, stop by stop (GET /api/transport/today).
-/// Check-ins are the offline-safe write: with no signal they are kept on the
-/// phone and sent later with their original time, so the driver never has to
-/// stop and wait for the network. Starting and finishing a run need a
-/// connection.
+/// Rider check-ins can be queued offline. Vehicle inspections and run controls
+/// require a live connection; an unconfirmed safety check is never replayed.
 class DriverRouteScreen extends StatefulWidget {
   const DriverRouteScreen({super.key});
 
@@ -129,18 +127,75 @@ class _RouteView extends StatelessWidget {
         FilledButton(
           style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(56)),
           onPressed: () async {
+            final inspection = await collectVehicleInspection(context, title: 'Pre-trip vehicle inspection');
+            if (inspection == null || !context.mounted) return;
             try {
+              final saved = await app.api.post('/api/transport/routes/${route.id}/inspections', {
+                'inspectionType': 'pre_trip',
+                'checks': inspection['checks'],
+                'notes': inspection['notes'],
+              });
+              if (!context.mounted) return;
+              final result = str(obj(saved.data)['result']);
+              if (result == 'out_of_service') {
+                toast(context, 'Vehicle marked OUT OF SERVICE. Contact dispatch/maintenance. Do not drive this bus.');
+                onChanged();
+                return;
+              }
               await app.api.post('/api/transport/runs', {'routeId': route.id});
-              if (context.mounted) toast(context, 'Run started');
+              if (context.mounted) {
+                toast(context, result == 'needs_attention'
+                    ? 'Inspection recorded with an item needing attention. Run started.'
+                    : 'Inspection passed. Run started.');
+              }
               onChanged();
             } on ApiException catch (e) {
-              if (context.mounted) toast(context, e.isOffline ? 'Starting a run needs a connection.' : 'Couldn\'t start the run.');
+              if (!context.mounted) return;
+              toast(context, switch (e.error) {
+                'pre_trip_inspection_required' => 'Complete the pre-trip inspection before starting.',
+                'vehicle_out_of_service' => 'This bus is out of service. Contact dispatch/maintenance.',
+                _ when e.isOffline => 'Vehicle inspections and run start need a connection.',
+                _ => 'Could not record the inspection or start the run.',
+              });
             }
           },
-          child: const Text('Start run'),
+          child: const Text('Pre-trip inspection & start run'),
         )
       else if (run.status == 'completed')
-        SectionCard(children: [Text('Run completed at ${fmtTime(run.completedAt)}.')]),
+        SectionCard(children: [
+          Text('Run completed at ${fmtTime(run.completedAt)}.'),
+          const SizedBox(height: 12),
+          FilledButton.tonal(
+            style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
+            onPressed: () async {
+              final inspection = await collectVehicleInspection(context, title: 'Post-trip vehicle inspection');
+              if (inspection == null || !context.mounted) return;
+              try {
+                final saved = await app.api.post('/api/transport/routes/${route.id}/inspections', {
+                  'inspectionType': 'post_trip',
+                  'runId': run.id,
+                  'checks': inspection['checks'],
+                  'notes': inspection['notes'],
+                });
+                if (!context.mounted) return;
+                final result = str(obj(saved.data)['result']);
+                toast(context, result == 'out_of_service'
+                    ? 'Defect recorded. Bus is out of service; notify dispatch/maintenance.'
+                    : result == 'needs_attention'
+                        ? 'Post-trip inspection recorded. Cleanliness needs attention.'
+                        : 'Post-trip inspection passed.');
+                onChanged();
+              } on ApiException catch (e) {
+                if (context.mounted) {
+                  toast(context, e.isOffline
+                      ? 'Post-trip inspection needs a connection.'
+                      : 'Could not save the post-trip inspection.');
+                }
+              }
+            },
+            child: const Text('Complete post-trip inspection'),
+          ),
+        ]),
       const SizedBox(height: 12),
       for (final stop in route.stops)
         SectionCard(
@@ -229,4 +284,108 @@ class _RouteView extends StatelessWidget {
       const Notice('Tap ON BOARD when a rider gets on and OFF when they get off. EduOS records only these taps at named stops; it does not use GPS or track anyone\'s location.'),
     ]);
   }
+}
+
+
+const _vehicleInspectionLabels = <String, String>{
+  'brakes': 'Brakes and parking brake',
+  'tires': 'Tires and wheels',
+  'lights': 'Headlights, brake lights and signals',
+  'mirrors': 'Mirrors and visibility',
+  'horn': 'Horn',
+  'doors': 'Doors and emergency exits',
+  'lift': 'Accessibility lift and restraints',
+  'emergency_equipment': 'Fire extinguisher, first-aid kit and emergency equipment',
+  'cleanliness': 'Interior cleanliness and aisle clear',
+};
+
+Future<Map<String, Object?>?> collectVehicleInspection(BuildContext context, {required String title}) async {
+  final checks = <String, bool?>{for (final key in _vehicleInspectionLabels.keys) key: null};
+  final notes = TextEditingController();
+  String? validation;
+  final result = await showDialog<Map<String, Object?>>(
+    context: context,
+    barrierDismissible: false,
+    builder: (dialogContext) => StatefulBuilder(
+      builder: (dialogContext, setDialogState) {
+        final allAnswered = checks.values.every((value) => value != null);
+        final criticalFailure = checks.entries.any((e) => e.value == false && e.key != 'cleanliness');
+        final anyFailure = checks.values.any((value) => value == false);
+        return AlertDialog(
+          title: Text(title),
+          scrollable: true,
+          content: SizedBox(
+            width: 480,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('Check each item before continuing. Any failed safety item marks this bus OUT OF SERVICE.'),
+                const SizedBox(height: 8),
+                for (final entry in _vehicleInspectionLabels.entries)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 5),
+                    child: Row(children: [
+                      Expanded(child: Text(entry.value)),
+                      SegmentedButton<bool>(
+                        showSelectedIcon: false,
+                        emptySelectionAllowed: true,
+                        segments: const [
+                          ButtonSegment(value: true, label: Text('Pass')),
+                          ButtonSegment(value: false, label: Text('Fail')),
+                        ],
+                        selected: checks[entry.key] == null ? <bool>{} : <bool>{checks[entry.key]!},
+                        onSelectionChanged: (selection) => setDialogState(() {
+                          checks[entry.key] = selection.first;
+                          validation = null;
+                        }),
+                      ),
+                    ]),
+                  ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: notes,
+                  maxLength: 500,
+                  maxLines: 2,
+                  decoration: InputDecoration(
+                    labelText: anyFailure ? 'Describe the defect (required)' : 'Notes (optional)',
+                    border: const OutlineInputBorder(),
+                  ),
+                ),
+                if (criticalFailure)
+                  const Padding(
+                    padding: EdgeInsets.only(top: 8),
+                    child: Text('SAFETY FAILURE: Do not operate this bus. Contact dispatch/maintenance.', style: TextStyle(fontWeight: FontWeight.bold)),
+                  ),
+                if (validation != null)
+                  Padding(padding: const EdgeInsets.only(top: 8), child: Text(validation!, style: TextStyle(color: Theme.of(dialogContext).colorScheme.error))),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.of(dialogContext).pop(), child: const Text('Cancel')),
+            FilledButton(
+              onPressed: () {
+                if (!allAnswered) {
+                  setDialogState(() => validation = 'Mark every item Pass or Fail before submitting.');
+                  return;
+                }
+                if (anyFailure && notes.text.trim().isEmpty) {
+                  setDialogState(() => validation = 'Add a short note describing the failed item.');
+                  return;
+                }
+                Navigator.of(dialogContext).pop({
+                  'checks': Map<String, Object?>.from(checks),
+                  'notes': notes.text.trim().isEmpty ? null : notes.text.trim(),
+                });
+              },
+              child: const Text('Submit inspection'),
+            ),
+          ],
+        );
+      },
+    ),
+  );
+  notes.dispose();
+  return result;
 }

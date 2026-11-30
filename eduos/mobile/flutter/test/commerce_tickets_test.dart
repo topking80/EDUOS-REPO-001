@@ -10,6 +10,7 @@ import 'package:eduos_mobile_branding/core/session.dart';
 import 'package:eduos_mobile_branding/ui/screens/tickets_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
 
 import 'operations_screens_test.dart' show FakeServer, Handler, server;
 
@@ -44,6 +45,7 @@ Future<FakeServer> pumpTickets(WidgetTester tester, String role, Map<String, Han
 }
 
 void main() {
+  streamTests();
   testWidgets('a guardian buys a paid ticket in the sandbox and sees the code once', (tester) async {
     final fake = await pumpTickets(tester, 'parent', {
       'POST /api/events/e1/tickets': (_) => {'data': {'order': {'id': 'o1', 'status': 'payment_pending'}, 'tickets': [], 'replayed': false,
@@ -148,5 +150,85 @@ void main() {
     final order = jsonDecode(fake.sent('POST', '/api/events/e1/tickets').single.body) as Map<String, Object?>;
     expect(order.containsKey('paymentMethod'), isFalse);
     expect(find.text('Pay (sandbox)'), findsOneWidget);
+  });
+}
+
+// Livestreams (db/154): passes are ticket types; "Watch stream" asks EduOS for access.
+Map<String, Handler> streamShop({bool live = true}) => {
+      'GET /api/commerce/shop': (_) => {'data': {'events': [
+        {'id': 'e2', 'title': 'Spring Concert', 'startsAt': future, 'school': 'Maple High', 'hasStream': true, 'streamAccessMode': 'paid_pass',
+          'streamLiveEnabled': live, 'ticketTypes': [
+          {'id': 'sp', 'name': 'Concert stream', 'priceCents': 500, 'currency': 'USD', 'available': 40, 'passKind': 'stream_pass'},
+          {'id': 'ssp', 'name': 'Season stream', 'priceCents': 2500, 'currency': 'USD', 'available': 90, 'passKind': 'season_stream_pass', 'streamSeasonTitle': 'Fall 2026'},
+        ]},
+      ]}},
+    };
+
+void streamTests() {
+  testWidgets('stream passes are labelled and bought like tickets', (tester) async {
+    final fake = await pumpTickets(tester, 'parent', {
+      ...streamShop(),
+      'POST /api/events/e2/tickets': (_) => {'data': {'order': {'id': 'o3'}, 'tickets': [],
+        'payment': {'id': 'p3', 'status': 'requires_confirmation', 'amountCents': 2500, 'currency': 'USD'}}},
+    }, enabled: true);
+    expect(find.text('Livestream pass · 40 left'), findsOneWidget);
+    expect(find.text('Season stream pass (Fall 2026) · 90 left'), findsOneWidget);
+    expect(find.text('Needs a livestream pass or season pass'), findsOneWidget);
+    await tester.tap(find.text('Buy').last);
+    await tester.pumpAndSettle();
+    expect((jsonDecode(fake.sent('POST', '/api/events/e2/tickets').single.body) as Map)['ticketTypeId'], 'ssp');
+    expect(find.text('Pay \$25.00'), findsOneWidget);
+  });
+
+  testWidgets('with a pass, Watch stream confirms access and says video isn\'t in the app yet', (tester) async {
+    final fake = await pumpTickets(tester, 'parent', {
+      ...streamShop(),
+      'POST /api/events/e2/stream/access': (_) => {'data': {'playbackEnabled': true, 'streamId': 's1', 'eventId': 'e2', 'accessMode': 'paid_pass',
+        'token': 'v1.secret-token', 'expiresAt': future, 'mediaPolicy': {'consentRequired': true, 'unconsentedExcludedOrBlurred': true, 'unconsentedCount': 2}}},
+    }, enabled: true);
+    await tester.tap(find.text('Watch stream'));
+    await tester.pumpAndSettle();
+    expect(fake.sent('POST', '/api/events/e2/stream/access'), hasLength(1));
+    expect(find.text('You can watch this stream.'), findsOneWidget);
+    expect(find.text('Students without media consent are hidden from the video.'), findsOneWidget);
+    expect(find.textContaining('Video isn\'t shown in the app yet.'), findsOneWidget);
+    expect(find.textContaining('secret-token'), findsNothing, reason: 'the playback token is never shown');
+  });
+
+  testWidgets('without a pass, or when paused for media consent, Watch stream says why', (tester) async {
+    var reply = 'stream_pass_required';
+    await pumpTickets(tester, 'parent', {
+      ...streamShop(),
+      'POST /api/events/e2/stream/access': (_) => http.Response(jsonEncode({'error': reply}), reply == 'stream_pass_required' ? 403 : 409),
+    }, enabled: true);
+    await tester.tap(find.text('Watch stream'));
+    await tester.pumpAndSettle();
+    expect(find.text('This stream needs a livestream pass or a season pass.'), findsOneWidget);
+    expect(find.text('You can watch this stream.'), findsNothing);
+    reply = 'media_consent_masking_required';
+    ScaffoldMessenger.of(tester.element(find.byType(TicketsBody))).removeCurrentSnackBar();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Watch stream'));
+    await tester.pumpAndSettle();
+    expect(find.text('The stream is paused until students without media consent are hidden.'), findsOneWidget);
+  });
+
+  testWidgets('when the district turns livestreams off, there is no Watch button', (tester) async {
+    final fake = await pumpTickets(tester, 'parent', streamShop(live: false), enabled: true);
+    expect(find.text('Off right now'), findsOneWidget);
+    expect(find.text('Watch stream'), findsNothing);
+    expect(fake.sent('POST', '/api/events/e2/stream/access'), isEmpty);
+  });
+
+  testWidgets('a learner can watch a stream but not buy a paid pass', (tester) async {
+    await pumpTickets(tester, 'pupil', {
+      ...streamShop(),
+      'POST /api/events/e2/stream/access': (_) => {'data': {'expiresAt': future, 'mediaPolicy': {'unconsentedExcludedOrBlurred': false}}},
+    }, enabled: true);
+    expect(find.text('Buy'), findsNothing);
+    expect(find.text('Livestream pass · Ask a parent or guardian to buy this.'), findsOneWidget);
+    await tester.tap(find.text('Watch stream'));
+    await tester.pumpAndSettle();
+    expect(find.text('You can watch this stream.'), findsOneWidget);
   });
 }

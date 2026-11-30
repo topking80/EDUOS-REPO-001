@@ -130,10 +130,11 @@ void main() {
       expect(savedIcon, findsNothing);
     });
 
-    testWidgets('a run that hasn\'t started offers Start run; Finish run explains riders still on board', (tester) async {
+    testWidgets('pre-trip inspection gates run start; Finish run explains riders still on board', (tester) async {
       var started = false;
       final fake = FakeServer('driver', {
         'GET /api/transport/today': (_) => routeJson(runStatus: started ? 'in_progress' : null),
+        'POST /api/transport/routes/r1/inspections': (_) => {'data': {'result': 'pass'}},
         'POST /api/transport/runs': (r) {
           started = true;
           return {'data': {'id': run}};
@@ -142,10 +143,19 @@ void main() {
       });
       await launch(tester, fake);
       expect(find.bySemanticsLabel('Ben Okafor: on board'), findsNothing, reason: 'no check-ins before the run starts');
-      await tester.tap(find.text('Start run'));
+      await tester.tap(find.text('Pre-trip inspection & start run'));
       await tester.pumpAndSettle();
-      expect(jsonDecode(fake.requests.lastWhere((r) => r.method == 'POST').body), {'routeId': 'r1'});
-      // The list builds lazily, so scroll the screen's list until the button exists.
+      expect(find.text('Pre-trip vehicle inspection'), findsOneWidget);
+      for (var i = 0; i < 9; i++) {
+        final pass = find.text('Pass').at(i);
+        await tester.ensureVisible(pass);
+        await tester.tap(pass);
+        await tester.pumpAndSettle();
+      }
+      await tester.tap(find.text('Submit inspection'));
+      await tester.pumpAndSettle();
+      expect(fake.requests.any((r) => r.url.path == '/api/transport/routes/r1/inspections'), isTrue);
+      expect(jsonDecode(fake.requests.lastWhere((r) => r.url.path == '/api/transport/runs').body), {'routeId': 'r1'});
       await tester.scrollUntilVisible(find.text('Finish run'), 300, scrollable: find.byType(Scrollable).first);
       await tester.pumpAndSettle();
       await tester.tap(find.text('Finish run'));

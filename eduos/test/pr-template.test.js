@@ -9,9 +9,9 @@ import { readFileSync } from "node:fs";
 const template = readFileSync(new URL("../../.github/pull_request_template.md", import.meta.url), "utf8");
 
 test("the PR template asks for every field the audit requires", () => {
-  // ENG-03: review headings (callers traced, regressions analysed, what wasn't verified).
   for (const heading of ["What and why", "Applications affected", "API endpoints", "Database migrations", "Authorization rules", "Tests",
-    "Callers checked", "Regression risk", "Not verified", "Release dependencies", "Governance checklist"])
+    // ENG-03: the review standard's two questions.
+    "Callers and regression risk", "Not verified", "Release dependencies", "Governance checklist"])
     assert.match(template, new RegExp(`^## ${heading}$`, "m"), heading);
   for (const app of ["Student", "Parent / guardian", "Teacher", "Principal", "Vice principal", "Nurse", "Maintenance", "Bus driver", "SRO / safety"])
     assert.ok(template.includes(`- [ ] ${app}`), app);
@@ -29,14 +29,21 @@ test("the governance checklist keeps every standing rule", () => {
   ]) assert.ok(template.includes(rule), rule);
 });
 
-// ENG-01: the template links the engineering standard, and says what is never trimmed.
-test("the PR template links AGENTS.md and the audit standard, and keeps the never-trimmed rule", () => {
-  assert.ok(template.includes("AGENTS.md"));
-  assert.ok(template.includes("eduos/docs/AUDIT-STANDARD.md"));
-  assert.match(template, /Security, validation, accessibility, error handling, RLS and audit are never\s+trimmed/);
-  assert.ok(template.includes("Fails without the fix"));
-  // ENG-06: a bug fix names its root cause.
+// ENG-01/02: the working rules and the audit template exist, keep the "never cut" rules, and credit what they adapt.
+test("AGENTS.md and the audit template keep the never-cut rules and their attribution", () => {
+  const agents = readFileSync(new URL("../../AGENTS.md", import.meta.url), "utf8");
+  const audit = readFileSync(new URL("../docs/AUDIT-TEMPLATE.md", import.meta.url), "utf8");
+  const notices = readFileSync(new URL("../docs/THIRD-PARTY-NOTICES.md", import.meta.url), "utf8");
+  for (const must of ["## Never cut", "FORCE ROW LEVEL SECURITY", "after** `requireSession`", "eduos_is_table_owner()", "facial recognition", "voiceprints", "negative** test"])
+    assert.ok(agents.includes(must), must);
+  for (const must of ["## 2. Look for", "EduOS checks", "concrete case", "Not checked"]) assert.ok(audit.includes(must), must);
+  for (const doc of [agents, audit]) assert.ok(doc.includes("Ponytail") && doc.includes("THIRD-PARTY-NOTICES.md"));
+  assert.ok(notices.includes("Copyright (c) 2026 DietrichGebert") && notices.includes("MIT License"));
+  assert.match(readFileSync(new URL("../../CLAUDE.md", import.meta.url), "utf8"), /@AGENTS\.md/);
+});
+
+// A bug fix names its root cause; UI changes go through DESIGN.md.
+test("the PR template asks a bug fix for its root cause, and AGENTS.md links DESIGN.md", () => {
   assert.ok(template.includes("**Root cause:**"));
-  for (const f of ["../../AGENTS.md", "../../CONTRIBUTING.md", "../docs/AUDIT-STANDARD.md"])
-    assert.ok(readFileSync(new URL(f, import.meta.url), "utf8").length > 200, f);
+  assert.ok(readFileSync(new URL("../../AGENTS.md", import.meta.url), "utf8").includes("[`DESIGN.md`](DESIGN.md)"));
 });

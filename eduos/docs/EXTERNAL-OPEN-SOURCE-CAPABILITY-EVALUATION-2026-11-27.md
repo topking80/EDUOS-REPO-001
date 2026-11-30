@@ -341,6 +341,9 @@ Repository names, default branches, public/non-archived status, README feature d
 | — | Omni-HuB and its Video_Conferencing_App (§10) | — | Not adopted; video work stays under §8 (Jitsi Meet) and §2 (BigBlueButton) |
 | OSS-11 | EduOS design tokens and component guide, informed by REI Cedar (§11): one semantic token source generating the web's CSS custom properties and the Flutter theme; documented accessible components; per-component accessibility tests | P2 | Token source and generator in the repo; web and Flutter read generated tokens with no hand-copied values; district, private school and homeschool themes as token sets; component guide with keyboard, focus and contrast notes; axe checks per shared component in CI; no Cedar code, REI marks or third-party brand icons imported |
 | DD-01…07 | Diagram practice informed by diagram-design (§12): standard, Mermaid templates, shared tokens, SVG and offline-font checks, docs export | P1/P2 | See §12 |
+| IMP-04, IMP-05 | Informed by Impeccable (§13): a Flutter native audit checklist; evaluation of its detector in CI only (pinned, offline, telemetry off, SARIF). IMP-01…09 otherwise map to UI-01…05, OSS-11 and ENG-03/04 | P1 | See §13 |
+| SC-01, SC-06 | Storytold Craft apps (§14): licence/dependency/advisory audit before any pilot; AI-provider rule (no consumer accounts, no student data to outside models). WordCraft/PdfCraft/CADCraft watched until stable; ArtCraft not adopted | P0 | See §14 |
+| SPEECH-01…10 | Whisper speech recognition (§15): district-hosted transcription service designed first (architecture, consent, retention; no voice biometrics; transcripts are reviewed drafts, never decision inputs), then engine and per-language accuracy evaluation, then teacher-voice pilots | P0/P1 | See §15 |
 
 **Suggested pilot sequence**
 1. Use a district-controlled, single-purpose lab workstation or disposable isolated runner; do not connect it to production EduOS databases.
@@ -435,6 +438,196 @@ The `rei` GitHub account is REI Co-op's, the outdoor retailer, not a single proj
 | DD-02 | Templates for architecture, federation and EDEN node diagrams, as Mermaid sources | P1 | Mermaid templates in `docs/diagrams/`; the federation and EDEN docs each use one |
 | DD-03 | Diagrams use the shared design tokens (OSS-11), not their own colours | P1 | A Mermaid theme generated from the token source; no hard-coded colours in committed diagrams |
 | DD-04 | Import evaluation: only if non-Mermaid diagrams appear (none today); convert them to Mermaid sources | P2 | A decision note; conversions reviewed like code |
-| DD-05 | SVG checks in CI for any committed SVG: text alternative (`<title>`/`aria-label`), contrast, no clipping, no `<script>`, `on*` handlers or external references | P1 | A unit test over `docs/**/*.svg` that fails on any of these |
-| DD-06 | Offline-safe font and asset policy for docs and diagrams: local or system fonts, no remote assets | P1 | Part of DD-05's check: no `fonts.googleapis.com`, `fonts.gstatic.com` or other remote URL in committed diagrams |
+| DD-05 | SVG checks in CI for any committed SVG: text alternative (`<title>`/`aria-label`), contrast, no clipping, no `<script>`, `on*` handlers or external references | P1 | A unit test over `docs/**/*.svg` that fails on any of these. **Static checks delivered** (`test/svg-safety.test.js`, over every committed SVG): name, no script/handlers/`javascript:`/embedded HTML/entities, no external href or `url()`. Contrast and clipping need a renderer and are still open |
+| DD-06 | Offline-safe font and asset policy for docs and diagrams: local or system fonts, no remote assets | P1 | Part of DD-05's check: no `fonts.googleapis.com`, `fonts.gstatic.com` or other remote URL in committed diagrams. **Delivered**, plus every `font-family` must end in a generic family (15 diagrams had bare `Arial`; fixed) |
 | DD-07 | Docs export and publishing: render Mermaid to SVG at build time for the published docs site or PDF, offline | P2 | A build script and a CI artifact; the published output passes DD-05 |
+
+### 13. Impeccable — agent design-review skill and detector
+
+- Repository: https://github.com/pbakaus/impeccable (`impeccable` 4.12.0; shallow clone read on 2026-11-29; last commit 2026-11-28).
+- Licence: **Apache-2.0** (not MIT), with a `NOTICE.md` to keep with any copied code.
+- What it is: design commands for coding agents (critique, audit, polish, harden, adapt and others). Product and design conventions are recorded in `PRODUCT.md` and `DESIGN.md`. A Rust detector (`crates/detect`) has 62 deterministic rules, with CLI, JSON, GitHub annotations and SARIF output, plus a live in-browser mode. The native audit guidance (`skill/reference/audit.native.md`) reviews source for SwiftUI, UIKit, Compose, React Native and **Flutter**; the browser detector covers web pages only.
+
+**Security and privacy, checked in the source**
+- **Hooks.** Hook configs for Claude Code, Codex, Cursor and others (`plugin/hooks/hooks.json`, `.codex/hooks.json`, `.cursor/hooks.json` and more). They run in the developer's environment.
+- **Live mode can launch an agent with every safeguard off.** If no chat session has polled in the last minute, **Apply** runs the `codex` CLI from `PATH` (or `claude`) with `--dangerously-bypass-approvals-and-sandbox` or `--permission-mode bypassPermissions`, inheriting the environment. The prompt carries the edited HTML, nearby text, the page URL and source paths (README, "Live mode"). `IMPECCABLE_LIVE_COPY_AGENT=chat` keeps Apply in the chat session. Applying edits also runs the repo's `impeccable:manual-edit-validate` script with the user's permissions.
+- **Network.** The skill calls `api.impeccable.style`, and also has account features for critiques and uploads (`crates/account`).
+  - Starting a new design **always fetches visual directions** from its catalog, even with telemetry off.
+  - Telemetry (which directions were shown and picked) is off with `DO_NOT_TRACK=1`, `npx impeccable telemetry off` or `"telemetry": false` in `.impeccable/config.json`.
+  - The README says project names, files, code and `PRODUCT.md` are never sent. That's the author's statement, not something verified here.
+
+**Fit with EduOS.** This overlaps the work packages already recorded:
+- UI-01 to UI-05 (from Hallmark), the design standards, presets, CI gate, safe redesign and token parity;
+- OSS-11 (from Cedar), the token source;
+- ENG-03 and ENG-04 (from Ponytail), the review standard and the hook review.
+
+Its distinct value is a **written review vocabulary**, a **native (Flutter) audit checklist**, and a **detector that reports in SARIF**, which EduOS's CI already surfaces through code scanning. EduOS's web app is plain JavaScript with CSS custom properties, and its apps are Flutter.
+
+**Recommended disposition: controlled adoption as a reference. Don't install the plugin or its hooks, and don't use live mode.** The IMP items below are an index onto the existing work packages, so the design work stays one initiative. Two are new.
+
+| ID | Work package | Delivered by | Priority |
+|---|---|---|---:|
+| IMP-01 | EduOS UI/UX design governance | **UI-01** (design standards), with ENG-03 for review | P0 |
+| IMP-02 | Document the existing design system and tokens (EduOS's own `PRODUCT.md`/`DESIGN.md` equivalent) | **OSS-11** token source plus the UI-01 document | P0 |
+| IMP-03 | Audit the student, parent and teacher interfaces | **UI-01** worked audit, using the UI-03 gate's findings | P1 |
+| IMP-04 | Audit the Flutter apps: semantics, text scaling, touch targets, platform conventions, adaptive layouts | **New: IMP-04** checklist adapted from `audit.native.md`, written into EduOS docs and run against each role's screens | P1 |
+| IMP-05 | Automated design checks in CI | **UI-03**, plus **new: IMP-05**: evaluate running the detector in CI only (pinned version, no network, telemetry off, against synthetic pages), with SARIF to code scanning | P1 |
+| IMP-06 | Accessibility and responsive behaviour | **UI-03** gate and CMP-02 | P1 |
+| IMP-07 | Controlled design review in the PR workflow | **UI-04** checklist and ENG-03 headings | P1 |
+| IMP-08 | School and district theme constraints | **UI-02** presets on the existing branding editor (AA gate, draft, publish and restore) | P1 |
+| IMP-09 | Security review of hooks, CLI and live mode | **ENG-04**, with Impeccable's hooks, the live-mode bypass fallback and its network calls named explicitly | P0 |
+
+**Boundaries**
+- No Impeccable hooks, MCP server or live mode in EduOS development environments until ENG-04 approves them.
+- Never on production containers, school nodes, or any machine with student data.
+- If the detector is adopted (IMP-05), it runs in CI only, pinned to a version, with outbound network blocked, `DO_NOT_TRACK=1` and telemetry off, against pages rendered from synthetic data.
+- No student records, district content or credentials go to `api.impeccable.style` or any other outside service.
+- Copied rule text or code keeps the Apache-2.0 licence and the `NOTICE.md`.
+
+### 14. Storytold — the "Craft" desktop applications (WordCraft, PdfCraft, CADCraft, ArtCraft)
+
+Storytold publishes a family of open-source Rust applications: WordCraft, PdfCraft, CADCraft, ArtCraft, PhotoCraft, VectorCraft, DesignCraft, DeckCraft and others. The technical audit below covers the four the first-pass review ranked highest. Each repository was cloned shallowly on 2026-11-29. Dependency licences and security advisories still need `cargo deny` / `cargo audit` runs (not done here).
+
+| | WordCraft | PdfCraft | CADCraft | ArtCraft |
+|---|---|---|---|---|
+| What | Word processor: DOCX, track changes, references | PDF viewing, editing, forms, annotations | 2D/3D CAD: DXF, DWG R13–2018, SVG/PNG export | AI image, video, audio and 3D creation |
+| Licence (files) | MIT OR Apache-2.0, `NOTICE`, `ATTRIBUTION.md` | MIT OR Apache-2.0, `NOTICE`, `ATTRIBUTION.toml`, `LICENSES.toml` | MIT OR Apache-2.0, `NOTICE`, bundled `licenses/` | MIT OR Apache-2.0, `NOTICE` |
+| Stated maturity | **alpha** (README) | **alpha**; about 57% of tracked features (README, Oct 2026) | **early development** (README badge) | not stated; actively developed |
+| Size | 15 workspace crates; 894 crates in `Cargo.lock` | 34; 981 | 10; 738 | 8 Rust crates plus a TypeScript frontend; 1,114 |
+| Tests | about 5,900 `#[test]` | about 9,600 | about 5,300 | about 5,300 |
+| Releases | 23 tags | 26 tags | 25 tags | 30 tags |
+| Last commit | 2026-11-29 | 2026-11-29 | 2026-11-29 | 2026-11-28 |
+| Dependency policy | none in repo | `deny.toml` present | none in repo | none in repo |
+| Network | no hosted service found | the UI says it works offline, with "no telemetry, no account, and no cloud processing unless you add a provider" | none found | **the product is outside AI providers** (below) |
+| Agent interface | an `mcp` crate | none found | an `mcp` crate | none found |
+
+**ArtCraft's provider clients** (`crates/api_clients`): fal, GMI Cloud, Grok, Midjourney, OpenAI Sora, World Labs, Kinovi, and ArtCraft's own service. Several are **consumer or web clients** (`grok_consumer_client`, `worldlabs_consumer_client`, `kinovi_web_client`), not only paid APIs. Using consumer accounts this way may breach those services' terms. It would also send students' prompts and media to companies the district has no agreement with.
+
+**Fit with EduOS**
+- These are desktop applications (Rust, egui, native file formats). They aren't EduOS components, and can't be embedded in the web app or the Flutter apps.
+- The realistic integration is the one EduOS already uses for outside tools. Files move through EduOS assignments and media storage: uploaded, ClamAV-scanned and retained by district policy. EduOS stays the system of record for who may see what, and for teacher review and grades.
+- The applications run on district-managed devices or in an isolated lab.
+
+**Recommended disposition**
+- **WordCraft, PdfCraft and CADCraft: watch, then pilot later.** All three call themselves alpha or early-stage, so they aren't ready for classrooms now. Revisit when a release says it's stable. Then run a supervised pilot on district-managed devices with synthetic files, after licence, dependency and advisory checks (`cargo deny`, `cargo audit`) and an accessibility review. CADCraft joins the STEM/CTE lab evaluation already recorded for text-to-cad (§9, OSS-09). DWG support needs a legal check: DWG is Autodesk's proprietary format and trademark.
+- **ArtCraft: not adopted.** It's built around outside generative-AI providers, including consumer-account clients. For learners, that's unapproved third-party data sharing. It could only be reconsidered with a district-approved, contracted provider, and under the AI governance EduOS applies to Christie.
+- **Craft Anything** (self-described early alpha) and the other Crafts: not reviewed in depth. They're for developer research only.
+- **The names and logos** (ArtCraft, the "Craft" marks, the Storyteller app IDs) aren't licensed by the code licence. EduOS doesn't use them.
+
+| ID | Work package | Priority | Exit evidence |
+|---|---|---:|---|
+| SC-01 | Licence, dependency and advisory audit of any Craft app before a pilot: `cargo deny` (licences, bans, sources) and `cargo audit` on the release being piloted; NOTICE and attribution kept | P0 (before any pilot) | Audit report per app; no copyleft or unknown licences in the shipped binary; advisories triaged |
+| SC-02 | Pilot design: district-managed devices or an isolated lab; files only through EduOS assignments and media storage (ClamAV, retention); no MCP or agent access for learners | P1 (when a stable release exists) | Pilot plan approved by the district; MCP disabled on learner devices |
+| SC-03 | WordCraft/PdfCraft classroom pilot (documents, PDF forms), with synthetic files first | P2 | Pilot findings, including accessibility (screen reader, keyboard) |
+| SC-05 | CADCraft in the STEM/CTE lab evaluation (with OSS-09), including a legal check on DWG | P2 | Folded into the OSS-09 proof of concept |
+| SC-06 | AI-provider governance for any creative tool: only district-contracted providers, no consumer accounts, no student data to outside models | P0 (policy) | Written rule in the AI governance docs; ArtCraft stays excluded until met |
+
+The first-pass items SC-04 (PhotoCraft and VectorCraft) and SC-07 to SC-10 (offline EDEN deployment, assignment and grading integration, cross-platform testing) wait for SC-02's pilot design and a stable release. They aren't scheduled.
+
+### 15. OpenAI Whisper — speech recognition model
+
+- Repository: https://github.com/openai/whisper (shallow clone read on 2026-11-29; last commit 2026-08-31).
+- **Licence:** MIT. The README says the "code and model weights are released under the MIT License".
+- **What it does:** multilingual speech-to-text, translation of speech into English, language identification, and segment and word timestamps. It's a Python and PyTorch package.
+- **Model sizes** (README): tiny 39 M parameters at about 1 GB of VRAM, up to large at 1.55 B and about 10 GB. **`turbo`** (809 M, about 6 GB) is the default. It's "not trained for translation tasks" and returns the original language even when asked to translate, so translation needs `medium` or `large`.
+
+**The model card's own cautions**, which shape EduOS's design:
+- **Hallucination.** The model can produce "texts that are not actually spoken in the audio input", and repeated text.
+- **Uneven accuracy.** It performs unevenly across languages, with lower accuracy for low-resource languages, and disparate accuracy across accents and demographic groups.
+- **Consent.** It cautions against transcribing "recordings of individuals taken without their consent".
+- **Classification and decisions.** It warns against "any kind of subjective classification", and against "use in high-risk domains like decision-making contexts".
+
+**Fit with EduOS.** EduOS has no speech features today; its "captions" are photo captions in Student History. It's a Node service, so Whisper would run as a **separate, district-hosted transcription service**: in district infrastructure or on an EDEN school node. EduOS calls it, and it never calls out. Running Python and PyTorch on school nodes is heavy. A C/C++ port such as whisper.cpp may suit CPU-only nodes better; that's to be evaluated in SPEECH-02, not assumed. Audio and transcripts reuse EduOS's media storage (ClamAV, retention and legal holds) and the existing consent patterns.
+
+**Recommended disposition: a strong candidate. Design first (SPEECH-01 and SPEECH-08), then a controlled pilot.** Hard rules:
+- **A transcript is a draft.** A person reviews and corrects it before it becomes a record, a caption or anything shared, and it's labelled as machine-made until then.
+- **No speaker identification, voiceprints or voice-based inference** (identity, emotion, age, accent, "engagement"). That's the same line as the blocked capabilities: no biometric identification or profiling of minors. Voice recordings may count as biometric or sensitive data under some state laws, so that needs legal review. This is a caution, not a compliance claim.
+- **Never an input to grades, discipline, attendance or any other consequential decision**, as the model card says.
+- **Consent before recording**, under district policy. No ambient or always-on classroom listening. A person starts and stops every recording.
+- **Audio stays on district-controlled infrastructure.** No outside transcription provider unless the district contracts it, and EduOS never sends audio to one by default.
+- **Accuracy is measured per language** (SPEECH-10) before a language is offered. Low-accuracy languages are labelled, or not offered.
+
+| ID | Work package | Priority | Exit evidence |
+|---|---|---:|---|
+| SPEECH-01 | Speech service architecture: a district-hosted transcription service behind EduOS (authentication, a job queue, no outbound calls), with a replaceable engine interface | P0 | Design doc with threat model, approved before code (like HO-00) |
+| SPEECH-08 | Consent, retention and access: who may record whom, consent records, retention per type, legal holds, read logging; no voice biometrics | P0 | Part of the SPEECH-01 doc; RLS and definer design reviewed |
+| SPEECH-02 | Engine evaluation: Whisper (PyTorch) against a CPU-friendly port on district hardware and EDEN nodes; model size per use | P1 | Benchmark report: speed, memory, accuracy on synthetic and consented test audio |
+| SPEECH-10 | Accuracy per language and accent, with a minimum bar to offer a language | P1 | Word-error-rate report per language; the offered list follows from it |
+| SPEECH-09 | Transcript review and correction: the draft label, an editor, who approved it | P1 | Correction UI; nothing is published unreviewed |
+| SPEECH-04 | Teacher voice-to-text (notes, announcement drafts), the first pilot | P1 | Pilot with teachers' own voices only |
+| SPEECH-06 | Captions for teacher-made lesson recordings, reviewed before publishing | P1 | Caption files (WebVTT) attached to media after review |
+| SPEECH-05 | Learner speech-to-text as an accommodation, with family consent | P1 | Accommodation setting; on-device or district-node only |
+| SPEECH-03 | Offline transcription on EDEN nodes | P2 | Follows SPEECH-02's engine choice |
+| SPEECH-07 | Translation drafts (needs `medium`/`large`, not `turbo`), clearly labelled, reviewed before use with families | P2 | Follows SPEECH-10 |
+
+The order is to design (01, 08), evaluate (02, 10), then pilot teachers' own voice first (04, 06, 09), before any learner audio (05) or translation (07).
+
+
+### 16. Graphify — developer-only engineering knowledge graph
+
+- Repository: https://github.com/Graphify-Labs/graphify
+- Reviewed ref: `v8`, commit `5d962d2da8a9d8f50d632aaa8686d63dcf2450ff`, package `graphifyy 0.9.123` (2026-11-29).
+- **License:** top-level Apache-2.0, with prior portions retained under MIT; `LICENSE`, `LICENSE-MIT`, and `NOTICE` must be reviewed together.
+- **Dependency posture:** committed `uv.lock` with 204 package records; optional extras cover MCP/HTTP, graph databases, document/media formats, model providers, and additional parsers. No generated SBOM or complete third-party license report was found in the reviewed tree.
+- **Security CI:** Python 3.11–3.14 test jobs passed on the reviewed commit. The security job's overall status was green because Bandit and pip-audit use `continue-on-error`; Bandit reported 5 high, 8 medium and 128 low findings. pip-audit failed before producing a complete dependency result because it could not find `graphifyy (0.9.123)` on PyPI. See [the upstream job log](https://github.com/Graphify-Labs/graphify/actions/runs/46187306547/job/141109977448).
+- **Material risks:** semantic extraction can send source/document content to configured model providers; optional HTTP MCP can be exposed on wildcard interfaces without authentication if configured that way; installer/Git hooks modify local developer configuration and can trigger rebuilds; secret redaction is pattern-based, not a guarantee; untrusted XML parser findings require triage.
+- **Positive controls:** code AST extraction is local and deterministic; explicit URL ingestion has SSRF/redirect/size protections; stdio is the default MCP transport; graph path validation constrains MCP graph access to `graphify-out/`.
+
+**Recommended disposition: conditional developer-only evaluation; not approved for production, EDEN school nodes, learner devices, or student/family data.** The first pilot must use a sanitized local repository, AST-only extraction, no URL ingestion, no hooks, no HTTP/network MCP, and outbound network blocked. Do not send source or documentation to an external semantic provider.
+
+| ID | Work package | Priority | Exit evidence |
+|---|---|---:|---|
+| GRAPH-01 | License, dependency/SBOM, security, and data-flow review | P0 before any adoption | Standalone review report; SBOM and license inventory; complete vulnerability scan; Bandit triage; approved data-flow boundary |
+| GRAPH-02 | Sanitized repository-only knowledge-graph proof of concept | P0 | Disposable local run, AST-only, no egress, source-linked results and verified exclusions |
+| GRAPH-03 | API, database, migration, and test relationship mapping | P0 | Manually verified traceability sample |
+| GRAPH-04 | RLS and authorization dependency analysis | P0 | Review aid validated against source and runtime-role tests; never treated as proof of access control |
+| GRAPH-05 | EDEN and Master Control architecture graph | P1 | Approved technical-only corpus and diagrams |
+| GRAPH-06 | Internal engineering wiki and architecture reports | P1 | Source-linked, reviewed, stale-data-labelled outputs |
+| GRAPH-07 | Developer-only local stdio MCP evaluation | P1 | ENG-04 review, explicit opt-in, no network listener |
+| GRAPH-08 | Incremental refresh and stale-graph detection | P1 | Rebuild/update correctness and provenance tests |
+| GRAPH-09 | CI change-impact summaries | P1 | Pinned, bounded, offline/synthetic CI experiment |
+| GRAPH-10 | District-approved knowledge graph architecture | P2 | Separate privacy, security, legal, data-governance, and operations approval |
+
+**GRAPH-01 status:** static review and upstream CI-log inspection are documented in `eduos/docs/GRAPHIFY-SECURITY-REVIEW-2026-11-29.md`. The work package remains **incomplete / adoption hold** until the executable SBOM, license, and vulnerability evidence is produced and all high/medium scanner findings are triaged. This review does not certify Graphify or authorize deployment.
+
+
+### 8. Astryx — React design system
+
+- Repository: https://github.com/meta/astryx
+- Default branch observed: `main`; repository is public and not archived at time of review.
+- License declared in the root `package.json`: MIT (retain required copyright and license notices for any reuse).
+- README describes Astryx as **currently in beta**, built on React 19+ and StyleX.
+- The project describes 150+ accessible React components, theme packages, a CLI, Storybook, and design patterns. The root build script covers core, themes, charts, rich text, native, and other packages; the README states that charts and Vega packages are published only under a canary dist-tag, not as stable releases.
+
+**Current EduOS compatibility findings**
+
+- EduOS's production web/PWA is plain JavaScript with a custom `h()` element helper and CSS custom properties; it is not a React application.
+- EduOS also ships a separate Flutter application for phones, tablets, and desktop.
+- EduOS already has a single JSON design-token source at `design-tokens/eduos-tokens.json`, with a generator for web CSS and Flutter theme output (`scripts/build-tokens.mjs`).
+- The existing school branding model already supports scoped branding, published themes, typography, appearance, tile presets and overrides, live previews, and contrast validation. Its API-side publish gate must remain authoritative.
+- The 2026-11-29 best-practices roadmap already defines UI-01 design governance, UI-02 the school/district theme generator, and UI-03 responsive/accessibility quality gates.
+
+**Potential EduOS value**
+
+- Reference material for component API consistency, accessible interaction patterns, composable primitives, theme organization, documentation, and design-system tooling.
+- A source of test cases and design-review questions for EduOS-owned web and Flutter components.
+- Inspiration for the theme generator's preview and token-authoring experience, provided district policy continues to control locked tokens and scope.
+
+**Compatibility and operational risks**
+
+- Astryx React components cannot be imported into the current plain-JavaScript frontend without introducing React and a second UI runtime.
+- Its StyleX-based package build and React 19 peer dependency would add runtime, build, dependency, and maintenance surface that is not justified for a design-reference use case.
+- Astryx's React Native package does not replace EduOS's Flutter application; adopting it would create a third client technology rather than improve web/Flutter parity.
+- Beta status and canary-only chart packages are unsuitable grounds for a production-wide dependency decision.
+- Astryx themes are not a substitute for EduOS's district-locked token precedence, tenant-scoped branding, server-side contrast gate, or generated web/Flutter token parity.
+
+**Recommended disposition:** **Reference and selectively adopt practices; do not integrate Astryx runtime components or migrate EduOS to React as part of the school-theme-generator work.**
+
+**Implementation direction**
+1. Keep `design-tokens/eduos-tokens.json` as the sole source of truth and retain generated CSS/Flutter outputs.
+2. Use Astryx as a review reference when defining EduOS-owned component conventions and accessibility acceptance criteria.
+3. Extend the existing EduOS theme generator rather than replacing it: preserve district-locked tokens, school-level permitted choices, and separate homeschool/private-school scopes.
+4. Keep all contrast validation and publish authorization on the server; client previews are advisory only.
+5. If a future React rewrite is proposed independently, require a separate architecture decision covering migration scope, coexistence, bundle/performance impact, accessibility parity, Flutter parity, security review, rollback, and beta-to-stable dependency maturity.
+
+**Decision:** No Astryx package installed, no external source copied, and no production code or deployment changed by this evaluation.

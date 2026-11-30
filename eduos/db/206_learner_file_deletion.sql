@@ -105,10 +105,6 @@ $$;
 
 DO $$ BEGIN
   REVOKE ALL ON FUNCTION eduos_storage_deletions_due(integer), eduos_storage_deletion_result(uuid, text) FROM PUBLIC;
-  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'eduos_app') THEN
-    REVOKE ALL ON storage_deletions FROM eduos_app;
-    GRANT EXECUTE ON FUNCTION eduos_storage_deletions_due(integer), eduos_storage_deletion_result(uuid, text) TO eduos_app;
-  END IF;
   IF to_regprocedure('eduos_close_to_chief_of_staff(regclass)') IS NOT NULL THEN
     PERFORM eduos_close_to_chief_of_staff('storage_deletions');
   END IF;

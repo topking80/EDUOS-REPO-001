@@ -51,6 +51,11 @@ describe("a school morning end to end against real PostgreSQL", { skip }, () => 
     route.stops = (await as("p1")("GET", "/api/transport/routes")).body.data[0].stops;
     assert.equal((await as("p1")("POST", `/api/transport/routes/${route.id}/riders`, { studentId: ID.alice, stopId: route.stops[0].id })).status, 201);
     assert.equal((await as("drv2")("POST", "/api/transport/runs", { routeId: route.id })).status, 404, "a driver can't run a route that isn't theirs");
+    const inspection = await as("drv1")("POST", `/api/transport/routes/${route.id}/inspections`, {
+      inspectionType: "pre_trip",
+      checks: { brakes: true, tires: true, lights: true, mirrors: true, horn: true, doors: true, lift: true, emergency_equipment: true, cleanliness: true },
+    });
+    assert.equal(inspection.status, 201, JSON.stringify(inspection.body));
     const r = await as("drv1")("POST", "/api/transport/runs", { routeId: route.id });
     assert.equal(r.status, 201); runId = r.body.data.id;
     const path = `/api/transport/runs/${runId}/checkins`;

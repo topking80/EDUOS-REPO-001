@@ -45,11 +45,6 @@ $$;
 REVOKE ALL ON FUNCTION eduos_district_today(uuid) FROM PUBLIC;
 
 DO $$ BEGIN
-  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'eduos_app') THEN
-    GRANT SELECT, INSERT ON district_place TO eduos_app;
-    GRANT UPDATE (location, time_zone, changed_by, changed_at) ON district_place TO eduos_app;
-    GRANT EXECUTE ON FUNCTION eduos_district_today(uuid) TO eduos_app;
-  END IF;
   -- The chief of staff gets the district's day through eduos_district_today, not the table.
   IF to_regprocedure('eduos_close_to_chief_of_staff(regclass)') IS NOT NULL THEN
     PERFORM eduos_close_to_chief_of_staff('district_place');

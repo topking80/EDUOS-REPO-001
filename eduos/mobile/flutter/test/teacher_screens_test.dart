@@ -749,4 +749,32 @@ void main() {
     expect(fake.sent('POST', '/api/attendance'), isEmpty);
   });
 
+
+  testWidgets('HO-03: a teacher opens emergency access for a learner and sees what to do and who to call', (tester) async {
+    final fake = FakeServer({
+      'GET /api/learning/courses/$course': (_) => {'data': {
+        'id': course, 'title': 'Grade 4 Math', 'subject': 'Math', 'gradeLevel': '4', 'term': 'Fall', 'teacher': 'Ms. Rivera',
+        'canManage': true, 'grade': {}, 'mastery': {}, 'standards': [], 'units': [], 'assignments': [],
+      }},
+      'GET /api/health/courses/$course/learners': (_) => {'data': [{'id': ada, 'name': 'Ada Lovelace'}]},
+      'POST /api/health/students/$ada/emergency-access': (_) => {'data': {'grantId': 'g1', 'expiresAt': DateTime.now().add(const Duration(minutes: 30)).toIso8601String(), 'newlyOpened': true}},
+      'GET /api/health/students/$ada/emergency': (_) => {'data': {
+        'cards': [{'id': 'cp1', 'student': 'Ada Lovelace', 'planType': 'allergy', 'conditionName': 'Severe peanut allergy', 'whatToDo': 'Use her EpiPen, call 911.', 'medicineLocation': 'Nurse\'s office'}],
+        'contacts': [{'name': 'Pat Parent', 'relationship': 'parent', 'phone': '+15555550101', 'kind': 'guardian'}]}},
+    });
+    await launch(tester, fake);
+    await openTab(tester, 'Courses');
+    await tester.tap(find.text('Open course'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('Open emergency access'), 200);
+    await tester.tap(find.text('Open emergency access'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.widgetWithText(TextField, 'What\'s happening'), 'Her lips are swelling');
+    await tester.tap(find.widgetWithText(FilledButton, 'Open emergency access'));
+    await tester.pumpAndSettle();
+    expect(jsonDecode(fake.sent('POST', '/api/health/students/$ada/emergency-access').single.body), {'reason': 'Her lips are swelling'});
+    expect(find.text('Emergency health information'), findsOneWidget);
+    expect(find.text('Ada Lovelace: Severe peanut allergy'), findsOneWidget);
+    expect(find.text('+15555550101'), findsOneWidget);
+  });
 }

@@ -70,7 +70,7 @@ void main() {
     expect(find.text('On board'), findsOneWidget);
     expect(find.textContaining('Absent'), findsOneWidget);
     expect(find.text('2'), findsWidgets); // unread alerts badge
-    for (final label in ['Children', 'Library books', 'Arrival', 'Pick-up', 'More']) {
+    for (final label in ['Children', 'Grades', 'Arrival', 'Pick-up', 'More']) {
       expect(find.text(label), findsWidgets, reason: label);
     }
     expect(fake.requests.any((r) => r.headers.containsKey('cookie')), isFalse);
@@ -111,10 +111,25 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('Bus 4 · North loop · stop Elm & 9th (07:42)'), findsOneWidget);
     expect(find.textContaining('never tracks your child\'s location'), findsOneWidget);
+    await tester.tap(find.text('More').last); // Library books moved under More (Parent App phase 3)
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Library books').last);
     await tester.pumpAndSettle();
     expect(find.text('Charlotte\'s Web'), findsOneWidget);
     expect(find.text('On loan'), findsOneWidget);
+  });
+
+  testWidgets('a child\'s card opens the Grades tab on that child (Parent App phase 2)', (tester) async {
+    final fake = FakeEduOs();
+    fake.extra['GET /api/learning/progress'] = {'data': {
+      'children': [{'id': kid, 'name': 'Ada Lovelace', 'grade': '4'}],
+      'courses': [{'id': 'c1', 'title': 'Grade 4 Math', 'teacher': 'Ms. Rivera', 'term': 'Fall', 'grade': {'percent': 88, 'letter': 'B+'}, 'counts': {'graded': 1}, 'mastery': {}, 'work': []}],
+      'finalGrades': [], 'practice': []}};
+    await signedInApp(tester, fake);
+    await tester.tap(find.text('Ada\'s grades'));
+    await tester.pumpAndSettle();
+    expect(find.text('Grade 4 Math'), findsOneWidget);
+    expect(fake.requests.where((r) => r.url.path == '/api/learning/progress').map((r) => r.url.queryParameters['studentId']), contains(kid));
   });
 
   testWidgets('pick-up makes a one-time pass with a QR code', (tester) async {
@@ -195,5 +210,26 @@ void main() {
     expect(app.stage, AppStage.signedIn);
     expect(find.text('Ada Lovelace'), findsOneWidget);
     expect(kv.values['eduos.session'], contains('tok-1'));
+  });
+
+  testWidgets('HO-01/02: a parent sees health visits and care plans, and decides whether staff see the card', (tester) async {
+    final fake = FakeEduOs();
+    fake.extra['GET /api/health/family/visits'] = {'data': [{'id': 'v1', 'arrivedAt': DateTime.now().toIso8601String(), 'reasonCategory': 'injury',
+      'careGiven': 'Ice pack', 'familyNote': 'Bumped her knee.', 'outcome': 'returned_to_class', 'leftAt': DateTime.now().toIso8601String(), 'nurse': 'Nurse One'}]};
+    fake.extra['GET /api/health/family/care-plans'] = {'data': [{'id': 'cp1', 'planType': 'allergy', 'status': 'active', 'clinicalText': 'Confirmed by her allergist.',
+      'conditionName': 'Severe peanut allergy', 'whatToDo': 'Use her EpiPen, call 911.', 'sharedWithStaff': false}]};
+    fake.extra['POST /api/health/family/care-plans/cp1/sharing'] = {'data': {'id': 'cp1', 'sharedWithStaff': true}};
+    await signedInApp(tester, fake);
+    await tester.scrollUntilVisible(find.text('Care plans'), 200);
+    expect(find.text('Health office'), findsOneWidget);
+    expect(find.textContaining('From Nurse One: Bumped her knee.'), findsOneWidget);
+    expect(find.textContaining('Confirmed by her allergist.'), findsOneWidget);
+    expect(find.text('Not shared'), findsOneWidget);
+    await tester.ensureVisible(find.bySemanticsLabel('Share Severe peanut allergy with staff'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.bySemanticsLabel('Share Severe peanut allergy with staff'));
+    await tester.pumpAndSettle();
+    final sent = fake.requests.where((r) => r.method == 'POST' && r.url.path == '/api/health/family/care-plans/cp1/sharing').single;
+    expect(jsonDecode(sent.body), {'share': true});
   });
 }

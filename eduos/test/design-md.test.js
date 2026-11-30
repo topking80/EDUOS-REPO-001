@@ -10,7 +10,8 @@ const read = p => readFileSync(new URL(p, import.meta.url), "utf8");
 const design = read("../../DESIGN.md");
 
 test("every colour token in the app's :root is in DESIGN.md with its value", () => {
-  const root = /:root\s*\{([^}]*)\}/.exec(read("../public/app/app.css"))[1];
+  // The tokens are generated from design-tokens/eduos-tokens.json into eduos-tokens.css.
+  const root = /:root\s*\{([^}]*)\}/.exec(read("../public/app/eduos-tokens.css"))[1];
   const tokens = [...root.matchAll(/(--[a-z0-9-]+):\s*(#[0-9a-f]{6})/gi)].map(m => [m[1], m[2].toLowerCase()]);
   assert.ok(tokens.length >= 12, "found the tokens");
   for (const [name, value] of tokens) assert.match(design, new RegExp(`\`${name}\` \\| \`${value}\``, "i"), `${name} ${value}`);
@@ -20,7 +21,7 @@ test("contrast thresholds, preference hooks, brand fonts and target size match t
   const contrast = read("../public/eduos-contrast.js");
   assert.match(contrast, /AA_TEXT = 4\.5, AA_LARGE_TEXT = 3, AA_NON_TEXT = 3/);
   for (const t of ["**4.5:1**", "**3:1**"]) assert.ok(design.includes(t), t);
-  const css = read("../public/app/app.css");
+  const css = read("../public/app/app.css") + read("../public/app/eduos-tokens.css");
   for (const hook of ['data-contrast="more"', 'data-motion="reduce"', 'data-spacing="more"', 'data-appearance="light"']) {
     assert.ok(css.includes(`html[${hook}]`), `app.css has ${hook}`);
     assert.ok(design.includes(hook), `DESIGN.md has ${hook}`);

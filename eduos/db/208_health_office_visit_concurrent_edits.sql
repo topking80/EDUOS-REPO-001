@@ -37,7 +37,4 @@ END $$;
 
 DO $$ BEGIN
   REVOKE ALL ON FUNCTION eduos_ho_update_visit(uuid, text, text, text, text, text[], timestamptz) FROM PUBLIC;
-  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'eduos_app') THEN
-    GRANT EXECUTE ON FUNCTION eduos_ho_update_visit(uuid, text, text, text, text, text[], timestamptz) TO eduos_app;
-  END IF;
 END $$;

@@ -1,5 +1,7 @@
 # Repository audit standard (ENG-02)
 
+> The audit format is [`AUDIT-TEMPLATE.md`](AUDIT-TEMPLATE.md) (ENG-02 on main). This file keeps the EduOS checks, the worked example and the log of audits done on the `claude/intelligent-hopper-2h60cl` work; where they differ, the template wins.
+
 How EduOS audits a subsystem, informed by Ponytail's audit practice (`docs/ROADMAP-STATUS-2026-11-28.md`). An audit reports findings; fixes are separate PRs, one finding or one tight group per PR, under [`AGENTS.md`](../../AGENTS.md).
 
 ## Scope first

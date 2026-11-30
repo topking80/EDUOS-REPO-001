@@ -98,9 +98,17 @@ class _HealthOfficeScreenState extends State<HealthOfficeScreen> {
                     contentPadding: EdgeInsets.zero,
                     title: Text(str(s['name'])),
                     subtitle: Text('Grade ${str(s['grade'])} · ${str(s['studentNumber'])}'),
-                    trailing: s['openVisitId'] != null
-                        ? const StatusChip('expected', text: 'In the health office')
-                        : FilledButton(onPressed: () => _checkIn(s, reason), child: Text('Check in', semanticsLabel: 'Check in ${str(s['name'])}')),
+                    trailing: Wrap(spacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
+                      TextButton(
+                        onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                            builder: (_) => CarePlansScreen(studentId: str(s['id']), student: str(s['name'])))),
+                        child: Text('Care plans', semanticsLabel: 'Care plans for ${str(s['name'])}'),
+                      ),
+                      if (s['openVisitId'] != null)
+                        const StatusChip('expected', text: 'In the health office')
+                      else
+                        FilledButton(onPressed: () => _checkIn(s, reason), child: Text('Check in', semanticsLabel: 'Check in ${str(s['name'])}')),
+                    ]),
                   ),
               ]),
               SectionCard(title: 'Today (${visits.length})', children: [
@@ -119,6 +127,7 @@ class _HealthOfficeScreenState extends State<HealthOfficeScreen> {
                   ),
               ]),
             ],
+            const EmergencyReviewSection(), // HO-03
             SectionCard(title: 'Supplies and logistics', children: [
               const Text('The health office\'s work queue: supplies, screening logistics, room cover. No student health details go there.'),
               const SizedBox(height: 8),
@@ -284,6 +293,401 @@ class FamilyHealthVisits extends StatelessWidget {
               trailing: StatusChip(v['leftAt'] != null ? 'present' : 'expected',
                   text: v['leftAt'] != null ? hoOutcomes[str(v['outcome'])] ?? 'Done' : 'In the health office'),
             ),
+        ]);
+      },
+    );
+  }
+}
+
+// ---------------- HO-02: care plans and action cards ----------------
+const hoPlanTypes = ['allergy', 'asthma', 'diabetes', 'seizure', 'cardiac', 'other'];
+
+/// The nurse's care plans for one learner: write, activate (the family is
+/// asked to review it), retire.
+class CarePlansScreen extends StatefulWidget {
+  const CarePlansScreen({super.key, required this.studentId, required this.student});
+  final String studentId, student;
+
+  @override
+  State<CarePlansScreen> createState() => _CarePlansScreenState();
+}
+
+class _CarePlansScreenState extends State<CarePlansScreen> {
+  int _round = 0;
+
+  Future<void> _status(Json p, String to) async {
+    try {
+      await AppScope.read(context).api.post('/api/health/care-plans/${p['id']}/status', {'status': to});
+      if (!mounted) return;
+      toast(context, to == 'active' ? 'Active. The family is asked to review it.' : 'Retired.');
+      setState(() => _round++);
+    } on ApiException catch (e) {
+      if (mounted) toast(context, e.isOffline ? _offline : 'Couldn\'t change it.');
+    }
+  }
+
+  Future<void> _edit([Json? p]) async {
+    final saved = await Navigator.of(context).push<bool>(MaterialPageRoute(builder: (_) => CarePlanEditor(studentId: widget.studentId, plan: p)));
+    if (saved == true && mounted) setState(() => _round++);
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: Text('Care plans · ${widget.student}')),
+        body: Loader<List<Json>>(
+          key: ValueKey(_round),
+          load: () async => objs((await AppScope.read(context).api.get('/api/health/students/${widget.studentId}/care-plans'))['data']),
+          builder: (context, plans, _) => ListView(padding: const EdgeInsets.all(16), children: [
+            if (plans.isEmpty) const EmptyState('No care plans yet.'),
+            for (final p in plans)
+              SectionCard(title: '${str(p['conditionName'])} (${hoWords(str(p['planType']))})', children: [
+                StatusChip(p['status'] == 'active' ? (p['sharedWithStaff'] == true ? 'present' : 'expected') : 'absent',
+                    text: p['status'] == 'active' ? (p['sharedWithStaff'] == true ? 'Shared with staff' : 'Waiting for the family') : hoWords(str(p['status']))),
+                const SizedBox(height: 6),
+                Text(str(p['whatToDo'])),
+                Wrap(spacing: 8, children: [
+                  if (p['status'] != 'retired') OutlinedButton(onPressed: () => _edit(p), child: Text('Edit', semanticsLabel: 'Edit ${str(p['conditionName'])}')),
+                  if (p['status'] == 'draft') FilledButton(onPressed: () => _status(p, 'active'), child: Text('Activate', semanticsLabel: 'Activate ${str(p['conditionName'])}')),
+                  if (p['status'] != 'retired') TextButton(onPressed: () => _status(p, 'retired'), child: Text('Retire', semanticsLabel: 'Retire ${str(p['conditionName'])}')),
+                ]),
+              ]),
+            FilledButton.icon(onPressed: () => _edit(), icon: const Icon(Icons.add), label: const Text('New care plan')),
+          ]),
+        ),
+      );
+}
+
+class CarePlanEditor extends StatefulWidget {
+  const CarePlanEditor({super.key, required this.studentId, this.plan});
+  final String studentId;
+  final Json? plan;
+
+  @override
+  State<CarePlanEditor> createState() => _CarePlanEditorState();
+}
+
+class _CarePlanEditorState extends State<CarePlanEditor> {
+  late final Map<String, TextEditingController> _f = {
+    for (final k in ['conditionName', 'whatToDo', 'medicineLocation', 'whoToCall', 'clinicalText']) k: TextEditingController(text: str(widget.plan?[k])),
+  };
+  late String _type = hoPlanTypes.contains(str(widget.plan?['planType'])) ? str(widget.plan?['planType']) : 'allergy';
+
+  @override
+  void dispose() {
+    for (final c in _f.values) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    final api = AppScope.read(context).api;
+    final body = {'planType': _type, for (final e in _f.entries) e.key: e.value.text};
+    try {
+      if (widget.plan == null) {
+        await api.post('/api/health/students/${widget.studentId}/care-plans', body);
+      } else {
+        await api.patch('/api/health/care-plans/${widget.plan!['id']}', body);
+      }
+      if (mounted) Navigator.of(context).pop(true);
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      toast(context, e.isOffline ? _offline : {'whatToDo_required': 'Say what to do.', 'conditionName_required': 'Name the condition.'}[e.error] ?? 'Couldn\'t save.');
+    }
+  }
+
+  Widget _field(String k, String label, int max, {int lines = 2}) =>
+      TextField(controller: _f[k], maxLength: max, maxLines: lines, decoration: InputDecoration(labelText: label));
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: Text(widget.plan == null ? 'New care plan' : 'Edit care plan')),
+        body: ListView(padding: const EdgeInsets.all(16), children: [
+          DropdownButtonFormField<String>(
+            value: _type,
+            decoration: const InputDecoration(labelText: 'Plan type'),
+            items: [for (final t in hoPlanTypes) DropdownMenuItem(value: t, child: Text(hoWords(t)))],
+            onChanged: (v) => setState(() => _type = v ?? _type),
+          ),
+          const Notice('The action card (the four fields below) is what teachers and school leaders see, once the family approves. Changing it asks the family again.'),
+          _field('conditionName', 'Condition, in plain words', 80, lines: 1),
+          _field('whatToDo', 'What to do', 1500, lines: 4),
+          _field('medicineLocation', 'Where the medicine is', 200, lines: 1),
+          _field('whoToCall', 'Who to call', 200, lines: 1),
+          _field('clinicalText', 'Clinical details (nurses and the family only)', 4000, lines: 4),
+          FilledButton(onPressed: _save, child: const Text('Save plan')),
+        ]),
+      );
+}
+
+/// A child's care plans for the family: the whole plan, and whether staff see its card.
+class FamilyCarePlans extends StatefulWidget {
+  const FamilyCarePlans({super.key, required this.studentId});
+  final String studentId;
+
+  @override
+  State<FamilyCarePlans> createState() => _FamilyCarePlansState();
+}
+
+class _FamilyCarePlansState extends State<FamilyCarePlans> {
+  int _round = 0;
+
+  Future<List<Json>> _load() async {
+    try {
+      return objs((await AppScope.read(context).api.get('/api/health/family/care-plans?studentId=${widget.studentId}'))['data']);
+    } on ApiException catch (e) {
+      if (e.isUnauthorized) rethrow;
+      return const <Json>[];
+    }
+  }
+
+  Future<void> _share(Json p, bool on) async {
+    try {
+      await AppScope.read(context).api.post('/api/health/family/care-plans/${p['id']}/sharing', {'share': on});
+      if (!mounted) return;
+      toast(context, on ? 'Shared with your child\'s teachers and school leaders.' : 'No longer shared with staff.');
+      setState(() => _round++);
+    } on ApiException {
+      if (mounted) toast(context, 'Couldn\'t change it.');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<List<Json>>(
+        key: ValueKey(_round),
+        future: _load(),
+        builder: (context, snap) {
+          final plans = snap.data ?? const <Json>[];
+          if (plans.isEmpty) return const SizedBox.shrink();
+          return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const SizedBox(height: 12),
+            Text('Care plans', style: Theme.of(context).textTheme.titleSmall),
+            for (final p in plans) ...[
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text('${str(p['conditionName'])} (${hoWords(str(p['planType']))})'),
+                subtitle: Text([if (str(p['clinicalText']).isNotEmpty) str(p['clinicalText']), 'What staff are told to do: ${str(p['whatToDo'])}'].join('\n')),
+                trailing: StatusChip(p['sharedWithStaff'] == true ? 'present' : 'expected', text: p['sharedWithStaff'] == true ? 'Shared with staff' : 'Not shared'),
+              ),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: p['sharedWithStaff'] == true
+                    ? OutlinedButton(onPressed: () => _share(p, false), child: Text('Stop sharing', semanticsLabel: 'Stop sharing ${str(p['conditionName'])}'))
+                    : FilledButton(onPressed: () => _share(p, true), child: Text('Share with staff', semanticsLabel: 'Share ${str(p['conditionName'])} with staff')),
+              ),
+            ],
+          ]);
+        },
+      );
+}
+
+/// Health action cards for a course's learners: what to do, never why.
+class CourseHealthCards extends StatelessWidget {
+  const CourseHealthCards({super.key, required this.courseId});
+  final String courseId;
+
+  @override
+  Widget build(BuildContext context) {
+    final api = AppScope.read(context).api;
+    return FutureBuilder<List<Json>>(
+      future: () async {
+        try {
+          return objs((await api.get('/api/health/courses/$courseId/cards'))['data']);
+        } on ApiException catch (e) {
+          if (e.isUnauthorized) rethrow;
+          return const <Json>[];
+        }
+      }(),
+      builder: (context, snap) {
+        final cards = snap.data ?? const <Json>[];
+        if (cards.isEmpty) return const SizedBox.shrink();
+        return SectionCard(title: 'Health action cards', children: [
+          const Text('What to do if something happens. The school nurse has the full plan.'),
+          for (final k in cards)
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text('${str(k['student'])}: ${str(k['conditionName'])}'),
+              subtitle: Text([
+                str(k['whatToDo']),
+                if (str(k['medicineLocation']).isNotEmpty) 'Medicine: ${str(k['medicineLocation'])}',
+                if (str(k['whoToCall']).isNotEmpty) 'Call: ${str(k['whoToCall'])}',
+              ].join('\n')),
+            ),
+        ]);
+      },
+    );
+  }
+}
+
+// ---------------- HO-03: emergency access ----------------
+/// For a teacher, principal or VP on a course: open a learner's action cards
+/// and emergency contacts when the nurse isn't there. The nurse and school
+/// leaders are told, and someone else reviews it.
+class EmergencyAccessButton extends StatelessWidget {
+  const EmergencyAccessButton({super.key, required this.courseId});
+  final String courseId;
+
+  Future<void> _open(BuildContext context) async {
+    final app = AppScope.read(context);
+    List<Json> learners;
+    try {
+      learners = objs((await app.api.get('/api/health/courses/$courseId/learners'))['data']);
+    } on ApiException {
+      if (context.mounted) toast(context, 'Couldn\'t load the class.');
+      return;
+    }
+    if (!context.mounted || learners.isEmpty) return;
+    var why = '';
+    String who = str(learners.first['id']);
+    final go = await showDialog<bool>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, set) => AlertDialog(
+          title: const Text('Emergency health access'),
+          content: Column(mainAxisSize: MainAxisSize.min, children: [
+            const Text('Only when the nurse isn\'t there. You\'ll see what to do and who to call for 30 minutes. The nurse and your school leaders are told.'),
+            DropdownButtonFormField<String>(
+              value: who,
+              decoration: const InputDecoration(labelText: 'Learner'),
+              items: [for (final l in learners) DropdownMenuItem(value: str(l['id']), child: Text(str(l['name'])))],
+              onChanged: (v) => set(() => who = v ?? who),
+            ),
+            TextField(maxLength: 200, onChanged: (v) => why = v.trim(), decoration: const InputDecoration(labelText: 'What\'s happening')),
+          ]),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+            FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Open emergency access')),
+          ],
+        ),
+      ),
+    );
+    if (go != true || !context.mounted) return;
+    if (why.length < 3) return toast(context, 'Say briefly what\'s happening.');
+    try {
+      final g = obj((await app.api.post('/api/health/students/$who/emergency-access', {'reason': why})).data);
+      final e = obj((await app.api.get('/api/health/students/$who/emergency'))['data']);
+      if (!context.mounted) return;
+      await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => EmergencyInfoScreen(info: e, until: str(g['expiresAt']))));
+    } on ApiException catch (e) {
+      if (context.mounted) toast(context, e.isOffline ? 'You\'re offline. Call 911 in an emergency.' : 'Couldn\'t open emergency access.');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => SectionCard(title: 'Emergency health access', children: [
+        const Text('When the nurse isn\'t there: what to do and who to call for a learner in this class.'),
+        const SizedBox(height: 8),
+        OutlinedButton.icon(onPressed: () => _open(context), icon: const Icon(Icons.health_and_safety_outlined), label: const Text('Open emergency access')),
+      ]);
+}
+
+class EmergencyInfoScreen extends StatelessWidget {
+  const EmergencyInfoScreen({super.key, required this.info, required this.until});
+  final Json info;
+  final String until;
+
+  @override
+  Widget build(BuildContext context) {
+    final cards = objs(info['cards']), contacts = objs(info['contacts']);
+    return Scaffold(
+      appBar: AppBar(title: const Text('Emergency health information')),
+      body: ListView(padding: const EdgeInsets.all(16), children: [
+        Notice('Emergency access until ${fmtTime(date(until))}. Call 911 first in an emergency.'),
+        if (cards.isEmpty) const Text('No active care plan. Use your school\'s first-aid steps and call 911 if needed.'),
+        for (final k in cards)
+          SectionCard(title: '${str(k['student'])}: ${str(k['conditionName'])}', children: [
+            Text(str(k['whatToDo'])),
+            if (str(k['medicineLocation']).isNotEmpty) Text('Medicine: ${str(k['medicineLocation'])}'),
+            if (str(k['whoToCall']).isNotEmpty) Text('Call: ${str(k['whoToCall'])}'),
+          ]),
+        SectionCard(title: 'Who to call', children: [
+          if (contacts.isEmpty) const EmptyState('No contacts on file.'),
+          for (final c in contacts)
+            ListTile(contentPadding: EdgeInsets.zero, title: Text(str(c['name'])), subtitle: Text(str(c['relationship'])),
+                trailing: str(c['phone']).isEmpty ? null : SelectableText(str(c['phone']))),
+        ]),
+      ]),
+    );
+  }
+}
+
+/// The school's emergency access to review (nurse; principal/VP see it on the web safety page).
+class EmergencyReviewSection extends StatefulWidget {
+  const EmergencyReviewSection({super.key});
+
+  @override
+  State<EmergencyReviewSection> createState() => _EmergencyReviewSectionState();
+}
+
+class _EmergencyReviewSectionState extends State<EmergencyReviewSection> {
+  int _round = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    final api = AppScope.read(context).api;
+    return FutureBuilder<List<Json>>(
+      key: ValueKey(_round),
+      future: () async {
+        try {
+          return objs((await api.get('/api/health/emergency-access?pending=1'))['data']);
+        } on ApiException catch (e) {
+          if (e.isUnauthorized) rethrow;
+          return const <Json>[];
+        }
+      }(),
+      builder: (context, snap) {
+        final q = snap.data ?? const <Json>[];
+        if (q.isEmpty) return const SizedBox.shrink();
+        return SectionCard(title: 'Emergency access to review (${q.length})', children: [
+          for (final g in q)
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text('${str(g['student'])}: opened by ${str(g['openedBy'])}'),
+              subtitle: Text('${fmtTime(date(g['openedAt']))} · ${str(g['reason'])}'
+                  '${((g['openerUses30d'] as num?) ?? 0) > 2 ? ' · ${g['openerUses30d']} times in 30 days' : ''}'),
+              trailing: TextButton(
+                onPressed: () async {
+                  try {
+                    await api.post('/api/health/emergency-access/${g['id']}/review', const {});
+                    if (mounted) setState(() => _round++);
+                  } on ApiException catch (e) {
+                    if (context.mounted) toast(context, e.error == 'someone_else_reviews_your_own' ? 'Someone else reviews your own.' : 'Couldn\'t review it.');
+                  }
+                },
+                child: Text('Reviewed', semanticsLabel: 'Mark ${str(g['student'])} reviewed'),
+              ),
+            ),
+        ]);
+      },
+    );
+  }
+}
+
+/// The family's record of emergency access to their child's health card.
+class FamilyEmergencyAccess extends StatelessWidget {
+  const FamilyEmergencyAccess({super.key, required this.studentId});
+  final String studentId;
+
+  @override
+  Widget build(BuildContext context) {
+    final api = AppScope.read(context).api;
+    return FutureBuilder<List<Json>>(
+      future: () async {
+        try {
+          return objs((await api.get('/api/health/family/emergency-access?studentId=$studentId'))['data']);
+        } on ApiException catch (e) {
+          if (e.isUnauthorized) rethrow;
+          return const <Json>[];
+        }
+      }(),
+      builder: (context, snap) {
+        final list = snap.data ?? const <Json>[];
+        if (list.isEmpty) return const SizedBox.shrink();
+        return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const SizedBox(height: 12),
+          Text('Emergency health access', style: Theme.of(context).textTheme.titleSmall),
+          for (final g in list.take(5))
+            Text('${fmtDay(date(g['openedAt']))} · ${str(g['openedBy'])}: ${str(g['reason'])}${g['reviewed'] == true ? ' · reviewed' : ''}'),
         ]);
       },
     );

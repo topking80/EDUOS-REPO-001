@@ -3014,6 +3014,19 @@ VIEWS.children = async () => {
     const health = visits.length ? h("div", {}, h("h3", {}, "Health office"), h("ul", { class: "list" }, visits.slice(0, 5).map(v => h("li", {},
       h("div", { class: "row wrap" }, h("span", { class: "grow" }, `${fmtDay(v.arrivedAt)} ${fmtTime(v.arrivedAt)} · ${hoWords(v.reasonCategory)}`), chip(v.leftAt ? "present" : "expected", v.leftAt ? HO_OUTCOME[v.outcome] : "In the health office")),
       v.careGiven ? h("p", { class: "small" }, `Care: ${v.careGiven}`) : null, v.familyNote ? h("p", { class: "small" }, `From ${v.nurse}: ${v.familyNote}`) : null)))) : null;
+    // HO-02: the child's care plans; the family decides whether staff see the action card.
+    const plans = (await safe(api.get(`/api/health/family/care-plans?studentId=${k.id}`)))?.data || [];
+    const share = async (pl, on) => { try { await api.post(`/api/health/family/care-plans/${pl.id}/sharing`, { share: on }); toast(on ? "Shared with your child's teachers and school leaders." : "No longer shared with staff."); go("children", { push: false }); } catch { toast("Couldn't change it."); } };
+    // HO-03: who opened emergency access to the child's health card, when and why.
+    const glassLog = (await safe(api.get(`/api/health/family/emergency-access?studentId=${k.id}`)))?.data || [];
+    const emergencyLog = glassLog.length ? h("div", {}, h("h3", {}, "Emergency health access"), h("ul", { class: "list" }, glassLog.slice(0, 5).map(g =>
+      h("li", { class: "small" }, `${fmtDay(g.openedAt)} ${fmtTime(g.openedAt)} · ${g.openedBy} (${hoWords(g.role)}): ${g.reason}${g.reviewed ? " · reviewed" : ""}`)))) : null;
+    const carePlans = plans.length ? h("div", {}, h("h3", {}, "Care plans"), h("ul", { class: "list" }, plans.map(pl => h("li", { class: "stack" },
+      h("div", { class: "row wrap" }, h("b", { class: "grow" }, `${pl.conditionName} (${hoWords(pl.planType)})`), chip(pl.sharedWithStaff ? "present" : "expected", pl.sharedWithStaff ? "Shared with staff" : "Not shared with staff")),
+      pl.clinicalText ? h("p", { class: "small" }, pl.clinicalText) : null,
+      h("p", { class: "small" }, `What staff are told to do: ${pl.whatToDo}`),
+      h("button", { class: `btn small${pl.sharedWithStaff ? "" : " primary"}`, type: "button", onclick: () => share(pl, !pl.sharedWithStaff) },
+        pl.sharedWithStaff ? `Stop sharing ${pl.conditionName}` : `Share ${pl.conditionName} with staff`))))) : null;
     out.push(h("section", { class: "card", "aria-label": k.display_name },
       h("div", { class: "row" }, h("div", { class: "grow" }, h("h2", {}, k.display_name), h("p", { class: "small muted" }, `Grade ${k.grade_level} · ${k.school_name}`)),
         ride ? chip(ride.status) : null),
@@ -3022,6 +3035,8 @@ VIEWS.children = async () => {
       familyMemories,
       fromTeachers,
       health,
+      carePlans,
+      emergencyLog,
       h("button", { class: "btn block", type: "button", "aria-label": `History & portfolio: ${k.display_name}`, onclick: () => openView("portfolio", { learnerId: k.id, portfolioFilters: {} }) }, icon("book"), "History & portfolio"),
       h("button", { class: "btn primary block", type: "button", "aria-label": `Grades & progress: ${k.display_name}`, onclick: () => openView("progress", { learnerId: k.id }) }, icon("book"), "Grades & progress"),
       ride ? h("button", { class: "btn block", type: "button", onclick: () => go("arrival") }, icon("bus"), `Bus: ${STATUS_TEXT[ride.status] || ride.status}`) : null));
@@ -3854,6 +3869,19 @@ VIEWS.sos = async () => {
   if (["principal", "superintendent"].includes(state.me.role) && caps.canLead) out.push(await weatherSettingsCard());
   return out;
 };
+// HO-02: school leaders see the school's health action cards on the safety page
+// (the superintendent only while an incident is open there).
+{
+  const base = VIEWS.safety;
+  VIEWS.safety = async () => {
+    const out = [await base()].flat();
+    if (!state.safetyCaps?.canLead) return out;
+    const cards = actionCardsSection((await safe(api.get("/api/health/school/cards")))?.data || [], "Health action cards for this school");
+    // HO-03: the principal/VP review emergency access at their school.
+    const review = ["principal", "vice_principal"].includes(state.me.role) ? await healthEmergencyReviewCard() : null;
+    return [...out, cards, review].filter(Boolean);
+  };
+}
 
 // ---------------- car pick-up ----------------
 function qrSvg(rows, label) {
@@ -4325,10 +4353,14 @@ async function healthSettingsCard() {
   return h("section", { class: "card", "aria-label": "Health office" }, h("h3", {}, "Health office"),
     r.retentionSet ? null : h("p", { class: "notice" }, "Nurses can't record visits until you set how long they're kept. Check your state's requirements and district policy."),
     h("form", { class: "stack", onsubmit: async e => { e.preventDefault();
-      try { await api.req("PUT", "/api/health/settings", { visitRetentionDays: Number(days.value), notifyGuardians: notify.value, reasonCategories: r.reasonCategories }); toast("Saved."); go("me", { push: false }); }
+      try { await api.req("PUT", "/api/health/settings", { visitRetentionDays: Number(days.value), notifyGuardians: notify.value, reasonCategories: r.reasonCategories });
+        await api.req("PUT", "/api/health/settings/cards", { staffSharingNeedsGuardian: document.getElementById("hos-share").checked, learnerSeesCard: document.getElementById("hos-learner").checked });
+        toast("Saved."); go("me", { push: false }); }
       catch { toast("Couldn't save (keep visits 30 to 36,500 days)."); } } },
       h("label", { for: days.id }, "Keep health office visits for (days)"), days,
       h("label", { for: notify.id }, "Tell families"), notify,
+      h("label", { class: "inline", for: "hos-share" }, h("input", { type: "checkbox", id: "hos-share", checked: r.staffSharingNeedsGuardian }), " A guardian approves before staff see a health action card"),
+      h("label", { class: "inline", for: "hos-learner" }, h("input", { type: "checkbox", id: "hos-learner", checked: r.learnerSeesCard }), " Learners see their own action card"),
       h("p", { class: "small muted" }, "Family notices never say why: \"Health office update for Alice. Open EduOS to see it.\""),
       h("button", { class: "btn primary", type: "submit" }, "Save")));
 }
@@ -4504,6 +4536,12 @@ VIEWS.course = async () => {
     const away = (await safe(api.get(`/api/health/courses/${c.id}/status`)))?.data || [];
     if (away.length) out.push(h("section", { class: "card", "aria-label": "In the health office" }, h("h2", {}, "In the health office"),
       h("ul", { class: "list" }, away.map(x => h("li", {}, `${x.student} · since ${fmtTime(x.since)}`)))));
+    // HO-02: what to do for learners in this class with a shared care plan.
+    const cards = actionCardsSection((await safe(api.get(`/api/health/courses/${c.id}/cards`)))?.data || []);
+    if (cards) out.push(cards);
+    // HO-03: emergency access for a learner in this class.
+    const glass = await emergencyAccessCard(c);
+    if (glass) out.push(glass);
   }
   out.push(h("section", { class: "card", "aria-label": "Assignments and quizzes" }, h("h2", {}, "Assignments & quizzes"),
     c.assignments.length ? h("ul", { class: "list" }, c.assignments.map(a => h("li", {}, h("div", { class: "row" }, h("div", { class: "grow" }, h("h3", {}, a.title),
@@ -5553,6 +5591,70 @@ VIEWS.guidance = specializedOpsView;
 // queue below stays free of student health details.
 const HO_OUTCOME = { returned_to_class: "Back to class", sent_home: "Sent home", emergency_services: "Emergency services", other: "Other" };
 const hoWords = k => String(k || "").replace(/_/g, " ").replace(/^./, c => c.toUpperCase());
+// HO-02: an action card is what to do, written for a non-clinician; never the clinical text.
+const HO_PLAN_TYPES = ["allergy", "asthma", "diabetes", "seizure", "cardiac", "other"];
+const actionCard = k => h("li", { class: "stack" }, h("div", { class: "row wrap" }, h("b", { class: "grow" }, `${k.student}: ${k.conditionName}`), chip("absent", hoWords(k.planType))),
+  h("p", {}, k.whatToDo), k.medicineLocation ? h("p", { class: "small" }, `Medicine: ${k.medicineLocation}`) : null, k.whoToCall ? h("p", { class: "small" }, `Call: ${k.whoToCall}`) : null);
+const actionCardsSection = (cards, title = "Health action cards") => cards.length ? h("section", { class: "card", "aria-label": title }, h("h2", {}, title),
+  h("p", { class: "small muted" }, "What to do if something happens. The school nurse has the full plan."), h("ul", { class: "list" }, cards.map(actionCard))) : null;
+async function hoPlansPanel(x, slot) {
+  const plans = (await api.get(`/api/health/students/${x.id}/care-plans`)).data;
+  const editor = (pl = {}) => {
+    const id = pl.id || "new";
+    const f = (k, label, max, rows = 2) => { const el = h("textarea", { id: `hp-${k}-${id}`, maxlength: max, rows }, pl[k] || ""); return [h("label", { for: el.id }, label), el]; };
+    const type = h("select", { id: `hp-type-${id}`, "aria-label": "Plan type" }, HO_PLAN_TYPES.map(t => h("option", { value: t, selected: pl.planType === t }, hoWords(t))));
+    const [cnL, cn] = f("conditionName", "Condition, in plain words (on the card)", 80, 1), [wL, w] = f("whatToDo", "What to do (on the card)", 1500, 4);
+    const [mL, m] = f("medicineLocation", "Where the medicine is (on the card)", 200, 1), [cL, cl] = f("whoToCall", "Who to call (on the card)", 200, 1);
+    const [xL, xt] = f("clinicalText", "Clinical details (nurses and the family only)", 4000, 4);
+    return h("form", { class: "stack", onsubmit: async e => { e.preventDefault();
+      const body = { planType: type.value, conditionName: cn.value, whatToDo: w.value, medicineLocation: m.value, whoToCall: cl.value, clinicalText: xt.value };
+      try { pl.id ? await api.req("PATCH", `/api/health/care-plans/${pl.id}`, body) : await api.post(`/api/health/students/${x.id}/care-plans`, body); toast("Saved."); hoPlansPanel(x, slot); }
+      catch (err) { toast({ whatToDo_required: "Say what to do.", conditionName_required: "Name the condition.", retention_not_set: "Retention isn't set yet." }[err.body?.error] || "Couldn't save."); } } },
+      type, cnL, cn, wL, w, mL, m, cL, cl, xL, xt, h("button", { class: "btn", type: "submit" }, pl.id ? "Save plan" : "Add plan"));
+  };
+  const status = async (pl, to) => { try { await api.post(`/api/health/care-plans/${pl.id}/status`, { status: to }); toast(to === "active" ? "Active. The family is asked to review it." : "Retired."); hoPlansPanel(x, slot); } catch { toast("Couldn't change it."); } };
+  slot.replaceChildren(h("h3", {}, `Care plans: ${x.name}`),
+    ...plans.map(pl => h("div", { class: "card" }, h("div", { class: "row wrap" }, h("b", { class: "grow" }, `${pl.conditionName} (${hoWords(pl.planType)})`),
+      chip(pl.status === "active" ? (pl.sharedWithStaff ? "present" : "expected") : "absent", pl.status === "active" ? (pl.sharedWithStaff ? "Shared with staff" : "Waiting for the family") : hoWords(pl.status)),
+      pl.status === "draft" ? h("button", { class: "btn small primary", type: "button", onclick: () => status(pl, "active") }, `Activate ${pl.conditionName}`) : null,
+      pl.status !== "retired" ? h("button", { class: "btn small", type: "button", onclick: () => status(pl, "retired") }, `Retire ${pl.conditionName}`) : null),
+      pl.status !== "retired" ? editor(pl) : null)),
+    h("h4", {}, "New care plan"), editor());
+}
+// HO-03: emergency access when the nurse isn't there. It opens a learner's action
+// cards (shared or not) and emergency contacts for the district's window, never the
+// clinical record; the school's nurses and leaders are told and review it.
+const emergencyPanel = (e, until) => h("div", { class: "stack", role: "region", "aria-label": "Emergency health information" },
+  h("p", { class: "notice" }, `Emergency access until ${fmtTime(until)}. Call 911 first in an emergency.`),
+  e.cards.length ? h("ul", { class: "list" }, e.cards.map(actionCard)) : h("p", {}, "No active care plan. Use your school's first-aid steps and call 911 if needed."),
+  h("h4", {}, "Who to call"), e.contacts.length ? h("ul", { class: "list" }, e.contacts.map(k => h("li", {}, `${k.name} (${k.relationship})${k.phone ? ` · ${k.phone}` : ""}`))) : empty("No contacts on file."));
+async function emergencyAccessCard(c) {
+  const learners = (await safe(api.get(`/api/health/courses/${c.id}/learners`)))?.data || [];
+  if (!learners.length) return null;
+  const who = h("select", { id: `hoe-who-${c.id}`, "aria-label": "Learner" }, learners.map(x => h("option", { value: x.id }, x.name)));
+  const why = h("input", { id: `hoe-why-${c.id}`, maxlength: 200, minlength: 3, required: true, placeholder: "What's happening" });
+  const slot = h("div", {});
+  return h("section", { class: "card", "aria-label": "Emergency health access" }, h("h2", {}, "Emergency health access"),
+    h("p", { class: "small muted" }, "Only when the nurse isn't there. It shows what to do and who to call for 30 minutes. The nurse and your school leaders are told."),
+    h("form", { class: "row wrap", onsubmit: async e => { e.preventDefault();
+      try { const g = (await api.post(`/api/health/students/${who.value}/emergency-access`, { reason: why.value })).data;
+        slot.replaceChildren(emergencyPanel((await api.get(`/api/health/students/${who.value}/emergency`)).data, g.expiresAt)); }
+      catch (err) { toast(err.body?.error === "reason_3_to_200_characters" ? "Say briefly what's happening." : "Couldn't open emergency access."); } } },
+      h("label", { for: who.id }, "Learner"), who, h("label", { for: why.id }, "Why"), why, h("button", { class: "btn danger", type: "submit" }, "Open emergency access")), slot);
+}
+// The review queue for the school's nurses and principal/VP.
+async function healthEmergencyReviewCard() {
+  const q = (await safe(api.get("/api/health/emergency-access?pending=1")))?.data;
+  if (!q?.length) return null;
+  return h("section", { class: "card", "aria-label": "Emergency access to review" }, h("h2", {}, `Emergency access to review (${q.length})`),
+    h("ul", { class: "list" }, q.map(g => { const note = h("input", { id: `hor-${g.id}`, maxlength: 500, placeholder: "What happened (optional)", "aria-label": `Review note for ${g.student}` });
+      return h("li", { class: "stack" }, h("div", { class: "row wrap" }, h("b", { class: "grow" }, `${g.student}: opened by ${g.openedBy} (${hoWords(g.role)})`),
+        g.openerUses30d > 2 ? chip("absent", `${g.openerUses30d} times in 30 days`) : null),
+        h("p", { class: "small" }, `${fmtDay(g.openedAt)} ${fmtTime(g.openedAt)}: ${g.reason}`),
+        h("div", { class: "row wrap" }, note, h("button", { class: "btn small", type: "button", onclick: async () => {
+          try { await api.post(`/api/health/emergency-access/${g.id}/review`, { note: note.value }); toast("Reviewed."); go(state.tab, { push: false }); }
+          catch (err) { toast(err.body?.error === "someone_else_reviews_your_own" ? "Someone else reviews your own." : "Couldn't review it."); } } }, `Mark ${g.student} reviewed`))); })));
+}
 async function healthVisitsSection() {
   const [st, day] = await Promise.all([api.get("/api/health/settings"), safe(api.get("/api/health/visits"))]);
   const refresh = () => go("healthoffice", { push: false });
@@ -5567,12 +5669,14 @@ async function healthVisitsSection() {
     e.preventDefault();
     const r = (await safe(api.get(`/api/health/students?q=${encodeURIComponent(q.value)}`)))?.data || [];
     found.replaceChildren(...(r.length ? r.map(x => h("li", { class: "row" }, h("span", { class: "grow" }, `${x.name} · grade ${x.grade ?? "?"} · ${x.studentNumber}`),
+      h("button", { class: "btn small", type: "button", onclick: () => hoPlansPanel(x, plansSlot) }, `Care plans for ${x.name}`),
       x.openVisitId ? chip("expected", "In the health office") : h("button", { class: "btn small primary", type: "button", onclick: async () => {
         try { await api.post("/api/health/visits", { studentId: x.id, reasonCategory: reason.value }); toast(`${x.name} checked in.`); refresh(); }
         catch (err) { toast({ already_in_the_health_office: "Already checked in.", retention_not_set: "Retention isn't set yet." }[err.body?.error] || "Couldn't check in."); } } }, `Check in ${x.name}`)))
       : [h("li", { class: "muted small" }, "Nobody at your school matches.")]));
   };
-  card.append(h("form", { class: "row wrap", onsubmit: find }, q, reason, h("button", { class: "btn", type: "submit" }, "Find")), found);
+  const plansSlot = h("div", {});
+  card.append(h("form", { class: "row wrap", onsubmit: find }, q, reason, h("button", { class: "btn", type: "submit" }, "Find")), found, plansSlot);
   const visits = day?.data?.visits || [];
   const detail = async (v, slot) => {
     const d = (await api.get(`/api/health/visits/${v.id}`)).data;
@@ -5609,7 +5713,8 @@ async function healthVisitsSection() {
       : empty("No visits yet today."));
   return [card];
 }
-VIEWS.healthoffice = async () => state.me.role === "nurse" ? [...await healthVisitsSection(), ...[await specializedOpsView()].flat()] : specializedOpsView();
+VIEWS.healthoffice = async () => state.me.role === "nurse"
+  ? [...await healthVisitsSection(), await healthEmergencyReviewCard(), ...[await specializedOpsView()].flat()].filter(Boolean) : specializedOpsView();
 VIEWS.facilities = specializedOpsView;
 VIEWS.meals = specializedOpsView;
 // ----- 37.6.0 Well-being check-ins (opt-in) and crisis support -----
@@ -8431,3 +8536,14 @@ window.addEventListener("popstate", () => { const t = location.hash.replace(/^#\
 window.addEventListener("hashchange", () => { if (takeScanLink() && state.me) return go("scan", { push: false }); const t = location.hash.replace(/^#\//, ""); if (state.me && t && t !== state.tab) go(t, { push: false }); });
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("/app/sw.js", { scope: "/app/" }).catch(() => {});
 boot();
+// HO-02: a learner sees their own action card on Help, when the district allows it.
+{
+  const base = VIEWS.help;
+  VIEWS.help = async () => {
+    const out = [await base()].flat();
+    if (state.me.role !== "pupil") return out;
+    const mine = (await safe(api.get("/api/health/my-cards")))?.data || [];
+    const cards = actionCardsSection(mine, "My health card");
+    return cards ? [...out, cards] : out;
+  };
+}

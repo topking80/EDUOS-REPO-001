@@ -19,6 +19,7 @@ name.
 
 | Surface | Files | Notes |
 |---|---|---|
+| Design tokens | `eduos/design-tokens/eduos-tokens.json` → `eduos/public/app/eduos-tokens.css` | The source of colours, sizes and fonts (OSS-11 / UI-05). Edit the JSON and run `scripts/build-tokens.mjs`; never edit the CSS by hand |
 | EduOS app (web, the role apps) | `eduos/public/app/app.css`, `app.js` | Dark by default; light, or the device's setting, per school |
 | Signed-out page at `/` | `eduos/public/api-bridge.js` | A page of an exercise book: ruled lines, a red margin, Atkinson Hyperlegible |
 | Flutter apps (Android, iOS, Windows, TV) | `eduos/mobile/flutter/lib/main.dart`, `lib/ui/widgets.dart` | Material 3, seeded from the school's colour |
@@ -26,7 +27,18 @@ name.
 
 ## Colour
 
-The app's tokens (`eduos/public/app/app.css`, `:root`):
+The app's tokens (`eduos/design-tokens/eduos-tokens.json`, built into
+`eduos/public/app/eduos-tokens.css`). The EduOS brand base:
+
+| Token | Value | Use |
+|---|---|---|
+| `--eduos-ocean` | `#102b43` | header and deep backgrounds |
+| `--eduos-blue` | `#245b72` | the default school colour |
+| `--eduos-teal` | `#20a4a8` | artwork, secondary accents |
+| `--eduos-amber` | `#f1b15b` | the default accent and focus ring |
+| `--eduos-paper` | `#edf3f5` | light artwork backgrounds |
+
+The working tokens:
 
 | Token | Value | Use |
 |---|---|---|
@@ -39,9 +51,9 @@ The app's tokens (`eduos/public/app/app.css`, `:root`):
 | `--danger` | `#ff8a8a` | errors, refusals |
 | `--ok` | `#6fe3a5` | success, present |
 | `--warn` | `#ffd166` | cautions, drills |
-| `--school` | `#2f6fbf` | the school's colour as a fill (buttons, hero card) |
+| `--school` | `--eduos-blue` | the school's colour as a fill (buttons, hero card) |
 | `--on-school` | `#ffffff` | text on `--school` |
-| `--accent` | `#f6c445` | highlights, badges, the focus ring |
+| `--accent` | `--eduos-amber` | highlights, badges, the focus ring |
 | `--on-accent` | `#0b0f19` | text on `--accent` |
 | `--ink` | `#9cc3ff` | the school's colour readable as text and links |
 
@@ -51,7 +63,8 @@ The app's tokens (`eduos/public/app/app.css`, `:root`):
 - **Colour never carries meaning alone.** A status chip says "Absent", a
   refusal says what happened; red or green only supports the words.
 - **Light appearance** (`html[data-appearance="light"]`) has its own values
-  for each chip and danger state; add both when you add a state.
+  in the tokens, and `app.css` adds light values for each chip and danger
+  state; add both when you add a state.
 
 ## Contrast
 

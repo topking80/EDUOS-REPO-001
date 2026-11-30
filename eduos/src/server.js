@@ -333,12 +333,21 @@ app.get("/api/family/children/:studentId/summary",requireSession,requireGuardian
         [req.actor.districtId,req.actor.userId,req.params.studentId]
       );
       if(!linked.rowCount)return null;
-      const [attendance,assignments]=await inSequence([
+      const [attendance,pending,assignments]=await inSequence([
         ()=>client.query(
-          `SELECT event_date,status,family_acknowledged_at
+          `SELECT id,event_date,status,family_acknowledged_at
              FROM attendance_current
             WHERE district_id=$1 AND student_id=$2
             ORDER BY event_date DESC LIMIT 60`,
+          [req.actor.districtId,req.params.studentId]
+        ),
+        // Parent App phase 6: absences and late arrivals still waiting for the
+        // family (POST /api/attendance/:id/acknowledge), however old.
+        ()=>client.query(
+          `SELECT id,event_date,status
+             FROM attendance_current -- a day corrected to present isn't waiting (db/204)
+            WHERE district_id=$1 AND student_id=$2 AND status IN ('absent','tardy') AND family_acknowledged_at IS NULL
+            ORDER BY event_date DESC LIMIT 50`,
           [req.actor.districtId,req.params.studentId]
         ),
         ()=>client.query(
@@ -356,7 +365,7 @@ app.get("/api/family/children/:studentId/summary",requireSession,requireGuardian
         )
       ]);
       await auditRead(client,req,"family_student_summary",req.params.studentId);
-      return {student:linked.rows[0],attendance:attendance.rows,assignments:assignments.rows};
+      return {student:linked.rows[0],attendance:attendance.rows,toAcknowledge:pending.rows,assignments:assignments.rows};
     });
     if(!result)return res.status(404).json({error:"linked_student_not_found"});
     res.json(result);

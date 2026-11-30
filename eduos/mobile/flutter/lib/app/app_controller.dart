@@ -314,10 +314,16 @@ class AppController extends ChangeNotifier {
     final next = _session!.copyWith(token: token, csrfToken: csrf, expiresAt: expires);
     await _sessions.save(next);
     _useSession(next);
+    familyChild.value = null;
     incidents = const [];
     await _loadProfile();
     notifyListeners();
   }
+
+  /// Parent App: the linked child Grades and Schedule show. Memory only, for
+  /// this session and education context: cleared on sign-out and on a context
+  /// switch, so one context's child never carries into another.
+  final familyChild = ValueNotifier<String?>(null);
 
   /// What the last refresh showed; screens are only rebuilt when it changes.
   String _statusSignature = '';
@@ -431,6 +437,7 @@ class AppController extends ChangeNotifier {
   Future<void> _dropSession({String? notice}) async {
     _poll?.cancel();
     _idle?.cancel();
+    familyChild.value = null;
     // The PIN belongs to whoever was signed in; the next person sets their own.
     locked = false;
     if (privacy.hasPin) await privacy.clear();
@@ -475,6 +482,7 @@ class AppController extends ChangeNotifier {
     _poll?.cancel();
     _idle?.cancel();
     _api?.close();
+    familyChild.dispose();
     super.dispose();
   }
 }

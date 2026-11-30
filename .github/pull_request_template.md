@@ -1,11 +1,7 @@
 <!--
-EduOS pull request. Fill in every section; write "None" where nothing applies.
+EduOS pull request. Working rules: AGENTS.md at the repository root. Fill in every section; write "None" where nothing applies.
 A section left blank is a review question, not an answer. Progress is measured
 by completed, tested capabilities, not by merged PRs (repository audit, Nov 27).
-
-How to make the change: AGENTS.md (smallest change that works, one item per PR).
-Security, validation, accessibility, error handling, RLS and audit are never
-trimmed to make a change smaller. Findings use eduos/docs/AUDIT-STANDARD.md.
 -->
 
 ## What and why
@@ -13,7 +9,7 @@ trimmed to make a change smaller. Findings use eduos/docs/AUDIT-STANDARD.md.
 <!-- One or two sentences: the capability, the finding it closes, or the bug it fixes. Link the roadmap item (e.g. SEC-07, LRH-08, Phase 2 nurse). -->
 
 **Roadmap item:**
-**Root cause:** <!-- bug fixes: where the wrong value starts, and how you found it (AGENTS.md "Find the cause before you fix"); otherwise None -->
+**Root cause:** <!-- bug fixes: where the wrong value starts, and how you found it (ENG-06 diagnosis); otherwise None -->
 **Status after merge:** <!-- complete and tested | partial (what's left) | plan or audit only -->
 
 ## Applications affected
@@ -53,19 +49,14 @@ trimmed to make a change smaller. Findings use eduos/docs/AUDIT-STANDARD.md.
 - Unit:
 - Integration:
 - Other:
-- Fails without the fix: <!-- for a bug fix: yes, checked by running the new test without the change -->
 
-## Callers checked
+## Callers and regression risk
 
-<!-- Every caller of what you changed (routes, definers, triggers, other modules, the web and Flutter clients), and the data it feeds. Name them; "searched for X" with the result is enough. -->
-
-## Regression risk
-
-<!-- What could break, for whom, and what covers it. Name any behaviour that changes on purpose, and any existing test you updated because it encoded the old rule. -->
+<!-- ENG-03 (AGENTS.md, "Reviewing"). Changed functions and who calls them; what could break for which roles, schools or districts; how a negative test proves nobody gained access they shouldn't. -->
 
 ## Not verified
 
-<!-- What you didn't run or check (a client, a platform, load, an upgrade path), and anything you noticed but left for another PR. -->
+<!-- What you didn't run or couldn't check (for example "Flutter tested locally; iOS build not run", "no load test"). Say what CI will run separately from what you ran. "None" only if everything was run. -->
 
 ## Release dependencies
 

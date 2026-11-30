@@ -76,6 +76,12 @@ describe("EduOS 32.4.0 role apps against real PostgreSQL", { skip }, () => {
     assert.equal(manifest.body.data.routes[0].counts.riders, 2);
     assert.equal((await as("drv2")("GET", "/api/transport/today")).body.data.routes.length, 0, "other school's driver sees nothing");
     assert.equal((await as("drv2")("POST", "/api/transport/runs", { routeId: route.id })).status, 404);
+    const preTrip = await as("drv1")("POST", `/api/transport/routes/${route.id}/inspections`, {
+      inspectionType: "pre_trip",
+      checks: { brakes: true, tires: true, lights: true, mirrors: true, horn: true, doors: true, lift: true, emergency_equipment: true, cleanliness: true },
+      notes: null,
+    });
+    assert.equal(preTrip.status, 201, JSON.stringify(preTrip.body));
     const r = await as("drv1")("POST", "/api/transport/runs", { routeId: route.id });
     assert.equal(r.status, 201); run1 = r.body.data;
     assert.equal((await as("drv1")("POST", "/api/transport/runs", { routeId: route.id })).status, 200, "idempotent");
@@ -146,6 +152,12 @@ describe("EduOS 32.4.0 role apps against real PostgreSQL", { skip }, () => {
     const route2 = created.body.data;
     const stops2 = (await as("p1")("GET", "/api/transport/routes")).body.data.find(r => r.id === route2.id).stops;
     assert.equal((await as("p1")("POST", `/api/transport/routes/${route2.id}/riders`, { studentId: ID.alice, stopId: stops2[0].id })).status, 201);
+    const preTrip2 = await as("drv1")("POST", `/api/transport/routes/${route2.id}/inspections`, {
+      inspectionType: "pre_trip",
+      checks: { brakes: true, tires: true, lights: true, mirrors: true, horn: true, doors: true, lift: true, emergency_equipment: true, cleanliness: true },
+      notes: null,
+    });
+    assert.equal(preTrip2.status, 201, JSON.stringify(preTrip2.body));
     const run2 = await as("drv1")("POST", "/api/transport/runs", { routeId: route2.id });
     assert.equal(run2.status, 201, JSON.stringify(run2.body));
 

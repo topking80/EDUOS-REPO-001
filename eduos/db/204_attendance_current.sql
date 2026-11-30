@@ -174,8 +174,3 @@ BEGIN
   RETURN jsonb_build_object('ok', true, 'id', tid, 'status', st, 'items', jsonb_array_length(items));
 END $$;
 
-DO $$ BEGIN
-  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'eduos_app') THEN
-    GRANT SELECT ON attendance_current TO eduos_app;
-  END IF;
-END $$;

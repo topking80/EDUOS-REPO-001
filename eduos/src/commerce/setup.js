@@ -75,6 +75,9 @@ function endpoint(processor, mode, cfg) {
 }
 
 const fail = (status, code, extra = {}) => { throw new HttpError(status, code, extra); };
+// Every column but secrets_enc, which the runtime role can't read (migration 195); the
+// ciphertext comes only from eduos_commerce_checkout_account().
+const ACCOUNT_COLS = "district_id,processor,enabled,mode,config,secret_fields,fee_bps,fee_fixed_cents,last_test_at,last_test_ok,last_test_detail,updated_by,updated_at";
 
 /** Build the adapter for a processor in this district (inside the caller's RLS transaction). */
 export async function adapterFor(c, districtId, processor, opts = {}) {
@@ -141,7 +144,7 @@ export async function resolveCheckout(c, districtId, requested) {
 export async function providersOverview(c, districtId) {
   const endpointRows = (await c.query("SELECT processor, active, created_at, revoked_at FROM commerce_webhook_endpoints WHERE district_id=$1 ORDER BY processor, created_at DESC", [districtId])).rows;
   const webhookEndpoints = Object.fromEntries(Object.keys(PROCESSORS).filter(isProcessor).map(p => [p, endpointRows.filter(r => r.processor === p).map(r => ({ active: r.active, createdAt: r.created_at, revokedAt: r.revoked_at }))]));
-  const accounts = new Map((await c.query("SELECT * FROM commerce_provider_accounts WHERE district_id=$1", [districtId])).rows.map(r => [r.processor, r]));
+  const accounts = new Map((await c.query(`SELECT ${ACCOUNT_COLS} FROM commerce_provider_accounts WHERE district_id=$1`, [districtId])).rows.map(r => [r.processor, r]));
   const setup = await loadSetup(c, districtId);
   return {
     webhookEndpoints, liveSwitch: liveAllowed(), secretsKeyConfigured: Boolean(config.commerceSecretsKey), btcpayAllowedHosts: config.commerceAllowedHosts,
@@ -190,7 +193,7 @@ export async function revokeWebhookEndpoint(c, req, processor) {
 export async function saveAccount(c, req, processor, b = {}) {
   if (!isProcessor(processor)) fail(404, "unknown_processor");
   const d = req.actor.districtId, spec = PROCESSORS[processor];
-  const cur = await one(c, "SELECT * FROM commerce_provider_accounts WHERE district_id=$1 AND processor=$2 FOR UPDATE", [d, processor]);
+  const cur = await one(c, `SELECT ${ACCOUNT_COLS} FROM commerce_provider_accounts WHERE district_id=$1 AND processor=$2 FOR UPDATE`, [d, processor]);
   const cfg = { ...(cur?.config || {}) }, changed = [], secretChanges = [];
   for (const [k, v] of Object.entries(b.config || {})) {
     const fdef = spec.fields.find(x => x.key === k && !x.secret);
@@ -213,7 +216,8 @@ export async function saveAccount(c, req, processor, b = {}) {
     newSecrets[k] = v.trim(); secretChanges.push(k);
   }
   for (const k of clear) if (!SECRET_KEYS(processor).includes(k)) fail(400, "unknown_field", { field: k });
-  let secretsEnc = cur?.secrets_enc || null, secretFields = cur?.secret_fields || [];
+  let secretsEnc = cur ? (await one(c, "SELECT secrets_enc FROM eduos_commerce_checkout_account($1)", [processor]))?.secrets_enc || null : null;
+  let secretFields = cur?.secret_fields || [];
   if (secretChanges.length || clear.length) {
     if (!config.commerceSecretsKey) fail(503, "commerce_secrets_key_missing", { reason: "District IT must set COMMERCE_SECRETS_KEY on the server before credentials can be saved." });
     let merged = {};
@@ -233,12 +237,12 @@ export async function saveAccount(c, req, processor, b = {}) {
   if (mode === "live" && missing.length) fail(409, "live_requires_credentials", { missing });
   const r = await one(c, `INSERT INTO commerce_provider_accounts(district_id,processor,enabled,mode,config,secrets_enc,secret_fields,fee_bps,fee_fixed_cents,updated_by,updated_at)
       VALUES($1,$2,$3,$4,$5::jsonb,$6,$7,$8,$9,$10,now())
-    ON CONFLICT(district_id,processor) DO UPDATE SET enabled=EXCLUDED.enabled, mode=EXCLUDED.mode, config=EXCLUDED.config, secrets_enc=EXCLUDED.secrets_enc,
+    ON CONFLICT(district_id,processor) DO UPDATE SET enabled=EXCLUDED.enabled, mode=EXCLUDED.mode, config=EXCLUDED.config, secrets_enc=$6,
       secret_fields=EXCLUDED.secret_fields, fee_bps=EXCLUDED.fee_bps, fee_fixed_cents=EXCLUDED.fee_fixed_cents, updated_by=EXCLUDED.updated_by, updated_at=now(),
       last_test_at=CASE WHEN commerce_provider_accounts.mode<>EXCLUDED.mode OR $11 THEN NULL ELSE commerce_provider_accounts.last_test_at END,
       last_test_ok=CASE WHEN commerce_provider_accounts.mode<>EXCLUDED.mode OR $11 THEN NULL ELSE commerce_provider_accounts.last_test_ok END,
       last_test_detail=CASE WHEN commerce_provider_accounts.mode<>EXCLUDED.mode OR $11 THEN NULL ELSE commerce_provider_accounts.last_test_detail END
-    RETURNING *`, [d, processor, enabled, mode, JSON.stringify(cfg), secretsEnc, secretFields, feeBps, feeFixed, req.actor.userId, Boolean(secretChanges.length || changed.length)]);
+    RETURNING ${ACCOUNT_COLS}`, [d, processor, enabled, mode, JSON.stringify(cfg), secretsEnc, secretFields, feeBps, feeFixed, req.actor.userId, Boolean(secretChanges.length || changed.length)]);
   // Field names only: never a value, secret or not.
   await audit(c, req, "provider_saved", "commerce_provider", null,
     `processor=${processor};enabled=${r.enabled};mode=${r.mode};fields=${changed.join(",") || "-"};secrets=${secretChanges.join(",") || "-"};fee=${r.fee_bps}+${r.fee_fixed_cents}`);

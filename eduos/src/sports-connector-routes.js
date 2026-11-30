@@ -32,6 +32,9 @@ const connOut = k => ({ id: k.id, schoolId: k.school_id, school: k.school, servi
   sendRoster: k.send_roster, sendSchedule: k.send_schedule, pullResults: k.pull_results, pullFilm: k.pull_film, status: k.status,
   requestedBy: k.requester, requestedAt: k.requested_at, decidedBy: k.decider, decidedAt: k.decided_at, note: k.decision_note });
 
+// Every column but secret_enc, which the runtime role can't read (migration 195).
+const K = "k.id,k.district_id,k.school_id,k.service,k.base_url,k.key_hint,k.send_roster,k.send_schedule,k.pull_results,k.pull_film,k.status,k.requested_by,k.requested_at,k.decided_by,k.decided_at,k.decision_note,k.last_run_at";
+
 export function registerSportsConnectorRoutes(app) {
   const limiter = rateLimit({ windowMs: 60_000, limit: 30, standardHeaders: true, legacyHeaders: false });
   const syncLimiter = rateLimit({ windowMs: 60_000, limit: 10, standardHeaders: true, legacyHeaders: false, keyGenerator: req => `sync:${req.actor?.userId}` });
@@ -51,7 +54,7 @@ export function registerSportsConnectorRoutes(app) {
   };
   const loadConn = async (c, id) => {
     if (!validId(id)) throw new HttpError(400, "invalid_id");
-    const k = await one(c, `SELECT k.*,s.name AS school,r.display_name AS requester,d.display_name AS decider FROM sports_connectors k JOIN schools s ON s.id=k.school_id
+    const k = await one(c, `SELECT ${K},s.name AS school,r.display_name AS requester,d.display_name AS decider FROM sports_connectors k JOIN schools s ON s.id=k.school_id
         JOIN users r ON r.id=k.requested_by LEFT JOIN users d ON d.id=k.decided_by WHERE k.id=$1`, [id]);
     if (!k) throw new HttpError(404, "connector_not_found");
     return k;
@@ -59,7 +62,7 @@ export function registerSportsConnectorRoutes(app) {
 
   // ---------- connectors ----------
   app.get("/api/sports/connectors", requireSession, only([...LEADS, "it_admin", "superintendent"]), run(async (c, req) =>
-    (await rows(c, `SELECT k.*,s.name AS school,r.display_name AS requester,d.display_name AS decider FROM sports_connectors k JOIN schools s ON s.id=k.school_id
+    (await rows(c, `SELECT ${K},s.name AS school,r.display_name AS requester,d.display_name AS decider FROM sports_connectors k JOIN schools s ON s.id=k.school_id
        JOIN users r ON r.id=k.requested_by LEFT JOIN users d ON d.id=k.decided_by WHERE k.status<>'revoked' AND ($1<>'teacher' OR eduos_sports_lead(k.school_id))
        ORDER BY (k.status='pending') DESC,s.name,k.service`, [req.actor.role])).map(connOut)));
 
@@ -81,9 +84,10 @@ export function registerSportsConnectorRoutes(app) {
     if (!(await isLead(c, k.school_id))) throw new HttpError(403, "sports_leads_only");
     const v = parse({ ...req.body, service: k.service, key: req.body?.key || "keep-the-current-key" });
     if (!v) throw new HttpError(400, "invalid_connector");
-    const secret = req.body?.key ? encryptSecret(config.integrationsKey, k.district_id, k.id, v.key) : k.secret_enc;
-    await c.query(`UPDATE sports_connectors SET base_url=$2,secret_enc=$3,key_hint=$4,send_roster=$5,send_schedule=$6,pull_results=$7,pull_film=$8 WHERE id=$1`,
-      [k.id, v.base, secret, req.body?.key ? v.key.slice(-4) : k.key_hint, v.sendRoster, v.sendSchedule, v.pullResults, v.pullFilm]);
+    // A new key replaces the stored one; otherwise secret_enc isn't touched (the API can't read it).
+    const secret = req.body?.key ? encryptSecret(config.integrationsKey, k.district_id, k.id, v.key) : null;
+    await c.query(`UPDATE sports_connectors SET base_url=$2,${secret ? "secret_enc=$8," : ""}key_hint=$3,send_roster=$4,send_schedule=$5,pull_results=$6,pull_film=$7 WHERE id=$1`,
+      [k.id, v.base, req.body?.key ? v.key.slice(-4) : k.key_hint, v.sendRoster, v.sendSchedule, v.pullResults, v.pullFilm, ...(secret ? [secret] : [])]);
     await audit(c, req, "update", "sports_connector", k.id, req.body?.key ? "key changed" : "settings");
     return connOut(await loadConn(c, k.id));
   }));
@@ -116,7 +120,7 @@ export function registerSportsConnectorRoutes(app) {
     if (!a) throw new HttpError(404, "team_not_found");
     return a;
   };
-  const connFor = (c, a, service) => one(c, `SELECT k.*,t.external_team_id FROM sports_connectors k LEFT JOIN sports_connector_teams t ON t.connector_id=k.id AND t.activity_id=$2
+  const connFor = (c, a, service) => one(c, `SELECT ${K},t.external_team_id FROM sports_connectors k LEFT JOIN sports_connector_teams t ON t.connector_id=k.id AND t.activity_id=$2
       WHERE k.school_id=$1 AND k.service=$3 AND k.status<>'revoked'`, [a.school_id, a.id, service]);
 
   app.put("/api/activities/:id/connectors/:service/team", limiter, requireSession, requireCsrf, run(async (c, req) => {
@@ -140,7 +144,7 @@ export function registerSportsConnectorRoutes(app) {
     if (!k.external_team_id) throw new HttpError(409, "team_not_linked");
     const base = connectorBase(service, k.base_url);
     if (!base) throw new HttpError(409, "connector_site_not_allowed");
-    const key = decryptSecret(config.integrationsKey, k.district_id, k.id, k.secret_enc);
+    const key = decryptSecret(config.integrationsKey, k.district_id, k.id, (await one(c, "SELECT eduos_sports_connector_secret($1) AS s", [k.id])).s);
     const { sendRoster, sendSchedule, pullResults, pullFilm } = ADAPTERS[service];
     const results = [];
     const log = (action, ok, count, withheld, message, offered = true) => {

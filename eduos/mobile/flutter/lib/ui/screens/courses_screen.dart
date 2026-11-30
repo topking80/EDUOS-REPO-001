@@ -10,6 +10,7 @@ import '../../core/format.dart';
 import '../../core/models.dart';
 import '../widgets.dart';
 import 'class_share_screen.dart';
+import 'health_office_screen.dart';
 import 'learner_screens.dart';
 import 'teacher_screens.dart';
 
@@ -108,6 +109,8 @@ class CourseScreen extends StatelessWidget {
             for (final a in c.assignments) AssignmentTile(a, onReturn: reload),
           ]),
           if (c.canManage) AccommodationsCard(courseId: c.id),
+          if (c.canManage) CourseHealthCards(courseId: c.id), // HO-02
+          if (c.canManage) EmergencyAccessButton(courseId: c.id), // HO-03
         ]),
       ),
     );

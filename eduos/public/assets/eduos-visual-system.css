@@ -1,18 +1,7 @@
 /* EDUOS artwork-led visual system — GUI-01
    Uses the project's district atlas, deep-ocean palette and warm campus accents.
-   Kept additive so existing workspace behavior and page-specific styles remain intact. */
-:root{
-  --eduos-ocean:#102b43;
-  --eduos-ocean-2:#173b57;
-  --eduos-blue:#245b72;
-  --eduos-teal:#20a4a8;
-  --eduos-amber:#f1b15b;
-  --eduos-paper:#edf3f5;
-  --eduos-ink:#173047;
-  --eduos-muted:#60788a;
-  --eduos-line:#d8e4e8;
-  --eduos-radius:18px;
-}
+   Kept additive so existing workspace behavior and page-specific styles remain intact.
+   The --eduos-* tokens are in eduos-tokens.css, generated from design-tokens/eduos-tokens.json. */
 body{background:linear-gradient(145deg,#edf3f5 0%,#f5f7f8 46%,#e8f0f2 100%);color:var(--eduos-ink)}
 .app>aside{background:linear-gradient(180deg,#102b43 0%,#12334b 58%,#173b57 100%);border-right:1px solid #ffffff12}
 .app>aside .brand{border-bottom-color:#ffffff24}

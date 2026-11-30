@@ -104,7 +104,9 @@ export function registerActivityOperationsRoutes(app) {
         if (b.clearedOn > (await one(c, "SELECT eduos_school_today($1)::text AS d", [st.school_id])).d) throw new HttpError(400, "cleared_on_in_future");
         const r = await one(c, `INSERT INTO student_physical_clearances(district_id,school_id,student_id,cleared_on,expires_on,recorded_by)
             VALUES($1,$2,$3,$4,$5,$6) RETURNING id,cleared_on,expires_on`, [a.districtId, st.school_id, st.id, b.clearedOn, b.expiresOn, a.userId]);
-        await audit(c, req, "record", "physical_clearance", r.id, `student=${st.id};expires=${b.expiresOn}`);
+        // The event names the clearance record, which only clearance readers can tie to a learner;
+        // the audit log itself carries no student ID (2026-11-29 audit).
+        await audit(c, req, "record", "physical_clearance", r.id, `expires=${b.expiresOn}`);
         return { id: r.id, studentId: st.id, ...physicalStatus(r) };
       });
       res.status(201).json({ data });

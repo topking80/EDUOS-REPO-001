@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../branding/eduos_tokens.dart';
 import '../core/api_client.dart';
 import '../core/format.dart';
 
@@ -154,10 +155,10 @@ class StatusChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final (bg, fg) = switch (tone ?? toneFor(status)) {
-      ChipTone.good => (const Color(0xFFDDF3E4), const Color(0xFF14532D)),
-      ChipTone.bad => (const Color(0xFFFDE2E1), const Color(0xFF7F1D1D)),
+      ChipTone.good => (EduOsTokens.goodBg, EduOsTokens.goodFg),
+      ChipTone.bad => (EduOsTokens.badBg, EduOsTokens.badFg),
       ChipTone.info => (scheme.primaryContainer, scheme.onPrimaryContainer),
-      ChipTone.waiting => (const Color(0xFFFEF3C7), const Color(0xFF713F12)),
+      ChipTone.waiting => (EduOsTokens.waitingBg, EduOsTokens.waitingFg),
     };
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),

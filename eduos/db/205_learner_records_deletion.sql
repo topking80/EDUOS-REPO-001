@@ -205,8 +205,4 @@ END $$;
 DO $$ BEGIN
   REVOKE ALL ON FUNCTION eduos_purge_kept_tables(boolean), eduos_purge_rows(uuid, text[]), eduos_purge_descendants(text, text, text[], int), eduos_purge_student(uuid, boolean),
     eduos_purge_student_pre_sweep(uuid), eduos_purge_ps_learner(uuid), eduos_purge_family_learner(uuid) FROM PUBLIC;
-  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'eduos_app') THEN
-    REVOKE ALL ON FUNCTION eduos_purge_student_pre_sweep(uuid) FROM eduos_app;
-    GRANT EXECUTE ON FUNCTION eduos_purge_student(uuid, boolean), eduos_purge_ps_learner(uuid), eduos_purge_family_learner(uuid) TO eduos_app;
-  END IF;
 END $$;

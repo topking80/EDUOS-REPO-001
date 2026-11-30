@@ -81,9 +81,6 @@ DO $$ BEGIN
   REVOKE ALL ON FUNCTION eduos_push_register(text,text,text,text,text) FROM PUBLIC;
   REVOKE ALL ON FUNCTION eduos_push_unregister(text) FROM PUBLIC;
   REVOKE ALL ON FUNCTION eduos_push_my_devices() FROM PUBLIC;
-  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'eduos_app') THEN
-    GRANT EXECUTE ON FUNCTION eduos_push_register(text,text,text,text,text), eduos_push_unregister(text), eduos_push_my_devices() TO eduos_app;
-  END IF;
   IF to_regprocedure('eduos_close_to_chief_of_staff(regclass)') IS NOT NULL THEN
     PERFORM eduos_close_to_chief_of_staff('push_devices');
   END IF;

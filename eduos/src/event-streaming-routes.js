@@ -267,7 +267,7 @@ export function registerEventStreamingRoutes(app) {
   // District livestream provider (choice only; credentials write-only; no live calls).
   const streamProviderOut = r => ({ provider: r?.provider || "none", hasCredentials: Boolean(r?.has_credentials), updatedAt: r?.updated_at || null });
   app.get("/api/stream-provider", requireSession, wrap(async (c, req) => {
-    const r = await one(c, `SELECT provider, (secrets_enc IS NOT NULL) AS has_credentials, updated_at
+    const r = await one(c, `SELECT provider, has_credentials, updated_at
         FROM district_stream_settings WHERE district_id=$1`, [req.actor.districtId]);
     return streamProviderOut(r);
   }));
@@ -297,11 +297,10 @@ export function registerEventStreamingRoutes(app) {
       const data = await withTenantTransaction(a, async c => {
         const r = await one(c, `INSERT INTO district_stream_settings(district_id,provider,secrets_enc,updated_by,updated_at)
             VALUES($1,$2,$3,$4,now())
-            ON CONFLICT (district_id) DO UPDATE SET provider=EXCLUDED.provider,
-              secrets_enc=CASE WHEN $5 THEN EXCLUDED.secrets_enc ELSE district_stream_settings.secrets_enc END,
+            ON CONFLICT (district_id) DO UPDATE SET provider=EXCLUDED.provider,${replaceSecrets ? " secrets_enc=$3," : ""}
               updated_by=EXCLUDED.updated_by, updated_at=now()
-            RETURNING provider, (secrets_enc IS NOT NULL) AS has_credentials, updated_at`,
-          [a.districtId, provider, sealed, a.userId, replaceSecrets]);
+            RETURNING provider, has_credentials, updated_at`,
+          [a.districtId, provider, sealed, a.userId]);
         await audit(c, req, "settings", "district_stream_settings", null, `provider=${r.provider};credentials=${r.has_credentials ? "set" : "cleared"}`);
         return streamProviderOut(r);
       });

@@ -52,10 +52,6 @@ CREATE POLICY scope_delete ON assignment_co_teachers AS RESTRICTIVE FOR DELETE
 
 DO $$ BEGIN
   REVOKE ALL ON FUNCTION eduos_owns_assignment(uuid) FROM PUBLIC;
-  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'eduos_app') THEN
-    GRANT SELECT, INSERT, DELETE ON assignment_co_teachers TO eduos_app;
-    GRANT EXECUTE ON FUNCTION eduos_owns_assignment(uuid) TO eduos_app;
-  END IF;
   IF to_regprocedure('eduos_close_to_chief_of_staff(regclass)') IS NOT NULL THEN
     PERFORM eduos_close_to_chief_of_staff('assignment_co_teachers');
   END IF;

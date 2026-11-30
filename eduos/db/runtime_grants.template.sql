@@ -12,6 +12,13 @@ REVOKE ALL ON ALL TABLES IN SCHEMA public FROM PUBLIC;
 -- role gets EXECUTE, function by function, below. Re-applied after every
 -- migration, so new functions start revoked too.
 REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA public FROM PUBLIC;
+-- SEC-04 (2026-11-29 audit): this file is the only source of the runtime role's
+-- privileges. It starts from nothing, so a grant made anywhere else (an older
+-- migration, or by hand) doesn't survive the next migrate. The whole file runs
+-- as one statement batch, so the role is never left without its grants.
+REVOKE ALL ON ALL TABLES IN SCHEMA public FROM eduos_app;
+REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM eduos_app;
+REVOKE ALL ON ALL FUNCTIONS IN SCHEMA public FROM eduos_app;
 GRANT CONNECT ON DATABASE eduos TO eduos_app;
 GRANT USAGE ON SCHEMA public TO eduos_app;
 -- 32.0.54: the API checks at startup that every migration has been applied.
@@ -124,6 +131,8 @@ GRANT EXECUTE ON FUNCTION eduos_can_edit_branding(uuid), eduos_in_branding_scope
 -- moderation columns; reads/receipts are insert-only.
 GRANT SELECT, INSERT, UPDATE ON transport_routes, transport_stops, transport_rider_assignments, transport_runs TO eduos_app;
 GRANT SELECT, INSERT ON transport_checkins TO eduos_app;
+GRANT SELECT, INSERT ON transport_vehicle_inspections TO eduos_app;
+REVOKE UPDATE, DELETE, TRUNCATE ON transport_vehicle_inspections FROM eduos_app;
 REVOKE DELETE, TRUNCATE ON transport_routes, transport_stops, transport_rider_assignments, transport_runs, transport_checkins FROM eduos_app;
 REVOKE UPDATE ON transport_checkins FROM eduos_app;
 GRANT SELECT, INSERT, UPDATE ON christie_skills TO eduos_app;
@@ -1088,49 +1097,81 @@ GRANT EXECUTE ON FUNCTION eduos_ho_nurse_of(uuid), eduos_ho_guardian_of(uuid), e
   eduos_ho_day(date), eduos_ho_visit(uuid), eduos_ho_family_visits(uuid), eduos_ho_course_status(uuid), eduos_ho_visit_targets(uuid),
   eduos_ho_mark_notified(uuid, boolean, boolean), eduos_ho_reads(uuid) TO eduos_app;
 
--- 193 (HO-01 follow-up): a visit belongs to the school where it happened. No new grants:
+-- This branch's 200-212 come before 193-195 here only so main's 195 (secret columns) stays last.
+-- 200 (HO-01 follow-up): a visit belongs to the school where it happened. No new grants:
 -- eduos_ho_nurse_at(uuid) is called only by the definers above.
 
--- 194: pick-up follows the family's standing (active link, no custody restriction).
+-- 201: pick-up follows the family's standing (active link, no custody restriction).
 GRANT EXECUTE ON FUNCTION eduos_pickup_family(uuid), eduos_pickup_retire_passes(uuid) TO eduos_app;
 
--- 195: how far a custody restriction reaches (district choice, school override). No table grants: definers only.
+-- 202: how far a custody restriction reaches (district choice, school override). No table grants: definers only.
 REVOKE ALL ON custody_scope_settings FROM eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_custody_scope(uuid, text), eduos_custody_scope_settings(), eduos_save_custody_scope(uuid, boolean, boolean),
   eduos_family_member_ok(uuid, uuid) TO eduos_app;
 
--- 196: grade integrity. Earlier graded versions are read like submissions; only the trigger (a definer) writes them.
+-- 203: grade integrity. Earlier graded versions are read like submissions; only the trigger (a definer) writes them.
 GRANT SELECT ON assignment_submission_versions TO eduos_app;
 REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON assignment_submission_versions FROM eduos_app;
 
--- 197: one current attendance mark per learner per day (a security_invoker view over attendance_events).
+-- 204: one current attendance mark per learner per day (a security_invoker view over attendance_events).
 GRANT SELECT ON attendance_current TO eduos_app;
 
--- 198: learner record deletion covers every learner table. The renamed chain is internal.
+-- 205: learner record deletion covers every learner table. The renamed chain is internal.
 REVOKE ALL ON FUNCTION eduos_purge_student_pre_sweep(uuid), eduos_purge_rows(uuid, text[]), eduos_purge_kept_tables(boolean) FROM eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_purge_student(uuid, boolean), eduos_purge_ps_learner(uuid), eduos_purge_family_learner(uuid) TO eduos_app;
 REVOKE ALL ON FUNCTION eduos_purge_descendants(text, text, text[], int) FROM eduos_app;
 
--- 199 (IMP-02): files of deleted learner records are queued and removed. No table grants.
+-- 206 (IMP-02): files of deleted learner records are queued and removed. No table grants.
 REVOKE ALL ON storage_deletions FROM eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_storage_deletions_due(integer), eduos_storage_deletion_result(uuid, text) TO eduos_app;
 
--- 201 (IMP-05): Health Office visit edits change only the named fields, with a stale-edit check.
+-- 208 (IMP-05): Health Office visit edits change only the named fields, with a stale-edit check.
 GRANT EXECUTE ON FUNCTION eduos_ho_update_visit(uuid, text, text, text, text, text[], timestamptz) TO eduos_app;
 
--- 202 (IMP-06): co-teachers on an assignment; owners add and remove them.
+-- 209 (IMP-06): co-teachers on an assignment; owners add and remove them.
 GRANT SELECT, INSERT, DELETE ON assignment_co_teachers TO eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_owns_assignment(uuid) TO eduos_app;
 
--- 203 (IMP-09): pick-up adults a guardian added go back for review when the guardian loses standing (triggers; internal).
+-- 210 (IMP-09): pick-up adults a guardian added go back for review when the guardian loses standing (triggers; internal).
 REVOKE ALL ON FUNCTION eduos_pickup_adults_back_to_review(uuid, uuid, text) FROM eduos_app;
 
--- 204: the district's location and time zone (superintendent or IT administrator); the district's day.
+-- 211: the district's location and time zone (superintendent or IT administrator); the district's day.
 GRANT SELECT, INSERT ON district_place TO eduos_app;
 GRANT UPDATE (location, time_zone, changed_by, changed_at) ON district_place TO eduos_app;
 REVOKE DELETE, TRUNCATE ON district_place FROM eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_district_today(uuid) TO eduos_app;
 
--- 205: push notification devices; reached only through these definers (as the signed-in person).
+-- 212: push notification devices; reached only through these definers (as the signed-in person).
 REVOKE ALL ON push_devices FROM eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_push_register(text,text,text,text,text), eduos_push_unregister(text), eduos_push_my_devices() TO eduos_app;
+-- 193 (HO-02): care plans and action cards. Definers only, as for visits.
+REVOKE ALL ON ho_care_plans, ho_care_plan_versions FROM eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_ho_care_plans(uuid), eduos_ho_save_care_plan(uuid, uuid, text, text, text, text, text, text, date),
+  eduos_ho_care_plan_status(uuid, text), eduos_ho_family_care_plans(uuid), eduos_ho_care_plan_sharing(uuid, boolean), eduos_ho_cards(uuid[], boolean),
+  eduos_ho_course_students(uuid), eduos_ho_school_students(), eduos_ho_my_student(), eduos_ho_save_card_settings(boolean, boolean), eduos_ho_care_plan_student(uuid) TO eduos_app;
+
+-- 194 (HO-03): emergency access. Definer-only.
+REVOKE ALL ON ho_access_grants FROM eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_ho_can_break_glass(uuid), eduos_ho_open_emergency(uuid, text), eduos_ho_emergency_cards(uuid),
+  eduos_ho_emergency_contacts(uuid), eduos_ho_access_grants(boolean), eduos_ho_review_grant(uuid, text), eduos_ho_family_access(uuid) TO eduos_app;
+
+-- 195 (SEC-02, 2026-11-29 audit): stored provider secrets are write-only for the runtime role.
+-- Kept last, so it overrides any table-wide SELECT granted above or by an older migration.
+-- Each table gets column-level SELECT on every column except its secrets (a new column is
+-- picked up on the next migrate). The ciphertext is read only through the definers.
+DO $$
+DECLARE t record; cols text;
+BEGIN
+  FOR t IN SELECT * FROM (VALUES
+      ('commerce_provider_accounts', ARRAY['secrets_enc']),
+      ('district_stream_settings', ARRAY['secrets_enc']),
+      ('integration_connectors', ARRAY['client_secret_enc']),
+      ('integration_canvas_oauth_grants', ARRAY['access_token_enc', 'refresh_token_enc']),
+      ('sports_connectors', ARRAY['secret_enc'])) v(tbl, secret) LOOP
+    EXECUTE format('REVOKE SELECT ON %I FROM eduos_app', t.tbl);
+    SELECT string_agg(quote_ident(column_name), ', ' ORDER BY ordinal_position) INTO cols
+      FROM information_schema.columns WHERE table_schema = 'public' AND table_name = t.tbl AND column_name <> ALL (t.secret);
+    EXECUTE format('GRANT SELECT (%s) ON %I TO eduos_app', cols, t.tbl);
+  END LOOP;
+END $$;
+GRANT EXECUTE ON FUNCTION eduos_integration_connector_secret(uuid), eduos_canvas_grant_tokens(uuid), eduos_sports_connector_secret(uuid) TO eduos_app;

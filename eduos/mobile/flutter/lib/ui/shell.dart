@@ -16,6 +16,8 @@ import 'screens/courses_screen.dart';
 import 'screens/driver_route_screen.dart';
 import 'screens/family_library_screen.dart';
 import 'screens/family_pickup_screen.dart';
+import 'screens/family_forms_screen.dart';
+import 'screens/family_progress_screen.dart';
 import 'screens/health_office_screen.dart';
 import 'screens/learner_screens.dart';
 import 'screens/messages_screen.dart';
@@ -87,7 +89,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
   Widget _screen(RoleTab tab, String role) {
     if (!tab.native) return WebFallbackScreen(tab: tab);
     return switch (tab.id) {
-      'children' => ChildrenScreen(onOpenArrival: () => _go('arrival')),
+      'children' => ChildrenScreen(onOpenArrival: () => _go('arrival'), onOpenTab: _go),
       'teams' => const CoachTeamsScreen(),
       'route' => const DriverRouteScreen(),
       'dashboard' when role == 'teacher' => const TeacherDashboardScreen(),
@@ -99,6 +101,9 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
       'work' when role == 'pupil' => const StudentWorkScreen(),
       'schedule' when role == 'pupil' => const StudentScheduleScreen(),
       'progress' when role == 'pupil' => const StudentProgressScreen(),
+      'progress' when role == 'parent' => const FamilyProgressScreen(), // Parent App phase 3
+      'schedule' when role == 'parent' => const FamilyScheduleScreen(), // Parent App phase 4
+      'forms' when role == 'parent' => const FamilyFormsScreen(), // Parent App phase 7
       'help' when role == 'pupil' => const StudentHelpScreen(),
       'path' when role == 'pupil' => const PathScreen(),
       'christie' when role == 'pupil' => const ChristieTab(),

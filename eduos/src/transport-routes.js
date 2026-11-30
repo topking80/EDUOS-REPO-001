@@ -17,8 +17,10 @@ import { enqueueNotifications } from "./notify.js";
 import { audit, rows, one, validId, cleanText, HttpError, sendError, roleIn } from "./role-app-util.js";
 import { queuedAt, idempotencyKey, claimReplay } from "./offline-replay.js";
 import { groupTransportEvents } from "./transport-rider-events.js";
+import { normalizeVehicleInspection } from "./transport-inspections.js";
 
 const EVENTS = ["boarded", "alighted", "not_riding"];
+
 const EVENT_TEXT = { boarded: "boarded", alighted: "got off", not_riding: "is not riding today" };
 
 // Latest event per rider for one run.
@@ -157,6 +159,71 @@ export function registerTransportRoutes(app) {
     } catch (e) { sendError(res, next, e); }
   });
 
+
+  // Vehicle inspections are online-only: an unconfirmed safety check must never
+  // be replayed later as permission to operate a bus.
+  app.get("/api/transport/routes/:routeId/inspections", requireSession, requirePermission("transport", "read"), async (req, res, next) => {
+    if (!validId(req.params.routeId)) return res.status(400).json({ error: "invalid_route_id" });
+    try {
+      const data = await withTenantTransaction(req.actor, async client => {
+        const route = await one(client, "SELECT id,school_id FROM transport_routes WHERE id=$1 AND status='active'", [req.params.routeId]);
+        if (!route) throw new HttpError(404, "route_not_found");
+        let allowed = false;
+        if (req.actor.role === "driver") {
+          allowed = route.school_id === req.actor.schoolId &&
+            Boolean(await one(client, "SELECT 1 FROM transport_routes WHERE id=$1 AND driver_user_id=$2", [route.id, req.actor.userId]));
+        } else if (["principal", "superintendent"].includes(req.actor.role)) {
+          allowed = req.actor.role === "superintendent" || route.school_id === req.actor.schoolId;
+        }
+        if (!allowed) throw new HttpError(403, "inspection_access_denied");
+        const inspections = await rows(client, `SELECT id,route_id,run_id,bus_label,inspection_type,result,checks,notes,service_date,created_at
+          FROM transport_vehicle_inspections WHERE route_id=$1 ORDER BY created_at DESC,id DESC LIMIT 20`, [route.id]);
+        await audit(client, req, "read", "transport_vehicle_inspections", route.id, `count=${inspections.length}`);
+        return inspections;
+      });
+      res.setHeader("Cache-Control", "no-store");
+      res.json({ data });
+    } catch (e) { sendError(res, next, e); }
+  });
+
+  app.post("/api/transport/routes/:routeId/inspections", requireSession, requireCsrf, requirePermission("transport", "checkin"), async (req, res, next) => {
+    if (!validId(req.params.routeId)) return res.status(400).json({ error: "invalid_route_id" });
+    for (const key of ["lat", "lng", "latitude", "longitude", "location", "coords", "gps"])
+      if (key in (req.body || {})) return res.status(400).json({ error: "location_not_accepted" });
+    const inspectionType = req.body?.inspectionType;
+    const runId = req.body?.runId ?? null;
+    const inspection = normalizeVehicleInspection(req.body);
+    if (!["pre_trip", "post_trip"].includes(inspectionType) ||
+        (inspectionType === "pre_trip" && runId !== null) ||
+        (inspectionType === "post_trip" && !validId(runId)) || !inspection)
+      return res.status(400).json({ error: "invalid_vehicle_inspection" });
+    try {
+      const data = await withTenantTransaction(req.actor, async client => {
+        const route = await one(client, `SELECT id,school_id,bus_label FROM transport_routes
+          WHERE id=$1 AND driver_user_id=$2 AND school_id=$3 AND status='active'`,
+          [req.params.routeId, req.actor.userId, req.actor.schoolId]);
+        if (!route) throw new HttpError(404, "route_not_assigned");
+        if (inspectionType === "post_trip") {
+          const run = await one(client, `SELECT id,status FROM transport_runs
+            WHERE id=$1 AND route_id=$2 AND driver_user_id=$3 AND school_id=$4`,
+            [runId, route.id, req.actor.userId, route.school_id]);
+          if (!run) throw new HttpError(404, "run_not_found");
+          if (run.status !== "completed") throw new HttpError(409, "run_must_be_completed_for_post_trip_inspection");
+        }
+        const saved = await one(client, `INSERT INTO transport_vehicle_inspections
+          (district_id,school_id,route_id,run_id,driver_user_id,bus_label,service_date,inspection_type,result,checks,notes)
+          VALUES($1,$2,$3,$4,$5,$6,eduos_school_today($2),$7,$8,$9::jsonb,$10)
+          RETURNING id,route_id,run_id,bus_label,service_date,inspection_type,result,checks,notes,created_at`,
+          [req.actor.districtId, route.school_id, route.id, runId, req.actor.userId, route.bus_label,
+            inspectionType, inspection.result, JSON.stringify(inspection.checks), inspection.notes]);
+        await audit(client, req, "record", "transport_vehicle_inspection", saved.id,
+          `route=${route.id};type=${inspectionType};result=${inspection.result}`);
+        return saved;
+      });
+      res.status(201).json({ data });
+    } catch (e) { sendError(res, next, e); }
+  });
+
   // ---- driver: start today's run (idempotent) ----
   app.post("/api/transport/runs", requireSession, requireCsrf, requirePermission("transport", "checkin"), async (req, res, next) => {
     const { routeId } = req.body || {};
@@ -167,6 +234,14 @@ export function registerTransportRoutes(app) {
         if (!route) throw new HttpError(404, "route_not_assigned");
         const existing = await one(client, `SELECT id,status,started_at FROM transport_runs WHERE route_id=$1 AND service_date=eduos_school_today($2)`, [routeId, route.school_id]);
         if (existing) return { ...existing, created: false };
+        const inspection = await one(client, `SELECT id FROM transport_vehicle_inspections
+          WHERE route_id=$1 AND driver_user_id=$2 AND service_date=eduos_school_today($3) AND inspection_type='pre_trip'
+          ORDER BY created_at DESC,id DESC LIMIT 1`, [routeId, req.actor.userId, route.school_id]);
+        if (!inspection) throw new HttpError(409, "pre_trip_inspection_required");
+        const outOfService = await one(client, `SELECT id FROM transport_vehicle_inspections
+          WHERE route_id=$1 AND driver_user_id=$2 AND service_date=eduos_school_today($3)
+            AND inspection_type='pre_trip' AND result='out_of_service' LIMIT 1`, [routeId, req.actor.userId, route.school_id]);
+        if (outOfService) throw new HttpError(409, "vehicle_out_of_service");
         const r = await one(client, `INSERT INTO transport_runs(district_id,school_id,route_id,driver_user_id,service_date) VALUES($1,$2,$3,$4,eduos_school_today($2)) RETURNING id,status,started_at`,
           [req.actor.districtId, route.school_id, routeId, req.actor.userId]);
         await audit(client, req, "create", "transport_run", r.id, `route=${routeId}`);

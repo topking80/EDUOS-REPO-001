@@ -26,6 +26,7 @@ import { processMascot, ImageRejected, defaultIconSvg, renderPng, ICON_SIZES } f
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const validId = v => typeof v === "string" && UUID_RE.test(v);
 const ANON_USER = "00000000-0000-0000-0000-000000000000";
+const LOCKABLE_FIELDS = ["mascotName", "motto", "primary", "secondary", "accent", "font", "appAppearance", "mascotUploadId", "tiles"];
 const FIELDS = { mascotName: "mascot_name", motto: "motto", primary: "primary_color", secondary: "secondary_color", accent: "accent_color", font: "font", appAppearance: "app_appearance" };
 const send = (res, r) => res.status(r.status).json(r.error ? { error: r.error, ...(r.extra || {}) } : { data: r.data });
 const fail = (status, error, extra) => ({ status, error, extra });
@@ -41,14 +42,15 @@ export function toApi(r) {
   if (!r) return null;
   return { id: r.id, schoolId: r.school_id, status: r.status, version: r.version, mascotName: r.mascot_name, motto: r.motto,
     primary: r.primary_color, secondary: r.secondary_color, accent: r.accent_color, font: r.font, appAppearance: r.app_appearance, mascotUploadId: r.mascot_upload_id,
-    tiles: r.tiles && r.tiles.preset ? r.tiles : null, basedOnVersion: r.based_on_version, updatedAt: r.updated_at,
+    tiles: r.tiles && r.tiles.preset ? r.tiles : null, lockedFields: Array.isArray(r.locked_fields) ? r.locked_fields : [], basedOnVersion: r.based_on_version, updatedAt: r.updated_at,
     publishedAt: r.published_at, publishedByName: r.published_by_name ?? undefined };
 }
 
 /** Validate a draft update (partial). Returns an error code or null. */
 export function validateDraftInput(body, { isSchool }) {
   if (!body || typeof body !== "object" || Array.isArray(body)) return "invalid_body";
-  for (const k of Object.keys(body)) if (!(k in FIELDS) && k !== "tiles") return `unknown_field_${k}`;
+  for (const k of Object.keys(body)) if (!(k in FIELDS) && k !== "tiles" && k !== "lockedFields") return `unknown_field_${k}`;
+  if (body.lockedFields !== undefined && ( (isSchool && Array.isArray(body.lockedFields) && body.lockedFields.length > 0) || !Array.isArray(body.lockedFields) || body.lockedFields.length > LOCKABLE_FIELDS.length || new Set(body.lockedFields).size !== body.lockedFields.length || body.lockedFields.some(k => !LOCKABLE_FIELDS.includes(k)))) return "invalid_locked_fields";
   const nullable = v => v === null && isSchool; // schools may clear a field to inherit the district default
   for (const k of ["primary", "secondary", "accent"]) {
     const v = body[k];
@@ -82,6 +84,11 @@ async function tilesFor(client, schoolId) {
        WHERE x.app_id=a.id AND x.revoked_at IS NULL AND (x.scope='district' OR x.school_id=$1)) ORDER BY a.name LIMIT 100`, [schoolId]);
   return [...Object.entries(M.BUILTIN_TILES).map(([key, t]) => ({ key, name: t.label })),
     ...apps.rows.map(a => ({ key: `app:${a.id}`, name: a.name, category: a.category }))];
+}
+async function districtLockedFields(client, schoolId) {
+  if (schoolId === null) return [];
+  const [district] = await profiles(client, null, ["published"]);
+  return Array.isArray(district?.locked_fields) ? district.locked_fields : [];
 }
 async function inheritedFor(client, schoolId) {
   if (schoolId === null) return M.effective();
@@ -202,7 +209,7 @@ export function registerBrandingRoutes(app, { emitServerFlow }) {
     const tiles = await tilesFor(client, scope.schoolId);
     const working = toApi(draft || published);
     const eff = M.effective(working, inherited);
-    return { scope: scope.schoolId || "district", name: scope.name, draft: toApi(draft), published: toApi(published), inherited,
+    return { scope: scope.schoolId || "district", name: scope.name, draft: toApi(draft), published: toApi(published), inherited, districtLocks: inherited.lockedFields || [],
       effective: eff, mascot: mascotUrls(eff.mascotUploadId), tiles,
       history: history.map(h => ({ version: h.version, status: h.status, publishedAt: h.published_at, publishedByName: h.published_by_name })),
       contrast: report(eff, tiles) };
@@ -212,10 +219,10 @@ export function registerBrandingRoutes(app, { emitServerFlow }) {
     const [d] = await profiles(client, scope.schoolId, ["draft"]);
     if (d) return d;
     const [p] = await profiles(client, scope.schoolId, ["published"]);
-    const r = await client.query(`INSERT INTO branding_profiles(district_id,school_id,status,mascot_name,motto,primary_color,secondary_color,accent_color,font,mascot_upload_id,tiles,based_on_version,created_by,updated_by,app_appearance)
-       VALUES($1,$2,'draft',$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$12,$13) RETURNING *`,
+    const r = await client.query(`INSERT INTO branding_profiles(district_id,school_id,status,mascot_name,motto,primary_color,secondary_color,accent_color,font,mascot_upload_id,tiles,locked_fields,based_on_version,created_by,updated_by,app_appearance)
+       VALUES($1,$2,'draft',$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$13,$14) RETURNING *`,
       [req.actor.districtId, scope.schoolId, p?.mascot_name ?? null, p?.motto ?? null, p?.primary_color ?? null, p?.secondary_color ?? null, p?.accent_color ?? null,
-       p?.font ?? null, p?.mascot_upload_id ?? null, p?.tiles ?? {}, p?.version ?? null, req.actor.userId, p?.app_appearance ?? null]);
+       p?.font ?? null, p?.mascot_upload_id ?? null, p?.tiles ?? {}, p?.locked_fields ?? [], p?.version ?? null, req.actor.userId, p?.app_appearance ?? null]);
     return r.rows[0];
   }
 
@@ -225,13 +232,17 @@ export function registerBrandingRoutes(app, { emitServerFlow }) {
     const body = req.body || {};
     const err = validateDraftInput(body, { isSchool: scope.schoolId !== null });
     if (err) return fail(400, err);
+    const locks = await districtLockedFields(client, scope.schoolId);
+    const attempted = Object.keys(body).filter(k => locks.includes(k));
+    if (attempted.length) return fail(403, "district_field_locked", { fields: attempted });
     const d = await ensureDraft(req, client, scope);
     const sets = [], vals = [];
     for (const [k, col] of Object.entries(FIELDS)) if (body[k] !== undefined) {
       let v = body[k]; if (typeof v === "string") v = ["primary", "secondary", "accent"].includes(k) ? v.toLowerCase() : v.trim();
       vals.push(v); sets.push(`${col}=$${vals.length}`);
     }
-    if (body.tiles !== undefined) { vals.push(body.tiles === null ? {} : body.tiles); sets.push(`tiles=$${vals.length}`); }
+    if (body.tiles !== undefined) { vals.push(JSON.stringify(body.tiles === null ? {} : body.tiles)); sets.push(`tiles=$${vals.length}::jsonb`); }
+    if (body.lockedFields !== undefined) { vals.push(body.lockedFields); sets.push(`locked_fields=$${vals.length}`); }
     vals.push(req.actor.userId); sets.push(`updated_by=$${vals.length}`, "updated_at=now()");
     vals.push(d.id);
     await client.query(`UPDATE branding_profiles SET ${sets.join(",")} WHERE id=$${vals.length}`, vals);
@@ -243,6 +254,8 @@ export function registerBrandingRoutes(app, { emitServerFlow }) {
   app.post("/api/branding/:scope/mascot", requireSession, requireCsrf, requirePermission("branding", "manage"),
     (req, res, next) => rawImage(req, res, err => err ? res.status(err.status === 413 ? 413 : 400).json({ error: err.status === 413 ? "image_too_large" : "invalid_body" }) : next()),
     editor(async (req, client, scope) => {
+      if ((await districtLockedFields(client, scope.schoolId)).includes("mascotUploadId"))
+        return fail(403, "district_field_locked", { fields: ["mascotUploadId"] });
       const buf = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
       const out = await processMascot(buf, { maxBytes: config.brandingUploadMaxBytes });
       const up = await client.query(`INSERT INTO branding_uploads(district_id,school_id,source_type,source_sha256,removed,created_by) VALUES($1,$2,$3,$4,$5,$6) RETURNING id`,
@@ -258,6 +271,8 @@ export function registerBrandingRoutes(app, { emitServerFlow }) {
     }));
 
   app.delete("/api/branding/:scope/mascot", requireSession, requireCsrf, requirePermission("branding", "manage"), editor(async (req, client, scope) => {
+    if ((await districtLockedFields(client, scope.schoolId)).includes("mascotUploadId"))
+      return fail(403, "district_field_locked", { fields: ["mascotUploadId"] });
     const d = await ensureDraft(req, client, scope);
     await client.query("UPDATE branding_profiles SET mascot_upload_id=NULL, updated_by=$1, updated_at=now() WHERE id=$2", [req.actor.userId, d.id]);
     await audit(client, req, "mascot.remove", d.id, null, scope.schoolId);
@@ -284,9 +299,9 @@ export function registerBrandingRoutes(app, { emitServerFlow }) {
     const src = (await client.query(`SELECT * FROM branding_profiles WHERE ${sameScope} AND version=$2`, [scope.schoolId, version])).rows[0];
     if (!src) return fail(404, "version_not_found");
     await client.query(`DELETE FROM branding_profiles WHERE ${sameScope} AND status='draft'`, [scope.schoolId]);
-    const r = await client.query(`INSERT INTO branding_profiles(district_id,school_id,status,mascot_name,motto,primary_color,secondary_color,accent_color,font,mascot_upload_id,tiles,based_on_version,created_by,updated_by,app_appearance)
-       VALUES($1,$2,'draft',$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$12,$13) RETURNING id`,
-      [req.actor.districtId, scope.schoolId, src.mascot_name, src.motto, src.primary_color, src.secondary_color, src.accent_color, src.font, src.mascot_upload_id, src.tiles, version, req.actor.userId, src.app_appearance]);
+    const r = await client.query(`INSERT INTO branding_profiles(district_id,school_id,status,mascot_name,motto,primary_color,secondary_color,accent_color,font,mascot_upload_id,tiles,locked_fields,based_on_version,created_by,updated_by,app_appearance)
+       VALUES($1,$2,'draft',$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$13,$14) RETURNING id`,
+      [req.actor.districtId, scope.schoolId, src.mascot_name, src.motto, src.primary_color, src.secondary_color, src.accent_color, src.font, src.mascot_upload_id, src.tiles, src.locked_fields || [], version, req.actor.userId, src.app_appearance]);
     await audit(client, req, "restore", r.rows[0].id, { version }, scope.schoolId);
     return { status: 200, data: await view(client, scope) };
   }));
@@ -346,7 +361,7 @@ export function registerBrandingRoutes(app, { emitServerFlow }) {
         const ok = await client.query("SELECT 1 FROM schools WHERE id=$1 AND status='active'", [schoolId]);
         if (!ok.rowCount) return null;
         const sp = pub.rows.find(r => r.school_id), dp = pub.rows.find(r => !r.school_id);
-        const upload = sp?.mascot_upload_id || dp?.mascot_upload_id || null;
+        const upload = (dp?.locked_fields || []).includes("mascotUploadId") ? (dp?.mascot_upload_id || null) : (sp?.mascot_upload_id || dp?.mascot_upload_id || null);
         if (upload) {
           const a = await client.query("SELECT bytes FROM branding_assets WHERE upload_id=$1 AND variant=$2", [upload, `png_${size}`]);
           if (a.rowCount) return a.rows[0].bytes;

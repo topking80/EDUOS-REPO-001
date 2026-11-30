@@ -133,7 +133,4 @@ ALTER POLICY scope_read ON pickup_events
 
 DO $$ BEGIN
   REVOKE ALL ON FUNCTION eduos_pickup_family(uuid), eduos_pickup_retire_passes(uuid) FROM PUBLIC;
-  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'eduos_app') THEN
-    GRANT EXECUTE ON FUNCTION eduos_pickup_family(uuid), eduos_pickup_retire_passes(uuid) TO eduos_app;
-  END IF;
 END $$;

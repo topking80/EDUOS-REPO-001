@@ -106,6 +106,11 @@ describe("clubs & sports attendance and physicals against real PostgreSQL", { sk
     const rec = await as("p1")("POST", `/api/students/${ID.alice}/physical-clearance`, { clearedOn: today, expiresOn: exp });
     assert.equal(rec.status, 201, JSON.stringify(rec.body));
     assert.equal(rec.body.data.status, "cleared");
+    // The audit event names the clearance record, not the learner.
+    const ev = (await admin.query("SELECT resource_id, detail FROM audit_events WHERE resource_type='physical_clearance' AND resource_id=$1", [rec.body.data.id])).rows;
+    assert.deepEqual(ev.map(e => e.detail), [`expires=${exp}`]);
+    const all = (await admin.query("SELECT detail FROM audit_events WHERE resource_type IN ('physical_clearance','physical_clearance_status')")).rows.map(e => e.detail).join(" ");
+    for (const s of [ID.alice, ID.bob]) assert.ok(!all.includes(s), "no student ID in clearance audit details");
     assert.equal((await as("p1")("POST", `/api/students/${ID.alice}/physical-clearance`, { clearedOn: exp, expiresOn: today })).status, 400);
     const team1 = await as("t1")("GET", `/api/activities/${team.id}/physicals`);
     assert.equal(team1.status, 200, JSON.stringify(team1.body));

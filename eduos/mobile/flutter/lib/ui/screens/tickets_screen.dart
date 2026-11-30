@@ -17,6 +17,10 @@ import '../widgets.dart';
 /// than one, families choose ("Pay with"). The sandbox confirms pretend
 /// payments here; PayPal, Square and BTCPay open the processor's own page in
 /// the browser, then "I've paid" asks EduOS to check. The app never takes a card.
+/// Livestreams (db/154): a stream pass or season pass is a ticket type, bought
+/// the same way; "Watch stream" asks EduOS for access
+/// (POST /api/events/:id/stream/access), which checks the pass, the district's
+/// livestream switch and media consent.
 class TicketsScreen extends StatelessWidget {
   const TicketsScreen({super.key});
 
@@ -69,6 +73,18 @@ String ticketError(ApiException e) => switch (e.error) {
       _ => 'Could not get tickets. Please try again.',
     };
 
+const passLabels = {'stream_pass': 'Livestream pass', 'season_stream_pass': 'Season stream pass'};
+
+String streamError(ApiException e) => switch (e.error) {
+      'stream_live_kill_switch_off' => 'The livestream is off right now.',
+      'stream_pass_required' => 'This stream needs a livestream pass or a season pass.',
+      'media_consent_masking_required' => 'The stream is paused until students without media consent are hidden.',
+      'district_stream_audience_required' => 'This stream is for district staff only.',
+      'stream_not_found' || 'event_not_found' => 'There\'s no stream for this event.',
+      _ when e.isOffline => 'You\'re offline. Connect to watch.',
+      _ => 'The stream isn\'t available. Please try again.',
+    };
+
 class TicketsBody extends StatelessWidget {
   const TicketsBody({super.key});
 
@@ -107,6 +123,7 @@ class TicketsBody extends StatelessWidget {
                 Text([fmtDay(date(ev['startsAt'])), fmtTime(date(ev['startsAt'])), str(ev['venue']), str(ev['school'])]
                     .where((v) => v.isNotEmpty)
                     .join(' · '), style: Theme.of(context).textTheme.bodySmall),
+                if (boolean(ev['hasStream'])) _WatchStream(event: ev),
                 for (final t in objs(ev['ticketTypes'])) _TicketTypeRow(event: ev, type: t, data: d, onChanged: reload),
               ]),
           SectionCard(title: 'My tickets', children: [
@@ -224,7 +241,10 @@ class _TicketTypeRowState extends State<_TicketTypeRow> {
     return ListTile(
       contentPadding: EdgeInsets.zero,
       title: Text('${str(t['name'])} · ${paid ? money(price, str(t['currency'], 'USD')) : 'Free'}'),
-      subtitle: Text(blocked ?? '$left left'),
+      subtitle: Text([
+        if (passLabels[str(t['passKind'])] case final pass?) str(t['streamSeasonTitle']).isEmpty ? pass : '$pass (${str(t['streamSeasonTitle'])})',
+        blocked ?? '$left left',
+      ].join(' · ')),
       trailing: blocked != null
           ? null
           : Row(mainAxisSize: MainAxisSize.min, children: [
@@ -236,6 +256,69 @@ class _TicketTypeRowState extends State<_TicketTypeRow> {
               const SizedBox(width: 8),
               FilledButton(onPressed: _busy ? null : _buy, child: Text(paid ? 'Buy' : 'Get')),
             ]),
+    );
+  }
+}
+
+/// "Watch stream": EduOS checks the pass, the district's livestream switch and
+/// media consent. The app shows the answer; it plays no video itself, because
+/// EduOS doesn't connect to a streaming service yet (no live provider calls).
+class _WatchStream extends StatefulWidget {
+  const _WatchStream({required this.event});
+  final Json event;
+
+  @override
+  State<_WatchStream> createState() => _WatchStreamState();
+}
+
+class _WatchStreamState extends State<_WatchStream> {
+  bool _busy = false;
+
+  Future<void> _watch() async {
+    final api = AppScope.read(context).api, ev = widget.event;
+    setState(() => _busy = true);
+    try {
+      final r = obj((await api.post('/api/events/${str(ev['id'])}/stream/access', const {})).data);
+      if (!mounted) return;
+      final masked = boolean(obj(r['mediaPolicy'])['unconsentedExcludedOrBlurred']);
+      await showModalBottomSheet<void>(
+        context: context,
+        builder: (sheet) => SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.all(20),
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('${str(ev['title'], 'School event')}: livestream', style: Theme.of(sheet).textTheme.titleLarge),
+              const SizedBox(height: 12),
+              const Text('You can watch this stream.'),
+              if (masked) const Text('Students without media consent are hidden from the video.'),
+              const SizedBox(height: 8),
+              Text('Your access lasts until ${fmtTime(date(r['expiresAt']))}. Video isn\'t shown in the app yet.',
+                  style: Theme.of(sheet).textTheme.bodySmall),
+              const SizedBox(height: 12),
+              Align(alignment: Alignment.centerRight, child: TextButton(onPressed: () => Navigator.pop(sheet), child: const Text('Done'))),
+            ]),
+          ),
+        ),
+      );
+    } on ApiException catch (e) {
+      if (mounted) toast(context, streamError(e));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!boolean(widget.event['streamLiveEnabled'])) {
+      return const ListTile(contentPadding: EdgeInsets.zero, leading: Icon(Icons.live_tv_outlined), title: Text('Livestream'), subtitle: Text('Off right now'));
+    }
+    final paid = str(widget.event['streamAccessMode']) == 'paid_pass';
+    return ListTile(
+      contentPadding: EdgeInsets.zero,
+      leading: const Icon(Icons.live_tv_outlined),
+      title: const Text('Livestream'),
+      subtitle: paid ? const Text('Needs a livestream pass or season pass') : null,
+      trailing: OutlinedButton(onPressed: _busy ? null : _watch, child: const Text('Watch stream')),
     );
   }
 }

@@ -1,0 +1,101 @@
+{
+  "$comment": "OSS-11 / UI-05: EduOS's one design-token source (informed by REI Cedar's tokens). scripts/build-tokens.mjs generates public/app/eduos-tokens.css and mobile/flutter/lib/branding/eduos_tokens.dart from it; don't edit those by hand. Values are today's, unchanged; 'knownDifferences' records where web and Flutter still disagree, for UI-01 to settle.",
+  "brand": {
+    "ocean": "#102b43",
+    "blue": "#245b72",
+    "teal": "#20a4a8",
+    "amber": "#f1b15b",
+    "paper": "#edf3f5"
+  },
+  "web": {
+    "dark": {
+      "bg": "#0b0f19",
+      "surface": "#141a29",
+      "surface-2": "#1c2436",
+      "line": "#2b3550",
+      "text": "#eef2fa",
+      "muted": "#aab5ca",
+      "danger": "#ff8a8a",
+      "ok": "#6fe3a5",
+      "warn": "#ffd166",
+      "school": "{brand.blue}",
+      "on-school": "#ffffff",
+      "accent": "{brand.amber}",
+      "on-accent": "#0b0f19",
+      "ink": "#9cc3ff"
+    },
+    "light": {
+      "bg": "#f3f6fa",
+      "surface": "#ffffff",
+      "surface-2": "#eef2f7",
+      "line": "#d3dbe6",
+      "text": "#0f1a2a",
+      "muted": "#4a5a70",
+      "danger": "#b42318",
+      "ok": "#1b7a46",
+      "warn": "#8a5300"
+    },
+    "contrast": {
+      "$comment": "Help → Make EduOS easier to read → More contrast, and the system's prefers-contrast: more when the person hasn't chosen.",
+      "dark": {
+        "muted": "#dfe6f3",
+        "line": "#9aa6c2"
+      },
+      "light": {
+        "muted": "#1f2b3d",
+        "line": "#5d6b80"
+      }
+    },
+    "size": {
+      "radius": "18px",
+      "tab-h": "68px"
+    },
+    "font": "system-ui, -apple-system, \"Segoe UI\", Roboto, sans-serif"
+  },
+  "site": {
+    "$comment": "The public landing page (public/index.html) only; it also gets every brand colour.",
+    "ocean-2": "#173b57",
+    "ink": "#173047",
+    "muted": "#60788a",
+    "line": "#d8e4e8",
+    "radius": "18px"
+  },
+  "flutter": {
+    "brand": {
+      "primary": "#173b63",
+      "secondary": "{brand.teal}",
+      "accent": "#f2b544",
+      "surface": "#f4f7fb",
+      "ink": "#18283a"
+    },
+    "status": {
+      "goodBg": "#ddf3e4",
+      "goodFg": "#14532d",
+      "badBg": "#fde2e1",
+      "badFg": "#7f1d1d",
+      "waitingBg": "#fef3c7",
+      "waitingFg": "#713f12",
+      "alert": "#991b1b",
+      "reunification": "#1e3a8a"
+    }
+  },
+  "parity": {
+    "$comment": "The same role on both platforms: web token, Flutter token.",
+    "primary": [
+      "brand.blue",
+      "flutter.brand.primary"
+    ],
+    "secondary": [
+      "brand.teal",
+      "flutter.brand.secondary"
+    ],
+    "accent": [
+      "brand.amber",
+      "flutter.brand.accent"
+    ]
+  },
+  "knownDifferences": {
+    "primary": "The web uses the artwork blue #245b72; the apps use the darker #173b63. UI-01 picks one.",
+    "accent": "The web uses #f1b15b; the apps use #f2b544. UI-01 picks one."
+  }
+}

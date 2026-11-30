@@ -121,10 +121,6 @@ CREATE POLICY roster_delete ON teacher_student_rosters AS RESTRICTIVE FOR DELETE
   USING ((SELECT eduos_is_table_owner()) OR coalesce((SELECT eduos_ctx_role()), '') IN ('', 'principal', 'superintendent', 'it_admin', 'sis_scheduler'));
 
 DO $$ BEGIN
-  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'eduos_app') THEN
-    GRANT SELECT ON assignment_submission_versions TO eduos_app;
-    REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON assignment_submission_versions FROM eduos_app;
-  END IF;
   IF to_regprocedure('eduos_close_to_chief_of_staff(regclass)') IS NOT NULL THEN
     PERFORM eduos_close_to_chief_of_staff('assignment_submission_versions');
   END IF;

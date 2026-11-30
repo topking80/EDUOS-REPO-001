@@ -112,6 +112,11 @@ describe("SPORTS-02 sports connectors against real PostgreSQL", { skip }, () => 
   });
 
   it("changing the key needs approving again; pause, resume and revoke; every run is logged", async () => {
+    // SEC-02: a settings-only change keeps the stored key, which still works.
+    const before = (await admin.query(`SELECT secret_enc FROM sports_connectors WHERE id=$1`, [conn.id])).rows[0].secret_enc;
+    const kept = ok(await as("p1")("PUT", `/api/sports/connectors/${conn.id}`, { baseUrl: base, sendRoster: true, sendSchedule: true, pullResults: true, pullFilm: true }));
+    assert.equal((await admin.query(`SELECT secret_enc FROM sports_connectors WHERE id=$1`, [conn.id])).rows[0].secret_enc, before);
+    assert.equal(kept.keyHint, conn.keyHint);
     const changed = ok(await as("p1")("PUT", `/api/sports/connectors/${conn.id}`, { baseUrl: base, key: "a-new-token-987654", sendRoster: true, sendSchedule: true, pullResults: true, pullFilm: true }));
     assert.deepEqual([changed.status, changed.keyHint], ["pending", "…7654"]);
     assert.equal((await as("t1")("POST", `/api/activities/${team.id}/connectors/hudl/sync`, {})).body.error, "connector_not_approved");
