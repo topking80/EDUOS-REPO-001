@@ -6,31 +6,61 @@ import '../../core/format.dart';
 import '../../core/models.dart';
 import '../widgets.dart';
 
-/// Parent App phase 7: forms and permissions. First, activity permission slips
+/// Parent App phase 7: forms and permissions, one place for everything a family
+/// signs or agrees to. Activity permission slips
 /// (GET /api/my/permission-slips): one row per slip and child, signed by a
 /// parent or guardian with their typed name and a consent tick
 /// (POST /api/permission-slips/:id/sign). The server keeps the slip's text hash,
 /// so a signature always matches the words the parent read; if staff change the
 /// slip, the app reloads it before anyone can sign. Signing needs the server and
-/// is never queued offline.
+/// is never queued offline. Parents also answer club sign-ups (under grade 9),
+/// third-party sharing (MaxPreps and Hudl rosters; the athletic association's
+/// eligibility checks) and well-being check-in consent. Learners see slips only.
 class FamilyFormsScreen extends StatelessWidget {
   const FamilyFormsScreen({super.key});
 
   @override
   Widget build(BuildContext context) {
-    final canSign = AppScope.read(context).me?.role == 'parent';
-    return Loader<List<Json>>(
-      load: () async => objs((await AppScope.read(context).api.get('/api/my/permission-slips'))['data']),
-      builder: (context, slips, reload) => RefreshIndicator(
-        onRefresh: reload,
-        child: ListView(padding: const EdgeInsets.all(16), children: [
-          Text('Permission slips', style: Theme.of(context).textTheme.titleLarge),
-          const SizedBox(height: 8),
-          if (slips.isEmpty) const EmptyState('No permission slips right now.'),
-          for (final s in slips) // Keyed on the text's hash too: changed words always start a fresh, unticked form.
-            _Slip(key: ValueKey('${str(s['id'])}/${str(s['studentId'])}/${str(s['bodySha256'])}'), slip: s, canSign: canSign, onChanged: reload),
-        ]),
-      ),
+    final app = AppScope.read(context);
+    final parent = app.me?.role == 'parent';
+    // One section's failure (a feature the district hasn't turned on, a network hiccup) leaves the others showing.
+    Future<Object?> data(String path) async {
+      try {
+        return (await app.api.get(path))['data'];
+      } on ApiException {
+        return null;
+      }
+    }
+
+    return Loader<List<Object?>>(
+      load: () async => Future.wait([
+        data('/api/my/permission-slips'),
+        if (parent) ...[
+          data('/api/my/club-approvals'),
+          data('/api/family/sports-sharing'),
+          data('/api/family/association-consents'),
+          data('/api/wellbeing/consent'),
+        ],
+      ]),
+      builder: (context, d, reload) {
+        final slips = objs(d[0]);
+        return RefreshIndicator(
+          onRefresh: reload,
+          child: ListView(padding: const EdgeInsets.all(16), children: [
+            Text('Permission slips', style: Theme.of(context).textTheme.titleLarge),
+            const SizedBox(height: 8),
+            if (slips.isEmpty) const EmptyState('No permission slips right now.'),
+            for (final s in slips)
+              // Keyed on the text's hash too: changed words always start a fresh, unticked form.
+              _Slip(key: ValueKey('${str(s['id'])}/${str(s['studentId'])}/${str(s['bodySha256'])}'), slip: s, canSign: parent, onChanged: reload),
+            if (parent) ...[
+              _ClubApprovals(rows: objs(d[1]), onChanged: reload),
+              _SportsSharing(kids: objs(d[2]), association: d[3] is Map ? obj(d[3]) : null, onChanged: reload),
+              if (d[4] is Map) _Wellbeing(data: obj(d[4]), onChanged: reload),
+            ],
+          ]),
+        );
+      },
     );
   }
 }
@@ -125,6 +155,168 @@ class _SlipState extends State<_Slip> {
         Wrap(spacing: 8, children: [
           FilledButton(onPressed: _busy ? null : () => _sign('granted'), child: Text(decision == 'pending' ? 'Give permission' : 'Change to give permission')),
           OutlinedButton(onPressed: _busy ? null : () => _sign('declined'), child: Text(decision == 'pending' ? 'Decline' : 'Change to decline')),
+        ]),
+      ],
+    ]);
+  }
+}
+
+/// Saves one answer and reloads, saying what happened. Never queued offline.
+Future<void> _save(BuildContext context, Future<void> Function() send, String done, Future<void> Function() reload,
+    {String Function(ApiException)? error}) async {
+  try {
+    await send();
+    if (context.mounted) toast(context, done);
+  } on ApiException catch (e) {
+    if (context.mounted) {
+      toast(context, e.isOffline ? 'You\'re offline. Connect to save your answer.' : (error?.call(e) ?? 'Couldn\'t save your answer. Please try again.'));
+    }
+  }
+  await reload();
+}
+
+/// A learner under grade 9 needs a guardian's OK to join a club.
+class _ClubApprovals extends StatelessWidget {
+  const _ClubApprovals({required this.rows, required this.onChanged});
+  final List<Json> rows;
+  final Future<void> Function() onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    if (rows.isEmpty) return const SizedBox.shrink();
+    final api = AppScope.read(context).api;
+    return SectionCard(title: 'Club sign-ups', children: [
+      Text('Clubs need a guardian\'s OK before high school.', style: Theme.of(context).textTheme.bodySmall),
+      for (final r in rows)
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          title: Text(str(r['activity_title'])),
+          subtitle: Text(str(r['student_name'])),
+          trailing: str(r['status']) == 'pending'
+              ? Wrap(spacing: 8, children: [
+                  FilledButton(
+                      onPressed: () => _save(
+                          context,
+                          () => api.post('/api/activity-memberships/${Uri.encodeComponent(str(r['id']))}/consent', {'decision': 'active'}),
+                          'Club sign-up approved.',
+                          onChanged),
+                      child: const Text('Approve')),
+                  OutlinedButton(
+                      onPressed: () => _save(
+                          context,
+                          () => api.post('/api/activity-memberships/${Uri.encodeComponent(str(r['id']))}/consent', {'decision': 'declined'}),
+                          'Declined.',
+                          onChanged),
+                      child: const Text('Decline')),
+                ])
+              : StatusChip(str(r['status']) == 'active' ? 'present' : 'absent', text: str(r['status']) == 'active' ? 'Approved' : 'Declined'),
+        ),
+    ]);
+  }
+}
+
+const _sportServices = [('maxpreps', 'MaxPreps'), ('hudl', 'Hudl')];
+
+/// Third-party sharing for athletes, off until a parent says yes, and
+/// changeable any time: roster sites (MaxPreps, Hudl) and the athletic
+/// association's eligibility checks. Only children on a team are listed.
+class _SportsSharing extends StatelessWidget {
+  const _SportsSharing({required this.kids, required this.association, required this.onChanged});
+  final List<Json> kids;
+  final Json? association;
+  final Future<void> Function() onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final api = AppScope.read(context).api;
+    bool onTeam(Json k) => k['teams'] is List && (k['teams'] as List).isNotEmpty;
+    final athletes = kids.where(onTeam).toList();
+    final agreements = objs(association?['agreements']);
+    final assocKids = objs(association?['students']).where(onTeam).toList();
+    if (athletes.isEmpty && (agreements.isEmpty || assocKids.isEmpty)) return const SizedBox.shrink();
+    String teams(Json k) => (k['teams'] as List).join(', ');
+    return SectionCard(title: 'Sharing for sports', children: [
+      if (athletes.isNotEmpty) ...[
+        Text(
+            'Coaches post rosters on these sports sites. Your child is included only if you say yes: name, jersey number, grade and position. '
+            'You can change this any time.',
+            style: Theme.of(context).textTheme.bodySmall),
+        for (final k in athletes)
+          for (final (sv, name) in _sportServices)
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text('${str(k['name'])}: share with $name'),
+              subtitle: Text(teams(k)),
+              value: k[sv] != null,
+              onChanged: (on) => _save(context, () => api.put('/api/family/sports-sharing/${Uri.encodeComponent(str(k['studentId']))}', {sv: on}),
+                  on ? '${firstName(str(k['name']))} can be on $name rosters.' : '${firstName(str(k['name']))} won\'t be on $name rosters.', onChanged),
+            ),
+      ],
+      if (agreements.isNotEmpty && assocKids.isNotEmpty) ...[
+        const SizedBox(height: 8),
+        Text(str(association?['shares']), style: Theme.of(context).textTheme.bodySmall),
+        Text('Saying no later withdraws anything already sent that lists your child.', style: Theme.of(context).textTheme.bodySmall),
+        for (final k in assocKids)
+          for (final a in agreements)
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text('${str(k['name'])}: share eligibility with ${str(a['associationName'])}'),
+              subtitle: Text(teams(k)),
+              value: obj(k['consents'])[str(a['id'])] != null,
+              onChanged: (on) => _save(
+                  context,
+                  () => api.put('/api/family/association-consents/${Uri.encodeComponent(str(k['studentId']))}', {'agreementId': str(a['id']), 'share': on}),
+                  on
+                      ? 'The school can confirm ${firstName(str(k['name']))}\'s eligibility to ${str(a['associationName'])}.'
+                      : '${firstName(str(k['name']))} won\'t be included for ${str(a['associationName'])}.',
+                  onChanged),
+            ),
+      ],
+    ]);
+  }
+}
+
+/// Well-being check-ins are opt-in. An opt-in names the notice version the
+/// parent read; if the district changed the notice, the server refuses and the
+/// app shows the new one.
+class _Wellbeing extends StatelessWidget {
+  const _Wellbeing({required this.data, required this.onChanged});
+  final Json data;
+  final Future<void> Function() onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final kids = objs(data['children']);
+    if (kids.isEmpty) return const SizedBox.shrink();
+    final api = AppScope.read(context).api;
+    String err(ApiException e) =>
+        e.error == 'notice_changed_please_reread' ? 'The notice changed. Please read it again.' : 'Couldn\'t save your answer. Please try again.';
+    Future<void> decide(Json k, String decision) => _save(
+        context,
+        () => api.post('/api/wellbeing/consent', {'studentId': str(k['id']), 'decision': decision, 'noticeVersion': str(data['noticeVersion'])}),
+        decision == 'opted_in' ? '${firstName(str(k['name']))} is opted in.' : '${firstName(str(k['name']))} is opted out.',
+        onChanged,
+        error: err);
+    return SectionCard(title: 'Well-being check-ins', children: [
+      if (!boolean(data['enabled'])) const Notice('Your district hasn\'t turned check-ins on. Your choice is saved for when it does.'),
+      Text(str(data['notice'])),
+      Text('Notice ${str(data['noticeVersion'])} · kept ${integer(data['retentionDays'])} days', style: Theme.of(context).textTheme.bodySmall),
+      for (final k in kids) ...[
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          title: Text(str(k['name'])),
+          trailing: StatusChip(boolean(k['active']) ? 'present' : 'expected',
+              text: boolean(k['active'])
+                  ? 'Opted in'
+                  : boolean(k['needsNewDecision'])
+                      ? 'Notice changed'
+                      : str(k['decision']) == 'opted_out'
+                          ? 'Opted out'
+                          : 'Not opted in'),
+        ),
+        Wrap(spacing: 8, children: [
+          FilledButton(onPressed: () => decide(k, 'opted_in'), child: Text('Opt ${firstName(str(k['name']))} in')),
+          OutlinedButton(onPressed: () => decide(k, 'opted_out'), child: Text('Opt ${firstName(str(k['name']))} out')),
         ]),
       ],
     ]);
