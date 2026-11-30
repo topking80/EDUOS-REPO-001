@@ -56,6 +56,7 @@ CREATE INDEX transport_vehicle_inspections_route_date
   ON transport_vehicle_inspections(district_id,route_id,service_date,created_at DESC);
 ALTER TABLE transport_vehicle_inspections ENABLE ROW LEVEL SECURITY;
 ALTER TABLE transport_vehicle_inspections FORCE ROW LEVEL SECURITY;
+SELECT eduos_close_to_chief_of_staff('transport_vehicle_inspections');
 CREATE POLICY tenant_isolation ON transport_vehicle_inspections
   USING (district_id=nullif(current_setting('app.district_id',true),'')::uuid)
   WITH CHECK (district_id=nullif(current_setting('app.district_id',true),'')::uuid);

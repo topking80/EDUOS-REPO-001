@@ -329,6 +329,7 @@ Future<Map<String, Object?>?> collectVehicleInspection(BuildContext context, {re
                       Expanded(child: Text(entry.value)),
                       SegmentedButton<bool>(
                         showSelectedIcon: false,
+                        emptySelectionAllowed: true,
                         segments: const [
                           ButtonSegment(value: true, label: Text('Pass')),
                           ButtonSegment(value: false, label: Text('Fail')),
