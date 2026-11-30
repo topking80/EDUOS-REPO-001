@@ -195,7 +195,51 @@ html:not([data-eduos-mode="demo"]) .eduos-demo-only{display:none}
   #eduos-api-data .eb-banner .api-hello{font-size:19px;line-height:1.25}
   #eduos-api-data .eb-banner p{font-size:12px}
 }
-@media(prefers-reduced-motion:reduce){#eduos-api-data *{transition:none!important}}`;
+@media(prefers-reduced-motion:reduce){#eduos-api-data *{transition:none!important}}
+/* Signed-out page: a page of a school exercise book. Feint blue rules every
+   --rule, a red margin line, blue-black ink; all in rem so text zoom keeps the
+   type on its lines. Atkinson Hyperlegible (Braille Institute, OFL) is served
+   from /assets/fonts (the CSP allows only same-origin fonts). */
+@font-face{font-family:"Atkinson Hyperlegible";src:url(/assets/fonts/atkinson-hyperlegible-latin-400-normal.woff2) format("woff2");font-weight:400;font-style:normal;font-display:swap}
+@font-face{font-family:"Atkinson Hyperlegible";src:url(/assets/fonts/atkinson-hyperlegible-latin-700-normal.woff2) format("woff2");font-weight:700;font-style:normal;font-display:swap}
+#eduos-api-data.api-signed-out{--rule:1.75rem;--paper:#fcfdff;--feint:#c7d7ee;--margin:#d64541;--ink:#1b2a4a;--ink-soft:#44557a;--edge:5.5rem;
+  padding:calc(var(--rule)*2) 1.5rem calc(var(--rule)*3) calc(var(--edge) + 2rem);border-bottom:0;color:var(--ink);
+  font:400 1.0625rem/var(--rule) "Atkinson Hyperlegible",system-ui,sans-serif;
+  /* Layers: the margin line; the unruled header band (padding plus the heading, four rules);
+     the feint rules, nudged up so letters sit on their line; the paper. */
+  background:linear-gradient(90deg,transparent calc(var(--edge) - 1px),var(--margin) calc(var(--edge) - 1px),var(--margin) calc(var(--edge) + 1px),transparent calc(var(--edge) + 1px)),
+    linear-gradient(var(--paper),var(--paper)) 0 0/100% calc(var(--rule)*4 - .1875rem) no-repeat,
+    repeating-linear-gradient(180deg,transparent 0,transparent calc(var(--rule) - 1px),var(--feint) calc(var(--rule) - 1px),var(--feint) var(--rule)) 0 -.1875rem,var(--paper)}
+html:not([data-eduos-mode="demo"]) #eduos-api-data.api-signed-out{min-height:calc(100vh - 3.5rem)}
+#eduos-api-data.api-signed-out>*{max-width:38rem}
+#eduos-api-data.api-signed-out h1.api-title{font:700 2.625rem/calc(var(--rule)*2) "Atkinson Hyperlegible",system-ui,sans-serif;letter-spacing:-.015em;margin:0;color:var(--ink)}
+#eduos-api-data.api-signed-out .api-welcome{background:none;border:0;box-shadow:none;padding:0;margin:0;border-radius:0}
+#eduos-api-data.api-signed-out .api-welcome p{margin:0 0 var(--rule);max-width:none}
+#eduos-api-data.api-signed-out .api-lede{font-size:1.25rem;color:var(--ink)}
+#eduos-api-data.api-signed-out .api-welcome-go{margin:0 0 calc(var(--rule)*2)}
+#eduos-api-data.api-signed-out .api-welcome-go button{min-height:calc(var(--rule)*2);padding:0 1.5rem;border-radius:.5rem;border:2px solid #b86c12;background:#f2a044;color:#1b2440;font:700 1.0625rem/1 "Atkinson Hyperlegible",system-ui,sans-serif;cursor:pointer}
+#eduos-api-data.api-signed-out .api-welcome-go button:hover{background:#f5b161}
+#eduos-api-data.api-signed-out .api-welcome-go button:focus-visible{outline:3px solid var(--ink);outline-offset:3px}
+#eduos-api-data.api-signed-out .api-welcome h2{font:700 1.0625rem/var(--rule) "Atkinson Hyperlegible",system-ui,sans-serif;margin:0;color:var(--ink)}
+#eduos-api-data.api-signed-out .api-roles{margin:0 0 var(--rule)}
+#eduos-api-data.api-signed-out .api-roles>div{display:grid;grid-template-columns:10rem 1fr;column-gap:1rem}
+#eduos-api-data.api-signed-out .api-roles dt{font-weight:700}
+#eduos-api-data.api-signed-out .api-roles dd{margin:0;color:var(--ink-soft)}
+#eduos-api-data.api-signed-out .api-notice{border-radius:.5rem}
+#eduos-api-data.api-signed-out .eb-landing{margin:0 0 var(--rule)}
+#eduos-api-data.api-signed-out>.api-muted{color:var(--ink-soft);font-size:.9375rem;margin:0}
+@media(max-width:640px){
+  #eduos-api-data.api-signed-out{--edge:1.25rem;padding:var(--rule) 1rem calc(var(--rule)*2) calc(var(--edge) + 1rem);
+    background-size:auto,100% calc(var(--rule)*3 - .1875rem),auto,auto}
+  #eduos-api-data.api-signed-out h1.api-title{font-size:2rem;line-height:calc(var(--rule)*2)}
+  #eduos-api-data.api-signed-out .api-lede{font-size:1.125rem}
+  #eduos-api-data.api-signed-out .api-roles>div{grid-template-columns:1fr}
+  #eduos-api-data.api-signed-out .api-welcome-go button{width:100%}
+}
+html[data-eduos-theme="high_contrast"] #eduos-api-data.api-signed-out{background:#fff;--ink:#000;--ink-soft:#000}
+html[data-eduos-theme="high_contrast"] #eduos-api-data.api-signed-out .api-welcome-go button{background:#000;color:#fff;border-color:#000}
+@media(prefers-contrast:more){#eduos-api-data.api-signed-out{background:#fff;--ink:#000;--ink-soft:#000}#eduos-api-data.api-signed-out .api-welcome-go button{background:#000;color:#fff;border-color:#000}}
+@media(forced-colors:active){#eduos-api-data.api-signed-out .api-welcome-go button{border-color:ButtonText}}`;
     document.head.appendChild(css);
     const bar=document.createElement("div");bar.id="eduos-api-bridge";bar.innerHTML=`
 <div class="api-left"><b>EduOS Connected Services</b><span id="eduos-api-state" class="api-pill">Checking session…</span><span id="eduos-api-actor">Local demonstration workspace</span></div>
@@ -251,7 +295,7 @@ html:not([data-eduos-mode="demo"]) .eduos-demo-only{display:none}
     if(a.role==="parent"&&pendingInvite())await openTab("guardians");
     // UI-01: deep links from the EduOS app (e.g. /#tab=apps) open that section once signed in.
     else{const dt=/(?:^#|&)tab=([a-z_-]{2,40})/.exec(location.hash||"");if(dt&&(EXT_TABS.includes(dt[1])||window.EduOSMesh?.TABS?.includes(dt[1])||document.querySelector(`[data-tab="${dt[1]}"]`)))await openTab(dt[1]);}
-    }catch(e){el("eduos-api-actor").textContent=document.documentElement.getAttribute("data-eduos-mode")==="demo"?"Local demonstration workspace":"";el("eduos-api-connect").hidden=false;el("eduos-api-logout").hidden=true;el("eduos-api-refresh").disabled=true;state(document.documentElement.getAttribute("data-eduos-mode")==="demo"?"Demo mode · not signed in":"Not signed in");el("eduos-api-content").innerHTML=`<div class="api-card api-welcome"><b>Welcome to EduOS</b><p>No authenticated server session. Sign in through your district identity provider to load server-backed records.</p><p>Everything you see after signing in comes from the district database and is limited to your role: district leadership, principals, teachers, families and students each get their own workspace.</p>${pendingInvite()?`<p class="api-notice info"><strong>Guardian invitation detected</strong>Sign in with the parent or guardian account your school created for you; the invitation is then offered for acceptance.</p>`:""}<button class="primary" type="button" data-action="sign-in">District sign-in</button></div>`;if(window.EduOSBranding)window.EduOSBranding.landing(el("eduos-api-content"));}}
+    }catch(e){el("eduos-api-actor").textContent=document.documentElement.getAttribute("data-eduos-mode")==="demo"?"Local demonstration workspace":"";el("eduos-api-connect").hidden=false;el("eduos-api-logout").hidden=true;el("eduos-api-refresh").disabled=true;state(document.documentElement.getAttribute("data-eduos-mode")==="demo"?"Demo mode · not signed in":"Not signed in");el("eduos-api-data").classList.add("api-signed-out");el("eduos-api-data").querySelector("h1.api-title").textContent="Sign in to EduOS";el("eduos-api-content").innerHTML=`<div class="api-card api-welcome"><p class="api-lede">One sign-in for every school in the district. What you see afterwards depends on who you are.</p>${pendingInvite()?`<p class="api-notice info"><strong>Guardian invitation detected</strong>Sign in with the parent or guardian account your school created for you; the invitation is then offered for acceptance.</p>`:""}<p class="api-welcome-go"><button class="primary" type="button" data-action="sign-in">District sign-in</button></p><h2>Who sees what</h2><dl class="api-roles"><div><dt>District leaders</dt><dd>The whole district.</dd></div><div><dt>Principals</dt><dd>Their own school.</dd></div><div><dt>Teachers</dt><dd>Their own classes.</dd></div><div><dt>School staff</dt><dd>The part of the school their job covers.</dd></div><div><dt>Families</dt><dd>Their own children, and no one else's.</dd></div><div><dt>Students</dt><dd>Their own work.</dd></div></dl></div>`;if(window.EduOSBranding)window.EduOSBranding.landing(el("eduos-api-content"));}}
   // 32.0.53: accounts may hold several roles/schools (e.g. a teacher who is also a parent).
   async function loadMemberships(){try{
     const rows=(await API.request("/api/memberships")).data||[],select=el("eduos-api-membership");
