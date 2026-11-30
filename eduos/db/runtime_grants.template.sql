@@ -131,6 +131,8 @@ GRANT EXECUTE ON FUNCTION eduos_can_edit_branding(uuid), eduos_in_branding_scope
 -- moderation columns; reads/receipts are insert-only.
 GRANT SELECT, INSERT, UPDATE ON transport_routes, transport_stops, transport_rider_assignments, transport_runs TO eduos_app;
 GRANT SELECT, INSERT ON transport_checkins TO eduos_app;
+GRANT SELECT, INSERT ON transport_vehicle_inspections TO eduos_app;
+REVOKE UPDATE, DELETE, TRUNCATE ON transport_vehicle_inspections FROM eduos_app;
 REVOKE DELETE, TRUNCATE ON transport_routes, transport_stops, transport_rider_assignments, transport_runs, transport_checkins FROM eduos_app;
 REVOKE UPDATE ON transport_checkins FROM eduos_app;
 GRANT SELECT, INSERT, UPDATE ON christie_skills TO eduos_app;

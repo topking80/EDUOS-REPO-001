@@ -1,0 +1,30 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { VEHICLE_INSPECTION_ITEMS, normalizeVehicleInspection } from "../src/transport-routes.js";
+
+const checks = Object.fromEntries(VEHICLE_INSPECTION_ITEMS.map(k => [k, true]));
+
+test("vehicle inspection requires the complete, exact checklist", () => {
+  assert.equal(normalizeVehicleInspection({ checks: { brakes: true } }), null);
+  assert.equal(normalizeVehicleInspection({ checks: { ...checks, gps: true } }), null);
+  assert.equal(normalizeVehicleInspection({ checks: { ...checks, tires: "yes" } }), null);
+});
+
+test("clean inspection passes; cleanliness issue is flagged for attention", () => {
+  assert.equal(normalizeVehicleInspection({ checks }).result, "pass");
+  const needsAttention = normalizeVehicleInspection({ checks: { ...checks, cleanliness: false } });
+  assert.equal(needsAttention.result, "needs_attention");
+});
+
+test("any safety-critical failure takes the vehicle out of service", () => {
+  for (const item of VEHICLE_INSPECTION_ITEMS.filter(k => k !== "cleanliness")) {
+    const result = normalizeVehicleInspection({ checks: { ...checks, [item]: false } });
+    assert.equal(result.result, "out_of_service", item);
+  }
+});
+
+test("notes are bounded", () => {
+  assert.equal(normalizeVehicleInspection({ checks, notes: "x".repeat(501) }), null);
+  assert.equal(normalizeVehicleInspection({ checks, notes: 12 }), null);
+  assert.equal(normalizeVehicleInspection({ checks, notes: "mirror adjusted" }).notes, "mirror adjusted");
+});
