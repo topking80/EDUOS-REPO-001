@@ -107,6 +107,9 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
       'home' when role == 'family_member' => const HomeschoolHomeScreen(), // PARENT-08
       'calendar' when role == 'family_member' => const EnvironmentCalendarScreen(path: '/api/homeschool/calendar'),
       'home' when role == 'private_school_member' => const PrivateSchoolHomeScreen(),
+      'week' when role == 'private_school_member' => const PrivateSchoolWeekScreen(), // P8-2
+      'ps-attendance' when role == 'private_school_member' => const PrivateSchoolAttendanceScreen(),
+      'report-cards' when role == 'private_school_member' => const PrivateSchoolReportCardsScreen(),
       'calendar' when role == 'private_school_member' => const EnvironmentCalendarScreen(path: '/api/private-school/calendar'),
       'forms' when role == 'parent' => const FamilyFormsScreen(), // Parent App phase 7
       'help' when role == 'pupil' => const StudentHelpScreen(),

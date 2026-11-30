@@ -8,7 +8,7 @@ import 'package:eduos_mobile_branding/app/app_controller.dart';
 import 'package:eduos_mobile_branding/core/key_value_store.dart';
 import 'package:eduos_mobile_branding/core/session.dart';
 import 'package:eduos_mobile_branding/main.dart' show EduOsApp;
-import 'package:flutter/widgets.dart' show Size;
+import 'package:flutter/material.dart' show ChoiceChip, Size;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 
@@ -23,7 +23,7 @@ const contexts = [
 
 /// A server whose answers depend on the session token: 'tok' is the district,
 /// 'tok-family' the homeschool, 'tok-school' the private school.
-FakeServer fakeEduOs({String schoolRole = 'guardian', bool refuse = false}) {
+FakeServer fakeEduOs({String schoolRole = 'guardian', bool refuse = false, bool twoKids = false}) {
   String token(http.Request r) => (r.headers['authorization'] ?? '').replaceFirst('Bearer ', '');
   late FakeServer fake;
   Object? me(http.Request r) => switch (token(r)) {
@@ -65,7 +65,20 @@ FakeServer fakeEduOs({String schoolRole = 'guardian', bool refuse = false}) {
     'GET /api/private-school/me': (r) => token(r) == 'tok-school'
         ? {'data': {'school': {'displayName': 'St. Anne Academy', 'status': 'active'}, 'role': schoolRole, 'campus': {'name': 'North Campus'}}}
         : http.Response('{"error":"private_school_context_required"}', 403),
-    'GET /api/private-school/learners': (r) => {'data': [{'id': 'p1', 'displayName': 'Sofia Lopez', 'gradeLevel': '5', 'enrollmentStatus': 'enrolled'}]},
+    'GET /api/private-school/learners': (r) => {'data': [
+          {'id': 'p1', 'displayName': 'Sofia Lopez', 'gradeLevel': '5', 'enrollmentStatus': 'enrolled'},
+          if (twoKids) {'id': 'p2', 'displayName': 'Mateo Lopez', 'gradeLevel': '2', 'enrollmentStatus': 'enrolled'},
+        ]},
+    'GET /api/private-school/schedule': (r) => {'data': [
+          {'classId': 'c1', 'name': 'Grade 5 Math', 'subject': 'Math', 'weekday': 1, 'starts': '08:30', 'ends': '09:20', 'room': 'Room 4'},
+          {'classId': 'c2', 'name': 'Choir', 'subject': 'Music', 'weekday': 3, 'starts': '13:00', 'ends': '13:45', 'room': null},
+        ]},
+    'GET /api/private-school/learners/p1/attendance': (r) => {'data': {'totals': {'present': 41, 'tardy': 2, 'absent': 1, 'excused': 1},
+          'marks': [{'day': '2027-03-09', 'status': 'tardy', 'note': 'Bus late', 'classId': null, 'class': null}, {'day': '2027-03-08', 'status': 'absent', 'note': null, 'classId': 'c2', 'class': 'Choir'}]}},
+    'GET /api/private-school/learners/p2/attendance': (r) => {'data': {'totals': {'present': 12, 'tardy': 0, 'absent': 0, 'excused': 0}, 'marks': []}},
+    'GET /api/private-school/report-cards': (r) => {'data': [{'id': 'rc1', 'learnerId': 'p1', 'learner': 'Sofia Lopez', 'schoolYear': '2026-2027', 'term': 'Fall', 'status': 'published', 'publishedAt': '2027-01-15T15:00:00Z'}]},
+    'GET /api/private-school/report-cards/rc1': (r) => {'data': {'id': 'rc1', 'learner': 'Sofia Lopez', 'schoolYear': '2026-2027', 'term': 'Fall', 'status': 'published',
+          'comment': 'A strong term.', 'publishedAt': '2027-01-15T15:00:00Z', 'lines': [{'class': 'Grade 5 Math', 'grade': 'A-', 'comment': 'Careful work.', 'by': 'Ms. Grant'}]}},
   }, role: 'parent');
   return fake;
 }
@@ -198,6 +211,60 @@ void main() {
     expect(app.me?.tenantKind, district);
     expect(app.brand?.schoolName, 'Maple Elementary');
     expect(fake.sent('GET', '/api/memberships'), hasLength(1));
+  });
+
+  // ---- P8-2: a private-school guardian's views ----
+  testWidgets('This week lists the children\'s classes by day', (tester) async {
+    await launch(tester, fakeEduOs());
+    await switchTo(tester, 'St. Anne Academy');
+    await tester.tap(find.text('This week'));
+    await tester.pumpAndSettle();
+    expect(find.text('Monday'), findsOneWidget);
+    expect(find.text('Wednesday'), findsOneWidget);
+    expect(find.text('Tuesday'), findsNothing, reason: 'days without classes are left out');
+    expect(find.text('08:30–09:20 · Room 4 · Math'), findsOneWidget);
+    expect(find.text('Choir'), findsOneWidget);
+  });
+
+  testWidgets('Attendance shows each child\'s totals and marks, one child at a time', (tester) async {
+    await launch(tester, fakeEduOs(twoKids: true));
+    await switchTo(tester, 'St. Anne Academy');
+    await tester.tap(find.text('Attendance'));
+    await tester.pumpAndSettle();
+    expect(find.text('Sofia\'s attendance'), findsOneWidget);
+    expect(find.text('Present 41 · Late 2 · Absent 1 · Excused 1'), findsOneWidget);
+    expect(find.text('Bus late'), findsOneWidget);
+    expect(find.textContaining('Choir'), findsOneWidget);
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Mateo Lopez'));
+    await tester.pumpAndSettle();
+    expect(find.text('Mateo\'s attendance'), findsOneWidget);
+    expect(find.text('Bus late'), findsNothing, reason: 'one child\'s marks never show under another');
+  });
+
+  testWidgets('Report cards lists published cards and opens each one\'s class lines', (tester) async {
+    await launch(tester, fakeEduOs());
+    await switchTo(tester, 'St. Anne Academy');
+    await tester.tap(find.text('Report cards'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Sofia Lopez · Fall 2026-2027'));
+    await tester.pumpAndSettle();
+    expect(find.text('A strong term.'), findsOneWidget);
+    expect(find.text('Grade: A-'), findsOneWidget);
+    expect(find.text('Careful work.'), findsOneWidget);
+  });
+
+  testWidgets('private-school staff see the web note on the guardian views and none of them is requested', (tester) async {
+    final fake = fakeEduOs(schoolRole: 'teacher');
+    await launch(tester, fake);
+    await switchTo(tester, 'St. Anne Academy');
+    for (final tab in ['This week', 'Attendance', 'Report cards']) {
+      await tester.tap(find.text(tab));
+      await tester.pumpAndSettle();
+      expect(find.text('School work for staff is in EduOS on the web.'), findsOneWidget, reason: tab);
+    }
+    for (final path in ['/api/private-school/schedule', '/api/private-school/report-cards', '/api/private-school/learners']) {
+      expect(fake.sent('GET', path), isEmpty, reason: path);
+    }
   });
 }
 
