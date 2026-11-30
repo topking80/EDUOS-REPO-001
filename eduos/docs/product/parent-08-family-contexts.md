@@ -1,6 +1,6 @@
-# PARENT-08 — Homeschool and private-school families in the Parent App (requirements brief, for review)
+# PARENT-08 — Homeschool and private-school families in the Parent App (requirements brief)
 
-ENG-04 brief for Parent App phase 8. The Parent App plan (2026-11-29) serves public districts, independent private schools and homeschool families from one account, each in its own isolated education context. Phases 1–4, 6 (attendance) and 7 are merged for district families. This brief covers the other two environments. Nothing here is built yet; the open decisions are in §8.
+ENG-04 brief for Parent App phase 8. The Parent App plan (2026-11-29) serves public districts, independent private schools and homeschool families from one account, each in its own isolated education context. Phases 1–4, 6 (attendance) and 7 are merged for district families. This brief covers the other two environments. Nothing here is built yet. The reviewer's decisions are recorded in §8.
 
 ## 1. Problem
 
@@ -24,9 +24,11 @@ District routes answer `403 district_context_required` in the other environments
 |---|---|---|
 | **P8-1 Environment switcher** | The app lists the person's environments (`GET /api/session/contexts`, labels only) and switches with `POST /api/session/context`. Each environment kind gets its own tab set. Switching clears everything held for the previous environment: the child choice (already cleared), the offline queue owner, cached lists and the PIN unlock state. | none |
 | **P8-2 Private-school guardian** | Tabs: Children, This week (schedule), Attendance, Report cards (published only), Calendar | P8-1 |
-| **P8-3 Private-school tuition** | Tuition statement: invoices, balance and payments (`GET /api/private-school/billing/mine`); paying is a decision (§8) | P8-2 |
+| **P8-3 Private-school tuition statement** | Invoices, balance, payments and receipts (`GET /api/private-school/billing/mine`) | P8-2 |
 | **P8-4 Homeschool family, read** | Learners; for each learner: plan, progress, work, attendance, reading; the family calendar. Every role sees what its authority allows. | P8-1 |
 | **P8-5 Homeschool family, record** | Log attendance, work and reading from the phone (the daily tasks), for `owner` and `co_educator` within their authority | P8-4 |
+| **P8-6 Pay tuition in the app** | A guardian pays an issued invoice through the school's **approved** provider, using the district checkout pattern: the provider's page opens in the browser, the app stores nothing, and EduOS records the payment only when the provider confirms it. **Needs server work first:** today only finance staff record payments (HSP-05), and the design stores no card or bank details, which stays true. This slice starts with its own design (provider checkout for invoices, webhook to recorded payment, separation of duties kept) | P8-3, a design |
+| **P8-7 Homeschool learner sign-in** | A homeschool learner gets their own sign-in, created only by the family's owner, and sees only their own learning. **Needs server work first:** HSP-01 gives learners no sign-in, and invitations allow co-educators and viewers only. This slice starts with its own design: owner-initiated only; rules for young learners, including parental consent where the law requires it; what a learner sees and may do; revocation; no merging with any district identity | P8-4, a design |
 
 **Out of scope:** creating a family or a private school, inviting or revoking members, transfers between environments (HSP-06), compliance exports, co-op administration, private-school staff tools and finance-office tools. Those stay on the web, where an owner or administrator does them.
 
@@ -65,9 +67,9 @@ District routes answer `403 district_context_required` in the other environments
 - One integration test per slice against real PostgreSQL that drives the routes the app calls in that environment's session. The HSP suites already cover the server; the new test proves the app's calls stay inside one environment.
 - For P8-1, a test showing that every cached value is gone after a switch.
 
-## 8. Decisions for the reviewer
+## 8. Decisions (2026-11-30, district owner)
 
-1. **Order.** Proposed: P8-1, then P8-2 (private school, read-only, smallest), then P8-4 (homeschool, read), then P8-5 and P8-3.
-2. **Homeschool on the phone: read-only, or recording too?** P8-5 lets an owner or co-educator log the day's attendance, work and reading from the phone. Proposed: yes, with no offline queue.
-3. **Private-school tuition: show only, or pay in the app?** Paying would reuse the district checkout pattern: a provider page in the browser, with nothing saved in the app. Proposed: show only in P8-3; add paying when a private school's payment provider is set up.
-4. **Learners signing in.** Homeschool learners may get their own sign-in later (HSP-00 §4). Proposed: out of scope for the Parent App.
+1. **Order:** P8-1 (switcher), then P8-2 (private school, read), then P8-4 and P8-5 (homeschool, read and record), then P8-3 (tuition statement). P8-6 and P8-7 follow, each after its design.
+2. **Homeschool recording on the phone:** yes. Owners and co-educators log attendance, work and reading within their per-learner authority. Guardian-viewers only read. Nothing is queued offline.
+3. **Private-school tuition:** show **and pay** (P8-3, then P8-6). Paying needs new server work and its own design, as P8-6 says.
+4. **Learner sign-in:** included (P8-7). It needs new server work and its own design, as P8-7 says.
