@@ -112,8 +112,13 @@ class AppController extends ChangeNotifier {
     // For family/private-school sessions, never infer membership from role or
     // null district/school IDs: without the exact context ID, fail closed and
     // do not count or replay any queued write.
-    final contextId = currentContextMembershipId ??
-        (m.inDistrict ? profiles.where((p) => p.current).firstOrNull?.id : null);
+    String? districtMembershipId;
+    if (m.inDistrict) {
+      for (final profile in profiles) {
+        if (profile.current) { districtMembershipId = profile.id; break; }
+      }
+    }
+    final contextId = currentContextMembershipId ?? districtMembershipId;
     if (!m.inDistrict && (contextId == null || contextId.isEmpty)) return null;
     return QueueOwner(server: s.serverUrl.origin, userId: m.userId, districtId: m.districtId,
       role: m.role, schoolId: m.schoolId, tenantKind: m.tenantKind, contextId: contextId);
