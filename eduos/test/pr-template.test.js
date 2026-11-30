@@ -35,6 +35,8 @@ test("the PR template links AGENTS.md and the audit standard, and keeps the neve
   assert.ok(template.includes("eduos/docs/AUDIT-STANDARD.md"));
   assert.match(template, /Security, validation, accessibility, error handling, RLS and audit are never\s+trimmed/);
   assert.ok(template.includes("Fails without the fix"));
+  // ENG-06: a bug fix names its root cause.
+  assert.ok(template.includes("**Root cause:**"));
   for (const f of ["../../AGENTS.md", "../../CONTRIBUTING.md", "../docs/AUDIT-STANDARD.md"])
     assert.ok(readFileSync(new URL(f, import.meta.url), "utf8").length > 200, f);
 });

@@ -13,6 +13,7 @@ trimmed to make a change smaller. Findings use eduos/docs/AUDIT-STANDARD.md.
 <!-- One or two sentences: the capability, the finding it closes, or the bug it fixes. Link the roadmap item (e.g. SEC-07, LRH-08, Phase 2 nurse). -->
 
 **Roadmap item:**
+**Root cause:** <!-- bug fixes: where the wrong value starts, and how you found it (AGENTS.md "Find the cause before you fix"); otherwise None -->
 **Status after merge:** <!-- complete and tested | partial (what's left) | plan or audit only -->
 
 ## Applications affected
