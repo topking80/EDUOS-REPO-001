@@ -21,6 +21,7 @@ import 'package:eduos_mobile_branding/ui/screens/courses_screen.dart';
 import 'package:eduos_mobile_branding/ui/screens/driver_route_screen.dart';
 import 'package:eduos_mobile_branding/ui/screens/family_library_screen.dart';
 import 'package:eduos_mobile_branding/ui/screens/family_pickup_screen.dart';
+import 'package:eduos_mobile_branding/ui/screens/family_forms_screen.dart';
 import 'package:eduos_mobile_branding/ui/screens/family_progress_screen.dart';
 import 'package:eduos_mobile_branding/ui/screens/learner_screens.dart';
 import 'package:eduos_mobile_branding/ui/screens/library_desk_screen.dart';
@@ -56,6 +57,7 @@ Type expectedScreen(String role, String tab) => switch (tab) {
       'schoolday' when role == 'teacher' => TeacherConnectionsScreen,
       'progress' when role == 'parent' => FamilyProgressScreen,
       'schedule' when role == 'parent' => FamilyScheduleScreen,
+      'forms' when role == 'parent' => FamilyFormsScreen,
       'library' when role == 'parent' || role == 'pupil' => FamilyLibraryScreen,
       'library' => LibraryDeskScreen,
       'home' => LearnerHomeScreen,
