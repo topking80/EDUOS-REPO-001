@@ -109,6 +109,13 @@ void main() {
     expect(after.map((r) => r.headers['authorization']).toSet(), {'Bearer tok-family'}, reason: 'every later request is the family session');
     expect(after.where((r) => districtRoutes.contains(r.url.path)), isEmpty, reason: 'no district calls outside a district');
     expect(app.brand, isNull);
+    expect([app.queueOwner?.tenantKind, app.queueOwner?.contextId], [family, 'fm1'], reason: 'queued writes belong to this one family');
+  });
+
+  testWidgets('a district session keeps its pre-PARENT-08 queue owner (no context ID), so earlier queued writes still replay', (tester) async {
+    final app = await launch(tester, fakeEduOs());
+    expect([app.queueOwner?.tenantKind, app.queueOwner?.contextId], [district, null]);
+    expect(app.queueOwner?.key, 'https://eduos.example.test|u1|d1|parent|s1|district|-');
   });
 
   testWidgets('the homeschool calendar leaves out cancelled events; switching back reaches the district again', (tester) async {

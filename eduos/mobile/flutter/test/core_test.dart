@@ -185,6 +185,20 @@ void main() {
       }
     });
 
+    test('a district write queued before PARENT-08 (no tenantKind or contextId saved) still replays after the update', () async {
+      final kv = MemoryKeyValueStore();
+      const district = QueueOwner(server: 'https://eduos.example.test', userId: 'u-teacher', districtId: 'd1', role: 'teacher', schoolId: 's1');
+      // Exactly the owner JSON the app saved before this change.
+      final old = {'path': '/api/attendance', 'body': {'studentId': 'k1'}, 'idempotencyKey': 'before-update', 'queuedAt': DateTime.now().toUtc().toIso8601String(),
+        'owner': {'server': 'https://eduos.example.test', 'userId': 'u-teacher', 'districtId': 'd1', 'role': 'teacher', 'schoolId': 's1'}};
+      await kv.write(OfflineQueue.storageKey, jsonEncode([old]));
+      final q = OfflineQueue(kv);
+      expect(await q.lengthFor(district), 1);
+      final sent = <String>[];
+      await q.flush(district, (e) async { sent.add(e.idempotencyKey); return ReplayOutcome.done; });
+      expect(sent, ['before-update']);
+    });
+
     test('homeschool and private-school memberships have isolated persisted queue owners', () async {
       const familyA = QueueOwner(server: 'https://eduos.example.test', userId: 'u-parent', districtId: '', role: 'family_member', tenantKind: 'homeschool_family', contextId: 'family-a');
       const familyB = QueueOwner(server: 'https://eduos.example.test', userId: 'u-parent', districtId: '', role: 'family_member', tenantKind: 'homeschool_family', contextId: 'family-b');

@@ -109,17 +109,18 @@ class AppController extends ChangeNotifier {
   QueueOwner? get queueOwner {
     final s = _session, m = me;
     if (s == null || m == null || m.userId.isEmpty) return null;
-    // For family/private-school sessions, never infer membership from role or
-    // null district/school IDs: without the exact context ID, fail closed and
-    // do not count or replay any queued write.
-    String? districtMembershipId;
+    // A district membership is already unique by (user, district, school, role),
+    // enforced by the database (test/offline-queue-owner-key.test.js), so district
+    // owners carry no context ID: their key stays exactly what it was before
+    // PARENT-08, and roll calls or check-ins queued before an update, or while
+    // /api/memberships is unavailable, still replay. Homeschool and private-school
+    // sessions have no district or school ID, so they need the exact membership;
+    // without it, fail closed (nothing is counted, queued or replayed).
     if (m.inDistrict) {
-      for (final profile in profiles) {
-        if (profile.current) { districtMembershipId = profile.id; break; }
-      }
+      return QueueOwner(server: s.serverUrl.origin, userId: m.userId, districtId: m.districtId, role: m.role, schoolId: m.schoolId);
     }
-    final contextId = currentContextMembershipId ?? districtMembershipId;
-    if (!m.inDistrict && (contextId == null || contextId.isEmpty)) return null;
+    final contextId = currentContextMembershipId;
+    if (contextId == null || contextId.isEmpty) return null;
     return QueueOwner(server: s.serverUrl.origin, userId: m.userId, districtId: m.districtId,
       role: m.role, schoolId: m.schoolId, tenantKind: m.tenantKind, contextId: contextId);
   }
