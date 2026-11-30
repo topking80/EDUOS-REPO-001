@@ -7,7 +7,8 @@ import 'key_value_store.dart';
 /// The token is a normal server session (same expiry, idle timeout and
 /// revocation as a browser sign-in); it is only ever kept in secure storage.
 class Session {
-  const Session({required this.serverUrl, required this.token, required this.csrfToken, required this.expiresAt, this.clientKind, this.readOnly = false});
+  const Session(
+      {required this.serverUrl, required this.token, required this.csrfToken, required this.expiresAt, this.clientKind, this.readOnly = false, this.tenantKind = 'district'});
 
   final Uri serverUrl;
   final String token;
@@ -20,15 +21,21 @@ class Session {
   /// TV sessions can't change anything (the server refuses writes).
   final bool readOnly;
 
+  /// PARENT-08: the education environment this session was opened for
+  /// ('district', 'homeschool_family', 'private_school'). Only a hint for what to
+  /// load first; /api/me is the authority and corrects it.
+  final String tenantKind;
+
   bool get isExpired => !DateTime.now().isBefore(expiresAt);
 
-  Session copyWith({String? token, String? csrfToken, DateTime? expiresAt}) => Session(
+  Session copyWith({String? token, String? csrfToken, DateTime? expiresAt, String? tenantKind}) => Session(
         serverUrl: serverUrl,
         token: token ?? this.token,
         csrfToken: csrfToken ?? this.csrfToken,
         expiresAt: expiresAt ?? this.expiresAt,
         clientKind: clientKind,
         readOnly: readOnly,
+        tenantKind: tenantKind ?? this.tenantKind,
       );
 
   Map<String, Object> toJson() => {
@@ -38,6 +45,7 @@ class Session {
         'expiresAt': expiresAt.toUtc().toIso8601String(),
         if (clientKind != null) 'clientKind': clientKind!,
         if (readOnly) 'readOnly': true,
+        if (tenantKind != 'district') 'tenantKind': tenantKind,
       };
 
   static Session? fromJson(Object? json) {
@@ -52,7 +60,8 @@ class Session {
         csrfToken: csrf,
         expiresAt: expires,
         clientKind: json['clientKind'] is String ? json['clientKind'] as String : null,
-        readOnly: json['readOnly'] == true);
+        readOnly: json['readOnly'] == true,
+        tenantKind: json['tenantKind'] is String ? json['tenantKind'] as String : 'district');
   }
 }
 

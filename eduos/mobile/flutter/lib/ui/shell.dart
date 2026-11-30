@@ -16,6 +16,7 @@ import 'screens/courses_screen.dart';
 import 'screens/driver_route_screen.dart';
 import 'screens/family_library_screen.dart';
 import 'screens/family_pickup_screen.dart';
+import 'screens/environment_screens.dart';
 import 'screens/family_forms_screen.dart';
 import 'screens/family_progress_screen.dart';
 import 'screens/health_office_screen.dart';
@@ -103,6 +104,10 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
       'progress' when role == 'pupil' => const StudentProgressScreen(),
       'progress' when role == 'parent' => const FamilyProgressScreen(), // Parent App phase 3
       'schedule' when role == 'parent' => const FamilyScheduleScreen(), // Parent App phase 4
+      'home' when role == 'family_member' => const HomeschoolHomeScreen(), // PARENT-08
+      'calendar' when role == 'family_member' => const EnvironmentCalendarScreen(path: '/api/homeschool/calendar'),
+      'home' when role == 'private_school_member' => const PrivateSchoolHomeScreen(),
+      'calendar' when role == 'private_school_member' => const EnvironmentCalendarScreen(path: '/api/private-school/calendar'),
       'forms' when role == 'parent' => const FamilyFormsScreen(), // Parent App phase 7
       'help' when role == 'pupil' => const StudentHelpScreen(),
       'path' when role == 'pupil' => const PathScreen(),
@@ -185,7 +190,14 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     final safetyLock = live.isNotEmpty && !pickupAllowed;
     if (tabs.isEmpty) {
       return Scaffold(
-        appBar: AppBar(title: const Text('EduOS')),
+        appBar: AppBar(title: const Text('EduOS'), actions: [
+          // Never stranded: a role with no native tabs can still switch back.
+          if (app.profiles.length > 1 || app.contexts.length > 1)
+            IconButton(
+                tooltip: app.contexts.length > 1 ? 'Switch profile or school' : 'Switch profile',
+                icon: const Icon(Icons.switch_account_outlined),
+                onPressed: () => showProfileSheet(context)),
+        ]),
         body: WebFallbackScreen(tab: RoleTab('', roleNames[role] ?? 'EduOS', Icons.apps)),
       );
     }
@@ -216,9 +228,9 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
                   ? () => _go(tabs.first.id) // the safety takeover shows the board
                   : () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const SafetyCenterScreen())),
             ),
-          if (app.profiles.length > 1)
+          if (app.profiles.length > 1 || app.contexts.length > 1)
             IconButton(
-              tooltip: 'Switch profile',
+              tooltip: app.contexts.length > 1 ? 'Switch profile or school' : 'Switch profile',
               icon: const Icon(Icons.switch_account_outlined),
               onPressed: () => showProfileSheet(context),
             ),

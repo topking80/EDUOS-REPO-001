@@ -14,16 +14,43 @@ Json obj(Object? v) => v is Map ? Map<String, Object?>.from(v) : const {};
 List<Json> objs(Object? v) => v is List ? v.whereType<Map>().map((m) => Map<String, Object?>.from(m)).toList() : const [];
 
 class Me {
-  const Me({required this.userId, required this.displayName, required this.role, required this.districtId, this.schoolId});
+  const Me({required this.userId, required this.displayName, required this.role, required this.districtId, this.schoolId,
+      this.tenantKind = 'district', this.familyRole, this.privateSchoolRole});
   factory Me.fromJson(Json j) => Me(
         userId: str(j['userId']),
         displayName: str(j['displayName'], 'EduOS user'),
         role: str(j['role']),
         districtId: str(j['districtId']),
         schoolId: strOrNull(j['schoolId']),
+        tenantKind: str(j['tenantKind'], 'district'),
+        familyRole: strOrNull(j['familyRole']),
+        privateSchoolRole: strOrNull(j['privateSchoolRole']),
       );
   final String userId, displayName, role, districtId;
   final String? schoolId;
+
+  /// PARENT-08: which education environment this session is in: 'district',
+  /// 'homeschool_family' or 'private_school'. One environment per session.
+  final String tenantKind;
+  final String? familyRole, privateSchoolRole;
+  bool get inDistrict => tenantKind == 'district';
+}
+
+/// PARENT-08: one education environment the person can switch to
+/// (GET /api/session/contexts: labels only; the server derives the role on switch).
+class EduContext {
+  const EduContext({required this.kind, required this.membershipId, required this.label, required this.role, this.pending = false});
+  factory EduContext.fromJson(Json j) => EduContext(
+        kind: str(j['kind']),
+        membershipId: str(j['membershipId']),
+        label: str(j['label']),
+        role: str(j['role']),
+        pending: boolean(j['pending']),
+      );
+  final String kind, membershipId, label, role;
+
+  /// A private school still waiting for verification.
+  final bool pending;
 }
 
 class Brand {
