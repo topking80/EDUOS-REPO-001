@@ -69,3 +69,4 @@ All from 2026-11-29, with their fixes:
 | Teacher app | colleagues could overwrite grades without trace; resubmission erased grades; rosters writable by staff | db/196 |
 | Principal app | record deletion failed for most learners; the records export missed newer record types | db/198; IMP-01 |
 | Follow-ups | the nine findings left open above | IMP-01 to IMP-09 (`ROADMAP-STATUS-2026-11-28.md`) |
+| Webhooks and outbound connections (2026-11-30) | connector and AI provider requests had only an idle timer, so a trickling server held them open; open: the sports connector reads its whole answer before the 1 MB check | the deadline in `src/integrations/http.js` and `src/ai/provider-egress.js` |

@@ -25,7 +25,10 @@ export async function postAiProviderJson({ url, allowedHosts, headers, body, tim
   const target = await resolveWebhookTarget(checked.url, { lookup, dnsTimeoutMs: Math.min(timeoutMs, 5000), allowInsecureLoopback });
   if (!target.ok) throw new Error(`AI provider DNS blocked: ${target.reason}`);
   const host = checked.host;
-  return new Promise((resolve, reject) => {
+  return new Promise((resolveRaw, rejectRaw) => {
+    let deadline = null;
+    const resolve = v => { clearTimeout(deadline); resolveRaw(v); };
+    const reject = e => { clearTimeout(deadline); rejectRaw(e); };
     const chunks = [];
     let size = 0;
     const pinnedLookup = (_hostname, options, callback) => {
@@ -55,7 +58,11 @@ export async function postAiProviderJson({ url, allowedHosts, headers, body, tim
       });
       response.on("aborted", () => reject(new Error("AI provider response aborted")));
     });
-    request.setTimeout(timeoutMs, () => request.destroy(new Error("AI provider request timed out")));
+    // timeoutMs bounds the whole exchange, not just a quiet socket: a provider
+    // that trickles a byte at a time can't hold the request open.
+    const timedOut = () => request.destroy(new Error("AI provider request timed out"));
+    deadline = setTimeout(timedOut, timeoutMs);
+    request.setTimeout(timeoutMs, timedOut);
     request.on("error", reject);
     request.end(body);
   });
