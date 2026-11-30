@@ -8,6 +8,7 @@ import 'package:eduos_mobile_branding/main.dart';
 import 'package:eduos_mobile_branding/ui/screens/account_screen.dart';
 import 'package:eduos_mobile_branding/ui/screens/co_teachers_screen.dart';
 import 'package:eduos_mobile_branding/ui/screens/custody_scope_screen.dart';
+import 'package:eduos_mobile_branding/ui/screens/district_place_screen.dart';
 import 'package:eduos_mobile_branding/ui/screens/messages_screen.dart';
 import 'package:eduos_mobile_branding/ui/screens/teacher_screens.dart';
 import 'package:flutter/material.dart';
@@ -138,6 +139,26 @@ void main() {
       await tester.tap(find.text('Save'));
       await tester.pumpAndSettle();
       expect(jsonDecode(fake.sent('PUT', '/api/custody-scope').single.body), {'level': 'district', 'parentApp': true, 'safetyAlerts': false});
+    });
+  });
+
+  group('District location and time zone (db/204)', () {
+    testWidgets('a district without one is asked for it; the clock warning shows; saving sends both', (tester) async {
+      final fake = FakeServer({
+        'GET /api/admin/district-place': (_) => {'data': {'location': null, 'timeZone': null, 'needsSetup': true,
+          'clock': {'server': 'pool.ntp.org', 'ok': false, 'offsetMs': 45000, 'summary': 'The clock is 45.0 s behind pool.ntp.org. Turn on time sync on the host (chrony or systemd-timesyncd) and check again.'}}},
+        'PUT /api/admin/district-place': (_) => {'data': {'location': 'Springfield, IL, US', 'timeZone': 'America/Chicago', 'needsSetup': false, 'schoolsMoved': 3, 'clock': {}}},
+      }, role: 'superintendent');
+      await launch(tester, fake);
+      await push(tester, const DistrictPlaceScreen());
+      expect(find.textContaining('Set where the district is'), findsOneWidget);
+      expect(find.textContaining('45.0 s behind'), findsOneWidget);
+      await tester.enterText(find.widgetWithText(TextField, 'Location'), 'Springfield, IL, US');
+      await tester.enterText(find.widgetWithText(TextField, 'Time zone'), 'America/Chicago');
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+      expect(jsonDecode(fake.sent('PUT', '/api/admin/district-place').single.body),
+          {'location': 'Springfield, IL, US', 'timeZone': 'America/Chicago', 'applyToSchools': true});
     });
   });
 

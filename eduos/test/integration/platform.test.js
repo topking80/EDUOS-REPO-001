@@ -26,7 +26,8 @@ describe("EduOS 32.1.0 platform flows against real PostgreSQL", { skip }, () => 
   after(async () => { await server?.stop(); await admin?.end(); await idp?.close(); await db?.drop(); });
 
   it("db:bootstrap creates a district and its first superintendent, idempotently", async () => {
-    const args = ["src/bootstrap-district.js", "--district", "Lakeside Public Schools", "--sub", "lakeside-supt", "--name", "Lee Lakeside", "--email", "lee@lakeside.test"];
+    const args = ["src/bootstrap-district.js", "--district", "Lakeside Public Schools", "--sub", "lakeside-supt", "--name", "Lee Lakeside", "--email", "lee@lakeside.test",
+      "--location", "Lakeside, MN, US", "--time-zone", "America/Chicago"];
     const env = { ...baseEnv({ OIDC_ISSUER: idp.issuer }), DATABASE_URL: db.ownerUrl };
     const first = await run(args, env);
     assert.equal(first.code, 0, first.out); assert.match(first.out, /Created district .* provisioned/);

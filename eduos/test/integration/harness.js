@@ -70,7 +70,9 @@ export function baseEnv(extra = {}) {
   return {
     PATH: process.env.PATH, HOME: process.env.HOME, NODE_ENV: "development",
     PUBLIC_ORIGIN: "http://localhost", OIDC_ISSUER: "http://127.0.0.1:9", OIDC_CLIENT_ID: "eduos-it",
-    OIDC_CLIENT_SECRET: "it-secret", OIDC_REDIRECT_URI: "http://localhost/auth/callback", ...extra
+    OIDC_CLIENT_SECRET: "it-secret", OIDC_REDIRECT_URI: "http://localhost/auth/callback",
+    // No time-server checks unless a test asks (it then runs a local SNTP server).
+    TIME_SERVER: "off", ...extra
   };
 }
 

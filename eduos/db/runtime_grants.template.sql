@@ -1124,3 +1124,9 @@ GRANT EXECUTE ON FUNCTION eduos_owns_assignment(uuid) TO eduos_app;
 
 -- 203 (IMP-09): pick-up adults a guardian added go back for review when the guardian loses standing (triggers; internal).
 REVOKE ALL ON FUNCTION eduos_pickup_adults_back_to_review(uuid, uuid, text) FROM eduos_app;
+
+-- 204: the district's location and time zone (superintendent or IT administrator); the district's day.
+GRANT SELECT, INSERT ON district_place TO eduos_app;
+GRANT UPDATE (location, time_zone, changed_by, changed_at) ON district_place TO eduos_app;
+REVOKE DELETE, TRUNCATE ON district_place FROM eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_district_today(uuid) TO eduos_app;
