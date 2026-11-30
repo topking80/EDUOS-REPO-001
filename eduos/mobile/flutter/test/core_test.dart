@@ -176,9 +176,34 @@ void main() {
         const QueueOwner(server: 'https://eduos.example.test', userId: 'u-teacher', districtId: 'd1', role: 'principal', schoolId: 's1'),
         const QueueOwner(server: 'https://eduos.example.test', userId: 'u-teacher', districtId: 'd1', role: 'teacher', schoolId: 's2'),
         other,
+        const QueueOwner(server: 'https://eduos.example.test', userId: 'u-parent', districtId: '', role: 'family_member', tenantKind: 'homeschool_family', contextId: 'family-a'),
+        const QueueOwner(server: 'https://eduos.example.test', userId: 'u-parent', districtId: '', role: 'family_member', tenantKind: 'homeschool_family', contextId: 'family-b'),
+        const QueueOwner(server: 'https://eduos.example.test', userId: 'u-parent', districtId: '', role: 'private_school_member', tenantKind: 'private_school', contextId: 'school-a'),
+        const QueueOwner(server: 'https://eduos.example.test', userId: 'u-parent', districtId: '', role: 'private_school_member', tenantKind: 'private_school', contextId: 'school-b'),
       ]) {
         expect(changed == owner, isFalse, reason: changed.key);
       }
+    });
+
+    test('homeschool and private-school memberships have isolated persisted queue owners', () async {
+      const familyA = QueueOwner(server: 'https://eduos.example.test', userId: 'u-parent', districtId: '', role: 'family_member', tenantKind: 'homeschool_family', contextId: 'family-a');
+      const familyB = QueueOwner(server: 'https://eduos.example.test', userId: 'u-parent', districtId: '', role: 'family_member', tenantKind: 'homeschool_family', contextId: 'family-b');
+      const schoolA = QueueOwner(server: 'https://eduos.example.test', userId: 'u-parent', districtId: '', role: 'private_school_member', tenantKind: 'private_school', contextId: 'school-a');
+      const schoolB = QueueOwner(server: 'https://eduos.example.test', userId: 'u-parent', districtId: '', role: 'private_school_member', tenantKind: 'private_school', contextId: 'school-b');
+      final q = OfflineQueue(MemoryKeyValueStore());
+      await q.enqueue(w('family-a-write', familyA));
+      await q.enqueue(w('family-b-write', familyB));
+      await q.enqueue(w('school-a-write', schoolA));
+      await q.enqueue(w('school-b-write', schoolB));
+      final replayed = <String>[];
+      final result = await q.flush(familyB, (entry) async { replayed.add(entry.idempotencyKey); return ReplayOutcome.done; });
+      expect(replayed, ['family-b-write']);
+      expect([result.sent, result.remaining, result.held], [1, 0, 3]);
+      expect(await q.lengthFor(familyA), 1);
+      expect(await q.lengthFor(schoolA), 1);
+      expect(await q.lengthFor(schoolB), 1);
+      final restored = (await q.entries()).map((entry) => entry.owner).toList();
+      expect(restored, [familyA, schoolA, schoolB]);
     });
 
     test('flush sends only the current identity\'s writes and holds everyone else\'s', () async {
