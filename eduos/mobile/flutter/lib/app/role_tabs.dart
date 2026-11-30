@@ -27,9 +27,12 @@ class RoleTab {
 const roleTabs = <String, List<RoleTab>>{
   'parent': [
     RoleTab('children', 'Children', Icons.child_care, native: true),
-    RoleTab('library', 'Library books', Icons.menu_book, native: true),
+    // Parent App phase 3: Grades in the bar; Pick-up and Arrival stay there (daily,
+    // time-sensitive), so Library books moves under More.
+    RoleTab('progress', 'Grades', Icons.grading_outlined, native: true),
     RoleTab('arrival', 'Arrival', Icons.directions_bus, native: true),
     RoleTab('pickup', 'Pick-up', Icons.directions_car, native: true),
+    RoleTab('library', 'Library books', Icons.menu_book, native: true),
     RoleTab('messages', 'Messages', Icons.chat_bubble_outline, native: true),
     RoleTab('alerts', 'Alerts', Icons.notifications_none, native: true),
     RoleTab('capsules', 'Time Capsules', Icons.hourglass_bottom, native: true),

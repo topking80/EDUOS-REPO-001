@@ -11,8 +11,18 @@ import 'courses_screen.dart';
 /// current grade calculated from graded work, standards mastery from evidence,
 /// or a practice estimate that isn't part of any grade. Ungraded and missing
 /// work is listed but never counted as zero.
+///
+/// Parent App phase 3: the same screen shows a linked child's grades to a
+/// parent or guardian ([studentId] and [childName] set; FamilyProgressScreen).
+/// The server checks the link and leaves out grades a teacher is holding back
+/// (db/174), so the app shows exactly what the family may see.
 class StudentProgressScreen extends StatelessWidget {
-  const StudentProgressScreen({super.key});
+  const StudentProgressScreen({super.key, this.studentId, this.childName});
+
+  /// A parent's linked child; null for the learner's own grades.
+  final String? studentId;
+  final String? childName;
+  bool get _family => studentId != null;
 
   static const _status = {
     'graded': ('present', 'Graded'),
@@ -22,6 +32,7 @@ class StudentProgressScreen extends StatelessWidget {
     'not_started': ('expected', 'Not started'),
   };
   static const _retake = {'highest': 'your best attempt counts', 'latest': 'your latest attempt counts', 'average': 'your attempts are averaged'};
+  static const _familyRetake = {'highest': 'the best attempt counts', 'latest': 'the latest attempt counts', 'average': 'attempts are averaged'};
 
   String _pts(Object? v) {
     final n = number(v);
@@ -31,7 +42,8 @@ class StudentProgressScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Loader<Json>(
-        load: () async => obj((await AppScope.read(context).api.get('/api/learning/progress'))['data']),
+        load: () async => obj((await AppScope.read(context).api.get(
+            _family ? '/api/learning/progress?studentId=${Uri.encodeQueryComponent(studentId!)}' : '/api/learning/progress'))['data']),
         builder: (context, p, reload) {
           final courses = objs(p['courses']), finals = objs(p['finalGrades']), practice = objs(p['practice']);
           final small = Theme.of(context).textTheme.bodySmall;
@@ -71,7 +83,9 @@ class StudentProgressScreen extends StatelessWidget {
                     trailing: Text(k['estimate'] == null ? '–' : 'about ${_pts(k['estimate'])}%'),
                   ),
               ]),
-            const Notice('Only you, your family and school staff who teach or lead at your school can see this. Every view is logged.'),
+            Notice(_family
+                ? 'Only ${childName ?? 'your child'}, their family and school staff who teach or lead at their school can see this. Grades a teacher hasn\'t returned yet aren\'t shown. Every view is logged.'
+                : 'Only you, your family and school staff who teach or lead at your school can see this. Every view is logged.'),
           ]);
         },
       );
@@ -100,7 +114,7 @@ class StudentProgressScreen extends StatelessWidget {
           title: Text('All work and feedback (${work.length})'),
           children: [for (final w in work) _work(context, c, w, small)],
         ),
-      Align(
+      if (!_family) Align(
         alignment: Alignment.centerLeft,
         child: TextButton(
           onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => CourseScreen(courseId: str(c['id']), title: str(c['title'])))),
@@ -115,9 +129,13 @@ class StudentProgressScreen extends StatelessWidget {
     final detail = [
       quiz ? 'Quiz' : str(w['category'], 'Classwork'),
       if (w['dueAt'] != null) 'due ${fmtDay(date(w['dueAt']))}',
-      if (quiz && w['maxAttempts'] != null) 'attempt ${integer(w['attempts'])} of ${integer(w['maxAttempts'])} · ${_retake[str(w['retakePolicy'])] ?? str(w['retakePolicy'])}',
+      if (quiz && w['maxAttempts'] != null) 'attempt ${integer(w['attempts'])} of ${integer(w['maxAttempts'])} · ${(_family ? _familyRetake : _retake)[str(w['retakePolicy'])] ?? str(w['retakePolicy'])}',
     ].join(' · ');
-    final chip = w['missing'] == true ? ('absent', 'Missing · not counted yet') : (_status[str(w['status'])] ?? ('expected', str(w['status'])));
+    final chip = w['missing'] == true
+        ? ('absent', 'Missing · not counted yet')
+        : _family && w['status'] == 'needs_review'
+            ? ('expected', 'Waiting for the teacher')
+            : (_status[str(w['status'])] ?? ('expected', str(w['status'])));
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 6),
       child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
