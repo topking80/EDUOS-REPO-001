@@ -37,6 +37,7 @@ Take the first option that fully works:
 - No abstraction, wrapper, option or "for later" code nobody asked for. Keep the structure the codebase already has.
 - Comment only the why the code can't show, in a line.
 - **Fixing a bug:** grep every caller of the function first, then fix the root cause once in the shared code.
+- **Diagnosing a bug (ENG-06):** use `eduos/docs/ENG-06-REPRODUCTION-FIRST-DIAGNOSIS.md`: capture sanitized evidence, reproduce safely before hypothesizing, trace the full caller/auth/tenant/database/output path, add regression coverage, and report only checks actually run.
 - Code you move keeps its validation and error handling.
 - Between options of equal size, take the one that's correct on edge cases.
 - New non-trivial logic leaves a test that fails when it breaks. Every new permission gets a **negative** test (who must not get in).
