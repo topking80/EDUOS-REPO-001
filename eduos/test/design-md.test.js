@@ -1,0 +1,40 @@
+// DESIGN.md (repository root) is the design source of truth for people and
+// agents. It quotes the app's colour tokens, the contrast thresholds, the
+// display-preference hooks and the brand fonts; these checks fail when the
+// code changes and the file doesn't, so it can't quietly go stale.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+
+const read = p => readFileSync(new URL(p, import.meta.url), "utf8");
+const design = read("../../DESIGN.md");
+
+test("every colour token in the app's :root is in DESIGN.md with its value", () => {
+  const root = /:root\s*\{([^}]*)\}/.exec(read("../public/app/app.css"))[1];
+  const tokens = [...root.matchAll(/(--[a-z0-9-]+):\s*(#[0-9a-f]{6})/gi)].map(m => [m[1], m[2].toLowerCase()]);
+  assert.ok(tokens.length >= 12, "found the tokens");
+  for (const [name, value] of tokens) assert.match(design, new RegExp(`\`${name}\` \\| \`${value}\``, "i"), `${name} ${value}`);
+});
+
+test("contrast thresholds, preference hooks, brand fonts and target size match the code", () => {
+  const contrast = read("../public/eduos-contrast.js");
+  assert.match(contrast, /AA_TEXT = 4\.5, AA_LARGE_TEXT = 3, AA_NON_TEXT = 3/);
+  for (const t of ["**4.5:1**", "**3:1**"]) assert.ok(design.includes(t), t);
+  const css = read("../public/app/app.css");
+  for (const hook of ['data-contrast="more"', 'data-motion="reduce"', 'data-spacing="more"', 'data-appearance="light"']) {
+    assert.ok(css.includes(`html[${hook}]`), `app.css has ${hook}`);
+    assert.ok(design.includes(hook), `DESIGN.md has ${hook}`);
+  }
+  assert.match(css, /html\[data-text="large"\] body \{ zoom: 1\.15; \}/);
+  assert.match(css, /html\[data-text="larger"\] body \{ zoom: 1\.3; \}/);
+  assert.ok(design.includes("zoom 1.15 or 1.3"));
+  const brand = read("../public/eduos-brand-model.js");
+  for (const f of ["system", "rounded", "serif", "slab", "readable"]) assert.match(brand, new RegExp(`\\b${f}: '`));
+  assert.ok(design.includes("system, rounded, serif,\n  slab, or \"extra readable\" Verdana"));
+  assert.match(css, /\.btn \{[^}]*min-height: 44px/);
+  assert.ok(design.includes("at least 44 × 44px"));
+});
+
+test("AGENTS.md sends UI changes to DESIGN.md", () => {
+  assert.ok(read("../../AGENTS.md").includes("[`DESIGN.md`](DESIGN.md)"));
+});

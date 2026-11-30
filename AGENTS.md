@@ -24,7 +24,7 @@ A smaller change never removes or weakens any of these:
 - **Validation and error handling.** Validate every input and return a 4xx with a stable error code, never a 500, for bad input.
 - **Audit.** Every write to a learner's record, and every read of a sensitive one, writes an audit row in the same transaction. The audit detail says what changed (for a grade: from and to) and never holds clinical words, a custody order's basis, or a learner's free text.
 - **Consent, retention and clinical separation.** Health office records stay in `ho_*`, read only through their definers (HO-00). Deletion keeps what retention requires.
-- **Accessibility.** WCAG AA contrast, keyboard use, and the display preferences (high contrast, reduced motion, reading spacing).
+- **Accessibility.** WCAG AA contrast, keyboard use, and the display preferences (high contrast, reduced motion, reading spacing). Before any UI change, read [`DESIGN.md`](DESIGN.md): the colours, type, targets, preferences and words EduOS uses, and the checks to run before you finish.
 - **The governance rules** in the PR template.
 
 ## Database changes

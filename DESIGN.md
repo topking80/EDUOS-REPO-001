@@ -1,0 +1,161 @@
+# EduOS design
+
+How EduOS looks, reads and behaves, for anyone changing a screen, by hand or
+with a coding agent. Read it before a UI change, alongside
+[`AGENTS.md`](AGENTS.md). The idea of one design file that people and agents
+both work from comes from Google's Stitch skills (`design-md`, Apache-2.0);
+the content is EduOS's own, taken from the code, and
+`eduos/test/design-md.test.js` checks it still matches.
+
+## Who it's for, and the feel
+
+Students from kindergarten up, families on phones, teachers between lessons,
+office staff, nurses, drivers and district leaders. The feel is calm and
+plain: a school's own colours on a quiet surface, big targets, short words.
+Nothing decorative competes with a pick-up code, a safety alert or a child's
+name.
+
+## Where the design lives
+
+| Surface | Files | Notes |
+|---|---|---|
+| EduOS app (web, the role apps) | `eduos/public/app/app.css`, `app.js` | Dark by default; light, or the device's setting, per school |
+| Signed-out page at `/` | `eduos/public/api-bridge.js` | A page of an exercise book: ruled lines, a red margin, Atkinson Hyperlegible |
+| Flutter apps (Android, iOS, Windows, TV) | `eduos/mobile/flutter/lib/main.dart`, `lib/ui/widgets.dart` | Material 3, seeded from the school's colour |
+| Contrast and branding rules | `eduos/public/eduos-contrast.js`, `eduos-brand-model.js` | Shared by the browser and the API |
+
+## Colour
+
+The app's tokens (`eduos/public/app/app.css`, `:root`):
+
+| Token | Value | Use |
+|---|---|---|
+| `--bg` | `#0b0f19` | page |
+| `--surface` | `#141a29` | cards, controls |
+| `--surface-2` | `#1c2436` | chips, nested surfaces |
+| `--line` | `#2b3550` | borders, dividers |
+| `--text` | `#eef2fa` | body text |
+| `--muted` | `#aab5ca` | secondary text |
+| `--danger` | `#ff8a8a` | errors, refusals |
+| `--ok` | `#6fe3a5` | success, present |
+| `--warn` | `#ffd166` | cautions, drills |
+| `--school` | `#2f6fbf` | the school's colour as a fill (buttons, hero card) |
+| `--on-school` | `#ffffff` | text on `--school` |
+| `--accent` | `#f6c445` | highlights, badges, the focus ring |
+| `--on-accent` | `#0b0f19` | text on `--accent` |
+| `--ink` | `#9cc3ff` | the school's colour readable as text and links |
+
+- **A school's colours arrive at run time** (`/api/branding/current`) and
+  replace `--school`, `--accent` and `--ink`. `app.js` adjusts them so text
+  keeps WCAG AA on the surface it sits on: never hard-code a school colour.
+- **Colour never carries meaning alone.** A status chip says "Absent", a
+  refusal says what happened; red or green only supports the words.
+- **Light appearance** (`html[data-appearance="light"]`) has its own values
+  for each chip and danger state; add both when you add a state.
+
+## Contrast
+
+- WCAG 2.1 AA everywhere: **4.5:1** for text, **3:1** for large text and for
+  non-text parts (borders that carry meaning, icons, the focus ring)
+  (`eduos-contrast.js`: `AA_TEXT`, `AA_LARGE_TEXT`, `AA_NON_TEXT`).
+- A school can't publish branding that fails AA: the API refuses it
+  (`contrast_failed`), and the designer suggests the nearest passing shade.
+- Check new colour pairs with `EduOSContrast.ratio()`, not by eye.
+
+## Type
+
+- The app uses the system font (`--font`: `system-ui, -apple-system, "Segoe
+  UI", Roboto, sans-serif`) at **16px / 1.45**. Headings are small and
+  weight-led: `h1` 19px, `h2` 17px, `h3` 16px; secondary text 13px. Large
+  numbers (stats, rings, pick-up codes) carry the size instead.
+- Schools may pick a family from the brand model (system, rounded, serif,
+  slab, or "extra readable" Verdana); nothing else.
+- The signed-out page uses **Atkinson Hyperlegible** (Braille Institute,
+  OFL), served from `eduos/public/assets/fonts`: the page's security policy
+  allows only same-origin fonts, so never link a font host.
+- Codes people read aloud or type (pick-up passes, device codes) use a
+  monospace face with wide letter spacing.
+- Young learners (`.young`, K-2) get bigger headings (24px), bigger buttons
+  (64px) and bigger message text (19px).
+
+## Shape, space and targets
+
+- Cards: `--radius` 18px, 16px padding, 12px apart. Buttons 14px radius,
+  big buttons 16px. Inputs 12px.
+- **Every target is at least 44 × 44px** (`.iconbtn`, `.btn`, inputs); big
+  actions 56px, and 64px for young learners.
+- Content column: at most 640px, 16px side gutter. Nothing scrolls
+  sideways on a phone.
+- The fixed tab bar (`--tab-h` 68px) and sticky header are kept clear of
+  keyboard focus with `scroll-padding` (WCAG 2.4.11): keep that when you
+  change either.
+
+## Focus, keyboard and screen readers
+
+- Every control is reachable and usable by keyboard; the focus ring is a
+  3px `--accent` outline with a 2px offset (4px in high contrast). Never
+  remove an outline without replacing it.
+- The first link skips to the content (`.skip`). Visually hidden text uses
+  `.sr`.
+- Changes the person should hear (saved, refused, a new alert) go through a
+  live region or a `role="status"` toast; urgent ones (`role="alert"`) only
+  for safety and errors.
+- Flutter: every tappable has a label a screen reader reads; TV builds give
+  every control a visible focus highlight and work with a remote.
+
+## Display preferences
+
+Each person's settings are kept with their account (db/011, db/175,
+db/187), never in the browser, and apply on top of the device's own:
+
+| Setting | Web (`html` data attribute) | Flutter |
+|---|---|---|
+| High contrast | `data-contrast="more"`: brighter muted text and lines, thicker borders, underlined links, 4px focus ring | `highContrast` on `MediaQuery`; `contrastLevel: 1.0` |
+| Reduced motion | `data-motion="reduce"`, and the device's `prefers-reduced-motion`: no transitions or animations | `disableAnimations` |
+| Text size (large, larger) | `data-text`: zoom 1.15 or 1.3 | `textScaler` × the same |
+| Reading spacing | `data-spacing="more"`: line height 1.5, letter 0.12em, word 0.16em, paragraphs 2em apart | `readingSpaced()` with the same values |
+| Read aloud | buttons on reading content | the same |
+
+A new screen works at every combination of these. A new animation stops
+under reduced motion; a new colour pair has a high-contrast value.
+
+## Motion
+
+Motion shows what changed in answer to something the person did (opening,
+saving, a new message arriving). No decorative loops, no autoplay, nothing
+that flashes. The mascot animates only when motion isn't reduced.
+
+## Words
+
+- Plain, short, sentence case, in the reader's terms: "Pick-up pass", not
+  "pickup_tags". The same action keeps the same name from button to toast
+  ("Save" → "Saved.").
+- Errors say what happened and what to do, without apology or blame:
+  "Couldn't save. Check the location and the time zone." Offline gets its own
+  message: "You're offline. Settings change only online."
+- Empty states say what to do next.
+- Anything that leaves EduOS (email, SMS, push) says only "You have a new
+  EduOS notification. Open the EduOS app to read it." No names, titles or
+  learner details outside the app.
+- A custody order's basis, clinical notes and a learner's free text are never
+  shown to someone who can't already read them, including in a preview,
+  tooltip or toast.
+
+## Things EduOS doesn't do
+
+- No React or other front-end framework: the web app is plain JavaScript
+  (`AGENTS.md`). No third-party CSS frameworks, icon fonts or font hosts.
+- No `localStorage` in the web app, no camera (`getUserMedia`), no GPS
+  tracking of drivers (the PR template's governance rules).
+- No dark patterns: no pre-ticked consent, no hidden opt-outs, no countdowns
+  that pressure a family.
+
+## Before you finish a UI change
+
+1. Check it at phone width (390px) and desktop, dark and light.
+2. Turn on high contrast, reduced motion, larger text and reading spacing,
+   together, and check it again.
+3. Tab through it with the keyboard; every control shows focus and works.
+4. Check new colour pairs reach 4.5:1 (3:1 for large text and icons).
+5. Do it in Flutter too if the screen exists there, or say in the PR that it
+   doesn't.
