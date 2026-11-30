@@ -153,7 +153,7 @@ A first-class native iPhone and Android parent app in the Flutter project, not t
 | PARENT-04 | Native Schedule and calendar | **Delivered:** Schedule tab (first under More), the learner's Schedule screen asked for the chosen child, week by week in school time, no-school days and club events |
 | PARENT-05 | Messaging and notifications | Messages and Alerts tabs exist; gaps to audit |
 | PARENT-06 | Transportation, attendance and lunchroom | Arrival and Pick-up exist. **Attendance acknowledgement delivered:** each child's card lists absences and late arrivals waiting for the family, acknowledged one by one (the endpoint existed; the summary now carries record ids). **Lunchroom needs a decision:** EduOS has no family-facing meal data today (meal service is a staff work queue); menus, meal accounts and balances, and meal-benefit status, which is confidential, would be new |
-| PARENT-07 | Payments, forms and permissions | Tickets and stream passes exist (#304); forms and permission slips open |
+| PARENT-07 | Payments, forms and permissions | Payments exist in the app (Tickets: checkout, receipts and payment history; stream passes, #304). **Permission slips delivered:** a Forms tab where a parent reads each slip and signs with their typed name and a consent tick, bound to the slip's exact text. Open: activity membership consent, association consents and wellbeing consent, which are web-only today |
 | PARENT-08 | Homeschool and private-school family experience | Open; separate context, never mixed with district records |
 | PARENT-09 | Accessibility, security and production release audit | Open |
 
