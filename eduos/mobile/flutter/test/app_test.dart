@@ -70,7 +70,7 @@ void main() {
     expect(find.text('On board'), findsOneWidget);
     expect(find.textContaining('Absent'), findsOneWidget);
     expect(find.text('2'), findsWidgets); // unread alerts badge
-    for (final label in ['Children', 'Library books', 'Arrival', 'Pick-up', 'More']) {
+    for (final label in ['Children', 'Grades', 'Arrival', 'Pick-up', 'More']) {
       expect(find.text(label), findsWidgets, reason: label);
     }
     expect(fake.requests.any((r) => r.headers.containsKey('cookie')), isFalse);
@@ -111,6 +111,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('Bus 4 · North loop · stop Elm & 9th (07:42)'), findsOneWidget);
     expect(find.textContaining('never tracks your child\'s location'), findsOneWidget);
+    await tester.tap(find.text('More').last); // Library books moved under More (Parent App phase 3)
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Library books').last);
     await tester.pumpAndSettle();
     expect(find.text('Charlotte\'s Web'), findsOneWidget);

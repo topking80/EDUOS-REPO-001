@@ -141,4 +141,20 @@ The web app is plain JavaScript with CSS custom properties, and the apps are Flu
 6. UI-01 and UI-03 first: the standard, and the gate that holds it. Then UI-05 with OSS-11's tokens, then UI-02 and UI-04. The Impeccable review (IMP-01…09, evaluation §13) maps onto these items, adding IMP-04 (a Flutter native audit) and IMP-05 (its detector in CI, offline). Its hooks and live mode wait for ENG-04.
 7. Speech (SPEECH-01 and SPEECH-08, evaluation §15): a design and threat model for a district-hosted transcription service, approved before any code, as HO-00 was for health records.
 
+## Native Parent App (decided 2026-11-29)
+
+A first-class native iPhone and Android parent app in the Flutter project, not the web portal in a wrapper. It serves all three education environments (public districts, independent private schools, homeschool families) from one account, each in its own isolated education context (the existing membership switcher); district and private-school views share the school endpoints, homeschool family views are their own phase.
+
+| Phase | Deliverable | Status |
+|---|---|---|
+| PARENT-01 | Grade privacy and authorization blockers (RP-01, RP-02) | **Done before this plan:** db/173 student-scoped `assignment_submissions` RLS; db/174 held-back grades hidden from learners and families until returned |
+| PARENT-02 | Parent dashboard and multi-child navigation | Children tab exists (a card per child: attendance, work due, health, bus); a shared child switcher across tabs is open |
+| PARENT-03 | Native Grades & Progress | **Delivered:** Grades tab, child picker, the learner Grades screen asked for the chosen child, family wording, no learner-only actions |
+| PARENT-04 | Native Schedule and calendar | Open (`/api/learning/schedule?studentId=` exists; the web app uses it) |
+| PARENT-05 | Messaging and notifications | Messages and Alerts tabs exist; gaps to audit |
+| PARENT-06 | Transportation, attendance and lunchroom | Arrival and Pick-up exist; lunchroom open |
+| PARENT-07 | Payments, forms and permissions | Tickets and stream passes exist (#304); forms and permission slips open |
+| PARENT-08 | Homeschool and private-school family experience | Open; separate context, never mixed with district records |
+| PARENT-09 | Accessibility, security and production release audit | Open |
+
 Standing requirements carried forward: no bus-driver GPS tracking, no camera access, nothing stored in browser localStorage, and the six governance rules in the PR template.

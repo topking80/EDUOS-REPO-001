@@ -16,6 +16,7 @@ import 'screens/courses_screen.dart';
 import 'screens/driver_route_screen.dart';
 import 'screens/family_library_screen.dart';
 import 'screens/family_pickup_screen.dart';
+import 'screens/family_progress_screen.dart';
 import 'screens/health_office_screen.dart';
 import 'screens/learner_screens.dart';
 import 'screens/messages_screen.dart';
@@ -99,6 +100,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
       'work' when role == 'pupil' => const StudentWorkScreen(),
       'schedule' when role == 'pupil' => const StudentScheduleScreen(),
       'progress' when role == 'pupil' => const StudentProgressScreen(),
+      'progress' when role == 'parent' => const FamilyProgressScreen(), // Parent App phase 3
       'help' when role == 'pupil' => const StudentHelpScreen(),
       'path' when role == 'pupil' => const PathScreen(),
       'christie' when role == 'pupil' => const ChristieTab(),
