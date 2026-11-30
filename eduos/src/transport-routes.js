@@ -232,11 +232,14 @@ export function registerTransportRoutes(app) {
         if (!route) throw new HttpError(404, "route_not_assigned");
         const existing = await one(client, `SELECT id,status,started_at FROM transport_runs WHERE route_id=$1 AND service_date=eduos_school_today($2)`, [routeId, route.school_id]);
         if (existing) return { ...existing, created: false };
-        const inspection = await one(client, `SELECT result FROM transport_vehicle_inspections
+        const inspection = await one(client, `SELECT id FROM transport_vehicle_inspections
           WHERE route_id=$1 AND driver_user_id=$2 AND service_date=eduos_school_today($3) AND inspection_type='pre_trip'
-          AND result='out_of_service' ORDER BY created_at DESC,id DESC LIMIT 1`, [routeId, req.actor.userId, route.school_id]);
+          ORDER BY created_at DESC,id DESC LIMIT 1`, [routeId, req.actor.userId, route.school_id]);
         if (!inspection) throw new HttpError(409, "pre_trip_inspection_required");
-        if (inspection) throw new HttpError(409, "vehicle_out_of_service");
+        const outOfService = await one(client, `SELECT id FROM transport_vehicle_inspections
+          WHERE route_id=$1 AND driver_user_id=$2 AND service_date=eduos_school_today($3)
+            AND inspection_type='pre_trip' AND result='out_of_service' LIMIT 1`, [routeId, req.actor.userId, route.school_id]);
+        if (outOfService) throw new HttpError(409, "vehicle_out_of_service");
         const r = await one(client, `INSERT INTO transport_runs(district_id,school_id,route_id,driver_user_id,service_date) VALUES($1,$2,$3,$4,eduos_school_today($2)) RETURNING id,status,started_at`,
           [req.actor.districtId, route.school_id, routeId, req.actor.userId]);
         await audit(client, req, "create", "transport_run", r.id, `route=${routeId}`);
