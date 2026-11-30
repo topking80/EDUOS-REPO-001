@@ -78,6 +78,15 @@ test("Google: a service-account token, then the message; unregistered is dead, a
   assert.ok(calls.some(c => c.url === "http://f/v1/projects/eduos-test/messages:send"));
 });
 
+test("FCM rejects project IDs that could alter the outbound endpoint path", () => {
+  const { privateKey } = crypto.generateKeyPairSync("rsa", { modulusLength: 2048 });
+  const key = privateKey.export({ type: "pkcs8", format: "pem" });
+  for (const projectId of ["", "../attacker", "Project_123", "https://example.com", "a----", "x".repeat(31)]) {
+    assert.throws(() => createFcmSender({ projectId, clientEmail: "push@example.iam.gserviceaccount.com", privateKey: key }), /valid Google Cloud project ID/);
+  }
+  assert.doesNotThrow(() => createFcmSender({ projectId: "eduos-prod-123", clientEmail: "push@example.iam.gserviceaccount.com", privateKey: key }));
+});
+
 test("a person's phones: accepted if any took it; pending if none did but one may; dead ones listed", async () => {
   const fake = map => ({ send: async d => map[d.token] });
   const devs = [{ id: "a", provider: "apns", token: "t1" }, { id: "b", provider: "fcm", token: "t2" }];
