@@ -168,8 +168,9 @@ Future<void> _save(BuildContext context, Future<void> Function() send, String do
     await send();
     if (context.mounted) toast(context, done);
   } on ApiException catch (e) {
-    if (context.mounted)
+    if (context.mounted) {
       toast(context, e.isOffline ? 'You\'re offline. Connect to save your answer.' : (error?.call(e) ?? 'Couldn\'t save your answer. Please try again.'));
+    }
   }
   await reload();
 }
