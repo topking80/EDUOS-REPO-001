@@ -97,6 +97,11 @@ export function createApnsSender(cfg, { now = () => Date.now() } = {}) {
  * request is fetch (injectable for tests).
  */
 export function createFcmSender(cfg, { request = fetch, now = () => Date.now() } = {}) {
+  // Firebase project IDs are configuration data (including service-account files),
+  // not URL fragments. Accept only Google's documented lowercase ID alphabet
+  // and length before using the value in the fixed FCM endpoint path.
+  const projectId = String(cfg.projectId || "");
+  if (!/^[a-z][a-z0-9-]{4,28}[a-z0-9]$/.test(projectId)) throw new Error("FCM project_id must be a valid Google Cloud project ID");
   const key = crypto.createPrivateKey(cfg.privateKey);
   const tokenUrl = cfg.tokenUrl || "https://oauth2.googleapis.com/token";
   let access = null;
@@ -120,7 +125,7 @@ export function createFcmSender(cfg, { request = fetch, now = () => Date.now() }
       signal?.addEventListener?.("abort", () => controller.abort(), { once: true });
       try {
         const bearer = await accessToken(controller.signal);
-        const r = await request(`${cfg.base || "https://fcm.googleapis.com"}/v1/projects/${encodeURIComponent(cfg.projectId)}/messages:send`, {
+        const r = await request(`${cfg.base || "https://fcm.googleapis.com"}/v1/projects/${encodeURIComponent(projectId)}/messages:send`, {
           method: "POST", signal: controller.signal, redirect: "error",
           headers: { authorization: `Bearer ${bearer}`, "content-type": "application/json" },
           body: JSON.stringify({ message: { token: device.token, notification: { title: PUSH_TITLE, body: EXTERNAL_TEXT }, android: { priority: "high" } } })
