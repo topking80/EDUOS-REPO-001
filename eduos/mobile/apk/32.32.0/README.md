@@ -1,8 +1,10 @@
 # EduOS Android package build notes
 
 The APKs for version 32.32.0 are build outputs, not source files. They are
-intentionally not stored in Git: the six debug-signed APKs were approximately
-370 MB in total and would permanently enlarge repository history.
+intentionally absent from the final source tree: six debug-signed APKs were
+approximately 370 MB in total. The branch contains the earlier add/delete
+commits, so this PR must be squash-merged to keep those transient blobs out of
+`main` history.
 
 Build the split-per-ABI packages from `eduos/mobile/flutter` with the
 repository's pinned Flutter toolchain:
