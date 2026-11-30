@@ -15,7 +15,8 @@ CREATE TABLE transport_vehicle_inspections (
   inspection_type text NOT NULL CHECK(inspection_type IN ('pre_trip','post_trip')),
   result text NOT NULL CHECK(result IN ('pass','needs_attention','out_of_service')),
   checks jsonb NOT NULL CHECK(
-    jsonb_typeof(checks)='object' AND jsonb_object_length(checks)=9
+    jsonb_typeof(checks)='object'
+    AND checks - ARRAY['brakes','tires','lights','mirrors','horn','doors','lift','emergency_equipment','cleanliness'] = '{}'::jsonb
     AND checks ?& ARRAY['brakes','tires','lights','mirrors','horn','doors','lift','emergency_equipment','cleanliness']
     AND jsonb_typeof(checks->'brakes')='boolean'
     AND jsonb_typeof(checks->'tires')='boolean'

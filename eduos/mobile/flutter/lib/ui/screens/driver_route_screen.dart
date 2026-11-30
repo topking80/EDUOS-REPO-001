@@ -143,9 +143,11 @@ class _RouteView extends StatelessWidget {
                 return;
               }
               await app.api.post('/api/transport/runs', {'routeId': route.id});
-              if (context.mounted) toast(context, result == 'needs_attention'
-                  ? 'Inspection recorded with an item needing attention. Run started.'
-                  : 'Inspection passed. Run started.');
+              if (context.mounted) {
+                toast(context, result == 'needs_attention'
+                    ? 'Inspection recorded with an item needing attention. Run started.'
+                    : 'Inspection passed. Run started.');
+              }
               onChanged();
             } on ApiException catch (e) {
               if (!context.mounted) return;
@@ -184,9 +186,11 @@ class _RouteView extends StatelessWidget {
                         : 'Post-trip inspection passed.');
                 onChanged();
               } on ApiException catch (e) {
-                if (context.mounted) toast(context, e.isOffline
-                    ? 'Post-trip inspection needs a connection.'
-                    : 'Could not save the post-trip inspection.');
+                if (context.mounted) {
+                  toast(context, e.isOffline
+                      ? 'Post-trip inspection needs a connection.'
+                      : 'Could not save the post-trip inspection.');
+                }
               }
             },
             child: const Text('Complete post-trip inspection'),
