@@ -2,7 +2,10 @@
 // adapters. Run as the migration OWNER role, like the retention job:
 //   DATABASE_URL=<owner url> node src/notify-dispatch.js
 //   docker compose --profile ops run --rm notify
-// SMTP email and Twilio SMS require channel-specific verified recipient consent; push remains off/log.
+// SMTP email and Twilio SMS require channel-specific verified recipient consent.
+// Push (db/205) goes to the phones the person registered and is still signed in
+// on, while their account and district membership are active; installs Apple
+// or Google say are gone are turned off.
 //
 // Outcomes: delivered_at is set only when an adapter confirms delivery;
 // "skipped" (dry run, channel off) is not a delivery. A temporary failure waits
@@ -64,6 +67,14 @@ export async function dispatchPending({ db = pool, limit = 500, batch = 50, leas
             `UPDATE notification_outbox SET lease_expires_at=now()+make_interval(secs => $3::float8)
               WHERE id=$1 AND lease_token=$2 AND lease_expires_at>now() AND status='pending' RETURNING id`,
             [row.id, token, leaseSeconds]);
+          if (lease.rowCount && row.channel === "push" && (adapter.name === "native" || adapter.name === "relay")) {
+            const devices = await c.query(
+              `SELECT d.id,d.provider,d.token,d.environment,d.app_id AS "appId" FROM push_devices d JOIN users u ON u.id=d.user_id AND u.status='active'
+                WHERE d.user_id=$1 AND d.district_id=$2 AND d.active
+                  AND EXISTS(SELECT 1 FROM memberships m WHERE m.user_id=d.user_id AND m.district_id=d.district_id AND m.status='active')
+                ORDER BY d.updated_at DESC LIMIT 10`, [row.recipient_user_id, d.id]);
+            return { ...lease, devices: devices.rows };
+          }
           if (!lease.rowCount || !((row.channel === "email" && adapter.name === "smtp") || (row.channel === "sms" && adapter.name === "twilio"))) return lease;
           const contact = await c.query(
             `SELECT u.email,p.phone_e164,
@@ -88,7 +99,8 @@ export async function dispatchPending({ db = pool, limit = 500, batch = 50, leas
             result = await Promise.race([
               adapter.send({ id: row.id, channel: row.channel, recipient_user_id: row.recipient_user_id,
                 recipient_email: row.channel === "email" ? renewed.recipientEmail : undefined,
-                recipient_phone: row.channel === "sms" ? renewed.recipientPhone : undefined }, log, { signal: sendController.signal }),
+                recipient_phone: row.channel === "sms" ? renewed.recipientPhone : undefined,
+                recipient_devices: row.channel === "push" ? (renewed.devices || []) : undefined }, log, { signal: sendController.signal }),
               new Promise((_, reject) => {
                 timer = setTimeout(() => {
                   const error = new Error("no answer within " + sendTimeoutSeconds + " s");
@@ -110,6 +122,10 @@ export async function dispatchPending({ db = pool, limit = 500, batch = 50, leas
                   lease_token=NULL, lease_expires_at=NULL
             WHERE id=$1 AND lease_token=$6`,
           [row.id, out.status, out.attempts, out.status === "delivered" ? null : out.note, out.retryInSeconds, token]));
+        // Phones Apple or Google say no longer exist stop getting pushes.
+        if (row.channel === "push" && Array.isArray(result?.dead) && result.dead.length)
+          await inTx(db, d.id, c => c.query(`UPDATE push_devices SET active=false,inactive_reason='provider_unregistered',updated_at=now()
+            WHERE district_id=$1 AND id=ANY($2::uuid[]) AND active`, [d.id, result.dead]));
         done++;
         if (!settled.rowCount) { tally.lostLease++; continue; }
         tally.handled++;

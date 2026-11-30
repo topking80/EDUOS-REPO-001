@@ -27,6 +27,7 @@ import { processWebhookOutbox as processOutbox, createLimiter, createGlobalSlots
 import { dispatchWebhooks } from "./webhook-dispatch.js";
 import { startClockMonitor, clockState } from "./clock-check.js";
 import { registerAdminRoutes } from "./admin-routes.js";
+import { registerPushRoutes } from "./push-routes.js";
 import { registerMeshRoutes } from "./mesh-routes.js";
 import { registerMarketplaceRoutes } from "./marketplace-routes.js";
 import { registerCommerceRoutes, startCommerceReconcile } from "./commerce-routes.js";
@@ -2186,6 +2187,7 @@ app.get("/api/webhooks/:webhookId/deliveries",requireSession,requirePermission("
 
 // 32.1.0: schools, users and memberships (district administration).
 registerAdminRoutes(app);
+registerPushRoutes(app); // db/205: phones for push notifications
 registerMeshRoutes(app,{emitServerFlow});
 registerMarketplaceRoutes(app);
 // Public provider callbacks: exact raw request bytes were captured by smallJson above.

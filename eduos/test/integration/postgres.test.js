@@ -93,6 +93,8 @@ describe("EduOS against real PostgreSQL", { skip }, () => {
       "tenants",
       // HSP-05 (migration 164): invoice and receipt numbers come only from eduos_ps_next_number().
       "ps_invoice_counters", "ps_receipt_counters",
+      // Push (migration 205): devices are registered and listed only through eduos_push_* definers.
+      "push_devices",
       // SEC-01 (migration 179): redaction reads the token index through eduos_student_identifiers_match().
       "student_redact_tokens",
       // HSP-06 (migration 165): column-level SELECT only, so the one-time code's hash stays hidden.

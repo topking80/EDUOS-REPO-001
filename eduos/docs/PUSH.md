@@ -1,0 +1,62 @@
+# Push notifications
+
+EduOS can send a push to the phones people are signed in on (db/205). A push
+only ever says "You have a new EduOS notification. Open the EduOS app to read
+it." The title, the body and anything about a learner stay in the app.
+
+## Two ways to send
+
+| `NOTIFY_PUSH_ADAPTER` | Who holds the Apple and Google credentials | For |
+|---|---|---|
+| `native` | this EduOS server (`APNS_*`, `FCM_*`) | the publisher's hosted service, or a district that builds and publishes its own app |
+| `relay` | the publisher's relay (`src/push-relay.js`) | self-hosted districts using the published app: they set `PUSH_RELAY_URL` and the `PUSH_RELAY_KEY` the publisher gives them |
+| `off` (default), `log` | nobody | no pushes; `log` records that one would have been sent |
+
+Apple and Google only deliver to an app signed with the publisher's
+credentials, so a district running the published app can't send directly:
+that's what the relay is for. The relay holds no tokens and logs only the
+key's name and counts; it sends the fixed text, so a request can't carry any.
+
+### Credentials (native, and the relay)
+
+- Apple: `APNS_KEY_ID`, `APNS_TEAM_ID`, and the `.p8` key as `APNS_PRIVATE_KEY`
+  or `APNS_PRIVATE_KEY_FILE`.
+- Google: `FCM_SERVICE_ACCOUNT_FILE` (the service account JSON with the
+  Firebase Cloud Messaging role), or `FCM_PROJECT_ID`, `FCM_CLIENT_EMAIL` and
+  `FCM_PRIVATE_KEY`.
+- `PUSH_APP_IDS`: the app ids that may register (default `org.eduos.app`).
+
+### Running the relay
+
+```sh
+PUSH_RELAY_KEYS="riverside:<32+ random characters>,lakeside:<...>" \
+APNS_KEY_ID=... APNS_TEAM_ID=... APNS_PRIVATE_KEY_FILE=AuthKey.p8 \
+FCM_SERVICE_ACCOUNT_FILE=service-account.json \
+node src/push-relay.js     # PUSH_RELAY_PORT, default 8090; put it behind HTTPS
+```
+
+One key per district server, so one can be revoked alone. Each key may send
+`PUSH_RELAY_RATE_PER_MINUTE` (600) pushes a minute.
+
+## What the server does
+
+- The app registers the phone after sign-in (`PUT /api/push/devices/:installId`)
+  and unregisters it before sign-out (`DELETE`). The install id is random and
+  stays on the phone.
+- A token is live on one install at a time across the whole server: when a
+  phone changes hands or the app is reinstalled, the old row stops, so nobody
+  gets another person's notices or the same notice twice.
+- The dispatcher (`src/notify-dispatch.js`) sends to a person's active phones
+  only while their account and district membership are active. Quiet hours
+  hold pushes like email and SMS. Phones Apple or Google say no longer exist
+  are turned off.
+- Tokens are reached only through definer functions; the runtime role can't
+  read the table.
+
+## The app
+
+The Flutter app registers through `PushRegistrar` once it's given a
+`PushTokenSource` (`lib/core/push.dart`). It's built without one: getting a
+token needs the publisher's Firebase project (`google-services.json`) and
+Apple's push entitlement. Add a source (for example on `firebase_messaging`)
+in `main.dart` with those files, and the rest is wired.
