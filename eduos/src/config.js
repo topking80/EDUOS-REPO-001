@@ -1,10 +1,6 @@
 import { validateAiProviderUrl } from "./ai/provider-egress.js";
 
-// dotenv is a convenience for local development; production environments may
-// inject variables directly and need not load the optional helper at import time.
-try { await import("dotenv/config"); } catch (error) {
-  if (error?.code !== "ERR_MODULE_NOT_FOUND") throw error;
-}
+try { process.loadEnvFile(); } catch (e) { if (e.code !== "ENOENT") throw e; }
 
 function required(name) {
   const value = process.env[name];
