@@ -47,6 +47,11 @@ Over HTTP the only non-200 requests were external/environmental, not navigation:
   a server (or the shipped HTTP/2 edge), not `file://`.
 
 ## Reproduce
+The historical results above were produced with `profile-nav-audit.cjs`; that
+unused, non-CI script was removed from the tree in the change containing this
+document update. These results have not been re-verified against the removed
+script. To recover the script, use `git show 42be0ca~1:eduos/profile-nav-audit.cjs`
+(or another revision before its removal).
 ```
 # serve public/ on :8099, then:
 node profile-nav-audit.cjs http://127.0.0.1:8099/index.html
