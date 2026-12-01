@@ -17,8 +17,8 @@ export async function districtCap(client,districtId,key){
 /**
  * Writes a validated batch inside the caller's tenant transaction. Returns
  * {status:201,data} or {status,error,runId}; throws errors with code
- * SIS_STUDENT_SCHOOL_CONFLICT, SIS_STUDENT_NOT_FOUND or
- * DISTRICT_LIMIT_MAX_STUDENTS (the transaction then rolls back).
+ * SIS_STUDENT_SCHOOL_CONFLICT, SIS_STUDENT_NOT_FOUND,
+ * SIS_ATTENDANCE_DATE_IN_FUTURE or DISTRICT_LIMIT_MAX_STUDENTS (the transaction then rolls back).
  */
 export async function applySisBatch(client,actor,batch,requestId){
   const {schoolId,sourceSystem,sourceBatchId,students=[],attendance=[]}=batch;
@@ -70,6 +70,9 @@ export async function applySisBatch(client,actor,batch,requestId){
         WHERE NOT EXISTS(SELECT 1 FROM students s WHERE s.district_id=$1 AND s.school_id=$2 AND s.local_student_number=t.num)`,
       [actor.districtId,schoolId,args[3]]);
     if(missing.rows[0].n)throw Object.assign(new Error("attendance_student_not_found"),{code:"SIS_STUDENT_NOT_FOUND"});
+    // Historical backfills are allowed, but future attendance is not.
+    const future=await client.query(`SELECT count(*)::int AS n FROM unnest($1::date[]) AS t(d) WHERE t.d > eduos_school_today($2)`,[args[4],schoolId]);
+    if(future.rows[0].n)throw Object.assign(new Error("attendance_date_in_future"),{code:"SIS_ATTENDANCE_DATE_IN_FUTURE"});
     // Events already imported (by source_event_id) are skipped, as before.
     const inserted=await client.query(
       `WITH input AS (
