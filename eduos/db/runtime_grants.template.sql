@@ -1148,3 +1148,6 @@ GRANT EXECUTE ON FUNCTION eduos_custody_scope(uuid, text), eduos_custody_scope_s
 
 -- 205 (audit #3): custody restrictions end on the school's local date. eduos_custody_in_force is
 -- called only from definers: no grant.
+
+-- 206 (ATT-02): current attendance is a security-invoker view over attendance_events.
+GRANT SELECT ON attendance_current TO eduos_app;
