@@ -156,6 +156,20 @@ describe("HSP-01 homeschool family workspace", { skip }, () => {
     assert.ok(!(await contexts("t1")).some(c => c.kind === "homeschool_family"), "no family left to switch to");
   });
 
+  // db/203: the family is the record holder; its owner deletes a learner's records.
+  it("the owner deletes a learner's records, with the name re-typed; others can't", async () => {
+    const nia = (await as("pa")("POST", "/api/homeschool/learners", { displayName: "Nia", gradeBand: "2" })).body.data.id;
+    assert.equal((await as("pa")("POST", "/api/homeschool/calendar", { title: "Museum day", learnerId: nia, ...soon(4) })).status, 201);
+    const body = { confirmName: "Nia", reason: "The family asked us to delete Nia's records." };
+    assert.equal((await as("t1")("POST", `/api/homeschool/learners/${nia}/records-delete`, body)).status, 403, "a co-educator can't");
+    assert.equal((await as("pa")("POST", `/api/homeschool/learners/${nia}/records-delete`, { ...body, confirmName: "Mia" })).body.error, "confirmation_mismatch");
+    const r = await as("pa")("POST", `/api/homeschool/learners/${nia}/records-delete`, body);
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.equal(r.body.data.counts.family_calendar_events, 1);
+    assert.ok(!(await as("pa")("GET", "/api/homeschool/learners")).body.data.some(l => l.id === nia));
+    assert.equal((await as("pa")("POST", `/api/homeschool/learners/${nia}/records-delete`, body)).status, 404);
+  });
+
   it("a family keeps an owner; ownership can be shared and handed over", async () => {
     assert.equal((await as("pa")("POST", `/api/homeschool/members/${fam.a.membershipId}/role`, { role: "guardian_viewer" })).body.error, "family_needs_an_owner");
     const viewer = (await as("pa")("GET", "/api/homeschool/members")).body.data.members.find(m => m.role === "guardian_viewer");

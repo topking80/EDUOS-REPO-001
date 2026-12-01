@@ -97,14 +97,16 @@ describe("EduOS against real PostgreSQL", { skip }, () => {
       "student_redact_tokens",
       // HSP-06 (migration 165): column-level SELECT only, so the one-time code's hash stays hidden.
       "learner_transfers",
+      // REC-01 (migration 204): files queued for removal after record deletion; definers only.
+      "storage_deletions",
+      "ho_access_grants",
+      "custody_scope_settings",
       // HO-01 (migration 192): clinical records have no table grants at all; definer functions are the only way in.
       "ho_settings", "ho_visits", "ho_visit_versions", "ho_read_log",
       // HO-02 (migration 193): care plans, definer-only like visits.
       "ho_care_plans", "ho_care_plan_versions",
       // HO-03 (migration 194): emergency access grants, definer-only.
-      "ho_access_grants",
-      // Migration 202 (SEC-07B): how far a custody restriction reaches; read and written only through its definers.
-      "custody_scope_settings"];
+      "ho_access_grants"];
     assert.deepEqual(r.rows.map(x => x.tablename).filter(t => !definerOnly.includes(t)), []);
     for (const fn of ["eduos_webhook_slot_acquire(integer,integer)", "eduos_webhook_slot_release(uuid)", "eduos_webhook_slots_free(integer)"])
       assert.ok((await sql("SELECT has_function_privilege($1,$2,'EXECUTE') AS ok", [db.names.app, fn])).rows[0].ok, fn);
