@@ -1215,7 +1215,8 @@ app.get("/api/assignments",requireSession,requirePermission("assignments","read"
   try {
     const result=await withTenantTransaction(req.actor,client=>client.query(
       `SELECT a.id,a.title,a.instructions,a.due_at,a.status,a.school_id,sc.name AS school_name,
-              (SELECT COUNT(*)::int FROM assignment_submissions sub WHERE sub.assignment_id=a.id) AS submission_count
+              (SELECT COUNT(*)::int FROM assignment_submissions sub WHERE sub.assignment_id=a.id) AS submission_count,
+              eduos_can_manage_assignment(a.id) AS can_grade,eduos_owns_assignment(a.id) AS is_owner
          FROM assignments a JOIN schools sc ON sc.id=a.school_id AND sc.district_id=a.district_id
         WHERE $1='superintendent'
            OR ($1 IN ('teacher','principal') AND a.school_id=$2)
@@ -1275,6 +1276,7 @@ app.patch("/api/assignments/:assignmentId",requireSession,requireCsrf,requirePer
       const found=await client.query(`SELECT id,school_id,status FROM assignments WHERE id=$1 FOR UPDATE`,[req.params.assignmentId]);
       if(!found.rowCount)return {status:404,error:"assignment_not_found"};
       if(req.actor.role!=="superintendent"&&found.rows[0].school_id!==req.actor.schoolId)return {status:403,error:"school_scope_denied"};
+      if(!(await client.query(`SELECT eduos_can_manage_assignment($1) AS ok`,[req.params.assignmentId])).rows[0].ok)return {status:403,error:"not_your_assignment"};
       if(status==="draft"&&found.rows[0].status!=="draft"){
         const subs=await client.query(`SELECT 1 FROM assignment_submissions WHERE assignment_id=$1 LIMIT 1`,[req.params.assignmentId]);
         if(subs.rowCount)return {status:409,error:"assignment_has_submissions"};
@@ -1297,6 +1299,38 @@ app.patch("/api/assignments/:assignmentId",requireSession,requireCsrf,requirePer
   }catch(e){next(e)}
 });
 
+const coTeacherLimiter=rateLimit({windowMs:60_000,limit:30,standardHeaders:true,legacyHeaders:false,keyGenerator:req=>`assignment:${req.actor.userId}`});
+const coTeacherRoute=fn=>async(req,res,next)=>{
+  if(!validId(req.params.assignmentId)||(req.params.userId!==undefined&&!validId(req.params.userId)))return res.status(400).json({error:"invalid_id"});
+  try{
+    const r=await withTenantTransaction(req.actor,async client=>{
+      const a=(await client.query(`SELECT id,school_id,eduos_owns_assignment(id) AS owns,eduos_can_manage_assignment(id) AS manages FROM assignments WHERE id=$1`,[req.params.assignmentId])).rows[0];
+      if(!a||!a.manages)throw new HttpError(404,"assignment_not_found");
+      return fn(client,req,a);
+    });
+    res.status(r.status||200).json({data:r.data});
+  }catch(e){if(e instanceof HttpError)return res.status(e.status).json({error:e.code});next(e)}
+};
+const coTeachers=async(client,id)=>(await client.query(`SELECT t.user_id,u.display_name,t.added_at FROM assignment_co_teachers t JOIN users u ON u.id=t.user_id WHERE t.assignment_id=$1 ORDER BY u.display_name`,[id])).rows.map(r=>({userId:r.user_id,name:r.display_name,addedAt:r.added_at}));
+app.get("/api/assignments/:assignmentId/co-teachers",requireSession,coTeacherRoute(async(client,req,a)=>({data:await coTeachers(client,a.id)})));
+app.post("/api/assignments/:assignmentId/co-teachers",requireSession,coTeacherLimiter,requireCsrf,coTeacherRoute(async(client,req,a)=>{
+  if(!a.owns)throw new HttpError(403,"assignment_owner_only");
+  const userId=req.body?.userId;
+  if(!validId(userId))throw new HttpError(400,"invalid_user_id");
+  const teacher=await client.query(`SELECT 1 FROM memberships WHERE user_id=$1 AND district_id=$2 AND school_id=$3 AND role='teacher' AND status='active'`,[userId,req.actor.districtId,a.school_id]);
+  if(!teacher.rowCount)throw new HttpError(400,"not_a_teacher_at_this_school");
+  await client.query(`INSERT INTO assignment_co_teachers(district_id,school_id,assignment_id,user_id,added_by) VALUES($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING`,[req.actor.districtId,a.school_id,a.id,userId,req.actor.userId]);
+  await client.query(`INSERT INTO audit_events(district_id,actor_user_id,actor_role,action,resource_type,resource_id,outcome,detail,request_id) VALUES($1,$2,$3,'add_co_teacher','assignment',$4,'success','count=1',$5)`,[req.actor.districtId,req.actor.userId,req.actor.role,a.id,req.requestId]);
+  return {status:201,data:await coTeachers(client,a.id)};
+}));
+app.delete("/api/assignments/:assignmentId/co-teachers/:userId",requireSession,coTeacherLimiter,requireCsrf,coTeacherRoute(async(client,req,a)=>{
+  if(!a.owns)throw new HttpError(403,"assignment_owner_only");
+  const del=await client.query(`DELETE FROM assignment_co_teachers WHERE assignment_id=$1 AND user_id=$2`,[a.id,req.params.userId]);
+  if(!del.rowCount)throw new HttpError(404,"co_teacher_not_found");
+  await client.query(`INSERT INTO audit_events(district_id,actor_user_id,actor_role,action,resource_type,resource_id,outcome,detail,request_id) VALUES($1,$2,$3,'remove_co_teacher','assignment',$4,'success','count=1',$5)`,[req.actor.districtId,req.actor.userId,req.actor.role,a.id,req.requestId]);
+  return {data:await coTeachers(client,a.id)};
+}));
+
 app.get("/api/assignments/:assignmentId/submissions",requireSession,requirePermission("assignments","grade"),async(req,res,next)=>{
   if(!validId(req.params.assignmentId))return res.status(400).json({error:"invalid_assignment_id"});
   try{
@@ -1305,7 +1339,7 @@ app.get("/api/assignments/:assignmentId/submissions",requireSession,requirePermi
          FROM assignment_submissions sub JOIN assignments a ON a.id=sub.assignment_id
          JOIN students st ON st.id=sub.student_id
         WHERE a.id=$1 AND ($2='superintendent' OR a.school_id=$3)
-          AND ($2<>'teacher' OR ${rosterSql("st.id","$4")})
+          AND ($2<>'teacher' OR ${rosterSql("st.id","$4")} OR eduos_can_manage_assignment(a.id))
         ORDER BY sub.submitted_at`,[req.params.assignmentId,req.actor.role,req.actor.schoolId,req.actor.userId]
     ));
     res.json({data:result.rows});
@@ -1337,7 +1371,7 @@ app.post("/api/assignments/:assignmentId/submit",requireSession,requireCsrf,requ
          VALUES($1,$2,$3,$4)
          ON CONFLICT(assignment_id,student_id) DO UPDATE
            SET response_text=EXCLUDED.response_text,submitted_at=now(),
-               score=NULL,feedback=NULL,graded_by=NULL,graded_at=NULL
+               score=NULL,feedback=NULL,graded_by=NULL,graded_at=NULL,points_earned=NULL,rubric_scores=NULL,returned_at=NULL,held_at=NULL
          RETURNING id,assignment_id,student_id,response_text,submitted_at,score,feedback`,
         [req.actor.districtId,req.params.assignmentId,studentId,responseText]
       );
@@ -1360,24 +1394,28 @@ app.post("/api/assignments/:assignmentId/submissions/:submissionId/grade",requir
     return res.status(400).json({error:"invalid_grade_payload"});
   try{
     const result=await withTenantTransaction(req.actor,async client=>{
+      const prior=(await client.query(`SELECT score::float8 AS score,feedback,graded_at,eduos_can_manage_assignment(assignment_id) AS can_grade FROM assignment_submissions WHERE id=$1 AND assignment_id=$2`,[req.params.submissionId,req.params.assignmentId])).rows[0];
+      if(!prior)return null;
+      if(!prior.can_grade)return {forbidden:true};
       const updated=await client.query(
         `UPDATE assignment_submissions sub SET score=$1,feedback=$2,graded_by=$3,graded_at=now(),grade_source='teacher'
           FROM assignments a
          WHERE sub.id=$4 AND sub.assignment_id=$5 AND a.id=sub.assignment_id
            AND ($6='superintendent' OR a.school_id=$7)
-           AND ($6<>'teacher' OR ${rosterSql("sub.student_id","$3")})
+           AND ($6<>'teacher' OR ${rosterSql("sub.student_id","$3")} OR eduos_can_manage_assignment(a.id))
          RETURNING sub.id,sub.score,sub.feedback,sub.graded_at`,
         [score,feedback,req.actor.userId,req.params.submissionId,req.params.assignmentId,req.actor.role,req.actor.schoolId]
       );
       if(!updated.rowCount)return null;
       await client.query(
-        `INSERT INTO audit_events(district_id,actor_user_id,actor_role,action,resource_type,resource_id,outcome,request_id)
-         VALUES($1,$2,$3,'grade','assignment_submission',$4,'success',$5)`,
-        [req.actor.districtId,req.actor.userId,req.actor.role,req.params.submissionId,req.requestId]
+        `INSERT INTO audit_events(district_id,actor_user_id,actor_role,action,resource_type,resource_id,outcome,detail,request_id)
+         VALUES($1,$2,$3,'grade','assignment_submission',NULL,'success',$4,$5)`,
+        [req.actor.districtId,req.actor.userId,req.actor.role,JSON.stringify({grades:1}),req.requestId]
       );
       return updated.rows[0];
     });
     if(!result)return res.status(404).json({error:"submission_not_found"});
+    if(result.forbidden)return res.status(403).json({error:"not_your_assignment"});
     res.json({data:result});
   }catch(e){next(e)}
 });
