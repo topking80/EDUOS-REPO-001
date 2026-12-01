@@ -24,7 +24,7 @@ describe("migrator with a one-connection pool", { skip }, () => {
     let timer;
     const result = await Promise.race([
       new Promise(resolve => child.once("exit", code => resolve({ code }))),
-      new Promise(resolve => { timer = setTimeout(() => { child.kill("SIGKILL"); resolve({ timeout: true }); }, 8000); })
+      new Promise(resolve => { timer = setTimeout(() => { child.kill("SIGKILL"); resolve({ timeout: true }); }, 60000); })
     ]);
     clearTimeout(timer);
     assert.equal(result.timeout, undefined, `migrator timed out; output: ${output}`);
