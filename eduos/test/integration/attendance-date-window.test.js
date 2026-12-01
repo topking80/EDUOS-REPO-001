@@ -62,7 +62,9 @@ describe("attendance date window", { skip }, () => {
     assert.equal(saved.status, 201, JSON.stringify(saved.body));
     const audit = (await admin.query("SELECT detail FROM audit_events WHERE resource_type='attendance' AND resource_id=$1", [saved.body.data.id])).rows[0];
     assert.equal(audit.detail, `earlier school year (${lastYear}); reason: Late attendance correction, office record 4411`);
-    assert.equal((await mark("vp1", lastYear, "excused", { reason: "Late attendance entry, office record 4412" })).status, 201, "a vice principal is a school lead");
+    const vicePrincipal = await mark("vp1", lastYear, "excused", { reason: "Late attendance entry, office record 4412" });
+    assert.deepEqual([vicePrincipal.status, vicePrincipal.body.error], [403, "attendance_date_before_school_year"],
+      "historical corrections are limited to principals and superintendents");
     assert.equal((await mark("supt1", lastYear, "present", { reason: "District records review" })).status, 201);
     // Inside this school year no reason is needed, and none is recorded.
     const now = await mark("p1", today, "tardy");
