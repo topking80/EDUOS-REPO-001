@@ -22,14 +22,15 @@ This directory contains first-party, task-focused guidance for AI coding agents 
 | [API development](eduos-api-development/SKILL.md) | Adding or changing backend routes, services, or contracts |
 | [CI repair](eduos-ci-repair/SKILL.md) | Diagnosing and fixing failing GitHub Actions checks |
 | [Accessibility](eduos-accessibility/SKILL.md) | Reviewing web/mobile accessibility and inclusive interaction |
-| [Release readiness](eduos-release-readiness/SKILL.md) | Preparing a release, deployment, or rollout review |
+| [Release readiness](eduos-release-readiness/SKILL.md) | Preparing a release, deployment, or rollout review 
+| [UI/UX design](eduos-ui-ux-design/SKILL.md) | Designing and reviewing web and Flutter interfaces with EDUOS-specific accessibility, privacy, and child-safety constraints |
 
 ## Install and use this catalog
 
 These first-party skills are **opt-in**; adding files here does not cause every coding agent to load them automatically. From the repository root, install the skills you want into the current workspace with the [Vercel Skills CLI](https://github.com/vercel-labs/skills) (Node.js 22.20 or later):
 
 ```bash
-npx skills add ./skills --skill eduos-architecture-audit --skill eduos-security-review --skill eduos-flutter-mobile --skill eduos-api-development --skill eduos-ci-repair --skill eduos-accessibility --skill eduos-release-readiness
+npx skills add ./skills --skill eduos-architecture-audit --skill eduos-security-review --skill eduos-flutter-mobile --skill eduos-api-development --skill eduos-ci-repair --skill eduos-accessibility --skill eduos-release-readiness --skill eduos-ui-ux-design
 ```
 
 The CLI prompts for supported agents and installation targets. Select only the agents used in this workspace; do not use global installation on shared machines. To install one skill, pass only its name after `--skill`. To use a skill once without installing it, use `npx skills use ./skills --skill eduos-security-review` and pass the generated prompt to the intended agent. Check `npx skills --help` if the CLI options change.
@@ -41,6 +42,10 @@ Installation makes skill instructions available to the selected agent; it does n
 The [Vercel Skills CLI](https://github.com/vercel-labs/skills) may be used to discover and install third-party skills in a development workspace. It is a developer tool, not an EDUOS runtime dependency. Review each upstream `SKILL.md` before use; pin the source commit and retain the generated lock file for reproducibility. Do not bulk-install unreviewed skills. Prefer project-local installation; avoid global installation on shared environments.
 
 For environments where the CLI is used, opt out of its anonymous telemetry with `DISABLE_TELEMETRY=1` or `DO_NOT_TRACK=1`.
+
+## Reviewed third-party UI/UX skill
+
+The optional [EDUOS UI/UX design adapter](eduos-ui-ux-design/SKILL.md) is designed to work with [UI UX Pro Max](https://github.com/nextlevelbuilder/ui-ux-pro-max-skill). Its exact reviewed upstream commit, MIT license reference, and project-local installation steps are pinned in [UPSTREAM.md](eduos-ui-ux-design/UPSTREAM.md). Install the adapter from this catalog as shown above; install the upstream search skill separately only when UI/UX work benefits from its searchable design data. Do not follow upstream instructions that conflict with root `AGENTS.md` or the EDUOS adapter. This is an opt-in development aid, not an EDUOS runtime dependency.
 
 ## Maintenance
 
