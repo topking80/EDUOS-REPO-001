@@ -1,7 +1,7 @@
 name: eduos_mobile_branding
 publish_to: 'none'
 description: EduOS mobile app (sign-in, parent app, offline queue) with the school branding and mascot.
-version: 32.32.0+323200
+version: 37.7.4+370704
 
 environment:
   sdk: '>=3.3.0 <4.0.0'
