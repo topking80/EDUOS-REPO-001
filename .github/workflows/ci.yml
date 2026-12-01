@@ -5,8 +5,13 @@
 # workflows); paths adjusted for the eduos/ directory.
 name: ci
 on:
+  # Feature-branch validation is provided by pull_request; avoid duplicate push runs.
   push:
+    branches: [main]
   pull_request:
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.head.repo.full_name || github.repository }}-${{ github.event.pull_request.head.ref || github.ref_name }}
+  cancel-in-progress: true
 permissions:
   contents: read
 
@@ -299,13 +304,25 @@ jobs:
           channel: stable
           cache: true
       - name: Record Apple toolchain
+        id: toolchain
         run: |
           xcodebuild -version
-          xcrun simctl list devices available
+          version="$(xcodebuild -version | tr '\n' '-' | tr ' ' '-')"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      # Xcode's incremental compiler outputs are expensive to recreate on each
+      # ephemeral macOS runner. Key by toolchain and locked dependencies; use
+      # the previous commit's cache as an incremental starting point.
+      - name: Restore incremental Xcode build cache
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: eduos/mobile/flutter/build/ios/Build/Intermediates.noindex
+          key: ${{ runner.os }}-xcode-${{ steps.toolchain.outputs.version }}-flutter-3.24.5-${{ hashFiles('eduos/mobile/flutter/pubspec.lock', 'eduos/mobile/flutter/ios/Runner.xcodeproj/project.pbxproj') }}-${{ github.sha }}
+          restore-keys: |
+            ${{ runner.os }}-xcode-${{ steps.toolchain.outputs.version }}-flutter-3.24.5-${{ hashFiles('eduos/mobile/flutter/pubspec.lock', 'eduos/mobile/flutter/ios/Runner.xcodeproj/project.pbxproj') }}-
       - name: Resolve Flutter dependencies (from the committed lockfile)
         run: flutter pub get --enforce-lockfile
       - name: Compile iOS Simulator application without signing
-        run: flutter build ios --simulator --no-codesign --debug
+        run: flutter build ios --simulator --no-codesign --debug --no-pub
       - name: Upload iOS Simulator application
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
