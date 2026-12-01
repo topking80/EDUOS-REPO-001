@@ -1,7 +1,11 @@
 // 32.4.0 transport: routes, stops, rider assignments, driver runs and
-// board/alight check-ins. There is NO location tracking: no GPS, coordinates
-// or device position are accepted or stored. A check-in is the driver tapping
-// "On board" or "Off" for a rider at a named stop.
+// board/alight check-ins. Student GPS tracking and off-duty/background driver
+// tracking are forbidden. Check-in and inspection payloads reject GPS and
+// coordinates (location_not_accepted). Active-run bus-level GPS from the
+// driver's mobile device may support route progress and driver-configurable
+// preset arrival alerts, stored per bus and never per student; this permitted
+// capability belongs in a later TRN-GPS change, not these endpoints. A check-in
+// is the driver tapping "On board" or "Off" for a rider at a named stop.
 //
 // Read scope (API, then RLS again in migration 012):
 //   driver       only routes assigned to them and those riders (name, grade, stop)

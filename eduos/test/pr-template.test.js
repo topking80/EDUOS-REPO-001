@@ -25,7 +25,7 @@ test("the governance checklist keeps every standing rule", () => {
     "No automatic student transfers.",
     "No unapproved third-party data sharing.",
     "No compliance claims without documented evidence and appropriate review.",
-    "No GPS tracking of bus drivers",
+    "No student GPS tracking; no off-duty or background GPS tracking of bus drivers",
   ]) assert.ok(template.includes(rule), rule);
 });
 
