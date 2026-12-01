@@ -20,6 +20,7 @@ describe("EduOS 32.1.0 platform flows against real PostgreSQL", { skip }, () => 
     assert.equal(migrated.code, 0, migrated.out);
     await seed(db.adminUrl, idp.issuer);
     admin = new pg.Client(db.adminUrl); await admin.connect();
+    await admin.query("SELECT set_config('app.district_id',$1,false)", [ID.d1]);
     server = await startServer({ ...env, DATABASE_URL: db.appUrl });
     for (const name of ["supt1", "p1", "p2", "t1", "pu", "vp1"]) s[name] = await login(server.base, idp, name, { email_verified: true });
   });
@@ -123,14 +124,17 @@ describe("EduOS 32.1.0 platform flows against real PostgreSQL", { skip }, () => 
   });
 
   it("a vice principal reads their own school's attendance, and only theirs", async () => {
-    assert.equal((await as("p1")("POST", "/api/attendance", { studentId: ID.bob, eventDate: "2026-11-03", status: "tardy" })).status, 201);
-    assert.equal((await as("p2")("POST", "/api/attendance", { studentId: ID.carol, eventDate: "2026-11-03", status: "absent" })).status, 201);
+    // Use each school's local date rather than the test runner's UTC date.
+    const day1 = (await admin.query("SELECT eduos_school_today($1)::text AS day", [ID.s1])).rows[0].day;
+    const day2 = (await admin.query("SELECT eduos_school_today($1)::text AS day", [ID.s2])).rows[0].day;
+    assert.equal((await as("p1")("POST", "/api/attendance", { studentId: ID.bob, eventDate: day1, status: "tardy" })).status, 201);
+    assert.equal((await as("p2")("POST", "/api/attendance", { studentId: ID.carol, eventDate: day2, status: "absent" })).status, 201);
     const r = await as("vp1")("GET", "/api/attendance?limit=500");
     assert.equal(r.status, 200, JSON.stringify(r.body));
     const names = new Set(r.body.data.map(e => e.display_name));
     assert.ok(names.has("Bob B"), "sees a learner at their school");
     assert.ok(!names.has("Carol C"), "never sees another school's learners");
-    assert.equal(r.body.data.find(e => e.display_name === "Bob B" && e.event_date === "2026-11-03")?.status, "tardy");
+    assert.equal(r.body.data.find(e => e.display_name === "Bob B" && e.event_date === day1)?.status, "tardy");
   });
 
   it("assignments can be saved as drafts and published later; pupils only see published work", async () => {
