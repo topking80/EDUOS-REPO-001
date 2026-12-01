@@ -24,6 +24,18 @@ This directory contains first-party, task-focused guidance for AI coding agents 
 | [Accessibility](eduos-accessibility/SKILL.md) | Reviewing web/mobile accessibility and inclusive interaction |
 | [Release readiness](eduos-release-readiness/SKILL.md) | Preparing a release, deployment, or rollout review |
 
+## Install and use this catalog
+
+These first-party skills are **opt-in**; adding files here does not cause every coding agent to load them automatically. From the repository root, install the skills you want into the current workspace with the [Vercel Skills CLI](https://github.com/vercel-labs/skills) (Node.js 22.20 or later):
+
+```bash
+npx skills add ./skills --skill eduos-architecture-audit --skill eduos-security-review --skill eduos-flutter-mobile --skill eduos-api-development --skill eduos-ci-repair --skill eduos-accessibility --skill eduos-release-readiness
+```
+
+The CLI prompts for supported agents and installation targets. Select only the agents used in this workspace; do not use global installation on shared machines. To install one skill, pass only its name after `--skill`. To use a skill once without installing it, use `npx skills use ./skills --skill eduos-security-review` and pass the generated prompt to the intended agent. Check `npx skills --help` if the CLI options change.
+
+Installation makes skill instructions available to the selected agent; it does not change the authority hierarchy. Read root `AGENTS.md` first. These skills remain subordinate to it and never grant privileged authority. Do not commit generated agent-specific links or local installation state unless a separate repository decision explicitly requires them.
+
 ## Using upstream skills
 
 The [Vercel Skills CLI](https://github.com/vercel-labs/skills) may be used to discover and install third-party skills in a development workspace. It is a developer tool, not an EDUOS runtime dependency. Review each upstream `SKILL.md` before use; pin the source commit and retain the generated lock file for reproducibility. Do not bulk-install unreviewed skills. Prefer project-local installation; avoid global installation on shared environments.
