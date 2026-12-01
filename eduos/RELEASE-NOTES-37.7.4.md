@@ -2,7 +2,7 @@
 
 **Release type:** Weather-warning safety, completing the fresh review of 37.7.3
 **Base:** 37.7.3 (main at 3bde47d, after #145 SAFE-05)
-**Status:** Proposed; changes are on `fix/37.7.4-weather-safety-r3`. Not deployed.
+**Status:** Released on main (pending production rollout).
 
 ## Already on main from #145 (SAFE-05, migration 131)
 
