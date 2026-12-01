@@ -57,7 +57,8 @@ async function lookup(client, code) {
 const liveIncident = (client, schoolId) => one(client, `SELECT id,status,kind,is_drill FROM safety_incidents WHERE school_id=$1 AND status IN ('active','reunification')`, [schoolId]);
 
 export function registerPickupRoutes(app) {
-  const verifyLimiter = rateLimit({ windowMs: 60_000, limit: config.pickupVerifyRateLimit, standardHeaders: true, legacyHeaders: false });
+  // Per staff account, after requireSession: car-line phones on school Wi-Fi share one public IP.
+  const verifyLimiter = rateLimit({ windowMs: 60_000, limit: config.pickupVerifyRateLimit, standardHeaders: true, legacyHeaders: false, keyGenerator: req => `pickup:${req.actor?.userId}` });
   const limiter = rateLimit({ windowMs: 60_000, limit: config.safetyRateLimit, standardHeaders: true, legacyHeaders: false });
   const staffOnly = (req, res, next) => ["principal", "teacher"].includes(req.actor?.role) ? next() : res.status(403).json({ error: "school_staff_only" });
 
@@ -247,7 +248,7 @@ export function registerPickupRoutes(app) {
   });
 
   // Step 1: check the pass. Logs "verified" (queue) or "blocked"/"denied".
-  app.post("/api/pickup/verify", verifyLimiter, requireSession, requireCsrf, requirePermission("pickup", "verify"), staffOnly, async (req, res, next) => {
+  app.post("/api/pickup/verify", requireSession, verifyLimiter, requireCsrf, requirePermission("pickup", "verify"), staffOnly, async (req, res, next) => {
     const a = req.actor;
     try {
       const out = await withTenantTransaction(a, async client => {
@@ -287,7 +288,7 @@ export function registerPickupRoutes(app) {
   });
 
   // Step 2: staff confirm the photo ID check and release (re-checks the pass).
-  app.post("/api/pickup/release", verifyLimiter, requireSession, requireCsrf, requirePermission("pickup", "verify"), staffOnly, async (req, res, next) => {
+  app.post("/api/pickup/release", requireSession, verifyLimiter, requireCsrf, requirePermission("pickup", "verify"), staffOnly, async (req, res, next) => {
     const a = req.actor;
     const { code, studentIds, idChecked, custodyAcknowledged = false } = req.body || {};
     if (idChecked !== true) return res.status(400).json({ error: "photo_id_check_required" });
@@ -324,7 +325,7 @@ export function registerPickupRoutes(app) {
     } catch (e) { sendError(res, next, e); }
   });
 
-  app.post("/api/pickup/deny", verifyLimiter, requireSession, requireCsrf, requirePermission("pickup", "verify"), staffOnly, async (req, res, next) => {
+  app.post("/api/pickup/deny", requireSession, verifyLimiter, requireCsrf, requirePermission("pickup", "verify"), staffOnly, async (req, res, next) => {
     const a = req.actor;
     const { code, reason } = req.body || {};
     if (!cleanText(reason, 300)) return res.status(400).json({ error: "reason_required" });
