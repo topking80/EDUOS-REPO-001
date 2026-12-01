@@ -236,7 +236,7 @@ describe("EduOS 32.7.0 EDEN hub + two school nodes + DECN", { skip }, () => {
     assert.equal((await q("b", "SELECT count(*)::int n FROM student_user_links WHERE student_id=ANY($1::uuid[])", [[ID.alice, ID.bob]]))[0].n, 0);
     // S1's principal signs in on the partner and runs the continuity services only.
     const p1b = await signIn("b", "p1");
-    const today = new Date().toISOString().slice(0, 10);
+    const today = (await q("b", "SELECT eduos_school_today($1)::text AS day", [ID.s1]))[0].day;
     ok(await p1b("POST", "/api/attendance", { studentId: ID.alice, eventDate: today, status: "present" }), 201);
     assert.equal((await p1b("GET", "/api/learning/courses")).status, 403);
     assert.equal((await p1b("GET", "/api/learning/courses")).body.error, "not_available_during_failover");
