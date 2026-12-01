@@ -1,3 +1,6 @@
+/* Hallmark · checked: 2026-12-01 · genre: modern-minimal (inferred) · scope: app · copy: verbatim
+ * floor: fixed 67 · structural: none rebuilt
+ * built: the project · redesign: polish · v2.0.0 */
 /* EDUOS artwork-led visual system — GUI-01
    Uses the project's district atlas, deep-ocean palette and warm campus accents.
    Kept additive so existing workspace behavior and page-specific styles remain intact.
@@ -18,7 +21,7 @@ body{background:linear-gradient(145deg,#edf3f5 0%,#f5f7f8 46%,#e8f0f2 100%);colo
 .ecosystem-hero{position:relative;isolation:isolate;min-height:190px;margin:22px 26px 0;padding:28px 34px;display:flex;align-items:center;overflow:hidden;border-radius:22px;background:linear-gradient(105deg,#102b43 0%,#173b57 55%,#245b72 100%);color:#f6fafb;box-shadow:0 16px 38px #102b4326}
 .ecosystem-hero:before{content:"";position:absolute;inset:0;z-index:-1;background:radial-gradient(ellipse at 15% 10%,#3c82904d,transparent 52%),linear-gradient(90deg,#102b43 0%,#102b43ed 42%,#102b4355 72%,#102b4320 100%)}
 .ecosystem-hero__copy{position:relative;z-index:2;max-width:58%}
-.ecosystem-hero__eyebrow{margin:0 0 9px;color:var(--eduos-amber);font-size:10px;font-weight:850;letter-spacing:.19em;text-transform:uppercase}
+.ecosystem-hero__eyebrow{margin:0 0 9px;color:var(--eduos-amber);font-size:11px;font-weight:700}
 .ecosystem-hero h1{margin:0;color:#fff;font-size:clamp(22px,2.4vw,32px);line-height:1.12;letter-spacing:-.035em}
 .ecosystem-hero__summary{max-width:520px;margin:10px 0 0;color:#d3e5eb;font-size:13px;line-height:1.55}
 .ecosystem-hero__tags{display:flex;flex-wrap:wrap;gap:7px;margin-top:15px}

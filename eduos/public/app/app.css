@@ -1,3 +1,6 @@
+/* Hallmark · checked: 2026-12-01 · genre: modern-minimal (inferred) · scope: app · copy: verbatim
+ * floor: fixed 34 (.skip off-canvas), 56, 67 · open: 34 (no overflow-x: clip on html/body: test/browser/app-smoke.test.js detects reflow through documentElement.scrollWidth, which clip would mask) · structural: none rebuilt
+ * built: the project · redesign: polish · v2.0.0 */
 /* EduOS 32.4.0 mobile role apps (SafetyOS and pick-up styles added in 32.5.0). Dark by default; school colours arrive as
    CSS variables from /api/branding/current (adjusted in app.js so text keeps
    WCAG AA contrast on the dark surfaces). The colour, size and font tokens
@@ -13,8 +16,8 @@ html { scroll-padding-top: calc(72px + env(safe-area-inset-top)); scroll-padding
 a { color: var(--ink); }
 button, input, textarea, select { font: inherit; color: inherit; }
 :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; border-radius: 8px; }
-.skip { position: absolute; left: -999px; top: 0; background: var(--accent); color: var(--on-accent); padding: 8px 12px; z-index: 50; }
-.skip:focus { left: 8px; top: 8px; }
+.skip { position: absolute; left: 8px; top: 0; transform: translateY(-200%); background: var(--accent); color: var(--on-accent); padding: 8px 12px; z-index: 50; }
+.skip:focus { left: 8px; top: 8px; transform: none; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
 /* header */
@@ -181,7 +184,7 @@ textarea { min-height: 88px; resize: vertical; }
 .sos-banner svg { width: 40px !important; height: 40px !important; }
 .sos-banner .sos-msg { font-size: 19px; line-height: 1.4; margin: 12px 0 6px; }
 .sos-banner .sos-note { background: rgba(0,0,0,.28); border-radius: 12px; padding: 10px 12px; margin: 8px 0 0; }
-.sos-banner .drill { display: inline-block; background: #ffd166; color: #1a1300; font-weight: 800; letter-spacing: .06em; border-radius: 8px; padding: 4px 10px; margin: 0 0 10px; font-size: 13px; }
+.sos-banner .drill { display: inline-block; background: #ffd166; color: #1a1300; font-weight: 800; border-radius: 8px; padding: 4px 10px; margin: 0 0 10px; font-size: 13px; }
 .sos-banner .drill.real { background: #fff; color: #7a0f0a; }
 .sos-inline.active { border-color: #a3231b; color: #ffb4ab; }
 .sos-inline.reunification { border-color: #2f8f55; color: var(--ok); }
@@ -251,7 +254,7 @@ pre.mono { background: var(--surface-2); padding: 10px; border-radius: 12px; mar
 .card.bad h2 { color: var(--danger); }
 
 /* 32.7.0: offline bar, EDEN nodes screens */
-.netbar { position: sticky; top: 0; z-index: 5; margin: 0 16px 8px; padding: 10px 14px; border-radius: 12px; background: #3a2a00; color: #ffe8a3; border: 1px solid #8a6500; font-size: 14px; font-weight: 600; }
+.netbar { position: sticky; top: calc(64px + env(safe-area-inset-top)); z-index: 5; margin: 0 16px 8px; padding: 10px 14px; border-radius: 12px; background: #3a2a00; color: #ffe8a3; border: 1px solid #8a6500; font-size: 14px; font-weight: 600; }
 .netbar[hidden] { display: none; }
 .card.alertcard { border-color: #b3261e; box-shadow: 0 0 0 1px #b3261e inset; }
 .card.hero.alertcard { background: #5c1410; }
@@ -390,7 +393,7 @@ body.presenting main { padding: 0 !important; margin: 0 !important; max-width: n
 .present { min-height: 100vh; display: flex; flex-direction: column; background: var(--bg); }
 .present-body { flex: 1; padding: clamp(20px, 5vw, 64px); overflow-y: auto; }
 .present-body h1 { font-size: clamp(28px, 5vw, 56px); line-height: 1.15; margin: 0 0 16px; }
-.present-body .kicker { text-transform: uppercase; letter-spacing: .08em; font-size: 14px; color: var(--muted); margin: 0 0 8px; font-weight: 700; }
+.present-body .kicker { font-size: 14px; color: var(--muted); margin: 0 0 8px; font-weight: 700; }
 .present-body .goal { font-size: clamp(18px, 2.4vw, 26px); color: var(--muted); }
 .present-body .lesson-text { font-size: clamp(18px, 2.2vw, 28px); line-height: 1.5; max-width: 60ch; }
 .present-body .clock { font-size: clamp(64px, 16vw, 200px); font-variant-numeric: tabular-nums; font-weight: 800; margin: 8px 0 24px; }
@@ -429,3 +432,5 @@ html[data-spacing="more"] body { line-height: 1.5; letter-spacing: 0.12em; word-
 html[data-spacing="more"] #main p, html[data-spacing="more"] #main li { margin-block-end: 2em; }
 html[data-spacing="more"] #main .list li { margin-block-end: 1em; }
 .help-list li { margin-bottom: 6px; }
+/* Hallmark polish 2026-12-01: pressed state */
+button:not(:disabled):active { transform: translateY(1px); }
