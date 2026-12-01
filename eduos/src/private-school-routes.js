@@ -28,7 +28,7 @@ import crypto from "node:crypto";
 import rateLimit from "express-rate-limit";
 import { requireSession, requireCsrf } from "./auth.js";
 import { withPrivateSchoolTransaction, withUserTransaction, pool } from "./db.js";
-import { rows, one, validId, cleanText, HttpError, sendError } from "./role-app-util.js";
+import { rows, one, validId, cleanText, HttpError, sendError, dayIn } from "./role-app-util.js";
 
 const sha256 = s => crypto.createHash("sha256").update(s).digest("hex");
 const ROLES = ["school_admin", "campus_admin", "registrar", "finance", "teacher", "staff", "guardian"];
@@ -42,7 +42,6 @@ const DAY = v => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Numb
 const isTime = v => typeof v === "string" && v.length <= 40 && !Number.isNaN(Date.parse(v));
 const isTz = tz => { try { new Intl.DateTimeFormat("en-US", { timeZone: tz }); return typeof tz === "string" && tz.length <= 64; } catch { return false; } };
 const emailOk = v => typeof v === "string" && v.length <= 320 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
-const today = () => new Date().toISOString().slice(0, 10);
 const ymd = v => v instanceof Date ? v.toISOString().slice(0, 10) : v;
 
 export function psAudit(c, req, action, type, id = null, detail = null) {
@@ -249,7 +248,7 @@ export function registerPrivateSchoolRoutes(app) {
     if (!(await one(c, "SELECT id FROM private_school_campuses WHERE id=$1 AND status='active'", [b.campusId]))) throw new HttpError(404, "campus_not_found");
     try {
       const l = await one(c, `INSERT INTO private_school_learners(school_id, campus_id, display_name, grade_level, local_number, enrolled_on, created_by)
-        VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`, [req.actor.privateSchoolId, b.campusId, b.displayName.trim(), b.gradeLevel ?? null, b.localNumber?.trim() ?? null, b.enrolledOn ?? today(), req.actor.userId]);
+        VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`, [req.actor.privateSchoolId, b.campusId, b.displayName.trim(), b.gradeLevel ?? null, b.localNumber?.trim() ?? null, b.enrolledOn ?? dayIn((await one(c, "SELECT time_zone FROM private_schools WHERE id=$1", [req.actor.privateSchoolId]))?.time_zone), req.actor.userId]);
       await psAudit(c, req, "enroll", "private_school_learner", l.id, `campus=${b.campusId}`);
       return learnerOut(l);
     } catch (e) { if (e.code === "23505") throw new HttpError(409, "local_number_in_use"); throw e; }
@@ -273,7 +272,7 @@ export function registerPrivateSchoolRoutes(app) {
     const b = req.body || {};
     if (!validId(req.params.id) || !cleanText(b.reason, 300, 3) || (b.on != null && !DAY(b.on))) throw new HttpError(400, "reason_required");
     const l = await one(c, "UPDATE private_school_learners SET enrollment_status='withdrawn', withdrawn_on=$2, withdraw_reason=$3 WHERE id=$1 AND enrollment_status='enrolled' RETURNING *",
-      [req.params.id, b.on ?? today(), b.reason.trim()]);
+      [req.params.id, b.on ?? dayIn((await one(c, "SELECT time_zone FROM private_schools WHERE id=$1", [req.actor.privateSchoolId]))?.time_zone), b.reason.trim()]);
     if (!l) throw new HttpError(404, "learner_not_found");
     await psAudit(c, req, "withdraw", "private_school_learner", l.id, b.reason.trim());
     return learnerOut(l);

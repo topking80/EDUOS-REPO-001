@@ -3,7 +3,7 @@
 // rules with RLS; these routes add validation, audit and clear errors.
 import { requireSession, requireCsrf } from "./auth.js";
 import { withTenantTransaction } from "./db.js";
-import { audit, rows, one, validId, cleanText, HttpError, sendError } from "./role-app-util.js";
+import { audit, rows, one, validId, cleanText, HttpError, sendError, dayIn } from "./role-app-util.js";
 import { evaluateTeam } from "./sports-eligibility.js";
 
 const STAFF = ["superintendent", "it_admin", "principal", "vice_principal", "teacher"];
@@ -125,7 +125,7 @@ export function registerSportsEligibilityRoutes(app) {
     const activity = await activityIn(c, a, req.params.id);
     if (!activity) throw new HttpError(404, "activity_not_found");
     if (!await canManageRoster(c, activity)) throw new HttpError(403, "activity_assignment_required");
-    if (b.dueOn < new Date().toISOString().slice(0, 10)) throw new HttpError(400, "due_date_in_past");
+    if (b.dueOn < dayIn((await one(c, "SELECT timezone FROM schools WHERE id=$1", [activity.school_id]))?.timezone)) throw new HttpError(400, "due_date_in_past");
     const s = await one(c, `INSERT INTO activity_permission_slips(district_id,school_id,activity_id,event_id,title,body,body_sha256,due_on,created_by)
       VALUES($1,$2,$3,$4,$5,$6,repeat('0',64),$7,$8) RETURNING *`,
       [a.districtId, activity.school_id, activity.id, b.eventId || null, b.title.trim(), b.body.trim(), b.dueOn, a.userId]);
