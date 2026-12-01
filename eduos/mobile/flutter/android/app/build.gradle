@@ -5,6 +5,18 @@ plugins {
     id "dev.flutter.flutter-gradle-plugin"
 }
 
+// Release signing (GOV-03 / ANDROID-01): the publisher's or district's upload key
+// comes from android/key.properties, which is never committed (android/.gitignore).
+// CI writes it from repository secrets in .github/workflows/android-apk.yml.
+// Without it, release builds fall back to the debug key: installable for
+// testing, refused by Google Play and the Amazon Appstore.
+def keystorePropertiesFile = rootProject.file("key.properties")
+def keystoreProperties = new Properties()
+if (keystorePropertiesFile.exists()) {
+    keystorePropertiesFile.withReader("UTF-8") { reader -> keystoreProperties.load(reader) }
+}
+def hasReleaseKey = ["storeFile", "storePassword", "keyAlias", "keyPassword"].every { keystoreProperties[it] }
+
 android {
     namespace = "org.eduos.eduos_mobile_branding"
     compileSdk = flutter.compileSdkVersion
@@ -31,11 +43,22 @@ android {
         versionName = flutter.versionName
     }
 
+    signingConfigs {
+        if (hasReleaseKey) {
+            release {
+                storeFile = file(keystoreProperties["storeFile"])
+                storePassword = keystoreProperties["storePassword"]
+                keyAlias = keystoreProperties["keyAlias"]
+                keyPassword = keystoreProperties["keyPassword"]
+            }
+        }
+    }
+
     buildTypes {
         release {
             // Districts sign release builds with their own key (see README).
             // Debug keys keep `flutter run --release` working locally.
-            signingConfig = signingConfigs.debug
+            signingConfig = hasReleaseKey ? signingConfigs.release : signingConfigs.debug
         }
     }
 }

@@ -1,1 +1,13 @@
 __pycache__/
+
+# Build outputs never go in Git (GOV-03): Android, iOS and Windows packages are
+# built by CI (.github/workflows/android-apk.yml, windows-msix.yml) and kept as
+# workflow artifacts or release assets. Signing keys are never committed either.
+*.apk
+*.aab
+*.ipa
+*.msix
+*.appx
+*.keystore
+*.jks
+key.properties

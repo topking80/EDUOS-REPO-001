@@ -1,0 +1,121 @@
+# GOV-03 / ANDROID-01: build the EduOS Android packages as workflow artifacts.
+# PR #323 committed six debug-signed APKs (~370 MB) to eduos/mobile/apk/ and then
+# deleted them, which left the blobs in branch history. This workflow replaces
+# that: packages are built here and uploaded as artifacts; nothing is committed.
+# Manual only (Actions > android-apk > Run workflow); it never runs on push or
+# pull requests, so it isn't, and can't become, a required check. Nothing here
+# publishes to Google Play or the Amazon Appstore.
+# Signing:
+#   - release key: when the ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD,
+#     ANDROID_KEY_ALIAS and ANDROID_KEY_PASSWORD secrets are all set, the
+#     packages are signed with that key (android/key.properties, written to the
+#     runner only and deleted afterwards).
+#   - otherwise: the Android debug key. Installable for testing on a device,
+#     refused by both stores. The file names say "debug-signed".
+name: android-apk
+on:
+  workflow_dispatch:
+    inputs:
+      store:
+        description: "Which store build: play, amazon (EDUOS_STORE=amazon) or both"
+        type: choice
+        options: [both, play, amazon]
+        default: both
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: eduos/mobile/flutter
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          flutter-version: '3.24.5'
+          channel: stable
+          cache: true
+      - name: Check free disk space
+        # Three ABIs per store need a few GB of Gradle and build output; stop
+        # early with a clear message instead of failing halfway through Gradle.
+        run: |
+          df -h "$GITHUB_WORKSPACE"
+          free_kb=$(df --output=avail -k "$GITHUB_WORKSPACE" | tail -1)
+          if [ "$free_kb" -lt 6000000 ]; then
+            echo "::error::Less than 6 GB free on the runner; not starting the Android build."
+            exit 1
+          fi
+      - name: Resolve Flutter dependencies (from the committed lockfile)
+        run: flutter pub get --enforce-lockfile
+      - name: Configure release signing (only when every signing secret is set)
+        id: signing
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASSWORD" ]; then
+            umask 077
+            keystore="$RUNNER_TEMP/eduos-upload.jks"
+            printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$keystore"
+            {
+              echo "storeFile=$keystore"
+              echo "storePassword=$KEYSTORE_PASSWORD"
+              echo "keyAlias=$KEY_ALIAS"
+              echo "keyPassword=$KEY_PASSWORD"
+            } > android/key.properties
+            echo "label=release-signed" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::No release signing secrets: building debug-signed packages (testing only, not for store upload)."
+            echo "label=debug-signed" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Build split-per-ABI release APKs
+        env:
+          STORE_CHOICE: ${{ inputs.store }}
+          LABEL: ${{ steps.signing.outputs.label }}
+        run: |
+          version=$(sed -n 's/^version: *\([^+ ]*\).*/\1/p' pubspec.yaml)
+          out="$RUNNER_TEMP/eduos-android"
+          mkdir -p "$out"
+          stores="play amazon"
+          [ "$STORE_CHOICE" = "both" ] || stores="$STORE_CHOICE"
+          for store in $stores; do
+            # Maven Central sometimes answers Gradle with HTTP 429; retry with a
+            # back-off like the required flutter-mobile job does.
+            built=no
+            for attempt in 1 2 3; do
+              if flutter build apk --release --split-per-abi --dart-define=EDUOS_STORE="$store"; then built=yes; break; fi
+              echo "::warning::flutter build apk ($store) failed (attempt $attempt of 3); retrying after back-off"
+              sleep $((attempt * 45))
+            done
+            [ "$built" = yes ] || exit 1
+            for abi in arm64-v8a armeabi-v7a x86_64; do
+              cp "build/app/outputs/flutter-apk/app-$abi-release.apk" "$out/eduos-$version-$store-$abi-$LABEL.apk"
+            done
+          done
+          echo "EDUOS_APK_DIR=$out" >> "$GITHUB_ENV"
+      - name: Verify signatures and write checksums
+        run: |
+          apksigner=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)/apksigner
+          cd "$EDUOS_APK_DIR"
+          for apk in ./*.apk; do
+            "$apksigner" verify --print-certs "$apk" | grep -E "Signer #1 certificate (DN|SHA-256 digest)"
+          done
+          sha256sum -- *.apk > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+      - name: Remove the signing key from the runner
+        if: always()
+        run: rm -f android/key.properties "$RUNNER_TEMP/eduos-upload.jks"
+      - name: Upload the APKs and checksums
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: eduos-android-apks-${{ steps.signing.outputs.label }}
+          path: |
+            ${{ env.EDUOS_APK_DIR }}/*.apk
+            ${{ env.EDUOS_APK_DIR }}/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 14
