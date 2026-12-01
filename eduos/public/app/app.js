@@ -4356,6 +4356,33 @@ async function healthSettingsCard() {
       h("p", { class: "small muted" }, "Family notices never say why: \"Health office update for Alice. Open EduOS to see it.\""),
       h("button", { class: "btn primary", type: "submit" }, "Save")));
 }
+// db/202: how far a custody restriction reaches. The district sets the
+// minimum; a school may extend it for itself, never less.
+async function custodyScopeCard() {
+  if (!["superintendent", "principal"].includes(state.me.role)) return null;
+  const r = (await safe(api.get("/api/custody-scope")))?.data;
+  if (!r?.district) return null;
+  const district = state.me.role === "superintendent";
+  const choice = (id, label, districtOn, schoolOn) => {
+    const opts = district ? [["true", "Yes, across the district"], ["false", "No"]]
+      : districtOn ? [["", "Yes (the district requires it)"]] : [["", "No (follow the district)"], ["true", "Yes, at this school"]];
+    const value = district ? String(districtOn) : schoolOn ? "true" : "";
+    const sel = h("select", { id, disabled: !district && districtOn }, opts.map(([v, t]) => h("option", { value: v, selected: v === value }, t)));
+    return [h("label", { for: id }, label), sel];
+  };
+  const pick = sel => sel.value === "" ? null : sel.value === "true";
+  const [appLabel, app] = choice("cs-app", "Also hide the child from that guardian across the parent app (children, attendance, assignments, messages, permission slips, photo consent)",
+    r.district.parentApp, r.school?.parentApp);
+  const [alertLabel, alerts] = choice("cs-alerts", "Also leave that guardian out of emergency and reunification notices", r.district.safetyAlerts, r.school?.safetyAlerts);
+  return h("section", { class: "card", "aria-label": "Custody restrictions" }, h("h3", {}, "Custody restrictions"),
+    h("p", { class: "small muted" }, "A court order or disputed guardianship recorded on a learner always keeps that guardian out of Student History, time capsules, the health office and pick-up. These choices decide whether it reaches further."),
+    h("p", { class: "small muted" }, district ? "This is the minimum for every school. A school can go further for itself, never less." : "The district sets the minimum. Your school can go further, never less."),
+    h("form", { class: "stack", onsubmit: async e => { e.preventDefault();
+      try { await api.req("PUT", "/api/custody-scope", { level: district ? "district" : "school", parentApp: pick(app), safetyAlerts: pick(alerts) }); toast("Saved."); go("me", { push: false }); }
+      catch { toast("Couldn't save."); } } },
+      appLabel, app, alertLabel, alerts,
+      h("button", { class: "btn primary", type: "submit" }, "Save")));
+}
 async function classShareSettingsCard() {
   if (state.me.role !== "superintendent") return null;
   const r = (await safe(api.get("/api/class-share/settings")))?.data;
@@ -6227,6 +6254,7 @@ VIEWS.me = async () => {
     await cosMineCard(),
     await classShareSettingsCard(),
     await healthSettingsCard(),
+    await custodyScopeCard(),
     await homeschoolEntryCard(),
     await privateSchoolEntryCard(),
     LICENSED.includes(state.me.role) ? await licenseCard() : null,

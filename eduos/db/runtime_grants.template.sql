@@ -1134,3 +1134,8 @@ BEGIN
   END LOOP;
 END $$;
 GRANT EXECUTE ON FUNCTION eduos_integration_connector_secret(uuid), eduos_canvas_grant_tokens(uuid), eduos_sports_connector_secret(uuid) TO eduos_app;
+
+-- 202 (SEC-07B): how far a custody restriction reaches (district minimum, school may extend). No table grants: definers only.
+REVOKE ALL ON custody_scope_settings FROM eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_custody_scope(uuid, text), eduos_custody_scope_settings(), eduos_save_custody_scope(uuid, boolean, boolean),
+  eduos_family_member_ok(uuid, uuid) TO eduos_app;

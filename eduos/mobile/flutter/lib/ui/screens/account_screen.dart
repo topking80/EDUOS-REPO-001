@@ -5,6 +5,7 @@ import '../../app/role_tabs.dart';
 import '../../core/models.dart';
 import '../profile_switcher.dart';
 import '../widgets.dart';
+import 'custody_scope_screen.dart';
 import 'device_approval_screen.dart';
 import 'privacy_screen.dart';
 import 'web_fallback_screen.dart';
@@ -48,6 +49,17 @@ class AccountScreen extends StatelessWidget {
               onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const PrivacyScreen())),
             ),
           ]),
+          // db/202 (SEC-07B): school leaders and the superintendent decide how far custody restrictions reach.
+          if (const {'principal', 'superintendent'}.contains(me?.role) && !app.readOnly)
+            SectionCard(title: 'District and school settings', children: [
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.gavel_outlined),
+                title: const Text('Custody restrictions'),
+                subtitle: const Text('How far a court order or disputed guardianship reaches'),
+                onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const CustodyScopeScreen())),
+              ),
+            ]),
           if (memberships.length > 1)
             SectionCard(title: 'Switch profile', children: [
               ProfileList(profiles: memberships, onSwitched: () { if (context.mounted) Navigator.of(context).pop(); }),
