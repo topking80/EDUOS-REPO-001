@@ -57,6 +57,7 @@ describe("EduOS 32.7.0 EDEN hub + two school nodes + DECN", { skip }, () => {
       assert.equal(m.code, 0, m.out);
       await seed(dbs[name].adminUrl, idp.issuer);
       pgc[name] = new pg.Client(dbs[name].adminUrl); await pgc[name].connect();
+      await pgc[name].query("SELECT set_config('app.district_id',$1,false)", [ID.d1]);
     }
     // Node A keeps school s1 only, node B school s2 only (owner-only prune).
     for (const [name, keep] of [["a", ID.s1], ["b", ID.s2]]) {
@@ -172,7 +173,7 @@ describe("EduOS 32.7.0 EDEN hub + two school nodes + DECN", { skip }, () => {
     assert.equal(down.uplink, "offline");
     // Local writes still work while the uplink is down.
     const base = srv.a.base, s = sess["a:p1"];
-    const today = new Date().toISOString().slice(0, 10);
+    const today = (await q("a", "SELECT eduos_school_today($1)::text AS day", [ID.s1]))[0].day;
     const post = (body, headers = {}) => fetch(`${base}/api/attendance`, { method: "POST", headers: { cookie: s.cookie, "x-csrf-token": s.csrf, "content-type": "application/json", ...headers }, body: JSON.stringify(body) });
     const key = crypto.randomBytes(16).toString("hex");
     const later = new Date(Date.now() - 60_000).toISOString(), earlier = new Date(Date.now() - 10 * 60_000).toISOString();
