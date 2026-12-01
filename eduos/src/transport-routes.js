@@ -1,7 +1,9 @@
 // 32.4.0 transport: routes, stops, rider assignments, driver runs and
-// board/alight check-ins. There is NO location tracking: no GPS, coordinates
-// or device position are accepted or stored. A check-in is the driver tapping
-// "On board" or "Off" for a rider at a named stop.
+// board/alight check-ins. No GPS or device position is accepted or stored by
+// these endpoints. Student GPS and off-duty/background driver tracking are
+// forbidden. Any future active-run bus-level location capability requires a
+// separate reviewed implementation; it must never locate individual students.
+// A check-in is the driver tapping "On board" or "Off" for a rider at a named stop.
 //
 // Read scope (API, then RLS again in migration 012):
 //   driver       only routes assigned to them and those riders (name, grade, stop)
