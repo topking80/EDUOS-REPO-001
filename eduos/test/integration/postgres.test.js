@@ -97,6 +97,8 @@ describe("EduOS against real PostgreSQL", { skip }, () => {
       "student_redact_tokens",
       // HSP-06 (migration 165): column-level SELECT only, so the one-time code's hash stays hidden.
       "learner_transfers",
+      // REC-01 (migration 204): files queued for removal after record deletion; definers only.
+      "storage_deletions",
       // HO-01 (migration 192): clinical records have no table grants at all; definer functions are the only way in.
       "ho_settings", "ho_visits", "ho_visit_versions", "ho_read_log",
       // HO-02 (migration 193): care plans, definer-only like visits.
