@@ -4,6 +4,8 @@ EduOS is a school-district platform: a Node 22 / Express 5 API on PostgreSQL 16 
 
 This file is ENG-01 (the minimal-change standard). `eduos/docs/AUDIT-TEMPLATE.md` is ENG-02 (audits); the pull-request template's headings are ENG-03 (reviews). The "Smallest complete change" and "Reviewing" sections adapt [Ponytail](https://github.com/DietrichGebert/ponytail)'s rules (MIT, see `eduos/docs/THIRD-PARTY-NOTICES.md`).
 
+The optional first-party agent skills catalog is in `skills/README.md`. Read this file first; install selected skills only when useful for the task. Skills supplement, and never override, this standard.
+
 ## Never cut
 
 These come before everything else in this file, including "smallest change":
