@@ -9,7 +9,11 @@ const migrate=readFileSync(new URL('../src/migrate.js',import.meta.url),'utf8');
 
 test('operational stream requires an authenticated audit reader',()=>{
   assert.match(server,/app\.get\("\/api\/operations\/stream",requireSession,requirePermission\("audit","read"\)/);
-  assert.match(server,/LISTEN eduos_operational_events/);
+  assert.match(server,/await listen\("eduos_operational_events"\)/);
+  // Audit #4: one shared LISTEN connection per process, outside the pool.
+  const db=readFileSync(new URL('../src/db.js',import.meta.url),'utf8');
+  assert.match(db,/LISTEN \$\{client\.escapeIdentifier\(channel\)\}/);
+  assert.doesNotMatch(server.slice(server.indexOf('app.get("/api/operations/stream"')),/pool\.connect\(\)/);
 });
 
 test('stream re-reads notifications in the subscriber tenant and school scope',()=>{

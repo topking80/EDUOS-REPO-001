@@ -1,3 +1,4 @@
+import { EventEmitter } from "node:events";
 import { config } from "./config.js";
 
 // Defer loading the PostgreSQL driver until the first real database operation.
@@ -36,6 +37,8 @@ export const pool = {
   query: (...args) => getPool().then(p => p.query(...args)),
   connect: (...args) => getPool().then(p => p.connect(...args)),
   end: async () => {
+    for (const shared of listeners.values()) shared.ready.then(c => c.end()).catch(() => {});
+    listeners.clear();
     const pending = poolPromise;
     if (!pending) return;
     try {
@@ -56,6 +59,51 @@ export const pool = {
     return pool;
   }
 };
+
+// One LISTEN connection per channel per process, outside the pool, shared by
+// every subscriber (each open audit tab used to hold a pool connection, so 20
+// tabs stalled the API). Each subscriber gets its own emitter; release() drops
+// it and the last one out closes the connection. A lost connection emits
+// "error" to every subscriber (their streams end and clients reconnect); the
+// next subscriber opens a fresh connection.
+const listeners = new Map();
+export async function listen(channel) {
+  let s = listeners.get(channel);
+  if (!s) {
+    s = { subscribers: new Set() };
+    const drop = error => {
+      if (listeners.get(channel) === s) listeners.delete(channel);
+      for (const sub of s.subscribers) if (sub.listenerCount("error")) sub.emit("error", error);
+    };
+    s.ready = import("pg").then(async ({ default: pg }) => {
+      const client = new pg.Client({
+        connectionString: config.databaseUrl,
+        ssl: config.databaseSsl ? { rejectUnauthorized: true } : false,
+        connectionTimeoutMillis: 5_000,
+        application_name: "eduos-api-listen"
+      });
+      client.on("notification", message => { for (const sub of s.subscribers) sub.emit("notification", message); });
+      client.on("error", error => { drop(error); client.end().catch(() => {}); });
+      client.on("end", () => drop(new Error("listen connection ended")));
+      try {
+        await client.connect();
+        await client.query(`LISTEN ${client.escapeIdentifier(channel)}`);
+      } catch (error) { client.end().catch(() => {}); throw error; }
+      return client;
+    });
+    s.ready.catch(() => { if (listeners.get(channel) === s) listeners.delete(channel); });
+    listeners.set(channel, s);
+  }
+  const sub = new EventEmitter();
+  s.subscribers.add(sub);
+  sub.release = () => {
+    if (!s.subscribers.delete(sub) || s.subscribers.size) return;
+    if (listeners.get(channel) === s) listeners.delete(channel);
+    s.ready.then(c => c.end()).catch(() => {});
+  };
+  try { await s.ready; } catch (error) { sub.release(); throw error; }
+  return sub;
+}
 
 /** Every tenant-owned query must run through this transaction helper. */
 export async function withTenantTransaction(actor, callback) {

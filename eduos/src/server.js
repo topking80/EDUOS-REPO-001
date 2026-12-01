@@ -10,7 +10,7 @@ import path from "node:path";
 import { readFileSync } from "node:fs";
 import { config } from "./config.js";
 import { parse as parseCookies } from "./cookies.js";
-import { pool, withTenantTransaction, assertSafeRuntimeRole, assertSchemaReady } from "./db.js";
+import { pool, listen, withTenantTransaction, assertSafeRuntimeRole, assertSchemaReady } from "./db.js";
 import { beginLogin, completeLogin, exchangeNativeLogin, requireSession, requireCsrf, issueCsrfToken, logout, listMemberships, switchMembership, listContexts, switchContext, sessionIsLive } from "./auth.js";
 import { startDeviceSignIn, redeemDeviceSignIn, checkDeviceSignIn, approveDeviceSignIn, denyDeviceSignIn } from "./device-sign-in.js";
 import { requirePermission, requireSchoolScope, canPerform, isGrantable, isDistrictRole } from "./policy.js";
@@ -1014,16 +1014,15 @@ app.get("/api/operations/stream",requireSession,requirePermission("audit","read"
       listener=null;
       if(onNotification)activeListener.off("notification",onNotification);
       if(onListenerError)activeListener.off("error",onListenerError);
-      activeListener.query("UNLISTEN eduos_operational_events").catch(()=>{}).finally(()=>activeListener.release());
+      activeListener.release();
     }
   };
   res.on("close",close);
   try{
-    const pgListener=await pool.connect();
+    // One shared LISTEN connection per process, not a pool connection per tab (src/db.js).
+    const pgListener=await listen("eduos_operational_events");
     listener=pgListener;
     if(closed){listener=null;pgListener.release();return;}
-    await pgListener.query("LISTEN eduos_operational_events");
-    if(closed)return;
     res.status(200);
     res.setHeader("Content-Type","text/event-stream; charset=utf-8");
     res.setHeader("Cache-Control","no-cache, no-transform");

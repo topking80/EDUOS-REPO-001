@@ -1145,3 +1145,6 @@ GRANT EXECUTE ON FUNCTION eduos_storage_deletions_due(integer), eduos_storage_de
 REVOKE ALL ON custody_scope_settings FROM eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_custody_scope(uuid, text), eduos_custody_scope_settings(), eduos_save_custody_scope(uuid, boolean, boolean),
   eduos_family_member_ok(uuid, uuid) TO eduos_app;
+
+-- 205 (audit #3): custody restrictions end on the school's local date. eduos_custody_in_force is
+-- called only from definers: no grant.
