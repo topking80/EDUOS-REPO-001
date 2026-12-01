@@ -11,7 +11,6 @@ import { family, familyAudit } from "./homeschool-routes.js";
 
 const STATUSES = ["to_read", "reading", "finished", "set_aside"];
 const DAY = v => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v));
-const today = () => new Date().toISOString().slice(0, 10);
 const ymd = v => v instanceof Date ? v.toISOString().slice(0, 10) : v;
 const bookOut = b => ({ id: b.id, title: b.title, author: b.author, status: b.status, startedOn: ymd(b.started_on), finishedOn: ymd(b.finished_on), minutes: b.minutes,
   notes: b.notes, courseId: b.course_id, addedAt: b.added_at });
@@ -28,7 +27,8 @@ export function registerHomeschoolReadingRoutes(app) {
   app.get("/api/homeschool/learners/:id/reading", requireSession, family(async (c, req) => {
     const l = await learnerOf(c, req.params.id);
     const books = (await rows(c, "SELECT * FROM family_reading WHERE learner_id=$1 ORDER BY status='finished', finished_on DESC NULLS FIRST, added_at DESC LIMIT 500", [l.id])).map(bookOut);
-    const year = new Date().getUTCMonth() >= 6 ? new Date().getUTCFullYear() : new Date().getUTCFullYear() - 1;
+    const [localYear, localMonth] = req.today.split("-").map(Number);
+    const year = localMonth >= 7 ? localYear : localYear - 1;
     const since = `${year}-07-01`;
     return { canEdit: l.teach, books, totals: { finishedThisSchoolYear: books.filter(b => b.finishedOn && b.finishedOn >= since).length, reading: books.filter(b => b.status === "reading").length,
       minutes: books.reduce((n, b) => n + b.minutes, 0) } };
@@ -41,7 +41,7 @@ export function registerHomeschoolReadingRoutes(app) {
       || (b.courseId != null && !validId(b.courseId))) throw new HttpError(400, "invalid_book", { hint: "title, author, status (to_read, reading, finished, set_aside), courseId, notes" });
     if (b.courseId && !(await one(c, "SELECT 1 FROM family_courses WHERE id=$1 AND learner_id=$2", [b.courseId, l.id]))) throw new HttpError(404, "course_not_found");
     const r = await one(c, `INSERT INTO family_reading(family_id, learner_id, title, author, status, started_on, finished_on, notes, course_id, added_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,
-      [req.actor.familyId, l.id, b.title.trim(), b.author?.trim() ?? null, status, ["reading", "finished"].includes(status) ? today() : null, status === "finished" ? today() : null,
+      [req.actor.familyId, l.id, b.title.trim(), b.author?.trim() ?? null, status, ["reading", "finished"].includes(status) ? req.today : null, status === "finished" ? req.today : null,
         b.notes ?? null, b.courseId ?? null, req.actor.userId]);
     await familyAudit(c, req, "add", "family_reading", r.id, `learner=${l.id};${status}`);
     return bookOut(r);
@@ -53,11 +53,11 @@ export function registerHomeschoolReadingRoutes(app) {
     if (!b0.teach) throw new HttpError(403, "not_allowed_for_this_learner");
     const b = req.body || {};
     if ((b.status != null && !STATUSES.includes(b.status)) || (b.minutes != null && (!Number.isInteger(b.minutes) || b.minutes < 1 || b.minutes > 1440))
-      || (b.notes != null && (typeof b.notes !== "string" || b.notes.length > 1000)) || (b.finishedOn != null && (!DAY(b.finishedOn) || b.finishedOn > today())))
+      || (b.notes != null && (typeof b.notes !== "string" || b.notes.length > 1000)) || (b.finishedOn != null && (!DAY(b.finishedOn) || b.finishedOn > req.today)))
       throw new HttpError(400, "invalid_update", { hint: "status, minutes (to add, 1-1440), notes, finishedOn (not in the future)" });
     const status = b.status ?? b0.status;
-    const started = b0.started_on ?? (["reading", "finished"].includes(status) ? today() : null);
-    const finished = status === "finished" ? (b.finishedOn ?? ymd(b0.finished_on) ?? today()) : null;
+    const started = b0.started_on ?? (["reading", "finished"].includes(status) ? req.today : null);
+    const finished = status === "finished" ? (b.finishedOn ?? ymd(b0.finished_on) ?? req.today) : null;
     if (finished && started && finished < ymd(started)) throw new HttpError(400, "finished_before_started");
     const r = await one(c, "UPDATE family_reading SET status=$2, started_on=$3, finished_on=$4, minutes=minutes+$5, notes=coalesce($6, notes) WHERE id=$1 RETURNING *",
       [b0.id, status, started, finished, b.minutes ?? 0, b.notes ?? null]);

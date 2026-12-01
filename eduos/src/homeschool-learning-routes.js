@@ -31,7 +31,6 @@ const YEAR = v => typeof v === "string" && /^(\d{4})-(\d{4})$/.test(v) && Number
 const ATT = ["instruction", "field_trip", "co_op", "independent", "absent"];
 const WORK = ["assignment", "project", "test", "reading", "activity", "certificate"];
 const ymd = v => v instanceof Date ? v.toISOString().slice(0, 10) : v;
-const today = () => new Date().toISOString().slice(0, 10);
 const range = q => ({ from: DAY(q.from) ? q.from : null, to: DAY(q.to) ? q.to : null });
 
 // The learner, if the signed-in member has any authority over them (RLS hides the rest).
@@ -91,7 +90,7 @@ export function registerHomeschoolLearningRoutes(app) {
     if (!["active", "completed", "archived"].includes(status) || (b.title !== undefined && !cleanText(b.title, 160)) || (b.finalGrade != null && !cleanText(b.finalGrade, 20))
       || (b.credits != null && !(typeof b.credits === "number" && b.credits >= 0 && b.credits <= 10)) || (b.completedOn != null && !DAY(b.completedOn)))
       throw new HttpError(400, "invalid_course");
-    const completedOn = status === "completed" ? (b.completedOn ?? ymd(k0.completed_on) ?? today()) : null;
+    const completedOn = status === "completed" ? (b.completedOn ?? ymd(k0.completed_on) ?? req.today) : null;
     const k = await one(c, `UPDATE family_courses SET title=coalesce($2, title), subject=CASE WHEN $8 THEN $3 ELSE subject END, description=CASE WHEN $9 THEN $4 ELSE description END,
         status=$5, final_grade=CASE WHEN $10 THEN $6 ELSE final_grade END, credits=CASE WHEN $11 THEN $7 ELSE credits END, completed_on=$12 WHERE id=$1 RETURNING *`,
       [k0.id, b.title?.trim() ?? null, b.subject ?? null, b.description ?? null, status, b.finalGrade ?? null, b.credits ?? null,
@@ -120,7 +119,7 @@ export function registerHomeschoolLearningRoutes(app) {
     if (!["open", "met", "dropped"].includes(status) || (b.text !== undefined && !cleanText(b.text, 500)) || (b.metOn != null && !DAY(b.metOn)) || (b.targetOn != null && !DAY(b.targetOn)))
       throw new HttpError(400, "invalid_goal");
     const g = await one(c, `UPDATE family_goals SET text=coalesce($2, text), target_on=CASE WHEN $6 THEN $5 ELSE target_on END, status=$3, met_on=$4 WHERE id=$1 RETURNING *`,
-      [g0.id, b.text?.trim() ?? null, status, status === "met" ? (b.metOn ?? ymd(g0.met_on) ?? today()) : null, b.targetOn ?? null, "targetOn" in b]);
+      [g0.id, b.text?.trim() ?? null, status, status === "met" ? (b.metOn ?? ymd(g0.met_on) ?? req.today) : null, b.targetOn ?? null, "targetOn" in b]);
     await familyAudit(c, req, "update", "family_goal", g.id, `status=${status}`);
     return goalOut(g);
   }));
@@ -136,7 +135,7 @@ export function registerHomeschoolLearningRoutes(app) {
   app.post("/api/homeschool/learners/:id/attendance", requireSession, limiter, requireCsrf, family(async (c, req) => {
     const l = await learner(c, req.params.id); mustTeach(l);
     const b = req.body || {}, kind = b.kind || "instruction";
-    if (!DAY(b.day) || b.day > today() || !ATT.includes(kind) || !Number.isInteger(b.minutes) || b.minutes < 0 || b.minutes > 1440 || (kind === "absent" && b.minutes !== 0)
+    if (!DAY(b.day) || b.day > req.today || !ATT.includes(kind) || !Number.isInteger(b.minutes) || b.minutes < 0 || b.minutes > 1440 || (kind === "absent" && b.minutes !== 0)
       || (b.note != null && (typeof b.note !== "string" || b.note.length > 500)))
       throw new HttpError(400, "invalid_attendance", { hint: "day (not in the future), minutes 0-1440 (0 when absent), kind, note" });
     const courseId = await courseOf(c, l, b.courseId);
@@ -170,7 +169,7 @@ export function registerHomeschoolLearningRoutes(app) {
     const b = req.body || {}, kind = b.kind || "assignment";
     const scoreOk = (b.score == null && b.maxScore == null) || (typeof b.score === "number" && typeof b.maxScore === "number" && b.score >= 0 && b.maxScore > 0 && b.score <= b.maxScore * 2)
       || (b.score == null && typeof b.maxScore === "number" && b.maxScore > 0);
-    if (!cleanText(b.title, 200) || !WORK.includes(kind) || !DAY(b.doneOn) || b.doneOn > today() || !scoreOk || (b.gradeLabel != null && !cleanText(b.gradeLabel, 20))
+    if (!cleanText(b.title, 200) || !WORK.includes(kind) || !DAY(b.doneOn) || b.doneOn > req.today || !scoreOk || (b.gradeLabel != null && !cleanText(b.gradeLabel, 20))
       || (b.notes != null && (typeof b.notes !== "string" || b.notes.length > 2000)) || (b.source != null && !cleanText(b.source, 200, 2)))
       throw new HttpError(400, "invalid_work", { hint: "title, kind, doneOn (not in the future), score with maxScore, gradeLabel, notes, source (for outside work)" });
     const courseId = await courseOf(c, l, b.courseId);
@@ -193,7 +192,7 @@ export function registerHomeschoolLearningRoutes(app) {
 
   app.get("/api/homeschool/learners/:id/progress", requireSession, family(async (c, req) => {
     const l = await learner(c, req.params.id), { from, to } = range(req.query);
-    return builders.progress_report({ ...(await gather(c, l)), id: null, learner: l, from, to, generatedOn: today(), generatedBy: req.actor.displayName });
+    return builders.progress_report({ ...(await gather(c, l)), id: null, learner: l, from, to, generatedOn: req.today, generatedBy: req.actor.displayName });
   }));
 
   app.post("/api/homeschool/learners/:id/exports", requireSession, exportLimiter, requireCsrf, family(async (c, req) => {
@@ -202,7 +201,7 @@ export function registerHomeschoolLearningRoutes(app) {
     const b = req.body || {};
     if (!KINDS.includes(b.kind) || (b.from != null && !DAY(b.from)) || (b.to != null && !DAY(b.to)) || (b.from && b.to && b.to < b.from)) throw new HttpError(400, "invalid_export");
     const id = crypto.randomUUID();
-    const doc = builders[b.kind]({ ...(await gather(c, l)), id, learner: l, from: b.from ?? null, to: b.to ?? null, generatedOn: today(), generatedBy: req.actor.displayName });
+    const doc = builders[b.kind]({ ...(await gather(c, l)), id, learner: l, from: b.from ?? null, to: b.to ?? null, generatedOn: req.today, generatedBy: req.actor.displayName });
     const sha = sha256Of(doc);
     await c.query("INSERT INTO family_exports(id, family_id, learner_id, kind, period_from, period_to, sha256, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)",
       [id, req.actor.familyId, l.id, b.kind, b.from ?? null, b.to ?? null, sha, req.actor.userId]);
