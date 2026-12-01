@@ -42,7 +42,9 @@ async function applyRuntimeGrants(appRole) {
 }
 
 async function main() {
+  const lock = await pool.connect();
   try {
+    await lock.query("SELECT pg_advisory_lock(hashtext('eduos-migrate'))");
     await pool.query(`CREATE TABLE IF NOT EXISTS schema_migrations (
       name text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now()
     )`);
@@ -64,7 +66,10 @@ async function main() {
     }
     // Grants are re-applied on every run (idempotent) unless explicitly disabled.
     if (process.env.MIGRATE_APPLY_GRANTS !== "false") await applyRuntimeGrants(process.env.EDUOS_APP_ROLE || "eduos_app");
-  } finally { await pool.end(); }
+  } finally {
+    try { await lock.query("SELECT pg_advisory_unlock(hashtext('eduos-migrate'))"); }
+    finally { lock.release(); await pool.end(); }
+  }
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) await main();
