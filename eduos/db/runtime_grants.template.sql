@@ -1108,12 +1108,6 @@ REVOKE ALL ON ho_access_grants FROM eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_ho_can_break_glass(uuid), eduos_ho_open_emergency(uuid, text), eduos_ho_emergency_cards(uuid),
   eduos_ho_emergency_contacts(uuid), eduos_ho_access_grants(boolean), eduos_ho_review_grant(uuid, text), eduos_ho_family_access(uuid) TO eduos_app;
 
--- 200 (SEC-07A): pick-up follows the family's standing (active link, no custody restriction).
-GRANT EXECUTE ON FUNCTION eduos_pickup_family(uuid), eduos_pickup_retire_passes(uuid) TO eduos_app;
-
--- 201 (SEC-07A, IMP-09): pick-up adults a guardian added go back for review when the guardian loses standing (triggers; internal).
-REVOKE ALL ON FUNCTION eduos_pickup_adults_back_to_review(uuid, uuid, text) FROM eduos_app;
-
 -- 195 (SEC-02, 2026-11-29 audit): stored provider secrets are write-only for the runtime role.
 -- Kept last, so it overrides any table-wide SELECT granted above or by an older migration.
 -- Each table gets column-level SELECT on every column except its secrets (a new column is
@@ -1134,6 +1128,15 @@ BEGIN
   END LOOP;
 END $$;
 GRANT EXECUTE ON FUNCTION eduos_integration_connector_secret(uuid), eduos_canvas_grant_tokens(uuid), eduos_sports_connector_secret(uuid) TO eduos_app;
+
+-- 203 (REC-01): learner record deletion covers every learner table. The renamed chain is internal.
+REVOKE ALL ON FUNCTION eduos_purge_student_pre_sweep(uuid), eduos_purge_rows(uuid, text[]), eduos_purge_kept_tables(boolean) FROM eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_purge_student(uuid, boolean), eduos_purge_ps_learner(uuid), eduos_purge_family_learner(uuid) TO eduos_app;
+REVOKE ALL ON FUNCTION eduos_purge_descendants(text, text, text[], int) FROM eduos_app;
+
+-- 204 (REC-01): files of deleted learner records are queued and removed. No table grants.
+REVOKE ALL ON storage_deletions FROM eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_storage_deletions_due(integer), eduos_storage_deletion_result(uuid, text) TO eduos_app;
 
 -- 202 (SEC-07B): how far a custody restriction reaches (district minimum, school may extend). No table grants: definers only.
 REVOKE ALL ON custody_scope_settings FROM eduos_app;

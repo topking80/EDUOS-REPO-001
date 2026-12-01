@@ -279,6 +279,20 @@ export function registerPrivateSchoolRoutes(app) {
     return learnerOut(l);
   }));
 
+  // A learner's records, deleted on request by the administrator or registrar,
+  // with the learner's name re-typed and a reason (db/203).
+  app.post("/api/private-school/learners/:id/records-delete", requireSession, limiter, requireCsrf, school(async (c, req) => {
+    needRole(req, ["school_admin", "registrar"]);
+    const b = req.body || {};
+    if (!validId(req.params.id) || !cleanText(b.confirmName, 120) || !cleanText(b.reason, 1000, 10)) throw new HttpError(400, "invalid_deletion_request");
+    const l = await one(c, "SELECT id, display_name FROM private_school_learners WHERE id=$1", [req.params.id]);
+    if (!l) throw new HttpError(404, "learner_not_found");
+    if (l.display_name.trim() !== b.confirmName.trim()) throw new HttpError(409, "confirmation_mismatch");
+    const counts = (await one(c, "SELECT eduos_purge_ps_learner($1) AS c", [l.id])).c;
+    await psAudit(c, req, "delete", "private_school_learner", l.id, JSON.stringify({ reason: b.reason.trim(), tables: Object.keys(counts || {}).length }).slice(0, 1000));
+    return { deleted: true, counts };
+  }));
+
   app.post("/api/private-school/learners/:id/guardians", requireSession, limiter, requireCsrf, school(async (c, req) => {
     needRole(req, ["school_admin", "registrar", "campus_admin"]);
     await needActive(c);
