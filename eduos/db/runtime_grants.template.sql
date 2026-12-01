@@ -174,6 +174,9 @@ GRANT EXECUTE ON FUNCTION eduos_school_today(uuid), eduos_safety_find_student(uu
   eduos_safety_student_at_school(uuid,uuid), eduos_safety_recipients(uuid,text), eduos_pickup_ensure_guardian(uuid),
   eduos_pickup_today(), eduos_pickup_early_today(), eduos_school_leads(), eduos_pickup_guardians(uuid),
   eduos_safety_delivery(uuid) TO eduos_app;
+-- SEC-07A (db/200): family standing and pass retirement are callable only through the runtime role.
+REVOKE ALL ON FUNCTION eduos_pickup_family(uuid), eduos_pickup_retire_passes(uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION eduos_pickup_family(uuid), eduos_pickup_retire_passes(uuid) TO eduos_app;
 REVOKE ALL ON FUNCTION eduos_purge_student_324(uuid), eduos_retention_purge_role_apps(jsonb) FROM eduos_app;
 -- 37.6.0 enrollment funnel. History is append-only; documents can only be
 -- reviewed (status and note), never edited or deleted by the runtime role.
