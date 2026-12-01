@@ -24,6 +24,11 @@ import { audit, rows, one, validId, cleanText, HttpError, sendError } from "./ro
 const AUDIENCE = ["principal", "teacher", "parent", "pupil", "driver", "sro"];
 const STAFF = ["principal", "teacher", "driver", "sro"];
 
+// A parent participant reaches a family thread about a learner only while they
+// may see that learner: an active link and, where the school's choice extends
+// custody restrictions to the parent app, no restriction (db/202).
+const FAMILY_OK = (p, t) => `(${p}.role<>'parent' OR ${t}.kind<>'family' OR ${t}.student_id IS NULL OR eduos_family_member_ok(${t}.student_id, ${p}.user_id))`;
+
 /** People the current user may start a thread with (and, for families, about whom). */
 export async function contactsFor(client, a) {
   if (a.role === "parent") {
@@ -52,7 +57,8 @@ export async function contactsFor(client, a) {
 }
 
 async function notifyThread(client, a, thread, title) {
-  const others = await rows(client, `SELECT user_id FROM comms_participants WHERE thread_id=$1 AND user_id<>$2 AND left_at IS NULL`, [thread.id, a.userId]);
+  const others = await rows(client, `SELECT p.user_id FROM comms_participants p JOIN comms_threads t ON t.id=p.thread_id
+      WHERE p.thread_id=$1 AND p.user_id<>$2 AND p.left_at IS NULL AND ${FAMILY_OK("p", "t")}`, [thread.id, a.userId]);
   await enqueueNotifications(client, { districtId: a.districtId, schoolId: thread.school_id, recipients: others.map(o => o.user_id), kind: "message",
     title, body: null, refType: "comms_thread", refId: thread.id });
 }
@@ -159,7 +165,7 @@ export function registerCommsRoutes(app) {
             (SELECT count(*)::int FROM comms_messages m WHERE m.thread_id=t.id AND m.author_user_id<>$1
                AND NOT EXISTS(SELECT 1 FROM comms_message_reads r WHERE r.message_id=m.id AND r.user_id=$1)) AS unread
           FROM comms_threads t JOIN comms_participants me ON me.thread_id=t.id AND me.user_id=$1 AND me.left_at IS NULL
-          LEFT JOIN students st ON st.id=t.student_id ORDER BY t.last_message_at DESC LIMIT 100`, [req.actor.userId]));
+          LEFT JOIN students st ON st.id=t.student_id WHERE ${FAMILY_OK("me", "t")} ORDER BY t.last_message_at DESC LIMIT 100`, [req.actor.userId]));
       res.setHeader("Cache-Control", "no-store");
       res.json({ data });
     } catch (e) { sendError(res, next, e); }
@@ -209,7 +215,8 @@ export function registerCommsRoutes(app) {
     try {
       const data = await withTenantTransaction(req.actor, async client => {
         const t = await one(client, `SELECT t.id,t.kind,t.subject,t.status,t.lock_reason,t.student_id,st.display_name AS student_name,t.school_id,t.discoverable,t.description
-            FROM comms_threads t JOIN comms_participants me ON me.thread_id=t.id AND me.user_id=$2 AND me.left_at IS NULL LEFT JOIN students st ON st.id=t.student_id WHERE t.id=$1`, [req.params.id, req.actor.userId]);
+            FROM comms_threads t JOIN comms_participants me ON me.thread_id=t.id AND me.user_id=$2 AND me.left_at IS NULL LEFT JOIN students st ON st.id=t.student_id
+           WHERE t.id=$1 AND ${FAMILY_OK("me", "t")}`, [req.params.id, req.actor.userId]);
         if (!t) return null;
         const participants = await rows(client, `SELECT p.user_id,u.display_name AS name,p.role FROM comms_participants p JOIN users u ON u.id=p.user_id WHERE p.thread_id=$1 AND p.left_at IS NULL ORDER BY p.added_at`, [t.id]);
         const messages = await rows(client, `SELECT m.id,m.author_user_id,u.display_name AS author_name,
@@ -234,7 +241,8 @@ export function registerCommsRoutes(app) {
     if (!validId(req.params.id) || !cleanText(body, 4000)) return res.status(400).json({ error: "invalid_message" });
     try {
       const out = await withTenantTransaction(req.actor, async client => {
-        const t = await one(client, `SELECT t.id,t.status,t.school_id,t.subject FROM comms_threads t JOIN comms_participants p ON p.thread_id=t.id AND p.user_id=$2 AND p.left_at IS NULL WHERE t.id=$1`, [req.params.id, req.actor.userId]);
+        const t = await one(client, `SELECT t.id,t.status,t.school_id,t.subject FROM comms_threads t JOIN comms_participants p ON p.thread_id=t.id AND p.user_id=$2 AND p.left_at IS NULL
+            WHERE t.id=$1 AND ${FAMILY_OK("p", "t")}`, [req.params.id, req.actor.userId]);
         if (!t) throw new HttpError(404, "thread_not_found");
         if (t.status !== "open") throw new HttpError(409, "thread_locked");
         const m = await one(client, `INSERT INTO comms_messages(district_id,school_id,thread_id,author_user_id,body) VALUES($1,$2,$3,$4,$5) RETURNING id,created_at`,

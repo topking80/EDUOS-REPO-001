@@ -43,6 +43,14 @@ export function registerHistoryPrivacyRoutes(app) {
     if (!s) throw new HttpError(404, "student_not_found");
     return s;
   };
+  // What a custody restriction covers at a school (db/202). Pick-up is covered
+  // once db/200 (SEC-07A) is installed, so the office is never told it is before then.
+  // shortcut: probes for db/200's function; make pickup a constant true once SEC-07A is on main.
+  const covers = async (c, schoolId) => {
+    const r = await one(c, `SELECT eduos_custody_scope($1,'parent_app') AS app, eduos_custody_scope($1,'safety_alerts') AS alerts,
+        to_regprocedure('eduos_pickup_family(uuid)') IS NOT NULL AS pickup`, [schoolId]);
+    return { studentHistory: true, timeCapsules: true, healthOffice: true, pickup: r.pickup, parentApp: r.app, safetyAlerts: r.alerts };
+  };
   const guardians = (c, studentId) => rows(c, `SELECT u.id,u.display_name AS name,eduos_custody_blocked($1,u.id) AS restricted FROM student_user_links l JOIN users u ON u.id=l.user_id
       WHERE l.student_id=$1 AND l.relationship IN ('parent','guardian') AND l.status='active' ORDER BY u.display_name`, [studentId]);
 
@@ -72,8 +80,43 @@ export function registerHistoryPrivacyRoutes(app) {
     const r = await one(c, `INSERT INTO student_custody_restrictions(district_id,school_id,student_id,restricted_user_id,kind,basis,document_ref,set_by,ends_on)
         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`, [req.actor.districtId, s.school_id, s.id, b.userId, b.kind, b.basis.trim(), b.documentRef?.trim() || null, req.actor.userId, b.endsOn || null]);
     await audit(c, req, "create", "custody_restriction", r.id, b.kind);
-    return r;
+    // Tell the office what this restriction does at this school (db/202).
+    return { ...r, covers: await covers(c, s.school_id) };
   }, 201));
+
+  // How far a custody restriction reaches beyond History, the Health Office and
+  // pick-up (always covered): the district's choice is the minimum, and a
+  // school may extend it for itself.
+  //   GET /api/custody-scope                         superintendent, principal / VP
+  //   PUT /api/custody-scope {level: "district"|"school", parentApp, safetyAlerts}
+  //       school level: true (also at this school) or null (follow the district)
+  const SCOPE_ROLES = ["principal", "superintendent"];
+  app.get("/api/custody-scope", requireSession, only(SCOPE_ROLES), run(async (c, req) => {
+    const rowsAll = await rows(c, "SELECT * FROM eduos_custody_scope_settings()");
+    const view = r => r ? { parentApp: r.parent_app, safetyAlerts: r.safety_alerts, updatedAt: r.updated_at, updatedBy: r.updated_by_name } : null;
+    const district = rowsAll.find(r => r.level === "district");
+    const school = req.actor.schoolId ? rowsAll.find(r => r.level === "school" && r.school_id === req.actor.schoolId) : null;
+    return { alwaysCovered: ["student_history", "time_capsules", "health_office", "pickup"],
+      district: view(district) || { parentApp: false, safetyAlerts: false, updatedAt: null, updatedBy: null },
+      school: req.actor.schoolId ? (view(school) || { parentApp: null, safetyAlerts: null, updatedAt: null, updatedBy: null }) : null,
+      effective: req.actor.schoolId ? await covers(c, req.actor.schoolId) : null,
+      ...(req.actor.role === "superintendent" ? { schoolOverrides: rowsAll.filter(r => r.level === "school").map(r => ({ schoolId: r.school_id, ...view(r) })) } : {}) };
+  }));
+  app.put("/api/custody-scope", limiter, requireSession, requireCsrf, only(SCOPE_ROLES), run(async (c, req) => {
+    const b = req.body || {};
+    const isBoolOrNull = v => v === null || typeof v === "boolean";
+    if (!["district", "school"].includes(b.level)) throw new HttpError(400, "invalid_level");
+    if (b.level === "district" && (typeof b.parentApp !== "boolean" || typeof b.safetyAlerts !== "boolean")) throw new HttpError(400, "district_choice_required");
+    if (b.level === "school" && (!isBoolOrNull(b.parentApp ?? null) || !isBoolOrNull(b.safetyAlerts ?? null))) throw new HttpError(400, "invalid_school_choice");
+    if (b.level === "school" && (b.parentApp === false || b.safetyAlerts === false)) throw new HttpError(400, "schools_can_only_add");
+    if (b.level === "district" && req.actor.role !== "superintendent") throw new HttpError(403, "superintendent_only");
+    const school = b.level === "school" ? (req.actor.role === "superintendent" ? b.schoolId : req.actor.schoolId) : null;
+    if (b.level === "school" && !validId(school)) throw new HttpError(400, "school_id_required");
+    try { await c.query("SELECT eduos_save_custody_scope($1,$2,$3)", [school, b.parentApp ?? null, b.safetyAlerts ?? null]); }
+    catch (e) { if (e.code === "42501") throw new HttpError(403, e.message); if (e.code === "P0002") throw new HttpError(404, e.message); if (e.code === "P0001") throw new HttpError(400, e.message); throw e; }
+    await audit(c, req, "update", "custody_scope", school || req.actor.districtId, `level=${b.level};parent_app=${b.parentApp ?? "district"};safety_alerts=${b.safetyAlerts ?? "district"}`);
+    return school ? { level: b.level, schoolId: school, effective: await covers(c, school) } : { level: b.level, parentApp: b.parentApp, safetyAlerts: b.safetyAlerts };
+  }));
 
   app.post("/api/custody-restrictions/:id/lift", limiter, requireSession, requireCsrf, only(OFFICE), run(async (c, req) => {
     if (!validId(req.params.id) || !cleanText(req.body?.note, 300, 5)) throw new HttpError(400, "note_required");
