@@ -7,6 +7,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { pool } from "./db.js";
 import { rulesInForce, applyRetentionMinimums } from "./jurisdiction-rules.js";
+import { drainStorageDeletions } from "./storage-deletions.js";
 
 const days = (env, name, fallback) => {
   const value = Number(env[name] ?? fallback);
@@ -49,6 +50,16 @@ export function featureRetentionSettings(env = process.env) {
   return Object.fromEntries(Object.entries(env).filter(([k, v]) => /^RETENTION_[A-Z_]+_DAYS$/.test(k) && /^[0-9]{1,5}$/.test(String(v))).map(([k, v]) => [k, Number(v)]));
 }
 
+// IMP-02: files queued by record deletion (db/204). Retried here nightly; a
+// legal hold doesn't stop it (the records themselves are already deleted).
+async function storageRetry(client, storage) {
+  if (storage === undefined) {
+    const { historyMedia } = await import("./history-media-routes.js");
+    storage = historyMedia().storage;
+  }
+  return drainStorageDeletions(client, storage);
+}
+
 export async function runRetention(settings = retentionSettings()) {
   const summary = { districts: {}, sessions: null };
   const districts = await pool.query("SELECT id FROM districts ORDER BY id");
@@ -63,8 +74,9 @@ export async function runRetention(settings = retentionSettings()) {
       if (rules.legalHold) {
         const or = await client.query("SELECT eduos_retention_purge_offline_replays($1) AS counts", [settings.offlineReplayDays ?? retentionSettings({}).offlineReplayDays]);
         const er = await client.query("SELECT eduos_retention_purge_edge_reports($1) AS counts", [settings.edgeReportDays ?? retentionSettings({}).edgeReportDays]);
+        const files = await storageRetry(client, settings.storage);
         await client.query("COMMIT");
-        summary.districts[id] = { legal_hold: true, ...or.rows[0].counts, ...er.rows[0].counts };
+        summary.districts[id] = { legal_hold: true, ...or.rows[0].counts, ...er.rows[0].counts, files };
         continue;
       }
       const { settings: ds, raised } = applyRetentionMinimums({ ...settings, roleApps: settings.roleApps || retentionSettings({}).roleApps }, rules);
@@ -84,8 +96,9 @@ export async function runRetention(settings = retentionSettings()) {
         if (!/^eduos_retention_feature_[a-z0-9_]+$/.test(proname)) continue;
         Object.assign(fr, (await client.query(`SELECT ${proname}($1::jsonb) AS counts`, [JSON.stringify(settings.features || featureRetentionSettings())])).rows[0].counts);
       }
+      const files = await storageRetry(client, settings.storage);
       await client.query("COMMIT");
-      summary.districts[id] = { ...r.rows[0].counts, ...ra.rows[0].counts, ...or.rows[0].counts, ...er.rows[0].counts, ...fr, ...(raised.length && { minimums_applied: raised }) };
+      summary.districts[id] = { files, ...r.rows[0].counts, ...ra.rows[0].counts, ...or.rows[0].counts, ...er.rows[0].counts, ...fr, ...(raised.length && { minimums_applied: raised }) };
     } catch (error) {
       await client.query("ROLLBACK").catch(() => {});
       throw error;
