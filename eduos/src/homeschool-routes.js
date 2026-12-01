@@ -213,6 +213,20 @@ export function registerHomeschoolRoutes(app) {
     return { archived: true };
   }));
 
+  // The family is the record holder: its owner deletes a learner's records,
+  // with the learner's name re-typed and a reason (db/203).
+  app.post("/api/homeschool/learners/:id/records-delete", requireSession, limiter, requireCsrf, family(async (c, req) => {
+    ownerOnly(req);
+    const b = req.body || {};
+    if (!validId(req.params.id) || !cleanText(b.confirmName, 120) || !cleanText(b.reason, 1000, 10)) throw new HttpError(400, "invalid_deletion_request");
+    const l = await one(c, "SELECT id, display_name FROM family_learners WHERE id=$1", [req.params.id]);
+    if (!l) throw new HttpError(404, "learner_not_found");
+    if (l.display_name.trim() !== b.confirmName.trim()) throw new HttpError(409, "confirmation_mismatch");
+    const counts = (await one(c, "SELECT eduos_purge_family_learner($1) AS c", [l.id])).c;
+    await familyAudit(c, req, "delete", "family_learner", l.id, JSON.stringify({ reason: b.reason.trim(), tables: Object.keys(counts || {}).length }).slice(0, 1000));
+    return { deleted: true, counts };
+  }));
+
   app.post("/api/homeschool/learners/:id/relationships", requireSession, limiter, requireCsrf, family(async (c, req) => {
     ownerOnly(req);
     const b = req.body || {};
