@@ -42,6 +42,12 @@ Adds a new **Staffing & Sections** workspace to the served demo app
   principal cannot enroll; no uncaught JS errors.
 
 ## Reproduce
+The historical results above used `profile-nav-audit.cjs` and
+`staffing-functional.cjs`. Both unused, non-CI scripts were removed from the
+tree in the change containing this document update; the results have not been
+re-verified. Recover them from git history, for example:
+`git show 42be0ca~1:eduos/profile-nav-audit.cjs` and
+`git show 75859e9~1:eduos/staffing-functional.cjs`.
 ```
 # serve public/ on :8099, then:
 node profile-nav-audit.cjs http://127.0.0.1:8099/index.html   # links/loops

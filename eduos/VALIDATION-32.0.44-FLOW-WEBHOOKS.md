@@ -35,6 +35,18 @@ browser down to the database. No JVM component was added.
 - Live checks used synthetic accounts with sessions seeded directly in the database; the OIDC sign-in itself was not re-run here. Not a penetration test or a production certification.
 
 ## Reproduce
+The historical results above used `flow-functional.cjs`,
+`flow-live-check.mjs`, `flow-live-seed.sql`, `flow-fullstack.cjs`,
+`staffing-functional.cjs`, and `profile-nav-audit.cjs`; these
+unused, non-CI scripts were removed from the tree in the change containing
+this document update. The results have not been re-verified. Recover the files
+from git history, for example:
+`git show 7ad6d76~1:eduos/flow-functional.cjs`,
+`git show d7041ee~1:eduos/flow-live-check.mjs`,
+`git show 2290337~1:eduos/flow-live-seed.sql`, and
+`git show 007ffd0~1:eduos/flow-fullstack.cjs`,
+`git show 75859e9~1:eduos/staffing-functional.cjs`, and
+`git show 42be0ca~1:eduos/profile-nav-audit.cjs`.
 ```
 npm test
 # browser: serve public/ on :8099

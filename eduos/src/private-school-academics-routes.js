@@ -24,7 +24,7 @@
 //   POST /api/private-school/report-cards/:id/publish  {comment?}: then guardians see it
 import rateLimit from "express-rate-limit";
 import { requireSession, requireCsrf } from "./auth.js";
-import { rows, one, validId, cleanText, HttpError } from "./role-app-util.js";
+import { rows, one, validId, cleanText, HttpError, dayIn } from "./role-app-util.js";
 import { school, psAudit } from "./private-school-routes.js";
 
 const GRADES = ["pre_k", "k", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12"];
@@ -33,7 +33,6 @@ const DAY = v => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Numb
 const TIME = v => typeof v === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(v);
 const MARKS = ["present", "tardy", "absent", "excused"];
 const emailOk = v => typeof v === "string" && v.length <= 320 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
-const today = () => new Date().toISOString().slice(0, 10);
 const ymd = v => v instanceof Date ? v.toISOString().slice(0, 10) : v;
 const hhmm = v => String(v).slice(0, 5);
 
@@ -157,7 +156,7 @@ export function registerPrivateSchoolAcademicsRoutes(app) {
     try {
       if (a0.kind === "new") {
         learnerId = (await one(c, `INSERT INTO private_school_learners(school_id, campus_id, display_name, grade_level, local_number, enrolled_on, created_by)
-          VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`, [req.actor.privateSchoolId, a0.campus_id, a0.applicant_name, a0.grade_level, b.localNumber?.trim() ?? null, b.enrolledOn ?? today(), req.actor.userId])).id;
+          VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`, [req.actor.privateSchoolId, a0.campus_id, a0.applicant_name, a0.grade_level, b.localNumber?.trim() ?? null, b.enrolledOn ?? dayIn((await one(c, "SELECT time_zone FROM private_schools WHERE id=$1", [req.actor.privateSchoolId]))?.time_zone), req.actor.userId])).id;
       } else {
         await c.query(`UPDATE private_school_learners SET enrollment_status='enrolled', withdrawn_on=NULL, withdraw_reason=NULL, grade_level=coalesce($2, grade_level) WHERE id=$1`, [learnerId, a0.grade_level]);
       }
@@ -259,7 +258,7 @@ export function registerPrivateSchoolAcademicsRoutes(app) {
 
   // ---------- attendance ----------
   app.get("/api/private-school/attendance", requireSession, school(async (c, req) => {
-    const day = DAY(req.query.day) ? req.query.day : today();
+    const day = DAY(req.query.day) ? req.query.day : dayIn((await one(c, "SELECT time_zone FROM private_schools WHERE id=$1", [req.actor.privateSchoolId]))?.time_zone);
     let learners, classId = null;
     if (req.query.classId) {
       const k = await klass(c, req.query.classId); classId = k.id;
@@ -271,7 +270,7 @@ export function registerPrivateSchoolAcademicsRoutes(app) {
 
   app.post("/api/private-school/attendance", requireSession, limiter, requireCsrf, school(async (c, req) => {
     const b = req.body || {};
-    if (!DAY(b.day) || b.day > today() || !Array.isArray(b.marks) || !b.marks.length || b.marks.length > 200 || b.marks.some(m => !m || !validId(m.learnerId) || !MARKS.includes(m.status)
+    if (!DAY(b.day) || b.day > dayIn((await one(c, "SELECT time_zone FROM private_schools WHERE id=$1", [req.actor.privateSchoolId]))?.time_zone) || !Array.isArray(b.marks) || !b.marks.length || b.marks.length > 200 || b.marks.some(m => !m || !validId(m.learnerId) || !MARKS.includes(m.status)
       || (m.note != null && (typeof m.note !== "string" || m.note.length > 300))) || (b.classId != null && !validId(b.classId)))
       throw new HttpError(400, "invalid_attendance", { hint: "day (not in the future), classId (or none for the daily mark), marks: [{learnerId, status: present|tardy|absent|excused, note}]" });
     let rosterIds = null;

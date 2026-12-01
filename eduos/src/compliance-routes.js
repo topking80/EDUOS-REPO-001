@@ -14,14 +14,13 @@
 // compliance and files nothing with any agency.
 import rateLimit from "express-rate-limit";
 import { requireSession, requireCsrf } from "./auth.js";
-import { rows, one, validId, cleanText, HttpError } from "./role-app-util.js";
+import { rows, one, validId, cleanText, HttpError, dayIn } from "./role-app-util.js";
 import { family, familyAudit } from "./homeschool-routes.js";
 import { school, psAudit } from "./private-school-routes.js";
 import { validateRequirements, schoolYearRange, deadlineDate, currentSchoolYear, DISCLAIMER } from "./compliance-requirements.js";
 
 const SY = v => typeof v === "string" && /^\d{4}-\d{4}$/.test(v) && Number(v.slice(5)) === Number(v.slice(0, 4)) + 1;
 const DAY = v => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v));
-const today = () => new Date().toISOString().slice(0, 10);
 const ymd = v => v instanceof Date ? v.toISOString().slice(0, 10) : v;
 const templateOut = t => ({ id: t.id, jurisdiction: t.jurisdiction, title: t.title, version: t.version, requirements: t.requirements, sources: t.sources,
   authority: { name: t.authority_name, url: t.authority_url }, effectiveFrom: ymd(t.effective_from), lastReviewedOn: ymd(t.last_reviewed_on), reviewedBy: t.reviewed_by, status: t.status });
@@ -62,7 +61,8 @@ function routes(app, base, wrap, kind) {
     const learners = isFamily ? await rows(c, "SELECT id, display_name FROM family_learners WHERE status='active' ORDER BY display_name") : [];
     const state = (key, learnerId = null) => { const x = checks.find(k => k.item_key === key && (k.learner_id ?? null) === learnerId);
       return x ? { status: x.status, doneOn: ymd(x.done_on), evidenceRef: x.evidence_ref, note: x.note } : { status: "to_do" }; };
-    const now = today(), soon = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10);
+    const timeZone = isFamily ? (await one(c, "SELECT time_zone FROM homeschool_families WHERE id=$1", [req.actor.familyId]))?.time_zone : (await one(c, "SELECT time_zone FROM private_schools WHERE id=$1", [req.actor.privateSchoolId]))?.time_zone;
+    const now = dayIn(timeZone), soon = dayIn(timeZone, new Date(Date.now() + 30 * 86400000));
     const deadlines = (r.deadlines || []).map(d => { const due = deadlineDate(sy, d.month, d.day), s = state(d.key);
       return { key: d.key, label: d.label, note: d.note, due, ...s, flag: s.status !== "to_do" ? null : due < now ? "overdue" : due <= soon ? "due_soon" : null }; });
     const items = (list, perLearnerOk) => (list || []).map(x => ({ key: x.key, label: x.label, note: x.note, grades: x.grades,
@@ -131,13 +131,13 @@ function routes(app, base, wrap, kind) {
     if (p.status !== "active") throw new HttpError(409, "profile_ended");
     const r = p.requirements, item = [...(r.deadlines || []), ...(r.documents || []), ...(r.assessments || [])].find(x => x.key === key);
     if (!item) throw new HttpError(404, "item_not_found");
-    if (!["done", "not_applicable", "to_do"].includes(b.status) || (b.doneOn != null && (!DAY(b.doneOn) || b.doneOn > today())) || (b.evidenceRef != null && !cleanText(b.evidenceRef, 300, 2))
+    if (!["done", "not_applicable", "to_do"].includes(b.status) || (b.doneOn != null && (!DAY(b.doneOn) || b.doneOn > (isFamily ? req.today : dayIn((await one(c, "SELECT time_zone FROM private_schools WHERE id=$1", [req.actor.privateSchoolId]))?.time_zone)))) || (b.evidenceRef != null && !cleanText(b.evidenceRef, 300, 2))
       || (b.note != null && (typeof b.note !== "string" || b.note.length > 500)) || (b.learnerId != null && !validId(b.learnerId)))
       throw new HttpError(400, "invalid_item", { hint: "status (done, not_applicable, to_do), doneOn, evidenceRef (where you keep it), note, learnerId (per-learner documents)" });
     const perLearner = isFamily && (r.documents || []).some(d => d.key === key && d.perLearner);
     if (perLearner !== (b.learnerId != null)) throw new HttpError(400, perLearner ? "learner_required" : "not_a_per_learner_item");
     if (b.learnerId && !(await one(c, "SELECT 1 FROM family_learners WHERE id=$1", [b.learnerId]))) throw new HttpError(404, "learner_not_found");
-    const doneOn = b.status === "done" ? (b.doneOn ?? today()) : null, t = tenant(req);
+    const doneOn = b.status === "done" ? (b.doneOn ?? (isFamily ? req.today : dayIn((await one(c, "SELECT time_zone FROM private_schools WHERE id=$1", [req.actor.privateSchoolId]))?.time_zone))) : null, t = tenant(req);
     await c.query(`INSERT INTO compliance_checklist(profile_id, family_id, school_id, item_key, learner_id, status, done_on, evidence_ref, note, recorded_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
       ON CONFLICT (profile_id, item_key, coalesce(learner_id, '00000000-0000-0000-0000-000000000000'::uuid))
       DO UPDATE SET status=EXCLUDED.status, done_on=EXCLUDED.done_on, evidence_ref=EXCLUDED.evidence_ref, note=EXCLUDED.note, recorded_by=EXCLUDED.recorded_by, recorded_at=now()`,

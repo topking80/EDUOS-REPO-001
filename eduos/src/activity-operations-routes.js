@@ -2,7 +2,7 @@
 // practices and games, and athletic physical clearance status (dates only).
 import { requireSession, requireCsrf } from "./auth.js";
 import { withTenantTransaction } from "./db.js";
-import { audit, rows, one, validId, HttpError, sendError } from "./role-app-util.js";
+import { audit, rows, one, validId, HttpError, sendError, dayIn } from "./role-app-util.js";
 import { ATTENDANCE_STATUSES, physicalStatus, validMarks } from "./activity-operations.js";
 
 const DISTRICT = role => ["superintendent", "it_admin"].includes(role);
@@ -95,13 +95,13 @@ export function registerActivityOperationsRoutes(app) {
     const a = req.actor, b = req.body || {};
     if (!validId(req.params.id) || !DATE.test(b.clearedOn || "") || !DATE.test(b.expiresOn || "")) return res.status(400).json({ error: "invalid_physical_clearance" });
     if (b.expiresOn <= b.clearedOn) return res.status(400).json({ error: "invalid_physical_clearance" });
-    if (b.clearedOn > new Date().toISOString().slice(0, 10)) return res.status(400).json({ error: "cleared_on_in_future" });
     try {
       const data = await withTenantTransaction(a, async c => {
         const st = await one(c, "SELECT id,school_id FROM students WHERE id=$1 AND district_id=$2 AND school_id=$3", [req.params.id, a.districtId, a.schoolId]);
         if (!st) throw new HttpError(404, "student_not_found");
         const ok = await one(c, "SELECT eduos_can_record_physical($1) AS ok", [st.school_id]);
         if (!ok?.ok) throw new HttpError(403, "physical_recorder_required");
+        if (b.clearedOn > dayIn((await one(c, "SELECT timezone FROM schools WHERE id=$1", [st.school_id]))?.timezone)) throw new HttpError(400, "cleared_on_in_future");
         const r = await one(c, `INSERT INTO student_physical_clearances(district_id,school_id,student_id,cleared_on,expires_on,recorded_by)
             VALUES($1,$2,$3,$4,$5,$6) RETURNING id,cleared_on,expires_on`, [a.districtId, st.school_id, st.id, b.clearedOn, b.expiresOn, a.userId]);
         // The event names the clearance record, which only clearance readers can tie to a learner;
