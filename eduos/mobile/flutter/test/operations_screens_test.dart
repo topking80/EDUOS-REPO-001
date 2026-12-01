@@ -5,6 +5,7 @@ import 'package:eduos_mobile_branding/app/role_tabs.dart';
 import 'package:eduos_mobile_branding/core/key_value_store.dart';
 import 'package:eduos_mobile_branding/core/session.dart';
 import 'package:eduos_mobile_branding/main.dart';
+import 'package:eduos_mobile_branding/ui/screens/co_teachers_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -104,6 +105,37 @@ void main() {
     await tester.tap(find.text('Complete'));
     await tester.pumpAndSettle();
     expect(jsonDecode(fake.sent('POST', '/api/school-operations/health_office/w1/status').single.body), {'status': 'completed'});
+  });
+
+  testWidgets('assignment owner adds and removes a co-teacher online', (tester) async {
+    var current = <Map<String, Object?>>[];
+    final fake = FakeServer({
+      'GET /api/assignments/a1/co-teachers': (_) => {'data': current},
+      'GET /api/comms/contacts': (_) => {'data': [
+        {'user_id': 'u-r', 'name': 'Ms Rivera', 'role': 'teacher', 'student_id': null},
+        {'user_id': 'u-g', 'name': 'A Guardian', 'role': 'parent', 'student_id': 's-a'},
+      ], 'more': false},
+      'POST /api/assignments/a1/co-teachers': (_) { current = [{'userId': 'u-r', 'name': 'Ms Rivera'}]; return {'data': current}; },
+      'DELETE /api/assignments/a1/co-teachers/u-r': (_) { current = []; return {'data': current}; },
+    }, role: 'teacher');
+    await launch(tester, fake);
+    Navigator.of(tester.element(find.byType(Scaffold).first)).push(MaterialPageRoute<void>(builder: (_) => const CoTeachersScreen(assignmentId: 'a1', title: 'Essay')));
+    await tester.pumpAndSettle();
+    expect(find.text('No co-teachers yet.'), findsOneWidget);
+    await tester.tap(find.byType(DropdownButtonFormField<String>));
+    await tester.pumpAndSettle();
+    expect(find.text('A Guardian'), findsNothing);
+    await tester.tap(find.text('Ms Rivera').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Add'));
+    await tester.pumpAndSettle();
+    expect(jsonDecode(fake.sent('POST', '/api/assignments/a1/co-teachers').single.body), {'userId': 'u-r'});
+    await tester.tap(find.byTooltip('Remove Ms Rivera'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Remove').last);
+    await tester.pumpAndSettle();
+    expect(fake.sent('DELETE', '/api/assignments/a1/co-teachers/u-r'), hasLength(1));
+    expect(find.text('No co-teachers yet.'), findsOneWidget);
   });
 
   testWidgets('vice principal: operations across domains, escalate; attendance today', (tester) async {
