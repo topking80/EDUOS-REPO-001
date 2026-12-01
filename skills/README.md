@@ -43,7 +43,9 @@ The [Vercel Skills CLI](https://github.com/vercel-labs/skills) may be used to di
 
 For environments where the CLI is used, opt out of its anonymous telemetry with `DISABLE_TELEMETRY=1` or `DO_NOT_TRACK=1`.
 
-## Reviewed third-party UI/UX skill\n\nThe optional [EDUOS UI/UX design adapter](eduos-ui-ux-design/SKILL.md) is designed to work with [UI UX Pro Max](https://github.com/nextlevelbuilder/ui-ux-pro-max-skill). Its exact reviewed upstream commit, MIT license reference, and project-local installation steps are pinned in [UPSTREAM.md](eduos-ui-ux-design/UPSTREAM.md). Install the adapter from this catalog as shown above; install the upstream search skill separately only when UI/UX work benefits from its searchable design data. Do not follow upstream instructions that conflict with root `AGENTS.md` or the EDUOS adapter. This is an opt-in development aid, not an EDUOS runtime dependency.
+## Reviewed third-party UI/UX skill
+
+The optional [EDUOS UI/UX design adapter](eduos-ui-ux-design/SKILL.md) is designed to work with [UI UX Pro Max](https://github.com/nextlevelbuilder/ui-ux-pro-max-skill). Its exact reviewed upstream commit, MIT license reference, and project-local installation steps are pinned in [UPSTREAM.md](eduos-ui-ux-design/UPSTREAM.md). Install the adapter from this catalog as shown above; install the upstream search skill separately only when UI/UX work benefits from its searchable design data. Do not follow upstream instructions that conflict with root `AGENTS.md` or the EDUOS adapter. This is an opt-in development aid, not an EDUOS runtime dependency.
 
 ## Maintenance
 
