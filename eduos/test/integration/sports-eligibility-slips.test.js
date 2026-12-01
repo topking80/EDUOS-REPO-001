@@ -71,6 +71,18 @@ describe("37.6.0 sports eligibility, athletic directors and permission slips aga
     assert.match(String(a.rows[0].detail), /eligible=1;not_eligible=1/);
   });
 
+  it("sports eligibility counts a corrected attendance day once", async () => {
+    const learner = "b0000000-0000-4000-8000-0000000000fe";
+    await admin.query("INSERT INTO students(id,district_id,school_id,local_student_number,display_name,grade_level) VALUES($1,$2,$3,'S1-C','Correction Case','3')", [learner, ID.d1, ID.s1]);
+    await admin.query("INSERT INTO activity_roster_entries(district_id,school_id,activity_id,student_id,jersey_number,added_by) VALUES($1,$2,$3,$4,3,$5)", [ID.d1, ID.s1, team.id, learner, USERS.p1[0]]);
+    await admin.query("INSERT INTO attendance_events(district_id,student_id,event_date,status,observed_at) VALUES($1,$2,current_date,'absent',now()-interval '1 minute'),($1,$2,current_date,'present',now())", [ID.d1, learner]);
+    const inputs = await asApp("teacher", USERS.t1[0], ID.s1, async c => (await c.query("SELECT eduos_sports_eligibility_inputs($1) AS j", [team.id])).rows[0].j);
+    assert.deepEqual(inputs.students.find(x => x.studentId === learner).attendance, { present: 1, absent: 0, tardy: 0, excused: 0, records: 1 });
+    await admin.query("DELETE FROM attendance_events WHERE student_id=$1", [learner]);
+    await admin.query("DELETE FROM activity_roster_entries WHERE student_id=$1", [learner]);
+    await admin.query("DELETE FROM students WHERE id=$1", [learner]);
+  });
+
   it("nobody else sees eligibility: principal, other teachers, families, superintendent get 404", async () => {
     for (const who of ["p1", "t2", "vp1", "pa", "pu", "supt1", "p2"]) assert.equal((await as(who)("GET", `/api/activities/${team.id}/eligibility`)).status, 404, who);
     // Straight from SQL too: the inputs function refuses anyone but the coach / athletic director.
