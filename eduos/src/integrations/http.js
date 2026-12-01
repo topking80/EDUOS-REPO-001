@@ -8,7 +8,14 @@ import net from "node:net";
 import { validateWebhookUrl, resolveWebhookTarget } from "../webhooks.js";
 
 export const MAX_RESPONSE_BYTES = 16 * 1024 * 1024;
+/** A connection quiet this long is dropped. */
 export const TIMEOUT_MS = 30_000;
+/**
+ * The whole exchange (connect, send, every byte back) ends by this, so a server
+ * that trickles a byte at a time can't hold the request open. A caller's
+ * options.timeoutMs is both limits; without one, large roster pages get 120 s.
+ */
+export const DEADLINE_MS = 120_000;
 
 export class IntegrationError extends Error {
   constructor(code, detail = null) { super(code); this.code = code; this.detail = detail; }
@@ -27,7 +34,10 @@ export async function request(raw, { method = "GET", headers = {}, body = null, 
   if (!target.ok) throw new IntegrationError(target.reason === "address_not_allowed" ? "connector_url_not_allowed" : "connector_unreachable", target.reason);
   const host = url.hostname.replace(/^\[|\]$/g, "");
   const pinned = (_h, o, cb) => { const done = typeof o === "function" ? o : cb; if (o && o.all) done(null, [{ address: target.address, family: target.family }]); else done(null, target.address, target.family); };
-  return new Promise((resolve, reject) => {
+  return new Promise((resolveRaw, rejectRaw) => {
+    let deadline = null;
+    const resolve = v => { clearTimeout(deadline); resolveRaw(v); };
+    const reject = e => { clearTimeout(deadline); rejectRaw(e); };
     const req = (url.protocol === "https:" ? https : http).request({
       protocol: url.protocol, hostname: host, port: url.port || (url.protocol === "https:" ? 443 : 80),
       path: url.pathname + url.search, method, agent: false, lookup: pinned, servername: net.isIP(host) ? undefined : host,
@@ -40,6 +50,7 @@ export async function request(raw, { method = "GET", headers = {}, body = null, 
       res.on("error", reject);
     });
     req.on("timeout", () => req.destroy(new IntegrationError("connector_timeout")));
+    deadline = setTimeout(() => req.destroy(new IntegrationError("connector_timeout")), options.timeoutMs || DEADLINE_MS);
     req.on("error", (e) => reject(e instanceof IntegrationError ? e : new IntegrationError("connector_unreachable", e.code || null)));
     if (body) req.write(body);
     req.end();
