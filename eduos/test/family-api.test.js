@@ -18,7 +18,8 @@ test("family child summary verifies relationship before reading records", () => 
   const start = server.indexOf('app.get("/api/family/children/:studentId/summary"');
   const end = server.indexOf("// Phase 32.0.34: authenticated family messaging.", start);
   const route = server.slice(start, end);
-  assert.ok(route.indexOf("if(!linked.rowCount)return null") < route.indexOf("FROM attendance_events"));
+  assert.ok(route.indexOf("FROM attendance_current") > 0);
+  assert.ok(route.indexOf("if(!linked.rowCount)return null") < route.indexOf("FROM attendance_current"));
   assert.match(route, /l\.user_id=\$2 AND l\.student_id=\$3/);
   assert.match(route, /l\.status='active' AND l\.relationship IN \('parent','guardian'\)/);
   assert.match(route, /validId\(req\.params\.studentId\)/);

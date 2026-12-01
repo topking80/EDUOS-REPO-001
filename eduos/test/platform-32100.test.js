@@ -51,6 +51,10 @@ test("parseSisCsv maps columns and reports the offending line", () => {
   err({ studentsCsv: "local_student_number,display_name\nS\n" }, "csv_column_count", 2);
   err({ attendanceCsv: "source_event_id,local_student_number,event_date,status\nE,S,2026-02-31,present\n" }, "csv_invalid_date", 2);
   err({ attendanceCsv: "source_event_id,local_student_number,event_date,status\nE,S,2026-02-03,sick\n" }, "csv_invalid_status", 2);
+  const recorded = parseSisCsv({ attendanceCsv: "source_event_id,local_student_number,event_date,status,recorded_at\nE,S,2026-02-03,absent,2026-02-03T08:30:00Z\n" });
+  assert.equal(recorded.attendance[0].recordedAt, "2026-02-03T08:30:00Z");
+  const future = new Date(Date.now() + 86_400_000).toISOString();
+  err({ attendanceCsv: `source_event_id,local_student_number,event_date,status,recorded_at\nE,S,2026-02-03,absent,${future}\n` }, "csv_invalid_recorded_at", 2);
 });
 
 test("impossible calendar dates are rejected everywhere attendance dates are accepted", async () => {
