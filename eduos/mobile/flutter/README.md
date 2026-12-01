@@ -118,6 +118,39 @@ flutter run -d ios     # on a Mac with Xcode
 **Release builds** use debug signing until the district adds its own key
 (`android/key.properties`, never committed). Application ID: `org.eduos.app`.
 
+### Android packages (APKs)
+
+APKs are build outputs, never source files: `.gitignore` refuses `*.apk`,
+`*.aab`, keystores and `key.properties`, and `test/android-apk-artifacts.test.js`
+fails if one is tracked. (PR #323 committed six debug-signed APKs, about
+370 MB, which is why this rule exists.)
+
+To get installable packages, run **Actions > android-apk > Run workflow**
+(choose `both`, `play` or `amazon`). It builds split-per-ABI release APKs
+(`arm64-v8a`, `armeabi-v7a`, `x86_64`) for the Play build and the Amazon build
+(`--dart-define=EDUOS_STORE=amazon`), checks the runner's free disk space first,
+verifies each signature with `apksigner`, writes `SHA256SUMS.txt`, and uploads
+everything as a workflow artifact kept for 14 days. It never commits or
+publishes anything.
+
+- With the `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`,
+  `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD` repository secrets set, the
+  packages are signed with that upload key (`release-signed` in the names).
+- Without them they're signed with the Android debug key (`debug-signed`):
+  fine for installing on a test device, refused by Google Play and the Amazon
+  Appstore.
+
+Locally, the same build is:
+
+```bash
+flutter build apk --release --split-per-abi
+flutter build apk --release --split-per-abi --dart-define=EDUOS_STORE=amazon
+```
+
+with an optional `android/key.properties` (`storeFile`, `storePassword`,
+`keyAlias`, `keyPassword`). The required `flutter-mobile` CI job still builds
+and uploads a debug APK (`eduos-android-debug-apk`) on every push.
+
 ## Layout
 
 - `lib/core/`: API client (bearer + CSRF + offline routing), sign-in (PKCE),
