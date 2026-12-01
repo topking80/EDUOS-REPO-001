@@ -17,23 +17,23 @@ export function renderRuntimeGrants(template, { appRole, database }) {
   return template.replace(/\beduos_app\b/g, appRole).replace(/\bDATABASE eduos\b/g, `DATABASE ${database}`);
 }
 
-async function applyRuntimeGrants(appRole) {
-  const role = await pool.query(
+async function applyRuntimeGrants(queryable, appRole) {
+  const role = await queryable.query(
     "SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname=$1", [appRole]);
   if (!role.rowCount) throw new Error(`Runtime role ${appRole} does not exist; create it (NOSUPERUSER NOBYPASSRLS) before migrating`);
   if (role.rows[0].rolsuper || role.rows[0].rolbypassrls)
     throw new Error(`Runtime role ${appRole} is a superuser or has BYPASSRLS; row-level security would not apply`);
-  const owner = await pool.query("SELECT tableowner FROM pg_tables WHERE schemaname='public' AND tablename='students'");
+  const owner = await queryable.query("SELECT tableowner FROM pg_tables WHERE schemaname='public' AND tablename='students'");
   if (owner.rows[0]?.tableowner === appRole) throw new Error(`Runtime role ${appRole} must not own the EduOS tables`);
-  const { rows: [{ db }] } = await pool.query("SELECT current_database() AS db");
+  const { rows: [{ db }] } = await queryable.query("SELECT current_database() AS db");
   const template = await readFile(new URL("../db/runtime_grants.template.sql", import.meta.url), "utf8");
-  await pool.query(renderRuntimeGrants(template, { appRole, database: db }));
+  await queryable.query(renderRuntimeGrants(template, { appRole, database: db }));
   console.log(`runtime grants applied to ${appRole}`);
   // SEC-04: migrations up to 194 also granted straight to a role literally named eduos_app,
   // when it existed. Where the runtime role is called something else, that role isn't EduOS's
   // runtime role, so it keeps nothing here.
-  if (appRole !== "eduos_app" && (await pool.query("SELECT 1 FROM pg_roles WHERE rolname='eduos_app'")).rowCount) {
-    await pool.query(`REVOKE ALL ON ALL TABLES IN SCHEMA public FROM eduos_app;
+  if (appRole !== "eduos_app" && (await queryable.query("SELECT 1 FROM pg_roles WHERE rolname='eduos_app'")).rowCount) {
+    await queryable.query(`REVOKE ALL ON ALL TABLES IN SCHEMA public FROM eduos_app;
       REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM eduos_app;
       REVOKE ALL ON ALL FUNCTIONS IN SCHEMA public FROM eduos_app;
       REVOKE ALL ON SCHEMA public FROM eduos_app;`);
@@ -45,27 +45,26 @@ async function main() {
   const lock = await pool.connect();
   try {
     await lock.query("SELECT pg_advisory_lock(hashtext('eduos-migrate'))");
-    await pool.query(`CREATE TABLE IF NOT EXISTS schema_migrations (
+    await lock.query(`CREATE TABLE IF NOT EXISTS schema_migrations (
       name text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now()
     )`);
     for (const name of migrations) {
-      const exists = await pool.query("SELECT 1 FROM schema_migrations WHERE name=$1", [name]);
+      const exists = await lock.query("SELECT 1 FROM schema_migrations WHERE name=$1", [name]);
       if (exists.rowCount) { console.log(`${name} already applied`); continue; }
       const sql = await readFile(new URL(`../db/${name}`, import.meta.url), "utf8");
-      const client = await pool.connect();
       try {
-        await client.query("BEGIN");
-        await client.query(sql);
-        await client.query("INSERT INTO schema_migrations(name) VALUES($1)", [name]);
-        await client.query("COMMIT");
+        await lock.query("BEGIN");
+        await lock.query(sql);
+        await lock.query("INSERT INTO schema_migrations(name) VALUES($1)", [name]);
+        await lock.query("COMMIT");
         console.log(`${name} applied`);
       } catch (error) {
-        await client.query("ROLLBACK");
+        await lock.query("ROLLBACK");
         throw error;
-      } finally { client.release(); }
+      }
     }
     // Grants are re-applied on every run (idempotent) unless explicitly disabled.
-    if (process.env.MIGRATE_APPLY_GRANTS !== "false") await applyRuntimeGrants(process.env.EDUOS_APP_ROLE || "eduos_app");
+    if (process.env.MIGRATE_APPLY_GRANTS !== "false") await applyRuntimeGrants(lock, process.env.EDUOS_APP_ROLE || "eduos_app");
   } finally {
     try { await lock.query("SELECT pg_advisory_unlock(hashtext('eduos-migrate'))"); }
     finally { lock.release(); await pool.end(); }
