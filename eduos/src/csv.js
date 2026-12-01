@@ -69,7 +69,11 @@ function records(text, required, optional = []) {
  * Returns the JSON batch shape accepted by POST /api/integrations/sis/import.
  */
 export function validRecordedAt(v) {
-  if (typeof v !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(v) || !isCalendarDate(v.slice(0, 10))) return false;
+  // Require an explicit UTC designator or numeric offset. A timezone-less
+  // timestamp is interpreted in the Node process timezone here but in the
+  // PostgreSQL session timezone when persisted, which can reorder corrections.
+  const isoWithZone = /^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?(?:Z|[+-](?:(?:0\\d|1[0-3]):[0-5]\\d|14:00))$/;
+  if (typeof v !== "string" || !isoWithZone.test(v) || !isCalendarDate(v.slice(0, 10))) return false;
   const t = Date.parse(v);
   return Number.isFinite(t) && t <= Date.now() + 5 * 60_000;
 }
