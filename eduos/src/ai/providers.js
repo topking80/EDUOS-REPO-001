@@ -127,7 +127,7 @@ export function openAiCompatibleProvider({ url, model, apiKey, timeoutMs, allowe
         if (!text) throw new Error("empty reply");
         return { text, usage: validUsage(data.usage) };
       } catch (e) {
-        log(`ai provider unavailable (${e.message}); using the local answer`);
+        log("ai provider unavailable; using the local answer");
         return { text: capLocalOutput(await localProvider.generate(usecase, input)), fallback: true };
       }
     },
