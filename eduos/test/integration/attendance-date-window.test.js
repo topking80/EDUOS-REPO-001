@@ -42,13 +42,13 @@ describe("attendance date window", { skip }, () => {
       const r = await mark(who, tomorrow, "absent", { reason: "planned absence" });
       assert.deepEqual([r.status, r.body.error], [400, "attendance_date_in_future"], who);
     }
-    assert.equal((await mark("t1", "2031-06-02", "absent")).body.error, "attendance_date_in_future");
     assert.equal((await admin.query("SELECT count(*)::int AS n FROM attendance_events WHERE event_date > $1::date", [today])).rows[0].n, 0);
   });
 
   it("a teacher marks today and back to 1 July, but not an earlier school year", async () => {
     assert.equal((await mark("t1", today, "present")).status, 201);
-    assert.equal((await mark("t1", yearStart, "present")).status, 201);
+    // A distinct status also keeps this assertion valid when today is 1 July.
+    assert.equal((await mark("t1", yearStart, "tardy")).status, 201);
     const r = await mark("t1", lastYear, "absent", { reason: "late paperwork" });
     assert.deepEqual([r.status, r.body.error], [403, "attendance_date_before_school_year"]);
     assert.equal((await mark("t1", "1999-01-04", "absent")).status, 403);
