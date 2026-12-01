@@ -34,7 +34,7 @@ test("what goes to an external model: redacted text, or counts only", () => {
 test("an external failure falls back to the local answer", async () => {
   const logs = [];
   const p = openAiCompatibleProvider({ url: "https://ai.example", model: "m", timeoutMs: 1000, log: message => logs.push(message),
-    fetchImpl: async () => { throw new Error("offline\\nforged log entry"); } });
+    fetchImpl: async () => { throw new Error("offline" + String.fromCharCode(10) + "forged log entry"); } });
   const r = await p.generate("lesson_draft", { text: "Volcanoes" });
   assert.equal(r.fallback, true); assert.match(r.text, /Lesson plan: Volcanoes/);
   assert.deepEqual(logs, ["ai provider unavailable; using the local answer"]);
