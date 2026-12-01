@@ -69,5 +69,5 @@ by completed, tested capabilities, not by merged PRs (repository audit, Nov 27).
 - [ ] No automatic student transfers.
 - [ ] No unapproved third-party data sharing.
 - [ ] No compliance claims without documented evidence and appropriate review.
-- [ ] No GPS tracking of bus drivers; no camera access (getUserMedia); the web app stores nothing in localStorage.
+- [ ] No student GPS tracking; no off-duty or background GPS tracking of bus drivers. Any future active-run bus-level location proposal requires separate review and must be stored per bus, never per student. No camera access (getUserMedia); the web app stores nothing in localStorage.
 - [ ] No secrets or real credentials in the change; test credentials are generated at runtime.

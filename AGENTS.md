@@ -16,7 +16,7 @@ These come before everything else in this file, including "smallest change":
 - **Accessibility**: labels, keyboard, focus, contrast, reduced motion. The browser smoke test runs axe.
 - **Consent, retention and legal holds** for media, history, health and anything a family controls.
 - **The governance rules**: no vendor gets unrestricted student-data access; no external grade changes without district authorization; no weakening of RLS or school boundaries; no automatic student transfers; no unapproved third-party data sharing; no compliance claims without documented evidence and review.
-- **The blocked capabilities**, which are never built or framed as features: facial recognition, real-time location tracking of named minors (and no GPS tracking of bus drivers), AI behavioural threat-scoring of minors, and individual predictive analytics or profiling of minors. That includes voiceprints or speaker identification.
+- **The blocked capabilities**, which are never built or framed as features: facial recognition, real-time location tracking of named minors (student GPS tracking is strictly forbidden), off-duty or background GPS tracking of bus drivers, AI behavioural threat-scoring of minors, and individual predictive analytics or profiling of minors. That includes voiceprints or speaker identification. Active-run bus-level GPS is not implemented by the transportation API; any future proposal must be separately reviewed, limited to the bus and active run, use the driver's device only, avoid student-level location data, and provide driver-controlled preset arrival notices. No background collection or tracking outside an active run.
 
 ## Before you write
 

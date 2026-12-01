@@ -96,7 +96,8 @@ export const ROLE_PERMISSIONS = Object.freeze({
   },
   // 32.4.0: school bus driver. Sees only the riders of routes assigned to them
   // (name, grade and stop) and records board/alight check-ins. No student
-  // records, grades, attendance or cases; no location tracking of anyone.
+  // records, grades, attendance or cases. Student GPS and off-duty/background
+  // driver tracking are forbidden; active-run bus-level GPS is not implemented.
   driver: {
     schools: ["read"], branding: ["read"], flow_events: ["read"],
     transport: ["read", "checkin"], comms: ["read", "message"], safety: ["read"]
