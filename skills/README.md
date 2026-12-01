@@ -8,7 +8,7 @@ This directory contains first-party, task-focused guidance for AI coding agents 
 - Read `AGENTS.md` and the relevant `eduos/docs/ENG-*` requirements before changing code.
 - Use synthetic or sanitized fixtures only. Never place student, family, staff, or other personal data in prompts, examples, logs, or test fixtures.
 - Do not weaken tenant isolation, forced row-level security, authorization, consent, retention, auditability, validation, CSRF protections, or accessibility.
-- Do not implement prohibited capabilities listed in `AGENTS.md`, including facial recognition, real-time tracking of named minors or bus drivers, behavioral threat-scoring, or individual predictive profiling of minors.
+- Follow `AGENTS.md` for the governing capability policy: facial recognition, real-time tracking of named minors, student GPS tracking, off-duty or background GPS tracking of bus drivers, behavioral threat-scoring, and individual predictive profiling of minors are prohibited. Active-run bus-level GPS from the driver's mobile device may support route progress and driver-configurable preset arrival forecasts, stored per bus and never per student.
 - Skills do not grant authority to merge pull requests, deploy, change access, export data, or perform other privileged actions. Obtain explicit human authorization through the normal workflow.
 - Prefer the smallest complete change, branch from `main`, keep one roadmap item per PR, and report only checks actually run.
 
