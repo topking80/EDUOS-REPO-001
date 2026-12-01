@@ -138,6 +138,10 @@ describe("HSP-04 private school admissions and academics", { skip }, () => {
     assert.equal(ok(await as("pb")("GET", `/api/private-school/learners/${ids.ava}/attendance`)).marks.length, 2);
     assert.equal((await as("pb")("GET", `/api/private-school/learners/${ids.bo}/attendance`)).status, 404);
     assert.deepEqual(ok(await as("pb")("GET", `/api/private-school/classes/${ids.math}`)).roster.map(l => l.displayName), ["Ava Lin"], "only their own child on the roster");
+    // PARENT-08 (P8-2): the routes the app's guardian views call show only their own child and her classes.
+    assert.deepEqual(ok(await as("pb")("GET", "/api/private-school/learners")).map(l => l.displayName), ["Ava Lin"]);
+    const week = ok(await as("pb")("GET", "/api/private-school/schedule"));
+    assert.ok(week.length > 0 && week.every(m => m.name === "Math 4"), JSON.stringify(week.map(m => m.name)));
   });
 
   it("another school and a district reach none of it, as the runtime role too", async () => {

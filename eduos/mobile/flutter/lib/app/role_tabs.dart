@@ -33,6 +33,10 @@ const roleTabs = <String, List<RoleTab>>{
   ],
   'private_school_member': [
     RoleTab('home', 'Home', Icons.school_outlined, native: true),
+    // P8-2: a guardian's views (staff are pointed to the web on each).
+    RoleTab('week', 'This week', Icons.view_week_outlined, native: true),
+    RoleTab('ps-attendance', 'Attendance', Icons.fact_check_outlined, native: true),
+    RoleTab('report-cards', 'Report cards', Icons.description_outlined, native: true),
     RoleTab('calendar', 'Calendar', Icons.event_outlined, native: true),
   ],
   'parent': [
