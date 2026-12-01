@@ -38,7 +38,7 @@ export function registerTeacherDashboardRoutes(app) {
               (SELECT count(DISTINCT e.student_id)::int FROM attendance_events e JOIN students s ON s.id=e.student_id
                  WHERE s.school_id=$1 AND e.event_date=$3::date
                    AND EXISTS(SELECT 1 FROM teacher_student_rosters tr WHERE tr.student_id=s.id AND tr.teacher_user_id=$2)) AS attendance_marked_today,
-              (SELECT count(*)::int FROM attendance_events e JOIN students s ON s.id=e.student_id
+              (SELECT count(*)::int FROM attendance_current e JOIN students s ON s.id=e.student_id
                  WHERE s.school_id=$1 AND e.status='absent' AND e.event_date>=$3::date - 6
                    AND EXISTS(SELECT 1 FROM teacher_student_rosters tr WHERE tr.student_id=s.id AND tr.teacher_user_id=$2)) AS absences_7d,
               (SELECT count(*)::int FROM student_intervention_cases c
