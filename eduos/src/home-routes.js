@@ -27,7 +27,7 @@ export function registerHomeRoutes(app) {
             (SELECT count(*) FROM district_users WHERE district_id=$1)::int AS people,
             (SELECT count(*) FROM student_intervention_cases WHERE status<>'closed')::int AS open_cases,
             (SELECT count(*) FROM student_intervention_cases WHERE status<>'closed' AND priority IN ('high','urgent'))::int AS urgent_cases,
-            (SELECT count(*) FROM attendance_events WHERE status='absent' AND event_date>=current_date-6)::int AS absences_7d,
+            (SELECT count(*) FROM attendance_current e JOIN students s ON s.id=e.student_id WHERE e.status='absent' AND e.event_date>=current_date-6)::int AS absences_7d,
             (SELECT count(*) FROM access_requests WHERE status='pending')::int AS pending_access_requests,
             (SELECT count(*) FROM app_requests WHERE status='pending')::int AS pending_app_requests,
             (SELECT count(*) FROM apps WHERE status='active')::int AS apps,
@@ -52,8 +52,8 @@ export function registerHomeRoutes(app) {
             (SELECT count(*) FROM memberships WHERE school_id=$1 AND role='teacher' AND status='active')::int AS teachers,
             (SELECT count(*) FROM student_intervention_cases WHERE school_id=$1 AND status<>'closed')::int AS open_cases,
             (SELECT count(*) FROM student_intervention_cases WHERE school_id=$1 AND status<>'closed' AND follow_up_at<now())::int AS overdue_follow_ups,
-            (SELECT count(*) FROM attendance_events e JOIN students s ON s.id=e.student_id WHERE s.school_id=$1 AND e.status='absent' AND e.event_date=current_date)::int AS absent_today,
-            (SELECT count(*) FROM attendance_events e JOIN students s ON s.id=e.student_id WHERE s.school_id=$1 AND e.status='absent' AND e.event_date>=current_date-6)::int AS absences_7d,
+            (SELECT count(*) FROM attendance_current e JOIN students s ON s.id=e.student_id WHERE s.school_id=$1 AND e.status='absent' AND e.event_date=current_date)::int AS absent_today,
+            (SELECT count(*) FROM attendance_current e JOIN students s ON s.id=e.student_id WHERE s.school_id=$1 AND e.status='absent' AND e.event_date>=current_date-6)::int AS absences_7d,
             (SELECT count(*) FROM guardian_invitations WHERE school_id=$1 AND status='pending')::int AS pending_invitations,
             (SELECT count(*) FROM app_requests WHERE school_id=$1 AND status='pending')::int AS pending_app_requests,
             ${APPS_FOR_SCHOOL} AS apps_available`, [a.schoolId]);
@@ -67,15 +67,15 @@ export function registerHomeRoutes(app) {
                WHERE x.school_id=$1 AND x.created_by=$2 AND sub.score IS NULL)::int AS to_grade,
             (SELECT count(*) FROM student_intervention_cases c WHERE c.school_id=$1 AND c.status<>'closed'
                AND (c.owner_user_id=$2 OR c.created_by=$2))::int AS my_open_cases,
-            (SELECT count(*) FROM attendance_events e JOIN students s ON s.id=e.student_id
+            (SELECT count(*) FROM attendance_current e JOIN students s ON s.id=e.student_id
                WHERE s.school_id=$1 AND ${roster("$2")} AND e.status='absent' AND e.event_date>=current_date-6)::int AS absences_7d,
             ${APPS_FOR_SCHOOL} AS apps_available`, [a.schoolId, a.userId]);
         } else if (a.role === "parent" || a.role === "pupil") {
           const rel = a.role === "parent" ? ["parent", "guardian"] : ["pupil"];
           const kids = await client.query(
             `SELECT s.id,s.display_name,s.grade_level,s.school_id,sc.name AS school_name,
-                    (SELECT count(*) FROM attendance_events e WHERE e.student_id=s.id AND e.status='absent' AND e.event_date>=current_date-29)::int AS absences_30d,
-                    (SELECT count(*) FROM attendance_events e WHERE e.student_id=s.id AND e.status IN ('absent','tardy') AND e.family_acknowledged_at IS NULL)::int AS to_acknowledge,
+                    (SELECT count(*) FROM attendance_current e WHERE e.student_id=s.id AND e.status='absent' AND e.event_date>=current_date-29)::int AS absences_30d,
+                    (SELECT count(*) FROM attendance_current e WHERE e.student_id=s.id AND e.status IN ('absent','tardy') AND e.family_acknowledged_at IS NULL)::int AS to_acknowledge,
                     (SELECT count(*) FROM assignments x WHERE x.school_id=s.school_id AND x.status='published' AND x.due_at BETWEEN now() AND now()+interval '7 days'
                        AND NOT EXISTS(SELECT 1 FROM assignment_submissions sub WHERE sub.assignment_id=x.id AND sub.student_id=s.id))::int AS due_7d,
                     (SELECT count(*) FROM assignments x WHERE x.school_id=s.school_id AND x.status='published' AND x.due_at<now()
