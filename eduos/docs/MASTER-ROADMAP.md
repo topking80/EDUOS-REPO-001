@@ -1,0 +1,405 @@
+# EduOS master roadmap (Phases 0–9)
+
+This is the single authoritative roadmap for EduOS. It supersedes the phase tables in
+`ROADMAP-STATUS-2026-11-28.md`, `BEST-PRACTICES-IMPLEMENTATION-ROADMAP-2026-11-29.md` and
+`APP-PRODUCTION-PLAN-2026-11-27.md` for status tracking; those stay as history. Delivery follows
+`ENG-05-ROADMAP-EXECUTION.md`: one roadmap ID per pull request, branched from `main`, merged (never
+rebased or force-pushed).
+
+**Baseline:** `origin/main` at `57250ca` (merge of #335), audited 1 December 2026.
+
+## Rules for this file
+
+- IDs are permanent. An ID is never renumbered or reused; a dropped item is marked **Withdrawn**.
+- Status values:
+  - **Verified**: the acceptance tests listed for the ID exist on `main` and pass in CI.
+  - **Implemented — needs acceptance test**: code exists on `main`, but the listed acceptance test does not.
+  - **Partial**: some of the scope exists on `main`.
+  - **Planned / Missing**: nothing on `main` yet.
+- An ID moves to **Verified** only in the PR that adds or names its passing acceptance test.
+- Evidence must be a real path on `main`. Do not infer evidence from a planned capability.
+- Nothing here relaxes `AGENTS.md` ("Never cut"). An item that needs a governance change says so and is
+  blocked until that change is approved and merged.
+
+## Phase map
+
+| Phase | Families | Scope |
+|---|---|---|
+| 0 | `AUD-01`–`AUD-08` | Repository integrity and release readiness |
+| 1 | `APP-01`–`APP-15` | Complete every application |
+| 2 | `OPS-01`–`OPS-16` | School and district operating system |
+| 3 | `HSP-00`–`HSP-10` | Complete the homeschool and private-school ecosystem |
+| 4 | `TRN-*`, `SAFE-01`–`SAFE-10` | Transportation and student safety |
+| 5 | `FED-01`–`FED-10` | National education federation |
+| 6 | `ATH-01`–`ATH-15` | National athletics federation |
+| 7 | `LRN-01`–`LRN-16` | Learning, curriculum and educational intelligence |
+| 8 | `FIN-01`–`FIN-14` | Finance, commerce and institutional services |
+| 9 | `INF-01`–`INF-17` | Infrastructure and national deployment |
+
+---
+
+## Phase 0 — Repository integrity and release readiness
+
+| ID | Scope | Status | Evidence on `main` | Acceptance criteria |
+|---|---|---|---|---|
+| AUD-01 | Full repository inventory | **Verified** (this document) | See "Inventory" below | Inventory counts match `main` at the baseline commit |
+| AUD-02 | Open-PR reconciliation | **Partial** | Open PRs at audit time: #336 (Ponytail audit items 5–9), #323 (legacy reconciliation, on hold for GOV-03 `ATT-02`/`GRADE-01` extraction) | Every open PR is merged, closed, or split into single-ID PRs |
+| AUD-03 | Main branch integrity | **Planned / Missing** | — | All work correctly based on main |
+| AUD-04 | Migration audit | **Verified**, with findings | `eduos/db/`, `src/migrate.js`, `test/migration-numbering.test.js`, `test/migration-grants.test.js`, `test/integration/migration-duplicate-order.test.js` | No new numbering duplicates; no new migration names `eduos_app`; fresh migrate applies all migrations |
+| AUD-05 | Runtime grants audit | **Verified**, with findings | `eduos/db/runtime_grants.template.sql`, `test/integration/upgrade-path.test.js` | Every table the API touches is reachable only through the template; nothing extra |
+| AUD-06 | Security and RLS audit | **Verified**, with findings | `test/integration/rls-coverage.test.js`, catalog check below | Every district-data table has ENABLE + FORCE RLS or a reviewed, documented exception |
+| AUD-07 | CI alignment | **Verified**, with findings | `.github/workflows/*.yml` | Unit, integration, browser/axe, Flutter, Roku and CodeQL run on every PR to `main` |
+| AUD-08 | Release alignment | **Partial** | `eduos/package.json`, `eduos/README.md`, `eduos/RELEASE-NOTES-37.7.4.md`, `eduos/mobile/flutter/pubspec.yaml` | One version across package, README, release notes and app builds |
+
+Exit gate: no unresolved critical security findings, broken migrations, or unverified production blockers.
+
+### Inventory (AUD-01)
+
+| Area | Count / location |
+|---|---|
+| API server | `eduos/src/server.js` (Express 5, Node 22); Master Control server `eduos/src/master-control/server.js` |
+| Route modules mounted in `server.js` | **92** (`*-routes.js` plus `integrations/routes.js`, `ai/routes.js`) |
+| Web app | `eduos/public/app/` (plain JavaScript), browser smoke with axe `eduos/test/browser/app-smoke.test.js` |
+| Flutter | one project, `eduos/mobile/flutter/` (Android, iOS, Windows); **19** test files in `test/` |
+| Roku | `eduos/clients/roku/` |
+| Edge | `eduos/edge-platform/eduos/` (Python agents, Python `unittest`) |
+| Tools | `eduos/tools/graphify-snapshot/`, `eduos/tools/speech-benchmark/`; `eduos/platform/edge-runtime-reference/` is marked `DEPRECATED.md` |
+| Migrations | **197** files `eduos/db/NNN_name.sql`, numbered 001–205, plus `db/master-control/`, `db/upgrade/`, `db/init/` |
+| Unit tests | **221** files `eduos/test/*.test.js` (1,113 tests, all passing at baseline) |
+| Integration tests | **137** files `eduos/test/integration/*.test.js` |
+| Workflows | 6: `ci.yml`, `codeql.yml`, `android-apk.yml`, `windows-msix.yml`, `dependency-update-validation.yml`, `speech-benchmark.yml` |
+
+### Phase 0 audit findings
+
+Database figures come from a fresh `src/migrate.js` run on PostgreSQL 16 (all 197 migrations applied, runtime
+grants applied) followed by catalog queries as the runtime role; the rest are from the source files.
+
+**Migrations (AUD-04)**
+
+1. **Duplicate prefixes 083 and 086**: `083_commerce_refund_case_immutability.sql` / `083_timeline_authorization_foundation.sql`,
+   `086_sis_scheduled_sync_foundation.sql` / `086_student_history_time_capsule.sql`. Already mitigated (DB-01):
+   `test/migration-numbering.test.js` refuses new duplicates and `test/integration/migration-duplicate-order.test.js`
+   proves both orders give the same schema. No action beyond keeping them.
+2. **Numbering gaps**: 084 and 141–149 (10 numbers) are unused. Harmless; never fill them.
+3. **Legacy runtime-role grants in migrations**: **33** migrations between `001_initial.sql` and
+   `194_health_office_emergency_access.sql` name `eduos_app` (GRANT/REVOKE blocks). Mitigated by SEC-04: the
+   template revokes everything from the runtime role before granting, `src/migrate.js` strips a stray `eduos_app`,
+   and `test/migration-grants.test.js` blocks this from 195 on. Applied migrations must not be edited.
+4. **Non-idempotent DDL**: about 106 files have `CREATE TABLE` without `IF NOT EXISTS` (static scan). Not a
+   defect under the ledger runner (`src/migrate.js` applies each file once, in a transaction, recorded in
+   `schema_migrations`); it matters only for hand replays.
+
+**Runtime grants (AUD-05)**
+
+5. No `ALL PRIVILEGES`, no `ON ALL TABLES` grant, no grant to PUBLIC, and no TRUNCATE for the runtime role on
+   any table. `audit_events` is INSERT-only.
+6. **23 tables have no direct runtime privilege** and are reached only through `SECURITY DEFINER` functions:
+   `classroom_checkin_codes`, `classroom_pair_codes`, `custody_scope_settings`, `edal_heads`,
+   `history_donation_counters`, `history_transfer_items`, `ho_access_grants`, `ho_care_plan_versions`,
+   `ho_care_plans`, `ho_read_log`, `ho_settings`, `ho_visit_versions`, `ho_visits`, `lti_launch_replays`,
+   `ps_invoice_counters`, `ps_receipt_counters`, `storage_deletions`, `student_history_contribution_documents`,
+   `student_history_contribution_photos`, `student_redact_tokens`, `student_time_capsule_photos`, `tenants`,
+   `webhook_delivery_slots`. This is the intended pattern for most (comments in `db/094`, `db/127`, `db/128`,
+   `db/153`, `db/067`); `history_transfer_items` (`db/129_history_transfer_packages.sql:49`) has no comment
+   saying so. Repair: document it or add a test.
+7. The runtime role can DELETE or UPDATE four event-named tables: `attendance_events`, `school_events`,
+   `school_ops_notification_ledger`, `commerce_webhook_events`. Each needs a one-line review that this is
+   intended (school calendars and delivery ledgers are mutable; append-only audit logs are not).
+8. **36** function overloads are executable by PUBLIC; all belong to the `pgcrypto` extension, which
+   `test/integration/upgrade-path.test.js` deliberately excludes. No EduOS function is executable by PUBLIC.
+   No `SECURITY DEFINER` function lacks `SET search_path`.
+
+**Row-level security (AUD-06)**
+
+9. 385 tables. All 379 tables with RLS have at least one policy that references district, tenant, family or private-school context or an `eduos_` scope helper (catalog check;
+   not a proof each predicate is correct). 1,118 restrictive policies.
+10. **14 tables lack ENABLE or FORCE RLS**, all on reviewed lists or with no district data:
+    - No RLS (6): `districts`, `sessions`, `oidc_pending_logins`, `native_login_handoffs`,
+      `device_sign_in_requests`, `schema_migrations` (pre-session login state, the district list, and the ledger).
+    - RLS but not FORCE (8): `commerce_payments`, `commerce_provider_accounts`, `commerce_webhook_endpoints`,
+      `commerce_webhook_events` (definer-only webhook path, `db/078_commerce_webhook_definer_rls.sql:10-13`),
+      `users`, `memberships`, `district_users` (sign-in, read before a district is known), `webhook_delivery_slots`
+      (no district column; RLS on, no policies, no direct grant, `db/067_webhook_hardening.sql:51-58`).
+    `test/integration/upgrade-path.test.js:125-140` already fails CI if any table **with a `district_id` column**
+    lacks ENABLE + FORCE outside an 8-table reviewed list. The runtime role owns no table, so not forcing RLS
+    does not expose rows to it today.
+11. **Coverage gap**: that check skips tables without a `district_id` column. `users`, `districts`,
+    `oidc_pending_logins`, `device_sign_in_requests` and `webhook_delivery_slots` are outside it, and so is any
+    future table scoped by another key (family, tenant). `test/integration/rls-coverage.test.js` only covers
+    student-bearing tables (`student_id` / `learner_id`).
+12. No real RLS defect was found on `main`: no table with district data is readable by the runtime role
+    without a scoped policy.
+
+**CI (AUD-07)**
+
+13. `ci.yml` runs on push and pull request with 12 jobs: `prometheus-rules`, `source-and-container-security`,
+    `dependency-security`, `unit`, `integration` (Postgres 16), `edge`, `e2e` (Compose stack, browser smoke, axe),
+    `flutter-mobile`, `roku-channel`, `ios-simulator`, `graphify-snapshot-builder`.
+    Every `uses:` is pinned to a commit SHA, and every workflow has a top-level `permissions` block.
+14. **CodeQL covers `javascript-typescript` only** (`.github/workflows/codeql.yml:38`). The Python in
+    `eduos/edge-platform/` and `eduos/tools/` is not scanned.
+15. Required checks live in the GitHub ruleset, not the repo; `ci.yml:260` mentions "the active Bot1 ruleset".
+    Read the ruleset before marking AUD-07 complete.
+
+**Release (AUD-08)**
+
+16. `eduos/package.json` and `eduos/README.md` say **37.7.4**, but `eduos/RELEASE-NOTES-37.7.4.md:5` still says
+    "Proposed; changes are on `fix/37.7.4-weather-safety-r3`. Not deployed."
+17. Flutter `eduos/mobile/flutter/pubspec.yaml:4` is **32.32.0+323200**, five minor lines behind the API.
+18. There is no upgrade guide after `eduos/docs/UPGRADING-32.4.0.md` and no CHANGELOG.
+
+### Prioritized next repair PRs
+
+Each PR is small and independently testable.
+
+1. **AUD-06a — RLS check for every table.** Extend the `upgrade-path.test.js` check from "tables with
+   `district_id`" to every public table, with a reasoned exemption map seeded with the 14 tables in finding 10.
+   Test only; no schema change.
+2. **AUD-06b — record exemption reasons.** One line per exempt table in that map (sign-in, ledger, definer-only)
+   so reviewers can see why each one is exempt. Pair with TRN-MANIFEST's negative test (below) if it's small enough.
+3. **AUD-07a — add Python to CodeQL.** Add `python` to `codeql.yml` languages (edge-platform, tools).
+4. **AUD-08a — release alignment.** Mark `RELEASE-NOTES-37.7.4.md` with its real status, bump the Flutter
+   `pubspec.yaml` version to the API line, and add a current upgrade note (or document why they differ).
+5. **AUD-05a — grant intent for definer-only tables.** Add a short comment (or test entry) for
+   `history_transfer_items`, and review UPDATE/DELETE on the four event tables in finding 7.
+
+---
+
+## Phase 1 — Complete every application
+
+Permanent APP IDs follow the owner-spec order. Status reflects the existing roadmap evidence; newly titled roles without recorded implementation evidence are **Planned / Missing** (unverified).
+
+| ID | Application and remaining capabilities to verify or complete | Status | Evidence on `main` |
+|---|---|---|---|
+| APP-01 | Student — Complete learning dashboard, assignments, grades, accommodations, portfolio, calendar and notifications | Partial | `src/learning-routes.js`, `src/portfolio-routes.js`, `src/day-planner-routes.js`, `src/learner-attendance-routes.js` |
+| APP-02 | Parent / Guardian — Multi-child management, custody, attendance, pickup, transportation, finances and communication | Partial | `src/guardian-link-routes.js`, `src/home-routes.js`, Flutter `lib/ui/screens/` |
+| APP-03 | Teacher — Daily operations, lesson planning, gradebook, attendance, intervention, communication and reporting | Partial | `src/teacher-dashboard-routes.js`, `src/class-plan-routes.js`, `src/drafts-routes.js`, `src/materials-routes.js` |
+| APP-04 | Principal — School command center, staffing, discipline, safety, attendance and performance | Partial | `src/staff-daily-workspace-routes.js`, `src/school-operations-routes.js` |
+| APP-05 | Vice Principal — Delegated administration, discipline, coverage, attendance and incident management | Partial | `db/046_vice_principal_transport.sql`, `test/integration/safety-vice-principal.test.js` |
+| APP-06 | Superintendent — District-wide operations, budgets, school performance, staffing and policy | Partial | `src/admin-routes.js`, `src/chief-of-staff-routes.js` |
+| APP-07 | Nurse — Health office workflows, visit history, medication administration and authorized emergency information | Partial | `src/health-office-routes.js`, `db/192_health_office_visits.sql`, `db/193_health_office_care_plans.sql`, `db/194_health_office_emergency_access.sql` |
+| APP-08 | Counselor — Student support plans, interventions, referrals and confidential case management | Planned / Missing (unverified) | — |
+| APP-09 | Librarian — Catalog, circulation, inventory, reservations and reading programs | Partial | `src/library-routes.js`, `src/library-circulation-routes.js`, `src/library-intelligence-routes.js` |
+| APP-10 | Coach — Rosters, eligibility, physicals, schedules and team communication | Partial | `src/coach-routes.js`, `src/coaching-routes.js`, `src/sports-eligibility-routes.js` |
+| APP-11 | Bus Driver — Routes, manifests, stops, student check-ins, incidents and handoff | Partial | `src/transport-routes.js`, `eduos/mobile/flutter/lib/ui/screens/driver_route_screen.dart` |
+| APP-12 | SRO / Safety — Emergency coordination, incident reports and authorized safety workflows | Partial | `src/safety-routes.js`, `src/safety-room-routes.js` |
+| APP-13 | Maintenance — Work orders, facilities inspections, preventive maintenance and inventory | Planned / Missing (unverified) | — |
+| APP-14 | IT Administrator — Devices, accounts, integrations, access reviews and system health | Partial | `src/device-routes.js`, `src/edge-device-routes.js`, `src/integrations/routes.js` |
+| APP-15 | Unified substitute teacher and staff coverage — New application priority | Planned / Missing (unverified) | — |
+
+**Bus Driver app — owner requirements (acceptance criteria):**
+
+- Records boarding and alighting at named stops (exists today).
+- Shares the driver's mobile device GPS for the active run only (see `TRN-GPS`); location stops when the run ends.
+- Lets the driver set preset arrival forecast notifications (for example 10 or 15 minutes away) that go to authorized guardians of riders at the affected stop (see `TRN-ETA`).
+- Shows the driver only the manifest of routes they are assigned to.
+
+**Parent/Guardian app — owner requirements:** sees only their own child's boarding status, bus location/ETA for that child's run and stop, and arrival notifications; never another student on the bus (see `TRN-MANIFEST`).
+
+**Principal and Superintendent apps — owner requirements:** authorized school staff see the full manifest and boarding list for their school's buses; district staff see all district buses.
+
+Every application needs equivalent web and Flutter workflows where appropriate, role-specific permissions, accessibility testing and end-to-end tests.
+
+## Phase 2 — School and district operating system
+
+OPS titles use the owner specification. The older `ROADMAP-STATUS-2026-11-28.md` OPS-02/OPS-03 CI and scan references are legacy IDs; remap those items under `INF-*`, not these owner-spec OPS IDs.
+
+| ID | Capability | Status | Evidence on `main` |
+|---|---|---|---|
+| OPS-01 | Master school-day command center | Partial | `src/school-operations-routes.js`, `src/unified-school-operations-routes.js` |
+| OPS-02 | Substitute staffing marketplace and coverage | Planned / Missing (unverified) | — |
+| OPS-03 | Employee onboarding and offboarding | Planned / Missing (unverified) | — |
+| OPS-04 | Staff credentials and certification tracking | Planned / Missing (unverified) | — |
+| OPS-05 | Facilities management | Partial | `src/school-operations-routes.js` |
+| OPS-06 | Equipment and asset inventory | Planned / Missing (unverified) | — |
+| OPS-07 | Purchasing and procurement | Planned / Missing (unverified) | — |
+| OPS-08 | School supply and resource management | Planned / Missing (unverified) | — |
+| OPS-09 | Cafeteria point-of-sale and meal operations | Planned / Missing (unverified) | — |
+| OPS-10 | Nutrition eligibility and meal accounting | Planned / Missing (unverified) | — |
+| OPS-11 | Before-school and after-school programs | Planned / Missing (unverified) | — |
+| OPS-12 | School event and activity management | Planned / Missing (unverified) | — |
+| OPS-13 | Student discipline and behavior workflows | Planned / Missing (unverified) | — |
+| OPS-14 | Intervention and support team management | Planned / Missing (unverified) | — |
+| OPS-15 | District budgeting and financial reporting | Planned / Missing (unverified) | — |
+| OPS-16 | School-level operational analytics | Planned / Missing (unverified) | — |
+
+## Phase 3 — Complete the homeschool and private-school ecosystem
+
+HSP-00–HSP-07 retain their existing scope, evidence and status. The remaining work is mapped onto those IDs where it fits; HSP-08 onward is assigned only to uncovered capabilities. **HSP-08 onward assignment:** new IDs cover homeschool resource marketplace, family storage/billing, state-specific templates and private-school employee management.
+
+| ID | Scope | Status | Evidence on `main` |
+|---|---|---|---|
+| HSP-00 | Architecture and tenancy | Implemented — needs acceptance test | `eduos/docs/product/hsp-00-architecture-and-tenancy.md` |
+| HSP-01 | Homeschool family workspace, family-managed records and family document/media management | Implemented — needs acceptance test | `db/160_hsp01_family_tenancy.sql`, `src/homeschool-routes.js`, `test/integration/homeschool.test.js` |
+| HSP-02 | Homeschool learning, learning plans, portfolios, transcripts and parent-authored work | Implemented — needs acceptance test | `db/161_hsp02_homeschool_learning.sql`, `src/homeschool-learning-routes.js`, `test/integration/homeschool-learning.test.js` |
+| HSP-03 | Private-school foundation, enrollment/admissions automation and multi-campus administration | Implemented — needs acceptance test | `db/162_hsp03_private_school_foundation.sql`, `src/private-school-routes.js`, `test/integration/private-school.test.js` |
+| HSP-04 | Private-school academics | Implemented — needs acceptance test | `db/163_hsp04_private_school_academics.sql`, `src/private-school-academics-routes.js`, `test/integration/private-school-academics.test.js` |
+| HSP-05 | Private-school finance: tuition, scholarships, refunds and reconciliation | Implemented — needs acceptance test | `db/164_hsp05_private_school_finance.sql`, `src/private-school-finance-routes.js` |
+| HSP-06 | Learner and district transfers, compliance profiles and controlled family-to-school record transfers | Implemented — needs acceptance test | `db/165_hsp06_learner_transfers.sql`, `db/168_hsp06b_compliance_profiles.sql`, `db/169_hsp06c_district_transfers.sql`, `src/learner-transfer-routes.js`, `src/compliance-routes.js` |
+| HSP-07 | Co-ops, reading, school messages, scheduling, activities and moderated collaboration | Implemented — needs acceptance test | `db/166_hsp07_coops.sql`, `db/167_hsp07b_reading_and_school_messages.sql`, `src/homeschool-coop-routes.js`, `src/homeschool-reading-routes.js`, `src/private-school-messages-routes.js` |
+| HSP-08 | Homeschool curriculum and resource marketplace, including approved tutors | Planned / Missing (unverified) | — |
+| HSP-09 | Family storage quotas, usage and billing visibility | Planned / Missing (unverified) | — |
+| HSP-10 | State-specific homeschool planning templates and private-school employee management | Planned / Missing (unverified) | — |
+
+Acceptance per ID: name the integration test that proves the item and its negative (cross-family / cross-school) case, then mark it Verified.
+
+## Phase 4 — Transportation and student safety
+
+Transportation remains subject to the governance prerequisite and 1 December 2026 owner decisions below. `TRN-01` onward numbers the other owner-spec transportation items in order, aliasing existing manifest, GPS and ETA IDs instead of duplicating them.
+
+### Owner decisions (1 December 2026)
+
+- Buses **use GPS from the bus driver's mobile device** for live bus location, route progress and parent arrival estimates and notifications.
+- The bus driver can set **preset arrival forecast notifications** (for example 10 or 15 minutes away) to authorized guardians, driven by that GPS.
+- **Manifest visibility:** authorized district and school staff can see who is on a bus (full manifest and boarding list); parents and guardians see **only their own child's** boarding status and bus updates, never other students on the bus.
+- The privacy boundary stays on students: **no student-device GPS tracking, no facial recognition, no automatic threat scoring.** These decisions supersede the spec's general phrase “no unnecessary GPS tracking.”
+
+### Governance prerequisite (blocks TRN-GPS and TRN-ETA)
+
+`main` currently forbids what the owner has now decided, so a governance PR must land first:
+
+- `AGENTS.md:19` lists "no GPS tracking of bus drivers" as a blocked capability.
+- `eduos/test/pr-template.test.js:28` asserts the PR template contains "No GPS tracking of bus drivers".
+- `eduos/src/transport-routes.js:2` (header) and `:191`, `:259` reject `lat`/`lng`/`gps`/`coords` keys.
+- `eduos/test/role-apps-32400.test.js:136` ("no location columns" in `db/012`) and `:157` (web app never asks for location); `eduos/test/safety-32500.test.js:107`, `:118`; `eduos/Caddyfile:32` (`geolocation=()`, web only).
+- User-facing copy: `eduos/README.md:170`, `driver_route_screen.dart:284`, `operations_screen.dart:362`.
+
+**TRN-GOV** — amend the blocked-capability rule to "no tracking of students' own devices and no tracking of drivers outside an active run; bus location comes only from the assigned driver's device during the run", update the PR template and its test, and record the owner's approval. Docs and tests only. Applied migrations keep their comments.
+
+| ID | Scope | Status | Evidence on `main` | Acceptance criteria |
+|---|---|---|---|---|
+| TRN-01 | Bus route and schedule administration | Planned / Missing (unverified) | — | Route and schedule administration |
+| TRN-02 | Route assignment and driver scheduling | Planned / Missing (unverified) | — | Authorized assignments and driver schedules |
+| TRN-03 | Student-to-route authorization | Planned / Missing (unverified) | — | Authorized students only |
+| TRN-MANIFEST | Bus manifests and attendance | **Implemented — needs acceptance test** | Restrictive `scope_read` on `transport_rider_assignments` and `transport_checkins` (`db/012_role_apps_transport_christie_comms.sql:482`, `:502`; redefined in `db/046_vice_principal_transport.sql:14`, `:21`): staff who can see the student, the route's driver, or the linked guardian only. `test/integration/role-apps.test.js:90-118` asserts "guardian sees only their child" and that the parent role reads one check-in row | School staff see their school's full manifest; district staff see district buses; guardian of A gets zero rows for B on same bus via API and runtime-role SQL; driver sees only assigned routes; guardian payloads name no other rider; negative tests for each boundary |
+| TRN-04 | Substitute driver coverage | Planned / Missing (unverified) | — | Substitute driver coverage |
+| TRN-05 | Transportation incident reporting | Planned / Missing (unverified) | — | Report and follow up incidents |
+| TRN-ETA | Parent notifications and arrival estimates where safely supported | **Planned / Missing** (needs TRN-GPS) | Boarding notifications already go only to that child's guardian (`test/integration/role-apps.test.js:90`, `:114`) | Driver sets per-run presets (e.g. 10/15 minutes); each fires at most once per stop per run from GPS; only authorized guardians at that stop receive it through `enqueueNotifications`; no other rider named; guardian opt-out; limiter after `requireSession`, CSRF on writes; positive and negative tests |
+| TRN-06 | Transportation eligibility and authorization | Planned / Missing (unverified) | — | Eligibility and authorization |
+| TRN-07 | Vehicle inspections and maintenance | Partial | `db/199_driver_vehicle_inspections.sql`, `src/transport-routes.js` inspection routes, `test/driver-vehicle-inspections.test.js` | Inspection and maintenance records |
+| TRN-08 | School-to-bus and bus-to-guardian handoff | Planned / Missing (unverified) | — | Verified handoff across both transitions |
+| TRN-09 | Emergency student accountability | Planned / Missing (unverified) | — | Account for riders during emergencies |
+| TRN-10 | Accessible transportation accommodations | Planned / Missing (unverified) | — | Authorized accommodations supported |
+| TRN-GPS | Bus location from the driver's mobile device | **Planned / Missing** (blocked by TRN-GOV) | None; location is rejected today (`transport-routes.js:191`, `:259`) | Only assigned driver's authenticated Flutter session during an open run can post; reject after run end/other user; positions per run/bus, never student, short retention and purge; no student device location; web `geolocation=()`; forced RLS + tenant isolation; grants only in runtime template; guardian sees only own child's run; staff per TRN-MANIFEST |
+| SAFE-01 | Room status during an emergency | Implemented — needs acceptance test | `src/safety-room-routes.js`, `test/integration/safety-rooms.test.js` | Emergency room status |
+| SAFE-01b | Vice principals lead alerts | Implemented — needs acceptance test | `test/integration/safety-vice-principal.test.js` | Vice principals lead alerts |
+| SAFE-02 | Classroom displays follow alerts | Implemented — needs acceptance test | `src/safety-model.js`, `test/integration/safety-displays.test.js` | Displays follow authorized alerts |
+| SAFE-03 | Severe weather / shelter areas / hazard audience | Implemented — needs acceptance test | `src/safety-routes.js`, `test/integration/safety-weather.test.js` | Severe-weather alerts target shelter areas and appropriate audiences |
+| SAFE-04 | National Weather Service prompts | Implemented — needs acceptance test | `src/weather-routes.js`, `test/integration/safety-nws.test.js` | Prompt on NWS alerts |
+| SAFE-05 | Refresh authoritative NWS fields | Implemented — needs acceptance test | `db/131_weather_alert_refresh.sql`, #145 | Refresh authoritative NWS fields |
+| SAFE-06 | Emergency communication across all roles | Planned / Missing (unverified) | — | Emergency communication across all roles |
+| SAFE-07 | Reunification center operations | Planned / Missing (unverified) | — | Reunification operations |
+| SAFE-08 | Emergency contact verification | Planned / Missing (unverified) | — | Verify emergency contacts |
+| SAFE-09 | Incident documentation and follow-up | Planned / Missing (unverified) | — | Document incidents and follow-up |
+| SAFE-10 | Drill scheduling, compliance evidence and school-specific emergency response plans | Planned / Missing (unverified) | — | Schedule drills, retain compliance evidence and maintain school-specific plans |
+
+Existing safety guards include `test/safety-32500.test.js:107` and `test/wellbeing-37.6.test.js:43`; no facial recognition, student-device location or automatic threat scoring.
+
+## Phase 5 — National education federation
+
+The owner-spec titles are authoritative; older architecture document titles may differ. Additional national capabilities are nested under FED-01 (jurisdiction coverage/onboarding/reporting) and FED-07 (controlled cross-state exchange); no new FED IDs are assigned. Education federation remains separate from athletics.
+
+| ID | Scope | Status | Evidence on `main` |
+|---|---|---|---|
+| FED-01 | State, district and school registry | Partial | `docs/architecture/federation/jurisdiction-association-registry.md`, `registry-seed.v0.1.json`, `eduos/src/federation/`; includes all 50 states, DC, Puerto Rico, US Virgin Islands, American Samoa, Guam and Northern Mariana Islands; state authority configurations; district/school onboarding; jurisdiction and national aggregate reporting (unverified) |
+| FED-02 | Delegated authority and governance | Partial | `docs/architecture/federation/fed-02-delegated-authority.md`, `eduos/src/master-control/` |
+| FED-03 | Master Control administration | Implemented — needs acceptance test | `fed-03-master-control.md`, `eduos/db/master-control/001_master_control.sql`, `eduos/src/master-control/server.js`, `test/master-control.test.js`, `test/integration/master-control.test.js` |
+| FED-04 | National identity federation | Implemented — needs acceptance test | `fed-04-identity-federation.md`, `db/master-control/002_identity_federation.sql`, `src/master-control/identity.js` |
+| FED-05 | Signed policy distribution | Implemented — needs acceptance test | `fed-05-policy-distribution.md`, `db/157_master_control_policy_bundles.sql`, `src/policy-bundle-routes.js`, `test/policy-bundle.test.js` |
+| FED-06 | Interoperability gateway | Implemented — needs acceptance test | `fed-06-exchange-gateway.md`, `db/master-control/004_exchange_gateway.sql`, `src/exchange-routes.js`, `test/exchange.test.js` |
+| FED-07 | Jurisdiction and data residency | Implemented — needs acceptance test | `fed-07-jurisdiction-rules.md`, `db/master-control/005_jurisdiction_rules.sql`, `src/jurisdiction-rules.js`, `test/jurisdiction-rules.test.js`; includes state/district policy acknowledgments and controlled cross-state student record exchange (unverified) |
+| FED-08 | National security operations | Partial | `fed-08-security-operations.md`, `db/master-control/006_security_operations.sql` |
+| FED-09 | Service catalog and entitlements | Implemented — needs acceptance test | `fed-09-observability.md`, `db/158_federation_status_metrics.sql`, `src/federation-metrics.js`, `test/federation-metrics.test.js`. Owner-spec title is authoritative; older architecture doc title differs (Observability). |
+| FED-10 | Resilience and recovery | Partial | `fed-10-resilience.md`, `db/master-control/007_restore_events.sql` |
+
+## Phase 6 — National athletics federation
+
+| ID | Capability | Status | Evidence on `main` |
+|---|---|---|---|
+| ATH-01 | National athletics governing body | Partial | `db/159_athletic_association_attestations.sql`, `src/association-attestation-routes.js` |
+| ATH-02 | Autonomous state athletic associations | Partial | `docs/architecture/federation/sport-02-governance-lifecycle.md`, `sport-03-rules-eligibility-classification.md`, `sport-04-competition-structure.md`, `sport-05-eligibility-attestations.md` |
+| ATH-03 | District and school membership | Planned / Missing (unverified) | — |
+| ATH-04 | Conference, league, region and division structures | Planned / Missing (unverified) | — |
+| ATH-05 | Sport-specific rulebooks | Planned / Missing (unverified) | — |
+| ATH-06 | Eligibility and transfer verification | Partial | `src/sports-eligibility-routes.js` |
+| ATH-07 | Physical and medical clearance workflows | Planned / Missing (unverified) | — |
+| ATH-08 | Officials registration and assignment | Planned / Missing (unverified) | — |
+| ATH-09 | Team registration | Partial | `src/clubs-sports-routes.js` |
+| ATH-10 | Competition schedules and results | Partial | `src/activity-operations-routes.js` |
+| ATH-11 | State championships | Planned / Missing (unverified) | — |
+| ATH-12 | National championships | Planned / Missing (unverified) | — |
+| ATH-13 | Sanctions and appeals | Planned / Missing (unverified) | — |
+| ATH-14 | Athletic director dashboards | Planned / Missing (unverified) | — |
+| ATH-15 | Participation and safety reporting | Partial | `src/ranking-routes.js`, `src/sports-connector-routes.js` |
+
+State athletic associations retain appropriate independent governance and decision-making authority.
+
+## Phase 7 — Learning, curriculum and educational intelligence
+
+| ID | Capability | Status | Evidence on `main` |
+|---|---|---|---|
+| LRN-01 | National curriculum resource catalog | Partial | `src/learning-resource-routes.js`, `db/171_lrh01_resource_catalog.sql` |
+| LRN-02 | State standards mapping | Planned / Missing (unverified) | — |
+| LRN-03 | Curriculum alignment | Planned / Missing (unverified) | — |
+| LRN-04 | Curriculum authoring and publishing | Planned / Missing (unverified) | — |
+| LRN-05 | Lesson and assessment libraries | Partial | `src/learning-routes.js`, `src/christie-routes.js` |
+| LRN-06 | Differentiated instruction | Planned / Missing (unverified) | — |
+| LRN-07 | Special education and accommodation workflows | Partial | `src/learning-routes.js` |
+| LRN-08 | Intervention tracking | Planned / Missing (unverified) | — |
+| LRN-09 | Reading proficiency programs | Partial | `src/library-routes.js` |
+| LRN-10 | Career and technical education | Planned / Missing (unverified) | — |
+| LRN-11 | College and career readiness | Planned / Missing (unverified) | — |
+| LRN-12 | Workforce credentialing | Planned / Missing (unverified) | — |
+| LRN-13 | Continuing education | Planned / Missing (unverified) | — |
+| LRN-14 | Approved AI teaching assistants | Planned / Missing (unverified) | — |
+| LRN-15 | Learning analytics with explainable evidence | Partial | `src/edal-routes.js`, `src/portfolio-routes.js`, `src/day-planner-routes.js` |
+| LRN-16 | Project NOMAD: offline learning-resource library | Planned / Missing (unverified) | `eduos/edge-platform/` (offline platform evidence only; item requires architecture approval and license review) |
+
+GOV-03 `ATT-02` / `GRADE-01` extraction from #323 lands here or in Phase 1 once its IDs are confirmed.
+
+## Phase 8 — Finance, commerce and institutional services
+
+| ID | Capability | Status | Evidence on `main` |
+|---|---|---|---|
+| FIN-01 | District financial administration | Partial | `src/commerce-routes.js` |
+| FIN-02 | School budgets | Planned / Missing (unverified) | — |
+| FIN-03 | Vendor management | Partial | `src/commerce-routes.js` |
+| FIN-04 | Purchase orders | Planned / Missing (unverified) | — |
+| FIN-05 | Accounts payable and receivable | Partial | `src/commerce-routes.js` |
+| FIN-06 | Tuition and payment processing | Partial | `src/private-school-finance-routes.js` |
+| FIN-07 | School store | Partial | `src/marketplace-routes.js` |
+| FIN-08 | Event tickets | Planned / Missing (unverified) | — |
+| FIN-09 | Fundraising | Partial | `src/donation-routes.js`, `src/donation-accounting-routes.js` |
+| FIN-10 | Athletics commerce | Planned / Missing (unverified) | — |
+| FIN-11 | Grants and funding administration | Partial | `src/preservation-fund-routes.js` |
+| FIN-12 | Financial audit trails | Partial | `src/donation-accounting-routes.js` |
+| FIN-13 | Separation of duties | Planned / Missing (unverified) | — |
+| FIN-14 | Reconciliation and financial exports | Partial | `src/private-school-finance-routes.js` |
+
+Commerce tables are definer-only with RLS not forced (`db/078`), a reviewed exception to keep in the AUD-06a map.
+
+## Phase 9 — Infrastructure and national deployment
+
+| ID | Capability | Status | Evidence on `main` |
+|---|---|---|---|
+| INF-01 | Multi-region deployment architecture | Planned / Missing (unverified) | `eduos/deploy/` |
+| INF-02 | Automated district provisioning | Planned / Missing (unverified) | — |
+| INF-03 | National configuration management | Planned / Missing (unverified) | — |
+| INF-04 | Disaster recovery | Partial | `eduos/db/master-control/007_restore_events.sql` |
+| INF-05 | Database backup verification | Planned / Missing (unverified) | — |
+| INF-06 | Regional failover | Planned / Missing (unverified) | — |
+| INF-07 | EDEN hardware validation | Partial | `eduos/edge-platform/` |
+| INF-08 | Android production signing | Planned / Missing (unverified) | `.github/workflows/android-apk.yml` |
+| INF-09 | iOS production builds | Planned / Missing (unverified) | `.github/workflows/ci.yml` |
+| INF-10 | Flutter device testing | Planned / Missing (unverified) | `eduos/mobile/flutter/` |
+| INF-11 | Performance and load testing | Planned / Missing (unverified) | — |
+| INF-12 | Accessibility certification evidence | Planned / Missing (unverified) | `eduos/test/browser/app-smoke.test.js` (axe smoke only) |
+| INF-13 | Security penetration testing | Planned / Missing (unverified) | — |
+| INF-14 | Independent architecture review | Planned / Missing (unverified) | — |
+| INF-15 | Incident response exercises | Planned / Missing (unverified) | — |
+| INF-16 | Deployment rollback | Planned / Missing (unverified) | — |
+| INF-17 | Production monitoring and service-level objectives | Partial | `eduos/monitoring/` |
+
+### Definition of finished
+
+EduOS is not nationally complete until every role has a working application; features have owners and acceptance criteria; tenant boundaries are independently tested; integrations have documented permissions and data-sharing rules; supported mobile platforms have production-tested builds; national jurisdictions have verified configurations; state associations retain governance; offline operations and disaster recovery are tested on actual hardware; deployment, rollback and support are rehearsed; and independent security and accessibility reviews are complete.
