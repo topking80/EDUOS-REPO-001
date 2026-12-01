@@ -290,7 +290,36 @@ jobs:
   # Native Apple-platform validation. This deliberately builds for the iOS
   # Simulator without signing, so pull requests need no Apple certificates,
   # provisioning profiles, or App Store Connect secrets.
+  # Skip the macOS/Xcode build when a change cannot affect the Flutter iOS app.
+  # Skipped jobs report success in GitHub branch protection; mobile and workflow
+  # changes still run the full simulator build.
+  detect-ios-changes:
+    name: Detect iOS build inputs
+    runs-on: ubuntu-24.04
+    outputs:
+      ios: ${{ steps.filter.outputs.ios }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+      - name: Check changed paths
+        id: filter
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.sha }}
+        run: |
+          if [[ -z "$BASE_SHA" || "$BASE_SHA" =~ ^0+$ ]] || ! git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null; then
+            echo "ios=true" >> "$GITHUB_OUTPUT"
+          elif git diff --quiet "$BASE_SHA" "$HEAD_SHA" -- eduos/mobile/flutter .github/workflows/ci.yml; then
+            echo "ios=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ios=true" >> "$GITHUB_OUTPUT"
+          fi
+
   ios-simulator:
+    needs: detect-ios-changes
+    if: needs.detect-ios-changes.outputs.ios == 'true'
     runs-on: macos-15
     timeout-minutes: 35
     defaults:
