@@ -1128,3 +1128,12 @@ BEGIN
   END LOOP;
 END $$;
 GRANT EXECUTE ON FUNCTION eduos_integration_connector_secret(uuid), eduos_canvas_grant_tokens(uuid), eduos_sports_connector_secret(uuid) TO eduos_app;
+
+-- 203 (REC-01): learner record deletion covers every learner table. The renamed chain is internal.
+REVOKE ALL ON FUNCTION eduos_purge_student_pre_sweep(uuid), eduos_purge_rows(uuid, text[]), eduos_purge_kept_tables(boolean) FROM eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_purge_student(uuid, boolean), eduos_purge_ps_learner(uuid), eduos_purge_family_learner(uuid) TO eduos_app;
+REVOKE ALL ON FUNCTION eduos_purge_descendants(text, text, text[], int) FROM eduos_app;
+
+-- 204 (REC-01): files of deleted learner records are queued and removed. No table grants.
+REVOKE ALL ON storage_deletions FROM eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_storage_deletions_due(integer), eduos_storage_deletion_result(uuid, text) TO eduos_app;
