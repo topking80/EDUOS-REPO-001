@@ -35,7 +35,10 @@ Future<void> showPickupPass(BuildContext context, PickupAdult adult) async {
     final pass = PickupPass.fromJson(obj(res.data));
     await Navigator.of(context).push(MaterialPageRoute<void>(fullscreenDialog: true, builder: (_) => PickupPassScreen(pass: pass)));
   } on ApiException catch (e) {
-    if (context.mounted) toast(context, e.isOffline ? 'You\'re offline. A pass needs a connection.' : 'Couldn\'t make a pass.');
+    if (context.mounted) {
+      toast(context, e.isOffline ? 'You\'re offline. A pass needs a connection.'
+          : e.error == 'another_guardians_pass' ? 'Each guardian makes their own pass.' : 'Couldn\'t make a pass.');
+    }
   }
 }
 

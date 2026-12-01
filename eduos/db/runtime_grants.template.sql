@@ -1108,6 +1108,12 @@ REVOKE ALL ON ho_access_grants FROM eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_ho_can_break_glass(uuid), eduos_ho_open_emergency(uuid, text), eduos_ho_emergency_cards(uuid),
   eduos_ho_emergency_contacts(uuid), eduos_ho_access_grants(boolean), eduos_ho_review_grant(uuid, text), eduos_ho_family_access(uuid) TO eduos_app;
 
+-- 200 (SEC-07A): pick-up follows the family's standing (active link, no custody restriction).
+GRANT EXECUTE ON FUNCTION eduos_pickup_family(uuid), eduos_pickup_retire_passes(uuid) TO eduos_app;
+
+-- 201 (SEC-07A, IMP-09): pick-up adults a guardian added go back for review when the guardian loses standing (triggers; internal).
+REVOKE ALL ON FUNCTION eduos_pickup_adults_back_to_review(uuid, uuid, text) FROM eduos_app;
+
 -- 195 (SEC-02, 2026-11-29 audit): stored provider secrets are write-only for the runtime role.
 -- Kept last, so it overrides any table-wide SELECT granted above or by an older migration.
 -- Each table gets column-level SELECT on every column except its secrets (a new column is
