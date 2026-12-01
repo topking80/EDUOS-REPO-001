@@ -9,7 +9,7 @@ import { USERS, ID, startIdp, baseEnv, run, createDatabase, seed, startServer, l
 import { ISSUER_STATEMENT } from "../../src/homeschool-reports.js";
 
 const skip = PG_URL ? false : "set EDUOS_TEST_PG_URL to a PostgreSQL 15+ superuser URL to run";
-const day = n => new Date(Date.now() - n * 86400_000).toISOString().slice(0, 10);
+const day = n => new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(Date.now() - n * 86400_000));
 
 describe("HSP-02 homeschool learning operations", { skip }, () => {
   let db, idp, server, admin, s = {}, ids = {};
@@ -52,7 +52,7 @@ describe("HSP-02 homeschool learning operations", { skip }, () => {
     assert.equal((await as("pa")("POST", `/api/homeschool/learners/${ids.mia}/courses`, { title: "X", schoolYear: "2026-2028" })).status, 400);
     ok(await as("t1")("POST", `/api/homeschool/learners/${ids.mia}/goals`, { text: "Solve two-step equations", courseId: ids.alg }), 201);
     ids.goal = ok(await as("pa")("POST", `/api/homeschool/learners/${ids.mia}/goals`, { text: "Read 20 books" }), 201).id;
-    assert.equal(ok(await as("pa")("PATCH", `/api/homeschool/goals/${ids.goal}`, { status: "met" })).metOn, new Date().toISOString().slice(0, 10));
+    assert.equal(ok(await as("pa")("PATCH", `/api/homeschool/goals/${ids.goal}`, { status: "met" })).metOn, day(0));
     const done = ok(await as("pa")("PATCH", `/api/homeschool/courses/${ids.bio}`, { status: "completed", finalGrade: "A", credits: 1, completedOn: "2026-06-01" }));
     assert.deepEqual([done.status, done.finalGrade, done.credits, done.completedOn], ["completed", "A", 1, "2026-06-01"]);
     assert.equal((await as("pb")("POST", `/api/homeschool/learners/${ids.mia}/courses`, { title: "Art", schoolYear: "2026-2027" })).body.error, "not_allowed_for_this_learner");

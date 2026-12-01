@@ -27,7 +27,7 @@ import crypto from "node:crypto";
 import rateLimit from "express-rate-limit";
 import { requireSession, requireCsrf } from "./auth.js";
 import { withFamilyTransaction, withUserTransaction, pool } from "./db.js";
-import { rows, one, validId, cleanText, HttpError, sendError } from "./role-app-util.js";
+import { rows, one, validId, cleanText, HttpError, sendError, dayIn } from "./role-app-util.js";
 
 const sha256 = s => crypto.createHash("sha256").update(s).digest("hex");
 const GRADES = ["pre_k", "k", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "adult"];
@@ -47,7 +47,11 @@ export function familyAudit(c, req, action, type, id = null, detail = null) {
 export const family = (fn, status = 200) => async (req, res, next) => {
   try {
     if (req.actor?.tenantKind !== "homeschool_family") throw new HttpError(403, "family_context_required");
-    const data = await withFamilyTransaction(req.actor, c => fn(c, req));
+    const data = await withFamilyTransaction(req.actor, async c => {
+      // Use the family's configured calendar date for all homeschool workflows.
+      req.today = dayIn((await one(c, "SELECT time_zone FROM homeschool_families WHERE id=$1", [req.actor.familyId]))?.time_zone);
+      return fn(c, req);
+    });
     res.setHeader("Cache-Control", "no-store");
     res.status(status).json({ data });
   } catch (e) {

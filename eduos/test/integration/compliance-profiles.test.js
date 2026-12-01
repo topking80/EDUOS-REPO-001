@@ -13,7 +13,7 @@ import { currentSchoolYear } from "../../src/compliance-requirements.js";
 
 const skip = PG_URL ? false : "set EDUOS_TEST_PG_URL to a PostgreSQL 15+ superuser URL to run";
 const SY = currentSchoolYear();
-const today = () => new Date().toISOString().slice(0, 10);
+const today = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
 
 describe("HSP-06 part 2 compliance profiles", { skip }, () => {
   let db, idp, server, admin, env, s = {}, ids = {}, tmp;
