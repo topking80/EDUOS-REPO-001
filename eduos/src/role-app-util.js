@@ -33,6 +33,7 @@ export const roleIn = (...roles) => (req, res, next) =>
  * An invalid or missing zone safely falls back to UTC.
  */
 export function dayIn(timeZone, at = new Date()) {
+  if (typeof timeZone !== "string" || !timeZone.trim()) return at.toISOString().slice(0, 10);
   try { return new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(at); }
   catch { return at.toISOString().slice(0, 10); }
 }
