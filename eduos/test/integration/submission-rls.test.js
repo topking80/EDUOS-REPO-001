@@ -65,9 +65,13 @@ describe("assignment_submissions row security (173)", { skip }, () => {
     await assert.rejects(as("pu", "pupil", ID.s1, () => app.query("DELETE FROM assignment_submissions WHERE student_id=$1", [ID.alice])), /permission denied/);
   });
 
-  it("staff who teach the learner grade; others can't", async () => {
+  it("only the assignment manager grades; another teacher at the same school and another school can't", async () => {
     assert.equal(await as("t1", "teacher", ID.s1, async () => (await app.query("UPDATE assignment_submissions SET score=95, graded_at=now() WHERE student_id=$1 AND assignment_id=$2", [ID.alice, A1])).rowCount), 1);
     assert.equal(await as("p2", "principal", ID.s2, async () => (await app.query("UPDATE assignment_submissions SET score=0 WHERE assignment_id=$1", [A1])).rowCount), 0);
-    await assert.rejects(as("tp", "teacher", ID.s1, () => app.query("INSERT INTO assignment_submissions(district_id, assignment_id, student_id, response_text, score, graded_at) VALUES ($1,$2,$3,'x',50,now())", [ID.d1, A2, ID.bob])), /row-level security/);
+    await admin.query("INSERT INTO teacher_student_rosters(district_id,school_id,teacher_user_id,student_id,created_by) VALUES ($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING", [ID.d1, ID.s1, USERS.tp[0], ID.alice, USERS.p1[0]]);
+    assert.equal(await as("tp", "teacher", ID.s1, async () => (await app.query("SELECT 1 FROM assignment_submissions WHERE student_id=$1 AND assignment_id=$2", [ID.alice, A1])).rowCount), 1, "the colleague can still read it");
+    await assert.rejects(as("tp", "teacher", ID.s1, () => app.query("UPDATE assignment_submissions SET score=10 WHERE student_id=$1 AND assignment_id=$2", [ID.alice, A1])), /only_the_assignment_teacher_grades/);
+    await assert.rejects(as("tp", "teacher", ID.s1, () => app.query("INSERT INTO assignment_submissions(district_id, assignment_id, student_id, response_text, score, graded_at) VALUES ($1,$2,$3,'x',50,now())", [ID.d1, A2, ID.bob])), /row-level security|only_the_assignment_teacher_grades/);
+    assert.equal(await as("supt2", "superintendent", null, async () => (await app.query("UPDATE assignment_submissions SET score=1 WHERE assignment_id=$1", [A1])).rowCount), 0, "another district cannot reach the finalized grade");
   });
 });
