@@ -22,6 +22,7 @@ describe("EduOS against real PostgreSQL", { skip }, () => {
     assert.equal(migrated.code, 0, migrated.out);
     await seed(db.adminUrl, idp.issuer);
     admin = new pg.Client(db.adminUrl); await admin.connect();
+    await admin.query("SELECT set_config('app.district_id',$1,false)", [ID.d1]);
     // Attendance dates must use the school's canonical local day, not runner UTC.
     today = (await sql("SELECT eduos_school_today($1)::text AS day", [ID.s1])).rows[0].day;
     server = await startServer({ ...env, DATABASE_URL: db.appUrl });
