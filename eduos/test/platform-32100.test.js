@@ -53,6 +53,7 @@ test("parseSisCsv maps columns and reports the offending line", () => {
   err({ attendanceCsv: "source_event_id,local_student_number,event_date,status\nE,S,2026-02-03,sick\n" }, "csv_invalid_status", 2);
   const recorded = parseSisCsv({ attendanceCsv: "source_event_id,local_student_number,event_date,status,recorded_at\nE,S,2026-02-03,absent,2026-02-03T08:30:00Z\n" });
   assert.equal(recorded.attendance[0].recordedAt, "2026-02-03T08:30:00Z");
+  err({ attendanceCsv: "source_event_id,local_student_number,event_date,status,recorded_at\nE,S,2001-02-03,absent,2001-02-31T08:30:00Z\n" }, "csv_invalid_recorded_at", 2);
   const future = new Date(Date.now() + 86_400_000).toISOString();
   err({ attendanceCsv: `source_event_id,local_student_number,event_date,status,recorded_at\nE,S,2026-02-03,absent,${future}\n` }, "csv_invalid_recorded_at", 2);
 });

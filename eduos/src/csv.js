@@ -69,7 +69,7 @@ function records(text, required, optional = []) {
  * Returns the JSON batch shape accepted by POST /api/integrations/sis/import.
  */
 export function validRecordedAt(v) {
-  if (typeof v !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(v)) return false;
+  if (typeof v !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(v) || !isCalendarDate(v.slice(0, 10))) return false;
   const t = Date.parse(v);
   return Number.isFinite(t) && t <= Date.now() + 5 * 60_000;
 }
