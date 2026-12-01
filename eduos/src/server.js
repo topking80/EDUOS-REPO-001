@@ -662,6 +662,13 @@ app.post("/api/guardian-invitations",guardianInviteLimiter,requireSession,requir
       if(req.actor.role!=="superintendent"&&student.rows[0].school_id!==req.actor.schoolId)
         return {status:403,error:"school_scope_denied"};
       const targetSchool=student.rows[0].school_id;
+      // A link the school ended is restored only on the guardians page, with a
+      // reason; an invitation never quietly brings it back.
+      const ended=await client.query(
+        `SELECT 1 FROM student_user_links l JOIN users u ON u.id=l.user_id
+          WHERE l.student_id=$1 AND l.status='disabled' AND l.relationship IN ('parent','guardian') AND lower(u.email)=$2 LIMIT 1`,
+        [studentId,normalizedEmail]);
+      if(ended.rowCount)return {status:409,error:"guardian_link_disabled"};
       const duplicate=await client.query(
         `SELECT 1 FROM guardian_invitations WHERE student_id=$1 AND lower(invited_email)=$2 AND status='pending' AND expires_at>now() LIMIT 1`,
         [studentId,normalizedEmail]);
@@ -720,6 +727,10 @@ app.post("/api/guardian-invitations/accept",guardianAcceptLimiter,requireSession
         [req.actor.userId,req.actor.districtId,row.school_id]);
       if(!identity.rowCount||req.actor.verifiedEmail.trim().toLowerCase()!==row.invited_email)
         return {status:403,error:"verified_account_does_not_match_invitation"};
+      const ended=await client.query(
+        `SELECT 1 FROM student_user_links WHERE user_id=$1 AND student_id=$2 AND status='disabled' AND relationship IN ('parent','guardian') LIMIT 1`,
+        [req.actor.userId,row.student_id]);
+      if(ended.rowCount)return {status:409,error:"guardian_link_disabled"};
       await client.query(
         `INSERT INTO student_user_links(district_id,user_id,student_id,relationship,status)
          VALUES($1,$2,$3,$4,'active')
