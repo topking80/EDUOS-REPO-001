@@ -441,7 +441,7 @@ export function registerLearningRoutes(app) {
         label: `${a.title}: ${r.title}`, score: r.max ? r.points / r.max : 0 });
       evidence.push({ standardId: r.standardId, mastery: m.mastery, level: m.level, milestone: Boolean(m.milestone) });
     }
-    await audit(client, req, "grade", "assignment_submission", s.id, `points=${earned};returned=${Boolean(returnToStudent)}`);
+    await audit(client, req, "grade", "assignment_submission", null, "grades=1");
     return { submissionId: s.id, earned, possible: Number(a.points_possible), percent: pct, rubric: rubricRows, evidence, held: !returnToStudent };
   }));
 
