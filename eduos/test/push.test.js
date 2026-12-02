@@ -28,7 +28,7 @@ test("Apple: a signed token, the app's topic, only the generic text; 410 and bad
     let body = ""; stream.setEncoding("utf8"); stream.on("data", c => body += c);
     stream.on("end", () => {
       seen.push({ headers, body });
-      const [status, reply] = answers[headers[":path"].split("/").pop().slice(0, 4).replace(/x+$/, "")] || [500, null];
+      const token = headers[":path"].split("/").pop();\n      const name = Object.keys(answers).find(candidate => token.startsWith(candidate));\n      const [status, reply] = answers[name] || [500, null];
       stream.respond({ ":status": status }); stream.end(reply ? JSON.stringify(reply) : undefined);
     });
   });
@@ -44,7 +44,7 @@ test("Apple: a signed token, the app's topic, only the generic text; 410 and bad
     assert.deepEqual([first.headers["apns-topic"], first.headers["apns-push-type"], first.headers["apns-id"]], ["org.eduos.app", "alert", "11111111-2222-4333-8444-555555555555"]);
     assert.deepEqual(JSON.parse(first.body).aps.alert, { title: "EduOS", body: EXTERNAL_TEXT });
     assert.equal((await apns.send(dev("gone"))).status, "dead");
-    assert.equal((await apns.send(dev("bad"))).status, "dead");
+    assert.deepEqual(await apns.send(dev("bad")), { status: "failed", code: "BadDeviceToken" }, "a bad token response can also indicate environment mismatch");
     assert.deepEqual(await apns.send(dev("topic")), { status: "failed", code: "DeviceTokenNotForTopic" }, "topic mismatch is configuration, not proof the token is gone");
     assert.equal((await apns.send(dev("busy"))).status, "pending");
     assert.equal((await apns.send(dev("auth"))).status, "failed");
