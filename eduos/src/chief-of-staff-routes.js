@@ -28,7 +28,7 @@ const view = f => ({ id: f.id, title: f.title, detail: f.detail, schoolId: f.sch
   createdAt: f.created_at, updatedAt: f.updated_at, closedAt: f.closed_at, overdue: Boolean(f.overdue) });
 
 const SELECT = `SELECT f.*, to_char(f.due_on, 'YYYY-MM-DD') AS due_on, s.name AS school_name, u.display_name AS owner_name,
-    (f.status IN ('open','in_progress') AND f.due_on < current_date) AS overdue
+    (f.status IN ('open','in_progress') AND f.due_on < eduos_district_today(f.district_id)) AS overdue
   FROM cos_followups f LEFT JOIN schools s ON s.id=f.school_id AND s.district_id=f.district_id LEFT JOIN users u ON u.id=f.owner_user_id`;
 
 /**
@@ -85,10 +85,10 @@ export function registerChiefOfStaffRoutes(app) {
   app.get("/api/cos/overview", requireSession, run("office", async c => {
     const overview = (await one(c, "SELECT eduos_cos_overview() AS o")).o;
     const totals = await one(c, `SELECT count(*) FILTER (WHERE status IN ('open','in_progress'))::int AS open,
-        count(*) FILTER (WHERE status IN ('open','in_progress') AND due_on < current_date)::int AS overdue,
-        count(*) FILTER (WHERE status IN ('open','in_progress') AND due_on BETWEEN current_date AND current_date + 6)::int AS due_this_week,
+        count(*) FILTER (WHERE status IN ('open','in_progress') AND due_on < t.d)::int AS overdue,
+        count(*) FILTER (WHERE status IN ('open','in_progress') AND due_on BETWEEN t.d AND t.d + 6)::int AS due_this_week,
         count(*) FILTER (WHERE status='done' AND closed_at >= now() - interval '7 days')::int AS done_this_week
-      FROM cos_followups`);
+      FROM cos_followups, (SELECT eduos_district_today(eduos_ctx_district()) AS d) t`);
     return { ...overview, followups: { open: totals.open, overdue: totals.overdue, dueThisWeek: totals.due_this_week, doneThisWeek: totals.done_this_week } };
   }));
 

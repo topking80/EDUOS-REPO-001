@@ -4383,6 +4383,35 @@ async function custodyScopeCard() {
       appLabel, app, alertLabel, alerts,
       h("button", { class: "btn primary", type: "submit" }, "Save")));
 }
+// db/213: the district's location and time zone (asked for at setup), and the
+// server's clock against the time server. Superintendent and IT administrator.
+async function districtPlaceCard() {
+  if (!["superintendent", "it_admin"].includes(state.me.role)) return null;
+  const r = (await safe(api.get("/api/admin/district-place")))?.data;
+  if (!r) return null;
+  // Unset stays on "Choose a time zone": never let the list's first entry or this device's zone stand in for a choice.
+  const known = Intl.supportedValuesOf ? Intl.supportedValuesOf("timeZone") : [];
+  const zones = r.timeZone && !known.includes(r.timeZone) ? [r.timeZone, ...known] : known;
+  const current = r.timeZone || "";
+  const where = h("input", { id: "dp-loc", type: "text", required: true, maxlength: 160, value: r.location || "", placeholder: "City, region, country", autocomplete: "address-level2" });
+  const zone = zones.length ? h("select", { id: "dp-tz", required: true }, h("option", { value: "", selected: !current }, "Choose a time zone"), zones.map(z => h("option", { value: z, selected: z === current }, z.replace(/_/g, " "))))
+    : h("input", { id: "dp-tz", type: "text", required: true, value: current });
+  const follow = h("input", { type: "checkbox", class: "check", id: "dp-follow", checked: true });
+  const clock = r.clock || {};
+  return h("section", { class: "card", "aria-label": "District location and time zone" }, h("h3", {}, "District location and time zone"),
+    r.needsSetup ? h("p", { class: "notice" }, "Set where the district is and its time zone. District deadlines use this day, and new schools start in this time zone.") : null,
+    h("form", { class: "stack", onsubmit: async e => { e.preventDefault();
+      try { const out = (await api.req("PUT", "/api/admin/district-place", { location: where.value, timeZone: zone.value, applyToSchools: follow.checked })).data;
+        toast(out.schoolsMoved ? `Saved. ${out.schoolsMoved} school${out.schoolsMoved === 1 ? "" : "s"} moved to ${out.timeZone}.` : "Saved."); go("me", { push: false }); }
+      catch { toast("Couldn't save. Check the location and time zone."); } } },
+      h("label", { for: where.id }, "Location"), where,
+      h("label", { for: zone.id }, "Time zone"), zone,
+      h("label", { class: "inline", for: follow.id }, follow, " Move schools still on the district's previous time zone to this one"),
+      h("button", { class: "btn primary", type: "submit" }, "Save")),
+    h("h4", {}, "Server clock"),
+    h("p", { class: clock.ok === false ? "notice" : "small muted", role: clock.ok === false ? "alert" : null }, clock.summary || "Not checked yet."),
+    clock.checkedAt ? h("p", { class: "small muted" }, `Last checked ${new Date(clock.checkedAt).toLocaleString()}.`) : null);
+}
 async function classShareSettingsCard() {
   if (state.me.role !== "superintendent") return null;
   const r = (await safe(api.get("/api/class-share/settings")))?.data;
@@ -6260,6 +6289,7 @@ VIEWS.me = async () => {
   const memberships = state.profiles;
   return [h("h2", {}, "Account"), h("section", { class: "card" }, h("h3", {}, state.me.displayName), h("p", { class: "muted" }, `${roleName()} · ${state.brand?.school?.name || state.brand?.districtName || ""}`)),
     memberships.length > 1 ? h("section", { class: "card", "aria-label": "Switch profile" }, h("h3", {}, "Switch profile"), profileList(switchProfile)) : null,
+    await districtPlaceCard(),
     await reminderSettingsCard(),
     await cosMineCard(),
     await classShareSettingsCard(),

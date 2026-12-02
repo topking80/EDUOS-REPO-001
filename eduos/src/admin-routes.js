@@ -23,6 +23,7 @@ import { requirePermission, isDistrictRole, NO_SCHOOL_ROLES } from "./policy.js"
 import { pageOf, pageSql, paged } from "./paging.js";
 import { withTenantTransaction } from "./db.js";
 import { config } from "./config.js";
+import { clockState, describeClock } from "./clock-check.js";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const validId = v => typeof v === "string" && UUID_RE.test(v);
@@ -121,6 +122,48 @@ export function registerAdminRoutes(app) {
     } catch (e) { next(e); }
   });
 
+  // ---- the district's location and time zone, and the server's clock ----
+  // Asked for at setup (src/bootstrap-district.js); the superintendent or IT
+  // administrator changes it here. applyToSchools moves every school that was
+  // on the district's old zone to the new one.
+  //   GET /api/admin/district-place
+  //   PUT /api/admin/district-place {location, timeZone, applyToSchools?}
+  const PLACE_ROLES = ["superintendent", "it_admin"];
+  const placeOut = (p, clock) => ({ location: p?.location ?? null, timeZone: p?.time_zone ?? null, changedAt: p?.changed_at ?? null, needsSetup: !p,
+    clock: { server: config.timeServer === "off" ? null : config.timeServer, ...(clock || {}), summary: config.timeServer === "off" ? "Clock checks are off (TIME_SERVER=off)." : describeClock(clock) } });
+  app.get("/api/admin/district-place", requireSession, async (req, res, next) => {
+    if (!PLACE_ROLES.includes(req.actor.role)) return res.status(403).json({ error: "district_leaders_only" });
+    try {
+      const p = await withTenantTransaction(req.actor, async c => (await c.query("SELECT location,time_zone,changed_at FROM district_place WHERE district_id=$1", [req.actor.districtId])).rows[0]);
+      res.setHeader("Cache-Control", "no-store");
+      res.json({ data: placeOut(p, clockState.monitor?.latest()) });
+    } catch (e) { next(e); }
+  });
+  app.put("/api/admin/district-place", requireSession, requireCsrf, async (req, res, next) => {
+    if (!PLACE_ROLES.includes(req.actor.role)) return res.status(403).json({ error: "district_leaders_only" });
+    const { location, timeZone, applyToSchools = false } = req.body || {};
+    if (!text(location, 160) || location.trim().length < 2 || !validTimeZone(timeZone) || typeof applyToSchools !== "boolean")
+      return res.status(400).json({ error: "invalid_district_place", hint: "location (city, region, country) and timeZone (an IANA name such as America/Chicago)" });
+    try {
+      const out = await withTenantTransaction(req.actor, async c => {
+        const before = (await c.query("SELECT time_zone FROM district_place WHERE district_id=$1", [req.actor.districtId])).rows[0];
+        let saved;
+        try {
+          saved = (await c.query(`INSERT INTO district_place(district_id,location,time_zone,changed_by) VALUES($1,$2,$3,$4)
+              ON CONFLICT(district_id) DO UPDATE SET location=EXCLUDED.location,time_zone=EXCLUDED.time_zone,changed_by=EXCLUDED.changed_by,changed_at=now()
+              RETURNING location,time_zone,changed_at`, [req.actor.districtId, location.trim(), timeZone, req.actor.userId])).rows[0];
+        } catch (e) { if (e.code === "22023") return { error: "unknown_time_zone" }; throw e; }
+        // Schools on the district's old zone (or the default, before one was set) follow it.
+        const moved = applyToSchools ? (await c.query("UPDATE schools SET timezone=$2 WHERE district_id=$1 AND timezone=$3 RETURNING id",
+          [req.actor.districtId, timeZone, before?.time_zone ?? "America/New_York"])).rowCount : 0;
+        await audit(c, req, "update", "district_place", req.actor.districtId, JSON.stringify({ location: location.trim(), timeZone, from: before?.time_zone ?? null, schoolsMoved: moved }));
+        return { data: { ...placeOut(saved, clockState.monitor?.latest()), schoolsMoved: moved } };
+      });
+      if (out.error) return res.status(400).json({ error: out.error });
+      res.json(out);
+    } catch (e) { next(e); }
+  });
+
   // ---- schools ----
   app.post("/api/schools", requireSession, requireCsrf, requirePermission("schools", "create"), async (req, res, next) => {
     const { name, schoolLevel = null } = req.body || {};
@@ -133,7 +176,9 @@ export function registerAdminRoutes(app) {
         if (await districtCapReached(client, req.actor.districtId, "maxSchools", "SELECT count(*) AS n FROM schools WHERE district_id=$1 AND status='active'"))
           return fail(409, "district_limit_reached");
         const created = await client.query(
-          `INSERT INTO schools(district_id,name,school_level) VALUES($1,$2,$3) RETURNING id,name,school_level,status`,
+          // A new school starts in the district's time zone (db/213), if it has one.
+          `INSERT INTO schools(district_id,name,school_level,timezone)
+           VALUES($1,$2,$3,coalesce((SELECT time_zone FROM district_place WHERE district_id=$1),'America/New_York')) RETURNING id,name,school_level,status,timezone`,
           [req.actor.districtId, name.trim(), schoolLevel]);
         await audit(client, req, "create", "school", created.rows[0].id, JSON.stringify({ name: name.trim() }));
         return { status: 201, data: created.rows[0] };
