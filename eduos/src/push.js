@@ -215,9 +215,7 @@ export function pushSendersFromEnv(env, { readFile = p => fsReadFileSync(p, "utf
   }
   let sa = null;
   if (env.FCM_SERVICE_ACCOUNT_FILE) sa = JSON.parse(readFile(env.FCM_SERVICE_ACCOUNT_FILE));
-  else if (env.FCM_PROJECT_ID || env.FCM_CLIENT_EMAIL || env.FCM_PRIVATE_KEY) sa = { project_id: env.FCM_PROJECT_ID, client_email: env.FCM_CLIENT_EMAIL, private_key: (env.FCM_PRIVATE_KEY || "").replace(/\
-/g, "
-") };
+  else if (env.FCM_PROJECT_ID || env.FCM_CLIENT_EMAIL || env.FCM_PRIVATE_KEY) sa = { project_id: env.FCM_PROJECT_ID, client_email: env.FCM_CLIENT_EMAIL, private_key: (env.FCM_PRIVATE_KEY || "").replaceAll("\\n", "\n") };
   if (sa) {
     if (!sa.project_id || !/@/.test(sa.client_email || "") || !String(sa.private_key || "").includes("PRIVATE KEY"))
       throw new Error("FCM needs a service account: FCM_SERVICE_ACCOUNT_FILE, or FCM_PROJECT_ID, FCM_CLIENT_EMAIL and FCM_PRIVATE_KEY");
