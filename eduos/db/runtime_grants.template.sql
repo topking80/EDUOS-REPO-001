@@ -1167,3 +1167,9 @@ GRANT EXECUTE ON FUNCTION eduos_custody_scope(uuid, text), eduos_custody_scope_s
 
 -- 206 (ATT-02): current attendance is a security-invoker view over attendance_events.
 GRANT SELECT ON attendance_current TO eduos_app;
+
+-- 213 (DIST-01): district location, time zone, and district day.
+GRANT SELECT, INSERT ON district_place TO eduos_app;
+GRANT UPDATE (location, time_zone, changed_by, changed_at) ON district_place TO eduos_app;
+REVOKE DELETE, TRUNCATE ON district_place FROM eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_district_today(uuid) TO eduos_app;
