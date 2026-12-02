@@ -3,6 +3,7 @@
 // only location is TRN-GPS: the bus's latest position, posted by the run's
 // assigned driver from the EduOS phone app during that driver's in-progress
 // run, stored per run (never per student) and cleared when the run ends.
+// TRN-ETA arrival notices are computed from the bus position against stop locations and name no rider.
 // Student GPS and off-duty/background driver tracking stay forbidden.
 // A check-in is the driver tapping "On board" or "Off" for a rider at a named stop.
 //
@@ -25,6 +26,51 @@ import { normalizeVehicleInspection } from "./transport-inspections.js";
 const EVENTS = ["boarded", "alighted", "not_riding"];
 
 const EVENT_TEXT = { boarded: "boarded", alighted: "got off", not_riding: "is not riding today" };
+// Without a reliable moving speed, use a conservative city-bus estimate.
+// The estimate uses straight-line distance, which is never longer than the road distance, so a notice can come early but not late; each stop and preset still fires at most once per run.
+const ARRIVAL_FALLBACK_SPEED_MPS = 8;
+
+function metresBetween(a, b) {
+  const rad = n => n * Math.PI / 180;
+  const dLat = rad(b.lat - a.lat), dLng = rad(b.lng - a.lng);
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(dLng / 2) ** 2;
+  return 6371000 * 2 * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
+}
+
+async function driversOpenRun(client, actor, runId) {
+  const run = await one(client, `SELECT x.id,x.status,x.school_id,x.route_id,x.driver_user_id,r.driver_user_id AS route_driver,
+    r.status AS route_status,x.service_date=eduos_school_today(x.school_id) AS today,x.arrival_alert_minutes,r.bus_label
+    FROM transport_runs x JOIN transport_routes r ON r.id=x.route_id WHERE x.id=$1`, [runId]);
+  if (!run) throw new HttpError(404, "run_not_found");
+  if (run.driver_user_id !== actor.userId || run.route_driver !== actor.userId || run.school_id !== actor.schoolId || run.route_status !== "active") throw new HttpError(403, "not_your_run");
+  if (run.status !== "in_progress" || !run.today) throw new HttpError(409, "run_not_in_progress");
+  return run;
+}
+
+async function evaluateArrivalAlerts(client, req, run, position) {
+  if (!run.arrival_alert_minutes?.length) return 0;
+  const speed = position.speedMps >= 3 ? position.speedMps : ARRIVAL_FALLBACK_SPEED_MPS;
+  const stops = await rows(client, `SELECT DISTINCT st.id,st.name,st.lat,st.lng
+    FROM transport_stops st JOIN transport_rider_assignments a ON a.stop_id=st.id AND a.route_id=st.route_id AND a.revoked_at IS NULL
+    WHERE st.route_id=$1 AND st.lat IS NOT NULL`, [run.route_id]);
+  let sent = 0, alerts = 0, recipientsTotal = 0;
+  for (const stop of stops) {
+    const eta = metresBetween(position, stop) / speed / 60;
+    const fired = await rows(client, `INSERT INTO transport_arrival_alerts(run_id,district_id,school_id,route_id,stop_id,minutes)
+      SELECT $1,$2,$3,$4,$5,due.minutes FROM unnest($6::smallint[]) AS due(minutes) WHERE $7::double precision <= due.minutes
+      ON CONFLICT (run_id,stop_id,minutes) DO NOTHING RETURNING minutes`,
+      [run.id, req.actor.districtId, run.school_id, run.route_id, stop.id, run.arrival_alert_minutes, eta]);
+    if (!fired.length) continue;
+    const recipients = (await rows(client, "SELECT * FROM eduos_transport_arrival_recipients($1,$2)", [run.id, stop.id])).map(x => x.eduos_transport_arrival_recipients);
+    const minutes = Math.min(...fired.map(x => Number(x.minutes)));
+    await enqueueNotifications(client, { districtId: req.actor.districtId, schoolId: run.school_id, recipients, kind: "transport",
+      title: `${run.bus_label} is about ${minutes} minutes from ${stop.name}`, body: null, refType: "transport_run", refId: run.id });
+    sent++; alerts += fired.length; recipientsTotal += recipients.length;
+  }
+  if (alerts) await audit(client, req, "notify", "transport_arrival_alerts", run.id,
+    `route=${run.route_id};stops=${sent};alerts=${alerts};recipients=${recipientsTotal}`);
+  return sent;
+}
 
 // Latest event per rider for one run.
 const LATEST = `SELECT DISTINCT ON (c.student_id) c.student_id, c.event, c.recorded_at, c.stop_id
@@ -97,6 +143,7 @@ export async function routeDetails(client, routes, { withRiders }) {
 export function registerTransportRoutes(app) {
   const checkinLimiter = rateLimit({ windowMs: 60_000, limit: config.transportCheckinRateLimit, standardHeaders: true, legacyHeaders: false });
   const gpsLimiter = rateLimit({ windowMs: 60_000, limit: 60, standardHeaders: true, legacyHeaders: false, keyGenerator: req => `trn-gps:${req.actor?.userId}` });
+  const etaLimiter = rateLimit({ windowMs: 60_000, limit: 20, standardHeaders: true, legacyHeaders: false, keyGenerator: req => `trn-eta:${req.actor?.userId}` });
 
   app.post("/api/transport/runs/:runId/bus-location", requireSession, gpsLimiter, requireCsrf, roleIn("driver"), async (req, res, next) => {
     if (req._sessionViaBearer !== true) return res.status(403).json({ error: "app_session_required" });
@@ -111,12 +158,7 @@ export function registerTransportRoutes(app) {
       return res.status(400).json({ error: "invalid_bus_location" });
     try {
       const result = await withTenantTransaction(req.actor, async client => {
-        const run = await one(client, `SELECT x.id,x.status,x.school_id,x.route_id,x.driver_user_id,r.driver_user_id AS route_driver,
-          r.status AS route_status,x.service_date=eduos_school_today(x.school_id) AS today
-          FROM transport_runs x JOIN transport_routes r ON r.id=x.route_id WHERE x.id=$1`, [req.params.runId]);
-        if (!run) throw new HttpError(404, "run_not_found");
-        if (run.driver_user_id !== req.actor.userId || run.route_driver !== req.actor.userId || run.school_id !== req.actor.schoolId || run.route_status !== "active") throw new HttpError(403, "not_your_run");
-        if (run.status !== "in_progress" || !run.today) throw new HttpError(409, "run_not_in_progress");
+        const run = await driversOpenRun(client, req.actor, req.params.runId);
         const saved = await one(client, `INSERT INTO transport_bus_positions
           (run_id,district_id,school_id,route_id,driver_user_id,lat,lng,accuracy_m,heading_deg,speed_mps)
           VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
@@ -125,9 +167,54 @@ export function registerTransportRoutes(app) {
           RETURNING recorded_at,(xmax=0) AS started`, [run.id, req.actor.districtId, run.school_id, run.route_id, req.actor.userId,
           body.lat, body.lng, body.accuracyM ?? null, body.headingDeg ?? null, body.speedMps ?? null]);
         if (saved.started) await audit(client, req, "share_start", "transport_bus_position", run.id, `route=${run.route_id}`);
-        return saved;
+        const alertsSent = await evaluateArrivalAlerts(client, req, run, body);
+        return { ...saved, alertsSent };
       });
-      res.json({ data: { recordedAt: result.recorded_at } });
+      res.json({ data: { recordedAt: result.recorded_at, alertsSent: result.alertsSent } });
+    } catch (e) { sendError(res, next, e); }
+  });
+
+  app.put("/api/transport/runs/:runId/arrival-alerts", requireSession, etaLimiter, requireCsrf, roleIn("driver"), async (req, res, next) => {
+    const body = req.body;
+    if (!validId(req.params.runId) || !body || typeof body !== "object" || Array.isArray(body) || Object.getPrototypeOf(body) !== Object.prototype ||
+        Object.keys(body).length !== 1 || !Object.hasOwn(body, "minutes") || !Array.isArray(body.minutes) || body.minutes.length > 3 ||
+        !body.minutes.every(m => Number.isInteger(m) && m >= 1 && m <= 30) || new Set(body.minutes).size !== body.minutes.length)
+      return res.status(400).json({ error: "invalid_arrival_alerts" });
+    const minutes = [...body.minutes].sort((a, b) => a - b);
+    try {
+      await withTenantTransaction(req.actor, async client => {
+        const run = await driversOpenRun(client, req.actor, req.params.runId);
+        await client.query("UPDATE transport_runs SET arrival_alert_minutes=$2::smallint[] WHERE id=$1", [run.id, minutes]);
+        await audit(client, req, "update", "transport_arrival_alerts", run.id, `route=${run.route_id};presets=${minutes.length}`);
+      });
+      res.json({ data: { minutes } });
+    } catch (e) { sendError(res, next, e); }
+  });
+
+  app.get("/api/transport/arrival-alerts/preference", requireSession, etaLimiter, roleIn("parent"), async (req, res, next) => {
+    res.setHeader("Cache-Control", "no-store");
+    try {
+      const enabled = await withTenantTransaction(req.actor, async client => {
+        const row = await one(client, "SELECT transport_arrival_alerts_enabled AS enabled FROM user_preferences WHERE user_id=$1 AND district_id=$2", [req.actor.userId, req.actor.districtId]);
+        return row?.enabled ?? true;
+      });
+      res.json({ data: { enabled } });
+    } catch (e) { sendError(res, next, e); }
+  });
+  app.put("/api/transport/arrival-alerts/preference", requireSession, etaLimiter, requireCsrf, roleIn("parent"), async (req, res, next) => {
+    res.setHeader("Cache-Control", "no-store");
+    const body = req.body;
+    if (!body || typeof body !== "object" || Array.isArray(body) || Object.getPrototypeOf(body) !== Object.prototype || Object.keys(body).length !== 1 || typeof body.enabled !== "boolean")
+      return res.status(400).json({ error: "invalid_arrival_alert_preference" });
+    try {
+      await withTenantTransaction(req.actor, async client => {
+        await client.query(`INSERT INTO user_preferences(user_id,district_id,transport_arrival_alerts_enabled)
+          VALUES($1,$2,$3) ON CONFLICT (user_id,district_id) DO UPDATE
+          SET transport_arrival_alerts_enabled=EXCLUDED.transport_arrival_alerts_enabled, updated_at=now()`,
+        [req.actor.userId, req.actor.districtId, body.enabled]);
+        await audit(client, req, "update", "transport_arrival_alert_preference", req.actor.userId, `enabled=${body.enabled}`);
+      });
+      res.json({ data: { enabled: body.enabled } });
     } catch (e) { sendError(res, next, e); }
   });
 
@@ -401,7 +488,8 @@ export function registerTransportRoutes(app) {
     const schoolId = req.actor.role === "principal" ? req.actor.schoolId : bodySchool;
     if (!cleanText(name, 80) || !cleanText(busLabel, 40) || !["am", "pm"].includes(direction) || !validId(schoolId) ||
         (driverUserId !== null && !validId(driverUserId)) || !Array.isArray(stops) || stops.length < 1 || stops.length > 60 ||
-        !stops.every(s => cleanText(s?.name, 120) && (s.time === undefined || s.time === null || /^([01]\d|2[0-3]):[0-5]\d$/.test(s.time))))
+        !stops.every(s => cleanText(s?.name, 120) && (s.time === undefined || s.time === null || /^([01]\d|2[0-3]):[0-5]\d$/.test(s.time)) &&
+          ((s.lat === undefined && s.lng === undefined) || (typeof s.lat === "number" && Number.isFinite(s.lat) && s.lat >= -90 && s.lat <= 90 && typeof s.lng === "number" && Number.isFinite(s.lng) && s.lng >= -180 && s.lng <= 180))))
       return res.status(400).json({ error: "invalid_route" });
     try {
       const route = await withTenantTransaction(req.actor, async client => {
@@ -414,8 +502,8 @@ export function registerTransportRoutes(app) {
           [req.actor.districtId, schoolId, name.trim(), busLabel.trim(), direction, driverUserId, req.actor.userId]);
         let seq = 1;
         for (const s of stops)
-          await client.query(`INSERT INTO transport_stops(district_id,school_id,route_id,seq,name,scheduled_time,is_school) VALUES($1,$2,$3,$4,$5,$6,$7)`,
-            [req.actor.districtId, schoolId, r.id, seq++, s.name.trim(), s.time || null, s.isSchool === true]);
+          await client.query(`INSERT INTO transport_stops(district_id,school_id,route_id,seq,name,scheduled_time,is_school,lat,lng) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+            [req.actor.districtId, schoolId, r.id, seq++, s.name.trim(), s.time || null, s.isSchool === true, s.lat ?? null, s.lng ?? null]);
         await audit(client, req, "create", "transport_route", r.id, `stops=${stops.length}`);
         return r;
       });
