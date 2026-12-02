@@ -242,15 +242,17 @@ jobs:
         run: flutter test --reporter expanded
       - name: Compile Android debug application
         working-directory: eduos/mobile/flutter
-        # Maven Central sometimes answers Gradle's dependency downloads with
-        # HTTP 429 (Too Many Requests). Retry the build with a back-off rather
-        # than failing the required check on a rate limit; real compile errors
-        # still fail after the last attempt.
+        # Gradle caches missing-module responses. A plain retry can therefore
+        # fail immediately without contacting Maven Central again. The first
+        # attempt uses Flutter's normal build; retries invoke the same Gradle
+        # assemble task with --refresh-dependencies so transient 404/429
+        # responses are rechecked. --info preserves repository response detail.
         run: |
-          for attempt in 1 2 3; do
-            flutter build apk --debug && exit 0
-            echo "::warning::flutter build apk failed (attempt $attempt of 3); retrying after back-off"
-            sleep $((attempt * 45))
+          flutter build apk --debug && exit 0
+          for attempt in 1 2; do
+            echo "::warning::Android build retry $attempt of 2; refreshing Gradle dependency metadata"
+            sleep $((attempt * 60))
+            (cd android && ./gradlew --refresh-dependencies --info assembleDebug) && exit 0
           done
           exit 1
       - name: Upload debug APK for device testing

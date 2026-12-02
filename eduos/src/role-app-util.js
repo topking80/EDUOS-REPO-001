@@ -34,6 +34,13 @@ export const roleIn = (...roles) => (req, res, next) =>
  */
 export function dayIn(timeZone, at = new Date()) {
   if (typeof timeZone !== "string" || !timeZone.trim()) return at.toISOString().slice(0, 10);
-  try { return new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(at); }
-  catch { return at.toISOString().slice(0, 10); }
+  try {
+    // Do not rely on locale-specific punctuation or field ordering: some ICU
+    // builds format en-CA as MM/DD/YYYY, which breaks YYYY-MM-DD comparisons.
+    const parts = new Intl.DateTimeFormat("en-US", {
+      timeZone, year: "numeric", month: "2-digit", day: "2-digit"
+    }).formatToParts(at);
+    const values = Object.fromEntries(parts.map(part => [part.type, part.value]));
+    return `${values.year}-${values.month}-${values.day}`;
+  } catch { return at.toISOString().slice(0, 10); }
 }
