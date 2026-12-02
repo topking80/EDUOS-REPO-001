@@ -96,9 +96,9 @@ describe("EduOS 32.4.0 role apps against real PostgreSQL", { skip }, () => {
     assert.equal((await as("drv1")("POST", path, { studentId: ID.carol, stopId: route.stops[0].id, event: "boarded" })).status, 404, "not on route");
     assert.equal((await as("drv1")("POST", path, { studentId: ID.alice, stopId: route.stops[0].id, event: "boarded" })).status, 201);
     assert.equal((await as("drv1")("POST", path, { studentId: ID.bob, stopId: route.stops[0].id, event: "not_riding" })).status, 201);
-    // Existing transport tables other than the TRN-GPS position table cannot hold a location.
-    const cols = (await admin.query(`SELECT table_name,column_name FROM information_schema.columns WHERE table_name LIKE 'transport_%' AND table_name <> 'transport_bus_positions' AND column_name ~* '(lat|lng|lon|geo|gps|coord|position|location)'`)).rows;
-    assert.deepEqual(cols, []);
+    // Stop coordinates describe route locations; no rider or other transport row stores location.
+    const cols = (await admin.query(`SELECT table_name,column_name FROM information_schema.columns WHERE table_name LIKE 'transport_%' AND table_name <> 'transport_bus_positions' AND column_name ~* '(lat|lng|lon|geo|gps|coord|position|location)' ORDER BY table_name,column_name`)).rows;
+    assert.deepEqual(cols, [{ table_name: "transport_stops", column_name: "lat" }, { table_name: "transport_stops", column_name: "lng" }]);
 
     const pa = (await as("pa")("GET", "/api/transport/today")).body.data;
     assert.deepEqual(pa.riders.map(k => k.id), [ID.alice], "guardian sees only their child");
