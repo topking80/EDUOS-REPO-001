@@ -63,14 +63,27 @@ function records(text, required, optional = []) {
 
 /**
  * students.csv:   local_student_number,display_name[,grade_level]
- * attendance.csv: source_event_id,local_student_number,event_date,status
+ * attendance.csv: source_event_id,local_student_number,event_date,status[,recorded_at]
+ *   recorded_at is when the SIS recorded the mark, in ISO 8601. Without it,
+ *   the mark counts as observed at the start of that school day.
  * Returns the JSON batch shape accepted by POST /api/integrations/sis/import.
  */
+export function validRecordedAt(v) {
+  // Require an explicit UTC designator or numeric offset. A timezone-less
+  // timestamp is interpreted in the Node process timezone here but in the
+  // PostgreSQL session timezone when persisted, which can reorder corrections.
+  const isoWithZone = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-](?:(?:0\d|1[0-3]):[0-5]\d|14:00))$/;
+  if (typeof v !== "string" || !isoWithZone.test(v) || !isCalendarDate(v.slice(0, 10))) return false;
+  const t = Date.parse(v);
+  return Number.isFinite(t) && t <= Date.now() + 5 * 60_000;
+}
+
 export function parseSisCsv({ studentsCsv, attendanceCsv }) {
   const students = records(studentsCsv, ["local_student_number", "display_name"], ["grade_level"])
     .map(r => ({ localStudentNumber: r.local_student_number, displayName: r.display_name, gradeLevel: r.grade_level || null, line: r.line }));
-  const attendance = records(attendanceCsv, ["source_event_id", "local_student_number", "event_date", "status"])
-    .map(r => ({ sourceEventId: r.source_event_id, localStudentNumber: r.local_student_number, eventDate: r.event_date, status: r.status.toLowerCase(), line: r.line }));
+  const attendance = records(attendanceCsv, ["source_event_id", "local_student_number", "event_date", "status"], ["recorded_at"])
+    .map(r => ({ sourceEventId: r.source_event_id, localStudentNumber: r.local_student_number, eventDate: r.event_date, status: r.status.toLowerCase(),
+      ...(r.recorded_at ? { recordedAt: r.recorded_at } : {}), line: r.line }));
   const seen = new Set();
   for (const s of students) {
     if (!s.localStudentNumber || !s.displayName) throw new CsvError("csv_student_fields_required", s.line);
@@ -81,6 +94,7 @@ export function parseSisCsv({ studentsCsv, attendanceCsv }) {
     if (!a.sourceEventId || !a.localStudentNumber) throw new CsvError("csv_attendance_fields_required", a.line);
     if (!isCalendarDate(a.eventDate)) throw new CsvError("csv_invalid_date", a.line, a.eventDate);
     if (!["present", "absent", "tardy", "excused"].includes(a.status)) throw new CsvError("csv_invalid_status", a.line, a.status);
+    if (a.recordedAt !== undefined && !validRecordedAt(a.recordedAt)) throw new CsvError("csv_invalid_recorded_at", a.line, a.recordedAt);
   }
   const strip = ({ line, ...rest }) => rest;
   return { students: students.map(strip), attendance: attendance.map(strip) };
