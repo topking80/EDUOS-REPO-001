@@ -132,8 +132,11 @@ describe("HO-01 Health Office visits", { skip }, () => {
     assert.ok(log.some(r => r.user_id === N1 && r.record_type === "visit"), "the nurse's reads");
     assert.ok(log.some(r => r.user_id === USERS.pa[0] && r.record_type === "family_visits" && r.rows_read === 1), "the parent's read");
     ok(await as("n1")("GET", "/api/health/visits"));
-    assert.equal((await admin.query("SELECT count(*)::int AS n FROM ho_read_log WHERE record_type='visit_list' AND user_id=$1", [N1])).rows[0].n, 1, "the day list is logged");
+    assert.equal((await admin.query("SELECT count(*)::int AS n FROM ho_read_log WHERE record_type='visit_list' AND user_id=$1 AND student_id IS NULL", [N1])).rows[0].n, 1, "the day list is logged");
+    // IMP-03: and once for each learner it showed, so it's in their read review.
+    assert.equal((await admin.query("SELECT count(*)::int AS n FROM ho_read_log WHERE record_type='visit_list' AND user_id=$1 AND student_id=$2", [N1, ID.alice])).rows[0].n, 1);
     const reads = ok(await as("p1")("GET", `/api/health/students/${ID.alice}/reads`));
+    assert.ok(reads.some(r => r.recordType === "visit_list" && r.user === "Nurse One"), "the day-list view shows in her read review");
     assert.ok(reads.length >= 2 && reads.every(r => Object.keys(r).sort().join() === "readAt,recordType,role,rows,user"));
     assert.ok(!JSON.stringify(reads).includes(SECRET));
     for (const who of ["t1", "pa", "supt1"]) assert.equal((await as(who)("GET", `/api/health/students/${ID.alice}/reads`)).status, 403, who);
@@ -166,5 +169,63 @@ describe("HO-01 Health Office visits", { skip }, () => {
     const n = await notes(home.id);
     assert.equal(n.filter(x => x.body.startsWith("Health office update")).length, 2, "both parents when sent home");
     assert.ok(n.some(x => x.recipient_user_id === USERS.t1[0] && x.body === "Alice has gone home from the health office."));
+  });
+
+  it("a malformed or impossible day is a 400, not a server error", async () => {
+    for (const day of ["2026-02-31", "2026-13-01", "yesterday", ""])
+      assert.equal(err(await as("n1")("GET", `/api/health/visits?day=${encodeURIComponent(day)}`)), "invalid_day", day);
+    const today = ok(await as("n1")("GET", "/api/health/visits")).day;
+    assert.equal(ok(await as("n1")("GET", `/api/health/visits?day=${today}`)).day, today);
+  });
+
+  it("a visit stays with the school where it happened when the learner moves school", async () => {
+    const open = ok(await as("n1")("POST", "/api/health/visits", { studentId: ID.alice, reasonCategory: "illness" }), 201);
+    ok(await as("n1")("PATCH", `/api/health/visits/${open.id}`, { assessment: SECRET }));
+    await admin.query("UPDATE students SET school_id=$1 WHERE id=$2", [ID.s2, ID.alice]);
+    try {
+      // The new school's nurse finds the learner but not the old school's visit, and can't read, change or close it.
+      const found = ok(await as("n2")("GET", "/api/health/students?q=Alice"));
+      assert.deepEqual(found.map(x => [x.name, x.openVisitId]), [["Alice A", null]]);
+      for (const [method, path, body] of [["GET", `/api/health/visits/${open.id}`], ["PATCH", `/api/health/visits/${open.id}`, { assessment: "mine now" }],
+        ["POST", `/api/health/visits/${open.id}/checkout`, { outcome: "sent_home" }]])
+        assert.equal((await as("n2")(method, path, body)).status, 404, `${method} ${path}`);
+      assert.deepEqual(await asRuntime("nurse", N2, ID.s2, "SELECT * FROM eduos_ho_visit($1)", [open.id]), []);
+      assert.ok(!JSON.stringify(ok(await as("n2")("GET", "/api/health/visits"))).includes(open.id));
+      assert.equal(err(await as("n2")("POST", "/api/health/visits", { studentId: ID.alice, reasonCategory: "illness" })), "already_in_the_health_office");
+      // The nurse who recorded it still has it: it's on her day list, she reads it and checks it out.
+      assert.ok(ok(await as("n1")("GET", "/api/health/visits")).visits.some(v => v.id === open.id && v.leftAt === null));
+      assert.equal(ok(await as("n1")("GET", `/api/health/visits/${open.id}`)).assessment, SECRET);
+      ok(await as("n1")("POST", `/api/health/visits/${open.id}/checkout`, { outcome: "sent_home" }));
+      // Now the new school checks her in; that visit is theirs, not the old school's.
+      const there = ok(await as("n2")("POST", "/api/health/visits", { studentId: ID.alice, reasonCategory: "injury" }), 201);
+      assert.equal(ok(await as("n2")("GET", `/api/health/visits/${there.id}`)).nurse, "Nurse Two");
+      assert.equal((await as("n1")("GET", `/api/health/visits/${there.id}`)).status, 404);
+      ok(await as("n2")("POST", `/api/health/visits/${there.id}/checkout`, { outcome: "returned_to_class" }));
+    } finally { await admin.query("UPDATE students SET school_id=$1 WHERE id=$2", [ID.s1, ID.alice]); }
+  });
+
+  it("IMP-04: saving settings keeps what the request leaves out", async () => {
+    ok(await as("supt1")("PUT", "/api/health/settings", { visitRetentionDays: 3650, notifyGuardians: "none", reasonCategories: ["illness", "injury", "asthma"] }));
+    let st = ok(await as("supt1")("PUT", "/api/health/settings", { visitRetentionDays: 4000 }));
+    assert.deepEqual([st.visitRetentionDays, st.notifyGuardians, st.reasonCategories], [4000, "none", ["illness", "injury", "asthma"]]);
+    st = ok(await as("supt1")("PUT", "/api/health/settings", { notifyGuardians: "every_visit" }));
+    assert.deepEqual([st.visitRetentionDays, st.notifyGuardians, st.reasonCategories.length], [4000, "every_visit", 3], "retention can be left out once it's set");
+    assert.equal(err(await as("supt1")("PUT", "/api/health/settings", { notifyGuardians: "sometimes" })), "invalid_notify_guardians");
+  });
+
+  it("IMP-05: two saves of one visit don't overwrite each other", async () => {
+    const v = ok(await as("n1")("POST", "/api/health/visits", { studentId: ID.alice, reasonCategory: "illness" }), 201);
+    const opened = ok(await as("n1")("GET", `/api/health/visits/${v.id}`)).updatedAt;
+    // Two tabs (or two nurses) opened the same visit; the first saves its notes.
+    ok(await as("n1")("PATCH", `/api/health/visits/${v.id}`, { assessment: "First nurse's notes", updatedAt: opened }));
+    // The second, still holding what it opened, is refused instead of writing over them.
+    assert.equal(err(await as("n1")("PATCH", `/api/health/visits/${v.id}`, { assessment: "Second nurse's stale screen", careGiven: "Water", updatedAt: opened })), "visit_changed_since_opened");
+    // A save that sends only its own field changes only that field.
+    const after = ok(await as("n1")("PATCH", `/api/health/visits/${v.id}`, { careGiven: "Water" }));
+    assert.deepEqual([after.assessment, after.careGiven], ["First nurse's notes", "Water"]);
+    // The current version is accepted.
+    ok(await as("n1")("PATCH", `/api/health/visits/${v.id}`, { familyNote: "She rested well.", updatedAt: after.updatedAt }));
+    assert.equal(err(await as("n1")("PATCH", `/api/health/visits/${v.id}`, { familyNote: "x", updatedAt: "yesterday" })), "invalid_updated_at");
+    ok(await as("n1")("POST", `/api/health/visits/${v.id}/checkout`, { outcome: "returned_to_class" }));
   });
 });

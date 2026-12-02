@@ -154,9 +154,9 @@ Recorded: drivers don't see action cards; guardian approval is required for staf
 - **Retention first.** The superintendent sets visit retention (30 to 36,500 days) on their Account page. Until it's set, check-in answers `retention_not_set`.
 - **The nurse.**
   - Finds learners at their own school, and checks one in with a reason from the district's list (one open visit per learner).
-  - Writes nurse-only notes, the care given and a note to the family. Notes can change while the visit is open or within a day of check-out; every earlier version is kept.
-  - Checks the learner out with an outcome.
-  - Sees the day's list. Reading the list and each visit is logged.
+  - Writes nurse-only notes, the care given and a note to the family. Notes can change while the visit is open or within a day of check-out; every earlier version is kept. Saves change only named fields, and a stale save is refused.
+  - Checks the learner out with an outcome. A visit stays at the school where it happened, including after a learner moves; only that school's nurse can read, edit or check it out. Transfers use HO-07.
+  - Sees that school's day list. Reading the list is logged once in the summary and once per learner shown; each visit read is logged too.
 - **The teacher whose class meets now** (school time, with that day's class changes applied) hears where, never why: "Alice is in the health office." When the learner checks out, they hear "may return to class", "has gone home" or "has left the health office". The course page shows who's in the health office now. The principal and VP see it too.
 - **Guardians** get one generic notice per visit, at check-out ("Health office update for Alice. Open EduOS to see it."), or only when sent home or emergency services are called, if the district narrows it. Their view shows the reason category, care given, family note and outcome, but **not** the nurse's working notes. A custody restriction removes access. Learners don't see visit notes.
 - **Review.** The school's nurses and principal or VP see who read a learner's health records and when, never what.
