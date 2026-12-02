@@ -140,7 +140,9 @@ await step("landing page offers district sign-in and no demo persona UI", async 
   await sup.goto(BASE + "/");
   await sup.waitForSelector("#eduos-api-connect:not([hidden])");
   check(await sup.locator("body > .app").isHidden(), "legacy demo UI is visible outside demo mode");
-  await waitText(sup, "Welcome to EduOS");
+  // The signed-out page (api-bridge.js): a district sign-in button on the page itself, under its heading.
+  await content(sup).locator('button[data-action="sign-in"]').waitFor({ timeout: 10000 });
+  check((await sup.locator("#eduos-api-data h1.api-title").textContent()).trim() === "Sign in to EduOS", "the page's heading says what to do");
   await shot(sup, "01-landing");
 });
 await step("dev identity provider shows the demo account picker", async () => {
