@@ -54,10 +54,19 @@ One key per district server, so one can be revoked alone. Each key may send
 - Tokens are reached only through definer functions; the runtime role can't
   read the table.
 
-## The app
+## The app and release requirements
 
-The Flutter app registers through `PushRegistrar` once it's given a
-`PushTokenSource` (`lib/core/push.dart`). It's built without one: getting a
-token needs the publisher's Firebase project (`google-services.json`) and
-Apple's push entitlement. Add a source (for example on `firebase_messaging`)
-in `main.dart` with those files, and the rest is wired.
+The Flutter lifecycle registrar (`lib/core/push.dart`) first checks
+`GET /api/push/devices` and does not request or submit a device token unless
+the server reports `enabled: true`. The server rejects registration and
+retires any existing install registration while the adapter is `off` or
+`log`.
+
+**Native token acquisition is not included in this change.** The shipped Flutter
+app currently has no concrete `PushTokenSource` wired into `main.dart`. A
+release that advertises push must add and configure the publisher-owned
+Firebase Messaging/APNs implementation, platform entitlements and service
+configuration, then verify registration, token refresh, permission denial,
+foreground/background delivery and sign-out on physical iOS and Android
+devices. Until that separate integration is complete, treat push as backend
+infrastructure only and do not claim native push delivery is available.
