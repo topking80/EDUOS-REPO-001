@@ -36,6 +36,14 @@ export function registerPushRoutes(app) {
 
   app.put("/api/push/devices/:installId", requireSession, limiter, requireCsrf, run(async (c, req) => {
     const b = req.body || {}, install = req.params.installId;
+    // Do not collect or retain device tokens while push delivery is disabled.
+    // Retire any previous registration for this install across districts.
+    if (!enabled()) {
+      if (!INSTALL.test(install)) throw new HttpError(400, "invalid_install_id");
+      const stopped = (await c.query("SELECT eduos_push_unregister($1) AS ok", [install])).rows[0].ok;
+      if (stopped) await audit(c, req, "unregister", "push_device", null, "push_disabled");
+      return { registered: false, enabled: false };
+    }
     if (!INSTALL.test(install) || !["ios", "android"].includes(b.platform) || typeof b.token !== "string" || b.token.length < 16 || b.token.length > 4096 || /\s/.test(b.token)
       || typeof b.appId !== "string" || !config.pushAppIds.includes(b.appId) || (b.environment !== undefined && !["production", "development"].includes(b.environment)))
       throw new HttpError(400, "invalid_push_device", { hint: "platform ios|android, token, appId (one of the server's PUSH_APP_IDS), environment production|development" });
