@@ -62,6 +62,7 @@ export async function applySisBatch(client,actor,batch,requestId){
     const n=(await client.query("SELECT count(*)::int AS n FROM students WHERE district_id=$1",[actor.districtId])).rows[0].n;
     if(n>cap)throw Object.assign(new Error("district_student_limit"),{code:"DISTRICT_LIMIT_MAX_STUDENTS"});
   }
+  let schoolToday=null;
   for(let k=0;k<attendance.length;k+=SIS_CHUNK){
     const chunk=attendance.slice(k,k+SIS_CHUNK);
     const args=[actor.districtId,schoolId,chunk.map(a=>a.sourceEventId.trim()),chunk.map(a=>String(a.localStudentNumber).trim()),chunk.map(a=>a.eventDate),chunk.map(a=>a.status),src,run.rows[0].id,chunk.map(a=>a.recordedAt??null)];
@@ -70,8 +71,10 @@ export async function applySisBatch(client,actor,batch,requestId){
         WHERE NOT EXISTS(SELECT 1 FROM students s WHERE s.district_id=$1 AND s.school_id=$2 AND s.local_student_number=t.num)`,
       [actor.districtId,schoolId,args[3]]);
     if(missing.rows[0].n)throw Object.assign(new Error("attendance_student_not_found"),{code:"SIS_STUDENT_NOT_FOUND"});
+    // The school's date once per batch, not once per row or chunk (the check is a function call with a zone lookup).
+    schoolToday??=(await client.query("SELECT eduos_school_today($1)::text AS d",[schoolId])).rows[0].d;
     // Historical backfills are allowed, but future attendance is not.
-    const future=await client.query(`SELECT count(*)::int AS n FROM unnest($1::date[]) AS t(d) WHERE t.d > eduos_school_today($2)`,[args[4],schoolId]);
+    const future=await client.query(`SELECT count(*)::int AS n FROM unnest($1::date[]) AS t(d) WHERE t.d > $2::date`,[args[4],schoolToday]);
     if(future.rows[0].n)throw Object.assign(new Error("attendance_date_in_future"),{code:"SIS_ATTENDANCE_DATE_IN_FUTURE"});
     // Events already imported (by source_event_id) are skipped, as before.
     const inserted=await client.query(
