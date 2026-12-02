@@ -152,8 +152,10 @@ on approval of the architecture and a licence review (`docs/PROJECT-NOMAD-CAPABI
   included, switches to a full-screen state. Teachers take roll call; leaders
   get a live accountability board, reunification and all clear. Families get a
   generic in-app notice about their own child only. The event log is
-  append-only and audited. No location tracking, facial recognition, cameras or
-  threat scoring.
+  append-only and audited. No student location is tracked. Transport shows only
+  the bus's position from the driver's phone during an active run; that run's
+  guardians and school leaders can see it, and it is cleared when the run ends.
+  No facial recognition, cameras or threat scoring.
 - **Car pick-up:** guardian and authorized-adult passes (QR + code, hash only),
   staff verify the pass plus a photo ID, custody and do-not-release flags
   (do-not-release blocks and alerts the office), early dismissal, school
@@ -167,7 +169,9 @@ on approval of the architecture and a licence review (`docs/PROJECT-NOMAD-CAPABI
   families, administrators and the new **bus driver** role, with bottom tabs
   and per-school branding.
 - **Transport:** drivers record check-ins at stops, and guardians see their own
-  children's check-ins and get alerts. There is no GPS or location tracking.
+  children's check-ins and get alerts. The only location is the bus's position
+  from the driver's phone during an active run; that run's guardians and school
+  leaders can see it, and it is cleared when the run ends. No student location.
 - **Christie:** a hint-first tutor that uses approved content only. Turns are
   stored and audited, and teachers review sessions. It runs a local
   deterministic provider by default; an external adapter is optional, gated

@@ -69,5 +69,5 @@ by completed, tested capabilities, not by merged PRs (repository audit, Nov 27).
 - [ ] No automatic student transfers.
 - [ ] No unapproved third-party data sharing.
 - [ ] No compliance claims without documented evidence and appropriate review.
-- [ ] No student GPS tracking; no off-duty or background GPS tracking of bus drivers. Any future active-run bus-level location proposal requires separate review and must be stored per bus, never per student. No camera access (getUserMedia); the web app stores nothing in localStorage.
+- [ ] No student GPS tracking; no off-duty or background GPS tracking of bus drivers. Active-run bus-level location (TRN-GPS) comes only from the assigned driver's phone during the run, is stored per run, never per student, and changes to it require separate review. No camera access (getUserMedia); the web app stores nothing in localStorage.
 - [ ] No secrets or real credentials in the change; test credentials are generated at runtime.
