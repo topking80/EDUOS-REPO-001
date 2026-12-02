@@ -106,7 +106,9 @@ describe("EduOS against real PostgreSQL", { skip }, () => {
       // HO-02 (migration 193): care plans, definer-only like visits.
       "ho_care_plans", "ho_care_plan_versions",
       // HO-03 (migration 194): emergency access grants, definer-only.
-      "ho_access_grants"];
+      "ho_access_grants",
+      // Push (migration 214): devices are registered and listed only through eduos_push_* definers.
+      "push_devices"];
     assert.deepEqual(r.rows.map(x => x.tablename).filter(t => !definerOnly.includes(t)), []);
     for (const fn of ["eduos_webhook_slot_acquire(integer,integer)", "eduos_webhook_slot_release(uuid)", "eduos_webhook_slots_free(integer)"])
       assert.ok((await sql("SELECT has_function_privilege($1,$2,'EXECUTE') AS ok", [db.names.app, fn])).rows[0].ok, fn);

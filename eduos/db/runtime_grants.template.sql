@@ -1173,3 +1173,7 @@ GRANT SELECT, INSERT ON district_place TO eduos_app;
 GRANT UPDATE (location, time_zone, changed_by, changed_at) ON district_place TO eduos_app;
 REVOKE DELETE, TRUNCATE ON district_place FROM eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_district_today(uuid) TO eduos_app;
+
+-- 214 (PUSH-01): push notification devices; reached only through these definers (as the signed-in person).
+REVOKE ALL ON push_devices FROM eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_push_register(text,text,text,text,text), eduos_push_unregister(text), eduos_push_my_devices() TO eduos_app;
