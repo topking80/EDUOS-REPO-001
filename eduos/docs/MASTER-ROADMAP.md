@@ -7,6 +7,7 @@ This is the single authoritative roadmap for EduOS. It supersedes the phase tabl
 rebased or force-pushed).
 
 **Baseline:** `origin/main` at `57250ca` (merge of #335), audited 1 December 2026.
+**Refresh:** `origin/main` at `ee27d98` (merge of #343), 1 December 2026. Inventory counts below remain the Phase 0 audit at `57250ca`. Status and evidence after this line reflect `ee27d98`.
 
 ## Rules for this file
 
@@ -43,13 +44,13 @@ rebased or force-pushed).
 | ID | Scope | Status | Evidence on `main` | Acceptance criteria |
 |---|---|---|---|---|
 | AUD-01 | Full repository inventory | **Verified** (this document) | See "Inventory" below | Inventory counts match `main` at the baseline commit |
-| AUD-02 | Open-PR reconciliation | **Partial** | Open PRs at audit time: #336 (Ponytail audit items 5–9), #323 (legacy reconciliation, on hold for GOV-03 `ATT-02`/`GRADE-01` extraction) | Every open PR is merged, closed, or split into single-ID PRs |
+| AUD-02 | Open-PR reconciliation | **Partial** | Audit-time #336 merged (`911d0e7`). #323 remains open, held for GOV-03 `GRADE-01` extraction (`ATT-02` landed in #343). | Every open PR is merged, closed, or split into single-ID PRs |
 | AUD-03 | Main branch integrity | **Planned / Missing** | — | All work correctly based on main |
 | AUD-04 | Migration audit | **Verified**, with findings | `eduos/db/`, `src/migrate.js`, `test/migration-numbering.test.js`, `test/migration-grants.test.js`, `test/integration/migration-duplicate-order.test.js` | No new numbering duplicates; no new migration names `eduos_app`; fresh migrate applies all migrations |
 | AUD-05 | Runtime grants audit | **Verified**, with findings | `eduos/db/runtime_grants.template.sql`, `test/integration/upgrade-path.test.js` | Every table the API touches is reachable only through the template; nothing extra |
 | AUD-06 | Security and RLS audit | **Verified**, with findings | `test/integration/rls-coverage.test.js`, catalog check below | Every district-data table has ENABLE + FORCE RLS or a reviewed, documented exception |
 | AUD-07 | CI alignment | **Verified**, with findings | `.github/workflows/*.yml` | Unit, integration, browser/axe, Flutter, Roku and CodeQL run on every PR to `main` |
-| AUD-08 | Release alignment | **Partial** | `eduos/package.json`, `eduos/README.md`, `eduos/RELEASE-NOTES-37.7.4.md`, `eduos/mobile/flutter/pubspec.yaml` | One version across package, README, release notes and app builds |
+| AUD-08 | Release alignment | **Verified**, with findings | `eduos/package.json`, `eduos/README.md`, `eduos/RELEASE-NOTES-37.7.4.md`, `eduos/mobile/flutter/pubspec.yaml`, `eduos/docs/UPGRADING-37.7.4.md` (all 37.7.4 after #338) | One version across package, README, release notes and app builds |
 
 Exit gate: no unresolved critical security findings, broken migrations, or unverified production blockers.
 
@@ -68,6 +69,8 @@ Exit gate: no unresolved critical security findings, broken migrations, or unver
 | Unit tests | **221** files `eduos/test/*.test.js` (1,113 tests, all passing at baseline) |
 | Integration tests | **137** files `eduos/test/integration/*.test.js` |
 | Workflows | 6: `ci.yml`, `codeql.yml`, `android-apk.yml`, `windows-msix.yml`, `dependency-update-validation.yml`, `speech-benchmark.yml` |
+
+As of `ee27d98`: **198** numbered migrations through `206_attendance_current.sql` (#343); **140** integration test files. Unit (221) and Flutter (19) test file counts are unchanged.
 
 ### Phase 0 audit findings
 
@@ -132,36 +135,58 @@ grants applied) followed by catalog queries as the runtime role; the rest are fr
 
 **CI (AUD-07)**
 
-13. `ci.yml` runs on push and pull request with 12 jobs: `prometheus-rules`, `source-and-container-security`,
-    `dependency-security`, `unit`, `integration` (Postgres 16), `edge`, `e2e` (Compose stack, browser smoke, axe),
-    `flutter-mobile`, `roku-channel`, `ios-simulator`, `graphify-snapshot-builder`.
-    Every `uses:` is pinned to a commit SHA, and every workflow has a top-level `permissions` block.
-14. **CodeQL covers `javascript-typescript` only** (`.github/workflows/codeql.yml:38`). The Python in
-    `eduos/edge-platform/` and `eduos/tools/` is not scanned.
-15. Required checks live in the GitHub ruleset, not the repo; `ci.yml:260` mentions "the active Bot1 ruleset".
-    Read the ruleset before marking AUD-07 complete.
+13. At the baseline, `ci.yml` ran on push and pull request with these jobs: `prometheus-rules`,
+    `source-and-container-security`, `dependency-security`, `unit`, `integration` (Postgres 16), `edge`,
+    `e2e` (Compose stack, browser smoke, axe), `flutter-mobile`, `roku-channel`, `ios-simulator`,
+    `graphify-snapshot-builder`. Every `uses:` is pinned to a commit SHA, and every workflow has a
+    top-level `permissions` block. **#341** limited `push` to `main` (feature branches are validated by
+    `pull_request` only, so they are not run twice) and added `detect-ios-changes` so `ios-simulator`
+    runs only when `eduos/mobile/flutter` or `.github/workflows/ci.yml` changes.
+14. **CodeQL now covers `javascript-typescript` and `python`** (`.github/workflows/codeql.yml:29`,
+    #338 AUD-07a). The baseline gap (Python in `eduos/edge-platform/` and `eduos/tools/` unscanned) is closed.
+15. Required checks live in the GitHub ruleset, not the repo; `ci.yml` mentions "the active Bot1 ruleset".
+    Read the ruleset before marking the remaining AUD-07 ruleset review complete.
 
 **Release (AUD-08)**
 
-16. `eduos/package.json` and `eduos/README.md` say **37.7.4**, but `eduos/RELEASE-NOTES-37.7.4.md:5` still says
-    "Proposed; changes are on `fix/37.7.4-weather-safety-r3`. Not deployed."
-17. Flutter `eduos/mobile/flutter/pubspec.yaml:4` is **32.32.0+323200**, five minor lines behind the API.
-18. There is no upgrade guide after `eduos/docs/UPGRADING-32.4.0.md` and no CHANGELOG.
+16. Resolved in #338: `eduos/package.json`, `eduos/README.md` and
+    `eduos/RELEASE-NOTES-37.7.4.md` all say **37.7.4**. The release notes status is
+    "Released on main (pending production rollout)."
+17. Resolved in #338: Flutter `eduos/mobile/flutter/pubspec.yaml` is **37.7.4+370704**.
+18. Partially resolved in #338: `eduos/docs/UPGRADING-37.7.4.md` exists. There is still no CHANGELOG.
+    The upgrade note still describes the pre-#343 migration set (197 files through
+    `205_custody_school_local_end_date.sql`); a checkout at `ee27d98` also ships
+    `206_attendance_current.sql`.
 
 ### Prioritized next repair PRs
 
-Each PR is small and independently testable.
+Each remaining PR is small and independently testable.
 
 1. **AUD-06a — RLS check for every table.** Extend the `upgrade-path.test.js` check from "tables with
    `district_id`" to every public table, with a reasoned exemption map seeded with the 14 tables in finding 10.
    Test only; no schema change.
 2. **AUD-06b — record exemption reasons.** One line per exempt table in that map (sign-in, ledger, definer-only)
    so reviewers can see why each one is exempt. Pair with TRN-MANIFEST's negative test (below) if it's small enough.
-3. **AUD-07a — add Python to CodeQL.** Add `python` to `codeql.yml` languages (edge-platform, tools).
-4. **AUD-08a — release alignment.** Mark `RELEASE-NOTES-37.7.4.md` with its real status, bump the Flutter
-   `pubspec.yaml` version to the API line, and add a current upgrade note (or document why they differ).
+3. **AUD-07a — add Python to CodeQL.** Landed in #338. CodeQL matrix includes `python`.
+4. **AUD-08a — release alignment.** Landed in #338. Package, README, release notes and Flutter are all 37.7.4;
+   `eduos/docs/UPGRADING-37.7.4.md` was added. No CHANGELOG yet (finding 18).
 5. **AUD-05a — grant intent for definer-only tables.** Add a short comment (or test entry) for
    `history_transfer_items`, and review UPDATE/DELETE on the four event tables in finding 7.
+
+### Landed since the Phase 0 baseline
+
+Recorded against `ee27d98` (1 December 2026):
+
+| PR | ID | What landed |
+|---|---|---|
+| #336 | Ponytail audit items 5–9 | Merged (`911d0e7`); no longer an open-PR blocker for AUD-02 |
+| #337 | AUD-01 / this document | Authoritative `eduos/docs/MASTER-ROADMAP.md` |
+| #338 | AUD-07a, AUD-08a | CodeQL `python`; 37.7.4 version alignment and `UPGRADING-37.7.4.md` |
+| #341 | CI performance | `push` only on `main`; `detect-ios-changes` skips `ios-simulator` when Flutter sources are unchanged |
+| #342 | TRN-GOV | GPS privacy wording in `AGENTS.md`, the PR template, policy comments and tests |
+| #343 | ATT-02 | `attendance_current` view (`eduos/db/206_attendance_current.sql`) and `eduos/test/integration/attendance-current.test.js` |
+
+Still open from the audit: #323 (legacy reconciliation, waiting on `GRADE-01`); repair PRs AUD-06a, AUD-06b and AUD-05a.
 
 ---
 
@@ -245,7 +270,7 @@ Acceptance per ID: name the integration test that proves the item and its negati
 
 ## Phase 4 — Transportation and student safety
 
-Transportation remains subject to the governance prerequisite and 1 December 2026 owner decisions below. `TRN-01` onward numbers the other owner-spec transportation items in order, aliasing existing manifest, GPS and ETA IDs instead of duplicating them.
+Transportation remains subject to the 1 December 2026 owner decisions below. The TRN-GOV governance change landed in #342; TRN-GPS and TRN-ETA are still unimplemented (the transportation API still rejects location payloads). `TRN-01` onward numbers the other owner-spec transportation items in order, aliasing existing manifest, GPS and ETA IDs instead of duplicating them.
 
 ### Owner decisions (1 December 2026)
 
@@ -254,17 +279,22 @@ Transportation remains subject to the governance prerequisite and 1 December 202
 - **Manifest visibility:** authorized district and school staff can see who is on a bus (full manifest and boarding list); parents and guardians see **only their own child's** boarding status and bus updates, never other students on the bus.
 - The privacy boundary stays on students: **no student-device GPS tracking, no facial recognition, no automatic threat scoring.** These decisions supersede the spec's general phrase “no unnecessary GPS tracking.”
 
-### Governance prerequisite (blocks TRN-GPS and TRN-ETA)
+### Governance prerequisite (TRN-GOV)
 
-`main` currently forbids what the owner has now decided, so a governance PR must land first:
+**TRN-GOV** is **Verified** in #342 (`9c63f0d`). The blocked-capability rule now forbids student-device GPS
+and off-duty or background GPS tracking of bus drivers. Active-run bus-level GPS is not implemented;
+any future proposal must be separately reviewed, limited to the bus and active run, use the driver's
+device only, avoid student-level location data, and provide driver-controlled preset arrival notices.
+No background collection or tracking outside an active run. Applied migrations were not edited.
 
-- `AGENTS.md:19` lists "no GPS tracking of bus drivers" as a blocked capability.
-- `eduos/test/pr-template.test.js:28` asserts the PR template contains "No GPS tracking of bus drivers".
-- `eduos/src/transport-routes.js:2` (header) and `:191`, `:259` reject `lat`/`lng`/`gps`/`coords` keys.
-- `eduos/test/role-apps-32400.test.js:136` ("no location columns" in `db/012`) and `:157` (web app never asks for location); `eduos/test/safety-32500.test.js:107`, `:118`; `eduos/Caddyfile:32` (`geolocation=()`, web only).
-- User-facing copy: `eduos/README.md:170`, `driver_route_screen.dart:284`, `operations_screen.dart:362`.
+Evidence on `main`:
 
-**TRN-GOV** — amend the blocked-capability rule to "no tracking of students' own devices and no tracking of drivers outside an active run; bus location comes only from the assigned driver's device during the run", update the PR template and its test, and record the owner's approval. Docs and tests only. Applied migrations keep their comments.
+- `AGENTS.md:19` states the rule above, including "Active-run bus-level GPS is not implemented".
+- `.github/pull_request_template.md:72` and `eduos/test/pr-template.test.js:28`, `:37` lock that wording.
+- `eduos/src/policy.js` and the header of `eduos/src/transport-routes.js` match the same boundary.
+- Location keys are still rejected at `eduos/src/transport-routes.js:193` and `:261` (TRN-GPS not started).
+- `eduos/test/role-apps-32400.test.js:136` ("no location columns" in `db/012`) and `:157` (web app never asks for location); `eduos/test/safety-32500.test.js:107` (no location columns in safety migrations), `:118`; `eduos/Caddyfile` (`geolocation=()`, web only).
+- User-facing copy still correctly says no GPS is collected today: `eduos/README.md:170`, `driver_route_screen.dart:284`, `operations_screen.dart:362`.
 
 | ID | Scope | Status | Evidence on `main` | Acceptance criteria |
 |---|---|---|---|---|
@@ -280,7 +310,8 @@ Transportation remains subject to the governance prerequisite and 1 December 202
 | TRN-08 | School-to-bus and bus-to-guardian handoff | Planned / Missing (unverified) | — | Verified handoff across both transitions |
 | TRN-09 | Emergency student accountability | Planned / Missing (unverified) | — | Account for riders during emergencies |
 | TRN-10 | Accessible transportation accommodations | Planned / Missing (unverified) | — | Authorized accommodations supported |
-| TRN-GPS | Bus location from the driver's mobile device | **Planned / Missing** (blocked by TRN-GOV) | None; location is rejected today (`transport-routes.js:191`, `:259`) | Only assigned driver's authenticated Flutter session during an open run can post; reject after run end/other user; positions per run/bus, never student, short retention and purge; no student device location; web `geolocation=()`; forced RLS + tenant isolation; grants only in runtime template; guardian sees only own child's run; staff per TRN-MANIFEST |
+| TRN-GOV | Governance for active-run bus-level GPS | **Verified** | #342 (`9c63f0d`); `AGENTS.md:19`, `.github/pull_request_template.md:72`, `eduos/test/pr-template.test.js:28`, `:37` | Blocked-capability rule permits only a separately reviewed, bus-level, driver-device, active-run proposal; student-device GPS and off-duty driver tracking stay forbidden |
+| TRN-GPS | Bus location from the driver's mobile device | **Planned / Missing** (TRN-GOV landed in #342; implementation not started) | Location payloads are still rejected (`transport-routes.js:193`, `:261`) | Only assigned driver's authenticated Flutter session during an open run can post; reject after run end/other user; positions per run/bus, never student, short retention and purge; no student device location; web `geolocation=()`; forced RLS + tenant isolation; grants only in runtime template; guardian sees only own child's run; staff per TRN-MANIFEST |
 | SAFE-01 | Room status during an emergency | Implemented — needs acceptance test | `src/safety-room-routes.js`, `test/integration/safety-rooms.test.js` | Emergency room status |
 | SAFE-01b | Vice principals lead alerts | Implemented — needs acceptance test | `test/integration/safety-vice-principal.test.js` | Vice principals lead alerts |
 | SAFE-02 | Classroom displays follow alerts | Implemented — needs acceptance test | `src/safety-model.js`, `test/integration/safety-displays.test.js` | Displays follow authorized alerts |
@@ -354,8 +385,6 @@ State athletic associations retain appropriate independent governance and decisi
 | LRN-14 | Approved AI teaching assistants | Planned / Missing (unverified) | — |
 | LRN-15 | Learning analytics with explainable evidence | Partial | `src/edal-routes.js`, `src/portfolio-routes.js`, `src/day-planner-routes.js` |
 | LRN-16 | Project NOMAD: offline learning-resource library | Planned / Missing (unverified) | `eduos/edge-platform/` (offline platform evidence only; item requires architecture approval and license review) |
-
-GOV-03 `ATT-02` / `GRADE-01` extraction from #323 lands here or in Phase 1 once its IDs are confirmed.
 
 ## Phase 8 — Finance, commerce and institutional services
 
