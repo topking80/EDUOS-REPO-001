@@ -1109,9 +1109,12 @@ REVOKE UPDATE, DELETE, TRUNCATE ON class_share_reports FROM eduos_app;
 -- 192 (HO-01): Health Office. No table grants at all: the definers are the only way in.
 REVOKE ALL ON ho_settings, ho_visits, ho_visit_versions, ho_read_log FROM eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_ho_nurse_of(uuid), eduos_ho_guardian_of(uuid), eduos_ho_settings(), eduos_ho_save_settings(integer, text, text[]),
-  eduos_ho_find_students(text), eduos_ho_check_in(uuid, text), eduos_ho_update_visit(uuid, text, text, text, text), eduos_ho_check_out(uuid, text),
+  eduos_ho_find_students(text), eduos_ho_check_in(uuid, text), eduos_ho_check_out(uuid, text),
   eduos_ho_day(date), eduos_ho_visit(uuid), eduos_ho_family_visits(uuid), eduos_ho_course_status(uuid), eduos_ho_visit_targets(uuid),
   eduos_ho_mark_notified(uuid, boolean, boolean), eduos_ho_reads(uuid) TO eduos_app;
+
+-- 211 (HO-01F): visit edits update only named fields and reject stale versions.
+GRANT EXECUTE ON FUNCTION eduos_ho_update_visit(uuid, text, text, text, text, text[], timestamptz) TO eduos_app;
 
 -- 193 (HO-02): care plans and action cards. Definers only, as for visits.
 REVOKE ALL ON ho_care_plans, ho_care_plan_versions FROM eduos_app;
