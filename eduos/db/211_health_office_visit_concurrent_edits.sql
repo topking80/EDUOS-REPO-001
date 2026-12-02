@@ -37,13 +37,7 @@ END $$;
 
 
 REVOKE ALL ON FUNCTION eduos_ho_update_visit(uuid, text, text, text, text, text[], timestamptz) FROM PUBLIC;
--- Existing installations received EXECUTE on the five-argument function in
--- db/192. The route now uses the versioned seven-argument function only:
--- retire the legacy entry point and grant the replacement during upgrade.
+-- Retire the legacy five-argument entry point for PUBLIC. The runtime
+-- role's old grants are cleared by runtime_grants.template.sql, which grants
+-- only the new seven-argument signature after every migration batch.
 REVOKE ALL ON FUNCTION eduos_ho_update_visit(uuid, text, text, text, text) FROM PUBLIC;
-DO $$ BEGIN
-  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'eduos_app') THEN
-    REVOKE ALL ON FUNCTION eduos_ho_update_visit(uuid, text, text, text, text) FROM eduos_app;
-    GRANT EXECUTE ON FUNCTION eduos_ho_update_visit(uuid, text, text, text, text, text[], timestamptz) TO eduos_app;
-  END IF;
-END $$;
