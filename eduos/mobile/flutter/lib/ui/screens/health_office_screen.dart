@@ -191,7 +191,8 @@ class _HealthVisitScreenState extends State<HealthVisitScreen> {
       // IMP-05: only what changed, with the version opened; a save that crossed
       // another nurse's is refused (visit_changed_since_opened), not overwritten.
       final Json v = _v ?? const {};
-      final body = <String, Object?>{'updatedAt': v['updatedAt']};
+      final body = <String, Object?>{};
+      if (v['updatedAt'] != null) body['updatedAt'] = v['updatedAt'];
       if (_notes.text != str(v['assessment'])) body['assessment'] = _notes.text;
       if (_care.text != str(v['careGiven'])) body['careGiven'] = _care.text;
       if (_family.text != str(v['familyNote'])) body['familyNote'] = _family.text;
