@@ -54,11 +54,18 @@ describe("learner record deletion (203, 204)", { skip }, () => {
   after(async () => { await server?.stop(); await admin?.end(); await idp?.close(); await db?.drop?.(); });
 
   it("by default: everything goes except Student History (and what guards it) and health office visits; the learner row stays, unlisted", async () => {
+    const assignment = (await admin.query(`INSERT INTO assignments(district_id,school_id,created_by,title,kind,points_possible)
+      VALUES ($1,$2,$3,'Purge grade','work',10) RETURNING id`, [ID.d1, ID.s1, USERS.t1[0]])).rows[0].id;
+    const submission = (await admin.query(`INSERT INTO assignment_submissions(district_id,assignment_id,student_id,response_text,score,graded_by,graded_at,feedback)
+      VALUES ($1,$2,$3,'work',90,$4,now(),'Finalized') RETURNING id`, [ID.d1, assignment, ID.alice, USERS.t1[0]])).rows[0].id;
+    await admin.query("UPDATE assignment_submissions SET score=91 WHERE id=$1", [submission]);
     assert.equal((await del(ID.alice, "S1-A", { deleteStudentHistory: "yes" })).status, 400);
     const r = ok(await del(ID.alice, "S1-A"));
     assert.equal(r.deleted, true);
     assert.deepEqual([r.counts.learner, r.counts.kept], ["kept_for_retained_records", { studentHistory: true, healthOfficeVisits: 1 }]);
     assert.equal(await count("attendance_events", "student_id", ID.alice), 0);
+    assert.equal(await count("assignment_submissions", "student_id", ID.alice), 0, "REC-01's definer purge removes a finalized grade");
+    assert.equal(await count("assignment_submission_versions", "student_id", ID.alice), 0, "the same purge removes prior grade versions");
     assert.equal(await count("ho_visits", "student_id", ID.alice), 1, "health history is kept");
     assert.equal(await count("student_custody_restrictions", "student_id", ID.alice), 1, "it guards the kept Student History");
     assert.equal(await count("student_user_links", "student_id", ID.alice), 3, "the family (two parents, the learner) keeps its way to the history");
