@@ -138,6 +138,9 @@ class ApiClient {
   /// PATCH (never queued).
   Future<Map<String, Object?>> patch(String path, [Map<String, Object?> body = const {}]) => _writeJson('PATCH', path, body);
 
+  /// DELETE (never queued).
+  Future<Map<String, Object?>> delete(String path) => _writeJson('DELETE', path, const {});
+
   /// Authorized GET that does not follow a redirect: returns where the server
   /// points (e.g. a short-lived signed photo URL), resolved against the server.
   /// The session token is only ever sent to the EduOS server, never to the
@@ -202,6 +205,7 @@ class ApiClient {
     Future<http.Response> send(String csrf) => switch (method) {
           'PUT' => _http.put(_uri(path), headers: _headers(write: true, csrf: csrf), body: jsonEncode(body)),
           'PATCH' => _http.patch(_uri(path), headers: _headers(write: true, csrf: csrf), body: jsonEncode(body)),
+          'DELETE' => _http.delete(_uri(path), headers: _headers(write: true, csrf: csrf)),
           _ => _http.post(_uri(path), headers: _headers(write: true, csrf: csrf), body: jsonEncode(body)),
         };
     var res = await _send(() => send(_session().csrfToken));

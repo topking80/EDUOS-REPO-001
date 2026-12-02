@@ -1053,6 +1053,14 @@ GRANT EXECUTE ON FUNCTION eduos_learner_schedule(uuid, date, integer) TO eduos_a
 -- 173: row security on assignment_submissions.
 GRANT EXECUTE ON FUNCTION eduos_can_see_submission(uuid, uuid) TO eduos_app;
 
+-- 207: immutable prior grades are readable like submissions, never written by the runtime role.
+GRANT SELECT ON assignment_submission_versions TO eduos_app;
+REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON assignment_submission_versions FROM eduos_app;
+
+-- 208: assignment owners manage co-teachers; co-teachers can grade the assignment.
+GRANT SELECT, INSERT, DELETE ON assignment_co_teachers TO eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_owns_assignment(uuid) TO eduos_app;
+
 -- 176 (SEC-01): per-student row security on intervention cases and case notes.
 GRANT EXECUTE ON FUNCTION eduos_can_see_case(uuid, uuid, uuid, uuid, boolean), eduos_can_see_case_note(uuid, boolean) TO eduos_app;
 
