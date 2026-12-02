@@ -16,6 +16,25 @@ const skip = PG_URL ? false : "set EDUOS_TEST_PG_URL to a PostgreSQL 15+ superus
 const OLD_RELEASE_LAST = "040_external_integrations.sql";
 const METRICS_TOKEN = "upgrade-metrics-token-0123456789";
 
+// Reviewed against a fresh database after every shipped migration. These are
+// the only public tables that do not have ENABLE + FORCE RLS and a policy.
+const RLS_EXCEPTIONS = {
+  device_sign_in_requests: { state: "no-rls", reason: "single-use device sign-in state before district selection" },
+  districts: { state: "no-rls", reason: "district lookup used to establish tenant context" },
+  native_login_handoffs: { state: "no-rls", reason: "opaque one-time native login handoff" },
+  oidc_pending_logins: { state: "no-rls", reason: "short-lived OIDC state before session establishment" },
+  schema_migrations: { state: "no-rls", reason: "deployment migration bookkeeping" },
+  sessions: { state: "no-rls", reason: "session lookup establishes district context" },
+  users: { state: "rls-not-forced", reason: "identity lookup precedes district selection" },
+  memberships: { state: "rls-not-forced", reason: "membership lookup establishes district context" },
+  district_users: { state: "rls-not-forced", reason: "identity-to-district lookup during session establishment" },
+  commerce_webhook_events: { state: "rls-not-forced", reason: "scoped commerce webhook SECURITY DEFINER processing" },
+  commerce_payments: { state: "rls-not-forced", reason: "commerce settlement SECURITY DEFINER paths" },
+  commerce_provider_accounts: { state: "rls-not-forced", reason: "provider credential SECURITY DEFINER paths" },
+  commerce_webhook_endpoints: { state: "rls-not-forced", reason: "webhook endpoint SECURITY DEFINER paths" },
+  webhook_delivery_slots: { state: "rls-not-forced", reason: "deployment-wide webhook slot SECURITY DEFINER paths" }
+};
+
 async function migrationList() {
   const text = await readFile(new URL("../../src/migrate.js", import.meta.url), "utf8");
   const listed = JSON.parse(/const migrations = (\[[^\]]*\]);/.exec(text)[1]);
@@ -122,22 +141,30 @@ describe("upgrade from an older release on a populated database", { skip }, () =
     assert.deepEqual(role, { rolsuper: false, rolbypassrls: false });
     const owned = await admin.query("SELECT tablename FROM pg_tables WHERE schemaname='public' AND tableowner=$1", [app]);
     assert.deepEqual(owned.rows, [], "the runtime role owns no table");
-    const unprotected = await admin.query(`
-      SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
-       WHERE n.nspname='public' AND c.relkind='r'
-         AND EXISTS(SELECT 1 FROM pg_attribute a WHERE a.attrelid=c.oid AND a.attname='district_id' AND NOT a.attisdropped)
-         AND NOT (c.relrowsecurity AND c.relforcerowsecurity) ORDER BY 1`);
-    // Sign-in tables are read before any district is known. The four commerce
-    // tables also intentionally have ENABLED (but not FORCE) RLS: only the
-    // migration-owned, narrowly scoped SECURITY DEFINER webhook functions may
-    // bypass tenant policies. The runtime role remains a non-owner and is
-    // therefore still subject to those policies. Any additional exception is
-    // a regression.
-    assert.deepEqual(unprotected.rows.map(r => r.relname), [
-      "commerce_payments", "commerce_provider_accounts",
-      "commerce_webhook_endpoints", "commerce_webhook_events",
-      "district_users", "memberships", "native_login_handoffs", "sessions"
-    ], "only sign-in tables and the four scoped commerce definer tables may omit FORCE RLS");
+    const tableStates = await admin.query(`
+      SELECT c.relname,c.relrowsecurity,c.relforcerowsecurity,
+             EXISTS(SELECT 1 FROM pg_policy p WHERE p.polrelid=c.oid) AS has_policy
+        FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+       WHERE n.nspname='public' AND c.relkind IN ('r','p')
+         AND NOT EXISTS(SELECT 1 FROM pg_inherits i WHERE i.inhrelid=c.oid)
+       ORDER BY c.relname`);
+    const states = new Map(tableStates.rows.map(r => [r.relname, r]));
+    for (const [name, expected] of Object.entries(RLS_EXCEPTIONS)) {
+      const actual = states.get(name);
+      assert.ok(actual, `RLS exception ${name} must name an existing public table`);
+      if (expected.state === "no-rls") {
+        assert.equal(actual.relrowsecurity, false, `${name} no longer needs its no-RLS exemption (${expected.reason})`);
+        assert.equal(actual.relforcerowsecurity, false, `${name} has unexpected FORCE RLS state`);
+        assert.equal(actual.has_policy, false, `${name} has unexpected RLS policy`);
+      } else {
+        assert.equal(actual.relrowsecurity, true, `${name} must keep ENABLE RLS (${expected.reason})`);
+        assert.equal(actual.relforcerowsecurity, false, `${name} no longer needs its non-FORCE exemption (${expected.reason})`);
+        assert.equal(actual.has_policy, true, `${name} must retain an RLS policy`);
+      }
+      states.delete(name);
+    }
+    assert.deepEqual([...states.values()].filter(r => !r.relrowsecurity || !r.relforcerowsecurity || !r.has_policy).map(r => r.relname), [],
+      "every public table outside the documented allowlist must have ENABLE + FORCE RLS and a policy");
     const lateRefundRls = await admin.query(`
       SELECT c.relrowsecurity,c.relforcerowsecurity
         FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
