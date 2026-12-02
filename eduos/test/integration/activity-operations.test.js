@@ -98,8 +98,12 @@ describe("clubs & sports attendance and physicals against real PostgreSQL", { sk
   });
 
   it("the principal records physical dates; the coach sees status, the family sees their own learner only", async () => {
-    const today = new Date().toISOString().slice(0, 10);
-    const exp = new Date(Date.now() + 300 * 864e5).toISOString().slice(0, 10);
+    // Use the school's calendar date, not the runner's UTC date. Around
+    // midnight UTC these can differ and a valid clearance appears future-dated.
+    const today = (await admin.query("SELECT eduos_school_today($1)::text AS day", [ID.s1])).rows[0].day;
+    const expDate = new Date(`${today}T12:00:00Z`);
+    expDate.setUTCDate(expDate.getUTCDate() + 300);
+    const exp = expDate.toISOString().slice(0, 10);
     assert.equal((await as("t1")("POST", `/api/students/${ID.alice}/physical-clearance`, { clearedOn: today, expiresOn: exp })).status, 403);
     const nurseRec = await as("ns1")("POST", `/api/students/${ID.bob}/physical-clearance`, { clearedOn: today, expiresOn: exp });
     assert.equal(nurseRec.status, 201, JSON.stringify(nurseRec.body));
