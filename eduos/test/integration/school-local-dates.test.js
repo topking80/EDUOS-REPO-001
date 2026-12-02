@@ -2,7 +2,7 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import pg from "pg";
-import { ID, startIdp, baseEnv, run, createDatabase, seed, startServer, login, client, PG_URL } from "./harness.js";
+import { ID, USERS, startIdp, baseEnv, run, createDatabase, seed, startServer, login, client, PG_URL } from "./harness.js";
 
 const skip = PG_URL ? false : "set EDUOS_TEST_PG_URL to a PostgreSQL 15+ superuser URL to run";
 const dayIn = z => new Intl.DateTimeFormat("en-CA", { timeZone: z, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
@@ -10,8 +10,8 @@ const utc = () => new Date().toISOString().slice(0, 10);
 const ZONE = ["Pacific/Kiritimati", "Pacific/Pago_Pago"].find(z => dayIn(z) !== utc());
 const shift = (day, n) => new Date(Date.parse(`${day}T00:00:00Z`) + n * 86400_000).toISOString().slice(0, 10);
 
-describe("homeschool dates use the family's calendar", { skip }, () => {
-  let db, idp, server; const s = {};
+describe("dates are the school's or family's own", { skip }, () => {
+  let db, idp, server, admin; const s = {};
   const as = name => client(server.base, s[name]);
   const ok = (r, code = 200) => { assert.equal(r.status, code, JSON.stringify(r.body)); return r.body.data; };
   const switchTo = async (name, kind, membershipId) => {
@@ -22,15 +22,38 @@ describe("homeschool dates use the family's calendar", { skip }, () => {
   };
 
   before(async () => {
-    assert.ok(ZONE, "one of the two extreme time zones differs from UTC at every instant");
     db = await createDatabase(); idp = await startIdp();
     const env = baseEnv({ OIDC_ISSUER: idp.issuer, EDUOS_APP_ROLE: db.names.app });
     const m = await run(["src/migrate.js"], { ...env, DATABASE_URL: db.ownerUrl }); assert.equal(m.code, 0, m.out);
     await seed(db.adminUrl, idp.issuer);
+    admin = new pg.Client(db.adminUrl); await admin.connect();
+    await admin.query("UPDATE schools SET timezone=$1 WHERE id=$2", [ZONE, ID.s1]);
     server = await startServer({ ...env, DATABASE_URL: db.appUrl });
-    s.pa = await login(server.base, idp, "pa", { email_verified: true });
+    for (const n of ["pa", "pb", "p1"]) s[n] = await login(server.base, idp, n, { email_verified: true });
   });
-  after(async () => { await server?.stop(); await idp?.close(); await db?.drop(); });
+  after(async () => { await server?.stop(); await admin?.end(); await idp?.close(); await db?.drop(); });
+
+  it("the zone in use is on a different date from UTC right now", () => {
+    assert.ok(ZONE, "one of the two zones always differs from UTC");
+    assert.notEqual(dayIn(ZONE), utc());
+  });
+
+  it("a private school's attendance page opens on the school's today", async () => {
+    const r = ok(await as("pb")("POST", "/api/private-school/schools", { legalName: "Far Away Academy, Inc.", displayName: "Far Away Academy", campusName: "Main", timeZone: ZONE }), 201);
+    await switchTo("pb", "private_school", r.membershipId);
+    assert.equal(ok(await as("pb")("GET", "/api/private-school/attendance")).day, dayIn(ZONE));
+  });
+
+  it("a staff checklist tick counts for the school's day", async () => {
+    const item = (await admin.query(`WITH c AS (INSERT INTO school_staff_checklists(district_id,school_id,title,domain,cadence,created_by)
+        VALUES($1,$2,'Library open','library','daily',$3) RETURNING id)
+      INSERT INTO school_staff_checklist_items(checklist_id,label,position) SELECT id,'Unlock the doors',0 FROM c RETURNING id`, [ID.d1, ID.s1, USERS.p1[0]])).rows[0].id;
+    ok(await as("p1")("POST", `/api/staff-workspace/checklists/${item}/complete`, {}));
+    const run = (await admin.query("SELECT run_date::text AS d FROM school_staff_checklist_runs WHERE item_id=$1", [item])).rows;
+    assert.deepEqual(run, [{ d: dayIn(ZONE) }]);
+    const row = ok(await as("p1")("GET", "/api/staff-workspace")).checklists.find(x => x.item_id === item);
+    assert.ok(row?.completed_at, "the workspace shows it ticked today");
+  });
 
   it("uses family-local today for attendance, course and goal completion, reading and future work checks", async () => {
     const f = ok(await as("pa")("POST", "/api/homeschool/families", { name: "Local Calendar Homeschool", timeZone: ZONE }), 201);

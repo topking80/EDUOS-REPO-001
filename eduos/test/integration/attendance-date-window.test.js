@@ -42,6 +42,7 @@ describe("attendance date window", { skip }, () => {
       const r = await mark(who, tomorrow, "absent", { reason: "planned absence" });
       assert.deepEqual([r.status, r.body.error], [400, "attendance_date_in_future"], who);
     }
+    assert.equal((await mark("t1", "2031-06-02", "absent")).body.error, "attendance_date_in_future");
     assert.equal((await admin.query("SELECT count(*)::int AS n FROM attendance_events WHERE event_date > $1::date", [today])).rows[0].n, 0);
   });
 
