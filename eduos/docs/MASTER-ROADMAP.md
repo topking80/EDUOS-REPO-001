@@ -282,7 +282,7 @@ Acceptance per ID: name the integration test that proves the item and its negati
 
 ## Phase 4 — Transportation and student safety
 
-Transportation remains subject to the 1 December 2026 owner decisions below. The TRN-GOV governance change landed in #342. TRN-MANIFEST acceptance landed in #344. Next sequence: **TRN-GPS**, then **TRN-ETA** (the transportation API still rejects location payloads). `TRN-01` onward numbers the other owner-spec transportation items in order, aliasing existing manifest, GPS and ETA IDs instead of duplicating them.
+Transportation remains subject to the 1 December 2026 owner decisions below. The TRN-GOV governance change landed in #342. TRN-MANIFEST acceptance landed in #344. TRN-GPS is implemented in the API (Flutter driver sharing pending); next is **TRN-ETA**. `TRN-01` onward numbers the other owner-spec transportation items in order, aliasing existing manifest, GPS and ETA IDs instead of duplicating them.
 
 ### Owner decisions (1 December 2026)
 
@@ -294,19 +294,19 @@ Transportation remains subject to the 1 December 2026 owner decisions below. The
 ### Governance prerequisite (TRN-GOV)
 
 **TRN-GOV** is **Verified** in #342 (`9c63f0d`). The blocked-capability rule now forbids student-device GPS
-and off-duty or background GPS tracking of bus drivers. Active-run bus-level GPS is not implemented;
-any future proposal must be separately reviewed, limited to the bus and active run, use the driver's
-device only, avoid student-level location data, and provide driver-controlled preset arrival notices.
-No background collection or tracking outside an active run. Applied migrations were not edited.
+and off-duty or background GPS tracking of bus drivers. Active-run bus-level GPS (TRN-GPS) is limited
+to the bus and active run, posted only by the assigned driver's EduOS phone app, stored per run and
+never per student, and cleared when the run ends. Any change requires separate review; driver-controlled
+preset arrival notices (TRN-ETA) build on it. No background collection or tracking outside an active run.
 
 Evidence on `main`:
 
-- `AGENTS.md:19` states the rule above, including "Active-run bus-level GPS is not implemented".
+- `AGENTS.md:19` states the active-run bus-level GPS boundary and the separate TRN-ETA review requirement.
 - `.github/pull_request_template.md:72` and `eduos/test/pr-template.test.js:28`, `:37` lock that wording.
 - `eduos/src/policy.js` and the header of `eduos/src/transport-routes.js` match the same boundary.
-- Location keys are still rejected at `eduos/src/transport-routes.js:193` and `:261` (TRN-GPS not started).
+- Check-ins and inspections still reject location keys; the TRN-GPS endpoints are the only location path.
 - `eduos/test/role-apps-32400.test.js:136` ("no location columns" in `db/012`) and `:157` (web app never asks for location); `eduos/test/safety-32500.test.js:107` (no location columns in safety migrations), `:118`; `eduos/Caddyfile` (`geolocation=()`, web only).
-- User-facing copy still correctly says no GPS is collected today: `eduos/README.md:170`, `driver_route_screen.dart:284`, `operations_screen.dart:362`.
+- The README describes the limited bus position; Flutter copy remains unchanged because driver sharing is pending.
 
 | ID | Scope | Status | Evidence on `main` | Acceptance criteria |
 |---|---|---|---|---|
@@ -316,14 +316,14 @@ Evidence on `main`:
 | TRN-MANIFEST | Bus manifests and attendance | **Verified** (#344) | Restrictive `scope_read` on `transport_rider_assignments` and `transport_checkins` (`db/012_role_apps_transport_christie_comms.sql:482`, `:502`; redefined in `db/046_vice_principal_transport.sql:14`, `:21`): staff who can see the student, the route's driver, or the linked guardian only. Acceptance: `eduos/test/integration/trn-manifest-visibility.test.js` (staff and assigned drivers see the route; a guardian of A gets zero rows for B on the same bus via API and runtime-role SQL). `test/integration/role-apps.test.js:90-118` also asserts "guardian sees only their child". | School staff see their school's full manifest; district staff see district buses; guardian of A gets zero rows for B on same bus via API and runtime-role SQL; driver sees only assigned routes; guardian payloads name no other rider; negative tests for each boundary |
 | TRN-04 | Substitute driver coverage | Planned / Missing (unverified) | — | Substitute driver coverage |
 | TRN-05 | Transportation incident reporting | Planned / Missing (unverified) | — | Report and follow up incidents |
-| TRN-ETA | Parent notifications and arrival estimates where safely supported | **Planned / Missing** (needs TRN-GPS) | Boarding notifications already go only to that child's guardian (`test/integration/role-apps.test.js:90`, `:114`) | Driver sets per-run presets (e.g. 10/15 minutes); each fires at most once per stop per run from GPS; only authorized guardians at that stop receive it through `enqueueNotifications`; no other rider named; guardian opt-out; limiter after `requireSession`, CSRF on writes; positive and negative tests |
+| TRN-ETA | Parent notifications and arrival estimates where safely supported | **Planned / Missing** (TRN-GPS API landed; needs Flutter driver sharing) | Boarding notifications already go only to that child's guardian (`test/integration/role-apps.test.js:90`, `:114`) | Driver sets per-run presets (e.g. 10/15 minutes); each fires at most once per stop per run from GPS; only authorized guardians at that stop receive it through `enqueueNotifications`; no other rider named; guardian opt-out; limiter after `requireSession`, CSRF on writes; positive and negative tests |
 | TRN-06 | Transportation eligibility and authorization | Planned / Missing (unverified) | — | Eligibility and authorization |
 | TRN-07 | Vehicle inspections and maintenance | Partial | `db/199_driver_vehicle_inspections.sql`, `src/transport-routes.js` inspection routes, `test/driver-vehicle-inspections.test.js` | Inspection and maintenance records |
 | TRN-08 | School-to-bus and bus-to-guardian handoff | Planned / Missing (unverified) | — | Verified handoff across both transitions |
 | TRN-09 | Emergency student accountability | Planned / Missing (unverified) | — | Account for riders during emergencies |
 | TRN-10 | Accessible transportation accommodations | Planned / Missing (unverified) | — | Authorized accommodations supported |
 | TRN-GOV | Governance for active-run bus-level GPS | **Verified** | #342 (`9c63f0d`); `AGENTS.md:19`, `.github/pull_request_template.md:72`, `eduos/test/pr-template.test.js:28`, `:37` | Blocked-capability rule permits only a separately reviewed, bus-level, driver-device, active-run proposal; student-device GPS and off-duty driver tracking stay forbidden |
-| TRN-GPS | Bus location from the driver's mobile device | **Planned / Missing** (TRN-GOV landed in #342; implementation not started) | Location payloads are still rejected (`transport-routes.js:193`, `:261`) | Only assigned driver's authenticated Flutter session during an open run can post; reject after run end/other user; positions per run/bus, never student, short retention and purge; no student device location; web `geolocation=()`; forced RLS + tenant isolation; grants only in runtime template; guardian sees only own child's run; staff per TRN-MANIFEST |
+| TRN-GPS | Bus location from the driver's mobile device | **Implemented — API only; Flutter driver sharing pending** | `db/215_transport_bus_gps.sql`, `POST` and `GET /api/transport/runs/:runId/bus-location` in `src/transport-routes.js`, `test/integration/transport-bus-gps.test.js` | Only assigned driver's authenticated Flutter session during an open run can post; reject after run end/other user; positions per run/bus, never student, short retention and purge; no student device location; web `geolocation=()`; forced RLS + tenant isolation; grants only in runtime template; guardian sees only own child's run; staff per TRN-MANIFEST |
 | SAFE-01 | Room status during an emergency | Implemented — needs acceptance test | `src/safety-room-routes.js`, `test/integration/safety-rooms.test.js` | Emergency room status |
 | SAFE-01b | Vice principals lead alerts | Implemented — needs acceptance test | `test/integration/safety-vice-principal.test.js` | Vice principals lead alerts |
 | SAFE-02 | Classroom displays follow alerts | Implemented — needs acceptance test | `src/safety-model.js`, `test/integration/safety-displays.test.js` | Displays follow authorized alerts |
