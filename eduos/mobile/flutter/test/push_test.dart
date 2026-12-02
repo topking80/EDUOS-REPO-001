@@ -33,7 +33,8 @@ Future<(AppController, List<http.Request>)> signedIn(PushTokenSource? push, {boo
   final client = MockClient((r) async {
     requests.add(r);
     final path = r.url.path;
-    if (path == '/api/push/devices' && r.method == 'GET') return http.Response(jsonEncode({'data': {'enabled': pushEnabled, 'devices': []}}), 200);\n    if (path == '/api/me') return http.Response(jsonEncode({'userId': 'u1', 'displayName': 'Parent A', 'role': 'parent', 'districtId': 'd1', 'schoolId': 's1'}), 200);
+    if (path == '/api/push/devices' && r.method == 'GET') return http.Response(jsonEncode({'data': {'enabled': pushEnabled, 'devices': []}}), 200);
+    if (path == '/api/me') return http.Response(jsonEncode({'userId': 'u1', 'displayName': 'Parent A', 'role': 'parent', 'districtId': 'd1', 'schoolId': 's1'}), 200);
     if (path.startsWith('/api/push/devices/')) return http.Response(jsonEncode({'data': {'registered': true, 'enabled': true}}), 200);
     return http.Response('{"data":{}}', 200);
   });
@@ -72,7 +73,14 @@ void main() {
     app.dispose();
   });
 
-  test('server push-off mode is checked before asking for a device token', () async {\n    final (app, requests) = await signedIn(FakeSource('fcm-token-000000000000000001'), pushEnabled: false);\n    expect(pushCalls(requests, 'PUT'), isEmpty);\n    await app.signOut();\n    app.dispose();\n  });\n\n  test('no token source, or the person said no: nothing is sent', () async {
+  test('server push-off mode is checked before asking for a device token', () async {
+    final (app, requests) = await signedIn(FakeSource('fcm-token-000000000000000001'), pushEnabled: false);
+    expect(pushCalls(requests, 'PUT'), isEmpty);
+    await app.signOut();
+    app.dispose();
+  });
+
+  test('no token source, or the person said no: nothing is sent', () async {
     final (app1, r1) = await signedIn(null);
     expect(pushCalls(r1, 'PUT'), isEmpty);
     await app1.signOut();
