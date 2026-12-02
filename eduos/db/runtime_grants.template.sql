@@ -1182,3 +1182,9 @@ GRANT EXECUTE ON FUNCTION eduos_push_register(text,text,text,text,text), eduos_p
 GRANT SELECT, INSERT, UPDATE ON transport_bus_positions TO eduos_app;
 REVOKE DELETE, TRUNCATE ON transport_bus_positions FROM eduos_app;
 REVOKE ALL ON FUNCTION eduos_transport_bus_position_clear(), eduos_retention_feature_transport_gps(jsonb) FROM eduos_app;
+
+-- 216 (TRN-ETA): driver-fired preset notices for guardians at a route stop.
+GRANT SELECT, INSERT ON transport_arrival_alerts TO eduos_app;
+REVOKE UPDATE, DELETE, TRUNCATE ON transport_arrival_alerts FROM eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_transport_arrival_recipients(uuid,uuid) TO eduos_app;
+REVOKE ALL ON FUNCTION eduos_retention_feature_transport_eta(jsonb) FROM eduos_app;
