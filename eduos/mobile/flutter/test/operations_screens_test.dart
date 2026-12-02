@@ -309,7 +309,7 @@ void main() {
   testWidgets('nurse: check a learner in, write notes, check out; nothing waits offline', (tester) async {
     var visits = <Map<String, Object?>>[];
     final visit = {'id': 'v1', 'studentId': 's-a', 'student': 'Alice A', 'arrivedAt': now, 'reasonCategory': 'illness', 'outcome': null, 'leftAt': null,
-      'assessment': null, 'careGiven': null, 'familyNote': null, 'versions': 0};
+      'assessment': null, 'careGiven': null, 'familyNote': null, 'updatedAt': now, 'versions': 0};
     var offline = false;
     final fake = FakeServer({
       'GET /api/health/visits': (_) => {'data': {'day': today(), 'visits': visits}},
@@ -347,7 +347,9 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Check out'));
     await tester.pumpAndSettle();
-    expect(jsonDecode(fake.sent('PATCH', '/api/health/visits/v1').last.body), {'assessment': 'Temp 38.9', 'careGiven': '', 'familyNote': 'Please pick her up.'});
+    expect(jsonDecode(fake.sent('PATCH', '/api/health/visits/v1').last.body),
+        {'updatedAt': now, 'assessment': 'Temp 38.9', 'familyNote': 'Please pick her up.'},
+        reason: 'send the opened version and only fields the nurse changed');
     expect(jsonDecode(fake.sent('POST', '/api/health/visits/v1/checkout').single.body), {'outcome': 'sent_home'});
     expect(find.text('Sent home'), findsOneWidget, reason: 'back on the day list');
   });

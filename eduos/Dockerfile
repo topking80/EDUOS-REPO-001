@@ -26,7 +26,7 @@ WORKDIR /app
 ENV NODE_ENV=production
 # Refresh the pinned Alpine base packages so security fixes published after
 # the immutable Node image digest are included in the production runtime.
-RUN apk upgrade --no-cache libcrypto3 libssl3
+RUN apk upgrade --no-cache busybox busybox-binsh ssl_client libcrypto3 libssl3
 COPY --from=deps /app/node_modules ./node_modules
 COPY package.json ./
 # Application source (tests, docs, dev tooling and the standalone HTML are excluded).

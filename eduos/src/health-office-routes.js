@@ -6,12 +6,13 @@
 // clinical fields in the same statement.
 //
 //   GET  /api/health/settings                  superintendent, nurse, principal/VP
-//   PUT  /api/health/settings                  superintendent {visitRetentionDays, notifyGuardians, reasonCategories}
+//   PUT  /api/health/settings                  superintendent {visitRetentionDays, notifyGuardians, reasonCategories}; omitted fields keep their value
 //   GET  /api/health/students?q=               nurse: learners at my school (name or student number)
 //   GET  /api/health/visits?day=YYYY-MM-DD     nurse: the day's visits, open ones first (logged)
 //   POST /api/health/visits                    nurse: check a learner in {studentId, reasonCategory}
 //   GET  /api/health/visits/:id                nurse: one visit in full (logged)
 //   PATCH /api/health/visits/:id               nurse: notes while open or within a day of check-out
+//                                              {assessment?, careGiven?, familyNote?, reasonCategory?, updatedAt?}: only those sent change
 //   POST /api/health/visits/:id/checkout       nurse {outcome}
 //   GET  /api/health/family/visits?studentId=  guardian: own child's visits, no nurse working notes (logged)
 //   GET  /api/health/courses/:id/status        the course's teacher, principal/VP: who is in the health office now (never why)
@@ -49,6 +50,8 @@ const OUTCOMES = ["returned_to_class", "sent_home", "emergency_services", "other
 const NOTIFY = ["every_visit", "sent_home_or_emergency", "none"];
 const CATEGORY = /^[a-z][a-z0-9_]{1,39}$/;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
+// A real calendar day (2026-02-31 matches DAY but isn't one: PostgreSQL would reject it).
+const isDay = v => typeof v === "string" && DAY.test(v) && !Number.isNaN(Date.parse(`${v}T00:00:00Z`)) && new Date(`${v}T00:00:00Z`).toISOString().slice(0, 10) === v;
 const text = (v, max) => {
   if (v === undefined || v === null) return null;
   if (typeof v !== "string") throw new HttpError(400, "text_expected");
@@ -113,14 +116,17 @@ export function registerHealthOfficeRoutes(app) {
   app.put("/api/health/settings", requireSession, limiter, requireCsrf, run(async (c, req) => {
     if (req.actor.role !== "superintendent") throw new HttpError(403, "superintendent_only");
     const b = req.body || {};
-    const days = b.visitRetentionDays;
+    // IMP-04: a field left out keeps its current value (the default only before anything is saved).
+    const cur = settingsView(await one(c, "SELECT * FROM eduos_ho_settings()"));
+    const days = b.visitRetentionDays ?? cur.visitRetentionDays;
     if (!Number.isInteger(days) || days < 30 || days > 36500) throw new HttpError(400, "retention_days_30_to_36500");
-    if (!NOTIFY.includes(b.notifyGuardians ?? "every_visit")) throw new HttpError(400, "invalid_notify_guardians");
-    const cats = b.reasonCategories ?? settingsView(null).reasonCategories;
+    const notify = b.notifyGuardians ?? cur.notifyGuardians;
+    if (!NOTIFY.includes(notify)) throw new HttpError(400, "invalid_notify_guardians");
+    const cats = b.reasonCategories ?? cur.reasonCategories;
     if (!Array.isArray(cats) || !cats.length || cats.length > 30 || !cats.every(x => typeof x === "string" && CATEGORY.test(x)) || new Set(cats).size !== cats.length)
       throw new HttpError(400, "invalid_reason_categories");
-    await c.query("SELECT eduos_ho_save_settings($1,$2,$3)", [days, b.notifyGuardians ?? "every_visit", cats]);
-    await audit(c, req, "update", "ho_settings", req.actor.districtId, `retention_days=${days};notify=${b.notifyGuardians ?? "every_visit"}`);
+    await c.query("SELECT eduos_ho_save_settings($1,$2,$3)", [days, notify, cats]);
+    await audit(c, req, "update", "ho_settings", req.actor.districtId, `retention_days=${days};notify=${notify}`);
     return settingsView(await one(c, "SELECT * FROM eduos_ho_settings()"));
   }));
 
@@ -133,8 +139,8 @@ export function registerHealthOfficeRoutes(app) {
 
   app.get("/api/health/visits", requireSession, limiter, run(async (c, req) => {
     if (req.actor.role !== "nurse") throw new HttpError(403, "nurses_only");
-    const day = typeof req.query.day === "string" && DAY.test(req.query.day) ? req.query.day
-      : (await one(c, "SELECT eduos_school_today($1)::text AS d", [req.actor.schoolId])).d;
+    if (req.query.day !== undefined && !isDay(req.query.day)) throw new HttpError(400, "invalid_day");
+    const day = req.query.day ?? (await one(c, "SELECT eduos_school_today($1)::text AS d", [req.actor.schoolId])).d;
     return { day, visits: (await rows(c, "SELECT * FROM eduos_ho_day($1::date)", [day])).map(visitView) };
   }));
 
@@ -157,11 +163,13 @@ export function registerHealthOfficeRoutes(app) {
   app.patch("/api/health/visits/:id", requireSession, limiter, requireCsrf, run(async (c, req) => {
     const b = req.body || {};
     if (b.reasonCategory !== undefined && (typeof b.reasonCategory !== "string" || !CATEGORY.test(b.reasonCategory))) throw new HttpError(400, "invalid_reason_category");
-    const cur = await one(c, "SELECT * FROM eduos_ho_visit($1)", [req.params.id]);
-    if (!cur) throw new HttpError(404, "visit_not_found");
-    const pick = (k, max, from) => b[k] === undefined ? from : text(b[k], max);
-    await c.query("SELECT eduos_ho_update_visit($1,$2,$3,$4,$5)", [req.params.id, b.reasonCategory ?? null,
-      pick("assessment", 4000, cur.assessment), pick("careGiven", 2000, cur.care_given), pick("familyNote", 1000, cur.family_note)]);
+    // IMP-05 (db/211): only the fields sent change, under the row lock; with
+    // updatedAt (what the nurse opened) a save that crossed another is refused.
+    if (b.updatedAt !== undefined && (typeof b.updatedAt !== "string" || Number.isNaN(Date.parse(b.updatedAt)))) throw new HttpError(400, "invalid_updated_at");
+    const set = ["reasonCategory", "assessment", "careGiven", "familyNote"].filter(k => b[k] !== undefined);
+    await c.query("SELECT eduos_ho_update_visit($1,$2,$3,$4,$5,$6,$7)", [req.params.id, b.reasonCategory ?? null,
+      b.assessment === undefined ? null : text(b.assessment, 4000), b.careGiven === undefined ? null : text(b.careGiven, 2000),
+      b.familyNote === undefined ? null : text(b.familyNote, 1000), set, b.updatedAt ?? null]);
     await audit(c, req, "update", "ho_visit", req.params.id, null);
     return visitView(await one(c, "SELECT * FROM eduos_ho_visit($1)", [req.params.id]));
   }));
