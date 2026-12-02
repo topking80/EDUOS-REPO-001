@@ -73,7 +73,11 @@ class PushRegistrar {
     try {
       final status = await api.get('/api/push/devices');
       final data = status['data'];
-      if (data is! Map || data['enabled'] != true) {\n        // Retire a prior registration if the server has since disabled push.\n        await api.delete('/api/push/devices/${await installId()}');\n        return false;\n      }
+      if (data is! Map || data['enabled'] != true) {
+        // Retire a prior registration if the server has since disabled push.
+        await api.delete('/api/push/devices/${await installId()}');
+        return false;
+      }
     } on ApiException {
       return false;
     }
