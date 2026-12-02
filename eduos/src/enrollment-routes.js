@@ -70,7 +70,7 @@ async function transition(client, req, a, to, note) {
   const sets = ["status=$2"], params = [a.id, to];
   if (to === "waitlisted") sets.push("waitlist_seq=nextval('enrollment_waitlist_seq')"); else sets.push("waitlist_seq=NULL");
   if (to === "applied") sets.push("submitted_at=coalesce(submitted_at, now())");
-  if (to === "offered") sets.push("offer_expires_on=current_date + 14");
+  if (to === "offered") sets.push("offer_expires_on=eduos_school_today(school_id) + 14"); // the school's day, not the database's
   if (["declined", "withdrawn", "accepted"].includes(to)) sets.push("decided_at=now()");
   await client.query(`UPDATE enrollment_applications SET ${sets.join(", ")} WHERE id=$1`, params);
   await client.query(`INSERT INTO enrollment_events(district_id,application_id,from_status,to_status,note,actor_user_id,actor_role) VALUES($1,$2,$3,$4,$5,$6,$7)`,
