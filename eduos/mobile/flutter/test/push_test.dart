@@ -23,7 +23,7 @@ class FakeSource extends PushTokenSource {
   @override
   String get appId => 'org.eduos.app';
   @override
-  Future<String?> token() async => _token;
+  Future<String?> token() async { tokenRequests++; return _token; }
   @override
   Stream<String> get tokenRefreshes => refreshes.stream;
 }
