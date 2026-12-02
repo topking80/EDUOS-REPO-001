@@ -6,12 +6,11 @@ import 'key_value_store.dart';
 
 /// Where this phone's push token comes from (db/214 on the server).
 ///
-/// The app is built without one: a token needs the publisher's Firebase
-/// project (Android, FCM) and Apple push entitlement (iOS, APNs). Plug a
-/// source into `AppController(push: ...)` in main.dart, for example one built
-/// on firebase_messaging, and the app registers the phone after sign-in and
-/// unregisters it at sign-out. A push only ever says "You have a new EduOS
-/// notification"; the person reads it in the app.
+/// Platform token acquisition is supplied by the publisher's native app
+/// integration (Firebase Messaging on Android and APNs on iOS). The registrar
+/// checks server enablement before requesting a token and unregisters at
+/// sign-out. A push only ever says "You have a new EduOS notification"; the
+/// person reads it in the app. the person reads it in the app.
 abstract class PushTokenSource {
   /// 'ios' or 'android'.
   String get platform;
@@ -54,7 +53,7 @@ class PushRegistrar {
   Future<bool> _send(ApiClient api, String token) async {
     final source = _source!;
     try {
-      await api.put('/api/push/devices/${await installId()}', {
+      final response = await api.put('/api/push/devices/${await installId()}', {
         'platform': source.platform,
         'token': token,
         'appId': source.appId,
