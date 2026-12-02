@@ -100,7 +100,7 @@ describe("clubs & sports attendance and physicals against real PostgreSQL", { sk
   it("the principal records physical dates; the coach sees status, the family sees their own learner only", async () => {
     // Use the school's calendar date, not the runner's UTC date. Around
     // midnight UTC these can differ and a valid clearance appears future-dated.
-    const today = (await admin.query("SELECT eduos_school_today($1)::text AS day", [ID.s1])).rows[0].day;
+    const today = (await admin.query("SELECT to_char((now() AT TIME ZONE timezone)::date, 'YYYY-MM-DD') AS day FROM schools WHERE id=$1", [ID.s1])).rows[0].day;
     const expDate = new Date(`${today}T12:00:00Z`);
     expDate.setUTCDate(expDate.getUTCDate() + 300);
     const exp = expDate.toISOString().slice(0, 10);
