@@ -1,4 +1,5 @@
 import { validateAiProviderUrl } from "./ai/provider-egress.js";
+import { validTimeServer } from "./clock-check.js";
 
 try { process.loadEnvFile(); } catch (e) { if (e.code !== "ENOENT") throw e; }
 
@@ -104,6 +105,11 @@ export const config = {
   // queued webhooks and their retries go out in a quiet district without cron.
   // 0 turns it off (then run src/webhook-dispatch.js on a schedule).
   webhookDispatchIntervalSeconds: Number(process.env.WEBHOOK_DISPATCH_INTERVAL_SECONDS ?? 60),
+  // The server checks its clock against a time server (src/clock-check.js).
+  // TIME_SERVER=off turns the checks off (for a host with no outbound UDP 123).
+  timeServer: (process.env.TIME_SERVER ?? "pool.ntp.org").trim(),
+  timeCheckIntervalMinutes: Number(process.env.TIME_CHECK_INTERVAL_MINUTES ?? 15),
+  clockMaxOffsetMs: Number(process.env.CLOCK_MAX_OFFSET_MS ?? 2000),
   // Development aid only: permits http:// to a loopback receiver. Ignored in production.
   webhookAllowInsecureLoopback: process.env.WEBHOOK_ALLOW_INSECURE_LOOPBACK === "true" && (process.env.NODE_ENV || "development") !== "production",
   // Staff AI gateway (src/ai/). Local templates by default: no network. An
@@ -386,6 +392,9 @@ if (config.webhookPreviousSigningKey) {
   if (config.webhookPreviousSigningKey === config.webhookSigningKey) throw new Error("WEBHOOK_SIGNING_KEY_PREVIOUS must differ from WEBHOOK_SIGNING_KEY");
 }
 intIn("WEBHOOK_DISPATCH_INTERVAL_SECONDS", config.webhookDispatchIntervalSeconds, 0, 3600);
+intIn("TIME_CHECK_INTERVAL_MINUTES", config.timeCheckIntervalMinutes, 0, 1440);
+intIn("CLOCK_MAX_OFFSET_MS", config.clockMaxOffsetMs, 100, 600000);
+if (config.timeServer !== "off" && !validTimeServer(config.timeServer)) throw new Error("TIME_SERVER must be a host name or address (with an optional :port), or off");
 intIn("WEATHER_ALERTS_INTERVAL_SECONDS", config.weatherAlertsIntervalSeconds, 0, 3600);
 intIn("API_RATE_LIMIT_PER_MINUTE", config.apiRateLimitPerMinute, 60, 100000);
 if (config.nodeEnv === "production" && config.webhookSigningKey && !config.webhookAllowedHosts.length && !config.webhookAllowAnyPublicHost) {

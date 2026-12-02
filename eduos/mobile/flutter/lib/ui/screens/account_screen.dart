@@ -7,6 +7,7 @@ import '../profile_switcher.dart';
 import '../widgets.dart';
 import 'custody_scope_screen.dart';
 import 'device_approval_screen.dart';
+import 'district_place_screen.dart';
 import 'privacy_screen.dart';
 import 'web_fallback_screen.dart';
 
@@ -58,6 +59,17 @@ class AccountScreen extends StatelessWidget {
                 title: const Text('Custody restrictions'),
                 subtitle: const Text('How far a court order or disputed guardianship reaches'),
                 onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const CustodyScopeScreen())),
+              ),
+            ]),
+          // db/213: the district's location and time zone, and the server's clock.
+          if (const {'superintendent', 'it_admin'}.contains(me?.role) && !app.readOnly)
+            SectionCard(title: 'District', children: [
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.schedule_outlined),
+                title: const Text('Location and time zone'),
+                subtitle: const Text('The district\'s day, and the server clock'),
+                onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const DistrictPlaceScreen())),
               ),
             ]),
           if (memberships.length > 1)
