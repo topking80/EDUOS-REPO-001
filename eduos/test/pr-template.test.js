@@ -34,7 +34,7 @@ test("AGENTS.md and the audit template keep the never-cut rules and their attrib
   const agents = readFileSync(new URL("../../AGENTS.md", import.meta.url), "utf8");
   const audit = readFileSync(new URL("../docs/AUDIT-TEMPLATE.md", import.meta.url), "utf8");
   const notices = readFileSync(new URL("../docs/THIRD-PARTY-NOTICES.md", import.meta.url), "utf8");
-  for (const must of ["## Never cut", "FORCE ROW LEVEL SECURITY", "after** `requireSession`", "eduos_is_table_owner()", "facial recognition", "student GPS tracking is strictly forbidden", "off-duty or background GPS tracking of bus drivers", "Active-run bus-level GPS is not implemented", "voiceprints", "negative** test"])
+  for (const must of ["## Never cut", "FORCE ROW LEVEL SECURITY", "after** `requireSession`", "eduos_is_table_owner()", "facial recognition", "student GPS tracking is strictly forbidden", "off-duty or background GPS tracking of bus drivers", "Active-run bus-level GPS (TRN-GPS) is limited to the bus and its active run", "never per student", "voiceprints", "negative** test"])
     assert.ok(agents.includes(must), must);
   for (const must of ["## 2. Look for", "EduOS checks", "concrete case", "Not checked"]) assert.ok(audit.includes(must), must);
   for (const doc of [agents, audit]) assert.ok(doc.includes("Ponytail") && doc.includes("THIRD-PARTY-NOTICES.md"));

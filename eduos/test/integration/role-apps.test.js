@@ -89,15 +89,15 @@ describe("EduOS 32.4.0 role apps against real PostgreSQL", { skip }, () => {
 
   it("transport: check-ins accept no location data and notify only that child's guardian", async () => {
     const path = `/api/transport/runs/${run1.id}/checkins`;
-    for (const k of ["lat", "gps", "location", "longitude"])
+    for (const k of ["lat", "lng", "gps", "location", "longitude"])
       assert.deepEqual((await as("drv1")("POST", path, { studentId: ID.alice, stopId: route.stops[0].id, event: "boarded", [k]: 1 })).body, { error: "location_not_accepted" });
     assert.equal((await as("drv2")("POST", path, { studentId: ID.alice, stopId: route.stops[0].id, event: "boarded" })).status, 404, "RLS hides other school's run");
     assert.equal((await as("pa")("POST", path, { studentId: ID.alice, stopId: route.stops[0].id, event: "boarded" })).status, 403);
     assert.equal((await as("drv1")("POST", path, { studentId: ID.carol, stopId: route.stops[0].id, event: "boarded" })).status, 404, "not on route");
     assert.equal((await as("drv1")("POST", path, { studentId: ID.alice, stopId: route.stops[0].id, event: "boarded" })).status, 201);
     assert.equal((await as("drv1")("POST", path, { studentId: ID.bob, stopId: route.stops[0].id, event: "not_riding" })).status, 201);
-    // No column anywhere in the transport schema can hold a position.
-    const cols = (await admin.query(`SELECT table_name,column_name FROM information_schema.columns WHERE table_name LIKE 'transport_%' AND column_name ~* '(lat|lng|lon|geo|gps|coord|position|location)'`)).rows;
+    // Existing transport tables other than the TRN-GPS position table cannot hold a location.
+    const cols = (await admin.query(`SELECT table_name,column_name FROM information_schema.columns WHERE table_name LIKE 'transport_%' AND table_name <> 'transport_bus_positions' AND column_name ~* '(lat|lng|lon|geo|gps|coord|position|location)'`)).rows;
     assert.deepEqual(cols, []);
 
     const pa = (await as("pa")("GET", "/api/transport/today")).body.data;

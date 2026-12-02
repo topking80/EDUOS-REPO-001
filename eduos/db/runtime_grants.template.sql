@@ -1177,3 +1177,8 @@ GRANT EXECUTE ON FUNCTION eduos_district_today(uuid) TO eduos_app;
 -- 214 (PUSH-01): push notification devices; reached only through these definers (as the signed-in person).
 REVOKE ALL ON push_devices FROM eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_push_register(text,text,text,text,text), eduos_push_unregister(text), eduos_push_my_devices() TO eduos_app;
+
+-- 215 (TRN-GPS): the bus's latest position during an active run; never deleted by the runtime role (run completion and retention clear it).
+GRANT SELECT, INSERT, UPDATE ON transport_bus_positions TO eduos_app;
+REVOKE DELETE, TRUNCATE ON transport_bus_positions FROM eduos_app;
+REVOKE ALL ON FUNCTION eduos_transport_bus_position_clear(), eduos_retention_feature_transport_gps(jsonb) FROM eduos_app;
