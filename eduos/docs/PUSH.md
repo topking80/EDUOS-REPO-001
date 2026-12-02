@@ -42,7 +42,8 @@ One key per district server, so one can be revoked alone. Each key may send
 
 - The app registers the phone after sign-in (`PUT /api/push/devices/:installId`)
   and unregisters it before sign-out (`DELETE`). The install id is random and
-  stays on the phone.
+  stays on the phone. Signing out stops pushes for that install across all
+  districts for the signed-in person.
 - A token is live on one install at a time across the whole server: when a
   phone changes hands or the app is reinstalled, the old row stops, so nobody
   gets another person's notices or the same notice twice.
