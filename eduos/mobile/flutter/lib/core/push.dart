@@ -10,7 +10,7 @@ import 'key_value_store.dart';
 /// integration (Firebase Messaging on Android and APNs on iOS). The registrar
 /// checks server enablement before requesting a token and unregisters at
 /// sign-out. A push only ever says "You have a new EduOS notification"; the
-/// person reads it in the app. the person reads it in the app.
+/// person reads it in the app.
 abstract class PushTokenSource {
   /// 'ios' or 'android'.
   String get platform;
@@ -59,7 +59,8 @@ class PushRegistrar {
         'appId': source.appId,
         'environment': source.environment,
       });
-      return true;
+      final data = response['data'];
+      return data is Map && data['enabled'] == true && data['registered'] == true;
     } on ApiException {
       return false; // push is off on this server, or offline: the app works the same without it
     }
@@ -69,11 +70,20 @@ class PushRegistrar {
   Future<bool> register(ApiClient api) async {
     final source = _source;
     if (source == null) return false;
+    try {
+      final status = await api.get('/api/push/devices');
+      final data = status['data'];
+      if (data is! Map || data['enabled'] != true) return false;
+    } on ApiException {
+      return false;
+    }
     final token = await source.token();
     if (token == null || token.isEmpty) return false;
     await _refreshes?.cancel();
+    final registered = await _send(api, token);
+    if (!registered) return false;
     _refreshes = source.tokenRefreshes.listen((t) => unawaited(_send(api, t)));
-    return _send(api, token);
+    return true;
   }
 
   /// Before sign-out, so this phone stops getting this person's notices.
