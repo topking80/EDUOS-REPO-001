@@ -174,7 +174,7 @@ on approval of the architecture and a licence review (`docs/PROJECT-NOMAD-CAPABI
   by env vars, and redacted. No external AI calls by default.
 - **Comms Hub:** announcements, family and staff threads with read receipts,
   moderation, and a notification outbox. Email, SMS and push adapters are off
-  by default. Students have no private messages with adults.
+  by default (`docs/PUSH.md`). Students have no private messages with adults.
 - Documents: `FIX-REPORT-32.4.0.md` and **`docs/UPGRADING-32.4.0.md`**
   (migration 012, driver role, optional env vars, notify job).
 
