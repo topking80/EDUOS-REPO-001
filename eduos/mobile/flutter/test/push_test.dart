@@ -17,6 +17,7 @@ final server = Uri.parse('https://eduos.example.test');
 class FakeSource extends PushTokenSource {
   FakeSource(this._token);
   final String? _token;
+  int tokenRequests = 0;
   final refreshes = StreamController<String>.broadcast();
   @override
   String get platform => 'android';
