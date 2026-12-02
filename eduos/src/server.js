@@ -25,6 +25,7 @@ import { FLOW_EVENT_TYPES, isFlowEventType, normalizeFlowEvent, serverFlowEvent,
 import { deliverWebhook, deriveWebhookSecret, resolveWebhookTarget, validateWebhookUrl } from "./webhooks.js";
 import { processWebhookOutbox as processOutbox, createLimiter, createGlobalSlots, SLOT_LEASE_SECONDS } from "./webhook-outbox.js";
 import { dispatchWebhooks } from "./webhook-dispatch.js";
+import { startClockMonitor, clockState } from "./clock-check.js";
 import { registerAdminRoutes } from "./admin-routes.js";
 import { registerMeshRoutes } from "./mesh-routes.js";
 import { registerMarketplaceRoutes } from "./marketplace-routes.js";
@@ -2361,6 +2362,8 @@ if(process.argv[1]&&fileURLToPath(import.meta.url)===path.resolve(process.argv[1
     console.log(`EduOS API listening on ${config.port}${config.nodeTier?` (EDEN ${config.nodeTier} tier)`:""}`);
     startWebhookSweep();
     startWeatherSweep();
+    // The server's clock against a time server (src/clock-check.js), shown on the Account page.
+    if(config.timeServer!=="off")clockState.monitor=startClockMonitor({server:config.timeServer,intervalMinutes:config.timeCheckIntervalMinutes,maxOffsetMs:config.clockMaxOffsetMs});
     startSisSyncSweep();
     startCommerceReconcile();
     startCapsuleReleaseSweep();
