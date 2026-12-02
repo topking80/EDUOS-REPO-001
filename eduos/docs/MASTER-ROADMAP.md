@@ -7,7 +7,7 @@ This is the single authoritative roadmap for EduOS. It supersedes the phase tabl
 rebased or force-pushed).
 
 **Baseline:** `origin/main` at `57250ca` (merge of #335), audited 1 December 2026.
-**Refresh:** `origin/main` at `ee27d98` (merge of #343), 1 December 2026. Inventory counts below remain the Phase 0 audit at `57250ca`. Status and evidence after this line reflect `ee27d98`.
+**Refresh:** `origin/main` at `92c1f2bb` (merge of #355), 2 December 2026. Inventory counts below remain the Phase 0 audit at `57250ca`. Status and evidence after this line reflect `92c1f2bb`.
 
 ## Rules for this file
 
@@ -44,7 +44,7 @@ rebased or force-pushed).
 | ID | Scope | Status | Evidence on `main` | Acceptance criteria |
 |---|---|---|---|---|
 | AUD-01 | Full repository inventory | **Verified** (this document) | See "Inventory" below | Inventory counts match `main` at the baseline commit |
-| AUD-02 | Open-PR reconciliation | **Partial** | Audit-time #336 merged (`911d0e7`). #323 remains open, held for GOV-03 `GRADE-01` extraction (`ATT-02` landed in #343). | Every open PR is merged, closed, or split into single-ID PRs |
+| AUD-02 | Open-PR reconciliation | **Partial** | Audit-time #336 merged (`911d0e7`). GOV-03 `ATT-02` landed in #343 and `GRADE-01` landed in #347 (`db/207`–`208`). All 7 remaining #323 packages are on `main` (#349–#355). #323 is still open and is ready to close without merging (it carries the 372 MiB APK history). | Every open PR is merged, closed, or split into single-ID PRs |
 | AUD-03 | Main branch integrity | **Planned / Missing** | — | All work correctly based on main |
 | AUD-04 | Migration audit | **Verified**, with findings | `eduos/db/`, `src/migrate.js`, `test/migration-numbering.test.js`, `test/migration-grants.test.js`, `test/integration/migration-duplicate-order.test.js` | No new numbering duplicates; no new migration names `eduos_app`; fresh migrate applies all migrations |
 | AUD-05 | Runtime grants audit | **Verified**, with findings | `eduos/db/runtime_grants.template.sql`, `test/integration/upgrade-path.test.js` | Every table the API touches is reachable only through the template; nothing extra |
@@ -70,7 +70,7 @@ Exit gate: no unresolved critical security findings, broken migrations, or unver
 | Integration tests | **137** files `eduos/test/integration/*.test.js` |
 | Workflows | 6: `ci.yml`, `codeql.yml`, `android-apk.yml`, `windows-msix.yml`, `dependency-update-validation.yml`, `speech-benchmark.yml` |
 
-As of `ee27d98`: **198** numbered migrations through `206_attendance_current.sql` (#343); **140** integration test files. Unit (221) and Flutter (19) test file counts are unchanged.
+As of `92c1f2bb`: **206** numbered migrations through `214_push_devices.sql` (#355); **225** unit test files; **146** integration test files; **21** Flutter test files.
 
 ### Phase 0 audit findings
 
@@ -103,11 +103,12 @@ grants applied) followed by catalog queries as the runtime role; the rest are fr
    `ps_invoice_counters`, `ps_receipt_counters`, `storage_deletions`, `student_history_contribution_documents`,
    `student_history_contribution_photos`, `student_redact_tokens`, `student_time_capsule_photos`, `tenants`,
    `webhook_delivery_slots`. This is the intended pattern for most (comments in `db/094`, `db/127`, `db/128`,
-   `db/153`, `db/067`); `history_transfer_items` (`db/129_history_transfer_packages.sql:49`) has no comment
-   saying so. Repair: document it or add a test.
+   `db/153`, `db/067`). `history_transfer_items` is documented in #345 (AUD-05a) as definer-only, with no direct
+   runtime-role grant (`eduos/db/runtime_grants.template.sql`).
 7. The runtime role can DELETE or UPDATE four event-named tables: `attendance_events`, `school_events`,
-   `school_ops_notification_ledger`, `commerce_webhook_events`. Each needs a one-line review that this is
-   intended (school calendars and delivery ledgers are mutable; append-only audit logs are not).
+   `school_ops_notification_ledger`, `commerce_webhook_events`. #345 (AUD-05a) documents the UPDATE intent
+   for each in `eduos/db/runtime_grants.template.sql` (school calendars and delivery ledgers are mutable;
+   append-only audit logs are not).
 8. **36** function overloads are executable by PUBLIC; all belong to the `pgcrypto` extension, which
    `test/integration/upgrade-path.test.js` deliberately excludes. No EduOS function is executable by PUBLIC.
    No `SECURITY DEFINER` function lacks `SET search_path`.
@@ -123,13 +124,14 @@ grants applied) followed by catalog queries as the runtime role; the rest are fr
       `commerce_webhook_events` (definer-only webhook path, `db/078_commerce_webhook_definer_rls.sql:10-13`),
       `users`, `memberships`, `district_users` (sign-in, read before a district is known), `webhook_delivery_slots`
       (no district column; RLS on, no policies, no direct grant, `db/067_webhook_hardening.sql:51-58`).
-    `test/integration/upgrade-path.test.js:125-140` already fails CI if any table **with a `district_id` column**
-    lacks ENABLE + FORCE outside an 8-table reviewed list. The runtime role owns no table, so not forcing RLS
-    does not expose rows to it today.
-11. **Coverage gap**: that check skips tables without a `district_id` column. `users`, `districts`,
-    `oidc_pending_logins`, `device_sign_in_requests` and `webhook_delivery_slots` are outside it, and so is any
-    future table scoped by another key (family, tenant). `test/integration/rls-coverage.test.js` only covers
-    student-bearing tables (`student_id` / `learner_id`).
+    At the Phase 0 baseline, `test/integration/upgrade-path.test.js` failed CI if any table **with a
+    `district_id` column** lacked ENABLE + FORCE outside an 8-table reviewed list. #345 replaced that with a
+    check of every public table and a reasoned map of these 14 exceptions. The runtime role owns no table, so
+    not forcing RLS does not expose rows to it today.
+11. **Coverage gap (closed in #345 / AUD-06a):** the old check skipped tables without a `district_id` column.
+    `test/integration/upgrade-path.test.js` now requires ENABLE + FORCE RLS and a policy on every public table,
+    with a reasoned exemption map for the 14 tables in finding 10 (AUD-06b).
+    `test/integration/rls-coverage.test.js` still covers student-bearing tables (`student_id` / `learner_id`).
 12. No real RLS defect was found on `main`: no table with district data is readable by the runtime role
     without a scoped policy.
 
@@ -155,27 +157,26 @@ grants applied) followed by catalog queries as the runtime role; the rest are fr
 17. Resolved in #338: Flutter `eduos/mobile/flutter/pubspec.yaml` is **37.7.4+370704**.
 18. Partially resolved in #338: `eduos/docs/UPGRADING-37.7.4.md` exists. There is still no CHANGELOG.
     The upgrade note still describes the pre-#343 migration set (197 files through
-    `205_custody_school_local_end_date.sql`); a checkout at `ee27d98` also ships
-    `206_attendance_current.sql`.
+    `205_custody_school_local_end_date.sql`); a checkout at `92c1f2bb` ships numbered
+    migrations through `214_push_devices.sql`.
 
 ### Prioritized next repair PRs
 
 Each remaining PR is small and independently testable.
 
-1. **AUD-06a — RLS check for every table.** Extend the `upgrade-path.test.js` check from "tables with
-   `district_id`" to every public table, with a reasoned exemption map seeded with the 14 tables in finding 10.
-   Test only; no schema change.
-2. **AUD-06b — record exemption reasons.** One line per exempt table in that map (sign-in, ledger, definer-only)
-   so reviewers can see why each one is exempt. Pair with TRN-MANIFEST's negative test (below) if it's small enough.
+1. **AUD-06a — RLS check for every table.** Landed in #345. `upgrade-path.test.js` now checks every public
+   table, with a reasoned exemption map seeded with the 14 tables in finding 10. Test only; no schema change.
+2. **AUD-06b — record exemption reasons.** Landed in #345 (same PR as AUD-06a). Each exempt table in that map
+   has a one-line reason (sign-in, ledger, or definer-only).
 3. **AUD-07a — add Python to CodeQL.** Landed in #338. CodeQL matrix includes `python`.
 4. **AUD-08a — release alignment.** Landed in #338. Package, README, release notes and Flutter are all 37.7.4;
    `eduos/docs/UPGRADING-37.7.4.md` was added. No CHANGELOG yet (finding 18).
-5. **AUD-05a — grant intent for definer-only tables.** Add a short comment (or test entry) for
-   `history_transfer_items`, and review UPDATE/DELETE on the four event tables in finding 7.
+5. **AUD-05a — grant intent for definer-only tables.** Landed in #345. `runtime_grants.template.sql` documents
+   `history_transfer_items` and the UPDATE intent on the four event-named tables in finding 7.
 
 ### Landed since the Phase 0 baseline
 
-Recorded against `ee27d98` (1 December 2026):
+Recorded against `92c1f2bb` (2 December 2026):
 
 | PR | ID | What landed |
 |---|---|---|
@@ -185,8 +186,19 @@ Recorded against `ee27d98` (1 December 2026):
 | #341 | CI performance | `push` only on `main`; `detect-ios-changes` skips `ios-simulator` when Flutter sources are unchanged |
 | #342 | TRN-GOV | GPS privacy wording in `AGENTS.md`, the PR template, policy comments and tests |
 | #343 | ATT-02 | `attendance_current` view (`eduos/db/206_attendance_current.sql`) and `eduos/test/integration/attendance-current.test.js` |
+| #344 | TRN-MANIFEST | Bus manifest zero-leak acceptance test (`eduos/test/integration/trn-manifest-visibility.test.js`) |
+| #345 | AUD-05a / AUD-06a / AUD-06b | Full-table RLS check with reasoned exemption map; runtime-grants documentation for definer-only and event-table UPDATE intent |
+| #346 | This document | `MASTER-ROADMAP.md` refresh for #336–#343 |
+| #347 | GRADE-01 | Grade integrity and co-teachers (`eduos/db/207_grade_integrity.sql`, `eduos/db/208_assignment_co_teachers.sql`, `eduos/test/integration/grade-integrity.test.js`) |
+| #349 | TEST-01 | Time-based webhook shared-ceiling test (`eduos/test/integration/audit-hardening.test.js`) |
+| #350 | COMMS-01 | Staff contact search and paging (`eduos/src/comms-routes.js`, `eduos/test/integration/comms-contacts.test.js`) |
+| #351 | HO-01F | Health Office visit-school boundary, day-list read guard and concurrent edits (`eduos/db/209`–`211`, `eduos/test/integration/health-office.test.js`) |
+| #352 | UI-01 | Sign-in redesign, `DESIGN.md`, and accessibility/GUI fixes (`eduos/public/api-bridge.js`, `eduos/test/design-md.test.js`) |
+| #353 | DATES-02 | Remaining school-local dates and fast `eduos_school_today` (`eduos/db/212_school_today_fast_zone_check.sql`, `eduos/test/integration/school-today.test.js`) |
+| #354 | DIST-01 | District location/time zone and clock check (`eduos/db/213_district_place.sql`, `eduos/test/integration/district-place.test.js`) |
+| #355 | PUSH-01 | Push device registration and APNs/FCM/relay delivery (`eduos/db/214_push_devices.sql`, `eduos/docs/PUSH.md`, `eduos/test/integration/push.test.js`) |
 
-Still open from the audit: #323 (legacy reconciliation, waiting on `GRADE-01`); repair PRs AUD-06a, AUD-06b and AUD-05a.
+Still open from the audit: #323 (legacy reconciliation; all extracted packages are on `main`, so #323 is ready to close without merging). Remaining Phase 0 work: AUD-03, the AUD-07 ruleset review, and the CHANGELOG gap in AUD-08 (finding 18).
 
 ---
 
@@ -270,7 +282,7 @@ Acceptance per ID: name the integration test that proves the item and its negati
 
 ## Phase 4 — Transportation and student safety
 
-Transportation remains subject to the 1 December 2026 owner decisions below. The TRN-GOV governance change landed in #342; TRN-GPS and TRN-ETA are still unimplemented (the transportation API still rejects location payloads). `TRN-01` onward numbers the other owner-spec transportation items in order, aliasing existing manifest, GPS and ETA IDs instead of duplicating them.
+Transportation remains subject to the 1 December 2026 owner decisions below. The TRN-GOV governance change landed in #342. TRN-MANIFEST acceptance landed in #344. Next sequence: **TRN-GPS**, then **TRN-ETA** (the transportation API still rejects location payloads). `TRN-01` onward numbers the other owner-spec transportation items in order, aliasing existing manifest, GPS and ETA IDs instead of duplicating them.
 
 ### Owner decisions (1 December 2026)
 
@@ -301,7 +313,7 @@ Evidence on `main`:
 | TRN-01 | Bus route and schedule administration | Planned / Missing (unverified) | — | Route and schedule administration |
 | TRN-02 | Route assignment and driver scheduling | Planned / Missing (unverified) | — | Authorized assignments and driver schedules |
 | TRN-03 | Student-to-route authorization | Planned / Missing (unverified) | — | Authorized students only |
-| TRN-MANIFEST | Bus manifests and attendance | **Implemented — needs acceptance test** | Restrictive `scope_read` on `transport_rider_assignments` and `transport_checkins` (`db/012_role_apps_transport_christie_comms.sql:482`, `:502`; redefined in `db/046_vice_principal_transport.sql:14`, `:21`): staff who can see the student, the route's driver, or the linked guardian only. `test/integration/role-apps.test.js:90-118` asserts "guardian sees only their child" and that the parent role reads one check-in row | School staff see their school's full manifest; district staff see district buses; guardian of A gets zero rows for B on same bus via API and runtime-role SQL; driver sees only assigned routes; guardian payloads name no other rider; negative tests for each boundary |
+| TRN-MANIFEST | Bus manifests and attendance | **Verified** (#344) | Restrictive `scope_read` on `transport_rider_assignments` and `transport_checkins` (`db/012_role_apps_transport_christie_comms.sql:482`, `:502`; redefined in `db/046_vice_principal_transport.sql:14`, `:21`): staff who can see the student, the route's driver, or the linked guardian only. Acceptance: `eduos/test/integration/trn-manifest-visibility.test.js` (staff and assigned drivers see the route; a guardian of A gets zero rows for B on the same bus via API and runtime-role SQL). `test/integration/role-apps.test.js:90-118` also asserts "guardian sees only their child". | School staff see their school's full manifest; district staff see district buses; guardian of A gets zero rows for B on same bus via API and runtime-role SQL; driver sees only assigned routes; guardian payloads name no other rider; negative tests for each boundary |
 | TRN-04 | Substitute driver coverage | Planned / Missing (unverified) | — | Substitute driver coverage |
 | TRN-05 | Transportation incident reporting | Planned / Missing (unverified) | — | Report and follow up incidents |
 | TRN-ETA | Parent notifications and arrival estimates where safely supported | **Planned / Missing** (needs TRN-GPS) | Boarding notifications already go only to that child's guardian (`test/integration/role-apps.test.js:90`, `:114`) | Driver sets per-run presets (e.g. 10/15 minutes); each fires at most once per stop per run from GPS; only authorized guardians at that stop receive it through `enqueueNotifications`; no other rider named; guardian opt-out; limiter after `requireSession`, CSRF on writes; positive and negative tests |
