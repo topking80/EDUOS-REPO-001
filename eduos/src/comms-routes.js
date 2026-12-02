@@ -30,7 +30,9 @@ const STAFF = ["principal", "teacher", "driver", "sro"];
 const FAMILY_OK = (p, t) => `(${p}.role<>'parent' OR ${t}.kind<>'family' OR ${t}.student_id IS NULL OR eduos_family_member_ok(${t}.student_id, ${p}.user_id))`;
 
 /** People the current user may start a thread with (and, for families, about whom). */
-export async function contactsFor(client, a) {
+// IMP-08: staff can search and page through families at their school.
+export const CONTACTS_PAGE = 500;
+export async function contactsFor(client, a, opts = {}) {
   if (a.role === "parent") {
     return rows(client, `WITH kids AS (SELECT s.id,s.display_name,s.school_id FROM student_user_links l JOIN students s ON s.id=l.student_id
                            WHERE l.user_id=$1 AND l.status='active' AND l.relationship IN ('parent','guardian') AND s.school_id=$2)
@@ -46,12 +48,16 @@ export async function contactsFor(client, a) {
       FROM memberships m JOIN users u ON u.id=m.user_id AND u.status='active'
      WHERE m.school_id=$1 AND m.status='active' AND m.role IN ('principal','teacher','driver') AND u.id<>$2 ORDER BY 3,2`, [a.schoolId, a.userId]) : [];
   if (a.role === "teacher" || a.role === "principal") {
-    const guardians = await rows(client, `SELECT DISTINCT u.id AS user_id,u.display_name AS name,'parent' AS role,s.id AS student_id,s.display_name AS student_name
+    const q = typeof opts.q === "string" ? opts.q.trim().slice(0, 80) : "";
+    const found = await rows(client, `SELECT DISTINCT u.id AS user_id,u.display_name AS name,'parent' AS role,s.id AS student_id,s.display_name AS student_name
         FROM students s JOIN student_user_links l ON l.student_id=s.id AND l.status='active' AND l.relationship IN ('parent','guardian')
         JOIN users u ON u.id=l.user_id AND u.status='active'
        WHERE s.school_id=$1 AND ($3<>'teacher' OR EXISTS(SELECT 1 FROM teacher_student_rosters tr WHERE tr.student_id=s.id AND tr.teacher_user_id=$2))
-       ORDER BY 5,2 LIMIT 500`, [a.schoolId, a.userId, a.role]);
-    return [...guardians, ...staff];
+         AND ($4::uuid IS NULL OR s.id=$4) AND ($5='' OR u.display_name ILIKE '%'||$6||'%' OR s.display_name ILIKE '%'||$6||'%')
+       ORDER BY 5,2 LIMIT ${CONTACTS_PAGE + 1}`, [a.schoolId, a.userId, a.role, opts.studentId ?? null, q, q.replace(/[\\%_]/g, m => "\\" + m)]);
+    const out = [...found.slice(0, CONTACTS_PAGE), ...staff];
+    Object.defineProperty(out, "more", { value: found.length > CONTACTS_PAGE });
+    return out;
   }
   return staff; // driver: school staff only
 }
@@ -150,9 +156,10 @@ export function registerCommsRoutes(app) {
   // ---------------- threads ----------------
   app.get("/api/comms/contacts", requireSession, requirePermission("comms", "message"), async (req, res, next) => {
     try {
-      const data = await withTenantTransaction(req.actor, client => contactsFor(client, req.actor));
+      if (req.query.studentId !== undefined && !validId(req.query.studentId)) return res.status(400).json({ error: "invalid_student_id" });
+      const data = await withTenantTransaction(req.actor, client => contactsFor(client, req.actor, { q: req.query.q, studentId: req.query.studentId }));
       res.setHeader("Cache-Control", "no-store");
-      res.json({ data });
+      res.json({ data, more: Boolean(data.more) });
     } catch (e) { sendError(res, next, e); }
   });
 
@@ -181,7 +188,7 @@ export function registerCommsRoutes(app) {
     if (kind === "family" && a.role === "driver") return res.status(403).json({ error: "drivers_use_staff_threads" });
     try {
       const out = await withTenantTransaction(a, async client => {
-        const allowed = await contactsFor(client, a);
+        const allowed = await contactsFor(client, a, { studentId: kind === "family" ? studentId : null });
         const people = new Map();
         for (const id of new Set(participantIds)) {
           const c = allowed.find(x => x.user_id === id && (kind === "staff" ? STAFF.includes(x.role) && !x.student_id : x.student_id === studentId || (STAFF.includes(x.role) && !x.student_id && a.role !== "parent" && x.role !== "driver")));
