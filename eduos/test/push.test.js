@@ -45,6 +45,7 @@ test("Apple: a signed token, the app's topic, only the generic text; 410 and bad
     assert.deepEqual(JSON.parse(first.body).aps.alert, { title: "EduOS", body: EXTERNAL_TEXT });
     assert.equal((await apns.send(dev("gone"))).status, "dead");
     assert.equal((await apns.send(dev("bad"))).status, "dead");
+    assert.deepEqual(await apns.send(dev("topic")), { status: "failed", code: "DeviceTokenNotForTopic" }, "topic mismatch is configuration, not proof the token is gone");
     assert.equal((await apns.send(dev("busy"))).status, "pending");
     assert.equal((await apns.send(dev("auth"))).status, "failed");
   } finally { apns.close(); await new Promise(r => server.close(r)); }
@@ -65,13 +66,17 @@ test("Google: a service-account token, then the message; unregistered is dead, a
     const body = JSON.parse(opts.body);
     assert.deepEqual(body.message.notification, { title: "EduOS", body: EXTERNAL_TEXT });
     if (body.message.token.startsWith("stale") && stale) { stale = false; return new Response("{}", { status: 401 }); }
-    if (body.message.token.startsWith("gone")) return new Response(JSON.stringify({ error: { status: "NOT_FOUND", details: [{ errorCode: "UNREGISTERED" }] } }), { status: 404 });\n    if (body.message.token.startsWith("wrongproject")) return new Response(JSON.stringify({ error: { status: "NOT_FOUND", message: "Requested entity was not found" } }), { status: 404 });\n    if (body.message.token.startsWith("invalidpayload")) return new Response(JSON.stringify({ error: { status: "INVALID_ARGUMENT", message: "Invalid message payload" } }), { status: 400 });
+    if (body.message.token.startsWith("gone")) return new Response(JSON.stringify({ error: { status: "NOT_FOUND", details: [{ errorCode: "UNREGISTERED" }] } }), { status: 404 });
+    if (body.message.token.startsWith("wrongproject")) return new Response(JSON.stringify({ error: { status: "NOT_FOUND", message: "Requested entity was not found" } }), { status: 404 });
+    if (body.message.token.startsWith("invalidpayload")) return new Response(JSON.stringify({ error: { status: "INVALID_ARGUMENT", message: "Invalid message payload" } }), { status: 400 });
     return new Response(JSON.stringify({ name: "projects/p/messages/1" }), { status: 200 });
   };
   const fcm = createFcmSender({ projectId: "eduos-test", clientEmail: "push@eduos-test.iam.gserviceaccount.com", privateKey: privateKey.export({ type: "pkcs8", format: "pem" }), tokenUrl: "http://t/token", base: "http://f" }, { request });
   const dev = t => ({ token: `${t}-0000000000000000000`, appId: "org.eduos.app" });
   assert.equal((await fcm.send(dev("ok"))).status, "accepted");
-  assert.equal((await fcm.send(dev("gone"))).status, "dead");\n  assert.deepEqual(await fcm.send(dev("wrongproject")), { status: "failed", code: "NOT_FOUND" }, "a project-level 404 must not retire a device");\n  assert.deepEqual(await fcm.send(dev("invalidpayload")), { status: "failed", code: "INVALID_ARGUMENT" }, "a malformed payload must not retire a device");
+  assert.equal((await fcm.send(dev("gone"))).status, "dead");
+  assert.deepEqual(await fcm.send(dev("wrongproject")), { status: "failed", code: "NOT_FOUND" }, "a project-level 404 must not retire a device");
+  assert.deepEqual(await fcm.send(dev("invalidpayload")), { status: "failed", code: "INVALID_ARGUMENT" }, "a malformed payload must not retire a device");
   assert.equal((await fcm.send(dev("stale"))).status, "pending", "a 401 is retried");
   assert.equal((await fcm.send(dev("stale"))).status, "accepted");
   assert.equal(tokens, 2, "one token, then a new one after the 401");
