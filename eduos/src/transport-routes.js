@@ -1,8 +1,9 @@
 // 32.4.0 transport: routes, stops, rider assignments, driver runs and
-// board/alight check-ins. No GPS or device position is accepted or stored by
-// these endpoints. Student GPS and off-duty/background driver tracking are
-// forbidden. Any future active-run bus-level location capability requires a
-// separate reviewed implementation; it must never locate individual students.
+// board/alight check-ins. Check-ins and inspections accept no location. The
+// only location is TRN-GPS: the bus's latest position, posted by the run's
+// assigned driver from the EduOS phone app during that driver's in-progress
+// run, stored per run (never per student) and cleared when the run ends.
+// Student GPS and off-duty/background driver tracking stay forbidden.
 // A check-in is the driver tapping "On board" or "Off" for a rider at a named stop.
 //
 // Read scope (API, then RLS again in migration 012):
@@ -95,6 +96,72 @@ export async function routeDetails(client, routes, { withRiders }) {
 
 export function registerTransportRoutes(app) {
   const checkinLimiter = rateLimit({ windowMs: 60_000, limit: config.transportCheckinRateLimit, standardHeaders: true, legacyHeaders: false });
+  const gpsLimiter = rateLimit({ windowMs: 60_000, limit: 60, standardHeaders: true, legacyHeaders: false, keyGenerator: req => `trn-gps:${req.actor?.userId}` });
+
+  app.post("/api/transport/runs/:runId/bus-location", requireSession, gpsLimiter, requireCsrf, roleIn("driver"), async (req, res, next) => {
+    if (req._sessionViaBearer !== true) return res.status(403).json({ error: "app_session_required" });
+    const body = req.body;
+    const keys = ["lat", "lng", "accuracyM", "headingDeg", "speedMps"];
+    const validOptional = (key, min, max, exclusiveMax = false) => body[key] == null || (typeof body[key] === "number" && Number.isFinite(body[key]) && body[key] >= min && (exclusiveMax ? body[key] < max : body[key] <= max));
+    if (!validId(req.params.runId) || !body || typeof body !== "object" || Array.isArray(body) ||
+        Object.getPrototypeOf(body) !== Object.prototype || Object.keys(body).some(k => !keys.includes(k)) ||
+        typeof body.lat !== "number" || !Number.isFinite(body.lat) || body.lat < -90 || body.lat > 90 ||
+        typeof body.lng !== "number" || !Number.isFinite(body.lng) || body.lng < -180 || body.lng > 180 ||
+        !validOptional("accuracyM", 0, 10000) || !validOptional("headingDeg", 0, 360, true) || !validOptional("speedMps", 0, 100))
+      return res.status(400).json({ error: "invalid_bus_location" });
+    try {
+      const result = await withTenantTransaction(req.actor, async client => {
+        const run = await one(client, `SELECT x.id,x.status,x.school_id,x.route_id,x.driver_user_id,r.driver_user_id AS route_driver,
+          r.status AS route_status,x.service_date=eduos_school_today(x.school_id) AS today
+          FROM transport_runs x JOIN transport_routes r ON r.id=x.route_id WHERE x.id=$1`, [req.params.runId]);
+        if (!run) throw new HttpError(404, "run_not_found");
+        if (run.driver_user_id !== req.actor.userId || run.route_driver !== req.actor.userId || run.school_id !== req.actor.schoolId || run.route_status !== "active") throw new HttpError(403, "not_your_run");
+        if (run.status !== "in_progress" || !run.today) throw new HttpError(409, "run_not_in_progress");
+        const saved = await one(client, `INSERT INTO transport_bus_positions
+          (run_id,district_id,school_id,route_id,driver_user_id,lat,lng,accuracy_m,heading_deg,speed_mps)
+          VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+          ON CONFLICT (run_id) DO UPDATE SET lat=EXCLUDED.lat,lng=EXCLUDED.lng,accuracy_m=EXCLUDED.accuracy_m,
+            heading_deg=EXCLUDED.heading_deg,speed_mps=EXCLUDED.speed_mps,recorded_at=now()
+          RETURNING recorded_at,(xmax=0) AS started`, [run.id, req.actor.districtId, run.school_id, run.route_id, req.actor.userId,
+          body.lat, body.lng, body.accuracyM ?? null, body.headingDeg ?? null, body.speedMps ?? null]);
+        if (saved.started) await audit(client, req, "share_start", "transport_bus_position", run.id, `route=${run.route_id}`);
+        return saved;
+      });
+      res.json({ data: { recordedAt: result.recorded_at } });
+    } catch (e) { sendError(res, next, e); }
+  });
+
+  app.get("/api/transport/runs/:runId/bus-location", requireSession, gpsLimiter, requirePermission("transport", "read"), async (req, res, next) => {
+    res.setHeader("Cache-Control", "no-store");
+    if (!validId(req.params.runId)) return res.status(400).json({ error: "invalid_run_id" });
+    try {
+      const data = await withTenantTransaction(req.actor, async client => {
+        const run = await one(client, `SELECT x.id,x.status,x.school_id,x.route_id,x.driver_user_id,r.bus_label,
+          x.service_date=eduos_school_today(x.school_id) AS today FROM transport_runs x JOIN transport_routes r ON r.id=x.route_id WHERE x.id=$1`, [req.params.runId]);
+        if (!run) throw new HttpError(404, "run_not_found");
+        const a = req.actor;
+        let allowed = false;
+        if (a.role === "driver") allowed = run.driver_user_id === a.userId && run.school_id === a.schoolId;
+        else if (["principal", "vice_principal"].includes(a.role)) allowed = run.school_id === a.schoolId;
+        else if (a.role === "superintendent") allowed = true;
+        else if (a.role === "parent") allowed = Boolean(await one(client, `SELECT 1 FROM student_user_links l
+          JOIN transport_rider_assignments a ON a.student_id=l.student_id AND a.route_id=$2 AND a.revoked_at IS NULL
+          WHERE l.user_id=$1 AND l.status='active' AND l.relationship IN ('parent','guardian')`, [a.userId, run.route_id]));
+        if (!allowed) throw new HttpError(403, "bus_location_denied");
+        let position = null;
+        if (run.status === "in_progress" && run.today)
+          position = await one(client, `SELECT lat,lng,accuracy_m,heading_deg,speed_mps,recorded_at FROM transport_bus_positions WHERE run_id=$1`, [run.id]);
+        await audit(client, req, "read", "transport_bus_position", run.id, `positions=${position ? 1 : 0}`);
+        if (!position) return null;
+        const out = { runId: run.id, busLabel: run.bus_label, lat: position.lat, lng: position.lng, recordedAt: position.recorded_at };
+        if (position.accuracy_m !== null) out.accuracyM = position.accuracy_m;
+        if (position.heading_deg !== null) out.headingDeg = position.heading_deg;
+        if (position.speed_mps !== null) out.speedMps = position.speed_mps;
+        return out;
+      });
+      res.json({ data });
+    } catch (e) { sendError(res, next, e); }
+  });
 
   // ---- today's view for the signed-in role ----
   app.get("/api/transport/today", requireSession, requirePermission("transport", "read"), async (req, res, next) => {
