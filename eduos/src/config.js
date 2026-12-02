@@ -220,6 +220,10 @@ export const config = {
   notifyEmailAdapter: (process.env.NOTIFY_EMAIL_ADAPTER || "off").trim(),
   notifySmsAdapter: (process.env.NOTIFY_SMS_ADAPTER || "off").trim(),
   notifyPushAdapter: (process.env.NOTIFY_PUSH_ADAPTER || "off").trim(),
+  // Push credentials and allowed app ids; sending remains off unless selected.
+  pushRelayUrl: (process.env.PUSH_RELAY_URL || "").trim(),
+  pushRelayKey: process.env.PUSH_RELAY_KEY || "",
+  pushAppIds: (process.env.PUSH_APP_IDS || "org.eduos.app").split(",").map(x => x.trim()).filter(Boolean),
   notifySmtpHost: (process.env.NOTIFY_SMTP_HOST || "").trim(),
   notifySmtpPort: Number(process.env.NOTIFY_SMTP_PORT || 465),
   notifySmtpUsername: process.env.NOTIFY_SMTP_USERNAME || "",
@@ -349,7 +353,13 @@ if (config.notifySmsAdapter === "twilio") {
   if (config.twilioMessagingServiceSid && !/^MG[0-9a-f]{32}$/i.test(config.twilioMessagingServiceSid)) throw new Error("TWILIO_MESSAGING_SERVICE_SID must be a Twilio MG SID");
   if (!config.twilioMessagingServiceSid && !/^\+[1-9]\d{7,14}$/.test(config.twilioFromNumber)) throw new Error("Configure TWILIO_MESSAGING_SERVICE_SID or a valid TWILIO_FROM_NUMBER");
 }
-if (!["off", "log"].includes(config.notifyPushAdapter)) throw new Error("NOTIFY_PUSH_ADAPTER must be off or log (FCM is not configured yet)");
+if (!["off", "log", "native", "relay"].includes(config.notifyPushAdapter)) throw new Error("NOTIFY_PUSH_ADAPTER must be off, log, native or relay");
+if (config.notifyPushAdapter === "relay") {
+  const loopback = config.nodeEnv !== "production" && /^http:\/\/127\.0\.0\.1:\d{2,5}$/.test(config.pushRelayUrl);
+  if (!/^https:\/\/[^\s/?#@]+(\/[^\s?#]*)?$/.test(config.pushRelayUrl) && !loopback) throw new Error("PUSH_RELAY_URL must be an https URL");
+  if (config.pushRelayKey.length < 32) throw new Error("PUSH_RELAY_KEY must be at least 32 characters");
+}
+if (!config.pushAppIds.length || !config.pushAppIds.every(a => /^[A-Za-z0-9._-]{3,120}$/.test(a))) throw new Error("PUSH_APP_IDS must list app ids such as org.eduos.app");
 if (config.notifyEmailAdapter === "smtp") {
   if (!/^[a-z0-9.-]+$/i.test(config.notifySmtpHost)) throw new Error("NOTIFY_SMTP_HOST is required when NOTIFY_EMAIL_ADAPTER=smtp");
   if (config.notifySmtpPort !== 465) throw new Error("NOTIFY_SMTP_PORT must be 465 (implicit TLS only)");

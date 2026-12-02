@@ -16,11 +16,13 @@
 import { config } from "./config.js";
 import { createSmtpAdapter } from "./notify-smtp.js";
 import { createTwilioSmsAdapter } from "./notify-twilio.js";
+import { pushSendersFromEnv, sendToDevices, createRelaySender } from "./push.js";
+import { EXTERNAL_TEXT } from "./notify-text.js";
 
 export const KINDS = ["announcement", "message", "transport", "christie", "moderation", "safety", "pickup"];
 /** Feature modules register kinds whose migrations widen notification_outbox_kind_check. */
 export function registerNotificationKind(kind) { if (!KINDS.includes(kind)) KINDS.push(kind); }
-export const EXTERNAL_TEXT = "You have a new EduOS notification. Open the EduOS app to read it.";
+export { EXTERNAL_TEXT };
 
 export function enabledExternalChannels(cfg = config) {
   const out = [];
@@ -89,7 +91,23 @@ export const ADAPTERS = Object.freeze({
     return { status: "skipped", note: "dry run (log adapter): nothing was sent" };
   } })
 });
+let pushAdapters = null;
+function pushAdapter(name, cfg) {
+  if (!pushAdapters) pushAdapters = {};
+  if (!pushAdapters[name]) {
+    if (name === "native") {
+      const senders = pushSendersFromEnv(process.env);
+      if (!senders.apns && !senders.fcm) throw new Error("NOTIFY_PUSH_ADAPTER=native needs APNS_* and/or FCM_* credentials");
+      pushAdapters.native = Object.freeze({ name: "native", send: (row, _log, { signal } = {}) => sendToDevices(row.recipient_devices, senders, { id: row.id, signal }) });
+    } else {
+      const relay = createRelaySender({ url: cfg.pushRelayUrl, key: cfg.pushRelayKey });
+      pushAdapters.relay = Object.freeze({ name: "relay", send: (row, _log, { signal } = {}) => relay.sendAll(row.recipient_devices, { id: row.id, signal }) });
+    }
+  }
+  return pushAdapters[name];
+}
 export function adapterFor(channel, cfg = config) {
+  if (channel === "push" && ["native", "relay"].includes(cfg.notifyPushAdapter)) return pushAdapter(cfg.notifyPushAdapter, cfg);
   const name = channel === "email" ? cfg.notifyEmailAdapter : channel === "sms" ? cfg.notifySmsAdapter : channel === "push" ? cfg.notifyPushAdapter : "off";
   return ADAPTERS[name] || ADAPTERS.off;
 }
