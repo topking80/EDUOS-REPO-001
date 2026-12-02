@@ -54,14 +54,14 @@ function routes(app, base, wrap, kind) {
 
   app.get(`${base}/compliance`, requireSession, wrap(async (c, req) => {
     need(canRead(req), "not_allowed");
-    const sy = SY(req.query.schoolYear) ? req.query.schoolYear : currentSchoolYear();
+    const timeZone = isFamily ? (await one(c, "SELECT time_zone FROM homeschool_families WHERE id=$1", [req.actor.familyId]))?.time_zone : (await one(c, "SELECT time_zone FROM private_schools WHERE id=$1", [req.actor.privateSchoolId]))?.time_zone;
+    const sy = SY(req.query.schoolYear) ? req.query.schoolYear : currentSchoolYear(new Date(`${dayIn(timeZone)}T00:00:00Z`));
     const p = await one(c, "SELECT p.*, t.title AS t_title, t.version, t.sources, t.authority_name, t.authority_url, t.last_reviewed_on, t.reviewed_by, t.effective_from, t.jurisdiction, t.status AS t_status FROM compliance_profiles p LEFT JOIN compliance_templates t ON t.id=p.template_id WHERE p.school_year=$1 AND p.status='active'", [sy]);
     if (!p) return { schoolYear: sy, profile: null, disclaimer: DISCLAIMER, canAdopt: canAdopt(req) };
     const r = p.requirements, checks = await rows(c, "SELECT * FROM compliance_checklist WHERE profile_id=$1", [p.id]);
     const learners = isFamily ? await rows(c, "SELECT id, display_name FROM family_learners WHERE status='active' ORDER BY display_name") : [];
     const state = (key, learnerId = null) => { const x = checks.find(k => k.item_key === key && (k.learner_id ?? null) === learnerId);
       return x ? { status: x.status, doneOn: ymd(x.done_on), evidenceRef: x.evidence_ref, note: x.note } : { status: "to_do" }; };
-    const timeZone = isFamily ? (await one(c, "SELECT time_zone FROM homeschool_families WHERE id=$1", [req.actor.familyId]))?.time_zone : (await one(c, "SELECT time_zone FROM private_schools WHERE id=$1", [req.actor.privateSchoolId]))?.time_zone;
     const now = dayIn(timeZone), soon = dayIn(timeZone, new Date(Date.now() + 30 * 86400000));
     const deadlines = (r.deadlines || []).map(d => { const due = deadlineDate(sy, d.month, d.day), s = state(d.key);
       return { key: d.key, label: d.label, note: d.note, due, ...s, flag: s.status !== "to_do" ? null : due < now ? "overdue" : due <= soon ? "due_soon" : null }; });

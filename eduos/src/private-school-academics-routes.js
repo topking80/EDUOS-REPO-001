@@ -156,7 +156,7 @@ export function registerPrivateSchoolAcademicsRoutes(app) {
     try {
       if (a0.kind === "new") {
         learnerId = (await one(c, `INSERT INTO private_school_learners(school_id, campus_id, display_name, grade_level, local_number, enrolled_on, created_by)
-          VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`, [req.actor.privateSchoolId, a0.campus_id, a0.applicant_name, a0.grade_level, b.localNumber?.trim() ?? null, b.enrolledOn ?? dayIn((await one(c, "SELECT time_zone FROM private_schools WHERE id=$1", [req.actor.privateSchoolId]))?.time_zone), req.actor.userId])).id;
+          VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`, [req.actor.privateSchoolId, a0.campus_id, a0.applicant_name, a0.grade_level, b.localNumber?.trim() ?? null, b.enrolledOn ?? req.today, req.actor.userId])).id;
       } else {
         await c.query(`UPDATE private_school_learners SET enrollment_status='enrolled', withdrawn_on=NULL, withdraw_reason=NULL, grade_level=coalesce($2, grade_level) WHERE id=$1`, [learnerId, a0.grade_level]);
       }
@@ -243,7 +243,7 @@ export function registerPrivateSchoolAcademicsRoutes(app) {
     const k = await klass(c, req.params.id);
     await mustRun(c, k.campus_id);
     if (!validId(req.params.learnerId)) throw new HttpError(400, "invalid_learner_id");
-    const r = await one(c, "UPDATE ps_class_rosters SET removed_by=$3, removed_on=CURRENT_DATE WHERE class_id=$1 AND learner_id=$2 AND removed_on IS NULL RETURNING id", [k.id, req.params.learnerId, req.actor.userId]);
+    const r = await one(c, "UPDATE ps_class_rosters SET removed_by=$3, removed_on=$4::date WHERE class_id=$1 AND learner_id=$2 AND removed_on IS NULL RETURNING id", [k.id, req.params.learnerId, req.actor.userId, req.today]);
     if (!r) throw new HttpError(404, "not_on_roster");
     await psAudit(c, req, "roster_remove", "ps_class", k.id, `learner=${req.params.learnerId}`);
     return { removed: true };
@@ -258,7 +258,7 @@ export function registerPrivateSchoolAcademicsRoutes(app) {
 
   // ---------- attendance ----------
   app.get("/api/private-school/attendance", requireSession, school(async (c, req) => {
-    const day = DAY(req.query.day) ? req.query.day : dayIn((await one(c, "SELECT time_zone FROM private_schools WHERE id=$1", [req.actor.privateSchoolId]))?.time_zone);
+    const day = DAY(req.query.day) ? req.query.day : req.today;
     let learners, classId = null;
     if (req.query.classId) {
       const k = await klass(c, req.query.classId); classId = k.id;
@@ -270,7 +270,7 @@ export function registerPrivateSchoolAcademicsRoutes(app) {
 
   app.post("/api/private-school/attendance", requireSession, limiter, requireCsrf, school(async (c, req) => {
     const b = req.body || {};
-    if (!DAY(b.day) || b.day > dayIn((await one(c, "SELECT time_zone FROM private_schools WHERE id=$1", [req.actor.privateSchoolId]))?.time_zone) || !Array.isArray(b.marks) || !b.marks.length || b.marks.length > 200 || b.marks.some(m => !m || !validId(m.learnerId) || !MARKS.includes(m.status)
+    if (!DAY(b.day) || b.day > req.today || !Array.isArray(b.marks) || !b.marks.length || b.marks.length > 200 || b.marks.some(m => !m || !validId(m.learnerId) || !MARKS.includes(m.status)
       || (m.note != null && (typeof m.note !== "string" || m.note.length > 300))) || (b.classId != null && !validId(b.classId)))
       throw new HttpError(400, "invalid_attendance", { hint: "day (not in the future), classId (or none for the daily mark), marks: [{learnerId, status: present|tardy|absent|excused, note}]" });
     let rosterIds = null;
