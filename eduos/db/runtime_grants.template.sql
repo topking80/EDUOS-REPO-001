@@ -26,6 +26,7 @@ GRANT SELECT ON schema_migrations TO eduos_app;
 GRANT SELECT ON districts, users, memberships, district_users, sessions, schools, students,
   student_user_links, attendance_events, audit_events TO eduos_app;
 GRANT INSERT, UPDATE ON sessions TO eduos_app;
+-- UPDATE is used by src/server.js:1173 (/api/attendance/:eventId/acknowledge); student deletion is owner-only SECURITY DEFINER.
 GRANT INSERT, UPDATE ON attendance_events TO eduos_app;
 GRANT INSERT ON audit_events TO eduos_app;
 REVOKE UPDATE, DELETE, TRUNCATE ON audit_events FROM eduos_app;
@@ -302,6 +303,7 @@ REVOKE DELETE, TRUNCATE ON school_operation_schedules FROM eduos_app;
 -- 36.7.0 school operations notification preferences and idempotency ledger.
 GRANT SELECT, INSERT, UPDATE ON school_ops_notification_preferences TO eduos_app;
 REVOKE DELETE, TRUNCATE ON school_ops_notification_preferences FROM eduos_app;
+-- UPDATE records the created notification id in src/school-operations-notification-routes.js:36 (registerSchoolOperationsNotificationRoutes).
 GRANT SELECT, INSERT, UPDATE ON school_ops_notification_ledger TO eduos_app;
 REVOKE DELETE, TRUNCATE ON school_ops_notification_ledger FROM eduos_app;
 
@@ -395,6 +397,7 @@ GRANT SELECT, INSERT, UPDATE ON school_activities, activity_staff, activity_memb
   school_events, event_ticket_types, event_streams TO eduos_app;
 GRANT SELECT, INSERT ON event_ticket_orders, event_tickets, activity_media_assets TO eduos_app;
 REVOKE UPDATE, DELETE, TRUNCATE ON event_ticket_orders, event_tickets, activity_media_assets FROM eduos_app;
+-- UPDATE is used by src/event-streaming-routes.js:111 (registerEventStreamingRoutes, event update route).
 REVOKE DELETE, TRUNCATE ON school_activities, activity_staff, activity_memberships,
   school_events, event_ticket_types, event_streams FROM eduos_app;
 -- 37.7.0 commerce (sandbox). Orders and tickets change only in these
@@ -452,6 +455,7 @@ GRANT EXECUTE ON FUNCTION eduos_is_athletic_director(uuid), eduos_is_activity_st
   eduos_can_see_eligibility(uuid), eduos_can_read_roster(uuid, uuid, uuid), eduos_can_manage_roster(uuid, uuid), eduos_family_on_roster(uuid) TO eduos_app;
 
 -- 37.8.0 provider webhook inbox: tenant-scoped event intake and processing ledger.
+-- UPDATE is used by src/commerce/webhook-worker.js:49,62 (processCommerceWebhookEvents); claim/recovery SQL functions are SECURITY DEFINER.
 GRANT SELECT, INSERT, UPDATE ON commerce_webhook_events TO eduos_app;
 REVOKE DELETE, TRUNCATE ON commerce_webhook_events FROM eduos_app;
 REVOKE ALL ON FUNCTION eduos_commerce_webhook_event_guard() FROM eduos_app;
@@ -1026,6 +1030,7 @@ GRANT SELECT, INSERT ON history_delivery_settings TO eduos_app;
 GRANT UPDATE (accepting, changed_by, changed_at) ON history_delivery_settings TO eduos_app;
 REVOKE DELETE, TRUNCATE ON history_delivery_settings FROM eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_history_delivery_directory(), eduos_history_transfer_deliver(uuid,uuid,text,text,jsonb,jsonb,jsonb) TO eduos_app;
+-- history_transfer_items (db/129) is read and written only inside the SECURITY DEFINER history transfer functions; the runtime role intentionally has no direct table grant.
 
 -- 171 (LRH-01): the district learning-resource catalog (metadata only).
 GRANT SELECT, INSERT ON learning_resources, learning_resource_collections, learning_resource_collection_items, learning_resource_school_selections TO eduos_app;
