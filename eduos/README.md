@@ -312,11 +312,24 @@ demo logins and troubleshooting: `GETTING-STARTED.md`. `make down` stops it.
    Optional: `WEBHOOK_SIGNING_KEY`, `METRICS_TOKEN`.
 2. `docker compose --profile edge up -d --build`. This creates the roles, runs the
    migrations as the owner and starts the API as the runtime role behind Caddy.
-3. Create the district and its first superintendent (once):
-   `docker compose run --rm migrate node src/bootstrap-district.js --district "<name>" --sub "<their OIDC sub>" --name "<full name>" --email <email>`
-4. The superintendent signs in and adds schools, principals, teachers, families
+3. Turn on time sync on the host (chrony, systemd-timesyncd or your cloud's
+   time service). Every container uses the host's clock, and a wrong clock
+   breaks sign-in and stamps records with the wrong time.
+4. Create the district and its first superintendent (once), with its location
+   and time zone:
+   `docker compose run --rm migrate node src/bootstrap-district.js --district "<name>" --sub "<their OIDC sub>" --name "<full name>" --email <email> --location "<city, region, country>" --time-zone <IANA zone, e.g. America/Chicago>`
+   In a terminal it asks for a missing location or time zone. Before saving,
+   it checks this server's clock against a time server (`TIME_SERVER`,
+   default `pool.ntp.org`; `--time-server <host>`) and refuses a clock more
+   than `CLOCK_MAX_OFFSET_MS` (2 s) off. The API keeps checking every
+   `TIME_CHECK_INTERVAL_MINUTES` (15) and shows the result to the
+   superintendent and IT administrator on the Account page, where they can
+   also change the location and time zone. New schools start in the
+   district's time zone. `TIME_SERVER=off` turns the checks off (a host with
+   no outbound UDP 123).
+5. The superintendent signs in and adds schools, principals, teachers, families
    and students under **Administration**, or imports students with **SIS import**.
-5. Schedule `docker compose --profile ops run --rm retention` nightly.
+6. Schedule `docker compose --profile ops run --rm retention` nightly.
    Webhooks (`WEBHOOK_SIGNING_KEY`) are sent by the API on its own every
    `WEBHOOK_DISPATCH_INTERVAL_SECONDS` (default 60); scheduling
    `docker compose --profile ops run --rm webhooks` is optional (docs/WEBHOOKS.md).
@@ -338,7 +351,8 @@ Requirements: Node.js 22+, PostgreSQL 15+.
    to start as a superuser, a BYPASSRLS role or the table owner, and (32.0.54)
    against a database with missing migrations.
 7. Create the district and first superintendent with the owner role:
-   `DATABASE_URL=<owner url> npm run db:bootstrap -- --district "<name>" --sub <sub> --name "<name>" --email <email>`.
+   `DATABASE_URL=<owner url> npm run db:bootstrap -- --district "<name>" --sub <sub> --name "<name>" --email <email> --location "<city, region, country>" --time-zone <IANA zone>`.
+   It checks the server's clock against a time server first (see the Docker steps above).
    (Before 32.1.0 this step was missing: nobody could sign in to a fresh install.)
 8. Open the configured service URL and use district OIDC sign-in.
 9. Schedule `npm run db:retention` (owner role) for data retention.
