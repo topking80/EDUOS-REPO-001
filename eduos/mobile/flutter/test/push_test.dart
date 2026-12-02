@@ -44,7 +44,7 @@ Future<(AppController, List<http.Request>)> signedIn(PushTokenSource? push, {boo
   await sessions.save(Session(serverUrl: server, token: 'tok', csrfToken: 'csrf', expiresAt: DateTime.now().add(const Duration(hours: 8))));
   final app = AppController(store: kv, httpClientFactory: () => client, safetyPollInterval: null, push: push);
   await app.start();
-  await Future<void>.delayed(Duration.zero);
+  await Future<void>.delayed(const Duration(milliseconds: 10));
   return (app, requests);
 }
 
