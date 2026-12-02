@@ -14,6 +14,7 @@ import '../core/key_value_store.dart';
 import '../core/models.dart';
 import '../core/offline_queue.dart';
 import '../core/privacy_lock.dart';
+import '../core/push.dart';
 import '../core/session.dart';
 
 enum AppStage { starting, needsServer, signedOut, offline, signedIn }
@@ -28,7 +29,8 @@ class AppController extends ChangeNotifier {
       http.Client Function()? httpClientFactory,
       this.safetyPollInterval = const Duration(seconds: 30),
       DeviceProfile? device,
-      DeviceSignInService? deviceSignIn})
+      DeviceSignInService? deviceSignIn,
+      PushTokenSource? push})
       : _store = store ?? SecureKeyValueStore(),
         _auth = auth ?? AuthService(),
         _httpFactory = httpClientFactory ?? http.Client.new,
@@ -37,6 +39,13 @@ class AppController extends ChangeNotifier {
     _sessions = SessionStore(_store);
     queue = OfflineQueue(_store);
     privacy = PrivacyLock(_store);
+    pushRegistrar = PushRegistrar(_store, push);
+  }
+
+  late final PushRegistrar pushRegistrar;
+
+  void _registerPush() {
+    if (pushRegistrar.available && !readOnly && _api != null) unawaited(pushRegistrar.register(_api!));
   }
 
   final KeyValueStore _store;
@@ -144,6 +153,7 @@ class AppController extends ChangeNotifier {
       // Reopening the app on a shared screen asks for the PIN first.
       locked = privacy.hasPin;
       _setStage(AppStage.signedIn);
+      _registerPush();
       _startPolling();
       _restartIdle();
     } on ApiException catch (e) {
@@ -189,11 +199,13 @@ class AppController extends ChangeNotifier {
     _useSession(session);
     await _loadProfile();
     _setStage(AppStage.signedIn);
+    _registerPush();
     _startPolling();
     unawaited(flushQueue());
   }
 
   Future<void> signOut() async {
+    if (_api != null) await pushRegistrar.unregister(_api!);
     try {
       if (_api != null) await _api!.post('/auth/logout');
     } on ApiException {
@@ -227,6 +239,7 @@ class AppController extends ChangeNotifier {
       _useSession(session);
       await _loadProfile();
       _setStage(AppStage.signedIn);
+      _registerPush();
       _startPolling();
       _restartIdle();
     }
@@ -335,6 +348,7 @@ class AppController extends ChangeNotifier {
     profiles = const [];
     me = null; // the new session's profile decides what loads (safety status only in a district)
     await _loadProfile();
+    if (me?.inDistrict ?? false) _registerPush(); // push is per district, under the new session
     notifyListeners();
   }
 
