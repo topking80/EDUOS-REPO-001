@@ -28,7 +28,9 @@ test("Apple: a signed token, the app's topic, only the generic text; 410 and bad
     let body = ""; stream.setEncoding("utf8"); stream.on("data", c => body += c);
     stream.on("end", () => {
       seen.push({ headers, body });
-      const token = headers[":path"].split("/").pop();\n      const name = Object.keys(answers).find(candidate => token.startsWith(candidate));\n      const [status, reply] = answers[name] || [500, null];
+      const token = headers[":path"].split("/").pop();
+      const name = Object.keys(answers).find(candidate => token.startsWith(candidate));
+      const [status, reply] = answers[name] || [500, null];
       stream.respond({ ":status": status }); stream.end(reply ? JSON.stringify(reply) : undefined);
     });
   });
