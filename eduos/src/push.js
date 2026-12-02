@@ -133,7 +133,11 @@ export function createFcmSender(cfg, { request = fetch, now = () => Date.now() }
         const j = await r.json().catch(() => ({}));
         if (r.ok) return { status: "accepted", code: "ok" };
         const code = j?.error?.details?.find?.(d => d?.errorCode)?.errorCode || j?.error?.status || `fcm_${r.status}`;
-        // FCM 404 can mean a wrong project/endpoint, and INVALID_ARGUMENT can\n        // mean a malformed payload. Retire a token only when Google explicitly\n        // identifies it as UNREGISTERED (including the documented NOT_FOUND\n        // response detail); all other errors leave the device active.\n        if (code === "UNREGISTERED") return { status: "dead", code };
+        // FCM 404 can mean a wrong project/endpoint, and INVALID_ARGUMENT can
+        // mean a malformed payload. Retire a token only when Google explicitly
+        // identifies it as UNREGISTERED (including the documented NOT_FOUND
+        // response detail); all other errors leave the device active.
+        if (code === "UNREGISTERED") return { status: "dead", code };
         if (r.status === 401) access = null; // a stale token: fetch a new one next time
         return { status: temporary(r.status) || r.status === 401 ? "pending" : "failed", code };
       } catch (e) {
@@ -211,7 +215,9 @@ export function pushSendersFromEnv(env, { readFile = p => fsReadFileSync(p, "utf
   }
   let sa = null;
   if (env.FCM_SERVICE_ACCOUNT_FILE) sa = JSON.parse(readFile(env.FCM_SERVICE_ACCOUNT_FILE));
-  else if (env.FCM_PROJECT_ID || env.FCM_CLIENT_EMAIL || env.FCM_PRIVATE_KEY) sa = { project_id: env.FCM_PROJECT_ID, client_email: env.FCM_CLIENT_EMAIL, private_key: (env.FCM_PRIVATE_KEY || "").replace(/\\n/g, "\n") };
+  else if (env.FCM_PROJECT_ID || env.FCM_CLIENT_EMAIL || env.FCM_PRIVATE_KEY) sa = { project_id: env.FCM_PROJECT_ID, client_email: env.FCM_CLIENT_EMAIL, private_key: (env.FCM_PRIVATE_KEY || "").replace(/\
+/g, "
+") };
   if (sa) {
     if (!sa.project_id || !/@/.test(sa.client_email || "") || !String(sa.private_key || "").includes("PRIVATE KEY"))
       throw new Error("FCM needs a service account: FCM_SERVICE_ACCOUNT_FILE, or FCM_PROJECT_ID, FCM_CLIENT_EMAIL and FCM_PRIVATE_KEY");
