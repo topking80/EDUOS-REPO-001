@@ -82,7 +82,7 @@ export function createApnsSender(cfg, { now = () => Date.now() } = {}) {
           let reason = null; try { reason = JSON.parse(data).reason || null; } catch {}
           if (status === 200) return finish({ status: "accepted", code: "ok" });
           // The token is gone, or isn't this app's: turn the install off.
-          if (status === 410 || (status === 400 && ["BadDeviceToken", "DeviceTokenNotForTopic", "Unregistered"].includes(reason))) return finish({ status: "dead", code: reason || "Unregistered" });
+          if (status === 410 || (status === 400 && ["BadDeviceToken", "Unregistered"].includes(reason))) return finish({ status: "dead", code: reason || "Unregistered" });
           finish({ status: temporary(status) ? "pending" : "failed", code: reason || `apns_${status}` });
         });
         req.on("error", () => finish({ status: "pending", code: "apns_unreachable" }));
@@ -133,7 +133,7 @@ export function createFcmSender(cfg, { request = fetch, now = () => Date.now() }
         const j = await r.json().catch(() => ({}));
         if (r.ok) return { status: "accepted", code: "ok" };
         const code = j?.error?.details?.find?.(d => d?.errorCode)?.errorCode || j?.error?.status || `fcm_${r.status}`;
-        if (r.status === 404 || code === "UNREGISTERED" || (r.status === 400 && code === "INVALID_ARGUMENT")) return { status: "dead", code };
+        // FCM 404 can mean a wrong project/endpoint, and INVALID_ARGUMENT can\n        // mean a malformed payload. Retire a token only when Google explicitly\n        // identifies it as UNREGISTERED (including the documented NOT_FOUND\n        // response detail); all other errors leave the device active.\n        if (code === "UNREGISTERED") return { status: "dead", code };
         if (r.status === 401) access = null; // a stale token: fetch a new one next time
         return { status: temporary(r.status) || r.status === 401 ? "pending" : "failed", code };
       } catch (e) {
