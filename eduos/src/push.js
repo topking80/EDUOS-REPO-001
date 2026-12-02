@@ -82,7 +82,7 @@ export function createApnsSender(cfg, { now = () => Date.now() } = {}) {
           let reason = null; try { reason = JSON.parse(data).reason || null; } catch {}
           if (status === 200) return finish({ status: "accepted", code: "ok" });
           // The token is gone, or isn't this app's: turn the install off.
-          if (status === 410 || (status === 400 && ["BadDeviceToken", "Unregistered"].includes(reason))) return finish({ status: "dead", code: reason || "Unregistered" });
+          if (status === 410 || (status === 400 && reason === "Unregistered")) return finish({ status: "dead", code: reason || "Unregistered" });
           finish({ status: temporary(status) ? "pending" : "failed", code: reason || `apns_${status}` });
         });
         req.on("error", () => finish({ status: "pending", code: "apns_unreachable" }));
