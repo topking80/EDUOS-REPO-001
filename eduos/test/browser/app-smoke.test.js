@@ -54,6 +54,10 @@ async function focusScan(page, label, out) {
       const seen = pts.some(([x, y]) => { const hit = document.elementFromPoint(x, y); return hit && (hit === e || e.contains(hit) || hit.contains(e) || (e.labels && [...e.labels].some(l => l.contains(hit)))); });
       if (!seen) bad.push({ id: "focus-obscured", node: name(e) + " at y=" + Math.round(r.top) + ".." + Math.round(r.bottom) + " of " + innerHeight });
     }
+    // The app moves focus to <main tabindex="-1"> after each screen change, for screen readers;
+    // that region shows no ring (app.css), or the whole screen is outlined after every tab change.
+    const main = document.getElementById("main");
+    if (main) { main.focus(); const ms = getComputedStyle(main); if (ms.outlineStyle !== "none" && parseFloat(ms.outlineWidth) > 0) bad.push({ id: "focus-main-ring", node: "main#main" }); }
     document.activeElement?.blur?.();
     scrollTo(0, 0);
     return bad;
@@ -62,7 +66,7 @@ async function focusScan(page, label, out) {
   const groups = {};
   for (const b of found) (groups[b.id] ||= []).push(b.node);
   for (const [id, nodes] of Object.entries(groups)) out.push({ screen: label, id, impact: "serious",
-    help: id === "focus-visible" ? "Focused control has no visible focus indicator (WCAG 2.4.7)" : "Focused control is hidden behind fixed or sticky content (WCAG 2.4.11)", nodes: nodes.slice(0, 4) });
+    help: id === "focus-visible" ? "Focused control has no visible focus indicator (WCAG 2.4.7)" : id === "focus-main-ring" ? "The main region is outlined when the app moves focus to it" : "Focused control is hidden behind fixed or sticky content (WCAG 2.4.11)", nodes: nodes.slice(0, 4) });
 }
 
 // UI-03 (informed by Hallmark's lint widths): no sideways scrolling and every bottom
@@ -803,7 +807,8 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
   // 37.7.1: district payment setup from Ticketing & revenue or Data links.
   const SUBVIEWS = { parent: ["tickets", "portfolio", "capsule"], pupil: ["tickets"], principal: ["commerce"], superintendent: ["commerce", "payments"], it_admin: ["payments"] };
   for (const [role, roleTabList] of Object.entries(roleTabs)) {
-    for (const tab of [...roleTabList, ...(SUBVIEWS[role] || [])]) {
+    // The Account page ("me") is opened from the header, not a tab: visit it for every role too.
+    for (const tab of [...roleTabList, ...(SUBVIEWS[role] || []), ...(roleTabList.includes("me") ? [] : ["me"])]) {
       state.role = role;
       const page = await Page.open(chrome.port);
       try {
