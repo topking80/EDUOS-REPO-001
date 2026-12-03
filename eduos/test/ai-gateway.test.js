@@ -18,8 +18,8 @@ test("local answers need no network", async () => {
   assert.match(await localProvider.generate("writing_feedback", { text: "Dogs are great. They are loyal and they help people every single day of the week." }), /2 sentences/);
   const s = await localProvider.generate("resource_summary", { text: "Photosynthesis turns light into chemical energy. Plants use chlorophyll. Chlorophyll absorbs light. Energy is stored in sugar. Animals eat plants for energy. The sky is blue." });
   assert.match(s, /^Summary:/);
-  const brief = await localProvider.generate("ops_brief", { context: { scope: "school", day: "2026-11-15", schools: 1, attendance: { marked: 10, present: 8, tardy: 1, absent: 1 }, activeSafetyIncidents: 0, openServiceWork: 2, coverageNeeded: 1 } });
-  assert.match(brief, /90% in school/); assert.match(brief, /fill open substitute coverage/);
+  const brief = await localProvider.generate("ops_brief", { context: { scope: "school", day: "2026-11-15", schools: 1, attendance: { marked: 10, present: 8, tardy: 1, absent: 1 }, activeSafetyIncidents: 0, openServiceWork: 2, coverageNeeded: 1, openReferrals: 2, activeSupportPlans: 1 } });
+  assert.match(brief, /90% in school/); assert.match(brief, /fill open substitute coverage/); assert.match(brief, /Open student support referrals: 2/);
 });
 
 test("what goes to an external model: redacted text, or counts only", () => {
@@ -27,8 +27,8 @@ test("what goes to an external model: redacted text, or counts only", () => {
     input: { text: "Alice wrote this. Email alice@x.org or call 555-123-4567, student S1-0042." } });
   const sent = body.messages[1].content;
   for (const leak of ["Alice", "alice@x.org", "555-123-4567", "S1-0042"]) assert.ok(!sent.includes(leak), leak);
-  const brief = externalRequestBody({ model: "m", usecase: "ops_brief", input: { context: { scope: "school", attendance: { marked: 3 } } } });
-  assert.deepEqual(JSON.parse(brief.messages[1].content), { scope: "school", attendance: { marked: 3 } });
+  const brief = externalRequestBody({ model: "m", usecase: "ops_brief", input: { context: { scope: "school", attendance: { marked: 3 }, openReferrals: 1, activeSupportPlans: 2 } } });
+  assert.deepEqual(JSON.parse(brief.messages[1].content), { scope: "school", attendance: { marked: 3 }, openReferrals: 1, activeSupportPlans: 2 });
 });
 
 test("an external failure falls back to the local answer", async () => {
