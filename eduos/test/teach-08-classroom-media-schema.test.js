@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 
-const migration = fs.readFileSync("db/220_classroom_media_foundation.sql", "utf8");
+const migration = fs.readFileSync("db/223_classroom_media_foundation.sql", "utf8");
 
 test("TEACH-08 classroom media foundation is separate from activity media", () => {
   assert.match(migration, /CREATE TABLE classroom_media_assets/);
