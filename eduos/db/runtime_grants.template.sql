@@ -1199,4 +1199,5 @@ REVOKE DELETE, TRUNCATE ON coverage_shifts FROM eduos_app;
 GRANT SELECT, INSERT ON coverage_shift_handoffs TO eduos_app;
 REVOKE UPDATE, DELETE, TRUNCATE ON coverage_shift_handoffs FROM eduos_app;
 REVOKE ALL ON FUNCTION eduos_coverage_no_overlap() FROM eduos_app;
+REVOKE ALL ON FUNCTION eduos_coverage_shift_transition() FROM eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_coverage_eligible(uuid, uuid, text), eduos_coverage_leads(uuid) TO eduos_app;
