@@ -13,6 +13,9 @@ const R9 = "e1000000-0000-4000-8000-0000000000e9", ACT = "a1000000-0000-4000-800
 describe("Student app Phase B: day planner", { skip }, () => {
   let db, idp, server, admin, s = {}, ids = {};
   const as = name => client(server.base, s[name]);
+  // Shared fixture query helper: tests and the before hook both use the same
+  // admin connection after it has been initialized.
+  const q = (sql, params) => admin.query(sql, params);
   const ok = (r, code = 200) => { assert.equal(r.status, code, JSON.stringify(r.body)); return r.body.data; };
   const week = async (who = "pu", q = "from=2027-03-08&days=8") => ok(await as(who)("GET", `/api/learning/schedule?${q}`));
   const day = (w, d) => w.days.find(x => x.date === d);
@@ -23,7 +26,6 @@ describe("Student app Phase B: day planner", { skip }, () => {
     const m = await run(["src/migrate.js"], { ...env, DATABASE_URL: db.ownerUrl }); assert.equal(m.code, 0, m.out);
     await seed(db.adminUrl, idp.issuer);
     admin = new pg.Client(db.adminUrl); await admin.connect();
-    const q = (sql, p) => admin.query(sql, p);
     await q("UPDATE schools SET timezone='America/New_York' WHERE id=$1", [ID.s1]);
     await q(`INSERT INTO courses(id, district_id, school_id, teacher_user_id, title, subject, grade_level) VALUES ($1,$3,$4,$5,'Math 3','Math','3'), ($2,$3,$6,$7,'Science 5','Science','5')`,
       [C1, C2, ID.d1, ID.s1, USERS.t1[0], ID.s2, USERS.p2[0]]);
