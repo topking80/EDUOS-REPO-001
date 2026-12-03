@@ -46,3 +46,22 @@ test("web staffing offers decisions for pending coverage and a school picker for
   assert.doesNotMatch(ui, /\["requested","approved"\]\.includes\(c\.status\)/);
   assert.match(ui, /const staffDistrict = \(\) => \["superintendent", "it_admin"\]\.includes\(state\.me\?\.role\) && !state\.me\?\.schoolId/);
 });
+
+test("APP-15 web coverage UI uses safe optional payloads and protects completion timing", () => {
+  const ui = fs.readFileSync(new URL("../public/app/app.js", import.meta.url), "utf8");
+  assert.match(ui, /\/api\/substitute-coverage\/shifts\?mode=open/);
+  assert.match(ui, /Someone already took this shift\./);
+  assert.match(ui, /You already have a shift at that time\./);
+  assert.match(ui, /disabled: completeDisabled/);
+  assert.match(ui, /const endsAt = Date\.parse\(shift\.endsAt\)/);
+  assert.match(ui, /const completeDisabled = !Number\.isFinite\(endsAt\) \|\| endsAt > Date\.now\(\)/);
+  assert.match(ui, /start\.node\.hidden = !custom/);
+  assert.match(ui, /end\.node\.hidden = !custom/);
+  assert.match(ui, /\.\.\.\(custom \? \{startTime:start\.input\.value, endTime:end\.input\.value\} : \{\}\)/);
+  assert.match(ui, /location\.input\.value\.trim\(\) \? \{locationLabel:/);
+  assert.match(ui, /notes\.input\.value\.trim\(\) \? \{handoffNotes:/);
+  assert.match(ui, /if \(lead && !absent\.value\) return toast\("Choose a staff member\."\)/);
+  assert.match(ui, /\.\.\.\(lead \? \{absentUserId:absent\.value\} : \{absentUserId:state\.me\?\.userId\}\)/);
+  assert.match(ui, /kind === "own" && shift\.status === "open"/);
+  assert.match(ui, /Awaiting completion by the school office/);
+});

@@ -1321,6 +1321,7 @@ VIEWS.staffing = async () => {
   const d = response.data || { absences: [], shifts: [], coverage: [], staffing: [] };
   const pendingAbsences = d.absences.filter(x => x.status === "pending");
   const date = new Date().toISOString().slice(0, 10);
+  const subCoverage = await substituteCoverageView(date);
   const start = staffField("First day", "date", { required: true, value: date });
   const end = staffField("Last day", "date", { required: true, value: date });
   const reason = h("select", {}, ...[["personal","Personal"],["professional_development","Professional development"],["other","Other"]].map(([v,l]) => h("option", { value:v }, l)));
@@ -1356,9 +1357,284 @@ VIEWS.staffing = async () => {
     h("section", {class:"card"}, h("h2", {}, "Substitute coverage"),
       coverageItems.length ? h("ul", {class:"list"}, coverageItems) : empty("No coverage requests.")),
     h("section", {class:"card"}, h("h2", {}, "Upcoming shifts"),
-      shiftItems.length ? h("ul",{class:"list"},shiftItems) : empty("No shifts scheduled in the next 30 days."))
+      shiftItems.length ? h("ul",{class:"list"},shiftItems) : empty("No shifts scheduled in the next 30 days.")),
+    ...subCoverage
   ];
 };
+async function substituteCoverageView(date) {
+  const lead = staffLead();
+  const role = state.me?.role;
+  const district = staffDistrict();
+  const school = district ? staffSchoolPicker("subcov-school") : null;
+  const [allResponse, openResponse, poolResponse, staffResponse] = await Promise.all([
+    safe(api.get("/api/substitute-coverage/shifts?mode=all")),
+    safe(api.get("/api/substitute-coverage/shifts?mode=open")),
+    lead ? safe(api.get("/api/substitute-coverage/pool")) : null,
+    lead ? safe(api.get("/api/substitute-coverage/staff")) : null
+  ]);
+  const shifts = allResponse?.data || [];
+  const openShifts = openResponse?.data || [];
+  const poolRows = poolResponse?.data || [];
+  const people = staffResponse?.data || [];
+  const own = shifts.filter(x =>
+    x.absentUserId === state.me?.userId || x.requestedBy === state.me?.userId);
+  const assignedResponse = await safe(api.get("/api/substitute-coverage/shifts?mode=mine"));
+  const assigned = assignedResponse?.data || [];
+  const ownIds = new Set(own.map(x => x.id));
+  const assignedOnly = assigned.filter(x => !ownIds.has(x.id));
+  const displayedIds = new Set([...ownIds, ...assignedOnly.map(x => x.id)]);
+  const openOnly = openShifts.filter(x => !displayedIds.has(x.id));
+  const refresh = () => go("staffing", {push:false});
+
+  const shiftActions = (shift, kind) => {
+    const eligible = poolRows.filter(person =>
+      person.status === "active" && person.clearanceVerified &&
+      person.coverageRoles.includes(shift.roleNeeded) &&
+      (!person.schoolIds || person.schoolIds.includes(shift.schoolId)) &&
+      person.userId !== shift.absentUserId);
+    const buttons = [];
+    if (kind === "open") {
+      buttons.push(h("button", {
+        class: "btn primary",
+        type: "button",
+        onclick: async () => {
+          try {
+            await api.post(`/api/substitute-coverage/shifts/${shift.id}/claim`, {});
+            refresh();
+          } catch (error) {
+            const message = error.body?.error === "shift_not_open"
+              ? "Someone already took this shift."
+              : error.body?.error === "substitute_double_booked"
+                ? "You already have a shift at that time."
+                : "Could not claim this shift.";
+            toast(message);
+            refresh();
+          }
+        }
+      }, "Claim"));
+    }
+    if (kind === "own" && shift.status === "open") {
+      buttons.push(h("button", {
+        class: "btn danger",
+        type: "button",
+        onclick: async () => {
+          try {
+            await api.post(`/api/substitute-coverage/shifts/${shift.id}/cancel`, {});
+            refresh();
+          } catch {
+            toast("Could not cancel this request.");
+          }
+        }
+      }, "Cancel"));
+    }
+    if (kind === "mine" && Date.parse(shift.startsAt) > Date.now() &&
+        ["claimed", "assigned"].includes(shift.status)) {
+      buttons.push(h("button", {
+        class: "btn",
+        type: "button",
+        onclick: async () => {
+          try {
+            await api.post(`/api/substitute-coverage/shifts/${shift.id}/release`, {});
+            refresh();
+          } catch {
+            toast("Could not release this shift.");
+          }
+        }
+      }, "Release"));
+    }
+    if (lead && kind === "all" && shift.status === "open") {
+      const substituteSelect = h("select", {
+        "aria-label": "Eligible substitute",
+        onchange: async event => {
+          if (!event.target.value) return;
+          try {
+            await api.post(`/api/substitute-coverage/shifts/${shift.id}/assign`, {
+              substituteUserId: event.target.value
+            });
+            toast("Shift assigned.");
+            refresh();
+          } catch {
+            toast("Could not assign this shift.");
+          }
+        }
+      },
+      h("option", {value:""}, "Assign substitute"),
+      eligible.map(person => h("option", {value:person.userId},
+        people.find(staffMember => staffMember.userId === person.userId)?.displayName || "Staff member")));
+      buttons.push(h("label", {}, h("span", {}, "Eligible substitute"), substituteSelect));
+    }
+    if (lead && !["completed", "cancelled"].includes(shift.status)) {
+      buttons.push(h("button", {
+        class: "btn danger",
+        type: "button",
+        onclick: async () => {
+          try {
+            await api.post(`/api/substitute-coverage/shifts/${shift.id}/cancel`, {});
+            refresh();
+          } catch {
+            toast("Could not cancel this shift.");
+          }
+        }
+      }, "Cancel"));
+    }
+    if (lead && ["claimed", "assigned"].includes(shift.status)) {
+      const endsAt = Date.parse(shift.endsAt);
+      const completeDisabled = !Number.isFinite(endsAt) || endsAt > Date.now();
+      buttons.push(h("button", {
+        class: "btn",
+        type: "button",
+        disabled: completeDisabled,
+        title: completeDisabled ? "Available after the shift ends." : "",
+        onclick: async () => {
+          try {
+            await api.post(`/api/substitute-coverage/shifts/${shift.id}/complete`, {});
+            refresh();
+          } catch {
+            toast("Could not complete this shift.");
+          }
+        }
+      }, "Complete"));
+    }
+    return h("div", {class:"btns"}, buttons);
+  };
+
+  const shiftList = (rows, kind) => rows.length
+    ? h("ul", {class:"list"}, rows.map(shift => h("li", {class:"item"},
+      h("div", {class:"row"},
+        h("strong", {class:"grow"}, `${shift.roleNeeded.replaceAll("_", " ")} · ${fmtDay(shift.shiftDate)} · ${shift.shiftWindow}`),
+        chip(shift.status || "open")),
+      h("p", {class:"small muted"}, `${fmtTime(shift.startsAt)}–${fmtTime(shift.endsAt)}`),
+      shift.locationLabel ? h("p", {}, shift.locationLabel) : null,
+      shift.handoffNotes ? h("p", {class:"small muted"}, shift.handoffNotes) : null,
+      shift.status && Date.parse(shift.endsAt) <= Date.now() &&
+        ["claimed", "assigned"].includes(shift.status) && !lead
+        ? h("p", {class:"small muted"}, "Awaiting completion by the school office")
+        : null,
+      shiftActions(shift, kind))))
+    : empty("No shifts to display.");
+
+  const day = staffField("Date", "date", {required:true, value:date});
+  const start = staffField("Start time", "time", {value:"08:00"});
+  const end = staffField("End time", "time", {value:"15:00"});
+  const window = h("select", {onchange:event => {
+    const custom = event.target.value === "custom";
+    start.node.hidden = !custom;
+    end.node.hidden = !custom;
+  }}, ...["full_day", "morning", "afternoon", "custom"].map(value =>
+    h("option", {value}, value.replaceAll("_", " "))));
+  start.node.hidden = true;
+  end.node.hidden = true;
+  const needed = h("select", {}, ...["teacher", "aide", "nurse", "bus_driver", "office_staff"].map(value =>
+    h("option", {value}, value.replaceAll("_", " "))));
+  const location = staffField("Location (optional)", "text", {maxlength:120});
+  const notes = staffField("Handoff notes (do not include student health, IEP, or discipline details)", "textarea", {maxlength:2000, rows:2});
+  const absent = lead ? h("select", {required:true},
+    h("option", {value:""}, "Choose staff member"),
+    people.filter(person => person.schoolId === (district ? school?.sel.value : state.me.schoolId))
+      .map(person => h("option", {value:person.userId}, `${person.displayName} · ${person.role.replaceAll("_", " ")}`))) : null;
+  if (school && absent) {
+    school.sel.addEventListener("change", () => absent.replaceChildren(
+      h("option", {value:""}, "Choose staff member"),
+      ...people.filter(person => person.schoolId === school.sel.value)
+        .map(person => h("option", {value:person.userId}, `${person.displayName} · ${person.role.replaceAll("_", " ")}`))));
+  }
+
+  const requestForm = h("form", {class:"stack", novalidate:true, onsubmit:async event => {
+    event.preventDefault();
+    if (lead && !absent.value) return toast("Choose a staff member.");
+    const custom = window.value === "custom";
+    const body = {
+      ...(school?.body() || (!district ? {schoolId:state.me?.schoolId} : {})),
+      ...(lead ? {absentUserId:absent.value} : {absentUserId:state.me?.userId}),
+      shiftDate:day.input.value,
+      shiftWindow:window.value,
+      roleNeeded:needed.value,
+      ...(custom ? {startTime:start.input.value, endTime:end.input.value} : {}),
+      ...(location.input.value.trim() ? {locationLabel:location.input.value.trim()} : {}),
+      ...(notes.input.value.trim() ? {handoffNotes:notes.input.value.trim()} : {})
+    };
+    try {
+      await api.post("/api/substitute-coverage/shifts", body);
+      toast("Coverage requested.");
+      refresh();
+    } catch {
+      toast("Could not request coverage.");
+    }
+  }},
+  school?.node,
+  absent ? h("label", {}, h("span", {}, "Staff member"), absent) : null,
+  day.node,
+  h("label", {}, h("span", {}, "Shift window"), window),
+  start.node,
+  end.node,
+  h("label", {}, h("span", {}, "Role needed"), needed),
+  location.node,
+  notes.node,
+  h("button", {class:"btn primary", type:"submit"}, "Request coverage"));
+
+  const memberSelect = h("select", {required:true},
+    h("option", {value:""}, "Choose staff"),
+    people.map(person => h("option", {value:person.userId}, `${person.displayName} · ${person.role}`)));
+  const roles = h("select", {multiple:true, size:5}, ...["teacher", "aide", "nurse", "bus_driver", "office_staff"].map(value =>
+    h("option", {value}, value.replaceAll("_", " "))));
+  const clearance = h("input", {type:"checkbox"});
+  const poolForm = lead ? h("form", {class:"stack", onsubmit:async event => {
+    event.preventDefault();
+    try {
+      await api.post("/api/substitute-coverage/pool", {
+        userId:memberSelect.value,
+        coverageRoles:[...roles.selectedOptions].map(option => option.value),
+        ...(school?.body().schoolId ? {schoolIds:[school.body().schoolId]} :
+          role === "principal" || role === "vice_principal" ? {schoolIds:[state.me.schoolId]} : {}),
+        clearanceVerified:clearance.checked
+      });
+      toast("Pool member added.");
+      refresh();
+    } catch {
+      toast("Could not add pool member.");
+    }
+  }},
+  h("label", {}, h("span", {}, "Pool member"), memberSelect),
+  h("label", {}, h("span", {}, "Coverage roles (choose one or more)"), roles),
+  h("label", {}, h("span", {}, "Clearance verified"), clearance),
+  h("button", {class:"btn", type:"submit"}, "Add pool member")) : null;
+
+  const poolList = lead ? h("ul", {class:"list"}, poolRows.map(person => {
+    const staffMember = people.find(candidate => candidate.userId === person.userId);
+    return h("li", {class:"item"},
+      h("p", {}, `${staffMember?.displayName || "Staff member"} · ${person.coverageRoles.join(", ")} · ${person.status} · ${person.clearanceVerified ? "clearance verified" : "clearance not verified"}`),
+      h("div", {class:"btns"},
+        h("button", {class:"btn", type:"button", onclick:async () => {
+          try {
+            await api.patch(`/api/substitute-coverage/pool/${person.id}`, {status:person.status === "active" ? "inactive" : "active"});
+            refresh();
+          } catch {
+            toast("Could not update pool status.");
+          }
+        }}, person.status === "active" ? "Deactivate" : "Activate"),
+        h("button", {class:"btn", type:"button", onclick:async () => {
+          try {
+            await api.patch(`/api/substitute-coverage/pool/${person.id}`, {clearanceVerified:!person.clearanceVerified});
+            refresh();
+          } catch {
+            toast("Could not update clearance.");
+          }
+        }}, person.clearanceVerified ? "Clear clearance" : "Verify clearance")));
+  })) : null;
+
+  return [h("section", {class:"card"},
+    h("h2", {}, "Substitute coverage"),
+    h("h3", {}, lead ? "Request coverage for staff" : "Request coverage for myself"),
+    requestForm,
+    ...(!lead ? [
+      h("h3", {}, "My coverage requests"),
+      shiftList(own, "own"),
+      ...(openOnly.length ? [h("h3", {}, "Open shifts"), shiftList(openOnly, "open")] : []),
+      h("h3", {}, "My assigned shifts"),
+      shiftList(assignedOnly, "mine")
+    ] : [h("h3", {}, "All shifts"), shiftList(shifts, "all")]),
+    ...(lead ? [h("h3", {}, "Substitute pool"), poolList, poolForm] : []))];
+}
 async function reviewAbsence(id, decision) {
   try { await api.post(`/api/staff-management/absences/${id}/review`, {decision}); toast(`Absence ${decision}.`); go("staffing",{push:false}); }
   catch { toast("Could not update absence request."); }
@@ -6201,7 +6477,7 @@ VIEWS.apps = async () => {
 };
 
 // ---------------- COS-01: Chief of Staff (coordination only) ----------------
-const COS_WAITING = { access_request: "Access requests", app_request: "App requests", enrollment_review: "Enrollment reviews", coverage_request: "Coverage requests" };
+const COS_WAITING = { access_request: "Access requests", app_request: "App requests", enrollment_review: "Enrollment reviews", coverage_request: "Coverage requests", coverage_shift: "Open coverage shifts" };
 const COS_STATUS = { open: "Open", in_progress: "In progress", done: "Done", cancelled: "Cancelled" };
 const cosCount = n => (n === null || n === undefined ? "fewer than 5" : String(n));
 const cosWaiting = w => Object.entries(w || {}).map(([k, v]) => h("li", {}, `${COS_WAITING[k] || k}: ${v.count}${v.oldestDays ? ` (oldest ${v.oldestDays} day${v.oldestDays === 1 ? "" : "s"})` : ""}`));

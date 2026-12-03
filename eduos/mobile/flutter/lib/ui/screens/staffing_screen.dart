@@ -5,6 +5,7 @@ import '../../core/api_client.dart';
 import '../../core/format.dart';
 import '../../core/models.dart';
 import '../widgets.dart';
+import 'substitute_coverage_screen.dart';
 
 const _reasons = {'personal': 'Personal', 'professional_development': 'Professional development', 'other': 'Other'};
 const _departments = ['instruction', 'transport', 'facilities', 'health_office', 'counseling', 'meal_service', 'library', 'administration', 'other'];
@@ -125,6 +126,17 @@ class _StaffingScreenState extends State<StaffingScreen> {
               Expanded(child: StatTile(coverage.length, 'coverage requests')),
               Expanded(child: StatTile(shifts.length, 'upcoming shifts')),
             ]),
+          ]),
+          SectionCard(title: 'Substitute coverage', children: [
+            const Text('Request coverage, claim an open shift, or manage shift assignments.'),
+            const SizedBox(height: 8),
+            FilledButton.tonalIcon(
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(builder: (_) => const SubstituteCoverageScreen()),
+              ),
+              icon: const Icon(Icons.swap_horiz),
+              label: const Text('Open substitute coverage'),
+            ),
           ]),
           SectionCard(title: 'Request time away', children: [
             if (schoolPicker != null) schoolPicker,
