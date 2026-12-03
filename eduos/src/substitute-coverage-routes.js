@@ -80,6 +80,26 @@ export function registerSubstituteCoverageRoutes(app) {
     return !Object.hasOwn(body, "startTime") && !Object.hasOwn(body, "endTime");
   };
 
+  app.get("/api/substitute-coverage/staff", requireSession, limit, wrap(async (client, req) => {
+    if (!isLead(req)) throw new HttpError(403, "forbidden");
+    return rows(client, `
+      SELECT DISTINCT u.id AS "userId", u.display_name AS "displayName", m.role, m.school_id AS "schoolId"
+      FROM users u JOIN memberships m ON m.user_id = u.id
+      WHERE u.status = 'active' AND m.district_id = $1 AND m.status = 'active'
+        AND m.role NOT IN ('parent', 'pupil')
+        AND ($2::uuid IS NULL OR m.school_id = $2 OR m.role IN ('superintendent', 'it_admin')
+          OR EXISTS (
+            SELECT 1
+            FROM substitute_pool_members p
+            WHERE p.district_id = m.district_id
+              AND p.user_id = u.id
+              AND p.status = 'active'
+              AND (p.school_ids IS NULL OR $2 = ANY(p.school_ids))
+          ))
+      ORDER BY u.display_name, m.role, m.school_id
+    `, [req.actor.districtId, isSchoolLead(req.actor) ? req.actor.schoolId : null]);
+  }));
+
   app.get("/api/substitute-coverage/pool", requireSession, limit, wrap(async (client, req) => {
     if (!isLead(req)) throw new HttpError(403, "forbidden");
     const members = await rows(client, `
@@ -259,8 +279,8 @@ export function registerSubstituteCoverageRoutes(app) {
     return shifts.map(resultShift);
   }));
 
-  const mutate = (path, fn) => app.post(`/api/substitute-coverage/shifts/:id/${path}`,
-    requireSession, limit, requireCsrf, wrap(fn));
+  const mutate = (path, handler) => app.post(`/api/substitute-coverage/shifts/:id/${path}`,
+    requireSession, limit, requireCsrf, wrap(handler));
 
   mutate("claim", async (client, req) => {
     if (!validId(req.params.id)) throw new HttpError(400, "invalid_shift");

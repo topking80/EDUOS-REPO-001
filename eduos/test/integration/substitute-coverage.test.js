@@ -14,7 +14,8 @@ describe("APP-15 substitute coverage", { skip: !PG_URL && "EDUOS_TEST_PG_URL not
   const subIds = [
     "a0000000-0000-4000-8000-000000000020",
     "a0000000-0000-4000-8000-000000000021",
-    "a0000000-0000-4000-8000-000000000022"
+    "a0000000-0000-4000-8000-000000000022",
+    "a0000000-0000-4000-8000-000000000023"
   ];
   const api = name => async (method, path, body, csrf = true) => {
     const response = await fetch(`${server.base}${path}`, {
@@ -26,7 +27,10 @@ describe("APP-15 substitute coverage", { skip: !PG_URL && "EDUOS_TEST_PG_URL not
       },
       body: body === undefined ? undefined : JSON.stringify(body)
     });
-    return { status: response.status, body: await response.json() };
+    const text = await response.text();
+    let parsed;
+    try { parsed = JSON.parse(text); } catch { parsed = { raw: text }; }
+    return { status: response.status, body: parsed };
   };
   const date = (days = 5) => new Date(Date.now() + days * 86400000).toISOString().slice(0, 10);
   const makeShift = (user, overrides = {}) => api(user)("POST", "/api/substitute-coverage/shifts", {
@@ -68,13 +72,15 @@ describe("APP-15 substitute coverage", { skip: !PG_URL && "EDUOS_TEST_PG_URL not
         [userId, ID.d1, school]
       );
     }
+    await admin.query("INSERT INTO users(id,oidc_issuer,oidc_subject,display_name,email) VALUES($1,$2,'cov-state-test','Coverage State Test','cov-state-test@test.invalid')", [subIds[3], idp.issuer]);
+    await admin.query("INSERT INTO memberships(user_id,district_id,school_id,role,is_default) VALUES($1,$2,$3,'teacher',true)", [subIds[3], ID.d1, ID.s1]);
     appDb = new pg.Client(db.appUrl);
     await appDb.connect();
     server = await startServer({ ...env, DATABASE_URL: db.appUrl });
     for (const name of ["p1", "p2", "t1", "tp", "pa", "pu", "supt1", "supt1b", "supt2"]) {
       sessions[name] = await login(server.base, idp, name, { email_verified: true });
     }
-    for (const subject of ["cov-sub-1", "cov-sub-2", "cov-other"]) {
+    for (const subject of ["cov-sub-1", "cov-sub-2", "cov-other", "cov-state-test"]) {
       sessions[subject] = await login(server.base, idp, subject, { email: `${subject}@test.invalid`, email_verified: true });
     }
   });
@@ -123,6 +129,26 @@ describe("APP-15 substitute coverage", { skip: !PG_URL && "EDUOS_TEST_PG_URL not
       userId: subIds[0], coverageRoles: ["teacher"], schoolIds: [ID.s1]
     }, false);
     assert.equal(noCsrf.status, 403, JSON.stringify(noCsrf.body));
+  });
+
+  it("returns only in-scope staff names to leads and denies other roles", async () => {
+    const district = await api("supt1")("GET", "/api/substitute-coverage/staff");
+    assert.equal(district.status, 200, JSON.stringify(district.body));
+    assert.ok(district.body.data.some(person => person.userId === subIds[0]));
+    assert.ok(district.body.data.every(person => !Object.hasOwn(person, "email")));
+    assert.ok(!district.body.data.some(person => person.userId === USERS.supt2[0]));
+    const school = await api("p1")("GET", "/api/substitute-coverage/staff");
+    assert.equal(school.status, 200, JSON.stringify(school.body));
+    assert.ok(school.body.data.some(person => person.userId === subIds[0]), "district-wide pool members are visible to a school lead");
+    assert.ok(!school.body.data.some(person => person.userId === subIds[2]), "a pool member limited to another school stays hidden");
+    const otherSchool = await api("p2")("GET", "/api/substitute-coverage/staff");
+    assert.equal(otherSchool.status, 200, JSON.stringify(otherSchool.body));
+    assert.ok(otherSchool.body.data.some(person => person.userId === subIds[0]), "district-wide pool members are visible at every school");
+    assert.ok(!otherSchool.body.data.some(person => person.userId === subIds[1]), "a pool member limited to S1 stays hidden from S2");
+    for (const name of ["t1", "pa", "pu"]) {
+      const denied = await api(name)("GET", "/api/substitute-coverage/staff");
+      assert.equal(denied.status, 403, `${name}: ${JSON.stringify(denied.body)}`);
+    }
   });
 
   it("validates shift creation and exposes only eligible open shifts", async () => {
@@ -575,25 +601,27 @@ describe("APP-15 substitute coverage", { skip: !PG_URL && "EDUOS_TEST_PG_URL not
   });
 
   it("hides and refuses claims for every ineligible pool state", async () => {
-    const created = await makeShift("t1", { shiftDate: date(40), handoffNotes: undefined });
+    const created = await makeShift("cov-state-test", { absentUserId: subIds[3], shiftDate: date(40), handoffNotes: undefined });
     assert.equal(created.status, 200, JSON.stringify(created.body));
     const shiftId = created.body.data.id;
+    const member = await addPool("supt1b", subIds[3], [ID.s1]);
+    assert.equal(member.status, 200, JSON.stringify(member.body));
     const cases = [
-      [subIds[1], { status: "inactive" }, "cov-sub-2"],
-      [subIds[2], { schoolIds: [ID.s1], clearanceVerified: false }, "cov-other"],
-      [subIds[2], { coverageRoles: ["nurse"], clearanceVerified: true }, "cov-other"],
-      [subIds[2], { coverageRoles: ["teacher"], schoolIds: [ID.s2], clearanceVerified: true }, "cov-other"]
+      [subIds[3], { status: "inactive" }],
+      [subIds[3], { schoolIds: [ID.s1], clearanceVerified: false }],
+      [subIds[3], { coverageRoles: ["nurse"], clearanceVerified: true }],
+      [subIds[3], { coverageRoles: ["teacher"], schoolIds: [ID.s2], clearanceVerified: true }]
     ];
     const memberIds = new Map();
     const pool = await api("supt1b")("GET", "/api/substitute-coverage/pool");
     for (const member of pool.body.data) memberIds.set(member.userId, member.id);
-    for (const [userId, changes, name] of cases) {
+    for (const [userId, changes] of cases) {
       const updated = await api("supt1b")("PATCH", `/api/substitute-coverage/pool/${memberIds.get(userId)}`, changes);
       assert.equal(updated.status, 200, JSON.stringify(updated.body));
-      const open = await api(name)("GET", "/api/substitute-coverage/shifts?mode=open");
+      const open = await api("cov-state-test")("GET", "/api/substitute-coverage/shifts?mode=open");
       assert.equal(open.status, 200, JSON.stringify(open.body));
       assert.equal(open.body.data.some(shift => shift.id === shiftId), false);
-      const claim = await api(name)("POST", `/api/substitute-coverage/shifts/${shiftId}/claim`, {});
+      const claim = await api("cov-state-test")("POST", `/api/substitute-coverage/shifts/${shiftId}/claim`, {});
       assert.deepEqual(claim, { status: 409, body: { error: "shift_not_open" } });
       const unchanged = await admin.query("SELECT status, substitute_user_id FROM coverage_shifts WHERE id=$1", [shiftId]);
       assert.deepEqual(unchanged.rows, [{ status: "open", substitute_user_id: null }]);

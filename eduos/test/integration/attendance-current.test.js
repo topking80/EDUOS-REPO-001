@@ -77,6 +77,10 @@ describe("attendance: one current mark per learner per day", { skip }, () => {
       const def = (await admin.query("SELECT pg_get_functiondef($1::regprocedure) AS d", [fn])).rows[0].d;
       assert.ok(def.includes("attendance_current") && !def.includes("attendance_events"), fn);
     }
+    const cos = (await admin.query("SELECT pg_get_functiondef('eduos_cos_overview()'::regprocedure) AS d")).rows[0].d;
+    assert.match(cos, /coverage_shifts[\s\S]*status = 'open'[\s\S]*ends_at > now\(\)/);
+    assert.match(cos, /SET search_path (?:TO|=) '?public'?, '?pg_temp'?/);
+    assert.equal((await admin.query("SELECT has_function_privilege(0::oid,'eduos_cos_overview()'::regprocedure,'EXECUTE') AS allowed")).rows[0].allowed, false);
   });
 
   it("the security-invoker view keeps the attendance_events school and tenant boundary", async () => {
