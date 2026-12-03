@@ -349,7 +349,7 @@ BEGIN
         OR NEW.assigned_by IS DISTINCT FROM OLD.assigned_by
         OR NEW.assigned_at IS DISTINCT FROM OLD.assigned_at
         OR NEW.cancelled_at IS NOT NULL OR NEW.cancelled_by IS NOT NULL
-        OR NEW.completed_at IS NULL THEN
+        OR OLD.ends_at > now() OR NEW.completed_at IS NULL THEN
         RAISE EXCEPTION 'invalid coverage transition' USING ERRCODE = '42501';
       END IF;
     ELSE
