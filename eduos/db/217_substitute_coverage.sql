@@ -277,7 +277,7 @@ RETURNS trigger
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = public, pg_temp
-AS $
+AS $$
 DECLARE
   actor uuid := eduos_ctx_user();
   actor_role text := eduos_ctx_role();
@@ -343,7 +343,7 @@ BEGIN
         RAISE EXCEPTION 'invalid coverage transition' USING ERRCODE = '42501';
       END IF;
     ELSIF NEW.status = 'completed' THEN
-      IF actor_role NOT IN ('superintendent', 'it_admin', 'principal', 'vice_principal')
+      IF actor_role IS NULL OR actor_role NOT IN ('superintendent', 'it_admin', 'principal', 'vice_principal')
         OR NEW.substitute_user_id IS DISTINCT FROM OLD.substitute_user_id
         OR NEW.claimed_at IS DISTINCT FROM OLD.claimed_at
         OR NEW.assigned_by IS DISTINCT FROM OLD.assigned_by
@@ -361,7 +361,7 @@ BEGIN
 
   RETURN NEW;
 END
-$;
+$$;
 REVOKE ALL ON FUNCTION eduos_coverage_shift_transition() FROM PUBLIC;
 CREATE TRIGGER coverage_shift_transition BEFORE UPDATE ON coverage_shifts
   FOR EACH ROW EXECUTE FUNCTION eduos_coverage_shift_transition();
