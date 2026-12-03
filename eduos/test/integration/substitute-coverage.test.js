@@ -71,7 +71,7 @@ describe("APP-15 substitute coverage", { skip: !PG_URL && "EDUOS_TEST_PG_URL not
     appDb = new pg.Client(db.appUrl);
     await appDb.connect();
     server = await startServer({ ...env, DATABASE_URL: db.appUrl });
-    for (const name of ["p1", "p2", "t1", "pa", "pu", "supt1", "supt2"]) {
+    for (const name of ["p1", "p2", "t1", "pa", "pu", "supt1", "supt1b", "supt2"]) {
       sessions[name] = await login(server.base, idp, name, { email_verified: true });
     }
     for (const subject of ["cov-sub-1", "cov-sub-2", "cov-other"]) {
@@ -566,10 +566,10 @@ describe("APP-15 substitute coverage", { skip: !PG_URL && "EDUOS_TEST_PG_URL not
       [subIds[2], { coverageRoles: ["teacher"], schoolIds: [ID.s2], clearanceVerified: true }, "cov-other"]
     ];
     const memberIds = new Map();
-    const pool = await api("supt1")("GET", "/api/substitute-coverage/pool");
+    const pool = await api("supt1b")("GET", "/api/substitute-coverage/pool");
     for (const member of pool.body.data) memberIds.set(member.userId, member.id);
     for (const [userId, changes, name] of cases) {
-      const updated = await api("supt1")("PATCH", `/api/substitute-coverage/pool/${memberIds.get(userId)}`, changes);
+      const updated = await api("supt1b")("PATCH", `/api/substitute-coverage/pool/${memberIds.get(userId)}`, changes);
       assert.equal(updated.status, 200, JSON.stringify(updated.body));
       const open = await api(name)("GET", "/api/substitute-coverage/shifts?mode=open");
       assert.equal(open.status, 200, JSON.stringify(open.body));
