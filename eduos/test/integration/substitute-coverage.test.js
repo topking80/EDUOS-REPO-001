@@ -247,6 +247,12 @@ describe("APP-15 substitute coverage", { skip: !PG_URL && "EDUOS_TEST_PG_URL not
     assert.equal(claimedShift.status, 200, JSON.stringify(claimedShift.body));
     const claim = await api("cov-sub-1")("POST", `/api/substitute-coverage/shifts/${claimedShift.body.data.id}/claim`, {});
     assert.equal(claim.status, 200, JSON.stringify(claim.body));
+    const earlyDone = await api("p1")("POST", `/api/substitute-coverage/shifts/${claimedShift.body.data.id}/complete`, {});
+    assert.equal(earlyDone.status, 409, JSON.stringify(earlyDone.body));
+    await admin.query(
+      "UPDATE coverage_shifts SET starts_at=now()-interval '2 hours', ends_at=now()-interval '1 hour' WHERE id=$1",
+      [claimedShift.body.data.id]
+    );
     const done = await api("p1")("POST", `/api/substitute-coverage/shifts/${claimedShift.body.data.id}/complete`, {});
     assert.equal(done.status, 200, JSON.stringify(done.body));
     const releaseDone = await api("cov-sub-1")("POST", `/api/substitute-coverage/shifts/${claimedShift.body.data.id}/release`, {});
