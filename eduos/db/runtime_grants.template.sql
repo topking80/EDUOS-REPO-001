@@ -1188,3 +1188,15 @@ GRANT SELECT, INSERT ON transport_arrival_alerts TO eduos_app;
 REVOKE UPDATE, DELETE, TRUNCATE ON transport_arrival_alerts FROM eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_transport_arrival_recipients(uuid,uuid) TO eduos_app;
 REVOKE ALL ON FUNCTION eduos_retention_feature_transport_eta(jsonb) FROM eduos_app;
+
+-- 217 (APP-15 / OPS-02): substitute pool and coverage shifts.
+GRANT SELECT, INSERT ON substitute_pool_members TO eduos_app;
+GRANT UPDATE (coverage_roles, school_ids, status, clearance_verified, clearance_verified_by, clearance_verified_at, updated_at) ON substitute_pool_members TO eduos_app;
+REVOKE DELETE, TRUNCATE ON substitute_pool_members FROM eduos_app;
+GRANT SELECT, INSERT ON coverage_shifts TO eduos_app;
+GRANT UPDATE (status, substitute_user_id, claimed_at, assigned_by, assigned_at, completed_at, cancelled_at, cancelled_by, updated_at) ON coverage_shifts TO eduos_app;
+REVOKE DELETE, TRUNCATE ON coverage_shifts FROM eduos_app;
+GRANT SELECT, INSERT ON coverage_shift_handoffs TO eduos_app;
+REVOKE UPDATE, DELETE, TRUNCATE ON coverage_shift_handoffs FROM eduos_app;
+REVOKE ALL ON FUNCTION eduos_coverage_no_overlap() FROM eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_coverage_eligible(uuid, uuid, text), eduos_coverage_leads(uuid) TO eduos_app;
