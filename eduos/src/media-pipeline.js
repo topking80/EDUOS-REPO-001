@@ -22,7 +22,15 @@ export function validateMediaIntent(input = {}) {
   if (!allowed.includes(mimeType)) throw new MediaPipelineError("unsupported_media_type", 415);
   if (!Number.isSafeInteger(input.byteSize) || input.byteSize < 1 || input.byteSize > maxBytes)
     throw new MediaPipelineError("media_size_out_of_range", 413);
-  return Object.freeze({ id: randomUUID(), kind, mimeType, byteSize: input.byteSize });
+  // Classroom media reserves its asset UUID in the tenant transaction before
+  // asking storage for an upload URL. Accept only a canonical UUID so the
+  // pipeline and classroom metadata row can share one server-generated ID.
+  const id = input.assetId === undefined ? randomUUID() : input.assetId;
+  if (typeof id !== "string" ||
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id)) {
+    throw new MediaPipelineError("invalid_media_asset_id", 400);
+  }
+  return Object.freeze({ id, kind, mimeType, byteSize: input.byteSize });
 }
 
 const has = (value, method) => Boolean(value && typeof value[method] === "function");
