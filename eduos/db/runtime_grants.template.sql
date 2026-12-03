@@ -1201,3 +1201,27 @@ REVOKE UPDATE, DELETE, TRUNCATE ON coverage_shift_handoffs FROM eduos_app;
 REVOKE ALL ON FUNCTION eduos_coverage_no_overlap() FROM eduos_app;
 REVOKE ALL ON FUNCTION eduos_coverage_shift_transition() FROM eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_coverage_eligible(uuid, uuid, text), eduos_coverage_leads(uuid) TO eduos_app;
+
+-- 219 (APP-08 / OPS-14): counselor referrals, plans, sessions, teams, and confidential notes.
+GRANT SELECT, INSERT ON support_teams TO eduos_app;
+GRANT UPDATE (name, team_type, status, updated_at) ON support_teams TO eduos_app;
+REVOKE DELETE, TRUNCATE ON support_teams FROM eduos_app;
+GRANT SELECT, INSERT ON support_team_members TO eduos_app;
+GRANT UPDATE (team_role, status, updated_at) ON support_team_members TO eduos_app;
+REVOKE DELETE, TRUNCATE ON support_team_members FROM eduos_app;
+GRANT SELECT, INSERT ON student_referrals TO eduos_app;
+GRANT UPDATE (status, assigned_to, team_id, outcome_note) ON student_referrals TO eduos_app;
+REVOKE DELETE, TRUNCATE ON student_referrals FROM eduos_app;
+GRANT SELECT, INSERT ON student_support_plans TO eduos_app;
+GRANT UPDATE (team_id, lead_user_id, tier, focus_area, goals, start_date, review_date, status) ON student_support_plans TO eduos_app;
+REVOKE DELETE, TRUNCATE ON student_support_plans FROM eduos_app;
+GRANT SELECT, INSERT ON support_plan_sessions TO eduos_app;
+REVOKE UPDATE, DELETE, TRUNCATE ON support_plan_sessions FROM eduos_app;
+GRANT SELECT, INSERT ON counselor_case_notes TO eduos_app;
+REVOKE UPDATE, DELETE, TRUNCATE ON counselor_case_notes FROM eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_intervention_manager(uuid), eduos_intervention_staff(uuid, uuid),
+  eduos_intervention_team_member(uuid, uuid, text) TO eduos_app;
+REVOKE ALL ON FUNCTION eduos_intervention_referral_transition() FROM eduos_app;
+REVOKE ALL ON FUNCTION eduos_intervention_plan_transition() FROM eduos_app;
+REVOKE ALL ON FUNCTION eduos_intervention_session_insert() FROM eduos_app;
+REVOKE ALL ON FUNCTION eduos_counselor_note_immutable() FROM eduos_app;
