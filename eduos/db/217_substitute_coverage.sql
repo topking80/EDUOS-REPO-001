@@ -138,14 +138,31 @@ CREATE POLICY pool_read ON substitute_pool_members AS RESTRICTIVE FOR SELECT
     OR user_id = eduos_ctx_user());
 -- Pool changes need an explicit district or single-school administrator scope.
 CREATE POLICY pool_insert ON substitute_pool_members AS RESTRICTIVE FOR INSERT
-  WITH CHECK (eduos_is_table_owner() OR eduos_ctx_role() IN ('superintendent', 'it_admin')
-    OR (eduos_ctx_role() IN ('principal', 'vice_principal') AND school_ids = ARRAY[eduos_ctx_school()]));
+  WITH CHECK (eduos_is_table_owner() OR (
+    (eduos_ctx_role() IN ('superintendent', 'it_admin')
+      OR (eduos_ctx_role() IN ('principal', 'vice_principal') AND school_ids = ARRAY[eduos_ctx_school()]))
+    AND EXISTS (
+      SELECT 1 FROM memberships m
+      WHERE m.user_id = substitute_pool_members.user_id
+        AND m.district_id = substitute_pool_members.district_id
+        AND m.status = 'active' AND m.role NOT IN ('parent', 'pupil')
+        AND (eduos_ctx_role() NOT IN ('principal', 'vice_principal') OR m.school_id = eduos_ctx_school())
+    )
+  ));
 -- Both the old and new row must remain inside a principal's school.
 CREATE POLICY pool_update ON substitute_pool_members AS RESTRICTIVE FOR UPDATE
   USING (eduos_is_table_owner() OR eduos_ctx_role() IN ('superintendent', 'it_admin')
     OR (eduos_ctx_role() IN ('principal', 'vice_principal') AND school_ids = ARRAY[eduos_ctx_school()]))
   WITH CHECK (eduos_is_table_owner() OR eduos_ctx_role() IN ('superintendent', 'it_admin')
-    OR (eduos_ctx_role() IN ('principal', 'vice_principal') AND school_ids = ARRAY[eduos_ctx_school()]));
+    OR (eduos_ctx_role() IN ('principal', 'vice_principal')
+      AND school_ids = ARRAY[eduos_ctx_school()]
+      AND (status = 'inactive' OR EXISTS (
+        SELECT 1 FROM memberships m
+        WHERE m.user_id = substitute_pool_members.user_id
+          AND m.district_id = substitute_pool_members.district_id
+          AND m.school_id = eduos_ctx_school()
+          AND m.status = 'active' AND m.role NOT IN ('parent', 'pupil')
+      ))));
 DO $$ BEGIN
   IF to_regprocedure('eduos_close_to_chief_of_staff(regclass)') IS NOT NULL THEN
     PERFORM eduos_close_to_chief_of_staff('substitute_pool_members');
