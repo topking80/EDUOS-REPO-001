@@ -272,6 +272,100 @@ REVOKE ALL ON FUNCTION eduos_coverage_no_overlap() FROM PUBLIC;
 CREATE TRIGGER coverage_no_overlap BEFORE INSERT OR UPDATE ON coverage_shifts
   FOR EACH ROW EXECUTE FUNCTION eduos_coverage_no_overlap();
 
+CREATE FUNCTION eduos_coverage_shift_transition()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $
+DECLARE
+  actor uuid := eduos_ctx_user();
+  actor_role text := eduos_ctx_role();
+BEGIN
+  IF NEW.status = OLD.status THEN
+    IF ROW(NEW.substitute_user_id, NEW.claimed_at, NEW.assigned_by, NEW.assigned_at,
+           NEW.completed_at, NEW.cancelled_at, NEW.cancelled_by)
+       IS DISTINCT FROM
+       ROW(OLD.substitute_user_id, OLD.claimed_at, OLD.assigned_by, OLD.assigned_at,
+           OLD.completed_at, OLD.cancelled_at, OLD.cancelled_by) THEN
+      RAISE EXCEPTION 'invalid coverage transition' USING ERRCODE = '42501';
+    END IF;
+    RETURN NEW;
+  END IF;
+
+  IF OLD.status = 'open' THEN
+    IF NEW.status = 'claimed' THEN
+      IF NEW.substitute_user_id IS DISTINCT FROM actor
+        OR NEW.absent_user_id = actor
+        OR NEW.claimed_at IS NULL
+        OR NEW.assigned_by IS NOT NULL OR NEW.assigned_at IS NOT NULL
+        OR NEW.completed_at IS NOT NULL OR NEW.cancelled_at IS NOT NULL OR NEW.cancelled_by IS NOT NULL
+        OR NOT eduos_coverage_eligible(actor, NEW.school_id, NEW.role_needed) THEN
+        RAISE EXCEPTION 'invalid coverage transition' USING ERRCODE = '42501';
+      END IF;
+    ELSIF NEW.status = 'assigned' THEN
+      IF actor_role NOT IN ('superintendent', 'it_admin', 'principal', 'vice_principal')
+        OR NEW.assigned_by IS DISTINCT FROM actor OR NEW.assigned_at IS NULL
+        OR NEW.substitute_user_id IS NULL OR NEW.substitute_user_id = NEW.absent_user_id
+        OR NEW.claimed_at IS NOT NULL
+        OR NEW.completed_at IS NOT NULL OR NEW.cancelled_at IS NOT NULL OR NEW.cancelled_by IS NOT NULL
+        OR NOT eduos_coverage_eligible(NEW.substitute_user_id, NEW.school_id, NEW.role_needed) THEN
+        RAISE EXCEPTION 'invalid coverage transition' USING ERRCODE = '42501';
+      END IF;
+    ELSIF NEW.status = 'cancelled' THEN
+      IF (actor_role NOT IN ('superintendent', 'it_admin', 'principal', 'vice_principal')
+          AND actor IS DISTINCT FROM OLD.requested_by AND actor IS DISTINCT FROM OLD.absent_user_id)
+        OR NEW.substitute_user_id IS NOT NULL OR NEW.claimed_at IS NOT NULL
+        OR NEW.assigned_by IS NOT NULL OR NEW.assigned_at IS NOT NULL
+        OR NEW.completed_at IS NOT NULL OR NEW.cancelled_at IS NULL
+        OR NEW.cancelled_by IS DISTINCT FROM actor THEN
+        RAISE EXCEPTION 'invalid coverage transition' USING ERRCODE = '42501';
+      END IF;
+    ELSE
+      RAISE EXCEPTION 'invalid coverage transition' USING ERRCODE = '42501';
+    END IF;
+  ELSIF OLD.status IN ('claimed', 'assigned') THEN
+    IF NEW.status = 'open' THEN
+      IF actor IS DISTINCT FROM OLD.substitute_user_id OR OLD.starts_at <= now()
+        OR NEW.substitute_user_id IS NOT NULL OR NEW.claimed_at IS NOT NULL
+        OR NEW.assigned_by IS NOT NULL OR NEW.assigned_at IS NOT NULL
+        OR NEW.completed_at IS NOT NULL OR NEW.cancelled_at IS NOT NULL OR NEW.cancelled_by IS NOT NULL THEN
+        RAISE EXCEPTION 'invalid coverage transition' USING ERRCODE = '42501';
+      END IF;
+    ELSIF NEW.status = 'cancelled' THEN
+      IF actor_role NOT IN ('superintendent', 'it_admin', 'principal', 'vice_principal')
+        OR NEW.substitute_user_id IS DISTINCT FROM OLD.substitute_user_id
+        OR NEW.claimed_at IS DISTINCT FROM OLD.claimed_at
+        OR NEW.assigned_by IS DISTINCT FROM OLD.assigned_by
+        OR NEW.assigned_at IS DISTINCT FROM OLD.assigned_at
+        OR NEW.completed_at IS NOT NULL OR NEW.cancelled_at IS NULL
+        OR NEW.cancelled_by IS DISTINCT FROM actor THEN
+        RAISE EXCEPTION 'invalid coverage transition' USING ERRCODE = '42501';
+      END IF;
+    ELSIF NEW.status = 'completed' THEN
+      IF actor_role NOT IN ('superintendent', 'it_admin', 'principal', 'vice_principal')
+        OR NEW.substitute_user_id IS DISTINCT FROM OLD.substitute_user_id
+        OR NEW.claimed_at IS DISTINCT FROM OLD.claimed_at
+        OR NEW.assigned_by IS DISTINCT FROM OLD.assigned_by
+        OR NEW.assigned_at IS DISTINCT FROM OLD.assigned_at
+        OR NEW.cancelled_at IS NOT NULL OR NEW.cancelled_by IS NOT NULL
+        OR NEW.completed_at IS NULL THEN
+        RAISE EXCEPTION 'invalid coverage transition' USING ERRCODE = '42501';
+      END IF;
+    ELSE
+      RAISE EXCEPTION 'invalid coverage transition' USING ERRCODE = '42501';
+    END IF;
+  ELSE
+    RAISE EXCEPTION 'invalid coverage transition' USING ERRCODE = '42501';
+  END IF;
+
+  RETURN NEW;
+END
+$;
+REVOKE ALL ON FUNCTION eduos_coverage_shift_transition() FROM PUBLIC;
+CREATE TRIGGER coverage_shift_transition BEFORE UPDATE ON coverage_shifts
+  FOR EACH ROW EXECUTE FUNCTION eduos_coverage_shift_transition();
+
 DO $$
 DECLARE
   def text;
