@@ -5,12 +5,13 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import pg from "pg";
+import { opsContext } from "../../src/ai/gateway.js";
 import { PG_URL, ID, USERS, startIdp, baseEnv, run, createDatabase, seed, startServer, login, client } from "./harness.js";
 
 const skip = PG_URL ? false : "set EDUOS_TEST_PG_URL to a PostgreSQL 15+ superuser URL to run";
 
 describe("staff AI gateway against real PostgreSQL", { skip }, () => {
-  let db, idp, server, admin, s = {};
+  let db, idp, server, admin, runtime, s = {};
   const as = name => client(server.base, s[name]);
   const runAi = (name, usecase, text) => as(name)("POST", "/api/ai/run", { usecase, ...(text ? { text } : {}) });
 
@@ -22,6 +23,7 @@ describe("staff AI gateway against real PostgreSQL", { skip }, () => {
     assert.equal(migrated.code, 0, migrated.out);
     await seed(db.adminUrl, idp.issuer);
     admin = new pg.Client(db.adminUrl); await admin.connect();
+    runtime = new pg.Client(db.appUrl); await runtime.connect();
     // Today's attendance: two marks at S1 (Alice present, Bob absent), one at S2 (Carol tardy).
     // "Today" in each school's time zone, as the app computes it: that needs the
     // district context (without it eduos_school_today() falls back to UTC, and
@@ -36,7 +38,7 @@ describe("staff AI gateway against real PostgreSQL", { skip }, () => {
     server = await startServer({ ...env, DATABASE_URL: db.appUrl });
     for (const name of ["supt1", "p1", "p2", "t1", "pa", "supt2"]) s[name] = await login(server.base, idp, name, { email_verified: true });
   });
-  after(async () => { await server?.stop(); await admin?.end(); await idp?.close(); await db?.drop(); });
+  after(async () => { await server?.stop(); await runtime?.end(); await admin?.end(); await idp?.close(); await db?.drop(); });
 
   it("everything is off until the superintendent turns it on", async () => {
     const st = (await as("t1")("GET", "/api/ai/status")).body.data;
@@ -75,6 +77,27 @@ describe("staff AI gateway against real PostgreSQL", { skip }, () => {
       await admin.query(`INSERT INTO coverage_shifts(district_id,school_id,absent_user_id,requested_by,shift_date,shift_window,starts_at,ends_at,role_needed)
         VALUES ($1,$2,$3,$3,current_date+20,'full_day',now()+interval '1 day',now()+interval '2 days','teacher')`, [districtId, schoolId, userId]);
     }
+    const otherDistrictStudent = (await admin.query(`INSERT INTO students(district_id,school_id,local_student_number,display_name,grade_level)
+      VALUES ($1,$2,'AI-D2','Synthetic other district learner','5') RETURNING id`, [ID.d2, ID.sd2])).rows[0].id;
+    await admin.query("ALTER TABLE student_referrals DISABLE TRIGGER student_referrals_lifecycle");
+    await admin.query(`INSERT INTO student_referrals(district_id,school_id,student_id,referred_by,category,urgency,description,status)
+      SELECT $1,$2,$3,$4,'academic','routine','Synthetic AI count fixture',status
+      FROM unnest(ARRAY['open','triaged','assigned','in_progress','resolved','closed','declined']) AS status`, [ID.d1, ID.s1, ID.alice, USERS.p1[0]]);
+    await admin.query(`INSERT INTO student_referrals(district_id,school_id,student_id,referred_by,category,urgency,description,status)
+      VALUES ($1,$2,$3,$4,'academic','routine','Synthetic S2 fixture','triaged'),($5,$6,$7,$8,'academic','routine','Synthetic D2 fixture','open')`,
+    [ID.d1, ID.s2, ID.carol, USERS.p2[0], ID.d2, ID.sd2, otherDistrictStudent, USERS.supt2[0]]);
+    await admin.query("ALTER TABLE student_referrals ENABLE TRIGGER student_referrals_lifecycle");
+    await admin.query("ALTER TABLE student_support_plans DISABLE TRIGGER student_support_plans_lifecycle");
+    await admin.query(`INSERT INTO student_support_plans(district_id,school_id,student_id,lead_user_id,tier,focus_area,goals,start_date,review_date,status,created_by)
+      SELECT $1,$2,$3,$4,1,'academic','Synthetic AI count fixture',current_date,current_date,status,$4
+      FROM unnest(ARRAY['active','active','draft','on_hold','completed','closed']) AS status`, [ID.d1, ID.s1, ID.alice, USERS.p1[0]]);
+    await admin.query(`INSERT INTO student_support_plans(district_id,school_id,student_id,lead_user_id,tier,focus_area,goals,start_date,review_date,status,created_by)
+      VALUES ($1,$2,$3,$4,1,'academic','Synthetic S2 active fixture',current_date,current_date,'active',$4),
+             ($5,$6,$7,$8,1,'academic','Synthetic D2 active fixture',current_date,current_date,'active',$8)`,
+    [ID.d1, ID.s2, ID.carol, USERS.p2[0], ID.d2, ID.sd2, otherDistrictStudent, USERS.supt2[0]]);
+    await admin.query("ALTER TABLE student_support_plans ENABLE TRIGGER student_support_plans_lifecycle");
+    const caseNoteText = "AI_CASE_NOTE_SENTINEL";
+    await admin.query("INSERT INTO counselor_case_notes(district_id,school_id,student_id,author_user_id,note) VALUES($1,$2,$3,$4,$5)", [ID.d1, ID.s1, ID.alice, USERS.p1[0], caseNoteText]);
     const p = await runAi("p1", "ops_brief");
     assert.equal(p.status, 200, JSON.stringify(p.body));
     assert.equal(p.body.data.basis.scope, "school");
@@ -84,6 +107,9 @@ describe("staff AI gateway against real PostgreSQL", { skip }, () => {
     assert.notEqual(schoolDay, new Date().toISOString().slice(0, 10), "the fixture's school date differs from UTC's");
     assert.equal(p.body.data.basis.day, schoolDay);
     assert.equal(p.body.data.basis.coverageNeeded, 3, "S1's two legacy requests and open shift");
+    assert.equal(p.body.data.basis.openReferrals, 4);
+    assert.equal(p.body.data.basis.activeSupportPlans, 2);
+    assert.ok(!JSON.stringify(p.body.data.basis).includes(caseNoteText));
     assert.match(p.body.data.text, new RegExp(schoolDay));
     const d = await runAi("supt1", "ops_brief");
     assert.equal(d.body.data.basis.scope, "district");
@@ -92,6 +118,16 @@ describe("staff AI gateway against real PostgreSQL", { skip }, () => {
     assert.ok(!JSON.stringify(d.body.data.basis).match(/Alice|Bob|Carol|S1-A/), "no names or student numbers");
     const p2 = await runAi("p2", "ops_brief");
     assert.equal(p2.body.data.basis.coverageNeeded, 2, "S2 sees only its own legacy request and open shift");
+    assert.equal(p2.body.data.basis.openReferrals, 1);
+    assert.equal(p2.body.data.basis.activeSupportPlans, 1);
+    await runtime.query("BEGIN");
+    await runtime.query(`SELECT set_config('app.district_id',$1,true),set_config('app.user_id',$2,true),
+      set_config('app.role','superintendent',true),set_config('app.membership_role','superintendent',true),set_config('app.school_id','',true)`, [ID.d2, USERS.supt2[0]]);
+    const otherDistrict = await opsContext(runtime, {districtId: ID.d2, userId: USERS.supt2[0], role: "superintendent", schoolId: null});
+    await runtime.query("ROLLBACK");
+    assert.equal(otherDistrict.openReferrals, 1, "the second district sees only its own referral");
+    assert.equal(otherDistrict.activeSupportPlans, 1, "the second district sees only its own plan");
+    assert.ok(!JSON.stringify(d.body.data.basis).includes(caseNoteText));
   });
 
   it("usage is kept without the prompt or answer, audited, and counts toward budgets", async () => {

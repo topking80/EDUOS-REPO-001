@@ -2,10 +2,10 @@ import rateLimit from "express-rate-limit";
 import { requireSession, requireCsrf } from "./auth.js";
 import { withTenantTransaction } from "./db.js";
 import { audit, rows, one, validId, HttpError, sendError } from "./role-app-util.js";
+import { enqueueNotifications, registerNotificationKind } from "./notify.js";
 
 const STAFF = ["teacher", "aide", "nurse", "driver", "bus_driver", "sro", "librarian",
   "counselor", "maintenance", "lunch_staff", "coach", "school_secretary", "principal"];
-const READ_STAFF = [...STAFF, "it_admin"];
 const MANAGERS = ["superintendent", "principal", "counselor"];
 const CATEGORIES = ["academic", "attendance", "behavior", "social_emotional", "family", "health", "other"];
 const TEAM_TYPES = ["mtss", "rti", "student_support", "other"];
@@ -122,6 +122,7 @@ const wrap = fn => async (req, res, next) => {
 };
 
 export function registerCounselorInterventionsRoutes(app) {
+  registerNotificationKind("student_support");
   const limit = rateLimit({
     windowMs: 60000,
     limit: 30,
@@ -140,6 +141,32 @@ export function registerCounselorInterventionsRoutes(app) {
   const requireCounselor = req => {
     if (!isCounselor(req.actor)) throw new HttpError(403, "forbidden");
   };
+
+  route("get", "/api/interventions/people", async (client, req) => {
+    if (!isStaff(req.actor) && !isManager(req.actor)) throw new HttpError(403, "forbidden");
+    if (req.query.schoolId && !validId(req.query.schoolId)) throw new HttpError(400, "invalid_school");
+    const schoolId = req.actor.role === "superintendent" ? req.query.schoolId ?? null : req.actor.schoolId;
+    if (!schoolId && req.actor.role !== "superintendent") throw new HttpError(403, "forbidden");
+    const students = await rows(client, `
+      SELECT s.id, s.school_id, s.grade_level, s.display_name
+      FROM students s
+      WHERE s.district_id = $1 AND s.records_deleted_at IS NULL
+        AND ($2::uuid IS NULL OR s.school_id = $2)
+      ORDER BY s.display_name
+    `, [req.actor.districtId, schoolId]);
+    const staff = await rows(client, `
+      SELECT u.id, m.school_id, m.role, u.display_name
+      FROM memberships m JOIN users u ON u.id = m.user_id
+      WHERE m.district_id = $1 AND m.status = 'active' AND u.status = 'active'
+        AND m.role NOT IN ('parent', 'pupil', 'chief_of_staff')
+        AND ($2::uuid IS NULL OR m.school_id = $2)
+      ORDER BY u.display_name
+    `, [req.actor.districtId, schoolId]);
+    return {
+      students: students.map(row => ({ id: row.id, displayName: row.display_name, schoolId: row.school_id, ...(row.grade_level == null ? {} : { grade: row.grade_level }) })),
+      staff: staff.map(row => ({ id: row.id, displayName: row.display_name, role: row.role, schoolId: row.school_id }))
+    };
+  });
 
   route("get", "/api/interventions/teams", async (client, req) => {
     if (!isManager(req.actor) && !isStaff(req.actor)) throw new HttpError(403, "forbidden");
@@ -249,7 +276,7 @@ export function registerCounselorInterventionsRoutes(app) {
   }, true);
 
   route("get", "/api/interventions/referrals", async (client, req) => {
-    if (!READ_STAFF.includes(req.actor?.role) && !isManager(req.actor)) throw new HttpError(403, "forbidden");
+    if (!isStaff(req.actor) && !isManager(req.actor)) throw new HttpError(403, "forbidden");
     if (req.query.status && !REFERRAL_STATES.includes(req.query.status)) throw new HttpError(400, "invalid_status");
     if (req.query.studentId && !validId(req.query.studentId)) throw new HttpError(400, "invalid_student");
     const result = await rows(client, `
@@ -303,25 +330,45 @@ export function registerCounselorInterventionsRoutes(app) {
     if (!isManager(req.actor) && !isStaff(req.actor)) {
       throw new HttpError(403, "forbidden");
     }
-    const referral = await one(client, `
-      UPDATE student_referrals
+    const updated = await one(client, `
+      WITH prev AS MATERIALIZED (
+        SELECT id, assigned_to FROM student_referrals WHERE id = $1 FOR UPDATE
+      )
+      UPDATE student_referrals AS current
       SET status = $2,
-          assigned_to = CASE WHEN $3 THEN $4::uuid ELSE assigned_to END,
-          team_id = CASE WHEN $5 THEN $6::uuid ELSE team_id END,
-          outcome_note = CASE WHEN $7 THEN $8::text ELSE outcome_note END
-      WHERE id = $1
-      RETURNING id, school_id, student_id, referred_by, category, urgency, description, status,
-        assigned_to, team_id, outcome_note, triaged_at, assigned_at, resolved_at, closed_at,
-        created_at, updated_at
+          assigned_to = CASE WHEN $3 THEN $4::uuid ELSE current.assigned_to END,
+          team_id = CASE WHEN $5 THEN $6::uuid ELSE current.team_id END,
+          outcome_note = CASE WHEN $7 THEN $8::text ELSE current.outcome_note END
+      FROM prev
+      WHERE current.id = prev.id
+      RETURNING current.id, current.district_id, current.school_id, current.student_id,
+        current.referred_by, current.category, current.urgency, current.description, current.status,
+        current.assigned_to, current.team_id, current.outcome_note, current.triaged_at,
+        current.assigned_at, current.resolved_at, current.closed_at, current.created_at,
+        current.updated_at, prev.assigned_to AS previous_assignee
     `, [req.params.id, body.status, own(body, "assignedTo"), body.assignedTo ?? null,
       own(body, "teamId"), body.teamId ?? null, own(body, "outcomeNote"), body.outcomeNote ?? null]);
-    if (!referral) throw new HttpError(404, "referral_not_found");
+    if (!updated) throw new HttpError(404, "referral_not_found");
+    const { previous_assignee: previousAssignee, ...referral } = updated;
+    if (own(body, "assignedTo") && body.assignedTo
+      && body.assignedTo !== previousAssignee && body.assignedTo !== req.actor.userId) {
+      await enqueueNotifications(client, {
+        districtId: referral.district_id,
+        schoolId: referral.school_id,
+        recipients: [body.assignedTo],
+        kind: "student_support",
+        title: "A student support referral was assigned",
+        body: "A student support referral has been assigned to you.",
+        refType: "student_referral",
+        refId: referral.id
+      });
+    }
     await audit(client, req, "update", "student_referrals", referral.id);
     return referralResult(referral);
   }, true);
 
   route("get", "/api/interventions/plans", async (client, req) => {
-    if (!READ_STAFF.includes(req.actor?.role) && !isManager(req.actor)) throw new HttpError(403, "forbidden");
+    if (!isStaff(req.actor) && !isManager(req.actor)) throw new HttpError(403, "forbidden");
     if (req.query.status && !PLAN_STATES.includes(req.query.status)) throw new HttpError(400, "invalid_status");
     if (req.query.studentId && !validId(req.query.studentId)) throw new HttpError(400, "invalid_student");
     const plans = await rows(client, `
@@ -433,7 +480,7 @@ export function registerCounselorInterventionsRoutes(app) {
       || !["session", "check_in", "group", "observation"].includes(body.sessionKind)
       || !validTimestamp(body.startedAt)
       || (own(body, "endedAt") && body.endedAt !== null
-        && validTimestamp(body.startedAt) && Date.parse(body.endedAt) < Date.parse(body.startedAt))
+        && validTimestamp(body.startedAt) && Date.parse(body.endedAt) <= Date.parse(body.startedAt))
       || (own(body, "endedAt") && body.endedAt !== null && !validTimestamp(body.endedAt))
       || (body.summary !== undefined && body.summary !== null
         && (typeof body.summary !== "string" || body.summary.length > 1000))) {

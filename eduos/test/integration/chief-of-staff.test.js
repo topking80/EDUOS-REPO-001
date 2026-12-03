@@ -99,12 +99,48 @@ describe("COS-01 Chief of Staff against real PostgreSQL", { skip }, () => {
     await admin.query("UPDATE coverage_shifts SET starts_at=now()-interval '2 hours', ends_at=now()-interval '1 hour' WHERE id=$1", [ended.rows[0].id]);
     await admin.query("INSERT INTO access_requests(district_id,school_id,requester_user_id,requester_role,resource,action,reason,requested_expires_at) VALUES($1,$2,$3,'principal','schools','update','Update the S1 profile for the open house',now()+interval '7 days')", [ID.d1, ID.s1, USERS.p1[0]])
       .catch(e => { if (!/column|violates/.test(e.message)) throw e; });
+    const otherDistrictStudent = (await admin.query(`INSERT INTO students(district_id,school_id,local_student_number,display_name,grade_level)
+      VALUES ($1,$2,'COS-D2','Synthetic other district learner','5') RETURNING id`, [ID.d2, ID.sd2])).rows[0].id;
+    await admin.query("ALTER TABLE student_referrals DISABLE TRIGGER student_referrals_lifecycle");
+    await admin.query(`INSERT INTO student_referrals(district_id, school_id, student_id, referred_by, category, urgency, description, status)
+      SELECT $1, $2, $3, $4, 'academic', 'routine', 'Synthetic status fixture', status
+      FROM unnest(ARRAY['open','triaged','assigned','in_progress','resolved','closed','declined']) AS status`,
+    [ID.d1, ID.s1, ID.alice, USERS.t1[0]]);
+    await admin.query(`INSERT INTO student_referrals(district_id, school_id, student_id, referred_by, category, urgency, description, status)
+      VALUES ($1,$2,$3,$4,'academic','routine','Synthetic S2 fixture','triaged'),
+             ($5,$6,$7,$8,'academic','routine','Synthetic other district fixture','open')`,
+    [ID.d1, ID.s2, ID.carol, USERS.t1[0], ID.d2, ID.sd2, otherDistrictStudent, USERS.supt2[0]]);
+    await admin.query("ALTER TABLE student_referrals ENABLE TRIGGER student_referrals_lifecycle");
+    await admin.query("ALTER TABLE student_support_plans DISABLE TRIGGER student_support_plans_lifecycle");
+    await admin.query(`INSERT INTO student_support_plans(district_id,school_id,student_id,lead_user_id,tier,focus_area,goals,start_date,review_date,status,created_by)
+      SELECT $1,$2,$3,$4,1,'academic','Synthetic count fixture',current_date,current_date,status,$4
+      FROM unnest(ARRAY['active','active','draft','on_hold','completed','closed']) AS status`,
+    [ID.d1, ID.s1, ID.alice, USERS.p1[0]]);
+    await admin.query(`INSERT INTO student_support_plans(district_id,school_id,student_id,lead_user_id,tier,focus_area,goals,start_date,review_date,status,created_by)
+      VALUES ($1,$2,$3,$4,1,'academic','Synthetic S2 active fixture',current_date,current_date,'active',$4),
+             ($5,$6,$7,$8,1,'academic','Synthetic other district fixture',current_date,current_date,'active',$8)`,
+    [ID.d1, ID.s2, ID.carol, USERS.p1[0], ID.d2, ID.sd2, otherDistrictStudent, USERS.supt2[0]]);
+    await admin.query("ALTER TABLE student_support_plans ENABLE TRIGGER student_support_plans_lifecycle");
     const o = ok(await as("cos")("GET", "/api/cos/overview"));
     const s1 = o.schools.find(x => x.schoolId === ID.s1), s2 = o.schools.find(x => x.schoolId === ID.s2);
     assert.deepEqual(s2.attendance, { marked: 6, present: 6, absent: null, tardy: null });
     assert.deepEqual(s1.attendance, { marked: null, present: null, absent: null, tardy: null }, "one absence is too few to show");
     for (const k of ["activeSafetyIncidents", "openServiceWork", "coverageNeeded"]) assert.equal(typeof s1[k], "number", k);
     assert.equal(s1.coverageNeeded, 3, "two active legacy requests plus one open future shift");
+    assert.equal(s1.openReferrals, 4, "open, triaged, assigned, and in-progress referrals only");
+    assert.equal(s1.activeSupportPlans, 2, "active plans only");
+    assert.equal(s2.openReferrals, 1, "the second school's referral stays with that school");
+    assert.equal(s2.activeSupportPlans, 1, "the second school's plan stays with that school");
+    const noteText = "COS_NOTE_SENTINEL_MUST_NEVER_APPEAR";
+    await admin.query("INSERT INTO counselor_case_notes(district_id,school_id,student_id,author_user_id,note) VALUES($1,$2,$3,$4,$5)", [ID.d1, ID.s1, ID.alice, USERS.p1[0], noteText]);
+    const withNote = ok(await as("cos")("GET", "/api/cos/overview"));
+    assert.equal(withNote.schools.find(x => x.schoolId === ID.s1).openReferrals, s1.openReferrals);
+    assert.equal(withNote.schools.find(x => x.schoolId === ID.s1).activeSupportPlans, s1.activeSupportPlans);
+    assert.ok(!JSON.stringify(withNote).includes(noteText));
+    const digestSql = await import("node:fs/promises").then(fs => fs.readFile(new URL("../../db/220_counselor_digest.sql", import.meta.url), "utf8"));
+    const gatewaySql = await import("node:fs/promises").then(fs => fs.readFile(new URL("../../src/ai/gateway.js", import.meta.url), "utf8"));
+    assert.ok(!digestSql.includes("counselor_case_notes"));
+    assert.ok(!gatewaySql.includes("counselor_case_notes"));
     assert.equal(s1.waiting.coverage_shift.count, 1, "only the open, future shift is waiting");
     assert.deepEqual(Object.keys(o.followups).sort(), ["doneThisWeek", "dueThisWeek", "open", "overdue"]);
     assert.ok(!/Alice|Bob|Carol|Learner|Number|COS-/.test(JSON.stringify(o)), "no names or numbers of people");
