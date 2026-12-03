@@ -50,6 +50,22 @@ describe("Student app Phase B: day planner", { skip }, () => {
     assert.equal((await as("t1")("POST", `/api/courses/${C1}/meetings`, { ...meeting, roomId: R9 })).body.error, "not_at_this_school", "a room at another school");
     for (const who of ["pu", "pa", "p2"]) assert.equal((await as(who)("POST", `/api/courses/${C1}/meetings`, meeting)).status, 404, who);
     ids.m = ok(await as("t1")("POST", `/api/courses/${C1}/meetings`, meeting), 201).id;
+
+    // TEACH-07: recurring meetings cannot double-book a teacher or a room.
+    // A second course at this school, taught by the principal, isolates the
+    // room collision check from the teacher collision check.
+    const C3 = "c1000000-0000-4000-8000-0000000000c3";
+    await q("INSERT INTO courses(id, district_id, school_id, teacher_user_id, title, subject, grade_level) VALUES ($1,$2,$3,$4,'Art 4','Art','4')",
+      [C3, ID.d1, ID.s1, USERS.p1[0]]);
+    const overlap = { weekdays: [1], starts: "09:30", ends: "10:00", roomId: R2, effectiveFrom: "2027-01-04" };
+    const teacherCollision = await as("t1")("POST", `/api/courses/${C1}/meetings`, overlap);
+    assert.equal(teacherCollision.status, 409, JSON.stringify(teacherCollision.body));
+    assert.equal(teacherCollision.body.error, "schedule_conflict");
+    const roomCollision = await as("p1")("POST", `/api/courses/${C3}/meetings`, { ...overlap, roomId: R1 });
+    assert.equal(roomCollision.status, 409, JSON.stringify(roomCollision.body));
+    assert.equal(roomCollision.body.error, "schedule_conflict");
+    const validParallel = await as("p1")("POST", `/api/courses/${C3}/meetings`, overlap);
+    assert.equal(validParallel.status, 201, JSON.stringify(validParallel.body));
     ok(await as("t1")("POST", `/api/courses/${C1}/changes`, { day: "2027-03-08", kind: "moved", roomId: R2, studentNote: "Meet in Room 202 for the library visit", staffNote: "SECRET-STAFF sub covering" }), 201);
     ok(await as("p1")("POST", `/api/courses/${C1}/changes`, { day: "2027-03-15", kind: "cancelled", studentNote: "No math today" }), 201);
     assert.equal((await as("t1")("POST", `/api/courses/${C1}/changes`, { day: "2027-03-15", kind: "retimed", starts: "10:00", ends: "10:30" })).body.error, "already_set_for_that_day");
