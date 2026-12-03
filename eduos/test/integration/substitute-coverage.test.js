@@ -97,6 +97,8 @@ describe("APP-15 substitute coverage", { skip: !PG_URL && "EDUOS_TEST_PG_URL not
     assert.equal(local.status, 200, JSON.stringify(local.body));
     const unverified = await addPool("supt1", subIds[2], [ID.s2], { clearanceVerified: false });
     assert.equal(unverified.status, 200, JSON.stringify(unverified.body));
+    const crossSchoolStaff = await addPool("p1", subIds[2], [ID.s1]);
+    assert.equal(crossSchoolStaff.status, 400, JSON.stringify(crossSchoolStaff.body));
     const wrongSchool = await addPool("p1", subIds[2], [ID.s2]);
     assert.equal(wrongSchool.status, 400, JSON.stringify(wrongSchool.body));
     const duplicate = await addPool("supt1", subIds[0], undefined);
