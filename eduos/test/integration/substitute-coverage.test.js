@@ -435,6 +435,23 @@ describe("APP-15 substitute coverage", { skip: !PG_URL && "EDUOS_TEST_PG_URL not
     const unchanged = await admin.query("SELECT status, substitute_user_id FROM coverage_shifts WHERE id=$1", [d1Shift.body.data.id]);
     assert.deepEqual(unchanged.rows, [{ status: "open", substitute_user_id: null }]);
 
+    await appDb.query("BEGIN");
+    try {
+      await appDb.query(
+        "SELECT set_config('app.district_id',$1,true), set_config('app.user_id',$2,true), set_config('app.role','principal',true), set_config('app.school_id',$3,true)",
+        [ID.d1, USERS.p1[0], ID.s1]
+      );
+      await assert.rejects(
+        appDb.query(
+          "INSERT INTO substitute_pool_members (district_id,user_id,coverage_roles,school_ids,clearance_verified,clearance_verified_by,created_by) VALUES ($1,$2,ARRAY['teacher'],ARRAY[$3::uuid],true,$4,$4)",
+          [ID.d1, subIds[2], ID.s1, USERS.p1[0]]
+        ),
+        error => error.code === "42501"
+      );
+    } finally {
+      await appDb.query("ROLLBACK");
+    }
+
     for (const table of ["substitute_pool_members", "coverage_shifts", "coverage_shift_handoffs"]) {
       await appDb.query("BEGIN");
       try {
