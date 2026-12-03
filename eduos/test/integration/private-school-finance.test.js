@@ -38,7 +38,7 @@ describe("HSP-05 private school tuition and finance", { skip }, () => {
     admin = new pg.Client(db.adminUrl); await admin.connect();
     server = await startServer({ ...env, DATABASE_URL: db.appUrl });
     for (const n of ["pa", "pb", "t1", "p1", "supt1", "supt1b"]) s[n] = await login(server.base, idp, n, { email_verified: true });
-    const r = ok(await as("pa")("POST", "/api/private-school/schools", { legalName: "Hillside Academy, Inc.", displayName: "Hillside Academy", campusName: "Main Campus" }), 201);
+    const r = ok(await as("pa")("POST", "/api/private-school/schools", { legalName: "Hillside Academy, Inc.", displayName: "Hillside Academy", campusName: "Main Campus", timeZone: "UTC" }), 201);
     ids.school = r.schoolId; ids.main = r.campusId;
     await switchTo("pa", r.membershipId);
     assert.equal((await run(["src/private-school-verify.js", "--school", ids.school, "--ref", "Registry", "--by", "Trust"], { ...env, DATABASE_URL: db.ownerUrl })).code, 0);
