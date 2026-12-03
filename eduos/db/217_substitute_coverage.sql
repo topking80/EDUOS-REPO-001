@@ -304,7 +304,7 @@ BEGIN
         RAISE EXCEPTION 'invalid coverage transition' USING ERRCODE = '42501';
       END IF;
     ELSIF NEW.status = 'assigned' THEN
-      IF actor_role NOT IN ('superintendent', 'it_admin', 'principal', 'vice_principal')
+      IF actor_role IS NULL OR actor_role NOT IN ('superintendent', 'it_admin', 'principal', 'vice_principal')
         OR NEW.assigned_by IS DISTINCT FROM actor OR NEW.assigned_at IS NULL
         OR NEW.substitute_user_id IS NULL OR NEW.substitute_user_id = NEW.absent_user_id
         OR NEW.claimed_at IS NOT NULL
@@ -313,7 +313,7 @@ BEGIN
         RAISE EXCEPTION 'invalid coverage transition' USING ERRCODE = '42501';
       END IF;
     ELSIF NEW.status = 'cancelled' THEN
-      IF (actor_role NOT IN ('superintendent', 'it_admin', 'principal', 'vice_principal')
+      IF ((actor_role IS NULL OR actor_role NOT IN ('superintendent', 'it_admin', 'principal', 'vice_principal'))
           AND actor IS DISTINCT FROM OLD.requested_by AND actor IS DISTINCT FROM OLD.absent_user_id)
         OR NEW.substitute_user_id IS NOT NULL OR NEW.claimed_at IS NOT NULL
         OR NEW.assigned_by IS NOT NULL OR NEW.assigned_at IS NOT NULL
@@ -333,7 +333,7 @@ BEGIN
         RAISE EXCEPTION 'invalid coverage transition' USING ERRCODE = '42501';
       END IF;
     ELSIF NEW.status = 'cancelled' THEN
-      IF actor_role NOT IN ('superintendent', 'it_admin', 'principal', 'vice_principal')
+      IF actor_role IS NULL OR actor_role NOT IN ('superintendent', 'it_admin', 'principal', 'vice_principal')
         OR NEW.substitute_user_id IS DISTINCT FROM OLD.substitute_user_id
         OR NEW.claimed_at IS DISTINCT FROM OLD.claimed_at
         OR NEW.assigned_by IS DISTINCT FROM OLD.assigned_by
