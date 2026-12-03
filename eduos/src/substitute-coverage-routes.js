@@ -363,7 +363,7 @@ export function registerSubstituteCoverageRoutes(app) {
     const shift = await one(client, `
       UPDATE coverage_shifts
       SET status = 'completed', completed_at = now(), updated_at = now()
-      WHERE id = $1 AND status IN ('claimed', 'assigned')
+      WHERE id = $1 AND status IN ('claimed', 'assigned') AND ends_at <= now()
       RETURNING *
     `, [req.params.id]);
     if (!shift) throw new HttpError(409, "shift_not_completable");
