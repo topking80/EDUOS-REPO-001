@@ -346,8 +346,8 @@ describe("APP-15 substitute coverage", { skip: !PG_URL && "EDUOS_TEST_PG_URL not
 
   it("prevents the same substitute from being double-booked across districts", async () => {
     await admin.query(
-      "INSERT INTO memberships(user_id,district_id,school_id,role,is_default) VALUES($1,$2,$3,'teacher',false)",
-      [subIds[0], ID.d2, ID.sd2]
+      "INSERT INTO memberships(user_id,district_id,school_id,role,is_default) VALUES($1,$2,$3,'teacher',false),($4,$2,$3,'teacher',false)",
+      [subIds[0], ID.d2, ID.sd2, USERS.t1[0]]
     );
     const pool = await addPool("supt2", subIds[0], [ID.sd2]);
     assert.equal(pool.status, 200, JSON.stringify(pool.body));
@@ -362,7 +362,7 @@ describe("APP-15 substitute coverage", { skip: !PG_URL && "EDUOS_TEST_PG_URL not
 
     const districtTwo = await api("supt2")("POST", "/api/substitute-coverage/shifts", {
       schoolId: ID.sd2,
-      absentUserId: subIds[0],
+      absentUserId: USERS.t1[0],
       shiftDate: sameDate,
       shiftWindow: "full_day",
       roleNeeded: "teacher"
