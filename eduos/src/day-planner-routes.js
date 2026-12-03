@@ -54,6 +54,7 @@ export function registerDayPlannerRoutes(app) {
     } catch (e) {
       if (e.code === "42501") return sendError(res, next, new HttpError(403, "not_allowed"));
       if (e.code === "23514") return sendError(res, next, new HttpError(409, "not_at_this_school"));
+      if (e.code === "23P01") return sendError(res, next, new HttpError(409, "schedule_conflict"));
       if (e.code === "23505") return sendError(res, next, new HttpError(409, "already_set_for_that_day"));
       sendError(res, next, e);
     }
