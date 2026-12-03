@@ -423,7 +423,8 @@ describe("APP-15 substitute coverage", { skip: !PG_URL && "EDUOS_TEST_PG_URL not
     assert.equal(crossDistrict.body.data.some(shift => shift.id === id), false);
     const pool = await api("supt2")("GET", "/api/substitute-coverage/pool");
     assert.equal(pool.status, 200, JSON.stringify(pool.body));
-    assert.equal(pool.body.data.length, 0);
+    assert.equal(pool.body.data.length, 1);
+    assert.equal(pool.body.data[0].userId, subIds[0]);
     const d1Shift = await makeShift("t1", { shiftDate: date(35), handoffNotes: undefined });
     assert.equal(d1Shift.status, 200, JSON.stringify(d1Shift.body));
     const crossClaim = await api("supt2")("POST", `/api/substitute-coverage/shifts/${d1Shift.body.data.id}/claim`, {});
