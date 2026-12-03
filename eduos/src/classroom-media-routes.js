@@ -4,7 +4,7 @@ import rateLimit from "express-rate-limit";
 import { requireSession, requireCsrf } from "./auth.js";
 import { requirePermission } from "./policy.js";
 import { withTenantTransaction } from "./db.js";
-import { audit, rows, one, validId, UUID_RE, cleanText, HttpError, sendError } from "./role-app-util.js";
+import { audit, rows, one, validId, cleanText, HttpError, sendError } from "./role-app-util.js";
 
 const STAFF = new Set(["teacher", "principal"]);
 const onlyClassroomMediaStaff = (req, res, next) =>
