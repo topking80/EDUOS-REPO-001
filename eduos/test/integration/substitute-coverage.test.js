@@ -512,11 +512,11 @@ describe("APP-15 substitute coverage", { skip: !PG_URL && "EDUOS_TEST_PG_URL not
       for (const [label, sub] of [["unverified", subIds[2]], ["absent user", USERS.t1[0]], ["not in pool", USERS.p1[0]]]) {
         await appDb.query("SAVEPOINT lead_write");
         await assert.rejects(
-          appDb.query("UPDATE coverage_shifts SET status='assigned', substitute_user_id=$2 WHERE id=$1", [created.body.data.id, sub]),
+          appDb.query("UPDATE coverage_shifts SET status='assigned', substitute_user_id=$2, assigned_by=$3, assigned_at=now() WHERE id=$1", [created.body.data.id, sub, USERS.p1[0]]),
           error => error.code === "42501", label);
         await appDb.query("ROLLBACK TO SAVEPOINT lead_write");
       }
-      const allowed = await appDb.query("UPDATE coverage_shifts SET status='assigned', substitute_user_id=$2 WHERE id=$1", [created.body.data.id, subIds[0]]);
+      const allowed = await appDb.query("UPDATE coverage_shifts SET status='assigned', substitute_user_id=$2, assigned_by=$3, assigned_at=now() WHERE id=$1", [created.body.data.id, subIds[0], USERS.p1[0]]);
       assert.equal(allowed.rowCount, 1);
     } finally {
       await appDb.query("ROLLBACK");
