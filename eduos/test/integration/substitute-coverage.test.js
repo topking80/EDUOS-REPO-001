@@ -342,6 +342,56 @@ describe("APP-15 substitute coverage", { skip: !PG_URL && "EDUOS_TEST_PG_URL not
     }
   });
 
+  it("prevents the same substitute from being double-booked across districts", async () => {
+    await admin.query(
+      "INSERT INTO memberships(user_id,district_id,school_id,role,is_default) VALUES($1,$2,$3,'teacher',false)",
+      [subIds[0], ID.d2, ID.sd2]
+    );
+    const pool = await addPool("supt2", subIds[0], [ID.sd2]);
+    assert.equal(pool.status, 200, JSON.stringify(pool.body));
+
+    const sameDate = date(110);
+    const districtOne = await makeShift("t1", { shiftDate: sameDate, handoffNotes: undefined });
+    assert.equal(districtOne.status, 200, JSON.stringify(districtOne.body));
+    const firstClaim = await api("cov-sub-1")(
+      "POST", `/api/substitute-coverage/shifts/${districtOne.body.data.id}/claim`, {}
+    );
+    assert.equal(firstClaim.status, 200, JSON.stringify(firstClaim.body));
+
+    const districtTwo = await api("supt2")("POST", "/api/substitute-coverage/shifts", {
+      schoolId: ID.sd2,
+      absentUserId: subIds[0],
+      shiftDate: sameDate,
+      shiftWindow: "full_day",
+      roleNeeded: "teacher"
+    });
+    assert.equal(districtTwo.status, 200, JSON.stringify(districtTwo.body));
+
+    await appDb.query("BEGIN");
+    try {
+      await appDb.query(
+        "SELECT set_config('app.district_id',$1,true), set_config('app.user_id',$2,true), set_config('app.role','teacher',true), set_config('app.school_id',$3,true)",
+        [ID.d2, subIds[0], ID.sd2]
+      );
+      await appDb.query("SAVEPOINT cross_district_overlap");
+      await assert.rejects(
+        appDb.query(
+          "UPDATE coverage_shifts SET status='claimed', substitute_user_id=$2, claimed_at=now(), updated_at=now() WHERE id=$1 AND status='open' AND eduos_coverage_eligible($2, school_id, role_needed)",
+          [districtTwo.body.data.id, subIds[0]]
+        ),
+        error => error.code === "23P01"
+      );
+      await appDb.query("ROLLBACK TO SAVEPOINT cross_district_overlap");
+      const unchanged = await appDb.query(
+        "SELECT status, substitute_user_id FROM coverage_shifts WHERE id=$1",
+        [districtTwo.body.data.id]
+      );
+      assert.deepEqual(unchanged.rows, [{ status: "open", substitute_user_id: null }]);
+    } finally {
+      await appDb.query("ROLLBACK");
+    }
+  });
+
   it("keeps runtime writes within transition and tenant policy boundaries", async () => {
     const created = await makeShift("t1", { shiftDate: date(20) });
     assert.equal(created.status, 200, JSON.stringify(created.body));
