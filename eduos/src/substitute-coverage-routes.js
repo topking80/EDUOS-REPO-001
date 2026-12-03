@@ -113,7 +113,8 @@ export function registerSubstituteCoverageRoutes(app) {
       WHERE u.id = $1 AND u.status = 'active'
         AND m.district_id = $2 AND m.status = 'active'
         AND m.role NOT IN ('parent', 'pupil')
-    `, [body.userId, req.actor.districtId]);
+        AND ($3::uuid IS NULL OR m.school_id = $3)
+    `, [body.userId, req.actor.districtId, isSchoolLead(req.actor) ? req.actor.schoolId : null]);
     if (!member) throw new HttpError(400, "staff_member_required");
     const inserted = await one(client, `
       INSERT INTO substitute_pool_members (
