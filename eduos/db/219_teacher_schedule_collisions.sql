@@ -1,0 +1,59 @@
+-- TEACH-07: prevent overlapping recurring class meetings for a teacher or room.
+--
+-- course_meetings is the canonical recurring timetable used by the learner day
+-- planner. The application route validates individual fields, but without a
+-- database guard two concurrent requests can still double-book a teacher or
+-- room. Serialize writes per school before checking the overlapping weekday,
+-- date and time windows.
+CREATE FUNCTION eduos_course_meeting_no_collision() RETURNS trigger
+LANGUAGE plpgsql SET search_path = public, pg_temp AS $$
+DECLARE
+  owner_teacher uuid;
+BEGIN
+  -- A school-scoped transaction lock closes the check-then-insert race between
+  -- two teachers (or two school administrators) editing the same timetable.
+  PERFORM pg_advisory_xact_lock(hashtextextended(NEW.school_id::text, 0));
+
+  SELECT teacher_user_id INTO owner_teacher
+    FROM courses
+   WHERE id = NEW.course_id
+     AND district_id = NEW.district_id
+     AND school_id = NEW.school_id;
+
+  IF owner_teacher IS NULL THEN
+    RAISE EXCEPTION 'course is not at this school' USING ERRCODE = '23514';
+  END IF;
+
+  IF EXISTS (
+    SELECT 1
+      FROM course_meetings other
+      JOIN courses other_course
+        ON other_course.id = other.course_id
+       AND other_course.district_id = other.district_id
+       AND other_course.school_id = other.school_id
+     WHERE other.district_id = NEW.district_id
+       AND other.school_id = NEW.school_id
+       AND other.ended_at IS NULL
+       AND other.id IS DISTINCT FROM NEW.id
+       AND other.weekdays && NEW.weekdays
+       AND daterange(other.effective_from, other.effective_until, '[]')
+           && daterange(NEW.effective_from, NEW.effective_until, '[]')
+       AND tsrange(other.starts::timestamp, other.ends::timestamp, '[)')
+           && tsrange(NEW.starts::timestamp, NEW.ends::timestamp, '[)')
+       AND (
+         other_course.teacher_user_id = owner_teacher
+         OR (NEW.room_id IS NOT NULL AND other.room_id = NEW.room_id)
+       )
+  ) THEN
+    RAISE EXCEPTION 'teacher or room is already scheduled during this period'
+      USING ERRCODE = '23P01', CONSTRAINT = 'course_meetings_no_collision';
+  END IF;
+
+  RETURN NEW;
+END $$;
+
+REVOKE ALL ON FUNCTION eduos_course_meeting_no_collision() FROM PUBLIC;
+CREATE TRIGGER course_meetings_no_collision
+  BEFORE INSERT OR UPDATE OF school_id, course_id, weekdays, starts, ends, room_id, effective_from, effective_until, ended_at
+  ON course_meetings
+  FOR EACH ROW EXECUTE FUNCTION eduos_course_meeting_no_collision();
