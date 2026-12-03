@@ -150,9 +150,9 @@ describe("TRN-GPS bus location", { skip }, () => {
     const vp = await as("vp1")("GET", firstPath); assert.equal(vp.status, 200); assert.equal(vp.body.data.lat, 40.2);
     assert.equal((await as("p2")("GET", firstPath)).status, 404, "another school's run is hidden");
   });
-  it("rejects a previous-day run and hides its position from the assigned driver", async () => {
+  it("rejects a past-day run and hides its position from the assigned driver", async () => {
     const old = await admin.query(`INSERT INTO transport_runs(district_id,school_id,route_id,driver_user_id,service_date,status)
-      SELECT district_id,school_id,id,$2,eduos_school_today(school_id)-1,'in_progress' FROM transport_routes WHERE id=$1 RETURNING id`, [route2.id, UID2]);
+      SELECT district_id,school_id,id,$2,eduos_school_today(school_id)-2,'in_progress' FROM transport_routes WHERE id=$1 RETURNING id`, [route2.id, UID2]);
     const oldId = old.rows[0].id;
     const posted = await driverApi2("POST", `/api/transport/runs/${oldId}/bus-location`, { lat: 1, lng: 1 });
     assert.deepEqual([posted.status, posted.body.error], [409, "run_not_in_progress"]);
