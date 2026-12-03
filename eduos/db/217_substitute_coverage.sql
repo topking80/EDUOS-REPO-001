@@ -184,14 +184,35 @@ CREATE POLICY shift_read ON coverage_shifts AS RESTRICTIVE FOR SELECT
     OR (status = 'open' AND ends_at > now()
       AND eduos_coverage_eligible(eduos_ctx_user(), school_id, role_needed)
       AND absent_user_id <> eduos_ctx_user()));
+-- The database enforces the same requester and active-staff constraints as the API.
+-- A district/school lead may request for another staff member, but cannot forge
+-- the requester or create a shift for a parent, pupil, inactive user, or other school.
 CREATE POLICY shift_insert ON coverage_shifts AS RESTRICTIVE FOR INSERT
-  WITH CHECK (eduos_is_table_owner()
-    OR ((eduos_ctx_role() IN ('superintendent', 'it_admin')
-      OR (eduos_ctx_role() IN ('principal', 'vice_principal') AND school_id = eduos_ctx_school()))
-      AND status = 'open' AND substitute_user_id IS NULL)
-    OR (eduos_ctx_role() IN ('superintendent', 'it_admin', 'principal', 'vice_principal', 'teacher', 'driver', 'sro', 'librarian', 'counselor', 'nurse', 'maintenance', 'lunch_staff', 'coach', 'school_secretary')
-      AND absent_user_id = eduos_ctx_user() AND requested_by = eduos_ctx_user()
-      AND school_id = eduos_ctx_school() AND status = 'open' AND substitute_user_id IS NULL));
+  WITH CHECK (eduos_is_table_owner() OR (
+    requested_by = eduos_ctx_user()
+    AND status = 'open'
+    AND substitute_user_id IS NULL
+    AND EXISTS (
+      SELECT 1
+      FROM users u
+      JOIN memberships m ON m.user_id = u.id
+      WHERE u.id = absent_user_id
+        AND u.status = 'active'
+        AND m.district_id = coverage_shifts.district_id
+        AND m.school_id = coverage_shifts.school_id
+        AND m.status = 'active'
+        AND m.role NOT IN ('parent', 'pupil')
+    )
+    AND (
+      eduos_ctx_role() IN ('superintendent', 'it_admin')
+      OR (eduos_ctx_role() IN ('principal', 'vice_principal')
+        AND school_id = eduos_ctx_school())
+      OR (eduos_ctx_role() IN ('teacher', 'driver', 'sro', 'librarian', 'counselor',
+          'nurse', 'maintenance', 'lunch_staff', 'coach', 'school_secretary')
+        AND absent_user_id = eduos_ctx_user()
+        AND school_id = eduos_ctx_school())
+    )
+  ));
 CREATE POLICY shift_update ON coverage_shifts AS RESTRICTIVE FOR UPDATE
   USING (eduos_is_table_owner()
     OR eduos_ctx_role() IN ('superintendent', 'it_admin')
