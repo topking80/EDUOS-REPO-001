@@ -71,7 +71,7 @@ describe("APP-15 substitute coverage", { skip: !PG_URL && "EDUOS_TEST_PG_URL not
     appDb = new pg.Client(db.appUrl);
     await appDb.connect();
     server = await startServer({ ...env, DATABASE_URL: db.appUrl });
-    for (const name of ["p1", "p2", "t1", "pa", "pu", "supt1", "supt1b", "supt2"]) {
+    for (const name of ["p1", "p2", "t1", "tp", "pa", "pu", "supt1", "supt1b", "supt2"]) {
       sessions[name] = await login(server.base, idp, name, { email_verified: true });
     }
     for (const subject of ["cov-sub-1", "cov-sub-2", "cov-other"]) {
@@ -418,6 +418,25 @@ describe("APP-15 substitute coverage", { skip: !PG_URL && "EDUOS_TEST_PG_URL not
       await appDb.query("SAVEPOINT denied_delete");
       await assert.rejects(appDb.query("DELETE FROM coverage_shifts WHERE id=$1", [id]), error => error.code === "42501");
       await appDb.query("ROLLBACK TO SAVEPOINT denied_delete");
+      // Direct runtime SQL must not create a shift for a parent/pupil or forge
+      // the requester, even when the caller has principal privileges.
+      const starts = new Date(Date.now() + 80 * 86400000);
+      const ends = new Date(starts.getTime() + 8 * 60 * 60 * 1000);
+      for (const [label, absent, requester] of [
+        ["non-staff absent user", USERS.pa[0], USERS.p1[0]],
+        ["forged requester", USERS.t1[0], USERS.p2[0]]
+      ]) {
+        await appDb.query("SAVEPOINT denied_shift_insert");
+        await assert.rejects(
+          appDb.query(
+            "INSERT INTO coverage_shifts (district_id,school_id,absent_user_id,requested_by,shift_date,shift_window,starts_at,ends_at,role_needed) VALUES ($1,$2,$3,$4,current_date+80,'custom',$5,$6,'teacher')",
+            [ID.d1, ID.s1, absent, requester, starts, ends]
+          ),
+          error => error.code === "42501",
+          label
+        );
+        await appDb.query("ROLLBACK TO SAVEPOINT denied_shift_insert");
+      }
       await appDb.query("ROLLBACK");
     } catch (error) {
       await appDb.query("ROLLBACK");
@@ -579,9 +598,9 @@ describe("APP-15 substitute coverage", { skip: !PG_URL && "EDUOS_TEST_PG_URL not
       const unchanged = await admin.query("SELECT status, substitute_user_id FROM coverage_shifts WHERE id=$1", [shiftId]);
       assert.deepEqual(unchanged.rows, [{ status: "open", substitute_user_id: null }]);
     }
-    const notMemberOpen = await api("t1")("GET", "/api/substitute-coverage/shifts?mode=open");
+    const notMemberOpen = await api("tp")("GET", "/api/substitute-coverage/shifts?mode=open");
     assert.equal(notMemberOpen.body.data.some(shift => shift.id === shiftId), false);
-    const notMemberClaim = await api("t1")("POST", `/api/substitute-coverage/shifts/${shiftId}/claim`, {});
+    const notMemberClaim = await api("tp")("POST", `/api/substitute-coverage/shifts/${shiftId}/claim`, {});
     assert.deepEqual(notMemberClaim, { status: 409, body: { error: "shift_not_open" } });
     const d2Pool = await addPool("supt2", USERS.supt2[0], null);
     assert.equal(d2Pool.status, 200, JSON.stringify(d2Pool.body));
