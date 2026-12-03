@@ -41,10 +41,10 @@ BEGIN
            && daterange(NEW.effective_from, NEW.effective_until, '[]')
        -- PostgreSQL has no built-in time range type. Compare seconds since
        -- local midnight as half-open integer ranges; touching periods are valid.
-       AND int4range(extract(epoch FROM other.starts)::integer,
-                     extract(epoch FROM other.ends)::integer, '[)')
-           && int4range(extract(epoch FROM NEW.starts)::integer,
-                        extract(epoch FROM NEW.ends)::integer, '[)')
+       AND numrange(extract(epoch FROM other.starts),
+                     extract(epoch FROM other.ends), '[)')
+           && numrange(extract(epoch FROM NEW.starts),
+                        extract(epoch FROM NEW.ends), '[)')
        AND (
          other_course.teacher_user_id = owner_teacher
          OR (NEW.room_id IS NOT NULL AND other.room_id = NEW.room_id)
