@@ -36,6 +36,13 @@ test('37.1 staffing actions validate intervals and use API client with CSRF hand
   assert.match(app, /api\.post\("\/api\/staff-management\/coverage"/);
 });
 
+test('counselor case notes follow the selected student and refresh on selection', async () => {
+  const app = await readFile(new URL('public/app/app.js', root), 'utf8');
+  assert.match(app, /state\.caseNoteStudentId = noteStudent\.value;\s*go\("interventions", \{ push: false \}\)/);
+  assert.match(app, /case-notes\?studentId=\$\{encodeURIComponent\(caseNoteStudentId\)\}/);
+  assert.match(app, /noteStudent\.value = caseNoteStudentId/);
+});
+
 // Audit: coverage requests are created 'pending' (032_district_staff_management),
 // so that's the status the decision buttons must appear for.
 test("web staffing offers decisions for pending coverage and a school picker for district leads", () => {
@@ -64,4 +71,25 @@ test("APP-15 web coverage UI uses safe optional payloads and protects completion
   assert.match(ui, /\.\.\.\(lead \? \{absentUserId:absent\.value\} : \{absentUserId:state\.me\?\.userId\}\)/);
   assert.match(ui, /kind === "own" && shift\.status === "open"/);
   assert.match(ui, /Awaiting completion by the school office/);
+});
+
+test("APP-08 web support hides counselor notes from other roles and validates dates", async () => {
+  const app = await readFile(new URL('public/app/app.js', root), 'utf8');
+  const view = app.slice(app.indexOf('const interventionBody = values =>'), app.indexOf('async function substituteCoverageView'));
+  assert.match(view, /const interventionBody = values => Object\.fromEntries\([\s\S]{0,100}Object\.entries\(values\)\.filter\(/);
+  assert.match(view, /if \(counselor && caseNoteStudentId\) \{[\s\S]*?api\.get\(/);
+  assert.match(view, /role === "counselor"/);
+  assert.match(view, /nextStatus === "assigned" && !assignee\.value/);
+  assert.match(view, /nextStatus === "assigned" && assignee\.value \? \{ assignedTo: assignee\.value \} : \{\}/);
+  assert.match(view, /if \(interventionsWriteBusy\) return false;[\s\S]*?interventionsWriteBusy = true;/);
+  assert.match(view, /await go\("interventions", \{ push: false \}\)/);
+  assert.match(view, /finally \{\s*interventionsWriteBusy = false;/);
+  assert.match(view, /reviewDate\.input\.value < startDate\.input\.value/);
+  assert.match(view, /return toast\("Add an outcome before this change\."\)/);
+  assert.match(view, /endedAt <= startedAt/);
+  assert.match(view, /item\.status === "active" \? h\("form"/);
+  assert.match(view, /startedAt\.toISOString\(\)/);
+  assert.match(view, /h\("h3", \{\}, "Confidential counselor case notes"\)/);
+  assert.ok(view.includes('`${session.sessionKind.replaceAll("_", " ")} · ${fmtDay(session.startedAt)}`'));
+  assert.doesNotMatch(view, /session\.session_kind|session\.started_at/);
 });

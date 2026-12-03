@@ -6,11 +6,17 @@ import '../../core/format.dart';
 import '../../core/models.dart';
 import '../widgets.dart';
 import 'substitute_coverage_screen.dart';
+import 'student_support_screen.dart';
 
 const _reasons = {'personal': 'Personal', 'professional_development': 'Professional development', 'other': 'Other'};
 const _departments = ['instruction', 'transport', 'facilities', 'health_office', 'counseling', 'meal_service', 'library', 'administration', 'other'];
 const staffLeadRoles = {'superintendent', 'it_admin', 'principal', 'vice_principal'};
 const _districtRoles = {'superintendent', 'it_admin'};
+const _interventionRoles = {
+  'teacher', 'aide', 'nurse', 'driver', 'bus_driver', 'sro', 'librarian',
+  'counselor', 'maintenance', 'lunch_staff', 'coach', 'school_secretary',
+  'principal', 'superintendent',
+};
 
 /// Coverage statuses a lead can still decide (the server creates them 'pending').
 const _decidable = {'pending', 'approved'};
@@ -126,6 +132,17 @@ class _StaffingScreenState extends State<StaffingScreen> {
               Expanded(child: StatTile(coverage.length, 'coverage requests')),
               Expanded(child: StatTile(shifts.length, 'upcoming shifts')),
             ]),
+          ]),
+          if (_interventionRoles.contains(app.me?.role))
+            SectionCard(title: 'Student support', children: [
+            const Text('Manage referrals, teams and support plans.'),
+            FilledButton.tonalIcon(
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(builder: (_) => const StudentSupportScreen()),
+              ),
+              icon: const Icon(Icons.support_agent),
+              label: const Text('Open student support'),
+            ),
           ]),
           SectionCard(title: 'Substitute coverage', children: [
             const Text('Request coverage, claim an open shift, or manage shift assignments.'),

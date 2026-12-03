@@ -1,5 +1,6 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import pg from "pg";
 import {
   PG_URL, ID, USERS, baseEnv, run, createDatabase, seed, startIdp, startServer, login
@@ -16,7 +17,8 @@ const CUSTOM = {
   pDistrict: ["a0000000-0000-4000-8000-000000000038", "principal-d2", "principal", ID.d2, ID.sd2],
   inactive: ["a0000000-0000-4000-8000-000000000039", "inactive-staff", "teacher", ID.d1, ID.s1],
   disabledCounselor: ["a0000000-0000-4000-8000-00000000003a", "disabled-counselor", "counselor", ID.d1, ID.s1],
-  limiter: ["a0000000-0000-4000-8000-00000000003b", "intervention-limiter", "teacher", ID.d1, ID.s1]
+  limiter: ["a0000000-0000-4000-8000-00000000003b", "intervention-limiter", "teacher", ID.d1, ID.s1],
+  itAdmin: ["a0000000-0000-4000-8000-00000000003c", "intervention-it-admin", "it_admin", ID.d1, ID.s1]
 };
 
 describe("APP-08 / OPS-14 counselor interventions", {
@@ -27,6 +29,7 @@ describe("APP-08 / OPS-14 counselor interventions", {
   let idp;
   let server;
   let admin;
+  let owner;
   let runtime;
   const sessions = {};
   const objects = {};
@@ -117,6 +120,8 @@ describe("APP-08 / OPS-14 counselor interventions", {
     await seed(db.adminUrl, idp.issuer);
     admin = new pg.Client(db.adminUrl);
     await admin.connect();
+    owner = new pg.Client(db.ownerUrl);
+    await owner.connect();
     for (const [name, [userId, subject, role, districtId, schoolId]] of Object.entries(CUSTOM)) {
       await admin.query(
         "INSERT INTO users(id, oidc_issuer, oidc_subject, display_name, email) VALUES($1, $2, $3, $3, $4)",
@@ -136,7 +141,7 @@ describe("APP-08 / OPS-14 counselor interventions", {
     for (const name of [
       "p1", "p2", "vp1", "t1", "pa", "pu", "supt1", "supt2", "c1", "c2",
       "cOther", "cDistrict", "nurse", "chief", "t2", "pDistrict",
-      "disabledCounselor", "limiter"
+      "disabledCounselor", "limiter", "itAdmin"
     ]) {
       const subject = CUSTOM[name]?.[1] ?? name;
       sessions[name] = await login(server.base, idp, subject, {
@@ -156,9 +161,36 @@ describe("APP-08 / OPS-14 counselor interventions", {
   after(async () => {
     await server?.stop();
     await runtime?.end();
+    await owner?.end();
     await admin?.end();
     await idp?.close();
     await db?.drop?.();
+  });
+
+  it("returns only in-scope students and active staff from the people picker", async () => {
+    const result = await api("c1")("GET", "/api/interventions/people", undefined, false);
+    assert.equal(result.status, 200, JSON.stringify(result.body));
+    assert.deepEqual(Object.keys(result.body.data).sort(), ["staff", "students"]);
+    for (const row of result.body.data.students) {
+      assert.deepEqual(Object.keys(row).sort(), row.grade == null
+        ? ["displayName", "id", "schoolId"] : ["displayName", "grade", "id", "schoolId"]);
+    }
+    for (const row of result.body.data.staff) {
+      assert.deepEqual(Object.keys(row).sort(), ["displayName", "id", "role", "schoolId"]);
+    }
+    assert.ok(result.body.data.students.some(row => row.id === ID.alice));
+    assert.ok(!result.body.data.students.some(row => row.id === ID.carol));
+    assert.ok(!result.body.data.students.some(row => row.id === ID.xavier));
+    assert.ok(result.body.data.staff.some(row => row.id === CUSTOM.t2[0]));
+    assert.ok(!result.body.data.staff.some(row => [CUSTOM.inactive[0], CUSTOM.chief[0]].includes(row.id)));
+    for (const name of ["pa", "pu", "chief", "itAdmin"]) {
+      await assertApiError(await api(name)("GET", "/api/interventions/people", undefined, false), 403, "forbidden");
+    }
+    const district = await api("supt1")("GET", `/api/interventions/people?schoolId=${ID.s2}`, undefined, false);
+    assert.equal(district.status, 200, JSON.stringify(district.body));
+    assert.ok(district.body.data.students.some(row => row.id === ID.carol));
+    assert.ok(!district.body.data.students.some(row => row.id === ID.alice));
+    assert.ok(!district.body.data.staff.some(row => row.schoolId === ID.sd2));
   });
 
   it("creates teams, returns members in camelCase, and rejects invalid members", async t => {
@@ -259,15 +291,27 @@ describe("APP-08 / OPS-14 counselor interventions", {
       WHERE id = $1
     `, [objects.referralId], "23514");
 
-    let updated = await api("p1")("PATCH", `/api/interventions/referrals/${objects.referralId}`, {
+    let updated = await api("c1")("PATCH", `/api/interventions/referrals/${objects.referralId}`, {
       status: "triaged"
     });
     assert.equal(updated.status, 200, JSON.stringify(updated.body));
-    updated = await api("p1")("PATCH", `/api/interventions/referrals/${objects.referralId}`, {
+    updated = await api("c1")("PATCH", `/api/interventions/referrals/${objects.referralId}`, {
       status: "assigned", assignedTo: CUSTOM.t2[0], teamId: objects.teamId
     });
     assert.equal(updated.status, 200, JSON.stringify(updated.body));
     assert.equal(updated.body.data.assignedTo, CUSTOM.t2[0]);
+    const assignedNotice = await api("t2")("GET", "/api/notifications");
+    assert.equal(assignedNotice.status, 200, JSON.stringify(assignedNotice.body));
+    const notice = assignedNotice.body.data.items.find(item => item.ref_id === objects.referralId);
+    assert.deepEqual([notice.kind, notice.title, notice.body], [
+      "student_support", "A student support referral was assigned",
+      "A student support referral has been assigned to you."
+    ]);
+    assert.equal(JSON.stringify(notice).includes("Support requested for a course assignment."), false);
+    const persistedNotice = await admin.query("SELECT district_id, school_id, recipient_user_id, channel FROM notification_outbox WHERE ref_id=$1", [objects.referralId]);
+    assert.deepEqual(persistedNotice.rows.map(row => [row.district_id, row.school_id, row.recipient_user_id, row.channel]), [[ID.d1, ID.s1, CUSTOM.t2[0], "in_app"]]);
+    const otherNotice = await api("t1")("GET", "/api/notifications");
+    assert.equal(otherNotice.body.data.items.some(item => item.ref_id === objects.referralId), false);
     updated = await api("t2")("PATCH", `/api/interventions/referrals/${objects.referralId}`, {
       status: "in_progress"
     });
@@ -346,6 +390,88 @@ describe("APP-08 / OPS-14 counselor interventions", {
         district_id, school_id, student_id, referred_by, category, urgency, description, status
       ) VALUES ($1, $2, $3, $4, 'academic', 'routine', 'forged status', 'assigned')
     `, [ID.d1, ID.s1, ID.alice, USERS.t1[0]], "23514");
+  });
+
+  it("notifies only a newly assigned recipient, and skips self and unchanged assignees", async () => {
+    const created = await api("t1")("POST", "/api/interventions/referrals", referralBody());
+    const referralId = created.body.data.id;
+    await api("c1")("PATCH", `/api/interventions/referrals/${referralId}`, { status: "triaged" });
+    assert.equal((await admin.query("SELECT count(*)::int AS n FROM notification_outbox WHERE ref_id=$1", [referralId])).rows[0].n, 0);
+    await api("c1")("PATCH", `/api/interventions/referrals/${referralId}`, {
+      status: "assigned", assignedTo: CUSTOM.t2[0]
+    });
+    await api("c1")("PATCH", `/api/interventions/referrals/${referralId}`, {
+      status: "in_progress", assignedTo: CUSTOM.t2[0]
+    });
+    assert.equal((await admin.query("SELECT count(*)::int AS n FROM notification_outbox WHERE ref_id=$1", [referralId])).rows[0].n, 1);
+
+    const reassigned = await api("t1")("POST", "/api/interventions/referrals", referralBody());
+    const reassignedId = reassigned.body.data.id;
+    await api("c1")("PATCH", `/api/interventions/referrals/${reassignedId}`, { status: "triaged" });
+    await api("c1")("PATCH", `/api/interventions/referrals/${reassignedId}`, {
+      status: "assigned", assignedTo: CUSTOM.t2[0]
+    });
+    await api("c1")("PATCH", `/api/interventions/referrals/${reassignedId}`, {
+      status: "in_progress", assignedTo: CUSTOM.c2[0]
+    });
+    const reassignmentRecipients = await admin.query(
+      "SELECT recipient_user_id FROM notification_outbox WHERE ref_id=$1",
+      [reassignedId]
+    );
+    assert.deepEqual(reassignmentRecipients.rows.map(row => row.recipient_user_id).sort(),
+      [CUSTOM.c2[0], CUSTOM.t2[0]].sort());
+    assert.equal((await api("t2")("GET", "/api/notifications")).body.data.items.filter(item => item.ref_id === reassignedId).length, 1,
+      "the old recipient keeps the original assignment notice only");
+    assert.equal((await api("c2")("GET", "/api/notifications")).body.data.items.filter(item => item.ref_id === reassignedId).length, 1,
+      "the new recipient sees the reassignment notice");
+    assert.equal((await api("t1")("GET", "/api/notifications")).body.data.items.some(item => item.ref_id === reassignedId), false,
+      "the referrer does not receive an assignment notice");
+
+    const self = await api("t1")("POST", "/api/interventions/referrals", referralBody());
+    await api("c1")("PATCH", `/api/interventions/referrals/${self.body.data.id}`, { status: "triaged" });
+    await api("c1")("PATCH", `/api/interventions/referrals/${self.body.data.id}`, {
+      status: "assigned", assignedTo: CUSTOM.c1[0]
+    });
+    assert.equal((await admin.query("SELECT count(*)::int AS n FROM notification_outbox WHERE ref_id=$1", [self.body.data.id])).rows[0].n, 0);
+  });
+
+  it("creates generic assignment notices for each RLS-authorized assigning role", async () => {
+    for (const [assigner, recipient] of [["c1", CUSTOM.t2[0]], ["p1", CUSTOM.c2[0]], ["supt1", CUSTOM.t2[0]]]) {
+      const created = await api("t1")("POST", "/api/interventions/referrals", referralBody());
+      assert.equal(created.status, 201, JSON.stringify(created.body));
+      const referralId = created.body.data.id;
+      const triaged = await api(assigner)("PATCH", `/api/interventions/referrals/${referralId}`, {
+        status: "triaged"
+      });
+      assert.equal(triaged.status, 200, `${assigner}: ${JSON.stringify(triaged.body)}`);
+      const assigned = await api(assigner)("PATCH", `/api/interventions/referrals/${referralId}`, {
+        status: "assigned", assignedTo: recipient
+      });
+      assert.equal(assigned.status, 200, `${assigner}: ${JSON.stringify(assigned.body)}`);
+      const notices = await admin.query(`
+        SELECT recipient_user_id, title, body FROM notification_outbox WHERE ref_id=$1
+      `, [referralId]);
+      assert.deepEqual(notices.rows, [{
+        recipient_user_id: recipient,
+        title: "A student support referral was assigned",
+        body: "A student support referral has been assigned to you."
+      }]);
+      assert.equal(JSON.stringify(notices.rows).includes("Support requested for a course assignment."), false);
+    }
+  });
+
+  it("rejects assignment to staff at another school without creating a notice", async () => {
+    const created = await api("t1")("POST", "/api/interventions/referrals", referralBody());
+    assert.equal(created.status, 201, JSON.stringify(created.body));
+    const referralId = created.body.data.id;
+    await api("c1")("PATCH", `/api/interventions/referrals/${referralId}`, { status: "triaged" });
+    await assertApiError(await api("c1")("PATCH", `/api/interventions/referrals/${referralId}`, {
+      status: "assigned", assignedTo: CUSTOM.cOther[0]
+    }), 403, "forbidden");
+    assert.equal((await admin.query(
+      "SELECT count(*)::int AS n FROM notification_outbox WHERE ref_id=$1 AND recipient_user_id=$2",
+      [referralId, CUSTOM.cOther[0]]
+    )).rows[0].n, 0);
   });
 
   it("validates plan references and permits only valid plan lifecycle edits", async () => {
@@ -472,10 +598,23 @@ describe("APP-08 / OPS-14 counselor interventions", {
       sessionKind: "session", startedAt: "2026-01-02T12:00:00Z", endedAt: "2026-01-02T11:00:00Z"
     });
     await assertApiError(endedBeforeStarted, 400, "invalid_session");
+    const equalTimes = await api("t2")("POST", `/api/interventions/plans/${objects.activePlanId}/sessions`, {
+      sessionKind: "session", startedAt: "2026-01-02T12:00:00Z", endedAt: "2026-01-02T12:00:00Z"
+    });
+    await assertApiError(equalTimes, 400, "invalid_session");
+    const endedAfterStarted = await api("t2")("POST", `/api/interventions/plans/${objects.activePlanId}/sessions`, {
+      sessionKind: "session", startedAt: "2026-01-02T12:00:00Z", endedAt: "2026-01-02T12:01:00Z"
+    });
+    assert.equal(endedAfterStarted.status, 201, JSON.stringify(endedAfterStarted.body));
     await expectSqlReject("t2", `
       INSERT INTO support_plan_sessions(
         district_id, school_id, student_id, plan_id, logged_by, session_kind, started_at, ended_at
       ) VALUES ($1, $2, $3, $4, $5, 'session', now(), now() - interval '1 hour')
+    `, [ID.d1, ID.s1, ID.alice, objects.activePlanId, CUSTOM.t2[0]], "23514");
+    await expectSqlReject("t2", `
+      INSERT INTO support_plan_sessions(
+        district_id, school_id, student_id, plan_id, logged_by, session_kind, started_at, ended_at
+      ) VALUES ($1, $2, $3, $4, $5, 'session', now(), now())
     `, [ID.d1, ID.s1, ID.alice, objects.activePlanId, CUSTOM.t2[0]], "23514");
 
     const closedSession = await api("t2")("POST", `/api/interventions/plans/${objects.planId}/sessions`, {
@@ -596,6 +735,43 @@ describe("APP-08 / OPS-14 counselor interventions", {
         404, "plan_not_found");
       });
     }
+  });
+
+  it("re-applies migration 220 without dropping legacy equal-length sessions", async () => {
+    const sql = await readFile(new URL("../../db/220_counselor_digest.sql", import.meta.url), "utf8");
+    await owner.query("ALTER TABLE support_plan_sessions DROP CONSTRAINT IF EXISTS support_plan_sessions_ended_after_start");
+    const started = "2026-01-02T16:00:00Z";
+    const inserted = await owner.query(`
+      INSERT INTO support_plan_sessions(
+        district_id, school_id, student_id, plan_id, logged_by, session_kind, started_at, ended_at
+      ) VALUES ($1, $2, $3, $4, $5, 'session', $6::timestamptz, $6::timestamptz)
+      RETURNING id
+    `, [ID.d1, ID.s1, ID.alice, objects.activePlanId, CUSTOM.t2[0], started]);
+    assert.ok(inserted.rows[0].id);
+    await owner.query(sql);
+    const constraint = await owner.query(`
+      SELECT count(*)::int AS n FROM pg_constraint
+      WHERE conrelid = 'support_plan_sessions'::regclass
+        AND conname = 'support_plan_sessions_ended_after_start'
+    `);
+    assert.equal(constraint.rows[0].n, 1);
+    const leftover = await owner.query(
+      "SELECT started_at = ended_at AS equal FROM support_plan_sessions WHERE id = $1",
+      [inserted.rows[0].id]
+    );
+    assert.equal(leftover.rows[0].equal, true);
+    await expectSqlReject("t2", `
+      INSERT INTO support_plan_sessions(
+        district_id, school_id, student_id, plan_id, logged_by, session_kind, started_at, ended_at
+      ) VALUES ($1, $2, $3, $4, $5, 'session', $6::timestamptz, $6::timestamptz)
+    `, [ID.d1, ID.s1, ID.alice, objects.activePlanId, CUSTOM.t2[0], "2026-01-02T17:00:00Z"], "23514");
+    await owner.query(sql);
+    const again = await owner.query(`
+      SELECT count(*)::int AS n FROM pg_constraint
+      WHERE conrelid = 'support_plan_sessions'::regclass
+        AND conname = 'support_plan_sessions_ended_after_start'
+    `);
+    assert.equal(again.rows[0].n, 1);
   });
 
   it("writes audit ids only and rate limits one isolated actor", async () => {

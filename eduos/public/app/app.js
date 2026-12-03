@@ -172,6 +172,7 @@ const ROLE_TABS = {
 };
 const APP_NAME = { chief_of_staff: "Chief of Staff", coach: "Coach", pupil: "Student", teacher: "Teacher", parent: "Family", principal: "School leader", superintendent: "District leader", driver: "Driver", sro: "School Resource Officer", librarian: "Librarian", vice_principal: "Vice Principal", counselor: "Guidance Counselor", nurse: "School Nurse", maintenance: "Maintenance", lunch_staff: "Lunch Staff", school_secretary: "School Secretary", it_admin: "District IT" };
 const state = { me: null, brand: null, tab: null, unread: 0, home: null, safety: [], safetySig: "" };
+let interventionsWriteBusy = false;
 const STAFF_ROLES = ["teacher", "principal", "vice_principal", "superintendent"];
 
 function renderTop() {
@@ -1358,9 +1359,396 @@ VIEWS.staffing = async () => {
       coverageItems.length ? h("ul", {class:"list"}, coverageItems) : empty("No coverage requests.")),
     h("section", {class:"card"}, h("h2", {}, "Upcoming shifts"),
       shiftItems.length ? h("ul",{class:"list"},shiftItems) : empty("No shifts scheduled in the next 30 days.")),
+    ...(["counselor", "teacher", "aide", "nurse", "driver", "bus_driver", "sro", "librarian", "maintenance", "lunch_staff", "coach", "school_secretary", "principal", "superintendent"].includes(state.me?.role) ? [
+      h("section", { class: "card" },
+        h("h2", {}, "Student support"),
+        h("button", { class: "btn", type: "button", onclick: () => go("interventions") }, "Open student support"))
+    ] : []),
     ...subCoverage
   ];
 };
+const interventionBody = values => Object.fromEntries(
+  Object.entries(values).filter(([, value]) => value !== null && value !== undefined && value !== "")
+);
+
+VIEWS.interventions = async () => {
+  const role = state.me?.role;
+  const counselor = role === "counselor";
+  const manager = ["superintendent", "principal", "counselor"].includes(role);
+  const [teamResult, referralResult, planResult, peopleResult] = await Promise.all([
+    safe(api.get("/api/interventions/teams")),
+    safe(api.get("/api/interventions/referrals")),
+    safe(api.get("/api/interventions/plans")),
+    safe(api.get("/api/interventions/people"))
+  ]);
+  const teams = teamResult?.data || [];
+  const referrals = referralResult?.data || [];
+  const plans = planResult?.data || [];
+  const people = peopleResult?.data || { students: [], staff: [] };
+  const schools = staffDistrict()
+    ? (await safe(api.get("/api/schools")))?.data || []
+    : [];
+  let caseNoteStudentId = people.students.some(student => student.id === state.caseNoteStudentId)
+    ? state.caseNoteStudentId
+    : people.students[0]?.id;
+  const field = (label, type, id, attrs = {}) => {
+    const input = h(type === "textarea" ? "textarea" : "input", {
+      id,
+      ...(type === "textarea" ? {} : { type }),
+      ...attrs
+    });
+    return {
+      input,
+      node: h("label", { for: id }, h("span", {}, label), input)
+    };
+  };
+  const studentSelect = id => h(
+    "select",
+    { id, required: true },
+    h("option", { value: "" }, "Choose a student"),
+    ...people.students.map(student => h("option", { value: student.id }, student.displayName))
+  );
+  const showError = error => {
+    const messages = {
+      invalid_review_date: "Review date must be on or after the start date.",
+      outcome_required: "Add an outcome before this change.",
+      plan_not_active: "Sessions can be logged only on active plans.",
+      forbidden: "You do not have access to this action."
+    };
+    toast(messages[error.body?.error] || "Could not save student support changes.");
+  };
+  const write = async (method, path, body) => {
+    if (interventionsWriteBusy) return false;
+    interventionsWriteBusy = true;
+    try {
+      await api[method](path, interventionBody(body));
+      toast("Saved.");
+      await go("interventions", { push: false });
+      return true;
+    } catch (error) {
+      showError(error);
+      return false;
+    } finally {
+      interventionsWriteBusy = false;
+    }
+  };
+  const category = h(
+    "select",
+    { id: "ref-category" },
+    ...["academic", "attendance", "behavior", "social_emotional", "family", "health", "other"]
+      .map(value => h("option", { value }, value.replaceAll("_", " ")))
+  );
+  const urgency = h(
+    "select",
+    { id: "ref-urgency" },
+    ...["routine", "priority", "urgent"].map(value => h("option", { value }, value))
+  );
+  const referralStudent = studentSelect("ref-student");
+  const description = field("Description", "textarea", "ref-description", {
+    required: true,
+    maxlength: 2000
+  });
+  const referralForm = h("form", {
+    class: "stack",
+    onsubmit: async event => {
+      event.preventDefault();
+      if (interventionsWriteBusy) return;
+      await write("post", "/api/interventions/referrals", {
+        studentId: referralStudent.value,
+        category: category.value,
+        urgency: urgency.value,
+        description: description.input.value
+      });
+    }
+  },
+  h("label", { for: "ref-student" }, "Student"),
+  referralStudent,
+  h("label", { for: "ref-category" }, "Category"),
+  category,
+  h("label", { for: "ref-urgency" }, "Urgency"),
+  urgency,
+  description.node,
+  h("button", { class: "btn primary", type: "submit" }, "Submit referral"));
+  const referralTransitions = {
+    open: ["triaged", "assigned", "declined"],
+    triaged: ["assigned", "declined"],
+    assigned: ["in_progress", "declined"],
+    in_progress: ["resolved", "closed"],
+    resolved: ["closed"]
+  };
+  const referralItems = referrals.map(item => {
+    const nextStatuses = referralTransitions[item.status] || [];
+    const status = h(
+      "select",
+      { id: `ref-state-${item.id}` },
+      ...nextStatuses.map(value => h("option", { value }, value.replaceAll("_", " ")))
+    );
+    const assignee = h(
+      "select",
+      { id: `ref-person-${item.id}` },
+      h("option", { value: "" }, "Choose assignee"),
+      ...people.staff.map(person => h("option", { value: person.id }, person.displayName))
+    );
+    const outcome = field(
+      "Outcome (required for resolved, closed or declined)",
+      "textarea",
+      `ref-outcome-${item.id}`,
+      { maxlength: 1000 }
+    );
+    const update = () => {
+      if (interventionsWriteBusy) return;
+      const nextStatus = status.value;
+      if (["resolved", "closed", "declined"].includes(nextStatus)
+          && !outcome.input.value.trim()) {
+        return toast("Add an outcome before this change.");
+      }
+      if (nextStatus === "assigned" && !assignee.value) {
+        return toast("Choose an assignee.");
+      }
+      return write("patch", `/api/interventions/referrals/${item.id}`, {
+        status: nextStatus,
+        ...(nextStatus === "assigned" && assignee.value ? { assignedTo: assignee.value } : {}),
+        ...(outcome.input.value.trim() ? { outcomeNote: outcome.input.value } : {})
+      });
+    };
+    return h("li", { class: "item", "data-status": item.status },
+      h("strong", {}, `${item.category.replaceAll("_", " ")} · ${item.urgency}`),
+      h("p", {}, item.description),
+      h("p", { class: "small muted" }, `Status: ${item.status}`),
+      nextStatuses.length ? h("label", { for: status.id }, "Next status") : null,
+      nextStatuses.length ? status : null,
+      manager ? h("label", { for: assignee.id }, "Assignee") : null,
+      manager ? assignee : null,
+      outcome.node,
+      nextStatuses.length
+        ? h("button", { class: "btn", type: "button", onclick: update }, "Update")
+        : null);
+  });
+  const referralList = h("ul", { class: "list" }, referralItems);
+  const referralFilter = h("select", {
+    id: "referral-status-filter",
+    onchange: event => {
+      for (const row of referralList.children) {
+        row.hidden = Boolean(event.target.value && row.dataset.status !== event.target.value);
+      }
+    }
+  },
+  h("option", { value: "" }, "All referral statuses"),
+  ...["open", "triaged", "assigned", "in_progress", "resolved", "closed", "declined"]
+    .map(value => h("option", { value }, value.replaceAll("_", " "))));
+  const planStudent = studentSelect("plan-student");
+  const goals = field("Goals", "textarea", "plan-goals", { required: true, maxlength: 2000 });
+  const startDate = field("Start date", "date", "plan-start", { required: true });
+  const reviewDate = field("Review date", "date", "plan-review", { required: true });
+  const planForm = h("form", {
+    class: "stack",
+    onsubmit: async event => {
+      event.preventDefault();
+      if (interventionsWriteBusy) return;
+      if (reviewDate.input.value < startDate.input.value) {
+        toast("Review date must be on or after the start date.");
+        return;
+      }
+      await write("post", "/api/interventions/plans", {
+        studentId: planStudent.value,
+        tier: 1,
+        focusArea: "academic",
+        goals: goals.input.value,
+        startDate: startDate.input.value,
+        reviewDate: reviewDate.input.value,
+        leadUserId: state.me.userId
+      });
+    }
+  },
+  h("label", { for: "plan-student" }, "Student"),
+  planStudent,
+  goals.node,
+  startDate.node,
+  reviewDate.node,
+  h("button", { class: "btn primary", type: "submit" }, "Create plan"));
+  const planSessions = new Map(await Promise.all(plans.map(async item => {
+    const result = await safe(api.get(`/api/interventions/plans/${item.id}/sessions`));
+    return [item.id, result?.data || []];
+  })));
+  const planItems = plans.map(item => {
+    const sessionStart = field("Session start", "datetime-local", `session-start-${item.id}`, { required: true });
+    const sessionEnd = field("Session end", "datetime-local", `session-end-${item.id}`, { required: true });
+    const summary = field("Session summary", "textarea", `session-summary-${item.id}`, { maxlength: 1000 });
+    const logSession = item.status === "active" ? h("form", {
+      class: "stack",
+      onsubmit: async event => {
+        event.preventDefault();
+        if (interventionsWriteBusy) return;
+        const startedAt = new Date(sessionStart.input.value);
+        const endedAt = new Date(sessionEnd.input.value);
+        if (!Number.isFinite(startedAt.getTime()) || !Number.isFinite(endedAt.getTime())
+            || endedAt <= startedAt) {
+          return toast("Session end must be after the start.");
+        }
+        await write("post", `/api/interventions/plans/${item.id}/sessions`, {
+          sessionKind: "session",
+          startedAt: startedAt.toISOString(),
+          endedAt: endedAt.toISOString(),
+          summary: summary.input.value.trim()
+        });
+      }
+    },
+    sessionStart.node,
+    sessionEnd.node,
+    summary.node,
+    h("button", { class: "btn", type: "submit" }, "Log session")) : null;
+    const planTransitions = {
+      draft: ["active", "closed"],
+      active: ["on_hold", "completed", "closed"],
+      on_hold: ["active", "closed"],
+      completed: ["closed"]
+    };
+    const statuses = planTransitions[item.status] || [];
+    const actions = h("div", { class: "btns" }, ...statuses.map(nextStatus => h(
+      "button",
+      {
+        class: "btn",
+        type: "button",
+        onclick: () => write("patch", `/api/interventions/plans/${item.id}`, { status: nextStatus })
+      },
+      nextStatus.replaceAll("_", " ")
+    )));
+    return h("li", { class: "item" },
+      h("strong", {}, `Tier ${item.tier} plan · ${item.status}`),
+      h("p", {}, item.goals),
+      h("p", { class: "small" }, `Review ${item.reviewDate}`),
+      actions,
+      planSessions.get(item.id)?.length
+        ? h("ul", { class: "list" }, planSessions.get(item.id).map(session => h("li", {}, `${session.sessionKind.replaceAll("_", " ")} · ${fmtDay(session.startedAt)}`)))
+        : empty("No plan sessions."),
+      logSession);
+  });
+  const teamCards = teams.map(team => {
+    const rename = field("Team name", "text", `team-name-${team.id}`, {
+      required: true,
+      maxlength: 120,
+      value: team.name
+    });
+    const member = h("select", { id: `team-member-${team.id}` },
+      h("option", { value: "" }, "Choose a staff member"),
+      ...people.staff.map(person => h("option", { value: person.id }, person.displayName)));
+    const activeMembers = (team.members || []).filter(item => item.status === "active");
+    return h("li", { class: "item" },
+      h("strong", {}, `${team.name} · ${team.teamType}`),
+      activeMembers.length
+        ? h("ul", { class: "list" }, activeMembers.map(item => h("li", {},
+            `${people.staff.find(person => person.id === item.userId)?.displayName || "Staff member"} · ${item.teamRole}`,
+            manager ? h("button", { class: "btn small", type: "button", onclick: () => write(
+              "patch", `/api/interventions/teams/${team.id}/members/${item.userId}`, { status: "inactive" }
+            ) }, "Remove") : null)))
+        : empty("No team members."),
+      manager ? h("div", { class: "stack" },
+        rename.node,
+        h("button", { class: "btn", type: "button", onclick: () => write(
+          "patch", `/api/interventions/teams/${team.id}`, { name: rename.input.value }
+        ) }, "Rename team"),
+        h("label", { for: member.id }, "Add staff member"),
+        member,
+        h("button", { class: "btn", type: "button", onclick: () => member.value && write(
+          "post", `/api/interventions/teams/${team.id}/members`, { userId: member.value, teamRole: "member" }
+        ) }, "Add member"),
+        h("button", { class: "btn danger", type: "button", onclick: () => write(
+          "patch", `/api/interventions/teams/${team.id}`, { status: "inactive" }
+        ) }, "Archive team")) : null);
+  });
+  const sections = [
+    h("h2", {}, "Student support"),
+    h("p", { class: "muted" }, "Referrals and support plans for your school."),
+    h("section", { class: "card" },
+      h("h3", {}, "Support teams"),
+      teamCards.length
+        ? h("ul", { class: "list" }, teamCards)
+        : empty("No support teams.")),
+    manager ? h("section", { class: "card" }, h("h3", {}, "New support team"), teamCreateForm()) : null,
+    h("section", { class: "card" }, h("h3", {}, "Submit referral"), referralForm),
+    h("section", { class: "card" }, h("h3", {}, "Referrals"),
+      h("label", { for: "referral-status-filter" }, "Filter by status"),
+      referralFilter,
+      referralItems.length ? referralList : empty("No referrals.")),
+    manager ? h("section", { class: "card" }, h("h3", {}, "Create support plan"), planForm) : null,
+    h("section", { class: "card" }, h("h3", {}, "Support plans"),
+      planItems.length ? h("ul", { class: "list" }, planItems) : empty("No support plans."))
+  ];
+  if (counselor && caseNoteStudentId) {
+    const notes = await safe(api.get(
+      `/api/interventions/case-notes?studentId=${encodeURIComponent(caseNoteStudentId)}`
+    ));
+    const noteStudent = h("select", { id: "case-note-student", required: true },
+      ...people.students.map(student => h("option", { value: student.id }, student.displayName)));
+    noteStudent.value = caseNoteStudentId;
+    noteStudent.addEventListener("change", () => {
+      state.caseNoteStudentId = noteStudent.value;
+      go("interventions", { push: false });
+    });
+    const note = field("Confidential note", "textarea", "case-note-text", { required: true, maxlength: 4000 });
+    const noteForm = h("form", {
+      class: "stack",
+      onsubmit: event => {
+        event.preventDefault();
+        write("post", "/api/interventions/case-notes", {
+          studentId: noteStudent.value,
+          note: note.input.value
+        });
+      }
+    },
+    h("label", { for: "case-note-student" }, "Student"),
+    noteStudent,
+    note.node,
+    h("button", { class: "btn", type: "submit" }, "Save confidential note"));
+    sections.push(h("section", {
+      class: "card confidential",
+      "aria-label": "Confidential counselor case notes"
+    },
+    h("h3", {}, "Confidential counselor case notes"),
+    h("p", { class: "small muted" }, "Visible to active counselors at this school."),
+    noteForm,
+    notes?.data?.length
+      ? h("ul", { class: "list" }, notes.data.map(note => h("li", {}, note.note)))
+      : empty("No case notes.")));
+  } else if (counselor) {
+    sections.push(h("section", {
+      class: "card confidential",
+      "aria-label": "Confidential counselor case notes"
+    }, h("h3", {}, "Confidential counselor case notes"), empty("No students to display.")));
+  }
+  return sections;
+
+  function teamCreateForm() {
+    const name = field("Team name", "text", "team-name", { required: true, maxlength: 120 });
+    const school = staffDistrict()
+      ? h("select", { id: "team-school", required: true },
+          h("option", { value: "" }, "Choose a school"),
+          ...schools.filter(item => item.status !== "inactive")
+            .map(item => h("option", { value: item.id }, item.name)))
+      : null;
+    const type = h("select", { id: "team-type" },
+      ...["mtss", "rti", "student_support", "other"]
+        .map(value => h("option", { value }, value)));
+    return h("form", {
+      class: "stack",
+      onsubmit: event => {
+        event.preventDefault();
+        write("post", "/api/interventions/teams", {
+          name: name.input.value,
+          teamType: type.value,
+          ...(school?.value ? { schoolId: school.value } : {})
+        });
+      }
+    },
+    name.node,
+    school ? h("label", { for: "team-school" }, "School") : null,
+    school,
+    h("label", { for: "team-type" }, "Team type"),
+    type,
+    h("button", { class: "btn", type: "submit" }, "Create team"));
+  }
+};
+
 async function substituteCoverageView(date) {
   const lead = staffLead();
   const role = state.me?.role;
@@ -6060,7 +6448,9 @@ for (const [view, roles, title, text, target] of [["home", ["pupil"], "Check in"
 }
 {
   const base = VIEWS.guidance;
-  VIEWS.guidance = async () => [state.me.role === "counselor" ? h("section", { class: "card", "aria-label": "Well-being" }, h("h2", {}, "Well-being check-ins and alerts"),
+  VIEWS.guidance = async () => [h("section", { class: "card" },
+    h("h2", {}, "Student support"),
+    h("button", { class: "btn primary", type: "button", onclick: () => go("interventions") }, "Open student support")), state.me.role === "counselor" ? h("section", { class: "card", "aria-label": "Well-being" }, h("h2", {}, "Well-being check-ins and alerts"),
     h("p", { class: "small muted" }, "Crisis alerts and check-ins for your school. Urgent items also appear in the counseling queue below."), h("button", { class: "btn primary", type: "button", onclick: () => go("wbqueue") }, "Open well-being")) : null,
     ...[await base()].flat()];
 }
@@ -6495,7 +6885,7 @@ VIEWS.cos = async () => {
       const waiting = cosWaiting(x.waiting);
       return h("section", { class: "card", "aria-label": x.name },
         h("h3", {}, x.name),
-        h("div", { class: "stats" }, stat(x.activeSafetyIncidents, "active safety alerts", true), stat(x.openServiceWork, "open work orders"), stat(x.coverageNeeded, "coverage needed", true)),
+        h("div", { class: "stats" }, stat(x.activeSafetyIncidents, "active safety alerts", true), stat(x.openServiceWork, "open work orders"), stat(x.coverageNeeded, "coverage needed", true), stat(x.openReferrals, "open referrals"), stat(x.activeSupportPlans, "active support plans")),
         h("p", { class: "small" }, `Attendance today: ${cosCount(x.attendance.marked)} marked · ${cosCount(x.attendance.present)} present · ${cosCount(x.attendance.absent)} absent · ${cosCount(x.attendance.tardy)} tardy`),
         waiting.length ? h("div", {}, h("h4", {}, "Waiting for a decision"), h("ul", {}, waiting)) : h("p", { class: "small muted" }, "Nothing waiting for a decision."));
     })];

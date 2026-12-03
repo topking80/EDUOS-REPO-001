@@ -66,6 +66,10 @@ function serverRoutes() {
           return (loops[v[1]] || bases).map(b => c.slice(0, v.index) + b + c.slice(v.index + v[0].length)); });
       cands.filter(c => !c.includes("${")).forEach(add);
     }
+    // Helpers that map a method/path pair through app[method], including role-app routes.
+    for (const m of src.matchAll(/const route = \(method, path,[\s\S]{0,100}?=> app\[method\]/g)) {
+      for (const call of src.matchAll(/\broute\("(?:get|post|put|patch|delete)",\s*"(\/[^" ]+)"/g)) add(call[1]);
+    }
     // Helpers that register `${prefix}/${name}` routes, e.g. the safety lead transitions.
     for (const m of src.matchAll(/const (\w+) = \(path, handler\) => app\.\w+\(`([^`]*)\$\{path\}`/g))
       for (const n of src.matchAll(new RegExp(`\\b${m[1]}\\("([\\w-]+)"`, "g"))) add(m[2] + n[1]);

@@ -60,7 +60,7 @@ export const localProvider = Object.freeze({
       lines.push(a.marked ? `• Attendance marked today: ${a.present} present, ${a.tardy} tardy, ${a.absent} absent (${Math.round((100 * (a.present + a.tardy)) / a.marked)}% in school).`
         : "• No attendance marked yet today.");
       lines.push(d.activeSafetyIncidents ? `• ${d.activeSafetyIncidents} active safety incident(s): confirm response and all-clear authority.` : "• No active safety incidents.");
-      lines.push(`• Open service work: ${d.openServiceWork}.`, `• Substitute coverage still needed: ${d.coverageNeeded}.`, "");
+      lines.push(`• Open service work: ${d.openServiceWork}.`, `• Substitute coverage still needed: ${d.coverageNeeded}.`, `• Open student support referrals: ${d.openReferrals}.`, `• Active student support plans: ${d.activeSupportPlans}.`, "");
       lines.push("Recommended next action: " + (d.activeSafetyIncidents ? "lead the safety response first, then re-assess."
         : d.coverageNeeded ? "fill open substitute coverage before first period." : a.marked && a.absent / a.marked > 0.1 ? "follow up on today's absences."
         : "monitor; nothing needs escalation."));
