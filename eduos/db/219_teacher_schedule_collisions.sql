@@ -10,6 +10,9 @@ LANGUAGE plpgsql SET search_path = public, pg_temp AS $$
 DECLARE
   owner_teacher uuid;
 BEGIN
+  -- Ending a meeting releases capacity and must never be blocked by another row.
+  IF NEW.ended_at IS NOT NULL THEN RETURN NEW; END IF;
+
   -- A school-scoped transaction lock closes the check-then-insert race between
   -- two teachers (or two school administrators) editing the same timetable.
   PERFORM pg_advisory_xact_lock(hashtextextended(NEW.school_id::text, 0));
