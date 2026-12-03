@@ -51,6 +51,9 @@ CREATE TABLE coverage_shifts (
 
 CREATE INDEX coverage_shifts_school_status_date ON coverage_shifts(district_id, school_id, status, shift_date);
 CREATE INDEX coverage_shifts_sub_start ON coverage_shifts(district_id, substitute_user_id, starts_at);
+-- A substitute can serve more than one district; overlap checks are global by user.
+CREATE INDEX coverage_shifts_substitute_start_active ON coverage_shifts(substitute_user_id, starts_at)
+  WHERE status IN ('claimed', 'assigned');
 
 CREATE TABLE coverage_shift_handoffs (
   shift_id uuid PRIMARY KEY,
@@ -238,7 +241,7 @@ BEGIN
     PERFORM pg_advisory_xact_lock(hashtextextended('coverage-sub:' || NEW.substitute_user_id::text, 0));
     IF EXISTS (
       SELECT 1 FROM coverage_shifts s
-      WHERE s.id <> NEW.id AND s.district_id = NEW.district_id
+      WHERE s.id <> NEW.id
         AND s.substitute_user_id = NEW.substitute_user_id AND s.status IN ('claimed', 'assigned')
         AND s.starts_at < NEW.ends_at AND NEW.starts_at < s.ends_at
     ) THEN
