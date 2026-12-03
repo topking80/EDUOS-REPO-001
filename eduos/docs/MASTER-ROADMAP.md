@@ -7,7 +7,7 @@ This is the single authoritative roadmap for EduOS. It supersedes the phase tabl
 rebased or force-pushed).
 
 **Baseline:** `origin/main` at `57250ca` (merge of #335), audited 1 December 2026.
-**Refresh:** `origin/main` at `92c1f2bb` (merge of #355), 2 December 2026. Inventory counts below remain the Phase 0 audit at `57250ca`. Status and evidence after this line reflect `92c1f2bb`.
+**Refresh:** `origin/main` at `4206d06` (merge of #360), 3 December 2026. Inventory counts below remain the Phase 0 audit at `57250ca`; migration and feature status below are reconciled through this refresh.
 
 ## Rules for this file
 
@@ -44,7 +44,7 @@ rebased or force-pushed).
 | ID | Scope | Status | Evidence on `main` | Acceptance criteria |
 |---|---|---|---|---|
 | AUD-01 | Full repository inventory | **Verified** (this document) | See "Inventory" below | Inventory counts match `main` at the baseline commit |
-| AUD-02 | Open-PR reconciliation | **Partial** | Audit-time #336 merged (`911d0e7`). GOV-03 `ATT-02` landed in #343 and `GRADE-01` landed in #347 (`db/207`–`208`). All 7 remaining #323 packages are on `main` (#349–#355). #323 is still open and is ready to close without merging (it carries the 372 MiB APK history). | Every open PR is merged, closed, or split into single-ID PRs |
+| AUD-02 | Open-PR reconciliation | **Verified** | #323 was closed without merging on 2 December 2026 after its seven extracted packages landed in #349–#355. No open PRs were returned in the 3 December repository audit; open issue #179 is a roadmap issue, not a PR. | Every open PR is merged, closed, or split into single-ID PRs |
 | AUD-03 | Main branch integrity | **Planned / Missing** | — | All work correctly based on main |
 | AUD-04 | Migration audit | **Verified**, with findings | `eduos/db/`, `src/migrate.js`, `test/migration-numbering.test.js`, `test/migration-grants.test.js`, `test/integration/migration-duplicate-order.test.js` | No new numbering duplicates; no new migration names `eduos_app`; fresh migrate applies all migrations |
 | AUD-05 | Runtime grants audit | **Verified**, with findings | `eduos/db/runtime_grants.template.sql`, `test/integration/upgrade-path.test.js` | Every table the API touches is reachable only through the template; nothing extra |
@@ -70,7 +70,7 @@ Exit gate: no unresolved critical security findings, broken migrations, or unver
 | Integration tests | **137** files `eduos/test/integration/*.test.js` |
 | Workflows | 6: `ci.yml`, `codeql.yml`, `android-apk.yml`, `windows-msix.yml`, `dependency-update-validation.yml`, `speech-benchmark.yml` |
 
-As of `92c1f2bb`: **206** numbered migrations through `214_push_devices.sql` (#355); **225** unit test files; **146** integration test files; **21** Flutter test files.
+At the 2 December inventory point (`92c1f2bb`): **206** numbered migrations through `214_push_devices.sql`; **225** unit test files; **146** integration test files; **21** Flutter test files. At this refresh (`4206d06`, after #357–#360): **210** numbered migrations through `218_coverage_digest.sql`. Other inventory counts remain anchored to the Phase 0 baseline until recounted.
 
 ### Phase 0 audit findings
 
@@ -197,8 +197,12 @@ Recorded against `92c1f2bb` (2 December 2026):
 | #353 | DATES-02 | Remaining school-local dates and fast `eduos_school_today` (`eduos/db/212_school_today_fast_zone_check.sql`, `eduos/test/integration/school-today.test.js`) |
 | #354 | DIST-01 | District location/time zone and clock check (`eduos/db/213_district_place.sql`, `eduos/test/integration/district-place.test.js`) |
 | #355 | PUSH-01 | Push device registration and APNs/FCM/relay delivery (`eduos/db/214_push_devices.sql`, `eduos/docs/PUSH.md`, `eduos/test/integration/push.test.js`) |
+| #357 | TRN-GPS | Active-run bus position API and database (`eduos/db/215_transport_bus_gps.sql`); Flutter driver sharing remains pending |
+| #358 | TRN-ETA | Per-run arrival-alert API and database (`eduos/db/216_transport_eta_alerts.sql`); driver/guardian UI remains pending |
+| #359 | APP-15 / OPS-02 | Substitute pool and shift API/database (`eduos/db/217_substitute_coverage.sql`); UI follow-up completed in #360 |
+| #360 | APP-15 / OPS-02 | Web and Flutter substitute-coverage screens, chief-of-staff digest (`eduos/db/218_coverage_digest.sql`), and staffing integration |
 
-Still open from the audit: #323 (legacy reconciliation; all extracted packages are on `main`, so #323 is ready to close without merging). Remaining Phase 0 work: AUD-03, the AUD-07 ruleset review, and the CHANGELOG gap in AUD-08 (finding 18).
+#323 was closed without merging on 2 December 2026; all seven extracted packages are on `main`. Remaining Phase 0 work: AUD-03 main-branch integrity evidence, the AUD-07 ruleset review, and the AUD-08 CHANGELOG / stale upgrade-guide gap (finding 18).
 
 ---
 
@@ -351,7 +355,7 @@ The owner-spec titles are authoritative; older architecture document titles may 
 | FED-05 | Signed policy distribution | Implemented — needs acceptance test | `fed-05-policy-distribution.md`, `db/157_master_control_policy_bundles.sql`, `src/policy-bundle-routes.js`, `test/policy-bundle.test.js` |
 | FED-06 | Interoperability gateway | Implemented — needs acceptance test | `fed-06-exchange-gateway.md`, `db/master-control/004_exchange_gateway.sql`, `src/exchange-routes.js`, `test/exchange.test.js` |
 | FED-07 | Jurisdiction and data residency | Implemented — needs acceptance test | `fed-07-jurisdiction-rules.md`, `db/master-control/005_jurisdiction_rules.sql`, `src/jurisdiction-rules.js`, `test/jurisdiction-rules.test.js`; includes state/district policy acknowledgments and controlled cross-state student record exchange (unverified) |
-| FED-08 | National security operations | Partial | `fed-08-security-operations.md`, `db/master-control/006_security_operations.sql` |
+| FED-08 | National security operations | **Verified** (#204) | `fed-08-security-operations.md`, `db/master-control/006_security_operations.sql`, `test/key-ring.test.js`, `test/integration/key-rotation.test.js`, FED-08 cases in `test/integration/master-control.test.js`; CI runs #92, #707 and #2924 passed on PR head |
 | FED-09 | Service catalog and entitlements | Implemented — needs acceptance test | `fed-09-observability.md`, `db/158_federation_status_metrics.sql`, `src/federation-metrics.js`, `test/federation-metrics.test.js`. Owner-spec title is authoritative; older architecture doc title differs (Observability). |
 | FED-10 | Resilience and recovery | Partial | `fed-10-resilience.md`, `db/master-control/007_restore_events.sql` |
 
