@@ -34,7 +34,7 @@ describe("staff AI gateway against real PostgreSQL", { skip }, () => {
       ($1,$2,eduos_school_today($5),'present'),($1,$3,eduos_school_today($5),'absent'),($1,$4,eduos_school_today($6),'tardy')`,
       [ID.d1, ID.alice, ID.bob, ID.carol, ID.s1, ID.s2]);
     server = await startServer({ ...env, DATABASE_URL: db.appUrl });
-    for (const name of ["supt1", "p1", "t1", "pa", "supt2"]) s[name] = await login(server.base, idp, name, { email_verified: true });
+    for (const name of ["supt1", "p1", "p2", "t1", "pa", "supt2"]) s[name] = await login(server.base, idp, name, { email_verified: true });
   });
   after(async () => { await server?.stop(); await admin?.end(); await idp?.close(); await db?.drop(); });
 
@@ -65,6 +65,16 @@ describe("staff AI gateway against real PostgreSQL", { skip }, () => {
   });
 
   it("the operations brief sees only counts in the caller's own scope", async () => {
+    await admin.query(`INSERT INTO substitute_coverage_requests(district_id,school_id,requested_by,department,starts_at,ends_at,role_needed,status)
+      VALUES ($1,$2,$3,'instruction',now()+interval '1 day',now()+interval '2 days','Teacher','pending'),
+             ($1,$2,$3,'instruction',now()+interval '3 days',now()+interval '4 days','Teacher','approved'),
+             ($1,$4,$3,'instruction',now()+interval '1 day',now()+interval '2 days','Teacher','pending'),
+             ($5,$6,$7,'instruction',now()+interval '1 day',now()+interval '2 days','Teacher','pending')`,
+    [ID.d1, ID.s1, USERS.p1[0], ID.s2, ID.d2, ID.sd2, USERS.supt2[0]]);
+    for (const [districtId, schoolId, userId] of [[ID.d1, ID.s1, USERS.p1[0]], [ID.d1, ID.s2, USERS.p2[0]], [ID.d2, ID.sd2, USERS.supt2[0]]]) {
+      await admin.query(`INSERT INTO coverage_shifts(district_id,school_id,absent_user_id,requested_by,shift_date,shift_window,starts_at,ends_at,role_needed)
+        VALUES ($1,$2,$3,$3,current_date+20,'full_day',now()+interval '1 day',now()+interval '2 days','teacher')`, [districtId, schoolId, userId]);
+    }
     const p = await runAi("p1", "ops_brief");
     assert.equal(p.status, 200, JSON.stringify(p.body));
     assert.equal(p.body.data.basis.scope, "school");
@@ -73,21 +83,24 @@ describe("staff AI gateway against real PostgreSQL", { skip }, () => {
     const schoolDay = (await admin.query("SELECT eduos_school_today($1)::text AS d", [ID.s1])).rows[0].d;
     assert.notEqual(schoolDay, new Date().toISOString().slice(0, 10), "the fixture's school date differs from UTC's");
     assert.equal(p.body.data.basis.day, schoolDay);
+    assert.equal(p.body.data.basis.coverageNeeded, 3, "S1's two legacy requests and open shift");
     assert.match(p.body.data.text, new RegExp(schoolDay));
     const d = await runAi("supt1", "ops_brief");
     assert.equal(d.body.data.basis.scope, "district");
     assert.ok(d.body.data.basis.day.split(" / ").includes(schoolDay), d.body.data.basis.day);
     assert.equal(d.body.data.basis.attendance.marked, 3, "the whole district");
     assert.ok(!JSON.stringify(d.body.data.basis).match(/Alice|Bob|Carol|S1-A/), "no names or student numbers");
+    const p2 = await runAi("p2", "ops_brief");
+    assert.equal(p2.body.data.basis.coverageNeeded, 2, "S2 sees only its own legacy request and open shift");
   });
 
   it("usage is kept without the prompt or answer, audited, and counts toward budgets", async () => {
     const cols = (await admin.query("SELECT column_name FROM information_schema.columns WHERE table_name='ai_usage'")).rows.map(r => r.column_name);
     for (const c of cols) assert.doesNotMatch(c, /prompt|text|answer|response|content/, c);
     const rows = (await admin.query("SELECT usecase, role, provider FROM ai_usage ORDER BY id")).rows;
-    assert.deepEqual(rows.map(r => r.usecase), ["lesson_draft", "ops_brief", "ops_brief"]);
+    assert.deepEqual(rows.map(r => r.usecase), ["lesson_draft", "ops_brief", "ops_brief", "ops_brief"]);
     const audited = (await admin.query("SELECT count(*)::int AS n FROM audit_events WHERE action LIKE 'ai\\_%'")).rows[0].n;
-    assert.equal(audited, 3);
+    assert.equal(audited, 4);
     // A lesson draft reserves about 1,200 tokens (the bytes of what would be
     // sent plus the 900-token output cap) and uses a few hundred.
     await as("supt1")("PUT", "/api/ai/policy", { enabledUsecases: ["lesson_draft", "writing_feedback", "ops_brief"], dailyTokenCap: 100000, userDailyTokenCap: 1000 });

@@ -109,7 +109,7 @@ export async function opsContext(c, actor) {
     attendance: { marked: att.reduce((n, r) => n + r.n, 0), present: by.present || 0, tardy: by.tardy || 0, absent: by.absent || 0, excused: by.excused || 0 },
     activeSafetyIncidents: (await one("SELECT count(*)::int AS n FROM safety_incidents WHERE district_id = $1 AND ($2::uuid IS NULL OR school_id = $2) AND status IN ('pending','active','reunification')")).n,
     openServiceWork: (await one("SELECT count(*)::int AS n FROM school_service_work WHERE district_id = $1 AND ($2::uuid IS NULL OR school_id = $2) AND status IN ('open','in_progress')")).n,
-    coverageNeeded: (await one("SELECT count(*)::int AS n FROM substitute_coverage_requests WHERE district_id = $1 AND ($2::uuid IS NULL OR school_id = $2) AND status IN ('pending','approved') AND ends_at >= now()")).n,
+    coverageNeeded: (await one("SELECT ((SELECT count(*) FROM substitute_coverage_requests WHERE district_id = $1 AND ($2::uuid IS NULL OR school_id = $2) AND status IN ('pending','approved') AND ends_at >= now()) + (SELECT count(*) FROM coverage_shifts WHERE district_id = $1 AND ($2::uuid IS NULL OR school_id = $2) AND status = 'open' AND ends_at > now()))::int AS n")).n,
   };
 }
 

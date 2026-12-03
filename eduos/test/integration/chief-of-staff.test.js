@@ -77,6 +77,26 @@ describe("COS-01 Chief of Staff against real PostgreSQL", { skip }, () => {
   });
 
   it("the overview is counts only, with small attendance totals withheld", async () => {
+    await admin.query(`INSERT INTO substitute_coverage_requests(district_id,school_id,requested_by,department,starts_at,ends_at,role_needed,status)
+      VALUES ($1,$2,$3,'instruction',now()+interval '1 day',now()+interval '2 days','Teacher','pending'),
+             ($1,$2,$3,'instruction',now()+interval '3 days',now()+interval '4 days','Teacher','approved'),
+             ($1,$2,$3,'instruction',now()-interval '2 days',now()-interval '1 day','Teacher','pending'),
+             ($1,$2,$3,'instruction',now()+interval '1 day',now()+interval '2 days','Teacher','declined')`, [ID.d1, ID.s1, USERS.p1[0]]);
+    const shiftStates = ["open", "claimed", "assigned", "cancelled", "completed"];
+    const shiftIds = [];
+    for (const status of shiftStates) {
+      const inserted = await admin.query(`INSERT INTO coverage_shifts(district_id,school_id,absent_user_id,requested_by,shift_date,shift_window,starts_at,ends_at,role_needed,status,substitute_user_id)
+        VALUES ($1,$2,$3,$3,current_date+20,'full_day',now()+interval '1 day',now()+interval '2 days','teacher',$4,
+          CASE $4 WHEN 'claimed' THEN $5::uuid WHEN 'assigned' THEN $6::uuid WHEN 'completed' THEN $7::uuid END) RETURNING id`,
+      [ID.d1, ID.s1, USERS.t1[0], status, USERS.p1[0], USERS.supt1[0], USERS.p2[0]]);
+      shiftIds.push(inserted.rows[0].id);
+    }
+    const ended = await admin.query(`INSERT INTO coverage_shifts(district_id,school_id,absent_user_id,requested_by,shift_date,shift_window,starts_at,ends_at,role_needed)
+      VALUES ($1,$2,$3,$3,current_date+20,'full_day',now()-interval '2 hours',now()-interval '1 hour','teacher') RETURNING id`, [ID.d1, ID.s1, USERS.t1[0]]);
+    await admin.query(`INSERT INTO coverage_shifts(district_id,school_id,absent_user_id,requested_by,shift_date,shift_window,starts_at,ends_at,role_needed)
+      VALUES ($1,$2,$3,$3,current_date+20,'full_day',now()+interval '1 day',now()+interval '2 days','teacher')`, [ID.d2, ID.sd2, USERS.supt2[0]]);
+    await admin.query("UPDATE coverage_shifts SET starts_at=now()+interval '3 days', ends_at=now()+interval '4 days' WHERE id=$1", [shiftIds[0]]);
+    await admin.query("UPDATE coverage_shifts SET starts_at=now()-interval '2 hours', ends_at=now()-interval '1 hour' WHERE id=$1", [ended.rows[0].id]);
     await admin.query("INSERT INTO access_requests(district_id,school_id,requester_user_id,requester_role,resource,action,reason,requested_expires_at) VALUES($1,$2,$3,'principal','schools','update','Update the S1 profile for the open house',now()+interval '7 days')", [ID.d1, ID.s1, USERS.p1[0]])
       .catch(e => { if (!/column|violates/.test(e.message)) throw e; });
     const o = ok(await as("cos")("GET", "/api/cos/overview"));
@@ -84,6 +104,8 @@ describe("COS-01 Chief of Staff against real PostgreSQL", { skip }, () => {
     assert.deepEqual(s2.attendance, { marked: 6, present: 6, absent: null, tardy: null });
     assert.deepEqual(s1.attendance, { marked: null, present: null, absent: null, tardy: null }, "one absence is too few to show");
     for (const k of ["activeSafetyIncidents", "openServiceWork", "coverageNeeded"]) assert.equal(typeof s1[k], "number", k);
+    assert.equal(s1.coverageNeeded, 3, "two active legacy requests plus one open future shift");
+    assert.equal(s1.waiting.coverage_shift.count, 1, "only the open, future shift is waiting");
     assert.deepEqual(Object.keys(o.followups).sort(), ["doneThisWeek", "dueThisWeek", "open", "overdue"]);
     assert.ok(!/Alice|Bob|Carol|Learner|Number|COS-/.test(JSON.stringify(o)), "no names or numbers of people");
     assert.ok(!o.schools.some(x => x.schoolId === ID.sd2), "own district only");
