@@ -1,7 +1,7 @@
 // TEACH-08: server-derived candidate roster for explicit classroom-media participant selection.
 // This endpoint does not create assets, accept uploads, or grant media access.
 import rateLimit from "express-rate-limit";
-import { requireSession, requireCsrf } from "./auth.js";
+import { requireSession } from "./auth.js";
 import { requirePermission } from "./policy.js";
 import { withTenantTransaction } from "./db.js";
 import { audit, rows, one, validId, HttpError, sendError } from "./role-app-util.js";
