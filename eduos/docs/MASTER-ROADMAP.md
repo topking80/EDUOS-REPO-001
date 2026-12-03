@@ -222,7 +222,7 @@ Permanent APP IDs follow the owner-spec order. Status reflects the existing road
 | APP-12 | SRO / Safety — Emergency coordination, incident reports and authorized safety workflows | Partial | `src/safety-routes.js`, `src/safety-room-routes.js` |
 | APP-13 | Maintenance — Work orders, facilities inspections, preventive maintenance and inventory | Planned / Missing (unverified) | — |
 | APP-14 | IT Administrator — Devices, accounts, integrations, access reviews and system health | Partial | `src/device-routes.js`, `src/edge-device-routes.js`, `src/integrations/routes.js` |
-| APP-15 | Unified substitute teacher and staff coverage — New application priority | Implemented — API + DB; web/Flutter UI pending | `db/217_substitute_coverage.sql`, `src/substitute-coverage-routes.js`, `test/integration/substitute-coverage.test.js` |
+| APP-15 | Unified substitute teacher and staff coverage — New application priority | Implemented — API + DB + web UI + Flutter UI + chief-of-staff digest; leads manage the pool on web; substitute self-completion is not offered and handoff PII screening is not automated | `db/217_substitute_coverage.sql`, `db/218_coverage_digest.sql`, `src/substitute-coverage-routes.js`, `public/app/app.js`, `mobile/flutter/lib/ui/screens/substitute_coverage_screen.dart`, `test/integration/substitute-coverage.test.js` |
 
 **Bus Driver app — owner requirements (acceptance criteria):**
 
@@ -244,7 +244,7 @@ OPS titles use the owner specification. The older `ROADMAP-STATUS-2026-11-28.md`
 | ID | Capability | Status | Evidence on `main` |
 |---|---|---|---|
 | OPS-01 | Master school-day command center | Partial | `src/school-operations-routes.js`, `src/unified-school-operations-routes.js` |
-| OPS-02 | Substitute staffing marketplace and coverage | Implemented — API + DB; web/Flutter UI pending | `db/217_substitute_coverage.sql`, `src/substitute-coverage-routes.js`, `test/integration/substitute-coverage.test.js` |
+| OPS-02 | Substitute staffing marketplace and coverage | Implemented — API + DB + web UI + Flutter UI + chief-of-staff digest; leads manage the pool on web; substitute self-completion is not offered and handoff PII screening is not automated | `db/217_substitute_coverage.sql`, `db/218_coverage_digest.sql`, `src/substitute-coverage-routes.js`, `public/app/app.js`, `mobile/flutter/lib/ui/screens/substitute_coverage_screen.dart`, `test/integration/substitute-coverage.test.js` |
 | OPS-03 | Employee onboarding and offboarding | Planned / Missing (unverified) | — |
 | OPS-04 | Staff credentials and certification tracking | Planned / Missing (unverified) | — |
 | OPS-05 | Facilities management | Partial | `src/school-operations-routes.js` |
