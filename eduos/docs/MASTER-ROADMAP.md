@@ -319,7 +319,7 @@ Evidence on `main`:
 | TRN-ETA | Parent notifications and arrival estimates where safely supported | **Implemented — API + DB; Flutter driver/guardian UI pending** | `db/216_transport_eta_alerts.sql`, `PUT /api/transport/runs/:runId/arrival-alerts`, evaluation in `POST /api/transport/runs/:runId/bus-location`, `GET`/`PUT /api/transport/arrival-alerts/preference` in `src/transport-routes.js`, `test/integration/transport-eta-alerts.test.js` | Driver sets per-run presets (e.g. 10/15 minutes); each fires at most once per stop per run from GPS; only authorized guardians at that stop receive it through `enqueueNotifications`; no other rider named; guardian opt-out; limiter after `requireSession`, CSRF on writes; positive and negative tests |
 | TRN-06 | Transportation eligibility and authorization | Planned / Missing (unverified) | — | Eligibility and authorization |
 | TRN-07 | Vehicle inspections and maintenance | Partial | `db/199_driver_vehicle_inspections.sql`, `src/transport-routes.js` inspection routes, `test/driver-vehicle-inspections.test.js` | Inspection and maintenance records |
-| TRN-08 | School-to-bus and bus-to-guardian handoff | Planned / Missing (unverified) | — | Verified handoff across both transitions |
+| TRN-08 | School-to-bus and bus-to-guardian handoff | Implemented — API + DB; web/Flutter UI pending | `db/221_reunification_handoff.sql`, `src/reunification-handoff-routes.js`, `test/integration/reunification-handoff.test.js` | Verified handoff across both transitions |
 | TRN-09 | Emergency student accountability | Planned / Missing (unverified) | — | Account for riders during emergencies |
 | TRN-10 | Accessible transportation accommodations | Planned / Missing (unverified) | — | Authorized accommodations supported |
 | TRN-GOV | Governance for active-run bus-level GPS | **Verified** | #342 (`9c63f0d`); `AGENTS.md:19`, `.github/pull_request_template.md:72`, `eduos/test/pr-template.test.js:28`, `:37` | Blocked-capability rule permits only a separately reviewed, bus-level, driver-device, active-run proposal; student-device GPS and off-duty driver tracking stay forbidden |
@@ -331,7 +331,7 @@ Evidence on `main`:
 | SAFE-04 | National Weather Service prompts | Implemented — needs acceptance test | `src/weather-routes.js`, `test/integration/safety-nws.test.js` | Prompt on NWS alerts |
 | SAFE-05 | Refresh authoritative NWS fields | Implemented — needs acceptance test | `db/131_weather_alert_refresh.sql`, #145 | Refresh authoritative NWS fields |
 | SAFE-06 | Emergency communication across all roles | Planned / Missing (unverified) | — | Emergency communication across all roles |
-| SAFE-07 | Reunification center operations | Planned / Missing (unverified) | — | Reunification operations |
+| SAFE-07 | Reunification center operations | Implemented — API + DB; web/Flutter UI pending | `db/221_reunification_handoff.sql`, `src/reunification-handoff-routes.js`, `test/integration/reunification-handoff.test.js` | Reunification operations |
 | SAFE-08 | Emergency contact verification | Planned / Missing (unverified) | — | Verify emergency contacts |
 | SAFE-09 | Incident documentation and follow-up | Planned / Missing (unverified) | — | Document incidents and follow-up |
 | SAFE-10 | Drill scheduling, compliance evidence and school-specific emergency response plans | Planned / Missing (unverified) | — | Schedule drills, retain compliance evidence and maintain school-specific plans |

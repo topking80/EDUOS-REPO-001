@@ -1225,3 +1225,18 @@ REVOKE ALL ON FUNCTION eduos_intervention_referral_transition() FROM eduos_app;
 REVOKE ALL ON FUNCTION eduos_intervention_plan_transition() FROM eduos_app;
 REVOKE ALL ON FUNCTION eduos_intervention_session_insert() FROM eduos_app;
 REVOKE ALL ON FUNCTION eduos_counselor_note_immutable() FROM eduos_app;
+
+-- SAFE-07 / TRN-08: custody transitions. Writes are constrained by RLS and
+-- transition triggers; no runtime deletion is permitted.
+GRANT SELECT, INSERT ON reunification_events TO eduos_app;
+GRANT UPDATE (status, closed_by, closed_at) ON reunification_events TO eduos_app;
+GRANT SELECT, INSERT ON reunification_records, transport_handoffs TO eduos_app;
+GRANT UPDATE (status, pickup_adult_id, verification_method, verified_by, verified_at,
+  id_checked, custody_acknowledged, released_by, released_at, exception_note, transfer_note) ON reunification_records TO eduos_app;
+GRANT UPDATE (status, pickup_adult_id, verification_method, id_checked, custody_acknowledged,
+  released_at, returned_at, received_by_staff_id, return_note) ON transport_handoffs TO eduos_app;
+REVOKE DELETE, TRUNCATE ON reunification_events, reunification_records, transport_handoffs FROM eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_reunification_lead(uuid), eduos_reunification_staff(uuid),
+  eduos_reunification_driver(uuid),
+  eduos_transport_handoff_can_board(uuid,uuid,uuid), eduos_release_adult_ok(uuid,uuid),
+  eduos_reunification_custody_order(uuid,uuid), eduos_reunification_adults(uuid,uuid) TO eduos_app;

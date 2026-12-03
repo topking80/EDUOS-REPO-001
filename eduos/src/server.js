@@ -38,6 +38,7 @@ import { registerBrandingRoutes } from "./branding-routes.js";
 import { registerTransportRoutes } from "./transport-routes.js";
 import { registerSubstituteCoverageRoutes } from "./substitute-coverage-routes.js";
 import { registerCounselorInterventionsRoutes } from "./counselor-interventions-routes.js";
+import { registerReunificationHandoffRoutes } from "./reunification-handoff-routes.js";
 import { registerChristieRoutes } from "./christie-routes.js";
 import { registerCommsRoutes } from "./comms-routes.js";
 import { registerTeacherNetworkRoutes } from "./teacher-network-routes.js";
@@ -1759,7 +1760,8 @@ app.delete("/api/rosters/:teacherUserId/:studentId",requireSession,requireCsrf,a
 const EXPORT_SHAPED=new Set(["attendance_events","assignment_submissions","student_intervention_cases","student_case_notes","family_messages",
   "student_user_links","transport_rider_assignments","transport_checkins","christie_sessions","christie_turns","student_skill_mastery",
   "comms_threads","safety_rollcall_entries","pickup_adults","pickup_restrictions","pickup_early_dismissals","pickup_events","course_enrollments",
-  "quiz_attempts","student_accommodations","mastery_evidence","standard_mastery","course_final_grades","credentials","edal_entries"]);
+  "quiz_attempts","student_accommodations","mastery_evidence","standard_mastery","course_final_grades","credentials","edal_entries",
+  "reunification_records","transport_handoffs"]);
 // Never exported: clinical records, confidential counselor notes, audit logs, and redaction tokens.
 const EXPORT_NEVER=/^(ho_|audit_events$|family_audit_events$|private_school_audit_events$|student_redact_tokens$|counselor_case_notes$)/;
 const EXPORT_SECRET_COLUMN=/(hash|token|secret|password|storage_key|object_key)$/i;
@@ -1817,6 +1819,11 @@ app.post("/api/students/:studentId/records-export",requireSession,requireCsrf,as
         pickupRestrictions:await q(`SELECT id,kind,person_name,detail,document_on_file,status,created_at,lifted_at FROM pickup_restrictions WHERE student_id=$1 ORDER BY created_at`),
         pickupEarlyDismissals:await q(`SELECT id,dismissal_date,dismissal_time,reason,status,requested_at FROM pickup_early_dismissals WHERE student_id=$1 ORDER BY requested_at`),
         pickupEvents:await q(`SELECT id,event,adult_id,id_checked,reason,incident_id,at FROM pickup_events WHERE student_id=$1 ORDER BY at`),
+        // SAFE-07 / TRN-08: child status timelines only; omit adult, staff, and operational note fields.
+        reunificationTimeline:await q(`SELECT r.id,r.status,r.accounted_at,r.verified_at,r.released_at,e.site_label
+          FROM reunification_records r JOIN reunification_events e ON e.id=r.event_id WHERE r.student_id=$1 ORDER BY r.accounted_at`),
+        transportHandoffs:await q(`SELECT id,route_id,service_date,status,boarded_at,released_at,returned_at
+          FROM transport_handoffs WHERE student_id=$1 ORDER BY boarded_at`),
         // 32.6.0: learning core (courses, quizzes, mastery evidence, final grades, credentials, EDAL records about the learner).
         courseEnrollments:await q(`SELECT e.course_id,c.title,e.status,e.enrolled_at FROM course_enrollments e JOIN courses c ON c.id=e.course_id WHERE e.student_id=$1 ORDER BY e.enrolled_at`),
         quizAttempts:await q(`SELECT q.id,a.title,q.attempt_no,q.status,q.started_at,q.submitted_at,q.late,q.total_points,q.possible_points,coalesce((SELECT json_agg(json_build_object('item',r.item_id,'response',r.response,'auto',r.auto_points,'teacher',r.teacher_points,'comment',r.teacher_comment)) FROM quiz_responses r WHERE r.attempt_id=q.id),'[]'::json) AS responses FROM quiz_attempts q JOIN assignments a ON a.id=q.assignment_id WHERE q.student_id=$1 ORDER BY q.started_at`),
@@ -2199,6 +2206,7 @@ registerBrandingRoutes(app,{emitServerFlow});
 registerTransportRoutes(app);
 registerSubstituteCoverageRoutes(app);
 registerCounselorInterventionsRoutes(app);
+registerReunificationHandoffRoutes(app);
 registerChristieRoutes(app);
 registerCommsRoutes(app);
 registerTeacherNetworkRoutes(app);
