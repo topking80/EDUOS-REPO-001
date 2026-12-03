@@ -13,6 +13,9 @@ const R9 = "e1000000-0000-4000-8000-0000000000e9", ACT = "a1000000-0000-4000-800
 describe("Student app Phase B: day planner", { skip }, () => {
   let db, idp, server, admin, s = {}, ids = {};
   const as = name => client(server.base, s[name]);
+  // Shared fixture query helper: tests and the before hook both use the same
+  // admin connection after it has been initialized.
+  const q = (sql, params) => admin.query(sql, params);
   const ok = (r, code = 200) => { assert.equal(r.status, code, JSON.stringify(r.body)); return r.body.data; };
   const week = async (who = "pu", q = "from=2027-03-08&days=8") => ok(await as(who)("GET", `/api/learning/schedule?${q}`));
   const day = (w, d) => w.days.find(x => x.date === d);
@@ -23,7 +26,6 @@ describe("Student app Phase B: day planner", { skip }, () => {
     const m = await run(["src/migrate.js"], { ...env, DATABASE_URL: db.ownerUrl }); assert.equal(m.code, 0, m.out);
     await seed(db.adminUrl, idp.issuer);
     admin = new pg.Client(db.adminUrl); await admin.connect();
-    const q = (sql, p) => admin.query(sql, p);
     await q("UPDATE schools SET timezone='America/New_York' WHERE id=$1", [ID.s1]);
     await q(`INSERT INTO courses(id, district_id, school_id, teacher_user_id, title, subject, grade_level) VALUES ($1,$3,$4,$5,'Math 3','Math','3'), ($2,$3,$6,$7,'Science 5','Science','5')`,
       [C1, C2, ID.d1, ID.s1, USERS.t1[0], ID.s2, USERS.p2[0]]);
@@ -50,6 +52,22 @@ describe("Student app Phase B: day planner", { skip }, () => {
     assert.equal((await as("t1")("POST", `/api/courses/${C1}/meetings`, { ...meeting, roomId: R9 })).body.error, "not_at_this_school", "a room at another school");
     for (const who of ["pu", "pa", "p2"]) assert.equal((await as(who)("POST", `/api/courses/${C1}/meetings`, meeting)).status, 404, who);
     ids.m = ok(await as("t1")("POST", `/api/courses/${C1}/meetings`, meeting), 201).id;
+
+    // TEACH-07: recurring meetings cannot double-book a teacher or a room.
+    // A second course at this school, taught by the principal, isolates the
+    // room collision check from the teacher collision check.
+    const C3 = "c1000000-0000-4000-8000-0000000000c3";
+    await q("INSERT INTO courses(id, district_id, school_id, teacher_user_id, title, subject, grade_level) VALUES ($1,$2,$3,$4,'Art 4','Art','4')",
+      [C3, ID.d1, ID.s1, USERS.p1[0]]);
+    const overlap = { weekdays: [1], starts: "09:30", ends: "10:00", roomId: R2, effectiveFrom: "2027-01-04" };
+    const teacherCollision = await as("t1")("POST", `/api/courses/${C1}/meetings`, overlap);
+    assert.equal(teacherCollision.status, 409, JSON.stringify(teacherCollision.body));
+    assert.equal(teacherCollision.body.error, "schedule_conflict");
+    const roomCollision = await as("p1")("POST", `/api/courses/${C3}/meetings`, { ...overlap, roomId: R1 });
+    assert.equal(roomCollision.status, 409, JSON.stringify(roomCollision.body));
+    assert.equal(roomCollision.body.error, "schedule_conflict");
+    const validParallel = await as("p1")("POST", `/api/courses/${C3}/meetings`, overlap);
+    assert.equal(validParallel.status, 201, JSON.stringify(validParallel.body));
     ok(await as("t1")("POST", `/api/courses/${C1}/changes`, { day: "2027-03-08", kind: "moved", roomId: R2, studentNote: "Meet in Room 202 for the library visit", staffNote: "SECRET-STAFF sub covering" }), 201);
     ok(await as("p1")("POST", `/api/courses/${C1}/changes`, { day: "2027-03-15", kind: "cancelled", studentNote: "No math today" }), 201);
     assert.equal((await as("t1")("POST", `/api/courses/${C1}/changes`, { day: "2027-03-15", kind: "retimed", starts: "10:00", ends: "10:30" })).body.error, "already_set_for_that_day");
