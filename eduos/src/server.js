@@ -37,6 +37,7 @@ import { registerTeacherDashboardRoutes } from "./teacher-dashboard-routes.js";
 import { registerBrandingRoutes } from "./branding-routes.js";
 import { registerTransportRoutes } from "./transport-routes.js";
 import { registerSubstituteCoverageRoutes } from "./substitute-coverage-routes.js";
+import { registerCounselorInterventionsRoutes } from "./counselor-interventions-routes.js";
 import { registerChristieRoutes } from "./christie-routes.js";
 import { registerCommsRoutes } from "./comms-routes.js";
 import { registerTeacherNetworkRoutes } from "./teacher-network-routes.js";
@@ -1759,8 +1760,8 @@ const EXPORT_SHAPED=new Set(["attendance_events","assignment_submissions","stude
   "student_user_links","transport_rider_assignments","transport_checkins","christie_sessions","christie_turns","student_skill_mastery",
   "comms_threads","safety_rollcall_entries","pickup_adults","pickup_restrictions","pickup_early_dismissals","pickup_events","course_enrollments",
   "quiz_attempts","student_accommodations","mastery_evidence","standard_mastery","course_final_grades","credentials","edal_entries"]);
-// Never exported: clinical records (HO-00), audit logs (accessLog above), redaction tokens.
-const EXPORT_NEVER=/^(ho_|audit_events$|family_audit_events$|private_school_audit_events$|student_redact_tokens$)/;
+// Never exported: clinical records, confidential counselor notes, audit logs, and redaction tokens.
+const EXPORT_NEVER=/^(ho_|audit_events$|family_audit_events$|private_school_audit_events$|student_redact_tokens$|counselor_case_notes$)/;
 const EXPORT_SECRET_COLUMN=/(hash|token|secret|password|storage_key|object_key)$/i;
 async function otherLearnerRecords(client,studentId){
   const cols=(await client.query(`SELECT c.table_name::text AS t,c.column_name::text AS col FROM information_schema.columns c
@@ -2197,6 +2198,7 @@ registerBrandingRoutes(app,{emitServerFlow});
 // 32.4.0: mobile role apps (transport, Christie tutor, Comms Hub).
 registerTransportRoutes(app);
 registerSubstituteCoverageRoutes(app);
+registerCounselorInterventionsRoutes(app);
 registerChristieRoutes(app);
 registerCommsRoutes(app);
 registerTeacherNetworkRoutes(app);

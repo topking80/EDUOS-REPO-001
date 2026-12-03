@@ -215,7 +215,7 @@ Permanent APP IDs follow the owner-spec order. Status reflects the existing road
 | APP-05 | Vice Principal — Delegated administration, discipline, coverage, attendance and incident management | Partial | `db/046_vice_principal_transport.sql`, `test/integration/safety-vice-principal.test.js` |
 | APP-06 | Superintendent — District-wide operations, budgets, school performance, staffing and policy | Partial | `src/admin-routes.js`, `src/chief-of-staff-routes.js` |
 | APP-07 | Nurse — Health office workflows, visit history, medication administration and authorized emergency information | Partial | `src/health-office-routes.js`, `db/192_health_office_visits.sql`, `db/193_health_office_care_plans.sql`, `db/194_health_office_emergency_access.sql` |
-| APP-08 | Counselor — Student support plans, interventions, referrals and confidential case management | Planned / Missing (unverified) | — |
+| APP-08 | Counselor — Student support plans, interventions, referrals and confidential case management | Implemented — API + DB; web/Flutter UI pending | `db/219_counselor_interventions.sql`, `src/counselor-interventions-routes.js`, `test/integration/counselor-interventions.test.js` |
 | APP-09 | Librarian — Catalog, circulation, inventory, reservations and reading programs | Partial | `src/library-routes.js`, `src/library-circulation-routes.js`, `src/library-intelligence-routes.js` |
 | APP-10 | Coach — Rosters, eligibility, physicals, schedules and team communication | Partial | `src/coach-routes.js`, `src/coaching-routes.js`, `src/sports-eligibility-routes.js` |
 | APP-11 | Bus Driver — Routes, manifests, stops, student check-ins, incidents and handoff | Partial | `src/transport-routes.js`, `eduos/mobile/flutter/lib/ui/screens/driver_route_screen.dart` |
@@ -256,7 +256,7 @@ OPS titles use the owner specification. The older `ROADMAP-STATUS-2026-11-28.md`
 | OPS-11 | Before-school and after-school programs | Planned / Missing (unverified) | — |
 | OPS-12 | School event and activity management | Planned / Missing (unverified) | — |
 | OPS-13 | Student discipline and behavior workflows | Planned / Missing (unverified) | — |
-| OPS-14 | Intervention and support team management | Planned / Missing (unverified) | — |
+| OPS-14 | Intervention and support team management | Implemented — API + DB; web/Flutter UI pending | `db/219_counselor_interventions.sql`, `src/counselor-interventions-routes.js`, `test/integration/counselor-interventions.test.js` |
 | OPS-15 | District budgeting and financial reporting | Planned / Missing (unverified) | — |
 | OPS-16 | School-level operational analytics | Planned / Missing (unverified) | — |
 
