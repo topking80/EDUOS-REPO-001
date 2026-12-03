@@ -435,6 +435,36 @@ describe("APP-15 substitute coverage", { skip: !PG_URL && "EDUOS_TEST_PG_URL not
     const unchanged = await admin.query("SELECT status, substitute_user_id FROM coverage_shifts WHERE id=$1", [d1Shift.body.data.id]);
     assert.deepEqual(unchanged.rows, [{ status: "open", substitute_user_id: null }]);
 
+    const transitionOpen = await makeShift("t1", { shiftDate: date(55), handoffNotes: undefined });
+    assert.equal(transitionOpen.status, 200, JSON.stringify(transitionOpen.body));
+    await appDb.query("BEGIN");
+    try {
+      await appDb.query(
+        "SELECT set_config('app.district_id',$1,true), set_config('app.user_id',$2,true), set_config('app.role','principal',true), set_config('app.school_id',$3,true)",
+        [ID.d1, USERS.p1[0], ID.s1]
+      );
+      await appDb.query("SAVEPOINT invalid_complete");
+      await assert.rejects(
+        appDb.query(
+          "UPDATE coverage_shifts SET status='completed', substitute_user_id=$2, completed_at=now() WHERE id=$1",
+          [transitionOpen.body.data.id, subIds[0]]
+        ),
+        error => error.code === "42501"
+      );
+      await appDb.query("ROLLBACK TO SAVEPOINT invalid_complete");
+      await appDb.query("SAVEPOINT invalid_open_assignment");
+      await assert.rejects(
+        appDb.query(
+          "UPDATE coverage_shifts SET substitute_user_id=$2 WHERE id=$1",
+          [transitionOpen.body.data.id, subIds[0]]
+        ),
+        error => error.code === "42501"
+      );
+      await appDb.query("ROLLBACK TO SAVEPOINT invalid_open_assignment");
+    } finally {
+      await appDb.query("ROLLBACK");
+    }
+
     await appDb.query("BEGIN");
     try {
       await appDb.query(
