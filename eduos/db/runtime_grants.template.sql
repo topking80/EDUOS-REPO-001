@@ -1249,3 +1249,10 @@ GRANT EXECUTE ON FUNCTION eduos_classroom_media_asset_create(uuid, uuid[], text,
 -- 225 (TEACH-08): asset-specific guardian decisions. Classroom consent/history
 -- tables remain owner-only; guardian identity and custody are checked in the definer.
 GRANT EXECUTE ON FUNCTION eduos_classroom_media_consent(uuid, uuid, text) TO eduos_app;
+
+-- 225 (TEACH-08): consent state and history are reachable only through the
+-- custody-aware SECURITY DEFINER decision function. History is append-only.
+REVOKE ALL ON classroom_media_assets, classroom_media_participants,
+  classroom_media_consents, classroom_media_consent_history FROM eduos_app;
+REVOKE UPDATE, DELETE, TRUNCATE ON classroom_media_consent_history FROM PUBLIC, eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_classroom_media_consent(uuid, uuid, text) TO eduos_app;
