@@ -4,7 +4,7 @@ import fs from "node:fs";
 
 const route = fs.readFileSync("src/classroom-media-routes.js", "utf8");
 const server = fs.readFileSync("src/server.js", "utf8");
-const migration = fs.readFileSync("db/224_classroom_media_asset_participants.sql", "utf8");
+const migration = fs.readFileSync("db/224_classroom_media_asset_participants.sql", "utf8");\nconst consentMigration = fs.readFileSync("db/225_classroom_media_guardian_consent.sql", "utf8");
 const grants = fs.readFileSync("db/runtime_grants.template.sql", "utf8");
 
 test("classroom media candidate roster is server-derived from active course enrollment", () => {
@@ -39,6 +39,21 @@ test("database definer binds participants to active enrollments in the managed c
 test("runtime role gets only the narrow definer, not classroom table access", () => {
   assert.match(grants, /GRANT EXECUTE ON FUNCTION eduos_classroom_media_asset_create\(uuid, uuid\[\], text, text, text\) TO eduos_app/);
   assert.doesNotMatch(grants, /GRANT [^;]* ON classroom_media_(assets|participants|consents|consent_history) TO eduos_app/);
+});
+
+test("guardian consent is session-bound, custody-aware, asset-specific, and not delivery", () => {
+  assert.match(route, /requireSession, guardianLimiter, requireCsrf/);
+  assert.match(route, /req\.actor\?\.role !== "parent"/);
+  assert.match(route, /eduos_classroom_media_consent/);
+  assert.match(route, /deliveryEnabled: false/);
+  assert.match(consentMigration, /SECURITY DEFINER[\s\S]*SET search_path = public, pg_temp/);
+  assert.match(consentMigration, /eduos_family_member_ok\(p_student, eduos_ctx_user\(\)\)/);
+  assert.match(consentMigration, /e\.status = 'active'/);
+  assert.match(consentMigration, /FOR UPDATE OF cp, s, e/);
+  assert.match(consentMigration, /guardian_user_id[\s\S]*eduos_ctx_user\(\)/);
+  assert.match(consentMigration, /INSERT INTO classroom_media_consent_history/);
+  assert.match(consentMigration, /approved_consent_required_for_withdrawal/);
+  assert.match(consentMigration, /REVOKE ALL ON FUNCTION[\s\S]*FROM PUBLIC/);
 });
 
 test("classroom media routes are registered by the API server", () => {
