@@ -120,7 +120,7 @@ REVOKE ALL ON FUNCTION eduos_classroom_media_consent(uuid, uuid, text) FROM PUBL
 -- legitimate parent deletes fail unpredictably during FK cascades. Retention
 -- is intentional: remove/soft-delete the related records, never cascade-delete
 -- consent evidence.
-DO $
+DO $do$
 DECLARE
   fk record;
 BEGIN
@@ -143,7 +143,7 @@ BEGIN
     );
   END LOOP;
 END
-$;
+$do$;
 
 ALTER TABLE classroom_media_consent_history
   ADD CONSTRAINT classroom_media_consent_history_district_fk
