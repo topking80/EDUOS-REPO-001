@@ -187,3 +187,19 @@ The Phase 0 decisions remain unresolved and are prerequisites to implementation:
 ## 10. Phase 1 conclusion
 
 The recommended implementation is a signed, least-privilege local helper plus EduOS server-side authorization and an explicit teacher control surface. The helper exposes only authenticated status/start/stop operations, uses OS credential storage, and fails closed. Recording files remain on the teacher's device. This is a design proposal only; no recording capability is enabled until district decisions, implementation review, and all security/privacy acceptance gates are complete.
+
+
+## 11. Cross-workstream policy blocker — SPEECH-08
+
+A repository-wide policy check found an important unresolved governance dependency that must be respected before implementation:
+
+- `eduos/docs/SPEECH-CONSENT-RETENTION-POLICY-2026-11-29.md` is explicitly marked as requiring district approval before implementation or recording.
+- That policy states that classroom capture is prohibited in the initial scope and that teacher-made lesson recordings are not enabled by the speech work package.
+- It distinguishes staff self-dictation from lesson-media captions, learner accessibility, meeting recording, and classroom capture. Approval for one purpose does not authorize another.
+- The OBS integration cannot treat teacher assignment, class roster access, a general media release, or the fact that a recording stays local as recording authority.
+
+**Required resolution:** before any Phase 1 implementation that can capture classroom audio/video, the district must approve a separate, purpose-specific recording policy and the relevant legal/privacy review. It must define permitted contexts, participants, notices/consent or other approved authority, student audio/video restrictions, retention/handling of local files, and revocation/incident response. If the approved purpose is limited to teacher self-dictation, OBS classroom/lesson recording must remain blocked.
+
+Until that resolution exists, the only safe next work is non-capture engineering (for example, a mock OBS protocol adapter and UI state-machine tests with synthetic fixtures) that cannot activate a camera, microphone, recording, streaming, or file upload. Such tests must not be presented as production recording capability.
+
+This policy dependency is a release blocker, not a district-configurable runtime default that can be guessed by the implementation team.
