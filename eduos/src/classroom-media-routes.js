@@ -19,7 +19,15 @@ export function registerClassroomMediaRoutes(app) {
     keyGenerator: req => `classroom-media:${req.actor?.userId}`
   });
 
-  const guardianLimiter = rateLimit({\n    windowMs: 60_000,\n    limit: 20,\n    standardHeaders: true,\n    legacyHeaders: false,\n    keyGenerator: req => `classroom-media-guardian:${req.actor?.userId}`\n  });\n\n  // The active course roster is the candidate set, not a claim that every
+  const guardianLimiter = rateLimit({\n    windowMs: 60_000,\n    limit: 20,\n    standardHeaders: true,\n    legacyHeaders: false,\n    keyGenerator: req => `classroom-media-guardian:${req.actor?.userId}`\n  });\n\n  const guardianLimiter = rateLimit({
+    windowMs: 60_000,
+    limit: 20,
+    standardHeaders: true,
+    legacyHeaders: false,
+    keyGenerator: req => `classroom-media-guardian:${req.actor?.userId}`
+  });
+
+  // The active course roster is the candidate set, not a claim that every
   // enrolled learner is depicted. The teacher must explicitly select people.
   app.get("/api/classroom-media/courses/:courseId/roster",
     requireSession, limiter, requirePermission("learning", "read"), onlyClassroomMediaStaff,
