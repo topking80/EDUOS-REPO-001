@@ -24,7 +24,7 @@ BEGIN
     RAISE EXCEPTION 'classroom_media_staff_only' USING ERRCODE = '42501';
   END IF;
 
-  IF p_course IS NULL OR p_student_ids IS NULL OR cardinality(p_student_ids) > 100
+  IF p_course IS NULL OR p_student_ids IS NULL OR cardinality(p_student_ids) < 1 OR cardinality(p_student_ids) > 100
      OR p_audience IS NULL OR p_audience NOT IN ('teacher_only', 'course_students')
      OR p_alt_text IS NULL OR length(btrim(p_alt_text)) NOT BETWEEN 1 AND 500
      OR (p_caption IS NOT NULL AND length(p_caption) > 500) THEN
