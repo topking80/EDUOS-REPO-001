@@ -750,13 +750,18 @@ describe("SAFE-07 / TRN-08 custody handoffs", { skip, concurrency: false }, () =
       await c1.query("UPDATE transport_runs SET status='completed',completed_at=now() WHERE id=$1", [fresh]);
       await set(c2, "drvs");
       let finished = false;
+      // Attach both outcomes immediately so a fast rejection cannot become an unhandled rejection
+      // while this test waits for the competing run-completion transaction to commit.
       const release = c2.query(`UPDATE transport_handoffs SET status='released_to_guardian',pickup_adult_id=$2,
         verification_method='known_to_staff',id_checked=true,released_at=now() WHERE id=$1`, [boarded.body.data.id, ADULT])
-        .then(() => { finished = true; });
+        .then(() => { finished = true; return { ok: true }; }, error => ({ ok: false, error }));
       await new Promise(resolve => setTimeout(resolve, 40));
       assert.equal(finished, false, "release waits for run completion lock");
       await c1.query("COMMIT");
-      await assert.rejects(release, error => error.code === "23514" && error.message.includes("run not in progress"));
+      const outcome = await release;
+      assert.equal(outcome.ok, false, "guardian release must be rejected after run completion");
+      assert.equal(outcome.error.code, "23514");
+      assert.match(outcome.error.message, /run not in progress/);
       await c2.query("ROLLBACK");
     } finally {
       await c1.query("ROLLBACK").catch(() => {});
