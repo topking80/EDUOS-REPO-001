@@ -24,6 +24,7 @@ No guest-speaker routes, visitor identity lifecycle, or invitation-specific data
 - First release supports district-operated schools only. Private-school support is a separate follow-on scope and must not be assumed by the first release.
 - Teacher submits a request tied to a school, authorized class/session, date/time window, and educational purpose.
 - Each request requires **both district-level approval and principal approval** before an invitation can be issued. Neither approval alone is sufficient.
+- District approval may be given by the superintendent or a person to whom the superintendent has explicitly delegated this responsibility.
 - Designated school staff record the required visitor-verification outcome before any visit-specific access is granted.
 - Approved invitations are time-bounded and revocable, and expose only minimum session logistics.
 - Staff can see request status and audit history appropriate to their authority.
@@ -44,20 +45,22 @@ No guest-speaker routes, visitor identity lifecycle, or invitation-specific data
 | Action | Authority | Boundary |
 |---|---|---|
 | Submit request | Teacher | Only a class/session the teacher may manage |
-| District approval | Authorized district approver | District scope only; role and delegation must be explicitly mapped before implementation |
+| District approval | Superintendent or superintendent-designated delegate | Own district only; delegation must be explicitly recorded, scoped to guest-speaker approvals, and revocable |
 | Principal approval | Principal of the hosting school | Own school only |
 | Issue invitation | System workflow after both approvals and required verification | No manual bypass; both approvals must remain valid |
 | Record verification outcome | Designated school staff | Records outcome and verifier; EduOS does not perform verification |
 | Cancel request | Requesting teacher or authorized school/district approver | Audited |
 | Revoke invitation | Authorized school or district approver; teacher may request revocation | Immediate invalidation |
-| View district-wide requests | Authorized district approver | Own district only |
+| View district-wide requests | Superintendent and currently authorized delegate(s) | Own district only |
 | View school-wide requests | Principal / authorized school operations role | Own school only |
 | View one request | Requesting teacher and authorized approvers | No cross-school or cross-district visibility |
 | Visitor access | Approved, named visitor only | Approved visit details only; no student data |
 
-**Two-key approval rule:** A request remains pending until both an authorized district approver and the hosting school's principal approve it. Rejection by either approver blocks the request. A request returned for changes must be resubmitted and re-evaluated under a defined policy. The implementation must prevent self-approval by the requesting teacher and must not infer district approval from principal approval (or vice versa).
+**Two-key approval rule:** A request remains pending until both an authorized district approver and the hosting school's principal approve it. The district approver is the superintendent or a delegate whose authority is explicitly granted by the superintendent. Rejection by either approver blocks the request. A request returned for changes must be resubmitted and re-evaluated under a defined policy. The implementation must prevent self-approval by the requesting teacher and must not infer district approval from principal approval (or vice versa).
 
-The exact district approver role, delegation model, approval ordering, and whether either approver may return a request for changes remain governance decisions. Existing teacher/principal permissions do not automatically grant district approval authority or external visitor access.
+**Delegation controls:** A delegated approval grant must identify the superintendent who granted it, the delegate, the district, the permitted action (guest-speaker district approval), its effective period or review/expiry rule, and its current status. Delegation must be revocable, changes must be audited, and a delegate must not further delegate unless a separate policy explicitly authorizes it. A user's general district staff role alone does not confer this approval authority. The system must validate active delegation at the time of each decision and fail closed when delegation is absent, expired, revoked, or outside district scope.
+
+The superintendent remains accountable for granting and revoking delegation. Approval ordering and whether either approver may return a request for changes remain governance decisions. Existing teacher/principal permissions do not automatically grant district approval authority or external visitor access.
 
 ## 5. Invitation and visitor-access safety
 
@@ -76,24 +79,26 @@ The exact district approver role, delegation model, approval ordering, and wheth
 
 Before implementation, define minimum stored fields, retention, deletion/legal-hold behavior, and readers. Do not store identity documents or background-check details unless a separately approved policy and secure records design explicitly require them.
 
-Audit records identify actor, authority level, school, district, request/invitation reference, action, timestamp, and non-sensitive outcome. District approval and principal approval must be separate attributable events. Audit payloads and notifications must not contain student names or sensitive visitor/student details.
+Audit records identify actor, authority level, school, district, request/invitation reference, action, timestamp, and non-sensitive outcome. District approval and principal approval must be separate attributable events. Delegation grants, amendments, expiry, and revocation must also be auditable. Audit payloads and notifications must not contain student names or sensitive visitor/student details.
 
 ## 7. Acceptance criteria
 
 1. Teacher cannot submit a request for a class/session outside their authorized school and teaching scope.
 2. Request cannot progress to invitation issuance unless both an authorized district approver and the hosting school's principal have independently approved it.
-3. Teacher cannot approve their own request; no approver can act outside their district/school authority.
-4. Principal/approver cannot read or change requests belonging to another school or district.
-5. Rejection by either required approver blocks issuance; changes/resubmission invalidate stale approval decisions according to the approved lifecycle.
-6. No visitor access before both approvals and the required verification outcome.
-7. Claimed invitation is bound to intended visitor and visit; replay, expired, revoked, cancelled, or already-claimed invitations fail closed.
-8. Visitor responses contain no student directory, roster, grades, attendance, family contacts, or private records.
-9. Unauthenticated users cannot enumerate invitation IDs, visitor names, school requests, or visit details.
-10. Duplicate submissions and notification retries do not create duplicate active invitations or lose approval/revocation state.
-11. Every state transition, both approval decisions, and visitor access attempt is auditable without sensitive payloads.
-12. Cross-school, cross-district, wrong-role, stale-session, unauthorized-teacher, missing-one-approval, duplicate-approval, and revoked-invitation negative tests pass using the runtime database role.
-13. Web and Flutter clients, if both included, meet accessibility and native-screen requirements.
-14. Route inventory, RLS coverage, runtime grants, migration-upgrade tests, and relevant client tests are updated.
+3. District approval is accepted only from the superintendent or a delegate with an active, explicit, guest-speaker-approval delegation for the request's district.
+4. A delegate cannot approve outside the delegation's district, action scope, or effective period, and cannot further delegate by default.
+5. Teacher cannot approve their own request; no approver can act outside their district/school authority.
+6. Principal/approver cannot read or change requests belonging to another school or district.
+7. Rejection by either required approver blocks issuance; changes/resubmission invalidate stale approval decisions according to the approved lifecycle.
+8. No visitor access before both approvals and the required verification outcome.
+9. Claimed invitation is bound to intended visitor and visit; replay, expired, revoked, cancelled, or already-claimed invitations fail closed.
+10. Visitor responses contain no student directory, roster, grades, attendance, family contacts, or private records.
+11. Unauthenticated users cannot enumerate invitation IDs, visitor names, school requests, or visit details.
+12. Duplicate submissions and notification retries do not create duplicate active invitations or lose approval/revocation state.
+13. Every state transition, both approval decisions, delegation lifecycle event, and visitor access attempt is auditable without sensitive payloads.
+14. Cross-school, cross-district, wrong-role, stale-session, unauthorized-teacher, missing-one-approval, inactive-delegation, out-of-scope-delegation, duplicate-approval, and revoked-invitation negative tests pass using the runtime database role.
+15. Web and Flutter clients, if both included, meet accessibility and native-screen requirements.
+16. Route inventory, RLS coverage, runtime grants, migration-upgrade tests, and relevant client tests are updated.
 
 ## 8. Governance and implementation constraints
 
@@ -111,10 +116,11 @@ Audit records identify actor, authority level, school, district, request/invitat
 |---|---|
 | Request/approval lifecycle | Route and service integration tests for the two independent approvals, rejection, return-for-changes, and resubmission |
 | Teacher/district/principal authority | Positive and negative tests across roles, schools, and districts |
+| Delegation lifecycle | Tests for grant, scope, effective dates, expiry, revocation, no further delegation, and audit attribution |
 | Visitor claim lifecycle | Single-use, expiry, replay, revocation, cancellation, and rate-limit tests |
 | Data minimization | Response-shape tests proving no student/family fields are returned |
 | Database isolation | Runtime-role RLS integration tests and migration/grant tests |
-| Audit and notifications | Separate attributable approval events; state-transition audit tests and sensitive-content exclusion tests |
+| Audit and notifications | Separate attributable approval and delegation events; sensitive-content exclusion tests |
 | Clients | Browser/axe smoke and Flutter analyze/tests for every shipped client |
 
 No implementation tests have been run; this is a requirements draft only.
@@ -124,14 +130,16 @@ No implementation tests have been run; this is a requirements draft only.
 The following decisions can change authorization, data handling, or architecture and must be answered by the product/school-policy owner:
 
 1. **School contexts — resolved:** District-operated schools only for the first release. Private schools are a separate follow-on scope.
-2. **Approval model — partially resolved:** Both district-level approval and hosting-school principal approval are mandatory. Still required: exact district approver role/delegation, approval ordering, and return-for-changes behavior.
-3. **Visitor verification:** Which school-defined process is acceptable (for example, in-person check-in on arrival versus pre-visit office verification), and who records the outcome?
-4. **Visitor claim:** Must the visitor verify email control, receive a one-time code, or simply present an invitation to school staff? Confirm privacy and operational needs before choosing a channel.
-5. **Family notice/consent:** Is guardian notice or consent required for classroom guest speakers, and does it vary by age, activity, or school policy?
-6. **Visitor interaction:** Is digital visitor interaction needed, or is this only scheduling and staff coordination? Safest default: no visitor login or portal.
-7. **Client scope:** Teacher/principal web first, or Flutter in the first release too?
-8. **Retention:** How long are request, approval, verification-outcome, and audit metadata retained, and what legal-hold rules apply?
+2. **Approval model — resolved in principle:** Both district-level approval and hosting-school principal approval are mandatory. District approval authority is the superintendent or a person to whom the superintendent explicitly delegates guest-speaker approval responsibility. Delegation must be recorded, district-scoped, limited to this action, auditable, and revocable.
+3. **Delegation administration — still required:** Confirm who records/verifies the superintendent's delegation in EduOS and whether grants require an expiry date or periodic re-attestation. No self-service or implied delegation is permitted by this draft.
+4. **Approval ordering and return-for-changes:** Confirm whether approvals may occur in either order and whether either approver may return a request for changes.
+5. **Visitor verification:** Which school-defined process is acceptable (for example, in-person check-in on arrival versus pre-visit office verification), and who records the outcome?
+6. **Visitor claim:** Must the visitor verify email control, receive a one-time code, or simply present an invitation to school staff? Confirm privacy and operational needs before choosing a channel.
+7. **Family notice/consent:** Is guardian notice or consent required for classroom guest speakers, and does it vary by age, activity, or school policy?
+8. **Visitor interaction:** Is digital visitor interaction needed, or is this only scheduling and staff coordination? Safest default: no visitor login or portal.
+9. **Client scope:** Teacher/principal web first, or Flutter in the first release too?
+10. **Retention:** How long are request, approval, verification-outcome, delegation, and audit metadata retained, and what legal-hold rules apply?
 
 ## 11. Readiness
 
-**Not ready for implementation.** The initial school-context and two-key approval direction is recorded, but the remaining approval-governance, verification, consent, visitor-claim, client, and data-lifecycle decisions must be resolved. Then assign or confirm the roadmap item in `docs/MASTER-ROADMAP.md` and sequence vertical slices under ENG-05. Do not begin schema/API work before authority and data-lifecycle decisions are settled.
+**Not ready for implementation.** The district-first rollout and two-key approval model are recorded, including superintendent-controlled delegation. Delegation administration, approval lifecycle, verification, consent, visitor-claim, client, and data-lifecycle decisions remain open. Then assign or confirm the roadmap item in `docs/MASTER-ROADMAP.md` and sequence vertical slices under ENG-05. Do not begin schema/API work before authority and data-lifecycle decisions are settled.
