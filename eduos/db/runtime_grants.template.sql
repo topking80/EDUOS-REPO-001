@@ -1240,3 +1240,8 @@ GRANT EXECUTE ON FUNCTION eduos_reunification_lead(uuid), eduos_reunification_st
   eduos_reunification_driver(uuid),
   eduos_transport_handoff_can_board(uuid,uuid,uuid), eduos_release_adult_ok(uuid,uuid),
   eduos_reunification_custody_order(uuid,uuid), eduos_reunification_adults(uuid,uuid) TO eduos_app;
+
+-- 224 (TEACH-08): classroom image metadata and explicit participants. The
+-- classroom tables remain owner-only; runtime writes go through this single
+-- SECURITY DEFINER function, which verifies the active managed course roster.
+GRANT EXECUTE ON FUNCTION eduos_classroom_media_asset_create(uuid, uuid[], text, text, text) TO eduos_app;

@@ -1,10 +1,10 @@
-// TEACH-08: server-derived candidate roster for explicit classroom-media participant selection.
-// This endpoint does not create assets, accept uploads, or grant media access.
+// TEACH-08: server-derived roster and explicit classroom-media participant selection.
+// Asset creation writes metadata only; uploads and delivery remain disabled.
 import rateLimit from "express-rate-limit";
-import { requireSession } from "./auth.js";
+import { requireSession, requireCsrf } from "./auth.js";
 import { requirePermission } from "./policy.js";
 import { withTenantTransaction } from "./db.js";
-import { audit, rows, one, validId, HttpError, sendError } from "./role-app-util.js";
+import { audit, rows, one, validId, cleanText, HttpError, sendError } from "./role-app-util.js";
 
 const STAFF = new Set(["teacher", "principal"]);
 const onlyClassroomMediaStaff = (req, res, next) =>
@@ -16,7 +16,7 @@ export function registerClassroomMediaRoutes(app) {
     limit: 60,
     standardHeaders: true,
     legacyHeaders: false,
-    keyGenerator: req => `classroom-media-roster:${req.actor?.userId}`
+    keyGenerator: req => `classroom-media:${req.actor?.userId}`
   });
 
   // The active course roster is the candidate set, not a claim that every
@@ -44,6 +44,38 @@ export function registerClassroomMediaRoutes(app) {
         });
         res.setHeader("Cache-Control", "no-store");
         res.json({ data });
+      } catch (e) { sendError(res, next, e); }
+    });
+
+  // The database definer creates a server-generated asset UUID and accepts
+  // only an explicit subset of the current active course roster. It writes
+  // no file/object and does not enable upload, moderation, or delivery.
+  app.post("/api/classroom-media/courses/:courseId/assets",
+    requireSession, limiter, requireCsrf, requirePermission("learning", "teach"), onlyClassroomMediaStaff,
+    async (req, res, next) => {
+      const body = req.body || {};
+      if (!validId(req.params.courseId)
+          || Object.keys(body).some(key => !["studentIds", "audience", "altText", "caption"].includes(key))
+          || !Array.isArray(body.studentIds) || body.studentIds.length > 100
+          || body.studentIds.some(id => !validId(id))
+          || new Set(body.studentIds).size !== body.studentIds.length
+          || !["teacher_only", "course_students"].includes(body.audience ?? "teacher_only")
+          || !cleanText(body.altText, 500, 1)
+          || (body.caption !== undefined && body.caption !== null && !cleanText(body.caption, 500, 0))) {
+        return res.status(400).json({ error: "invalid_classroom_media_asset" });
+      }
+
+      try {
+        const data = await withTenantTransaction(req.actor, async client => {
+          const created = await one(client,
+            "SELECT eduos_classroom_media_asset_create($1,$2::uuid[],$3,$4,$5) AS asset_id",
+            [req.params.courseId, body.studentIds, body.audience ?? "teacher_only", body.altText.trim(), body.caption?.trim() || null]);
+          await audit(client, req, "create", "classroom_media_asset", created.asset_id,
+            `participants=${body.studentIds.length};audience=${body.audience ?? "teacher_only"};upload=disabled`);
+          return { assetId: created.asset_id, lifecycleStatus: "pending_upload", uploadEnabled: false };
+        });
+        res.setHeader("Cache-Control", "no-store");
+        res.status(201).json({ data });
       } catch (e) { sendError(res, next, e); }
     });
 }
