@@ -113,3 +113,31 @@ END
 $$;
 
 REVOKE ALL ON FUNCTION eduos_classroom_media_consent(uuid, uuid, text) FROM PUBLIC;
+
+-- Consent history is an audit ledger, not a mutable projection. Enforce
+-- immutability in PostgreSQL as well as withholding runtime table privileges.
+CREATE FUNCTION eduos_classroom_media_consent_history_immutable()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = public, pg_temp
+AS $$
+BEGIN
+  RAISE EXCEPTION 'classroom_media_consent_history_immutable'
+    USING ERRCODE = '55000';
+END
+$$;
+
+REVOKE ALL ON FUNCTION eduos_classroom_media_consent_history_immutable() FROM PUBLIC;
+
+CREATE TRIGGER classroom_media_consent_history_no_row_mutation
+BEFORE UPDATE OR DELETE ON classroom_media_consent_history
+FOR EACH ROW
+EXECUTE FUNCTION eduos_classroom_media_consent_history_immutable();
+
+CREATE TRIGGER classroom_media_consent_history_no_truncate
+BEFORE TRUNCATE ON classroom_media_consent_history
+FOR EACH STATEMENT
+EXECUTE FUNCTION eduos_classroom_media_consent_history_immutable();
+
+REVOKE ALL ON TABLE classroom_media_consents, classroom_media_consent_history
+  FROM PUBLIC, eduos_app;
