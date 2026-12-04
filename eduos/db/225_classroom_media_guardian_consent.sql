@@ -56,6 +56,12 @@ BEGIN
       ON e.course_id = cp.course_id
      AND e.student_id = cp.student_id
      AND e.district_id = cp.district_id
+    JOIN student_user_links l
+      ON l.student_id = cp.student_id
+     AND l.district_id = cp.district_id
+     AND l.user_id = eduos_ctx_user()
+     AND l.status = 'active'
+     AND l.relationship IN ('parent', 'guardian')
    WHERE cp.district_id = eduos_ctx_district()
      AND cp.school_id = v_asset.school_id
      AND cp.asset_id = v_asset.id
@@ -64,7 +70,7 @@ BEGIN
      AND s.records_deleted_at IS NULL
      AND e.status = 'active'
      AND eduos_family_member_ok(p_student, eduos_ctx_user())
-   FOR UPDATE OF cp, s, e;
+   FOR UPDATE OF cp, s, e, l;
 
   IF NOT FOUND THEN
     RAISE EXCEPTION 'active_guardian_relationship_or_participant_required' USING ERRCODE = '42501';
