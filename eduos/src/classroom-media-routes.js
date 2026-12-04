@@ -64,7 +64,7 @@ export function registerClassroomMediaRoutes(app) {
       const body = req.body || {};
       if (!validId(req.params.courseId)
           || Object.keys(body).some(key => !["studentIds", "audience", "altText", "caption"].includes(key))
-          || !Array.isArray(body.studentIds) || body.studentIds.length > 100
+          || !Array.isArray(body.studentIds) || body.studentIds.length < 1 || body.studentIds.length > 100
           || body.studentIds.some(id => !validId(id))
           || new Set(body.studentIds).size !== body.studentIds.length
           || !["teacher_only", "course_students"].includes(body.audience ?? "teacher_only")
