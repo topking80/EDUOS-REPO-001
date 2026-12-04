@@ -1,0 +1,76 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { OBS_MOCK_STATES, transitionObsMockState } from "./fixtures/obs-mock-state.js";
+
+const step = (state, event, expected) => {
+  const result = transitionObsMockState(state, event);
+  assert.equal(result.accepted, true, `${state} + ${event}`);
+  assert.equal(result.state, expected);
+  return result.state;
+};
+
+test("OBS mock state model contains only the documented lifecycle states", () => {
+  assert.deepEqual(OBS_MOCK_STATES, [
+    "unpaired", "paired_disconnected", "connected_idle", "authorization_pending",
+    "authorized_ready", "start_pending", "recording_confirmed", "stop_pending",
+    "revoking", "stopped_confirmed", "blocked", "state_unknown"
+  ]);
+});
+
+test("pairing and authorization are explicit and sequential", () => {
+  let state = "unpaired";
+  state = step(state, "PAIR", "paired_disconnected");
+  state = step(state, "CONNECT", "connected_idle");
+  state = step(state, "AUTHORIZE", "authorization_pending");
+  state = step(state, "GRANT", "authorized_ready");
+});
+
+test("a start request never claims recording until OBS confirmation", () => {
+  let state = "authorized_ready";
+  state = step(state, "START_REQUEST", "start_pending");
+  assert.notEqual(state, "recording_confirmed");
+  state = step(state, "OBS_RECORDING_CONFIRMED", "recording_confirmed");
+});
+
+test("stop is not confirmed until OBS reports stopped", () => {
+  let state = "recording_confirmed";
+  state = step(state, "STOP_REQUEST", "stop_pending");
+  assert.notEqual(state, "stopped_confirmed");
+  state = step(state, "OBS_STOPPED_CONFIRMED", "stopped_confirmed");
+});
+
+test("expiry or revocation while recording requires a stop confirmation", () => {
+  let state = "recording_confirmed";
+  state = step(state, "REVOKE", "revoking");
+  assert.notEqual(state, "stopped_confirmed");
+  state = step(state, "OBS_STOPPED_CONFIRMED", "stopped_confirmed");
+});
+
+test("disconnect or timeout never fabricates a stopped state", () => {
+  assert.equal(step("recording_confirmed", "DISCONNECT", "state_unknown"), "state_unknown");
+  assert.equal(step("stop_pending", "TIMEOUT", "state_unknown"), "state_unknown");
+});
+
+test("invalid or late events cannot resurrect an expired session", () => {
+  const expired = transitionObsMockState("blocked", "OBS_RECORDING_CONFIRMED");
+  assert.deepEqual(expired, { state: "blocked", accepted: false });
+  const lateGrant = transitionObsMockState("blocked", "GRANT");
+  assert.deepEqual(lateGrant, { state: "blocked", accepted: false });
+});
+
+test("the mock has no capture, streaming, upload, playback, or arbitrary RPC event", () => {
+  const forbidden = [
+    "CAPTURE_AUDIO", "CAPTURE_VIDEO", "START_STREAM", "UPLOAD_FILE",
+    "PLAY_MEDIA", "TRANSCRIBE", "ARBITRARY_RPC", "AUTO_RECORD"
+  ];
+  for (const event of forbidden) {
+    const result = transitionObsMockState("authorized_ready", event);
+    assert.equal(result.accepted, false, event);
+    assert.equal(result.state, "authorized_ready", event);
+  }
+});
+
+test("unknown states and malformed events are rejected", () => {
+  assert.throws(() => transitionObsMockState("recording", "STOP_REQUEST"), /unknown_obs_mock_state/);
+  assert.throws(() => transitionObsMockState("unpaired", null), /invalid_obs_mock_event/);
+});
