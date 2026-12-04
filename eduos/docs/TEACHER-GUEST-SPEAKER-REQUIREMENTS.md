@@ -25,6 +25,7 @@ No guest-speaker routes, visitor identity lifecycle, or invitation-specific data
 - Teacher submits a request tied to a school, authorized class/session, date/time window, and educational purpose.
 - Each request requires **both district-level approval and principal approval** before an invitation can be issued. Neither approval alone is sufficient.
 - District approval may be given by the superintendent or a person to whom the superintendent has explicitly delegated this responsibility.
+- Every guest speaker must complete and pass the district-required background check before an invitation is issued or the visit occurs. No guest-speaker waiver or bypass is permitted in the workflow.
 - Designated school staff record the required visitor-verification outcome before any visit-specific access is granted.
 - Approved invitations are time-bounded and revocable, and expose only minimum session logistics.
 - Staff can see request status and audit history appropriate to their authority.
@@ -36,7 +37,7 @@ No guest-speaker routes, visitor identity lifecycle, or invitation-specific data
 - Reusable public invitation links or unauthenticated browsing of school/class information.
 - Visitor access to student rosters, profiles, grades, attendance, family contacts, accommodations, health/safety records, or private communications.
 - Recording, streaming, photography, camera access, or student-media collection.
-- Automated background checks, identity proofing, or claims that EduOS itself verifies legal identity.
+- Automated background-check execution, identity proofing, or claims that EduOS itself verifies legal identity. The required screening is performed through a district-approved, legally authorized process; EduOS records only the minimum completion/clearance outcome and responsible verifier.
 - Volunteer management, contractor onboarding, vendor access, field-trip chaperoning, and ticketing.
 - Homeschool-family guest access unless separately scoped and authorized.
 
@@ -67,7 +68,9 @@ The superintendent remains accountable for granting and revoking delegation. A d
 - Bind invitation to one named visitor and one approved visit.
 - Invitation material must be high-entropy, single-use for initial claim, stored server-side only as a cryptographic hash, and explicitly expire.
 - Claim must not create a reusable account or grant a school role.
-- No invitation may be issued until both required approvals and the required verification gate are satisfied.
+- No invitation may be issued until both required approvals, a passed background-check outcome for that named guest speaker, and the required visitor-verification gate are satisfied.
+- A background check is mandatory for every guest speaker; pending, missing, expired (under the district's adopted screening-validity rule), or non-cleared results block invitation issuance and visit access. No approver may override this gate.
+- Screening is performed by a district-approved provider or authorized district process, not by EduOS. Store only the minimum status, completion date, validity/expiry date if applicable, verifier/provider reference, and audit metadata; do not store the report, findings, identity documents, or sensitive screening details in EduOS.
 - Revocation, cancellation, expiry, or visit completion invalidates access.
 - Visitor-facing content is limited to approved logistics such as arrival instructions, school contact channel, date/time, and permitted presentation instructions.
 - No student names, class roster, student work, family details, or sensitive school records in visitor-facing content.
@@ -77,7 +80,7 @@ The superintendent remains accountable for granting and revoking delegation. A d
 
 ## 6. Data lifecycle and audit
 
-Before implementation, define minimum stored fields, retention, deletion/legal-hold behavior, and readers. Do not store identity documents or background-check details unless a separately approved policy and secure records design explicitly require them.
+Before implementation, define minimum stored fields, retention, deletion/legal-hold behavior, and readers. For background checks, EduOS must not store reports, findings, identity documents, or sensitive screening details; retain only the minimum clearance status and verification metadata needed to enforce the gate and audit it.
 
 Audit records identify actor, authority level, school, district, request/invitation reference, action, timestamp, and non-sensitive outcome. District approval and principal approval must be separate attributable events. Delegation grants, amendments, expiry, and revocation must also be auditable. Audit payloads and notifications must not contain student names or sensitive visitor/student details.
 
@@ -90,7 +93,7 @@ Audit records identify actor, authority level, school, district, request/invitat
 5. Teacher cannot approve their own request; no approver can act outside their district/school authority.
 6. Principal/approver cannot read or change requests belonging to another school or district.
 7. Rejection by either required approver blocks issuance; changes/resubmission invalidate stale approval decisions according to the approved lifecycle.
-8. No visitor access before both approvals and the required verification outcome.
+8. No invitation issuance or visitor access before both approvals, a passed background check for every guest speaker, and the required visitor-verification outcome; missing, pending, expired, or non-cleared screening fails closed and cannot be overridden.
 9. Claimed invitation is bound to intended visitor and visit; replay, expired, revoked, cancelled, or already-claimed invitations fail closed.
 10. Visitor responses contain no student directory, roster, grades, attendance, family contacts, or private records.
 11. Unauthenticated users cannot enumerate invitation IDs, visitor names, school requests, or visit details.
@@ -115,6 +118,7 @@ Audit records identify actor, authority level, school, district, request/invitat
 | Requirement | Evidence |
 |---|---|
 | Request/approval lifecycle | Route and service integration tests for the two independent approvals, rejection, return-for-changes, and resubmission |
+| Background-check gate | Tests prove every guest speaker requires a passed, current district-screening outcome; missing, pending, expired, or non-cleared results block issuance/access and cannot be overridden; no report or finding is stored |
 | Teacher/district/principal authority | Positive and negative tests across roles, schools, and districts |
 | Delegation lifecycle | Tests for grant, scope, effective dates, expiry, revocation, no further delegation, and audit attribution |
 | Visitor claim lifecycle | Single-use, expiry, replay, revocation, cancellation, and rate-limit tests |
@@ -131,15 +135,16 @@ The following decisions can change authorization, data handling, or architecture
 
 1. **School contexts — resolved:** District-operated schools only for the first release. Private schools are a separate follow-on scope.
 2. **Approval model — resolved in principle:** Both district-level approval and hosting-school principal approval are mandatory. District approval authority is the superintendent or a person to whom the superintendent explicitly delegates guest-speaker approval responsibility. Delegation must be recorded, district-scoped, limited to this action, auditable, and revocable.
-3. **Delegation administration — partially resolved:** A district system administrator records the delegation after verifying the superintendent's authorization. EduOS must clearly show who is currently delegated, the granting superintendent, district/action scope, effective dates, and active/expired/revoked status to authorized users as defined above. Confirm whether grants require a mandatory expiry date or periodic re-attestation. No self-service or implied delegation is permitted.
-4. **Approval ordering and return-for-changes:** Confirm whether approvals may occur in either order and whether either approver may return a request for changes.
-5. **Visitor verification:** Which school-defined process is acceptable (for example, in-person check-in on arrival versus pre-visit office verification), and who records the outcome?
-6. **Visitor claim:** Must the visitor verify email control, receive a one-time code, or simply present an invitation to school staff? Confirm privacy and operational needs before choosing a channel.
-7. **Family notice/consent:** Is guardian notice or consent required for classroom guest speakers, and does it vary by age, activity, or school policy?
-8. **Visitor interaction:** Is digital visitor interaction needed, or is this only scheduling and staff coordination? Safest default: no visitor login or portal.
-9. **Client scope:** Teacher/principal web first, or Flutter in the first release too?
-10. **Retention:** How long are request, approval, verification-outcome, delegation, and audit metadata retained, and what legal-hold rules apply?
+3. **Delegation administration — resolved:** A district system administrator records the delegation after verifying the superintendent's authorization. EduOS clearly shows the named delegate, granting superintendent, district/action scope, effective dates, and active/expired/revoked status. Every delegation has a mandatory expiry date and requires annual re-attestation before renewal. Expired or revoked delegations immediately lose approval authority. No self-service or implied delegation is permitted.
+4. **Background checks — resolved as mandatory:** Every guest speaker must pass the district-required background check before invitation issuance or the visit. No waiver or approver override. The district must still define the legally authorized screening standard/provider, validity period, who verifies the result, and the operational handling of a non-cleared result. EduOS stores only minimal status/verification metadata, never reports or findings.
+5. **Approval ordering and return-for-changes:** Confirm whether approvals may occur in either order and whether either approver may return a request for changes.
+6. **Visitor verification:** Which school-defined process is acceptable (for example, in-person check-in on arrival versus pre-visit office verification), and who records the outcome?
+7. **Visitor claim:** Must the visitor verify email control, receive a one-time code, or simply present an invitation to school staff? Confirm privacy and operational needs before choosing a channel.
+8. **Family notice/consent:** Is guardian notice or consent required for classroom guest speakers, and does it vary by age, activity, or school policy?
+9. **Visitor interaction:** Is digital visitor interaction needed, or is this only scheduling and staff coordination? Safest default: no visitor login or portal.
+10. **Client scope:** Teacher/principal web first, or Flutter in the first release too?
+11. **Retention:** How long are request, approval, verification-outcome, delegation, and audit metadata retained, and what legal-hold rules apply?
 
 ## 11. Readiness
 
-**Not ready for implementation.** The district-first rollout and two-key approval model are recorded. Delegation recording is assigned to a district system administrator after superintendent authorization is verified, and visibility of the named delegate and authority status is required. The expiry/re-attestation rule, approval lifecycle, verification, consent, visitor-claim, client, and data-lifecycle decisions remain open. Then assign or confirm the roadmap item in `docs/MASTER-ROADMAP.md` and sequence vertical slices under ENG-05. Do not begin schema/API work before authority and data-lifecycle decisions are settled.
+**Not ready for implementation.** The district-first rollout and two-key approval model are recorded. Delegation recording is assigned to a district system administrator after superintendent authorization is verified, and visibility of the named delegate and authority status is required. The annual delegation expiry/re-attestation rule is resolved. Mandatory background checks are now a release gate, while the district's lawful screening standard/provider, validity period, verifier role, and non-cleared-result procedure remain to be specified. Approval lifecycle, visitor verification, consent, visitor-claim, client, and data-lifecycle decisions remain open. Then assign or confirm the roadmap item in `docs/MASTER-ROADMAP.md` and sequence vertical slices under ENG-05. Do not begin schema/API work before authority and data-lifecycle decisions are settled.
