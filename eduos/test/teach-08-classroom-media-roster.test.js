@@ -50,7 +50,7 @@ test("guardian consent is session-bound, custody-aware, asset-specific, and not 
   assert.match(consentMigration, /SECURITY DEFINER[\s\S]*SET search_path = public, pg_temp/);
   assert.match(consentMigration, /eduos_family_member_ok\(p_student, eduos_ctx_user\(\)\)/);
   assert.match(consentMigration, /e\.status = 'active'/);
-  assert.match(consentMigration, /FOR UPDATE OF cp, s, e/);
+  assert.match(consentMigration, /FOR UPDATE OF cp, s, e, l/);
   assert.match(consentMigration, /guardian_user_id[\s\S]*eduos_ctx_user\(\)/);
   assert.match(consentMigration, /INSERT INTO classroom_media_consent_history/);
   assert.match(consentMigration, /approved_consent_required_for_withdrawal/);
