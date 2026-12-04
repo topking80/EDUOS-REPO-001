@@ -4,7 +4,8 @@ import fs from "node:fs";
 
 const route = fs.readFileSync("src/classroom-media-routes.js", "utf8");
 const server = fs.readFileSync("src/server.js", "utf8");
-const migration = fs.readFileSync("db/224_classroom_media_asset_participants.sql", "utf8");\nconst consentMigration = fs.readFileSync("db/225_classroom_media_guardian_consent.sql", "utf8");
+const migration = fs.readFileSync("db/224_classroom_media_asset_participants.sql", "utf8");
+const consentMigration = fs.readFileSync("db/225_classroom_media_guardian_consent.sql", "utf8");
 const grants = fs.readFileSync("db/runtime_grants.template.sql", "utf8");
 
 test("classroom media candidate roster is server-derived from active course enrollment", () => {
