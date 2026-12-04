@@ -21,13 +21,14 @@ No guest-speaker routes, visitor identity lifecycle, or invitation-specific data
 ## 3. Scope
 
 ### In scope
+- First release supports district-operated schools only. Private-school support is a separate follow-on scope and must not be assumed by the first release.
 - Teacher submits a request tied to a school, authorized class/session, date/time window, and educational purpose.
-- An authorized school approver reviews, approves, rejects, or requests changes.
+- Each request requires **both district-level approval and principal approval** before an invitation can be issued. Neither approval alone is sufficient.
 - Designated school staff record the required visitor-verification outcome before any visit-specific access is granted.
 - Approved invitations are time-bounded and revocable, and expose only minimum session logistics.
 - Staff can see request status and audit history appropriate to their authority.
 - Cancellation, expiry, revocation, duplicate requests, and notification failures have explicit behavior.
-- Request, decision, verification outcome, invitation issuance, visitor access, cancellation, expiry/revocation, and moderation are auditable.
+- Request, each approval decision, verification outcome, invitation issuance, visitor access, cancellation, expiry/revocation, and moderation are auditable.
 
 ### Out of scope
 - General-purpose external accounts or district directory membership.
@@ -38,26 +39,32 @@ No guest-speaker routes, visitor identity lifecycle, or invitation-specific data
 - Volunteer management, contractor onboarding, vendor access, field-trip chaperoning, and ticketing.
 - Homeschool-family guest access unless separately scoped and authorized.
 
-## 4. Proposed authority baseline (requires confirmation)
+## 4. Authority and approval baseline
 
-| Action | Proposed authority | Boundary |
+| Action | Authority | Boundary |
 |---|---|---|
 | Submit request | Teacher | Only a class/session the teacher may manage |
-| Approve/reject | Principal or explicitly delegated school approver | Own school only |
+| District approval | Authorized district approver | District scope only; role and delegation must be explicitly mapped before implementation |
+| Principal approval | Principal of the hosting school | Own school only |
+| Issue invitation | System workflow after both approvals and required verification | No manual bypass; both approvals must remain valid |
 | Record verification outcome | Designated school staff | Records outcome and verifier; EduOS does not perform verification |
-| Cancel request | Requesting teacher or school approver | Audited |
-| Revoke invitation | School approver; teacher may request revocation | Immediate invalidation |
+| Cancel request | Requesting teacher or authorized school/district approver | Audited |
+| Revoke invitation | Authorized school or district approver; teacher may request revocation | Immediate invalidation |
+| View district-wide requests | Authorized district approver | Own district only |
 | View school-wide requests | Principal / authorized school operations role | Own school only |
-| View one request | Requesting teacher and authorized approver | No cross-school visibility |
+| View one request | Requesting teacher and authorized approvers | No cross-school or cross-district visibility |
 | Visitor access | Approved, named visitor only | Approved visit details only; no student data |
 
-This is a proposed least-privilege baseline, not an authorization decision. Existing teacher/principal permissions do not automatically grant external visitor access.
+**Two-key approval rule:** A request remains pending until both an authorized district approver and the hosting school's principal approve it. Rejection by either approver blocks the request. A request returned for changes must be resubmitted and re-evaluated under a defined policy. The implementation must prevent self-approval by the requesting teacher and must not infer district approval from principal approval (or vice versa).
+
+The exact district approver role, delegation model, approval ordering, and whether either approver may return a request for changes remain governance decisions. Existing teacher/principal permissions do not automatically grant district approval authority or external visitor access.
 
 ## 5. Invitation and visitor-access safety
 
 - Bind invitation to one named visitor and one approved visit.
 - Invitation material must be high-entropy, single-use for initial claim, stored server-side only as a cryptographic hash, and explicitly expire.
 - Claim must not create a reusable account or grant a school role.
+- No invitation may be issued until both required approvals and the required verification gate are satisfied.
 - Revocation, cancellation, expiry, or visit completion invalidates access.
 - Visitor-facing content is limited to approved logistics such as arrival instructions, school contact channel, date/time, and permitted presentation instructions.
 - No student names, class roster, student work, family details, or sensitive school records in visitor-facing content.
@@ -69,22 +76,24 @@ This is a proposed least-privilege baseline, not an authorization decision. Exis
 
 Before implementation, define minimum stored fields, retention, deletion/legal-hold behavior, and readers. Do not store identity documents or background-check details unless a separately approved policy and secure records design explicitly require them.
 
-Audit records identify actor, school, request/invitation reference, action, timestamp, and non-sensitive outcome. Audit payloads and notifications must not contain student names or sensitive visitor/student details.
+Audit records identify actor, authority level, school, district, request/invitation reference, action, timestamp, and non-sensitive outcome. District approval and principal approval must be separate attributable events. Audit payloads and notifications must not contain student names or sensitive visitor/student details.
 
 ## 7. Acceptance criteria
 
 1. Teacher cannot submit a request for a class/session outside their authorized school and teaching scope.
-2. Teacher cannot approve their own request unless a separately approved policy explicitly permits it.
-3. Principal/approver cannot read or change requests belonging to another school or district.
-4. No visitor access before school approval and required verification outcome.
-5. Claimed invitation is bound to intended visitor and visit; replay, expired, revoked, cancelled, or already-claimed invitations fail closed.
-6. Visitor responses contain no student directory, roster, grades, attendance, family contacts, or private records.
-7. Unauthenticated users cannot enumerate invitation IDs, visitor names, school requests, or visit details.
-8. Duplicate submissions and notification retries do not create duplicate active invitations or lose approval/revocation state.
-9. Every state transition and visitor access attempt is auditable without sensitive payloads.
-10. Cross-school, cross-district, wrong-role, stale-session, unauthorized-teacher, and revoked-invitation negative tests pass using the runtime database role.
-11. Web and Flutter clients, if both included, meet accessibility and native-screen requirements.
-12. Route inventory, RLS coverage, runtime grants, migration-upgrade tests, and relevant client tests are updated.
+2. Request cannot progress to invitation issuance unless both an authorized district approver and the hosting school's principal have independently approved it.
+3. Teacher cannot approve their own request; no approver can act outside their district/school authority.
+4. Principal/approver cannot read or change requests belonging to another school or district.
+5. Rejection by either required approver blocks issuance; changes/resubmission invalidate stale approval decisions according to the approved lifecycle.
+6. No visitor access before both approvals and the required verification outcome.
+7. Claimed invitation is bound to intended visitor and visit; replay, expired, revoked, cancelled, or already-claimed invitations fail closed.
+8. Visitor responses contain no student directory, roster, grades, attendance, family contacts, or private records.
+9. Unauthenticated users cannot enumerate invitation IDs, visitor names, school requests, or visit details.
+10. Duplicate submissions and notification retries do not create duplicate active invitations or lose approval/revocation state.
+11. Every state transition, both approval decisions, and visitor access attempt is auditable without sensitive payloads.
+12. Cross-school, cross-district, wrong-role, stale-session, unauthorized-teacher, missing-one-approval, duplicate-approval, and revoked-invitation negative tests pass using the runtime database role.
+13. Web and Flutter clients, if both included, meet accessibility and native-screen requirements.
+14. Route inventory, RLS coverage, runtime grants, migration-upgrade tests, and relevant client tests are updated.
 
 ## 8. Governance and implementation constraints
 
@@ -100,29 +109,29 @@ Audit records identify actor, school, request/invitation reference, action, time
 
 | Requirement | Evidence |
 |---|---|
-| Request/approval lifecycle | Route and service integration tests |
-| Teacher/approver authority | Positive and negative tests across roles and schools |
+| Request/approval lifecycle | Route and service integration tests for the two independent approvals, rejection, return-for-changes, and resubmission |
+| Teacher/district/principal authority | Positive and negative tests across roles, schools, and districts |
 | Visitor claim lifecycle | Single-use, expiry, replay, revocation, cancellation, and rate-limit tests |
 | Data minimization | Response-shape tests proving no student/family fields are returned |
 | Database isolation | Runtime-role RLS integration tests and migration/grant tests |
-| Audit and notifications | State-transition audit tests and sensitive-content exclusion tests |
+| Audit and notifications | Separate attributable approval events; state-transition audit tests and sensitive-content exclusion tests |
 | Clients | Browser/axe smoke and Flutter analyze/tests for every shipped client |
 
 No implementation tests have been run; this is a requirements draft only.
 
 ## 10. Decisions required before implementation
 
-These decisions can change authorization, data handling, or architecture and must be answered by the product/school-policy owner:
+The following decisions can change authorization, data handling, or architecture and must be answered by the product/school-policy owner:
 
-1. **School contexts:** District-operated schools only for the first release, or private schools too?
-2. **Approver authority:** Principal only, or may a designated school administrator/office role approve?
+1. **School contexts — resolved:** District-operated schools only for the first release. Private schools are a separate follow-on scope.
+2. **Approval model — partially resolved:** Both district-level approval and hosting-school principal approval are mandatory. Still required: exact district approver role/delegation, approval ordering, and return-for-changes behavior.
 3. **Visitor verification:** Which school-defined process is acceptable (for example, in-person check-in on arrival versus pre-visit office verification), and who records the outcome?
 4. **Visitor claim:** Must the visitor verify email control, receive a one-time code, or simply present an invitation to school staff? Confirm privacy and operational needs before choosing a channel.
 5. **Family notice/consent:** Is guardian notice or consent required for classroom guest speakers, and does it vary by age, activity, or school policy?
 6. **Visitor interaction:** Is digital visitor interaction needed, or is this only scheduling and staff coordination? Safest default: no visitor login or portal.
 7. **Client scope:** Teacher/principal web first, or Flutter in the first release too?
-8. **Retention:** How long are request, verification-outcome, and audit metadata retained, and what legal-hold rules apply?
+8. **Retention:** How long are request, approval, verification-outcome, and audit metadata retained, and what legal-hold rules apply?
 
 ## 11. Readiness
 
-**Not ready for implementation.** Resolve decisions 1–8, update this brief, then assign or confirm the roadmap item in `docs/MASTER-ROADMAP.md` and sequence vertical slices under ENG-05. Do not invent a roadmap ID or begin schema/API work before authority and data-lifecycle decisions are settled.
+**Not ready for implementation.** The initial school-context and two-key approval direction is recorded, but the remaining approval-governance, verification, consent, visitor-claim, client, and data-lifecycle decisions must be resolved. Then assign or confirm the roadmap item in `docs/MASTER-ROADMAP.md` and sequence vertical slices under ENG-05. Do not begin schema/API work before authority and data-lifecycle decisions are settled.
