@@ -1,0 +1,128 @@
+# Teacher guest-speaker workflow — requirements draft
+
+**Status:** Draft; not ready for implementation  
+**Standards:** ENG-04 requirements; ENG-05 dependency-aware execution
+
+## 1. Problem and desired outcome
+
+Teachers need a controlled way to request and coordinate an external guest speaker for a class or school learning session. The current repository has teacher operations, school communications, and activity/event attendance foundations, but no guest-speaker invitation lifecycle, visitor-facing access, or visitor approval workflow.
+
+The desired outcome is a school-authorized, time-bounded guest-speaker visit that can be coordinated without creating a general guest account or exposing student records.
+
+## 2. Current behavior and reusable foundations
+
+- `src/teacher-dashboard-routes.js` provides teacher-scoped command-center patterns.
+- `src/comms-routes.js` provides school-scoped communications, notifications, moderation, and audit patterns. Its participant model is for existing school/family roles, not external visitors.
+- `src/activity-operations-routes.js` manages attendance for existing school activities/events; it is not a visitor-invitation system.
+- `src/auth.js`, `src/db.js`, `src/role-app-util.js`, and database RLS/runtime-grant conventions provide session, tenant transaction, validation, audit, and least-privilege foundations.
+
+No guest-speaker routes, visitor identity lifecycle, or invitation-specific database objects were found in the current main-branch inventory.
+
+## 3. Scope
+
+### In scope
+- Teacher submits a request tied to a school, authorized class/session, date/time window, and educational purpose.
+- An authorized school approver reviews, approves, rejects, or requests changes.
+- Designated school staff record the required visitor-verification outcome before any visit-specific access is granted.
+- Approved invitations are time-bounded and revocable, and expose only minimum session logistics.
+- Staff can see request status and audit history appropriate to their authority.
+- Cancellation, expiry, revocation, duplicate requests, and notification failures have explicit behavior.
+- Request, decision, verification outcome, invitation issuance, visitor access, cancellation, expiry/revocation, and moderation are auditable.
+
+### Out of scope
+- General-purpose external accounts or district directory membership.
+- Reusable public invitation links or unauthenticated browsing of school/class information.
+- Visitor access to student rosters, profiles, grades, attendance, family contacts, accommodations, health/safety records, or private communications.
+- Recording, streaming, photography, camera access, or student-media collection.
+- Automated background checks, identity proofing, or claims that EduOS itself verifies legal identity.
+- Volunteer management, contractor onboarding, vendor access, field-trip chaperoning, and ticketing.
+- Homeschool-family guest access unless separately scoped and authorized.
+
+## 4. Proposed authority baseline (requires confirmation)
+
+| Action | Proposed authority | Boundary |
+|---|---|---|
+| Submit request | Teacher | Only a class/session the teacher may manage |
+| Approve/reject | Principal or explicitly delegated school approver | Own school only |
+| Record verification outcome | Designated school staff | Records outcome and verifier; EduOS does not perform verification |
+| Cancel request | Requesting teacher or school approver | Audited |
+| Revoke invitation | School approver; teacher may request revocation | Immediate invalidation |
+| View school-wide requests | Principal / authorized school operations role | Own school only |
+| View one request | Requesting teacher and authorized approver | No cross-school visibility |
+| Visitor access | Approved, named visitor only | Approved visit details only; no student data |
+
+This is a proposed least-privilege baseline, not an authorization decision. Existing teacher/principal permissions do not automatically grant external visitor access.
+
+## 5. Invitation and visitor-access safety
+
+- Bind invitation to one named visitor and one approved visit.
+- Invitation material must be high-entropy, single-use for initial claim, stored server-side only as a cryptographic hash, and explicitly expire.
+- Claim must not create a reusable account or grant a school role.
+- Revocation, cancellation, expiry, or visit completion invalidates access.
+- Visitor-facing content is limited to approved logistics such as arrival instructions, school contact channel, date/time, and permitted presentation instructions.
+- No student names, class roster, student work, family details, or sensitive school records in visitor-facing content.
+- No automatic extension; re-issuance requires a new authorized decision.
+- Require rate limits, replay protection, CSRF for session writes, no-store responses, and safe notification content.
+- School policy defines verification method and evidence; EduOS records the outcome and responsible staff member, not the underlying background-check file or identity document.
+
+## 6. Data lifecycle and audit
+
+Before implementation, define minimum stored fields, retention, deletion/legal-hold behavior, and readers. Do not store identity documents or background-check details unless a separately approved policy and secure records design explicitly require them.
+
+Audit records identify actor, school, request/invitation reference, action, timestamp, and non-sensitive outcome. Audit payloads and notifications must not contain student names or sensitive visitor/student details.
+
+## 7. Acceptance criteria
+
+1. Teacher cannot submit a request for a class/session outside their authorized school and teaching scope.
+2. Teacher cannot approve their own request unless a separately approved policy explicitly permits it.
+3. Principal/approver cannot read or change requests belonging to another school or district.
+4. No visitor access before school approval and required verification outcome.
+5. Claimed invitation is bound to intended visitor and visit; replay, expired, revoked, cancelled, or already-claimed invitations fail closed.
+6. Visitor responses contain no student directory, roster, grades, attendance, family contacts, or private records.
+7. Unauthenticated users cannot enumerate invitation IDs, visitor names, school requests, or visit details.
+8. Duplicate submissions and notification retries do not create duplicate active invitations or lose approval/revocation state.
+9. Every state transition and visitor access attempt is auditable without sensitive payloads.
+10. Cross-school, cross-district, wrong-role, stale-session, unauthorized-teacher, and revoked-invitation negative tests pass using the runtime database role.
+11. Web and Flutter clients, if both included, meet accessibility and native-screen requirements.
+12. Route inventory, RLS coverage, runtime grants, migration-upgrade tests, and relevant client tests are updated.
+
+## 8. Governance and implementation constraints
+
+- Preserve forced RLS, tenant isolation, non-owner runtime access, and least-privilege grants.
+- Put grants only in `db/runtime_grants.template.sql`, never migrations.
+- New district-data tables require ENABLE and FORCE RLS, tenant-isolation policies, and the standard close-to-chief-of-staff helper where applicable.
+- State-changing session routes require `requireSession` then `requireCsrf`; account-aware rate limiting follows session resolution.
+- Never expose visitor access through a general school or teacher role.
+- Do not add camera access, student media capture, facial recognition, voiceprints, or automated student profiling.
+- Reuse existing audit, tenant-transaction, notification, and validation helpers.
+
+## 9. Verification plan
+
+| Requirement | Evidence |
+|---|---|
+| Request/approval lifecycle | Route and service integration tests |
+| Teacher/approver authority | Positive and negative tests across roles and schools |
+| Visitor claim lifecycle | Single-use, expiry, replay, revocation, cancellation, and rate-limit tests |
+| Data minimization | Response-shape tests proving no student/family fields are returned |
+| Database isolation | Runtime-role RLS integration tests and migration/grant tests |
+| Audit and notifications | State-transition audit tests and sensitive-content exclusion tests |
+| Clients | Browser/axe smoke and Flutter analyze/tests for every shipped client |
+
+No implementation tests have been run; this is a requirements draft only.
+
+## 10. Decisions required before implementation
+
+These decisions can change authorization, data handling, or architecture and must be answered by the product/school-policy owner:
+
+1. **School contexts:** District-operated schools only for the first release, or private schools too?
+2. **Approver authority:** Principal only, or may a designated school administrator/office role approve?
+3. **Visitor verification:** Which school-defined process is acceptable (for example, in-person check-in on arrival versus pre-visit office verification), and who records the outcome?
+4. **Visitor claim:** Must the visitor verify email control, receive a one-time code, or simply present an invitation to school staff? Confirm privacy and operational needs before choosing a channel.
+5. **Family notice/consent:** Is guardian notice or consent required for classroom guest speakers, and does it vary by age, activity, or school policy?
+6. **Visitor interaction:** Is digital visitor interaction needed, or is this only scheduling and staff coordination? Safest default: no visitor login or portal.
+7. **Client scope:** Teacher/principal web first, or Flutter in the first release too?
+8. **Retention:** How long are request, verification-outcome, and audit metadata retained, and what legal-hold rules apply?
+
+## 11. Readiness
+
+**Not ready for implementation.** Resolve decisions 1–8, update this brief, then assign or confirm the roadmap item in `docs/MASTER-ROADMAP.md` and sequence vertical slices under ENG-05. Do not invent a roadmap ID or begin schema/API work before authority and data-lifecycle decisions are settled.
