@@ -122,12 +122,12 @@ REVOKE ALL ON FUNCTION eduos_classroom_media_consent(uuid, uuid, text) FROM PUBL
 -- consent evidence.
 ALTER TABLE classroom_media_consent_history
   DROP CONSTRAINT classroom_media_consent_history_district_id_fkey,
-  DROP CONSTRAINT classroom_media_consent_history_district_id_school_id_asset_id_student_id_fkey;
+  DROP CONSTRAINT classroom_media_consent_history_district_id_school_id_asset_id_;
 
 ALTER TABLE classroom_media_consent_history
-  ADD CONSTRAINT classroom_media_consent_history_district_id_fkey
+  ADD CONSTRAINT classroom_media_consent_history_district_fk
     FOREIGN KEY (district_id) REFERENCES districts(id) ON DELETE RESTRICT,
-  ADD CONSTRAINT classroom_media_consent_history_district_id_school_id_asset_id_student_id_fkey
+  ADD CONSTRAINT classroom_media_consent_history_participant_fk
     FOREIGN KEY (district_id, school_id, asset_id, student_id)
     REFERENCES classroom_media_participants(district_id, school_id, asset_id, student_id)
     ON DELETE RESTRICT;
@@ -156,6 +156,3 @@ CREATE TRIGGER classroom_media_consent_history_no_truncate
 BEFORE TRUNCATE ON classroom_media_consent_history
 FOR EACH STATEMENT
 EXECUTE FUNCTION eduos_classroom_media_consent_history_immutable();
-
-REVOKE ALL ON TABLE classroom_media_consents, classroom_media_consent_history
-  FROM PUBLIC, eduos_app;
