@@ -717,10 +717,16 @@ describe("SAFE-07 / TRN-08 custody handoffs", { skip, concurrency: false }, () =
       await set(c1, "p1"); await c1.query("UPDATE reunification_events SET status='closed',closed_by=$2,closed_at=now() WHERE id=$1", [event.body.data.id, USERS.p1[0]]);
       await set(c2, "t1");
       let inserted = false;
-      const insert = c2.query("INSERT INTO reunification_records(district_id,school_id,event_id,student_id,accounted_by) VALUES($1,$2,$3,$4,$5)", [ID.d1,ID.s1,event.body.data.id,ID.alice,USERS.t1[0]]).then(()=>{inserted=true;});
+      // Attach both outcomes immediately so a fast rejection cannot become an unhandled rejection
+      // while this test waits for the competing transaction to commit.
+      const insert = c2.query("INSERT INTO reunification_records(district_id,school_id,event_id,student_id,accounted_by) VALUES($1,$2,$3,$4,$5)", [ID.d1,ID.s1,event.body.data.id,ID.alice,USERS.t1[0]])
+        .then(() => { inserted = true; return { ok: true }; }, error => ({ ok: false, error }));
       await new Promise(resolve => setTimeout(resolve, 40)); assert.equal(inserted, false, "record insert waits for event lock");
       await c1.query("COMMIT");
-      await assert.rejects(insert, e => e.code === "23514" && e.message.includes("event closed"));
+      const outcome = await insert;
+      assert.equal(outcome.ok, false, "record insert must be rejected after event closure");
+      assert.equal(outcome.error.code, "23514");
+      assert.match(outcome.error.message, /event closed/);
       await c2.query("ROLLBACK");
       const count = await admin.query("SELECT count(*)::int n FROM reunification_records WHERE event_id=$1", [event.body.data.id]); assert.equal(count.rows[0].n, 0);
     } finally { await c1.query("ROLLBACK").catch(()=>{}); await c2.query("ROLLBACK").catch(()=>{}); await c1.end(); await c2.end(); }
