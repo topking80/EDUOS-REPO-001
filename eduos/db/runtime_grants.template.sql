@@ -1253,6 +1253,6 @@ GRANT EXECUTE ON FUNCTION eduos_classroom_media_consent(uuid, uuid, text) TO edu
 -- 225 (TEACH-08): consent state and history are reachable only through the
 -- custody-aware SECURITY DEFINER decision function. History is append-only.
 REVOKE ALL ON classroom_media_assets, classroom_media_participants,
-  classroom_media_consents, classroom_media_consent_history FROM eduos_app;
+  classroom_media_consents, classroom_media_consent_history FROM PUBLIC, eduos_app;
 REVOKE UPDATE, DELETE, TRUNCATE ON classroom_media_consent_history FROM PUBLIC, eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_classroom_media_consent(uuid, uuid, text) TO eduos_app;
