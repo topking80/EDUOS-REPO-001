@@ -1245,3 +1245,7 @@ GRANT EXECUTE ON FUNCTION eduos_reunification_lead(uuid), eduos_reunification_st
 -- classroom tables remain owner-only; runtime writes go through this single
 -- SECURITY DEFINER function, which verifies the active managed course roster.
 GRANT EXECUTE ON FUNCTION eduos_classroom_media_asset_create(uuid, uuid[], text, text, text) TO eduos_app;
+
+-- 225 (TEACH-08): asset-specific guardian decisions. Classroom consent/history
+-- tables remain owner-only; guardian identity and custody are checked in the definer.
+GRANT EXECUTE ON FUNCTION eduos_classroom_media_consent(uuid, uuid, text) TO eduos_app;
