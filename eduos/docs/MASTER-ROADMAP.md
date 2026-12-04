@@ -7,7 +7,7 @@ This is the single authoritative roadmap for EduOS. It supersedes the phase tabl
 rebased or force-pushed).
 
 **Baseline:** `origin/main` at `57250ca` (merge of #335), audited 1 December 2026.
-**Refresh:** `origin/main` at `4206d06` (merge of #360), 3 December 2026. Inventory counts below remain the Phase 0 audit at `57250ca`; migration and feature status below are reconciled through this refresh.
+**Refresh:** `origin/main` at `54ab569` (merge of #383), 4 December 2026. Inventory counts below remain anchored to the Phase 0 audit at `57250ca`; migration inventory and feature status/evidence after this line reflect `54ab569`.
 
 ## Rules for this file
 
@@ -44,7 +44,7 @@ rebased or force-pushed).
 | ID | Scope | Status | Evidence on `main` | Acceptance criteria |
 |---|---|---|---|---|
 | AUD-01 | Full repository inventory | **Verified** (this document) | See "Inventory" below | Inventory counts match `main` at the baseline commit |
-| AUD-02 | Open-PR reconciliation | **Verified** | #323 was closed without merging on 2 December 2026 after its seven extracted packages landed in #349–#355. No open PRs were returned in the 3 December repository audit; open issue #179 is a roadmap issue, not a PR. | Every open PR is merged, closed, or split into single-ID PRs |
+| AUD-02 | Open-PR reconciliation | **Partial** | Current open-PR audit (4 December 2026): #361 is the sole open PR and contains this roadmap reconciliation. Legacy #323 was closed without merging on 2 December after its seven extracted packages landed in #349–#355. | Every open PR is merged, closed, or split into single-ID PRs |
 | AUD-03 | Main branch integrity | **Planned / Missing** | — | All work correctly based on main |
 | AUD-04 | Migration audit | **Verified**, with findings | `eduos/db/`, `src/migrate.js`, `test/migration-numbering.test.js`, `test/migration-grants.test.js`, `test/integration/migration-duplicate-order.test.js` | No new numbering duplicates; no new migration names `eduos_app`; fresh migrate applies all migrations |
 | AUD-05 | Runtime grants audit | **Verified**, with findings | `eduos/db/runtime_grants.template.sql`, `test/integration/upgrade-path.test.js` | Every table the API touches is reachable only through the template; nothing extra |
@@ -70,7 +70,7 @@ Exit gate: no unresolved critical security findings, broken migrations, or unver
 | Integration tests | **137** files `eduos/test/integration/*.test.js` |
 | Workflows | 6: `ci.yml`, `codeql.yml`, `android-apk.yml`, `windows-msix.yml`, `dependency-update-validation.yml`, `speech-benchmark.yml` |
 
-At the 2 December inventory point (`92c1f2bb`): **206** numbered migrations through `214_push_devices.sql`; **225** unit test files; **146** integration test files; **21** Flutter test files. At this refresh (`4206d06`, after #357–#360): **210** numbered migrations through `218_coverage_digest.sql`. Other inventory counts remain anchored to the Phase 0 baseline until recounted.
+At the 2 December inventory point (`92c1f2bb`): **206** numbered migration files through `214_push_devices.sql`; **225** unit test files; **146** integration test files; **21** Flutter test files. At this refresh (`54ab569`, after #357–#373): **217** numbered migration files through `225_classroom_media_guardian_consent.sql`. Unit, integration, Flutter test-file and other inventory counts remain anchored until a fresh full inventory is performed.
 
 ### Phase 0 audit findings
 
@@ -157,8 +157,8 @@ grants applied) followed by catalog queries as the runtime role; the rest are fr
 17. Resolved in #338: Flutter `eduos/mobile/flutter/pubspec.yaml` is **37.7.4+370704**.
 18. Partially resolved in #338: `eduos/docs/UPGRADING-37.7.4.md` exists. There is still no CHANGELOG.
     The upgrade note still describes the pre-#343 migration set (197 files through
-    `205_custody_school_local_end_date.sql`); a checkout at `92c1f2bb` ships numbered
-    migrations through `214_push_devices.sql`.
+    `205_custody_school_local_end_date.sql`); the current `54ab569` checkout ships 217 numbered
+    migration files through `225_classroom_media_guardian_consent.sql`. The guide needs a separate refresh; no CHANGELOG exists yet.
 
 ### Prioritized next repair PRs
 
@@ -176,7 +176,7 @@ Each remaining PR is small and independently testable.
 
 ### Landed since the Phase 0 baseline
 
-Recorded against `92c1f2bb` (2 December 2026):
+Recorded against `54ab569` (4 December 2026):
 
 | PR | ID | What landed |
 |---|---|---|
@@ -197,12 +197,28 @@ Recorded against `92c1f2bb` (2 December 2026):
 | #353 | DATES-02 | Remaining school-local dates and fast `eduos_school_today` (`eduos/db/212_school_today_fast_zone_check.sql`, `eduos/test/integration/school-today.test.js`) |
 | #354 | DIST-01 | District location/time zone and clock check (`eduos/db/213_district_place.sql`, `eduos/test/integration/district-place.test.js`) |
 | #355 | PUSH-01 | Push device registration and APNs/FCM/relay delivery (`eduos/db/214_push_devices.sql`, `eduos/docs/PUSH.md`, `eduos/test/integration/push.test.js`) |
-| #357 | TRN-GPS | Active-run bus position API and database (`eduos/db/215_transport_bus_gps.sql`); Flutter driver sharing remains pending |
-| #358 | TRN-ETA | Per-run arrival-alert API and database (`eduos/db/216_transport_eta_alerts.sql`); driver/guardian UI remains pending |
-| #359 | APP-15 / OPS-02 | Substitute pool and shift API/database (`eduos/db/217_substitute_coverage.sql`); UI follow-up completed in #360 |
-| #360 | APP-15 / OPS-02 | Web and Flutter substitute-coverage screens, chief-of-staff digest (`eduos/db/218_coverage_digest.sql`), and staffing integration |
+| #357 | TRN-GPS | Active-run, assigned-driver bus location API and database (`eduos/db/215_transport_bus_gps.sql`); Flutter driver-sharing UI remains pending |
+| #358 | TRN-ETA | Per-run arrival-alert API/database (`eduos/db/216_transport_eta_alerts.sql`); driver/guardian UI remains pending |
+| #359 | APP-15 / OPS-02 | Substitute pool and shift lifecycle API/database (`eduos/db/217_substitute_coverage.sql`) |
+| #360 | APP-15 / OPS-02 | Web and Flutter substitute-coverage workflows and chief-of-staff digest (`eduos/db/218_coverage_digest.sql`); self-service and automated handoff-PII screening gaps remain |
+| #362 | APP-08 / OPS-14 | Counselor intervention API/database (`eduos/db/219_counselor_interventions.sql`) with scoped authorization and integration coverage |
+| #363 | APP-08 / OPS-14 | Counselor web/Flutter workflows and chief-of-staff digest (`eduos/db/220_counselor_digest.sql`); production rollout evidence remains pending |
+| #364 | TRN-08 / SAFE-07 | School-to-bus and bus-to-guardian reunification handoff API/database (`eduos/db/221_reunification_handoff.sql`); web/Flutter UI remains pending |
+| #366 | TEACH-07 | Prevent recurring course meetings from overlapping for the same teacher or room (`eduos/db/222_teacher_schedule_collisions.sql`, `eduos/src/day-planner-routes.js`, `eduos/test/integration/day-planner.test.js`) |
+| #368 | TEACH-08 | Classroom-media requirements, schema design and implementation audit; documentation only |
+| #369 | TEACH-08 | Server-reserved media asset IDs in the private media pipeline with focused regression tests; no upload/storage enablement |
+| #370 | TEACH-08 | Classroom-media foundation (`eduos/db/223_classroom_media_foundation.sql`) and schema contract tests |
+| #371 | TEACH-08 | Teacher/principal active-course roster endpoint for explicit media participant selection (`eduos/src/classroom-media-routes.js`) |
+| #372 | TEACH-08 | Explicit classroom-media participant records (`eduos/db/224_classroom_media_asset_participants.sql`); no media-byte delivery |
+| #373 | TEACH-08 | Guardian decisions and consent history (`eduos/db/225_classroom_media_guardian_consent.sql`); upload/storage/delivery remain out of scope |
+| #374–#377 | Teacher guest-speaker requirements | Requirements-only decisions: district and hosting-principal approvals, screening/waiver boundaries, visitor verification and visit-bound digital pass; #377 also records emergency visitor accountability roster and outage requirements |
+| #379 | OBS integration | Phase 0 architecture and threat-model audit; no OBS runtime integration |
+| #380 | OBS integration | Phase 1 local-recording control design and mock-contract groundwork; no recording, upload or streaming enabled |
+| #381 | TRN-08 / SAFE-07 | Fix guardian-release integration-test promise race; test-only, no production behavior change |
+| #382 | OBS integration | Synthetic district-policy gate contract tests only; no runtime authorization change |
+| #383 | OBS integration | District recording/streaming approval checklist; decision template only, no district approval implied |
 
-#323 was closed without merging on 2 December 2026; all seven extracted packages are on `main`. Remaining Phase 0 work: AUD-03 main-branch integrity evidence, the AUD-07 ruleset review, and the AUD-08 CHANGELOG / stale upgrade-guide gap (finding 18).
+The 4 December open-PR audit found only #361 open; this PR is the remaining reconciliation item and is not counted as landed. Remaining Phase 0 work after #361: AUD-03 main-branch integrity evidence, the AUD-07 ruleset review, and the AUD-08 CHANGELOG / stale upgrade-guide gap (finding 18).
 
 ---
 
@@ -219,7 +235,7 @@ Permanent APP IDs follow the owner-spec order. Status reflects the existing road
 | APP-05 | Vice Principal — Delegated administration, discipline, coverage, attendance and incident management | Partial | `db/046_vice_principal_transport.sql`, `test/integration/safety-vice-principal.test.js` |
 | APP-06 | Superintendent — District-wide operations, budgets, school performance, staffing and policy | Partial | `src/admin-routes.js`, `src/chief-of-staff-routes.js` |
 | APP-07 | Nurse — Health office workflows, visit history, medication administration and authorized emergency information | Partial | `src/health-office-routes.js`, `db/192_health_office_visits.sql`, `db/193_health_office_care_plans.sql`, `db/194_health_office_emergency_access.sql` |
-| APP-08 | Counselor — Student support plans, interventions, referrals and confidential case management | Planned / Missing (unverified) | — |
+| APP-08 | Counselor — Student support plans, interventions, referrals and confidential case management | Implemented — API + DB + web UI + Flutter UI + chief-of-staff counts + generic referral-assignment notifications; remaining: production rollout evidence | `db/219_counselor_interventions.sql`, `db/220_counselor_digest.sql`, `src/counselor-interventions-routes.js`, `public/app/app.js`, `mobile/flutter/lib/ui/screens/student_support_screen.dart`, `test/integration/counselor-interventions.test.js` |
 | APP-09 | Librarian — Catalog, circulation, inventory, reservations and reading programs | Partial | `src/library-routes.js`, `src/library-circulation-routes.js`, `src/library-intelligence-routes.js` |
 | APP-10 | Coach — Rosters, eligibility, physicals, schedules and team communication | Partial | `src/coach-routes.js`, `src/coaching-routes.js`, `src/sports-eligibility-routes.js` |
 | APP-11 | Bus Driver — Routes, manifests, stops, student check-ins, incidents and handoff | Partial | `src/transport-routes.js`, `eduos/mobile/flutter/lib/ui/screens/driver_route_screen.dart` |
@@ -227,6 +243,18 @@ Permanent APP IDs follow the owner-spec order. Status reflects the existing road
 | APP-13 | Maintenance — Work orders, facilities inspections, preventive maintenance and inventory | Planned / Missing (unverified) | — |
 | APP-14 | IT Administrator — Devices, accounts, integrations, access reviews and system health | Partial | `src/device-routes.js`, `src/edge-device-routes.js`, `src/integrations/routes.js` |
 | APP-15 | Unified substitute teacher and staff coverage — New application priority | Implemented — API + DB + web UI + Flutter UI + chief-of-staff digest; leads manage the pool on web; substitute self-completion is not offered and handoff PII screening is not automated | `db/217_substitute_coverage.sql`, `db/218_coverage_digest.sql`, `src/substitute-coverage-routes.js`, `public/app/app.js`, `mobile/flutter/lib/ui/screens/substitute_coverage_screen.dart`, `test/integration/substitute-coverage.test.js` |
+
+### Teacher application workstreams reconciled through #383
+
+These workstreams are recorded under the existing Teacher application (APP-03); they do not create or renumber permanent roadmap IDs.
+
+| Workstream | Current main status | Evidence and remaining boundary |
+|---|---|---|
+| TEACH-07 — schedule collision prevention | Implemented; integration acceptance test added | #366: `db/222_teacher_schedule_collisions.sql`, `src/day-planner-routes.js`, `test/integration/day-planner.test.js`. Prevents recurring course meetings from overlapping for the same teacher or room. Unified weekly views, activity/duty integration, substitute self-service and change fan-out remain follow-up work. |
+| TEACH-08 — classroom media | Partial foundation; not a media-delivery release | #368–#373: `docs/TEACH-08-CLASSROOM-MEDIA.md`, `docs/TEACH-08-CLASSROOM-MEDIA-SCHEMA-DESIGN.md`, `docs/TEACH-08-IMPLEMENTATION-AUDIT.md`; migrations `223_classroom_media_foundation.sql` through `225_classroom_media_guardian_consent.sql`; `src/classroom-media-routes.js`; focused schema, roster and consent tests. Includes server-derived active-course roster, teacher-selected participants, and guardian approve/deny/withdraw decisions with history. Upload bytes, storage integration, scanning, signed delivery and publication remain disabled/out of scope. |
+| Guest speakers and visitor accountability | Requirements only; implementation not started | #374–#377: `docs/TEACHER-GUEST-SPEAKER-REQUIREMENTS.md`. Requires independent district and hosting-principal approvals (either order), district-managed screening for adult volunteers/faculty/staff/guest speakers, and narrowly limited waivers: state-law requirements and applicable state sex-offender-registry exclusions are never waivable. Visitor verification uses two independent checks and then a visit-bound, opaque, revocable, time-bounded digital pass. |
+| Emergency visitor accountability | Requirements only; no live roster implementation claimed | #377 requires a current roster of visitors checked in and not checked out, minimum collected visitor/visit details, access limited to district-designated emergency and school staff, updates on check-in/check-out, and audit of access/exports. It must not infer physical location or assembly point. A district-defined network/device outage contingency is required. The roster supplements, not replaces, evacuation and roll-call procedures. |
+| OBS Studio integration | Architecture/design and synthetic policy tests only; runtime capability remains blocked | #379–#383: `docs/OBS-STUDIO-INTEGRATION-PHASE-0.md`, `docs/OBS-STUDIO-INTEGRATION-PHASE-1-DESIGN.md`, `docs/OBS-DISTRICT-APPROVAL-CHECKLIST.md`, `test/fixtures/obs-mock-state.js`, `test/obs-mock-state.test.js`. The design is local teacher-controlled recording only, with district/purpose-specific approval and fail-closed policy gates. No OBS connection, recording, upload, streaming, playback or publication is enabled; the checklist is not itself district approval. |
 
 **Bus Driver app — owner requirements (acceptance criteria):**
 
@@ -260,7 +288,7 @@ OPS titles use the owner specification. The older `ROADMAP-STATUS-2026-11-28.md`
 | OPS-11 | Before-school and after-school programs | Planned / Missing (unverified) | — |
 | OPS-12 | School event and activity management | Planned / Missing (unverified) | — |
 | OPS-13 | Student discipline and behavior workflows | Planned / Missing (unverified) | — |
-| OPS-14 | Intervention and support team management | Planned / Missing (unverified) | — |
+| OPS-14 | Intervention and support team management | Implemented — API + DB + web UI + Flutter UI + chief-of-staff counts + generic referral-assignment notifications; remaining: production rollout evidence | `db/219_counselor_interventions.sql`, `db/220_counselor_digest.sql`, `src/counselor-interventions-routes.js`, `public/app/app.js`, `mobile/flutter/lib/ui/screens/student_support_screen.dart`, `test/integration/counselor-interventions.test.js` |
 | OPS-15 | District budgeting and financial reporting | Planned / Missing (unverified) | — |
 | OPS-16 | School-level operational analytics | Planned / Missing (unverified) | — |
 
@@ -323,7 +351,7 @@ Evidence on `main`:
 | TRN-ETA | Parent notifications and arrival estimates where safely supported | **Implemented — API + DB; Flutter driver/guardian UI pending** | `db/216_transport_eta_alerts.sql`, `PUT /api/transport/runs/:runId/arrival-alerts`, evaluation in `POST /api/transport/runs/:runId/bus-location`, `GET`/`PUT /api/transport/arrival-alerts/preference` in `src/transport-routes.js`, `test/integration/transport-eta-alerts.test.js` | Driver sets per-run presets (e.g. 10/15 minutes); each fires at most once per stop per run from GPS; only authorized guardians at that stop receive it through `enqueueNotifications`; no other rider named; guardian opt-out; limiter after `requireSession`, CSRF on writes; positive and negative tests |
 | TRN-06 | Transportation eligibility and authorization | Planned / Missing (unverified) | — | Eligibility and authorization |
 | TRN-07 | Vehicle inspections and maintenance | Partial | `db/199_driver_vehicle_inspections.sql`, `src/transport-routes.js` inspection routes, `test/driver-vehicle-inspections.test.js` | Inspection and maintenance records |
-| TRN-08 | School-to-bus and bus-to-guardian handoff | Planned / Missing (unverified) | — | Verified handoff across both transitions |
+| TRN-08 | School-to-bus and bus-to-guardian handoff | Implemented — API + DB; web/Flutter UI pending | `db/221_reunification_handoff.sql`, `src/reunification-handoff-routes.js`, `test/integration/reunification-handoff.test.js` | Verified handoff across both transitions |
 | TRN-09 | Emergency student accountability | Planned / Missing (unverified) | — | Account for riders during emergencies |
 | TRN-10 | Accessible transportation accommodations | Planned / Missing (unverified) | — | Authorized accommodations supported |
 | TRN-GOV | Governance for active-run bus-level GPS | **Verified** | #342 (`9c63f0d`); `AGENTS.md:19`, `.github/pull_request_template.md:72`, `eduos/test/pr-template.test.js:28`, `:37` | Blocked-capability rule permits only a separately reviewed, bus-level, driver-device, active-run proposal; student-device GPS and off-duty driver tracking stay forbidden |
@@ -335,7 +363,7 @@ Evidence on `main`:
 | SAFE-04 | National Weather Service prompts | Implemented — needs acceptance test | `src/weather-routes.js`, `test/integration/safety-nws.test.js` | Prompt on NWS alerts |
 | SAFE-05 | Refresh authoritative NWS fields | Implemented — needs acceptance test | `db/131_weather_alert_refresh.sql`, #145 | Refresh authoritative NWS fields |
 | SAFE-06 | Emergency communication across all roles | Planned / Missing (unverified) | — | Emergency communication across all roles |
-| SAFE-07 | Reunification center operations | Planned / Missing (unverified) | — | Reunification operations |
+| SAFE-07 | Reunification center operations | Implemented — API + DB; web/Flutter UI pending | `db/221_reunification_handoff.sql`, `src/reunification-handoff-routes.js`, `test/integration/reunification-handoff.test.js` | Reunification operations |
 | SAFE-08 | Emergency contact verification | Planned / Missing (unverified) | — | Verify emergency contacts |
 | SAFE-09 | Incident documentation and follow-up | Planned / Missing (unverified) | — | Document incidents and follow-up |
 | SAFE-10 | Drill scheduling, compliance evidence and school-specific emergency response plans | Planned / Missing (unverified) | — | Schedule drills, retain compliance evidence and maintain school-specific plans |
@@ -355,7 +383,7 @@ The owner-spec titles are authoritative; older architecture document titles may 
 | FED-05 | Signed policy distribution | Implemented — needs acceptance test | `fed-05-policy-distribution.md`, `db/157_master_control_policy_bundles.sql`, `src/policy-bundle-routes.js`, `test/policy-bundle.test.js` |
 | FED-06 | Interoperability gateway | Implemented — needs acceptance test | `fed-06-exchange-gateway.md`, `db/master-control/004_exchange_gateway.sql`, `src/exchange-routes.js`, `test/exchange.test.js` |
 | FED-07 | Jurisdiction and data residency | Implemented — needs acceptance test | `fed-07-jurisdiction-rules.md`, `db/master-control/005_jurisdiction_rules.sql`, `src/jurisdiction-rules.js`, `test/jurisdiction-rules.test.js`; includes state/district policy acknowledgments and controlled cross-state student record exchange (unverified) |
-| FED-08 | National security operations | **Verified** (#204) | `fed-08-security-operations.md`, `db/master-control/006_security_operations.sql`, `test/key-ring.test.js`, `test/integration/key-rotation.test.js`, FED-08 cases in `test/integration/master-control.test.js`; CI runs #92, #707 and #2924 passed on PR head |
+| FED-08 | National security operations | Partial | `fed-08-security-operations.md`, `db/master-control/006_security_operations.sql` |
 | FED-09 | Service catalog and entitlements | Implemented — needs acceptance test | `fed-09-observability.md`, `db/158_federation_status_metrics.sql`, `src/federation-metrics.js`, `test/federation-metrics.test.js`. Owner-spec title is authoritative; older architecture doc title differs (Observability). |
 | FED-10 | Resilience and recovery | Partial | `fed-10-resilience.md`, `db/master-control/007_restore_events.sql` |
 
