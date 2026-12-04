@@ -120,9 +120,30 @@ REVOKE ALL ON FUNCTION eduos_classroom_media_consent(uuid, uuid, text) FROM PUBL
 -- legitimate parent deletes fail unpredictably during FK cascades. Retention
 -- is intentional: remove/soft-delete the related records, never cascade-delete
 -- consent evidence.
-ALTER TABLE classroom_media_consent_history
-  DROP CONSTRAINT classroom_media_consent_history_district_id_fkey,
-  DROP CONSTRAINT classroom_media_consent_history_district_id_school_id_asset_id_;
+DO $
+DECLARE
+  fk record;
+BEGIN
+  -- PostgreSQL truncates generated constraint identifiers at 63 bytes.
+  -- Discover the two parent FKs by their referenced tables instead of relying
+  -- on a guessed generated name that varies with identifier truncation.
+  FOR fk IN
+    SELECT conname
+      FROM pg_constraint
+     WHERE conrelid = 'classroom_media_consent_history'::regclass
+       AND contype = 'f'
+       AND confrelid IN (
+         'districts'::regclass,
+         'classroom_media_participants'::regclass
+       )
+  LOOP
+    EXECUTE format(
+      'ALTER TABLE classroom_media_consent_history DROP CONSTRAINT %I',
+      fk.conname
+    );
+  END LOOP;
+END
+$;
 
 ALTER TABLE classroom_media_consent_history
   ADD CONSTRAINT classroom_media_consent_history_district_fk
