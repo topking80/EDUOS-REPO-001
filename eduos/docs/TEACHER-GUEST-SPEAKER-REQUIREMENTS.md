@@ -94,7 +94,7 @@ Audit records identify actor, authority level, school, district, request/invitat
 5. Teacher cannot approve their own request; no approver can act outside their district/school authority.
 6. Principal/approver cannot read or change requests belonging to another school or district.
 7. Rejection by either required approver blocks issuance; changes/resubmission invalidate stale approval decisions according to the approved lifecycle.
-8. No invitation issuance or visitor access before both approvals, a passed background check for every guest speaker, and the required visitor-verification outcome; missing, pending, expired, or non-cleared screening fails closed and cannot be overridden.
+8. Annual background checks apply to every district employee and guest speaker; designated district screeners verify and record each clearance. No guest-speaker invitation or visitor access before both approvals, a passed check completed within the prior 12 months, and the required visitor-verification outcome; missing, pending, expired, or non-cleared guest-speaker screening fails closed and cannot be overridden.
 9. Claimed invitation is bound to intended visitor and visit; replay, expired, revoked, cancelled, or already-claimed invitations fail closed.
 10. Visitor responses contain no student directory, roster, grades, attendance, family contacts, or private records.
 11. Unauthenticated users cannot enumerate invitation IDs, visitor names, school requests, or visit details.
