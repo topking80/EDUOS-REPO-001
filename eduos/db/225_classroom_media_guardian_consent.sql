@@ -114,6 +114,24 @@ $$;
 
 REVOKE ALL ON FUNCTION eduos_classroom_media_consent(uuid, uuid, text) FROM PUBLIC;
 
+-- Preserve the audit ledger when a participant or district is retired.
+-- The foundation migration used ON DELETE CASCADE for both foreign keys; that
+-- conflicts with the immutable DELETE trigger below and would otherwise make
+-- legitimate parent deletes fail unpredictably during FK cascades. Retention
+-- is intentional: remove/soft-delete the related records, never cascade-delete
+-- consent evidence.
+ALTER TABLE classroom_media_consent_history
+  DROP CONSTRAINT classroom_media_consent_history_district_id_fkey,
+  DROP CONSTRAINT classroom_media_consent_history_district_id_school_id_asset_id_student_id_fkey;
+
+ALTER TABLE classroom_media_consent_history
+  ADD CONSTRAINT classroom_media_consent_history_district_id_fkey
+    FOREIGN KEY (district_id) REFERENCES districts(id) ON DELETE RESTRICT,
+  ADD CONSTRAINT classroom_media_consent_history_district_id_school_id_asset_id_student_id_fkey
+    FOREIGN KEY (district_id, school_id, asset_id, student_id)
+    REFERENCES classroom_media_participants(district_id, school_id, asset_id, student_id)
+    ON DELETE RESTRICT;
+
 -- Consent history is an audit ledger, not a mutable projection. Enforce
 -- immutability in PostgreSQL as well as withholding runtime table privileges.
 CREATE FUNCTION eduos_classroom_media_consent_history_immutable()
