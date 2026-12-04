@@ -19,7 +19,7 @@ export function registerClassroomMediaRoutes(app) {
     keyGenerator: req => `classroom-media:${req.actor?.userId}`
   });
 
-  // The active course roster is the candidate set, not a claim that every
+  const guardianLimiter = rateLimit({\n    windowMs: 60_000,\n    limit: 20,\n    standardHeaders: true,\n    legacyHeaders: false,\n    keyGenerator: req => `classroom-media-guardian:${req.actor?.userId}`\n  });\n\n  // The active course roster is the candidate set, not a claim that every
   // enrolled learner is depicted. The teacher must explicitly select people.
   app.get("/api/classroom-media/courses/:courseId/roster",
     requireSession, limiter, requirePermission("learning", "read"), onlyClassroomMediaStaff,
@@ -76,6 +76,44 @@ export function registerClassroomMediaRoutes(app) {
         });
         res.setHeader("Cache-Control", "no-store");
         res.status(201).json({ data });
+      } catch (e) { sendError(res, next, e); }
+    });
+
+  // Guardian decisions are asset-, learner-, and audience-specific. The
+  // database derives the guardian from the authenticated context and rechecks
+  // the active family link plus custody scope; no delivery is enabled here.
+  app.post("/api/classroom-media/assets/:assetId/consent",
+    requireSession, guardianLimiter, requireCsrf,
+    async (req, res, next) => {
+      const body = req.body || {};
+      if (req.actor?.role !== "parent") return res.status(403).json({ error: "classroom_media_guardian_only" });
+      if (!validId(req.params.assetId)
+          || Object.keys(body).some(key => !["studentId", "decision"].includes(key))
+          || !validId(body.studentId)
+          || !["approved", "denied", "withdrawn"].includes(body.decision)) {
+        return res.status(400).json({ error: "invalid_classroom_media_consent" });
+      }
+
+      try {
+        const data = await withTenantTransaction(req.actor, async client => {
+          const result = await one(client,
+            "SELECT eduos_classroom_media_consent($1,$2,$3) AS decision",
+            [req.params.assetId, body.studentId, body.decision]);
+          await audit(client, req,
+            body.decision === "approved" ? "approve_classroom_media_consent"
+              : body.decision === "denied" ? "deny_classroom_media_consent"
+                : "withdraw_classroom_media_consent",
+            "classroom_media_asset", req.params.assetId,
+            `student=${body.studentId};decision=${body.decision};delivery=disabled`);
+          return {
+            assetId: req.params.assetId,
+            studentId: body.studentId,
+            decision: result.decision,
+            deliveryEnabled: false
+          };
+        });
+        res.setHeader("Cache-Control", "no-store");
+        res.json({ data });
       } catch (e) { sendError(res, next, e); }
     });
 }
