@@ -43,3 +43,28 @@ export function transitionObsMockState(current, event) {
   if (!next) return Object.freeze({ state: current, accepted: false });
   return Object.freeze({ state: next, accepted: true });
 }
+
+
+/**
+ * Synthetic policy gate for tests only. This is not an authorization service
+ * and cannot start capture. Each approval is purpose-specific and must be
+ * independently true; assignment or a generic media release is insufficient.
+ */
+export function evaluateObsMockPolicy(input) {
+  if (!input || typeof input !== "object" || Array.isArray(input)) {
+    throw new TypeError("invalid_obs_mock_policy_input");
+  }
+  const required = [
+    ["districtPolicyApproved", "district_policy_not_approved"],
+    ["purposeApproved", "recording_purpose_not_approved"],
+    ["legalPrivacyReviewComplete", "legal_privacy_review_incomplete"],
+    ["consentSatisfied", "required_consent_not_satisfied"]
+  ];
+  for (const [field, reason] of required) {
+    if (input[field] !== true) return Object.freeze({ allowed: false, reason });
+  }
+  if (typeof input.purposeCode !== "string" || input.purposeCode.trim() === "") {
+    return Object.freeze({ allowed: false, reason: "purpose_code_missing" });
+  }
+  return Object.freeze({ allowed: true, reason: "all_synthetic_policy_gates_satisfied" });
+}

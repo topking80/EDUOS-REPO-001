@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { OBS_MOCK_STATES, transitionObsMockState } from "./fixtures/obs-mock-state.js";
+import { OBS_MOCK_STATES, transitionObsMockState, evaluateObsMockPolicy } from "./fixtures/obs-mock-state.js";
 
 const step = (state, event, expected) => {
   const result = transitionObsMockState(state, event);
@@ -73,4 +73,48 @@ test("the mock has no capture, streaming, upload, playback, or arbitrary RPC eve
 test("unknown states and malformed events are rejected", () => {
   assert.throws(() => transitionObsMockState("recording", "STOP_REQUEST"), /unknown_obs_mock_state/);
   assert.throws(() => transitionObsMockState("unpaired", null), /invalid_obs_mock_event/);
+});
+
+
+test("OBS mock policy gate requires separate district, purpose, legal, and consent approvals", () => {
+  const approved = {
+    districtPolicyApproved: true,
+    purposeApproved: true,
+    legalPrivacyReviewComplete: true,
+    consentSatisfied: true,
+    purposeCode: "district_defined_purpose"
+  };
+  assert.deepEqual(evaluateObsMockPolicy(approved), {
+    allowed: true,
+    reason: "all_synthetic_policy_gates_satisfied"
+  });
+  for (const [field, reason] of [
+    ["districtPolicyApproved", "district_policy_not_approved"],
+    ["purposeApproved", "recording_purpose_not_approved"],
+    ["legalPrivacyReviewComplete", "legal_privacy_review_incomplete"],
+    ["consentSatisfied", "required_consent_not_satisfied"]
+  ]) {
+    assert.deepEqual(evaluateObsMockPolicy({ ...approved, [field]: false }), { allowed: false, reason });
+    assert.deepEqual(evaluateObsMockPolicy({ ...approved, [field]: undefined }), { allowed: false, reason });
+  }
+});
+
+test("teacher assignment or generic media-release flags cannot substitute for policy approval", () => {
+  const result = evaluateObsMockPolicy({
+    teacherAssigned: true,
+    genericMediaRelease: true,
+    purposeCode: "classroom_recording"
+  });
+  assert.deepEqual(result, { allowed: false, reason: "district_policy_not_approved" });
+});
+
+test("OBS mock policy gate rejects missing purpose and malformed input", () => {
+  const base = {
+    districtPolicyApproved: true,
+    purposeApproved: true,
+    legalPrivacyReviewComplete: true,
+    consentSatisfied: true
+  };
+  assert.deepEqual(evaluateObsMockPolicy(base), { allowed: false, reason: "purpose_code_missing" });
+  assert.throws(() => evaluateObsMockPolicy(null), /invalid_obs_mock_policy_input/);
 });
