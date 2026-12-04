@@ -19,7 +19,7 @@ export function registerClassroomMediaRoutes(app) {
     keyGenerator: req => `classroom-media:${req.actor?.userId}`
   });
 
-  const guardianLimiter = rateLimit({\n    windowMs: 60_000,\n    limit: 20,\n    standardHeaders: true,\n    legacyHeaders: false,\n    keyGenerator: req => `classroom-media-guardian:${req.actor?.userId}`\n  });\n\n  const guardianLimiter = rateLimit({
+  const guardianLimiter = rateLimit({
     windowMs: 60_000,
     limit: 20,
     standardHeaders: true,
