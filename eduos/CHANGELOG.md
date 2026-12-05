@@ -25,7 +25,6 @@ and Flutter app versions remain 37.7.4 and 37.7.4+370704 respectively.
 
 ### Fixed
 - Webhook delivery ceiling test coverage and guardian-release integration-test synchronization.
-- Exchange gateway PII assertion now distinguishes the report payload from its opaque cryptographic signature (pending PR #385 CI and merge).
 
 ## 37.7.4
 
