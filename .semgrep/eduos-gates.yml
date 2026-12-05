@@ -7,7 +7,7 @@ rules:
     languages: [generic]
     paths:
       include: ["eduos/db/**/*.sql", "eduos/**/*.sql"]
-    pattern-regex: '(?i)\\bALTER\\s+TABLE\\b[^;]*\\bDISABLE\\s+ROW\\s+LEVEL\\s+SECURITY\\b'
+    pattern-regex: '(?i)\bALTER\s+TABLE\b[^;]*\bDISABLE\s+ROW\s+LEVEL\s+SECURITY\b'
 
   - id: eduos.sql.force-row-level-security-off
     message: "EduOS gate: FORCE ROW LEVEL SECURITY must not be removed or disabled."
@@ -15,7 +15,7 @@ rules:
     languages: [generic]
     paths:
       include: ["eduos/db/**/*.sql", "eduos/**/*.sql"]
-    pattern-regex: '(?i)\\bNO\\s+FORCE\\s+ROW\\s+LEVEL\\s+SECURITY\\b'
+    pattern-regex: '(?i)\bNO\s+FORCE\s+ROW\s+LEVEL\s+SECURITY\b'
 
   - id: eduos.sql.runtime-bypassrls
     message: "EduOS gate: the application runtime role must never receive BYPASSRLS."
@@ -23,7 +23,7 @@ rules:
     languages: [generic]
     paths:
       include: ["eduos/db/**/*.sql", "eduos/**/*.sql"]
-    pattern-regex: '(?i)\\bALTER\\s+ROLE\\s+eduos_app\\b[^;]*\\bBYPASSRLS\\b'
+    pattern-regex: '(?i)\bALTER\s+ROLE\s+eduos_app\b[^;]*\bBYPASSRLS\b'
 
   - id: eduos.sql.runtime-grant-all
     message: "EduOS gate: do not grant ALL privileges on application tables to eduos_app; grant only required operations."
@@ -31,7 +31,7 @@ rules:
     languages: [generic]
     paths:
       include: ["eduos/db/**/*.sql", "eduos/**/*.sql"]
-    pattern-regex: '(?i)\\bGRANT\\s+ALL\\s+PRIVILEGES?\\s+ON\\s+(?:ALL\\s+)?TABLES?\\b[^;]*\\bTO\\s+(?:PUBLIC|eduos_app)\\b'
+    pattern-regex: '(?i)\bGRANT\s+ALL\s+PRIVILEGES?\s+ON\s+(?:ALL\s+)?TABLES?\b[^;]*\bTO\s+(?:PUBLIC|eduos_app)\b'
 
   - id: eduos.web.wildcard-cors
     message: "EduOS gate: wildcard CORS origins expose authenticated school APIs to arbitrary sites."
