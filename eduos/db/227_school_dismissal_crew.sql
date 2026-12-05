@@ -160,18 +160,22 @@ REVOKE ALL ON FUNCTION eduos_transport_staff(uuid) FROM PUBLIC;
 ALTER POLICY scope_read ON pickup_events
   USING (eduos_is_table_owner() OR eduos_safety_lead(school_id) OR (eduos_ctx_role()='teacher' AND school_id=eduos_ctx_school())
          OR eduos_pickup_family(student_id) OR eduos_dismissal_crew(school_id));
+-- Crew may record verification/denial outcomes, but a release is written only
+-- by the guarded database operation below (never by an arbitrary INSERT).
 ALTER POLICY scope_insert ON pickup_events
-  WITH CHECK (eduos_is_table_owner() OR (recorded_by=eduos_ctx_user() AND (eduos_safety_staff(school_id) OR eduos_dismissal_crew(school_id))));
+  WITH CHECK (eduos_is_table_owner() OR (recorded_by=eduos_ctx_user()
+    AND (eduos_safety_staff(school_id) OR (eduos_dismissal_crew(school_id) AND event <> 'released'))));
 ALTER POLICY scope_read ON pickup_early_dismissals
   USING (eduos_is_table_owner() OR eduos_safety_lead(school_id) OR eduos_pickup_family(student_id)
          OR (eduos_ctx_role()='teacher' AND school_id=eduos_ctx_school()) OR eduos_dismissal_crew(school_id));
+-- Crew cannot update this table directly. The guarded release operation owns
+-- the approved -> released transition and deliberately preserves approval metadata.
 ALTER POLICY scope_update ON pickup_early_dismissals
-  USING (eduos_is_table_owner() OR eduos_safety_staff(school_id) OR eduos_pickup_family(student_id) OR eduos_dismissal_crew(school_id))
-  WITH CHECK (eduos_is_table_owner() OR eduos_safety_staff(school_id) OR (eduos_pickup_family(student_id) AND status='cancelled')
-              OR (eduos_dismissal_crew(school_id) AND status='released'));
+  USING (eduos_is_table_owner() OR eduos_safety_staff(school_id) OR eduos_pickup_family(student_id))
+  WITH CHECK (eduos_is_table_owner() OR eduos_safety_staff(school_id) OR (eduos_pickup_family(student_id) AND status='cancelled'));
+-- Crew release events are written only by eduos_pickup_record_release().
 ALTER POLICY scope_insert ON safety_events
-  WITH CHECK (eduos_is_table_owner() OR (actor_user_id = eduos_ctx_user() AND (eduos_safety_incident_staff(school_id)
-              OR (event = 'released' AND eduos_dismissal_crew(school_id)))));
+  WITH CHECK (eduos_is_table_owner() OR (actor_user_id = eduos_ctx_user() AND eduos_safety_incident_staff(school_id)));
 
 -- eduos_pickup_lookup: was 205_custody_school_local_end_date.sql; only the role gate changes.
 CREATE OR REPLACE FUNCTION eduos_pickup_lookup(p_hash text)
@@ -251,3 +255,108 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_te
      AND m.role IN ('principal','vice_principal') AND m.status='active' AND (eduos_ctx_role() IN ('principal','vice_principal','teacher','parent') OR eduos_dismissal_crew(eduos_ctx_school()))
 $$;
 REVOKE ALL ON FUNCTION eduos_school_leads() FROM PUBLIC;
+
+-- Defense in depth: even if a future policy is broadened, a crew member may
+-- not rewrite early-dismissal approval identity or timestamps, nor perform
+-- arbitrary transitions. The release function below performs the one allowed
+-- approved -> released transition without touching decided_by/decided_at.
+CREATE FUNCTION eduos_pickup_early_crew_guard() RETURNS trigger
+LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
+BEGIN
+  IF NOT eduos_is_table_owner() AND eduos_dismissal_crew(OLD.school_id) THEN
+    IF OLD.status <> 'approved' OR NEW.status <> 'released'
+      OR NEW.decided_by IS DISTINCT FROM OLD.decided_by
+      OR NEW.decided_at IS DISTINCT FROM OLD.decided_at THEN
+      RAISE EXCEPTION 'crew cannot alter early-dismissal approval metadata' USING ERRCODE = '42501';
+    END IF;
+  END IF;
+  RETURN NEW;
+END $$;
+REVOKE ALL ON FUNCTION eduos_pickup_early_crew_guard() FROM PUBLIC;
+CREATE TRIGGER pickup_early_crew_guard BEFORE UPDATE ON pickup_early_dismissals
+  FOR EACH ROW EXECUTE FUNCTION eduos_pickup_early_crew_guard();
+
+-- Single guarded write path for crew releases. It repeats the security-critical
+-- checks in PostgreSQL so a caller cannot manufacture append-only release
+-- records with a direct INSERT. The API still performs the physical photo-ID
+-- check before invoking this function; p_id_checked must be true as evidence
+-- that that workflow step completed.
+CREATE FUNCTION eduos_pickup_record_release(
+  p_tag_id uuid, p_student_id uuid, p_id_checked boolean,
+  p_custody_acknowledged boolean, p_incident_id uuid
+) RETURNS TABLE(id uuid, at timestamptz)
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+DECLARE
+  v_lookup record;
+  v_incident record;
+  v_early_id uuid;
+  v_event_id uuid;
+  v_at timestamptz;
+BEGIN
+  IF NOT (eduos_dismissal_crew(eduos_ctx_school()) OR eduos_safety_staff(eduos_ctx_school()))
+    OR eduos_ctx_user() IS NULL OR eduos_ctx_school() IS NULL THEN
+    RAISE EXCEPTION 'pickup release forbidden' USING ERRCODE = '42501';
+  END IF;
+  IF p_id_checked IS DISTINCT FROM true THEN
+    RAISE EXCEPTION 'photo ID check required' USING ERRCODE = '23514';
+  END IF;
+
+  SELECT l.* INTO v_lookup
+    FROM pickup_tags t
+    CROSS JOIN LATERAL eduos_pickup_lookup(t.code_hash) l
+   WHERE t.id = p_tag_id AND l.student_id = p_student_id
+   LIMIT 1;
+  IF NOT FOUND OR v_lookup.tag_state <> 'valid' OR v_lookup.adult_status <> 'approved'
+    OR v_lookup.do_not_release THEN
+    RAISE EXCEPTION 'pickup pass is not eligible for release' USING ERRCODE = '23514';
+  END IF;
+  IF v_lookup.custody_order AND p_custody_acknowledged IS DISTINCT FROM true THEN
+    RAISE EXCEPTION 'custody order acknowledgement required' USING ERRCODE = '23514';
+  END IF;
+
+  SELECT i.id, i.status INTO v_incident
+    FROM safety_incidents i
+   WHERE i.district_id = eduos_ctx_district() AND i.school_id = eduos_ctx_school()
+     AND i.status IN ('active', 'reunification')
+   LIMIT 1;
+  IF FOUND THEN
+    IF v_incident.status = 'active' THEN
+      RAISE EXCEPTION 'release blocked by active safety incident' USING ERRCODE = '23514';
+    END IF;
+    IF p_incident_id IS DISTINCT FROM v_incident.id THEN
+      RAISE EXCEPTION 'reunification incident mismatch' USING ERRCODE = '23514';
+    END IF;
+  ELSIF p_incident_id IS NOT NULL THEN
+    RAISE EXCEPTION 'reunification incident is not live' USING ERRCODE = '23514';
+  END IF;
+
+  UPDATE pickup_early_dismissals
+     SET status = 'released'
+   WHERE student_id = p_student_id AND adult_id = v_lookup.adult_id
+     AND school_id = eduos_ctx_school()
+     AND dismissal_date = eduos_school_today(eduos_ctx_school())
+     AND status = 'approved'
+   RETURNING pickup_early_dismissals.id INTO v_early_id;
+
+  INSERT INTO pickup_events(
+    district_id, school_id, student_id, adult_id, tag_id, event, id_checked,
+    early_dismissal_id, incident_id, reason, recorded_by, service_date
+  ) VALUES (
+    eduos_ctx_district(), eduos_ctx_school(), p_student_id, v_lookup.adult_id, p_tag_id,
+    'released', true, v_early_id, p_incident_id,
+    CASE WHEN v_lookup.custody_order THEN 'custody order acknowledged' ELSE NULL END,
+    eduos_ctx_user(), eduos_school_today(eduos_ctx_school())
+  ) RETURNING pickup_events.id, pickup_events.at INTO v_event_id, v_at;
+
+  IF p_incident_id IS NOT NULL THEN
+    INSERT INTO safety_events(
+      district_id, school_id, incident_id, event, actor_user_id, actor_role, detail
+    ) VALUES (
+      eduos_ctx_district(), eduos_ctx_school(), p_incident_id, 'released',
+      eduos_ctx_user(), eduos_ctx_role(), '1 learner released to an approved adult'
+    );
+  END IF;
+
+  RETURN QUERY SELECT v_event_id, v_at;
+END $$;
+REVOKE ALL ON FUNCTION eduos_pickup_record_release(uuid, uuid, boolean, boolean, uuid) FROM PUBLIC;
