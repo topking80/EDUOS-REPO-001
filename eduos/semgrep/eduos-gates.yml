@@ -5,25 +5,36 @@ rules:
     message: "EduOS gate: application tables must not disable row-level security."
     severity: ERROR
     languages: [generic]
-    pattern-regex: '(?i)\\bALTER\\s+TABLE\\b[^;]*\\bDISABLE\\s+ROW\\s+LEVEL\\s+SECURITY\\b'
+    pattern-regex: '(?i)\bALTER\s+TABLE\b[^;]*\bDISABLE\s+ROW\s+LEVEL\s+SECURITY\b'
 
   - id: eduos.sql.force-row-level-security-off
     message: "EduOS gate: FORCE ROW LEVEL SECURITY must not be removed or disabled."
     severity: ERROR
     languages: [generic]
-    pattern-regex: '(?i)\\bNO\\s+FORCE\\s+ROW\\s+LEVEL\\s+SECURITY\\b'
+    pattern-regex: '(?i)\bNO\s+FORCE\s+ROW\s+LEVEL\s+SECURITY\b'
+    paths:
+      exclude:
+        # Reviewed, existing migrations (never edited):
+        # 067, 198: lift FORCE for one owner statement, then restore it in the same file.
+        # 089: lifts FORCE, then drops the table.
+        # 078: commerce webhook definers run as the owner without a tenant; RLS stays ENABLED.
+        - "**/db/067_webhook_hardening.sql"
+        - "**/db/078_commerce_webhook_definer_rls.sql"
+        - "**/db/089_retire_timeline_entries.sql"
+        - "**/db/198_redact_health_audit_student_ids.sql"
 
   - id: eduos.sql.runtime-bypassrls
     message: "EduOS gate: the application runtime role must never receive BYPASSRLS."
     severity: ERROR
     languages: [generic]
-    pattern-regex: '(?i)\\bALTER\\s+ROLE\\s+eduos_app\\b[^;]*\\bBYPASSRLS\\b'
+    pattern-regex: '(?i)\bALTER\s+ROLE\s+eduos_app\b[^;]*\bBYPASSRLS\b'
 
   - id: eduos.sql.runtime-grant-all
-    message: "EduOS gate: do not grant ALL privileges on application tables to eduos_app; grant only required operations."
+    message: "EduOS gate: the runtime role and PUBLIC get only the privileges they need, never ALL."
     severity: ERROR
     languages: [generic]
-    pattern-regex: '(?i)\\bGRANT\\s+ALL\\s+PRIVILEGES?\\s+ON\\s+(?:ALL\\s+)?TABLES?\\b[^;]*\\bTO\\s+(?:PUBLIC|eduos_app)\\b'
+    # Also the short form, without the PRIVILEGES or TABLE keywords.
+    pattern-regex: '(?i)\bGRANT\s+ALL\b[^;]*\bTO\s+(?:PUBLIC|eduos_app)\b'
 
   - id: eduos.web.wildcard-cors
     message: "EduOS gate: wildcard CORS origins expose authenticated school APIs to arbitrary sites."
@@ -41,3 +52,41 @@ rules:
     pattern-either:
       - pattern: 'eval(...)'
       - pattern: 'new Function(...)'
+
+  # The PR #381 race: a request started in a test and left unawaited. If it
+  # rejects while the test waits on something else, Node reports an unhandled
+  # rejection instead of a failed assertion.
+  - id: eduos.test.unawaited-request
+    message: "EduOS gate: await this request (or return it, or keep it and await it). A floating request in a test can fail as an unhandled rejection; for concurrent requests use await Promise.all([...])."
+    severity: ERROR
+    languages: [javascript]
+    paths:
+      include: ["**/test/**"]
+    patterns:
+      - pattern-either:
+          - pattern: fetch(...)
+          - pattern: request(...)
+          - pattern: $DB.query(...)
+          - patterns:
+              - pattern: $AS(...)($METHOD, ...)
+              - metavariable-regex:
+                  metavariable: $METHOD
+                  regex: ^["'`](GET|POST|PUT|PATCH|DELETE)["'`]$
+      - pattern-not-inside: await $X
+      - pattern-not-inside: return $X
+      - pattern-not-inside: $V = $X
+      - pattern-not-inside: const $V = $X
+      - pattern-not-inside: let $V = $X
+      - pattern-not-inside: ($$P) => $X
+      - pattern-not-inside: $P => $X
+      - pattern-not-inside: async ($$P) => $X
+
+  - id: eduos.test.then-without-rejection-handler
+    message: "EduOS gate: a promise kept for later needs a rejection handler now: .then(ok, error => ...). Otherwise a fast rejection is unhandled while the test waits (PR #381)."
+    severity: ERROR
+    languages: [javascript]
+    paths:
+      include: ["**/test/**"]
+    pattern-either:
+      - pattern: const $V = $P.then($OK);
+      - pattern: let $V = $P.then($OK);
