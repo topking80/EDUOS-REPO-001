@@ -7,6 +7,7 @@ import '../../core/models.dart';
 import '../widgets.dart';
 import 'substitute_coverage_screen.dart';
 import 'student_support_screen.dart';
+import 'reunification_screen.dart';
 
 const _reasons = {'personal': 'Personal', 'professional_development': 'Professional development', 'other': 'Other'};
 const _departments = ['instruction', 'transport', 'facilities', 'health_office', 'counseling', 'meal_service', 'library', 'administration', 'other'];
@@ -153,6 +154,16 @@ class _StaffingScreenState extends State<StaffingScreen> {
               ),
               icon: const Icon(Icons.swap_horiz),
               label: const Text('Open substitute coverage'),
+            ),
+          ]),
+          SectionCard(title: 'Reunification and bus handoff', children: [
+            const Text('Account for students and record school handoffs.'),
+            FilledButton.tonalIcon(
+              onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                builder: (_) => const ReunificationScreen(),
+              )),
+              icon: const Icon(Icons.diversity_3_outlined),
+              label: const Text('Open handoff workspace'),
             ),
           ]),
           SectionCard(title: 'Request time away', children: [
