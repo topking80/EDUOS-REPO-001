@@ -307,13 +307,19 @@ export function registerPickupRoutes(app) {
           const d = releaseDecision(row, { incidentStatus: incident?.status });
           if (!d.ok) throw new HttpError(409, d.blocked ? "release_blocked" : d.reason);
           if (d.custodyOrder && custodyAcknowledged !== true) throw new HttpError(409, "custody_order_acknowledgement_required");
-          const early = await one(client, `UPDATE pickup_early_dismissals SET status='released' WHERE student_id=$1 AND adult_id=$2 AND dismissal_date=$3 AND status='approved' RETURNING id`, [sid, row.adult_id, today]);
           const reunify = incident?.status === "reunification" ? incident.id : null;
-          const ev = await one(client, `INSERT INTO pickup_events(district_id,school_id,student_id,adult_id,tag_id,event,id_checked,early_dismissal_id,incident_id,reason,recorded_by,service_date)
-              VALUES($1,$2,$3,$4,$5,'released',true,$6,$7,$8,$9,$10) RETURNING id,at`, [a.districtId, a.schoolId, sid, row.adult_id, row.tag_id, early?.id || null, reunify,
-              d.custodyOrder ? "custody order acknowledged" : null, a.userId, today]);
-          if (reunify) await client.query(`INSERT INTO safety_events(district_id,school_id,incident_id,event,actor_user_id,actor_role,detail) VALUES($1,$2,$3,'released',$4,$5,$6)`,
-            [a.districtId, a.schoolId, reunify, a.userId, a.role, "1 learner released to an approved adult"]);
+          let ev;
+          if (req.crew) {
+            ev = await one(client, `SELECT * FROM eduos_pickup_record_release($1,$2,true,$3,$4)`,
+              [row.tag_id, sid, custodyAcknowledged === true, reunify]);
+          } else {
+            const early = await one(client, `UPDATE pickup_early_dismissals SET status='released' WHERE student_id=$1 AND adult_id=$2 AND dismissal_date=$3 AND status='approved' RETURNING id`, [sid, row.adult_id, today]);
+            ev = await one(client, `INSERT INTO pickup_events(district_id,school_id,student_id,adult_id,tag_id,event,id_checked,early_dismissal_id,incident_id,reason,recorded_by,service_date)
+                VALUES($1,$2,$3,$4,$5,'released',true,$6,$7,$8,$9,$10) RETURNING id,at`, [a.districtId, a.schoolId, sid, row.adult_id, row.tag_id, early?.id || null, reunify,
+                d.custodyOrder ? "custody order acknowledged" : null, a.userId, today]);
+            if (reunify) await client.query(`INSERT INTO safety_events(district_id,school_id,incident_id,event,actor_user_id,actor_role,detail) VALUES($1,$2,$3,'released',$4,$5,$6)`,
+              [a.districtId, a.schoolId, reunify, a.userId, a.role, "1 learner released to an approved adult"]);
+          }
           await audit(client, req, "release", "pickup_event", ev.id, `tag=${row.tag_id};custody=${d.custodyOrder};reunification=${Boolean(reunify)}`);
           const time = new Date(ev.at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: (await one(client, `SELECT timezone FROM schools WHERE id=$1`, [a.schoolId]))?.timezone || "UTC" });
           await enqueueNotifications(client, { districtId: a.districtId, schoolId: a.schoolId, recipients: await guardiansOf(client, sid), kind: "pickup",
