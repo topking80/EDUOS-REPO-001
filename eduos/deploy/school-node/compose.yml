@@ -58,7 +58,8 @@ services:
     depends_on: { migrate: { condition: service_completed_successfully } }
     restart: unless-stopped
   edge:
-    image: caddy:2.8-alpine
+    # 2.10+: hybrid post-quantum TLS key exchange (X25519MLKEM768) by default.
+    image: caddy:2.10-alpine
     environment:
       EDUOS_SITE_ADDRESS: ${EDUOS_SITE_ADDRESS:?set EDUOS_SITE_ADDRESS}
       EDUOS_UPSTREAM: app:8080

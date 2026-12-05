@@ -13,6 +13,7 @@
 // local development provider; nothing is stubbed inside the API.
 import assert from "node:assert/strict";
 import { execSync } from "node:child_process";
+import tls from "node:tls";
 import { verifySignature } from "../src/webhooks.js";
 import { spawn } from "node:child_process";
 import { DISTRICT, USERS, STUDENTS, SCHOOLS, ASSIGNMENTS, APPS, LTI_TOOL_ORIGIN } from "./demo-fixture.js";
@@ -102,6 +103,18 @@ await step("edge serves the UI over HTTPS with security headers", async () => {
   assert.match(r.headers.get("content-security-policy") || "", /default-src 'self'/);
   assert.match(r.headers.get("strict-transport-security") || "", /max-age=/);
   assert.equal(r.headers.get("x-content-type-options"), "nosniff");
+});
+// NSA post-quantum advisory (December 2026): the edge must offer hybrid post-quantum key
+// exchange (Caddy 2.10+). A client offering only X25519MLKEM768 connects only if the edge
+// supports it. Needs Node with OpenSSL 3.5+ on the client side (current Node 22 has it).
+await step("edge negotiates hybrid post-quantum TLS (X25519MLKEM768)", async () => {
+  const { hostname, port } = new URL(BASE);
+  const protocol = await new Promise((resolve, reject) => {
+    const s = tls.connect({ host: hostname, port: Number(port) || 443, servername: hostname, ecdhCurve: "X25519MLKEM768" },
+      () => { resolve(s.getProtocol()); s.end(); });
+    s.on("error", reject);
+  });
+  assert.equal(protocol, "TLSv1.3");
 });
 await step("unauthenticated API calls are rejected", async () => {
   const anon = new Session("anon");
