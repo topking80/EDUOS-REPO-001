@@ -1,0 +1,40 @@
+# CodeRabbit review config (B5). Does nothing until the CodeRabbit app is installed on this repository.
+# The rules below restate AGENTS.md (ENG-01/ENG-03); AGENTS.md wins where they differ.
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+language: en-US
+reviews:
+  profile: assertive
+  request_changes_workflow: false
+  high_level_summary: true
+  poem: false
+  auto_review:
+    enabled: true
+    drafts: false
+  path_filters:
+    - "!**/pubspec.lock"
+    - "!**/package-lock.json"
+  path_instructions:
+    - path: "eduos/db/**"
+      instructions: |
+        EduOS migrations run on PostgreSQL 16 with forced row-level security. Existing migration files must never be edited; flag any change to one. For new SQL, check:
+        - Every new table has ENABLE and FORCE ROW LEVEL SECURITY, a tenant_isolation policy pinned to the district (app.district_id / eduos_ctx_district()), restrictive policies where the API narrows access, and eduos_close_to_chief_of_staff('<table>').
+        - INSERT and UPDATE policies mirror the API checks: requester identity, active staff membership (not parent or pupil), and school/district scope. Each needs a direct-SQL negative test.
+        - Lifecycle and time rules are enforced by a CHECK or trigger, not only in the API.
+        - No grants in migrations: the runtime role name (eduos_app) must not appear. Grants belong only in runtime_grants.template.sql, with no DELETE and column-level UPDATE only. Every new table and function needs its grant there.
+        - Every function has SET search_path = public, pg_temp and REVOKE ALL ON FUNCTION <signature> FROM PUBLIC. A SECURITY DEFINER function must not call a helper that trusts the table owner (e.g. eduos_safety_lead()), since the owner check is true inside it.
+        - INSERT ... ON CONFLICT DO UPDATE also applies the SELECT policy; flag it on rows the caller may not see yet.
+        - No change widens an existing policy or school boundary without a test proving who gains access.
+    - path: "eduos/test/**"
+      instructions: |
+        Check the tests for:
+        - Floating promises: every request, fetch or query is awaited, returned, or collected with await Promise.all. A .then(ok) without a rejection handler held for later is the PR #381 race.
+        - Rate-limit tests use a dedicated, isolated actor, so their counters cannot leak into other tests.
+        - Dates are UTC-safe (no local-midnight assumptions), and fixtures are cleaned up in afterEach.
+        - Every new permission has a negative test (who must not get in), run as the runtime role, not the owner.
+        - Audit-event assertions expect IDs and counts only, no names or other personal data.
+    - path: "eduos/mobile/flutter/**"
+      instructions: |
+        For Flutter changes, check:
+        - A changed or new screen or widget under lib/ has a matching Dart test under test/ that fails if it breaks; every role tab has a native screen (phase7_reliability_test.dart).
+        - Health and other sensitive writes never go in the offline queue.
+        - Accessibility: semantic labels, 44px touch targets, and reduced-motion support (see DESIGN.md).
