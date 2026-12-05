@@ -103,8 +103,10 @@ export const ROLE_PERMISSIONS = Object.freeze({
     transport: ["read", "checkin"], comms: ["read", "message"], safety: ["read"]
   },
   // 35.3.0: School Resource Officer. Read-only incident visibility and
-  // explicit SRO status updates; no student-record, attendance, pickup,
-  // transport, discipline, or reunification-release permissions.
+  // explicit SRO status updates; no student-record, attendance, discipline
+  // or case permissions. Pick-up, bus boarding, reunification and a
+  // name/grade/number learner lookup come only from being named on the
+  // school's dismissal crew by its principal (db/227), never from the role.
   sro: {
     schools: ["read"], branding: ["read"], safety: ["read", "sro_update"]
   },

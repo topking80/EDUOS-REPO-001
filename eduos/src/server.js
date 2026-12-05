@@ -40,6 +40,7 @@ import { registerSubstituteCoverageRoutes } from "./substitute-coverage-routes.j
 import { registerCounselorInterventionsRoutes } from "./counselor-interventions-routes.js";
 import { registerMealServiceRoutes } from "./meal-service-routes.js";
 import { registerReunificationHandoffRoutes } from "./reunification-handoff-routes.js";
+import { registerDismissalCrewRoutes } from "./dismissal-crew-routes.js";
 import { registerChristieRoutes } from "./christie-routes.js";
 import { registerCommsRoutes } from "./comms-routes.js";
 import { registerTeacherNetworkRoutes } from "./teacher-network-routes.js";
@@ -2210,6 +2211,7 @@ registerSubstituteCoverageRoutes(app);
 registerCounselorInterventionsRoutes(app);
 registerMealServiceRoutes(app);
 registerReunificationHandoffRoutes(app);
+registerDismissalCrewRoutes(app);
 registerChristieRoutes(app);
 registerCommsRoutes(app);
 registerTeacherNetworkRoutes(app);
