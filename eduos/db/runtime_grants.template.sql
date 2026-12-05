@@ -1268,3 +1268,12 @@ REVOKE DELETE, TRUNCATE ON school_dismissal_crew FROM eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_crew_manager(uuid), eduos_dismissal_crew(uuid), eduos_crew_member_eligible(uuid, uuid, uuid, text),
   eduos_crew_learners(text), eduos_pickup_record_release(uuid, uuid, boolean, boolean, uuid) TO eduos_app;
 REVOKE ALL ON FUNCTION eduos_dismissal_crew_guard() FROM eduos_app;
+
+-- 228 (OPS-09 slice 1): meal service at the line. Lunch staff record and void
+-- (RLS and the guard trigger enforce who, where, which day and the lifecycle);
+-- no runtime deletion, and only the void columns can change.
+GRANT SELECT, INSERT ON meal_service_records TO eduos_app;
+GRANT UPDATE (status, voided_by, void_reason) ON meal_service_records TO eduos_app;
+REVOKE DELETE, TRUNCATE ON meal_service_records FROM eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_meal_staff(uuid), eduos_meal_reader(uuid) TO eduos_app;
+REVOKE ALL ON FUNCTION eduos_meal_service_guard() FROM eduos_app;
