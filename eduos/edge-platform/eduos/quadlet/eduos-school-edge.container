@@ -9,7 +9,8 @@ Requires=eduos-school-node.service
 
 [Container]
 ContainerName=eduos-school-edge
-Image=docker.io/library/caddy:2.8-alpine
+# 2.10+: hybrid post-quantum TLS key exchange (X25519MLKEM768) by default.
+Image=docker.io/library/caddy:2.10-alpine
 Network=eduos-school.network
 PublishPort=443:443
 PublishPort=80:80
