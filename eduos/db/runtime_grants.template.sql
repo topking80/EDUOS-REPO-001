@@ -1266,5 +1266,5 @@ GRANT SELECT, INSERT ON school_dismissal_crew TO eduos_app;
 GRANT UPDATE (removed_by, removal_reason) ON school_dismissal_crew TO eduos_app;
 REVOKE DELETE, TRUNCATE ON school_dismissal_crew FROM eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_crew_manager(uuid), eduos_dismissal_crew(uuid), eduos_crew_member_eligible(uuid, uuid, uuid, text),
-  eduos_crew_learners(text) TO eduos_app;
+  eduos_crew_learners(text), eduos_pickup_record_release(uuid, uuid, boolean, boolean, uuid) TO eduos_app;
 REVOKE ALL ON FUNCTION eduos_dismissal_crew_guard() FROM eduos_app;
