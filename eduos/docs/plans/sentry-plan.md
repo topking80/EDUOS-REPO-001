@@ -48,7 +48,7 @@ the input. So a report carries only what identifies *where* and *what kind*:
 | `exception.type` | `err.name` / constructor | `TypeError`, `DatabaseError` |
 | `sqlstate`, `constraint` | `err.code`, `err.constraint` (pg) | `23505`, `memberships_pkey` |
 | `stacktrace` | parsed frames: file (relative to the repo), function, line, column | `src/meal-service-routes.js`, `voidMeal`, 212 |
-| `route` | the Express route *pattern*, not the URL | `PATCH /api/meal-service/records/:id` |
+| `route` | the Express route *pattern* (`req.route.path`), not the URL; `unmatched` when the error came before routing | `PATCH /api/meal-service/records/:id` |
 | `status` | HTTP status answered | `500` |
 | `requestId` | `req.requestId` | links the report to EduOS's own logs |
 | `release`, `environment` | `SENTRY_RELEASE`, `SENTRY_ENVIRONMENT` | `37.7.4`, `staging` |
@@ -73,8 +73,9 @@ need the full message look there, inside the district's own systems.
 - **Call sites:**
   - the final error handler in `src/server.js`, after the 4xx branches (5xx only);
   - the background sweeps' `.catch`;
-  - `process.on("uncaughtException" | "unhandledRejection")`. These report,
-    then keep today's behaviour.
+  - `process.on("uncaughtException" | "unhandledRejection")`. These report
+    and wait for the send (up to the 2-second timeout), then keep today's
+    behaviour, so a crash is still reported before the process exits.
 - **Reporting never affects the response:** fire-and-forget with a 2-second
   timeout. Errors in the reporter itself are logged once and swallowed.
 - **Rate cap:** at most 30 reports a minute per process, plus the same group key
