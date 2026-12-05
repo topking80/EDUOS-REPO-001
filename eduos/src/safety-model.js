@@ -1,5 +1,5 @@
 // 32.5.0 SafetyOS and car pick-up: pure rules shared by the API and tests.
-import { createHash, randomInt } from "node:crypto";
+import { randomInt, scryptSync } from "node:crypto";
 
 export const INCIDENT_KINDS = ["lockdown", "shelter", "evacuate", "hold"];
 export const ROLLCALL_STATUSES = ["present", "missing", "extra", "injured"];
@@ -88,7 +88,7 @@ export function normalizePassCode(input) {
   const c = input.toUpperCase().replace(/[\s-]/g, "").replace(/O/g, "0").replace(/[IL]/g, "1");
   return /^[0-9A-HJKMNP-TV-Z]{10}$/.test(c) ? c : null;
 }
-export const hashPassCode = normalized => createHash("sha256").update(`eduos-pickup:${normalized}`).digest("hex");
+// Pass codes are random, but a memory-hard KDF limits the value of a database dump.\n// Keep the parameters explicit so verification and issuance always agree.\nexport const hashPassCode = normalized => scryptSync(normalized, "eduos-pickup-pass-v1", 32, {\n  N: 1 << 15, r: 8, p: 1, maxmem: 64 * 1024 * 1024\n}).toString("hex");
 
 /** Can this adult take this learner right now? Pure decision over the lookup row. */
 export function releaseDecision(row, { incidentStatus = null } = {}) {
