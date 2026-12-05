@@ -15,3 +15,41 @@ export function isBroad(expr) {
   return ids.every(id => KEYWORDS.has(id));
 }
 
+
+// B6: strip parentheses that wrap the whole expression, then split it at OR / AND outside parentheses.
+function unwrap(e) {
+  for (;;) {
+    e = e.trim();
+    if (!e.startsWith("(")) return e;
+    let depth = 0, closesAt = -1;
+    for (let i = 0; i < e.length && closesAt < 0; i++) {
+      if (e[i] === "(") depth++;
+      else if (e[i] === ")" && --depth === 0) closesAt = i;
+    }
+    if (closesAt !== e.length - 1) return e;
+    e = e.slice(1, -1);
+  }
+}
+function splitTop(e, op) {
+  const parts = [];
+  let depth = 0, from = 0;
+  for (let i = 0; i < e.length; i++) {
+    if (e[i] === "(") depth++;
+    else if (e[i] === ")") depth--;
+    else if (depth === 0 && e.startsWith(` ${op} `, i)) { parts.push(e.slice(from, i)); from = i + op.length + 2; }
+  }
+  return [...parts, e.slice(from)];
+}
+const DISTRICT_CHECK = /app\.district_id|eduos_ctx_district\(\)/i;
+/**
+ * A read policy is pinned to the caller's district when every OR branch is either the table
+ * owner only, or ANDs in a district check (app.district_id or eduos_ctx_district()).
+ * shortcut: an AND term counts if it names a district check at all (so district_id <> … would
+ * pass); move to a parsed expression tree if a policy ever compares the district another way.
+ */
+export function isDistrictPinned(expr) {
+  if (expr == null) return false; // no USING clause: every row
+  const branches = splitTop(unwrap(String(expr)), "OR");
+  if (branches.length > 1) return branches.every(b => isOwnerOnly(b) || isDistrictPinned(b));
+  return splitTop(unwrap(branches[0]), "AND").some(t => DISTRICT_CHECK.test(t) && (splitTop(unwrap(t), "OR").length === 1 || isDistrictPinned(t)));
+}

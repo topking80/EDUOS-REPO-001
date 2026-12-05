@@ -1,7 +1,7 @@
 // SEC-02: the "broad policy" rule the integration coverage test relies on.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { isBroad, isOwnerOnly } from "./integration/rls-coverage-rules.js";
+import { isBroad, isOwnerOnly, isDistrictPinned } from "./integration/rls-coverage-rules.js";
 
 test("district, school, role and owner checks are broad; anything naming a person or a per-student function is not", () => {
   for (const q of [
@@ -21,4 +21,18 @@ test("a policy that only lets the table owner through grants the runtime role no
   assert.equal(isOwnerOnly("eduos_is_table_owner()"), true);
   assert.equal(isOwnerOnly("(eduos_is_table_owner() OR (district_id = eduos_ctx_district()))"), false);
   assert.equal(isOwnerOnly(null), false);
+});
+
+test("B6: a read policy is pinned to the district only if every OR branch is owner-only or checks the district", () => {
+  for (const q of [
+    "(district_id = (NULLIF(current_setting('app.district_id'::text, true), ''::text))::uuid)",
+    "(eduos_is_table_owner() OR (district_id = eduos_ctx_district()))",
+    "((district_id = eduos_ctx_district()) AND (school_id = eduos_ctx_school()))",
+  ]) assert.equal(isDistrictPinned(q), true, q);
+  for (const q of [
+    null, "true", "eduos_is_table_owner()",
+    "(eduos_ctx_role() = 'superintendent'::text)",
+    "((district_id = eduos_ctx_district()) OR (eduos_ctx_role() = 'it_admin'::text))",
+    "(((district_id = eduos_ctx_district()) OR true) AND (school_id = eduos_ctx_school()))",
+  ]) assert.equal(isDistrictPinned(q), false, q);
 });
