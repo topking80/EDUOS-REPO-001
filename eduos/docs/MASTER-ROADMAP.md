@@ -282,7 +282,7 @@ OPS titles use the owner specification. The older `ROADMAP-STATUS-2026-11-28.md`
 | OPS-06 | Equipment and asset inventory | Planned / Missing (unverified) | — |
 | OPS-07 | Purchasing and procurement | Planned / Missing (unverified) | — |
 | OPS-08 | School supply and resource management | Planned / Missing (unverified) | — |
-| OPS-09 | Cafeteria point-of-sale and meal operations | Planned / Missing (unverified) | — |
+| OPS-09 | Cafeteria point-of-sale and meal operations | Partial — slice 1: meal service at the line (lunch staff record served meals per learner per service on the school day, one reimbursable meal per learner per service per day in API and DB, void with reason, daily counts; principals and district leads read). Remaining: web/Flutter screens, prices and meal accounts, eligibility, production rollout evidence | `db/227_meal_service_records.sql`, `src/meal-service-routes.js`, `test/integration/meal-service.test.js` |
 | OPS-10 | Nutrition eligibility and meal accounting | Planned / Missing (unverified) | — |
 | OPS-11 | Before-school and after-school programs | Planned / Missing (unverified) | — |
 | OPS-12 | School event and activity management | Planned / Missing (unverified) | — |
