@@ -80,7 +80,7 @@ test("the holder's name choice: full, initials, or no name and no name hash", ()
 test("any change to a signed credential breaks verification", () => {
   const { signed } = badge("initials");
   for (const mutate of [c => { c.name = "Calculus"; }, c => { c.credentialSubject.name = "Someone E."; }, c => { c.validFrom = "2020-01-01T00:00:00Z"; },
-    c => { c.proof.proofValue = c.proof.proofValue.slice(0, -2) + "zz"; }, c => { c.issuer.name = "Other School"; }]) {
+    c => { c.proof.proofValue = c.proof.proofValue.slice(0, -1) + (c.proof.proofValue.endsWith("1") ? "2" : "1"); }, c => { c.issuer.name = "Other School"; }]) {
     const copy = structuredClone(signed); mutate(copy);
     assert.equal(vc.verifyDataIntegrity(copy).verified, false);
   }
