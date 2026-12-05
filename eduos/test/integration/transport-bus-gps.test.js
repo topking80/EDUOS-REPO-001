@@ -136,9 +136,9 @@ describe("TRN-GPS bus location", { skip }, () => {
     const ownPosition = await driverApi("POST", firstPath, { lat: 40.2, lng: -73.3 }); assert.equal(ownPosition.status, 200);
     const otherDriver = await driverApi2("POST", firstPath, { lat: 1, lng: 1 });
     assert.deepEqual([otherDriver.status, otherDriver.body.error], [403, "not_your_run"]);
-    for (const request of [
+    for (const r of await Promise.all([
       as("supt2")("POST", firstPath, { lat: 1, lng: 1 }), as("t1")("POST", firstPath, { lat: 1, lng: 1 }), as("pa")("POST", firstPath, { lat: 1, lng: 1 })
-    ]) { const r = await request; assert.equal(r.status, 403); }
+    ])) assert.equal(r.status, 403);
     const crossDriver = await d2DriverApi("POST", firstPath, { lat: 1, lng: 1 });
     assert.deepEqual([crossDriver.status, crossDriver.body.error], [404, "run_not_found"], "another district's driver can't see the run");
     const paSecond = await as("pa")("GET", secondPath); assert.deepEqual([paSecond.status, paSecond.body.error], [404, "run_not_found"]);

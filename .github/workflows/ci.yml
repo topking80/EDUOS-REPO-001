@@ -418,4 +418,7 @@ jobs:
           "$RUNNER_TEMP/semgrep-venv/bin/python" -m pip install --disable-pip-version-check semgrep==1.144.0 pydantic==2.11.10
       - name: Enforce EduOS security rules
         run: |
-          "$RUNNER_TEMP/semgrep-venv/bin/semgrep" scan --config semgrep/eduos-gates.yml --error --metrics=off
+          "$RUNNER_TEMP/semgrep-venv/bin/semgrep" scan --config semgrep/eduos-gates.yml --error --metrics=off --exclude=rule-fixtures
+      # Each rule must still fire on its deliberately bad fixture (and not on the ok ones).
+      - name: Prove each EduOS rule fires
+        run: node scripts/check-semgrep-fixtures.mjs "$RUNNER_TEMP/semgrep-venv/bin/semgrep"
