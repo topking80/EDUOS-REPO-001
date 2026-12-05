@@ -249,11 +249,19 @@ jobs:
           cat > "$RUNNER_TEMP/maven-central-mirror.init.gradle" <<'GRADLE'
           settingsEvaluated { settings ->
             settings.pluginManagement.repositories {
+              google()
+              mavenCentral()
               maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2/") }
             }
             settings.dependencyResolutionManagement {
               repositoriesMode.set(RepositoriesMode.PREFER_SETTINGS)
               repositories {
+                // AndroidX artifacts are published to Google's Maven repository.
+                google()
+                // Flutter engine artifacts (io.flutter:*) are not on Maven Central.
+                maven { url = uri("https://storage.googleapis.com/download.flutter.io") }
+                // Keep Maven Central plus its mirror for ordinary JVM dependencies.
+                mavenCentral()
                 maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2/") }
               }
             }
