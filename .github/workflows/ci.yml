@@ -253,11 +253,14 @@ jobs:
             }
           }
           GRADLE
-          cd android
-          printf "flutter.sdk=%s\\n" "$(dirname "$(dirname "$(command -v flutter)")")" > local.properties
+          # Gradle automatically loads init scripts from GRADLE_USER_HOME/init.d.
+          # This applies the mirror to Flutter's included Gradle build as well as
+          # the app build, without bypassing Flutter's project setup or wrapper.
+          mkdir -p "$HOME/.gradle/init.d"
+          cp "$RUNNER_TEMP/maven-central-mirror.init.gradle" "$HOME/.gradle/init.d/maven-central-mirror.gradle"
           for attempt in 1 2 3; do
             echo "Android Gradle build attempt $attempt of 3"
-            ./gradlew --init-script "$RUNNER_TEMP/maven-central-mirror.init.gradle" --refresh-dependencies --no-daemon --stacktrace assembleDebug && exit 0
+            flutter build apk --debug --no-pub && exit 0
             if [ "$attempt" -lt 3 ]; then sleep $((attempt * 30)); fi
           done
           exit 1
