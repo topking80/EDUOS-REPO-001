@@ -7,7 +7,7 @@ This is the single authoritative roadmap for EduOS. It supersedes the phase tabl
 rebased or force-pushed).
 
 **Baseline:** `origin/main` at `57250ca` (merge of #335), audited 1 December 2026.
-**Refresh:** `origin/main` at `4fd0fce` (merge of #361), 5 December 2026. Inventory counts below remain anchored to the Phase 0 audit at `57250ca`; migration inventory and feature status/evidence after the 4 December refresh reflect `54ab569`, with repository-governance evidence refreshed through `4fd0fce`.
+**Refresh:** `origin/main` at `0950eb5` (merge of #386), 5 December 2026. Migration inventory and feature status/evidence after the 4 December refresh reflect `54ab569`; repository-governance evidence is refreshed through `0950eb5`. Historical inventory counts remain anchored to their stated audit commits.
 
 ## Rules for this file
 
@@ -44,13 +44,13 @@ rebased or force-pushed).
 | ID | Scope | Status | Evidence on `main` | Acceptance criteria |
 |---|---|---|---|---|
 | AUD-01 | Full repository inventory | **Verified** (this document) | See "Inventory" below | Inventory counts match `main` at the baseline commit |
-| AUD-02 | Open-PR reconciliation | **Verified** | Current open-PR audit (5 December 2026): no open PRs. #361 merged to `main` as `4fd0fce`; legacy #323 remains closed without merging after its seven extracted packages landed in #349–#355. | Every open PR is merged, closed, or split into single-ID PRs |
-| AUD-03 | Main branch integrity | **Partial** | #361 merged with `54ab569` as its first parent and its reconciled branch commit as second parent; `main` is marked protected and the active Bot1 ruleset blocks deletion and non-fast-forward updates. No open PRs. Full ancestry audit of all recent PRs and post-merge CI completion remain outstanding. | All work correctly based on main |
+| AUD-02 | Open-PR reconciliation | **Verified** | Open-PR audit after #386 (5 December 2026): no open PRs. #361, #384, #385 and #386 are merged; #385 merged as `5daadb2`, #386 as `0950eb5`. Legacy #323 remains closed without merging after its seven extracted packages landed in #349–#355. | Every open PR is merged, closed, or split into single-ID PRs |
+| AUD-03 | Main branch integrity | **Partial** | #361, #384, #385 and #386 are merged using GitHub merge commits; #385 and #386 each use their recorded base (`53a10fa`) as first parent, with the PR head as second parent. Compare `4fd0fce...0950eb5` is 8 commits ahead and 0 behind. `main` is protected; active Bot1 blocks deletion and non-fast-forward updates. Latest `main` CI run `47523625184`: integration, unit, E2E, edge, Roku, dependency and source/container security, and Prometheus checks pass; Flutter Android build fails on repeated Maven Central HTTP 429 responses. Full historical ancestry audit and a clean Android post-merge run remain outstanding. | All work correctly based on main |
 | AUD-04 | Migration audit | **Verified**, with findings | `eduos/db/`, `src/migrate.js`, `test/migration-numbering.test.js`, `test/migration-grants.test.js`, `test/integration/migration-duplicate-order.test.js` | No new numbering duplicates; no new migration names `eduos_app`; fresh migrate applies all migrations |
 | AUD-05 | Runtime grants audit | **Verified**, with findings | `eduos/db/runtime_grants.template.sql`, `test/integration/upgrade-path.test.js` | Every table the API touches is reachable only through the template; nothing extra |
 | AUD-06 | Security and RLS audit | **Verified**, with findings | `test/integration/rls-coverage.test.js`, catalog check below | Every district-data table has ENABLE + FORCE RLS or a reviewed, documented exception |
 | AUD-07 | CI alignment | **Verified**, with findings | `.github/workflows/*.yml` | Unit, integration, browser/axe, Flutter, Roku and CodeQL run on every PR to `main` |
-| AUD-08 | Release alignment | **Verified**, with findings | `eduos/package.json`, `eduos/README.md`, `eduos/RELEASE-NOTES-37.7.4.md`, `eduos/mobile/flutter/pubspec.yaml`, `eduos/docs/UPGRADING-37.7.4.md` (all 37.7.4 after #338) | One version across package, README, release notes and app builds |
+| AUD-08 | Release alignment | **Verified**, with findings | `eduos/package.json`, `eduos/README.md`, `eduos/RELEASE-NOTES-37.7.4.md`, `eduos/mobile/flutter/pubspec.yaml`, `eduos/docs/UPGRADING-37.7.4.md`, `eduos/CHANGELOG.md` (package and Flutter versions remain 37.7.4 after #338) | One version across package, README, release notes and app builds |
 
 Exit gate: no unresolved critical security findings, broken migrations, or unverified production blockers.
 
