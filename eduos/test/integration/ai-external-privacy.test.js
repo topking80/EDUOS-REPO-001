@@ -127,7 +127,7 @@ describe("staff assistant with an external provider against real PostgreSQL", { 
       await lock.query("BEGIN");
       await lock.query("SELECT pg_advisory_xact_lock(hashtext('eduos-ai-budget'), hashtext($1::text))", [ID.d1]);
       let done = false;
-      const pending = runAi("p1", "resource_summary", "A resource about the water cycle for elementary teachers.").then(r => { done = true; return r; });
+      const pending = runAi("p1", "resource_summary", "A resource about the water cycle for elementary teachers.").then(r => { done = true; return r; }, error => ({ status: 0, body: { error: String(error) } }));
       await new Promise(r => setTimeout(r, 500));
       assert.equal(done, false, "the request waits for the district budget lock");
       await lock.query("UPDATE ai_district_policy SET external_provider_enabled=false, external_provider_acknowledged_at=NULL, external_provider_acknowledged_by=NULL WHERE district_id=$1", [ID.d1]);
@@ -314,7 +314,7 @@ describe("staff assistant with an external provider against real PostgreSQL", { 
       await lock.query("SELECT pg_advisory_xact_lock(hashtext('eduos-ai-budget'), hashtext($1::text))", [ID.d1]);
       const sentBefore = provider.received.length;
       let done = false;
-      const pending = runAi("p1", "resource_summary", "A short resource about clouds and rain for year four.").then(r => { done = true; return r; });
+      const pending = runAi("p1", "resource_summary", "A short resource about clouds and rain for year four.").then(r => { done = true; return r; }, error => ({ status: 0, body: { error: String(error) } }));
       await new Promise(r => setTimeout(r, 500));
       assert.equal(done, false, "the request waits for the district lock");
       // The request has already read the old, generous policy. Lower the cap, then let it go.
@@ -328,7 +328,7 @@ describe("staff assistant with an external provider against real PostgreSQL", { 
       await lock.query("BEGIN");
       await lock.query("SELECT pg_advisory_xact_lock(hashtext('eduos-ai-budget'), hashtext($1::text))", [ID.d1]);
       let saved = false;
-      const put = as("supt1")("PUT", "/api/ai/policy", { enabledUsecases: ["lesson_draft", "resource_summary", "writing_feedback"], dailyTokenCap: 1000000, userDailyTokenCap: 1000000 }).then(x => { saved = true; return x; });
+      const put = as("supt1")("PUT", "/api/ai/policy", { enabledUsecases: ["lesson_draft", "resource_summary", "writing_feedback"], dailyTokenCap: 1000000, userDailyTokenCap: 1000000 }).then(x => { saved = true; return x; }, error => ({ status: 0, body: { error: String(error) } }));
       await new Promise(x => setTimeout(x, 400));
       assert.equal(saved, false, "the policy change waits for the district lock");
       await lock.query("COMMIT");
