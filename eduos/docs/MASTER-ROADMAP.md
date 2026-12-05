@@ -217,6 +217,7 @@ Recorded against `54ab569` (4 December 2026):
 | #382 | OBS integration | Synthetic district-policy gate contract tests only; no runtime authorization change |
 | #383 | OBS integration | District recording/streaming approval checklist; decision template only, no district approval implied |
 | #390 | TRN-08 / SAFE-07 | Reunification centre and bus-handoff web/Flutter workflows; drivers look up verified handoff adults on their own active run (`eduos/db/226_transport_handoff_adults.sql`) |
+| #399 | B1 guardrails | Semgrep gate rules now fire (the SQL regexes never matched before), each rule proven by a fixture in CI (`eduos/semgrep/rule-fixtures/`, `eduos/scripts/check-semgrep-fixtures.mjs`); new rules for unawaited test requests (#381) and a function search_path/REVOKE check for migrations 208+ (`eduos/test/migration-functions.test.js`); tooling and tests only |
 
 The 5 December open-PR audit found no open PRs; #361 is now merged. Remaining Phase 0 work: complete AUD-03's full recent-PR ancestry and CI verification; retain the AUD-07 governance finding for review approval/thread-resolution policy; and close the AUD-08 CHANGELOG / stale upgrade-guide gap (finding 18).
 
