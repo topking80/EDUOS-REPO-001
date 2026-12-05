@@ -1259,3 +1259,12 @@ REVOKE ALL ON classroom_media_assets, classroom_media_participants,
   classroom_media_consents, classroom_media_consent_history FROM eduos_app;
 REVOKE UPDATE, DELETE, TRUNCATE ON classroom_media_consent_history FROM PUBLIC, eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_classroom_media_consent(uuid, uuid, text) TO eduos_app;
+
+-- 227 (SAFE-07 / TRN-08): the school's dismissal and transport crew. Rows are
+-- added and removed (never deleted) by the school's principal or vice principal.
+GRANT SELECT, INSERT ON school_dismissal_crew TO eduos_app;
+GRANT UPDATE (removed_by, removal_reason) ON school_dismissal_crew TO eduos_app;
+REVOKE DELETE, TRUNCATE ON school_dismissal_crew FROM eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_crew_manager(uuid), eduos_dismissal_crew(uuid), eduos_crew_member_eligible(uuid, uuid, uuid, text),
+  eduos_crew_learners(text) TO eduos_app;
+REVOKE ALL ON FUNCTION eduos_dismissal_crew_guard() FROM eduos_app;

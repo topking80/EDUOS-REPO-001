@@ -22,6 +22,7 @@ import { audit, rows, one, validId, cleanText, HttpError, sendError, roleIn } fr
 import { queuedAt, idempotencyKey, claimReplay } from "./offline-replay.js";
 import { groupTransportEvents } from "./transport-rider-events.js";
 import { normalizeVehicleInspection } from "./transport-inspections.js";
+import { crewOr } from "./dismissal-crew-routes.js";
 
 const EVENTS = ["boarded", "alighted", "not_riding"];
 
@@ -251,7 +252,7 @@ export function registerTransportRoutes(app) {
   });
 
   // ---- today's view for the signed-in role ----
-  app.get("/api/transport/today", requireSession, requirePermission("transport", "read"), async (req, res, next) => {
+  app.get("/api/transport/today", requireSession, crewOr(requirePermission("transport", "read")), async (req, res, next) => {
     const a = req.actor;
     try {
       const data = await withTenantTransaction(a, async client => {
@@ -263,7 +264,8 @@ export function registerTransportRoutes(app) {
           return { role: a.role, routes: out };
         }
         // School leaders: their school's runs (the superintendent: any school).
-        if (["principal", "vice_principal", "superintendent"].includes(a.role)) {
+        // The school's named dismissal crew (db/227) gets the same view of its own school.
+        if (["principal", "vice_principal", "superintendent"].includes(a.role) || req.crew) {
           const schoolId = a.role === "superintendent" ? (validId(req.query.schoolId) ? req.query.schoolId : null) : a.schoolId;
           const routes = await rows(client, `SELECT r.id,r.name,r.bus_label,r.direction,r.school_id,sc.name AS school_name,u.display_name AS driver_name
               FROM transport_routes r JOIN schools sc ON sc.id=r.school_id LEFT JOIN users u ON u.id=r.driver_user_id
