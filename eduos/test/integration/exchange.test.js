@@ -42,7 +42,11 @@ describe("FED-06 aggregate reports for the exchange gateway", { skip }, () => {
     assert.equal(r.status, 200, JSON.stringify(r.body));
     const env = r.body;
     assert.equal(env.snapshot, true); assert.equal(env.as_of, today); assert.deepEqual(env.period, { from: today, to: today }, "today's counts, labelled as today");
-    const text = JSON.stringify(env);
+    // The signature is opaque cryptographic bytes encoded as base64. A name
+    // substring can occur by chance there, so inspect only the report payload.
+    const reportPayload = { ...env };
+    delete reportPayload.signature;
+    const text = JSON.stringify(reportPayload);
     for (const name of ["Alice", "Bob", "Carol", "Xavier", "Fourth Grader", "S1-A"]) assert.ok(!text.includes(name), `${name} never leaves`);
     assert.deepEqual(env.rows.map(x => [x.school_name, x.grade_level]).sort(), [["S1", "3"], ["S1", "4"], ["S2", "5"]]);
     assert.ok(env.rows.every(x => x.student_count === null && x.suppressed === true), "every count here is small, or would reveal one");
