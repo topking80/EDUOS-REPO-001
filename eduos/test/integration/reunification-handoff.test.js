@@ -286,6 +286,19 @@ describe("SAFE-07 / TRN-08 custody handoffs", { skip, concurrency: false }, () =
     }
     const boarded = await as("t1")("POST", "/api/transport/handoffs", { runId, studentId: ID.alice });
     assert.equal(boarded.status, 201, JSON.stringify(boarded.body)); handoffId = boarded.body.data.id;
+    const adultChoices = await as("drvs")("GET", `/api/transport/handoffs/${handoffId}/adults`, undefined, false);
+    assert.equal(adultChoices.status, 200, JSON.stringify(adultChoices.body));
+    assert.deepEqual(Object.keys(adultChoices.body.data).sort(), ["adults", "custodyOrderOnFile"]);
+    assert.deepEqual(Object.keys(adultChoices.body.data.adults[0]).sort(), ["eligible", "id", "kind", "name", "relationship"]);
+    assert.equal(adultChoices.body.data.adults[0].eligible, true);
+    for (const name of ["t1", "pa", "pu", "drvs2", "p2", "supt2"]) {
+      const denied = await as(name)("GET", `/api/transport/handoffs/${handoffId}/adults`, undefined, false);
+      assert.ok([403, 404].includes(denied.status), `${name}: ${JSON.stringify(denied.body)}`);
+      if (name !== "drvs2") {
+        const direct = await sql(name, "SELECT count(*)::int AS n FROM eduos_transport_handoff_adults($1,$2)", [runId, ID.alice]);
+        assert.equal(direct.rows[0].n, 0, `${name} cannot call the driver-only helper directly`);
+      }
+    }
     const duplicateBoard = await as("t1")("POST", "/api/transport/handoffs", { runId, studentId: ID.alice });
     assert.equal(duplicateBoard.status, 409); assert.equal(duplicateBoard.body.error, "already_exists");
     const crossRun = await as("t1")("POST", "/api/transport/handoffs", { runId: run2Id, studentId: ID.alice });
