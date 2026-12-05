@@ -254,6 +254,7 @@ jobs:
           }
           GRADLE
           cd android
+          printf "flutter.sdk=%s\\n" "$(dirname "$(dirname "$(command -v flutter)")")" > local.properties
           for attempt in 1 2 3; do
             echo "Android Gradle build attempt $attempt of 3"
             ./gradlew --init-script "$RUNNER_TEMP/maven-central-mirror.init.gradle" --refresh-dependencies --no-daemon --stacktrace assembleDebug && exit 0
