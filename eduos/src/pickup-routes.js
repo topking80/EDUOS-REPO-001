@@ -54,7 +54,12 @@ async function lookup(client, code) {
   const norm = normalizePassCode(code);
   if (!norm) return null;
   const list = await rows(client, `SELECT * FROM eduos_pickup_lookup($1)`, [hashPassCode(norm)]);
-  return list.length ? list : null;
+  if (list.length) return list;
+  // Backward compatibility for passes issued before the scrypt upgrade. The
+  // legacy digest is computed inside PostgreSQL so application code no longer
+  // uses a fast general-purpose hash for pass-code storage.
+  const legacy = await rows(client, `SELECT * FROM eduos_pickup_lookup(encode(digest('eduos-pickup:' || $1, 'sha256'), 'hex'))`, [norm]);
+  return legacy.length ? legacy : null;
 }
 const liveIncident = (client, schoolId) => one(client, `SELECT id,status,kind,is_drill FROM safety_incidents WHERE school_id=$1 AND status IN ('active','reunification')`, [schoolId]);
 
