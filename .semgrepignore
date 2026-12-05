@@ -1,0 +1,10 @@
+# Keep scans focused on first-party EduOS source and SQL.
+# Generated output, dependencies and vendored assets are not policy source.
+**/node_modules/**
+**/vendor/**
+**/build/**
+**/dist/**
+**/coverage/**
+**/.dart_tool/**
+**/Pods/**
+**/*.min.js
