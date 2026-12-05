@@ -248,8 +248,8 @@ describe("SAFE-07 / TRN-08 dismissal and transport crew", { skip: !PG_URL && "ED
     assert.equal(earlyAfter.status, "released");
     assert.equal(earlyAfter.decided_by, USERS.p1[0]);
     assert.ok(earlyAfter.decided_at, "release preserves the original approval timestamp");
-    await expectSqlReject("sec1", `UPDATE pickup_early_dismissals SET status='released',decided_by=$2,decided_at=now() WHERE id=$1`,
-      [earlyId, CUSTOM.sec1[0]], "42501");
+    assert.equal(await sqlCount("sec1", `UPDATE pickup_early_dismissals SET status='released',decided_by=$2,decided_at=now() WHERE id=$1`,
+      [earlyId, CUSTOM.sec1[0]]), 0, "crew cannot directly update the approval row");
     const tagId = (await admin.query("SELECT id FROM pickup_tags WHERE adult_id=$1", [adultId])).rows[0].id;
     await expectSqlReject("sec1", `INSERT INTO pickup_events(district_id,school_id,student_id,adult_id,tag_id,event,id_checked,recorded_by,service_date)
       VALUES($1,$2,$3,$4,$5,'released',true,$6,eduos_school_today($2))`,
