@@ -111,8 +111,8 @@ const roleTabs = <String, List<RoleTab>>{
     RoleTab('nodes', 'Nodes', Icons.dns_outlined, native: true),
     RoleTab('capsules', 'Time Capsules', Icons.hourglass_bottom, native: true),
   ],
-  'driver': [RoleTab('route', 'Route', Icons.directions_bus, native: true), RoleTab('messages', 'Messages', Icons.chat_bubble_outline, native: true), RoleTab('alerts', 'Alerts', Icons.notifications_none, native: true)],
-  'sro': [RoleTab('safety', 'Safety', Icons.shield_outlined, native: true), RoleTab('alerts', 'Alerts', Icons.notifications_none, native: true)],
+  'driver': [RoleTab('route', 'Route', Icons.directions_bus, native: true), RoleTab('handoffs', 'Handoffs', Icons.diversity_3_outlined, native: true), RoleTab('messages', 'Messages', Icons.chat_bubble_outline, native: true), RoleTab('alerts', 'Alerts', Icons.notifications_none, native: true)],
+  'sro': [RoleTab('safety', 'Safety', Icons.shield_outlined, native: true), RoleTab('reunification', 'Handoffs', Icons.diversity_3_outlined, native: true), RoleTab('alerts', 'Alerts', Icons.notifications_none, native: true)],
   // COACH-01: a coach profile at a school where the person coaches but doesn't teach.
   'coach': [RoleTab('teams', 'My teams', Icons.emoji_events_outlined, native: true), RoleTab('alerts', 'Alerts', Icons.notifications_none, native: true)],
   'it_admin': [RoleTab('nodes', 'Nodes', Icons.dns_outlined, native: true), RoleTab('library', 'Library', Icons.menu_book, native: true)],
@@ -144,7 +144,7 @@ const roleNames = {
 /// grading, pick-up releases, Christie chats) or hold records that shouldn't
 /// be up on a shared living-room screen (counseling, health office). A TV
 /// session is read-only on the server anyway.
-const tvHiddenTabs = {'route', 'pickup', 'grading', 'copilot', 'christie', 'attendance', 'guidance', 'healthoffice', 'facilities', 'meals', 'nodes'};
+const tvHiddenTabs = {'route', 'handoffs', 'reunification', 'pickup', 'grading', 'copilot', 'christie', 'attendance', 'guidance', 'healthoffice', 'facilities', 'meals', 'nodes'};
 
 /// The role's tabs; on a TV, without [tvHiddenTabs].
 List<RoleTab> tabsFor(String role, {bool tv = false}) {
