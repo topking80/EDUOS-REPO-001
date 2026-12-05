@@ -19,6 +19,7 @@ import 'package:eduos_mobile_branding/ui/screens/coach_teams_screen.dart';
 import 'package:eduos_mobile_branding/ui/screens/class_register_screen.dart';
 import 'package:eduos_mobile_branding/ui/screens/courses_screen.dart';
 import 'package:eduos_mobile_branding/ui/screens/driver_route_screen.dart';
+import 'package:eduos_mobile_branding/ui/screens/reunification_screen.dart';
 import 'package:eduos_mobile_branding/ui/screens/family_library_screen.dart';
 import 'package:eduos_mobile_branding/ui/screens/family_pickup_screen.dart';
 import 'package:eduos_mobile_branding/ui/screens/environment_screens.dart';
@@ -54,6 +55,8 @@ Type expectedScreen(String role, String tab) => switch (tab) {
       'activities' => ClubsSportsScreen,
       'teams' => CoachTeamsScreen,
       'route' => DriverRouteScreen,
+      'handoffs' => ReunificationScreen,
+      'reunification' when role == 'sro' => ReunificationScreen,
       'dashboard' => TeacherDashboardScreen,
       'classes' => ClassRegisterScreen,
       'schoolday' when role == 'teacher' => TeacherConnectionsScreen,

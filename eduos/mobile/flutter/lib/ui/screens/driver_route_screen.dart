@@ -5,6 +5,7 @@ import '../../core/api_client.dart';
 import '../../core/format.dart';
 import '../../core/models.dart';
 import '../widgets.dart';
+import 'reunification_screen.dart';
 
 /// Bus driver: today's run, stop by stop (GET /api/transport/today).
 /// Rider check-ins can be queued offline. Vehicle inspections and run controls
@@ -103,6 +104,13 @@ class _RouteView extends StatelessWidget {
     }
 
     return ListView(padding: const EdgeInsets.all(16), children: [
+      OutlinedButton.icon(
+        onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
+          builder: (_) => const ReunificationScreen(),
+        )),
+        icon: const Icon(Icons.diversity_3_outlined),
+        label: const Text('Bus handoffs'),
+      ),
       if (routes.length > 1)
         Padding(
           padding: const EdgeInsets.only(bottom: 12),

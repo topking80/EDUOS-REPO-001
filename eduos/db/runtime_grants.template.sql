@@ -1239,7 +1239,8 @@ REVOKE DELETE, TRUNCATE ON reunification_events, reunification_records, transpor
 GRANT EXECUTE ON FUNCTION eduos_reunification_lead(uuid), eduos_reunification_staff(uuid),
   eduos_reunification_driver(uuid),
   eduos_transport_handoff_can_board(uuid,uuid,uuid), eduos_release_adult_ok(uuid,uuid),
-  eduos_reunification_custody_order(uuid,uuid), eduos_reunification_adults(uuid,uuid) TO eduos_app;
+  eduos_reunification_custody_order(uuid,uuid), eduos_reunification_adults(uuid,uuid),
+  eduos_transport_handoff_adults(uuid,uuid) TO eduos_app;
 
 -- 224 (TEACH-08): classroom image metadata and explicit participants. The
 -- classroom tables remain owner-only; runtime writes go through this single

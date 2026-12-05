@@ -147,6 +147,17 @@ export function registerReunificationHandoffRoutes(app) {
     if (!req.query.runId) throw new HttpError(400, "run_id_required");
     return rows(client, "SELECT id,run_id,student_id,status,boarded_at,released_at,returned_at FROM transport_handoffs WHERE run_id=$1 ORDER BY boarded_at", [id(req.query.runId)]);
   }));
+  app.get("/api/transport/handoffs/:id/adults", requireSession, limiter, wrap(async (client, req) => {
+    if (req.actor.role !== "driver") throw new HttpError(403, "forbidden");
+    const handoff = await one(client, "SELECT id,run_id,student_id,school_id FROM transport_handoffs WHERE id=$1", [id(req.params.id)]);
+    if (!handoff) throw new HttpError(404, "not_found");
+    const access = await one(client, "SELECT eduos_reunification_driver($1) AS ok", [handoff.run_id]);
+    if (!access?.ok) throw new HttpError(404, "not_found");
+    return {
+      adults: await rows(client, "SELECT * FROM eduos_transport_handoff_adults($1,$2) ORDER BY name", [handoff.run_id, handoff.student_id]),
+      custodyOrderOnFile: await custodyOnFile(client, handoff.student_id, handoff.school_id)
+    };
+  }));
   app.get("/api/transport/handoffs/family", requireSession, limiter, wrap(async (client, req) => {
     if (req.actor.role !== "parent") throw new HttpError(403, "forbidden");
     return rows(client, `SELECT id,run_id,student_id,status,boarded_at,released_at,returned_at FROM transport_handoffs h
