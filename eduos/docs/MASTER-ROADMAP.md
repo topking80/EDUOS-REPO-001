@@ -216,6 +216,7 @@ Recorded against `54ab569` (4 December 2026):
 | #381 | TRN-08 / SAFE-07 | Fix guardian-release integration-test promise race; test-only, no production behavior change |
 | #382 | OBS integration | Synthetic district-policy gate contract tests only; no runtime authorization change |
 | #383 | OBS integration | District recording/streaming approval checklist; decision template only, no district approval implied |
+| #390 | TRN-08 / SAFE-07 | Reunification centre and bus-handoff web/Flutter workflows; drivers look up verified handoff adults on their own active run (`eduos/db/226_transport_handoff_adults.sql`) |
 
 The 5 December open-PR audit found no open PRs; #361 is now merged. Remaining Phase 0 work: complete AUD-03's full recent-PR ancestry and CI verification; retain the AUD-07 governance finding for review approval/thread-resolution policy; and close the AUD-08 CHANGELOG / stale upgrade-guide gap (finding 18).
 
