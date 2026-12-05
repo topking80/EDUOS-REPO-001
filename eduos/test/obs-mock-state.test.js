@@ -75,16 +75,18 @@ test("unknown states and malformed events are rejected", () => {
   assert.throws(() => transitionObsMockState("unpaired", null), /invalid_obs_mock_event/);
 });
 
+const approvedPolicy = () => ({
+  districtPolicyApproved: true,
+  purposeApproved: true,
+  legalPrivacyReviewComplete: true,
+  consentSatisfied: true,
+  policyCurrent: true,
+  policyRevoked: false,
+  purposeCode: "district_defined_purpose"
+});
 
-test("OBS mock policy gate requires separate district, purpose, legal, and consent approvals", () => {
-  const approved = {
-    districtPolicyApproved: true,
-    purposeApproved: true,
-    legalPrivacyReviewComplete: true,
-    consentSatisfied: true,
-    purposeCode: "district_defined_purpose"
-  };
-  assert.deepEqual(evaluateObsMockPolicy(approved), {
+test("OBS mock policy gate requires separate district, purpose, legal, consent, and current-policy approvals", () => {
+  assert.deepEqual(evaluateObsMockPolicy(approvedPolicy()), {
     allowed: true,
     reason: "all_synthetic_policy_gates_satisfied"
   });
@@ -92,11 +94,31 @@ test("OBS mock policy gate requires separate district, purpose, legal, and conse
     ["districtPolicyApproved", "district_policy_not_approved"],
     ["purposeApproved", "recording_purpose_not_approved"],
     ["legalPrivacyReviewComplete", "legal_privacy_review_incomplete"],
-    ["consentSatisfied", "required_consent_not_satisfied"]
+    ["consentSatisfied", "required_consent_not_satisfied"],
+    ["policyCurrent", "district_policy_stale_or_expired"]
   ]) {
-    assert.deepEqual(evaluateObsMockPolicy({ ...approved, [field]: false }), { allowed: false, reason });
-    assert.deepEqual(evaluateObsMockPolicy({ ...approved, [field]: undefined }), { allowed: false, reason });
+    assert.deepEqual(evaluateObsMockPolicy({ ...approvedPolicy(), [field]: false }), { allowed: false, reason });
+    assert.deepEqual(evaluateObsMockPolicy({ ...approvedPolicy(), [field]: undefined }), { allowed: false, reason });
   }
+});
+
+test("expired, stale, or revoked district policy fails closed", () => {
+  assert.deepEqual(
+    evaluateObsMockPolicy({ ...approvedPolicy(), policyCurrent: false }),
+    { allowed: false, reason: "district_policy_stale_or_expired" }
+  );
+  assert.deepEqual(
+    evaluateObsMockPolicy({ ...approvedPolicy(), policyCurrent: undefined }),
+    { allowed: false, reason: "district_policy_stale_or_expired" }
+  );
+  assert.deepEqual(
+    evaluateObsMockPolicy({ ...approvedPolicy(), policyRevoked: true }),
+    { allowed: false, reason: "district_policy_revoked" }
+  );
+  assert.deepEqual(
+    evaluateObsMockPolicy({ ...approvedPolicy(), policyRevoked: undefined }),
+    { allowed: false, reason: "district_policy_revoked" }
+  );
 });
 
 test("teacher assignment or generic media-release flags cannot substitute for policy approval", () => {
@@ -109,12 +131,8 @@ test("teacher assignment or generic media-release flags cannot substitute for po
 });
 
 test("OBS mock policy gate rejects missing purpose and malformed input", () => {
-  const base = {
-    districtPolicyApproved: true,
-    purposeApproved: true,
-    legalPrivacyReviewComplete: true,
-    consentSatisfied: true
-  };
-  assert.deepEqual(evaluateObsMockPolicy(base), { allowed: false, reason: "purpose_code_missing" });
+  const missingPurpose = approvedPolicy();
+  delete missingPurpose.purposeCode;
+  assert.deepEqual(evaluateObsMockPolicy(missingPurpose), { allowed: false, reason: "purpose_code_missing" });
   assert.throws(() => evaluateObsMockPolicy(null), /invalid_obs_mock_policy_input/);
 });
