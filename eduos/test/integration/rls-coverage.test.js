@@ -11,7 +11,7 @@ import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import pg from "pg";
 import { PG_URL, run, baseEnv, createDatabase } from "./harness.js";
-import { isBroad, isOwnerOnly } from "./rls-coverage-rules.js";
+import { isBroad, isOwnerOnly, isDistrictPinned } from "./rls-coverage-rules.js";
 
 const skip = PG_URL ? false : "set EDUOS_TEST_PG_URL to a PostgreSQL 15+ superuser URL to run";
 
@@ -33,6 +33,49 @@ export const COS_OPEN = {
   memberships: "staff memberships only, via chief_of_staff_staff_only",
   district_users: "staff only, via chief_of_staff_staff_only",
   audit_events: "it writes its own audit rows and can't read the log (chief_of_staff_writes_only)",
+};
+
+// B6: district tables (a district_id column) that don't enable and force row security. Reviewed; each needs a reason.
+export const NOT_FORCED = {
+  sessions: "row security off: looked up by its unguessable token before any district is known (src/auth.js)",
+  native_login_handoffs: "row security off: single-use, 60-second native sign-in handoff, redeemed before any district is known",
+  commerce_payments: "db/078: not forced so the owner-run webhook definers work without a tenant; row security still binds the runtime role",
+  commerce_provider_accounts: "db/078: not forced so the owner-run webhook definers work without a tenant; row security still binds the runtime role",
+  commerce_webhook_endpoints: "db/078: not forced so the owner-run webhook definers work without a tenant; row security still binds the runtime role",
+  commerce_webhook_events: "db/078: not forced so the owner-run webhook definers work without a tenant; row security still binds the runtime role",
+  memberships: "db/186: row security enabled, not forced, only to narrow the chief of staff; the district is checked by the API",
+  district_users: "db/186: row security enabled, not forced, only to narrow the chief of staff; the district is checked by the API",
+};
+
+// B6: district tables with row security whose reads the database doesn't pin to the caller's district.
+export const NOT_PINNED = {
+  memberships: "db/186 as_before USING (true): the API checks the district (users, memberships and district_users have always been API-scoped)",
+  district_users: "db/186 as_before USING (true): the API checks the district (users, memberships and district_users have always been API-scoped)",
+};
+
+// B6: tables the runtime role may DELETE from. Everything else keeps its rows (or retires them by status).
+export const DELETE_OK = {
+  teacher_student_rosters: "a roster link, removed when a teacher stops teaching the learner",
+  oidc_pending_logins: "one-time OIDC login state, deleted when the sign-in completes",
+  native_login_handoffs: "single-use native sign-in handoff, deleted on redemption",
+  device_sign_in_requests: "one-time device sign-in request, deleted when used or expired",
+  branding_profiles: "unpublished drafts may be discarded; published and archived history is kept by row security",
+  eden_nonces: "replay-protection nonces, pruned after their window",
+  library_borrower_cards: "a borrower card is withdrawn by deleting it; loans keep their own history",
+  integration_school_map: "a connector's school mapping, edited by district leads",
+  integration_staff_map: "manual teacher matches for SIS class rosters, edited by district leads",
+  integration_canvas_oauth_states: "one-time Canvas OAuth state, deleted when used",
+  integration_canvas_oauth_grants: "a Canvas OAuth grant, deleted when the connection is revoked",
+  lti_content_links: "LTI Deep Linking placements are removed, never edited",
+  lti_course_sharing: "a teacher stops sharing a class list with an LTI tool",
+  school_weather_points: "a school's weather point, cleared by its leaders",
+  school_bell_periods: "bell schedule periods, edited by the school lead",
+  course_seat_assignments: "a seat in a seating chart, moved by the course teacher or school lead",
+  ps_class_meetings: "a private-school class meeting slot, removed from the timetable",
+  ps_billing_account_learners: "a learner taken off a private-school billing account",
+  ps_invoice_lines: "a line removed from a draft private-school invoice",
+  learning_resource_collection_items: "an item removed from a resource collection",
+  assignment_co_teachers: "an assignment owner removes a co-teacher",
 };
 
 describe("SEC-02 row-security coverage for student records", { skip }, () => {
@@ -97,5 +140,46 @@ describe("SEC-02 row-security coverage for student records", { skip }, () => {
       // A listed table without row security (districts) is open to every role by design.
       assert.ok((!t || !t.closed) && reason.length >= 10, `${name}: on COS_OPEN, open to the role, with a reason`);
     }
+  });
+
+  // B6: every table in the public schema, with what the runtime role can do and its policies.
+  const everyTable = async () => (await admin.query(`
+      SELECT k.relname AS name, k.relrowsecurity AS rls, k.relforcerowsecurity AS forced,
+        EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = k.oid AND a.attname = 'district_id' AND a.attnum > 0 AND NOT a.attisdropped) AS district,
+        has_table_privilege($1, k.oid, 'SELECT') AS app_select, has_table_privilege($1, k.oid, 'DELETE') AS app_delete,
+        coalesce((SELECT json_agg(json_build_object('name', p.policyname, 'permissive', p.permissive = 'PERMISSIVE', 'cmd', p.cmd, 'qual', p.qual))
+          FROM pg_policies p WHERE p.schemaname = 'public' AND p.tablename = k.relname), '[]') AS policies
+      FROM pg_class k JOIN pg_namespace n ON n.oid = k.relnamespace AND n.nspname = 'public'
+      WHERE k.relkind IN ('r', 'p') ORDER BY 1`, [db.names.app])).rows;
+  const reviewed = (list, failing, label) => {
+    const byName = new Map(failing.map(t => [t.name, t]));
+    assert.deepEqual(failing.map(t => t.name).filter(n => !list[n]), [], label);
+    for (const [name, reason] of Object.entries(list)) {
+      assert.ok(byName.has(name), `${name} no longer needs its exception: take it off the list`);
+      assert.ok(reason.length >= 10, `${name} needs a reason`);
+    }
+  };
+
+  it("B6: every district table enables and forces row security, or is reviewed", async () => {
+    const tables = await everyTable();
+    assert.ok(tables.filter(t => t.district).length >= 300, "found the district tables");
+    reviewed(NOT_FORCED, tables.filter(t => t.district && !(t.rls && t.forced)),
+      "enable and force row security on these district tables (ALTER TABLE … FORCE ROW LEVEL SECURITY), or add them to NOT_FORCED with a reason");
+  });
+
+  it("B6: every district table pins the runtime role's reads to its district, or is reviewed", async () => {
+    const unpinned = (await everyTable()).filter(t => {
+      if (!t.district || !t.rls || !t.app_select) return false;
+      const reads = t.policies.filter(p => ["SELECT", "ALL"].includes(p.cmd));
+      if (reads.some(p => !p.permissive && isDistrictPinned(p.qual))) return false;
+      return reads.some(p => p.permissive && !isOwnerOnly(p.qual) && !isDistrictPinned(p.qual));
+    });
+    reviewed(NOT_PINNED, unpinned,
+      "a read policy here doesn't check the district (district_id = eduos_ctx_district()): add a tenant_isolation policy, or add the table to NOT_PINNED with a reason");
+  });
+
+  it("B6: the runtime role deletes only from reviewed tables", async () => {
+    reviewed(DELETE_OK, (await everyTable()).filter(t => t.app_delete),
+      "the runtime role can DELETE from these: revoke it in runtime_grants.template.sql (retire rows by status instead), or add them to DELETE_OK with a reason");
   });
 });
