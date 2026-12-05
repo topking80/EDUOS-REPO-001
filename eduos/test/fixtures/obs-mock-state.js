@@ -44,11 +44,10 @@ export function transitionObsMockState(current, event) {
   return Object.freeze({ state: next, accepted: true });
 }
 
-
 /**
  * Synthetic policy gate for tests only. This is not an authorization service
- * and cannot start capture. Each approval is purpose-specific and must be
- * independently true; assignment or a generic media release is insufficient.
+ * and cannot start capture. Approvals must be purpose-specific, current, and
+ * unrevoked; assignment or a generic media release is insufficient.
  */
 export function evaluateObsMockPolicy(input) {
   if (!input || typeof input !== "object" || Array.isArray(input)) {
@@ -58,10 +57,15 @@ export function evaluateObsMockPolicy(input) {
     ["districtPolicyApproved", "district_policy_not_approved"],
     ["purposeApproved", "recording_purpose_not_approved"],
     ["legalPrivacyReviewComplete", "legal_privacy_review_incomplete"],
-    ["consentSatisfied", "required_consent_not_satisfied"]
+    ["consentSatisfied", "required_consent_not_satisfied"],
+    ["policyCurrent", "district_policy_stale_or_expired"],
+    ["policyRevoked", "district_policy_revoked", value => value !== false]
   ];
-  for (const [field, reason] of required) {
-    if (input[field] !== true) return Object.freeze({ allowed: false, reason });
+  for (const [field, reason, predicate] of required) {
+    const value = input[field];
+    if (predicate ? predicate(value) : value !== true) {
+      return Object.freeze({ allowed: false, reason });
+    }
   }
   if (typeof input.purposeCode !== "string" || input.purposeCode.trim() === "") {
     return Object.freeze({ allowed: false, reason: "purpose_code_missing" });
