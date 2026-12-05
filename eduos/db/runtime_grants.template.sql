@@ -1260,7 +1260,7 @@ REVOKE ALL ON classroom_media_assets, classroom_media_participants,
 REVOKE UPDATE, DELETE, TRUNCATE ON classroom_media_consent_history FROM PUBLIC, eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_classroom_media_consent(uuid, uuid, text) TO eduos_app;
 
--- 227 (OPS-09 slice 1): meal service at the line. Lunch staff record and void
+-- 228 (OPS-09 slice 1): meal service at the line. Lunch staff record and void
 -- (RLS and the guard trigger enforce who, where, which day and the lifecycle);
 -- no runtime deletion, and only the void columns can change.
 GRANT SELECT, INSERT ON meal_service_records TO eduos_app;

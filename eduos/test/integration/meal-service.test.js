@@ -1,4 +1,4 @@
-// OPS-09 slice 1: meal service at the line (db/227, src/meal-service-routes.js).
+// OPS-09 slice 1: meal service at the line (db/228, src/meal-service-routes.js).
 // The API and the database each hold the rules: lunch staff at their own
 // school, on the school's own day, one served meal per learner per service
 // per day, void (never delete or edit) with a reason, readers by role.
@@ -155,6 +155,9 @@ describe("OPS-09 meal service at the line", { skip: !PG_URL && "EDUOS_TEST_PG_UR
     expect(await voidIt("p1", meal.id, { reason: "duplicate" }), 403, "forbidden");
     const voided = expect(await voidIt("ls1b", meal.id, { reason: "wrong_learner" }), 200);
     assert.deepEqual([voided.status, voided.voidedBy, voided.voidReason], ["voided", CUSTOM.ls1b[0], "wrong_learner"]);
+    // OPS-09 privacy rule: the register never shows eligibility or prices (OPS-10's data).
+    assert.deepEqual(Object.keys(voided).sort(), ["id", "schoolId", "servedAt", "servedBy", "service", "serviceDate",
+      "status", "studentId", "voidReason", "voidedAt", "voidedBy"]);
     assert.ok(Date.parse(voided.voidedAt) >= Date.parse(voided.servedAt));
     expect(await voidIt("ls1", meal.id, { reason: "duplicate" }), 409, "already_voided");
     expect(await serve("ls1", { service: "lunch", studentId: ID.bob }), 201);
@@ -174,6 +177,7 @@ describe("OPS-09 meal service at the line", { skip: !PG_URL && "EDUOS_TEST_PG_UR
     }
     assert.equal(expect(await get("ls1", "/api/meal-service/meals?service=snack"), 200).length, 1);
     const past = expect(await get("ls1", `/api/meal-service/meals?date=${shift(today, -1)}`), 200);
+    assert.doesNotMatch(JSON.stringify(past), /eligib|free|reduced|price|amount|balance/i, "no eligibility or money on the register");
     assert.deepEqual(past.map(m => [m.id, m.status, m.voidReason]), [[yesterday, "voided", "other"]]);
     for (const name of ["supt1", "itAdmin"]) {
       assert.equal(expect(await get(name, `/api/meal-service/meals?schoolId=${ID.s1}`), 200).length, 2, name);
