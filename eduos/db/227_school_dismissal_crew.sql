@@ -306,8 +306,10 @@ BEGIN
     CROSS JOIN LATERAL eduos_pickup_lookup(t.code_hash) l
    WHERE t.id = p_tag_id AND l.student_id = p_student_id
    LIMIT 1;
-  IF NOT FOUND OR v_lookup.tag_state <> 'valid' OR v_lookup.adult_status <> 'approved'
-    OR v_lookup.do_not_release THEN
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'pickup pass is not eligible for release' USING ERRCODE = '23514';
+  END IF;
+  IF v_lookup.tag_state <> 'valid' OR v_lookup.adult_status <> 'approved' OR v_lookup.do_not_release THEN
     RAISE EXCEPTION 'pickup pass is not eligible for release' USING ERRCODE = '23514';
   END IF;
   IF v_lookup.custody_order AND p_custody_acknowledged IS DISTINCT FROM true THEN
@@ -330,13 +332,18 @@ BEGIN
     RAISE EXCEPTION 'reunification incident is not live' USING ERRCODE = '23514';
   END IF;
 
-  UPDATE pickup_early_dismissals
-     SET status = 'released'
-   WHERE student_id = p_student_id AND adult_id = v_lookup.adult_id
-     AND school_id = eduos_ctx_school()
-     AND dismissal_date = eduos_school_today(eduos_ctx_school())
-     AND status = 'approved'
-   RETURNING pickup_early_dismissals.id INTO v_early_id;
+  WITH target AS (
+    SELECT e.id FROM pickup_early_dismissals e
+     WHERE e.student_id = p_student_id AND e.adult_id = v_lookup.adult_id
+       AND e.school_id = eduos_ctx_school()
+       AND e.dismissal_date = eduos_school_today(eduos_ctx_school())
+       AND e.status = 'approved'
+     ORDER BY e.dismissal_time, e.id
+     FOR UPDATE LIMIT 1
+  )
+  UPDATE pickup_early_dismissals e SET status = 'released'
+    FROM target WHERE e.id = target.id
+  RETURNING e.id INTO v_early_id;
 
   INSERT INTO pickup_events(
     district_id, school_id, student_id, adult_id, tag_id, event, id_checked,
