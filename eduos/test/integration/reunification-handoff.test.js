@@ -810,6 +810,29 @@ describe("SAFE-07 / TRN-08 custody handoffs", { skip, concurrency: false }, () =
     assert.equal((await closeEvent(event.body.data.id)).status, 201);
   });
 
+  it("db/226: the handoff adults helper answers only the assigned driver, on an active run, for a learner boarded on it", async () => {
+    const boardedRun = await freshRun(16), otherRun = await freshRun(17);
+    assert.equal((await boardStudent(boardedRun, ID.alice)).status, 201);
+    const adults = (name, run, student = ID.alice) =>
+      sql(name, "SELECT count(*)::int AS n FROM eduos_transport_handoff_adults($1,$2)", [run, student]).then(r => r.rows[0].n);
+    assert.ok(await adults("drvs", boardedRun) > 0, "control: the assigned driver sees the boarded learner's adults");
+    assert.equal(await adults("drvs2", boardedRun), 0, "another driver at the same school");
+    for (const name of ["p1", "t1"]) assert.equal(await adults(name, boardedRun), 0, `${name} is not a driver`);
+    // A driver role claim without a driver membership.
+    await runtime.query("BEGIN");
+    try {
+      await runtime.query(`SELECT set_config('app.district_id',$1,true),set_config('app.user_id',$2,true),
+        set_config('app.role','driver',true),set_config('app.membership_role','teacher',true),set_config('app.school_id',$3,true)`,
+      [ID.d1, USERS.t1[0], ID.s1]);
+      const r = await runtime.query("SELECT count(*)::int AS n FROM eduos_transport_handoff_adults($1,$2)", [boardedRun, ID.alice]);
+      assert.equal(r.rows[0].n, 0, "a teacher claiming the driver role");
+    } finally { await runtime.query("ROLLBACK"); }
+    assert.equal(await adults("drvs", boardedRun, ID.bob), 0, "assigned to the route but not boarded");
+    assert.equal(await adults("drvs", otherRun), 0, "boarded on a different run of the same driver");
+    await admin.query("UPDATE transport_runs SET status='completed',completed_at=now() WHERE id=$1", [boardedRun]);
+    assert.equal(await adults("drvs", boardedRun), 0, "the run is no longer in progress");
+  });
+
   it("rate limits a dedicated isolated actor", async () => {
     let last;
     for (let i=0;i<65;i++) last = await as("limiter")("GET", "/api/reunification/events", undefined, false);

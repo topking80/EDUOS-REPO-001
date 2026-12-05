@@ -242,17 +242,40 @@ jobs:
         run: flutter test --reporter expanded
       - name: Compile Android debug application
         working-directory: eduos/mobile/flutter
-        # Gradle caches missing-module responses. A plain retry can therefore
-        # fail immediately without contacting Maven Central again. The first
-        # attempt uses Flutter's normal build; retries invoke the same Gradle
-        # assemble task with --refresh-dependencies so transient 404/429
-        # responses are rechecked. --info preserves repository response detail.
+        # Flutter 3.24.5's included Gradle build depends on artifacts from Maven
+        # Central. Use Google's read-only Maven Central mirror as a fallback when
+        # the canonical endpoint returns missing-artifact responses to the runner.
         run: |
-          flutter build apk --debug && exit 0
-          for attempt in 1 2; do
-            echo "::warning::Android build retry $attempt of 2; refreshing Gradle dependency metadata"
-            sleep $((attempt * 60))
-            (cd android && ./gradlew --refresh-dependencies --info assembleDebug) && exit 0
+          cat > "$RUNNER_TEMP/maven-central-mirror.init.gradle" <<'GRADLE'
+          settingsEvaluated { settings ->
+            settings.pluginManagement.repositories {
+              google()
+              mavenCentral()
+              maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2/") }
+            }
+            settings.dependencyResolutionManagement {
+              repositoriesMode.set(RepositoriesMode.PREFER_SETTINGS)
+              repositories {
+                // AndroidX artifacts are published to Google's Maven repository.
+                google()
+                // Flutter engine artifacts (io.flutter:*) are not on Maven Central.
+                maven { url = uri("https://storage.googleapis.com/download.flutter.io") }
+                // Keep Maven Central plus its mirror for ordinary JVM dependencies.
+                mavenCentral()
+                maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2/") }
+              }
+            }
+          }
+          GRADLE
+          # Gradle automatically loads init scripts from GRADLE_USER_HOME/init.d.
+          # This applies the mirror to Flutter's included Gradle build as well as
+          # the app build, without bypassing Flutter's project setup or wrapper.
+          mkdir -p "$HOME/.gradle/init.d"
+          cp "$RUNNER_TEMP/maven-central-mirror.init.gradle" "$HOME/.gradle/init.d/maven-central-mirror.gradle"
+          for attempt in 1 2 3; do
+            echo "Android Gradle build attempt $attempt of 3"
+            flutter build apk --debug --no-pub && exit 0
+            if [ "$attempt" -lt 3 ]; then sleep $((attempt * 30)); fi
           done
           exit 1
       - name: Upload debug APK for device testing
@@ -379,3 +402,20 @@ jobs:
         run: python -m py_compile eduos/tools/graphify-snapshot/build_snapshot.py
       - name: Run snapshot builder safety tests
         run: python -m unittest discover -s eduos/tools/graphify-snapshot -p "test_*.py" -v
+
+  # B1: enforce EduOS-specific security invariants on every pull request.
+  eduos-semgrep-gates:
+    name: EduOS Semgrep security gates
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Install pinned Semgrep in an isolated environment
+        run: |
+          python3 -m venv "$RUNNER_TEMP/semgrep-venv"
+          "$RUNNER_TEMP/semgrep-venv/bin/python" -m pip install --disable-pip-version-check semgrep==1.144.0 pydantic==2.11.10
+      - name: Enforce EduOS security rules
+        run: |
+          "$RUNNER_TEMP/semgrep-venv/bin/semgrep" scan --config semgrep/eduos-gates.yml --error --metrics=off
