@@ -92,7 +92,7 @@ describe("SAFE-07 / TRN-08 dismissal and transport crew", { skip: !PG_URL && "ED
     const code = newPassCode(), norm = normalizePassCode(code);
     await asP1(`INSERT INTO pickup_tags(district_id, school_id, adult_id, code_hash, code_hint, issued_by, expires_at)
         VALUES($1, $2, $3, $4, $5, $6, now() + interval '1 day')`, [ID.d1, ID.s1, adult, hashPassCode(norm), norm.slice(-2), USERS.p1[0]]);
-    return { code, hash: hashPassCode(norm) };
+    return { code, hash: hashPassCode(norm), adultId: adult };
   };
 
   before(async () => {
@@ -229,7 +229,10 @@ describe("SAFE-07 / TRN-08 dismissal and transport crew", { skip: !PG_URL && "ED
   });
 
   it("the pick-up desk: named crew verify and release with the same checks; others refused", async () => {
-    const { code, hash } = await pass(ID.alice, "Ana Aunt");
+    const { code, hash, adultId } = await pass(ID.alice, "Ana Aunt");
+    const earlyId = (await asP1(`INSERT INTO pickup_early_dismissals(district_id,school_id,student_id,adult_id,dismissal_date,dismissal_time,reason,status,requested_by,decided_by,decided_at)
+        VALUES($1,$2,$3,$4,eduos_school_today($2),'14:00','Appointment','approved',$5,$5,now()) RETURNING id`,
+      [ID.d1, ID.s1, ID.alice, adultId, USERS.p1[0]])).rows[0].id;
     for (const n of ["sroOff", "coGone", "nurse1", "lunch1"]) {
       expect(await get(n, "/api/pickup/queue"), 403);
       assert.equal((await api(n)("POST", "/api/pickup/verify", { code })).status, 403, n);
@@ -241,6 +244,16 @@ describe("SAFE-07 / TRN-08 dismissal and transport crew", { skip: !PG_URL && "ED
     expect(await api("sro1")("POST", "/api/pickup/release", { code, studentIds: [ID.alice] }), 400, "photo_id_check_required");
     const released = expect(await api("sro1")("POST", "/api/pickup/release", { code, studentIds: [ID.alice], idChecked: true }), 201);
     assert.equal(released.released[0].studentId, ID.alice);
+    const earlyAfter = (await admin.query("SELECT status,decided_by,decided_at FROM pickup_early_dismissals WHERE id=$1", [earlyId])).rows[0];
+    assert.equal(earlyAfter.status, "released");
+    assert.equal(earlyAfter.decided_by, USERS.p1[0]);
+    assert.ok(earlyAfter.decided_at, "release preserves the original approval timestamp");
+    await expectSqlReject("sec1", `UPDATE pickup_early_dismissals SET status='released',decided_by=$2,decided_at=now() WHERE id=$1`,
+      [earlyId, CUSTOM.sec1[0]], "42501");
+    const tagId = (await admin.query("SELECT id FROM pickup_tags WHERE adult_id=$1", [adultId])).rows[0].id;
+    await expectSqlReject("sec1", `INSERT INTO pickup_events(district_id,school_id,student_id,adult_id,tag_id,event,id_checked,recorded_by,service_date)
+      VALUES($1,$2,$3,$4,$5,'released',true,$6,eduos_school_today($2))`,
+      [ID.d1, ID.s1, ID.alice, adultId, tagId, CUSTOM.sec1[0]], "42501");
     // A live lockdown stops a crew release as it stops a teacher's.
     await asP1(`INSERT INTO safety_incidents(district_id, school_id, kind, is_drill, status, initiated_by, confirmed_by, confirmed_at)
         VALUES($1, $2, 'lockdown', true, 'active', $3, $3, now())`, [ID.d1, ID.s1, USERS.p1[0]]);
@@ -251,6 +264,9 @@ describe("SAFE-07 / TRN-08 dismissal and transport crew", { skip: !PG_URL && "ED
     expect(await api("co1")("POST", "/api/pickup/release", { code, studentIds: [ID.alice], idChecked: true }), 201);
     const logged = (await admin.query("SELECT event FROM safety_events WHERE actor_user_id=$1", [CUSTOM.co1[0]])).rows;
     assert.deepEqual(logged, [{ event: "released" }]);
+    await expectSqlReject("co1", `INSERT INTO safety_events(district_id,school_id,incident_id,event,actor_user_id,actor_role)
+      SELECT district_id,school_id,id,'released',$1,'counselor' FROM safety_incidents WHERE school_id=$2 LIMIT 1`,
+      [CUSTOM.co1[0], ID.s1], "42501");
     // Database: the lookup and the log follow the crew row, not the role.
     const look = "SELECT count(*)::int FROM eduos_pickup_lookup($1)";
     assert.equal(await sqlValue("sec1", look, [hash]), 1);
