@@ -7,7 +7,7 @@ This is the single authoritative roadmap for EduOS. It supersedes the phase tabl
 rebased or force-pushed).
 
 **Baseline:** `origin/main` at `57250ca` (merge of #335), audited 1 December 2026.
-**Refresh:** `origin/main` at `0950eb5` (merge of #386), 5 December 2026. Migration inventory and feature status/evidence after the 4 December refresh reflect `54ab569`; repository-governance evidence is refreshed through `0950eb5`. Historical inventory counts remain anchored to their stated audit commits.
+**Refresh:** `origin/main` at `10dffc2` (merge of #396), 5 December 2026. Feature status and landed-work evidence are reconciled through PR #396. The latest numbered migration inventory is 220 files through `228_meal_service_records.sql`; other inventory counts remain anchored to their stated audit commits until a fresh full inventory is performed.
 
 ## Rules for this file
 
@@ -44,13 +44,13 @@ rebased or force-pushed).
 | ID | Scope | Status | Evidence on `main` | Acceptance criteria |
 |---|---|---|---|---|
 | AUD-01 | Full repository inventory | **Verified** (this document) | See "Inventory" below | Inventory counts match `main` at the baseline commit |
-| AUD-02 | Open-PR reconciliation | **Verified** | Open-PR audit after #386 (5 December 2026): no open PRs. #361, #384, #385 and #386 are merged; #385 merged as `5daadb2`, #386 as `0950eb5`. Legacy #323 remains closed without merging after its seven extracted packages landed in #349–#355. | Every open PR is merged, closed, or split into single-ID PRs |
-| AUD-03 | Main branch integrity | **Partial** | #361, #384, #385 and #386 are merged using GitHub merge commits; #385 and #386 each use their recorded base (`53a10fa`) as first parent, with the PR head as second parent. Compare `4fd0fce...0950eb5` is 8 commits ahead and 0 behind. `main` is protected; active Bot1 blocks deletion and non-fast-forward updates. Latest `main` CI run `47523625184`: integration, unit, E2E, edge, Roku, dependency and source/container security, and Prometheus checks pass; Flutter Android build fails on repeated Maven Central HTTP 429 responses. Full historical ancestry audit and a clean Android post-merge run remain outstanding. | All work correctly based on main |
+| AUD-02 | Open-PR reconciliation | **Verified** | Open-PR audit through #396 (5 December 2026): no open PRs at reconciliation time. Recent PRs #391–#396 are merged. Legacy #323 remains closed without merging after its seven extracted packages landed in #349–#355. | Every open PR is merged, closed, or split into single-ID PRs |
+| AUD-03 | Main branch integrity | **Partial** | PRs #391–#396 are merged to `main` using GitHub merge commits, with #396 at `10dffc2`. `main` is protected; active Bot1 blocks deletion and non-fast-forward updates. Latest main CI run `47571063237` has unit, E2E, edge, Roku, dependency/security, Semgrep, source/container, Graphify and Prometheus checks passing; integration and Flutter jobs were still running at this reconciliation. Full historical ancestry audit and clean completed post-merge CI remain outstanding. | All work correctly based on main |
 | AUD-04 | Migration audit | **Verified**, with findings | `eduos/db/`, `src/migrate.js`, `test/migration-numbering.test.js`, `test/migration-grants.test.js`, `test/integration/migration-duplicate-order.test.js` | No new numbering duplicates; no new migration names `eduos_app`; fresh migrate applies all migrations |
 | AUD-05 | Runtime grants audit | **Verified**, with findings | `eduos/db/runtime_grants.template.sql`, `test/integration/upgrade-path.test.js` | Every table the API touches is reachable only through the template; nothing extra |
 | AUD-06 | Security and RLS audit | **Verified**, with findings | `test/integration/rls-coverage.test.js`, catalog check below | Every district-data table has ENABLE + FORCE RLS or a reviewed, documented exception |
 | AUD-07 | CI alignment | **Verified**, with findings | `.github/workflows/*.yml` | Unit, integration, browser/axe, Flutter, Roku and CodeQL run on every PR to `main` |
-| AUD-08 | Release alignment | **Verified**, with findings | `eduos/package.json`, `eduos/README.md`, `eduos/RELEASE-NOTES-37.7.4.md`, `eduos/mobile/flutter/pubspec.yaml`, `eduos/docs/UPGRADING-37.7.4.md`, `eduos/CHANGELOG.md` (package and Flutter versions remain 37.7.4 after #338) | One version across package, README, release notes and app builds |
+| AUD-08 | Release alignment | **Verified**, with findings | `eduos/package.json`, `eduos/README.md`, `eduos/RELEASE-NOTES-37.7.4.md`, `eduos/mobile/flutter/pubspec.yaml`, `eduos/docs/UPGRADING-37.7.4.md`, `eduos/CHANGELOG.md` (package and Flutter versions remain 37.7.4; CHANGELOG added in #385) | One version across package, README, release notes and app builds |
 
 Exit gate: no unresolved critical security findings, broken migrations, or unverified production blockers.
 
@@ -70,7 +70,7 @@ Exit gate: no unresolved critical security findings, broken migrations, or unver
 | Integration tests | **137** files `eduos/test/integration/*.test.js` |
 | Workflows | 6: `ci.yml`, `codeql.yml`, `android-apk.yml`, `windows-msix.yml`, `dependency-update-validation.yml`, `speech-benchmark.yml` |
 
-At the 2 December inventory point (`92c1f2bb`): **206** numbered migration files through `214_push_devices.sql`; **225** unit test files; **146** integration test files; **21** Flutter test files. At this refresh (`54ab569`, after #357–#373): **217** numbered migration files through `225_classroom_media_guardian_consent.sql`. Unit, integration, Flutter test-file and other inventory counts remain anchored until a fresh full inventory is performed.
+At the 2 December inventory point (`92c1f2bb`): **206** numbered migration files through `214_push_devices.sql`; **225** unit test files; **146** integration test files; **21** Flutter test files. At the 4 December feature inventory (`54ab569`, after #357–#373): **217** numbered migration files through `225_classroom_media_guardian_consent.sql`. At the 5 December reconciliation (`10dffc2`, after #390, #395 and #396): **220** numbered migration files through `228_meal_service_records.sql` (migrations 226, 227 and 228 added). Unit, integration, Flutter test-file and other inventory counts remain anchored until a fresh full inventory is performed.
 
 ### Phase 0 audit findings
 
@@ -154,10 +154,7 @@ grants applied) followed by catalog queries as the runtime role; the rest are fr
     `eduos/RELEASE-NOTES-37.7.4.md` all say **37.7.4**. The release notes status is
     "Released on main (pending production rollout)."
 17. Resolved in #338: Flutter `eduos/mobile/flutter/pubspec.yaml` is **37.7.4+370704**.
-18. Partially resolved in #338: `eduos/docs/UPGRADING-37.7.4.md` exists. There is still no CHANGELOG.
-    The upgrade note still describes the pre-#343 migration set (197 files through
-    `205_custody_school_local_end_date.sql`); the current `54ab569` checkout ships 217 numbered
-    migration files through `225_classroom_media_guardian_consent.sql`. The guide needs a separate refresh; no CHANGELOG exists yet.
+18. Partially resolved: `eduos/CHANGELOG.md` was added in #385 and records merged-but-unreleased changes under Unreleased. `eduos/docs/UPGRADING-37.7.4.md` was refreshed in #385, but its migration inventory still describes 217 numbered files through `225_classroom_media_guardian_consent.sql`. The current `10dffc2` main checkout has 220 numbered migration files through `228_meal_service_records.sql`; refresh the upgrade guide and migration verification instructions.
 
 ### Prioritized next repair PRs
 
@@ -175,7 +172,7 @@ Each remaining PR is small and independently testable.
 
 ### Landed since the Phase 0 baseline
 
-Recorded against `54ab569` (4 December 2026):
+Reconciled against `10dffc2` (5 December 2026):
 
 | PR | ID | What landed |
 |---|---|---|
@@ -217,8 +214,14 @@ Recorded against `54ab569` (4 December 2026):
 | #382 | OBS integration | Synthetic district-policy gate contract tests only; no runtime authorization change |
 | #383 | OBS integration | District recording/streaming approval checklist; decision template only, no district approval implied |
 | #390 | TRN-08 / SAFE-07 | Reunification centre and bus-handoff web/Flutter workflows; drivers look up verified handoff adults on their own active run (`eduos/db/226_transport_handoff_adults.sql`) |
+| #391 | OBS integration | Fail-closed tests for expired or revoked district policy; no runtime recording capability enabled |
+| #392 | Security gates | Semgrep security gates added to enforce EduOS security rules in CI |
+| #393 | TRN-08 / SAFE-07 | Integration coverage proves `db/226` driver adult lookup boundaries; test-only |
+| #394 | GRAPH-03 / GRAPH-04 | API, data and RLS dependency maps documented/generated for repository analysis |
+| #395 | TRN-08 / SAFE-07 | Principal-named dismissal and transport crew API/database; learner lookup, pickup release and crew authorization (`eduos/db/227_school_dismissal_crew.sql`); crew-specific web/Flutter screens remain pending |
+| #396 | OPS-09 | Meal service at the line, API/database slice: served-meal records, void reason and daily counts (`eduos/db/228_meal_service_records.sql`); web/Flutter screens, prices, meal accounts and eligibility remain pending |
 
-The 5 December open-PR audit found no open PRs; #361 is now merged. Remaining Phase 0 work: complete AUD-03's full recent-PR ancestry and CI verification; retain the AUD-07 governance finding for review approval/thread-resolution policy; and close the AUD-08 CHANGELOG / stale upgrade-guide gap (finding 18).
+The 5 December reconciliation through #396 found no open PRs at audit time. Remaining Phase 0 work: complete AUD-03's full recent-PR ancestry and clean post-merge CI verification; retain the AUD-07 governance finding for independent review approval/thread-resolution policy; and refresh the upgrade guide's migration inventory through migration 228 (AUD-08 finding 18).
 
 ---
 
