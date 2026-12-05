@@ -80,6 +80,7 @@ function serverRoutes() {
 // Paths whose last segment is chosen at run time, with the values the app uses.
 const RUNTIME_SEGMENTS = {
   "/api/school-operations/:p/:p/:p": ["status", "escalate"], // operations_screen.dart: _item(it, 'status' | 'escalate', ...)
+  "/api/reunification/records/:p/:p": ["exception", "transfer"], // reunification_screen.dart: terminal record actions
 };
 
 test("every server path the Flutter app calls exists", () => {

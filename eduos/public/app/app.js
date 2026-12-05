@@ -163,8 +163,8 @@ const ROLE_TABS = {
   school_secretary: [["gifts", "Gift accounts", "check"], ["staffing", "Staffing", "people"], ["messages", "Messages", "chat"]],
   principal: [["overview", "School", "grid"], ["apps", "Apps", "apps"], ["capsules", "Time Capsules", "spark"], ["history", "Student history", "book"], ["staffing", "Staffing", "people"], ["library", "Library", "book"], ["pickup", "Pick-up", "car"], ["transport", "Transport", "bus"], ["activities", "Clubs & Sports", "trophy"], ["messages", "Messages", "chat"], ["network", "Colleagues", "people"], ["devices", "Rooms & devices", "server"], ["alerts", "Alerts", "bell"]],
   superintendent: [["overview", "District", "grid"], ["apps", "Apps", "apps"], ["capsules", "Time Capsules", "spark"], ["history", "Student history", "book"], ["staffing", "Staffing", "people"], ["library", "Library", "book"], ["alerts", "Alerts", "bell"], ["transport", "Transport", "bus"], ["nodes", "Nodes", "server"], ["integrations", "Data links", "link"], ["followups", "Follow-ups", "check"]],
-  driver: [["route", "Route", "bus"], ["messages", "Messages", "chat"], ["alerts", "Alerts", "bell"]],
-  sro: [["safety", "Safety", "shield"], ["alerts", "Alerts", "bell"]],
+  driver: [["route", "Route", "bus"], ["handoffs", "Handoffs", "people"], ["messages", "Messages", "chat"], ["alerts", "Alerts", "bell"]],
+  sro: [["safety", "Safety", "shield"], ["reunification", "Handoffs", "people"], ["alerts", "Alerts", "bell"]],
   coach: [["teams", "My teams", "trophy"], ["alerts", "Alerts", "bell"]],
   // COS-01: the district Chief of Staff, coordination only (db/186).
   chief_of_staff: [["cos", "District", "grid"], ["followups", "Follow-ups", "check"], ["alerts", "Alerts", "bell"]],
@@ -1365,7 +1365,219 @@ VIEWS.staffing = async () => {
         h("button", { class: "btn", type: "button", onclick: () => go("interventions") }, "Open student support"))
     ] : []),
     ...subCoverage
+    ,h("section", { class: "card" },
+      h("h2", {}, "Reunification and bus handoff"),
+      h("p", { class: "muted" }, "Account for students and record each handoff."),
+      h("button", { class: "btn", type: "button", onclick: () => go("reunification") }, "Open handoff workspace"))
   ];
+};
+
+const reunificationStaff = ["superintendent", "principal", "vice_principal", "teacher", "nurse", "counselor", "sro"];
+const reunificationLeads = ["superintendent", "principal", "vice_principal"];
+const handoffMethods = [["", "Choose verification method"], ["photo_id", "Photo ID"], ["pickup_pass", "Pick-up pass"], ["known_to_staff", "Known to staff"]];
+const handoffMethodSelect = label => h("select", { "aria-label": label },
+  ...handoffMethods.map(([value, text]) => h("option", { value }, text)));
+const handoffBody = values => Object.fromEntries(Object.entries(values).filter(([, value]) => value !== null && value !== undefined && value !== ""));
+let handoffBusy = false;
+const handoffError = error => ({
+  invalid_event: "Enter a site label and school.", invalid_verification: "Choose a verification method and confirm the ID check.",
+  invalid_release: "Confirm the release details.", invalid_note: "Enter a note of 500 characters or fewer.",
+  adult_not_eligible: "That adult is no longer eligible. Choose another adult.",
+  custody_order_acknowledgement_required: "Acknowledge the custody order before continuing.",
+  records_still_open: "Accounted and verified records must be resolved first.", invalid_transition: "This record has already changed.",
+  invalid_boarding: "This student cannot be boarded on this run.", already_exists: "This student already has a handoff.",
+  forbidden: "Your role cannot make this change.", not_found: "That record is no longer available."
+}[error] || "Could not save this handoff.");
+
+VIEWS.reunification = async () => {
+  const role = state.me?.role;
+  if (!reunificationStaff.includes(role)) return [empty("This workspace is not available for your role.")];
+  const lead = reunificationLeads.includes(role);
+  const district = role === "superintendent";
+  const schools = district ? ((await safe(api.get("/api/schools")))?.data || []).filter(x => x.status !== "inactive") : [];
+  const schoolSelect = h("select", { required: true, "aria-label": "School", onchange: () => { state.reunificationSchoolId = schoolSelect.value; go("reunification", { push: false }); } },
+    h("option", { value: "", selected: !state.reunificationSchoolId }, "Choose a school"),
+    ...schools.map(s => h("option", { value: s.id, selected: s.id === state.reunificationSchoolId }, s.name)));
+  const events = district && !state.reunificationSchoolId ? [] :
+    ((await safe(api.get(`/api/reunification/events${district ? `?schoolId=${state.reunificationSchoolId}` : ""}`)))?.data || []);
+  const eventChoice = h("select", { "aria-label": "Reunification event", onchange: () => { state.reunificationEventId = eventChoice.value; go("reunification", { push: false }); } },
+    h("option", { value: "" }, "Choose an event"), ...events.map(e => h("option", { value: e.id, selected: e.id === state.reunificationEventId }, `${e.site_label} · ${e.status}`)));
+  const openLabel = staffField("Site label", "text", { maxlength: 120, required: true });
+  const refresh = () => go("reunification", { push: false });
+  const send = async (path, body, success) => {
+    if (handoffBusy) return;
+    handoffBusy = true;
+    document.querySelectorAll("[data-handoff-action]").forEach(button => { button.disabled = true; });
+    try { await api.post(path, handoffBody(body)); toast(success); refresh(); }
+    catch (error) { toast(handoffError(error.body?.error)); }
+    finally {
+      handoffBusy = false;
+      document.querySelectorAll("[data-handoff-action]").forEach(button => { button.disabled = false; });
+    }
+  };
+  const openForm = lead ? h("form", { class: "stack", onsubmit: async event => {
+    event.preventDefault();
+    if (!openLabel.input.value.trim() || (district && !schoolSelect.value)) return toast("Choose a school and enter a site label.");
+    await send("/api/reunification/events", { siteLabel: openLabel.input.value.trim(), ...(district ? { schoolId: schoolSelect.value } : {}) }, "Event opened.");
+  }}, district ? h("label", {}, h("span", {}, "School"), schoolSelect) : null, openLabel.node,
+  h("button", { class: "btn primary", type: "submit", "data-handoff-action": true }, "Open event")) : null;
+  const selectedId = state.reunificationEventId;
+  const detail = selectedId ? (await safe(api.get(`/api/reunification/events/${selectedId}`)))?.data : null;
+  let controls = [];
+  if (detail?.status === "active") {
+    const students = (await safe(api.get(`/api/students?schoolId=${encodeURIComponent(detail.school_id)}&limit=100`)))?.data || [];
+    const studentSelect = h("select", { required: true, "aria-label": "Student" }, h("option", { value: "" }, "Choose a student"),
+      ...students.map(s => h("option", { value: s.id }, `${s.display_name} · ${s.grade_level || "Student"}`)));
+    const records = detail.records || [];
+    const recordRows = await Promise.all(records.map(async record => {
+      let actions = [];
+      if (record.status === "accounted") {
+        const eligible = (await safe(api.get(`/api/reunification/events/${selectedId}/adults?studentId=${record.student_id}`)))?.data || { adults: [] };
+        const adult = h("select", { "aria-label": "Authorized adult" }, h("option", { value: "" }, "Choose authorized adult"),
+          ...(eligible.adults || []).filter(a => a.eligible).map(a => h("option", { value: a.id }, `${a.name} · ${a.relationship}`)));
+        const method = handoffMethodSelect("Verification method");
+        const checked = h("input", { type: "checkbox" });
+        const custody = h("input", { type: "checkbox" });
+        actions.push(h("label", {}, h("span", {}, "Authorized adult"), adult), h("label", {}, h("span", {}, "Verification method"), method),
+          h("label", {}, checked, h("span", {}, "ID checked")));
+        if (eligible.custodyOrderOnFile) actions.push(h("label", {}, custody, h("span", {}, "Custody order acknowledged")));
+        actions.push(h("button", { class: "btn", type: "button", "data-handoff-action": true, onclick: () => {
+          if (!adult.value || !method.value || !checked.checked) return toast("Choose an adult and method, then confirm the ID check.");
+          send(`/api/reunification/records/${record.id}/verify`, { pickupAdultId: adult.value, verificationMethod: method.value, idChecked: true,
+            ...(eligible.custodyOrderOnFile ? { custodyAcknowledged: custody.checked } : {}) }, "Adult verified.");
+        }}, "Verify adult"));
+      }
+      if (record.status === "guardian_verified") {
+        const releaseCustody = h("input", { type: "checkbox" });
+        actions.push(h("label", {}, releaseCustody, h("span", {}, "Custody order acknowledged")));
+        actions.push(h("button", { class: "btn primary", type: "button", "data-handoff-action": true, onclick: async () => {
+        const status = (await safe(api.get(`/api/reunification/events/${selectedId}/adults?studentId=${record.student_id}`)))?.data;
+        const body = {};
+        if (status?.custodyOrderOnFile) {
+          if (!releaseCustody.checked) return toast("Acknowledge the custody order before release.");
+          body.custodyAcknowledged = true;
+        }
+        send(`/api/reunification/records/${record.id}/release`, body, "Student released.");
+        }}, "Release to adult"));
+      }
+      if (["accounted", "guardian_verified"].includes(record.status)) {
+        for (const action of ["exception", "transfer"]) {
+          const note = staffField(`${action === "exception" ? "Exception" : "Transfer"} note`, "text", { maxlength: 500, required: true });
+          actions.push(note.node, h("button", { class: "btn", type: "button", "data-handoff-action": true, onclick: () => {
+            if (!note.input.value.trim()) return toast("Enter a note before continuing.");
+            send(`/api/reunification/records/${record.id}/${action}`, { note: note.input.value.trim() }, `${action === "exception" ? "Exception" : "Transfer"} recorded.`);
+          }}, `Record ${action}`));
+        }
+      }
+      return h("li", { class: "item" }, h("div", { class: "row" }, h("strong", { class: "grow" }, record.student_id), chip(record.status)),
+        h("div", { class: "stack" }, ...actions));
+    }));
+    const openRecords = records.some(r => ["accounted", "guardian_verified"].includes(r.status));
+    controls = [h("section", { class: "card" }, h("h2", {}, "Account a student"), h("label", {}, h("span", {}, "Student"), studentSelect),
+      h("button", { class: "btn", type: "button", onclick: () => studentSelect.value && send(`/api/reunification/events/${selectedId}/records`, { studentId: studentSelect.value }, "Student accounted.") }, "Account student")),
+      h("section", { class: "card" }, h("h2", {}, "Student records"),
+        h("div", { class: "stats" }, ...Object.entries(detail.counts || {}).map(([key, value]) => stat(value, key.replaceAll("_", " ")))),
+        records.length ? h("ul", { class: "list" }, recordRows) : empty("No students are accounted yet."),
+        h("p", { class: "small muted" }, openRecords ? "Resolve accounted and verified records before closing." : "All records are resolved."),
+        lead ? h("button", { class: "btn danger", type: "button", "data-handoff-action": true, disabled: openRecords, title: openRecords ? "Resolve accounted and verified records first." : "",
+          onclick: () => send(`/api/reunification/events/${selectedId}/close`, {}, "Event closed.") }, "Close event") : null)];
+  }
+  const runData = (await safe(api.get("/api/transport/today")))?.data || {};
+  const routeRuns = (runData.routes || []).filter(r => r.run?.status === "in_progress");
+  const riderRuns = [...new Map((runData.riders || []).filter(r => r.run_id && r.run_status === "in_progress")
+    .map(r => [r.run_id, { run: { id: r.run_id, status: r.run_status }, name: r.route_name, bus_label: r.bus_label,
+      riders: (runData.riders || []).filter(x => x.run_id === r.run_id) }])).values()];
+  const runs = [...routeRuns, ...riderRuns];
+  const runSelect = h("select", { "aria-label": "Transport run", onchange: () => { state.handoffRunId = runSelect.value; go("reunification", { push: false }); } },
+    h("option", { value: "" }, "Choose an active run"),
+    ...runs.map(r => h("option", { value: r.run.id, selected: r.run.id === state.handoffRunId }, `${r.school_name || r.schoolName || "School"} · ${r.name} · ${r.bus_label}`)));
+  const transportStudents = (await safe(api.get("/api/students?limit=200")))?.data || [];
+  const selectedRunData = runs.find(run => run.run?.id === state.handoffRunId ||
+    (!state.handoffRunId && run === runs[0]));
+  const runRiderIds = new Set((selectedRunData?.riders || []).map(rider => rider.student_id || rider.id));
+  const transportStudent = h("select", { "aria-label": "Student" }, h("option", { value: "" }, "Choose a student"),
+    ...transportStudents.filter(s => !runRiderIds.size || runRiderIds.has(s.id)).map(s => h("option", { value: s.id }, `${s.display_name} · ${s.grade_level || "Student"}`)));
+  const studentId = transportStudent;
+  const selectedRun = state.handoffRunId || runs[0]?.run.id;
+  const runHandoffs = selectedRun ? ((await safe(api.get(`/api/transport/handoffs?runId=${selectedRun}`)))?.data || []) : [];
+  const receiptCards = runHandoffs.map(handoff => {
+    const note = staffField("Return note (optional)", "text", { maxlength: 500 });
+    const returnButton = h("button", {
+      class: "btn",
+      type: "button",
+      "data-handoff-action": true,
+      onclick: () => send(`/api/transport/handoffs/${handoff.id}/return`,
+        { note: note.input.value.trim() }, "Student returned to school.")
+    }, "Return to school");
+    return h("li", { class: "item" },
+      h("div", { class: "row" },
+        h("strong", { class: "grow" }, `Student ${handoff.student_id}`), chip(handoff.status)),
+      handoff.status === "boarded"
+        ? h("div", { class: "stack" }, note.node, returnButton)
+        : null);
+  });
+  const boardStudent = h("button", {
+    class: "btn",
+    type: "button",
+    "data-handoff-action": true,
+    onclick: () => {
+      if (runSelect.value && studentId.value) {
+        send("/api/transport/handoffs", {
+          runId: runSelect.value,
+          studentId: studentId.value
+        }, "Student boarded.");
+      }
+    }
+  }, "Board student");
+  const bus = h("section", { class: "card" }, h("h2", {}, "Bus handoff"),
+    h("label", {}, h("span", {}, "Active run"), runSelect),
+    h("label", {}, h("span", {}, "Student"), studentId),
+    boardStudent,
+    h("h3", {}, "Run handoffs"),
+    receiptCards.length ? h("ul", { class: "list" }, receiptCards) : empty("No handoffs on this run."));
+  return [h("section", { class: "card hero" }, h("p", { class: "small muted" }, "SAFE-07 · TRN-08"), h("h2", {}, "Reunification and bus handoff")),
+    ...(lead ? [h("section", { class: "card" }, h("h2", {}, "Open a reunification event"), openForm)] : []),
+    h("section", { class: "card" }, h("h2", {}, "Reunification events"), h("label", {}, h("span", {}, "Event"), eventChoice),
+      events.length ? h("ul", { class: "list" }, events.map(e => h("li", { class: "item" }, h("div", { class: "row" }, h("strong", { class: "grow" }, e.site_label), chip(e.status)),
+        h("p", { class: "small muted" }, `${e.record_count} students · ${e.released_count} released`)))) :
+        empty(district && !state.reunificationSchoolId ? "Choose a school to view events." : "No events to display.")),
+    ...controls, bus];
+};
+VIEWS.handoffs = async () => {
+  if (state.me?.role !== "driver") return [empty("This workspace is for the assigned driver.")];
+  const routes = (await api.get("/api/transport/today")).data.routes || [];
+  const runs = routes.filter(route => route.run?.status === "in_progress");
+  const handoffs = [];
+  for (const route of runs) handoffs.push(...((await safe(api.get(`/api/transport/handoffs?runId=${route.run.id}`)))?.data || []));
+  const handoffCards = [];
+  for (const handoff of handoffs) {
+      const adults = (await safe(api.get(`/api/transport/handoffs/${handoff.id}/adults`)))?.data || { adults: [] };
+      const select = h("select", { "aria-label": "Authorized adult" }, h("option", { value: "" }, "Choose authorized adult"),
+        ...(adults.adults || []).filter(a => a.eligible).map(a => h("option", { value: a.id }, `${a.name} · ${a.relationship}`)));
+      const method = handoffMethodSelect("Verification method");
+      const checked = h("input", { type: "checkbox" }); const custody = h("input", { type: "checkbox" });
+      const releaseButton = h("button", { class: "btn primary", type: "button", "data-handoff-action": true, onclick: async () => {
+        if (!select.value || !method.value || !checked.checked || (adults.custodyOrderOnFile && !custody.checked)) return toast("Choose an adult and method, confirm the ID check and acknowledge custody when required.");
+        if (handoffBusy) return;
+        handoffBusy = true;
+        releaseButton.disabled = true;
+        try {
+          await api.post(`/api/transport/handoffs/${handoff.id}/release`, handoffBody({ pickupAdultId: select.value,
+            verificationMethod: method.value, idChecked: true,
+            ...(adults.custodyOrderOnFile ? { custodyAcknowledged: true } : {}) }));
+          toast("Student released.");
+          go("handoffs", { push: false });
+        } catch (error) { toast(handoffError(error.body?.error)); }
+        finally { handoffBusy = false; releaseButton.disabled = false; }
+      }}, "Release to adult");
+      const releaseForm = h("div", { class: "stack" }, h("label", {}, h("span", {}, "Authorized adult"), select),
+        h("label", {}, h("span", {}, "Verification method"), method), h("label", {}, checked, h("span", {}, "ID checked")),
+        adults.custodyOrderOnFile ? h("label", {}, custody, h("span", {}, "Custody order acknowledged")) : null, releaseButton);
+      handoffCards.push(h("section", { class: "card" }, h("h3", {}, `Student ${handoff.student_id}`), chip(handoff.status),
+        handoff.status === "boarded" ? releaseForm : null));
+  }
+  return [h("section", { class: "card hero" }, h("h2", {}, "Bus handoffs"), h("p", { class: "muted" }, "Release only to an eligible authorized adult.")),
+    ...(handoffCards.length ? handoffCards : [empty("No handoffs on active runs.")])];
 };
 const interventionBody = values => Object.fromEntries(
   Object.entries(values).filter(([, value]) => value !== null && value !== undefined && value !== "")
