@@ -242,17 +242,22 @@ jobs:
         run: flutter test --reporter expanded
       - name: Compile Android debug application
         working-directory: eduos/mobile/flutter
-        # Gradle caches missing-module responses. A plain retry can therefore
-        # fail immediately without contacting Maven Central again. The first
-        # attempt uses Flutter's normal build; retries invoke the same Gradle
-        # assemble task with --refresh-dependencies so transient 404/429
-        # responses are rechecked. --info preserves repository response detail.
+        # Flutter 3.24.5's included Gradle build depends on artifacts from Maven
+        # Central. Use Google's read-only Maven Central mirror as a fallback when
+        # the canonical endpoint returns missing-artifact responses to the runner.
         run: |
-          flutter build apk --debug && exit 0
-          for attempt in 1 2; do
-            echo "::warning::Android build retry $attempt of 2; refreshing Gradle dependency metadata"
-            sleep $((attempt * 60))
-            (cd android && ./gradlew --refresh-dependencies --info assembleDebug) && exit 0
+          cat > "$RUNNER_TEMP/maven-central-mirror.init.gradle" <<'GRADLE'
+          allprojects {
+            repositories {
+              maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2/") }
+            }
+          }
+          GRADLE
+          cd android
+          for attempt in 1 2 3; do
+            echo "Android Gradle build attempt $attempt of 3"
+            ./gradlew --init-script "$RUNNER_TEMP/maven-central-mirror.init.gradle" --refresh-dependencies --no-daemon --stacktrace assembleDebug && exit 0
+            if [ "$attempt" -lt 3 ]; then sleep $((attempt * 30)); fi
           done
           exit 1
       - name: Upload debug APK for device testing
