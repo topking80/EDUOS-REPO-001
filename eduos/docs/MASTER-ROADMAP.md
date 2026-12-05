@@ -221,6 +221,7 @@ Reconciled against `0eff4e1` (5 December 2026):
 | #395 | TRN-08 / SAFE-07 | Principal-named dismissal and transport crew API/database; learner lookup, pickup release and crew authorization (`eduos/db/227_school_dismissal_crew.sql`); crew-specific web/Flutter screens remain pending |
 | #396 | OPS-09 | Meal service at the line, API/database slice: served-meal records, void reason and daily counts (`eduos/db/228_meal_service_records.sql`); web/Flutter screens, prices, meal accounts and eligibility remain pending |
 | #397 | AUD-01 / AUD-02 / AUD-03 / AUD-08 | Reconciled `MASTER-ROADMAP.md` through #396; corrected migration inventory to 220 through `228_meal_service_records.sql`, recorded current audit/CI state, and preserved outstanding work classifications |
+| #400 | Security hardening (NSA post-quantum advisory, December 2026) | Edge Caddy 2.8 → 2.10 in all three deployments: hybrid post-quantum TLS key exchange (X25519MLKEM768) by default; `dev/smoke.mjs` proves the edge negotiates it. App-level X25519/Ed25519/RS256 not yet migrated |
 
 The 5 December reconciliation through #396 found no open PRs at audit time. Remaining Phase 0 work: complete AUD-03's full recent-PR ancestry and clean post-merge CI verification; retain the AUD-07 governance finding for independent review approval/thread-resolution policy; and refresh the upgrade guide's migration inventory through migration 228 (AUD-08 finding 18).
 
