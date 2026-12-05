@@ -7,7 +7,7 @@ This is the single authoritative roadmap for EduOS. It supersedes the phase tabl
 rebased or force-pushed).
 
 **Baseline:** `origin/main` at `57250ca` (merge of #335), audited 1 December 2026.
-**Refresh:** `origin/main` at `54ab569` (merge of #383), 4 December 2026. Inventory counts below remain anchored to the Phase 0 audit at `57250ca`; migration inventory and feature status/evidence after this line reflect `54ab569`.
+**Refresh:** `origin/main` at `4fd0fce` (merge of #361), 5 December 2026. Inventory counts below remain anchored to the Phase 0 audit at `57250ca`; migration inventory and feature status/evidence after the 4 December refresh reflect `54ab569`, with repository-governance evidence refreshed through `4fd0fce`.
 
 ## Rules for this file
 
@@ -44,8 +44,8 @@ rebased or force-pushed).
 | ID | Scope | Status | Evidence on `main` | Acceptance criteria |
 |---|---|---|---|---|
 | AUD-01 | Full repository inventory | **Verified** (this document) | See "Inventory" below | Inventory counts match `main` at the baseline commit |
-| AUD-02 | Open-PR reconciliation | **Partial** | Current open-PR audit (4 December 2026): #361 is the sole open PR and contains this roadmap reconciliation. Legacy #323 was closed without merging on 2 December after its seven extracted packages landed in #349–#355. | Every open PR is merged, closed, or split into single-ID PRs |
-| AUD-03 | Main branch integrity | **Planned / Missing** | — | All work correctly based on main |
+| AUD-02 | Open-PR reconciliation | **Verified** | Current open-PR audit (5 December 2026): no open PRs. #361 merged to `main` as `4fd0fce`; legacy #323 remains closed without merging after its seven extracted packages landed in #349–#355. | Every open PR is merged, closed, or split into single-ID PRs |
+| AUD-03 | Main branch integrity | **Partial** | #361 merged with `54ab569` as its first parent and its reconciled branch commit as second parent; `main` is marked protected and the active Bot1 ruleset blocks deletion and non-fast-forward updates. No open PRs. Full ancestry audit of all recent PRs and post-merge CI completion remain outstanding. | All work correctly based on main |
 | AUD-04 | Migration audit | **Verified**, with findings | `eduos/db/`, `src/migrate.js`, `test/migration-numbering.test.js`, `test/migration-grants.test.js`, `test/integration/migration-duplicate-order.test.js` | No new numbering duplicates; no new migration names `eduos_app`; fresh migrate applies all migrations |
 | AUD-05 | Runtime grants audit | **Verified**, with findings | `eduos/db/runtime_grants.template.sql`, `test/integration/upgrade-path.test.js` | Every table the API touches is reachable only through the template; nothing extra |
 | AUD-06 | Security and RLS audit | **Verified**, with findings | `test/integration/rls-coverage.test.js`, catalog check below | Every district-data table has ENABLE + FORCE RLS or a reviewed, documented exception |
@@ -146,8 +146,7 @@ grants applied) followed by catalog queries as the runtime role; the rest are fr
     runs only when `eduos/mobile/flutter` or `.github/workflows/ci.yml` changes.
 14. **CodeQL now covers `javascript-typescript` and `python`** (`.github/workflows/codeql.yml:29`,
     #338 AUD-07a). The baseline gap (Python in `eduos/edge-platform/` and `eduos/tools/` unscanned) is closed.
-15. Required checks live in the GitHub ruleset, not the repo; `ci.yml` mentions "the active Bot1 ruleset".
-    Read the ruleset before marking the remaining AUD-07 ruleset review complete.
+15. Required checks live in the GitHub ruleset, not the legacy branch-protection endpoint. The active `Bot1` ruleset applies to `~DEFAULT_BRANCH`, blocks deletion and non-fast-forward updates, and requires `unit`, `integration`, `e2e`, `edge`, `flutter-mobile`, `dependency-security`, `source-and-container-security`, `prometheus-rules`, `roku-channel`, and `ios-simulator`. `strict_required_status_checks_policy` is false. `Bot1` requires **zero** approving reviews and does not require review-thread resolution or last-push approval. `Bot2` contains stronger review controls (stale-review dismissal, thread resolution, and extra approval for unattributed changes) but is **disabled**. The branch endpoint reports `protected: true` while legacy protection is disabled; its detailed protection endpoint returned 403 to this integration, so only the ruleset and branch summary are evidenced here. The ruleset review is complete, with a governance finding: required CI checks are enforced, but independent approval and review-thread resolution are not.
 
 **Release (AUD-08)**
 
@@ -218,7 +217,7 @@ Recorded against `54ab569` (4 December 2026):
 | #382 | OBS integration | Synthetic district-policy gate contract tests only; no runtime authorization change |
 | #383 | OBS integration | District recording/streaming approval checklist; decision template only, no district approval implied |
 
-The 4 December open-PR audit found only #361 open; this PR is the remaining reconciliation item and is not counted as landed. Remaining Phase 0 work after #361: AUD-03 main-branch integrity evidence, the AUD-07 ruleset review, and the AUD-08 CHANGELOG / stale upgrade-guide gap (finding 18).
+The 5 December open-PR audit found no open PRs; #361 is now merged. Remaining Phase 0 work: complete AUD-03's full recent-PR ancestry and CI verification; retain the AUD-07 governance finding for review approval/thread-resolution policy; and close the AUD-08 CHANGELOG / stale upgrade-guide gap (finding 18).
 
 ---
 
