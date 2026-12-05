@@ -7,7 +7,7 @@ This is the single authoritative roadmap for EduOS. It supersedes the phase tabl
 rebased or force-pushed).
 
 **Baseline:** `origin/main` at `57250ca` (merge of #335), audited 1 December 2026.
-**Refresh:** `origin/main` at `92c1f2bb` (merge of #355), 2 December 2026. Inventory counts below remain the Phase 0 audit at `57250ca`. Status and evidence after this line reflect `92c1f2bb`.
+**Refresh:** `origin/main` at `54ab569` (merge of #383), 4 December 2026. Inventory counts below remain anchored to the Phase 0 audit at `57250ca`; migration inventory and feature status/evidence after this line reflect `54ab569`.
 
 ## Rules for this file
 
@@ -44,7 +44,7 @@ rebased or force-pushed).
 | ID | Scope | Status | Evidence on `main` | Acceptance criteria |
 |---|---|---|---|---|
 | AUD-01 | Full repository inventory | **Verified** (this document) | See "Inventory" below | Inventory counts match `main` at the baseline commit |
-| AUD-02 | Open-PR reconciliation | **Partial** | Audit-time #336 merged (`911d0e7`). GOV-03 `ATT-02` landed in #343 and `GRADE-01` landed in #347 (`db/207`–`208`). All 7 remaining #323 packages are on `main` (#349–#355). #323 is still open and is ready to close without merging (it carries the 372 MiB APK history). | Every open PR is merged, closed, or split into single-ID PRs |
+| AUD-02 | Open-PR reconciliation | **Partial** | Current open-PR audit (4 December 2026): #361 is the sole open PR and contains this roadmap reconciliation. Legacy #323 was closed without merging on 2 December after its seven extracted packages landed in #349–#355. | Every open PR is merged, closed, or split into single-ID PRs |
 | AUD-03 | Main branch integrity | **Planned / Missing** | — | All work correctly based on main |
 | AUD-04 | Migration audit | **Verified**, with findings | `eduos/db/`, `src/migrate.js`, `test/migration-numbering.test.js`, `test/migration-grants.test.js`, `test/integration/migration-duplicate-order.test.js` | No new numbering duplicates; no new migration names `eduos_app`; fresh migrate applies all migrations |
 | AUD-05 | Runtime grants audit | **Verified**, with findings | `eduos/db/runtime_grants.template.sql`, `test/integration/upgrade-path.test.js` | Every table the API touches is reachable only through the template; nothing extra |
@@ -70,7 +70,7 @@ Exit gate: no unresolved critical security findings, broken migrations, or unver
 | Integration tests | **137** files `eduos/test/integration/*.test.js` |
 | Workflows | 6: `ci.yml`, `codeql.yml`, `android-apk.yml`, `windows-msix.yml`, `dependency-update-validation.yml`, `speech-benchmark.yml` |
 
-As of `92c1f2bb`: **206** numbered migrations through `214_push_devices.sql` (#355); **225** unit test files; **146** integration test files; **21** Flutter test files.
+At the 2 December inventory point (`92c1f2bb`): **206** numbered migration files through `214_push_devices.sql`; **225** unit test files; **146** integration test files; **21** Flutter test files. At this refresh (`54ab569`, after #357–#373): **217** numbered migration files through `225_classroom_media_guardian_consent.sql`. Unit, integration, Flutter test-file and other inventory counts remain anchored until a fresh full inventory is performed.
 
 ### Phase 0 audit findings
 
@@ -157,8 +157,8 @@ grants applied) followed by catalog queries as the runtime role; the rest are fr
 17. Resolved in #338: Flutter `eduos/mobile/flutter/pubspec.yaml` is **37.7.4+370704**.
 18. Partially resolved in #338: `eduos/docs/UPGRADING-37.7.4.md` exists. There is still no CHANGELOG.
     The upgrade note still describes the pre-#343 migration set (197 files through
-    `205_custody_school_local_end_date.sql`); a checkout at `92c1f2bb` ships numbered
-    migrations through `214_push_devices.sql`.
+    `205_custody_school_local_end_date.sql`); the current `54ab569` checkout ships 217 numbered
+    migration files through `225_classroom_media_guardian_consent.sql`. The guide needs a separate refresh; no CHANGELOG exists yet.
 
 ### Prioritized next repair PRs
 
@@ -176,7 +176,7 @@ Each remaining PR is small and independently testable.
 
 ### Landed since the Phase 0 baseline
 
-Recorded against `92c1f2bb` (2 December 2026):
+Recorded against `54ab569` (4 December 2026):
 
 | PR | ID | What landed |
 |---|---|---|
@@ -197,8 +197,28 @@ Recorded against `92c1f2bb` (2 December 2026):
 | #353 | DATES-02 | Remaining school-local dates and fast `eduos_school_today` (`eduos/db/212_school_today_fast_zone_check.sql`, `eduos/test/integration/school-today.test.js`) |
 | #354 | DIST-01 | District location/time zone and clock check (`eduos/db/213_district_place.sql`, `eduos/test/integration/district-place.test.js`) |
 | #355 | PUSH-01 | Push device registration and APNs/FCM/relay delivery (`eduos/db/214_push_devices.sql`, `eduos/docs/PUSH.md`, `eduos/test/integration/push.test.js`) |
+| #357 | TRN-GPS | Active-run, assigned-driver bus location API and database (`eduos/db/215_transport_bus_gps.sql`); Flutter driver-sharing UI remains pending |
+| #358 | TRN-ETA | Per-run arrival-alert API/database (`eduos/db/216_transport_eta_alerts.sql`); driver/guardian UI remains pending |
+| #359 | APP-15 / OPS-02 | Substitute pool and shift lifecycle API/database (`eduos/db/217_substitute_coverage.sql`) |
+| #360 | APP-15 / OPS-02 | Web and Flutter substitute-coverage workflows and chief-of-staff digest (`eduos/db/218_coverage_digest.sql`); self-service and automated handoff-PII screening gaps remain |
+| #362 | APP-08 / OPS-14 | Counselor intervention API/database (`eduos/db/219_counselor_interventions.sql`) with scoped authorization and integration coverage |
+| #363 | APP-08 / OPS-14 | Counselor web/Flutter workflows and chief-of-staff digest (`eduos/db/220_counselor_digest.sql`); production rollout evidence remains pending |
+| #364 | TRN-08 / SAFE-07 | School-to-bus and bus-to-guardian reunification handoff API/database (`eduos/db/221_reunification_handoff.sql`); web/Flutter UI remains pending |
+| #366 | TEACH-07 | Prevent recurring course meetings from overlapping for the same teacher or room (`eduos/db/222_teacher_schedule_collisions.sql`, `eduos/src/day-planner-routes.js`, `eduos/test/integration/day-planner.test.js`) |
+| #368 | TEACH-08 | Classroom-media requirements, schema design and implementation audit; documentation only |
+| #369 | TEACH-08 | Server-reserved media asset IDs in the private media pipeline with focused regression tests; no upload/storage enablement |
+| #370 | TEACH-08 | Classroom-media foundation (`eduos/db/223_classroom_media_foundation.sql`) and schema contract tests |
+| #371 | TEACH-08 | Teacher/principal active-course roster endpoint for explicit media participant selection (`eduos/src/classroom-media-routes.js`) |
+| #372 | TEACH-08 | Explicit classroom-media participant records (`eduos/db/224_classroom_media_asset_participants.sql`); no media-byte delivery |
+| #373 | TEACH-08 | Guardian decisions and consent history (`eduos/db/225_classroom_media_guardian_consent.sql`); upload/storage/delivery remain out of scope |
+| #374–#377 | Teacher guest-speaker requirements | Requirements-only decisions: district and hosting-principal approvals, screening/waiver boundaries, visitor verification and visit-bound digital pass; #377 also records emergency visitor accountability roster and outage requirements |
+| #379 | OBS integration | Phase 0 architecture and threat-model audit; no OBS runtime integration |
+| #380 | OBS integration | Phase 1 local-recording control design and mock-contract groundwork; no recording, upload or streaming enabled |
+| #381 | TRN-08 / SAFE-07 | Fix guardian-release integration-test promise race; test-only, no production behavior change |
+| #382 | OBS integration | Synthetic district-policy gate contract tests only; no runtime authorization change |
+| #383 | OBS integration | District recording/streaming approval checklist; decision template only, no district approval implied |
 
-Still open from the audit: #323 (legacy reconciliation; all extracted packages are on `main`, so #323 is ready to close without merging). Remaining Phase 0 work: AUD-03, the AUD-07 ruleset review, and the CHANGELOG gap in AUD-08 (finding 18).
+The 4 December open-PR audit found only #361 open; this PR is the remaining reconciliation item and is not counted as landed. Remaining Phase 0 work after #361: AUD-03 main-branch integrity evidence, the AUD-07 ruleset review, and the AUD-08 CHANGELOG / stale upgrade-guide gap (finding 18).
 
 ---
 
@@ -223,6 +243,18 @@ Permanent APP IDs follow the owner-spec order. Status reflects the existing road
 | APP-13 | Maintenance — Work orders, facilities inspections, preventive maintenance and inventory | Planned / Missing (unverified) | — |
 | APP-14 | IT Administrator — Devices, accounts, integrations, access reviews and system health | Partial | `src/device-routes.js`, `src/edge-device-routes.js`, `src/integrations/routes.js` |
 | APP-15 | Unified substitute teacher and staff coverage — New application priority | Implemented — API + DB + web UI + Flutter UI + chief-of-staff digest; leads manage the pool on web; substitute self-completion is not offered and handoff PII screening is not automated | `db/217_substitute_coverage.sql`, `db/218_coverage_digest.sql`, `src/substitute-coverage-routes.js`, `public/app/app.js`, `mobile/flutter/lib/ui/screens/substitute_coverage_screen.dart`, `test/integration/substitute-coverage.test.js` |
+
+### Teacher application workstreams reconciled through #383
+
+These workstreams are recorded under the existing Teacher application (APP-03); they do not create or renumber permanent roadmap IDs.
+
+| Workstream | Current main status | Evidence and remaining boundary |
+|---|---|---|
+| TEACH-07 — schedule collision prevention | Implemented; integration acceptance test added | #366: `db/222_teacher_schedule_collisions.sql`, `src/day-planner-routes.js`, `test/integration/day-planner.test.js`. Prevents recurring course meetings from overlapping for the same teacher or room. Unified weekly views, activity/duty integration, substitute self-service and change fan-out remain follow-up work. |
+| TEACH-08 — classroom media | Partial foundation; not a media-delivery release | #368–#373: `docs/TEACH-08-CLASSROOM-MEDIA.md`, `docs/TEACH-08-CLASSROOM-MEDIA-SCHEMA-DESIGN.md`, `docs/TEACH-08-IMPLEMENTATION-AUDIT.md`; migrations `223_classroom_media_foundation.sql` through `225_classroom_media_guardian_consent.sql`; `src/classroom-media-routes.js`; focused schema, roster and consent tests. Includes server-derived active-course roster, teacher-selected participants, and guardian approve/deny/withdraw decisions with history. Upload bytes, storage integration, scanning, signed delivery and publication remain disabled/out of scope. |
+| Guest speakers and visitor accountability | Requirements only; implementation not started | #374–#377: `docs/TEACHER-GUEST-SPEAKER-REQUIREMENTS.md`. Requires independent district and hosting-principal approvals (either order), district-managed screening for adult volunteers/faculty/staff/guest speakers, and narrowly limited waivers: state-law requirements and applicable state sex-offender-registry exclusions are never waivable. Visitor verification uses two independent checks and then a visit-bound, opaque, revocable, time-bounded digital pass. |
+| Emergency visitor accountability | Requirements only; no live roster implementation claimed | #377 requires a current roster of visitors checked in and not checked out, minimum collected visitor/visit details, access limited to district-designated emergency and school staff, updates on check-in/check-out, and audit of access/exports. It must not infer physical location or assembly point. A district-defined network/device outage contingency is required. The roster supplements, not replaces, evacuation and roll-call procedures. |
+| OBS Studio integration | Architecture/design and synthetic policy tests only; runtime capability remains blocked | #379–#383: `docs/OBS-STUDIO-INTEGRATION-PHASE-0.md`, `docs/OBS-STUDIO-INTEGRATION-PHASE-1-DESIGN.md`, `docs/OBS-DISTRICT-APPROVAL-CHECKLIST.md`, `test/fixtures/obs-mock-state.js`, `test/obs-mock-state.test.js`. The design is local teacher-controlled recording only, with district/purpose-specific approval and fail-closed policy gates. No OBS connection, recording, upload, streaming, playback or publication is enabled; the checklist is not itself district approval. |
 
 **Bus Driver app — owner requirements (acceptance criteria):**
 
