@@ -2,10 +2,12 @@ import rateLimit from "express-rate-limit";
 import { requireSession, requireCsrf } from "./auth.js";
 import { withTenantTransaction } from "./db.js";
 import { audit, rows, one, validId, HttpError, sendError } from "./role-app-util.js";
+import { CREW_ROLES, onCrew } from "./dismissal-crew-routes.js";
 
 const limiter = rateLimit({ windowMs: 60_000, limit: 60, keyGenerator: req => req.actor.userId,
   standardHeaders: true, legacyHeaders: false });
-const STAFF = ["superintendent", "principal", "vice_principal", "teacher", "nurse", "counselor", "sro"];
+// SROs, counselors and secretaries take part only while named on the school's crew (db/227).
+const STAFF = ["superintendent", "principal", "vice_principal", "teacher", "nurse", ...CREW_ROLES];
 const LEADS = ["superintendent", "principal", "vice_principal"];
 const METHODS = ["photo_id", "pickup_pass", "known_to_staff"];
 const object = value => value && typeof value === "object" && !Array.isArray(value);
@@ -26,7 +28,10 @@ const timestamp = value => {
 };
 const wrap = fn => async (req, res, next) => {
   try {
-    const data = await withTenantTransaction(req.actor, client => fn(client, req));
+    const data = await withTenantTransaction(req.actor, async client => {
+      if (CREW_ROLES.includes(req.actor.role) && !(await onCrew(client, req.actor.schoolId))) throw new HttpError(403, "forbidden");
+      return fn(client, req);
+    });
     res.setHeader("Cache-Control", "no-store"); res.status(req.method === "POST" ? 201 : 200).json({ data });
   } catch (e) {
     if (e?.code === "23514") return res.status(409).json({ error: /records still open/i.test(e.message) ? "records_still_open" : /custody acknowledgement/i.test(e.message) ? "custody_order_acknowledgement_required" : /invalid .*adult/i.test(e.message) ? "adult_not_eligible" : /invalid handoff driver/i.test(e.message) ? "forbidden" : /invalid boarding/i.test(e.message) ? "invalid_boarding" : "invalid_transition" });

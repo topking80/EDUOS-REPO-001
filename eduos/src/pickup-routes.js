@@ -2,7 +2,8 @@
 //   guardians   manage authorized adults for their own children (the school
 //               approves), get pick-up passes (a code + QR), request early
 //               dismissal, and see their children's pick-up log.
-//   staff       (principal or teacher at the school) verify a pass, look at
+//   staff       (principal or teacher at the school, or the school's named
+//               dismissal crew, db/227) verify a pass, look at
 //               the adult's photo ID, and release. A do-not-release flag
 //               blocks the release and alerts the office; a custody order
 //               must be acknowledged first.
@@ -17,6 +18,7 @@ import { withTenantTransaction } from "./db.js";
 import { config } from "./config.js";
 import { enqueueNotifications } from "./notify.js";
 import { audit, rows, one, validId, cleanText, HttpError, sendError } from "./role-app-util.js";
+import { crewOr } from "./dismissal-crew-routes.js";
 import { newPassCode, normalizePassCode, hashPassCode, releaseDecision } from "./safety-model.js";
 
 /** QR modules as rows of "0"/"1" (the app draws them as SVG; no image upload/CSP change). */
@@ -59,7 +61,7 @@ const liveIncident = (client, schoolId) => one(client, `SELECT id,status,kind,is
 export function registerPickupRoutes(app) {
   const verifyLimiter = rateLimit({ windowMs: 60_000, limit: config.pickupVerifyRateLimit, standardHeaders: true, legacyHeaders: false });
   const limiter = rateLimit({ windowMs: 60_000, limit: config.safetyRateLimit, standardHeaders: true, legacyHeaders: false });
-  const staffOnly = (req, res, next) => ["principal", "teacher"].includes(req.actor?.role) ? next() : res.status(403).json({ error: "school_staff_only" });
+  const staffOnly = (req, res, next) => req.crew || ["principal", "teacher"].includes(req.actor?.role) ? next() : res.status(403).json({ error: "school_staff_only" });
 
   // ---------------- families ----------------
   app.get("/api/pickup/family", requireSession, requirePermission("pickup", "request"), async (req, res, next) => {
@@ -229,7 +231,7 @@ export function registerPickupRoutes(app) {
   });
 
   // ---------------- staff on pick-up duty ----------------
-  app.get("/api/pickup/queue", requireSession, requirePermission("pickup", "verify"), staffOnly, async (req, res, next) => {
+  app.get("/api/pickup/queue", requireSession, crewOr(requirePermission("pickup", "verify")), staffOnly, async (req, res, next) => {
     try {
       const data = await withTenantTransaction(req.actor, async client => {
         const today = await rows(client, `SELECT * FROM eduos_pickup_today()`);
@@ -247,7 +249,7 @@ export function registerPickupRoutes(app) {
   });
 
   // Step 1: check the pass. Logs "verified" (queue) or "blocked"/"denied".
-  app.post("/api/pickup/verify", verifyLimiter, requireSession, requireCsrf, requirePermission("pickup", "verify"), staffOnly, async (req, res, next) => {
+  app.post("/api/pickup/verify", verifyLimiter, requireSession, requireCsrf, crewOr(requirePermission("pickup", "verify")), staffOnly, async (req, res, next) => {
     const a = req.actor;
     try {
       const out = await withTenantTransaction(a, async client => {
@@ -287,7 +289,7 @@ export function registerPickupRoutes(app) {
   });
 
   // Step 2: staff confirm the photo ID check and release (re-checks the pass).
-  app.post("/api/pickup/release", verifyLimiter, requireSession, requireCsrf, requirePermission("pickup", "verify"), staffOnly, async (req, res, next) => {
+  app.post("/api/pickup/release", verifyLimiter, requireSession, requireCsrf, crewOr(requirePermission("pickup", "verify")), staffOnly, async (req, res, next) => {
     const a = req.actor;
     const { code, studentIds, idChecked, custodyAcknowledged = false } = req.body || {};
     if (idChecked !== true) return res.status(400).json({ error: "photo_id_check_required" });
@@ -324,7 +326,7 @@ export function registerPickupRoutes(app) {
     } catch (e) { sendError(res, next, e); }
   });
 
-  app.post("/api/pickup/deny", verifyLimiter, requireSession, requireCsrf, requirePermission("pickup", "verify"), staffOnly, async (req, res, next) => {
+  app.post("/api/pickup/deny", verifyLimiter, requireSession, requireCsrf, crewOr(requirePermission("pickup", "verify")), staffOnly, async (req, res, next) => {
     const a = req.actor;
     const { code, reason } = req.body || {};
     if (!cleanText(reason, 300)) return res.status(400).json({ error: "reason_required" });
