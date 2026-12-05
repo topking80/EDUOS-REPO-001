@@ -1,4 +1,4 @@
-# Upgrading to EduOS 37.7.4
+# Upgrading EduOS 37.7.4 and later main-branch migrations
 
 ## 1. Check the runtime
 
@@ -15,12 +15,45 @@ From the `eduos/` package, run migrations with the database owner URL:
 DATABASE_URL=<owner url> npm run db:migrate
 ```
 
-The runner has a fixed migration list through
-`050_restore_safe_generated_columns.sql`. It discovers later numbered files
-with `shippedMigrations()` and applies them in filename order. This checkout
-ships 197 numbered migrations through
-`205_custody_school_local_end_date.sql`; migration numbers 084 and 141–149 are
-unused. Do not add later migrations to the fixed list.
+The runner's historical fixed list ends at
+`050_restore_safe_generated_columns.sql`. It discovers every later numbered
+migration with `shippedMigrations()` and applies the discovered files in
+filename order. The 5 December 2026 `main` checkout contains **217 numbered
+migration files**, with the highest prefix at 225:
+`225_classroom_media_guardian_consent.sql`. Prefixes 084 and 141–149 are
+intentionally unused. Prefixes 083 and 086 each have two historical files;
+do not rename, renumber, fill gaps, or edit an already-applied migration.
+
+The post-37.7.4 migration additions on this checkout are:
+
+| Migration | Purpose |
+|---|---|
+| `206_attendance_current.sql` | Current attendance read model |
+| `207_grade_integrity.sql` | Grade integrity constraints and protections |
+| `208_assignment_co_teachers.sql` | Assignment co-teacher support |
+| `209_health_office_visit_school.sql` | Health Office visit school boundary |
+| `210_health_office_day_list_reads.sql` | Health Office day-list read guards |
+| `211_health_office_visit_concurrent_edits.sql` | Concurrent Health Office visit edit protection |
+| `212_school_today_fast_zone_check.sql` | School-local date/time helper |
+| `213_district_place.sql` | District location and time-zone data |
+| `214_push_devices.sql` | Push-device registration and delivery support |
+| `215_transport_bus_gps.sql` | Active-run bus GPS data and authorization |
+| `216_transport_eta_alerts.sql` | Per-run transport ETA alert state |
+| `217_substitute_coverage.sql` | Substitute coverage and shift lifecycle |
+| `218_coverage_digest.sql` | Coverage digest support |
+| `219_counselor_interventions.sql` | Counselor intervention records |
+| `220_counselor_digest.sql` | Counselor digest support |
+| `221_reunification_handoff.sql` | School/bus/guardian reunification handoff |
+| `222_teacher_schedule_collisions.sql` | Teacher and room schedule collision prevention |
+| `223_classroom_media_foundation.sql` | Classroom-media metadata foundation |
+| `224_classroom_media_asset_participants.sql` | Explicit media participant records |
+| `225_classroom_media_guardian_consent.sql` | Guardian media consent and decision history |
+
+These migration names describe schema changes, not proof that every associated
+client workflow or production integration is enabled. In particular, migrations
+223–225 establish metadata, participant, and consent foundations; they do not by
+themselves enable classroom-media upload, byte storage, scanning, delivery, or
+publication. See `docs/MASTER-ROADMAP.md` for implementation status.
 
 After migrations, the runner reapplies `db/runtime_grants.template.sql` on
 every run unless `MIGRATE_APPLY_GRANTS=false`. The template substitutes
@@ -45,3 +78,20 @@ The weather Update/Cancel fix is migration
 
 The Flutter app version in `mobile/flutter/pubspec.yaml` is
 `37.7.4+370704`, aligned with the package version 37.7.4.
+
+## 5. Verify the upgrade
+
+After the migration command succeeds, verify the schema and runtime grants using
+the same deployment configuration:
+
+```sh
+npm run db:migrate
+npm test
+EDUOS_TEST_PG_URL=<PostgreSQL superuser URL> npm run test:integration
+```
+
+Run the integration suite against a disposable test database, not production.
+For production, take and verify a restorable database backup before applying
+migrations, run migrations with the owner role, then start the application with
+the non-owner runtime role. Do not set `MIGRATE_APPLY_GRANTS=false` unless the
+deployment has an independently verified grants-management process.
