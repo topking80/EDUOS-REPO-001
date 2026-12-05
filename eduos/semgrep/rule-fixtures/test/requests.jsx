@@ -1,5 +1,5 @@
-// Fixtures for the test rules in semgrep/eduos-gates.yml. Lives under a test/
-// directory because those rules only scan tests.
+// Fixtures for the test rules in semgrep/eduos-gates.yml. Under a test/ directory
+// (those rules only scan tests), and .jsx so `node --test` doesn't run it.
 
 it("floating requests", async () => {
   // ruleid: eduos.test.unawaited-request
