@@ -379,3 +379,18 @@ jobs:
         run: python -m py_compile eduos/tools/graphify-snapshot/build_snapshot.py
       - name: Run snapshot builder safety tests
         run: python -m unittest discover -s eduos/tools/graphify-snapshot -p "test_*.py" -v
+
+  # B1: enforce EduOS-specific security invariants on every pull request.
+  eduos-semgrep-gates:
+    name: EduOS Semgrep security gates
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Install pinned Semgrep
+        run: python3 -m pip install --user --disable-pip-version-check semgrep==1.144.0
+      - name: Enforce EduOS security rules
+        run: |
+          "$HOME/.local/bin/semgrep" scan --config .semgrep/eduos-gates.yml --error --metrics=off
