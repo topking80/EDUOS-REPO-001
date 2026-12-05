@@ -2,7 +2,8 @@
 //   guardians   manage authorized adults for their own children (the school
 //               approves), get pick-up passes (a code + QR), request early
 //               dismissal, and see their children's pick-up log.
-//   staff       (principal or teacher at the school) verify a pass, look at
+//   staff       (principal or teacher at the school, or the school's named
+//               dismissal crew, db/227) verify a pass, look at
 //               the adult's photo ID, and release. A do-not-release flag
 //               blocks the release and alerts the office; a custody order
 //               must be acknowledged first.
@@ -17,6 +18,7 @@ import { withTenantTransaction } from "./db.js";
 import { config } from "./config.js";
 import { enqueueNotifications } from "./notify.js";
 import { audit, rows, one, validId, cleanText, HttpError, sendError } from "./role-app-util.js";
+import { crewOr } from "./dismissal-crew-routes.js";
 import { newPassCode, normalizePassCode, hashPassCode, releaseDecision } from "./safety-model.js";
 
 /** QR modules as rows of "0"/"1" (the app draws them as SVG; no image upload/CSP change). */
@@ -52,14 +54,19 @@ async function lookup(client, code) {
   const norm = normalizePassCode(code);
   if (!norm) return null;
   const list = await rows(client, `SELECT * FROM eduos_pickup_lookup($1)`, [hashPassCode(norm)]);
-  return list.length ? list : null;
+  if (list.length) return list;
+  // Backward compatibility for passes issued before the scrypt upgrade. The
+  // legacy digest is computed inside PostgreSQL so application code no longer
+  // uses a fast general-purpose hash for pass-code storage.
+  const legacy = await rows(client, `SELECT * FROM eduos_pickup_lookup(encode(digest('eduos-pickup:' || $1, 'sha256'), 'hex'))`, [norm]);
+  return legacy.length ? legacy : null;
 }
 const liveIncident = (client, schoolId) => one(client, `SELECT id,status,kind,is_drill FROM safety_incidents WHERE school_id=$1 AND status IN ('active','reunification')`, [schoolId]);
 
 export function registerPickupRoutes(app) {
   const verifyLimiter = rateLimit({ windowMs: 60_000, limit: config.pickupVerifyRateLimit, standardHeaders: true, legacyHeaders: false });
   const limiter = rateLimit({ windowMs: 60_000, limit: config.safetyRateLimit, standardHeaders: true, legacyHeaders: false });
-  const staffOnly = (req, res, next) => ["principal", "teacher"].includes(req.actor?.role) ? next() : res.status(403).json({ error: "school_staff_only" });
+  const staffOnly = (req, res, next) => req.crew || ["principal", "teacher"].includes(req.actor?.role) ? next() : res.status(403).json({ error: "school_staff_only" });
 
   // ---------------- families ----------------
   app.get("/api/pickup/family", requireSession, requirePermission("pickup", "request"), async (req, res, next) => {
@@ -229,7 +236,7 @@ export function registerPickupRoutes(app) {
   });
 
   // ---------------- staff on pick-up duty ----------------
-  app.get("/api/pickup/queue", requireSession, requirePermission("pickup", "verify"), staffOnly, async (req, res, next) => {
+  app.get("/api/pickup/queue", requireSession, crewOr(requirePermission("pickup", "verify")), staffOnly, async (req, res, next) => {
     try {
       const data = await withTenantTransaction(req.actor, async client => {
         const today = await rows(client, `SELECT * FROM eduos_pickup_today()`);
@@ -247,7 +254,7 @@ export function registerPickupRoutes(app) {
   });
 
   // Step 1: check the pass. Logs "verified" (queue) or "blocked"/"denied".
-  app.post("/api/pickup/verify", verifyLimiter, requireSession, requireCsrf, requirePermission("pickup", "verify"), staffOnly, async (req, res, next) => {
+  app.post("/api/pickup/verify", verifyLimiter, requireSession, requireCsrf, crewOr(requirePermission("pickup", "verify")), staffOnly, async (req, res, next) => {
     const a = req.actor;
     try {
       const out = await withTenantTransaction(a, async client => {
@@ -287,7 +294,7 @@ export function registerPickupRoutes(app) {
   });
 
   // Step 2: staff confirm the photo ID check and release (re-checks the pass).
-  app.post("/api/pickup/release", verifyLimiter, requireSession, requireCsrf, requirePermission("pickup", "verify"), staffOnly, async (req, res, next) => {
+  app.post("/api/pickup/release", verifyLimiter, requireSession, requireCsrf, crewOr(requirePermission("pickup", "verify")), staffOnly, async (req, res, next) => {
     const a = req.actor;
     const { code, studentIds, idChecked, custodyAcknowledged = false } = req.body || {};
     if (idChecked !== true) return res.status(400).json({ error: "photo_id_check_required" });
@@ -305,13 +312,19 @@ export function registerPickupRoutes(app) {
           const d = releaseDecision(row, { incidentStatus: incident?.status });
           if (!d.ok) throw new HttpError(409, d.blocked ? "release_blocked" : d.reason);
           if (d.custodyOrder && custodyAcknowledged !== true) throw new HttpError(409, "custody_order_acknowledgement_required");
-          const early = await one(client, `UPDATE pickup_early_dismissals SET status='released' WHERE student_id=$1 AND adult_id=$2 AND dismissal_date=$3 AND status='approved' RETURNING id`, [sid, row.adult_id, today]);
           const reunify = incident?.status === "reunification" ? incident.id : null;
-          const ev = await one(client, `INSERT INTO pickup_events(district_id,school_id,student_id,adult_id,tag_id,event,id_checked,early_dismissal_id,incident_id,reason,recorded_by,service_date)
-              VALUES($1,$2,$3,$4,$5,'released',true,$6,$7,$8,$9,$10) RETURNING id,at`, [a.districtId, a.schoolId, sid, row.adult_id, row.tag_id, early?.id || null, reunify,
-              d.custodyOrder ? "custody order acknowledged" : null, a.userId, today]);
-          if (reunify) await client.query(`INSERT INTO safety_events(district_id,school_id,incident_id,event,actor_user_id,actor_role,detail) VALUES($1,$2,$3,'released',$4,$5,$6)`,
-            [a.districtId, a.schoolId, reunify, a.userId, a.role, "1 learner released to an approved adult"]);
+          let ev;
+          if (req.crew) {
+            ev = await one(client, `SELECT * FROM eduos_pickup_record_release($1,$2,true,$3,$4)`,
+              [row.tag_id, sid, custodyAcknowledged === true, reunify]);
+          } else {
+            const early = await one(client, `UPDATE pickup_early_dismissals SET status='released' WHERE student_id=$1 AND adult_id=$2 AND dismissal_date=$3 AND status='approved' RETURNING id`, [sid, row.adult_id, today]);
+            ev = await one(client, `INSERT INTO pickup_events(district_id,school_id,student_id,adult_id,tag_id,event,id_checked,early_dismissal_id,incident_id,reason,recorded_by,service_date)
+                VALUES($1,$2,$3,$4,$5,'released',true,$6,$7,$8,$9,$10) RETURNING id,at`, [a.districtId, a.schoolId, sid, row.adult_id, row.tag_id, early?.id || null, reunify,
+                d.custodyOrder ? "custody order acknowledged" : null, a.userId, today]);
+            if (reunify) await client.query(`INSERT INTO safety_events(district_id,school_id,incident_id,event,actor_user_id,actor_role,detail) VALUES($1,$2,$3,'released',$4,$5,$6)`,
+              [a.districtId, a.schoolId, reunify, a.userId, a.role, "1 learner released to an approved adult"]);
+          }
           await audit(client, req, "release", "pickup_event", ev.id, `tag=${row.tag_id};custody=${d.custodyOrder};reunification=${Boolean(reunify)}`);
           const time = new Date(ev.at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: (await one(client, `SELECT timezone FROM schools WHERE id=$1`, [a.schoolId]))?.timezone || "UTC" });
           await enqueueNotifications(client, { districtId: a.districtId, schoolId: a.schoolId, recipients: await guardiansOf(client, sid), kind: "pickup",
@@ -324,7 +337,7 @@ export function registerPickupRoutes(app) {
     } catch (e) { sendError(res, next, e); }
   });
 
-  app.post("/api/pickup/deny", verifyLimiter, requireSession, requireCsrf, requirePermission("pickup", "verify"), staffOnly, async (req, res, next) => {
+  app.post("/api/pickup/deny", verifyLimiter, requireSession, requireCsrf, crewOr(requirePermission("pickup", "verify")), staffOnly, async (req, res, next) => {
     const a = req.actor;
     const { code, reason } = req.body || {};
     if (!cleanText(reason, 300)) return res.status(400).json({ error: "reason_required" });
