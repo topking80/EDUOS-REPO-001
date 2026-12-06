@@ -631,3 +631,33 @@ The order is to design (01, 08), evaluate (02, 10), then pilot teachers' own voi
 5. If a future React rewrite is proposed independently, require a separate architecture decision covering migration scope, coexistence, bundle/performance impact, accessibility parity, Flutter parity, security review, rollback, and beta-to-stable dependency maturity.
 
 **Decision:** No Astryx package installed, no external source copied, and no production code or deployment changed by this evaluation.
+
+### 17. OpenBoard — interactive whiteboard for teachers
+
+- Repository: https://github.com/OpenBoard-org/OpenBoard (shallow clone read on 2026-12-06; last commit 2026-12-04; `version.txt` 1.7.8 rc, latest stable 1.7.7).
+- **Licence:** GPL-3.0 (`LICENSE`, `COPYRIGHT`).
+- **What it does:** a desktop whiteboard for classrooms: pens, shapes, pages, PDF and image import, interactive web widgets, a built-in browser, and screen-plus-microphone recording ("podcasts"). The README lists installers for Windows 10+, macOS 12+ and Debian 12, in 35 languages.
+- **Network use found in the source:** an update check against `http://www.openboard.ch/update.json`, the built-in browser (Qt WebEngine), and an optional "publish podcast to YouTube" setting (`PublishToYouTube`, off by default; it targets a retired Google login API).
+
+**Fit with EduOS.** OpenBoard is a C++/Qt desktop application. It can't run inside the EduOS web app or the Flutter apps, and EduOS doesn't build, ship or modify it, so GPL-3.0 places no obligation on EduOS code. It holds no student records and needs no EduOS data. It runs on the teacher's computer.
+
+**How it reaches the teacher toolbox.** EduOS already has the place for this: the district app catalog (`apps`, db/010), with each app shown to chosen roles through `app_assignments.roles`. No EduOS code change is needed. A district IT admin adds it to the catalog:
+
+| Field | Value |
+|---|---|
+| Name / vendor | OpenBoard / OpenBoard (open-source community) |
+| Category | Whiteboard |
+| Launch URL | `https://github.com/OpenBoard-org/OpenBoard/wiki/Downloads` |
+| Integration type | `link` (no sign-in, no roster, no LTI) |
+| Data sharing scope | `none` |
+| Assignment | district or school scope, roles `teacher` (add `principal` if wanted) |
+
+District IT installs the pinned stable release on district-managed teacher computers rather than teachers installing it themselves.
+
+**Recommended disposition: approved as a teacher tool, through the app catalog, with these device settings:**
+- **Recording stays off by default** (screen and microphone). Recording a lesson that includes students follows the district's consent policy, and recordings that are kept go into EduOS media storage (ClamAV, retention), not to YouTube or personal accounts. Keep `PublishToYouTube` off.
+- **The update check runs over plain HTTP.** IT pins versions and updates through device management instead.
+- **The built-in browser** is an ordinary browser: the district's web filtering applies to it as to any other.
+- **Accessibility** wasn't reviewed here (screen reader and keyboard use of the board). Check it before recommending OpenBoard as the only whiteboard option.
+
+**Decision:** No OpenBoard code copied or installed, and no EduOS code or deployment changed by this evaluation. Adding the catalog entry is a per-district admin action.
