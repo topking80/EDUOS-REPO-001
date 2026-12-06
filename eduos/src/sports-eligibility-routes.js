@@ -182,17 +182,19 @@ export function registerSportsEligibilityRoutes(app) {
     const a = req.actor, b = req.body || {};
     if (a.role !== "parent") throw new HttpError(403, "guardian_only");
     if (!validId(req.params.id) || !validId(b.studentId) || !["granted", "declined"].includes(b.decision) || !cleanText(b.signedName, 120, 2)
-      || !/^[a-f0-9]{64}$/.test(b.bodySha256 || "") || b.consent !== true) throw new HttpError(400, "invalid_signature");
+      || !/^[a-f0-9]{64}$/.test(b.bodySha256 || "") || b.consent !== true || !validId(b.verificationId)) throw new HttpError(400, "invalid_signature");
     const s = await one(c, "SELECT * FROM activity_permission_slips WHERE id=$1 AND district_id=$2", [req.params.id, a.districtId]);
     if (!s || !(await one(c, "SELECT eduos_is_linked_student($1) AS ok", [b.studentId])).ok) throw new HttpError(404, "permission_slip_not_found");
     if (s.status !== "open") throw new HttpError(409, "permission_slip_closed");
     if (s.body_sha256 !== b.bodySha256) throw new HttpError(409, "permission_slip_text_changed");
     if (!await one(c, "SELECT 1 FROM activity_roster_entries WHERE district_id=$1 AND activity_id=$2 AND student_id=$3 AND status='active'", [a.districtId, s.activity_id, b.studentId]))
       throw new HttpError(404, "permission_slip_not_found");
-    const r = await one(c, `INSERT INTO activity_permission_slip_signatures(district_id,school_id,slip_id,student_id,guardian_user_id,decision,signed_name,body_sha256)
-      VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id,decision,signed_at`,
-      [a.districtId, s.school_id, s.id, b.studentId, a.userId, b.decision, b.signedName.trim(), b.bodySha256]);
-    await audit(c, req, "sign", "permission_slip", s.id, `student=${b.studentId};decision=${b.decision};sha256=${b.bodySha256}`);
+    // SIGN-01: the signature consumes a fresh sign-in made for exactly this slip, learner and decision (db/247).
+    const r = await one(c, `INSERT INTO activity_permission_slip_signatures(district_id,school_id,slip_id,student_id,guardian_user_id,decision,signed_name,body_sha256,signing_verification_id)
+      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id,decision,signed_at`,
+      [a.districtId, s.school_id, s.id, b.studentId, a.userId, b.decision, b.signedName.trim(), b.bodySha256, b.verificationId])
+      .catch(e => { throw e?.code === "23514" ? new HttpError(403, "signing_verification_required") : e; });
+    await audit(c, req, "sign", "permission_slip", s.id, `student=${b.studentId};decision=${b.decision};sha256=${b.bodySha256};verification=${b.verificationId}`);
     return { id: r.id, decision: r.decision, signedAt: r.signed_at };
   }, 201));
 }

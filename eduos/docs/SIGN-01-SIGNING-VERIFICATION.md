@@ -1,0 +1,30 @@
+# User verification for signings (SIGN-01, ENG-04 brief)
+
+Status: **decided** (owner, 6 December). Slice 1 built; later slices listed in section 5.
+
+## 1. Problem
+
+The owner's rule: "All signings should use user verification to establish custody of the agreement." Today a parent signs a permission slip, a consent or an attestation with a signed-in session and a typed name. A session left open, or a shared device, is enough to sign for someone else. The aim: the person at the screen must prove they are the signed-in user at the moment they sign, and the proof must be tied to the exact agreement.
+
+## 2. Decisions (owner, 6 December)
+
+1. **Mechanism:** a fresh sign-in at the moment of signing, with the district's own sign-in provider. No new dependency. A passkey with device verification (WebAuthn) was offered and not chosen.
+2. **Scope:** every signing route, now, in slices. Screens that sign today stop working until the owner updates them to ask for the verification first (the web and Flutter apps are the owner's).
+
+## 3. How it works
+
+1. The signed-in person asks `POST /api/signing/verifications` with the kind of agreement and what they are signing (for a permission slip: the slip, the learner and the decision). The server works out the hash of those exact terms in the database and returns the sign-in provider's address (`authorizeUrl`, with `prompt=login` and `max_age=0`).
+2. The person's browser goes there and signs in again. The callback checks that the provider's subject is the signed-in user, that the provider reports an `auth_time` after the request began, and that the session is still live. It records one `signing_verifications` row (ten minutes to use) and returns the browser to `/` or `/app/` with `?verification=<id>`. No session is created or changed.
+3. The signing route sends `verificationId` with the signature. The signature's insert trigger consumes the verification: it must be the caller's own, from this session, for this kind and these exact terms, unused and unexpired. Direct SQL as the runtime role gets the same refusal (23514).
+4. The signature keeps the verification's id, so it shows when and how the person was verified (`method`, `authenticated_at`, `verified_at`). No names, no free text.
+
+## 4. Slice 1 (this change)
+
+- `db/249_signing_verifications.sql`, `src/signing-routes.js`, the callback in `src/auth.js`.
+- First signing covered: guardian permission-slip signatures (`POST /api/permission-slips/:id/sign` now needs `verificationId`).
+- Native apps: the verification returns to a web path only. A native return (registered app redirect) is not built; the owner's apps use a browser tab until then.
+- Retention: unused or expired verifications hold only IDs and a hash. A purge of old unreferenced rows is not built yet.
+
+## 5. Later slices
+
+Media consents (`db/053`, `db/057`, `db/223`), wellbeing, athlete-sharing and association consents (`db/063`, `db/115`, `db/159`), coach eligibility attestations, trip permissions (OPS-11 slice 2a, which waits for this), and any signing added later. Each slice adds its kind to `src/signing-routes.js` and a trigger like `eduos_slip_signature_verify`.

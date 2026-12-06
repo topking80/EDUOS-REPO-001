@@ -178,6 +178,23 @@ export async function login(base, idp, sub, extraClaims = {}, previousCookie = n
   return { status: cb.status, cookie, csrf, state };
 }
 
+/**
+ * SIGN-01: ask for a signing verification as `session` and complete it at the
+ * mock IdP as `sub` (default: the same person). `authTime` is seconds; pass
+ * null to leave the claim out. Returns the request's status, the callback's
+ * status and the verification id from the redirect.
+ */
+export async function verifySigning(base, idp, session, sub, request, { as = sub, authTime = Math.floor(Date.now() / 1000) } = {}) {
+  const asked = await client(base, session)("POST", "/api/signing/verifications", request);
+  if (asked.status !== 201) return { status: asked.status, body: asked.body };
+  const url = new URL(asked.body.data.authorizeUrl);
+  const code = crypto.randomBytes(12).toString("hex");
+  idp.codes.set(code, { sub: as, nonce: url.searchParams.get("nonce"), email: USERS[as]?.[2], ...(authTime === null ? {} : { auth_time: authTime }) });
+  const cb = await fetch(`${base}/auth/callback?code=${code}&state=${encodeURIComponent(url.searchParams.get("state"))}`, { redirect: "manual" });
+  const where = cb.headers.get("location");
+  return { status: asked.status, authorize: url, callback: cb.status, id: where ? new URL(where, base).searchParams.get("verification") : null, body: cb.status === 303 ? null : await cb.text() };
+}
+
 export function client(base, session) {
   return async (method, path, body) => {
     const headers = { cookie: session.cookie };

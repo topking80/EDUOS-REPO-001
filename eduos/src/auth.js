@@ -178,6 +178,53 @@ function setSessionCookie(res, rawSession, expiresAt) {
   }));
 }
 
+/**
+ * SIGN-01: start a fresh sign-in that proves the signed-in person is at the
+ * screen before they sign. Returns the identity provider's address; the
+ * callback below records the proof. No session is created or changed.
+ */
+export async function beginSigningVerification(actor, kind, sha256Hex, next) {
+  const meta = await getOidcMetadata();
+  const state = randomSecret(24), nonce = randomSecret(24), verifier = randomSecret(48);
+  const challenge = crypto.createHash("sha256").update(verifier).digest("base64url");
+  await pool.query("DELETE FROM oidc_pending_logins WHERE expires_at <= now()");
+  await pool.query(
+    `INSERT INTO oidc_pending_logins(state_hash,nonce,code_verifier,expires_at,return_path,purpose,signing_user_id,signing_session_id,signing_kind,signing_sha256)
+     VALUES($1,$2,$3,now() + make_interval(secs => $4),$5,'signing',$6,$7,$8,$9)`,
+    [sha256(state), nonce, verifier, PENDING_LOGIN_TTL_MS / 1000, RETURN_PATHS.has(next) && next !== "/device/" ? next : "/app/",
+     actor.userId, actor.sessionId, kind, sha256Hex]);
+  const url = new URL(meta.authorization_endpoint);
+  // prompt=login and max_age=0 ask the provider to authenticate the person again.
+  url.search = new URLSearchParams({
+    response_type: "code", client_id: config.oidcClientId, redirect_uri: config.oidcRedirectUri, scope: config.oidcScopes.join(" "),
+    state, nonce, code_challenge: challenge, code_challenge_method: "S256", prompt: "login", max_age: "0"
+  }).toString();
+  return { url: url.toString(), expiresAt: new Date(Date.now() + PENDING_LOGIN_TTL_MS).toISOString() };
+}
+
+// The callback of a signing verification: the same person, signed in again just
+// now, on a session that is still live. The proof is bound to that session.
+async function completeSigning(res, transaction, claims) {
+  const who = await pool.query("SELECT oidc_issuer, oidc_subject FROM users WHERE id=$1 AND status='active'", [transaction.signing_user_id]);
+  if (who.rowCount !== 1 || who.rows[0].oidc_issuer !== claims.iss || who.rows[0].oidc_subject !== claims.sub)
+    return res.status(403).send("This sign-in is not the signed-in user");
+  // The provider must say when the person signed in, and it must be after we asked.
+  const signedInAt = Number.isFinite(claims.auth_time) ? claims.auth_time * 1000 : null;
+  if (signedInAt === null || signedInAt < new Date(transaction.created_at).getTime() - 30_000 || signedInAt > Date.now() + 60_000)
+    return res.status(401).send("A fresh sign-in is required");
+  const s = await pool.query(
+    `SELECT district_id, school_id, role FROM sessions WHERE id=$1 AND user_id=$2 AND revoked_at IS NULL AND expires_at>now()`,
+    [transaction.signing_session_id, transaction.signing_user_id]);
+  if (s.rowCount !== 1) return res.status(401).send("The session has ended");
+  const id = await withTenantTransaction({ userId: transaction.signing_user_id, districtId: s.rows[0].district_id, schoolId: s.rows[0].school_id, role: s.rows[0].role }, async c =>
+    (await c.query(
+      `INSERT INTO signing_verifications(district_id,user_id,session_id,kind,agreement_sha256,authenticated_at)
+       VALUES($1,$2,$3,$4,$5,to_timestamp($6)) RETURNING id`,
+      [s.rows[0].district_id, transaction.signing_user_id, transaction.signing_session_id, transaction.signing_kind, transaction.signing_sha256, claims.auth_time])).rows[0].id);
+  res.setHeader("Cache-Control", "no-store");
+  res.redirect(303, `${transaction.return_path}?verification=${id}`);
+}
+
 export async function completeLogin(req, res, next) {
   try {
     const { code, state } = req.query;
@@ -185,7 +232,7 @@ export async function completeLogin(req, res, next) {
       return res.status(400).send("Invalid login response");
     // Consume before validation: every callback is single-use, on any instance.
     const consumed = await pool.query(
-      "DELETE FROM oidc_pending_logins WHERE state_hash=$1 RETURNING nonce, code_verifier, expires_at, return_path, app_challenge, app_redirect",
+      "DELETE FROM oidc_pending_logins WHERE state_hash=$1 RETURNING nonce, code_verifier, expires_at, created_at, return_path, app_challenge, app_redirect, purpose, signing_user_id, signing_session_id, signing_kind, signing_sha256",
       [sha256(state)]
     );
     const transaction = consumed.rows[0];
@@ -193,7 +240,9 @@ export async function completeLogin(req, res, next) {
     const stateCookieName = oidcStateCookieName(state);
     const stateCookie = browserCookies[stateCookieName];
     res.append("Set-Cookie", serialize(stateCookieName, "", { ...cookieOptions, maxAge: 0 }));
-    if (!transaction || new Date(transaction.expires_at).getTime() < Date.now() || !safeEqual(stateCookie, state))
+    // A signing verification creates no session, so it needs no browser binding: it is
+    // tied to the signed-in user, and the provider's subject has to match that user.
+    if (!transaction || new Date(transaction.expires_at).getTime() < Date.now() || (transaction.purpose !== "signing" && !safeEqual(stateCookie, state)))
       return res.status(400).send("Login state expired or browser binding failed");
 
     const meta = await getOidcMetadata();
@@ -213,6 +262,7 @@ export async function completeLogin(req, res, next) {
     const tokens = await tokenResponse.json();
     if (!tokens.id_token) return res.status(401).send("Identity provider did not return an ID token");
     const claims = await verifyIdToken(tokens.id_token, transaction.nonce);
+    if (transaction.purpose === "signing") return await completeSigning(res, transaction, claims);
 
     // Provisioning is intentionally closed: an administrator must pre-create and
     // map the OIDC subject to an enabled EduOS user. Email alone is not identity.
