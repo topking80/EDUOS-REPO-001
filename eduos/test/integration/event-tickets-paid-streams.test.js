@@ -113,6 +113,9 @@ describe("live event tickets & paywalled streams against real PostgreSQL", { ski
       liveEnabled: true, mediaConsentRequired: true, unconsentedMinorsMasked: false
     })).status, 200);
     assert.equal((await as("p1")("POST", `/api/events/${play.id}/stream/access`)).body.error, "media_consent_masking_required");
+    // Strict parsing: an unreadable stream time is a 400, never a 500.
+    for (const body of [{ startsAt: "not-a-date" }, { endsAt: 5 }, { startsAt: {} }])
+      assert.equal((await as("p1")("PUT", `/api/events/${play.id}/stream`, { audience: "ticket_holders", accessMode: "paid_pass", ...body })).status, 400, JSON.stringify(body));
 
     // Enable unconsented minor masking; pa (admission-only, no stream pass) still blocked until buying stream_pass.
     assert.equal((await as("p1")("PUT", `/api/events/${play.id}/stream`, {
@@ -174,6 +177,11 @@ describe("live event tickets & paywalled streams against real PostgreSQL", { ski
       [ID.d1, ID.s1, USERS.t1[0], USERS.p1[0]]);
     const adPub = await as("t1")("PATCH", `/api/events/${recital.body.data.id}`, { status: "published", title: "Spring Choir Recital (AD)" });
     assert.equal(adPub.status, 200, JSON.stringify(adPub.body));
+    assert.equal(adPub.body.data.title, "Spring Choir Recital (AD)", "the new title is stored, not the validator's result");
+    // Strict parsing: an unreadable date is a 400, never a 500, and changes nothing.
+    for (const body of [{ startsAt: "not-a-date" }, { endsAt: "2026-13-45T99:00" }, { startsAt: null }, { endsAt: 5 }, { startsAt: {} }])
+      assert.equal((await as("t1")("PATCH", `/api/events/${recital.body.data.id}`, body)).status, 400, JSON.stringify(body));
+    assert.equal((await admin.query("SELECT title FROM school_events WHERE id=$1", [recital.body.data.id])).rows[0].title, "Spring Choir Recital (AD)");
 
     const pass = await as("t1")("POST", `/api/events/${recital.body.data.id}/ticket-types`, {
       name: "Recital Livestream", passKind: "stream_pass", priceCents: 500, capacity: 100, salesOpen: true
