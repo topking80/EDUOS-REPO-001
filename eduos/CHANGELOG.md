@@ -21,6 +21,7 @@ and Flutter app versions remain 37.7.4 and 37.7.4+370704 respectively.
 - Meal service at the line: served-meal records, void reasons and daily counts (API and database, migration 228); screens, prices, meal accounts and eligibility are not yet built.
 - Route driver assignment: a principal or the superintendent assigns, reassigns or clears a bus route's driver, never while today's run is in progress (API and database, migration 229); there are no driver schedules or screens yet.
 - Meal eligibility: the district records each learner's confidential free, reduced or paid meal category, with history, and the learner's principal can read it (API and database, migration 230); no prices, accounts, claims or screens yet.
+- Bus rider checks: the database now refuses a rider assignment for another school's or a deleted learner, another route's stop or a retired route, and only lets an assignment be revoked (migration 231); the API also refuses deleted learners.
 - A carrier STOP reply (Twilio error 21610) now turns that person's SMS notifications off, keeps the consent date and verified phone, and writes an IDs-only audit event.
 - Repository review configuration for CodeRabbit (inactive until the app is installed) and plans for optional error monitoring, family SMS/push gaps, and district SSO/roster sync.
 
