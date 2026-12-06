@@ -96,17 +96,20 @@ export function registerClassroomMediaRoutes(app) {
       const body = req.body || {};
       if (req.actor?.role !== "parent") return res.status(403).json({ error: "classroom_media_guardian_only" });
       if (!validId(req.params.assetId)
-          || Object.keys(body).some(key => !["studentId", "decision"].includes(key))
+          || Object.keys(body).some(key => !["studentId", "decision", "verificationId"].includes(key))
           || !validId(body.studentId)
-          || !["approved", "denied", "withdrawn"].includes(body.decision)) {
+          || !["approved", "denied", "withdrawn"].includes(body.decision)
+          // SIGN-01: approving is a signing and carries the fresh sign-in made for it; denying and withdrawing don't wait on one.
+          || (body.decision === "approved" ? !validId(body.verificationId) : body.verificationId !== undefined)) {
         return res.status(400).json({ error: "invalid_classroom_media_consent" });
       }
 
       try {
         const data = await withTenantTransaction(req.actor, async client => {
           const result = await one(client,
-            "SELECT eduos_classroom_media_consent($1,$2,$3) AS decision",
-            [req.params.assetId, body.studentId, body.decision]);
+            "SELECT eduos_classroom_media_consent_signed($1,$2,$3,$4) AS decision",
+            [req.params.assetId, body.studentId, body.decision, body.verificationId ?? null])
+            .catch(e => { throw e?.code === "23514" && /fresh sign-in/.test(e.message) ? new HttpError(403, "signing_verification_required") : e; });
           await audit(client, req,
             body.decision === "approved" ? "approve_classroom_media_consent"
               : body.decision === "denied" ? "deny_classroom_media_consent"
