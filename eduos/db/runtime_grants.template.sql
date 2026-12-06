@@ -283,6 +283,9 @@ GRANT UPDATE (card_hash, created_by, created_at) ON library_borrower_cards TO ed
 REVOKE DELETE, TRUNCATE ON library_loans, library_reservations, library_borrower_cards FROM eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_library_staff(uuid, boolean), eduos_library_family_borrower(uuid), eduos_library_item_on_hold(uuid) TO eduos_app;
 REVOKE ALL ON FUNCTION eduos_library_loan_guard() FROM eduos_app;
+-- 237 (APP-09 1.2a): a hold's status moves forward only; the guard sets its times.
+GRANT UPDATE (status) ON library_reservations TO eduos_app;
+REVOKE ALL ON FUNCTION eduos_library_reservation_guard() FROM eduos_app;
 
 -- 36.2.0 borrowing policy (upserted) and overdue notice ledger (insert-only).
 -- Missing through 37.4.0, so the runtime role was denied these tables.
