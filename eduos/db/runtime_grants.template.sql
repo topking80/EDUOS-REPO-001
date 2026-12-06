@@ -302,6 +302,18 @@ GRANT UPDATE (voided_by) ON library_reading_records TO eduos_app;
 REVOKE DELETE, TRUNCATE ON library_reading_records FROM eduos_app;
 REVOKE ALL ON FUNCTION eduos_library_reading_guard() FROM eduos_app;
 
+-- 246 (OPS-11 slice 1): programs and enrollment. Nothing is deleted; the
+-- guards set the clocks and the allowed status moves.
+GRANT SELECT ON school_program_schedules, program_enrollments TO eduos_app;
+GRANT INSERT (activity_id, district_id, school_id, days, starts_at, ends_at, capacity, updated_by) ON school_program_schedules TO eduos_app;
+GRANT UPDATE (days, starts_at, ends_at, capacity, updated_by) ON school_program_schedules TO eduos_app;
+GRANT INSERT (district_id, school_id, activity_id, student_id, requested_by) ON program_enrollments TO eduos_app;
+GRANT UPDATE (status, decided_by) ON program_enrollments TO eduos_app;
+REVOKE DELETE, TRUNCATE ON school_program_schedules, program_enrollments FROM eduos_app;
+REVOKE ALL ON FUNCTION eduos_program_schedule_guard(), eduos_program_enrollment_guard() FROM eduos_app;
+-- The policies call this as the caller.
+GRANT EXECUTE ON FUNCTION eduos_program_lead(uuid) TO eduos_app;
+
 -- 245 (OPS-06): the asset register. Assets are retired, never deleted; the
 -- guard sets the clocks and keeps a retired asset as it was.
 GRANT SELECT ON school_assets TO eduos_app;
