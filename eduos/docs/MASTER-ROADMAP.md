@@ -4,7 +4,8 @@ This is the single authoritative roadmap for EduOS. It supersedes the phase tabl
 `ROADMAP-STATUS-2026-11-28.md`, `BEST-PRACTICES-IMPLEMENTATION-ROADMAP-2026-11-29.md` and
 `APP-PRODUCTION-PLAN-2026-11-27.md` for status tracking; those stay as history. Delivery follows
 `ENG-05-ROADMAP-EXECUTION.md`: one roadmap ID per pull request, branched from `main`, merged (never
-rebased or force-pushed).
+rebased or force-pushed). [`MASTER-ROADMAP-PR-BACKLOG.md`](MASTER-ROADMAP-PR-BACKLOG.md) plans the remaining
+work as one pull request per row, with dependencies and acceptance tests.
 
 **Baseline:** `origin/main` at `57250ca` (merge of #335), audited 1 December 2026.
 **Refresh:** `origin/main` at `ab11062` (merge of #405), 6 December 2026. Landed work is reconciled through #406 (the last PR merged). A fresh full inventory was taken at `ab11062` (see AUD-01). #398–#406 changed guardrails, tests, edge TLS and plans only, so no Phase 1–9 feature status changed since the 5 December reconciliation; the per-ID re-verification of Phases 1–9 against source and acceptance tests is planned as one PR per phase (see "Remaining Phase 0 work").
@@ -239,6 +240,7 @@ Reconciled against `ab11062` (6 December 2026):
 | #412 | AUD-08 (release guard) | `test/release-upgrade-guide.test.js`: the upgrade guide must state the real migration count, name the newest migration and list every post-release migration, and the Flutter version must name the package release (fails on the pre-#409 guide); CHANGELOG Unreleased brought up to date through #411 |
 | #413 | AUD-03 (ancestry audit) | All 380 merged PRs (#1–#411) are on `main`; 6 direct commits, all before the `Bot1` ruleset; 18 squash merges recorded as a finding (repository still allows squash and rebase merging); AUD-03 **Verified**, with a finding; docs only |
 | #414 | AUD-01 (Phase 3 re-verification) | HSP-00 and HSP-02–HSP-07 **Verified** by naming their passing integration tests, each with a cross-family or cross-school negative; HSP-01 Partial (no family document/media management); HSP-10 corrected to Partial (state templates, private-school staff roles); HSP-08 and HSP-09 re-checked as Missing; docs only |
+| #418 | AUD-01 (PR backlog) | `docs/MASTER-ROADMAP-PR-BACKLOG.md`: the remaining roadmap as planned PRs in waves 0–10, each with scope, dependencies, acceptance test and who can take it (agent, owner, or ENG-04 first); proposed TEACH-* IDs marked unregistered; docs only |
 
 The 6 December reconciliation at `ab11062` found #407 and #408 open. Remaining Phase 0 work:
 - **AUD-03:** done (green post-merge `ci` run and the full ancestry audit). The remaining finding is an owner setting: turning off squash and rebase merging so `main` takes merge commits only.
