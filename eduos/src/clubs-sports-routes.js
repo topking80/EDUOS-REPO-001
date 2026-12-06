@@ -412,7 +412,8 @@ export function registerClubsSportsRoutes(app) {
  app.post("/api/media/:id/consent",requireSession,requireCsrf,async(req,res,next)=>{
   const a=req.actor,b=req.body||{};
   const action=b.action||(typeof b.granted==="boolean"?(b.granted?"grant":"deny"):null);
-  if(a.role!=="parent"||!validId(req.params.id)||!validId(b.studentId)||!["grant","deny","withdraw"].includes(action))return res.status(400).json({error:"invalid_guardian_media_consent"});
+  // SIGN-01: approving is a signing, so it carries the fresh sign-in made for it; denying and withdrawing never wait on one.
+  if(a.role!=="parent"||!validId(req.params.id)||!validId(b.studentId)||!["grant","deny","withdraw"].includes(action)||(action==="grant"&&!validId(b.verificationId)))return res.status(400).json({error:"invalid_guardian_media_consent"});
   try{const data=await withTenantTransaction(a,async c=>{
    const asset=await one(c,"SELECT id,district_id,school_id,activity_id,moderation_status FROM activity_media_assets WHERE id=$1 AND district_id=$2 FOR UPDATE",[req.params.id,a.districtId]);
    if(!asset)throw new HttpError(404,"media_asset_not_found");
@@ -431,10 +432,14 @@ export function registerClubsSportsRoutes(app) {
       WHERE district_id=$1 AND media_asset_id=$2 AND student_id=$3 AND guardian_user_id=$4`,
       [a.districtId,asset.id,b.studentId,a.userId]);
    }else{
-    await c.query(`INSERT INTO activity_media_consents(district_id,school_id,media_asset_id,student_id,guardian_user_id,status,decided_at)
-     VALUES($1,$2,$3,$4,$5,$6,now()) ON CONFLICT(district_id,media_asset_id,student_id,guardian_user_id)
-     DO UPDATE SET status=EXCLUDED.status,decided_at=now()`,
-     [a.districtId,asset.school_id,asset.id,b.studentId,a.userId,action==="grant"?"approved":"denied"]);
+    // UPDATE, then INSERT: an upsert would run the proof check twice and spend it on the first.
+    const status=action==="grant"?"approved":"denied",proof=action==="grant"?b.verificationId:null;
+    const changed=await c.query(`UPDATE activity_media_consents SET status=$5,decided_at=now(),signing_verification_id=$6
+     WHERE district_id=$1 AND media_asset_id=$2 AND student_id=$3 AND guardian_user_id=$4`,[a.districtId,asset.id,b.studentId,a.userId,status,proof])
+     .catch(e=>{throw e?.code==="23514"&&/fresh sign-in/.test(e.message)?new HttpError(403,"signing_verification_required"):e});
+    if(!changed.rowCount)await c.query(`INSERT INTO activity_media_consents(district_id,school_id,media_asset_id,student_id,guardian_user_id,status,decided_at,signing_verification_id)
+     VALUES($1,$2,$3,$4,$5,$6,now(),$7)`,[a.districtId,asset.school_id,asset.id,b.studentId,a.userId,status,proof])
+     .catch(e=>{throw e?.code==="23514"&&/fresh sign-in/.test(e.message)?new HttpError(403,"signing_verification_required"):e});
    }
    await c.query(`INSERT INTO activity_media_consent_history
     (district_id,school_id,media_asset_id,student_id,guardian_user_id,decision)

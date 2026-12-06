@@ -14,7 +14,6 @@ import { requireSession, requireCsrf, beginSigningVerification } from "./auth.js
 import { withTenantTransaction } from "./db.js";
 import { audit, one, validId, HttpError, sendError } from "./role-app-util.js";
 
-// A new kind adds a case here and in the route's check below, never a lookup by the client's string.
 // Each kind says who may sign and returns the hash of the exact terms (computed
 // in the database, the same function the signature trigger uses).
 const KINDS = {
@@ -33,8 +32,28 @@ const KINDS = {
     if (!p || !(await one(c, "SELECT eduos_pickup_family($1) AS ok", [p.student_id]))?.ok) throw new HttpError(404, "signing_subject_not_found");
     const r = await one(c, "SELECT eduos_trip_signing_sha256($1,$2) AS sha", [s.permissionId, s.decision]);
     return r?.sha ?? null;
+  },
+  media_consent: async (c, a, s) => {
+    if (a.role !== "parent") throw new HttpError(403, "guardian_only");
+    if (!s || typeof s !== "object" || !validId(s.mediaAssetId) || !validId(s.studentId)) throw new HttpError(400, "invalid_signing_subject");
+    // Their own child, registered on this item (RLS shows a family only its own child's row).
+    const own = await one(c, "SELECT 1 AS ok FROM activity_media_participants WHERE media_asset_id=$1 AND student_id=$2 AND district_id=$3", [s.mediaAssetId, s.studentId, a.districtId]);
+    if (!own || !(await one(c, "SELECT eduos_is_linked_student($1) AS ok", [s.studentId]))?.ok) throw new HttpError(404, "signing_subject_not_found");
+    return (await one(c, "SELECT eduos_media_signing_sha256($1,$2) AS sha", [s.mediaAssetId, s.studentId]))?.sha ?? null;
+  },
+  classroom_media_consent: async (c, a, s) => {
+    if (a.role !== "parent") throw new HttpError(403, "guardian_only");
+    if (!s || typeof s !== "object" || !validId(s.assetId) || !validId(s.studentId)) throw new HttpError(400, "invalid_signing_subject");
+    // The definer returns nothing unless this is their own child, on this asset's roster.
+    return (await one(c, "SELECT eduos_classroom_media_signing_sha256($1,$2) AS sha", [s.assetId, s.studentId]))?.sha ?? null;
   }
 };
+
+// Never dispatch on the client's string: each known kind is named here.
+const handlerFor = kind => kind === "permission_slip" ? KINDS.permission_slip
+  : kind === "trip_permission" ? KINDS.trip_permission
+  : kind === "media_consent" ? KINDS.media_consent
+  : kind === "classroom_media_consent" ? KINDS.classroom_media_consent : null;
 
 export function registerSigningRoutes(app) {
   // Per account, after requireSession (test/limiter-order.test.js).
@@ -42,11 +61,11 @@ export function registerSigningRoutes(app) {
   app.post("/api/signing/verifications", requireSession, limit, requireCsrf, async (req, res, next) => {
     const a = req.actor, b = req.body || {};
     if (!a.districtId || !a.sessionId) return res.status(403).json({ error: "district_session_required" });
-    if (typeof b.kind !== "string" || !["permission_slip", "trip_permission"].includes(b.kind) || (b.next !== undefined && !["/", "/app/"].includes(b.next))
+    if (typeof b.kind !== "string" || !handlerFor(b.kind) || (b.next !== undefined && !["/", "/app/"].includes(b.next))
       || Object.keys(b).some(k => !["kind", "subject", "next"].includes(k))) return res.status(400).json({ error: "invalid_signing_request" });
     try {
       const sha = await withTenantTransaction(a, async c => {
-        const h = await (b.kind === "permission_slip" ? KINDS.permission_slip : KINDS.trip_permission)(c, a, b.subject);
+        const h = await handlerFor(b.kind)(c, a, b.subject);
         if (!h) throw new HttpError(404, "signing_subject_not_found");
         await audit(c, req, "verify_request", "signing_verification", null, `kind=${b.kind}`);
         return h;

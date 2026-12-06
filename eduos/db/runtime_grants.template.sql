@@ -1355,6 +1355,13 @@ REVOKE ALL ON classroom_media_assets, classroom_media_participants,
 REVOKE UPDATE, DELETE, TRUNCATE ON classroom_media_consent_history FROM PUBLIC, eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_classroom_media_consent(uuid, uuid, text) TO eduos_app;
 
+-- 251 (SIGN-01): media consent approvals need a sign-in proof. The runtime role
+-- reaches classroom consent only through the signed wrapper.
+REVOKE ALL ON FUNCTION eduos_media_consent_verify() FROM eduos_app;
+REVOKE EXECUTE ON FUNCTION eduos_classroom_media_consent(uuid, uuid, text) FROM eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_media_signing_sha256(uuid, uuid), eduos_classroom_media_signing_sha256(uuid, uuid),
+  eduos_classroom_media_consent_signed(uuid, uuid, text, uuid) TO eduos_app;
+
 -- 227 (SAFE-07 / TRN-08): the school's dismissal and transport crew. Rows are
 -- added and removed (never deleted) by the school's principal or vice principal.
 GRANT SELECT, INSERT ON school_dismissal_crew TO eduos_app;
