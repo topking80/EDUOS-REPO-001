@@ -14,6 +14,7 @@ import { requireSession, requireCsrf, beginSigningVerification } from "./auth.js
 import { withTenantTransaction } from "./db.js";
 import { audit, one, validId, HttpError, sendError } from "./role-app-util.js";
 import { SERVICES } from "./sports-sharing.js";
+import { MAX_VALID_DAYS } from "./federation/eligibility.js";
 
 // Each kind says who may sign and returns the hash of the exact terms (computed
 // in the database, the same function the signature trigger uses).
@@ -65,6 +66,14 @@ const KINDS = {
     if (!s || typeof s !== "object" || !validId(s.studentId) || !validId(s.agreementId)) throw new HttpError(400, "invalid_signing_subject");
     if (!(await one(c, "SELECT eduos_is_family_of($1) AS ok", [s.studentId]))?.ok) throw new HttpError(404, "signing_subject_not_found");
     return (await one(c, "SELECT eduos_association_signing_sha256($1,$2) AS sha", [s.studentId, s.agreementId]))?.sha ?? null;
+  },
+  eligibility_attestation: async (c, a, s) => {
+    if (!s || typeof s !== "object" || !validId(s.activityId) || !validId(s.agreementId) || !Number.isInteger(s.validDays) || s.validDays < 1 || s.validDays > MAX_VALID_DAYS) throw new HttpError(400, "invalid_signing_subject");
+    const team = await one(c, "SELECT id, school_id FROM school_activities WHERE id=$1 AND district_id=$2 AND kind='sport'", [s.activityId, a.districtId]);
+    if (!team) throw new HttpError(404, "signing_subject_not_found");
+    if (!(await one(c, "SELECT eduos_is_athletic_director($1) AS ok", [team.school_id]))?.ok) throw new HttpError(403, "athletic_director_only");
+    // The same UTC date the attestation route stamps it with.
+    return (await one(c, "SELECT eduos_attestation_signing_sha256($1,$2,d,d + $3::int) AS sha FROM (SELECT (now() AT TIME ZONE 'UTC')::date AS d) t", [team.id, s.agreementId, s.validDays]))?.sha ?? null;
   }
 };
 
@@ -75,7 +84,8 @@ const handlerFor = kind => kind === "permission_slip" ? KINDS.permission_slip
   : kind === "classroom_media_consent" ? KINDS.classroom_media_consent
   : kind === "wellbeing_consent" ? KINDS.wellbeing_consent
   : kind === "athlete_sharing" ? KINDS.athlete_sharing
-  : kind === "association_consent" ? KINDS.association_consent : null;
+  : kind === "association_consent" ? KINDS.association_consent
+  : kind === "eligibility_attestation" ? KINDS.eligibility_attestation : null;
 
 export function registerSigningRoutes(app) {
   // Per account, after requireSession (test/limiter-order.test.js).

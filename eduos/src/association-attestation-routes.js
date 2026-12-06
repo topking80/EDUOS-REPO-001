@@ -161,7 +161,7 @@ export function registerAssociationAttestationRoutes(app) {
       const k = keys();
       if (!k) throw new HttpError(503, "exchange_signing_not_configured");
       const b = req.body || {}, validDays = b.validDays === undefined ? DEFAULT_VALID_DAYS : b.validDays;
-      if (!validId(b.agreementId) || !Number.isInteger(validDays) || validDays < 1 || validDays > MAX_VALID_DAYS) throw new HttpError(400, "invalid_request", { hint: `agreementId and validDays (1-${MAX_VALID_DAYS})` });
+      if (!validId(b.agreementId) || !validId(b.verificationId) || !Number.isInteger(validDays) || validDays < 1 || validDays > MAX_VALID_DAYS) throw new HttpError(400, "invalid_request", { hint: `agreementId, verificationId (a fresh sign-in, SIGN-01) and validDays (1-${MAX_VALID_DAYS})` });
       const signed = await withTenantTransaction(req.actor, async c => {
         const team = await sportTeamForAd(c, req);
         const ag = await one(c, "SELECT * FROM athletic_association_agreements WHERE id=$1", [b.agreementId]);
@@ -177,8 +177,9 @@ export function registerAssociationAttestationRoutes(app) {
           secret: process.env.EXCHANGE_SIGNING_SECRET, asOf: today(), validDays, attestedBy: { name: me.display_name } });
         const env = signAttestation(body, k);
         const ids = evaluated.students.filter(s => consented.has(s.studentId)).map(s => s.studentId);
-        await c.query(`INSERT INTO eligibility_attestations(id, district_id, school_id, activity_id, agreement_id, as_of, expires_on, athletes, withheld, student_ids, sha256, envelope, attested_by)
-          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`, [id, req.actor.districtId, team.school_id, team.id, ag.id, body.as_of, body.expires_on, body.athletes.length, body.withheld, ids, env.signature.sha256, env, req.actor.userId]);
+        await c.query(`INSERT INTO eligibility_attestations(id, district_id, school_id, activity_id, agreement_id, as_of, expires_on, athletes, withheld, student_ids, sha256, envelope, attested_by, signing_verification_id)
+          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`, [id, req.actor.districtId, team.school_id, team.id, ag.id, body.as_of, body.expires_on, body.athletes.length, body.withheld, ids, env.signature.sha256, env, req.actor.userId, b.verificationId])
+          .catch(e => { throw e?.code === "23514" && /fresh sign-in/.test(e.message) ? new HttpError(403, "signing_verification_required") : e; });
         await audit(c, req, "attest", "eligibility_attestation", id, `activity=${team.id};agreement=${ag.id};athletes=${body.athletes.length};withheld=${body.withheld};sha256=${env.signature.sha256}`);
         return env;
       });
