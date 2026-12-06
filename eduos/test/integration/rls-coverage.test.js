@@ -61,7 +61,6 @@ export const DELETE_OK = {
   device_sign_in_requests: "one-time device sign-in request, deleted when used or expired",
   branding_profiles: "unpublished drafts may be discarded; published and archived history is kept by row security",
   eden_nonces: "replay-protection nonces, pruned after their window",
-  library_borrower_cards: "a borrower card is withdrawn by deleting it; loans keep their own history",
   integration_school_map: "a connector's school mapping, edited by district leads",
   integration_staff_map: "manual teacher matches for SIS class rosters, edited by district leads",
   integration_canvas_oauth_states: "one-time Canvas OAuth state, deleted when used",
