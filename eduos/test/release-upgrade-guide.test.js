@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
-import { RELEASE } from "./helpers/release.js";
+import { RELEASE, RELEASE_RE } from "./helpers/release.js";
 
 const root = new URL("../", import.meta.url);
 const read = p => readFileSync(new URL(p, root), "utf8");
@@ -26,5 +26,5 @@ test("the upgrade guide's migration inventory matches db/", () => {
 
 test("the Flutter app version names the package release", () => {
   const line = read("mobile/flutter/pubspec.yaml").split("\n").find(l => l.startsWith("version:"));
-  assert.match(line ?? "", new RegExp(`^version: ${RELEASE.replace(/\./g, "\\.")}\\+\\d+$`));
+  assert.match(line ?? "", new RegExp(`^version: ${RELEASE_RE}\\+\\d+$`));
 });
