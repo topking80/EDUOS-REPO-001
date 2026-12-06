@@ -302,6 +302,16 @@ GRANT UPDATE (voided_by) ON library_reading_records TO eduos_app;
 REVOKE DELETE, TRUNCATE ON library_reading_records FROM eduos_app;
 REVOKE ALL ON FUNCTION eduos_library_reading_guard() FROM eduos_app;
 
+-- 243 (APP-13 1.4): parts inventory. A part's reorder level is the only column
+-- that changes; stock moves through an append-only ledger. Nothing is deleted.
+GRANT SELECT ON facility_parts, facility_part_movements TO eduos_app;
+GRANT INSERT (district_id, school_id, name, unit, reorder_at, created_by) ON facility_parts TO eduos_app;
+GRANT UPDATE (reorder_at) ON facility_parts TO eduos_app;
+GRANT INSERT (district_id, school_id, part_id, change, reason, work_id, note, recorded_by) ON facility_part_movements TO eduos_app;
+REVOKE DELETE, TRUNCATE ON facility_parts FROM eduos_app;
+REVOKE UPDATE, DELETE, TRUNCATE ON facility_part_movements FROM eduos_app;
+REVOKE ALL ON FUNCTION eduos_facility_part_guard(), eduos_facility_part_movement_guard() FROM eduos_app;
+
 -- 242 (APP-13 1.3a): facilities inspections are records. The guard sets the
 -- date and time; nothing is changed or deleted.
 GRANT SELECT ON facility_inspections TO eduos_app;
