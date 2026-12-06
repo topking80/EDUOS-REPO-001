@@ -1311,3 +1311,10 @@ GRANT SELECT, INSERT ON meal_prices TO eduos_app;
 GRANT UPDATE (ended_by) ON meal_prices TO eduos_app;
 REVOKE DELETE, TRUNCATE ON meal_prices FROM eduos_app;
 REVOKE ALL ON FUNCTION eduos_meal_price_guard() FROM eduos_app;
+
+-- 234 (OPS-10 slice 3a): meal accounts are an append-only ledger. Runtime
+-- inserts deposits and district corrections; charges come from the serve and
+-- void trigger. Nothing is updated or deleted at runtime.
+GRANT SELECT, INSERT ON meal_account_entries TO eduos_app;
+REVOKE UPDATE, DELETE, TRUNCATE ON meal_account_entries FROM eduos_app;
+REVOKE ALL ON FUNCTION eduos_meal_account_guard(), eduos_meal_charge() FROM eduos_app;
