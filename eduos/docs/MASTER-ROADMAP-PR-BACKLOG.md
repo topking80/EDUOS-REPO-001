@@ -77,7 +77,7 @@ The [master roadmap](MASTER-ROADMAP.md) says *what* EduOS must do and how far ea
 | 2.8 | OPS-10 | Slice 3: meal accounts (deposits by lunch staff and district; a charge per served meal; balance may go negative; neutral family notice) | 2.7 | `meal-accounts.test.js` | Agent (3a: ledger, charges and deposits, **#422**; 3b: family notice, **#423**) |
 | 2.9 | OPS-10 | Slice 4: claim counts by category, and how a category was determined | 2.8 | integration test | ENG-04 first |
 | 2.10 | OPS-13 | Discipline and behaviour records (never scoring or prediction) | ENG-04 | integration test | **#442 requirements brief merged**; open questions remain; no implementation. Resolve ENG-04 scope before code |
-| 2.11 | OPS-11 | Before- and after-school programs (enrollment, attendance, pickup) | — | integration test | Owner decided 6 December (`docs/OPS-11-PROGRAMS-REQUIREMENTS.md`, sections 7 and 8); Agent (API, slices 1–5 and field trips), Owner (screens) |
+| 2.11 | OPS-11 | Before/after-school programs and field trips | — | integration test | **#437 merged:** program/enrollment slice 1; **#439 merged:** field-trip/parent-permission slice 2a. Remaining: fees/waivers, roll and missing-child escalation, drop-off/pickup, volunteers and web/Flutter screens |
 | 2.12 | OPS-12 | School events and activities | — | integration test | **#435 merged**: API, DB, web and Flutter audit; two event-route bugs fixed. Production rollout evidence remains |
 | 2.13 | OPS-15 | District budgets and financial reporting | FIN-02 | integration test | Agent (API), Owner (screens) |
 | 2.14 | OPS-16 | School operational analytics (aggregates only, no individual profiling) | — | integration test | Agent (API), Owner (screens) |
