@@ -10,6 +10,13 @@ const LEADS = ["superintendent", "it_admin", "principal", "vice_principal"];
 const STAFF = [...LEADS, "teacher", "driver", "sro", "librarian", "counselor", "nurse", "maintenance", "lunch_staff", "coach", "school_secretary"];
 const validBody = (body, keys) => body && typeof body === "object" && !Array.isArray(body)
   && Object.getPrototypeOf(body) === Object.prototype && Object.keys(body).every(key => keys.includes(key));
+// db/248: what to remove from a handoff note, by the kind the database finds.
+const NOTE_HINTS = {
+  student_name: "Remove the student's name.",
+  health: "Remove the health details.",
+  iep: "Remove the IEP or 504 details.",
+  discipline: "Remove the discipline details."
+};
 const isSchoolLead = actor => ["principal", "vice_principal"].includes(actor?.role);
 
 const resultPoolMember = member => ({
@@ -34,6 +41,7 @@ const resultShift = shift => ({
   ...(shift.location_label ? { locationLabel: shift.location_label } : {}),
   status: shift.status,
   ...(shift.substitute_user_id ? { substituteUserId: shift.substitute_user_id } : {}),
+  ...(shift.submitted_at ? { submittedAt: shift.submitted_at } : {}),
   ...(shift.handoff_notes ? { handoffNotes: shift.handoff_notes } : {})
 });
 const resultOpenShift = shift => {
@@ -235,6 +243,10 @@ export function registerSubstituteCoverageRoutes(app) {
     }
     const locationLabel = body.locationLabel == null ? null : body.locationLabel.trim();
     const handoffNotes = body.handoffNotes == null ? null : body.handoffNotes.trim();
+    if (handoffNotes) {
+      const issue = (await one(client, "SELECT eduos_coverage_note_issue($1, $2) AS issue", [body.schoolId, handoffNotes]))?.issue;
+      if (issue) throw new HttpError(400, "handoff_note_not_allowed", { kind: issue, message: NOTE_HINTS[issue] });
+    }
     const shift = await one(client, `
       INSERT INTO coverage_shifts (
         district_id, school_id, absent_user_id, requested_by, shift_date,
@@ -378,12 +390,34 @@ export function registerSubstituteCoverageRoutes(app) {
     return resultShift(shift);
   });
 
+  // The substitute marks their own shift done after it ends; a lead confirms it below.
+  mutate("submit", async (client, req) => {
+    if (!validId(req.params.id)) throw new HttpError(400, "invalid_shift");
+    const shift = await one(client, `
+      UPDATE coverage_shifts
+      SET status = 'submitted', submitted_at = now(), updated_at = now()
+      WHERE id = $1 AND substitute_user_id = $2 AND status IN ('claimed', 'assigned') AND ends_at <= now()
+      RETURNING *
+    `, [req.params.id, req.actor.userId]);
+    if (!shift) throw new HttpError(409, "shift_not_submittable");
+    const recipients = await rows(client, "SELECT eduos_coverage_leads($1) AS user_id", [shift.id]);
+    await enqueueNotifications(client, {
+      districtId: req.actor.districtId, schoolId: shift.school_id,
+      recipients: recipients.map(row => row.user_id), kind: "coverage",
+      title: "A coverage shift is ready to confirm", body: "A coverage shift is ready to confirm.",
+      refType: "coverage_shift", refId: shift.id
+    });
+    await audit(client, req, "submit", "coverage_shifts", shift.id);
+    return resultShift(shift);
+  });
+
+  // A lead confirms a submitted shift, or completes one directly after it ends.
   mutate("complete", async (client, req) => {
     if (!validId(req.params.id) || !isLead(req)) throw new HttpError(403, "forbidden");
     const shift = await one(client, `
       UPDATE coverage_shifts
       SET status = 'completed', completed_at = now(), updated_at = now()
-      WHERE id = $1 AND status IN ('claimed', 'assigned') AND ends_at <= now()
+      WHERE id = $1 AND status IN ('claimed', 'assigned', 'submitted') AND ends_at <= now()
       RETURNING *
     `, [req.params.id]);
     if (!shift) throw new HttpError(409, "shift_not_completable");
