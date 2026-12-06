@@ -1367,6 +1367,8 @@ REVOKE ALL ON FUNCTION eduos_wellbeing_consent_verify(), eduos_sharing_consent_v
 GRANT EXECUTE ON FUNCTION eduos_wellbeing_signing_sha256(uuid, text), eduos_sharing_signing_sha256(uuid, text),
   eduos_association_signing_sha256(uuid, uuid) TO eduos_app;
 
+-- 254 (SIGN-01 slice 6): the retention purge is owner-only; the runtime role cannot delete proofs.
+REVOKE ALL ON FUNCTION eduos_retention_feature_signing(jsonb) FROM eduos_app;
 -- 253 (SIGN-01 slice 5)
 REVOKE ALL ON FUNCTION eduos_attestation_verify() FROM eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_attestation_signing_sha256(uuid, uuid, date, date) TO eduos_app;

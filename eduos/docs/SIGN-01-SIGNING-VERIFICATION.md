@@ -28,3 +28,5 @@ The owner's rule: "All signings should use user verification to establish custod
 ## 5. Later slices
 
 Media consents (done in slice 3, `db/251`: approvals only, since denying or withdrawing protects the child and never waits on a sign-in; `db/053`, `db/057`, `db/223`), wellbeing, athlete-sharing and association consents (done in slice 4, `db/252`: yes only; opting out and revoking never wait; `db/063`, `db/115`, `db/159`), eligibility attestations (done in slice 5, `db/253`: the athletic director certifies; withdrawing never waits), trip permissions (done in slice 2, `db/250`; OPS-11 slice 2a, which waits for this), and any signing added later. Each slice adds its kind to `src/signing-routes.js` and a trigger like `eduos_slip_signature_verify`.
+
+Retention (slice 6, `db/254`): the nightly job purges proofs never used after `RETENTION_SIGNING_VERIFICATION_DAYS` (default 30), and used proofs once no signed record points at them (found from the foreign keys, so new slices need no change here).
