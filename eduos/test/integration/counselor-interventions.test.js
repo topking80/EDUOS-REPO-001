@@ -120,6 +120,9 @@ describe("APP-08 / OPS-14 counselor interventions", {
     await seed(db.adminUrl, idp.issuer);
     admin = new pg.Client(db.adminUrl);
     await admin.connect();
+    // eduos_school_today() reads the school's timezone only under a district context; without one these
+    // dates were UTC and disagreed with the API's school dates from UTC midnight to local midnight.
+    await admin.query("SELECT set_config('app.district_id',$1,false)", [ID.d1]);
     owner = new pg.Client(db.ownerUrl);
     await owner.connect();
     for (const [name, [userId, subject, role, districtId, schoolId]] of Object.entries(CUSTOM)) {

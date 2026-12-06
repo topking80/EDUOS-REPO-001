@@ -17,7 +17,9 @@ import { verifyBundle, parsePublicKey, bundleKeys } from "../../src/federation/p
 import { registerSigningKey } from "../../src/master-control/security.js";
 import { ENVELOPE_FORMAT, DATASETS, minimize, exchangeKeys, signEnvelope, verifyTerms } from "../../src/federation/exchange.js";
 
-const TODAY = new Date().toISOString().slice(0, 10);
+// Read the date when it's used: a value fixed at load goes stale if a run crosses UTC midnight, and an
+// agreement created after midnight starts the next day (the server's today()).
+const today = () => new Date().toISOString().slice(0, 10);
 const exec = promisify(execFile);
 const pgTool = name => [process.env.PG_BIN, ...(existsSync("/usr/lib/postgresql") ? readdirSync("/usr/lib/postgresql").sort().reverse().map(v => `/usr/lib/postgresql/${v}/bin`) : []), "/usr/bin", "/usr/local/bin"]
   .filter(Boolean).map(d => path.join(d, name)).find(existsSync);
@@ -339,11 +341,11 @@ describe("FED-03 Master Control against real PostgreSQL", { skip }, () => {
     assert.equal(ok(await as("tea")("POST", `/exchange-agreements/${ag.id}/approve`, {})).status, "active");
     const raw = [{ school_id: "s1", school_name: "Elm", grade_level: "3", student_count: 42 }, { school_id: "s1", school_name: "Elm", grade_level: "4", student_count: 6 },
       { school_id: "s1", school_name: "Elm", grade_level: "5", student_count: 25 }];
-    const env = rows => signEnvelope({ format: ENVELOPE_FORMAT, agreement_id: ag.id, producer: { tenant_ref: "tenant-lakeside", name: "Lakeside ISD" }, dataset: "enrollment_by_grade",
-      fields: DATASETS.enrollment_by_grade.fields, purpose: "state_reporting", snapshot: true, as_of: TODAY, period: { from: TODAY, to: TODAY },
-      suppression: { min_cell_size: 10, suppressed_cells: rows.filter(r => r.suppressed).length, secondary: true }, generated_at: TODAY, rows }, xkeys);
+    const env = (rows, day = today()) => signEnvelope({ format: ENVELOPE_FORMAT, agreement_id: ag.id, producer: { tenant_ref: "tenant-lakeside", name: "Lakeside ISD" }, dataset: "enrollment_by_grade",
+      fields: DATASETS.enrollment_by_grade.fields, purpose: "state_reporting", snapshot: true, as_of: day, period: { from: day, to: day },
+      suppression: { min_cell_size: 10, suppressed_cells: rows.filter(r => r.suppressed).length, secondary: true }, generated_at: day, rows }, xkeys);
     ids.xkeys = xkeys; ids.xenv = () => env(minimize("enrollment_by_grade", raw, DATASETS.enrollment_by_grade.fields, 10));
-    const past = resign(ids.xenv(), { period: { from: "2025-08-01", to: TODAY } }, xkeys);
+    const past = resign(ids.xenv(), { period: { from: "2025-08-01", to: today() } }, xkeys);
     assert.equal((await as("sup1")("POST", `/exchange-agreements/${ag.id}/deliveries`, past)).body.error, "not_a_snapshot", "today's counts can't be labelled as an earlier period");
     const unmin = await as("sup1")("POST", `/exchange-agreements/${ag.id}/deliveries`, env(raw));
     assert.equal(unmin.status, 422); assert.equal(unmin.body.error, "not_minimized");
@@ -369,7 +371,7 @@ describe("FED-03 Master Control against real PostgreSQL", { skip }, () => {
     const t = await as("sup1")("GET", `/exchange-agreements/${partial.id}/terms`);
     assert.equal(t.status, 200);
     const key = ok(await as("op")("GET", "/policy-signing-key"));
-    const v = verifyTerms(t.body, parsePublicKey(key.publicKey), "tenant-lakeside", TODAY);
+    const v = verifyTerms(t.body, parsePublicKey(key.publicKey), "tenant-lakeside", today());
     assert.equal(v.ok, true, v.reason);
     assert.deepEqual([v.terms.agreement_id, v.terms.fields, v.terms.purpose, v.terms.min_cell_size], [partial.id, ["school_id", "grade_level", "student_count"], "operations_planning", 12]);
     // A report with every field is refused for an agreement that approved fewer.

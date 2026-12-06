@@ -10,7 +10,8 @@ import { verifyAttestation } from "../../src/federation/eligibility.js";
 import { PG_URL, ID, USERS, startIdp, baseEnv, run, createDatabase, seed, startServer, login, client } from "./harness.js";
 
 const skip = PG_URL ? false : "set EDUOS_TEST_PG_URL to a PostgreSQL 15+ superuser URL to run";
-const TODAY = new Date().toISOString().slice(0, 10);
+// Read the date when it's used: a value fixed at load goes stale if a run crosses UTC midnight.
+const today = () => new Date().toISOString().slice(0, 10);
 
 describe("SPORT-05 eligibility attestations for an athletic association", { skip }, () => {
   let db, idp, server, admin, team, s = {}, ag, token, attestation;
@@ -70,7 +71,7 @@ describe("SPORT-05 eligibility attestations for an athletic association", { skip
     assert.deepEqual(Object.keys(attestation.athletes[0]).sort(), ["athlete_ref", "grade", "name", "status"]);
     const text = JSON.stringify(attestation);
     for (const x of ["Bob", ID.alice, "percent", "absent", "present", "reasons", "jersey", "Guard"]) assert.ok(!text.includes(x), `${x} isn't in the attestation`);
-    assert.equal(attestation.as_of, TODAY); assert.equal(attestation.agreement.association_ref, "uil-tx");
+    assert.equal(attestation.as_of, today()); assert.equal(attestation.agreement.association_ref, "uil-tx");
     assert.equal((await certify("vp1", { agreementId: ag.id, validDays: 60 })).status, 400);
   });
 
@@ -82,10 +83,10 @@ describe("SPORT-05 eligibility attestations for an athletic association", { skip
     const d = (await list.json()).data;
     assert.deepEqual(d.attestations.map(x => [x.id, x.athletes, x.activity]), [[attestation.attestation_id, 1, "Falcons Basketball"]]);
     const file = await (await assoc(`/${attestation.attestation_id}`)).json();
-    const v = verifyAttestation(file, parsePublicKey(d.signingKey.publicKey), TODAY);
+    const v = verifyAttestation(file, parsePublicKey(d.signingKey.publicKey), today());
     assert.equal(v.ok, true, v.reason);
     const altered = structuredClone(file); altered.athletes[0].status = "not_eligible";
-    assert.equal(verifyAttestation(altered, parsePublicKey(d.signingKey.publicKey), TODAY).reason, "altered");
+    assert.equal(verifyAttestation(altered, parsePublicKey(d.signingKey.publicKey), today()).reason, "altered");
     const { rows } = await admin.query("SELECT action, outcome, reason FROM association_reads ORDER BY id");
     assert.deepEqual(rows.map(r => [r.action, r.outcome, r.reason]), [["list", "denied", "bad_token"], ["list", "allowed", null], ["read", "allowed", null]]);
     await assert.rejects(admin.query("DELETE FROM association_reads"), /append-only/);
