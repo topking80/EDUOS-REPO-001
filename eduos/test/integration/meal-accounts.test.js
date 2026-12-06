@@ -89,6 +89,7 @@ describe("OPS-10 meal accounts", { skip: !PG_URL && "EDUOS_TEST_PG_URL not set",
     await owner.query("DELETE FROM meal_account_entries");
     await owner.query("DELETE FROM meal_prices");
     await owner.query("DELETE FROM meal_eligibility");
+    await admin.query("DELETE FROM student_custody_restrictions");
   });
   after(async () => {
     await server?.stop(); await runtime?.end(); await owner?.end(); await admin?.end(); await idp?.close(); await db?.drop?.();
@@ -137,6 +138,33 @@ describe("OPS-10 meal accounts", { skip: !PG_URL && "EDUOS_TEST_PG_URL not set",
     expect(await api("ls1")("POST", `${ACCT(ID.alice)}/deposits`, { amountCents: 100, kind: "charge" }), 400, "invalid_deposit");
     expect(await deposit("ls1", "nope", 100), 400, "invalid_student_id");
     assert.equal((await owner.query("SELECT count(*)::int AS n FROM meal_account_entries")).rows[0].n, 0);
+  });
+
+  it("a meal that takes the balance below zero tells the learner's parents once, in neutral words", async () => {
+    await price("lunch", "paid", 325); await price("breakfast", "paid", 100); await price("snack", "paid", 800);
+    await price("lunch", "free", 0); await category(ID.bob, "free");
+    // A court order blocks the teacher-parent (tp) from Alice's records: no notice for them.
+    await owner.query(`INSERT INTO student_custody_restrictions(district_id, school_id, student_id, restricted_user_id, kind, basis, set_by)
+        VALUES($1, $2, $3, $4, 'court_order', 'Test order', $5)`, [ID.d1, ID.s1, ID.alice, USERS.tp[0], USERS.p1[0]]);
+    const since = (await admin.query("SELECT clock_timestamp() AS t")).rows[0].t;
+    const notices = async () => (await admin.query(`SELECT recipient_user_id, channel, title, body FROM notification_outbox
+        WHERE kind='meal_account' AND created_at >= $1 ORDER BY created_at`, [since])).rows;
+    const lunch = expect(await serve("ls1", ID.alice), 201);
+    let sent = await notices();
+    assert.deepEqual([...new Set(sent.map(n => n.recipient_user_id))], [USERS.pa[0]], "the unblocked parent only: not the pupil, not a blocked parent, not another family");
+    for (const n of sent) assert.ok(!/Alice|\$|\d|free|reduced|paid/i.test(`${n.title} ${n.body ?? ""}`), `neutral words: ${n.title} ${n.body}`);
+    const inApp = sent.filter(n => n.channel === "in_app");
+    assert.deepEqual(inApp.map(n => [n.title, n.body]), [["Meal account", "Please check your child's meal account in EduOS."]]);
+    expect(await serve("ls1", ID.alice, "breakfast"), 201);
+    assert.equal((await notices()).length, sent.length, "already below zero: no second notice");
+    expect(await deposit("ls1", ID.alice, 1000), 201);
+    expect(await serve("ls1", ID.alice, "snack"), 201);
+    assert.equal((await notices()).filter(n => n.channel === "in_app").length, 2, "back above zero, then below again: a new notice");
+    expect(await serve("ls1", ID.bob), 201);
+    assert.ok((await notices()).every(n => n.recipient_user_id !== USERS.pb[0]), "a free meal never takes a balance below zero");
+    // Only the lunch worker who served the meal, at their school, learns who to tell.
+    for (const name of ["ls2", "t1", "p1", "pa", "supt1"])
+      assert.equal((await asRuntime(name, "SELECT * FROM eduos_meal_balance_notice($1)", [lunch.id])).rowCount, 0, name);
   });
 
   it("direct SQL as the runtime role: only deposits and corrections, by the caller, never edited or deleted", async () => {

@@ -1318,3 +1318,6 @@ REVOKE ALL ON FUNCTION eduos_meal_price_guard() FROM eduos_app;
 GRANT SELECT, INSERT ON meal_account_entries TO eduos_app;
 REVOKE UPDATE, DELETE, TRUNCATE ON meal_account_entries FROM eduos_app;
 REVOKE ALL ON FUNCTION eduos_meal_account_guard(), eduos_meal_charge() FROM eduos_app;
+
+-- 235 (OPS-10 slice 3b): who to tell when a served meal takes an account below zero.
+GRANT EXECUTE ON FUNCTION eduos_meal_balance_notice(uuid) TO eduos_app;
