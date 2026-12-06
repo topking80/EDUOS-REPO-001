@@ -1,7 +1,8 @@
 import { requireSession, requireCsrf } from "./auth.js";
 import { withTenantTransaction } from "./db.js";
 import { HttpError } from "./role-app-util.js";
-const DOMAIN_ROLES={facilities:["maintenance","principal","vice_principal"],health_office:["nurse"],counseling:["counselor"],meal_service:["lunch_staff","principal","vice_principal"]};
+// Each queue's team, and principals and vice principals (their session role is principal) for every queue (db/244).
+const DOMAIN_ROLES={facilities:["maintenance","principal"],health_office:["nurse","principal"],counseling:["counselor","principal"],meal_service:["lunch_staff","principal"]};
 const ALL=["superintendent","it_admin","principal","vice_principal","counselor","nurse","maintenance","lunch_staff"];
 const clean=(v,n)=>typeof v==="string"?v.trim().slice(0,n):"";
 const wrap=fn=>async(req,res,next)=>{try{const data=await withTenantTransaction(req.actor,c=>fn(c,req));res.setHeader("Cache-Control","no-store");res.json({data});}catch(e){next(e)}};

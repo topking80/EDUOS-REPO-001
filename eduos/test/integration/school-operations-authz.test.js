@@ -51,7 +51,7 @@ describe("school operations authorization against real PostgreSQL", { skip }, ()
     assert.equal((await add("nurse1", "health_office", { details: "Student X has asthma" })).status, 400);
     assert.equal((await add("counselor1", "counseling", { details: "Session notes" })).status, 400);
     assert.equal((await add("maint1", "health_office", {})).status, 403);
-    assert.equal((await add("p1", "counseling", {})).status, 403, "leads route; they don't file counseling items");
+    assert.equal((await add("p1", "counseling", {})).status, 201, "principals file in every queue (owner decision, 6 December; db/244)");
     assert.equal((await add("t1", "facilities", {})).status, 403);
   });
 
