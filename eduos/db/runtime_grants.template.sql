@@ -1362,6 +1362,11 @@ REVOKE EXECUTE ON FUNCTION eduos_classroom_media_consent(uuid, uuid, text) FROM 
 GRANT EXECUTE ON FUNCTION eduos_media_signing_sha256(uuid, uuid), eduos_classroom_media_signing_sha256(uuid, uuid),
   eduos_classroom_media_consent_signed(uuid, uuid, text, uuid) TO eduos_app;
 
+-- 252 (SIGN-01): family consent agreements need a sign-in proof.
+REVOKE ALL ON FUNCTION eduos_wellbeing_consent_verify(), eduos_sharing_consent_verify(), eduos_association_consent_verify() FROM eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_wellbeing_signing_sha256(uuid, text), eduos_sharing_signing_sha256(uuid, text),
+  eduos_association_signing_sha256(uuid, uuid) TO eduos_app;
+
 -- 227 (SAFE-07 / TRN-08): the school's dismissal and transport crew. Rows are
 -- added and removed (never deleted) by the school's principal or vice principal.
 GRANT SELECT, INSERT ON school_dismissal_crew TO eduos_app;

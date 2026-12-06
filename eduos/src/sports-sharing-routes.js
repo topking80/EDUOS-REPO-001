@@ -76,7 +76,12 @@ export function registerSportsSharingRoutes(app) {
     for (const sv of SERVICES) {
       if (typeof b[sv] !== "boolean") continue;
       const open = await one(c, `SELECT id FROM athlete_sharing_consents WHERE student_id=$1 AND service=$2 AND revoked_at IS NULL`, [sid, sv]);
-      if (b[sv] && !open) await c.query(`INSERT INTO athlete_sharing_consents(district_id,school_id,student_id,service,granted_by) VALUES($1,$2,$3,$4,$5)`, [req.actor.districtId, kid.school_id, sid, sv, req.actor.userId]);
+      // SIGN-01: agreeing is a signing, one fresh sign-in per service; revoking never waits on one.
+      if (b[sv] && !open) {
+        if (!validId(b.verifications?.[sv])) throw new HttpError(400, "invalid_choice");
+        await c.query(`INSERT INTO athlete_sharing_consents(district_id,school_id,student_id,service,granted_by,signing_verification_id) VALUES($1,$2,$3,$4,$5,$6)`, [req.actor.districtId, kid.school_id, sid, sv, req.actor.userId, b.verifications[sv]])
+          .catch(e => { throw e?.code === "23514" && /fresh sign-in/.test(e.message) ? new HttpError(403, "signing_verification_required") : e; });
+      }
       if (!b[sv] && open) await c.query(`UPDATE athlete_sharing_consents SET revoked_at=now(),revoked_by=$2 WHERE id=$1`, [open.id, req.actor.userId]);
       if (b[sv] !== Boolean(open)) await audit(c, req, b[sv] ? "grant" : "revoke", "athlete_sharing", sid, sv);
     }

@@ -7,7 +7,7 @@ import crypto from "node:crypto";
 import pg from "pg";
 import { parsePublicKey } from "../../src/federation/policy-bundle.js";
 import { verifyAttestation } from "../../src/federation/eligibility.js";
-import { PG_URL, ID, USERS, startIdp, baseEnv, run, createDatabase, seed, startServer, login, client } from "./harness.js";
+import { PG_URL, ID, USERS, startIdp, baseEnv, run, createDatabase, seed, startServer, login, client, verifySigning } from "./harness.js";
 
 const skip = PG_URL ? false : "set EDUOS_TEST_PG_URL to a PostgreSQL 15+ superuser URL to run";
 // Read the date when it's used: a value fixed at load goes stale if a run crosses UTC midnight.
@@ -17,6 +17,7 @@ describe("SPORT-05 eligibility attestations for an athletic association", { skip
   let db, idp, server, admin, team, s = {}, ag, token, attestation;
   const as = name => client(server.base, s[name]);
   const assoc = (path, tok = token) => fetch(`${server.base}/api/association/attestations${path}`, { headers: { authorization: `Bearer ${tok}` } });
+  const sign = (who, studentId) => verifySigning(server.base, idp, s[who], who, { kind: "association_consent", subject: { studentId, agreementId: ag.id } }).then(v => v.id);
   const certify = (who, body) => fetch(`${server.base}/api/activities/${team.id}/attestations`, { method: "POST",
     headers: { "content-type": "application/json", cookie: s[who].cookie, "x-csrf-token": s[who].csrf }, body: JSON.stringify(body) });
 
@@ -60,7 +61,14 @@ describe("SPORT-05 eligibility attestations for an athletic association", { skip
     assert.deepEqual(fam.agreements.map(a => a.associationName), ["University Interscholastic League"]);
     assert.deepEqual(fam.students.map(k => [k.name, k.teams]), [["Alice A", ["Falcons Basketball"]]]);
     assert.equal((await as("pa")("PUT", `/api/family/association-consents/${ID.bob}`, { agreementId: ag.id, share: true })).status, 404, "not Bob's parent");
-    assert.equal((await as("pa")("PUT", `/api/family/association-consents/${ID.alice}`, { agreementId: ag.id, share: true })).status, 200);
+    assert.equal((await as("pa")("PUT", `/api/family/association-consents/${ID.alice}`, { agreementId: ag.id, share: true })).status, 400, "a yes needs a fresh sign-in");
+    assert.equal((await as("pa")("PUT", `/api/family/association-consents/${ID.alice}`, { agreementId: ag.id, share: true, verificationId: "00000000-0000-4000-8000-000000000000" })).status, 403, "invented proof");
+    assert.equal((await as("pb")("PUT", `/api/family/association-consents/${ID.alice}`, { agreementId: ag.id, share: true, verificationId: await sign("pa", ID.alice) })).status, 404, "another family");
+    const yes = await sign("pa", ID.alice);
+    assert.equal((await as("pa")("PUT", `/api/family/association-consents/${ID.alice}`, { agreementId: ag.id, share: true, verificationId: yes })).status, 200);
+    assert.equal((await as("pa")("PUT", `/api/family/association-consents/${ID.alice}`, { agreementId: ag.id, share: false })).status, 200, "withdrawing needs no proof");
+    assert.equal((await as("pa")("PUT", `/api/family/association-consents/${ID.alice}`, { agreementId: ag.id, share: true, verificationId: yes })).status, 403, "a proof is used once");
+    assert.equal((await as("pa")("PUT", `/api/family/association-consents/${ID.alice}`, { agreementId: ag.id, share: true, verificationId: await sign("pa", ID.alice) })).status, 200);
 
     assert.equal((await certify("t1", { agreementId: ag.id })).status, 403, "the coach can't certify; only the athletic director");
     const r = await certify("vp1", { agreementId: ag.id, validDays: 7 });
@@ -103,7 +111,7 @@ describe("SPORT-05 eligibility attestations for an athletic association", { skip
     assert.equal((await assoc(`/${attestation.attestation_id}`)).status, 410);
     assert.deepEqual((await (await assoc("")).json()).data.attestations, []);
     // Re-certify after a new yes, then revoke the agreement.
-    await as("pa")("PUT", `/api/family/association-consents/${ID.alice}`, { agreementId: ag.id, share: true });
+    await as("pa")("PUT", `/api/family/association-consents/${ID.alice}`, { agreementId: ag.id, share: true, verificationId: await sign("pa", ID.alice) });
     const again = await (await certify("vp1", { agreementId: ag.id })).json();
     assert.equal((await as("vp1")("POST", `/api/attestations/${again.attestation_id}/withdraw`, { reason: "Roster changed" })).status, 200);
     assert.equal((await assoc(`/${again.attestation_id}`)).status, 410);
