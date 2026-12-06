@@ -119,6 +119,7 @@ import { registerActivityOperationsRoutes } from "./activity-operations-routes.j
 import { registerEventStreamingRoutes } from "./event-streaming-routes.js";
 import { registerClassroomOpsRoutes } from "./classroom-ops-routes.js";
 import { registerSchoolOperationsRoutes } from "./school-operations-routes.js";
+import { registerFacilityInspectionRoutes } from "./facility-inspection-routes.js";
 import { registerWellbeingRoutes } from "./wellbeing-routes.js";
 import { registerUnifiedSchoolOperationsRoutes } from "./unified-school-operations-routes.js";
 import { registerSchoolOperationsAutomationRoutes } from "./school-operations-automation-routes.js";
@@ -2296,6 +2297,7 @@ registerUnifiedSchoolOperationsRoutes(app);
 registerSchoolOperationsAutomationRoutes(app);
 registerSchoolOperationsNotificationRoutes(app);
 registerSchoolOperationsRoutes(app);
+registerFacilityInspectionRoutes(app);
 registerNotificationRoutes(app);
 registerStaffDailyWorkspaceRoutes(app);
 registerStaffManagementRoutes(app);
