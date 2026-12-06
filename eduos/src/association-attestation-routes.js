@@ -126,7 +126,10 @@ export function registerAssociationAttestationRoutes(app) {
     const open = await one(c, "SELECT id FROM athlete_association_consents WHERE student_id=$1 AND agreement_id=$2 AND revoked_at IS NULL", [sid, ag.id]);
     let withdrawn = 0;
     if (b.share && !open) {
-      await c.query("INSERT INTO athlete_association_consents(district_id, school_id, student_id, agreement_id, granted_by) VALUES ($1,$2,$3,$4,$5)", [req.actor.districtId, kid.school_id, sid, ag.id, req.actor.userId]);
+      // SIGN-01: agreeing is a signing and carries the fresh sign-in made for it; revoking never waits on one.
+      if (!validId(b.verificationId)) throw new HttpError(400, "invalid_choice");
+      await c.query("INSERT INTO athlete_association_consents(district_id, school_id, student_id, agreement_id, granted_by, signing_verification_id) VALUES ($1,$2,$3,$4,$5,$6)", [req.actor.districtId, kid.school_id, sid, ag.id, req.actor.userId, b.verificationId])
+        .catch(e => { throw e?.code === "23514" && /fresh sign-in/.test(e.message) ? new HttpError(403, "signing_verification_required") : e; });
       await audit(c, req, "grant", "athlete_association_consent", sid, `agreement=${ag.id}`);
     }
     if (!b.share && open) {

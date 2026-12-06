@@ -13,6 +13,7 @@ import rateLimit from "express-rate-limit";
 import { requireSession, requireCsrf, beginSigningVerification } from "./auth.js";
 import { withTenantTransaction } from "./db.js";
 import { audit, one, validId, HttpError, sendError } from "./role-app-util.js";
+import { SERVICES } from "./sports-sharing.js";
 
 // Each kind says who may sign and returns the hash of the exact terms (computed
 // in the database, the same function the signature trigger uses).
@@ -46,6 +47,24 @@ const KINDS = {
     if (!s || typeof s !== "object" || !validId(s.assetId) || !validId(s.studentId)) throw new HttpError(400, "invalid_signing_subject");
     // The definer returns nothing unless this is their own child, on this asset's roster.
     return (await one(c, "SELECT eduos_classroom_media_signing_sha256($1,$2) AS sha", [s.assetId, s.studentId]))?.sha ?? null;
+  },
+  wellbeing_consent: async (c, a, s) => {
+    if (!s || typeof s !== "object" || !validId(s.studentId) || typeof s.noticeVersion !== "string") throw new HttpError(400, "invalid_signing_subject");
+    if (!(await one(c, "SELECT eduos_is_linked_student($1) AS ok", [s.studentId]))?.ok) throw new HttpError(404, "signing_subject_not_found");
+    // Nothing for a notice version that is no longer the current one.
+    return (await one(c, "SELECT eduos_wellbeing_signing_sha256($1,$2) AS sha", [s.studentId, s.noticeVersion]))?.sha ?? null;
+  },
+  athlete_sharing: async (c, a, s) => {
+    if (a.role !== "parent") throw new HttpError(403, "guardian_only");
+    if (!s || typeof s !== "object" || !validId(s.studentId) || !SERVICES.includes(s.service)) throw new HttpError(400, "invalid_signing_subject");
+    if (!(await one(c, "SELECT eduos_is_family_of($1) AS ok", [s.studentId]))?.ok) throw new HttpError(404, "signing_subject_not_found");
+    return (await one(c, "SELECT eduos_sharing_signing_sha256($1,$2) AS sha", [s.studentId, s.service]))?.sha ?? null;
+  },
+  association_consent: async (c, a, s) => {
+    if (a.role !== "parent") throw new HttpError(403, "guardian_only");
+    if (!s || typeof s !== "object" || !validId(s.studentId) || !validId(s.agreementId)) throw new HttpError(400, "invalid_signing_subject");
+    if (!(await one(c, "SELECT eduos_is_family_of($1) AS ok", [s.studentId]))?.ok) throw new HttpError(404, "signing_subject_not_found");
+    return (await one(c, "SELECT eduos_association_signing_sha256($1,$2) AS sha", [s.studentId, s.agreementId]))?.sha ?? null;
   }
 };
 
@@ -53,7 +72,10 @@ const KINDS = {
 const handlerFor = kind => kind === "permission_slip" ? KINDS.permission_slip
   : kind === "trip_permission" ? KINDS.trip_permission
   : kind === "media_consent" ? KINDS.media_consent
-  : kind === "classroom_media_consent" ? KINDS.classroom_media_consent : null;
+  : kind === "classroom_media_consent" ? KINDS.classroom_media_consent
+  : kind === "wellbeing_consent" ? KINDS.wellbeing_consent
+  : kind === "athlete_sharing" ? KINDS.athlete_sharing
+  : kind === "association_consent" ? KINDS.association_consent : null;
 
 export function registerSigningRoutes(app) {
   // Per account, after requireSession (test/limiter-order.test.js).

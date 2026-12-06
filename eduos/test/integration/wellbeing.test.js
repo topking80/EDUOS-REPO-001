@@ -6,13 +6,14 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import pg from "pg";
-import { PG_URL, ID, USERS, startIdp, baseEnv, run, createDatabase, seed, startServer, login, client } from "./harness.js";
+import { PG_URL, ID, USERS, startIdp, baseEnv, run, createDatabase, seed, startServer, login, client, verifySigning } from "./harness.js";
 
 const skip = PG_URL ? false : "set EDUOS_TEST_PG_URL to a PostgreSQL 15+ superuser URL to run";
 
 describe("37.6.0 well-being check-ins and crisis hook against real PostgreSQL", { skip }, () => {
   let db, idp, server, admin, s = {}, counselorId, noticeVersion;
   const as = name => client(server.base, s[name]);
+  const sign = (who, studentId, version = noticeVersion) => verifySigning(server.base, idp, s[who], who, { kind: "wellbeing_consent", subject: { studentId, noticeVersion: version } });
   const counselingQueue = async () => (await admin.query("SELECT kind,priority,status,summary,details,created_by,assigned_to FROM school_service_work WHERE domain='counseling' ORDER BY created_at")).rows;
 
   before(async () => {
@@ -47,9 +48,18 @@ describe("37.6.0 well-being check-ins and crisis hook against real PostgreSQL", 
   });
 
   it("a guardian opts in under the notice they read; other families can't", async () => {
-    assert.equal((await as("pb")("POST", "/api/wellbeing/consent", { studentId: ID.alice, decision: "opted_in", noticeVersion })).status, 404);
-    assert.equal((await as("pa")("POST", "/api/wellbeing/consent", { studentId: ID.alice, decision: "opted_in", noticeVersion: "stale" })).status, 409);
-    assert.equal((await as("pa")("POST", "/api/wellbeing/consent", { studentId: ID.alice, decision: "opted_in", noticeVersion })).status, 201);
+    assert.equal((await as("pb")("POST", "/api/wellbeing/consent", { studentId: ID.alice, decision: "opted_in", noticeVersion, verificationId: "00000000-0000-4000-8000-000000000000" })).status, 404);
+    assert.equal((await sign("pb", ID.alice)).status, 404, "no proof can be made for another family's child");
+    assert.equal((await as("pa")("POST", "/api/wellbeing/consent", { studentId: ID.alice, decision: "opted_in", noticeVersion: "stale" })).status, 400, "a yes needs a fresh sign-in");
+    assert.equal((await sign("pa", ID.alice, "stale")).status, 404, "no proof for a notice that is not current");
+    const wrong = (await sign("pa", ID.alice)).id;
+    const post = (verificationId, v = noticeVersion) => as("pa")("POST", "/api/wellbeing/consent", { studentId: ID.alice, decision: "opted_in", noticeVersion: v, verificationId });
+    assert.equal((await post("00000000-0000-4000-8000-000000000000")).status, 403, "invented proof");
+    assert.equal((await post(wrong, "stale")).status, 409, "stale notice");
+    assert.equal((await as("pa")("POST", "/api/wellbeing/consent", { studentId: ID.alice, decision: "opted_out", verificationId: wrong })).status, 400, "an opt-out carries no proof");
+    assert.equal((await post((await sign("pu", ID.alice)).id)).status, 403, "someone else's proof (not a guardian, so no proof at all)");
+    assert.equal((await post(wrong)).status, 201);
+    assert.equal((await post(wrong)).status, 403, "a proof is used once");
     const c = (await as("pa")("GET", "/api/wellbeing/consent")).body.data;
     assert.equal(c.children.find(k => k.id === ID.alice).active, true);
     assert.equal((await as("pu")("GET", "/api/wellbeing/status")).body.data.allowed, true);

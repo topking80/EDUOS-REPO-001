@@ -5,7 +5,7 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import pg from "pg";
-import { PG_URL, ID, USERS, startIdp, baseEnv, run, createDatabase, seed, startServer, login, client } from "./harness.js";
+import { PG_URL, ID, USERS, startIdp, baseEnv, run, createDatabase, seed, startServer, login, client, verifySigning } from "./harness.js";
 
 const skip = PG_URL ? false : "set EDUOS_TEST_PG_URL to a PostgreSQL 15+ superuser URL to run";
 
@@ -13,6 +13,7 @@ describe("SPORTS-01 MaxPreps and Hudl against real PostgreSQL", { skip }, () => 
   let db, idp, server, admin, s = {}, team;
   const as = name => client(server.base, s[name]);
   const ok = (r, code = 200) => { assert.equal(r.status, code, JSON.stringify(r.body)); return r.body.data; };
+  const sign = (who, studentId, service) => verifySigning(server.base, idp, s[who], who, { kind: "athlete_sharing", subject: { studentId, service } }).then(v => v.id);
   const file = async (who, service, kind) => {
     const r = await fetch(`${server.base}/api/activities/${team.id}/exports/${service}/${kind}.csv`, { headers: { cookie: s[who].cookie } });
     return { status: r.status, text: await r.text(), withheld: r.headers.get("x-withheld-count"), type: r.headers.get("content-type"), disposition: r.headers.get("content-disposition") };
@@ -52,7 +53,17 @@ describe("SPORTS-01 MaxPreps and Hudl against real PostgreSQL", { skip }, () => 
   it("families opt each child in or out per service", async () => {
     const mine = ok(await as("pa")("GET", "/api/family/sports-sharing"));
     assert.deepEqual(mine.map(k => [k.name, k.teams, k.maxpreps, k.hudl]), [["Alice A", ["Varsity Soccer"], null, null]]);
-    ok(await as("pa")("PUT", `/api/family/sports-sharing/${ID.alice}`, { maxpreps: true }));
+    const put = (body, who = "pa", id = ID.alice) => as(who)("PUT", `/api/family/sports-sharing/${id}`, body);
+    assert.equal((await put({ maxpreps: true })).status, 400, "a yes needs a fresh sign-in");
+    const mp = await sign("pa", ID.alice, "maxpreps");
+    assert.equal((await put({ maxpreps: true, verifications: { maxpreps: await sign("pa", ID.alice, "hudl") } })).status, 403, "a proof for the other service");
+    assert.equal((await put({ maxpreps: true, verifications: { maxpreps: "00000000-0000-4000-8000-000000000000" } })).status, 403, "invented proof");
+    assert.equal(await sign("pa", ID.alice, "facebook"), undefined, "no proof for a service that is not offered");
+    ok(await put({ maxpreps: true, verifications: { maxpreps: mp } }));
+    assert.equal((await put({ maxpreps: true, verifications: { maxpreps: mp } })).status, 200, "already granted: nothing new to sign");
+    ok(await put({ maxpreps: false }));
+    assert.equal((await put({ maxpreps: true, verifications: { maxpreps: mp } })).status, 403, "a proof is used once");
+    ok(await put({ maxpreps: true, verifications: { maxpreps: await sign("pa", ID.alice, "maxpreps") } }));
     assert.equal(ok(await as("pa")("GET", "/api/family/sports-sharing"))[0].maxpreps.by, "Parent A");
     assert.equal((await as("pa")("PUT", `/api/family/sports-sharing/${ID.bob}`, { maxpreps: true })).status, 404, "not their child");
     assert.equal((await as("t1")("PUT", `/api/family/sports-sharing/${ID.alice}`, { maxpreps: true })).status, 403);

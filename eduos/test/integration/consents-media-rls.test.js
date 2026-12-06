@@ -108,6 +108,6 @@ describe("consent and media row security (181)", { skip }, () => {
     assert.deepEqual(await seen("p1", "principal"), [ID.alice, ID.bob].sort());
     assert.equal(await probe("pa", "parent", async () => (await app.query("UPDATE athlete_association_consents SET revoked_at=now(), revoked_by=$1", [USERS.pa[0]])).rowCount), 1, "only their child's");
     await assert.rejects(probe("pa", "parent", () => app.query("INSERT INTO athlete_association_consents(district_id,school_id,student_id,agreement_id,granted_by) VALUES($1,$2,$3,$4,$5)",
-      [ID.d1, ID.s1, ID.bob, AG, USERS.pa[0]])), /row-level security|duplicate/);
+      [ID.d1, ID.s1, ID.bob, AG, USERS.pa[0]])), /row-level security|duplicate|fresh sign-in/);
   });
 });

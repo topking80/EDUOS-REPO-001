@@ -120,15 +120,18 @@ export function registerWellbeingRoutes(app) {
         active: s.checkins_enabled && k.decision === "opted_in" && k.notice_version === s.notice_version })) };
   }));
   app.post("/api/wellbeing/consent", staffLimiter, requireSession, requireCsrf, requirePermission("wellbeing", "consent"), wrap(async (client, req) => {
-    const { studentId, decision, noticeVersion } = req.body || {};
+    const { studentId, decision, noticeVersion, verificationId } = req.body || {};
     need(validId(studentId) && ["opted_in", "opted_out"].includes(decision), 400, "invalid_value");
+    // SIGN-01: opting in is a signing and carries the fresh sign-in made for it; opting out never waits on one.
+    need(decision === "opted_in" ? validId(verificationId) : verificationId === undefined, 400, "invalid_value");
     const kid = await one(client, `SELECT s.id,s.school_id FROM students s WHERE s.id=$1 AND eduos_is_linked_student(s.id)`, [studentId]);
     need(kid, 404, "not_found");
     const s = await settings(client);
     // An opt-in must name the notice the guardian actually read.
     need(decision === "opted_out" || noticeVersion === s.notice_version, 409, "notice_changed_please_reread");
-    await client.query(`INSERT INTO wellbeing_consents(district_id,school_id,student_id,decision,notice_version,decided_by) VALUES($1,$2,$3,$4,$5,$6)`,
-      [req.actor.districtId, kid.school_id, kid.id, decision, s.notice_version, req.actor.userId]);
+    await client.query(`INSERT INTO wellbeing_consents(district_id,school_id,student_id,decision,notice_version,decided_by,signing_verification_id) VALUES($1,$2,$3,$4,$5,$6,$7)`,
+      [req.actor.districtId, kid.school_id, kid.id, decision, s.notice_version, req.actor.userId, decision === "opted_in" ? verificationId : null])
+      .catch(e => { throw e?.code === "23514" && /fresh sign-in/.test(e.message) ? new HttpError(403, "signing_verification_required") : e; });
     await audit(client, req, `consent.${decision}`, "wellbeing_consent", kid.id, s.notice_version);
     return created({ studentId, decision, noticeVersion: s.notice_version });
   }));
