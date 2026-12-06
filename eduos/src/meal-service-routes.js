@@ -16,6 +16,12 @@
 //   PUT /api/meal-service/eligibility/:studentId   district only: { category: free | reduced | paid }
 // No row means "paid". A change ends the current period on the school day and
 // starts the new one; reads are audited; no audit row names the category.
+//
+// OPS-10 slice 2: meal prices per school, service and category (db/233).
+//   GET /api/meal-service/prices?schoolId=        the school's lunch staff and leaders; the district names a school
+//   PUT /api/meal-service/prices/:schoolId        district only: { service, category, priceCents }
+// A free meal is always 0. A change ends the current price on the school's day
+// and starts the new one; no row means no price is set.
 import rateLimit from "express-rate-limit";
 import { requireSession, requireCsrf } from "./auth.js";
 import { withTenantTransaction } from "./db.js";
@@ -89,6 +95,10 @@ async function eligibilityLearner(c, req) {
   if (!s) throw new HttpError(404, "learner_not_found");
   return s.id;
 }
+
+const priceResult = r => ({ service: r.meal_service, category: r.category, priceCents: r.price_cents,
+  startsOn: r.starts_on, endedOn: r.ended_on, setBy: r.set_by, endedBy: r.ended_by });
+const validCents = v => Number.isInteger(v) && v >= 0 && v <= 10000;
 
 export function registerMealServiceRoutes(app) {
   // After requireSession: the key is the account.
@@ -182,4 +192,33 @@ export function registerMealServiceRoutes(app) {
     await audit(c, req, "set", "meal_eligibility", studentId, cur ? "ended=1" : "ended=0");
     return { studentId, category: row.category, recorded: true, startsOn: row.starts_on, changed: true };
   }, "eligibility_changed_concurrently"));
+
+  app.get("/api/meal-service/prices", requireSession, limit, wrap(async (c, req) => {
+    const school = readScope(req);
+    if (!await one(c, "SELECT 1 FROM schools WHERE id=$1 AND district_id=$2", [school, req.actor.districtId]))
+      throw new HttpError(404, "school_not_found");
+    const list = await rows(c, `SELECT * FROM meal_prices WHERE district_id=$1 AND school_id=$2
+        ORDER BY meal_service, category, starts_on DESC, set_at DESC`, [req.actor.districtId, school]);
+    return { schoolId: school, current: list.filter(r => r.ended_on === null).map(priceResult), history: list.map(priceResult) };
+  }));
+
+  app.put("/api/meal-service/prices/:schoolId", requireSession, limit, requireCsrf, wrap(async (c, req) => {
+    if (!ELIGIBILITY_MANAGERS.includes(req.actor.role)) throw new HttpError(403, "forbidden");
+    if (!validId(req.params.schoolId)) throw new HttpError(400, "invalid_school_id");
+    const b = req.body;
+    if (!onlyKeys(b, ["service", "category", "priceCents"]) || !SERVICES.includes(b.service) || !CATEGORIES.includes(b.category)
+        || !validCents(b.priceCents) || (b.category === "free" && b.priceCents !== 0))
+      throw new HttpError(400, "invalid_price", { hint: "service, category, priceCents: a whole number of cents 0-10000; free is 0" });
+    const school = await one(c, "SELECT id FROM schools WHERE id=$1 AND district_id=$2", [req.params.schoolId, req.actor.districtId]);
+    if (!school) throw new HttpError(404, "school_not_found");
+    const cur = await one(c, `SELECT * FROM meal_prices WHERE district_id=$1 AND school_id=$2 AND meal_service=$3 AND category=$4
+        AND ended_on IS NULL FOR UPDATE`, [req.actor.districtId, school.id, b.service, b.category]);
+    if (cur?.price_cents === b.priceCents) return { schoolId: school.id, ...priceResult(cur), changed: false };
+    if (cur) await c.query("UPDATE meal_prices SET ended_by=$2 WHERE id=$1 AND ended_on IS NULL", [cur.id, req.actor.userId]);
+    const row = await one(c, `INSERT INTO meal_prices(district_id, school_id, meal_service, category, price_cents, starts_on, set_by)
+        VALUES($1, $2, $3, $4, $5, eduos_school_today($2), $6) RETURNING *`,
+      [req.actor.districtId, school.id, b.service, b.category, b.priceCents, req.actor.userId]);
+    await audit(c, req, "set", "meal_price", row.id, cur ? "ended=1" : "ended=0");
+    return { schoolId: school.id, ...priceResult(row), changed: true };
+  }, "price_changed_concurrently"));
 }
