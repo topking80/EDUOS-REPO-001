@@ -22,6 +22,13 @@
 //   PUT /api/meal-service/prices/:schoolId        district only: { service, category, priceCents }
 // A free meal is always 0. A change ends the current price on the school's day
 // and starts the new one; no row means no price is set.
+//
+// OPS-10 slice 3a: meal accounts, an append-only ledger per learner (db/234).
+//   GET  /api/meal-service/accounts/:studentId               the school's lunch staff and leaders, the district, the learner's family
+//   POST /api/meal-service/accounts/:studentId/deposits      the school's lunch staff or the district: { amountCents } 1-100000
+//   POST /api/meal-service/accounts/:studentId/corrections   the district only: { amountCents } signed, not 0
+// A served meal is charged by the database at the current price for the
+// learner's category, and a void charges it back. The balance may go negative.
 import rateLimit from "express-rate-limit";
 import { requireSession, requireCsrf } from "./auth.js";
 import { withTenantTransaction } from "./db.js";
@@ -99,6 +106,25 @@ async function eligibilityLearner(c, req) {
 const priceResult = r => ({ service: r.meal_service, category: r.category, priceCents: r.price_cents,
   startsOn: r.starts_on, endedOn: r.ended_on, setBy: r.set_by, endedBy: r.ended_by });
 const validCents = v => Number.isInteger(v) && v >= 0 && v <= 10000;
+
+const entryResult = r => ({ id: r.id, kind: r.kind, amountCents: r.amount_cents, mealRecordId: r.meal_record_id,
+  recordedBy: r.recorded_by, recordedAt: r.recorded_at });
+const ACCOUNT_READERS = ["lunch_staff", "principal", "superintendent", "it_admin", "parent", "pupil"];
+
+// The learner whose account this actor may see; row security (db/234) decides
+// which entries come back, so a learner the actor can't see reads as not found.
+async function accountLearner(c, req, roles = ACCOUNT_READERS) {
+  if (!roles.includes(req.actor.role)) throw new HttpError(403, "forbidden");
+  if (!validId(req.params.studentId)) throw new HttpError(400, "invalid_student_id");
+  const a = req.actor, family = ["parent", "pupil"].includes(a.role), district = ELIGIBILITY_MANAGERS.includes(a.role);
+  const s = await one(c, `SELECT id, school_id FROM students WHERE id=$1 AND district_id=$2 AND records_deleted_at IS NULL
+      AND ($3 OR school_id=$4) AND (NOT $5 OR eduos_is_linked_student(id))`,
+    [req.params.studentId, a.districtId, district || family, a.schoolId ?? null, family]);
+  if (!s) throw new HttpError(404, "learner_not_found");
+  return s;
+}
+const ledgerAmount = (b, deposit) => onlyKeys(b, ["amountCents"]) && Number.isInteger(b.amountCents)
+  && (deposit ? b.amountCents >= 1 && b.amountCents <= 100000 : b.amountCents !== 0 && Math.abs(b.amountCents) <= 100000);
 
 export function registerMealServiceRoutes(app) {
   // After requireSession: the key is the account.
@@ -221,4 +247,26 @@ export function registerMealServiceRoutes(app) {
     await audit(c, req, "set", "meal_price", row.id, cur ? "ended=1" : "ended=0");
     return { schoolId: school.id, ...priceResult(row), changed: true };
   }, "price_changed_concurrently"));
+
+  app.get("/api/meal-service/accounts/:studentId", requireSession, limit, wrap(async (c, req) => {
+    const s = await accountLearner(c, req);
+    const list = await rows(c, `SELECT * FROM meal_account_entries WHERE district_id=$1 AND student_id=$2
+        ORDER BY recorded_at DESC, id DESC`, [req.actor.districtId, s.id]);
+    await audit(c, req, "read", "meal_account", s.id, `entries=${list.length}`);
+    // shortcut: the whole ledger in one response; page it once accounts run past a school year of entries.
+    return { studentId: s.id, balanceCents: list.reduce((t, e) => t + e.amount_cents, 0), entries: list.map(entryResult) };
+  }));
+
+  for (const [path, kind, roles] of [["deposits", "deposit", ["lunch_staff", ...ELIGIBILITY_MANAGERS]], ["corrections", "correction", ELIGIBILITY_MANAGERS]]) {
+    app.post(`/api/meal-service/accounts/:studentId/${path}`, requireSession, limit, requireCsrf, wrap(async (c, req) => {
+      if (!roles.includes(req.actor.role)) throw new HttpError(403, "forbidden");
+      if (!ledgerAmount(req.body, kind === "deposit"))
+        throw new HttpError(400, `invalid_${kind}`, { hint: kind === "deposit" ? "amountCents: whole cents 1-100000" : "amountCents: whole cents, not 0, at most 100000 either way" });
+      const s = await accountLearner(c, req, roles);
+      const row = await one(c, `INSERT INTO meal_account_entries(district_id, school_id, student_id, kind, amount_cents, recorded_by)
+          VALUES($1, $2, $3, $4, $5, $6) RETURNING *`, [req.actor.districtId, s.school_id, s.id, kind, req.body.amountCents, req.actor.userId]);
+      await audit(c, req, kind, "meal_account", s.id, null);
+      return entryResult(row);
+    }));
+  }
 }
