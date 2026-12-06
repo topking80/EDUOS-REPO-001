@@ -240,18 +240,30 @@ jobs:
       - name: Run Flutter unit and widget tests
         working-directory: eduos/mobile/flutter
         run: flutter test --reporter expanded
+      # Maven Central rate-limits shared runners (HTTP 429), and Gradle treats a
+      # 429 as fatal rather than trying the next repository. Keep downloaded
+      # dependencies between runs so most builds don't ask Maven Central at all.
+      - name: Restore Gradle dependency cache
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-flutter-3.24.5-${{ hashFiles('eduos/mobile/flutter/android/**/*.gradle*', 'eduos/mobile/flutter/android/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: gradle-${{ runner.os }}-flutter-3.24.5-
       - name: Compile Android debug application
         working-directory: eduos/mobile/flutter
         # Flutter 3.24.5's included Gradle build depends on artifacts from Maven
-        # Central. Use Google's read-only Maven Central mirror as a fallback when
-        # the canonical endpoint returns missing-artifact responses to the runner.
+        # Central. Google's read-only Maven Central mirror is listed first, so a
+        # rate-limited canonical endpoint (429, fatal to Gradle) is never reached
+        # for artifacts the mirror has.
         run: |
           cat > "$RUNNER_TEMP/maven-central-mirror.init.gradle" <<'GRADLE'
           settingsEvaluated { settings ->
             settings.pluginManagement.repositories {
               google()
-              mavenCentral()
               maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2/") }
+              mavenCentral()
             }
             settings.dependencyResolutionManagement {
               repositoriesMode.set(RepositoriesMode.PREFER_SETTINGS)
@@ -260,9 +272,9 @@ jobs:
                 google()
                 // Flutter engine artifacts (io.flutter:*) are not on Maven Central.
                 maven { url = uri("https://storage.googleapis.com/download.flutter.io") }
-                // Keep Maven Central plus its mirror for ordinary JVM dependencies.
-                mavenCentral()
+                // Ordinary JVM dependencies: the mirror first, Maven Central after it.
                 maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2/") }
+                mavenCentral()
               }
             }
           }
