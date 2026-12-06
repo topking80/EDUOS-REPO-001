@@ -130,7 +130,10 @@ GRANT EXECUTE ON FUNCTION eduos_can_edit_branding(uuid), eduos_in_branding_scope
 -- 32.4.0 role apps: transport, Christie tutor, Comms Hub, notification outbox.
 -- Check-ins and tutor turns are append-only; messages only change through the
 -- moderation columns; reads/receipts are insert-only.
-GRANT SELECT, INSERT, UPDATE ON transport_stops, transport_rider_assignments, transport_runs TO eduos_app;
+GRANT SELECT, INSERT, UPDATE ON transport_stops, transport_runs TO eduos_app;
+-- TRN-03 (231): a rider assignment is only ever revoked, checked by the guard trigger.
+GRANT SELECT, INSERT ON transport_rider_assignments TO eduos_app;
+GRANT UPDATE (revoked_at, revoked_by) ON transport_rider_assignments TO eduos_app;
 -- TRN-02 (229): a route's only runtime change is its driver, checked by the guard trigger.
 GRANT SELECT, INSERT ON transport_routes TO eduos_app;
 GRANT UPDATE (driver_user_id) ON transport_routes TO eduos_app;
@@ -1285,3 +1288,6 @@ REVOKE ALL ON FUNCTION eduos_meal_service_guard() FROM eduos_app;
 -- called directly; the eligibility check is what the API asks first.
 GRANT EXECUTE ON FUNCTION eduos_transport_driver_eligible(uuid, uuid, uuid) TO eduos_app;
 REVOKE ALL ON FUNCTION eduos_transport_route_driver_guard() FROM eduos_app;
+
+-- 231 (TRN-03): the rider-assignment guard is a trigger function only.
+REVOKE ALL ON FUNCTION eduos_transport_rider_guard() FROM eduos_app;

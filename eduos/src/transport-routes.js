@@ -554,7 +554,7 @@ export function registerTransportRoutes(app) {
       const out = await withTenantTransaction(req.actor, async client => {
         const route = await one(client, `SELECT id,school_id FROM transport_routes WHERE id=$1 AND status='active' AND ($2='superintendent' OR school_id=$3)`, [req.params.routeId, req.actor.role, req.actor.schoolId]);
         if (!route) throw new HttpError(404, "route_not_found");
-        const student = await one(client, `SELECT id FROM students WHERE id=$1 AND school_id=$2`, [studentId, route.school_id]);
+        const student = await one(client, `SELECT id FROM students WHERE id=$1 AND school_id=$2 AND records_deleted_at IS NULL`, [studentId, route.school_id]);
         if (!student) throw new HttpError(404, "student_not_in_school");
         const stop = await one(client, `SELECT id FROM transport_stops WHERE id=$1 AND route_id=$2`, [stopId, route.id]);
         if (!stop) throw new HttpError(400, "stop_not_on_route");
@@ -566,6 +566,8 @@ export function registerTransportRoutes(app) {
       res.status(201).json({ data: out });
     } catch (e) {
       if (e?.code === "23505") return res.status(409).json({ error: "already_assigned" });
+      // db/231's guard: the route, stop or learner changed between the checks above and the insert.
+      if (e?.code === "23514") return res.status(409).json({ error: "rider_change_refused" });
       sendError(res, next, e);
     }
   });
@@ -581,6 +583,9 @@ export function registerTransportRoutes(app) {
       });
       if (!n) return res.status(404).json({ error: "assignment_not_found" });
       res.json({ data: { revoked: true } });
-    } catch (e) { sendError(res, next, e); }
+    } catch (e) {
+      if (e?.code === "23514") return res.status(409).json({ error: "rider_change_refused" });
+      sendError(res, next, e);
+    }
   });
 }
