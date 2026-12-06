@@ -77,7 +77,7 @@ The [master roadmap](MASTER-ROADMAP.md) says *what* EduOS must do and how far ea
 | 2.8 | OPS-10 | Slice 3: meal accounts (deposits by lunch staff and district; a charge per served meal; balance may go negative; neutral family notice) | 2.7 | `meal-accounts.test.js` | Agent (3a: ledger, charges and deposits, **#422**; 3b: family notice, **#423**) |
 | 2.9 | OPS-10 | Slice 4: claim counts by category, and how a category was determined | 2.8 | integration test | ENG-04 first |
 | 2.10 | OPS-13 | Discipline and behaviour records (never scoring or prediction) | ENG-04 | integration test | ENG-04 first |
-| 2.11 | OPS-11 | Before- and after-school programs (enrollment, attendance, pickup) | — | integration test | Agent (API), Owner (screens) |
+| 2.11 | OPS-11 | Before- and after-school programs (enrollment, attendance, pickup) | — | integration test | ENG-04 first: `docs/OPS-11-PROGRAMS-REQUIREMENTS.md` waits for owner decisions; then Agent (API), Owner (screens) |
 | 2.12 | OPS-12 | School events and activities | — | integration test | Agent: the 6 December audit found it implemented (API, DB, web, Flutter) and fixed two event-route bugs |
 | 2.13 | OPS-15 | District budgets and financial reporting | FIN-02 | integration test | Agent (API), Owner (screens) |
 | 2.14 | OPS-16 | School operational analytics (aggregates only, no individual profiling) | — | integration test | Agent (API), Owner (screens) |
