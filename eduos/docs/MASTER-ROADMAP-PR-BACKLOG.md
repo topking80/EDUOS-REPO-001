@@ -256,6 +256,7 @@ Owner decisions recorded so far: OPS-10 (6 December): the district sets a learne
 | PR | Rows | Note |
 |---|---|---|
 | #418 | all | Backlog created from the 6 December roadmap and the owner's wave plan |
+| Reconciliation through #446 | all | Current-main status addendum and stale row corrections; documentation PR records the refreshed baseline |
 
 
 ## Current-main status addendum — 6 December 2026 (#446)
@@ -294,9 +295,3 @@ This backlog is reconciled to `main` at `fd76fb64` (merge #446). Sequence number
 5. Resolve remaining ENG-04 discipline/medication questions before implementation.
 6. Continue Phases 3–4 follow-through, then perform per-ID audits of Phases 5–9.
 
-## Log
-
-| PR | Rows | Note |
-|---|---|---|
-| #418 | all | Backlog created from the 6 December roadmap and owner's wave plan |
-| Reconciliation #446 | all | Current-main reconciliation through #446; documentation PR records the refreshed baseline |
