@@ -18,9 +18,9 @@ DATABASE_URL=<owner url> npm run db:migrate
 The runner's historical fixed list ends at
 `050_restore_safe_generated_columns.sql`. It discovers every later numbered
 migration with `shippedMigrations()` and applies the discovered files in
-filename order. The 6 December 2026 `main` checkout, with TRN-02 and OPS-10 slice 1, contains **222 numbered
-migration files**, with the highest prefix at 230:
-`230_meal_eligibility.sql`. Prefixes 084 and 141–149 are
+filename order. The 6 December 2026 `main` checkout, with TRN-02, OPS-10 slice 1 and TRN-03, contains **223 numbered
+migration files**, with the highest prefix at 231:
+`231_transport_rider_guard.sql`. Prefixes 084 and 141–149 are
 intentionally unused. Prefixes 083 and 086 each have two historical files;
 do not rename, renumber, fill gaps, or edit an already-applied migration.
 
@@ -53,6 +53,7 @@ The post-37.7.4 migration additions on this checkout are:
 | `228_meal_service_records.sql` | Served-meal records, void reason and daily counts |
 | `229_transport_driver_assignment.sql` | Route driver reassignment checks; route updates narrowed to the driver column |
 | `230_meal_eligibility.sql` | Confidential free/reduced/paid meal category per learner, with history |
+| `231_transport_rider_guard.sql` | Rider assignments: database checks for route, stop and learner school; updates narrowed to revoking |
 
 These migration names describe schema changes, not proof that every associated
 client workflow or production integration is enabled. In particular, migrations
