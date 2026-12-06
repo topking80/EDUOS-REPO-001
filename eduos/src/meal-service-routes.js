@@ -29,10 +29,15 @@
 //   POST /api/meal-service/accounts/:studentId/corrections   the district only: { amountCents } signed, not 0
 // A served meal is charged by the database at the current price for the
 // learner's category, and a void charges it back. The balance may go negative.
+// When a served meal takes the balance below zero, the learner's parents and
+// guardians get a neutral notice: no name, amount or category (db/235).
 import rateLimit from "express-rate-limit";
 import { requireSession, requireCsrf } from "./auth.js";
 import { withTenantTransaction } from "./db.js";
 import { audit, rows, one, validId, HttpError, sendError } from "./role-app-util.js";
+import { enqueueNotifications, registerNotificationKind } from "./notify.js";
+
+registerNotificationKind("meal_account");
 
 const SERVICES = ["breakfast", "lunch", "snack", "supper"];
 const VOID_REASONS = ["duplicate", "wrong_learner", "not_taken", "other"];
@@ -151,6 +156,9 @@ export function registerMealServiceRoutes(app) {
     const row = await one(c, `INSERT INTO meal_service_records(district_id, school_id, student_id, service_date, meal_service, served_by)
         VALUES($1, $2, $3, eduos_school_today($2), $4, $5) RETURNING *`, [req.actor.districtId, school, student.id, b.service, req.actor.userId]);
     await audit(c, req, "serve", "meal_service_records", row.id, null);
+    const tell = await rows(c, "SELECT eduos_meal_balance_notice AS user_id FROM eduos_meal_balance_notice($1)", [row.id]);
+    if (tell.length) await enqueueNotifications(c, { districtId: req.actor.districtId, schoolId: school, recipients: tell.map(t => t.user_id),
+      kind: "meal_account", title: "Meal account", body: "Please check your child's meal account in EduOS.", refType: "meal_account", refId: student.id });
     return mealResult({ ...row, display_name: student.display_name });
   }));
 

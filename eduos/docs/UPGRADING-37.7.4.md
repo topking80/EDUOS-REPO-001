@@ -18,9 +18,9 @@ DATABASE_URL=<owner url> npm run db:migrate
 The runner's historical fixed list ends at
 `050_restore_safe_generated_columns.sql`. It discovers every later numbered
 migration with `shippedMigrations()` and applies the discovered files in
-filename order. The 6 December 2026 `main` checkout, with TRN-02, OPS-10 slices 1, 2 and 3a, TRN-03 and TRN-07, contains **226 numbered
-migration files**, with the highest prefix at 234:
-`234_meal_accounts.sql`. Prefixes 084 and 141–149 are
+filename order. The 6 December 2026 `main` checkout, with TRN-02, OPS-10 slices 1, 2, 3a and 3b, TRN-03 and TRN-07, contains **227 numbered
+migration files**, with the highest prefix at 235:
+`235_meal_balance_notice.sql`. Prefixes 084 and 141–149 are
 intentionally unused. Prefixes 083 and 086 each have two historical files;
 do not rename, renumber, fill gaps, or edit an already-applied migration.
 
@@ -57,6 +57,7 @@ The post-37.7.4 migration additions on this checkout are:
 | `232_transport_inspection_guard.sql` | Vehicle inspections: database holds today's school date, the route's bus label and the server clock |
 | `233_meal_prices.sql` | Meal prices per school, service and category, with history; free is always 0 |
 | `234_meal_accounts.sql` | Meal account ledger: deposits, district corrections, and a charge per served meal written by the database |
+| `235_meal_balance_notice.sql` | Who to tell when a served meal takes a meal account below zero; the `meal_account` notification kind |
 
 These migration names describe schema changes, not proof that every associated
 client workflow or production integration is enabled. In particular, migrations
