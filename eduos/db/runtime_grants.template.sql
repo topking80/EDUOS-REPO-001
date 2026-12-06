@@ -1273,12 +1273,15 @@ GRANT SELECT, INSERT ON substitute_pool_members TO eduos_app;
 GRANT UPDATE (coverage_roles, school_ids, status, clearance_verified, clearance_verified_by, clearance_verified_at, updated_at) ON substitute_pool_members TO eduos_app;
 REVOKE DELETE, TRUNCATE ON substitute_pool_members FROM eduos_app;
 GRANT SELECT, INSERT ON coverage_shifts TO eduos_app;
-GRANT UPDATE (status, substitute_user_id, claimed_at, assigned_by, assigned_at, completed_at, cancelled_at, cancelled_by, updated_at) ON coverage_shifts TO eduos_app;
+GRANT UPDATE (status, substitute_user_id, claimed_at, assigned_by, assigned_at, completed_at, cancelled_at, cancelled_by, updated_at, submitted_at) ON coverage_shifts TO eduos_app;
 REVOKE DELETE, TRUNCATE ON coverage_shifts FROM eduos_app;
 GRANT SELECT, INSERT ON coverage_shift_handoffs TO eduos_app;
 REVOKE UPDATE, DELETE, TRUNCATE ON coverage_shift_handoffs FROM eduos_app;
 REVOKE ALL ON FUNCTION eduos_coverage_no_overlap() FROM eduos_app;
 REVOKE ALL ON FUNCTION eduos_coverage_shift_transition() FROM eduos_app;
+-- 248 (APP-15): the handoff note screen. The route asks which kind of word to remove; the trigger refuses it in the database.
+REVOKE ALL ON FUNCTION eduos_coverage_handoff_guard() FROM eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_coverage_note_issue(uuid, text) TO eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_coverage_eligible(uuid, uuid, text), eduos_coverage_leads(uuid) TO eduos_app;
 
 -- 219 (APP-08 / OPS-14): counselor referrals, plans, sessions, teams, and confidential notes.
