@@ -1344,3 +1344,14 @@ REVOKE ALL ON FUNCTION eduos_meal_account_guard(), eduos_meal_charge() FROM eduo
 
 -- 235 (OPS-10 slice 3b): who to tell when a served meal takes an account below zero.
 GRANT EXECUTE ON FUNCTION eduos_meal_balance_notice(uuid) TO eduos_app;
+
+-- 241 (APP-14 1.11): staff access reviews. Windows and standings are append-only;
+-- a proposal is only confirmed or declined. Who, when and the account come from the database.
+GRANT SELECT ON access_review_windows, access_review_standings TO eduos_app;
+GRANT INSERT (district_id, school_id, kind, opened_by) ON access_review_windows TO eduos_app;
+GRANT INSERT (district_id, membership_id, standing, state, window_id, set_by) ON access_review_standings TO eduos_app;
+GRANT UPDATE (state, decided_by) ON access_review_standings TO eduos_app;
+REVOKE UPDATE, DELETE, TRUNCATE ON access_review_windows FROM eduos_app;
+REVOKE DELETE, TRUNCATE ON access_review_standings FROM eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_access_standing(uuid), eduos_access_reviewer(memberships) TO eduos_app;
+REVOKE ALL ON FUNCTION eduos_access_review_guard(), eduos_access_review_apply(), eduos_membership_review_hold() FROM eduos_app;

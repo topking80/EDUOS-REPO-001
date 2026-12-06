@@ -330,6 +330,8 @@ export function registerAdminRoutes(app) {
         const m = found.rows[0];
         if (m.user_id === req.actor.userId) return fail(409, "cannot_change_own_membership");
         if (!canManage(req.actor, m.role, m.school_id)) return fail(403, "cannot_manage_role_or_school");
+        if (status === "active" && ["red", "black"].includes((await client.query("SELECT eduos_access_standing($1) AS s", [req.params.membershipId])).rows[0].s))
+          return fail(409, "access_review_holds_account");
         if (m.role === "sro" && status === "active" && !(await sroPolicyAllows(client, req.actor.districtId, req.actor.role, m.school_id)))
           return fail(403, "sro_district_policy_restriction");
         await client.query("UPDATE memberships SET status=$2 WHERE id=$1", [req.params.membershipId, status]);

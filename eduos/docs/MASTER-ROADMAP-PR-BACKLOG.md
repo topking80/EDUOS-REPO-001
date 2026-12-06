@@ -60,7 +60,7 @@ The [master roadmap](MASTER-ROADMAP.md) says *what* EduOS must do and how far ea
 | 1.8 | APP-03 | Teacher intervention and reporting views | OPS-14 | integration test | Agent (API), Owner (screens) |
 | 1.9 | APP-01 | Learner-facing accommodations view | LRN-07 | integration test | ENG-04 first |
 | 1.10 | APP-02 | Multi-child family finance and Flutter activities parity | — | Dart test | Owner |
-| 1.11 | APP-14 | IT access reviews (API) and Flutter device/integration screens | — | integration + Dart tests | Agent (API), Owner (screens) |
+| 1.11 | APP-14 | IT access reviews (API) **#429** and Flutter device/integration screens | — | integration + Dart tests | Agent (API), Owner (screens) |
 | 1.12 | APP-15 | Substitute self-completion and handoff PII screening | OPS-02 | integration test | Agent (API), Owner (screens) |
 
 ## Wave 2: school and district operations
