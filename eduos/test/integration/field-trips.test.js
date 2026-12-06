@@ -5,8 +5,9 @@
 // on direct SQL as the runtime role.
 import { describe, it, before, after, afterEach } from "node:test";
 import assert from "node:assert/strict";
+import crypto from "node:crypto";
 import pg from "pg";
-import { PG_URL, ID, USERS, baseEnv, run, createDatabase, seed, startIdp, startServer, login, client } from "./harness.js";
+import { PG_URL, ID, USERS, baseEnv, run, createDatabase, seed, startIdp, startServer, login, client, verifySigning } from "./harness.js";
 
 const skip = PG_URL ? false : "set EDUOS_TEST_PG_URL to a PostgreSQL 15+ superuser URL to run";
 // Dates are far from today so a run near midnight UTC can't flip them.
@@ -15,16 +16,22 @@ const ahead = n => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10
 describe("OPS-11 field trips and parent permission", { skip, concurrency: false }, () => {
   let db, idp, server, admin, appDb, sessions = {};
   const as = name => client(server.base, sessions[name]);
+  // SIGN-01: an answer is a signing, so it carries a fresh sign-in made for this permission and answer.
+  const answerAs = async (who, id, answer, verificationId) => {
+    const decision = answer === "grant" ? "granted" : "declined";
+    verificationId ??= (await verifySigning(server.base, idp, sessions[who], who, { kind: "trip_permission", subject: { permissionId: id, decision } })).id;
+    return as(who)("POST", `/api/field-trips/permissions/${id}/answer`, { answer, verificationId });
+  };
   const expect = (r, status, error) => {
     assert.equal(r.status, status, JSON.stringify(r.body));
     if (error) assert.equal(r.body.error, error);
     return r.body.data;
   };
-  const asRole = async ([role, user, school, district = ID.d1], sql, params = []) => {
+  const asRole = async ([role, user, school, district = ID.d1], sql, params = [], session = "") => {
     await appDb.query("BEGIN");
     try {
       await appDb.query(`SELECT set_config('app.district_id',$1,true),set_config('app.user_id',$2,true),set_config('app.role',$3,true),
-        set_config('app.school_id',$4,true)`, [district, user, role, school ?? ""]);
+        set_config('app.school_id',$4,true),set_config('app.session_id',$5,true)`, [district, user, role, school ?? "", session]);
       return await appDb.query(sql, params);
     } finally { await appDb.query("ROLLBACK"); }
   };
@@ -87,17 +94,17 @@ describe("OPS-11 field trips and parent permission", { skip, concurrency: false 
     assert.deepEqual((await as("pa")("GET", `/api/field-trips/${trip.id}/permissions`)).body.data.map(p => p.student_id), [ID.alice]);
     assert.equal((await as("p1")("GET", `/api/field-trips/${trip.id}/permissions`)).body.data.length, 2);
 
-    assert.equal(expect(await as("pa")("POST", `/api/field-trips/permissions/${alice.id}/answer`, { answer: "grant" }), 200).status, "granted");
-    assert.equal(expect(await as("pb")("POST", `/api/field-trips/permissions/${bob.id}/answer`, { answer: "decline" }), 200).status, "declined");
+    assert.equal(expect(await answerAs("pa", alice.id, "grant"), 200).status, "granted");
+    assert.equal(expect(await answerAs("pb", bob.id, "decline"), 200).status, "declined");
     const counts = (await as("p1")("GET", "/api/field-trips")).body.data.find(t => t.id === trip.id);
     assert.deepEqual([counts.granted, counts.asked, counts.declined], [1, 0, 1]);
     // A family can change its answer until the trip.
-    assert.equal(expect(await as("pb")("POST", `/api/field-trips/permissions/${bob.id}/answer`, { answer: "grant" }), 200).status, "granted");
-    assert.equal(expect(await as("pa")("POST", `/api/field-trips/permissions/${alice.id}/answer`, { answer: "decline" }), 200).status, "declined");
+    assert.equal(expect(await answerAs("pb", bob.id, "grant"), 200).status, "granted");
+    assert.equal(expect(await answerAs("pa", alice.id, "decline"), 200).status, "declined");
 
     // Cancelling closes the trip: no more answers, no more requests.
     assert.equal(expect(await as("vp1")("POST", `/api/field-trips/${trip.id}/decision`, { decision: "cancel" }), 200).status, "cancelled");
-    expect(await as("pa")("POST", `/api/field-trips/permissions/${alice.id}/answer`, { answer: "grant" }), 409, "trip_not_open");
+    expect(await answerAs("pa", alice.id, "grant", crypto.randomUUID()), 409, "trip_not_open");
     expect(await as("p1")("POST", `/api/field-trips/${trip.id}/decision`, { decision: "approve" }), 409, "trip_already_decided");
     assert.deepEqual((await as("pa")("GET", "/api/field-trips")).body.data, []);
     // A planned trip can be cancelled too.
@@ -119,19 +126,19 @@ describe("OPS-11 field trips and parent permission", { skip, concurrency: false 
     expect(await as("p2")("POST", `/api/field-trips/${planned.id}/decision`, { decision: "approve" }), 404, "trip_not_found");
     expect(await as("p2")("POST", `/api/field-trips/${trip.id}/permissions`, { studentIds: [ID.alice] }), 404, "trip_not_found");
     // Another family, and another school's child.
-    expect(await as("pb")("POST", `/api/field-trips/permissions/${asked[0].id}/answer`, { answer: "grant" }), 404, "permission_not_found");
+    expect(await answerAs("pb", asked[0].id, "grant", crypto.randomUUID()), 404, "permission_not_found");
     assert.deepEqual((await as("pb")("GET", `/api/field-trips/${trip.id}/permissions`)).body.data, [], "another family sees nothing");
     expect(await as("p1")("POST", `/api/field-trips/${trip.id}/permissions`, { studentIds: [ID.carol] }), 404, "student_not_found_in_school");
     // A custody restriction closes that parent's answer.
     expect(await as("p1")("POST", `/api/students/${ID.alice}/custody-restrictions`, { userId: USERS.pa[0], kind: "court_order", basis: "Court order on file" }), 201);
-    expect(await as("pa")("POST", `/api/field-trips/permissions/${asked[0].id}/answer`, { answer: "grant" }), 404, "permission_not_found");
+    expect(await answerAs("pa", asked[0].id, "grant", crypto.randomUUID()), 404, "permission_not_found");
     // A pupil can't join a trip the way they join a club, even if it's published.
     await admin.query("UPDATE school_activities SET status='published' WHERE id=$1", [trip.id]);
     expect(await as("pu")("POST", `/api/activities/${trip.id}/join`), 409, "trip_permission_by_family");
     // A trip whose day has passed takes no more answers or requests.
     await admin.query("DELETE FROM student_custody_restrictions");
     await admin.query("UPDATE field_trips SET trip_date=$2 WHERE activity_id=$1", [trip.id, ahead(-3)]);
-    expect(await as("pa")("POST", `/api/field-trips/permissions/${asked[0].id}/answer`, { answer: "grant" }), 409, "trip_not_open");
+    expect(await answerAs("pa", asked[0].id, "grant", crypto.randomUUID()), 409, "trip_not_open");
     expect(await as("p1")("POST", `/api/field-trips/${trip.id}/permissions`, { studentIds: [ID.bob] }), 409, "trip_not_open");
     await admin.query("UPDATE field_trips SET trip_date=$2 WHERE activity_id=$1", [planned.id, ahead(-3)]);
     expect(await as("p1")("POST", `/api/field-trips/${planned.id}/decision`, { decision: "approve" }), 409, "trip_already_decided");
@@ -146,6 +153,38 @@ describe("OPS-11 field trips and parent permission", { skip, concurrency: false 
     for (const body of [{}, { answer: "maybe" }, { answer: "grant", extra: 1 }]) expect(await as("pa")("POST", `/api/field-trips/permissions/${asked[0].id}/answer`, body), 400, "invalid_answer");
     expect(await as("p1")("GET", `/api/field-trips?schoolId=${ID.s2}`), 400, "invalid_trip_query");
     assert.equal((await admin.query("SELECT count(*)::int AS n FROM trip_permissions")).rows[0].n, 1, "refused requests leave nothing behind");
+  });
+
+  it("an answer needs a fresh sign-in made for this permission and this answer (SIGN-01)", async () => {
+    const trip = await approved(), asked = await ask(trip, [ID.alice, ID.bob]);
+    const [alice, bob] = [asked.find(p => p.student_id === ID.alice), asked.find(p => p.student_id === ID.bob)];
+    const sign = (who, id, decision) => verifySigning(server.base, idp, sessions[who], who, { kind: "trip_permission", subject: { permissionId: id, decision } });
+    const post = (who, id, answer, verificationId) => as(who)("POST", `/api/field-trips/permissions/${id}/answer`, { answer, verificationId });
+    const before = async () => (await admin.query("SELECT status FROM trip_permissions WHERE id=$1", [alice.id])).rows[0].status;
+    // Asking for a sign-in is for the family of that child only, for a real permission and answer.
+    for (const who of ["p1", "t1", "pu"]) expect(await as(who)("POST", "/api/signing/verifications", { kind: "trip_permission", subject: { permissionId: alice.id, decision: "granted" } }), 403, "guardian_only");
+    expect(await as("pb")("POST", "/api/signing/verifications", { kind: "trip_permission", subject: { permissionId: alice.id, decision: "granted" } }), 404, "signing_subject_not_found");
+    for (const subject of [{ permissionId: "nope", decision: "granted" }, { permissionId: alice.id, decision: "maybe" }, { permissionId: alice.id }, null])
+      expect(await as("pa")("POST", "/api/signing/verifications", { kind: "trip_permission", subject }), 400, "invalid_signing_subject");
+    // No proof, an invented one, one for the other answer, another permission's, another person's: none counts.
+    assert.equal((await post("pa", alice.id, "grant", undefined)).status, 400);
+    assert.equal((await post("pa", alice.id, "grant", crypto.randomUUID())).body.error, "signing_verification_required");
+    const forDecline = await sign("pa", alice.id, "declined");
+    assert.equal((await post("pa", alice.id, "grant", forDecline.id)).body.error, "signing_verification_required", "made for the other answer");
+    const forBob = await sign("pb", bob.id, "granted");
+    assert.equal((await post("pa", alice.id, "grant", forBob.id)).body.error, "signing_verification_required", "another person's proof");
+    assert.equal(await before(), "asked");
+    // The right proof works once.
+    const ok = await sign("pa", alice.id, "granted");
+    assert.equal(expect(await post("pa", alice.id, "grant", ok.id), 200).status, "granted");
+    const row = (await admin.query("SELECT v.kind, v.user_id, v.used_at IS NOT NULL AS used FROM trip_permissions p JOIN signing_verifications v ON v.id=p.signing_verification_id WHERE p.id=$1", [alice.id])).rows[0];
+    assert.deepEqual([row.kind, row.user_id, row.used], ["trip_permission", USERS.pa[0], true], "the answer keeps its proof");
+    assert.equal((await post("pa", alice.id, "decline", ok.id)).body.error, "signing_verification_required", "a proof is used once");
+    // The trip changing after the sign-in voids it.
+    const stale = await sign("pa", alice.id, "declined");
+    await admin.query("UPDATE field_trips SET destination='Somewhere else' WHERE activity_id=$1", [trip.id]);
+    assert.equal((await post("pa", alice.id, "decline", stale.id)).body.error, "signing_verification_required");
+    assert.equal(await before(), "granted");
   });
 
   it("writes are rate-limited per account, after the session check", async () => {
@@ -189,10 +228,49 @@ describe("OPS-11 field trips and parent permission", { skip, concurrency: false 
 
     // Answer: only the learner's family, as themselves; never back to asked.
     const answer = (who, id, status, by) => asRole(who, "UPDATE trip_permissions SET status=$2,answered_by=$3 WHERE id=$1", [id, status, by]);
-    assert.equal((await answer(PA, alice, "granted", USERS.pa[0])).rowCount, 1);
+    // SIGN-01 (db/250): an answer needs a sign-in proof for these exact terms. The proof is written as the
+    // owner here (the API path is tested above); the trigger consumes it as the runtime role.
+    const proof = async (userId, perm, status, { forStatus = status } = {}) => {
+      const sid = (await admin.query("SELECT id FROM sessions WHERE user_id=$1 AND revoked_at IS NULL AND expires_at>now() ORDER BY created_at DESC LIMIT 1", [userId])).rows[0].id;
+      const hash = (await admin.query("SELECT eduos_trip_signing_sha256($1,$2) AS h", [perm, forStatus])).rows[0].h;
+      const vid = (await admin.query(`INSERT INTO signing_verifications(district_id,user_id,session_id,kind,agreement_sha256,authenticated_at,verified_at,expires_at)
+        VALUES($1,$2,$3,'trip_permission',$4,now(),now(),now()+interval '10 minutes') RETURNING id`, [ID.d1, userId, sid, hash])).rows[0].id;
+      return { vid, sid };
+    };
+    const signedSql = "UPDATE trip_permissions SET status=$2,answered_by=$3,signing_verification_id=$4 WHERE id=$1";
+    const signed = async (who, id, status, by, opts = {}, owner = by) => {
+      const { vid, sid } = await proof(owner, id, status, opts);
+      return asRole(who, signedSql, [id, status, by, opts.vid ?? vid], sid);
+    };
+    assert.equal((await signed(PA, alice, "granted", USERS.pa[0])).rowCount, 1);
+    // No proof, a proof for the other answer, for another permission, another person's, a used one, or one for terms that changed.
+    await refuses(PA, "UPDATE trip_permissions SET status='declined',answered_by=$2 WHERE id=$1", [alice, USERS.pa[0]], "23514");
+    await assert.rejects(signed(PA, alice, "declined", USERS.pa[0], { forStatus: "granted" }), e => e.code === "23514", "made for the other answer");
+    await assert.rejects(signed(PA, alice, "declined", USERS.pa[0], { vid: crypto.randomUUID() }), e => e.code === "23514", "no such proof");
+    const forBob = await proof(USERS.pa[0], bob, "declined");
+    await assert.rejects(asRole(PA, signedSql, [alice, "declined", USERS.pa[0], forBob.vid], forBob.sid), e => e.code === "23514", "made for another permission");
+    const others = await proof(USERS.pb[0], bob, "granted");
+    await assert.rejects(asRole(PA, signedSql, [alice, "declined", USERS.pa[0], others.vid], others.sid), e => e.code === "23514", "another person's proof");
+    const wrongSession = await proof(USERS.pa[0], alice, "declined");
+    await assert.rejects(asRole(PA, signedSql, [alice, "declined", USERS.pa[0], wrongSession.vid], crypto.randomUUID()), e => e.code === "23514", "another session");
+    const once = await proof(USERS.pa[0], alice, "declined");
+    await appDb.query("BEGIN");
+    try {
+      await appDb.query("SELECT set_config('app.district_id',$1,true),set_config('app.user_id',$2,true),set_config('app.role','parent',true),set_config('app.school_id',$3,true),set_config('app.session_id',$4,true)", [ID.d1, USERS.pa[0], ID.s1, once.sid]);
+      await appDb.query(signedSql, [alice, "declined", USERS.pa[0], once.vid]);
+      await appDb.query("SAVEPOINT again");
+      await assert.rejects(appDb.query(signedSql, [alice, "granted", USERS.pa[0], once.vid]), e => e.code === "23514", "a proof is used once");
+    } finally { await appDb.query("ROLLBACK"); }
+    const stale = await proof(USERS.pa[0], alice, "declined");
+    await admin.query("UPDATE field_trips SET destination='Somewhere else' WHERE activity_id=$1", [trip.id]);
+    await assert.rejects(asRole(PA, signedSql, [alice, "declined", USERS.pa[0], stale.vid], stale.sid), e => e.code === "23514", "the trip changed after the sign-in");
+    await admin.query("UPDATE field_trips SET destination=$2 WHERE activity_id=$1", [trip.id, base.destination]);
     assert.equal((await answer(PB, alice, "granted", USERS.pb[0])).rowCount, 0, "another family matches no row");
     for (const [who, by] of [[P1, USERS.p1[0]], [T1, USERS.t1[0]], [P2, USERS.p2[0]]]) assert.equal((await answer(who, alice, "granted", by)).rowCount, 0, `${who[0]} can't answer for a family`);
-    await refuses(PA, "UPDATE trip_permissions SET status='granted',answered_by=$2 WHERE id=$1", [alice, USERS.pb[0]]);
+    {
+      const mine = await proof(USERS.pa[0], alice, "declined");
+      await assert.rejects(asRole(PA, signedSql, [alice, "declined", USERS.pb[0], mine.vid], mine.sid), e => e.code === "42501", "answered_by must be the caller");
+    }
     await refuses(PA, "UPDATE trip_permissions SET status='asked',answered_by=NULL WHERE id=$1", [alice], ["42501", "23514", "23502"]);
     await refuses(PA, "UPDATE trip_permissions SET student_id=$2 WHERE id=$1", [alice, ID.bob]);
     await refuses(P1, "DELETE FROM trip_permissions WHERE id=$1", [alice]);

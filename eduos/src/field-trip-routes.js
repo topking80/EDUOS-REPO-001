@@ -10,7 +10,7 @@
 //   POST /api/field-trips/:id/decision                 {decision: approve | cancel}
 //   GET  /api/field-trips/:id/permissions              leads and the trip's staff: all; a family: their own children
 //   POST /api/field-trips/:id/permissions              {studentIds: [..]}  (a lead; an approved trip)
-//   POST /api/field-trips/permissions/:id/answer       {answer: grant | decline}  (the family)
+//   POST /api/field-trips/permissions/:id/answer       {answer: grant | decline, verificationId}  (the family; a fresh sign-in, SIGN-01)
 import rateLimit from "express-rate-limit";
 import { requireSession, requireCsrf } from "./auth.js";
 import { withTenantTransaction } from "./db.js";
@@ -145,9 +145,10 @@ export function registerFieldTripRoutes(app) {
   });
 
   app.post("/api/field-trips/permissions/:id/answer", requireSession, limit, requireCsrf, async (req, res, next) => {
-    const a = req.actor, answer = req.body?.answer;
+    const a = req.actor, answer = req.body?.answer, verificationId = req.body?.verificationId;
     if (a.role !== "parent") return res.status(403).json({ error: "family_answer_only" });
-    if (!validId(req.params.id) || !["grant", "decline"].includes(answer) || Object.keys(req.body || {}).length !== 1) return res.status(400).json({ error: "invalid_answer" });
+    // SIGN-01: the answer is a signing; verificationId is the fresh sign-in made for it.
+    if (!validId(req.params.id) || !["grant", "decline"].includes(answer) || !validId(verificationId) || Object.keys(req.body || {}).length !== 2) return res.status(400).json({ error: "invalid_answer" });
     try {
       const data = await withTenantTransaction(a, async c => {
         // RLS hides another family's row, so it reads as not found.
@@ -155,8 +156,9 @@ export function registerFieldTripRoutes(app) {
         if (!p || !(await one(c, "SELECT eduos_pickup_family($1) AS ok", [p.student_id]))?.ok) throw new HttpError(404, "permission_not_found");
         const t = await findTrip(c, a, p.activity_id);
         if (!t || t.status !== "approved" || t.trip_date < today()) throw new HttpError(409, "trip_not_open");
-        const r = await one(c, "UPDATE trip_permissions SET status=$2,answered_by=$3 WHERE id=$1 RETURNING id,student_id,status,answered_at",
-          [p.id, answer === "grant" ? "granted" : "declined", a.userId]);
+        const r = await one(c, "UPDATE trip_permissions SET status=$2,answered_by=$3,signing_verification_id=$4 WHERE id=$1 RETURNING id,student_id,status,answered_at",
+          [p.id, answer === "grant" ? "granted" : "declined", a.userId, verificationId])
+          .catch(e => { throw e?.code === "23514" && /fresh sign-in/.test(e.message) ? new HttpError(403, "signing_verification_required") : e; });
         await audit(c, req, answer, "trip_permission", p.id, `trip=${p.activity_id}`);
         return r;
       });
