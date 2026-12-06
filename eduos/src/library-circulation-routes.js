@@ -72,7 +72,7 @@ export function registerLibraryCirculationRoutes(app) {
    if(loan.returned_at||loan.status!=="checked_out")throw new HttpError(409,"loan_not_renewable");
    if(new Date(loan.due_at)<new Date())throw new HttpError(409,"overdue_loan_requires_librarian");
    const policy=await one(c,"SELECT max_renewals,renewal_days FROM library_borrowing_policies WHERE district_id=$1 AND school_id=$2",[a.districtId,loan.school_id]);if(loan.renewal_count>=(policy?.max_renewals??2))throw new HttpError(409,"renewal_limit_reached");
-   const hold=await one(c,"SELECT id FROM library_reservations WHERE district_id=$1 AND item_id=$2 AND status IN ('queued','ready') LIMIT 1",[a.districtId,loan.item_id]);if(hold)throw new HttpError(409,"item_has_waiting_reservation");
+   const {held}=await one(c,"SELECT eduos_library_item_on_hold($1) AS held",[loan.item_id]);if(held)throw new HttpError(409,"item_has_waiting_reservation");
    const dueAt=new Date(new Date(loan.due_at).getTime()+(policy?.renewal_days??14)*86400000);
    const updated=await one(c,"UPDATE library_loans SET due_at=$2,renewal_count=renewal_count+1,last_renewed_at=now() WHERE id=$1 RETURNING id,due_at,renewal_count",[loan.id,dueAt.toISOString()]);
    await audit(c,req,"update","library_loan",loan.id,`renewal_count=${updated.renewal_count}`);return updated;

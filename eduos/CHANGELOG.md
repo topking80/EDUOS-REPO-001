@@ -37,6 +37,7 @@ and Flutter app versions remain 37.7.4 and 37.7.4+370704 respectively.
 
 ### Fixed
 - Webhook delivery ceiling test coverage and guardian-release integration-test synchronization.
+- Library loans, holds, borrower cards and overdue notices could be read or changed by any role in the district by direct SQL; they are now limited to the school's library staff, the learner and their family (migration 236). Catalogue import and library requests stored "true" instead of the title, barcode and other text.
 - Integration tests that failed around UTC midnight, and a transport ETA audit test that failed when a random route ID contained `-75`.
 
 ## 37.7.4

@@ -1,0 +1,176 @@
+// APP-09 on real PostgreSQL as the runtime role: checkout, return, renewal,
+// overdue notices and family views; another school's staff, other families and
+// other districts are refused through the API, and the database (db/236) holds
+// the same school scope for loans, holds, borrower cards and notices.
+import { describe, it, before, after, afterEach } from "node:test";
+import assert from "node:assert/strict";
+import pg from "pg";
+import { PG_URL, ID, USERS, baseEnv, run, createDatabase, seed, startIdp, startServer, login } from "./harness.js";
+
+const CUSTOM = {
+  lib1: ["a0000000-0000-4000-8000-0000000009a1", "lib-s1", "librarian", ID.d1, ID.s1],
+  lib2: ["a0000000-0000-4000-8000-0000000009a2", "lib-s2", "librarian", ID.d1, ID.s2],
+  t2: ["a0000000-0000-4000-8000-0000000009a3", "lib-teacher-s2", "teacher", ID.d1, ID.s2],
+  drv: ["a0000000-0000-4000-8000-0000000009a4", "lib-driver-s1", "driver", ID.d1, ID.s1]
+};
+const DAY = 86400000;
+
+describe("APP-09 library circulation", { skip: !PG_URL && "EDUOS_TEST_PG_URL not set", concurrency: false }, () => {
+  let db, idp, server, admin, owner, runtime, item1, item2;
+  const sessions = {};
+  const api = name => async (method, path, body, csrf = true) => {
+    const r = await fetch(`${server.base}${path}`, {
+      method,
+      headers: { cookie: sessions[name].cookie, ...(body === undefined ? {} : { "content-type": "application/json" }), ...(csrf ? { "x-csrf-token": sessions[name].csrf } : {}) },
+      body: body === undefined ? undefined : JSON.stringify(body)
+    });
+    const text = await r.text();
+    let parsed; try { parsed = JSON.parse(text); } catch { parsed = { raw: text }; }
+    return { status: r.status, body: parsed };
+  };
+  const expect = (r, status, error) => {
+    assert.equal(r.status, status, JSON.stringify(r.body));
+    if (error) assert.equal(r.body.error, error);
+    return r.body.data;
+  };
+  const actor = name => {
+    if (CUSTOM[name]) {
+      const [userId, , role, districtId, schoolId] = CUSTOM[name];
+      return { userId, role, districtId, schoolId, membershipRole: role };
+    }
+    const [userId, , , [[d, s, role]]] = USERS[name];
+    return { userId, role: role === "vice_principal" ? "principal" : role, districtId: ID[d], schoolId: s ? ID[s] : null, membershipRole: role };
+  };
+  // Direct SQL as the runtime role with a signed-in person's context; always rolled back.
+  const asRuntime = async (name, sql, params = [], over = {}) => {
+    const a = { ...actor(name), ...over };
+    await runtime.query("BEGIN");
+    try {
+      await runtime.query(`SELECT set_config('app.district_id',$1,true), set_config('app.user_id',$2,true), set_config('app.role',$3,true),
+          set_config('app.membership_role',$4,true), set_config('app.school_id',$5,true)`,
+        [a.districtId, a.userId, a.role, a.membershipRole, a.schoolId ?? ""]);
+      return await runtime.query(sql, params);
+    } finally { await runtime.query("ROLLBACK"); }
+  };
+  const rejects = (name, sql, params, codes) => assert.rejects(asRuntime(name, sql, params), e => [codes].flat().includes(e.code), `${name}: ${sql}`);
+  const due = days => new Date(Date.now() + days * DAY).toISOString();
+  const checkout = (name, itemId, borrowerUserId = USERS.pu[0], dueAt = due(14)) => api(name)("POST", "/api/library/loans/checkout", { itemId, borrowerUserId, dueAt });
+  // An overdue loan: the API refuses a past due date, so the superuser fixture writes it.
+  const overdueLoan = async (itemId = item1) => (await admin.query(`INSERT INTO library_loans(district_id, school_id, item_id, borrower_user_id, checked_out_by, checked_out_at, due_at)
+      VALUES($1, $2, $3, $4, $5, now() - interval '20 days', now() - interval '3 days') RETURNING id`, [ID.d1, ID.s1, itemId, USERS.pu[0], CUSTOM.lib1[0]])).rows[0].id;
+
+  before(async () => {
+    db = await createDatabase();
+    idp = await startIdp();
+    const env = baseEnv({ OIDC_ISSUER: idp.issuer, EDUOS_APP_ROLE: db.names.app });
+    const m = await run(["src/migrate.js"], { ...env, DATABASE_URL: db.ownerUrl });
+    assert.equal(m.code, 0, m.out);
+    await seed(db.adminUrl, idp.issuer);
+    admin = new pg.Client(db.adminUrl); await admin.connect();
+    owner = new pg.Client(db.ownerUrl); await owner.connect();
+    for (const [userId, subject, role, districtId, schoolId] of Object.values(CUSTOM)) {
+      await admin.query("INSERT INTO users(id, oidc_issuer, oidc_subject, display_name, email) VALUES($1, $2, $3, $3, $4)", [userId, idp.issuer, subject, `${subject}@test.invalid`]);
+      await admin.query("INSERT INTO memberships(user_id, district_id, school_id, role, is_default) VALUES($1, $2, $3, $4, true)", [userId, districtId, schoolId, role]);
+    }
+    runtime = new pg.Client(db.appUrl); await runtime.connect();
+    server = await startServer({ ...env, DATABASE_URL: db.appUrl });
+    for (const name of ["lib1", "lib2", "t2", "drv", "p1", "p2", "t1", "pa", "pb", "pu", "supt1", "supt2"]) {
+      const subject = CUSTOM[name]?.[1] ?? name;
+      sessions[name] = await login(server.base, idp, subject, { email: `${subject}@test.invalid`, email_verified: true });
+      assert.ok(sessions[name].cookie, `session for ${name}`);
+    }
+    const imp = async (name, schoolId, barcode) => {
+      expect(await api(name)("POST", "/api/library/catalogues/import", { sourceName: "Test shelf", sourceType: "csv", schoolId,
+        records: [{ title: `Book ${barcode}`, barcode, copyCount: 2, availableCount: 2 }] }), 201);
+      const found = await admin.query("SELECT id, title FROM library_items WHERE school_id = $1 AND barcode = $2", [schoolId, barcode]);
+      assert.equal(found.rows[0]?.title, `Book ${barcode}`); // import keeps the text, not a validation flag
+      return found.rows[0].id;
+    };
+    item1 = await imp("p1", ID.s1, "S1-0001"); // catalogue import is a principal or district task
+    item2 = await imp("p2", ID.s2, "S2-0001");
+  });
+  afterEach(async () => {
+    await admin.query("DELETE FROM library_notice_ledger");
+    await admin.query("DELETE FROM library_reservations");
+    await admin.query("DELETE FROM library_loans");
+    await admin.query("DELETE FROM library_borrower_cards");
+    await admin.query("UPDATE library_items SET available_count=copy_count");
+  });
+  after(async () => {
+    await server?.stop(); await runtime?.end(); await owner?.end(); await admin?.end(); await idp?.close(); await db?.drop?.();
+  });
+
+  it("checkout, renewal, return and overdue notices at the librarian's own school", async () => {
+    const loan = expect(await checkout("lib1", item1), 201);
+    assert.equal((await admin.query("SELECT available_count FROM library_items WHERE id=$1", [item1])).rows[0].available_count, 1);
+    expect(await checkout("lib1", item1), 409, "borrower_already_has_this_title");
+    assert.equal(expect(await api("pu")("POST", `/api/library/loans/${loan.id}/renew`, {}), 200).renewal_count, 1);
+    const mine = expect(await api("pu")("GET", "/api/library/my-loans", undefined, false), 200);
+    assert.deepEqual(mine.map(l => l.id), [loan.id]);
+    const family = expect(await api("pa")("GET", "/api/library/family-loans", undefined, false), 200);
+    assert.deepEqual(family.map(l => l.loan_id), [loan.id], "a parent sees their own child's loans");
+    assert.deepEqual(expect(await api("pb")("GET", "/api/library/family-loans", undefined, false), 200), [], "not another family's");
+    expect(await api("lib1")("POST", `/api/library/loans/${loan.id}/return`, {}), 200);
+    assert.equal((await admin.query("SELECT available_count FROM library_items WHERE id=$1", [item1])).rows[0].available_count, 2);
+    expect(await api("lib1")("POST", `/api/library/loans/${loan.id}/return`, {}), 409, "loan_already_returned");
+
+    const late = await overdueLoan();
+    assert.deepEqual(expect(await api("lib1")("GET", "/api/library/overdue", undefined, false), 200).map(l => l.id), [late]);
+    assert.equal(expect(await api("lib1")("POST", "/api/library/notices/prepare-overdue", {}), 201).queued, 1);
+    assert.equal(expect(await api("lib1")("POST", "/api/library/notices/prepare-overdue", {}), 201).queued, 0, "once per loan per day");
+    assert.equal(expect(await api("p1")("GET", "/api/library/notices", undefined, false), 200).length, 1);
+  });
+
+  it("another school's staff, other roles, other districts and requests without CSRF are refused", async () => {
+    const loan = expect(await checkout("lib1", item1), 201);
+    expect(await checkout("lib2", item1), 403, "school_scope_denied");
+    for (const name of ["t1", "pa", "pu", "drv"]) expect(await checkout(name, item1), 403, "library_manager_required");
+    expect(await checkout("supt2", item1), 404, "library_item_not_found");
+    expect(await checkout("lib1", item2), 403, "school_scope_denied");
+    expect(await api("lib1")("POST", "/api/library/loans/checkout", { itemId: item1, borrowerUserId: USERS.pu[0], dueAt: due(7) }, false), 403);
+    expect(await api("lib2")("POST", `/api/library/loans/${loan.id}/return`, {}), 404, "loan_not_found"); // another school's loan is not visible
+    expect(await api("supt2")("POST", `/api/library/loans/${loan.id}/return`, {}), 404, "loan_not_found");
+    for (const name of ["lib2", "t2", "p2"]) assert.deepEqual(expect(await api(name)("GET", "/api/library/loans", undefined, false), 200), [], `${name} sees no other school's loans`);
+    expect(await api("pa")("GET", "/api/library/loans", undefined, false), 403, "library_access_forbidden");
+    expect(await api("pa")("POST", `/api/library/loans/${loan.id}/renew`, {}), 403, "library_renewal_forbidden");
+    for (const dueAt of [due(-1), due(400), "tomorrow", null]) expect(await checkout("lib1", item1, USERS.pu[0], dueAt), 400, "invalid_checkout");
+  });
+
+  it("direct SQL as the runtime role: loans, holds, cards and notices stay within the school", async () => {
+    const loan = expect(await checkout("lib1", item1), 201);
+    expect(await api("lib1")("POST", "/api/library/reservations", { itemId: item1, borrowerUserId: USERS.supt1[0] }), 201);
+    expect(await api("lib1")("POST", "/api/library/borrower-cards", { borrowerUserId: USERS.pu[0], barcode: "CARD-123" }), 201);
+    await overdueLoan();
+    expect(await api("lib1")("POST", "/api/library/notices/prepare-overdue", {}), 201);
+    const tables = ["library_loans", "library_reservations", "library_borrower_cards", "library_notice_ledger"];
+    for (const name of ["lib2", "t2", "p2", "drv", "pb"])
+      for (const t of tables) assert.equal((await asRuntime(name, `SELECT id FROM ${t}`)).rowCount, 0, `${name} reads no ${t}`);
+    assert.equal((await asRuntime("lib1", "SELECT id FROM library_loans", [], { schoolId: ID.s2 })).rowCount, 0, "only at the school the session is for");
+    for (const name of ["lib1", "p1", "supt1"]) assert.equal((await asRuntime(name, "SELECT id FROM library_loans")).rowCount, 2, name);
+    assert.equal((await asRuntime("t1", "SELECT id FROM library_loans")).rowCount, 2, "school staff read loans, as GET /api/library/loans");
+    for (const name of ["t1", "pa", "pu"]) assert.equal((await asRuntime(name, "SELECT id FROM library_borrower_cards")).rowCount, 0, `${name} reads no cards`);
+    for (const name of ["pa", "pu"]) assert.equal((await asRuntime(name, "SELECT id FROM library_loans")).rowCount, 2, `${name}: the child's own loans`);
+
+    const ins = (by, itemId = item1, school = ID.s1) => ["INSERT INTO library_loans(district_id, school_id, item_id, borrower_user_id, checked_out_by, due_at) VALUES($1,$2,$3,$4,$5, now() + interval '7 days')",
+      [ID.d1, school, itemId, USERS.pu[0], by]];
+    assert.equal((await asRuntime("lib1", ...ins(CUSTOM.lib1[0]))).rowCount, 1, "the rules allow a valid row");
+    for (const name of ["lib2", "t1", "pa", "pu", "drv"]) await rejects(name, ...ins(actor(name).userId), "42501");
+    await rejects("lib1", ...ins(USERS.p1[0]), "42501");
+    for (const name of ["lib2", "t1", "t2", "pa", "pb"])
+      assert.equal((await asRuntime(name, "UPDATE library_loans SET returned_at=now(), status='returned' WHERE id=$1", [loan.id])).rowCount, 0, name);
+    // A pupil may renew their own loan (the API's renew route) and nothing else, and not while another borrower holds the item.
+    const renew = "UPDATE library_loans SET due_at=due_at + interval '14 days', renewal_count=renewal_count+1, last_renewed_at=now() WHERE id=$1";
+    await rejects("pu", renew, [loan.id], "23514");
+    await admin.query("UPDATE library_reservations SET status='cancelled' WHERE item_id=$1", [item1]);
+    const other = (await admin.query("INSERT INTO library_loans(district_id, school_id, item_id, borrower_user_id, checked_out_by, due_at) VALUES($1,$2,$3,$4,$5, now() + interval '7 days') RETURNING id",
+      [ID.d1, ID.s1, item1, USERS.t1[0], CUSTOM.lib1[0]])).rows[0].id;
+    assert.equal((await asRuntime("pu", renew, [other])).rowCount, 0, "not another borrower's loan");
+    assert.equal((await asRuntime("pu", "UPDATE library_loans SET due_at=due_at + interval '14 days', renewal_count=renewal_count+1, last_renewed_at=now() WHERE id=$1", [loan.id])).rowCount, 1);
+    for (const set of ["returned_at=now(), status='returned'", "due_at=due_at + interval '400 days', renewal_count=renewal_count+1", "renewal_count=0", "borrower_user_id=$2"])
+      await rejects("pu", `UPDATE library_loans SET ${set} WHERE id=$1`, set.includes("$2") ? [loan.id, USERS.pa[0]] : [loan.id], set.includes("$2") ? "42501" : "23514"); // borrower is not an updatable column
+    await rejects("lib2", "INSERT INTO library_borrower_cards(district_id, school_id, user_id, card_hash, created_by) VALUES($1,$2,$3,'x',$4)", [ID.d1, ID.s1, USERS.pu[0], CUSTOM.lib2[0]], "42501");
+    for (const t of tables) await rejects("lib1", `DELETE FROM ${t}`, [], "42501"); // nothing is deleted
+    await rejects("t2", "INSERT INTO library_reservations(district_id, school_id, item_id, borrower_user_id) VALUES($1,$2,$3,$4)", [ID.d1, ID.s1, item1, USERS.pu[0]], "42501");
+    await rejects("lib2", "INSERT INTO library_notice_ledger(district_id, school_id, loan_id, borrower_user_id, notice_type) VALUES($1,$2,$3,$4,'overdue_digest')", [ID.d1, ID.s1, loan.id, USERS.pu[0]], "42501");
+  });
+});

@@ -275,9 +275,14 @@ GRANT SELECT, INSERT, UPDATE ON library_items TO eduos_app;
 GRANT SELECT, INSERT, UPDATE ON library_resource_requests TO eduos_app;
 REVOKE DELETE, TRUNCATE ON library_catalog_imports, library_items, library_resource_requests FROM eduos_app;
 -- 35.8.0 library circulation runtime permissions; RLS enforces district boundaries.
-GRANT SELECT, INSERT, UPDATE ON library_loans, library_reservations TO eduos_app;
-
-GRANT SELECT, INSERT, UPDATE, DELETE ON library_borrower_cards TO eduos_app;
+-- 236 (APP-09): school and role scope; updates are limited to the columns the
+-- library API changes, and nothing is deleted.
+GRANT SELECT, INSERT ON library_loans, library_reservations, library_borrower_cards TO eduos_app;
+GRANT UPDATE (due_at, renewal_count, last_renewed_at, returned_at, returned_to, status) ON library_loans TO eduos_app;
+GRANT UPDATE (card_hash, created_by, created_at) ON library_borrower_cards TO eduos_app;
+REVOKE DELETE, TRUNCATE ON library_loans, library_reservations, library_borrower_cards FROM eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_library_staff(uuid, boolean), eduos_library_family_borrower(uuid), eduos_library_item_on_hold(uuid) TO eduos_app;
+REVOKE ALL ON FUNCTION eduos_library_loan_guard() FROM eduos_app;
 
 -- 36.2.0 borrowing policy (upserted) and overdue notice ledger (insert-only).
 -- Missing through 37.4.0, so the runtime role was denied these tables.

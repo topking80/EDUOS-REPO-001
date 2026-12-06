@@ -25,5 +25,5 @@ test("circulation tables enforce district RLS and have bounded query indexes",()
  assert.match(migration,/library_loan_scope/);
  assert.match(migration,/library_reservation_scope/);
  assert.match(migration,/library_loans_due_idx/);
- assert.match(grants,/ON library_loans, library_reservations TO eduos_app/);
+ assert.match(grants,/ON library_loans, library_reservations, library_borrower_cards TO eduos_app/);
 });
