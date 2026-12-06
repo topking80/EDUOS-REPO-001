@@ -254,29 +254,26 @@ jobs:
       - name: Compile Android debug application
         working-directory: eduos/mobile/flutter
         # Flutter 3.24.5's included Gradle build depends on artifacts from Maven
-        # Central. Google's read-only Maven Central mirror is listed first, so a
-        # rate-limited canonical endpoint (429, fatal to Gradle) is never reached
-        # for artifacts the mirror has.
+        # Central. Every Maven Central declaration (settings, buildscript and
+        # project repositories, in every build) is pointed at Google's read-only
+        # mirror, so the rate-limited canonical endpoint (429, fatal to Gradle)
+        # is never asked. Appending the mirror isn't enough: Gradle tries
+        # repositories in order and stops at the first 429.
         run: |
           cat > "$RUNNER_TEMP/maven-central-mirror.init.gradle" <<'GRADLE'
-          settingsEvaluated { settings ->
-            settings.pluginManagement.repositories {
-              google()
-              maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2/") }
-              mavenCentral()
+          def mirror = "https://maven-central.storage-download.googleapis.com/maven2/"
+          def useMirror = { repos ->
+            repos.withType(MavenArtifactRepository).configureEach { r ->
+              if (r.url.toString().startsWith("https://repo.maven.apache.org/maven2")) r.url = mirror
             }
-            settings.dependencyResolutionManagement {
-              repositoriesMode.set(RepositoriesMode.PREFER_SETTINGS)
-              repositories {
-                // AndroidX artifacts are published to Google's Maven repository.
-                google()
-                // Flutter engine artifacts (io.flutter:*) are not on Maven Central.
-                maven { url = uri("https://storage.googleapis.com/download.flutter.io") }
-                // Ordinary JVM dependencies: the mirror first, Maven Central after it.
-                maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2/") }
-                mavenCentral()
-              }
-            }
+          }
+          beforeSettings { settings ->
+            useMirror(settings.pluginManagement.repositories)
+            useMirror(settings.dependencyResolutionManagement.repositories)
+          }
+          allprojects {
+            useMirror(buildscript.repositories)
+            useMirror(repositories)
           }
           GRADLE
           # Gradle automatically loads init scripts from GRADLE_USER_HOME/init.d.
