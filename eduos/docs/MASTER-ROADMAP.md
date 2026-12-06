@@ -7,8 +7,8 @@ This is the single authoritative roadmap for EduOS. It supersedes the phase tabl
 rebased or force-pushed). [`MASTER-ROADMAP-PR-BACKLOG.md`](MASTER-ROADMAP-PR-BACKLOG.md) plans the remaining
 work as one pull request per row, with dependencies and acceptance tests.
 
-**Baseline:** `origin/main` at `57250ca` (merge of #335), audited 1 December 2026.
-**Refresh:** `origin/main` at `ab11062` (merge of #405), 6 December 2026. Landed work is reconciled through #406 (the last PR merged). A fresh full inventory was taken at `ab11062` (see AUD-01). #398–#406 changed guardrails, tests, edge TLS and plans only, so no Phase 1–9 feature status changed since the 5 December reconciliation; the per-ID re-verification of Phases 1–9 against source and acceptance tests is planned as one PR per phase (see "Remaining Phase 0 work").
+**Baseline:** `origin/main` at `fd76fb64` (merge of #446), audited 6 December 2026 at 16:02 Eastern.
+**Refresh:** targeted source and backlog reconciliation through #446. The last full repository inventory remains the #406 inventory at `ab11062`; it has not been recounted at this refresh. PRs #416–#446 were checked against the current merge history and relevant roadmap/backlog entries. Phase 1–4 statuses are updated only where current source or merged PR evidence was checked; Phases 2 and 5–9 still require their own full per-ID re-verification. No capability is promoted to Verified merely because its implementation PR merged.
 **Previous refresh:** `origin/main` at `0eff4e1` (merge of #397), 5 December 2026.
 
 ## Rules for this file
@@ -312,7 +312,7 @@ Each APP ID was re-checked on `main`: every evidence path above exists; web tabs
 | APP-12 SRO / Safety | `safety-rooms`, `safety-displays`, `safety-pickup`, `reunification-handoff` | — | incident reports | emergency → room status → reunification, with a non-crew SRO denied |
 | APP-13 Maintenance | `school-operations-authz` (facilities queue) | — | inspections, preventive maintenance, inventory | work order open → assign → close, with a non-maintenance role denied |
 | APP-14 IT Administrator | `edge-devices`, `classroom-devices`, `integrations`, `device-sign-in` | Flutter has only `nodes` and `library`; no `apps`, `devices` or `integrations` | access reviews | device enrolment → integration link → access review, with a principal denied |
-| APP-15 Substitute coverage | `substitute-coverage` | — | screens for submit and the handoff refusal | (named) `substitute-coverage` plus a submit-to-confirm journey |
+| APP-15 Substitute coverage | `substitute-coverage` | — | submit and handoff refusal screens now exist (#443); production rollout evidence remains | submit → lead-confirm journey; API and DB refuse sensitive handoff notes |
 
 Roles with no APP ID: `lunch_staff` (meal service, OPS-09), `school_secretary` (gift accounts) and `chief_of_staff` (COS-01). The last two have no Flutter tabs and get `WebFallbackScreen` only.
 
@@ -329,6 +329,7 @@ These workstreams are recorded under the existing Teacher application (APP-03); 
 | Guest speakers and visitor accountability | Requirements only; implementation not started | #374–#377: `docs/TEACHER-GUEST-SPEAKER-REQUIREMENTS.md`. Requires independent district and hosting-principal approvals (either order), district-managed screening for adult volunteers/faculty/staff/guest speakers, and narrowly limited waivers: state-law requirements and applicable state sex-offender-registry exclusions are never waivable. Visitor verification uses two independent checks and then a visit-bound, opaque, revocable, time-bounded digital pass. |
 | Emergency visitor accountability | Requirements only; no live roster implementation claimed | #377 requires a current roster of visitors checked in and not checked out, minimum collected visitor/visit details, access limited to district-designated emergency and school staff, updates on check-in/check-out, and audit of access/exports. It must not infer physical location or assembly point. A district-defined network/device outage contingency is required. The roster supplements, not replaces, evacuation and roll-call procedures. |
 | OBS Studio integration | Architecture/design and synthetic policy tests only; runtime capability remains blocked | #379–#383: `docs/OBS-STUDIO-INTEGRATION-PHASE-0.md`, `docs/OBS-STUDIO-INTEGRATION-PHASE-1-DESIGN.md`, `docs/OBS-DISTRICT-APPROVAL-CHECKLIST.md`, `test/fixtures/obs-mock-state.js`, `test/obs-mock-state.test.js`. The design is local teacher-controlled recording only, with district/purpose-specific approval and fail-closed policy gates. No OBS connection, recording, upload, streaming, playback or publication is enabled; the checklist is not itself district approval. |
+| OpenBoard teacher whiteboard | Evaluated; runtime integration not established by the audit | #438 evaluates OpenBoard as a teacher whiteboard through the app catalog. Treat this as an evaluated integration option, not proof of a deployed or connected OpenBoard runtime. |
 
 **Bus Driver app — owner requirements (acceptance criteria):**
 
@@ -567,3 +568,44 @@ Commerce tables are definer-only with RLS not forced (`db/078`), a reviewed exce
 ### Definition of finished
 
 EduOS is not nationally complete until every role has a working application; features have owners and acceptance criteria; tenant boundaries are independently tested; integrations have documented permissions and data-sharing rules; supported mobile platforms have production-tested builds; national jurisdictions have verified configurations; state associations retain governance; offline operations and disaster recovery are tested on actual hardware; deployment, rollback and support are rehearsed; and independent security and accessibility reviews are complete.
+
+
+## Current-main reconciliation (6 December 2026, #446)
+
+This is a targeted refresh of the relevant rows, not a replacement for the outstanding full Phase 2 and Phase 5–9 audits.
+
+### Merged since the previous #406 baseline
+
+| PR | Roadmap area | Reconciliation |
+|---|---|---|
+| #416 | TRN-02 | Driver reassignment API and database guard; web/Flutter workflows remain. |
+| #417, #421–#423 | OPS-10 | Meal eligibility, district-set prices, append-only meal accounts/deposits/charges and neutral low-balance notices; slice 4 and screens remain. |
+| #419 | TRN-03 | Rider assignment/revocation negative authorization tests. |
+| #420 | TRN-07 | Real PostgreSQL vehicle inspection tests and database guard; maintenance work orders remain. |
+| #424–#428 | APP-09 | Library PostgreSQL integration, holds/reservations, family notices and reading log; Flutter media-center parity remains. |
+| #427 | TRN-02 | Weekly driver outlines with school proposal and district approval; assignment screens remain. |
+| #429 | APP-14 | Staff access-review API and database rules; device/integration/access-review screens remain. |
+| #430–#431 | APP-13 | Facilities inspections and parts inventory; screens and complete role acceptance remain. |
+| #432–#433 | OPS queues | School/role scoping for service work and operation schedules. |
+| #434 | OPS-06 | School asset register API/database; asset screens and broader inventory remain. |
+| #435 | OPS-12 | Events/tickets/attendance/results/livestream source audit; two event-route defects fixed; rollout evidence remains. |
+| #436–#437 | OPS-11 | Requirements and program/enrollment slice 1. |
+| #438 | APP-03 | OpenBoard evaluated through app catalog; no runtime connection claimed. |
+| #439 | OPS-11 | Field-trip slice 2a and parent permission workflow. |
+| #440, #444–#446 | SIGN-01 | Fresh sign-in verification and trip, media, and family-consent verification slices. Eligibility attestations, native-app return and retention purge remain. |
+| #441 | TRN-ETA | Arrival exception-note correction; driver/guardian screens remain. |
+| #442 | ENG-04 / OPS-13 / APP-07 | Discipline/medication requirements brief; open questions remain and no feature implementation is claimed. |
+| #443 | APP-15 | Substitute shift submission, lead confirmation and API/database handoff-note screening. |
+
+### Updated capability boundaries
+
+- **APP-15:** substitute self-completion and handoff screening are no longer missing; #443 landed the submit-to-confirm workflow. Production rollout evidence remains.
+- **OPS-11:** program enrollment and field trips/parent permission are implemented slices 1 and 2a. Fees/waivers, roll and missing-child escalation, drop-off/pickup, volunteers and screens remain.
+- **SIGN-01:** a permanent roadmap ID, now Partial. Fresh re-authentication is tied to exact agreement terms; denial and withdrawal do not require it.
+- **OPS-13 / APP-07:** #442 is requirements, not implementation. Resolve open ENG-04 questions before discipline or medication code.
+- **TRN-ETA:** #441 is a focused correction, not completion of the driver/guardian experience.
+- **APP-09, APP-13, APP-14 and OPS-06:** backend work has advanced; client screens and role-level acceptance evidence remain.
+
+### Audit limits
+
+The Phase 1 re-verification at #410 predates #443; its APP-15 acceptance row is updated above using the #443 evidence. Phase 2 has not had a complete per-ID source/acceptance audit after OPS-11 and SIGN-01. Phase 4's detailed audit predates #441 and #427. Phase 5–9 remain due for per-ID audits. The #406 inventory counts are historical, not current #446 counts.
