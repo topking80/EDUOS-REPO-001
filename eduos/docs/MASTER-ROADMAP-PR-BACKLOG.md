@@ -51,7 +51,7 @@ The [master roadmap](MASTER-ROADMAP.md) says *what* EduOS must do and how far ea
 | # | ID | PR scope | Depends on | Acceptance test | Who |
 |---|---|---|---|---|---|
 | 1.1 | APP-09 | Library integration tests on real PostgreSQL (catalog, circulation, school scope) | — | `library-circulation.test.js` (integration) | Agent (**#424**) |
-| 1.2 | APP-09 | Reservations, overdue notices, reading programs | 1.1 | integration test with family and cross-school negatives | Agent (API: 1.2a hold queue, **open PR**), Owner (screens) |
+| 1.2 | APP-09 | Reservations, overdue notices, reading programs | 1.1 | integration test with family and cross-school negatives | Agent (API: 1.2a hold queue **#425**), Owner (screens) |
 | 1.3 | APP-13 | Facilities inspections and preventive-maintenance schedules | OPS-05 | integration test | Agent (API), Owner (screens) |
 | 1.4 | APP-13 | Maintenance parts inventory and work-order assignment | 1.3 | integration test | Agent (API), Owner (screens) |
 | 1.5 | APP-04 | Principal discipline management | ENG-04, 2.10 | integration test | ENG-04 first |
