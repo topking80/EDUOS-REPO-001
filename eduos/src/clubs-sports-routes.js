@@ -122,6 +122,8 @@ export function registerClubsSportsRoutes(app) {
    const activity=await scopedActivity(c,a,req.params.id);if(!activity||activity.status!=="published")throw new HttpError(404,"activity_not_found");
    // A program is joined by the family's request (OPS-11, src/program-routes.js).
    if(activity.kind==="program")throw new HttpError(409,"program_enrollment_by_family");
+   // A trip is for the school's leads and the family's permission (src/field-trip-routes.js).
+   if(activity.kind==="field_trip")throw new HttpError(409,"trip_permission_by_family");
    const grade=await requirePupilLink(c,a,activity.school_id);
    if(activity.grade_min!==null||activity.grade_max!==null){const g=Number(grade.grade_level);if(!Number.isFinite(g)||(activity.grade_min!==null&&g<activity.grade_min)||(activity.grade_max!==null&&g>activity.grade_max))throw new HttpError(403,"grade_eligibility_not_met");}
    const needsConsent = activity.kind === "club" && requiresGuardianForClub(grade.grade_level);
