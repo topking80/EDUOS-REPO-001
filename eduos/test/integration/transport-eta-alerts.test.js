@@ -104,7 +104,8 @@ describe("TRN-ETA arrival alerts", { skip }, () => {
     assert.equal(Number((await admin.query("SELECT count(*) FROM transport_arrival_alerts WHERE run_id=$1 AND stop_id=$2 AND minutes=10", [runId, stop1])).rows[0].count), 1);
     assert.equal((await notificationRows(USERS.pa[0])).length, 2);
     const audits = (await admin.query("SELECT detail FROM audit_events WHERE action='notify' AND resource_type='transport_arrival_alerts' AND resource_id=$1", [runId])).rows;
-    assert.ok(audits.length); assert.ok(audits.every(x => /route=.*;stops=/.test(x.detail) && !/40\.|39\.9|-75|Alice|Bob/.test(x.detail)));
+    assert.ok(audits.length); // Check with the route's random UUID taken out: one with a group starting "75" matched "-75" (about 1 run in 128).
+    assert.ok(audits.every(x => /route=.*;stops=/.test(x.detail) && !/40\.|39\.9|-75|Alice|Bob/.test(x.detail.replace(`route=${route.id}`, "route="))));
 
     const routeBSet = await driver2Api("PUT", `/api/transport/runs/${runBId}/arrival-alerts`, { minutes: [15, 10] }); assert.equal(routeBSet.status, 200);
     const routeBPost = await driver2Api("POST", `/api/transport/runs/${runBId}/bus-location`, { lat: 39.99, lng: -75 }); assert.equal(routeBPost.status, 200);
