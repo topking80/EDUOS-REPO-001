@@ -17,14 +17,21 @@ and Flutter app versions remain 37.7.4 and 37.7.4+370704 respectively.
 - Classroom-media metadata, explicit participant records, and guardian consent history. These are foundations only; upload, storage, scanning, delivery, and publication are not enabled by these migrations.
 - Teacher guest-speaker screening, approval, visitor verification, visit-bound digital pass, and emergency visitor accountability requirements.
 - OBS Studio integration architecture, local-recording design, synthetic policy-gate contract tests, and a district approval checklist. No OBS runtime recording, upload, streaming, playback, or publication integration is enabled.
+- Principal-named dismissal and transport crew (API and database, migration 227); the crew's web and Flutter screens are not yet built.
+- Meal service at the line: served-meal records, void reasons and daily counts (API and database, migration 228); screens, prices, meal accounts and eligibility are not yet built.
+- A carrier STOP reply (Twilio error 21610) now turns that person's SMS notifications off, keeps the consent date and verified phone, and writes an IDs-only audit event.
+- Repository review configuration for CodeRabbit (inactive until the app is installed) and plans for optional error monitoring, family SMS/push gaps, and district SSO/roster sync.
 
 ### Changed
 - Staff contact search and paging, substitute-coverage workflows, counselor workflows, and additional web/Flutter operating experiences.
 - District operational coverage and notification digests.
-- Roadmap and release-readiness evidence through the 5 December 2026 main-branch audit.
+- Edge proxy updated to Caddy 2.10, which negotiates hybrid post-quantum TLS key exchange (X25519MLKEM768) by default.
+- Semgrep security gates now match what they were written to catch, each rule proven by a fixture in CI; the RLS coverage test covers every table with a `district_id`.
+- Roadmap and release-readiness evidence through the 6 December 2026 main-branch audit, including the Phase 1 and Phase 4 re-verification. A test now keeps the upgrade guide's migration inventory and the Flutter app version in step with the release.
 
 ### Fixed
 - Webhook delivery ceiling test coverage and guardian-release integration-test synchronization.
+- Integration tests that failed around UTC midnight, and a transport ETA audit test that failed when a random route ID contained `-75`.
 
 ## 37.7.4
 
