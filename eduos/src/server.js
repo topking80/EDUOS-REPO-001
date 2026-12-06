@@ -36,6 +36,7 @@ import { registerHomeRoutes } from "./home-routes.js";
 import { registerTeacherDashboardRoutes } from "./teacher-dashboard-routes.js";
 import { registerBrandingRoutes } from "./branding-routes.js";
 import { registerTransportRoutes } from "./transport-routes.js";
+import { registerTransportDriverScheduleRoutes } from "./transport-driver-schedule-routes.js";
 import { registerSubstituteCoverageRoutes } from "./substitute-coverage-routes.js";
 import { registerCounselorInterventionsRoutes } from "./counselor-interventions-routes.js";
 import { registerMealServiceRoutes } from "./meal-service-routes.js";
@@ -2208,6 +2209,7 @@ registerTeacherDashboardRoutes(app);
 registerBrandingRoutes(app,{emitServerFlow});
 // 32.4.0: mobile role apps (transport, Christie tutor, Comms Hub).
 registerTransportRoutes(app);
+registerTransportDriverScheduleRoutes(app);
 registerSubstituteCoverageRoutes(app);
 registerCounselorInterventionsRoutes(app);
 registerMealServiceRoutes(app);

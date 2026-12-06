@@ -286,6 +286,16 @@ REVOKE ALL ON FUNCTION eduos_library_loan_guard() FROM eduos_app;
 -- 237 (APP-09 1.2a): a hold's status moves forward only; the guard sets its times.
 GRANT UPDATE (status) ON library_reservations TO eduos_app;
 REVOKE ALL ON FUNCTION eduos_library_reservation_guard() FROM eduos_app;
+-- 238 (APP-09 1.2b): who to tell about a library notice the caller's school queued today.
+GRANT EXECUTE ON FUNCTION eduos_library_notice_recipients(uuid) TO eduos_app;
+
+-- 239 (TRN-02 0.5): weekly driver outlines. The school proposes, the district
+-- decides, either withdraws; nothing is deleted and only the decision columns change.
+GRANT SELECT, INSERT ON transport_driver_schedules TO eduos_app;
+GRANT UPDATE (status, decided_by) ON transport_driver_schedules TO eduos_app;
+REVOKE DELETE, TRUNCATE ON transport_driver_schedules FROM eduos_app;
+REVOKE ALL ON FUNCTION eduos_transport_driver_schedule_guard() FROM eduos_app;
+
 -- 240 (APP-09 1.2c): the reading log is append-only; a mistake is voided, never edited or deleted.
 GRANT SELECT, INSERT ON library_reading_records TO eduos_app;
 GRANT UPDATE (voided_by) ON library_reading_records TO eduos_app;
