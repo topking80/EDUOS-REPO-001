@@ -1277,3 +1277,12 @@ GRANT UPDATE (status, voided_by, void_reason) ON meal_service_records TO eduos_a
 REVOKE DELETE, TRUNCATE ON meal_service_records FROM eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_meal_staff(uuid), eduos_meal_reader(uuid) TO eduos_app;
 REVOKE ALL ON FUNCTION eduos_meal_service_guard() FROM eduos_app;
+
+-- 230 (OPS-10 slice 1): a learner's confidential meal-price category. The
+-- district sets it (insert, then end the previous row); the learner's principal
+-- reads it. Only the end column can change; nothing is deleted at runtime.
+GRANT SELECT, INSERT ON meal_eligibility TO eduos_app;
+GRANT UPDATE (ended_by) ON meal_eligibility TO eduos_app;
+REVOKE DELETE, TRUNCATE ON meal_eligibility FROM eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_meal_eligibility_manager(), eduos_meal_eligibility_reader(uuid) TO eduos_app;
+REVOKE ALL ON FUNCTION eduos_meal_eligibility_guard() FROM eduos_app;
