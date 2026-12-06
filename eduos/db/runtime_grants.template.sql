@@ -348,6 +348,8 @@ GRANT EXECUTE ON FUNCTION eduos_is_counselor(uuid), eduos_is_my_pupil_record(uui
   eduos_wellbeing_raise_alert(uuid, text, uuid), eduos_wellbeing_request_talk(uuid) TO eduos_app;
 REVOKE ALL ON FUNCTION eduos_wellbeing_open_work(uuid, text, text, text), eduos_purge_student_pre_wellbeing(uuid), eduos_retention_feature_wellbeing(jsonb) FROM eduos_app;
 REVOKE DELETE, TRUNCATE ON school_service_work FROM eduos_app;
+-- 244: the queue scope policies call these as the caller.
+GRANT EXECUTE ON FUNCTION eduos_service_work_team(text), eduos_service_work_keeper(text, uuid) TO eduos_app;
 
 -- 36.6.0 recurring school operations schedules.
 -- Missing through 37.4.0, so the runtime role was denied this table.

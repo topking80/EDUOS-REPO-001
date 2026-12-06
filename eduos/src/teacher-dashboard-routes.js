@@ -108,7 +108,7 @@ export function registerTeacherDashboardRoutes(app) {
             : [];
         const tasks = await rows(client, `SELECT id,domain,kind,status,priority,summary,due_at,assigned_to
             FROM school_service_work
-            WHERE district_id=$1 AND school_id=$2 AND status IN ('open','in_progress') AND (assigned_to=$3 OR assigned_to IS NULL)
+            WHERE district_id=$1 AND school_id=$2 AND status IN ('open','in_progress') AND assigned_to=$3
             ORDER BY CASE priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 ELSE 2 END, due_at NULLS LAST LIMIT 150`,
             [a.districtId, a.schoolId, a.userId]);
         const checklists = await rows(client, `SELECT c.id,c.title,c.domain,c.cadence,i.id AS item_id,i.label,r.completed_at

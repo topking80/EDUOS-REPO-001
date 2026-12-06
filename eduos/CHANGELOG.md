@@ -45,6 +45,7 @@ and Flutter app versions remain 37.7.4 and 37.7.4+370704 respectively.
 - Roadmap and release-readiness evidence through the 6 December 2026 main-branch audit, including the Phase 1 and Phase 4 re-verification. A test now keeps the upgrade guide's migration inventory and the Flutter app version in step with the release.
 
 ### Fixed
+- School operations queues (facilities, health office, counseling, meal service) could be read or changed by any role in the district by direct SQL, and the teacher dashboard and staff workspace listed other queues' unassigned items, so a counseling crisis item reached every teacher at a school with two counselors. Each queue's team now sees its own queue, principals and vice principals see and file in all four at their school, the district sees every school, and anyone sees an item assigned to them (migration 244).
 - Webhook delivery ceiling test coverage and guardian-release integration-test synchronization.
 - Library loans, holds, borrower cards and overdue notices could be read or changed by any role in the district by direct SQL; they are now limited to the school's library staff, the learner and their family (migration 236). Catalogue import and library requests stored "true" instead of the title, barcode and other text.
 - Integration tests that failed around UTC midnight, and a transport ETA audit test that failed when a random route ID contained `-75`.

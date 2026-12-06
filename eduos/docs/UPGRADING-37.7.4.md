@@ -66,6 +66,7 @@ The post-37.7.4 migration additions on this checkout are:
 | `241_access_reviews.sql` | Staff access reviews: green, yellow, red or black standing per staff membership, with history; review windows; red and black disable the membership, black is final |
 | `242_facility_inspections.sql` | Facilities inspections: pass or needs work per school area, a needs-work result linked to its facilities work order; the school's date and the server clock; never changed or deleted |
 | `243_facility_parts.sql` | Maintenance parts per school with a reorder level, and an append-only stock ledger (received, used on a facilities work order, correction) that never goes below zero |
+| `244_operations_queue_scope.sql` | Operations queues and schedules: school and role scope (each queue's team, the school's principals and vice principals, the district, and the person an item is assigned to) |
 | `245_school_assets.sql` | Each school's equipment and asset register (tag, category, location, condition, status); assets are retired, never deleted, and a retired asset no longer changes |
 
 These migration names describe schema changes, not proof that every associated

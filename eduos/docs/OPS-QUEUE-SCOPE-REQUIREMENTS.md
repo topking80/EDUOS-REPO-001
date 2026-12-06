@@ -1,6 +1,6 @@
 # Operations queues: who sees which queue (ENG-04 brief)
 
-Status: **waiting for owner decisions** (section 6). Nothing is built until they are made.
+Status: **decided** (section 6, 6 December): built as proposed in `db/244_operations_queue_scope.sql`.
 
 ## 1. Problem
 
@@ -58,3 +58,5 @@ This narrows access only. Forced RLS, tenant isolation and the runtime role stay
 1. Is the read scope in section 3 right? In particular, should vice principals see the health-office and counseling queues?
 2. Should teachers, drivers, librarians and secretaries stop seeing unassigned items from other queues, as proposed?
 3. Should a principal be able to file a counseling or health-office item? Today the API refuses (`school-operations-authz`).
+
+**Owner answers (6 December):** 1. Yes, vice principals see them. 2. Yes. 3. Yes.
