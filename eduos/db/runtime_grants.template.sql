@@ -302,6 +302,14 @@ GRANT UPDATE (voided_by) ON library_reading_records TO eduos_app;
 REVOKE DELETE, TRUNCATE ON library_reading_records FROM eduos_app;
 REVOKE ALL ON FUNCTION eduos_library_reading_guard() FROM eduos_app;
 
+-- 245 (OPS-06): the asset register. Assets are retired, never deleted; the
+-- guard sets the clocks and keeps a retired asset as it was.
+GRANT SELECT ON school_assets TO eduos_app;
+GRANT INSERT (district_id, school_id, tag, name, category, location, condition, created_by) ON school_assets TO eduos_app;
+GRANT UPDATE (location, condition, status) ON school_assets TO eduos_app;
+REVOKE DELETE, TRUNCATE ON school_assets FROM eduos_app;
+REVOKE ALL ON FUNCTION eduos_school_asset_guard() FROM eduos_app;
+
 -- 243 (APP-13 1.4): parts inventory. A part's reorder level is the only column
 -- that changes; stock moves through an append-only ledger. Nothing is deleted.
 GRANT SELECT ON facility_parts, facility_part_movements TO eduos_app;

@@ -69,7 +69,7 @@ The [master roadmap](MASTER-ROADMAP.md) says *what* EduOS must do and how far ea
 |---|---|---|---|---|---|
 | 2.1 | OPS-03 | Employee onboarding and offboarding checklists (access granted and removed) | — | integration test | Agent (API), Owner (screens) |
 | 2.2 | OPS-04 | Staff credentials and certification expiry tracking | 2.1 | integration test with renewal reminders | Agent (API), Owner (screens) |
-| 2.3 | OPS-06 | Equipment and asset inventory | — | integration test | Agent (API), Owner (screens) |
+| 2.3 | OPS-06 | Equipment and asset inventory | — | integration test | Agent (API): slice 1, the asset register, in review; Owner (screens) |
 | 2.4 | OPS-07 | Purchasing requests and approvals | FIN-13 | integration test with separation of duties | Agent (API), Owner (screens) |
 | 2.5 | OPS-08 | School supplies and resource requests | 2.3 | integration test | Agent (API), Owner (screens) |
 | 2.6 | OPS-09 | Meal-line web and Flutter screens | #228 | browser + Dart tests | Owner |
