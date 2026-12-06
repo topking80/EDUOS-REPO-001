@@ -94,6 +94,7 @@ describe("APP-09 library circulation", { skip: !PG_URL && "EDUOS_TEST_PG_URL not
     await admin.query("DELETE FROM library_reservations");
     await admin.query("DELETE FROM library_loans");
     await admin.query("DELETE FROM library_borrower_cards");
+    await admin.query("DELETE FROM student_custody_restrictions");
     await admin.query("UPDATE library_items SET available_count=copy_count");
   });
   after(async () => {
@@ -215,5 +216,47 @@ describe("APP-09 library circulation", { skip: !PG_URL && "EDUOS_TEST_PG_URL not
       [ID.d1, ID.s1, item1, USERS.pu[0]], "23514");
     await rejects("lib1", "INSERT INTO library_reservations(district_id, school_id, item_id, borrower_user_id, ready_at) VALUES($1,$2,$3,$4,now())",
       [ID.d1, ID.s1, item1, USERS.pu[0]], "23514");
+  });
+
+  it("overdue and due-soon notices reach the learner and their family, naming no book", async () => {
+    // A court order blocks the teacher-parent (tp) from Alice's records: no notice for them.
+    await admin.query(`INSERT INTO student_custody_restrictions(district_id, school_id, student_id, restricted_user_id, kind, basis, set_by)
+        VALUES($1, $2, $3, $4, 'court_order', 'Test order', $5)`, [ID.d1, ID.s1, ID.alice, USERS.tp[0], USERS.p1[0]]);
+    const since = (await admin.query("SELECT clock_timestamp() AS t")).rows[0].t;
+    const sent = async () => (await admin.query(`SELECT recipient_user_id, channel, title, body, ref_id FROM notification_outbox
+        WHERE kind='library' AND created_at >= $1 ORDER BY created_at`, [since])).rows;
+    const prepare = (body = {}) => api("lib1")("POST", "/api/library/notices/prepare-overdue", body);
+    const late = await overdueLoan();
+    const r = expect(await prepare(), 201);
+    assert.deepEqual([r.queued, r.notified, r.noticeType], [1, 2, "overdue_digest"]);
+    let out = await sent();
+    assert.deepEqual(new Set(out.map(n => n.recipient_user_id)), new Set([USERS.pu[0], USERS.pa[0]]), "the learner and the unblocked parent; not a blocked parent, not another family");
+    for (const n of out) { assert.equal(n.ref_id, late); assert.ok(!/Book|S1-/.test(`${n.title} ${n.body ?? ""}`), "no title or barcode"); }
+    assert.deepEqual([...new Set(out.filter(n => n.channel === "in_app").map(n => `${n.title}: ${n.body}`))], ["Library: A library book is overdue. Please check EduOS."]);
+    assert.deepEqual(expect(await prepare(), 201), { queued: 0, notified: 0, channel: "in_app", noticeType: "overdue_digest" }, "once per loan per day");
+    assert.equal((await sent()).length, out.length);
+
+    const book = (await admin.query("INSERT INTO library_items(district_id, school_id, title, barcode, copy_count, available_count) VALUES($1,$2,'Book soon','S1-0002',1,0) RETURNING id", [ID.d1, ID.s1])).rows[0].id;
+    const soon = (await admin.query(`INSERT INTO library_loans(district_id, school_id, item_id, borrower_user_id, checked_out_by, due_at)
+        VALUES($1,$2,$3,$4,$5, now() + interval '1 day') RETURNING id`, [ID.d1, ID.s1, book, USERS.pu[0], CUSTOM.lib1[0]])).rows[0].id;
+    assert.deepEqual([expect(await prepare({ noticeType: "due_soon" }), 201).queued, (await sent()).filter(n => n.ref_id === soon && n.channel === "in_app").map(n => n.body)[0]],
+      [1, "A library book is due back soon. Please check EduOS."], "the late loan is not due soon");
+    expect(await prepare({ noticeType: "lost" }), 400, "invalid_notice_type");
+    for (const name of ["t1", "pa", "pu"]) expect(await api(name)("POST", "/api/library/notices/prepare-overdue", {}), 403, "library_manager_required");
+    expect(await api("lib2")("POST", "/api/library/notices/prepare-overdue", { schoolId: ID.s1 }), 403, "school_scope_denied");
+
+    // The loan-period countdown: seconds until due, negative once overdue.
+    const mine = expect(await api("pu")("GET", "/api/library/my-loans", undefined, false), 200);
+    assert.ok(mine.find(l => l.id === late).seconds_left < -2 * 86400);
+    assert.ok(mine.find(l => l.id === soon).seconds_left > 0 && mine.find(l => l.id === soon).seconds_left <= 86400);
+    assert.ok(expect(await api("pa")("GET", "/api/library/family-loans", undefined, false), 200).find(l => l.loan_id === soon).seconds_left > 0);
+
+    // Direct SQL: only the school's library managers learn who to tell, and only for today's queued notices.
+    const notice = (await admin.query("SELECT id FROM library_notice_ledger WHERE loan_id=$1", [late])).rows[0].id;
+    const who = name => asRuntime(name, "SELECT * FROM eduos_library_notice_recipients($1)", [notice]);
+    assert.equal((await who("lib1")).rowCount, 2);
+    for (const name of ["lib2", "t1", "t2", "pa", "pu", "drv", "supt2"]) assert.equal((await who(name)).rowCount, 0, name);
+    await admin.query("UPDATE library_notice_ledger SET notice_date = current_date - 1 WHERE id=$1", [notice]);
+    assert.equal((await who("lib1")).rowCount, 0, "not an older notice");
   });
 });

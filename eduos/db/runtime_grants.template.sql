@@ -286,6 +286,8 @@ REVOKE ALL ON FUNCTION eduos_library_loan_guard() FROM eduos_app;
 -- 237 (APP-09 1.2a): a hold's status moves forward only; the guard sets its times.
 GRANT UPDATE (status) ON library_reservations TO eduos_app;
 REVOKE ALL ON FUNCTION eduos_library_reservation_guard() FROM eduos_app;
+-- 238 (APP-09 1.2b): who to tell about a library notice the caller's school queued today.
+GRANT EXECUTE ON FUNCTION eduos_library_notice_recipients(uuid) TO eduos_app;
 
 -- 239 (TRN-02 0.5): weekly driver outlines. The school proposes, the district
 -- decides, either withdraws; nothing is deleted and only the decision columns change.

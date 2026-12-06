@@ -3,6 +3,12 @@ import { createHash } from "node:crypto";
 import { requireSession, requireCsrf } from "./auth.js";
 import { withTenantTransaction } from "./db.js";
 import { audit, rows, one, validId, cleanText, HttpError, sendError } from "./role-app-util.js";
+import { enqueueNotifications, registerNotificationKind } from "./notify.js";
+registerNotificationKind("library");
+// The notice names no book or learner; the details stay in EduOS (owner decision, 6 December).
+const NOTICE_TEXT = { overdue_digest: "A library book is overdue. Please check EduOS.", due_soon: "A library book is due back soon. Please check EduOS." };
+// Seconds until the due time (negative once overdue), for the loan-period countdown in the apps.
+const SECONDS_LEFT = "CASE WHEN l.returned_at IS NULL THEN floor(extract(epoch FROM l.due_at-now()))::int END AS seconds_left";
 const STAFF = ["superintendent", "it_admin", "principal", "teacher", "librarian"];
 const MANAGERS = ["superintendent", "it_admin", "principal", "librarian"];
 const wrap = fn => async (req,res,next) => { try { const data=await withTenantTransaction(req.actor,c=>fn(c,req)); res.setHeader("Cache-Control","no-store"); res.json({data}); } catch(e) { sendError(res,next,e); } };
@@ -78,11 +84,11 @@ export function registerLibraryCirculationRoutes(app) {
  });
  app.get("/api/library/my-loans",requireSession,wrap(async(c,req)=>{
   const a=req.actor;if(a.role!=="pupil")throw new HttpError(403,"student_library_access_only");
-  return rows(c,`SELECT l.id,i.title,i.creator,i.isbn,l.checked_out_at,l.due_at,l.returned_at,l.status,l.renewal_count,(l.returned_at IS NULL AND l.due_at<now()) AS overdue FROM library_loans l JOIN library_items i ON i.id=l.item_id AND i.district_id=l.district_id WHERE l.district_id=$1 AND l.borrower_user_id=$2 ORDER BY l.checked_out_at DESC LIMIT 200`,[a.districtId,a.userId]);
+  return rows(c,`SELECT l.id,i.title,i.creator,i.isbn,l.checked_out_at,l.due_at,l.returned_at,l.status,l.renewal_count,(l.returned_at IS NULL AND l.due_at<now()) AS overdue,${SECONDS_LEFT} FROM library_loans l JOIN library_items i ON i.id=l.item_id AND i.district_id=l.district_id WHERE l.district_id=$1 AND l.borrower_user_id=$2 ORDER BY l.checked_out_at DESC LIMIT 200`,[a.districtId,a.userId]);
  }));
  app.get("/api/library/family-loans",requireSession,wrap(async(c,req)=>{
   const a=req.actor;if(a.role!=="parent")throw new HttpError(403,"family_library_access_only");
-  return rows(c,`SELECT DISTINCT s.id AS student_id,u.display_name AS student_name,l.id AS loan_id,i.title,i.creator,l.checked_out_at,l.due_at,l.returned_at,l.status,(l.returned_at IS NULL AND l.due_at<now()) AS overdue FROM student_user_links link JOIN students s ON s.id=link.student_id AND s.district_id=link.district_id JOIN memberships pm ON pm.user_id=link.user_id AND pm.district_id=link.district_id JOIN student_user_links pupil_link ON pupil_link.student_id=s.id AND pupil_link.district_id=s.district_id AND pupil_link.relationship='pupil' AND pupil_link.status='active' JOIN memberships sm ON sm.user_id=pupil_link.user_id AND sm.district_id=s.district_id AND sm.school_id=s.school_id AND sm.role='pupil' AND sm.status='active' JOIN users u ON u.id=sm.user_id JOIN library_loans l ON l.borrower_user_id=sm.user_id AND l.district_id=s.district_id JOIN library_items i ON i.id=l.item_id AND i.district_id=l.district_id WHERE link.district_id=$1 AND link.user_id=$2 AND link.status='active' AND link.relationship IN ('parent','guardian') AND pm.role='parent' AND pm.status='active' ORDER BY l.checked_out_at DESC LIMIT 300`,[a.districtId,a.userId]);
+  return rows(c,`SELECT DISTINCT s.id AS student_id,u.display_name AS student_name,l.id AS loan_id,i.title,i.creator,l.checked_out_at,l.due_at,l.returned_at,l.status,(l.returned_at IS NULL AND l.due_at<now()) AS overdue,${SECONDS_LEFT} FROM student_user_links link JOIN students s ON s.id=link.student_id AND s.district_id=link.district_id JOIN memberships pm ON pm.user_id=link.user_id AND pm.district_id=link.district_id JOIN student_user_links pupil_link ON pupil_link.student_id=s.id AND pupil_link.district_id=s.district_id AND pupil_link.relationship='pupil' AND pupil_link.status='active' JOIN memberships sm ON sm.user_id=pupil_link.user_id AND sm.district_id=s.district_id AND sm.school_id=s.school_id AND sm.role='pupil' AND sm.status='active' JOIN users u ON u.id=sm.user_id JOIN library_loans l ON l.borrower_user_id=sm.user_id AND l.district_id=s.district_id JOIN library_items i ON i.id=l.item_id AND i.district_id=l.district_id WHERE link.district_id=$1 AND link.user_id=$2 AND link.status='active' AND link.relationship IN ('parent','guardian') AND pm.role='parent' AND pm.status='active' ORDER BY l.checked_out_at DESC LIMIT 300`,[a.districtId,a.userId]);
  }));
  app.post("/api/library/loans/:id/renew",requireSession,requireCsrf,async(req,res,next)=>{
   const a=req.actor;if(![...MANAGERS,"pupil"].includes(a.role))return res.status(403).json({error:"library_renewal_forbidden"});if(!validId(req.params.id))return res.status(400).json({error:"invalid_loan_id"});
@@ -125,13 +131,19 @@ export function registerLibraryCirculationRoutes(app) {
   const a=req.actor;if(!MANAGERS.includes(a.role))return res.status(403).json({error:"library_manager_required"});
   try{const data=await withTenantTransaction(a,async c=>{
    const schoolId=req.body?.schoolId||a.schoolId;if(!schoolId)throw new HttpError(400,"school_id_required");if(!districtWide(a.role)&&schoolId!==a.schoolId)throw new HttpError(403,"school_scope_denied");
+   const noticeType=req.body?.noticeType??"overdue_digest";if(!NOTICE_TEXT[noticeType])throw new HttpError(400,"invalid_notice_type");
    const school=await one(c,"SELECT id FROM schools WHERE id=$1 AND district_id=$2",[schoolId,a.districtId]);if(!school)throw new HttpError(400,"school_outside_district");
+   // Overdue: past the due time and the school's grace days. Due soon: due within the next two days.
+   const due=noticeType==="due_soon"?"l.due_at >= now() AND l.due_at < now()+interval '2 days'":"l.due_at < now()-make_interval(days=>coalesce(p.overdue_grace_days,0))";
    const result=await rows(c,`INSERT INTO library_notice_ledger(district_id,school_id,loan_id,borrower_user_id,notice_type,channel)
-    SELECT l.district_id,l.school_id,l.id,l.borrower_user_id,'overdue_digest','in_app' FROM library_loans l
+    SELECT l.district_id,l.school_id,l.id,l.borrower_user_id,$3,'in_app' FROM library_loans l
     LEFT JOIN library_borrowing_policies p ON p.district_id=l.district_id AND p.school_id=l.school_id
-    WHERE l.district_id=$1 AND l.school_id=$2 AND l.returned_at IS NULL AND l.due_at < now()-make_interval(days=>coalesce(p.overdue_grace_days,0))
-    ON CONFLICT(loan_id,notice_type,notice_date,channel) DO NOTHING RETURNING id`,[a.districtId,schoolId]);
-   await audit(c,req,"create","library_overdue_notice_batch",schoolId,`queued=${result.length}; channel=in_app`);return {queued:result.length,channel:"in_app",externalDeliveryEnabled:false};
+    WHERE l.district_id=$1 AND l.school_id=$2 AND l.returned_at IS NULL AND ${due}
+    ON CONFLICT(loan_id,notice_type,notice_date,channel) DO NOTHING RETURNING id,loan_id`,[a.districtId,schoolId,noticeType]);
+   let notified=0;
+   for(const n of result){const tell=await rows(c,"SELECT eduos_library_notice_recipients AS user_id FROM eduos_library_notice_recipients($1)",[n.id]);
+    notified+=tell.length;if(tell.length)await enqueueNotifications(c,{districtId:a.districtId,schoolId,recipients:tell.map(t=>t.user_id),kind:"library",title:"Library",body:NOTICE_TEXT[noticeType],refType:"library_loan",refId:n.loan_id});}
+   await audit(c,req,"create","library_overdue_notice_batch",schoolId,`type=${noticeType}; queued=${result.length}; notifications=${notified}`);return {queued:result.length,notified,channel:"in_app",noticeType};
   });res.status(201).json({data});}catch(e){sendError(res,next,e)}
  });
  app.get("/api/library/notices",requireSession,wrap(async(c,req)=>{
