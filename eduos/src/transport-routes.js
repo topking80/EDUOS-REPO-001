@@ -38,6 +38,12 @@ function metresBetween(a, b) {
   return 6371000 * 2 * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
 }
 
+// The same check db/229's trigger makes: an active driver account and membership at that school.
+async function requireEligibleDriver(client, actor, schoolId, userId) {
+  const ok = await one(client, "SELECT eduos_transport_driver_eligible($1,$2,$3) AS ok", [actor.districtId, schoolId, userId]);
+  if (!ok?.ok) throw new HttpError(400, "driver_not_in_school");
+}
+
 async function driversOpenRun(client, actor, runId) {
   const run = await one(client, `SELECT x.id,x.status,x.school_id,x.route_id,x.driver_user_id,r.driver_user_id AS route_driver,
     r.status AS route_status,x.service_date=eduos_school_today(x.school_id) AS today,x.arrival_alert_minutes,r.bus_label
@@ -495,10 +501,7 @@ export function registerTransportRoutes(app) {
       return res.status(400).json({ error: "invalid_route" });
     try {
       const route = await withTenantTransaction(req.actor, async client => {
-        if (driverUserId) {
-          const d = await one(client, `SELECT 1 FROM memberships WHERE user_id=$1 AND school_id=$2 AND role='driver' AND status='active'`, [driverUserId, schoolId]);
-          if (!d) throw new HttpError(400, "driver_not_in_school");
-        }
+        if (driverUserId) await requireEligibleDriver(client, req.actor, schoolId, driverUserId);
         const r = await one(client, `INSERT INTO transport_routes(district_id,school_id,name,bus_label,direction,driver_user_id,created_by)
             VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id,name,bus_label,direction,driver_user_id`,
           [req.actor.districtId, schoolId, name.trim(), busLabel.trim(), direction, driverUserId, req.actor.userId]);
@@ -512,6 +515,34 @@ export function registerTransportRoutes(app) {
       res.status(201).json({ data: route });
     } catch (e) {
       if (e?.code === "23505") return res.status(409).json({ error: "route_name_taken" });
+      sendError(res, next, e);
+    }
+  });
+
+  // TRN-02: assign, reassign or clear (null) a route's driver. Not while today's
+  // run is in progress: a mid-run handover isn't supported, so the run's driver
+  // stays the route's driver until the run is completed. db/229 enforces the same.
+  app.put("/api/transport/routes/:routeId/driver", requireSession, requireCsrf, requirePermission("transport", "manage"), async (req, res, next) => {
+    const raw = req.body?.driverUserId;
+    if (!validId(req.params.routeId) || (raw !== null && !validId(raw))) return res.status(400).json({ error: "invalid_driver" });
+    const driverUserId = raw && raw.toLowerCase(); // compared with the stored id below
+    try {
+      const out = await withTenantTransaction(req.actor, async client => {
+        const route = await one(client, `SELECT id,school_id,driver_user_id FROM transport_routes
+            WHERE id=$1 AND status='active' AND ($2='superintendent' OR school_id=$3) FOR UPDATE`, [req.params.routeId, req.actor.role, req.actor.schoolId]);
+        if (!route) throw new HttpError(404, "route_not_found");
+        if (route.driver_user_id === driverUserId) return { id: route.id, driverUserId, changed: false };
+        if (driverUserId) await requireEligibleDriver(client, req.actor, route.school_id, driverUserId);
+        const running = await one(client, `SELECT 1 FROM transport_runs WHERE route_id=$1 AND status='in_progress' AND service_date=eduos_school_today($2)`, [route.id, route.school_id]);
+        if (running) throw new HttpError(409, "run_in_progress");
+        await client.query(`UPDATE transport_routes SET driver_user_id=$2 WHERE id=$1`, [route.id, driverUserId]);
+        await audit(client, req, "assign_driver", "transport_route", route.id, `from=${route.driver_user_id ?? "none"};to=${driverUserId ?? "none"}`);
+        return { id: route.id, driverUserId, changed: true };
+      });
+      res.json({ data: out });
+    } catch (e) {
+      // db/229's guard: a run started, or the driver left, between the checks above and the update.
+      if (e?.code === "23514") return res.status(409).json({ error: "driver_change_refused" });
       sendError(res, next, e);
     }
   });

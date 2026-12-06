@@ -18,9 +18,9 @@ DATABASE_URL=<owner url> npm run db:migrate
 The runner's historical fixed list ends at
 `050_restore_safe_generated_columns.sql`. It discovers every later numbered
 migration with `shippedMigrations()` and applies the discovered files in
-filename order. The 6 December 2026 `main` checkout (`ab11062`) contains **220 numbered
-migration files**, with the highest prefix at 228:
-`228_meal_service_records.sql`. Prefixes 084 and 141–149 are
+filename order. The 6 December 2026 `main` checkout, with TRN-02, contains **221 numbered
+migration files**, with the highest prefix at 229:
+`229_transport_driver_assignment.sql`. Prefixes 084 and 141–149 are
 intentionally unused. Prefixes 083 and 086 each have two historical files;
 do not rename, renumber, fill gaps, or edit an already-applied migration.
 
@@ -51,13 +51,14 @@ The post-37.7.4 migration additions on this checkout are:
 | `226_transport_handoff_adults.sql` | Approved pickup adults for the assigned driver on an active run |
 | `227_school_dismissal_crew.sql` | Principal-named dismissal and transport crew |
 | `228_meal_service_records.sql` | Served-meal records, void reason and daily counts |
+| `229_transport_driver_assignment.sql` | Route driver reassignment checks; route updates narrowed to the driver column |
 
 These migration names describe schema changes, not proof that every associated
 client workflow or production integration is enabled. In particular, migrations
 223–225 establish metadata, participant, and consent foundations; they do not by
 themselves enable classroom-media upload, byte storage, scanning, delivery, or
-publication. Likewise, 227 and 228 are API/database slices whose crew and
-meal-service screens are still pending. See `docs/MASTER-ROADMAP.md` for implementation status.
+publication. Likewise, 227, 228 and 229 are API/database slices whose crew,
+meal-service and driver-assignment screens are still pending. See `docs/MASTER-ROADMAP.md` for implementation status.
 
 After migrations, the runner reapplies `db/runtime_grants.template.sql` on
 every run unless `MIGRATE_APPLY_GRANTS=false`. The template substitutes
