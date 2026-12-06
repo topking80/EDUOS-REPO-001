@@ -289,7 +289,7 @@ Permanent APP IDs follow the owner-spec order. Status reflects the existing road
 | APP-12 | SRO / Safety — Emergency coordination, incident reports and authorized safety workflows | Partial | `src/safety-routes.js`, `src/safety-room-routes.js` |
 | APP-13 | Maintenance — Work orders, facilities inspections, preventive maintenance and inventory | Partial (corrected 6 December: a facilities work-order queue exists) | `src/school-operations-routes.js` (`facilities` domain: repair, cleaning, safety hazard, setup), `db/027_school_operations_consoles.sql`, web `facilities` tab, Flutter `OperationsScreen`, `test/integration/school-operations-authz.test.js` |
 | APP-14 | IT Administrator — Devices, accounts, integrations, access reviews and system health | Partial | `src/device-routes.js`, `src/edge-device-routes.js`, `src/integrations/routes.js` |
-| APP-15 | Unified substitute teacher and staff coverage — New application priority | Implemented — API + DB + web UI + Flutter UI + chief-of-staff digest; leads manage the pool on web; substitute self-completion is not offered and handoff PII screening is not automated | `db/217_substitute_coverage.sql`, `db/218_coverage_digest.sql`, `src/substitute-coverage-routes.js`, `public/app/app.js`, `mobile/flutter/lib/ui/screens/substitute_coverage_screen.dart`, `test/integration/substitute-coverage.test.js` |
+| APP-15 | Unified substitute teacher and staff coverage — New application priority | Implemented — API + DB + web UI + Flutter UI + chief-of-staff digest; leads manage the pool on web; the substitute submits a finished shift and a lead confirms it; handoff notes with a student's name or health, IEP or discipline words are refused (word lists, no screens yet) | `db/217_substitute_coverage.sql`, `db/218_coverage_digest.sql`, `src/substitute-coverage-routes.js`, `public/app/app.js`, `mobile/flutter/lib/ui/screens/substitute_coverage_screen.dart`, `test/integration/substitute-coverage.test.js` |
 
 ### Phase 1 re-verification (6 December 2026, `9db29ae`)
 
@@ -311,7 +311,7 @@ Each APP ID was re-checked on `main`: every evidence path above exists; web tabs
 | APP-12 SRO / Safety | `safety-rooms`, `safety-displays`, `safety-pickup`, `reunification-handoff` | — | incident reports | emergency → room status → reunification, with a non-crew SRO denied |
 | APP-13 Maintenance | `school-operations-authz` (facilities queue) | — | inspections, preventive maintenance, inventory | work order open → assign → close, with a non-maintenance role denied |
 | APP-14 IT Administrator | `edge-devices`, `classroom-devices`, `integrations`, `device-sign-in` | Flutter has only `nodes` and `library`; no `apps`, `devices` or `integrations` | access reviews | device enrolment → integration link → access review, with a principal denied |
-| APP-15 Substitute coverage | `substitute-coverage` | — | substitute self-completion; handoff PII screening | (named) `substitute-coverage` plus the two listed gaps |
+| APP-15 Substitute coverage | `substitute-coverage` | — | screens for submit and the handoff refusal | (named) `substitute-coverage` plus a submit-to-confirm journey |
 
 Roles with no APP ID: `lunch_staff` (meal service, OPS-09), `school_secretary` (gift accounts) and `chief_of_staff` (COS-01). The last two have no Flutter tabs and get `WebFallbackScreen` only.
 

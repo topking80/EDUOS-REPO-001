@@ -18,9 +18,9 @@ DATABASE_URL=<owner url> npm run db:migrate
 The runner's historical fixed list ends at
 `050_restore_safe_generated_columns.sql`. It discovers every later numbered
 migration with `shippedMigrations()` and applies the discovered files in
-filename order. The 6 December 2026 `main` checkout, with TRN-02, OPS-10 slices 1, 2, 3a and 3b, TRN-03, TRN-07, the APP-09 library school scope, hold lifecycle and notices, TRN-02 driver outlines, the APP-09 reading log, APP-14 access reviews and the APP-13 facilities inspections and parts inventory, the operations-queue scope, the OPS-06 asset register and OPS-11 programs and field trips, contains **239 numbered
-migration files**, with the highest prefix at 247:
-`247_field_trips.sql`. Prefixes 084 and 141–149 are
+filename order. The 6 December 2026 `main` checkout, with TRN-02, OPS-10 slices 1, 2, 3a and 3b, TRN-03, TRN-07, the APP-09 library school scope, hold lifecycle and notices, TRN-02 driver outlines, the APP-09 reading log, APP-14 access reviews and the APP-13 facilities inspections and parts inventory, the operations-queue scope, the OPS-06 asset register and OPS-11 programs and field trips, contains **240 numbered
+migration files**, with the highest prefix at 248:
+`248_coverage_submit_handoff_screen.sql`. Prefixes 084 and 141–149 are
 intentionally unused. Prefixes 083 and 086 each have two historical files;
 do not rename, renumber, fill gaps, or edit an already-applied migration.
 
@@ -70,6 +70,7 @@ The post-37.7.4 migration additions on this checkout are:
 | `245_school_assets.sql` | Each school's equipment and asset register (tag, category, location, condition, status); assets are retired, never deleted, and a retired asset no longer changes |
 | `246_school_programs.sql` | Before- and after-school programs: a school activity of kind `program` with days, times and capacity, and per-learner enrollment requested by the family and decided by the school's leads |
 | `247_field_trips.sql` | Field trips: a school activity of kind `field_trip` with a date, times and destination, planned and approved by the school's leads; a parent grants or declines permission for each child |
+| `248_coverage_submit_handoff_screen.sql` | Substitute coverage: a substitute marks a finished shift submitted and a lead confirms it; handoff notes with a student's name or health, IEP or discipline details are refused (route and database) |
 
 These migration names describe schema changes, not proof that every associated
 client workflow or production integration is enabled. In particular, migrations
