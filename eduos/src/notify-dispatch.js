@@ -123,6 +123,22 @@ export async function dispatchPending({ db = pool, limit = 500, batch = 50, leas
         if (row.channel === "push" && Array.isArray(result?.dead) && result.dead.length)
           await inTx(db, d.id, c => c.query(`UPDATE push_devices SET active=false,inactive_reason='provider_unregistered',updated_at=now()
             WHERE district_id=$1 AND id=ANY($2::uuid[]) AND active`, [d.id, result.dead]));
+        // A carrier STOP withdraws SMS consent: turn SMS off (keeping the consent date as history) for
+        // the number this message went to, so a number changed meanwhile stays on. The recipient acted, so
+        // they are the audit actor; the detail is IDs only.
+        if (row.channel === "sms" && result?.optedOut === true && renewed.recipientPhone)
+          await inTx(db, d.id, async c => {
+            await c.query("SELECT set_config('app.user_id',$1,true)", [row.recipient_user_id]);
+            await c.query(`WITH off AS (UPDATE user_preferences SET sms_notifications_enabled=false, updated_at=now()
+                 WHERE user_id=$1 AND district_id=$2 AND sms_notifications_enabled AND phone_e164=$3 RETURNING user_id)
+              INSERT INTO audit_events(district_id,actor_user_id,actor_role,action,resource_type,resource_id,outcome,detail)
+              SELECT $2, off.user_id,
+                     coalesce((SELECT m.role FROM memberships m WHERE m.user_id=off.user_id AND m.district_id=$2
+                                ORDER BY m.status='active' DESC, m.is_default DESC, m.id LIMIT 1), 'unknown'),
+                     'notification.preference.carrier_opt_out','notification_preference',off.user_id::text,'success',
+                     json_build_object('smsEnabled',false,'notificationId',$4::uuid)::text
+                FROM off`, [row.recipient_user_id, d.id, renewed.recipientPhone, row.id]);
+          });
         done++;
         if (!settled.rowCount) { tally.lostLease++; continue; }
         tally.handled++;

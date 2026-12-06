@@ -81,6 +81,8 @@ export function createTwilioSmsAdapter(client = createTwilioClient()) {
         return { status: "accepted", note: "accepted by Twilio; carrier delivery is not confirmed" };
       } catch (error) {
         const status = Number(error.status) || 0;
+        // 21610: the recipient replied STOP, so the carrier refuses every send until they text START.
+        if (error.providerCode === 21610) return { status: "failed", note: "recipient opted out at the carrier (STOP)", optedOut: true };
         return { status: classify(status), note: status ? "Twilio rejected the request (" + status + ")" : "Twilio temporarily unavailable" };
       }
     }

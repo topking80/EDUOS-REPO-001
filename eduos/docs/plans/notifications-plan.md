@@ -24,13 +24,15 @@ So the plan below is only the real gaps.
 
 ### 1. Carrier STOP isn't recorded
 
+**Done in #407** (adapter, dispatcher, audit and tests). Still pending: the settings screens' "text START to resume" note (web app and Flutter).
+
 **Case:** a parent replies STOP. Twilio blocks the number at the carrier and refuses later sends with HTTP 400 and error code **21610**. The adapter marks that one row `failed`. The parent's `sms_notifications_enabled` stays `true`, so:
 - every later notice fails the same way;
 - the app still shows SMS as on;
 - nothing records that consent was withdrawn.
 
 **Fix:**
-- In `createTwilioSmsAdapter`, return `{ status: "failed", optOut: true }` when `error.providerCode === 21610`. The client already parses `body.code` into `providerCode`.
+- In `createTwilioSmsAdapter`, return `{ status: "failed", optedOut: true }` when `error.providerCode === 21610`. The client already parses `body.code` into `providerCode`.
 - `notify-dispatch.js` (owner role) then sets `sms_notifications_enabled = false` for that user and district, keeps `sms_notifications_consented_at` as history, and writes a `notification.preference.carrier_opt_out` audit event (IDs only).
 - The app shows SMS as off. Turning it back on in EduOS is fine; the parent must also text START to Twilio, and the settings screen says so.
 
