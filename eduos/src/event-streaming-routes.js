@@ -11,6 +11,7 @@ const LEAD = role => ["superintendent", "principal"].includes(role);
 const EVENT_CREATOR = role => LEAD(role) || ["vice_principal", "teacher"].includes(role);
 const STREAM_PROVIDERS = ["mux", "cloudflare_stream", "vimeo", "youtube_unlisted"];
 const signingSecret = () => config.commerceSecretsKey || config.oidcClientSecret;
+const isDate = v => typeof v === "string" && Number.isFinite(Date.parse(v));
 
 const wrap = fn => async (req, res, next) => {
   try {
@@ -97,13 +98,14 @@ export function registerEventStreamingRoutes(app) {
     if (!validId(req.params.id)) return res.status(400).json({ error: "invalid_event_id" });
     if (b.eventKind !== undefined && !EVENT_KINDS.includes(b.eventKind)) return res.status(400).json({ error: "invalid_event_kind" });
     if (b.status !== undefined && !["draft", "published", "cancelled"].includes(b.status)) return res.status(400).json({ error: "invalid_event_status" });
+    if ((b.startsAt !== undefined && !isDate(b.startsAt)) || (b.endsAt !== undefined && !isDate(b.endsAt))) return res.status(400).json({ error: "invalid_event_dates" });
     try {
       const data = await withTenantTransaction(a, async c => {
         const cur = await one(c, "SELECT * FROM school_events WHERE id=$1 AND district_id=$2 AND ($3::uuid IS NULL OR school_id=$3) FOR UPDATE",
           [req.params.id, a.districtId, DISTRICT(a.role) ? null : a.schoolId]);
         if (!cur) throw new HttpError(404, "event_not_found");
         if (!eventSchoolAllowed(a, cur.school_id)) throw new HttpError(403, "event_school_scope_denied");
-        const title = b.title !== undefined ? cleanText(b.title, 180, 2) : cur.title;
+        const title = b.title === undefined ? cur.title : cleanText(b.title, 180, 2) ? b.title.trim() : null;
         if (!title) throw new HttpError(400, "invalid_event_title");
         const startsAt = b.startsAt !== undefined ? new Date(b.startsAt).toISOString() : cur.starts_at;
         const endsAt = b.endsAt !== undefined ? new Date(b.endsAt).toISOString() : cur.ends_at;
@@ -168,6 +170,8 @@ export function registerEventStreamingRoutes(app) {
     if (b.streamSeasonId !== undefined && b.streamSeasonId !== null && !validId(b.streamSeasonId)) {
       return res.status(400).json({ error: "invalid_stream_season_id" });
     }
+    // An empty time keeps the event's own.
+    if ((b.startsAt && !isDate(b.startsAt)) || (b.endsAt && !isDate(b.endsAt))) return res.status(400).json({ error: "invalid_stream_schedule" });
     let secretHash = undefined;
     if (b.streamSecret !== undefined && b.streamSecret !== null && b.streamSecret !== "") {
       secretHash = hashStreamSecret(b.streamSecret);
