@@ -98,8 +98,9 @@ export function registerArrivalExceptionRoutes(app) {
   });
 
   app.post("/api/arrival/exceptions/:handoffId/:kind/resolve",requireSession,requireCsrf,managers,async(req,res,next)=>{
-    const note=cleanText(req.body?.note,1000);
-    if(!validId(req.params.handoffId)||!["handoff_awaiting_receipt","first_attendance_missing"].includes(req.params.kind)||!note)
+    // cleanText answers true or false, so keep the trimmed text itself for the record.
+    const note=typeof req.body?.note==="string"?req.body.note.trim():"";
+    if(!validId(req.params.handoffId)||!["handoff_awaiting_receipt","first_attendance_missing"].includes(req.params.kind)||!cleanText(note,1000))
       return res.status(400).json({error:"resolution_note_required"});
     try {
       const result=await withTenantTransaction(req.actor,async client=>{
