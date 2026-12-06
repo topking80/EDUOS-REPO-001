@@ -1367,6 +1367,9 @@ REVOKE ALL ON FUNCTION eduos_wellbeing_consent_verify(), eduos_sharing_consent_v
 GRANT EXECUTE ON FUNCTION eduos_wellbeing_signing_sha256(uuid, text), eduos_sharing_signing_sha256(uuid, text),
   eduos_association_signing_sha256(uuid, uuid) TO eduos_app;
 
+-- 253 (SIGN-01 slice 5)
+REVOKE ALL ON FUNCTION eduos_attestation_verify() FROM eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_attestation_signing_sha256(uuid, uuid, date, date) TO eduos_app;
 -- 227 (SAFE-07 / TRN-08): the school's dismissal and transport crew. Rows are
 -- added and removed (never deleted) by the school's principal or vice principal.
 GRANT SELECT, INSERT ON school_dismissal_crew TO eduos_app;

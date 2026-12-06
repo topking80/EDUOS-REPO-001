@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import pg from "pg";
 import { parsePublicKey } from "../../src/federation/policy-bundle.js";
-import { verifyAttestation } from "../../src/federation/eligibility.js";
+import { verifyAttestation, DEFAULT_VALID_DAYS } from "../../src/federation/eligibility.js";
 import { PG_URL, ID, USERS, startIdp, baseEnv, run, createDatabase, seed, startServer, login, client, verifySigning } from "./harness.js";
 
 const skip = PG_URL ? false : "set EDUOS_TEST_PG_URL to a PostgreSQL 15+ superuser URL to run";
@@ -18,8 +18,11 @@ describe("SPORT-05 eligibility attestations for an athletic association", { skip
   const as = name => client(server.base, s[name]);
   const assoc = (path, tok = token) => fetch(`${server.base}/api/association/attestations${path}`, { headers: { authorization: `Bearer ${tok}` } });
   const sign = (who, studentId) => verifySigning(server.base, idp, s[who], who, { kind: "association_consent", subject: { studentId, agreementId: ag.id } }).then(v => v.id);
-  const certify = (who, body) => fetch(`${server.base}/api/activities/${team.id}/attestations`, { method: "POST",
-    headers: { "content-type": "application/json", cookie: s[who].cookie, "x-csrf-token": s[who].csrf }, body: JSON.stringify(body) });
+  const signAtt = (who, agreementId, validDays = DEFAULT_VALID_DAYS, activityId = team.id) => verifySigning(server.base, idp, s[who], who, { kind: "eligibility_attestation", subject: { activityId, agreementId, validDays } }).then(v => v.id);
+  // Certifies with a fresh sign-in made for the same terms unless the test names its own proof.
+  const certify = async (who, body, verificationId) => fetch(`${server.base}/api/activities/${team.id}/attestations`, { method: "POST",
+    headers: { "content-type": "application/json", cookie: s[who].cookie, "x-csrf-token": s[who].csrf },
+    body: JSON.stringify({ ...body, verificationId: verificationId ?? (who === "vp1" && body.validDays !== 60 ? await signAtt(who, body.agreementId, body.validDays) : "00000000-0000-4000-8000-000000000000") }) });
 
   before(async () => {
     db = await createDatabase(); idp = await startIdp();
