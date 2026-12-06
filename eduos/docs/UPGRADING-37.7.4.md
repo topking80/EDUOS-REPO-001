@@ -18,9 +18,9 @@ DATABASE_URL=<owner url> npm run db:migrate
 The runner's historical fixed list ends at
 `050_restore_safe_generated_columns.sql`. It discovers every later numbered
 migration with `shippedMigrations()` and applies the discovered files in
-filename order. The 6 December 2026 `main` checkout, with TRN-02, OPS-10 slices 1, 2, 3a and 3b, TRN-03, TRN-07, the APP-09 library school scope, hold lifecycle and notices, TRN-02 driver outlines, the APP-09 reading log, APP-14 access reviews and the APP-13 facilities inspections and parts inventory, the operations-queue scope, the OPS-06 asset register and OPS-11 programs and field trips, contains **245 numbered
-migration files**, with the highest prefix at 253:
-`253_attestation_verification.sql`. Prefixes 084 and 141–149 are
+filename order. The 6 December 2026 `main` checkout, with TRN-02, OPS-10 slices 1, 2, 3a and 3b, TRN-03, TRN-07, the APP-09 library school scope, hold lifecycle and notices, TRN-02 driver outlines, the APP-09 reading log, APP-14 access reviews and the APP-13 facilities inspections and parts inventory, the operations-queue scope, the OPS-06 asset register and OPS-11 programs and field trips, contains **246 numbered
+migration files**, with the highest prefix at 254:
+`254_signing_verification_retention.sql`. Prefixes 084 and 141–149 are
 intentionally unused. Prefixes 083 and 086 each have two historical files;
 do not rename, renumber, fill gaps, or edit an already-applied migration.
 
@@ -76,6 +76,7 @@ The post-37.7.4 migration additions on this checkout are:
 | `251_media_consent_verification.sql` | A guardian's approval of club, sport or classroom media showing their child needs a single-use sign-in proof for that item and child; denying and withdrawing don't. The runtime role reaches classroom consent only through a signed wrapper |
 | `252_family_consent_verification.sql` | A family's yes to wellbeing check-ins, to sharing an athlete with MaxPreps or Hudl, or with an athletic association needs a single-use sign-in proof for those exact terms; opting out and revoking don't |
 | `253_attestation_verification.sql` | An athletic director's eligibility attestation needs a single-use sign-in proof for that team, agreement and date range; withdrawing doesn't |
+| `254_signing_verification_retention.sql` | The nightly retention job purges sign-in proofs that were never used (default 30 days) and used ones no signed record points at; owner-only function |
 
 These migration names describe schema changes, not proof that every associated
 client workflow or production integration is enabled. In particular, migrations
