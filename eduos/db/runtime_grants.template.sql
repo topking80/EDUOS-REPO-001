@@ -286,6 +286,11 @@ REVOKE ALL ON FUNCTION eduos_library_loan_guard() FROM eduos_app;
 -- 237 (APP-09 1.2a): a hold's status moves forward only; the guard sets its times.
 GRANT UPDATE (status) ON library_reservations TO eduos_app;
 REVOKE ALL ON FUNCTION eduos_library_reservation_guard() FROM eduos_app;
+-- 240 (APP-09 1.2c): the reading log is append-only; a mistake is voided, never edited or deleted.
+GRANT SELECT, INSERT ON library_reading_records TO eduos_app;
+GRANT UPDATE (voided_by) ON library_reading_records TO eduos_app;
+REVOKE DELETE, TRUNCATE ON library_reading_records FROM eduos_app;
+REVOKE ALL ON FUNCTION eduos_library_reading_guard() FROM eduos_app;
 
 -- 36.2.0 borrowing policy (upserted) and overdue notice ledger (insert-only).
 -- Missing through 37.4.0, so the runtime role was denied these tables.
