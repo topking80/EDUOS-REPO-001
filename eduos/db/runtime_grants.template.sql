@@ -1303,3 +1303,11 @@ REVOKE ALL ON FUNCTION eduos_transport_rider_guard() FROM eduos_app;
 
 -- 232 (TRN-07): the inspection guard is a trigger function only.
 REVOKE ALL ON FUNCTION eduos_transport_inspection_guard() FROM eduos_app;
+
+-- 233 (OPS-10 slice 2): meal prices per school, service and category. The
+-- district sets them (insert, then end the previous row); the school's lunch
+-- staff and leaders read them. Only the end column changes; nothing is deleted.
+GRANT SELECT, INSERT ON meal_prices TO eduos_app;
+GRANT UPDATE (ended_by) ON meal_prices TO eduos_app;
+REVOKE DELETE, TRUNCATE ON meal_prices FROM eduos_app;
+REVOKE ALL ON FUNCTION eduos_meal_price_guard() FROM eduos_app;
