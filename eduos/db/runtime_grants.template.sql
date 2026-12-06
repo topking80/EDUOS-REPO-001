@@ -296,6 +296,12 @@ GRANT UPDATE (status, decided_by) ON transport_driver_schedules TO eduos_app;
 REVOKE DELETE, TRUNCATE ON transport_driver_schedules FROM eduos_app;
 REVOKE ALL ON FUNCTION eduos_transport_driver_schedule_guard() FROM eduos_app;
 
+-- 240 (APP-09 1.2c): the reading log is append-only; a mistake is voided, never edited or deleted.
+GRANT SELECT, INSERT ON library_reading_records TO eduos_app;
+GRANT UPDATE (voided_by) ON library_reading_records TO eduos_app;
+REVOKE DELETE, TRUNCATE ON library_reading_records FROM eduos_app;
+REVOKE ALL ON FUNCTION eduos_library_reading_guard() FROM eduos_app;
+
 -- 243 (APP-13 1.4): parts inventory. A part's reorder level is the only column
 -- that changes; stock moves through an append-only ledger. Nothing is deleted.
 GRANT SELECT ON facility_parts, facility_part_movements TO eduos_app;

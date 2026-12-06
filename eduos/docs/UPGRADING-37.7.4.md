@@ -18,7 +18,7 @@ DATABASE_URL=<owner url> npm run db:migrate
 The runner's historical fixed list ends at
 `050_restore_safe_generated_columns.sql`. It discovers every later numbered
 migration with `shippedMigrations()` and applies the discovered files in
-filename order. The 6 December 2026 `main` checkout, with TRN-02, OPS-10 slices 1, 2, 3a and 3b, TRN-03, TRN-07, the APP-09 library school scope, hold lifecycle and notices, TRN-02 driver outlines, APP-14 access reviews and the APP-13 parts inventory, contains **233 numbered
+filename order. The 6 December 2026 `main` checkout, with TRN-02, OPS-10 slices 1, 2, 3a and 3b, TRN-03, TRN-07, the APP-09 library school scope, hold lifecycle and notices, TRN-02 driver outlines, the APP-09 reading log, APP-14 access reviews and the APP-13 parts inventory, contains **234 numbered
 migration files**, with the highest prefix at 243:
 `243_facility_parts.sql`. Prefixes 084 and 141–149 are
 intentionally unused. Prefixes 083 and 086 each have two historical files;
@@ -62,6 +62,7 @@ The post-37.7.4 migration additions on this checkout are:
 | `237_library_reservation_lifecycle.sql` | Library holds move queued, ready, fulfilled or cancelled in order; the database sets the times |
 | `238_library_notice_recipients.sql` | Who gets an overdue or due-soon library notice: the learner and their parents and guardians, not custody-blocked; the `library` notification kind |
 | `239_transport_driver_schedules.sql` | Weekly driver outlines per route and weekday: proposed by the school, approved by the district; a plan only, never the route's driver |
+| `240_library_reading_log.sql` | School reading log: books a learner read and each book's grade level (`library_items.reading_grade`); append-only, voided not edited; no score or prediction |
 | `241_access_reviews.sql` | Staff access reviews: green, yellow, red or black standing per staff membership, with history; review windows; red and black disable the membership, black is final |
 | `243_facility_parts.sql` | Maintenance parts per school with a reorder level, and an append-only stock ledger (received, used on a facilities work order, correction) that never goes below zero |
 
