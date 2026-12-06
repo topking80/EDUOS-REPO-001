@@ -1,0 +1,245 @@
+# Master roadmap PR backlog
+
+The [master roadmap](MASTER-ROADMAP.md) says *what* EduOS must do and how far each capability has got. This file says *how the remaining work lands*: one planned pull request per row, with its scope, dependencies and the acceptance test that would let the roadmap row move.
+
+**Rules for every row** (from `AGENTS.md`, ENG-04 and ENG-05):
+
+- **One permanent roadmap ID per PR.** Branch from `main`, merge with a merge commit after the required checks pass; never squash, rebase or force-push.
+- **Preserve what exists.** Never edit an applied migration. New tables get forced RLS, a tenant policy, restrictive role policies and the chief-of-staff lockout. Grants go only in `db/runtime_grants.template.sql`.
+- **A row isn't done because code merged.** The roadmap status moves only when the named acceptance test passes in CI on `main`. A capability is complete when its API, database, web and Flutter surfaces all work, with security and acceptance evidence.
+- **Sensitive features** (health, discipline, eligibility, money, minors' media, location) start with an ENG-04 scope agreed with the owner.
+- **Never built:** the blocked capabilities in `AGENTS.md`.
+
+**The sequence numbers are not GitHub PR numbers.** Several rows need their own source audit before a branch is created; "Missing" in the roadmap means "not found", not "proven absent".
+
+## What every PR must carry
+
+| Area | Evidence |
+|---|---|
+| Database | New migration only; compatibility with existing rows; migration order in the PR |
+| Security | Forced RLS, least-privilege grants (column-level UPDATE, no DELETE unless reviewed), fixed `search_path` and `REVOKE … FROM PUBLIC` on functions |
+| Authorization | Positive tests and **negative** tests: other roles, other schools, other districts, other families; direct SQL as the runtime role |
+| API | Strict input validation (400, never 500), CSRF on writes, limiter after `requireSession`, IDs-only audit events |
+| Web | Functional test and the axe smoke test; `DESIGN.md` checklist |
+| Flutter | Matching native screen and Dart tests (`phase7_reliability_test.dart`) |
+| Privacy | Cross-school and cross-family denial; no sensitive words in notifications |
+| Operations | Failure behaviour, logging without PII |
+| Release | Migration order, rollout and rollback notes; upgrade guide and CHANGELOG |
+
+## Who can take a row
+
+- **Agent:** backend, database and tests only. Coding agents currently may not edit `public/app/app.js` or `mobile/flutter/`, so their PRs leave the screens for a later row.
+- **Owner:** needs web or Flutter screens (until that rule changes), repository settings, signing keys, hardware, vendors or independent reviewers.
+- **ENG-04 first:** scope and privacy review with the owner before any code.
+
+## Wave 0: finish work already under way
+
+| # | ID | PR scope | Depends on | Acceptance test | Who | Status |
+|---|---|---|---|---|---|---|
+| 0.1 | TRN-02 | Driver reassignment API and DB guard | — | `transport-driver-assignment.test.js` | Agent | **#416** |
+| 0.2 | OPS-10 | Slice 1: confidential meal-price category | OPS-09 slice 1 | `meal-eligibility.test.js` | Agent | **#417** |
+| 0.3 | TRN-03 | Negative tests: who may not assign or revoke a rider, through the API and direct SQL | — | `transport-rider-authorization.test.js` | Agent | **#419** |
+| 0.4 | TRN-07 | Vehicle inspections against real PostgreSQL as the runtime role | — | `transport-vehicle-inspections.test.js` | Agent | Planned |
+| 0.5 | TRN-02 | Driver schedules (which runs a driver covers on which days) | 0.1 | schedule integration test with conflicts and negatives | Agent (API), Owner (screens) | Planned |
+| 0.6 | TRN-02 | Web and Flutter assignment screens | 0.1, 0.5 | browser smoke + Dart test | Owner | Planned |
+| 0.7 | TRN-GPS | Driver-controlled active-run sharing in the Flutter driver app, under TRN-GOV | TRN-GOV | Dart test: shares only during the driver's in-progress run | Owner (separate review) | Planned |
+| 0.8 | TRN-ETA | Guardian arrival-notice screens and preset control | 0.7 | browser + Dart tests | Owner | Planned |
+| 0.9 | TRN-08 | Dismissal and transport crew screens (web, Flutter) | `db/227` | browser + Dart tests | Owner | Planned |
+
+## Wave 1: complete the role applications
+
+| # | ID | PR scope | Depends on | Acceptance test | Who |
+|---|---|---|---|---|---|
+| 1.1 | APP-09 | Library integration tests on real PostgreSQL (catalog, circulation, school scope) | — | `library-circulation.test.js` (integration) | Agent |
+| 1.2 | APP-09 | Reservations, overdue notices, reading programs | 1.1 | integration test with family and cross-school negatives | Agent (API), Owner (screens) |
+| 1.3 | APP-13 | Facilities inspections and preventive-maintenance schedules | OPS-05 | integration test | Agent (API), Owner (screens) |
+| 1.4 | APP-13 | Maintenance parts inventory and work-order assignment | 1.3 | integration test | Agent (API), Owner (screens) |
+| 1.5 | APP-04 | Principal discipline management | ENG-04, 2.10 | integration test | ENG-04 first |
+| 1.6 | APP-05 | Vice principal delegated discipline | 1.5 | integration test | ENG-04 first |
+| 1.7 | APP-07 | Medication administration record and authorization | ENG-04 | integration test with read log | ENG-04 first |
+| 1.8 | APP-03 | Teacher intervention and reporting views | OPS-14 | integration test | Agent (API), Owner (screens) |
+| 1.9 | APP-01 | Learner-facing accommodations view | LRN-07 | integration test | ENG-04 first |
+| 1.10 | APP-02 | Multi-child family finance and Flutter activities parity | — | Dart test | Owner |
+| 1.11 | APP-14 | IT access reviews (API) and Flutter device/integration screens | — | integration + Dart tests | Agent (API), Owner (screens) |
+| 1.12 | APP-15 | Substitute self-completion and handoff PII screening | OPS-02 | integration test | Agent (API), Owner (screens) |
+
+## Wave 2: school and district operations
+
+| # | ID | PR scope | Depends on | Acceptance test | Who |
+|---|---|---|---|---|---|
+| 2.1 | OPS-03 | Employee onboarding and offboarding checklists (access granted and removed) | — | integration test | Agent (API), Owner (screens) |
+| 2.2 | OPS-04 | Staff credentials and certification expiry tracking | 2.1 | integration test with renewal reminders | Agent (API), Owner (screens) |
+| 2.3 | OPS-06 | Equipment and asset inventory | — | integration test | Agent (API), Owner (screens) |
+| 2.4 | OPS-07 | Purchasing requests and approvals | FIN-13 | integration test with separation of duties | Agent (API), Owner (screens) |
+| 2.5 | OPS-08 | School supplies and resource requests | 2.3 | integration test | Agent (API), Owner (screens) |
+| 2.6 | OPS-09 | Meal-line web and Flutter screens | #228 | browser + Dart tests | Owner |
+| 2.7 | OPS-10 | Slice 2: meal prices per school and service, by category, set by the district | 0.2 | `meal-prices.test.js` | Agent |
+| 2.8 | OPS-10 | Slice 3: meal accounts (deposits by lunch staff and district; a charge per served meal; balance may go negative; neutral family notice) | 2.7 | `meal-accounts.test.js` | Agent |
+| 2.9 | OPS-10 | Slice 4: claim counts by category, and how a category was determined | 2.8 | integration test | ENG-04 first |
+| 2.10 | OPS-13 | Discipline and behaviour records (never scoring or prediction) | ENG-04 | integration test | ENG-04 first |
+| 2.11 | OPS-11 | Before- and after-school programs (enrollment, attendance, pickup) | — | integration test | Agent (API), Owner (screens) |
+| 2.12 | OPS-12 | School events and activities | — | integration test | Agent (API), Owner (screens) |
+| 2.13 | OPS-15 | District budgets and financial reporting | FIN-02 | integration test | Agent (API), Owner (screens) |
+| 2.14 | OPS-16 | School operational analytics (aggregates only, no individual profiling) | — | integration test | Agent (API), Owner (screens) |
+
+## Wave 3: homeschool and private schools
+
+HSP-00 and HSP-02–HSP-07 are **Verified** (#414) and are not rebuilt.
+
+| # | ID | PR scope | Depends on | Acceptance test | Who |
+|---|---|---|---|---|---|
+| 3.1 | HSP-01 | Family document and media management (storage, scanning, consent) | ENG-04 | integration test | ENG-04 first |
+| 3.2 | HSP-08 | Homeschool resource marketplace | ENG-04 | integration test | ENG-04 first |
+| 3.3 | HSP-08 | Approved tutors (screening and authorization) | 3.2 | integration test | ENG-04 first |
+| 3.4 | HSP-09 | Family storage quotas | 3.1 | integration test | Agent (API) |
+| 3.5 | HSP-09 | Storage usage and billing visibility | 3.4 | integration test | Agent (API), Owner (screens) |
+| 3.6 | HSP-10 | Private-school employee credentials and contracts | 2.2 | integration test | Agent (API), Owner (screens) |
+
+## Wave 4: transportation and safety
+
+| # | ID | PR scope | Depends on | Acceptance test | Who |
+|---|---|---|---|---|---|
+| 4.1 | TRN-01 | Route editing and retirement API (stops, times), with history | — | integration test incl. active-run refusal | Agent (API), Owner (screens) |
+| 4.2 | TRN-04 | Substitute driver handoff for a route and run | 0.1, 0.5 | integration test | Agent (API) |
+| 4.3 | TRN-05 | Transportation incident reports and follow-up | — | integration test | Agent (API), Owner (screens) |
+| 4.4 | TRN-06 | Transportation eligibility and authorization | 0.3 | integration test | ENG-04 first |
+| 4.5 | TRN-09 | Per-run rider accountability in an emergency | SAFE-01 | integration test | Agent (API) |
+| 4.6 | TRN-10 | Accessible transportation accommodations | LRN-07 | integration test | ENG-04 first |
+| 4.7 | SAFE-01–05 | Name the existing tests against each acceptance criterion | — | existing safety integration tests | Agent (docs + tests) |
+| 4.8 | SAFE-06 | District-wide and cross-school emergency communication | — | integration test | Agent (API), Owner (screens) |
+| 4.9 | SAFE-08 | Emergency contact verification (who verified, when; family confirms) | — | integration test | Agent (API), Owner (screens) |
+| 4.10 | SAFE-09 | General incident documentation and follow-up | — | integration test | ENG-04 first |
+| 4.11 | SAFE-10 | Drill scheduling, compliance evidence, school plans | — | integration test | Agent (API), Owner (screens) |
+
+## Wave 5: teacher capabilities (proposed IDs, register first)
+
+These IDs are proposals and must be added to the roadmap before work starts. Guest speakers need district **and** principal approval; state-required screening and registry exclusions can't be waived; visitor passes are visit-specific, revocable and time-limited; OBS recording stays teacher-controlled; nothing is published before scanning and sanitisation exist.
+
+| # | Proposed ID | PR scope | Who |
+|---|---|---|---|
+| 5.1 | TEACH-GUEST | Guest-speaker request and dual approval | ENG-04 first |
+| 5.2 | TEACH-GUEST | District screening and waiver governance | ENG-04 first |
+| 5.3 | TEACH-GUEST | Two-step visitor verification and digital pass | ENG-04 first |
+| 5.4 | TEACH-VISITOR | Live emergency visitor roster | ENG-04 first |
+| 5.5 | TEACH-MEDIA | Approved classroom media upload and scanning | ENG-04 first |
+| 5.6 | TEACH-MEDIA | Authorized media delivery and publication | ENG-04 first |
+| 5.7 | TEACH-OBS | Local OBS pairing and recording controls (issue #378) | ENG-04 first |
+| 5.8 | TEACH-OBS | Approved live-stream provider | ENG-04 first |
+
+## Wave 6: education federation (issue #179)
+
+Most FED rows are **completion and verification** PRs for code already on `main`.
+
+| # | ID | PR scope | Who |
+|---|---|---|---|
+| 6.1 | FED-01 | Jurisdiction onboarding and registry verification | Agent |
+| 6.2 | FED-02 | Delegated authority and policy inheritance | Agent |
+| 6.3 | FED-03 | Master Control acceptance tests | Agent |
+| 6.4 | FED-04 | Identity federation acceptance tests | Agent |
+| 6.5 | FED-05 | Signed policy distribution and rollback verification | Agent |
+| 6.6 | FED-06 | Interoperability gateway authorization and exchange tests | Agent |
+| 6.7 | FED-07 | Jurisdiction and residency verification | Agent |
+| 6.8 | FED-08 | Security operations and incident coordination | ENG-04 first |
+| 6.9 | FED-09 | Service catalog, entitlements and cost allocation tests | Agent |
+| 6.10 | FED-10 | Disconnected operation and recovery | Owner |
+
+## Wave 7: athletics federation
+
+National administration never takes over a state association's eligibility or sanctioning decisions.
+
+| # | ID | PR scope | Who |
+|---|---|---|---|
+| 7.1 | ATH-03 | District and school association membership | Agent |
+| 7.2 | ATH-04 | Conferences, leagues, regions, divisions | Agent |
+| 7.3 | ATH-05 | Sport-specific rulebooks | Agent |
+| 7.4 | ATH-06 | Eligibility and transfer verification completion | ENG-04 first |
+| 7.5 | ATH-07 | Physical and medical clearance | ENG-04 first |
+| 7.6 | ATH-08 | Officials registration and assignment | Agent |
+| 7.7 | ATH-09 | Team registration completion | Agent |
+| 7.8 | ATH-10 | Schedules and results completion | Agent |
+| 7.9 | ATH-11 | State championships | Agent |
+| 7.10 | ATH-12 | National championships | Agent |
+| 7.11 | ATH-13 | Sanctions and appeals | ENG-04 first |
+| 7.12 | ATH-14 | Athletic director dashboards | Owner |
+| 7.13 | ATH-15 | Participation and safety reporting (aggregates) | Agent |
+
+## Wave 8: learning and curriculum
+
+AI assistants never make consequential decisions about learners.
+
+| # | ID | PR scope | Who |
+|---|---|---|---|
+| 8.1 | LRN-01 | Resource catalog completion | Agent |
+| 8.2 | LRN-02 | State standards mapping | Agent |
+| 8.3 | LRN-03 | Curriculum alignment | Agent |
+| 8.4 | LRN-04 | Curriculum authoring and publishing | Agent (API), Owner (screens) |
+| 8.5 | LRN-05 | Lesson and assessment libraries completion | Agent |
+| 8.6 | LRN-06 | Differentiated instruction | ENG-04 first |
+| 8.7 | LRN-07 | Special education and accommodations completion | ENG-04 first |
+| 8.8 | LRN-08 | Intervention tracking | Agent |
+| 8.9 | LRN-09 | Reading proficiency programs | Agent |
+| 8.10 | LRN-10 | Career and technical education | Agent |
+| 8.11 | LRN-11 | College and career readiness | Agent |
+| 8.12 | LRN-12 | Workforce credentialing | Agent |
+| 8.13 | LRN-13 | Continuing education | Agent |
+| 8.14 | LRN-14 | District-approved AI teaching assistants | ENG-04 first |
+| 8.15 | LRN-15 | Explainable learning analytics (no individual prediction) | ENG-04 first |
+| 8.16 | LRN-16 | Project NOMAD offline library (architecture and licence review) | Owner |
+
+## Wave 9: finance and commerce
+
+Every money movement keeps initiate, approve and reconcile with different people (FIN-13 first).
+
+| # | ID | PR scope | Who |
+|---|---|---|---|
+| 9.1 | FIN-13 | Separation of duties | Agent |
+| 9.2 | FIN-01 | District financial administration completion | Agent |
+| 9.3 | FIN-02 | School budgets | Agent |
+| 9.4 | FIN-03 | Vendor management completion | Agent |
+| 9.5 | FIN-04 | Purchase orders and approvals | Agent |
+| 9.6 | FIN-05 | Accounts payable and receivable | Agent |
+| 9.7 | FIN-06 | Tuition and payment processing completion | Owner (payment vendor) |
+| 9.8 | FIN-07 | School store completion | Agent |
+| 9.9 | FIN-08 | Event tickets | Agent |
+| 9.10 | FIN-09 | Fundraising accounting | Agent |
+| 9.11 | FIN-10 | Athletics commerce | Agent |
+| 9.12 | FIN-11 | Grants administration | Agent |
+| 9.13 | FIN-12 | Financial audit trails | Agent |
+| 9.14 | FIN-14 | Reconciliation and exports | Agent |
+
+## Wave 10: infrastructure and production readiness
+
+| # | ID | PR scope | Who |
+|---|---|---|---|
+| 10.1 | INF-05 | Automated backup verification and restore drill | Agent (scripts), Owner (environment) |
+| 10.2 | INF-16 | Deployment rollback procedure and test | Agent (scripts), Owner (environment) |
+| 10.3 | INF-11 | Performance and load tests | Agent |
+| 10.4 | INF-17 | Monitoring and SLOs completion | Agent |
+| 10.5 | INF-04 | Disaster recovery verification | Owner |
+| 10.6 | INF-01 | Multi-region deployment | Owner |
+| 10.7 | INF-02 | Automated district provisioning | Agent |
+| 10.8 | INF-03 | National configuration management | Agent |
+| 10.9 | INF-06 | Regional failover | Owner |
+| 10.10 | INF-07 | EDEN hardware validation | Owner (hardware) |
+| 10.11 | INF-08 | Android production signing | Owner (keys) |
+| 10.12 | INF-09 | iOS production builds | Owner (Apple account) |
+| 10.13 | INF-10 | Physical device testing | Owner (devices) |
+| 10.14 | INF-12 | Independent accessibility certification | Owner (auditor) |
+| 10.15 | INF-13 | Independent penetration test | Owner (tester) |
+| 10.16 | INF-14 | Independent architecture review | Owner (reviewer) |
+| 10.17 | INF-15 | Incident-response exercises | Owner |
+| 10.18 | INF-18 | Read-only source inspection tooling | Agent |
+
+## Order
+
+1. Wave 0, then Waves 1–4 in dependency order (agent rows first where they unblock owner rows).
+2. Waves 5–9 after the school product is complete.
+3. Wave 10 certifies production; its agent rows (10.1–10.4) can run alongside.
+
+Owner decisions recorded so far: OPS-10 (6 December): the district sets a learner's meal category and the learner's principal reads it; lunch staff and the district record deposits; a meal is always served and a balance may go negative.
+
+## Log
+
+| PR | Rows | Note |
+|---|---|---|
+| #418 | all | Backlog created from the 6 December roadmap and the owner's wave plan |

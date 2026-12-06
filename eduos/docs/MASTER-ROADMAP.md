@@ -4,7 +4,8 @@ This is the single authoritative roadmap for EduOS. It supersedes the phase tabl
 `ROADMAP-STATUS-2026-11-28.md`, `BEST-PRACTICES-IMPLEMENTATION-ROADMAP-2026-11-29.md` and
 `APP-PRODUCTION-PLAN-2026-11-27.md` for status tracking; those stay as history. Delivery follows
 `ENG-05-ROADMAP-EXECUTION.md`: one roadmap ID per pull request, branched from `main`, merged (never
-rebased or force-pushed).
+rebased or force-pushed). [`MASTER-ROADMAP-PR-BACKLOG.md`](MASTER-ROADMAP-PR-BACKLOG.md) plans the remaining
+work as one pull request per row, with dependencies and acceptance tests.
 
 **Baseline:** `origin/main` at `57250ca` (merge of #335), audited 1 December 2026.
 **Refresh:** `origin/main` at `ab11062` (merge of #405), 6 December 2026. Landed work is reconciled through #406 (the last PR merged). A fresh full inventory was taken at `ab11062` (see AUD-01). #398–#406 changed guardrails, tests, edge TLS and plans only, so no Phase 1–9 feature status changed since the 5 December reconciliation; the per-ID re-verification of Phases 1–9 against source and acceptance tests is planned as one PR per phase (see "Remaining Phase 0 work").
@@ -242,6 +243,7 @@ Reconciled against `ab11062` (6 December 2026):
 | #416 | TRN-02 (driver assignment) | `PUT /api/transport/routes/:routeId/driver` for transport managers; `db/229` guard trigger and eligibility check mirror the API; runtime UPDATE on `transport_routes` narrowed to `driver_user_id`; integration test with role, school, district, lifecycle and direct-SQL negatives |
 | #417 | OPS-10 slice 1 (meal eligibility) | Confidential free/reduced/paid category per learner, ended and restarted on the school day (never edited or deleted); district sets and reads, the learner's principal reads; `db/230` row policies and guard trigger mirror the API; integration test with role, school, district, lifecycle, direct-SQL and record-deletion checks |
 | #419 | TRN-03 (rider authorization) | `db/231` guard: rider rows only for an active route's own stop and a current learner of its school, created by the caller, and only revoked; runtime UPDATE narrowed to the revoke columns; API refuses deleted learners; integration test with role, school, district, CSRF and direct-SQL negatives |
+| #418 | AUD-01 (PR backlog) | `docs/MASTER-ROADMAP-PR-BACKLOG.md`: the remaining roadmap as planned PRs in waves 0–10, each with scope, dependencies, acceptance test and who can take it (agent, owner, or ENG-04 first); proposed TEACH-* IDs marked unregistered; docs only |
 
 The 6 December reconciliation at `ab11062` found #407 and #408 open. Remaining Phase 0 work:
 - **AUD-03:** done (green post-merge `ci` run and the full ancestry audit). The remaining finding is an owner setting: turning off squash and rebase merging so `main` takes merge commits only.
