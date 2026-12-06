@@ -312,6 +312,13 @@ REVOKE DELETE, TRUNCATE ON facility_parts FROM eduos_app;
 REVOKE UPDATE, DELETE, TRUNCATE ON facility_part_movements FROM eduos_app;
 REVOKE ALL ON FUNCTION eduos_facility_part_guard(), eduos_facility_part_movement_guard() FROM eduos_app;
 
+-- 242 (APP-13 1.3a): facilities inspections are records. The guard sets the
+-- date and time; nothing is changed or deleted.
+GRANT SELECT ON facility_inspections TO eduos_app;
+GRANT INSERT (district_id, school_id, area, result, note, inspected_by, work_id) ON facility_inspections TO eduos_app;
+REVOKE UPDATE, DELETE, TRUNCATE ON facility_inspections FROM eduos_app;
+REVOKE ALL ON FUNCTION eduos_facility_inspection_guard() FROM eduos_app;
+
 -- 36.2.0 borrowing policy (upserted) and overdue notice ledger (insert-only).
 -- Missing through 37.4.0, so the runtime role was denied these tables.
 GRANT SELECT, INSERT, UPDATE ON library_borrowing_policies TO eduos_app;
