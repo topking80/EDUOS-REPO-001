@@ -94,7 +94,9 @@ describe("APP-09 library circulation", { skip: !PG_URL && "EDUOS_TEST_PG_URL not
     await admin.query("DELETE FROM library_reservations");
     await admin.query("DELETE FROM library_loans");
     await admin.query("DELETE FROM library_borrower_cards");
+    await admin.query("DELETE FROM library_reading_records");
     await admin.query("DELETE FROM student_custody_restrictions");
+    await admin.query("UPDATE library_items SET reading_grade=NULL");
     await admin.query("UPDATE library_items SET available_count=copy_count");
   });
   after(async () => {
@@ -216,6 +218,83 @@ describe("APP-09 library circulation", { skip: !PG_URL && "EDUOS_TEST_PG_URL not
       [ID.d1, ID.s1, item1, USERS.pu[0]], "23514");
     await rejects("lib1", "INSERT INTO library_reservations(district_id, school_id, item_id, borrower_user_id, ready_at) VALUES($1,$2,$3,$4,now())",
       [ID.d1, ID.s1, item1, USERS.pu[0]], "23514");
+  });
+
+  it("the reading log: books read and their grade level, for the school, the learner and the family only", async () => {
+    const today = (await asRuntime("p1", "SELECT eduos_school_today($1)::text AS d", [ID.s1])).rows[0].d;
+    const daysAgo = n => new Date(Date.parse(`${today}T00:00:00Z`) - n * DAY).toISOString().slice(0, 10);
+    const setGrade = (name, id, readingGrade) => api(name)("PUT", `/api/library/items/${id}/reading-grade`, { readingGrade });
+    const record = (name, student, body) => api(name)("POST", `/api/library/reading/${student}`, body);
+    const read = (name, student = ID.alice) => api(name)("GET", `/api/library/reading/${student}`, undefined, false);
+
+    assert.equal(expect(await setGrade("lib1", item1, 3), 200).reading_grade, 3);
+    expect(await setGrade("t1", item1, 4), 403, "library_manager_required");
+    expect(await setGrade("lib2", item1, 4), 404, "library_item_not_found");
+    for (const g of [13, -1, "3", 2.5]) expect(await setGrade("lib1", item1, g), 400, "invalid_reading_grade");
+
+    const fromShelf = expect(await record("t1", ID.alice, { itemId: item1, finishedOn: today }), 201);
+    assert.deepEqual([fromShelf.title, fromShelf.reading_grade, fromShelf.item_id], ["Book S1-0001", 3, item1]);
+    const fromHome = expect(await record("pu", ID.alice, { title: "  A home book ", readingGrade: 5, finishedOn: daysAgo(30) }), 201);
+    assert.deepEqual([fromHome.title, fromHome.reading_grade], ["A home book", 5]);
+    expect(await record("lib1", ID.alice, { title: "No grade", finishedOn: daysAgo(1) }), 201);
+
+    expect(await record("pu", ID.bob, { title: "x", finishedOn: today }), 404, "student_not_found");
+    for (const name of ["pa", "drv"]) expect(await record(name, ID.alice, { title: "x", finishedOn: today }), 403, "reading_record_forbidden");
+    for (const name of ["lib2", "t2", "supt2"]) expect(await record(name, ID.alice, { title: "x", finishedOn: today }), 404, "student_not_found");
+    expect(await record("t1", ID.alice, { itemId: item2, finishedOn: today }), 404, "library_item_not_found");
+    for (const finishedOn of [daysAgo(-1), daysAgo(400)]) expect(await record("t1", ID.alice, { title: "x", finishedOn }), 400, "invalid_finished_on");
+    for (const body of [{ title: "x", finishedOn: "2026-02-30" }, { title: "x" }, { title: "", finishedOn: today }, { itemId: item1, title: "x", finishedOn: today },
+      { title: "x", readingGrade: 13, finishedOn: today }, { itemId: "nope", finishedOn: today }])
+      expect(await record("t1", ID.alice, body), 400, "invalid_reading_record");
+    expect(await api("t1")("POST", `/api/library/reading/${ID.alice}`, { title: "x", finishedOn: today }, false), 403);
+
+    for (const name of ["pa", "pu", "t1", "lib1", "supt1"]) {
+      const got = expect(await read(name), 200);
+      assert.deepEqual(Object.keys(got).sort(), ["byGrade", "records"], "what was read and counts by grade; no score");
+      assert.equal(got.records.length, 3, name);
+      assert.deepEqual(got.byGrade.sort((x, y) => (x.readingGrade ?? -1) - (y.readingGrade ?? -1)), [{ readingGrade: null, books: 1 }, { readingGrade: 3, books: 1 }, { readingGrade: 5, books: 1 }]);
+    }
+    for (const name of ["lib2", "t2", "pb", "supt2"]) expect(await read(name), 404, "student_not_found");
+    expect(await read("drv"), 403, "reading_access_forbidden");
+    await admin.query(`INSERT INTO student_custody_restrictions(district_id, school_id, student_id, restricted_user_id, kind, basis, set_by)
+        VALUES($1, $2, $3, $4, 'court_order', 'Test order', $5)`, [ID.d1, ID.s1, ID.alice, USERS.pa[0], USERS.p1[0]]);
+    // A court order hides the reading from the parent where the school applies custody limits to the parent app.
+    assert.equal(expect(await read("pa"), 200).records.length, 3, "custody limits not applied to the parent app here");
+    await admin.query("INSERT INTO custody_scope_settings(district_id, school_id, parent_app, updated_by) VALUES($1, $2, true, $3)", [ID.d1, ID.s1, USERS.p1[0]]);
+    try { expect(await read("pa"), 404, "student_not_found"); }
+    finally { await admin.query("DELETE FROM custody_scope_settings"); await admin.query("DELETE FROM student_custody_restrictions"); }
+
+    const voidIt = (name, id) => api(name)("POST", `/api/library/reading/records/${id}/void`, {});
+    for (const name of ["pa", "pb", "lib2"]) expect(await voidIt(name, fromShelf.id), 404, "reading_record_not_found");
+    expect(await voidIt("pu", fromShelf.id), 404, "reading_record_not_found"); // a learner voids only what they recorded
+    assert.ok(expect(await voidIt("pu", fromHome.id), 200).voided_at);
+    expect(await voidIt("t1", fromShelf.id), 200);
+    expect(await voidIt("t1", fromShelf.id), 409, "reading_record_already_voided");
+    assert.deepEqual(expect(await read("pa"), 200).records.map(r => r.title), ["No grade"]);
+
+    // Direct SQL as the runtime role.
+    const ins = (by, student = ID.alice, extra = "", finished = today) => [`INSERT INTO library_reading_records(district_id, school_id, student_id, title, finished_on, recorded_by${extra ? ", item_id" : ""})
+      VALUES($1,$2,$3,'Direct',$4,$5${extra ? ", $6" : ""}) RETURNING title, reading_grade`, [ID.d1, ID.s1, student, finished, by, ...(extra ? [extra] : [])]];
+    assert.equal((await asRuntime("t1", ...ins(USERS.t1[0]))).rowCount, 1);
+    assert.deepEqual((await asRuntime("t1", ...ins(USERS.t1[0], ID.alice, item1))).rows[0], { title: "Book S1-0001", reading_grade: 3 }, "title and grade come from the book");
+    for (const name of ["lib2", "t2", "pa", "pb", "drv"]) await rejects(name, ...ins(actor(name).userId), ["42501", "23514"]);
+    await rejects("pu", ...ins(USERS.pu[0], ID.bob), ["42501", "23514"]);
+    await rejects("t1", ...ins(USERS.p1[0]), ["42501", "23514"]);
+    await rejects("t1", ...ins(USERS.t1[0], ID.alice, item2), "23514");
+    await rejects("t1", ...ins(USERS.t1[0], ID.alice, "", daysAgo(-1)), "23514");
+    await rejects("t1", ...ins(USERS.t1[0], ID.alice, "", daysAgo(400)), "23514");
+    await rejects("t1", ...ins(USERS.t1[0], ID.carol), "23514");
+    await rejects("supt1", ...ins(USERS.supt1[0], ID.carol), "23514"); // the district sees Carol, but she is not at this school
+    const live = (await admin.query("SELECT id FROM library_reading_records WHERE voided_at IS NULL")).rows[0].id;
+    for (const set of ["title='Changed'", "reading_grade=12", "finished_on=finished_on-1", "student_id=student_id"])
+      await rejects("lib1", `UPDATE library_reading_records SET ${set} WHERE id=$1`, [live], "42501");
+    await rejects("lib1", "UPDATE library_reading_records SET voided_by=$2 WHERE id=$1", [live, USERS.t1[0]], ["42501", "23514"]);
+    await rejects("t1", "UPDATE library_reading_records SET voided_by=$2 WHERE id=$1", [fromShelf.id, USERS.t1[0]], "23514");
+    await rejects("lib1", "DELETE FROM library_reading_records", [], "42501");
+    for (const name of ["pa", "pb", "lib2", "t2", "drv"])
+      assert.equal((await asRuntime(name, "UPDATE library_reading_records SET voided_by=$2 WHERE id=$1", [live, actor(name).userId])).rowCount, 0, name);
+    for (const [name, count] of [["lib1", 3], ["t1", 3], ["pa", 3], ["pu", 3], ["supt1", 3], ["lib2", 0], ["t2", 0], ["pb", 0], ["drv", 0]])
+      assert.equal((await asRuntime(name, "SELECT id FROM library_reading_records")).rowCount, count, name);
   });
 
   it("overdue and due-soon notices reach the learner and their family, naming no book", async () => {
