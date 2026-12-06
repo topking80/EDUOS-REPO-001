@@ -1289,5 +1289,14 @@ REVOKE ALL ON FUNCTION eduos_meal_service_guard() FROM eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_transport_driver_eligible(uuid, uuid, uuid) TO eduos_app;
 REVOKE ALL ON FUNCTION eduos_transport_route_driver_guard() FROM eduos_app;
 
+-- 230 (OPS-10 slice 1): a learner's confidential meal-price category. The
+-- district sets it (insert, then end the previous row); the learner's principal
+-- reads it. Only the end column can change; nothing is deleted at runtime.
+GRANT SELECT, INSERT ON meal_eligibility TO eduos_app;
+GRANT UPDATE (ended_by) ON meal_eligibility TO eduos_app;
+REVOKE DELETE, TRUNCATE ON meal_eligibility FROM eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_meal_eligibility_manager(), eduos_meal_eligibility_reader(uuid) TO eduos_app;
+REVOKE ALL ON FUNCTION eduos_meal_eligibility_guard() FROM eduos_app;
+
 -- 231 (TRN-03): the rider-assignment guard is a trigger function only.
 REVOKE ALL ON FUNCTION eduos_transport_rider_guard() FROM eduos_app;

@@ -9,7 +9,13 @@
 // at most one reimbursable meal per service per school day (API and database).
 // Readers: lunch staff and principals at their school; superintendent and IT
 // admin across the district (schoolId, or a date for district-wide counts).
-// No prices, accounts or eligibility here. Audit rows carry ids only.
+// No prices or accounts here. Audit rows carry ids only.
+//
+// OPS-10 slice 1: a learner's confidential meal-price category (db/230).
+//   GET /api/meal-service/eligibility/:studentId   district (superintendent, IT admin), or the learner's principal
+//   PUT /api/meal-service/eligibility/:studentId   district only: { category: free | reduced | paid }
+// No row means "paid". A change ends the current period on the school day and
+// starts the new one; reads are audited; no audit row names the category.
 import rateLimit from "express-rate-limit";
 import { requireSession, requireCsrf } from "./auth.js";
 import { withTenantTransaction } from "./db.js";
@@ -32,13 +38,13 @@ const mealResult = r => ({
   ...(r.voided_at ? { voidedBy: r.voided_by, voidedAt: r.voided_at, voidReason: r.void_reason } : {})
 });
 
-const wrap = fn => async (req, res, next) => {
+const wrap = (fn, conflict = "already_served") => async (req, res, next) => {
   try {
     const data = await withTenantTransaction(req.actor, c => fn(c, req));
     res.setHeader("Cache-Control", "no-store");
     res.status(req.method === "POST" && !req.params.id ? 201 : 200).json({ data }); // a void creates nothing
   } catch (e) {
-    if (e?.code === "23505") return res.status(409).json({ error: "already_served" });
+    if (e?.code === "23505") return res.status(409).json({ error: conflict });
     if (e?.code === "23514") {
       const code = /school day/i.test(e.message) ? "not_school_day" : /learner/i.test(e.message) ? "learner_not_found"
         : /transition/i.test(e.message) ? "already_voided" : "invalid_state";
@@ -67,6 +73,22 @@ const readDate = req => {
   if (d !== undefined && !validDate(d)) throw new HttpError(400, "invalid_date");
   return d ?? null;
 };
+
+const CATEGORIES = ["free", "reduced", "paid"];
+const ELIGIBILITY_MANAGERS = ["superintendent", "it_admin"];
+const periodResult = r => ({ category: r.category, startsOn: r.starts_on, endedOn: r.ended_on, recordedBy: r.recorded_by, endedBy: r.ended_by });
+
+// The learner whose category this actor may see: any learner in the district
+// for the district, the principal's own school's learners. db/230 checks again.
+async function eligibilityLearner(c, req) {
+  const a = req.actor, manager = ELIGIBILITY_MANAGERS.includes(a.role);
+  if (!manager && a.role !== "principal") throw new HttpError(403, "forbidden");
+  if (!validId(req.params.studentId)) throw new HttpError(400, "invalid_student_id");
+  const s = await one(c, `SELECT id FROM students WHERE id=$1 AND district_id=$2 AND records_deleted_at IS NULL AND ($3 OR school_id=$4)`,
+    [req.params.studentId, a.districtId, manager, a.schoolId ?? null]);
+  if (!s) throw new HttpError(404, "learner_not_found");
+  return s.id;
+}
 
 export function registerMealServiceRoutes(app) {
   // After requireSession: the key is the account.
@@ -134,4 +156,30 @@ export function registerMealServiceRoutes(app) {
         GROUP BY school_id, meal_service ORDER BY school_id, meal_service`, [req.actor.districtId, school, date]);
     return list.map(r => ({ schoolId: r.school_id, service: r.meal_service, served: r.served, voided: r.voided }));
   }));
+
+  app.get("/api/meal-service/eligibility/:studentId", requireSession, limit, wrap(async (c, req) => {
+    const studentId = await eligibilityLearner(c, req);
+    const periods = await rows(c, `SELECT * FROM meal_eligibility WHERE district_id=$1 AND student_id=$2
+        ORDER BY starts_on DESC, recorded_at DESC`, [req.actor.districtId, studentId]);
+    const cur = periods.find(p => p.ended_on === null);
+    await audit(c, req, "read", "meal_eligibility", studentId, `periods=${periods.length}`);
+    return { studentId, category: cur?.category ?? "paid", recorded: Boolean(cur), startsOn: cur?.starts_on ?? null, history: periods.map(periodResult) };
+  }));
+
+  app.put("/api/meal-service/eligibility/:studentId", requireSession, limit, requireCsrf, wrap(async (c, req) => {
+    if (!ELIGIBILITY_MANAGERS.includes(req.actor.role)) throw new HttpError(403, "forbidden");
+    if (!onlyKeys(req.body, ["category"]) || !CATEGORIES.includes(req.body.category))
+      throw new HttpError(400, "invalid_eligibility", { hint: "category: free, reduced or paid" });
+    const studentId = await eligibilityLearner(c, req), { category } = req.body;
+    const cur = await one(c, `SELECT * FROM meal_eligibility WHERE district_id=$1 AND student_id=$2 AND ended_on IS NULL FOR UPDATE`,
+      [req.actor.districtId, studentId]);
+    if ((cur?.category ?? "paid") === category)
+      return { studentId, category, recorded: Boolean(cur), startsOn: cur?.starts_on ?? null, changed: false };
+    if (cur) await c.query("UPDATE meal_eligibility SET ended_by=$2 WHERE id=$1 AND ended_on IS NULL", [cur.id, req.actor.userId]);
+    const row = await one(c, `INSERT INTO meal_eligibility(district_id, student_id, category, starts_on, recorded_by)
+        SELECT $1, s.id, $3, eduos_school_today(s.school_id), $4 FROM students s WHERE s.id=$2 AND s.district_id=$1 RETURNING *`,
+      [req.actor.districtId, studentId, category, req.actor.userId]);
+    await audit(c, req, "set", "meal_eligibility", studentId, cur ? "ended=1" : "ended=0");
+    return { studentId, category: row.category, recorded: true, startsOn: row.starts_on, changed: true };
+  }, "eligibility_changed_concurrently"));
 }
