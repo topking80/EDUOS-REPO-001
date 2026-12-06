@@ -173,4 +173,47 @@ describe("APP-09 library circulation", { skip: !PG_URL && "EDUOS_TEST_PG_URL not
     await rejects("t2", "INSERT INTO library_reservations(district_id, school_id, item_id, borrower_user_id) VALUES($1,$2,$3,$4)", [ID.d1, ID.s1, item1, USERS.pu[0]], "42501");
     await rejects("lib2", "INSERT INTO library_notice_ledger(district_id, school_id, loan_id, borrower_user_id, notice_type) VALUES($1,$2,$3,$4,'overdue_digest')", [ID.d1, ID.s1, loan.id, USERS.pu[0]], "42501");
   });
+
+  it("holds move queued, ready, fulfilled or cancelled, only by the school's library managers", async () => {
+    const place = (name, borrower) => api(name)("POST", "/api/library/reservations", { itemId: item1, borrowerUserId: borrower });
+    const setStatus = (name, id, status, csrf = true) => api(name)("POST", `/api/library/reservations/${id}/status`, { status }, csrf);
+    const list = (name, q = "") => api(name)("GET", `/api/library/reservations${q}`, undefined, false);
+    const hold = expect(await place("t1", USERS.pu[0]), 201); // school staff, teachers included, may place a hold
+    assert.deepEqual(expect(await list("lib1"), 200).map(r => [r.id, r.status]), [[hold.id, "queued"]]);
+    assert.equal(expect(await list("lib1", "?status=queued"), 200).length, 1);
+    assert.equal(expect(await list("supt1", "?status=ready"), 200).length, 0);
+    expect(await list("lib1", "?status=lost"), 400, "invalid_reservation_status");
+    for (const name of ["lib2", "t2", "p2"]) assert.deepEqual(expect(await list(name), 200), [], `${name} sees no other school's holds`);
+    for (const name of ["pa", "pu", "drv"]) expect(await list(name), 403, "library_access_forbidden");
+
+    for (const name of ["t1", "pa", "pu", "drv"]) expect(await setStatus(name, hold.id, "ready"), 403, "library_manager_required");
+    for (const name of ["lib2", "supt2"]) expect(await setStatus(name, hold.id, "ready"), 404, "reservation_not_found");
+    expect(await setStatus("lib1", hold.id, "ready", false), 403);
+    for (const status of ["queued", "expired", "lost", null]) expect(await setStatus("lib1", hold.id, status), 400, "invalid_reservation_status");
+    expect(await api("lib1")("POST", "/api/library/reservations/not-a-uuid/status", { status: "ready" }), 400, "invalid_reservation_status");
+    expect(await setStatus("lib1", hold.id, "fulfilled"), 409, "invalid_reservation_transition");
+    const ready = expect(await setStatus("lib1", hold.id, "ready"), 200);
+    assert.equal(ready.status, "ready"); assert.ok(ready.ready_at);
+    expect(await setStatus("lib1", hold.id, "ready"), 409, "invalid_reservation_transition");
+    const done = expect(await setStatus("p1", hold.id, "fulfilled"), 200);
+    assert.ok(done.fulfilled_at);
+    expect(await setStatus("lib1", hold.id, "cancelled"), 409, "invalid_reservation_transition");
+    const second = expect(await place("lib1", USERS.supt1[0]), 201);
+    assert.equal(expect(await setStatus("supt1", second.id, "cancelled"), 200).status, "cancelled");
+
+    // Direct SQL as the runtime role: the same order, only the status column, only the school's managers.
+    const third = expect(await place("lib1", USERS.pu[0]), 201);
+    await rejects("lib1", "UPDATE library_reservations SET status='fulfilled' WHERE id=$1", [third.id], "23514");
+    await rejects("lib1", "UPDATE library_reservations SET status='queued' WHERE id=$1", [done.id], "23514");
+    for (const set of ["ready_at=now()", "fulfilled_at=now()", `borrower_user_id='${USERS.pa[0]}'`, "created_at=now()"])
+      await rejects("lib1", `UPDATE library_reservations SET ${set} WHERE id=$1`, [third.id], "42501");
+    const direct = await asRuntime("lib1", "UPDATE library_reservations SET status='ready' WHERE id=$1 RETURNING ready_at", [third.id]);
+    assert.ok(direct.rows[0].ready_at, "the database sets the ready time");
+    for (const name of ["lib2", "t1", "t2", "pu", "pa", "drv"])
+      assert.equal((await asRuntime(name, "UPDATE library_reservations SET status='cancelled' WHERE id=$1", [third.id])).rowCount, 0, name);
+    await rejects("lib1", "INSERT INTO library_reservations(district_id, school_id, item_id, borrower_user_id, status) VALUES($1,$2,$3,$4,'ready')",
+      [ID.d1, ID.s1, item1, USERS.pu[0]], "23514");
+    await rejects("lib1", "INSERT INTO library_reservations(district_id, school_id, item_id, borrower_user_id, ready_at) VALUES($1,$2,$3,$4,now())",
+      [ID.d1, ID.s1, item1, USERS.pu[0]], "23514");
+  });
 });

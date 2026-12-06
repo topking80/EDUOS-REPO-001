@@ -7,6 +7,9 @@ const STAFF = ["superintendent", "it_admin", "principal", "teacher", "librarian"
 const MANAGERS = ["superintendent", "it_admin", "principal", "librarian"];
 const wrap = fn => async (req,res,next) => { try { const data=await withTenantTransaction(req.actor,c=>fn(c,req)); res.setHeader("Cache-Control","no-store"); res.json({data}); } catch(e) { sendError(res,next,e); } };
 const districtWide = role => ["superintendent","it_admin"].includes(role);
+const HOLD_STATUSES = ["queued","ready","fulfilled","cancelled","expired"];
+// Mirrors eduos_library_reservation_guard (db/237).
+const NEXT_HOLD_STATUS = { queued: ["ready","cancelled"], ready: ["fulfilled","cancelled"] };
 export function registerLibraryCirculationRoutes(app) {
  app.post("/api/library/borrower-cards",requireSession,requireCsrf,async(req,res,next)=>{
   const a=req.actor;if(!MANAGERS.includes(a.role))return res.status(403).json({error:"library_manager_required"});
@@ -54,6 +57,24 @@ export function registerLibraryCirculationRoutes(app) {
    const existing=await one(c,"SELECT id FROM library_reservations WHERE district_id=$1 AND item_id=$2 AND borrower_user_id=$3 AND status IN ('queued','ready')",[a.districtId,itemId,borrowerUserId]);if(existing)throw new HttpError(409,"reservation_already_exists");
    const reservation=await one(c,"INSERT INTO library_reservations(district_id,school_id,item_id,borrower_user_id) VALUES($1,$2,$3,$4) RETURNING *",[a.districtId,item.school_id,itemId,borrowerUserId]);await audit(c,req,"create","library_reservation",reservation.id,`item=${itemId}; borrower=${borrowerUserId}`);return reservation;
   });res.status(201).json({data});}catch(e){sendError(res,next,e)}
+ });
+ app.get("/api/library/reservations",requireSession,wrap(async(c,req)=>{
+  const a=req.actor;if(!STAFF.includes(a.role))throw new HttpError(403,"library_access_forbidden");
+  const status=req.query.status;if(status!==undefined&&!HOLD_STATUSES.includes(status))throw new HttpError(400,"invalid_reservation_status");
+  const scope=districtWide(a.role)?"$2::uuid IS NULL":"r.school_id=$2";
+  const data=await rows(c,`SELECT r.id,r.school_id,r.item_id,i.title,i.barcode,r.borrower_user_id,r.status,r.created_at,r.ready_at,r.fulfilled_at FROM library_reservations r JOIN library_items i ON i.id=r.item_id AND i.district_id=r.district_id WHERE r.district_id=$1 AND ${scope} AND ($3::text IS NULL OR r.status=$3) ORDER BY r.created_at LIMIT 1000`,[a.districtId,a.schoolId||null,status??null]);
+  await audit(c,req,"read","library_reservations",null,`reservations=${data.length}`);return data;
+ }));
+ app.post("/api/library/reservations/:id/status",requireSession,requireCsrf,async(req,res,next)=>{
+  const a=req.actor;if(!MANAGERS.includes(a.role))return res.status(403).json({error:"library_manager_required"});
+  const status=req.body?.status;if(!validId(req.params.id)||!["ready","fulfilled","cancelled"].includes(status))return res.status(400).json({error:"invalid_reservation_status"});
+  try{const data=await withTenantTransaction(a,async c=>{
+   const old=await one(c,"SELECT * FROM library_reservations WHERE id=$1 AND district_id=$2 FOR UPDATE",[req.params.id,a.districtId]);if(!old)throw new HttpError(404,"reservation_not_found");
+   if(!districtWide(a.role)&&old.school_id!==a.schoolId)throw new HttpError(403,"school_scope_denied");
+   if(!(NEXT_HOLD_STATUS[old.status]||[]).includes(status))throw new HttpError(409,"invalid_reservation_transition");
+   const x=await one(c,"UPDATE library_reservations SET status=$2 WHERE id=$1 RETURNING *",[old.id,status]);
+   await audit(c,req,"update","library_reservation",x.id,`status=${status}`);return x;
+  });res.json({data});}catch(e){sendError(res,next,e)}
  });
  app.get("/api/library/my-loans",requireSession,wrap(async(c,req)=>{
   const a=req.actor;if(a.role!=="pupil")throw new HttpError(403,"student_library_access_only");
