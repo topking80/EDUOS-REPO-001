@@ -40,7 +40,7 @@ The [master roadmap](MASTER-ROADMAP.md) says *what* EduOS must do and how far ea
 | 0.2 | OPS-10 | Slice 1: confidential meal-price category | OPS-09 slice 1 | `meal-eligibility.test.js` | Agent | **#417** |
 | 0.3 | TRN-03 | Negative tests: who may not assign or revoke a rider, through the API and direct SQL | — | `transport-rider-authorization.test.js` | Agent | **#419** |
 | 0.4 | TRN-07 | Vehicle inspections against real PostgreSQL as the runtime role | — | `transport-vehicle-inspections.test.js` | Agent | **#420** |
-| 0.5 | TRN-02 | Driver schedules (which runs a driver covers on which days) | 0.1 | schedule integration test with conflicts and negatives | Agent (API), Owner (screens) | **open PR** |
+| 0.5 | TRN-02 | Driver schedules (which runs a driver covers on which days) | 0.1 | schedule integration test with conflicts and negatives | Agent (API), Owner (screens) | **#427** |
 | 0.6 | TRN-02 | Web and Flutter assignment screens | 0.1, 0.5 | browser smoke + Dart test | Owner | Planned |
 | 0.7 | TRN-GPS | Driver-controlled active-run sharing in the Flutter driver app, under TRN-GOV | TRN-GOV | Dart test: shares only during the driver's in-progress run | Owner (separate review) | Planned |
 | 0.8 | TRN-ETA | Guardian arrival-notice screens and preset control | 0.7 | browser + Dart tests | Owner | Planned |
