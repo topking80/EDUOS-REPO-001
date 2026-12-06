@@ -125,6 +125,7 @@ import { registerFacilityInspectionRoutes } from "./facility-inspection-routes.j
 import { registerFacilityPartsRoutes } from "./facility-parts-routes.js";
 import { registerSchoolAssetRoutes } from "./school-asset-routes.js";
 import { registerProgramRoutes } from "./program-routes.js";
+import { registerFieldTripRoutes } from "./field-trip-routes.js";
 import { registerWellbeingRoutes } from "./wellbeing-routes.js";
 import { registerUnifiedSchoolOperationsRoutes } from "./unified-school-operations-routes.js";
 import { registerSchoolOperationsAutomationRoutes } from "./school-operations-automation-routes.js";
@@ -2308,6 +2309,7 @@ registerFacilityInspectionRoutes(app);
 registerFacilityPartsRoutes(app);
 registerSchoolAssetRoutes(app);
 registerProgramRoutes(app);
+registerFieldTripRoutes(app);
 registerNotificationRoutes(app);
 registerStaffDailyWorkspaceRoutes(app);
 registerStaffManagementRoutes(app);
