@@ -331,7 +331,10 @@ GRANT SELECT ON field_trips, trip_permissions TO eduos_app;
 GRANT INSERT (activity_id, district_id, school_id, destination, trip_date, departs_at, returns_at, planned_by) ON field_trips TO eduos_app;
 GRANT UPDATE (status, decided_by) ON field_trips TO eduos_app;
 GRANT INSERT (district_id, school_id, activity_id, student_id, asked_by) ON trip_permissions TO eduos_app;
-GRANT UPDATE (status, answered_by) ON trip_permissions TO eduos_app;
+GRANT UPDATE (status, answered_by, signing_verification_id) ON trip_permissions TO eduos_app;
+-- 250 (SIGN-01): the sign-in proof for a trip permission answer.
+REVOKE ALL ON FUNCTION eduos_trip_permission_verify() FROM eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_trip_signing_sha256(uuid, text) TO eduos_app;
 REVOKE DELETE, TRUNCATE ON field_trips, trip_permissions FROM eduos_app;
 REVOKE ALL ON FUNCTION eduos_field_trip_guard(), eduos_trip_permission_guard() FROM eduos_app;
 
