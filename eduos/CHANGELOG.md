@@ -8,6 +8,7 @@ and Flutter app versions remain 37.7.4 and 37.7.4+370704 respectively.
 ## Unreleased
 
 ### Added
+- OPS-06 (slice 1): each school's equipment and asset register (`/api/facilities/assets`): furniture, audio-visual, sports, instructional, kitchen and grounds equipment with a tag, location, condition and status. The school's maintenance staff and principals keep it; the district reads every school. Assets are retired, never deleted (migration 245). Classroom devices stay in the device registry.
 - Current attendance read model, grade-integrity protections, and assignment co-teachers.
 - Health Office school-boundary enforcement, day-list read guards, and concurrent-edit protection.
 - School-local date handling, district location/time-zone data, and push-device delivery support.
