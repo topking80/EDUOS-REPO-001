@@ -130,7 +130,10 @@ GRANT EXECUTE ON FUNCTION eduos_can_edit_branding(uuid), eduos_in_branding_scope
 -- 32.4.0 role apps: transport, Christie tutor, Comms Hub, notification outbox.
 -- Check-ins and tutor turns are append-only; messages only change through the
 -- moderation columns; reads/receipts are insert-only.
-GRANT SELECT, INSERT, UPDATE ON transport_routes, transport_stops, transport_rider_assignments, transport_runs TO eduos_app;
+GRANT SELECT, INSERT, UPDATE ON transport_stops, transport_rider_assignments, transport_runs TO eduos_app;
+-- TRN-02 (229): a route's only runtime change is its driver, checked by the guard trigger.
+GRANT SELECT, INSERT ON transport_routes TO eduos_app;
+GRANT UPDATE (driver_user_id) ON transport_routes TO eduos_app;
 GRANT SELECT, INSERT ON transport_checkins TO eduos_app;
 GRANT SELECT, INSERT ON transport_vehicle_inspections TO eduos_app;
 REVOKE UPDATE, DELETE, TRUNCATE ON transport_vehicle_inspections FROM eduos_app;
@@ -1277,3 +1280,17 @@ GRANT UPDATE (status, voided_by, void_reason) ON meal_service_records TO eduos_a
 REVOKE DELETE, TRUNCATE ON meal_service_records FROM eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_meal_staff(uuid), eduos_meal_reader(uuid) TO eduos_app;
 REVOKE ALL ON FUNCTION eduos_meal_service_guard() FROM eduos_app;
+
+-- 229 (TRN-02): reassigning a route's driver. The trigger function is never
+-- called directly; the eligibility check is what the API asks first.
+GRANT EXECUTE ON FUNCTION eduos_transport_driver_eligible(uuid, uuid, uuid) TO eduos_app;
+REVOKE ALL ON FUNCTION eduos_transport_route_driver_guard() FROM eduos_app;
+
+-- 230 (OPS-10 slice 1): a learner's confidential meal-price category. The
+-- district sets it (insert, then end the previous row); the learner's principal
+-- reads it. Only the end column can change; nothing is deleted at runtime.
+GRANT SELECT, INSERT ON meal_eligibility TO eduos_app;
+GRANT UPDATE (ended_by) ON meal_eligibility TO eduos_app;
+REVOKE DELETE, TRUNCATE ON meal_eligibility FROM eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_meal_eligibility_manager(), eduos_meal_eligibility_reader(uuid) TO eduos_app;
+REVOKE ALL ON FUNCTION eduos_meal_eligibility_guard() FROM eduos_app;
