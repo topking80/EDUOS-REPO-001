@@ -287,6 +287,13 @@ REVOKE ALL ON FUNCTION eduos_library_loan_guard() FROM eduos_app;
 GRANT UPDATE (status) ON library_reservations TO eduos_app;
 REVOKE ALL ON FUNCTION eduos_library_reservation_guard() FROM eduos_app;
 
+-- 239 (TRN-02 0.5): weekly driver outlines. The school proposes, the district
+-- decides, either withdraws; nothing is deleted and only the decision columns change.
+GRANT SELECT, INSERT ON transport_driver_schedules TO eduos_app;
+GRANT UPDATE (status, decided_by) ON transport_driver_schedules TO eduos_app;
+REVOKE DELETE, TRUNCATE ON transport_driver_schedules FROM eduos_app;
+REVOKE ALL ON FUNCTION eduos_transport_driver_schedule_guard() FROM eduos_app;
+
 -- 36.2.0 borrowing policy (upserted) and overdue notice ledger (insert-only).
 -- Missing through 37.4.0, so the runtime role was denied these tables.
 GRANT SELECT, INSERT, UPDATE ON library_borrowing_policies TO eduos_app;
