@@ -14,10 +14,10 @@ import { requireSession, requireCsrf, beginSigningVerification } from "./auth.js
 import { withTenantTransaction } from "./db.js";
 import { audit, one, validId, HttpError, sendError } from "./role-app-util.js";
 
+// One kind so far; a new kind adds a case here, never a lookup by the client's string.
 // Each kind says who may sign and returns the hash of the exact terms (computed
 // in the database, the same function the signature trigger uses).
-// A Map, so a client-supplied kind can never name an inherited property.
-const KINDS = new Map(Object.entries({
+const KINDS = {
   permission_slip: async (c, a, s) => {
     if (a.role !== "parent") throw new HttpError(403, "guardian_only");
     if (!s || typeof s !== "object" || !validId(s.slipId) || !validId(s.studentId) || !["granted", "declined"].includes(s.decision)) throw new HttpError(400, "invalid_signing_subject");
@@ -25,7 +25,7 @@ const KINDS = new Map(Object.entries({
     const r = await one(c, "SELECT eduos_slip_signing_sha256($1,$2,$3) AS sha", [s.slipId, s.studentId, s.decision]);
     return r?.sha ?? null;
   }
-}));
+};
 
 export function registerSigningRoutes(app) {
   // Per account, after requireSession (test/limiter-order.test.js).
@@ -33,11 +33,11 @@ export function registerSigningRoutes(app) {
   app.post("/api/signing/verifications", requireSession, limit, requireCsrf, async (req, res, next) => {
     const a = req.actor, b = req.body || {};
     if (!a.districtId || !a.sessionId) return res.status(403).json({ error: "district_session_required" });
-    if (typeof b.kind !== "string" || !KINDS.has(b.kind) || (b.next !== undefined && !["/", "/app/"].includes(b.next))
+    if (typeof b.kind !== "string" || b.kind !== "permission_slip" || (b.next !== undefined && !["/", "/app/"].includes(b.next))
       || Object.keys(b).some(k => !["kind", "subject", "next"].includes(k))) return res.status(400).json({ error: "invalid_signing_request" });
     try {
       const sha = await withTenantTransaction(a, async c => {
-        const h = await KINDS.get(b.kind)(c, a, b.subject);
+        const h = await KINDS.permission_slip(c, a, b.subject);
         if (!h) throw new HttpError(404, "signing_subject_not_found");
         await audit(c, req, "verify_request", "signing_verification", null, `kind=${b.kind}`);
         return h;
