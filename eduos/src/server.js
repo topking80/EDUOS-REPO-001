@@ -27,6 +27,7 @@ import { processWebhookOutbox as processOutbox, createLimiter, createGlobalSlots
 import { dispatchWebhooks } from "./webhook-dispatch.js";
 import { startClockMonitor, clockState } from "./clock-check.js";
 import { registerAdminRoutes } from "./admin-routes.js";
+import { registerAccessReviewRoutes } from "./access-review-routes.js";
 import { registerPushRoutes } from "./push-routes.js";
 import { registerMeshRoutes } from "./mesh-routes.js";
 import { registerMarketplaceRoutes } from "./marketplace-routes.js";
@@ -108,6 +109,7 @@ import { registerEdalRoutes } from "./edal-routes.js";
 import { registerWalletRoutes } from "./wallet-routes.js";
 import { registerLibraryRoutes } from "./library-routes.js";
 import { registerLibraryCirculationRoutes } from "./library-circulation-routes.js";
+import { registerLibraryReadingRoutes } from "./library-reading-routes.js";
 import { registerLibraryIntelligenceRoutes } from "./library-intelligence-routes.js";
 import { registerClubsSportsRoutes } from "./clubs-sports-routes.js";
 import { registerStudentHistoryContributionRoutes } from "./student-history-contribution-routes.js";
@@ -2185,6 +2187,7 @@ app.get("/api/webhooks/:webhookId/deliveries",requireSession,requirePermission("
 
 // 32.1.0: schools, users and memberships (district administration).
 registerAdminRoutes(app);
+registerAccessReviewRoutes(app);
 registerPushRoutes(app); // db/214: phones for push notifications
 registerMeshRoutes(app,{emitServerFlow});
 registerMarketplaceRoutes(app);
@@ -2278,6 +2281,7 @@ registerEdalRoutes(app);
 registerWalletRoutes(app);
 registerLibraryRoutes(app);
 registerLibraryCirculationRoutes(app);
+registerLibraryReadingRoutes(app);
 registerLibraryIntelligenceRoutes(app);
 registerClubsSportsRoutes(app);
 registerStudentHistoryContributionRoutes(app);
