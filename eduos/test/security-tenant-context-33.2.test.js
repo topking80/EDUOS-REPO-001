@@ -39,7 +39,7 @@ test("tenant transaction sets district, user, role and school context transactio
     assert.equal(result, "ok");
     const context = client.calls.find(c => c.sql.includes("set_config"));
     assert.ok(context);
-    assert.deepEqual(context.params, ["district-a", "user-a", "teacher", "school-a", "teacher"]);
+    assert.deepEqual(context.params, ["district-a", "user-a", "teacher", "school-a", "teacher", ""]);
     assert.match(context.sql, /set_config\('app\.district_id', \$1, true\)/);
     assert.ok(client.calls.some(c => c.sql === "COMMIT"));
     assert.equal(client.released, true);
@@ -56,7 +56,7 @@ test("tenant transaction clears school context for district-level actors", async
       async () => true
     );
     const context = client.calls.find(c => c.sql.includes("set_config"));
-    assert.deepEqual(context.params, ["district-a", "admin-a", "superintendent", "", "superintendent"]);
+    assert.deepEqual(context.params, ["district-a", "admin-a", "superintendent", "", "superintendent", ""]);
   } finally { pool.connect = original; }
 });
 
@@ -115,6 +115,6 @@ test("a vice principal's transaction runs with the principal's authority and kee
     await withTenantTransaction({ districtId: "district-a", userId: "vp-a", role: "principal", membershipRole: "vice_principal", schoolId: "school-a" }, async () => true);
     const context = client.calls.find(c => c.sql.includes("set_config"));
     assert.match(context.sql, /set_config\('app\.membership_role', \$5, true\)/);
-    assert.deepEqual(context.params, ["district-a", "vp-a", "principal", "school-a", "vice_principal"]);
+    assert.deepEqual(context.params, ["district-a", "vp-a", "principal", "school-a", "vice_principal", ""]);
   } finally { pool.connect = original; }
 });

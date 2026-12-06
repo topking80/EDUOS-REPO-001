@@ -302,6 +302,16 @@ GRANT UPDATE (voided_by) ON library_reading_records TO eduos_app;
 REVOKE DELETE, TRUNCATE ON library_reading_records FROM eduos_app;
 REVOKE ALL ON FUNCTION eduos_library_reading_guard() FROM eduos_app;
 
+-- 247 (SIGN-01 slice 1): user verification for signings. A verification is
+-- written once, for the caller's own live session, and used once, through the
+-- consume function; nothing is updated or deleted by the runtime role.
+GRANT SELECT ON signing_verifications TO eduos_app;
+GRANT INSERT (district_id, user_id, session_id, kind, agreement_sha256, authenticated_at) ON signing_verifications TO eduos_app;
+REVOKE UPDATE, DELETE, TRUNCATE ON signing_verifications FROM eduos_app;
+REVOKE ALL ON FUNCTION eduos_signing_verification_guard(), eduos_slip_signature_verify() FROM eduos_app;
+-- The triggers and the routes call these as the caller.
+GRANT EXECUTE ON FUNCTION eduos_consume_signing_verification(uuid, text, text), eduos_slip_signing_sha256(uuid, uuid, text) TO eduos_app;
+
 -- 246 (OPS-11 slice 1): programs and enrollment. Nothing is deleted; the
 -- guards set the clocks and the allowed status moves.
 GRANT SELECT ON school_program_schedules, program_enrollments TO eduos_app;

@@ -5,7 +5,8 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import pg from "pg";
-import { PG_URL, ID, USERS, startIdp, baseEnv, run, createDatabase, seed, startServer, login, client } from "./harness.js";
+import crypto from "node:crypto";
+import { PG_URL, ID, USERS, startIdp, baseEnv, run, createDatabase, seed, startServer, login, client, verifySigning } from "./harness.js";
 
 const skip = PG_URL ? false : "set EDUOS_TEST_PG_URL to a PostgreSQL 15+ superuser URL to run";
 
@@ -137,7 +138,11 @@ describe("37.6.0 sports eligibility, athletic directors and permission slips aga
     assert.match(slip.bodySha256, /^[a-f0-9]{64}$/);
     const mine = (await as("pa")("GET", "/api/my/permission-slips")).body.data;
     assert.equal(mine.length, 1); assert.equal(mine[0].studentName, "Alice A"); assert.equal(mine[0].decision, "pending"); assert.equal(mine[0].canSign, true);
-    const sign = (who, body) => as(who)("POST", `/api/permission-slips/${slip.id}/sign`, { consent: true, signedName: "Parent A", bodySha256: slip.bodySha256, ...body });
+    // SIGN-01: every signature carries a fresh sign-in made for this slip, learner and decision.
+    const sign = async (who, body) => {
+      const v = await verifySigning(server.base, idp, s[who], who, { kind: "permission_slip", subject: { slipId: slip.id, studentId: body.studentId, decision: body.decision } });
+      return as(who)("POST", `/api/permission-slips/${slip.id}/sign`, { consent: true, signedName: "Parent A", bodySha256: slip.bodySha256, verificationId: v.id ?? crypto.randomUUID(), ...body });
+    };
     assert.equal((await sign("pa", { studentId: ID.bob, decision: "granted" })).status, 404, "not their child");
     assert.equal((await sign("pa", { studentId: ID.alice, decision: "granted", bodySha256: "0".repeat(64) })).status, 409, "text they did not see");
     assert.equal((await sign("pu", { studentId: ID.alice, decision: "granted" })).status, 403, "learners don't sign");
@@ -155,6 +160,91 @@ describe("37.6.0 sports eligibility, athletic directors and permission slips aga
     assert.equal((await asApp("parent", USERS.pb[0], ID.s1, c => c.query("SELECT id FROM activity_permission_slip_signatures"))).rowCount, 0);
     assert.equal((await as("t1")("POST", `/api/permission-slips/${slip.id}/close`)).status, 200);
     assert.equal((await sign("pa", { studentId: ID.alice, decision: "granted" })).status, 409);
+  });
+
+  it("SIGN-01: a signature needs a fresh sign-in for exactly this agreement, once, on this session", async () => {
+    const own = (await as("t1")("POST", `/api/activities/${team.id}/permission-slips`, { title: "Tournament", body: "The team travels to the tournament on Saturday by bus.", dueOn: "2099-01-01" })).body.data;
+    const req = (decision = "granted", studentId = ID.bob) => ({ kind: "permission_slip", subject: { slipId: own.id, studentId, decision } });
+    const body = (verificationId, extra = {}) => ({ consent: true, signedName: "Parent A", bodySha256: own.bodySha256, studentId: ID.bob, decision: "granted", verificationId, ...extra });
+    const post = (who, payload) => as(who)("POST", `/api/permission-slips/${own.id}/sign`, payload);
+    const before = (await admin.query("SELECT count(*)::int n FROM activity_permission_slip_signatures")).rows[0].n;
+    const verifs = async () => (await admin.query("SELECT count(*)::int n FROM signing_verifications")).rows[0].n, v0 = await verifs();
+
+    // The request: parents only, for their own child, a known kind, nothing extra.
+    for (const [who, r, status] of [["p1", req(), 403], ["t1", req(), 403], ["pa", req(), 404], ["pb", req("granted", ID.alice), 404],
+      ["pb", { ...req(), kind: "other" }, 400], ["pb", { kind: "permission_slip" }, 400], ["pb", { ...req(), extra: 1 }, 400], ["pb", { ...req(), next: "//evil.test" }, 400],
+      ["pb", req("maybe"), 400], ["pb", { ...req(), subject: { ...req().subject, slipId: crypto.randomUUID() } }, 404]])
+      assert.equal((await as(who)("POST", "/api/signing/verifications", r)).status, status, JSON.stringify([who, r]));
+    assert.equal((await fetch(`${server.base}/api/signing/verifications`, { method: "POST" })).status, 401, "a session is required");
+
+    // The sign-in is asked for again, and the person must be the signed-in user.
+    const ok = await verifySigning(server.base, idp, s.pb, "pb", req());
+    assert.deepEqual([ok.status, ok.callback], [201, 303]);
+    assert.equal(ok.authorize.searchParams.get("prompt"), "login");
+    assert.equal(ok.authorize.searchParams.get("max_age"), "0");
+    assert.match(ok.id, /^[0-9a-f-]{36}$/);
+    const stranger = await verifySigning(server.base, idp, s.pb, "pb", req(), { as: "pa" });
+    assert.equal(stranger.callback, 403, "another person's sign-in is refused");
+    for (const authTime of [null, Math.floor(Date.now() / 1000) - 3600, Math.floor(Date.now() / 1000) + 3600]) {
+      const stale = await verifySigning(server.base, idp, s.pb, "pb", req(), { authTime });
+      assert.equal(stale.callback, 401, `auth_time ${authTime}`);
+      assert.equal(stale.id, null);
+    }
+    assert.equal(await verifs() - v0, 1, "only the good sign-in left a verification");
+
+    // The signature: the verification must be for these terms, this person and this session.
+    assert.equal((await post("pb", body(undefined))).status, 400, "no verification");
+    assert.equal((await post("pb", body("nope"))).status, 400);
+    assert.equal((await post("pb", body(crypto.randomUUID()))).body.error, "signing_verification_required");
+    assert.equal((await post("pb", body(ok.id, { decision: "declined" }))).body.error, "signing_verification_required", "made for another decision");
+    assert.equal((await post("pb", body(ok.id, { signedName: "Parent A" }))).status, 201);
+    const row = (await admin.query("SELECT v.method, v.used_at, v.user_id, v.kind FROM activity_permission_slip_signatures x JOIN signing_verifications v ON v.id=x.signing_verification_id WHERE x.signing_verification_id=$1", [ok.id])).rows[0];
+    assert.deepEqual([row.method, row.kind, row.user_id, row.used_at !== null], ["oidc_reauth", "permission_slip", USERS.pb[0], true], "the signature keeps its proof");
+    assert.equal((await post("pb", body(ok.id))).body.error, "signing_verification_required", "a verification is used once");
+
+    // Another person's verification, another session of the same person, an expired one.
+    const pbV = await verifySigning(server.base, idp, s.pa, "pa", { ...req(), subject: { ...req().subject, studentId: ID.alice } });
+    assert.equal((await post("pb", body(pbV.id))).body.error, "signing_verification_required", "someone else's proof");
+    const mine = await verifySigning(server.base, idp, s.pb, "pb", req());
+    const other = await login(server.base, idp, "pb", { email_verified: true });
+    assert.equal((await client(server.base, other)("POST", `/api/permission-slips/${own.id}/sign`, body(mine.id))).body.error, "signing_verification_required", "another session of the same person");
+    await admin.query("UPDATE signing_verifications SET verified_at=now()-interval '11 minutes', expires_at=now()-interval '1 minute' WHERE id=$1", [mine.id]);
+    assert.equal((await post("pb", body(mine.id))).body.error, "signing_verification_required", "expired");
+    // A verification made before the slip text changes can't sign the new text: the hash covers it.
+    assert.equal((await admin.query("SELECT count(*)::int n FROM activity_permission_slip_signatures")).rows[0].n, before + 1);
+
+    // Direct SQL as the runtime role: the database refuses a signature without the proof.
+    const fresh = await verifySigning(server.base, idp, s.pb, "pb", req("declined"));
+    const sql = (role, user, session, q, params) => asApp(role, user, ID.s1, async app => { await app.query("SELECT set_config('app.session_id',$1,true)", [session]); return app.query(q, params); });
+    const insert = "INSERT INTO activity_permission_slip_signatures(district_id,school_id,slip_id,student_id,guardian_user_id,decision,signed_name,body_sha256,signing_verification_id) VALUES($1,$2,$3,$4,$5,'declined','Parent A',$6,$7)";
+    const args = v => [ID.d1, ID.s1, own.id, ID.bob, USERS.pb[0], own.bodySha256, v];
+    const sid = (await admin.query("SELECT id FROM sessions WHERE user_id=$1 AND revoked_at IS NULL ORDER BY created_at LIMIT 1", [USERS.pb[0]])).rows[0].id;
+    await assert.rejects(sql("parent", USERS.pb[0], sid, insert, args(null)), e => e.code === "23514");
+    await assert.rejects(sql("parent", USERS.pb[0], sid, insert, args(pbV.id)), e => e.code === "23514");
+    await assert.rejects(sql("parent", USERS.pb[0], crypto.randomUUID(), insert, args(fresh.id)), e => e.code === "23514", "a different session");
+    await assert.rejects(sql("parent", USERS.pb[0], "", insert, args(fresh.id)), e => e.code === "23514", "no session at all");
+    const mineCount = async u => (await admin.query("SELECT count(*)::int n FROM signing_verifications WHERE user_id=$1", [u])).rows[0].n;
+    assert.equal((await sql("parent", USERS.pb[0], sid, "SELECT count(*)::int n FROM signing_verifications")).rows[0].n, await mineCount(USERS.pb[0]), "a person reads only their own verifications");
+    assert.equal((await sql("parent", USERS.pa[0], sid, "SELECT count(*)::int n FROM signing_verifications")).rows[0].n, await mineCount(USERS.pa[0]));
+    assert.equal((await sql("principal", USERS.p1[0], sid, "SELECT count(*)::int n FROM signing_verifications")).rows[0].n, 0);
+    for (const q of ["UPDATE signing_verifications SET used_at=NULL", "DELETE FROM signing_verifications", "UPDATE signing_verifications SET expires_at=now()+interval '1 day'"])
+      await assert.rejects(sql("parent", USERS.pb[0], sid, q), e => e.code === "42501", q);
+    const mint = "INSERT INTO signing_verifications(district_id,user_id,session_id,kind,agreement_sha256,authenticated_at) VALUES($1,$2,$3,'permission_slip',repeat('a',64),now())";
+    await assert.rejects(sql("parent", USERS.pb[0], sid, mint, [ID.d1, USERS.pa[0], sid]), e => ["42501", "23514"].includes(e.code), "not for someone else");
+    // A live session of someone else, so the guard passes and the policy is what refuses.
+    const sidA = (await admin.query("SELECT id FROM sessions WHERE user_id=$1 AND revoked_at IS NULL LIMIT 1", [USERS.pa[0]])).rows[0].id;
+    await assert.rejects(sql("parent", USERS.pb[0], sid, mint, [ID.d1, USERS.pa[0], sidA]), e => e.code === "42501", "the policy refuses a verification for someone else");
+    // An ended session can't take a verification.
+    await admin.query("UPDATE sessions SET revoked_at=now() WHERE id=$1", [sidA]);
+    await assert.rejects(sql("parent", USERS.pa[0], sidA, mint, [ID.d1, USERS.pa[0], sidA]), e => e.code === "23514", "a revoked session");
+    await assert.rejects(sql("parent", USERS.pb[0], sid, mint, [ID.d1, USERS.pb[0], crypto.randomUUID()]), e => e.code === "23514", "not for a session that isn't live");
+    assert.equal((await sql("parent", USERS.pb[0], sid, insert, args(fresh.id))).rowCount, 1, "the right proof passes");
+    // The route's own limiter, on an isolated actor.
+    const codes = [];
+    for (let i = 0; i < 31; i++) codes.push((await as("p2")("POST", "/api/signing/verifications", req())).status);
+    assert.equal(codes.filter(c => c === 403).length, 30);
+    assert.equal(codes.at(-1), 429);
+    assert.equal((await as("pb")("POST", "/api/signing/verifications", req())).status, 201, "another account keeps its own counter");
   });
 
   it("deleting a student record removes their roster and slip rows", async () => {
