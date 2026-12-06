@@ -124,6 +124,9 @@ describe("SAFE-07 / TRN-08 custody handoffs", { skip, concurrency: false }, () =
     const env = baseEnv({ OIDC_ISSUER: idp.issuer, EDUOS_APP_ROLE: db.names.app });
     const migrated = await run(["src/migrate.js"], { ...env, DATABASE_URL: db.ownerUrl }); assert.equal(migrated.code, 0, migrated.out);
     await seed(db.adminUrl, idp.issuer); admin = new pg.Client(db.adminUrl); await admin.connect();
+    // eduos_school_today() reads the school's timezone only under a district context; without one the
+    // owner's runs got the UTC date, which differs from the school's date from UTC midnight to local midnight.
+    await admin.query("SELECT set_config('app.district_id',$1,false)", [ID.d1]);
     await admin.query("INSERT INTO users(id,oidc_issuer,oidc_subject,display_name,email) VALUES($1,$2,'drvs','Driver','driver@test.invalid')", [DRIVER, idp.issuer]);
     await admin.query("INSERT INTO memberships(user_id,district_id,school_id,role,is_default) VALUES($1,$2,$3,'driver',true)", [DRIVER, ID.d1, ID.s1]);
     await admin.query("INSERT INTO users(id,oidc_issuer,oidc_subject,display_name,email) VALUES($1,$2,'drvs2','Other driver','driver2@test.invalid')", [DRIVER2, idp.issuer]);
