@@ -232,11 +232,14 @@ Reconciled against `ab11062` (6 December 2026):
 | #403 | B7 error monitoring (plan) | `eduos/docs/plans/sentry-plan.md`: optional Sentry-compatible reporting, off unless `SENTRY_DSN` is set; allowlisted fields only (no messages, bodies, cookies, IPs or IDs), clients report same-origin through EduOS; host, retention and rollout left for owner decision; plan only |
 | #405 | B9 district SSO and roster sync (plan) | `eduos/docs/plans/sso-roster-plan.md`: finds OIDC-any-provider, closed provisioning and SIS/class-roster sync already on main; plans issuer choice (subject stability), staff-account proposals approved through `canManage()`, guarded first-sign-in binding, leaver deactivation and a definer for `memberships`; plan only |
 | #407 | B8 family SMS (gap 1: carrier STOP) | Twilio error 21610 (the parent replied STOP) now turns that parent's SMS off for the number it went to, keeps the consent date and the verified phone, and writes an IDs-only `notification.preference.carrier_opt_out` audit event, so later notices aren't sent; no migration. The web/Flutter settings note ("text START to resume") remains pending |
+| #408 | TRN-ETA (test fix) | `transport-eta-alerts.test.js`: the audit check no longer reads the route's random UUID, which contained `-75` about 1 run in 128 and turned `main` red at `ab11062`; test only |
+| #409 | AUD-01 / AUD-02 / AUD-03 / AUD-08 | Roadmap refreshed at `ab11062` through #406 with a fresh full inventory; upgrade guide lists migrations through 228 (finding 18 resolved); docs only |
+| #410 | AUD-01 (Phase 1 re-verification) | Every APP ID re-checked on `main` at `9db29ae`: evidence paths exist; real-database tests, web/Flutter gaps and the acceptance test that would make each **Verified** listed; APP-13 corrected from Planned / Missing to Partial (facilities work-order queue); APP-09 found to have no real-database test; docs only |
 
 The 6 December reconciliation at `ab11062` found #407 and #408 open. Remaining Phase 0 work:
 - **AUD-03:** a green post-merge `ci` run once #408 merges, and the full historical ancestry audit.
 - **AUD-07:** the governance finding on independent review approval and thread-resolution policy stays open.
-- **Per-ID re-verification of Phases 1–9:** one docs PR per phase. Each checks every ID's evidence paths exist on `main` and names the acceptance test that would move it to **Verified**, separating backend, web, Flutter, integration, security and production gaps. Order: Phase 1 (APP), 4 (TRN/SAFE), 3 (HSP), 2 (OPS), then 5–9. A merged PR is never by itself evidence of completion.
+- **Per-ID re-verification of Phases 1–9:** one docs PR per phase. Phase 1 is done (#410). Each checks every ID's evidence paths exist on `main` and names the acceptance test that would move it to **Verified**, separating backend, web, Flutter, integration, security and production gaps. Order: Phase 1 (APP), 4 (TRN/SAFE), 3 (HSP), 2 (OPS), then 5–9. A merged PR is never by itself evidence of completion.
 
 ---
 
@@ -258,9 +261,35 @@ Permanent APP IDs follow the owner-spec order. Status reflects the existing road
 | APP-10 | Coach — Rosters, eligibility, physicals, schedules and team communication | Partial | `src/coach-routes.js`, `src/coaching-routes.js`, `src/sports-eligibility-routes.js` |
 | APP-11 | Bus Driver — Routes, manifests, stops, student check-ins, incidents and handoff | Partial | `src/transport-routes.js`, `eduos/mobile/flutter/lib/ui/screens/driver_route_screen.dart` |
 | APP-12 | SRO / Safety — Emergency coordination, incident reports and authorized safety workflows | Partial | `src/safety-routes.js`, `src/safety-room-routes.js` |
-| APP-13 | Maintenance — Work orders, facilities inspections, preventive maintenance and inventory | Planned / Missing (unverified) | — |
+| APP-13 | Maintenance — Work orders, facilities inspections, preventive maintenance and inventory | Partial (corrected 6 December: a facilities work-order queue exists) | `src/school-operations-routes.js` (`facilities` domain: repair, cleaning, safety hazard, setup), `db/027_school_operations_consoles.sql`, web `facilities` tab, Flutter `OperationsScreen`, `test/integration/school-operations-authz.test.js` |
 | APP-14 | IT Administrator — Devices, accounts, integrations, access reviews and system health | Partial | `src/device-routes.js`, `src/edge-device-routes.js`, `src/integrations/routes.js` |
 | APP-15 | Unified substitute teacher and staff coverage — New application priority | Implemented — API + DB + web UI + Flutter UI + chief-of-staff digest; leads manage the pool on web; substitute self-completion is not offered and handoff PII screening is not automated | `db/217_substitute_coverage.sql`, `db/218_coverage_digest.sql`, `src/substitute-coverage-routes.js`, `public/app/app.js`, `mobile/flutter/lib/ui/screens/substitute_coverage_screen.dart`, `test/integration/substitute-coverage.test.js` |
+
+### Phase 1 re-verification (6 December 2026, `9db29ae`)
+
+Each APP ID was re-checked on `main`: every evidence path above exists; web tabs come from `ROLE_TABS` in `public/app/app.js`, Flutter tabs from `mobile/flutter/lib/app/role_tabs.dart`. The browser smoke (`test/browser/app-smoke.test.js`) reads `ROLE_TABS`, so every web tab of every role gets the axe scan; `phase7_reliability_test.dart` checks every Flutter tab opens its native screen. No APP ID is **Verified**: none has an end-to-end acceptance test for its full scope. The one status change is APP-13 (Planned / Missing → Partial).
+
+| ID | Real-database tests on `main` | Web / Flutter gap | Main scope gap | Acceptance test that would move it to **Verified** |
+|---|---|---|---|---|
+| APP-01 Student | `learner-attendance`, `learning-edal`, `learning-resources`, `student-history-portfolio`, `day-planner` | — | accommodations exist only in the learning core (`db/014`); no student-facing accommodations view | one learner's day: schedule, assignment submit, grade visible, notification, with another learner denied |
+| APP-02 Parent | `custody-scope`, `guardian-revocation`, `pickup-family-guards`, `family-attendance-acknowledge`, `trn-manifest-visibility`, `wallet` | Flutter has no `activities` tab | multi-child finances only through wallet/commerce | two children at two schools: attendance, pickup, bus, messages; a non-custodial guardian denied |
+| APP-03 Teacher | `teacher-dashboard`, `class-plans`, `collab-drafts`, `grade-integrity`, `day-planner`, `classroom-ops` | Flutter has no `activities` or `network` tab | intervention and reporting; TEACH workstreams below | plan → teach → register → grade → report for one course, with a co-teacher and an unassigned teacher denied |
+| APP-04 Principal | `school-operations-authz`, `staffing`, `role-scope-matrix`, `safety-rooms`, `dismissal-crew` | Flutter has no `apps`, `history`, `activities`, `network` or `devices` tab | no discipline module (no `discipline` route on `main`); performance views | school command view across staffing, attendance, safety and pickup, with another school's principal denied |
+| APP-05 Vice Principal | `vice-principal-authority`, `safety-vice-principal` | web gives a VP its `operations` tab plus every principal tab (`tabsFor`); Flutter's `tabsFor` gives only the VP's own six tabs (no `overview`, `pickup`, `transport` and the other principal tabs) | discipline (as APP-04) | delegated actions a VP may and may not take, against the principal's |
+| APP-06 Superintendent | `chief-of-staff`, `role-scope-matrix`, `district-transfers` | Flutter has no `apps`, `history`, `integrations` or `followups` tab | budgets (Phase 8), performance | district-wide read across two schools, with a school-scoped role denied |
+| APP-07 Nurse | `health-office`, `health-office-care-plans`, `health-office-emergency` | — | no medication-administration record ("medication" is only a visit reason) | visit → care plan → emergency access with read logs, with a non-nurse denied |
+| APP-08 Counselor | `counselor-interventions` | — | production rollout evidence | (named) `counselor-interventions` plus rollout evidence |
+| APP-09 Librarian | none: circulation has unit tests only (`library-circulation-35.8`, `library-console-35.9`) and a grant check in `postgres` | Flutter has no `mediacenter` tab | reservations, reading programs | **missing first:** checkout → return → overdue notice against PostgreSQL as the runtime role, with another school's librarian denied |
+| APP-10 Coach | `coach-workspace`, `coaching-plans`, `sports-eligibility-slips` | — | physicals, team communication | roster → eligibility → schedule, with a coach of another team denied |
+| APP-11 Bus Driver | `transport-bus-gps`, `transport-eta-alerts`, `trn-manifest-visibility`, `reunification-handoff`, `dismissal-crew` | — | incidents; crew screens (TRN-08) | an active run: manifest, boarding, GPS, ETA notice, handoff; GPS refused off-run |
+| APP-12 SRO / Safety | `safety-rooms`, `safety-displays`, `safety-pickup`, `reunification-handoff` | — | incident reports | emergency → room status → reunification, with a non-crew SRO denied |
+| APP-13 Maintenance | `school-operations-authz` (facilities queue) | — | inspections, preventive maintenance, inventory | work order open → assign → close, with a non-maintenance role denied |
+| APP-14 IT Administrator | `edge-devices`, `classroom-devices`, `integrations`, `device-sign-in` | Flutter has only `nodes` and `library`; no `apps`, `devices` or `integrations` | access reviews | device enrolment → integration link → access review, with a principal denied |
+| APP-15 Substitute coverage | `substitute-coverage` | — | substitute self-completion; handoff PII screening | (named) `substitute-coverage` plus the two listed gaps |
+
+Roles with no APP ID: `lunch_staff` (meal service, OPS-09), `school_secretary` (gift accounts) and `chief_of_staff` (COS-01). The last two have no Flutter tabs and get `WebFallbackScreen` only.
+
+**Suggested order** (one ID per PR, each closing with its acceptance test): APP-09 library integration test (the one app with no real-database test); APP-05, APP-14 and APP-04 Flutter parity; APP-07 medication administration (needs requirements under ENG-04 first: health data); APP-04/APP-05 discipline (ENG-04 first: discipline data about minors).
 
 ### Teacher application workstreams reconciled through #383
 
