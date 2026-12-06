@@ -20,7 +20,7 @@ The owner's rule: "All signings should use user verification to establish custod
 
 ## 4. Slice 1 (this change)
 
-- `db/247_signing_verifications.sql`, `src/signing-routes.js`, the callback in `src/auth.js`.
+- `db/249_signing_verifications.sql`, `src/signing-routes.js`, the callback in `src/auth.js`.
 - First signing covered: guardian permission-slip signatures (`POST /api/permission-slips/:id/sign` now needs `verificationId`).
 - Native apps: the verification returns to a web path only. A native return (registered app redirect) is not built; the owner's apps use a browser tab until then.
 - Retention: unused or expired verifications hold only IDs and a hash. A purge of old unreferenced rows is not built yet.
