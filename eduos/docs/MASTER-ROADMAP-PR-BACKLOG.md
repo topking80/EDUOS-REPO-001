@@ -10,7 +10,7 @@ The [master roadmap](MASTER-ROADMAP.md) says *what* EduOS must do and how far ea
 - **Sensitive features** (health, discipline, eligibility, money, minors' media, location) start with an ENG-04 scope agreed with the owner.
 - **Never built:** the blocked capabilities in `AGENTS.md`.
 
-**The sequence numbers are not GitHub PR numbers.** Several rows need their own source audit before a branch is created; "Missing" in the roadmap means "not found", not "proven absent".
+**The sequence numbers are not GitHub PR numbers.** Several rows need their own source audit before a branch is created; "Missing" in the roadmap means "not found", not "proven absent". Current baseline: `main` at `fd76fb64` (merge #446), 6 December 2026. This backlog is reconciled against merged PRs #416–#446.
 
 ## What every PR must carry
 
@@ -43,7 +43,7 @@ The [master roadmap](MASTER-ROADMAP.md) says *what* EduOS must do and how far ea
 | 0.5 | TRN-02 | Driver schedules (which runs a driver covers on which days) | 0.1 | schedule integration test with conflicts and negatives | Agent (API), Owner (screens) | **#427** |
 | 0.6 | TRN-02 | Web and Flutter assignment screens | 0.1, 0.5 | browser smoke + Dart test | Owner | Planned |
 | 0.7 | TRN-GPS | Driver-controlled active-run sharing in the Flutter driver app, under TRN-GOV | TRN-GOV | Dart test: shares only during the driver's in-progress run | Owner (separate review) | Planned |
-| 0.8 | TRN-ETA | Guardian arrival-notice screens and preset control | 0.7 | browser + Dart tests | Owner | Planned |
+| 0.8 | TRN-ETA | Guardian arrival-notice screens and preset control; #441 corrected an arrival exception note but did not deliver the screens | 0.7 | browser + Dart tests | Owner | Planned |
 | 0.9 | TRN-08 | Dismissal and transport crew screens (web, Flutter) | `db/227` | browser + Dart tests | Owner | Planned |
 
 ## Wave 1: complete the role applications
@@ -61,7 +61,7 @@ The [master roadmap](MASTER-ROADMAP.md) says *what* EduOS must do and how far ea
 | 1.9 | APP-01 | Learner-facing accommodations view | LRN-07 | integration test | ENG-04 first |
 | 1.10 | APP-02 | Multi-child family finance and Flutter activities parity | — | Dart test | Owner |
 | 1.11 | APP-14 | IT access reviews (API) **#429** and Flutter device/integration screens | — | integration + Dart tests | Agent (API), Owner (screens) |
-| 1.12 | APP-15 | Substitute self-completion and handoff PII screening | OPS-02 | integration test | Agent (API), Owner (screens) |
+| 1.12 | APP-15 | Substitute shift submission, lead confirmation and handoff PII screening | OPS-02 | integration test | **#443 merged**; production rollout evidence remains |
 
 ## Wave 2: school and district operations
 
@@ -69,18 +69,31 @@ The [master roadmap](MASTER-ROADMAP.md) says *what* EduOS must do and how far ea
 |---|---|---|---|---|---|
 | 2.1 | OPS-03 | Employee onboarding and offboarding checklists (access granted and removed) | — | integration test | Agent (API), Owner (screens) |
 | 2.2 | OPS-04 | Staff credentials and certification expiry tracking | 2.1 | integration test with renewal reminders | Agent (API), Owner (screens) |
-| 2.3 | OPS-06 | Equipment and asset inventory | — | integration test | Agent (API): slice 1, the asset register, in review; Owner (screens) |
+| 2.3 | OPS-06 | Equipment and asset inventory | — | integration test | **#434 merged**: API/database asset register; Owner: screens and remaining inventory workflow |
 | 2.4 | OPS-07 | Purchasing requests and approvals | FIN-13 | integration test with separation of duties | Agent (API), Owner (screens) |
 | 2.5 | OPS-08 | School supplies and resource requests | 2.3 | integration test | Agent (API), Owner (screens) |
 | 2.6 | OPS-09 | Meal-line web and Flutter screens | #228 | browser + Dart tests | Owner |
 | 2.7 | OPS-10 | Slice 2: meal prices per school and service, by category, set by the district | 0.2 | `meal-prices.test.js` | Agent (**#421**) |
 | 2.8 | OPS-10 | Slice 3: meal accounts (deposits by lunch staff and district; a charge per served meal; balance may go negative; neutral family notice) | 2.7 | `meal-accounts.test.js` | Agent (3a: ledger, charges and deposits, **#422**; 3b: family notice, **#423**) |
 | 2.9 | OPS-10 | Slice 4: claim counts by category, and how a category was determined | 2.8 | integration test | ENG-04 first |
-| 2.10 | OPS-13 | Discipline and behaviour records (never scoring or prediction) | ENG-04 | integration test | Owner decisions recorded 6 December; brief `docs/ENG-04-DISCIPLINE-MEDICATION-REQUIREMENTS.md` has open questions with recommended answers |
-| 2.11 | OPS-11 | Before- and after-school programs (enrollment, attendance, pickup) | — | integration test | Owner decided 6 December (`docs/OPS-11-PROGRAMS-REQUIREMENTS.md`, sections 7 and 8); Agent (API, slices 1–5 and field trips), Owner (screens) |
-| 2.12 | OPS-12 | School events and activities | — | integration test | Agent: the 6 December audit found it implemented (API, DB, web, Flutter) and fixed two event-route bugs |
+| 2.10 | OPS-13 | Discipline and behaviour records (never scoring or prediction) | ENG-04 | integration test | **#442 requirements brief merged**; open questions remain; no implementation. Resolve ENG-04 scope before code |
+| 2.11 | OPS-11 | Before/after-school programs and field trips | — | integration test | **#437 merged:** program/enrollment slice 1; **#439 merged:** field-trip/parent-permission slice 2a. Remaining: fees/waivers, roll and missing-child escalation, drop-off/pickup, volunteers and web/Flutter screens |
+| 2.12 | OPS-12 | School events and activities | — | integration test | **#435 merged**: API, DB, web and Flutter audit; two event-route bugs fixed. Production rollout evidence remains |
 | 2.13 | OPS-15 | District budgets and financial reporting | FIN-02 | integration test | Agent (API), Owner (screens) |
 | 2.14 | OPS-16 | School operational analytics (aggregates only, no individual profiling) | — | integration test | Agent (API), Owner (screens) |
+
+## Cross-cutting signing security: SIGN-01
+
+SIGN-01 is now a permanent roadmap ID (added in the master roadmap Phase 2 table).
+
+| Slice | Scope | Status | Remaining |
+|---|---|---|---|
+| 1 | Fresh sign-in proof tied to exact signing terms; guardian permission-slip signatures | **#440 merged** | Native-app return and retention purge |
+| 2 | Field-trip permission answers | **#444 merged** | Remaining OPS-11 trip screens must use verification |
+| 3 | Club, sport and classroom media consent approvals | **#445 merged** | Remaining signing routes and UI migration |
+| 4 | Wellbeing, athlete-sharing and association consent approvals | **#446 merged** | Eligibility attestations, native-app return, retention purge |
+
+The rule is asymmetric: granting/approving a consent requires fresh verification; denying or withdrawing consent never waits on it. See `docs/SIGN-01-SIGNING-VERIFICATION.md`. Each additional signing kind must be enforced by the database, not only by a client check.
 
 ## Wave 3: homeschool and private schools
 
@@ -243,3 +256,42 @@ Owner decisions recorded so far: OPS-10 (6 December): the district sets a learne
 | PR | Rows | Note |
 |---|---|---|
 | #418 | all | Backlog created from the 6 December roadmap and the owner's wave plan |
+| Reconciliation through #446 | all | Current-main status addendum and stale row corrections; documentation PR records the refreshed baseline |
+
+
+## Current-main status addendum — 6 December 2026 (#446)
+
+This backlog is reconciled to `main` at `fd76fb64` (merge #446). Sequence numbers remain planning labels, never GitHub PR numbers.
+
+### Merged since backlog creation (#418)
+
+| PR | Area | Result and remaining work |
+|---|---|---|
+| #416 | TRN-02 | Driver reassignment API/DB guard merged; screens remain. |
+| #417, #421–#423 | OPS-10 | Meal category, prices, accounts/ledger and neutral low-balance notices merged; slice 4 and screens remain. |
+| #419 | TRN-03 | Negative authorization tests merged. |
+| #420 | TRN-07 | Real PostgreSQL vehicle inspection tests merged; maintenance work orders remain. |
+| #424–#428 | APP-09 | Library integration, holds, reservations, notices and reading log merged; client parity remains. |
+| #427 | TRN-02 | Weekly driver outline/scheduling rules merged; web/Flutter screens remain. |
+| #429 | APP-14 | Access-review API merged; device/integration/access-review screens remain. |
+| #430–#431 | APP-13 | Facilities inspections and parts inventory merged; screens and full acceptance remain. |
+| #432–#433 | OPS queues | School/role queue scoping merged. |
+| #434 | OPS-06 | Asset register API/DB merged; screens and broader inventory remain. |
+| #435 | OPS-12 | Events source audit and two bug fixes merged; production rollout evidence remains. |
+| #436–#437 | OPS-11 | Requirements and program/enrollment slice 1 merged. |
+| #438 | APP-03 | OpenBoard evaluated through app catalog; this is not a runtime integration. |
+| #439 | OPS-11 | Field-trip slice 2a and parent permission workflow merged. |
+| #440, #444–#446 | SIGN-01 | Verification foundation and trip, media, and family-consent verification slices merged. |
+| #441 | TRN-ETA | Arrival exception-note correction merged; user-facing ETA screens remain. |
+| #442 | ENG-04 | Discipline/medication requirements brief merged; unresolved scope questions mean no feature implementation. |
+| #443 | APP-15 | Substitute submit-to-lead-confirm workflow and API/database handoff-note screening merged. |
+
+### Next work order
+
+1. Complete Phase 2 per-ID audit (OPS), including OPS-11 and SIGN-01.
+2. Complete TRN-02 assignment screens, TRN-GPS driver sharing, TRN-ETA guardian screens and TRN-08 crew screens.
+3. Deliver APP-09, APP-13, APP-14 and OPS-06 web/Flutter parity and acceptance evidence.
+4. Complete OPS-09 meal-line screens and OPS-10 slice 4.
+5. Resolve remaining ENG-04 discipline/medication questions before implementation.
+6. Continue Phases 3–4 follow-through, then perform per-ID audits of Phases 5–9.
+
