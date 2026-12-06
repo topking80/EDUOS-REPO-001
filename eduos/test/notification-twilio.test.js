@@ -71,6 +71,18 @@ test("Twilio transient failures retry and permanent rejections stop", async () =
   assert.equal((await permanent.send({ id: "12345678-1234-1234-1234-123456789abc", recipient_phone: "+14155552671" })).status, "failed");
 });
 
+test("Twilio error 21610 (recipient replied STOP) is an opt-out; other rejections are not", async () => {
+  const rejecting = code => createTwilioSmsAdapter(createTwilioClient(config, async () =>
+    ({ ok: false, status: 400, async json() { return { code, message: "private" }; } })));
+  const row = { id: "12345678-1234-1234-1234-123456789abc", recipient_phone: "+14155552671" };
+  const stop = await rejecting(21610).send(row);
+  assert.deepEqual([stop.status, stop.optedOut], ["failed", true]);
+  for (const code of [21211, 21614, undefined]) {
+    const other = await rejecting(code).send(row);
+    assert.deepEqual([other.status, other.optedOut], ["failed", undefined], String(code));
+  }
+});
+
 test("Twilio SMS adapter propagates dispatcher abort to the provider request", async () => {
   const controller = new AbortController();
   let requestSignal;
