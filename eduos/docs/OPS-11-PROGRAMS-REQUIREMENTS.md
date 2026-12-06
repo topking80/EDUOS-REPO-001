@@ -1,6 +1,6 @@
 # Before- and after-school programs (OPS-11, ENG-04 brief)
 
-Status: **waiting for owner decisions** (section 6). Nothing is built until they are made.
+Status: **decided** (owner, 6 December; section 7). Built in slices (section 8).
 
 ## 1. Problem
 
@@ -78,3 +78,31 @@ A program differs from a club in three ways:
 3. **Who runs programs:** only school staff, or also staff of an outside provider with EduOS accounts limited to their program? The second is a vendor data-access decision.
 4. **Alerts:** when an enrolled child isn't checked in, or is still there at the end time, who is told? The program staff and the office, as proposed? Guardians too, by a neutral notice?
 5. **Pickup:** should program staff use the existing pick-up desk for their program's children, as proposed? Or must every program release go through the named dismissal crew?
+
+## 7. Owner decisions (6 December)
+
+1. **Model:** yes. A program is a school activity of kind `program`, reusing the activity and its staff list. Enrollment is a new record per learner, because many children in programs have no pupil account to join with.
+2. **Fees:** each district and school decides whether a program charges a fee and how fees are applied or waived.
+3. **Who runs programs:** on campus, the same certification rules apply as for staff. Programs, clubs and teams aren't limited to staff, so there is a **volunteer** category:
+   - a volunteer sees only the names, dates and ages of the learners in their club, team or program, and enters their own data for it (attendance, pickup and drop-off);
+   - a volunteer sees **no academic data**, only eligibility indicators set by the school's administrative staff;
+   - the district keeps a log of volunteers' access.
+4. **Alerts:** when a child is not checked in, the parents and the staff scheduled to be there are told. Parents respond with the child's status. If the child is still listed as missing after that, it is escalated to the school.
+5. **Pickup:** clubs, teams and programs keep their own attendance, pickup and drop-off records, tied back to the school. They don't need school staff to run, but when a child is reported missing, the school is told.
+
+6. **Field trips** (owner, 6 December): the same flows work for field trips: the roll, the missing-child escalation, drop-off and pickup records, and volunteers (as chaperones).
+
+**Kept from the never-cut rules:** a release at pickup still checks the school's authorized adults, custody orders and do-not-release flags (`db/013`, `db/200`), so there's one list of who may collect a child. Notifications carry no names, times or reasons.
+
+## 8. Slices (ENG-05)
+
+| Slice | Scope | Depends on |
+|---|---|---|
+| 1 | Programs (days, times, capacity) and enrollment: a parent requests for their own child, a principal or vice principal approves or declines, either withdraws. A full program refuses approval. | — |
+| 2 | Fees and waivers, set by the school or the district | 1 |
+| 2a | Field trips: a one-day outing of kind `field_trip` with a date, departure and return times and a destination. A teacher or lead plans it, the principal or vice principal approves it, and each child goes only with a parent's permission. | 1 |
+| 3 | The roll (each program day, each trip) and the missing-child flow: notices to parents and scheduled staff, the parent's status response, escalation to the school | 1, 2a |
+| 4 | Drop-off and pickup records per program or trip, with the school's release checks | 3 |
+| 5 | Volunteers (chaperones on trips): a role that is closed by default (like the chief of staff, `db/186`), certification set by the school with an expiry, a limited view of names, ages and eligibility indicators, and the district's access log. Web and Flutter screens are the owner's. | 1, 3, 4 |
+
+Slices 3, 4 and 5 serve programs and field trips alike.

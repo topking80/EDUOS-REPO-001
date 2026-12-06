@@ -18,9 +18,9 @@ DATABASE_URL=<owner url> npm run db:migrate
 The runner's historical fixed list ends at
 `050_restore_safe_generated_columns.sql`. It discovers every later numbered
 migration with `shippedMigrations()` and applies the discovered files in
-filename order. The 6 December 2026 `main` checkout, with TRN-02, OPS-10 slices 1, 2, 3a and 3b, TRN-03, TRN-07, the APP-09 library school scope, hold lifecycle and notices, TRN-02 driver outlines, the APP-09 reading log, APP-14 access reviews and the APP-13 facilities inspections and parts inventory, the operations-queue scope and the OPS-06 asset register, contains **237 numbered
-migration files**, with the highest prefix at 245:
-`245_school_assets.sql`. Prefixes 084 and 141–149 are
+filename order. The 6 December 2026 `main` checkout, with TRN-02, OPS-10 slices 1, 2, 3a and 3b, TRN-03, TRN-07, the APP-09 library school scope, hold lifecycle and notices, TRN-02 driver outlines, the APP-09 reading log, APP-14 access reviews and the APP-13 facilities inspections and parts inventory, the operations-queue scope, the OPS-06 asset register and OPS-11 programs, contains **238 numbered
+migration files**, with the highest prefix at 246:
+`246_school_programs.sql`. Prefixes 084 and 141–149 are
 intentionally unused. Prefixes 083 and 086 each have two historical files;
 do not rename, renumber, fill gaps, or edit an already-applied migration.
 
@@ -68,6 +68,7 @@ The post-37.7.4 migration additions on this checkout are:
 | `243_facility_parts.sql` | Maintenance parts per school with a reorder level, and an append-only stock ledger (received, used on a facilities work order, correction) that never goes below zero |
 | `244_operations_queue_scope.sql` | Operations queues and schedules: school and role scope (each queue's team, the school's principals and vice principals, the district, and the person an item is assigned to) |
 | `245_school_assets.sql` | Each school's equipment and asset register (tag, category, location, condition, status); assets are retired, never deleted, and a retired asset no longer changes |
+| `246_school_programs.sql` | Before- and after-school programs: a school activity of kind `program` with days, times and capacity, and per-learner enrollment requested by the family and decided by the school's leads |
 
 These migration names describe schema changes, not proof that every associated
 client workflow or production integration is enabled. In particular, migrations
