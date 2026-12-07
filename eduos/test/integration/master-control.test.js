@@ -635,6 +635,12 @@ describe("FED-03 Master Control against real PostgreSQL", { skip }, () => {
     ok(await rev("sup1", a.id, { reason: "left the school" }));
     assert.equal((await admin.query("SELECT count(*)::int AS n FROM master_control.audit_log WHERE action='revoke_role'")).rows[0].n, before + 1, "the revoke is audited");
     assert.equal((await admin.query("SELECT status FROM master_control.role_assignments WHERE id=$1", [a.id])).rows[0].status, "revoked");
+    // a second revoke is refused and leaves the first date and the audit log as they were
+    const first = (await admin.query("SELECT revoked_on::text AS d FROM master_control.role_assignments WHERE id=$1", [a.id])).rows[0].d;
+    const again = await rev("sup1", a.id, { reason: "left the school again", revokedOn: "2099-01-01" });
+    assert.deepEqual([again.status, again.body.error], [409, "assignment_already_revoked"]);
+    assert.equal((await admin.query("SELECT revoked_on::text AS d FROM master_control.role_assignments WHERE id=$1", [a.id])).rows[0].d, first, "the earlier revoked date stands");
+    assert.equal((await admin.query("SELECT count(*)::int AS n FROM master_control.audit_log WHERE action='revoke_role'")).rows[0].n, before + 1, "the refused revoke is not audited as a change");
 
     // close a node: needs an end date and a reason; the platform root cannot be closed
     const n = ok(await as("op")("POST", "/nodes", { parentId: ids.tx, kind: "district", name: "Closing ISD", jurisdictionId: "US-TX", tenantRef: "tenant-closing", approvalReference: "enrol-close" }), 201).id;

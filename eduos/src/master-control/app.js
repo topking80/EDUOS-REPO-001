@@ -371,6 +371,7 @@ export function createApp({ cfg, db, providers }) {
   app.post("/mc/api/assignments/:id/revoke", ...change("revoke_role", "role_assignment", async (req, m) => {
     const a = m.role_assignments.find(x => x.id === req.params.id), reason = text(req.body?.reason, 300, 3);
     if (!a) throw new HttpError(404, "assignment_not_found");
+    if (a.status === "revoked") throw new HttpError(409, "assignment_already_revoked");
     if (!reason) throw new HttpError(400, "reason_required");
     const on = date(req.body?.revokedOn) || today();
     if (on < today()) throw new HttpError(400, "cannot_revoke_in_the_past");
