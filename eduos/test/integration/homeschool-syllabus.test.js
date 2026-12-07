@@ -89,7 +89,7 @@ describe("HSP-04 homeschool resources and syllabus", { skip }, () => {
     ids.alg = ok(await as("pa")("POST", `/api/homeschool/learners/${ids.mia}/courses`, { title: "Algebra I", schoolYear: "2026-2027" }), 201).id;
     ids.leoCourse = ok(await as("pa")("POST", `/api/homeschool/learners/${ids.leo}/courses`, { title: "Phonics", schoolYear: "2026-2027" }), 201).id;
     const url = `/api/homeschool/courses/${ids.alg}/syllabus-items`;
-    const bad = [{}, { title: "" }, { title: "x", kind: "party" }, { title: "x", dueOn: "2026-13-40" }, { title: "x", dueOn: 5 }, { title: "x", points: 0 }, { title: "x", points: -1 },
+    const bad = [{}, { title: "" }, { title: "x", kind: "party" }, { title: "x", dueOn: "2026-13-40" }, { title: "x", dueOn: "2026-02-30" }, { title: "x", dueOn: 5 }, { title: "x", points: 0 }, { title: "x", points: -1 },
       { title: "x", points: "10" }, { title: "x", points: 10001 }, { title: "x", notes: "n".repeat(2001) }, { title: "x".repeat(201) }];
     for (const b of bad) assert.equal((await as("pa")("POST", url, b)).status, 400, JSON.stringify(b).slice(0, 60));
     assert.equal((await as("pa")("POST", "/api/homeschool/courses/not-a-uuid/syllabus-items", { title: "x" })).status, 400);
@@ -107,6 +107,12 @@ describe("HSP-04 homeschool resources and syllabus", { skip }, () => {
     ids.i3 = ok(await as("pa")("POST", url, { title: "Practice set" }), 201);
     assert.deepEqual([ids.i1.position, ids.i2.position, ids.i3.position], [1, 2, 3]);
     assert.deepEqual([ids.i1.status, ids.i1.kind, ids.i3.kind, ids.i3.grade], ["planned", "reading", "assignment", null]);
+
+    // Items added at the same moment still get their own positions.
+    const burst = await Promise.all([1, 2, 3, 4, 5, 6].map(n => as(n % 2 ? "pa" : "t1")("POST", url, { title: `Burst ${n}` })));
+    assert.deepEqual(burst.map(r => r.status), Array(6).fill(201));
+    assert.deepEqual(burst.map(r => r.body.data.position).sort((x, y) => x - y), [4, 5, 6, 7, 8, 9], "six distinct positions after the first three");
+    await admin.query("UPDATE family_syllabus_items SET archived_by=created_by, archived_at=now() WHERE title LIKE 'Burst %'");
 
     const list = ok(await as("pb")("GET", `/api/homeschool/learners/${ids.mia}/syllabus?courseId=${ids.alg}`));
     assert.deepEqual(list.items.map(i => i.title), ["Unit 1 lessons", "Unit 1 quiz", "Practice set"], "a viewer reads in order");
@@ -165,7 +171,7 @@ describe("HSP-04 homeschool resources and syllabus", { skip }, () => {
     assert.equal((await as("pa")("POST", `/api/homeschool/syllabus-items/${i3}/archive`, {})).status, 404, "already archived");
     assert.equal((await grade(i3, { doneOn: day(0), score: 1 })).status, 404, "an archived item is not graded");
     assert.deepEqual(ok(await as("pa")("GET", `/api/homeschool/learners/${ids.mia}/syllabus`)).items.map(i => i.title), ["Unit 1 lessons", "Unit 1 quiz"]);
-    assert.equal((await admin.query("SELECT count(*)::int n FROM family_syllabus_items")).rows[0].n, 3, "archived, not deleted");
+    assert.equal((await admin.query("SELECT count(*)::int n FROM family_syllabus_items WHERE title NOT LIKE 'Burst %'")).rows[0].n, 3, "archived, not deleted");
     for (const a of await audits("family_syllabus_item")) assert.doesNotMatch(a.detail ?? "", /https?:|Checked on the site/i);
   });
 

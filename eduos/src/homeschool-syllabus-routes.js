@@ -110,6 +110,8 @@ export function registerHomeschoolSyllabusRoutes(app) {
     if (!cleanText(b.title, 200) || !KINDS.includes(kind) || (b.dueOn != null && !DAY(b.dueOn)) || !pointsOk(b.points) || !noteOk(b.notes, 2000))
       throw new HttpError(400, "invalid_item", { hint: "title, kind, dueOn, points above 0, notes, resourceId" });
     const resourceId = b.resourceId == null ? null : (await resourceOf(c, l, b.resourceId)).id;
+    // One writer per course at a time, so two requests can't take the same next position.
+    await c.query("SELECT pg_advisory_xact_lock(hashtext('family-syllabus'), hashtext($1::text))", [k.id]);
     const pos = (await one(c, "SELECT coalesce(max(position), 0) + 1 AS n FROM family_syllabus_items WHERE course_id=$1", [k.id])).n;
     if (pos > 1000) throw new HttpError(409, "syllabus_full");
     const i = await one(c, `INSERT INTO family_syllabus_items(family_id, learner_id, course_id, resource_id, position, title, kind, due_on, points, notes, created_by)

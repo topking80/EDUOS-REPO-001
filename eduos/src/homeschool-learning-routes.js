@@ -26,7 +26,8 @@ import { rows, one, validId, cleanText, HttpError } from "./role-app-util.js";
 import { family, familyAudit } from "./homeschool-routes.js";
 import { attendanceTotals, builders, KINDS, sha256Of } from "./homeschool-reports.js";
 
-export const DAY = v => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v));
+// Date.parse rolls 2026-02-30 over to March 2, so a real day must read back as the same text.
+export const DAY = v => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v)) && new Date(Date.parse(v)).toISOString().slice(0, 10) === v;
 const YEAR = v => typeof v === "string" && /^(\d{4})-(\d{4})$/.test(v) && Number(v.slice(5)) === Number(v.slice(0, 4)) + 1;
 const ATT = ["instruction", "field_trip", "co_op", "independent", "absent"];
 const WORK = ["assignment", "project", "test", "reading", "activity", "certificate"];
