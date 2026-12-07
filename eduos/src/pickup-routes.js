@@ -47,10 +47,10 @@ export function queueFrom(events) {
 const firstName = n => String(n || "").split(/\s+/)[0];
 // Leads of the CALLER's school (families: the session school). Parents with
 // children at several schools are scoped by the session school.
-const leadsOf = async (client) => (await rows(client, `SELECT user_id FROM eduos_school_leads()`)).map(r => r.user_id);
-const guardiansOf = async (client, studentId) => (await rows(client, `SELECT user_id FROM eduos_pickup_guardians($1)`, [studentId])).map(r => r.user_id);
+export const leadsOf = async (client) => (await rows(client, `SELECT user_id FROM eduos_school_leads()`)).map(r => r.user_id);
+export const guardiansOf = async (client, studentId) => (await rows(client, `SELECT user_id FROM eduos_pickup_guardians($1)`, [studentId])).map(r => r.user_id);
 
-async function lookup(client, code) {
+export async function lookup(client, code) {
   const norm = normalizePassCode(code);
   if (!norm) return null;
   const list = await rows(client, `SELECT * FROM eduos_pickup_lookup($1)`, [hashPassCode(norm)]);
@@ -61,7 +61,7 @@ async function lookup(client, code) {
   const legacy = await rows(client, `SELECT * FROM eduos_pickup_lookup(encode(digest('eduos-pickup:' || $1, 'sha256'), 'hex'))`, [norm]);
   return legacy.length ? legacy : null;
 }
-const liveIncident = (client, schoolId) => one(client, `SELECT id,status,kind,is_drill FROM safety_incidents WHERE school_id=$1 AND status IN ('active','reunification')`, [schoolId]);
+export const liveIncident = (client, schoolId) => one(client, `SELECT id,status,kind,is_drill FROM safety_incidents WHERE school_id=$1 AND status IN ('active','reunification')`, [schoolId]);
 
 export function registerPickupRoutes(app) {
   const verifyLimiter = rateLimit({ windowMs: 60_000, limit: config.pickupVerifyRateLimit, standardHeaders: true, legacyHeaders: false });
