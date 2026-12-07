@@ -137,7 +137,9 @@ export const ROLE_PERMISSIONS = Object.freeze({
   coach: { schools:["read"], branding:["read"], safety:["read"] },
   // TC-13 (db/140): the school office. The role alone grants no finance access;
   // the superintendent designates a secretary as a donation finance reviewer.
-  school_secretary: { schools:["read"], branding:["read"], safety:["read"] }
+  school_secretary: { schools:["read"], branding:["read"], safety:["read"] },
+  // OPS-11 slice 5a (db/259): closed by default, like the chief of staff; nothing is opened until slice 5b.
+  volunteer: {}
 });
 
 // District-level roles hold memberships without a school (school_id NULL).

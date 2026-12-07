@@ -1367,6 +1367,14 @@ REVOKE ALL ON FUNCTION eduos_wellbeing_consent_verify(), eduos_sharing_consent_v
 GRANT EXECUTE ON FUNCTION eduos_wellbeing_signing_sha256(uuid, text), eduos_sharing_signing_sha256(uuid, text),
   eduos_association_signing_sha256(uuid, uuid) TO eduos_app;
 
+-- 259 (OPS-11 slice 5a): the volunteer role. Certified and assigned, ended and never deleted; the guards set who and when.
+GRANT SELECT ON volunteer_certifications, activity_volunteers TO eduos_app;
+GRANT INSERT (district_id, school_id, user_id, expires_on, certified_by) ON volunteer_certifications TO eduos_app;
+GRANT UPDATE (ended_at) ON volunteer_certifications TO eduos_app;
+GRANT INSERT (district_id, school_id, activity_id, user_id, assigned_by) ON activity_volunteers TO eduos_app;
+GRANT UPDATE (ended_at) ON activity_volunteers TO eduos_app;
+REVOKE DELETE, TRUNCATE ON volunteer_certifications, activity_volunteers FROM eduos_app;
+REVOKE ALL ON FUNCTION eduos_volunteer_certification_guard(), eduos_activity_volunteer_guard(), eduos_close_to_volunteer(regclass) FROM eduos_app;
 -- 258 (OPS-11 slice 2b): fees and waivers. Set and ended, never deleted; the guards set who and when.
 GRANT SELECT ON school_program_fees, program_fee_waivers TO eduos_app;
 GRANT INSERT (activity_id, district_id, school_id, amount_cents, updated_by) ON school_program_fees TO eduos_app;
