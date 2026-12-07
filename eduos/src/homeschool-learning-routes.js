@@ -26,21 +26,21 @@ import { rows, one, validId, cleanText, HttpError } from "./role-app-util.js";
 import { family, familyAudit } from "./homeschool-routes.js";
 import { attendanceTotals, builders, KINDS, sha256Of } from "./homeschool-reports.js";
 
-const DAY = v => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v));
+export const DAY = v => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v));
 const YEAR = v => typeof v === "string" && /^(\d{4})-(\d{4})$/.test(v) && Number(v.slice(5)) === Number(v.slice(0, 4)) + 1;
 const ATT = ["instruction", "field_trip", "co_op", "independent", "absent"];
 const WORK = ["assignment", "project", "test", "reading", "activity", "certificate"];
-const ymd = v => v instanceof Date ? v.toISOString().slice(0, 10) : v;
+export const ymd = v => v instanceof Date ? v.toISOString().slice(0, 10) : v;
 const range = q => ({ from: DAY(q.from) ? q.from : null, to: DAY(q.to) ? q.to : null });
 
 // The learner, if the signed-in member has any authority over them (RLS hides the rest).
-async function learner(c, id) {
+export async function learner(c, id) {
   if (!validId(id)) throw new HttpError(400, "invalid_learner_id");
   const l = await one(c, "SELECT l.*, eduos_family_authority(l.id) AS authority FROM family_learners l WHERE l.id=$1", [id]);
   if (!l) throw new HttpError(404, "learner_not_found");
   return l;
 }
-const mustTeach = l => { if (!["full", "educational"].includes(l.authority) || l.status !== "active") throw new HttpError(403, "not_allowed_for_this_learner"); };
+export const mustTeach = l => { if (!["full", "educational"].includes(l.authority) || l.status !== "active") throw new HttpError(403, "not_allowed_for_this_learner"); };
 async function courseOf(c, l, courseId) {
   if (courseId == null) return null;
   if (!validId(courseId)) throw new HttpError(400, "invalid_course_id");

@@ -8,6 +8,7 @@ and Flutter app versions remain 37.7.4 and 37.7.4+370704 respectively.
 ## Unreleased
 
 ### Added
+- Home-school outside sites and syllabus, slice 1 (HSP-04, `db/271`): a parent adds an https link to a site for a learner, writes a syllabus of planned items for a course, and grades an item by hand, which records ordinary family work. Link-out only: no login for the site is stored and nothing is pulled from it. API only; the owner builds the screens.
 - Route-level tests for eight main-API controls that had none (`test/integration/server-controls.test.js`): roster removal, access-grant revoke, guardian-invitation revoke, case update and notes, family message read, family contacts and the node tier.
 - Route-level tests for seven pick-up and SafetyOS controls that had none (`test/integration/pickup-safety-controls.test.js`), and `docs/ROUTE-TEST-GAPS-2026-12-07.md`, the other paths in `src/` that no test requests.
 
