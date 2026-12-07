@@ -80,7 +80,7 @@ The [master roadmap](MASTER-ROADMAP.md) says *what* EduOS must do and how far ea
 | 2.11 | OPS-11 | Before/after-school programs and field trips | — | integration test | **#437 merged:** program/enrollment slice 1; **#439 merged:** field-trip/parent-permission slice 2a. Remaining: fees/waivers, roll and missing-child escalation, drop-off/pickup, volunteers and web/Flutter screens |
 | 2.12 | OPS-12 | School events and activities | — | integration test | **#435 merged**: API, DB, web and Flutter audit; two event-route bugs fixed. Production rollout evidence remains |
 | 2.13 | OPS-15 | District budgets and financial reporting | FIN-02 | integration test | Agent (API), Owner (screens) |
-| 2.14 | OPS-16 | School operational analytics (aggregates only, no individual profiling) | — | integration test | Agent (API), Owner (screens) |
+| 2.14 | OPS-16 | School operational analytics (aggregates only, no individual profiling) | — | `operations-analytics.test.js` | Agent (API: facilities and meal-service queue counts built; more queues and sources next), Owner (screens) |
 
 ## Cross-cutting signing security: SIGN-01
 
