@@ -1521,3 +1521,8 @@ GRANT INSERT (district_id, route_id, run_id, kind, summary, riders_on_board, occ
 GRANT UPDATE (status, follow_up_note) ON transport_incident_reports TO eduos_app;
 REVOKE DELETE, TRUNCATE ON transport_incident_reports FROM eduos_app;
 REVOKE ALL ON FUNCTION eduos_transport_incident_guard() FROM eduos_app;
+-- 269 (SAFE-10 slice 2): school emergency plans. Append-only versions; the guard sets version, who and when.
+GRANT SELECT ON safety_school_plans TO eduos_app;
+GRANT INSERT (district_id, school_id, kind, title, body) ON safety_school_plans TO eduos_app;
+REVOKE UPDATE, DELETE, TRUNCATE ON safety_school_plans FROM eduos_app;
+REVOKE ALL ON FUNCTION eduos_safety_plan_guard() FROM eduos_app;
