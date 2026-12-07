@@ -1367,6 +1367,12 @@ REVOKE ALL ON FUNCTION eduos_wellbeing_consent_verify(), eduos_sharing_consent_v
 GRANT EXECUTE ON FUNCTION eduos_wellbeing_signing_sha256(uuid, text), eduos_sharing_signing_sha256(uuid, text),
   eduos_association_signing_sha256(uuid, uuid) TO eduos_app;
 
+-- 256 (OPS-11 slice 4): drop-off and pick-up records. Insert-only; the guard sets who and when.
+GRANT SELECT ON activity_movements TO eduos_app;
+GRANT INSERT (district_id, school_id, activity_id, movement_date, student_id, kind, pickup_event_id, recorded_by) ON activity_movements TO eduos_app;
+REVOKE UPDATE, DELETE, TRUNCATE ON activity_movements FROM eduos_app;
+REVOKE ALL ON FUNCTION eduos_activity_movement_guard() FROM eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_child_on_activity_today(uuid, uuid, date), eduos_pickup_release_ok(uuid, uuid, date) TO eduos_app;
 -- 255 (OPS-11 slice 3a): the day's roll. Marked and corrected, never deleted; the guard sets who and when.
 GRANT SELECT ON activity_day_roll TO eduos_app;
 GRANT INSERT (district_id, school_id, activity_id, roll_date, student_id, status, marked_by) ON activity_day_roll TO eduos_app;

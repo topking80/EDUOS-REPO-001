@@ -103,7 +103,7 @@ A program differs from a club in three ways:
 | 2a | **Built (leads plan; teacher proposals later).** Field trips: a one-day outing of kind `field_trip` with a date, departure and return times and a destination. A teacher or lead plans it, the principal or vice principal approves it, and each child goes only with a parent's permission. | 1 |
 | 3a | **Built.** The roll (each program day, each trip): staff and leads mark each child present, late, excused or absent for today at the school (its time zone). | 1, 2a |
 | 3b | The missing-child flow: notices to parents and scheduled staff, the parent's status response, escalation to the school. Recommended defaults to confirm: how long after the start a child counts as not checked in, the status choices a parent can reply with, and who at the school receives the escalation (the office or the principal). | 3a |
-| 4 | Drop-off and pickup records per program or trip, with the school's release checks | 3 |
+| 4 | **Built.** Drop-off and pickup records per program or trip, with the school's release checks (the pass, approved adult, do-not-release flag, custody order and photo-ID check run as at the school's pick-up desk, and the program record points at the school's release). Append-only. | 3 |
 | 5 | Volunteers (chaperones on trips): a role that is closed by default (like the chief of staff, `db/186`), certification set by the school with an expiry, a limited view of names, ages and eligibility indicators, and the district's access log. Web and Flutter screens are the owner's. | 1, 3, 4 |
 
 Slices 3, 4 and 5 serve programs and field trips alike.

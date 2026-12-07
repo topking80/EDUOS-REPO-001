@@ -17,7 +17,7 @@ const lead = a => a.role === "superintendent" || (a.role === "principal" && Bool
 const district = a => ["superintendent", "it_admin"].includes(a.role);
 
 // The activity if it is a program or trip the caller may roll; the school's own "today".
-async function rollable(c, a, id) {
+export async function rollable(c, a, id) {
   const act = await one(c, `SELECT a.id, a.school_id, a.kind FROM school_activities a WHERE a.id=$1 AND a.district_id=$2
     AND a.kind IN ('program','field_trip') AND ($3::uuid IS NULL OR a.school_id=$3)`, [id, a.districtId, district(a) ? null : a.schoolId]);
   if (!act) throw new HttpError(404, "activity_not_found");

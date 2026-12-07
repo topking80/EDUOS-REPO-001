@@ -64,7 +64,7 @@ describe("APP-13 facilities inspections", { skip, concurrency: false }, () => {
     assert.equal(pass.school_id, ID.s1);
     assert.equal(pass.inspected_by, MAINT1);
     assert.ok(!("note" in pass) && !("work_id" in pass), "null optional keys are omitted");
-    const today = (await admin.query("SELECT eduos_school_today($1)::text AS d", [ID.s1])).rows[0].d;
+    const today = (await admin.query("SELECT (now() AT TIME ZONE (SELECT timezone FROM schools WHERE id=$1))::date::text AS d", [ID.s1])).rows[0].d;
     assert.equal((await admin.query("SELECT inspected_on::text AS d FROM facility_inspections WHERE id=$1", [pass.id])).rows[0].d, today);
 
     const needs = expect(await record("p1", { area: "Boiler room", result: "needs_work", note: "Pressure gauge reads high", priority: "high" }), 201);
