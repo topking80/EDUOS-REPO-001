@@ -9,6 +9,7 @@ import { PG_URL, ID, USERS, baseEnv, run, createDatabase, seed, startIdp, startS
 
 const skip = PG_URL ? false : "set EDUOS_TEST_PG_URL to a PostgreSQL 15+ superuser URL to run";
 const TB = "a0000000-0000-4000-8000-0000000008b1"; // a second teacher at S1
+const MT = "a0000000-0000-4000-8000-0000000008c1"; // maintenance at S1: a requester role that isn't a teacher or leader
 
 describe("OPS-08 school supply requests", { skip, concurrency: false }, () => {
   let db, idp, server, admin, appDb, sessions = {}, firstName;
@@ -21,7 +22,7 @@ describe("OPS-08 school supply requests", { skip, concurrency: false }, () => {
     } finally { await appDb.query("ROLLBACK"); }
   };
   const P1 = ["principal", USERS.p1[0], ID.s1], P2 = ["principal", USERS.p2[0], ID.s2], T1 = ["teacher", USERS.t1[0], ID.s1], T_B = ["teacher", TB, ID.s1];
-  const PA = ["parent", USERS.pa[0], ID.s1], PU = ["pupil", USERS.pu[0], ID.s1], SUPT = ["superintendent", USERS.supt1[0], null];
+  const MAINT = ["maintenance", MT, ID.s1], PA = ["parent", USERS.pa[0], ID.s1], PU = ["pupil", USERS.pu[0], ID.s1], SUPT = ["superintendent", USERS.supt1[0], null];
   const code = c => e => e.code === c;
   const INSERT = "INSERT INTO school_supply_requests(district_id,item,quantity,reason) VALUES($1,$2,$3,$4) RETURNING id,school_id,requested_by,status";
   const ask = (who, extra = {}) => as(who)("POST", "/api/school-supplies", { item: "Whiteboard markers", quantity: 24, ...extra });
@@ -36,10 +37,13 @@ describe("OPS-08 school supply requests", { skip, concurrency: false }, () => {
     admin = new pg.Client(db.adminUrl); await admin.connect();
     await admin.query("INSERT INTO users(id,oidc_issuer,oidc_subject,display_name,email) VALUES($1,$2,'ops08-tb','Teacher B','ops08-tb@test.invalid')", [TB, idp.issuer]);
     await admin.query("INSERT INTO memberships(user_id,district_id,school_id,role,is_default) VALUES($1,$2,$3,'teacher',true)", [TB, ID.d1, ID.s1]);
+    await admin.query("INSERT INTO users(id,oidc_issuer,oidc_subject,display_name,email) VALUES($1,$2,'ops08-mt','Maintenance','ops08-mt@test.invalid')", [MT, idp.issuer]);
+    await admin.query("INSERT INTO memberships(user_id,district_id,school_id,role,is_default) VALUES($1,$2,$3,'maintenance',true)", [MT, ID.d1, ID.s1]);
     appDb = new pg.Client(db.appUrl); await appDb.connect();
     server = await startServer({ ...env, DATABASE_URL: db.appUrl });
     for (const name of ["p1", "p2", "vp1", "supt1", "t1", "pa", "pu"]) sessions[name] = await login(server.base, idp, name, { email_verified: true });
     sessions.tb = await login(server.base, idp, "ops08-tb", { email: "ops08-tb@test.invalid", email_verified: true });
+    sessions.mt = await login(server.base, idp, "ops08-mt", { email: "ops08-mt@test.invalid", email_verified: true });
     firstName = (await admin.query("SELECT display_name FROM students WHERE school_id=$1 AND length(split_part(display_name,' ',1))>=3 LIMIT 1", [ID.s1])).rows[0].display_name.split(" ")[0];
   });
   afterEach(async () => { await admin.query("DELETE FROM school_supply_requests"); });
@@ -99,6 +103,11 @@ describe("OPS-08 school supply requests", { skip, concurrency: false }, () => {
       assert.equal((await ask("t1", bad)).status, 400, JSON.stringify(bad));
     const named = await ask("t1", { reason: `For ${firstName}'s project` });
     assert.deepEqual([named.status, named.body.error], [400, "request_refused"]);
+    // The check runs as the caller, so it relies on every requester role reading the school's students (they do today).
+    // If student visibility is ever narrowed for a role, this fails and the check must become a definer with a school guard.
+    const viaMaint = await ask("mt", { item: `Shelf for ${firstName}` });
+    assert.deepEqual([viaMaint.status, viaMaint.body.error], [400, "request_refused"], "a maintenance requester is checked too");
+    await assert.rejects(() => asRole(MAINT, INSERT, [ID.d1, `Gift for ${firstName}`, 1, null]), code("23514"), "direct SQL too");
     const id = await mk("t1");
     assert.equal((await step("p1", id, "decide", { decision: "approved", note: `${firstName} needs it` })).status, 400, "a note can't name a student");
     assert.equal((await as("t1")("GET", "/api/school-supplies?status=late")).status, 400);
