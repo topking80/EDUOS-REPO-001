@@ -118,7 +118,7 @@ HSP-00 and HSP-02–HSP-07 are **Verified** (#414) and are not rebuilt.
 | 4.4 | TRN-06 | Transportation eligibility and authorization | 0.3 | integration test | ENG-04 first |
 | 4.5 | TRN-09 | Per-run rider accountability in an emergency | SAFE-01 | `transport-accountability.test.js` | **#478 API merged:** counts-only per-run view during live/reunification incidents; no names, stops, times or location; screens and owner decision on reunification names remain |
 | 4.6 | TRN-10 | Accessible transportation accommodations | LRN-07 | integration test | ENG-04 first |
-| 4.7 | SAFE-01–05 | Name the existing tests against each acceptance criterion | — | existing safety integration tests | Agent (docs + tests) |
+| 4.7 | SAFE-01–05 | Name the existing tests against each acceptance criterion | — | existing safety integration tests | Agent (docs + tests) (`docs/SAFETY-ACCEPTANCE.md`) |
 | 4.8 | SAFE-06 | District-wide and cross-school emergency communication | — | integration test | Agent (API), Owner (screens) |
 | 4.9 | SAFE-08 | Emergency contact verification (who verified, when; family confirms) | — | `emergency-contact-checks.test.js` | **#473 API/DB merged** (`db/267`): leader verification and family confirmation; contact-change lapse logic, reminders and web/Flutter screens remain |
 | 4.10 | SAFE-09 | General incident documentation and follow-up | — | integration test | ENG-04 first |
