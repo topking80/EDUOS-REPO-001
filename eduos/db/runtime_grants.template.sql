@@ -1472,3 +1472,6 @@ REVOKE UPDATE, DELETE, TRUNCATE ON access_review_windows FROM eduos_app;
 REVOKE DELETE, TRUNCATE ON access_review_standings FROM eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_access_standing(uuid), eduos_access_reviewer(memberships) TO eduos_app;
 REVOKE ALL ON FUNCTION eduos_access_review_guard(), eduos_access_review_apply(), eduos_membership_review_hold() FROM eduos_app;
+
+-- 260 (OPS-11 slice 5b-1): the volunteer's limited roster. A definer; it checks the caller is an assigned, certified volunteer.
+GRANT EXECUTE ON FUNCTION eduos_volunteer_roster(uuid) TO eduos_app;

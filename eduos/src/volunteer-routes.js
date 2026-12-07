@@ -10,6 +10,8 @@
 //   GET  /api/activities/:id/volunteers               the activity's volunteers (leads and the activity's staff)
 //   POST /api/activities/:id/volunteers               {userId}  (leads; the volunteer needs a live certification)
 //   POST /api/activities/volunteers/:id/end           (leads)
+//   GET  /api/activities/:id/volunteer-roster         (the assigned, certified volunteer: names, grade levels, forms on file; each read is logged)
+//   GET  /api/volunteers/access-log?schoolId=         (leads: who read which activity's roster, when)
 import rateLimit from "express-rate-limit";
 import { requireSession, requireCsrf } from "./auth.js";
 import { withTenantTransaction } from "./db.js";
@@ -131,6 +133,38 @@ export function registerVolunteerRoutes(app) {
       });
       if (!done) return res.status(404).json({ error: "assignment_not_found" });
       res.json({ data: { id: done.id } });
+    } catch (e) { sendError(res, next, e); }
+  });
+
+  app.get("/api/activities/:id/volunteer-roster", requireSession, async (req, res, next) => {
+    const a = req.actor;
+    if (a.role !== "volunteer") return res.status(403).json({ error: "volunteers_only" });
+    if (!validId(req.params.id)) return res.status(400).json({ error: "invalid_activity_id" });
+    try {
+      const data = await withTenantTransaction(a, async c => {
+        const list = await rows(c, "SELECT * FROM eduos_volunteer_roster($1)", [req.params.id]);
+        await audit(c, req, "read", "volunteer_roster", req.params.id, `count=${list.length}`);
+        return list.map(l => ({ studentId: l.student_id, name: l.name, ...(l.grade_level && { gradeLevel: l.grade_level }),
+          enrollment: l.enrollment, physicalOnFile: l.physical_on_file, slips: { total: l.slips_total, granted: l.slips_granted } }));
+      });
+      res.setHeader("Cache-Control", "no-store"); res.json({ data });
+    } catch (e) { if (e?.code === "42501") return res.status(404).json({ error: "activity_not_found" }); sendError(res, next, e); }
+  });
+
+  app.get("/api/volunteers/access-log", requireSession, async (req, res, next) => {
+    const a = req.actor, school = schoolOf(a, req.query.schoolId);
+    if (!lead(a)) return res.status(403).json({ error: "volunteers_forbidden" });
+    if (!validId(school) || (a.role !== "superintendent" && req.query.schoolId !== undefined)) return res.status(400).json({ error: "invalid_volunteer_query" });
+    try {
+      const data = await withTenantTransaction(a, async c => {
+        const list = await rows(c, `SELECT e.actor_user_id, u.display_name AS name, e.resource_id, e.occurred_at, e.detail
+          FROM audit_events e JOIN school_activities x ON x.id::text=e.resource_id AND x.district_id=e.district_id JOIN users u ON u.id=e.actor_user_id
+          WHERE e.district_id=$2 AND x.school_id=$1 AND e.actor_role='volunteer' AND e.resource_type='volunteer_roster' AND e.outcome='success'
+          ORDER BY e.occurred_at DESC LIMIT 200`, [school, a.districtId]);
+        await audit(c, req, "read", "volunteer_access_log", school, `count=${list.length}`);
+        return list.map(l => ({ userId: l.actor_user_id, name: l.name, activityId: l.resource_id, at: l.occurred_at, detail: l.detail }));
+      });
+      res.setHeader("Cache-Control", "no-store"); res.json({ data });
     } catch (e) { sendError(res, next, e); }
   });
 }

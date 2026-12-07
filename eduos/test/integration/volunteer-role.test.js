@@ -165,4 +165,60 @@ describe("OPS-11 volunteer role", { skip, concurrency: false }, () => {
     assert.equal((await me("GET", "/api/volunteers")).status, 403);
     assert.equal((await me("GET", `/api/activities/${programId}/volunteers`)).status, 404, "the activity is not visible to a volunteer");
   });
+
+  it("sees only its own activity's learners: names, grade levels and the forms on file; each read is logged for the district", async () => {
+    await admin.query("INSERT INTO school_program_schedules(activity_id,district_id,school_id,days,starts_at,ends_at,capacity,updated_by) VALUES($1,$2,$3,127,'15:00','18:00',20,$4)", [programId, ID.d1, ID.s1, USERS.p1[0]]);
+    await admin.query("INSERT INTO program_enrollments(district_id,school_id,activity_id,student_id,status,requested_by,decided_by,decided_at) VALUES($1,$2,$3,$4,'active',$5,$5,now())", [ID.d1, ID.s1, programId, ID.alice, USERS.pa[0]]);
+    await admin.query("INSERT INTO program_enrollments(district_id,school_id,activity_id,student_id,status,requested_by) VALUES($1,$2,$3,$4,'requested',$5)", [ID.d1, ID.s1, programId, ID.bob, USERS.pb[0]]);
+    await admin.query("INSERT INTO student_physical_clearances(district_id,school_id,student_id,cleared_on,expires_on,recorded_by) VALUES($1,$2,$3,current_date,current_date+300,$4)", [ID.d1, ID.s1, ID.alice, USERS.p1[0]]);
+    await admin.query("INSERT INTO activity_permission_slips(district_id,school_id,activity_id,title,body,due_on,created_by) VALUES($1,$2,$3,'Art supplies','Pigments and clay are used.',current_date+5,$4)", [ID.d1, ID.s1, programId, USERS.p1[0]]);
+    await admin.query("INSERT INTO activity_roster_entries(district_id,school_id,activity_id,student_id,added_by) VALUES($1,$2,$3,$4,$5)", [ID.d1, ID.s1, programId, ID.alice, USERS.p1[0]]);
+    const slip = (await admin.query("SELECT id, body_sha256 FROM activity_permission_slips WHERE activity_id=$1", [programId])).rows[0];
+    const sign = async (decision, at) => { await admin.query("SELECT set_config('app.district_id',$1,false), set_config('app.role','superintendent',false)", [ID.d1]); return admin.query("INSERT INTO activity_permission_slip_signatures(district_id,school_id,slip_id,student_id,guardian_user_id,decision,signed_name,body_sha256,signed_at) VALUES($1,$2,$3,$4,$5,$6,'Parent Alice',$7,$8)", [ID.d1, ID.s1, slip.id, ID.alice, USERS.pa[0], decision, slip.body_sha256, at]); };
+    await sign("granted", "2026-01-01T00:00:00Z"); await sign("declined", "2026-01-02T00:00:00Z");
+    const me = client(server.base, await login(server.base, idp, "vol1", { email_verified: true, email: "vol1@d1.test" }));
+    assert.equal((await me("GET", `/api/activities/${programId}/volunteer-roster`)).body.data[0].slips.granted, 0, "the latest answer counts: declined");
+    await sign("granted", "2026-01-03T00:00:00Z");
+    const r = await me("GET", `/api/activities/${programId}/volunteer-roster`);
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.equal(r.body.data.length, 1, "the active enrollment only");
+    const [alice] = r.body.data;
+    assert.deepEqual(Object.keys(alice).sort(), ["enrollment", "gradeLevel", "name", "physicalOnFile", "slips", "studentId"], "no grades, contacts, health or other keys");
+    assert.deepEqual([alice.studentId, alice.enrollment, alice.physicalOnFile, alice.slips], [ID.alice, "active", true, { total: 1, granted: 1 }]);
+    // An expired physical is not on file; a learner whose records were deleted is gone.
+    await admin.query("UPDATE program_enrollments SET status='active', decided_by=$2, decided_at=now() WHERE student_id=$1 AND activity_id=$3", [ID.bob, USERS.p1[0], programId]);
+    await admin.query("INSERT INTO student_physical_clearances(district_id,school_id,student_id,cleared_on,expires_on,recorded_by) VALUES($1,$2,$3,current_date-400,current_date-10,$4)", [ID.d1, ID.s1, ID.bob, USERS.p1[0]]);
+    const both = (await me("GET", `/api/activities/${programId}/volunteer-roster`)).body.data;
+    assert.deepEqual(both.map(l => [l.studentId, l.physicalOnFile]).sort(), [[ID.alice, true], [ID.bob, false]].sort());
+    await admin.query("UPDATE students SET records_deleted_at=now() WHERE id=$1", [ID.bob]);
+    assert.deepEqual((await me("GET", `/api/activities/${programId}/volunteer-roster`)).body.data.map(l => l.studentId), [ID.alice]);
+    await admin.query("UPDATE students SET records_deleted_at=NULL WHERE id=$1", [ID.bob]);
+    // Not theirs: another activity, the other volunteer, other roles, an ended assignment or an expired certification.
+    const other = (await admin.query("INSERT INTO school_activities(district_id,school_id,kind,title,description,status,created_by) VALUES($1,$2,'program','Chess','','published',$3) RETURNING id", [ID.d1, ID.s1, USERS.p1[0]])).rows[0].id;
+    assert.equal((await me("GET", `/api/activities/${other}/volunteer-roster`)).status, 404, "not assigned to it");
+    assert.equal((await me("GET", "/api/activities/not-an-id/volunteer-roster")).status, 400);
+    for (const who of ["p1", "t1", "pa"]) assert.equal((await as(who)("GET", `/api/activities/${programId}/volunteer-roster`)).status, 403, who);
+    const vol2Session = client(server.base, await login(server.base, idp, "vol2", { email_verified: true, email: "vol2@d1.test" }));
+    assert.equal((await vol2Session("GET", `/api/activities/${programId}/volunteer-roster`)).status, 404, "another volunteer, not assigned");
+    await assert.rejects(asRole(T1, "SELECT * FROM eduos_volunteer_roster($1)", [programId]), e => e.code === "42501", "direct SQL as staff");
+    await assert.rejects(asRole(["volunteer", vol2, ID.s1], "SELECT * FROM eduos_volunteer_roster($1)", [programId]), e => e.code === "42501", "direct SQL, not assigned");
+    // The district's log.
+    const log = await as("p1")("GET", "/api/volunteers/access-log");
+    assert.equal(log.status, 200, JSON.stringify(log.body));
+    assert.ok(log.body.data.some(l => l.userId === vol && l.activityId === programId && l.detail === "count=1"), "the read is logged with a count only");
+    assert.equal((await as("p2")("GET", "/api/volunteers/access-log")).body.data.length, 0, "another school sees none");
+    for (const who of ["t1", "pa"]) assert.equal((await as(who)("GET", "/api/volunteers/access-log")).status, 403, who);
+    // A certified volunteer who is not assigned sees nothing.
+    await admin.query("UPDATE volunteer_certifications SET ended_at=now(), ended_by=$2 WHERE user_id=$1 AND ended_at IS NULL", [vol2, USERS.p1[0]]);
+    assert.equal((await certify("p1", vol2, soon)).status, 201);
+    assert.equal((await vol2Session("GET", `/api/activities/${programId}/volunteer-roster`)).status, 404, "certified but not assigned");
+    // Ending the assignment or letting the certification lapse closes the window.
+    const mine = (await admin.query("SELECT id FROM activity_volunteers WHERE user_id=$1 AND activity_id=$2 AND ended_at IS NULL", [vol, programId])).rows[0].id;
+    await admin.query("UPDATE activity_volunteers SET ended_at=now(), ended_by=$2 WHERE id=$1", [mine, USERS.p1[0]]);
+    assert.equal((await me("GET", `/api/activities/${programId}/volunteer-roster`)).status, 404, "assignment ended");
+    assert.equal((await assign("p1", programId, vol)).status, 201);
+    assert.equal((await me("GET", `/api/activities/${programId}/volunteer-roster`)).status, 200, "assigned again");
+    await admin.query("UPDATE volunteer_certifications SET expires_on = (now() AT TIME ZONE 'America/New_York')::date - 1 WHERE user_id=$1 AND ended_at IS NULL", [vol]);
+    assert.equal((await me("GET", `/api/activities/${programId}/volunteer-roster`)).status, 404, "expired certification");
+  });
 });
