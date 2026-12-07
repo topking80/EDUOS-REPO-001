@@ -74,7 +74,7 @@ export function baseEnv(extra = {}) {
     // No time-server checks unless a test asks (it then runs a local SNTP server).
     TIME_SERVER: "off",
     // The job runs on the real clock; tests that need it call it with their own "now".
-    MISSING_CHILD_INTERVAL_SECONDS: "0", ...extra
+    MISSING_CHILD_INTERVAL_SECONDS: "0", CREDENTIAL_REMINDER_INTERVAL_SECONDS: "0", ...extra
   };
 }
 
