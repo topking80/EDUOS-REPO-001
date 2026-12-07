@@ -1,0 +1,29 @@
+// The safety and transport limiters added in SAFE-08, SAFE-10 and TRN-05/09 count per signed-in
+// account, not per IP address: a whole school often shares one address, and one person's
+// burst must not lock the rest out during an incident.
+import { describe, it, before, after } from "node:test";
+import assert from "node:assert/strict";
+import { PG_URL, ID, baseEnv, run, createDatabase, seed, startIdp, startServer, login, client } from "./harness.js";
+
+const skip = PG_URL ? false : "set EDUOS_TEST_PG_URL to a PostgreSQL 15+ superuser URL to run";
+
+describe("per-account limiters", { skip }, () => {
+  let db, idp, server, sessions = {};
+  before(async () => {
+    db = await createDatabase(); idp = await startIdp();
+    const env = baseEnv({ OIDC_ISSUER: idp.issuer, EDUOS_APP_ROLE: db.names.app, SAFETY_RATE_LIMIT_PER_MIN: "3" });
+    const m = await run(["src/migrate.js"], { ...env, DATABASE_URL: db.ownerUrl }); assert.equal(m.code, 0, m.out);
+    await seed(db.adminUrl, idp.issuer);
+    server = await startServer({ ...env, DATABASE_URL: db.appUrl });
+    for (const name of ["p1", "t1"]) sessions[name] = await login(server.base, idp, name, { email_verified: true });
+  });
+  after(async () => { await server?.stop(); await idp?.close(); await db?.drop?.(); });
+
+  it("one account's burst is limited and a colleague on the same address is not", async () => {
+    const get = name => client(server.base, sessions[name])("GET", "/api/safety/plans");
+    const first = [];
+    for (let i = 0; i < 5; i++) first.push((await get("p1")).status);
+    assert.deepEqual(first, [200, 200, 200, 429, 429], "the principal is limited after three");
+    assert.equal((await get("t1")).status, 200, "the teacher shares the address but not the counter");
+  });
+});

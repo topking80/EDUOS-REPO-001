@@ -12,7 +12,7 @@ import { config } from "./config.js";
 import { audit, rows, one, validId, HttpError, sendError } from "./role-app-util.js";
 
 export function registerEmergencyContactCheckRoutes(app) {
-  const limiter = rateLimit({ windowMs: 60_000, limit: config.safetyRateLimit, standardHeaders: true, legacyHeaders: false });
+  const limiter = rateLimit({ windowMs: 60_000, limit: config.safetyRateLimit, standardHeaders: true, legacyHeaders: false, keyGenerator: req => `contact-checks:${req.actor?.userId}` });
   const BASE = "/api/students/:studentId/emergency-contact-checks";
 
   const record = (kind, action) => async (req, res, next) => {

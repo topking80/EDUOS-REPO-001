@@ -18,7 +18,7 @@ const validDate = s => typeof s === "string" && DATE.test(s) && !Number.isNaN(Da
 const COLS = `d.id,d.school_id AS "schoolId",d.kind,d.scheduled_for::text AS "scheduledFor",d.status,d.incident_id AS "incidentId",d.created_at AS "createdAt",d.ended_at AS "endedAt"`;
 
 export function registerSafetyDrillRoutes(app) {
-  const limiter = rateLimit({ windowMs: 60_000, limit: config.safetyRateLimit, standardHeaders: true, legacyHeaders: false });
+  const limiter = rateLimit({ windowMs: 60_000, limit: config.safetyRateLimit, standardHeaders: true, legacyHeaders: false, keyGenerator: req => `safety-drills:${req.actor?.userId}` });
   const scope = a => a.role === "superintendent" ? [null] : [a.schoolId]; // null: every school in the district (row security limits it to the district)
   const refused = (e, res, next) => e?.code === "23514" ? res.status(409).json({ error: "drill_change_refused" }) : sendError(res, next, e);
 

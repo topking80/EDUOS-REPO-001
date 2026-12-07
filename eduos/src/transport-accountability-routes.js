@@ -12,7 +12,7 @@ import { audit, rows, one, validId, HttpError, sendError } from "./role-app-util
 import { routeDetails } from "./transport-routes.js";
 
 export function registerTransportAccountabilityRoutes(app) {
-  const limiter = rateLimit({ windowMs: 60_000, limit: config.safetyRateLimit, standardHeaders: true, legacyHeaders: false });
+  const limiter = rateLimit({ windowMs: 60_000, limit: config.safetyRateLimit, standardHeaders: true, legacyHeaders: false, keyGenerator: req => `trn-accountability:${req.actor?.userId}` });
   app.get("/api/safety/incidents/:incidentId/transport-accountability", requireSession, limiter, requirePermission("safety", "lead"), async (req, res, next) => {
     const a = req.actor;
     if (!validId(req.params.incidentId)) return res.status(400).json({ error: "invalid_incident" });
