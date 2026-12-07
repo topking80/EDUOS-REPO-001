@@ -48,6 +48,7 @@ export function registerSchoolSupplyRoutes(app) {
     try {
       const data = await withTenantTransaction(a, async client => {
         // Row security shows a requester their own and a leader their school's (the district's, for the superintendent).
+        // shortcut: newest 200 only, no paging; add a `before` cursor when a district nears it.
         const list = await rows(client, `SELECT * FROM school_supply_requests WHERE district_id=$1 AND ($2::text IS NULL OR status=$2) ORDER BY requested_at DESC LIMIT 200`, [a.districtId, status ?? null]);
         await audit(client, req, "read", "school_supply_request", null, `rows=${list.length}`);
         return list.map(shape);

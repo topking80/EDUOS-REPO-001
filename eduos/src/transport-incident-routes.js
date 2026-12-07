@@ -68,6 +68,7 @@ export function registerTransportIncidentRoutes(app) {
     if (status !== undefined && !STATUSES.includes(status)) return res.status(400).json({ error: "invalid_status" });
     try {
       const data = await withTenantTransaction(a, async client => {
+        // shortcut: newest 200 only, no paging; add a `before` cursor when a district nears it.
         const list = await rows(client, `SELECT * FROM transport_incident_reports WHERE district_id=$1 AND ($2::text IS NULL OR status=$2)
           ORDER BY reported_at DESC LIMIT 200`, [a.districtId, status ?? null]);
         await audit(client, req, "read", "transport_incident_report", null, `rows=${list.length}`);

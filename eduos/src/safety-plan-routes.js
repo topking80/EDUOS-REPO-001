@@ -49,8 +49,9 @@ export function registerSafetyPlanRoutes(app) {
     try {
       const data = await withTenantTransaction(a, async client => {
         await schoolCheck(client, a, schoolId);
+        // shortcut: a kind's newest 50 versions only; add paging if a school publishes more.
         const list = kind
-          ? await rows(client, `SELECT ${COLS} FROM safety_school_plans WHERE district_id=$1 AND school_id=$2 AND kind=$3 ORDER BY version DESC`, [a.districtId, schoolId, kind])
+          ? await rows(client, `SELECT ${COLS} FROM safety_school_plans WHERE district_id=$1 AND school_id=$2 AND kind=$3 ORDER BY version DESC LIMIT 50`, [a.districtId, schoolId, kind])
           : await rows(client, `SELECT DISTINCT ON (kind) ${COLS} FROM safety_school_plans WHERE district_id=$1 AND school_id=$2 ORDER BY kind, version DESC`, [a.districtId, schoolId]);
         await audit(client, req, "read", "safety_plan", null, `count=${list.length}`);
         return list;
