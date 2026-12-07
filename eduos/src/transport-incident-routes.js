@@ -10,7 +10,7 @@ import rateLimit from "express-rate-limit";
 import { requireSession, requireCsrf } from "./auth.js";
 import { withTenantTransaction } from "./db.js";
 import { config } from "./config.js";
-import { audit, rows, one, validId, HttpError, sendError, roleIn } from "./role-app-util.js";
+import { audit, rows, one, validId, HttpError, sendError, roleIn, keysOnly } from "./role-app-util.js";
 
 const KINDS = ["collision", "breakdown", "delay", "road_hazard", "other"];
 const STATUSES = ["open", "followed_up", "closed"];
@@ -20,8 +20,6 @@ const NOTE_HINTS = {
   iep: "Remove the IEP or 504 details.",
   discipline: "Remove the discipline details."
 };
-const keysOnly = (body, keys) => body && typeof body === "object" && !Array.isArray(body)
-  && Object.getPrototypeOf(body) === Object.prototype && Object.keys(body).every(k => keys.includes(k));
 const text = v => typeof v === "string" && v.trim().length >= 1 && v.trim().length <= 1000 ? v.trim() : null;
 
 const shape = r => ({

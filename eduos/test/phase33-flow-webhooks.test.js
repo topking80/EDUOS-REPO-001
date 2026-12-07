@@ -310,11 +310,11 @@ test("only district roles (superintendent, IT admin) manage webhooks; families c
   assert.equal(isGrantable("flow_events", "create"), false);
 });
 test("server routes are authenticated, CSRF-protected, permissioned and fail closed", () => {
-  assert.match(server, /app\.post\("\/api\/flow-events",flowLimiter,requireSession,requireCsrf,requirePermission\("flow_events","create"\)/);
+  assert.match(server, /app\.post\("\/api\/flow-events",requireSession,flowLimiter,requireCsrf,requirePermission\("flow_events","create"\)/);
   assert.match(server, /app\.get\("\/api\/flow-events",requireSession,requirePermission\("flow_events","read"\)/);
-  assert.match(server, /app\.post\("\/api\/webhooks",webhookAdminLimiter,requireSession,requireCsrf,requirePermission\("webhooks","manage"\),webhooksEnabled/);
-  assert.match(server, /app\.delete\("\/api\/webhooks\/:webhookId",webhookAdminLimiter,requireSession,requireCsrf,requirePermission\("webhooks","manage"\)/);
-  assert.match(server, /app\.post\("\/api\/webhooks\/:webhookId\/test",webhookAdminLimiter,requireSession,requireCsrf,requirePermission\("webhooks","manage"\),webhooksEnabled/);
+  assert.match(server, /app\.post\("\/api\/webhooks",requireSession,webhookAdminLimiter,requireCsrf,requirePermission\("webhooks","manage"\),webhooksEnabled/);
+  assert.match(server, /app\.delete\("\/api\/webhooks\/:webhookId",requireSession,webhookAdminLimiter,requireCsrf,requirePermission\("webhooks","manage"\)/);
+  assert.match(server, /app\.post\("\/api\/webhooks\/:webhookId\/test",requireSession,webhookAdminLimiter,requireCsrf,requirePermission\("webhooks","manage"\),webhooksEnabled/);
   assert.match(server, /webhooksEnabled=\(_req,res,next\)=>config\.webhookSigningKey\?next\(\):res\.status\(503\)\.json\(\{error:"webhooks_not_configured"\}\)/);
   assert.match(server, /const event=normalizeFlowEvent\(req\.body,req\.actor\.role\)/);
   assert.match(server, /recordFlowEvent\(req\.actor,event,req\.actor\.schoolId\)/, "school scope comes from the session, never the client");

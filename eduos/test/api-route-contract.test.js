@@ -26,6 +26,6 @@ test("critical API routes retain session and permission middleware",()=>{
   for(const route of [
     /app\.get\(["']\/api\/students["'],requireSession,requirePermission/,
     /app\.get\(["']\/api\/family\/children["'],requireSession,requireGuardian,requirePermission/,
-    /app\.post\(["']\/api\/webhooks\/:webhookId\/test["'],webhookAdminLimiter,requireSession,requireCsrf,requirePermission/
+    /app\.post\(["']\/api\/webhooks\/:webhookId\/test["'],requireSession,webhookAdminLimiter,requireCsrf,requirePermission/
   ]) assert.match(server,route);
 });

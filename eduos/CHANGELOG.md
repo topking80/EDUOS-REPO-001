@@ -71,6 +71,7 @@ and Flutter app versions remain 37.7.4 and 37.7.4+370704 respectively.
 - Repository review configuration for CodeRabbit (inactive until the app is installed) and plans for optional error monitoring, family SMS/push gaps, and district SSO/roster sync.
 
 ### Changed
+- Pick-up verification (`/api/pickup/verify`, `release`, `deny`), guardian invitations, flow events and webhook admin limiters now count per signed-in account and run after `requireSession`; a school sharing one address no longer shares one counter. `trimmedText` and `keysOnly` moved into `role-app-util.js`.
 - Rate limits on the older safety, weather and pick-up routes (`src/safety-routes.js`, `safety-room-routes.js`, `weather-routes.js`, `pickup-routes.js`) now count per signed-in account instead of per IP address, after `requireSession`, as the newer safety routes already do. A school often shares one address, so one person's burst no longer locks colleagues out during an incident; the server's address-level limiter still covers anonymous traffic.
 - The limiters on the SAFE-08 contact checks, SAFE-10 drills and plans, TRN-05 incident reports, TRN-09 accountability counts, OPS-08 supply requests and OPS-16 analytics routes now count per signed-in account instead of per IP address, so a school sharing one address does not share one counter (`test/integration/limiter-per-account.test.js`).
 - Staff contact search and paging, substitute-coverage workflows, counselor workflows, and additional web/Flutter operating experiences.

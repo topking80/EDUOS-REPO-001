@@ -8,7 +8,7 @@
 //   PATCH /api/facilities/assets/:id   {location?, condition?, status?}  (location null clears it)
 import { requireSession, requireCsrf } from "./auth.js";
 import { withTenantTransaction } from "./db.js";
-import { audit, rows, one, validId, HttpError, sendError } from "./role-app-util.js";
+import { audit, rows, one, validId, HttpError, sendError, trimmedText as text } from "./role-app-util.js";
 
 const DISTRICT = ["superintendent", "it_admin"];
 const SCHOOL = ["principal", "maintenance"];
@@ -18,7 +18,6 @@ const STATUSES = ["in_service", "in_repair", "retired"];
 const COLUMNS = "id,school_id,tag,name,category,location,condition,status,retired_at,created_at";
 
 const keeper = a => SCHOOL.includes(a.role) && a.schoolId;
-const text = (v, max) => typeof v === "string" && v.trim().length >= 1 && v.trim().length <= max ? v.trim() : null;
 const present = r => Object.fromEntries(Object.entries(r).filter(([, v]) => v !== null));
 
 export function registerSchoolAssetRoutes(app) {

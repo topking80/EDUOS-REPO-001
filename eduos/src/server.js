@@ -218,8 +218,8 @@ const loginLimiter=rateLimit({windowMs:15*60_000,limit:config.loginRateLimit,sta
 // 32.2.0: invitation creation was 20/hour per IP, which stopped a school office
 // inviting its families at the start of the year (now 1,000/hour, configurable).
 // Acceptance stays tight (10/15 min): it guards one-time tokens against guessing.
-const guardianInviteLimiter=rateLimit({windowMs:60*60_000,limit:config.guardianInviteRateLimit,standardHeaders:true,legacyHeaders:false});
-const guardianAcceptLimiter=rateLimit({windowMs:15*60_000,limit:config.guardianAcceptRateLimit,standardHeaders:true,legacyHeaders:false});
+const guardianInviteLimiter=rateLimit({windowMs:60*60_000,limit:config.guardianInviteRateLimit,standardHeaders:true,legacyHeaders:false,keyGenerator:req=>`guardian-invite:${req.actor?.userId}`});
+const guardianAcceptLimiter=rateLimit({windowMs:15*60_000,limit:config.guardianAcceptRateLimit,standardHeaders:true,legacyHeaders:false,keyGenerator:req=>`guardian-accept:${req.actor?.userId}`});
 // Teachers see only students on their roster (teacher_student_rosters).
 const rosterSql=(studentCol,userParam)=>`EXISTS(SELECT 1 FROM teacher_student_rosters tr WHERE tr.student_id=${studentCol} AND tr.teacher_user_id=${userParam})`;
 /**
@@ -681,7 +681,7 @@ app.get("/api/guardian-invitations",requireSession,async(req,res,next)=>{
   }catch(e){next(e)}
 });
 
-app.post("/api/guardian-invitations",guardianInviteLimiter,requireSession,requireCsrf,async(req,res,next)=>{
+app.post("/api/guardian-invitations",requireSession,guardianInviteLimiter,requireCsrf,async(req,res,next)=>{
   if(!["principal","superintendent"].includes(req.actor.role))return res.status(403).json({error:"staff_only"});
   const {studentId,email,relationship="guardian"}=req.body||{};
   if(!validId(studentId)||typeof email!=="string"||email.trim().length>320||
@@ -727,7 +727,7 @@ app.post("/api/guardian-invitations",guardianInviteLimiter,requireSession,requir
   }catch(e){next(e)}
 });
 
-app.post("/api/guardian-invitations/accept",guardianAcceptLimiter,requireSession,requireCsrf,async(req,res,next)=>{
+app.post("/api/guardian-invitations/accept",requireSession,guardianAcceptLimiter,requireCsrf,async(req,res,next)=>{
   const token=req.body?.token;
   if(typeof token!=="string"||token.length<40||token.length>128)return res.status(400).json({error:"invalid_invitation_token"});
   if(req.actor.role!=="parent")return res.status(403).json({error:"preprovisioned_parent_account_required"});
@@ -1916,8 +1916,8 @@ app.post("/api/students/:studentId/records-delete",requireSession,requireCsrf,as
 // Flow events carry an allow-listed type, opaque references and counters only.
 // Webhooks are disabled unless WEBHOOK_SIGNING_KEY is configured (fail closed).
 // 32.2.0: both limiters are abuse protections, configurable (docs/LIMITS.md).
-const flowLimiter=rateLimit({windowMs:60_000,limit:config.flowEventRateLimit,standardHeaders:true,legacyHeaders:false});
-const webhookAdminLimiter=rateLimit({windowMs:15*60_000,limit:config.webhookAdminRateLimit,standardHeaders:true,legacyHeaders:false});
+const flowLimiter=rateLimit({windowMs:60_000,limit:config.flowEventRateLimit,standardHeaders:true,legacyHeaders:false,keyGenerator:req=>`flow-events:${req.actor?.userId}`});
+const webhookAdminLimiter=rateLimit({windowMs:15*60_000,limit:config.webhookAdminRateLimit,standardHeaders:true,legacyHeaders:false,keyGenerator:req=>`webhook-admin:${req.actor?.userId}`});
 // 32.2.0: no fixed number of subscriptions (was 10). A district may set its own
 // cap in district_settings.max_active_webhooks (NULL = unlimited). Every
 // delivery from this process (outbox workers, the scheduled sweep, "Send
@@ -2057,7 +2057,7 @@ app.get("/api/flow-events",requireSession,requirePermission("flow_events","read"
   }catch(e){next(e)}
 });
 
-app.post("/api/flow-events",flowLimiter,requireSession,requireCsrf,requirePermission("flow_events","create"),async(req,res,next)=>{
+app.post("/api/flow-events",requireSession,flowLimiter,requireCsrf,requirePermission("flow_events","create"),async(req,res,next)=>{
   const event=normalizeFlowEvent(req.body,req.actor.role);
   if(!event)return res.status(400).json({error:"invalid_flow_event"});
   try{
@@ -2083,7 +2083,7 @@ app.get("/api/webhooks",requireSession,requirePermission("webhooks","read"),asyn
   }catch(e){next(e)}
 });
 
-app.post("/api/webhooks",webhookAdminLimiter,requireSession,requireCsrf,requirePermission("webhooks","manage"),webhooksEnabled,async(req,res,next)=>{
+app.post("/api/webhooks",requireSession,webhookAdminLimiter,requireCsrf,requirePermission("webhooks","manage"),webhooksEnabled,async(req,res,next)=>{
   const body=req.body||{};
   if(Object.keys(body).some(key=>!["url","eventTypes"].includes(key))||!validWebhookEventTypes(body.eventTypes))
     return res.status(400).json({error:"invalid_webhook_payload"});
@@ -2132,7 +2132,7 @@ app.post("/api/webhooks",webhookAdminLimiter,requireSession,requireCsrf,requireP
   }
 });
 
-app.delete("/api/webhooks/:webhookId",webhookAdminLimiter,requireSession,requireCsrf,requirePermission("webhooks","manage"),async(req,res,next)=>{
+app.delete("/api/webhooks/:webhookId",requireSession,webhookAdminLimiter,requireCsrf,requirePermission("webhooks","manage"),async(req,res,next)=>{
   if(!validId(req.params.webhookId))return res.status(400).json({error:"invalid_webhook_id"});
   try{
     const disabled=await withTenantTransaction(req.actor,async client=>{
@@ -2157,7 +2157,7 @@ app.delete("/api/webhooks/:webhookId",webhookAdminLimiter,requireSession,require
 // The subscription's signing secret under the current key, again. Created
 // subscriptions show it once; after a signing-key rotation (or a lost secret)
 // an administrator fetches it here and updates the receiver. Audited.
-app.post("/api/webhooks/:webhookId/secret",webhookAdminLimiter,requireSession,requireCsrf,requirePermission("webhooks","manage"),webhooksEnabled,async(req,res,next)=>{
+app.post("/api/webhooks/:webhookId/secret",requireSession,webhookAdminLimiter,requireCsrf,requirePermission("webhooks","manage"),webhooksEnabled,async(req,res,next)=>{
   if(!validId(req.params.webhookId))return res.status(400).json({error:"invalid_webhook_id"});
   try{
     const found=await withTenantTransaction(req.actor,async client=>{
@@ -2175,7 +2175,7 @@ app.post("/api/webhooks/:webhookId/secret",webhookAdminLimiter,requireSession,re
   }catch(e){next(e)}
 });
 
-app.post("/api/webhooks/:webhookId/test",webhookAdminLimiter,requireSession,requireCsrf,requirePermission("webhooks","manage"),webhooksEnabled,async(req,res,next)=>{
+app.post("/api/webhooks/:webhookId/test",requireSession,webhookAdminLimiter,requireCsrf,requirePermission("webhooks","manage"),webhooksEnabled,async(req,res,next)=>{
   if(!validId(req.params.webhookId))return res.status(400).json({error:"invalid_webhook_id"});
   try{
     const found=await withTenantTransaction(req.actor,client=>client.query(
