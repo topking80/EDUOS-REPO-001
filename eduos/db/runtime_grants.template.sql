@@ -1495,3 +1495,5 @@ GRANT INSERT (district_id, user_id, kind, expires_on, recorded_by) ON staff_cred
 GRANT UPDATE (ended_at) ON staff_credentials TO eduos_app;
 REVOKE DELETE, TRUNCATE ON staff_credentials FROM eduos_app;
 REVOKE ALL ON FUNCTION eduos_staff_credential_guard() FROM eduos_app;
+-- 264 (OPS-04 reminders): the job (a definer) writes the reminder rows; the runtime role has no table access.
+GRANT EXECUTE ON FUNCTION eduos_credential_reminders_due(timestamptz, integer), eduos_credential_reminder_stage(uuid, uuid, text) TO eduos_app;
