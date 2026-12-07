@@ -34,4 +34,18 @@ describe("per-account limiters", { skip }, () => {
     assert.deepEqual(statuses.map(x => x === 429), [false, false, false, true, true], "the principal is limited after three");
     assert.notEqual((await start("t1")).status, 429, "the teacher shares the address but not the counter");
   });
+
+  it("rooms, pick-up and weather count per account too", async () => {
+    const same = async (method, path, n) => {
+      const hit = name => client(server.base, sessions[name])(method, path, {});
+      const out = [];
+      for (let i = 0; i < n; i++) out.push((await hit("p1")).status);
+      assert.equal(out.at(-1), 429, `${path}: the principal is limited after the cap`);
+      assert.ok(out.slice(0, -1).every(x => x !== 429), `${path}: not limited before the cap`);
+      assert.notEqual((await hit("t1")).status, 429, `${path}: the teacher shares the address but not the counter`);
+    };
+    await same("PUT", "/api/safety/shelter-areas", 4);
+    await same("POST", "/api/pickup/adults", 4);
+    await same("PUT", "/api/safety/weather/share", 61); // weather's cap is fixed at 60 a minute
+  });
 });
