@@ -614,4 +614,59 @@ describe("FED-03 Master Control against real PostgreSQL", { skip }, () => {
     assert.match(page.headers.get("content-security-policy"), /default-src 'self'/);
     assert.match(page.headers.get("content-security-policy"), /frame-ancestors 'none'/);
   });
+
+  // ---- coverage: controls that had no route-level test ------------------------------
+  it("assignment revoke, node close, operator sign-out, logout, dataset list and health each work for who may, and refuse the rest", async () => {
+    assert.equal((await fetch(`${mc.base}/mc/healthz`)).status, 200, "health needs no sign-in");
+    assert.equal((await fetch(`${mc.base}/mc/api/exchange/datasets`)).status, 401, "datasets need a sign-in");
+    const sets = ok(await as("op")("GET", "/exchange/datasets"));
+    assert.ok(Object.keys(sets.datasets).length >= 1 && sets.purposes && sets.minCellFloor >= 1);
+
+    // revoke an assignment: needs a reason, a real id and a date that is not in the past
+    const a = ok(await as("sup1")("POST", "/assignments", { nodeId: ids.k1, roleId: "school-principal", subject: "pr-cover", displayName: "Cover Principal", approvalReference: "hr-cover" }), 201);
+    const rev = (who, id, body, opts) => as(who)("POST", `/assignments/${id}/revoke`, body, opts);
+    assert.equal((await rev("sup1", a.id, {}, { csrf: false })).status, 403, "no CSRF token");
+    assert.equal((await rev("sup1", a.id, {})).status, 400, "a reason is required");
+    assert.equal((await rev("sup1", a.id, { reason: "x" })).status, 400, "a reason of three characters or more");
+    assert.equal((await rev("sup1", "no-such-assignment", { reason: "left the school" })).status, 404);
+    assert.equal((await rev("sup1", a.id, { reason: "left the school", revokedOn: "2020-01-01" })).body.error, "cannot_revoke_in_the_past");
+    assert.equal((await rev("tea", a.id, { reason: "not the state's to revoke" })).status, 403, "the state does not manage a district's roles");
+    const before = (await admin.query("SELECT count(*)::int AS n FROM master_control.audit_log WHERE action='revoke_role'")).rows[0].n;
+    ok(await rev("sup1", a.id, { reason: "left the school" }));
+    assert.equal((await admin.query("SELECT count(*)::int AS n FROM master_control.audit_log WHERE action='revoke_role'")).rows[0].n, before + 1, "the revoke is audited");
+    assert.equal((await admin.query("SELECT status FROM master_control.role_assignments WHERE id=$1", [a.id])).rows[0].status, "revoked");
+
+    // close a node: needs an end date and a reason; the platform root cannot be closed
+    const n = ok(await as("op")("POST", "/nodes", { parentId: ids.tx, kind: "district", name: "Closing ISD", jurisdictionId: "US-TX", tenantRef: "tenant-closing", approvalReference: "enrol-close" }), 201).id;
+    const close = (who, id, body, opts) => as(who)("POST", `/nodes/${id}/close`, body, opts);
+    assert.equal((await close("op", n, { effectiveTo: today(), reason: "merged" }, { csrf: false })).status, 403, "no CSRF token");
+    assert.equal((await close("op", n, { reason: "merged" })).status, 400, "an end date is required");
+    assert.equal((await close("op", n, { effectiveTo: today() })).status, 400, "a reason is required");
+    assert.equal((await close("op", "platform", { effectiveTo: today(), reason: "no" })).status, 400, "the platform root cannot be closed");
+    assert.equal((await close("op", "no-such-node", { effectiveTo: today(), reason: "merged" })).status, 404);
+    assert.equal((await close("sup1", n, { effectiveTo: today(), reason: "a district does not close a state's child" })).status, 403);
+    assert.equal((await admin.query("SELECT status FROM master_control.nodes WHERE id=$1", [n])).rows[0].status, "active", "unchanged after every refusal");
+    ok(await close("op", n, { effectiveTo: today(), reason: "merged into another district" }));
+    assert.equal((await admin.query("SELECT status FROM master_control.nodes WHERE id=$1", [n])).rows[0].status, "expired");
+
+    // sign an account out everywhere: needs a reason and the right to manage that account
+    const second = await signIn("ana", { via: "tx-idp", claims: { email: "ana@tea.texas.gov", email_verified: true, amr: ["mfa"] } });
+    assert.equal(second.status, 303, "ana can sign in a second time");
+    const out = (who, id, body) => as(who)("POST", `/operators/${id}/sign-out`, body);
+    assert.equal((await out("tea", s.ana.me.principalId, {})).status, 400, "a reason is required");
+    assert.equal((await out("tea", "no-such-account", { reason: "lost laptop" })).status, 404);
+    assert.equal((await out("sup1", s.ana.me.principalId, { reason: "not ours" })).status, 403, "a district does not manage a state account");
+    assert.equal((await fetch(`${mc.base}/mc/api/me`, { headers: { cookie: second.cookie } })).status, 200, "still signed in after every refusal");
+    ok(await out("tea", s.ana.me.principalId, { reason: "lost laptop" }));
+    for (const cookie of [second.cookie, s.ana.cookie]) assert.equal((await fetch(`${mc.base}/mc/api/me`, { headers: { cookie } })).status, 401, "every session of the account is gone");
+    s.ana = await signIn("ana", { via: "tx-idp", claims: { email: "ana@tea.texas.gov", email_verified: true, amr: ["mfa"] } }); assert.equal(s.ana.status, 303, "the account itself is not disabled");
+
+    // logout ends only this session
+    const one = await signIn("tea");
+    assert.equal((await fetch(`${mc.base}/mc/auth/logout`, { method: "POST" })).status, 401, "logout needs a session");
+    const res = await fetch(`${mc.base}/mc/auth/logout`, { method: "POST", headers: { cookie: one.cookie, "x-csrf-token": one.csrf } });
+    assert.equal(res.status, 200);
+    assert.equal((await fetch(`${mc.base}/mc/api/me`, { headers: { cookie: one.cookie } })).status, 401, "that session is gone");
+    assert.equal((await fetch(`${mc.base}/mc/api/me`, { headers: { cookie: s.tea.cookie } })).status, 200, "another session of the same account is not");
+  });
 });
