@@ -17,7 +17,7 @@ const COLS = `id,school_id AS "schoolId",kind,version,title,body,created_at AS "
 const text = (v, max) => typeof v === "string" && v.trim().length >= 1 && v.trim().length <= max ? v.trim() : null;
 
 export function registerSafetyPlanRoutes(app) {
-  const limiter = rateLimit({ windowMs: 60_000, limit: config.safetyRateLimit, standardHeaders: true, legacyHeaders: false });
+  const limiter = rateLimit({ windowMs: 60_000, limit: config.safetyRateLimit, standardHeaders: true, legacyHeaders: false, keyGenerator: req => `safety-plans:${req.actor?.userId}` });
   const schoolOf = (a, given) => a.role === "superintendent" ? given : a.schoolId;
   const schoolCheck = async (client, a, schoolId) => {
     if (!(await one(client, "SELECT 1 AS ok FROM schools WHERE id=$1 AND district_id=$2", [schoolId, a.districtId]))) throw new HttpError(404, "school_not_found");

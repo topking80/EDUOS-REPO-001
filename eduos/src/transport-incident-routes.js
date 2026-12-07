@@ -40,7 +40,7 @@ async function noteIssue(client, schoolId, note) {
 }
 
 export function registerTransportIncidentRoutes(app) {
-  const limiter = rateLimit({ windowMs: 60_000, limit: config.safetyRateLimit, standardHeaders: true, legacyHeaders: false });
+  const limiter = rateLimit({ windowMs: 60_000, limit: config.safetyRateLimit, standardHeaders: true, legacyHeaders: false, keyGenerator: req => `trn-incidents:${req.actor?.userId}` });
   const BASE = "/api/transport/incident-reports";
 
   app.post(BASE, requireSession, limiter, requireCsrf, roleIn("driver", "principal", "superintendent"), async (req, res, next) => {

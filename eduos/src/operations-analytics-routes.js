@@ -15,7 +15,7 @@ import { audit, rows, sendError, roleIn } from "./role-app-util.js";
 const DOMAINS = ["facilities", "meal_service"];
 
 export function registerOperationsAnalyticsRoutes(app) {
-  const limiter = rateLimit({ windowMs: 60_000, limit: config.safetyRateLimit, standardHeaders: true, legacyHeaders: false });
+  const limiter = rateLimit({ windowMs: 60_000, limit: config.safetyRateLimit, standardHeaders: true, legacyHeaders: false, keyGenerator: req => `ops-analytics:${req.actor?.userId}` });
   app.get("/api/operations-analytics", requireSession, limiter, roleIn("principal", "superintendent"), async (req, res, next) => {
     const a = req.actor;
     try {
