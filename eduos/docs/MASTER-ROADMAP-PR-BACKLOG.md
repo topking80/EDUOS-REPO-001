@@ -68,7 +68,7 @@ The [master roadmap](MASTER-ROADMAP.md) says *what* EduOS must do and how far ea
 | # | ID | PR scope | Depends on | Acceptance test | Who |
 |---|---|---|---|---|---|
 | 2.1 | OPS-03 | Employee onboarding and offboarding checklists (access granted and removed) | — | `employee-checklists.test.js` | Agent (API: checklists built, `db/262`), Owner (screens) |
-| 2.2 | OPS-04 | Staff credentials and certification expiry tracking | 2.1 | `staff-credentials.test.js` | Agent (API: credentials and expiry built, `db/263`; renewal reminders next), Owner (screens) |
+| 2.2 | OPS-04 | Staff credentials and certification expiry tracking | 2.1 | `staff-credentials.test.js` | Agent (API: credentials and expiry built, `db/263`; reminders `db/264`), Owner (screens) |
 | 2.3 | OPS-06 | Equipment and asset inventory | — | integration test | **#434 merged**: API/database asset register; Owner: screens and remaining inventory workflow |
 | 2.4 | OPS-07 | Purchasing requests and approvals | FIN-13 | integration test with separation of duties | Agent (API), Owner (screens) |
 | 2.5 | OPS-08 | School supplies and resource requests | 2.3 | integration test | Agent (API), Owner (screens) |
@@ -112,7 +112,7 @@ HSP-00 and HSP-02–HSP-07 are **Verified** (#414) and are not rebuilt.
 
 | # | ID | PR scope | Depends on | Acceptance test | Who |
 |---|---|---|---|---|---|
-| 4.1 | TRN-01 | Route editing and retirement API (stops, times), with history | — | integration test incl. active-run refusal | Agent (API), Owner (screens) |
+| 4.1 | TRN-01 | Route editing and retirement API (stops, times), with history | — | `transport-route-editing.test.js` | Agent (API: rename, bus, stop name and time, retire, history built, `db/265`; add, remove and reorder stops next), Owner (screens) |
 | 4.2 | TRN-04 | Substitute driver handoff for a route and run | 0.1, 0.5 | integration test | Agent (API) |
 | 4.3 | TRN-05 | Transportation incident reports and follow-up | — | integration test | Agent (API), Owner (screens) |
 | 4.4 | TRN-06 | Transportation eligibility and authorization | 0.3 | integration test | ENG-04 first |
