@@ -1488,3 +1488,10 @@ REVOKE ALL ON FUNCTION eduos_employee_checklist_guard(), eduos_employee_checklis
 
 -- 261 (OPS-11 slice 5b-2): a volunteer marks the roll and records drop-offs through these; each checks the caller is an assigned, certified volunteer.
 GRANT EXECUTE ON FUNCTION eduos_volunteer_mark(uuid, uuid, text), eduos_volunteer_drop_off(uuid, uuid) TO eduos_app;
+
+-- 263 (OPS-04): staff credentials. Who and when come from the database; a credential is ended, never deleted.
+GRANT SELECT ON staff_credentials TO eduos_app;
+GRANT INSERT (district_id, user_id, kind, expires_on, recorded_by) ON staff_credentials TO eduos_app;
+GRANT UPDATE (ended_at) ON staff_credentials TO eduos_app;
+REVOKE DELETE, TRUNCATE ON staff_credentials FROM eduos_app;
+REVOKE ALL ON FUNCTION eduos_staff_credential_guard() FROM eduos_app;
