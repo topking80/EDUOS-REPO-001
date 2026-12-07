@@ -67,6 +67,7 @@ and Flutter app versions remain 37.7.4 and 37.7.4+370704 respectively.
 - Repository review configuration for CodeRabbit (inactive until the app is installed) and plans for optional error monitoring, family SMS/push gaps, and district SSO/roster sync.
 
 ### Changed
+- The limiters on the SAFE-08 contact checks, SAFE-10 drills and plans, TRN-05 incident reports, TRN-09 accountability counts, OPS-08 supply requests and OPS-16 analytics routes now count per signed-in account instead of per IP address, so a school sharing one address does not share one counter (`test/integration/limiter-per-account.test.js`).
 - Staff contact search and paging, substitute-coverage workflows, counselor workflows, and additional web/Flutter operating experiences.
 - District operational coverage and notification digests.
 - Edge proxy updated to Caddy 2.10, which negotiates hybrid post-quantum TLS key exchange (X25519MLKEM768) by default.
