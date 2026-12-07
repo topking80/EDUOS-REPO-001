@@ -47,6 +47,10 @@ For environments where the CLI is used, opt out of its anonymous telemetry with 
 
 The optional [EDUOS UI/UX design adapter](eduos-ui-ux-design/SKILL.md) is designed to work with [UI UX Pro Max](https://github.com/nextlevelbuilder/ui-ux-pro-max-skill). Its exact reviewed upstream commit, MIT license reference, and project-local installation steps are pinned in [UPSTREAM.md](eduos-ui-ux-design/UPSTREAM.md). Install the adapter from this catalog as shown above; install the upstream search skill separately only when UI/UX work benefits from its searchable design data. Do not follow upstream instructions that conflict with root `AGENTS.md` or the EDUOS adapter. This is an opt-in development aid, not an EDUOS runtime dependency.
 
+## Reviewed third-party diagram skill
+
+[diagram-design](../.claude/skills/diagram-design/SKILL.md) is installed project-locally for documentation diagrams (flows, sequences, state machines, data models). Its pinned commit, MIT licence and our changes are in [UPSTREAM.md](../.claude/skills/diagram-design/UPSTREAM.md). Draw EduOS flows with synthetic names only; never put learner, family or staff data in a diagram. Skills supplement, and never override, `AGENTS.md`.
+
 ## Maintenance
 
 - Keep skills narrowly scoped and actionable.
