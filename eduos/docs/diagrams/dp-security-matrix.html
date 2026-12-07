@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>EduOS · Access Matrix</title>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&amp;family=Geist:wght@400;500;600&amp;family=Geist+Mono:wght@400;500;600&amp;display=swap" rel="stylesheet">
+  <style>
+    *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+    :root{--paper:#f5f5f5;--ink:#2d3142;--muted:#4f5d75;--soft:#5a6580;--rule:rgba(45,49,66,.12);--accent:#bf4520;--sans:'Geist',system-ui,sans-serif;--serif:'Instrument Serif',serif;--mono:'Geist Mono',ui-monospace,monospace}
+    body{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:3rem 2rem;background:var(--paper);color:var(--ink);font-family:var(--sans)}
+    .frame{width:100%;max-width:1200px}.eyebrow{margin-bottom:.5rem;color:var(--muted);font:500 .66rem/1 var(--mono);letter-spacing:.18em;text-transform:uppercase}
+    h1{margin-bottom:.35rem;font:400 clamp(1.5rem,2.4vw + .75rem,2rem)/1.15 var(--serif);letter-spacing:-.02em}.subtitle{margin-bottom:1.5rem;color:var(--muted);font-size:.9rem;line-height:1.5}
+    .diagram{overflow-x:auto}svg{display:block;width:100%;min-width:1100px}
+    svg .component-head,svg .component{fill:#fff;stroke:rgba(45,49,66,.12);stroke-width:.8}svg .role{fill:#2d3142}
+    svg .head-name,svg .component-name,svg .role-name,svg .value{font-family:'Geist',sans-serif}svg .head-name,svg .component-name,svg .role-name{font-size:11px;font-weight:600}
+    svg .head-name,svg .component-name{fill:#2d3142}svg .role-name,svg .role-code{fill:#f5f5f5}svg .head-sub,svg .role-code,svg .hint,svg .legend-text,svg .focal-sub{font-family:'Geist Mono',monospace}
+    svg .head-sub,svg .hint,svg .legend-text{fill:#4f5d75}svg .head-sub,svg .role-code,svg .hint{font-size:9px}svg .role-code{opacity:.85}
+    svg .cell{stroke:rgba(45,49,66,.12);stroke-width:.6}svg .full{fill:rgba(45,49,66,.08)}svg .write{fill:#fff}svg .read{fill:rgba(79,93,117,.08)}svg .none{fill:#f5f5f5}
+    svg .value{font-size:10px}svg .value.full-text{fill:#2d3142;font-weight:600}svg .value.write-text{fill:#2d3142}svg .value.read-text{fill:#4f5d75}svg .value.none-text{fill:#5a6580}
+    svg .focal{fill:rgba(191,69,32,.07);stroke:#bf4520;stroke-width:1.4}svg .focal-text{fill:#bf4520;font-weight:600}svg .focal-sub{fill:#bf4520;font-size:8px;opacity:.85}
+    svg .legend-text{font-size:9px}
+  </style>
+</head>
+<body>
+  <main class="frame">
+    <p class="eyebrow">Access matrix · src/policy.js</p><h1>EduOS role permissions</h1><p class="subtitle">Six roles against seven resources, as granted in <code>ROLE_PERMISSIONS</code>. Row-level security still limits every cell to the caller's own school and children. A parent can ask for a pickup; only staff verify one.</p>
+    <div class="diagram">
+      <svg viewBox="0 0 1130 476" role="img" aria-labelledby="t d" xmlns="http://www.w3.org/2000/svg">
+        <title id="t">EduOS role permissions</title><desc id="d">Matrix of six roles against seven resources showing lead, write, read or no access.</desc>
+        <rect width="1130" height="476" fill="#f5f5f5"/>
+        <rect class="component-head" x="12" y="72" width="208" height="52" rx="6"/><text class="head-name" x="116" y="96" text-anchor="middle">Resource</text><text class="head-sub" x="116" y="112" text-anchor="middle">vs. role</text>
+<rect class="role" x="232" y="72" width="136" height="52" rx="6"/><text class="role-name" x="300" y="92" text-anchor="middle">Teacher</text><text class="role-code" x="300" y="108" text-anchor="middle">teacher</text>
+<rect class="role" x="382" y="72" width="136" height="52" rx="6"/><text class="role-name" x="450" y="92" text-anchor="middle">Parent</text><text class="role-code" x="450" y="108" text-anchor="middle">parent</text>
+<rect class="role" x="532" y="72" width="136" height="52" rx="6"/><text class="role-name" x="600" y="92" text-anchor="middle">Pupil</text><text class="role-code" x="600" y="108" text-anchor="middle">pupil</text>
+<rect class="role" x="682" y="72" width="136" height="52" rx="6"/><text class="role-name" x="750" y="92" text-anchor="middle">Bus driver</text><text class="role-code" x="750" y="108" text-anchor="middle">driver</text>
+<rect class="role" x="832" y="72" width="136" height="52" rx="6"/><text class="role-name" x="900" y="92" text-anchor="middle">Nurse</text><text class="role-code" x="900" y="108" text-anchor="middle">nurse</text>
+<rect class="role" x="982" y="72" width="136" height="52" rx="6"/><text class="role-name" x="1050" y="92" text-anchor="middle">Superintendent</text><text class="role-code" x="1050" y="108" text-anchor="middle">superintendent</text>
+<rect class="component" x="12" y="140" width="208" height="36" rx="4"/><text class="component-name" x="24" y="163">Safety</text><text class="hint" x="208" y="163" text-anchor="end">safety</text>
+<rect class="cell write" x="232" y="140" width="136" height="36" rx="4"/><text class="value write-text" x="300" y="163" text-anchor="middle">Initiate, roll call</text>
+<rect class="cell read" x="382" y="140" width="136" height="36" rx="4"/><text class="value read-text" x="450" y="163" text-anchor="middle">Read</text>
+<rect class="cell read" x="532" y="140" width="136" height="36" rx="4"/><text class="value read-text" x="600" y="163" text-anchor="middle">Read</text>
+<rect class="cell read" x="682" y="140" width="136" height="36" rx="4"/><text class="value read-text" x="750" y="163" text-anchor="middle">Read</text>
+<rect class="cell read" x="832" y="140" width="136" height="36" rx="4"/><text class="value read-text" x="900" y="163" text-anchor="middle">Read</text>
+<rect class="cell full" x="982" y="140" width="136" height="36" rx="4"/><text class="value full-text" x="1050" y="163" text-anchor="middle">Lead</text>
+<rect class="component" x="12" y="180" width="208" height="36" rx="4"/><text class="component-name" x="24" y="203">Pickup</text><text class="hint" x="208" y="203" text-anchor="end">pickup</text>
+<rect class="cell write" x="232" y="180" width="136" height="36" rx="4"/><text class="value write-text" x="300" y="203" text-anchor="middle">Verify</text>
+<rect class="cell focal" x="382" y="180" width="136" height="36" rx="4"/><text class="value focal-text" x="450" y="196" text-anchor="middle">Request only</text><text class="focal-sub" x="450" y="208" text-anchor="middle">no verify, no manage</text>
+<rect class="cell none" x="532" y="180" width="136" height="36" rx="4"/><text class="value none-text" x="600" y="203" text-anchor="middle">None</text>
+<rect class="cell none" x="682" y="180" width="136" height="36" rx="4"/><text class="value none-text" x="750" y="203" text-anchor="middle">None</text>
+<rect class="cell none" x="832" y="180" width="136" height="36" rx="4"/><text class="value none-text" x="900" y="203" text-anchor="middle">None</text>
+<rect class="cell full" x="982" y="180" width="136" height="36" rx="4"/><text class="value full-text" x="1050" y="203" text-anchor="middle">Manage</text>
+<rect class="component" x="12" y="220" width="208" height="36" rx="4"/><text class="component-name" x="24" y="243">Attendance</text><text class="hint" x="208" y="243" text-anchor="end">attendance</text>
+<rect class="cell write" x="232" y="220" width="136" height="36" rx="4"/><text class="value write-text" x="300" y="243" text-anchor="middle">Create, update</text>
+<rect class="cell write" x="382" y="220" width="136" height="36" rx="4"/><text class="value write-text" x="450" y="243" text-anchor="middle">Read, acknowledge</text>
+<rect class="cell read" x="532" y="220" width="136" height="36" rx="4"/><text class="value read-text" x="600" y="243" text-anchor="middle">Read</text>
+<rect class="cell none" x="682" y="220" width="136" height="36" rx="4"/><text class="value none-text" x="750" y="243" text-anchor="middle">None</text>
+<rect class="cell none" x="832" y="220" width="136" height="36" rx="4"/><text class="value none-text" x="900" y="243" text-anchor="middle">None</text>
+<rect class="cell full" x="982" y="220" width="136" height="36" rx="4"/><text class="value full-text" x="1050" y="243" text-anchor="middle">Export</text>
+<rect class="component" x="12" y="260" width="208" height="36" rx="4"/><text class="component-name" x="24" y="283">Transport</text><text class="hint" x="208" y="283" text-anchor="end">transport</text>
+<rect class="cell read" x="232" y="260" width="136" height="36" rx="4"/><text class="value read-text" x="300" y="283" text-anchor="middle">Read</text>
+<rect class="cell read" x="382" y="260" width="136" height="36" rx="4"/><text class="value read-text" x="450" y="283" text-anchor="middle">Read</text>
+<rect class="cell read" x="532" y="260" width="136" height="36" rx="4"/><text class="value read-text" x="600" y="283" text-anchor="middle">Read</text>
+<rect class="cell write" x="682" y="260" width="136" height="36" rx="4"/><text class="value write-text" x="750" y="283" text-anchor="middle">Check-in</text>
+<rect class="cell none" x="832" y="260" width="136" height="36" rx="4"/><text class="value none-text" x="900" y="283" text-anchor="middle">None</text>
+<rect class="cell full" x="982" y="260" width="136" height="36" rx="4"/><text class="value full-text" x="1050" y="283" text-anchor="middle">Manage</text>
+<rect class="component" x="12" y="300" width="208" height="36" rx="4"/><text class="component-name" x="24" y="323">Cases</text><text class="hint" x="208" y="323" text-anchor="end">cases</text>
+<rect class="cell write" x="232" y="300" width="136" height="36" rx="4"/><text class="value write-text" x="300" y="323" text-anchor="middle">Create, update</text>
+<rect class="cell read" x="382" y="300" width="136" height="36" rx="4"/><text class="value read-text" x="450" y="323" text-anchor="middle">Read</text>
+<rect class="cell none" x="532" y="300" width="136" height="36" rx="4"/><text class="value none-text" x="600" y="323" text-anchor="middle">None</text>
+<rect class="cell none" x="682" y="300" width="136" height="36" rx="4"/><text class="value none-text" x="750" y="323" text-anchor="middle">None</text>
+<rect class="cell none" x="832" y="300" width="136" height="36" rx="4"/><text class="value none-text" x="900" y="323" text-anchor="middle">None</text>
+<rect class="cell full" x="982" y="300" width="136" height="36" rx="4"/><text class="value full-text" x="1050" y="323" text-anchor="middle">Approve</text>
+<rect class="component" x="12" y="340" width="208" height="36" rx="4"/><text class="component-name" x="24" y="363">Health office</text><text class="hint" x="208" y="363" text-anchor="end">health_office</text>
+<rect class="cell none" x="232" y="340" width="136" height="36" rx="4"/><text class="value none-text" x="300" y="363" text-anchor="middle">None</text>
+<rect class="cell none" x="382" y="340" width="136" height="36" rx="4"/><text class="value none-text" x="450" y="363" text-anchor="middle">None</text>
+<rect class="cell none" x="532" y="340" width="136" height="36" rx="4"/><text class="value none-text" x="600" y="363" text-anchor="middle">None</text>
+<rect class="cell none" x="682" y="340" width="136" height="36" rx="4"/><text class="value none-text" x="750" y="363" text-anchor="middle">None</text>
+<rect class="cell write" x="832" y="340" width="136" height="36" rx="4"/><text class="value write-text" x="900" y="363" text-anchor="middle">Create, update</text>
+<rect class="cell none" x="982" y="340" width="136" height="36" rx="4"/><text class="value none-text" x="1050" y="363" text-anchor="middle">None</text>
+<rect class="component" x="12" y="380" width="208" height="36" rx="4"/><text class="component-name" x="24" y="403">Audit log</text><text class="hint" x="208" y="403" text-anchor="end">audit</text>
+<rect class="cell none" x="232" y="380" width="136" height="36" rx="4"/><text class="value none-text" x="300" y="403" text-anchor="middle">None</text>
+<rect class="cell none" x="382" y="380" width="136" height="36" rx="4"/><text class="value none-text" x="450" y="403" text-anchor="middle">None</text>
+<rect class="cell none" x="532" y="380" width="136" height="36" rx="4"/><text class="value none-text" x="600" y="403" text-anchor="middle">None</text>
+<rect class="cell none" x="682" y="380" width="136" height="36" rx="4"/><text class="value none-text" x="750" y="403" text-anchor="middle">None</text>
+<rect class="cell none" x="832" y="380" width="136" height="36" rx="4"/><text class="value none-text" x="900" y="403" text-anchor="middle">None</text>
+<rect class="cell full" x="982" y="380" width="136" height="36" rx="4"/><text class="value full-text" x="1050" y="403" text-anchor="middle">Read, export</text>
+<rect class="cell full" x="12" y="436" width="22" height="14" rx="3"/><text class="legend-text" x="42" y="447">Lead / manage</text>
+<rect class="cell write" x="202" y="436" width="22" height="14" rx="3"/><text class="legend-text" x="232" y="447">Create, update, act</text>
+<rect class="cell read" x="392" y="436" width="22" height="14" rx="3"/><text class="legend-text" x="422" y="447">Read only</text>
+<rect class="cell none" x="582" y="436" width="22" height="14" rx="3"/><text class="legend-text" x="612" y="447">None</text>
+      </svg>
+    </div>
+  </main>
+</body>
+</html>
