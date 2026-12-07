@@ -169,7 +169,7 @@ describe("OPS-11 drop-off and pick-up records", { skip, concurrency: false }, ()
     await assert.rejects(asRole(P1, ...mv("pick_up", tripId, today, ID.alice, mine)), e => e.code === "23505", "a release used twice");
     // Whoever is written as the recorder, the database records the caller.
     const [sql, params] = mv("drop_off", programId, today);
-    const forged = await asRole(P1, `WITH i AS (${sql.replace("recorded_by) VALUES", "recorded_by) VALUES")} RETURNING recorded_by) SELECT recorded_by FROM i`, [...params.slice(0, 7), USERS.t1[0]]);
+    const forged = await asRole(P1, `WITH i AS (${sql} RETURNING recorded_by) SELECT recorded_by FROM i`, [...params.slice(0, 7), USERS.t1[0]]);
     assert.equal(forged.rows[0].recorded_by, USERS.p1[0], "the database records the caller, not what was written");
     await assert.rejects(asRole(P1, "UPDATE activity_movements SET kind='drop_off'"), e => e.code === "42501", "append only");
     await assert.rejects(asRole(P1, "DELETE FROM activity_movements"), e => e.code === "42501", "no delete");
