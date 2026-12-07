@@ -102,6 +102,75 @@ describe("HSP-03 private school foundation", { skip }, () => {
     assert.deepEqual(ok(await as("pb")("GET", "/api/private-school/calendar")).map(e => e.title), ["First day of term"]);
   });
 
+  it("guardian links, invitation revoke, campus changes, calendar cancel and the audit trail: each for who may, and refused to the rest", async () => {
+    const roleRefused = async (path, method, who, body = {}) => assert.equal((await as(who)(method, path, body)).status, 403, `${who}: ${method} ${path}`);
+    // invitation revoke
+    const inviteId = async email => (await admin.query("SELECT id FROM private_school_invitations WHERE school_id=$1 AND email=$2 LIMIT 1", [ids.school, email])).rows[0].id;
+    ok(await as("pa")("POST", "/api/private-school/invitations", { email: "late.teacher@x.test", role: "teacher", campusId: ids.main }), 201);
+    const inv = await inviteId("late.teacher@x.test");
+    assert.equal((await as("pa")("POST", "/api/private-school/invitations/not-a-uuid/revoke", {})).status, 400);
+    // No role check in the route: row-level security hides invitations from everyone but administrators, so the answer is 404 (shortcut worth a role check later).
+    for (const who of ["t1", "pb", "supt1"]) assert.ok([403, 404].includes((await as(who)("POST", `/api/private-school/invitations/${inv}/revoke`, {})).status), `${who} cannot revoke an invitation`);
+    assert.equal((await admin.query("SELECT revoked_at FROM private_school_invitations WHERE id=$1", [inv])).rows[0].revoked_at, null, "still open after every refusal");
+    ok(await as("pa")("POST", `/api/private-school/invitations/${inv}/revoke`, {}));
+    assert.equal((await as("pa")("POST", `/api/private-school/invitations/${inv}/revoke`, {})).status, 404, "already revoked");
+
+    // guardian links: add a second guardian, link and unlink them
+    await invite("p1", { email: USERS.p2[2], role: "guardian" }, "p2");
+    const gm = (await admin.query("SELECT id FROM private_school_memberships WHERE school_id=$1 AND user_id=$2 AND role='guardian'", [ids.school, USERS.p2[0]])).rows[0].id;
+    const link = (who, learner, body) => as(who)("POST", `/api/private-school/learners/${learner}/guardians`, body);
+    const mine = { membershipId: gm, relationship: "parent" };
+    for (const who of ["t1", "pb", "supt1"]) await roleRefused(`/api/private-school/learners/${ids.ava}/guardians`, "POST", who, mine);
+    assert.equal((await link("p1", "not-a-uuid", mine)).status, 400);
+    assert.equal((await link("p1", ids.ava, { ...mine, relationship: "friend" })).status, 400);
+    assert.equal((await link("p1", ids.ava, { ...mine, authority: "owner" })).status, 400);
+    assert.equal((await link("p1", "00000000-0000-4000-8000-000000000000", mine)).status, 404);
+    assert.deepEqual(ok(await as("p2")("GET", "/api/private-school/learners")), [], "not linked yet");
+    const made = ok(await link("p1", ids.ava, mine), 201);
+    assert.equal((await link("p1", ids.ava, mine)).status, 409, "already linked");
+    assert.deepEqual(ok(await as("p2")("GET", "/api/private-school/learners")).map(l => l.displayName), ["Ava"], "now sees their child");
+    assert.equal((await as("pa")("POST", "/api/private-school/guardian-links/not-a-uuid/revoke", {})).status, 400);
+    for (const who of ["t1", "pb", "p2", "supt1"]) await roleRefused(`/api/private-school/guardian-links/${made.id}/revoke`, "POST", who);
+    assert.equal((await as("p1")("POST", "/api/private-school/guardian-links/00000000-0000-4000-8000-000000000000/revoke", {})).status, 404);
+    assert.deepEqual(ok(await as("p2")("GET", "/api/private-school/learners")).map(l => l.displayName), ["Ava"], "still linked after every refusal");
+    ok(await as("p1")("POST", `/api/private-school/guardian-links/${made.id}/revoke`, {}));
+    assert.deepEqual(ok(await as("p2")("GET", "/api/private-school/learners")), [], "the guardian loses access at once");
+    assert.equal((await as("p1")("POST", `/api/private-school/guardian-links/${made.id}/revoke`, {})).status, 404, "already revoked");
+
+    // campus update: school admin only; a campus with enrolled learners cannot be closed
+    const campus = (who, id, body) => as(who)("PATCH", `/api/private-school/campuses/${id}`, body);
+    for (const who of ["p1", "t1", "pb"]) assert.equal((await campus(who, ids.north, { name: "Taken" })).status, 403, who);
+    assert.equal((await campus("pa", "not-a-uuid", { name: "x" })).status, 400);
+    assert.equal((await campus("pa", ids.north, { status: "gone" })).status, 400);
+    assert.equal((await campus("pa", ids.north, { name: "" })).status, 400);
+    assert.equal((await campus("pa", "00000000-0000-4000-8000-000000000000", { name: "x" })).status, 404);
+    assert.equal((await campus("pa", ids.north, { status: "closed" })).body.error, "campus_has_learners", "Ben is enrolled there");
+    assert.equal((await admin.query("SELECT name, status FROM private_school_campuses WHERE id=$1", [ids.north])).rows[0].status, "active", "unchanged after every refusal");
+    assert.equal(ok(await campus("pa", ids.north, { name: "North Campus (Austin)" })).name, "North Campus (Austin)");
+    const empty = ok(await as("pa")("POST", "/api/private-school/campuses", { name: "Pop-up", city: "Dallas" }), 201).id;
+    assert.equal(ok(await campus("pa", empty, { status: "closed" })).status, "closed");
+
+    // calendar cancel
+    const ev = ok(await as("pa")("POST", "/api/private-school/calendar", { title: "Open house", kind: "meeting", ...soon(48) }), 201);
+    const evId = ev.id || (await admin.query("SELECT id FROM private_school_calendar_events WHERE school_id=$1 AND title='Open house'", [ids.school])).rows[0].id;
+    for (const who of ["p1", "t1", "pb", "supt1"]) await roleRefused(`/api/private-school/calendar/${evId}/cancel`, "POST", who);
+    assert.equal((await as("pa")("POST", "/api/private-school/calendar/not-a-uuid/cancel", {})).status, 400);
+    assert.ok(ok(await as("pb")("GET", "/api/private-school/calendar")).some(e => e.title === "Open house"), "still listed after every refusal");
+    ok(await as("pa")("POST", `/api/private-school/calendar/${evId}/cancel`, {}));
+    assert.ok(!ok(await as("pb")("GET", "/api/private-school/calendar")).some(e => e.title === "Open house"), "gone from the calendar");
+    assert.equal((await as("pa")("POST", `/api/private-school/calendar/${evId}/cancel`, {})).status, 404, "already cancelled");
+
+    // the audit trail records each change, and is read by administrators only
+    const trail = ok(await as("pa")("GET", "/api/private-school/audit"));
+    for (const [action, type] of [["revoke", "private_school_invitation"], ["link", "private_school_guardian_link"], ["unlink", "private_school_guardian_link"], ["update", "private_school_campus"], ["cancel", "private_school_event"]])
+      assert.ok(trail.some(a => a.action === action && a.resourceType === type), `${action} ${type} is in the trail`);
+    for (const who of ["t1", "pb", "supt1"]) {
+      const r = await as(who)("GET", "/api/private-school/audit");
+      assert.equal(r.status, 200, who);
+      assert.ok(r.body.data.every(e => e.action === "accept"), `${who} sees only the entry for their own acceptance, none of the administrators' changes`);
+    }
+  });
+
   it("another school, a family and a district reach none of it, also as the runtime role", async () => {
     const r = ok(await as("supt1b")("POST", "/api/private-school/schools", { legalName: "Other Prep LLC", displayName: "Other Prep", campusName: "Campus" }), 201);
     await switchTo("supt1b", r.membershipId);

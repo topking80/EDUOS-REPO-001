@@ -8,6 +8,7 @@ and Flutter app versions remain 37.7.4 and 37.7.4+370704 respectively.
 ## Unreleased
 
 ### Added
+- Route tests for clubs and sports results and media (`test/integration/activity-controls.test.js`) and for private-school guardian links, invitation revoke, campus update, calendar cancel and the audit trail (`test/integration/private-school.test.js`).
 - Master Control route tests for assignment revoke, node close, operator sign-out, logout, the exchange dataset list and health (`test/integration/master-control.test.js`).
 - Route tests for arrival exception acknowledge, assign and history (`test/integration/arrival-exception-controls.test.js`): who may, bad input, unknown ids, and the order of the history.
 - Route-level tests for eight main-API controls that had none (`test/integration/server-controls.test.js`): roster removal, access-grant revoke, guardian-invitation revoke, case update and notes, family message read, family contacts and the node tier.
