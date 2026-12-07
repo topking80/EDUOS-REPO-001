@@ -25,7 +25,16 @@ describe("OPS-11 missing-child alerts", { skip, concurrency: false }, () => {
   const T1 = ["teacher", USERS.t1[0], ID.s1], PA = ["parent", USERS.pa[0], ID.s1], PB = ["parent", USERS.pb[0], ID.s1], P1 = ["principal", USERS.p1[0], ID.s1];
   // The school's own clock: a time today at the school, as an instant.
   const at = async time => (await admin.query("SELECT (($1::date || ' ' || $2)::timestamp AT TIME ZONE 'America/New_York') AS t", [today, time])).rows[0].t;
-  const sweep = async time => runMissingChildSweep({ db: pool, asOf: await at(time) });
+  // The job stamps notified_at and escalated_at with the real clock; pin each stamp this run makes to the simulated
+  // time, so the 15-minute rules read the same whenever the test runs (not only when the school's day is already past).
+  const sweep = async time => {
+    const asOf = await at(time), started = (await admin.query("SELECT clock_timestamp() AS t")).rows[0].t;
+    const out = await runMissingChildSweep({ db: pool, asOf });
+    const ended = (await admin.query("SELECT clock_timestamp() AS t")).rows[0].t; // stamps made by this run lie between the two; the test's own simulated stamps do not
+    await admin.query("UPDATE activity_missing_alerts SET notified_at=$3 WHERE notified_at BETWEEN $1 AND $2", [started, ended, asOf]);
+    await admin.query("UPDATE activity_missing_alerts SET escalated_at=$3 WHERE escalated_at BETWEEN $1 AND $2", [started, ended, asOf]);
+    return out;
+  };
   const activity = async (kind, title) => (await admin.query("INSERT INTO school_activities(district_id,school_id,kind,title,description,status,created_by) VALUES($1,$2,$3,$4,'','published',$5) RETURNING id", [ID.d1, ID.s1, kind, title, USERS.p1[0]])).rows[0].id;
   const staff = (id, user) => admin.query("INSERT INTO activity_staff(district_id,school_id,activity_id,user_id,staff_role,assigned_by) VALUES($1,$2,$3,$4,'advisor',$5)", [ID.d1, ID.s1, id, user, USERS.p1[0]]);
   const program = async (title, days, from, to) => {
@@ -148,6 +157,8 @@ describe("OPS-11 missing-child alerts", { skip, concurrency: false }, () => {
     // "I don't know where they are" does not wait.
     await set("unknown_whereabouts", "15:22");
     assert.equal((await sweep("15:23")).escalated, 1);
+    // The 15:23 run also opened the short club's alert; mark it handled so the runs below, on the simulated clock, are only about the program.
+    await admin.query("UPDATE activity_missing_alerts SET notified_at=COALESCE(notified_at,now()), escalated_at=COALESCE(escalated_at,now()) WHERE activity_id=$1", [shortId]);
     await admin.query("DELETE FROM notification_outbox WHERE ref_id=$1 AND title='An activity needs attention'", [alert.id]);
     // "On the way" waits 15 minutes from the reply.
     await set("on_the_way", "15:30");
