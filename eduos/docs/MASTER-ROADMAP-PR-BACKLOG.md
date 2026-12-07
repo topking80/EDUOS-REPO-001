@@ -10,7 +10,7 @@ The [master roadmap](MASTER-ROADMAP.md) says *what* EduOS must do and how far ea
 - **Sensitive features** (health, discipline, eligibility, money, minors' media, location) start with an ENG-04 scope agreed with the owner.
 - **Never built:** the blocked capabilities in `AGENTS.md`.
 
-**The sequence numbers are not GitHub PR numbers.** Several rows need their own source audit before a branch is created; "Missing" in the roadmap means "not found", not "proven absent". Current baseline: `main` at `fd76fb64` (merge #446), 6 December 2026. This backlog is reconciled against merged PRs #416–#446.
+**The sequence numbers are not GitHub PR numbers.** Several rows need their own source audit before a branch is created; "Missing" in the roadmap means "not found", not "proven absent". Current baseline: `main` at `5077753e` (merge #474), 7 December 2026. This backlog is reconciled against merged PRs #416–#474.
 
 ## What every PR must carry
 
@@ -67,8 +67,8 @@ The [master roadmap](MASTER-ROADMAP.md) says *what* EduOS must do and how far ea
 
 | # | ID | PR scope | Depends on | Acceptance test | Who |
 |---|---|---|---|---|---|
-| 2.1 | OPS-03 | Employee onboarding and offboarding checklists (access granted and removed) | — | `employee-checklists.test.js` | Agent (API: checklists built, `db/262`), Owner (screens) |
-| 2.2 | OPS-04 | Staff credentials and certification expiry tracking | 2.1 | `staff-credentials.test.js` | Agent (API: credentials and expiry built, `db/263`; reminders `db/264`), Owner (screens) |
+| 2.1 | OPS-03 | Employee onboarding and offboarding checklists (access granted and removed) | — | `employee-checklists.test.js` | **#458 API/DB merged** (`db/262`); screens remain; checklist does not itself grant/revoke access |
+| 2.2 | OPS-04 | Staff credentials and certification expiry tracking | 2.1 | `staff-credentials.test.js`, `credential-reminders.test.js` | **#459 credentials and #462 reminders merged** (`db/263`–`db/264`); screens and operational acceptance remain |
 | 2.3 | OPS-06 | Equipment and asset inventory | — | integration test | **#434 merged**: API/database asset register; Owner: screens and remaining inventory workflow |
 | 2.4 | OPS-07 | Purchasing requests and approvals | FIN-13 | integration test with separation of duties | Agent (API), Owner (screens) |
 | 2.5 | OPS-08 | School supplies and resource requests | 2.3 | integration test | Agent (API), Owner (screens) |
@@ -77,7 +77,7 @@ The [master roadmap](MASTER-ROADMAP.md) says *what* EduOS must do and how far ea
 | 2.8 | OPS-10 | Slice 3: meal accounts (deposits by lunch staff and district; a charge per served meal; balance may go negative; neutral family notice) | 2.7 | `meal-accounts.test.js` | Agent (3a: ledger, charges and deposits, **#422**; 3b: family notice, **#423**) |
 | 2.9 | OPS-10 | Slice 4: claim counts by category, and how a category was determined | 2.8 | integration test | ENG-04 first |
 | 2.10 | OPS-13 | Discipline and behaviour records (never scoring or prediction) | ENG-04 | integration test | **#442 requirements brief merged**; open questions remain; no implementation. Resolve ENG-04 scope before code |
-| 2.11 | OPS-11 | Before/after-school programs and field trips | — | integration test | **#437 merged:** program/enrollment slice 1; **#439 merged:** field-trip/parent-permission slice 2a. Remaining: fees/waivers, roll and missing-child escalation, drop-off/pickup, volunteers and web/Flutter screens |
+| 2.11 | OPS-11 | Before/after-school programs and field trips | — | integration tests for programs, field trips, fees, roll, missing-child alerts, movements and volunteers | **#437, #439, #450–#453, #455–#457 merged:** enrollment, trips/permission, fees/waivers (records only), daily roll, missing-child escalation, drop-off/pick-up, volunteer role/roster/roll/drop-offs. Remaining: fee collection via commerce, volunteer eligibility from grades/age, volunteer pick-up, club-only movement rules, web/Flutter screens |
 | 2.12 | OPS-12 | School events and activities | — | integration test | **#435 merged**: API, DB, web and Flutter audit; two event-route bugs fixed. Production rollout evidence remains |
 | 2.13 | OPS-15 | District budgets and financial reporting | FIN-02 | integration test | Agent (API), Owner (screens) |
 | 2.14 | OPS-16 | School operational analytics (aggregates only, no individual profiling) | — | integration test | Agent (API), Owner (screens) |
@@ -88,10 +88,10 @@ SIGN-01 is now a permanent roadmap ID (added in the master roadmap Phase 2 table
 
 | Slice | Scope | Status | Remaining |
 |---|---|---|---|
-| 1 | Fresh sign-in proof tied to exact signing terms; guardian permission-slip signatures | **#440 merged** | Native-app return and retention purge |
+| 1 | Fresh sign-in proof tied to exact signing terms; guardian permission-slip signatures | **#440 merged** | Native-app return |
 | 2 | Field-trip permission answers | **#444 merged** | Remaining OPS-11 trip screens must use verification |
 | 3 | Club, sport and classroom media consent approvals | **#445 merged** | Remaining signing routes and UI migration |
-| 4 | Wellbeing, athlete-sharing and association consent approvals | **#446 merged** | Eligibility attestations, native-app return, retention purge |
+| 4 | Wellbeing, athlete-sharing and association consent approvals | **#446 merged** | Native-app return |
 
 The rule is asymmetric: granting/approving a consent requires fresh verification; denying or withdrawing consent never waits on it. See `docs/SIGN-01-SIGNING-VERIFICATION.md`. Each additional signing kind must be enforced by the database, not only by a client check.
 
@@ -112,7 +112,7 @@ HSP-00 and HSP-02–HSP-07 are **Verified** (#414) and are not rebuilt.
 
 | # | ID | PR scope | Depends on | Acceptance test | Who |
 |---|---|---|---|---|---|
-| 4.1 | TRN-01 | Route editing and retirement API (stops, times), with history | — | `transport-route-editing.test.js` | Agent (API: rename, bus, stop name and time, retire, history built, `db/265`; add, remove and reorder stops next), Owner (screens) |
+| 4.1 | TRN-01 | Route editing and retirement API (stops, times), with history | — | `transport-route-editing.test.js` | **#464 API/DB merged** (`db/265`): rename route/bus/stop, change time, retire, history; add/remove/reorder stops and web/Flutter screens remain |
 | 4.2 | TRN-04 | Substitute driver handoff for a route and run | 0.1, 0.5 | integration test | Agent (API) |
 | 4.3 | TRN-05 | Transportation incident reports and follow-up | — | integration test | Agent (API), Owner (screens) |
 | 4.4 | TRN-06 | Transportation eligibility and authorization | 0.3 | integration test | ENG-04 first |
@@ -120,9 +120,9 @@ HSP-00 and HSP-02–HSP-07 are **Verified** (#414) and are not rebuilt.
 | 4.6 | TRN-10 | Accessible transportation accommodations | LRN-07 | integration test | ENG-04 first |
 | 4.7 | SAFE-01–05 | Name the existing tests against each acceptance criterion | — | existing safety integration tests | Agent (docs + tests) |
 | 4.8 | SAFE-06 | District-wide and cross-school emergency communication | — | integration test | Agent (API), Owner (screens) |
-| 4.9 | SAFE-08 | Emergency contact verification (who verified, when; family confirms) | — | `emergency-contact-checks.test.js` | Agent (API: leader verification and family confirmation built, `db/267`; lapse on change next), Owner (screens) |
+| 4.9 | SAFE-08 | Emergency contact verification (who verified, when; family confirms) | — | `emergency-contact-checks.test.js` | **#473 API/DB merged** (`db/267`): leader verification and family confirmation; contact-change lapse logic, reminders and web/Flutter screens remain |
 | 4.10 | SAFE-09 | General incident documentation and follow-up | — | integration test | ENG-04 first |
-| 4.11 | SAFE-10 | Drill scheduling, compliance evidence, school plans | — | `safety-drill-schedule.test.js` | Agent (API: schedule, completion evidence and counts report built, `db/266`; school plans next), Owner (screens) |
+| 4.11 | SAFE-10 | Drill scheduling, compliance evidence, school plans | — | `safety-drill-schedule.test.js` | **#470 API/DB merged** (`db/266`): schedule, cancel, completion evidence and counts-only report; school-specific plans and web/Flutter screens remain; report is not a compliance certification |
 
 ## Wave 5: teacher capabilities (proposed IDs, register first)
 
@@ -256,7 +256,8 @@ Owner decisions recorded so far: OPS-10 (6 December): the district sets a learne
 | PR | Rows | Note |
 |---|---|---|
 | #418 | all | Backlog created from the 6 December roadmap and the owner's wave plan |
-| Reconciliation through #446 | all | Current-main status addendum and stale row corrections; documentation PR records the refreshed baseline |
+| Reconciliation through #446 | all | Historical 6 December status snapshot; superseded by #474 refresh |
+| Reconciliation through #474 | all | Updated merged-slice status, remaining UI and acceptance gaps, and current baseline; documentation PR pending |
 
 
 ## Current-main status addendum — 6 December 2026 (#446)
@@ -294,4 +295,37 @@ This backlog is reconciled to `main` at `fd76fb64` (merge #446). Sequence number
 4. Complete OPS-09 meal-line screens and OPS-10 slice 4.
 5. Resolve remaining ENG-04 discipline/medication questions before implementation.
 6. Continue Phases 3–4 follow-through, then perform per-ID audits of Phases 5–9.
+
+## Current-main status addendum — 7 December 2026 (#474)
+
+This backlog is reconciled to `main` at `5077753e` (merge #474, 7 December 2026 at 06:07 Eastern). Sequence numbers remain planning labels, never GitHub PR numbers. The last full repository inventory is #406; no new inventory counts are claimed.
+
+### Merged since #446
+
+| PR | Area | Result and remaining work |
+|---|---|---|
+| #447 | AUD-01 / AUD-02 | Roadmap and backlog documentation refreshed through #446. |
+| #448–#449 | SIGN-01 | Eligibility-attestation fresh verification and signing-proof retention purge merged; native-app return remains. |
+| #450 | OPS-11 | Daily roll for programs and trips merged; screens remain. |
+| #451 | OPS-11 | Drop-off/pick-up records and shared school release checks merged; screens remain. |
+| #452 | OPS-11 | Missing-child alerts, parent replies and timed escalation merged; monitor remains configurable and screens remain. |
+| #453 | OPS-11 | Activity fees and coded waivers merged as records only; no money collected. |
+| #454, #466 | OPS-11 / tests | Integration harness timer disabled and missing-child test clock made deterministic; test fixes only. |
+| #455–#457 | OPS-11 | Volunteer role/certifications/assignments, restricted roster/access log, volunteer roll and drop-off recording merged. Volunteer eligibility and pick-up remain. |
+| #458 | OPS-03 | Staff onboarding/offboarding checklists merged; screens and actual access provisioning/removal remain separate. |
+| #459, #462 | OPS-04 | Credential expiry tracking and neutral reminders merged; screens remain. |
+| #460–#461, #463, #465, #467–#469, #471–#472 | Developer docs | Diagram-design tool and diagrams merged; documentation only. #472 corrected the migration chart's final bucket. |
+| #464 | TRN-01 | Route/stop editing, retirement and history merged; add/remove/reorder stops and screens remain. |
+| #470 | SAFE-10 | Drill scheduling/completion evidence and counts report merged; no compliance certification, school plans or screens yet. |
+| #473 | SAFE-08 | Leader verification and family confirmation of emergency contacts merged; lapse-on-change, reminders and screens remain. |
+| #474 | Dependencies | `jose` and `sharp` patch updates merged; no roadmap feature completed. |
+
+### Next work order
+
+1. Finish OPS-11: volunteer eligibility rules, volunteer pick-up and club-only movement rules; then web/Flutter screens and acceptance.
+2. Deliver OPS-03 and OPS-04 screens and verify the full onboarding/offboarding and reminder workflows.
+3. Complete SAFE-08 contact-change invalidation/reminders and screens; complete SAFE-10 school-specific response plans and screens.
+4. Complete TRN-01 stop add/remove/reorder and web/Flutter screens; continue TRN-02 assignment screens, TRN-GPS, TRN-ETA and TRN-08 client work.
+5. Finish SIGN-01 native-app return and migrate remaining signing screens/routes to fresh verification.
+6. Perform a full per-ID Phase 2 and Phase 4 acceptance audit, then continue Phases 3 and 5–9 audits.
 
