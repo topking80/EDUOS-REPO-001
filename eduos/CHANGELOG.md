@@ -8,6 +8,7 @@ and Flutter app versions remain 37.7.4 and 37.7.4+370704 respectively.
 ## Unreleased
 
 ### Added
+- Approved outside learning sites for a school, slice 3a (HSP-04, `db/272`): staff propose a site, the school's principal or the superintendent approves or declines it, and pupils, families and staff of the school see only approved sites. Link-out only: no login is stored and no student data is shared. API only; the owner builds the screens.
 - Home-school outside sites and syllabus, slice 1 (HSP-04, `db/271`): a parent adds an https link to a site for a learner, writes a syllabus of planned items for a course, and grades an item by hand, which records ordinary family work. Link-out only: no login for the site is stored and nothing is pulled from it. API only; the owner builds the screens.
 - Route tests for arrival exception acknowledge, assign and history (`test/integration/arrival-exception-controls.test.js`): who may, bad input, unknown ids, and the order of the history.
 - Route-level tests for eight main-API controls that had none (`test/integration/server-controls.test.js`): roster removal, access-grant revoke, guardian-invitation revoke, case update and notes, family message read, family contacts and the node tier.
