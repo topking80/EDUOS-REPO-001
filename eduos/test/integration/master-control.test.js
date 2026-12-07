@@ -325,6 +325,23 @@ describe("FED-03 Master Control against real PostgreSQL", { skip }, () => {
     assert.ok(log.some(e => e.action === "release_policies" && e.decision === "denied"));
   });
 
+  it("a release can't start in the past; promotion past an unanswered pilot needs force and a written note, and is audited", async () => {
+    const yesterday = new Date(Date.now() - 2 * 864e5).toISOString().slice(0, 10);
+    const back = await as("tea")("POST", "/policy-releases", { nodeId: ids.tx, reason: "backdated", effectiveFrom: yesterday });
+    assert.equal(back.status, 400); assert.equal(back.body.error, "cannot_release_in_the_past");
+    const rel = ok(await as("tea")("POST", "/policy-releases", { nodeId: ids.tx, reason: "Spring update", pilotDistrictIds: [ids.d1] }), 201);
+    assert.equal(rel.status, "piloting");
+    assert.equal((await as("tea")("POST", `/policy-releases/${rel.id}/promote`, { force: true })).status, 409, "force without a note is refused");
+    assert.equal((await as("tea")("POST", `/policy-releases/${rel.id}/promote`, { note: "we waited long enough" })).status, 409, "a note without force is refused");
+    assert.equal((await as("sup1")("POST", `/policy-releases/${rel.id}/promote`, { force: true, note: "district tries to push" })).status, 403, "districts don't distribute");
+    const done = ok(await as("tea")("POST", `/policy-releases/${rel.id}/promote`, { force: true, note: "pilot district unreachable" }));
+    assert.equal(done.status, "published");
+    const log = ok(await as("tea")("GET", `/audit?nodeId=${ids.tx}`));
+    const e = log.find(x => x.action === "promote_policy_release" && x.target_id === rel.id && x.decision === "allowed");
+    assert.ok(e, "the override is in the audit log");
+    assert.deepEqual(e.detail.overridden, [{ district: ids.d1, state: "no_response" }]); assert.equal(e.detail.note, "pilot district unreachable");
+  });
+
   // ---- FED-06: exchange gateway (aggregates only) ---------------------------
   it("an aggregate exchange needs both sides' approval, the district's key, and only minimized data", async () => {
     const xkeys = exchangeKeys(crypto.randomBytes(24).toString("hex"));
