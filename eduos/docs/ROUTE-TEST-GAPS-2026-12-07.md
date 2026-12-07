@@ -1,75 +1,21 @@
 # Route test gaps (2026-12-07)
 
-Found by matching every `app.<verb>("/path")` in `src/` (1,098 paths) against the paths the tests call. A path listed here has no test that requests it. The match is by path text, so a route reached only through a variable path (`${path}`) is skipped, and a test that builds the URL in an unusual way could be missed. Recheck before trusting a line.
+Found by matching every `app.<verb>("/path")` in `src/` (1,098 paths) against the paths the tests call. A path listed here has no test that requests it. The match is by path text (the Master Control tests add the `/mc/api` prefix in a helper, so its paths are matched without it, and that match is looser: a path also counts as tested if the same text appears in any test), so a route reached only through a variable path (`${path}`) is skipped, and a test that builds the URL in an unusual way could be missed. Recheck before trusting a line.
 
-Covered on this date by `test/integration/pickup-safety-controls.test.js`: pick-up adult revoke, early-dismissal cancel, restriction lift, release refusal, accountability board, incident cancel, reunification manifest.
+Covered on this date by `test/integration/server-controls.test.js` (eight `src/server.js` paths: roster removal, access-grant revoke, guardian-invitation revoke, case update and notes, family message read, family contacts, node tier) and by `test/integration/pickup-safety-controls.test.js`: pick-up adult revoke, early-dismissal cancel, restriction lift, release refusal, accountability board, incident cancel, reunification manifest.
 
-126 paths remain.
+75 paths remain.
 
 ## By file
 
-### `src/master-control/app.js` (49)
+### `src/master-control/app.js` (6)
 
-- `GET /mc/api/audit`
-- `GET /mc/api/audit/verify`
-- `GET /mc/api/catalog`
-- `GET /mc/api/check`
-- `GET /mc/api/districts/:id/policy-bundles`
-- `GET /mc/api/exchange-agreements`
-- `GET /mc/api/exchange-agreements/:id/deliveries`
-- `GET /mc/api/exchange-agreements/:id/terms`
-- `GET /mc/api/exchange-deliveries/:id`
 - `GET /mc/api/exchange/datasets`
-- `GET /mc/api/identity-providers`
-- `GET /mc/api/incidents`
-- `GET /mc/api/invitations`
-- `GET /mc/api/nodes`
-- `GET /mc/api/nodes/:id`
-- `GET /mc/api/operators/review`
-- `GET /mc/api/policies/:id/resolve`
-- `GET /mc/api/policy-releases`
-- `GET /mc/api/policy-signing-key`
-- `GET /mc/api/security/alerts`
-- `GET /mc/api/signing-keys`
 - `GET /mc/healthz`
-- `POST /mc/api/assignments`
 - `POST /mc/api/assignments/:id/revoke`
-- `POST /mc/api/delegations`
-- `POST /mc/api/delegations/:id/revoke`
-- `POST /mc/api/exchange-agreements`
-- `POST /mc/api/exchange-agreements/:id/approve`
-- `POST /mc/api/exchange-agreements/:id/deliveries`
-- `POST /mc/api/exchange-agreements/:id/revoke`
-- `POST /mc/api/exchange-agreements/:id/rotate-key`
-- `POST /mc/api/identity-providers`
-- `POST /mc/api/identity-providers/:id/status`
-- `POST /mc/api/incidents`
-- `POST /mc/api/incidents/:id/close`
-- `POST /mc/api/invitations`
-- `POST /mc/api/invitations/:id/revoke`
-- `POST /mc/api/nodes`
 - `POST /mc/api/nodes/:id/close`
-- `POST /mc/api/operators/:id/disable`
-- `POST /mc/api/operators/:id/enable`
 - `POST /mc/api/operators/:id/sign-out`
-- `POST /mc/api/policy-bundles/:id/acknowledge`
-- `POST /mc/api/policy-releases`
-- `POST /mc/api/policy-releases/:id/promote`
-- `POST /mc/api/policy-releases/:id/rollback`
-- `POST /mc/api/policy-settings`
-- `POST /mc/api/signing-keys/:fp/revoke`
 - `POST /mc/auth/logout`
-
-### `src/server.js` (8)
-
-- `DELETE /api/rosters/:teacherUserId/:studentId`
-- `GET /api/eden/tier`
-- `GET /api/family/contacts`
-- `PATCH /api/cases/:caseId`
-- `POST /api/access-requests/:requestId/revoke`
-- `POST /api/cases/:caseId/notes`
-- `POST /api/family/messages/:messageId/read`
-- `POST /api/guardian-invitations/:invitationId/revoke`
 
 ### `src/private-school-routes.js` (6)
 
