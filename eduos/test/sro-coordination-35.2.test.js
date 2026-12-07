@@ -13,7 +13,7 @@ test('35.2 SRO status read requires authenticated safety lead and live incident'
 });
 
 test('35.2 SRO status writes are CSRF-protected, role-protected, and status constrained', () => {
-  assert.match(routes, /sro-status", limiter, requireSession, requireCsrf, requirePermission\("safety", "sro_update"\)/);
+  assert.match(routes, /sro-status", requireSession, limiter, requireCsrf, requirePermission\("safety", "sro_update"\)/);
   assert.match(routes, /\["requested", "notified", "responding", "on_scene", "cleared", "unavailable"\]/);
   assert.match(routes, /type: "sro_status"/);
 });
