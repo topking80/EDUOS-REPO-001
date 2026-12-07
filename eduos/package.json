@@ -45,10 +45,10 @@
     "express": "^5.1.0",
     "express-rate-limit": "^8.7.5",
     "helmet": "^8.1.0",
-    "jose": "^6.2.18",
+    "jose": "^6.2.19",
     "pg": "^8.13.1",
     "qrcode": "1.5.4",
-    "sharp": "^0.35.5"
+    "sharp": "^0.35.6"
   },
   "description": "EduOS District Edition with operational oversight, governed local agent orchestration and unified district workflows"
 }
