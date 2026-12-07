@@ -99,7 +99,7 @@ A program differs from a club in three ways:
 | Slice | Scope | Depends on |
 |---|---|---|
 | 1 | Programs (days, times, capacity) and enrollment: a parent requests for their own child, a principal or vice principal approves or declines, either withdraws. A full program refuses approval. | — |
-| 2 | Fees and waivers, set by the school or the district | 1 |
+| 2b | **Built as records.** Fees and waivers, set by the school or the district: a fee per program or trip, and a waiver per child up to the fee with a coded reason. Collecting the money (through the commerce sandbox) is not built. | 1 |
 | 2a | **Built (leads plan; teacher proposals later).** Field trips: a one-day outing of kind `field_trip` with a date, departure and return times and a destination. A teacher or lead plans it, the principal or vice principal approves it, and each child goes only with a parent's permission. | 1 |
 | 3a | **Built.** The roll (each program day, each trip): staff and leads mark each child present, late, excused or absent for today at the school (its time zone). | 1, 2a |
 | 3b | **Built (owner answers, 7 December).** The missing-child flow: 15 minutes after the start (or departure), a child with no present, late or excused mark (absent counts) is an alert; the parents and the activity's staff list get a neutral notice; a parent replies `with_me`, `on_the_way` or `unknown_whereabouts`; with no check-in and no `with_me`, 15 minutes after the notice (after the reply for `on_the_way`), or at once on `unknown_whereabouts`, the principal and vice principals are told. A job runs it every `MISSING_CHILD_INTERVAL_SECONDS` (default 60; 0 = off). | 3a |

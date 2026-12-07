@@ -1367,6 +1367,14 @@ REVOKE ALL ON FUNCTION eduos_wellbeing_consent_verify(), eduos_sharing_consent_v
 GRANT EXECUTE ON FUNCTION eduos_wellbeing_signing_sha256(uuid, text), eduos_sharing_signing_sha256(uuid, text),
   eduos_association_signing_sha256(uuid, uuid) TO eduos_app;
 
+-- 258 (OPS-11 slice 2b): fees and waivers. Set and ended, never deleted; the guards set who and when.
+GRANT SELECT ON school_program_fees, program_fee_waivers TO eduos_app;
+GRANT INSERT (activity_id, district_id, school_id, amount_cents, updated_by) ON school_program_fees TO eduos_app;
+GRANT UPDATE (amount_cents) ON school_program_fees TO eduos_app;
+GRANT INSERT (district_id, school_id, activity_id, student_id, waived_cents, reason, granted_by) ON program_fee_waivers TO eduos_app;
+GRANT UPDATE (ended_at) ON program_fee_waivers TO eduos_app;
+REVOKE DELETE, TRUNCATE ON school_program_fees, program_fee_waivers FROM eduos_app;
+REVOKE ALL ON FUNCTION eduos_program_fee_guard(), eduos_fee_waiver_guard() FROM eduos_app;
 -- 257 (OPS-11 slice 3b): the missing-child alerts. The job (a definer) opens them; a parent changes only the reply.
 GRANT SELECT ON activity_missing_alerts TO eduos_app;
 GRANT UPDATE (parent_status) ON activity_missing_alerts TO eduos_app;
