@@ -71,7 +71,7 @@ The [master roadmap](MASTER-ROADMAP.md) says *what* EduOS must do and how far ea
 | 2.2 | OPS-04 | Staff credentials and certification expiry tracking | 2.1 | `staff-credentials.test.js` | Agent (API: credentials and expiry built, `db/263`; reminders `db/264`), Owner (screens) |
 | 2.3 | OPS-06 | Equipment and asset inventory | — | integration test | **#434 merged**: API/database asset register; Owner: screens and remaining inventory workflow |
 | 2.4 | OPS-07 | Purchasing requests and approvals | FIN-13 | integration test with separation of duties | Agent (API), Owner (screens) |
-| 2.5 | OPS-08 | School supplies and resource requests | 2.3 | integration test | Agent (API), Owner (screens) |
+| 2.5 | OPS-08 | School supplies and resource requests | 2.3 | `school-supply-requests.test.js` | Agent (API: request, decide, fulfil, cancel built, `db/270`; cost and purchasing link wait for OPS-07), Owner (screens) |
 | 2.6 | OPS-09 | Meal-line web and Flutter screens | #228 | browser + Dart tests | Owner |
 | 2.7 | OPS-10 | Slice 2: meal prices per school and service, by category, set by the district | 0.2 | `meal-prices.test.js` | Agent (**#421**) |
 | 2.8 | OPS-10 | Slice 3: meal accounts (deposits by lunch staff and district; a charge per served meal; balance may go negative; neutral family notice) | 2.7 | `meal-accounts.test.js` | Agent (3a: ledger, charges and deposits, **#422**; 3b: family notice, **#423**) |
