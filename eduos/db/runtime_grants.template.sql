@@ -1526,3 +1526,10 @@ GRANT SELECT ON safety_school_plans TO eduos_app;
 GRANT INSERT (district_id, school_id, kind, title, body) ON safety_school_plans TO eduos_app;
 REVOKE UPDATE, DELETE, TRUNCATE ON safety_school_plans FROM eduos_app;
 REVOKE ALL ON FUNCTION eduos_safety_plan_guard() FROM eduos_app;
+-- 270 (OPS-08 slice 1): school supply requests. The guard sets school, requester, stamps; only the status and decision note change; never deleted.
+GRANT SELECT ON school_supply_requests TO eduos_app;
+GRANT INSERT (district_id, item, quantity, reason) ON school_supply_requests TO eduos_app;
+GRANT UPDATE (status, decision_note) ON school_supply_requests TO eduos_app;
+REVOKE DELETE, TRUNCATE ON school_supply_requests FROM eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_text_names_student(uuid, text), eduos_supply_approver(uuid) TO eduos_app;
+REVOKE ALL ON FUNCTION eduos_supply_request_guard() FROM eduos_app;
