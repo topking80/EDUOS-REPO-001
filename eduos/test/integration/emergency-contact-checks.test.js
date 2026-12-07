@@ -62,8 +62,8 @@ describe("SAFE-08 emergency contact checks", { skip, concurrency: false }, () =>
     assert.equal((await confirm("pa", ID.bob)).status, 404, "a parent of another child");
     assert.equal((await verify("p2", ID.bob)).status, 404, "another school's principal");
     assert.equal(await count(ID.bob), before);
-    assert.equal((await as("pb")("GET", `/api/students/${ID.alice}/emergency-contact-checks`)).body.data.staffVerified, null, "another family sees nothing");
-    assert.equal((await as("p2")("GET", `/api/students/${ID.alice}/emergency-contact-checks`)).body.data.staffVerified, null, "another school sees nothing");
+    assert.equal((await as("pb")("GET", `/api/students/${ID.alice}/emergency-contact-checks`)).status, 404, "another family");
+    assert.equal((await as("p2")("GET", `/api/students/${ID.alice}/emergency-contact-checks`)).status, 404, "another school");
     for (const bad of ["not-an-id"]) assert.equal((await verify("p1", bad)).status, 400);
     assert.equal((await as("p1")("POST", `/api/students/${ID.bob}/emergency-contact-checks/verify`, { kind: "family_confirmed" })).status, 400, "no body keys");
   });

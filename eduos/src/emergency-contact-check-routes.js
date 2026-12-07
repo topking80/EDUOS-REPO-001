@@ -38,6 +38,7 @@ export function registerEmergencyContactCheckRoutes(app) {
     if (!validId(req.params.studentId)) return res.status(400).json({ error: "invalid_student" });
     try {
       const data = await withTenantTransaction(a, async client => {
+        if (!(await one(client, "SELECT 1 AS ok FROM students WHERE id=$1 AND district_id=$2", [req.params.studentId, a.districtId]))) throw new HttpError(404, "student_not_found");
         const list = await rows(client, `SELECT kind,max(checked_at) AS "checkedAt" FROM emergency_contact_checks WHERE student_id=$1 AND district_id=$2 GROUP BY kind`, [req.params.studentId, a.districtId]);
         await audit(client, req, "read", "emergency_contact_check", req.params.studentId);
         return { staffVerified: list.find(r => r.kind === "staff_verified")?.checkedAt ?? null, familyConfirmed: list.find(r => r.kind === "family_confirmed")?.checkedAt ?? null };
