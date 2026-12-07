@@ -8,6 +8,7 @@ and Flutter app versions remain 37.7.4 and 37.7.4+370704 respectively.
 ## Unreleased
 
 ### Added
+- ENG-04 home-school resources and syllabus brief clarified: slice 1 is family-side API/data only; learner reads are deferred to slice 2; grading/voiding is atomic with a database-enforced single live work link; tenant, URL, audit and RLS requirements are explicit (`docs/ENG-04-HOMESCHOOL-RESOURCES-SYLLABUS.md`).
 - Route tests for the home-school owner controls: family settings, invitation revoke and per-learner relationships (owner only, bad input, unknown ids, viewer and co-educator authority limits, duplicates, audit rows).
 - Route tests for clubs and sports results and media (`test/integration/activity-controls.test.js`) and for private-school guardian links, invitation revoke, campus update, calendar cancel and the audit trail (`test/integration/private-school.test.js`).
 - Master Control route tests for assignment revoke, node close, operator sign-out, logout, the exchange dataset list and health (`test/integration/master-control.test.js`).
