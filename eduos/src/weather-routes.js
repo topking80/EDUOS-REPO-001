@@ -29,7 +29,7 @@ export const ACTIVE_ALERTS = `SELECT a.*,s.name AS school,u.display_name AS deci
   ORDER BY (a.level='warning') DESC, a.first_seen_at DESC LIMIT 50`;
 
 export function registerWeatherRoutes(app) {
-  const limiter = rateLimit({ windowMs: 60_000, limit: 60, standardHeaders: true, legacyHeaders: false });
+  const limiter = rateLimit({ windowMs: 60_000, limit: 60, standardHeaders: true, legacyHeaders: false, keyGenerator: req => `safety-weather:${req.actor?.userId}` });
   const lead = (req, res, next) => LEADS.includes(req.actor?.role) ? next() : res.status(403).json({ error: "role_not_allowed" });
   const scopeOf = a => a.role === "superintendent" ? null : a.schoolId;
   const run = (fn, ok = 200) => async (req, res, next) => {
@@ -51,7 +51,7 @@ export function registerWeatherRoutes(app) {
       alerts: alerts.map(alertOut) };
   }));
 
-  app.put("/api/safety/weather/settings", limiter, requireSession, requireCsrf, (req, res, next) => req.actor.role === "superintendent" ? next() : res.status(403).json({ error: "superintendent_only" }),
+  app.put("/api/safety/weather/settings", requireSession, limiter, requireCsrf, (req, res, next) => req.actor.role === "superintendent" ? next() : res.status(403).json({ error: "superintendent_only" }),
     run(async (c, req) => {
       if (typeof req.body?.enabled !== "boolean") throw new HttpError(400, "invalid_setting");
       await c.query(`INSERT INTO district_weather_settings(district_id,enabled,set_by) VALUES($1,$2,$3)
@@ -60,7 +60,7 @@ export function registerWeatherRoutes(app) {
       return { enabled: req.body.enabled };
     }));
 
-  app.put("/api/safety/weather/share", limiter, requireSession, requireCsrf,
+  app.put("/api/safety/weather/share", requireSession, limiter, requireCsrf,
     (req, res, next) => ["principal", "vice_principal", "superintendent"].includes(req.actor?.role) ? next() : res.status(403).json({ error: "role_not_allowed" }),
     run(async (c, req) => {
       const a = req.actor, { schoolId, passOn } = req.body || {};
@@ -73,7 +73,7 @@ export function registerWeatherRoutes(app) {
       return { schoolId, passOn };
     }));
 
-  app.put("/api/safety/weather/points", limiter, requireSession, requireCsrf, lead, run(async (c, req) => {
+  app.put("/api/safety/weather/points", requireSession, limiter, requireCsrf, lead, run(async (c, req) => {
     const a = req.actor, { schoolId, lat, lon, clear = false } = req.body || {};
     if (!validId(schoolId) || (a.role !== "superintendent" && schoolId !== a.schoolId)) throw new HttpError(404, "school_not_found");
     if (!(await one(c, `SELECT id FROM schools WHERE id=$1`, [schoolId]))) throw new HttpError(404, "school_not_found");
@@ -119,7 +119,7 @@ export function registerWeatherRoutes(app) {
     throw new HttpError(410, "alert_no_longer_active");
   };
 
-  app.post("/api/safety/weather/:id/dismiss", limiter, requireSession, requireCsrf, lead, run(async (c, req) => {
+  app.post("/api/safety/weather/:id/dismiss", requireSession, limiter, requireCsrf, lead, run(async (c, req) => {
     const note = req.body?.note;
     if (!cleanText(note, 300, 3)) throw new HttpError(400, "note_required");
     const x = await alertFor(c, req);
@@ -128,7 +128,7 @@ export function registerWeatherRoutes(app) {
     return { id: x.id, decision: "dismissed" };
   }));
 
-  app.post("/api/safety/weather/:id/started", limiter, requireSession, requireCsrf, lead, run(async (c, req) => {
+  app.post("/api/safety/weather/:id/started", requireSession, limiter, requireCsrf, lead, run(async (c, req) => {
     const x = await alertFor(c, req);
     const incidentId = req.body?.incidentId;
     if (!validId(incidentId)) throw new HttpError(400, "invalid_incident_id");

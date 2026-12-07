@@ -65,7 +65,7 @@ export const liveIncident = (client, schoolId) => one(client, `SELECT id,status,
 
 export function registerPickupRoutes(app) {
   const verifyLimiter = rateLimit({ windowMs: 60_000, limit: config.pickupVerifyRateLimit, standardHeaders: true, legacyHeaders: false });
-  const limiter = rateLimit({ windowMs: 60_000, limit: config.safetyRateLimit, standardHeaders: true, legacyHeaders: false });
+  const limiter = rateLimit({ windowMs: 60_000, limit: config.safetyRateLimit, standardHeaders: true, legacyHeaders: false, keyGenerator: req => `pickup:${req.actor?.userId}` });
   const staffOnly = (req, res, next) => req.crew || ["principal", "teacher"].includes(req.actor?.role) ? next() : res.status(403).json({ error: "school_staff_only" });
 
   // ---------------- families ----------------
@@ -96,7 +96,7 @@ export function registerPickupRoutes(app) {
     } catch (e) { sendError(res, next, e); }
   });
 
-  app.post("/api/pickup/adults", limiter, requireSession, requireCsrf, async (req, res, next) => {
+  app.post("/api/pickup/adults", requireSession, limiter, requireCsrf, async (req, res, next) => {
     const a = req.actor;
     if (!["parent", "principal", "superintendent"].includes(a.role)) return res.status(403).json({ error: "role_not_allowed" });
     const { studentId, fullName, relationship } = req.body || {};
@@ -121,7 +121,7 @@ export function registerPickupRoutes(app) {
     }
   });
 
-  app.post("/api/pickup/adults/:id/revoke", limiter, requireSession, requireCsrf, async (req, res, next) => {
+  app.post("/api/pickup/adults/:id/revoke", requireSession, limiter, requireCsrf, async (req, res, next) => {
     if (!validId(req.params.id)) return res.status(400).json({ error: "invalid_adult_id" });
     if (!["parent", "principal", "superintendent"].includes(req.actor.role)) return res.status(403).json({ error: "role_not_allowed" });
     try {
@@ -139,7 +139,7 @@ export function registerPickupRoutes(app) {
   });
 
   // A pass for an approved adult. Issuing a new one revokes every earlier one (db/200).
-  app.post("/api/pickup/tags", limiter, requireSession, requireCsrf, async (req, res, next) => {
+  app.post("/api/pickup/tags", requireSession, limiter, requireCsrf, async (req, res, next) => {
     const a = req.actor;
     if (!["parent", "principal", "superintendent"].includes(a.role)) return res.status(403).json({ error: "role_not_allowed" });
     const { adultId, days } = req.body || {};
@@ -166,7 +166,7 @@ export function registerPickupRoutes(app) {
     } catch (e) { sendError(res, next, e); }
   });
 
-  app.post("/api/pickup/early-dismissals", limiter, requireSession, requireCsrf, requirePermission("pickup", "request"), async (req, res, next) => {
+  app.post("/api/pickup/early-dismissals", requireSession, limiter, requireCsrf, requirePermission("pickup", "request"), async (req, res, next) => {
     const a = req.actor;
     const { studentId, adultId, date, time, reason } = req.body || {};
     if (!validId(studentId) || !validId(adultId) || !/^\d{4}-\d\d-\d\d$/.test(date || "") || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time || "") || !cleanText(reason, 200))
@@ -188,7 +188,7 @@ export function registerPickupRoutes(app) {
     } catch (e) { sendError(res, next, e); }
   });
 
-  app.post("/api/pickup/early-dismissals/:id/cancel", limiter, requireSession, requireCsrf, requirePermission("pickup", "request"), async (req, res, next) => {
+  app.post("/api/pickup/early-dismissals/:id/cancel", requireSession, limiter, requireCsrf, requirePermission("pickup", "request"), async (req, res, next) => {
     if (!validId(req.params.id)) return res.status(400).json({ error: "invalid_id" });
     try {
       const n = await withTenantTransaction(req.actor, async client => {
@@ -381,7 +381,7 @@ export function registerPickupRoutes(app) {
     } catch (e) { sendError(res, next, e); }
   });
 
-  app.post("/api/pickup/adults/:id/decision", limiter, requireSession, requireCsrf, requirePermission("pickup", "manage"), async (req, res, next) => {
+  app.post("/api/pickup/adults/:id/decision", requireSession, limiter, requireCsrf, requirePermission("pickup", "manage"), async (req, res, next) => {
     const { decision, note = null } = req.body || {};
     if (!validId(req.params.id) || !["approve", "reject"].includes(decision) || (note !== null && !cleanText(note, 300))) return res.status(400).json({ error: "invalid_decision" });
     try {
@@ -398,7 +398,7 @@ export function registerPickupRoutes(app) {
     } catch (e) { sendError(res, next, e); }
   });
 
-  app.post("/api/pickup/restrictions", limiter, requireSession, requireCsrf, requirePermission("pickup", "manage"), async (req, res, next) => {
+  app.post("/api/pickup/restrictions", requireSession, limiter, requireCsrf, requirePermission("pickup", "manage"), async (req, res, next) => {
     const { studentId, kind, personName = null, adultId = null, detail, documentOnFile = false } = req.body || {};
     if (!validId(studentId) || !["do_not_release", "custody_order"].includes(kind) || (personName !== null && !cleanText(personName, 120, 2)) ||
         (adultId !== null && !validId(adultId)) || !cleanText(detail, 500) || typeof documentOnFile !== "boolean" || (kind === "do_not_release" && !personName && !adultId))
@@ -417,7 +417,7 @@ export function registerPickupRoutes(app) {
     } catch (e) { sendError(res, next, e); }
   });
 
-  app.post("/api/pickup/restrictions/:id/lift", limiter, requireSession, requireCsrf, requirePermission("pickup", "manage"), async (req, res, next) => {
+  app.post("/api/pickup/restrictions/:id/lift", requireSession, limiter, requireCsrf, requirePermission("pickup", "manage"), async (req, res, next) => {
     if (!validId(req.params.id)) return res.status(400).json({ error: "invalid_id" });
     try {
       const n = await withTenantTransaction(req.actor, async client => {
@@ -430,7 +430,7 @@ export function registerPickupRoutes(app) {
     } catch (e) { sendError(res, next, e); }
   });
 
-  app.post("/api/pickup/early-dismissals/:id/decision", limiter, requireSession, requireCsrf, requirePermission("pickup", "manage"), async (req, res, next) => {
+  app.post("/api/pickup/early-dismissals/:id/decision", requireSession, limiter, requireCsrf, requirePermission("pickup", "manage"), async (req, res, next) => {
     const { decision } = req.body || {};
     if (!validId(req.params.id) || !["approve", "decline"].includes(decision)) return res.status(400).json({ error: "invalid_decision" });
     try {

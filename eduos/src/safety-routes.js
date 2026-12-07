@@ -82,7 +82,7 @@ function present(i, role, userId) {
 }
 
 export function registerSafetyRoutes(app) {
-  const limiter = rateLimit({ windowMs: 60_000, limit: config.safetyRateLimit, standardHeaders: true, legacyHeaders: false });
+  const limiter = rateLimit({ windowMs: 60_000, limit: config.safetyRateLimit, standardHeaders: true, legacyHeaders: false, keyGenerator: req => `safety:${req.actor?.userId}` });
   const lead = requirePermission("safety", "lead");
 
   // ---- everyone: is anything live for me? (polled by the role apps) ----
@@ -122,7 +122,7 @@ export function registerSafetyRoutes(app) {
   });
 
   // ---- step 1: start (pending; nothing is broadcast yet) ----
-  app.post("/api/safety/incidents", limiter, requireSession, requireCsrf, requirePermission("safety", "initiate"), async (req, res, next) => {
+  app.post("/api/safety/incidents", requireSession, limiter, requireCsrf, requirePermission("safety", "initiate"), async (req, res, next) => {
     const a = req.actor;
     const { kind, isDrill, instructions = null, schoolId: bodySchool, hazard = null } = req.body || {};
     if (!INCIDENT_KINDS.includes(kind) || typeof isDrill !== "boolean" || (instructions !== null && !cleanText(instructions, 500)))
@@ -154,7 +154,7 @@ export function registerSafetyRoutes(app) {
   });
 
   // ---- step 2: confirm (repeats kind + drill flag) -> live everywhere ----
-  app.post("/api/safety/incidents/:id/confirm", limiter, requireSession, requireCsrf, requirePermission("safety", "initiate"), async (req, res, next) => {
+  app.post("/api/safety/incidents/:id/confirm", requireSession, limiter, requireCsrf, requirePermission("safety", "initiate"), async (req, res, next) => {
     if (!validId(req.params.id)) return res.status(400).json({ error: "invalid_incident_id" });
     const a = req.actor;
     try {
@@ -182,7 +182,7 @@ export function registerSafetyRoutes(app) {
     } catch (e) { sendError(res, next, e); }
   });
 
-  app.post("/api/safety/incidents/:id/cancel", limiter, requireSession, requireCsrf, requirePermission("safety", "initiate"), async (req, res, next) => {
+  app.post("/api/safety/incidents/:id/cancel", requireSession, limiter, requireCsrf, requirePermission("safety", "initiate"), async (req, res, next) => {
     if (!validId(req.params.id)) return res.status(400).json({ error: "invalid_incident_id" });
     try {
       const out = await withTenantTransaction(req.actor, async client => {
@@ -239,7 +239,7 @@ export function registerSafetyRoutes(app) {
     } catch (e) { sendError(res, next, e); }
   });
 
-  app.post("/api/safety/incidents/:id/rollcall", limiter, requireSession, requireCsrf, requirePermission("safety", "read"), async (req, res, next) => {
+  app.post("/api/safety/incidents/:id/rollcall", requireSession, limiter, requireCsrf, requirePermission("safety", "read"), async (req, res, next) => {
     const a = req.actor;
     if (!["teacher", "principal"].includes(a.role)) return res.status(403).json({ error: "role_not_allowed" });
     const entries = req.body?.entries;
@@ -299,7 +299,7 @@ export function registerSafetyRoutes(app) {
     } catch (e) { sendError(res, next, e); }
   });
 
-  app.post("/api/safety/incidents/:id/sro-status", limiter, requireSession, requireCsrf, requirePermission("safety", "sro_update"), async (req, res, next) => {
+  app.post("/api/safety/incidents/:id/sro-status", requireSession, limiter, requireCsrf, requirePermission("safety", "sro_update"), async (req, res, next) => {
     if (!validId(req.params.id)) return res.status(400).json({ error: "invalid_incident_id" });
     const { status, officerName = null, unit = null, note = null } = req.body || {};
     const allowed = ["requested", "notified", "responding", "on_scene", "cleared", "unavailable"];
@@ -340,7 +340,7 @@ export function registerSafetyRoutes(app) {
     } catch (e) { sendError(res, next, e); }
   });
 
-  app.post("/api/safety/incidents/:id/sro-assignment", limiter, requireSession, principalOnly, requireCsrf, lead, async (req, res, next) => {
+  app.post("/api/safety/incidents/:id/sro-assignment", requireSession, limiter, principalOnly, requireCsrf, lead, async (req, res, next) => {
     const { sroUserId, note = null } = req.body || {};
     if (!validId(req.params.id) || !validId(sroUserId) || (note !== null && !cleanText(note, 180))) return res.status(400).json({ error: "invalid_sro_assignment" });
     try {
@@ -361,7 +361,7 @@ export function registerSafetyRoutes(app) {
     } catch (e) { sendError(res, next, e); }
   });
 
-  app.post("/api/safety/incidents/:id/sro-assignment-response", limiter, requireSession, requireCsrf, requirePermission("safety", "sro_update"), async (req, res, next) => {
+  app.post("/api/safety/incidents/:id/sro-assignment-response", requireSession, limiter, requireCsrf, requirePermission("safety", "sro_update"), async (req, res, next) => {
     const { response, note = null } = req.body || {};
     if (!validId(req.params.id) || !["acknowledged","declined"].includes(response) || (note !== null && !cleanText(note, 180))) return res.status(400).json({ error:"invalid_sro_assignment_response" });
     try {
@@ -469,7 +469,7 @@ export function registerSafetyRoutes(app) {
     } catch (e) { sendError(res, next, e); }
   });
 
-  const transition = (path, handler) => app.post(`/api/safety/incidents/:id/${path}`, limiter, requireSession, requireCsrf, lead, async (req, res, next) => {
+  const transition = (path, handler) => app.post(`/api/safety/incidents/:id/${path}`, requireSession, limiter, requireCsrf, lead, async (req, res, next) => {
     if (!validId(req.params.id)) return res.status(400).json({ error: "invalid_incident_id" });
     try {
       const out = await withTenantTransaction(req.actor, async client => {

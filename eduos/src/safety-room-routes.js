@@ -24,7 +24,7 @@ const shape = r => ({ id: r.id, roomId: r.room_id, place: r.place, status: r.sta
   by: r.by_name, role: r.reporter_role, at: r.at });
 
 export function registerSafetyRoomRoutes(app) {
-  const limiter = rateLimit({ windowMs: 60_000, limit: config.safetyRateLimit, standardHeaders: true, legacyHeaders: false });
+  const limiter = rateLimit({ windowMs: 60_000, limit: config.safetyRateLimit, standardHeaders: true, legacyHeaders: false, keyGenerator: req => `safety-rooms:${req.actor?.userId}` });
   const loadIncident = (client, id) => one(client, `SELECT i.id,i.school_id,i.kind,i.hazard,i.is_drill,i.status,sc.name AS school_name FROM safety_incidents i JOIN schools sc ON sc.id=i.school_id WHERE i.id=$1`, [id]);
 
   // My room: the rooms to choose from, the one I'm timetabled in, and what I last sent.
@@ -54,7 +54,7 @@ export function registerSafetyRoomRoutes(app) {
     } catch (e) { sendError(res, next, e); }
   });
 
-  app.post("/api/safety/incidents/:id/room-status", limiter, requireSession, requireCsrf, requirePermission("safety", "read"), async (req, res, next) => {
+  app.post("/api/safety/incidents/:id/room-status", requireSession, limiter, requireCsrf, requirePermission("safety", "read"), async (req, res, next) => {
     const a = req.actor;
     if (!validId(req.params.id)) return res.status(400).json({ error: "invalid_incident_id" });
     if (!REPORTER_ROLES.includes(a.role)) return res.status(403).json({ error: "role_not_allowed" });
@@ -116,7 +116,7 @@ export function registerSafetyRoomRoutes(app) {
   });
 
   // Set (or clear, with an empty area) a room's area for a hazard; roomId null = the school default.
-  app.put("/api/safety/shelter-areas", limiter, requireSession, requireCsrf, requirePermission("safety", "read"), async (req, res, next) => {
+  app.put("/api/safety/shelter-areas", requireSession, limiter, requireCsrf, requirePermission("safety", "read"), async (req, res, next) => {
     const a = req.actor;
     if (!["principal", "superintendent"].includes(a.role)) return res.status(403).json({ error: "role_not_allowed" });
     const { roomId = null, hazard, area = "", route = null } = req.body || {};

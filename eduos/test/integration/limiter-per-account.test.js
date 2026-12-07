@@ -1,4 +1,4 @@
-// The safety and transport limiters added in SAFE-08, SAFE-10 and TRN-05/09 count per signed-in
+// The safety, pick-up, weather and transport limiters count per signed-in
 // account, not per IP address: a whole school often shares one address, and one person's
 // burst must not lock the rest out during an incident.
 import { describe, it, before, after } from "node:test";
@@ -25,5 +25,13 @@ describe("per-account limiters", { skip }, () => {
     for (let i = 0; i < 5; i++) first.push((await get("p1")).status);
     assert.deepEqual(first, [200, 200, 200, 429, 429], "the principal is limited after three");
     assert.equal((await get("t1")).status, 200, "the teacher shares the address but not the counter");
+  });
+
+  it("the older safety routes count per account too: a colleague on the same address keeps working", async () => {
+    const start = name => client(server.base, sessions[name])("POST", "/api/safety/incidents", {});
+    const statuses = [];
+    for (let i = 0; i < 5; i++) statuses.push((await start("p1")).status);
+    assert.deepEqual(statuses.map(x => x === 429), [false, false, false, true, true], "the principal is limited after three");
+    assert.notEqual((await start("t1")).status, 429, "the teacher shares the address but not the counter");
   });
 });
