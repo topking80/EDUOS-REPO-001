@@ -366,7 +366,7 @@ OPS titles use the owner specification. The older `ROADMAP-STATUS-2026-11-28.md`
 | OPS-13 | Student discipline and behavior workflows | Planned / Missing (unverified) | — |
 | OPS-14 | Intervention and support team management | Implemented — API + DB + web UI + Flutter UI + chief-of-staff counts + generic referral-assignment notifications; remaining: production rollout evidence | `db/219_counselor_interventions.sql`, `db/220_counselor_digest.sql`, `src/counselor-interventions-routes.js`, `public/app/app.js`, `mobile/flutter/lib/ui/screens/student_support_screen.dart`, `test/integration/counselor-interventions.test.js` |
 | OPS-15 | District budgeting and financial reporting | Planned / Missing (unverified) | — |
-| OPS-16 | School-level operational analytics | Planned / Missing (unverified) | — |
+| OPS-16 | School-level operational analytics | Partial (slice 1, 7 December) | `src/operations-analytics-routes.js`, `test/integration/operations-analytics.test.js`; counts of the facilities and meal-service queues only, no screens, no health or counseling counts |
 
 ## Phase 3 — Complete the homeschool and private-school ecosystem
 
