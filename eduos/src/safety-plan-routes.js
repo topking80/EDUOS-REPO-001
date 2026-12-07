@@ -10,11 +10,10 @@ import { requireSession, requireCsrf } from "./auth.js";
 import { requirePermission } from "./policy.js";
 import { withTenantTransaction } from "./db.js";
 import { config } from "./config.js";
-import { audit, rows, one, validId, HttpError, sendError } from "./role-app-util.js";
+import { audit, rows, one, validId, HttpError, sendError, trimmedText as text } from "./role-app-util.js";
 import { INCIDENT_KINDS } from "./safety-model.js";
 
 const COLS = `id,school_id AS "schoolId",kind,version,title,body,created_at AS "createdAt"`;
-const text = (v, max) => typeof v === "string" && v.trim().length >= 1 && v.trim().length <= max ? v.trim() : null;
 
 export function registerSafetyPlanRoutes(app) {
   const limiter = rateLimit({ windowMs: 60_000, limit: config.safetyRateLimit, standardHeaders: true, legacyHeaders: false, keyGenerator: req => `safety-plans:${req.actor?.userId}` });

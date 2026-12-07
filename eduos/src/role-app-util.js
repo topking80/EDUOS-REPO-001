@@ -3,6 +3,12 @@ export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]
 export const validId = v => typeof v === "string" && UUID_RE.test(v);
 export const cleanText = (v, max, min = 1) => typeof v === "string" && v.trim().length >= min && v.trim().length <= max;
 
+/** The trimmed string when it has 1..max characters, else null. */
+export const trimmedText = (v, max) => typeof v === "string" && v.trim().length >= 1 && v.trim().length <= max ? v.trim() : null;
+/** True for a plain JSON object whose keys are all in `keys` (strict parsing: the caller answers 400 otherwise). */
+export const keysOnly = (body, keys) => body && typeof body === "object" && !Array.isArray(body)
+  && Object.getPrototypeOf(body) === Object.prototype && Object.keys(body).every(k => keys.includes(k));
+
 /** Append-only audit row inside the caller's tenant transaction. */
 export function audit(client, req, action, resourceType, resourceId = null, detail = null, outcome = "success") {
   return client.query(

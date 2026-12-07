@@ -11,7 +11,7 @@ describe("per-account limiters", { skip }, () => {
   let db, idp, server, sessions = {};
   before(async () => {
     db = await createDatabase(); idp = await startIdp();
-    const env = baseEnv({ OIDC_ISSUER: idp.issuer, EDUOS_APP_ROLE: db.names.app, SAFETY_RATE_LIMIT_PER_MIN: "3" });
+    const env = baseEnv({ OIDC_ISSUER: idp.issuer, EDUOS_APP_ROLE: db.names.app, SAFETY_RATE_LIMIT_PER_MIN: "3", PICKUP_VERIFY_RATE_LIMIT_PER_MIN: "3", WEBHOOK_ADMIN_RATE_LIMIT_PER_15M: "3" });
     const m = await run(["src/migrate.js"], { ...env, DATABASE_URL: db.ownerUrl }); assert.equal(m.code, 0, m.out);
     await seed(db.adminUrl, idp.issuer);
     server = await startServer({ ...env, DATABASE_URL: db.appUrl });
@@ -33,6 +33,16 @@ describe("per-account limiters", { skip }, () => {
     for (let i = 0; i < 5; i++) statuses.push((await start("p1")).status);
     assert.deepEqual(statuses.map(x => x === 429), [false, false, false, true, true], "the principal is limited after three");
     assert.notEqual((await start("t1")).status, 429, "the teacher shares the address but not the counter");
+  });
+
+  it("pick-up verification and webhook admin count per account too", async () => {
+    for (const [method, path] of [["POST", "/api/pickup/verify"], ["POST", "/api/webhooks/00000000-0000-0000-0000-000000000000/test"]]) {
+      const call = name => client(server.base, sessions[name])(method, path, {});
+      const statuses = [];
+      for (let i = 0; i < 5; i++) statuses.push((await call("p1")).status);
+      assert.deepEqual(statuses.map(x => x === 429), [false, false, false, true, true], `${path}: the principal is limited after three`);
+      assert.notEqual((await call("t1")).status, 429, `${path}: the teacher shares the address but not the counter`);
+    }
   });
 
   it("rooms, pick-up and weather count per account too", async () => {

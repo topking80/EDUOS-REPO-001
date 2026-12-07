@@ -10,7 +10,7 @@
 //   POST  /api/facilities/parts/:id/movements       {reason, change, workId?, note?}
 import { requireSession, requireCsrf } from "./auth.js";
 import { withTenantTransaction } from "./db.js";
-import { audit, rows, one, validId, HttpError, sendError } from "./role-app-util.js";
+import { audit, rows, one, validId, HttpError, sendError, trimmedText as text } from "./role-app-util.js";
 
 const DISTRICT = ["superintendent", "it_admin"];
 const SCHOOL = ["principal", "maintenance"];
@@ -19,7 +19,6 @@ const PART_COLUMNS = `p.id,p.school_id,p.name,p.unit,p.reorder_at,p.created_at,
 
 const keeper = a => SCHOOL.includes(a.role) && a.schoolId;
 const reader = a => DISTRICT.includes(a.role) || keeper(a);
-const text = (v, max) => typeof v === "string" && v.trim().length >= 1 && v.trim().length <= max ? v.trim() : null;
 const count = (v, min, max) => Number.isInteger(v) && v >= min && v <= max;
 const present = r => Object.fromEntries(Object.entries(r).filter(([, v]) => v !== null));
 const withLow = r => ({ ...r, low: r.on_hand <= r.reorder_at });

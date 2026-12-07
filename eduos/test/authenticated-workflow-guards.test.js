@@ -92,7 +92,7 @@ test("sensitive workflow routes keep session and CSRF checks ahead of writes", (
     /app\.post\(["']\/api\/family\/messages["'],requireSession,requireCsrf/,
     /app\.put\(["']\/api\/teacher\/classroom-preferences["'],requireSession,requireCsrf/,
     /app\.post\(["']\/api\/integrations\/sis\/import["'],requireSession,requireCsrf/,
-    /app\.post\(["']\/api\/guardian-invitations["'],guardianInviteLimiter,requireSession,requireCsrf/,
+    /app\.post\(["']\/api\/guardian-invitations["'],requireSession,guardianInviteLimiter,requireCsrf/,
     /app\.post\(["']\/api\/access-requests["'],requireSession,requireCsrf/,
     /app\.post\(["']\/api\/attendance\/:eventId\/acknowledge["'],requireSession,requireCsrf/
   ];

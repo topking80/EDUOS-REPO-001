@@ -9,14 +9,11 @@ import rateLimit from "express-rate-limit";
 import { requireSession, requireCsrf } from "./auth.js";
 import { withTenantTransaction } from "./db.js";
 import { config } from "./config.js";
-import { audit, rows, one, validId, HttpError, sendError, roleIn } from "./role-app-util.js";
+import { audit, rows, one, validId, HttpError, sendError, roleIn, trimmedText as text, keysOnly } from "./role-app-util.js";
 
 const REQUESTERS = ["teacher", "counselor", "nurse", "librarian", "coach", "maintenance", "lunch_staff", "school_secretary", "principal"];
 const APPROVERS = ["principal", "superintendent"];
 const STATUSES = ["requested", "approved", "declined", "cancelled", "fulfilled"];
-const text = (v, max) => typeof v === "string" && v.trim().length >= 1 && v.trim().length <= max ? v.trim() : null;
-const keysOnly = (body, keys) => body && typeof body === "object" && !Array.isArray(body)
-  && Object.getPrototypeOf(body) === Object.prototype && Object.keys(body).every(k => keys.includes(k));
 
 const shape = r => ({
   id: r.id, schoolId: r.school_id, requestedBy: r.requested_by, item: r.item, quantity: r.quantity,
