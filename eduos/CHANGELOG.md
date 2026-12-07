@@ -9,6 +9,7 @@ and Flutter app versions remain 37.7.4 and 37.7.4+370704 respectively.
 
 ### Added
 - Route tests for the home-school owner controls: family settings, invitation revoke and per-learner relationships (owner only, bad input, unknown ids, viewer and co-educator authority limits, duplicates, audit rows).
+- Route tests for arrival exception acknowledge, assign and history (`test/integration/arrival-exception-controls.test.js`): who may, bad input, unknown ids, and the order of the history.
 - Route-level tests for eight main-API controls that had none (`test/integration/server-controls.test.js`): roster removal, access-grant revoke, guardian-invitation revoke, case update and notes, family message read, family contacts and the node tier.
 - Route-level tests for seven pick-up and SafetyOS controls that had none (`test/integration/pickup-safety-controls.test.js`), and `docs/ROUTE-TEST-GAPS-2026-12-07.md`, the other paths in `src/` that no test requests.
 
