@@ -44,6 +44,7 @@ export function registerSafetyDrillRoutes(app) {
     if (status !== undefined && !["scheduled", "completed", "cancelled"].includes(status)) return res.status(400).json({ error: "invalid_status" });
     try {
       const data = await withTenantTransaction(a, async client => {
+        // shortcut: newest 200 only, no paging; add a `before` cursor when a district nears it.
         const list = await rows(client, `SELECT ${COLS} FROM safety_drill_schedules d WHERE ($1::uuid IS NULL OR d.school_id=$1) AND ($2::text IS NULL OR d.status=$2)
             ORDER BY d.scheduled_for DESC, d.id LIMIT 200`, [scope(a)[0], status ?? null]);
         await audit(client, req, "read", "safety_drill", null, `count=${list.length}`);
