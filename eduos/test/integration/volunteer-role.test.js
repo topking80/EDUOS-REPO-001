@@ -221,4 +221,53 @@ describe("OPS-11 volunteer role", { skip, concurrency: false }, () => {
     await admin.query("UPDATE volunteer_certifications SET expires_on = (now() AT TIME ZONE 'America/New_York')::date - 1 WHERE user_id=$1 AND ended_at IS NULL", [vol]);
     assert.equal((await me("GET", `/api/activities/${programId}/volunteer-roster`)).status, 404, "expired certification");
   });
+
+  it("marks the roll and records drop-offs for its own activity only, today, for children on it", async () => {
+    await admin.query("UPDATE volunteer_certifications SET ended_at=now(), ended_by=$2 WHERE user_id=$1 AND ended_at IS NULL", [vol, USERS.p1[0]]);
+    assert.equal((await certify("p1", vol, soon)).status, 201);
+    const me = client(server.base, await login(server.base, idp, "vol1", { email_verified: true, email: "vol1@d1.test" }));
+    const vol2Session = client(server.base, await login(server.base, idp, "vol2", { email_verified: true, email: "vol2@d1.test" }));
+    const roll = (who, id, marks) => who("PUT", `/api/activities/${id}/volunteer-roll`, { marks });
+    const drop = (who, id, studentIds) => who("POST", `/api/activities/${id}/volunteer-drop-offs`, { studentIds });
+    const rolled = async () => (await admin.query("SELECT student_id, status, marked_by FROM activity_day_roll WHERE activity_id=$1", [programId])).rows;
+    assert.equal((await roll(me, programId, [{ studentId: ID.alice, status: "present" }])).status, 201);
+    assert.deepEqual(await rolled(), [{ student_id: ID.alice, status: "present", marked_by: vol }]);
+    assert.equal((await roll(me, programId, [{ studentId: ID.alice, status: "late" }])).status, 201, "corrected the same day");
+    assert.deepEqual((await rolled()).map(r => r.status), ["late"], "one mark, corrected");
+    assert.equal((await roll(me, programId, [{ studentId: ID.carol, status: "present" }])).body.error, "child_not_on_activity_today", "not on the activity");
+    assert.equal((await roll(me, programId, [{ studentId: ID.alice, status: "present" }, { studentId: ID.carol, status: "present" }])).status, 409);
+    assert.deepEqual((await rolled()).map(r => r.status), ["late"], "all or nothing");
+    for (const bad of [[], [{ studentId: ID.alice }], [{ studentId: ID.alice, status: "gone" }], [{ studentId: ID.alice, status: "present", x: 1 }], [{ studentId: ID.alice, status: "present" }, { studentId: ID.alice, status: "late" }]])
+      assert.equal((await roll(me, programId, bad)).status, 400, JSON.stringify(bad));
+    assert.equal((await me("PUT", `/api/activities/${programId}/volunteer-roll`, { marks: [{ studentId: ID.alice, status: "present" }], x: 1 })).status, 400);
+    for (const who of ["p1", "t1", "pa"]) assert.equal((await roll(as(who), programId, [{ studentId: ID.alice, status: "present" }])).status, 403, who);
+    const other = (await admin.query("SELECT id FROM school_activities WHERE title='Chess'")).rows[0].id;
+    assert.equal((await roll(me, other, [{ studentId: ID.alice, status: "present" }])).status, 404, "not assigned to it");
+    assert.equal((await roll(vol2Session, programId, [{ studentId: ID.alice, status: "present" }])).status, 404, "certified, not assigned");
+    assert.equal((await drop(me, programId, [ID.alice])).status, 201);
+    assert.equal((await drop(me, programId, [ID.alice])).body.error, "already_recorded");
+    assert.equal((await drop(me, programId, [ID.carol])).body.error, "child_not_on_activity_today");
+    assert.equal((await drop(me, programId, [])).status, 400);
+    assert.equal((await drop(vol2Session, programId, [ID.bob])).status, 404);
+    for (const who of ["p1", "t1", "pa"]) assert.equal((await drop(as(who), programId, [ID.bob])).status, 403, who);
+    const moved = (await admin.query("SELECT student_id, kind, recorded_by FROM activity_movements WHERE activity_id=$1", [programId])).rows;
+    assert.deepEqual(moved, [{ student_id: ID.alice, kind: "drop_off", recorded_by: vol }]);
+    // Direct SQL: the volunteer reads and writes no roll table; no one else may call the definers.
+    const V = ["volunteer", vol, ID.s1];
+    assert.equal((await asRole(V, "SELECT 1 FROM activity_day_roll")).rowCount, 0);
+    assert.equal((await asRole(V, "SELECT 1 FROM activity_movements")).rowCount, 0);
+    await assert.rejects(asRole(V, "INSERT INTO activity_day_roll(district_id,school_id,activity_id,roll_date,student_id,status,marked_by) VALUES($1,$2,$3,current_date,$4,'present',$5)", [ID.d1, ID.s1, programId, ID.bob, vol]), e => e.code === "42501" || e.code === "23514", "refused by the table's guard or its policy");
+    await assert.rejects(asRole(T1, "SELECT eduos_volunteer_mark($1,$2,'present')", [programId, ID.alice]), e => e.code === "42501", "staff do not use the volunteer's door");
+    await assert.rejects(asRole(["volunteer", vol2, ID.s1], "SELECT eduos_volunteer_drop_off($1,$2)", [programId, ID.bob]), e => e.code === "42501", "not assigned");
+    // The log holds counts only.
+    const logged = (await admin.query("SELECT action, detail FROM audit_events WHERE actor_user_id=$1 AND resource_type='volunteer_activity' ORDER BY occurred_at", [vol])).rows;
+    assert.ok(logged.length >= 3 && logged.every(l => /^count=\d+$/.test(l.detail)), JSON.stringify(logged));
+    // A correction is recorded as the volunteer's, not the earlier marker's.
+    assert.equal((await as("t1")("PUT", `/api/activities/${programId}/roll`, { marks: [{ studentId: ID.bob, status: "absent" }] })).status, 200);
+    assert.equal((await roll(me, programId, [{ studentId: ID.bob, status: "late" }])).status, 201);
+    assert.deepEqual((await admin.query("SELECT status, marked_by FROM activity_day_roll WHERE student_id=$1 AND activity_id=$2", [ID.bob, programId])).rows, [{ status: "late", marked_by: vol }]);
+    // A lapsed certification stops the writes.
+    await admin.query("UPDATE volunteer_certifications SET expires_on = (now() AT TIME ZONE 'America/New_York')::date - 1 WHERE user_id=$1 AND ended_at IS NULL", [vol]);
+    assert.equal((await roll(me, programId, [{ studentId: ID.bob, status: "present" }])).status, 404, "expired certification");
+  });
 });
