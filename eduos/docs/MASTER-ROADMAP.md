@@ -352,7 +352,7 @@ OPS titles use the owner specification. The older `ROADMAP-STATUS-2026-11-28.md`
 |---|---|---|---|
 | OPS-01 | Master school-day command center | Partial | `src/school-operations-routes.js`, `src/unified-school-operations-routes.js` |
 | OPS-02 | Substitute staffing marketplace and coverage | Implemented — API + DB + web UI + Flutter UI + chief-of-staff digest; leads manage the pool on web; substitute self-completion is not offered and handoff PII screening is not automated | `db/217_substitute_coverage.sql`, `db/218_coverage_digest.sql`, `src/substitute-coverage-routes.js`, `public/app/app.js`, `mobile/flutter/lib/ui/screens/substitute_coverage_screen.dart`, `test/integration/substitute-coverage.test.js` |
-| OPS-03 | Employee onboarding and offboarding | Planned / Missing (unverified) | — |
+| OPS-03 | Employee onboarding and offboarding | Partial: API and database (checklists, access items tied to the account); no screens, no automatic granting or removal | `db/262_employee_checklists.sql`, `src/employee-checklist-routes.js`, `test/integration/employee-checklists.test.js` |
 | OPS-04 | Staff credentials and certification tracking | Planned / Missing (unverified) | — |
 | OPS-05 | Facilities management | Partial | `src/school-operations-routes.js` |
 | OPS-06 | Equipment and asset inventory | Partial: API and database (slice 1, asset register); no screens | `db/245_school_assets.sql`, `src/school-asset-routes.js`, `test/integration/school-assets.test.js`. Classroom devices EduOS controls stay in the device registry (`db/108`); parts stock is APP-13 (`db/243`). |
