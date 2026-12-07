@@ -1515,3 +1515,9 @@ GRANT SELECT ON emergency_contact_checks TO eduos_app;
 GRANT INSERT (district_id, student_id, kind) ON emergency_contact_checks TO eduos_app;
 REVOKE UPDATE, DELETE, TRUNCATE ON emergency_contact_checks FROM eduos_app;
 REVOKE ALL ON FUNCTION eduos_emergency_contact_check_guard() FROM eduos_app;
+-- 268 (TRN-05 slice 1): transport incident reports. Reporters name only the facts; the guard sets school and who; only the status and follow-up note change; never deleted.
+GRANT SELECT ON transport_incident_reports TO eduos_app;
+GRANT INSERT (district_id, route_id, run_id, kind, summary, riders_on_board, occurred_at) ON transport_incident_reports TO eduos_app;
+GRANT UPDATE (status, follow_up_note) ON transport_incident_reports TO eduos_app;
+REVOKE DELETE, TRUNCATE ON transport_incident_reports FROM eduos_app;
+REVOKE ALL ON FUNCTION eduos_transport_incident_guard() FROM eduos_app;
