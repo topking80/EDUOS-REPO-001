@@ -18,9 +18,9 @@ DATABASE_URL=<owner url> npm run db:migrate
 The runner's historical fixed list ends at
 `050_restore_safe_generated_columns.sql`. It discovers every later numbered
 migration with `shippedMigrations()` and applies the discovered files in
-filename order. The 6 December 2026 `main` checkout, with TRN-02, OPS-10 slices 1, 2, 3a and 3b, TRN-03, TRN-07, the APP-09 library school scope, hold lifecycle and notices, TRN-02 driver outlines, the APP-09 reading log, APP-14 access reviews and the APP-13 facilities inspections and parts inventory, the operations-queue scope, the OPS-06 asset register and OPS-11 programs and field trips, contains **250 numbered
-migration files**, with the highest prefix at 258:
-`258_program_fees.sql`. Prefixes 084 and 141–149 are
+filename order. The 6 December 2026 `main` checkout, with TRN-02, OPS-10 slices 1, 2, 3a and 3b, TRN-03, TRN-07, the APP-09 library school scope, hold lifecycle and notices, TRN-02 driver outlines, the APP-09 reading log, APP-14 access reviews and the APP-13 facilities inspections and parts inventory, the operations-queue scope, the OPS-06 asset register and OPS-11 programs and field trips, contains **251 numbered
+migration files**, with the highest prefix at 259:
+`259_volunteer_role.sql`. Prefixes 084 and 141–149 are
 intentionally unused. Prefixes 083 and 086 each have two historical files;
 do not rename, renumber, fill gaps, or edit an already-applied migration.
 
@@ -80,6 +80,7 @@ The post-37.7.4 migration additions on this checkout are:
 | `255_activity_day_roll.sql` | The day's roll for programs and field trips: marks per child per day, only for children on the activity today, by the activity's staff and the school's leads; nothing is deleted |
 | `256_activity_movements.sql` | Drop-off and pick-up records for programs and field trips: a pick-up points at a release made through the school's own pick-up checks; append-only; the roll and the movements share one rule for who is on the activity today |
 | `257_missing_child_alerts.sql` | The missing-child flow for programs and field trips: one alert per child per day 15 minutes after the start with no present, late or excused mark; neutral notices to the parents and the activity's staff; the parent's reply; escalation to the principal and vice principals. A job (`MISSING_CHILD_INTERVAL_SECONDS`, default 60, 0 = off) opens and sends them. |
+| `259_volunteer_role.sql` | The `volunteer` role (one school, made by the school's principal), closed to every table by default like the chief of staff, with certifications that expire on the school's date and assignments to a program or trip; leads certify, assign and end. Records only; the limited roll view is not built yet. |
 | `258_program_fees.sql` | Fees and waivers for programs and field trips: a fee per activity set by the school's leads, and a waiver per child (up to the fee, a coded reason, ended and never deleted) read by the leads and the child's own family. Records only; no money is collected. |
 
 These migration names describe schema changes, not proof that every associated

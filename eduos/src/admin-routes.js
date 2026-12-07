@@ -30,9 +30,9 @@ const validId = v => typeof v === "string" && UUID_RE.test(v);
 const text = (v, max) => typeof v === "string" && v.trim().length > 0 && v.trim().length <= max;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const SUBJECT_RE = /^[\x21-\x7e]{1,255}$/;
-export const ROLES = ["superintendent", "it_admin", "chief_of_staff", "principal", "teacher", "parent", "pupil", "driver", "sro", "librarian", "vice_principal", "counselor", "nurse", "maintenance", "lunch_staff", "school_secretary"];
+export const ROLES = ["superintendent", "it_admin", "chief_of_staff", "principal", "teacher", "parent", "pupil", "driver", "sro", "librarian", "vice_principal", "counselor", "nurse", "maintenance", "lunch_staff", "school_secretary", "volunteer"];
 const SCHOOL_LEVELS = ["elementary", "middle", "high", "k8", "k12", "other"];
-const PRINCIPAL_MANAGED = ["teacher", "parent", "pupil", "driver", "librarian", "vice_principal", "counselor", "nurse", "maintenance", "lunch_staff", "school_secretary"];
+const PRINCIPAL_MANAGED = ["teacher", "parent", "pupil", "driver", "librarian", "vice_principal", "counselor", "nurse", "maintenance", "lunch_staff", "school_secretary", "volunteer"];
 
 const audit = (client, req, action, type, id, detail = null) => client.query(
   `INSERT INTO audit_events(district_id,actor_user_id,actor_role,action,resource_type,resource_id,outcome,detail,request_id)

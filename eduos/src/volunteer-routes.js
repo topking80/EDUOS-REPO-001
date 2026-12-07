@@ -1,0 +1,136 @@
+// OPS-11 slice 5a: volunteers (owner decisions, 6 December). A volunteer is a
+// school account (role "volunteer", created like any school account) that is
+// closed to everything until the school's principal or vice principal (or the
+// superintendent) certifies them with an expiry and assigns them to an
+// activity. Slice 5b gives them their limited view. db/259 holds the same rules.
+//
+//   GET  /api/volunteers?schoolId=                    the school's certified volunteers (leads)
+//   POST /api/volunteers/certifications               {userId, expiresOn: YYYY-MM-DD, schoolId?}  (leads)
+//   POST /api/volunteers/certifications/:id/end       (leads)
+//   GET  /api/activities/:id/volunteers               the activity's volunteers (leads and the activity's staff)
+//   POST /api/activities/:id/volunteers               {userId}  (leads; the volunteer needs a live certification)
+//   POST /api/activities/volunteers/:id/end           (leads)
+import rateLimit from "express-rate-limit";
+import { requireSession, requireCsrf } from "./auth.js";
+import { withTenantTransaction } from "./db.js";
+import { audit, rows, one, validId, HttpError, sendError } from "./role-app-util.js";
+
+const lead = a => a.role === "superintendent" || (a.role === "principal" && Boolean(a.schoolId));
+const date = v => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v)) && new Date(v).toISOString().slice(0, 10) === v;
+// The caller's school; the superintendent names one.
+const schoolOf = (a, id) => a.role === "superintendent" ? id : a.schoolId;
+
+export function registerVolunteerRoutes(app) {
+  // Per account, after requireSession (test/limiter-order.test.js).
+  const limit = rateLimit({ windowMs: 60000, limit: 60, standardHeaders: true, legacyHeaders: false, keyGenerator: req => `volunteers:${req.actor?.userId}` });
+  const refused = (res, next, e) => {
+    if (e?.code === "23514" || e?.code === "23503") return res.status(409).json({ error: "volunteer_refused" });
+    if (e?.code === "23505") return res.status(409).json({ error: "volunteer_exists" });
+    sendError(res, next, e);
+  };
+
+  app.get("/api/volunteers", requireSession, async (req, res, next) => {
+    const a = req.actor, school = schoolOf(a, req.query.schoolId);
+    if (!lead(a)) return res.status(403).json({ error: "volunteers_forbidden" });
+    if (!validId(school) || (a.role !== "superintendent" && req.query.schoolId !== undefined)) return res.status(400).json({ error: "invalid_volunteer_query" });
+    try {
+      const data = await withTenantTransaction(a, async c => {
+        const list = await rows(c, `SELECT v.id, v.user_id, u.display_name AS name, to_char(v.expires_on,'YYYY-MM-DD') AS expires_on,
+            v.expires_on < eduos_school_today(v.school_id) AS expired
+          FROM volunteer_certifications v JOIN users u ON u.id=v.user_id
+          WHERE v.school_id=$1 AND v.district_id=$2 AND v.ended_at IS NULL ORDER BY u.display_name LIMIT 500`, [school, a.districtId]);
+        await audit(c, req, "read", "volunteer_certifications", school, `count=${list.length}`);
+        return list.map(v => ({ id: v.id, userId: v.user_id, name: v.name, expiresOn: v.expires_on, expired: v.expired }));
+      });
+      res.setHeader("Cache-Control", "no-store"); res.json({ data });
+    } catch (e) { sendError(res, next, e); }
+  });
+
+  app.post("/api/volunteers/certifications", requireSession, limit, requireCsrf, async (req, res, next) => {
+    const a = req.actor, b = req.body || {}, school = schoolOf(a, b.schoolId);
+    if (!lead(a)) return res.status(403).json({ error: "volunteer_forbidden" });
+    if (!validId(b.userId) || !date(b.expiresOn) || !validId(school) || Object.keys(b).length !== (b.schoolId === undefined ? 2 : 3)
+      || (a.role !== "superintendent" && b.schoolId !== undefined)) return res.status(400).json({ error: "invalid_certification" });
+    try {
+      const data = await withTenantTransaction(a, async c => {
+        const v = await one(c, `INSERT INTO volunteer_certifications(district_id,school_id,user_id,expires_on,certified_by)
+          VALUES($1,$2,$3,$4::date,$5) RETURNING id`, [a.districtId, school, b.userId, b.expiresOn, a.userId]);
+        await audit(c, req, "certify", "volunteer_certifications", v.id, `school=${school}`);
+        return { id: v.id };
+      });
+      res.status(201).json({ data });
+    } catch (e) { refused(res, next, e); }
+  });
+
+  app.post("/api/volunteers/certifications/:id/end", requireSession, limit, requireCsrf, async (req, res, next) => {
+    const a = req.actor;
+    if (!validId(req.params.id) || Object.keys(req.body || {}).length) return res.status(400).json({ error: "invalid_certification" });
+    if (!lead(a)) return res.status(403).json({ error: "volunteer_forbidden" });
+    try {
+      const done = await withTenantTransaction(a, async c => {
+        // Another school's row is not visible to a principal, so it ends nothing.
+        const v = await one(c, "UPDATE volunteer_certifications SET ended_at=now() WHERE id=$1 AND ended_at IS NULL RETURNING id", [req.params.id]);
+        if (v) await audit(c, req, "end", "volunteer_certifications", v.id, "ended");
+        return v;
+      });
+      if (!done) return res.status(404).json({ error: "certification_not_found" });
+      res.json({ data: { id: done.id } });
+    } catch (e) { sendError(res, next, e); }
+  });
+
+  // The activity, if the caller's school (or district) has it.
+  const find = async (c, a, id) => {
+    const act = await one(c, `SELECT id, school_id FROM school_activities WHERE id=$1 AND district_id=$2 AND ($3::uuid IS NULL OR school_id=$3)`,
+      [id, a.districtId, ["superintendent", "it_admin"].includes(a.role) ? null : a.schoolId]);
+    if (!act) throw new HttpError(404, "activity_not_found");
+    return act;
+  };
+
+  app.get("/api/activities/:id/volunteers", requireSession, async (req, res, next) => {
+    const a = req.actor;
+    if (!validId(req.params.id)) return res.status(400).json({ error: "invalid_activity_id" });
+    try {
+      const data = await withTenantTransaction(a, async c => {
+        const act = await find(c, a, req.params.id);
+        const staff = a.role === "teacher" && (await one(c, "SELECT eduos_is_activity_staff($1) AS ok", [act.id]))?.ok;
+        if (!lead(a) && !staff) throw new HttpError(403, "volunteers_forbidden");
+        const list = await rows(c, `SELECT v.id, v.user_id, u.display_name AS name FROM activity_volunteers v JOIN users u ON u.id=v.user_id
+          WHERE v.activity_id=$1 AND v.ended_at IS NULL ORDER BY u.display_name LIMIT 200`, [act.id]);
+        await audit(c, req, "read", "activity_volunteers", act.id, `count=${list.length}`);
+        return list.map(v => ({ id: v.id, userId: v.user_id, name: v.name }));
+      });
+      res.setHeader("Cache-Control", "no-store"); res.json({ data });
+    } catch (e) { sendError(res, next, e); }
+  });
+
+  app.post("/api/activities/:id/volunteers", requireSession, limit, requireCsrf, async (req, res, next) => {
+    const a = req.actor, b = req.body || {};
+    if (!validId(req.params.id) || !validId(b.userId) || Object.keys(b).length !== 1) return res.status(400).json({ error: "invalid_volunteer" });
+    if (!lead(a)) return res.status(403).json({ error: "volunteer_forbidden" });
+    try {
+      const data = await withTenantTransaction(a, async c => {
+        const act = await find(c, a, req.params.id);
+        const v = await one(c, `INSERT INTO activity_volunteers(district_id,school_id,activity_id,user_id,assigned_by) VALUES($1,$2,$3,$4,$5) RETURNING id`,
+          [a.districtId, act.school_id, act.id, b.userId, a.userId]);
+        await audit(c, req, "assign", "activity_volunteers", v.id, `activity=${act.id}`);
+        return { id: v.id };
+      });
+      res.status(201).json({ data });
+    } catch (e) { refused(res, next, e); }
+  });
+
+  app.post("/api/activities/volunteers/:id/end", requireSession, limit, requireCsrf, async (req, res, next) => {
+    const a = req.actor;
+    if (!validId(req.params.id) || Object.keys(req.body || {}).length) return res.status(400).json({ error: "invalid_volunteer" });
+    if (!lead(a)) return res.status(403).json({ error: "volunteer_forbidden" });
+    try {
+      const done = await withTenantTransaction(a, async c => {
+        const v = await one(c, "UPDATE activity_volunteers SET ended_at=now() WHERE id=$1 AND ended_at IS NULL RETURNING id", [req.params.id]);
+        if (v) await audit(c, req, "end", "activity_volunteers", v.id, "ended");
+        return v;
+      });
+      if (!done) return res.status(404).json({ error: "assignment_not_found" });
+      res.json({ data: { id: done.id } });
+    } catch (e) { sendError(res, next, e); }
+  });
+}

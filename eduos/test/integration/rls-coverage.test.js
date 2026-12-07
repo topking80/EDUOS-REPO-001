@@ -35,6 +35,21 @@ export const COS_OPEN = {
   audit_events: "it writes its own audit rows and can't read the log (chief_of_staff_writes_only)",
 };
 
+// OPS-11 slice 5a (db/259): the volunteer is closed by default like the chief of staff.
+export const VOLUNTEER_OPEN = {
+  districts: "district name for the app",
+  schools: "school names for the app",
+  branding_profiles: "the app's look",
+  user_preferences: "the role's own display settings",
+  notification_outbox: "the role's own notifications (per-user policy)",
+  users: "its own account only, via volunteer_own_only",
+  memberships: "its own memberships only, via volunteer_own_only",
+  district_users: "its own row only, via volunteer_own_only",
+  audit_events: "it writes its own audit rows and can't read the log (volunteer_writes_only)",
+  volunteer_certifications: "its own certification, under its own policies",
+  activity_volunteers: "its own assignments, under its own policies",
+};
+
 // B6: district tables (a district_id column) that don't enable and force row security. Reviewed; each needs a reason.
 export const NOT_FORCED = {
   sessions: "row security off: looked up by its unguessable token before any district is known (src/auth.js)",
@@ -100,7 +115,7 @@ describe("SEC-02 row-security coverage for student records", { skip }, () => {
     const reads = t.policies.filter(p => ["SELECT", "ALL"].includes(p.cmd));
     const broad = reads.filter(p => p.permissive && isBroad(p.qual) && !isOwnerOnly(p.qual));
     // no_chief_of_staff (db/186) shuts out one role; it narrows nothing per student.
-    const narrowing = reads.filter(p => !p.permissive && !isBroad(p.qual) && p.name !== "no_chief_of_staff");
+    const narrowing = reads.filter(p => !p.permissive && !isBroad(p.qual) && p.name !== "no_chief_of_staff" && p.name !== "no_volunteer");
     return { ok: broad.length === 0 || narrowing.length > 0, broad: broad.map(p => p.name) };
   };
 
@@ -138,6 +153,19 @@ describe("SEC-02 row-security coverage for student records", { skip }, () => {
       const t = rls.find(x => x.name === name);
       // A listed table without row security (districts) is open to every role by design.
       assert.ok((!t || !t.closed) && reason.length >= 10, `${name}: on COS_OPEN, open to the role, with a reason`);
+    }
+  });
+
+  it("every table with row security is closed to the volunteer, or reviewed as open", async () => {
+    const rls = (await admin.query(`SELECT k.relname AS name,
+        EXISTS (SELECT 1 FROM pg_policies p WHERE p.schemaname = 'public' AND p.tablename = k.relname AND p.policyname = 'no_volunteer' AND p.permissive = 'RESTRICTIVE' AND p.cmd = 'ALL') AS closed
+      FROM pg_class k JOIN pg_namespace n ON n.oid = k.relnamespace AND n.nspname = 'public'
+      WHERE k.relkind = 'r' AND k.relrowsecurity ORDER BY 1`)).rows;
+    const open = rls.filter(t => !t.closed && !VOLUNTEER_OPEN[t.name]).map(t => t.name);
+    assert.deepEqual(open, [], "a new table must call eduos_close_to_chief_of_staff('<table>') in its migration (it closes the volunteer too), or be reviewed in VOLUNTEER_OPEN with a reason");
+    for (const [name, reason] of Object.entries(VOLUNTEER_OPEN)) {
+      const t = rls.find(x => x.name === name);
+      assert.ok((!t || !t.closed) && reason.length >= 10, `${name}: on VOLUNTEER_OPEN, open to the role, with a reason`);
     }
   });
 
