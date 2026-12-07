@@ -377,6 +377,8 @@ export function createApp({ cfg, db, providers }) {
     const node = m.nodes.find(n => n.id === a.node_id);
     const capability = node.kind === "district" || node.kind === "school" ? "tenant.roles.assign" : "federation.roles.assign";
     const decision = a.principal_id === req.principal ? { allowed: true, basis: { type: "self", id: a.id } } : decide(m, req.principal, capability, node.id);
+    // Only someone allowed to revoke it learns that it is already revoked; the rest get the refusal.
+    if (a.status === "revoked" && decision.allowed) throw new HttpError(409, "assignment_already_revoked");
     return { capability, nodeId: node.id, targetId: a.id, decision,
       next: mm => { Object.assign(mm.role_assignments.find(x => x.id === a.id), { status: "revoked", revoked_on: on }); return mm; },
       apply: c => c.query("UPDATE role_assignments SET status='revoked', revoked_on=$2 WHERE id=$1", [a.id, on]),
