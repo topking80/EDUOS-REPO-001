@@ -1510,3 +1510,8 @@ GRANT INSERT (district_id, school_id, kind, scheduled_for) ON safety_drill_sched
 GRANT UPDATE (status, incident_id) ON safety_drill_schedules TO eduos_app;
 REVOKE DELETE, TRUNCATE ON safety_drill_schedules FROM eduos_app;
 REVOKE ALL ON FUNCTION eduos_safety_drill_guard() FROM eduos_app;
+-- 267 (SAFE-08 slice 1): emergency contact checks. Append-only; the guard sets the school, who and when.
+GRANT SELECT ON emergency_contact_checks TO eduos_app;
+GRANT INSERT (district_id, student_id, kind) ON emergency_contact_checks TO eduos_app;
+REVOKE UPDATE, DELETE, TRUNCATE ON emergency_contact_checks FROM eduos_app;
+REVOKE ALL ON FUNCTION eduos_emergency_contact_check_guard() FROM eduos_app;

@@ -120,7 +120,7 @@ HSP-00 and HSP-02–HSP-07 are **Verified** (#414) and are not rebuilt.
 | 4.6 | TRN-10 | Accessible transportation accommodations | LRN-07 | integration test | ENG-04 first |
 | 4.7 | SAFE-01–05 | Name the existing tests against each acceptance criterion | — | existing safety integration tests | Agent (docs + tests) |
 | 4.8 | SAFE-06 | District-wide and cross-school emergency communication | — | integration test | Agent (API), Owner (screens) |
-| 4.9 | SAFE-08 | Emergency contact verification (who verified, when; family confirms) | — | integration test | Agent (API), Owner (screens) |
+| 4.9 | SAFE-08 | Emergency contact verification (who verified, when; family confirms) | — | `emergency-contact-checks.test.js` | Agent (API: leader verification and family confirmation built, `db/267`; lapse on change next), Owner (screens) |
 | 4.10 | SAFE-09 | General incident documentation and follow-up | — | integration test | ENG-04 first |
 | 4.11 | SAFE-10 | Drill scheduling, compliance evidence, school plans | — | `safety-drill-schedule.test.js` | Agent (API: schedule, completion evidence and counts report built, `db/266`; school plans next), Owner (screens) |
 
