@@ -27,7 +27,7 @@ $$;
 REVOKE ALL ON FUNCTION eduos_text_names_student(uuid, text) FROM PUBLIC;
 
 CREATE FUNCTION eduos_supply_approver(p_school uuid) RETURNS boolean
-LANGUAGE sql STABLE AS $$
+LANGUAGE sql STABLE SET search_path = public, pg_temp AS $$
   SELECT eduos_is_table_owner() OR eduos_ctx_role() = 'superintendent'
       OR (eduos_ctx_role() = 'principal' AND p_school = eduos_ctx_school())
 $$;

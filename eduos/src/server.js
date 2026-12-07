@@ -105,6 +105,7 @@ import { registerEmergencyContactCheckRoutes } from "./emergency-contact-check-r
 import { registerTransportIncidentRoutes } from "./transport-incident-routes.js";
 import { registerSafetyPlanRoutes } from "./safety-plan-routes.js";
 import { registerSchoolSupplyRoutes } from "./school-supply-routes.js";
+import { registerTransportAccountabilityRoutes } from "./transport-accountability-routes.js";
 import { registerWeatherRoutes } from "./weather-routes.js";
 import { sweepWeather } from "./weather-alerts.js";
 import { registerPickupRoutes } from "./pickup-routes.js";
@@ -2295,6 +2296,7 @@ registerEmergencyContactCheckRoutes(app);
 registerTransportIncidentRoutes(app);
 registerSafetyPlanRoutes(app);
 registerSchoolSupplyRoutes(app);
+registerTransportAccountabilityRoutes(app);
 registerWeatherRoutes(app);
 registerPickupRoutes(app);
 registerEnrollmentRoutes(app);
