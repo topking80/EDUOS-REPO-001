@@ -298,7 +298,7 @@ This backlog is reconciled to `main` at `fd76fb64` (merge #446). Sequence number
 
 ## Current-main status addendum — 7 December 2026 (#474)
 
-This backlog is reconciled to `main` at `5077753e` (merge #474, 7 December 2026 at 06:07 Eastern). Sequence numbers remain planning labels, never GitHub PR numbers. The last full repository inventory is #406; no new inventory counts are claimed.
+This backlog is reconciled to `main` at `5077753e` (merge #474, 7 December 2026 at 06:07 Eastern). Sequence numbers remain planning labels, never GitHub PR numbers. The last full repository inventory is #406; no new inventory counts are claimed. Open PR #475 is a separate documentation diagram; #476 is this roadmap refresh. Both are single-purpose documentation PRs, not feature delivery.
 
 ### Merged since #446
 
