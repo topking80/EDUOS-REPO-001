@@ -9,6 +9,7 @@ and Flutter app versions remain 37.7.4 and 37.7.4+370704 respectively.
 
 ### Added
 
+- `docs/OWNER-DECISIONS-2026-12-07.md` records the owner's answers on SAFE-08, TRN-09, OPS-11, TRN-05, SAFE-10, OPS-08, OPS-16, TRN-04 and FED-05, with the next step for each (docs only).
 - FED-06 (tests and docs only): `docs/FED-06-ACCEPTANCE.md` names the tests against each criterion, and a new Master Control test covers an agreement past its end date (no deliveries, no terms) and a report dated in the future. FED-06 moves to Verified with documented gaps (one person approving both sides, and the other `wrong_*` refusals, have no test).
 - FED-05 (tests and docs only): `docs/FED-05-ACCEPTANCE.md` names the tests against each criterion, and a new Master Control test covers the two missing ones: a release can't start in the past, and promotion past an unanswered pilot needs `force` and a note and is audited. FED-05 moves to Verified in the master roadmap with one documented gap (the missing-signing-key refusal has no test).
 - SAFE-01 to SAFE-05 (docs only): `docs/SAFETY-ACCEPTANCE.md` names the existing real-database tests against each acceptance criterion; the six IDs move to Verified in the master roadmap. No code or migration change.
