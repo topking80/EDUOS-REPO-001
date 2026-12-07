@@ -8,6 +8,7 @@ and Flutter app versions remain 37.7.4 and 37.7.4+370704 respectively.
 ## Unreleased
 
 ### Added
+- Route-level tests for eight main-API controls that had none (`test/integration/server-controls.test.js`): roster removal, access-grant revoke, guardian-invitation revoke, case update and notes, family message read, family contacts and the node tier.
 - Route-level tests for seven pick-up and SafetyOS controls that had none (`test/integration/pickup-safety-controls.test.js`), and `docs/ROUTE-TEST-GAPS-2026-12-07.md`, the other paths in `src/` that no test requests.
 
 - `docs/OWNER-DECISIONS-2026-12-07.md` records the owner's answers on SAFE-08, TRN-09, OPS-11, TRN-05, SAFE-10, OPS-08, OPS-16, TRN-04 and FED-05, with the next step for each (docs only).
