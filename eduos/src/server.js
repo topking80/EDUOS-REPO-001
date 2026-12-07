@@ -92,6 +92,7 @@ import { registerDonationAccountingRoutes } from "./donation-accounting-routes.j
 import { registerPreservationFundRoutes } from "./preservation-fund-routes.js";
 import { startHistoryPreservationSweep } from "./history-preservation.js";
 import { startDonationScheduleSweep } from "./donation-schedules.js";
+import { startMissingChildSweep } from "./missing-child.js";
 import { registerHistoryTransferRoutes } from "./history-transfer-routes.js";
 import { registerHistoryImportRoutes, HISTORY_IMPORT_PATHS } from "./history-import-routes.js";
 import { registerPolicyBundleRoutes } from "./policy-bundle-routes.js";
@@ -129,6 +130,7 @@ import { registerSigningRoutes } from "./signing-routes.js";
 import { registerFieldTripRoutes } from "./field-trip-routes.js";
 import { registerDayRollRoutes } from "./day-roll-routes.js";
 import { registerActivityMovementRoutes } from "./activity-movement-routes.js";
+import { registerMissingAlertRoutes } from "./missing-alert-routes.js";
 import { registerWellbeingRoutes } from "./wellbeing-routes.js";
 import { registerUnifiedSchoolOperationsRoutes } from "./unified-school-operations-routes.js";
 import { registerSchoolOperationsAutomationRoutes } from "./school-operations-automation-routes.js";
@@ -2315,7 +2317,7 @@ registerProgramRoutes(app);
 registerSigningRoutes(app);
 registerFieldTripRoutes(app);
 registerDayRollRoutes(app);
-registerActivityMovementRoutes(app);
+registerActivityMovementRoutes(app); registerMissingAlertRoutes(app);
 registerNotificationRoutes(app);
 registerStaffDailyWorkspaceRoutes(app);
 registerStaffManagementRoutes(app);
@@ -2412,6 +2414,7 @@ if(process.argv[1]&&fileURLToPath(import.meta.url)===path.resolve(process.argv[1
     startHistoryPreservationSweep(historyMedia().storage);
     startClassShareSweep(); // CS-02: stored Class Share files past retention
     startDonationScheduleSweep();
+    startMissingChildSweep();
     if(config.nodeTier==="school"&&process.env.EDEN_AGENT!=="off")startAgent();
   });
 }
