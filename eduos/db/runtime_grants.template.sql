@@ -1475,3 +1475,6 @@ REVOKE ALL ON FUNCTION eduos_access_review_guard(), eduos_access_review_apply(),
 
 -- 260 (OPS-11 slice 5b-1): the volunteer's limited roster. A definer; it checks the caller is an assigned, certified volunteer.
 GRANT EXECUTE ON FUNCTION eduos_volunteer_roster(uuid) TO eduos_app;
+
+-- 261 (OPS-11 slice 5b-2): a volunteer marks the roll and records drop-offs through these; each checks the caller is an assigned, certified volunteer.
+GRANT EXECUTE ON FUNCTION eduos_volunteer_mark(uuid, uuid, text), eduos_volunteer_drop_off(uuid, uuid) TO eduos_app;
