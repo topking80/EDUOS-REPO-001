@@ -72,7 +72,9 @@ export function baseEnv(extra = {}) {
     PUBLIC_ORIGIN: "http://localhost", OIDC_ISSUER: "http://127.0.0.1:9", OIDC_CLIENT_ID: "eduos-it",
     OIDC_CLIENT_SECRET: "it-secret", OIDC_REDIRECT_URI: "http://localhost/auth/callback",
     // No time-server checks unless a test asks (it then runs a local SNTP server).
-    TIME_SERVER: "off", ...extra
+    TIME_SERVER: "off",
+    // The job runs on the real clock; tests that need it call it with their own "now".
+    MISSING_CHILD_INTERVAL_SECONDS: "0", ...extra
   };
 }
 
