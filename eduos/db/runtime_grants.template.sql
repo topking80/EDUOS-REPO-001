@@ -1367,6 +1367,12 @@ REVOKE ALL ON FUNCTION eduos_wellbeing_consent_verify(), eduos_sharing_consent_v
 GRANT EXECUTE ON FUNCTION eduos_wellbeing_signing_sha256(uuid, text), eduos_sharing_signing_sha256(uuid, text),
   eduos_association_signing_sha256(uuid, uuid) TO eduos_app;
 
+-- 257 (OPS-11 slice 3b): the missing-child alerts. The job (a definer) opens them; a parent changes only the reply.
+GRANT SELECT ON activity_missing_alerts TO eduos_app;
+GRANT UPDATE (parent_status) ON activity_missing_alerts TO eduos_app;
+REVOKE INSERT, DELETE, TRUNCATE ON activity_missing_alerts FROM eduos_app;
+REVOKE ALL ON FUNCTION eduos_missing_alert_guard() FROM eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_missing_child_due(timestamptz, integer), eduos_missing_child_stage(uuid, uuid, text) TO eduos_app;
 -- 256 (OPS-11 slice 4): drop-off and pick-up records. Insert-only; the guard sets who and when.
 GRANT SELECT ON activity_movements TO eduos_app;
 GRANT INSERT (district_id, school_id, activity_id, movement_date, student_id, kind, pickup_event_id, recorded_by) ON activity_movements TO eduos_app;
