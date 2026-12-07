@@ -1495,3 +1495,9 @@ GRANT INSERT (district_id, user_id, kind, expires_on, recorded_by) ON staff_cred
 GRANT UPDATE (ended_at) ON staff_credentials TO eduos_app;
 REVOKE DELETE, TRUNCATE ON staff_credentials FROM eduos_app;
 REVOKE ALL ON FUNCTION eduos_staff_credential_guard() FROM eduos_app;
+-- 266 (SAFE-10 slice 1): drill schedules. A schedule ends once (cancelled or completed); the guard sets who and when.
+GRANT SELECT ON safety_drill_schedules TO eduos_app;
+GRANT INSERT (district_id, school_id, kind, scheduled_for) ON safety_drill_schedules TO eduos_app;
+GRANT UPDATE (status, incident_id) ON safety_drill_schedules TO eduos_app;
+REVOKE DELETE, TRUNCATE ON safety_drill_schedules FROM eduos_app;
+REVOKE ALL ON FUNCTION eduos_safety_drill_guard() FROM eduos_app;

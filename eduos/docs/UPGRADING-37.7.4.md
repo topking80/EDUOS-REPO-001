@@ -18,9 +18,9 @@ DATABASE_URL=<owner url> npm run db:migrate
 The runner's historical fixed list ends at
 `050_restore_safe_generated_columns.sql`. It discovers every later numbered
 migration with `shippedMigrations()` and applies the discovered files in
-filename order. The 6 December 2026 `main` checkout, with TRN-02, OPS-10 slices 1, 2, 3a and 3b, TRN-03, TRN-07, the APP-09 library school scope, hold lifecycle and notices, TRN-02 driver outlines, the APP-09 reading log, APP-14 access reviews and the APP-13 facilities inspections and parts inventory, the operations-queue scope, the OPS-06 asset register and OPS-11 programs and field trips, contains **255 numbered
-migration files**, with the highest prefix at 263:
-`263_staff_credentials.sql`. Prefixes 084 and 141–149 are
+filename order. The 6 December 2026 `main` checkout, with TRN-02, OPS-10 slices 1, 2, 3a and 3b, TRN-03, TRN-07, the APP-09 library school scope, hold lifecycle and notices, TRN-02 driver outlines, the APP-09 reading log, APP-14 access reviews and the APP-13 facilities inspections and parts inventory, the operations-queue scope, the OPS-06 asset register and OPS-11 programs and field trips, contains **256 numbered
+migration files**, with the highest prefix at 266:
+`266_safety_drill_schedule.sql`. Prefixes 084 and 141–149 are
 intentionally unused. Prefixes 083 and 086 each have two historical files;
 do not rename, renumber, fill gaps, or edit an already-applied migration.
 
@@ -80,6 +80,7 @@ The post-37.7.4 migration additions on this checkout are:
 | `255_activity_day_roll.sql` | The day's roll for programs and field trips: marks per child per day, only for children on the activity today, by the activity's staff and the school's leads; nothing is deleted |
 | `256_activity_movements.sql` | Drop-off and pick-up records for programs and field trips: a pick-up points at a release made through the school's own pick-up checks; append-only; the roll and the movements share one rule for who is on the activity today |
 | `257_missing_child_alerts.sql` | The missing-child flow for programs and field trips: one alert per child per day 15 minutes after the start with no present, late or excused mark; neutral notices to the parents and the activity's staff; the parent's reply; escalation to the principal and vice principals. A job (`MISSING_CHILD_INTERVAL_SECONDS`, default 60, 0 = off) opens and sends them. |
+| `266_safety_drill_schedule.sql` | Drill scheduling and completion evidence (SAFE-10, slice 1): a school's leaders schedule a drill (lockdown, shelter, evacuate or hold) for today or up to 400 days ahead, cancel it, or complete it with the closed drill incident of the same kind at the same school that was run after the schedule was made (one drill completes one schedule); who ended it and when are set by the database. Only leaders can read the schedule, so an unannounced drill stays unannounced. A guard trigger and the table's CHECKs enforce this on direct SQL. | Additive |
 | `263_staff_credentials.sql` | Staff credentials and expiry (OPS-04): a fixed kind and an expiry date per staff member, recorded, renewed and ended by the people who review that account (db/241 rules), read by them and by the staff member for their own; no licence numbers or documents; renewed by ending and recording the next. Reminders are a later slice. |
 | `262_employee_checklists.sql` | Staff onboarding and offboarding checklists (OPS-03): fixed items per kind, opened by the people who review that account (db/241 rules), each ticked once with who and when from the database, closed when all are done; "access granted" needs an active membership and "access removed" needs none. Records only; nothing is granted or removed. |
 | `261_volunteer_roll.sql` | A volunteer marks today's roll and records drop-offs for the activity they are assigned to, through two definers that check an assigned, certified volunteer, today at the school, and a child on the activity today; the volunteer still reads and writes no roll table. Pick-up is not included. |
