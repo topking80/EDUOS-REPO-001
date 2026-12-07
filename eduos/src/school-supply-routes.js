@@ -28,7 +28,7 @@ const shape = r => ({
 });
 
 export function registerSchoolSupplyRoutes(app) {
-  const limiter = rateLimit({ windowMs: 60_000, limit: config.safetyRateLimit, standardHeaders: true, legacyHeaders: false });
+  const limiter = rateLimit({ windowMs: 60_000, limit: config.safetyRateLimit, standardHeaders: true, legacyHeaders: false, keyGenerator: req => `school-supplies:${req.actor?.userId}` });
   const BASE = "/api/school-supplies";
 
   app.post(BASE, requireSession, limiter, requireCsrf, roleIn(...REQUESTERS), async (req, res, next) => {
