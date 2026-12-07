@@ -415,6 +415,19 @@ describe("FED-03 Master Control against real PostgreSQL", { skip }, () => {
     assert.equal(r.status, 410); assert.equal(r.body.reason, "agreement_not_started");
   });
 
+  it("an agreement past its end date takes no deliveries and issues no terms; a report can't be dated in the future", async () => {
+    const mk = ok(await as("tea")("POST", "/exchange-agreements", { producerNodeId: ids.d1, recipientNodeId: ids.tx, dataset: "enrollment_by_grade",
+      purpose: "state_reporting", legalBasis: "State education code reporting requirement", minCellSize: 10, effectiveTo: "2099-12-31" }), 201);
+    ok(await as("sup1")("POST", `/exchange-agreements/${mk.id}/approve`, { publicKey: ids.xkeys.public }));
+    ok(await as("tea")("POST", `/exchange-agreements/${mk.id}/approve`, {}));
+    const tomorrow = new Date(Date.now() + 2 * 864e5).toISOString().slice(0, 10);
+    const future = resign(ids.xenv(), { agreement_id: mk.id, as_of: tomorrow, period: { from: tomorrow, to: tomorrow } }, ids.xkeys);
+    assert.equal((await as("sup1")("POST", `/exchange-agreements/${mk.id}/deliveries`, future)).body.error, "dated_in_the_future");
+    await admin.query("UPDATE master_control.exchange_agreements SET effective_from='2020-01-01', effective_to='2020-12-31' WHERE id=$1", [mk.id]);
+    assert.equal((await as("sup1")("POST", `/exchange-agreements/${mk.id}/deliveries`, resign(ids.xenv(), { agreement_id: mk.id }, ids.xkeys))).body.error, "agreement_expired");
+    assert.equal((await as("sup1")("GET", `/exchange-agreements/${mk.id}/terms`)).body.error, "agreement_expired");
+  });
+
   it("only the parties read deliveries, while the agreement is in force; every read is audited; revoking stops it", async () => {
     const read = await as("tea")("GET", `/exchange-deliveries/${ids.xd}`);
     assert.equal(read.status, 200); assert.deepEqual(read.body.data.envelope.rows.map(r => r.student_count), [52, 16, 35]);
