@@ -7,8 +7,8 @@ This is the single authoritative roadmap for EduOS. It supersedes the phase tabl
 rebased or force-pushed). [`MASTER-ROADMAP-PR-BACKLOG.md`](MASTER-ROADMAP-PR-BACKLOG.md) plans the remaining
 work as one pull request per row, with dependencies and acceptance tests.
 
-**Baseline:** `origin/main` at `fd76fb64` (merge of #446), audited 6 December 2026 at 16:02 Eastern.
-**Refresh:** targeted source and backlog reconciliation through #446. The last full repository inventory remains the #406 inventory at `ab11062`; it has not been recounted at this refresh. PRs #416–#446 were checked against the current merge history and relevant roadmap/backlog entries. Phase 1–4 statuses are updated only where current source or merged PR evidence was checked; Phases 2 and 5–9 still require their own full per-ID re-verification. No capability is promoted to Verified merely because its implementation PR merged.
+**Baseline:** `origin/main` at `5077753e` (merge of #474), audited 7 December 2026 at 06:07 Eastern.
+**Refresh:** targeted source and backlog reconciliation through #474. The last full repository inventory remains the #406 inventory at `ab11062`; it has not been recounted at this refresh. PRs #416–#474 were checked against merge history and the relevant roadmap/backlog entries. New OPS-11, OPS-03/04, TRN-01 and SAFE-08/10 slices are reflected where evidence was checked. This is not a complete per-ID audit of every phase; Phases 2 and 4 still need full acceptance re-verification, and Phases 5–9 remain due. No capability is promoted to Verified merely because its implementation PR merged.
 **Previous refresh:** `origin/main` at `0eff4e1` (merge of #397), 5 December 2026.
 
 ## Rules for this file
@@ -46,7 +46,7 @@ work as one pull request per row, with dependencies and acceptance tests.
 | ID | Scope | Status | Evidence on `main` | Acceptance criteria |
 |---|---|---|---|---|
 | AUD-01 | Full repository inventory | **Verified** (this document) | See "Inventory" below | Inventory counts match `main` at the baseline commit |
-| AUD-02 | Open-PR reconciliation | **Verified** (targeted refresh 6 December 2026) | Search at #446 found no open pull requests; open trackers #378 and #179 are issues, not PRs. Merged PR history is reconciled through #446. Recheck on every refresh. | Every open PR is merged, closed, or split into single-ID PRs |
+| AUD-02 | Open-PR reconciliation | **Verified** (targeted refresh 7 December 2026) | Search returned no open PR records; open trackers #378 (OBS integration) and #179 (federation roadmap) remain issues, not PRs. Merged PR history reconciled through #474. Recheck on every refresh. | Every open PR is merged, closed, or split into single-ID PRs |
 | AUD-03 | Main branch integrity | **Verified**, with a finding (6 December 2026) | Ancestry audit of `main` at `b8983db` (#411): all **380** PRs merged into `main` (#1–#411) have their merge commit on `main`'s history (`git merge-base --is-ancestor`); none is missing. #152 was stacked under #153 and merged by it (same commit `d8e05de`). Of `main`'s 385 first-parent commits, **6** are not PR merges, all before the `Bot1` ruleset was created (24 November, 14:31 UTC): the initial commit and upload (11 November) and four single-file docs commits by the owner (14–23 November); none since. **Finding:** **18** PRs were squash-merged rather than merged (#43, #51, #64, #66, #75, #80, #81, #83, #87–#89, #102, #103, #105, #107, #162, #163, #382; the latest on 4 December), against "merge, never rebase"; the repository still allows squash and rebase merging (owner setting). CI: post-merge `ci` run `47594494653` on `9db29ae` (#409, after #408) passed every job (iOS simulator skipped by change detection). `main` is protected; active `Bot1` blocks deletion and non-fast-forward updates. | All work correctly based on main |
 | AUD-04 | Migration audit | **Verified**, with findings | `eduos/db/`, `src/migrate.js`, `test/migration-numbering.test.js`, `test/migration-grants.test.js`, `test/integration/migration-duplicate-order.test.js` | No new numbering duplicates; no new migration names `eduos_app`; fresh migrate applies all migrations |
 | AUD-05 | Runtime grants audit | **Verified**, with findings | `eduos/db/runtime_grants.template.sql`, `test/integration/upgrade-path.test.js` | Every table the API touches is reachable only through the template; nothing extra |
@@ -609,3 +609,42 @@ This is a targeted refresh of the relevant rows, not a replacement for the outst
 ### Audit limits
 
 The Phase 1 re-verification at #410 predates #443; its APP-15 acceptance row is updated above using the #443 evidence. Phase 2 has not had a complete per-ID source/acceptance audit after OPS-11 and SIGN-01. Phase 4's detailed audit predates #441 and #427. Phase 5–9 remain due for per-ID audits. The #406 inventory counts are historical, not current #446 counts.
+
+## Current-main reconciliation (7 December 2026, #474)
+
+This targeted refresh follows the #446 reconciliation. `main` is at `5077753e` (merge #474). The last full repository inventory is still #406 at `ab11062`; no current migration, route, test or workflow counts are claimed. The merged PRs below update capability status, but do not by themselves establish production rollout or complete acceptance.
+
+### Merged PRs since #446
+
+| PR | Roadmap area | Reconciliation |
+|---|---|---|
+| #447 | AUD-01 / AUD-02 | Roadmap and PR backlog reconciliation through #446 merged. |
+| #448–#449 | SIGN-01 | Eligibility-attestation signing now requires fresh verification; nightly retention purge for unused proofs and used proofs no longer referenced by signed records. Native-app return remains. |
+| #450 | OPS-11 | Daily program/field-trip roll for present, late, excused and absent marks. |
+| #451 | OPS-11 | Drop-off and pick-up records; pick-up reuses school release checks and writes to the school pick-up log. |
+| #452 | OPS-11 | Missing-child alerts, parent replies and timed escalation to principal/vice principals. |
+| #453 | OPS-11 | Activity fees and coded waivers; records only, no money collected. |
+| #454, #466 | OPS-11 / tests | Disabled the background timer in the integration harness; pinned missing-child test stamps to simulated time. Test reliability fixes, not new product scope. |
+| #455–#457 | OPS-11 | Volunteer role/certifications/assignments, limited roster and access log, volunteer roll and drop-off entry. Volunteer pick-up and eligibility rules remain. |
+| #458 | OPS-03 | Staff onboarding/offboarding checklists and access-state checks; no automatic account provisioning/removal and no screens. |
+| #459, #462 | OPS-04 | Staff credential/expiry records and neutral expiry reminders; no screens. |
+| #460–#461, #463, #465, #467–#469, #471–#472 | Developer documentation | Diagram-design tooling and architecture, school-site, migration, data-flow, schema, dependency and deployment diagrams. Documentation/tooling only; no runtime feature claims. #472 corrected the migration chart's final bucket. |
+| #464 | TRN-01 | Route/stop rename, bus-label/time changes, retirement and change history; add/remove/reorder stops and web/Flutter screens remain. |
+| #470 | SAFE-10 | Drill scheduling, cancellation, completion evidence and counts-only report; this does not certify compliance. School-specific plans and screens remain. |
+| #473 | SAFE-08 | School-leader emergency-contact verification and linked-family confirmation, append-only; contact-change lapse logic and screens remain. |
+| #474 | INF / dependencies | Production patch updates for `jose` and `sharp`; no roadmap capability completed. |
+
+### Updated capability boundaries
+
+- **OPS-11:** slices 1, 2a, 2b, 3a, 3b, 4, 5a, 5b-1 and 5b-2a now have backend/database work on `main`. Still missing fee collection through the commerce workflow, volunteer eligibility from grades/age, volunteer pick-up, the agreed club-only movement rules, and web/Flutter screens. Do not treat fee/waiver records as payment processing.
+- **OPS-03 / OPS-04:** checklist, credential and reminder APIs/jobs exist; web/Flutter screens and end-to-end operational acceptance remain. Checklists do not themselves grant or revoke account access.
+- **SIGN-01:** slices 1–6 are implemented in the database/API, including eligibility attestations and retention purge. Native-app return and UI migration remain; all new signing kinds still require database enforcement.
+- **TRN-01:** editing/retirement/history is partial; adding, removing and reordering stops and client screens remain.
+- **SAFE-08:** verification and confirmation are partial; a contact change does not yet lapse a check, and screens/reminders remain.
+- **SAFE-10:** scheduling and completion evidence are partial; the counts report makes no compliance claim; school-specific response plans and screens remain.
+- **Developer diagrams:** useful documentation, not runtime architecture certification or production validation.
+
+### Audit limits and next work
+
+The current Phase 2 and Phase 4 rows reflect these merged slices, but a complete per-ID source/acceptance re-audit has not been performed across either phase. Phases 5–9 remain due. AUD-01 inventory counts remain historical at #406. No production rollout evidence is inferred from a merge.
+
