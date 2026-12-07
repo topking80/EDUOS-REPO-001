@@ -8,6 +8,7 @@ and Flutter app versions remain 37.7.4 and 37.7.4+370704 respectively.
 ## Unreleased
 
 ### Added
+- `docs/ENG-04-HOMESCHOOL-RESOURCES-SYLLABUS.md`: agreed scope for parent-managed external resources and a syllabus with later grading (link-out only, no vendor passwords).
 - Route-level tests for eight main-API controls that had none (`test/integration/server-controls.test.js`): roster removal, access-grant revoke, guardian-invitation revoke, case update and notes, family message read, family contacts and the node tier.
 - Route-level tests for seven pick-up and SafetyOS controls that had none (`test/integration/pickup-safety-controls.test.js`), and `docs/ROUTE-TEST-GAPS-2026-12-07.md`, the other paths in `src/` that no test requests.
 
