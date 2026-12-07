@@ -1,0 +1,187 @@
+// TRN-01 acceptance: a transport manager renames a route, changes its bus label,
+// renames a stop or changes its time, or retires the route, with history; not while
+// today's run is in progress, never on a retired route, and a route with riders
+// still assigned is not retired. Other roles, another school's principal, another
+// district and direct SQL as the runtime role (db/265) can do no more than the API.
+import { describe, it, before, after } from "node:test";
+import assert from "node:assert/strict";
+import pg from "pg";
+import { PG_URL, ID, USERS, baseEnv, run, createDatabase, seed, startIdp, startServer, login, client } from "./harness.js";
+
+const skip = PG_URL ? false : "set EDUOS_TEST_PG_URL to a PostgreSQL 15+ superuser URL to run";
+const DRIVER = "a0000000-0000-4000-8000-0000000003a1";
+
+describe("TRN-01 route editing and retirement", { skip, concurrency: false }, () => {
+  let db, idp, server, admin, appDb, sessions = {}, n = 0;
+  const as = name => client(server.base, sessions[name]);
+  const asRole = async (role, user, school, sql, params = []) => {
+    await appDb.query("BEGIN");
+    try {
+      await appDb.query("SELECT set_config('app.district_id',$1,true),set_config('app.user_id',$2,true),set_config('app.role',$3,true),set_config('app.school_id',$4,true)", [ID.d1, user, role, school ?? ""]);
+      return await appDb.query(sql, params);
+    } finally { await appDb.query("ROLLBACK"); }
+  };
+  const asP1 = (sql, params) => asRole("principal", USERS.p1[0], ID.s1, sql, params);
+  const refused = code => e => e.code === code;
+  const newRoute = async () => {
+    const r = await as("p1")("POST", "/api/transport/routes", { name: `TRN-01 route ${++n}`, busLabel: "Bus 1", direction: "am", driverUserId: DRIVER, stops: [{ name: "Elm Stop", time: "07:10" }, { name: "Oak Stop" }] });
+    assert.equal(r.status, 201, JSON.stringify(r.body));
+    const stops = (await admin.query("SELECT id,name FROM transport_stops WHERE route_id=$1 ORDER BY seq", [r.body.data.id])).rows;
+    return { id: r.body.data.id, name: r.body.data.name, stops };
+  };
+  const row = async id => (await admin.query("SELECT name,bus_label,status FROM transport_routes WHERE id=$1", [id])).rows[0];
+  const history = async (who, id) => (await as(who)("GET", `/api/transport/routes/${id}/history`));
+  // The school's local date, asked in the tenant's context: without one, eduos_school_today() answers in UTC.
+  const schoolToday = async () => (await asP1("SELECT eduos_school_today($1)::text AS d", [ID.s1])).rows[0].d;
+  const startRun = async id => admin.query("INSERT INTO transport_runs(district_id,school_id,route_id,driver_user_id,service_date) VALUES($1,$2,$3,$4,$5) RETURNING id", [ID.d1, ID.s1, id, DRIVER, await schoolToday()]);
+
+  before(async () => {
+    db = await createDatabase(); idp = await startIdp();
+    const env = baseEnv({ OIDC_ISSUER: idp.issuer, EDUOS_APP_ROLE: db.names.app });
+    const m = await run(["src/migrate.js"], { ...env, DATABASE_URL: db.ownerUrl }); assert.equal(m.code, 0, m.out);
+    await seed(db.adminUrl, idp.issuer);
+    admin = new pg.Client(db.adminUrl); await admin.connect();
+    await admin.query("INSERT INTO users(id,oidc_issuer,oidc_subject,display_name,email,status) VALUES($1,$2,'trn01-d','Driver trn01','trn01-d@test.invalid','active')", [DRIVER, idp.issuer]);
+    await admin.query("INSERT INTO memberships(user_id,district_id,school_id,role,is_default) VALUES($1,$2,$3,'driver',true)", [DRIVER, ID.d1, ID.s1]);
+    appDb = new pg.Client(db.appUrl); await appDb.connect();
+    server = await startServer({ ...env, DATABASE_URL: db.appUrl });
+    for (const name of ["supt1", "supt2", "p1", "p2", "vp1", "t1", "pa"]) sessions[name] = await login(server.base, idp, name, { email_verified: true });
+  });
+  after(async () => { await server?.stop(); await appDb?.end(); await admin?.end(); await idp?.close(); await db?.drop?.(); });
+
+  it("the principal renames a route and changes its bus label; history records who, from and to", async () => {
+    const r = await newRoute();
+    const done = await as("p1")("PATCH", `/api/transport/routes/${r.id}`, { name: "  Elm Loop  ", busLabel: "Bus 9" });
+    assert.deepEqual([done.status, done.body.data], [200, { id: r.id, name: "Elm Loop", busLabel: "Bus 9", changed: true }]);
+    assert.deepEqual(await row(r.id), { name: "Elm Loop", bus_label: "Bus 9", status: "active" });
+    const same = await as("p1")("PATCH", `/api/transport/routes/${r.id}`, { name: "Elm Loop" });
+    assert.deepEqual([same.status, same.body.data.changed], [200, false], "no change, no history");
+    assert.equal((await as("vp1")("PATCH", `/api/transport/routes/${r.id}`, { busLabel: "Bus 10" })).status, 200, "a vice principal acts with the principal's permissions");
+    assert.equal((await as("supt1")("PATCH", `/api/transport/routes/${r.id}`, { busLabel: "Bus 11" })).status, 200);
+    const h = (await history("p1", r.id)).body.data;
+    assert.deepEqual(h.map(x => x.kind), ["route_edited", "route_edited", "route_edited"]);
+    const first = h[h.length - 1];
+    assert.deepEqual(first.changes, { name: { from: r.name, to: "Elm Loop" }, bus_label: { from: "Bus 1", to: "Bus 9" } });
+    assert.equal(first.stopId, null);
+    assert.match(first.changedBy, /./);
+    const logged = (await admin.query("SELECT detail FROM audit_events WHERE resource_type='transport_route' AND action='edit' AND resource_id=$1 ORDER BY occurred_at", [r.id])).rows.map(x => x.detail);
+    assert.deepEqual(logged, ["fields=name,bus_label", "fields=bus_label", "fields=bus_label"], "the audit names fields, not values");
+  });
+
+  it("refuses bad bodies with 400, a taken name with 409, and everyone who may not", async () => {
+    const r = await newRoute(), other = await newRoute();
+    for (const body of [{}, { name: "" }, { name: "x".repeat(81) }, { busLabel: "x".repeat(41) }, { name: 5 }, { other: 1 }, { name: "ok", id: r.id }, []]) {
+      const x = await as("p1")("PATCH", `/api/transport/routes/${r.id}`, body);
+      assert.deepEqual([x.status, x.body.error], [400, "invalid_route"], JSON.stringify(body));
+    }
+    assert.equal((await as("p1")("PATCH", "/api/transport/routes/nope", { name: "x" })).status, 400);
+    const taken = await as("p1")("PATCH", `/api/transport/routes/${r.id}`, { name: other.name });
+    assert.deepEqual([taken.status, taken.body.error], [409, "route_name_taken"]);
+    for (const name of ["t1", "pa"]) assert.equal((await as(name)("PATCH", `/api/transport/routes/${r.id}`, { name: "Nope" })).status, 403, name);
+    for (const name of ["p2", "supt2"]) assert.equal((await as(name)("PATCH", `/api/transport/routes/${r.id}`, { name: "Nope" })).status, 404, name);
+    assert.equal((await as("t1")("GET", `/api/transport/routes/${r.id}/history`)).status, 403);
+    assert.equal((await as("p2")("GET", `/api/transport/routes/${r.id}/history`)).status, 404);
+    assert.equal((await row(r.id)).name, r.name);
+  });
+
+  it("edits a stop's name and time, clears the time, and refuses a stop from another route", async () => {
+    const r = await newRoute(), other = await newRoute();
+    const [elm, oak] = r.stops;
+    const url = (route, stop) => `/api/transport/routes/${route}/stops/${stop}`;
+    const a = await as("p1")("PATCH", url(r.id, elm.id), { name: "Elm & 3rd", time: "07:25" });
+    assert.deepEqual([a.status, a.body.data], [200, { id: elm.id, name: "Elm & 3rd", time: "07:25", changed: true }]);
+    assert.equal((await as("p1")("PATCH", url(r.id, elm.id), { time: "07:25" })).body.data.changed, false);
+    assert.equal((await as("p1")("PATCH", url(r.id, oak.id), { time: "07:40" })).status, 200, "a stop with no time gets one");
+    const cleared = await as("p1")("PATCH", url(r.id, elm.id), { time: null });
+    assert.deepEqual([cleared.status, cleared.body.data.time], [200, null]);
+    for (const body of [{}, { time: "7:25" }, { time: "24:00" }, { time: 725 }, { name: "" }, { lat: 1 }]) {
+      const x = await as("p1")("PATCH", url(r.id, elm.id), body);
+      assert.deepEqual([x.status, x.body.error], [400, "invalid_stop"], JSON.stringify(body));
+    }
+    assert.equal((await as("p1")("PATCH", url(other.id, elm.id), { name: "Moved" })).body.error, "stop_not_found", "a stop that belongs to another route");
+    assert.equal((await as("p2")("PATCH", url(r.id, elm.id), { name: "Nope" })).status, 404);
+    assert.equal((await as("t1")("PATCH", url(r.id, elm.id), { name: "Nope" })).status, 403);
+    const h = (await history("p1", r.id)).body.data;
+    assert.deepEqual(h.map(x => x.kind), ["stop_edited", "stop_edited", "stop_edited"]);
+    assert.deepEqual(h[0].changes, { time: { from: "07:25:00", to: null } });
+    assert.deepEqual(h[h.length - 1].changes, { name: { from: "Elm Stop", to: "Elm & 3rd" }, time: { from: "07:10:00", to: "07:25:00" } });
+    assert.equal(h[0].stopId, elm.id);
+  });
+
+  it("not while today's run is in progress, in the API and on direct SQL; once it ends, yes", async () => {
+    const r = await newRoute();
+    const runId = (await startRun(r.id)).rows[0].id;
+    for (const [m, u, b] of [["PATCH", `/api/transport/routes/${r.id}`, { name: "Blocked" }], ["PATCH", `/api/transport/routes/${r.id}/stops/${r.stops[0].id}`, { time: "08:00" }], ["POST", `/api/transport/routes/${r.id}/retire`, {}]]) {
+      const x = await as("p1")(m, u, b);
+      assert.deepEqual([x.status, x.body.error], [409, "run_in_progress"], u);
+    }
+    await assert.rejects(asP1("UPDATE transport_routes SET name='Blocked' WHERE id=$1", [r.id]), refused("23514"));
+    await assert.rejects(asP1("UPDATE transport_stops SET name='Blocked' WHERE id=$1", [r.stops[0].id]), refused("23514"));
+    await assert.rejects(asP1("UPDATE transport_routes SET status='retired' WHERE id=$1", [r.id]), refused("23514"));
+    assert.deepEqual((await row(r.id)).name, r.name);
+    await admin.query("UPDATE transport_runs SET status='completed', completed_at=now() WHERE id=$1", [runId]);
+    assert.equal((await as("p1")("PATCH", `/api/transport/routes/${r.id}`, { name: `${r.name} (b)` })).status, 200);
+    // An in-progress run left from an earlier day doesn't block today's edit.
+    await admin.query("UPDATE transport_runs SET status='in_progress', completed_at=NULL, service_date=service_date-1 WHERE id=$1", [runId]);
+    assert.equal((await as("p1")("PATCH", `/api/transport/routes/${r.id}`, { busLabel: "Bus 3" })).status, 200);
+  });
+
+  it("retires a route only when no rider is assigned; a retired route stays as it was", async () => {
+    const r = await newRoute();
+    const assign = await as("p1")("POST", `/api/transport/routes/${r.id}/riders`, { studentId: ID.alice, stopId: r.stops[0].id });
+    assert.equal(assign.status, 201, JSON.stringify(assign.body));
+    const blocked = await as("p1")("POST", `/api/transport/routes/${r.id}/retire`, {});
+    assert.deepEqual([blocked.status, blocked.body.error], [409, "route_has_riders"]);
+    await assert.rejects(asP1("UPDATE transport_routes SET status='retired' WHERE id=$1", [r.id]), refused("23514"), "direct SQL, too");
+    assert.equal((await as("p1")("POST", `/api/transport/routes/${r.id}/retire`, { x: 1 })).status, 400);
+    assert.equal((await as("t1")("POST", `/api/transport/routes/${r.id}/retire`, {})).status, 403);
+    assert.equal((await as("p2")("POST", `/api/transport/routes/${r.id}/retire`, {})).status, 404);
+    assert.equal((await as("p1")("DELETE", `/api/transport/routes/${r.id}/riders/${ID.alice}`)).status, 200);
+    const done = await as("p1")("POST", `/api/transport/routes/${r.id}/retire`, {});
+    assert.deepEqual([done.status, done.body.data], [200, { id: r.id, status: "retired" }]);
+    assert.equal((await as("p1")("POST", `/api/transport/routes/${r.id}/retire`, {})).status, 404, "once");
+    assert.equal((await as("p1")("PATCH", `/api/transport/routes/${r.id}`, { name: "Again" })).status, 404);
+    assert.equal((await as("p1")("PATCH", `/api/transport/routes/${r.id}/stops/${r.stops[0].id}`, { name: "Again" })).status, 404);
+    await assert.rejects(asP1("UPDATE transport_routes SET name='Again' WHERE id=$1", [r.id]), refused("23514"));
+    await assert.rejects(asP1("UPDATE transport_routes SET status='active' WHERE id=$1", [r.id]), refused("23514"), "never reactivated");
+    await assert.rejects(asP1("UPDATE transport_stops SET name='Again' WHERE id=$1", [r.stops[0].id]), refused("23514"));
+    const h = (await history("p1", r.id)).body.data;
+    assert.deepEqual([h[0].kind, h[0].changes], ["retired", { status: { from: "active", to: "retired" } }]);
+    const again = await as("p1")("POST", "/api/transport/routes", { name: r.name, busLabel: "Bus 1", direction: "am", stops: [{ name: "Elm Stop" }] });
+    assert.equal(again.status, 201, "the retired route's name can be used again");
+  });
+
+  it("direct SQL as the runtime role: columns, rows and history are as the API allows", async () => {
+    const r = await newRoute();
+    assert.equal((await asP1("UPDATE transport_routes SET name='Direct' WHERE id=$1", [r.id])).rowCount, 1);
+    for (const col of ["direction='pm'", `school_id='${ID.s2}'`, "driver_user_id=driver_user_id, created_by=created_by"])
+      if (!col.startsWith("driver")) await assert.rejects(asP1(`UPDATE transport_routes SET ${col} WHERE id=$1`, [r.id]), refused("42501"), col);
+    await assert.rejects(asP1("UPDATE transport_stops SET seq=9 WHERE id=$1", [r.stops[0].id]), refused("42501"), "stops are not moved or reordered");
+    await assert.rejects(asP1("UPDATE transport_stops SET route_id=route_id WHERE id=$1", [r.stops[0].id]), refused("42501"));
+    await assert.rejects(asP1("DELETE FROM transport_stops WHERE id=$1", [r.stops[0].id]), refused("42501"));
+    for (const [role, user, school] of [["teacher", USERS.t1[0], ID.s1], ["driver", DRIVER, ID.s1], ["parent", USERS.pa[0], ID.s1], ["principal", USERS.p2[0], ID.s2]]) {
+      assert.equal((await asRole(role, user, school, "UPDATE transport_routes SET name='Nope' WHERE id=$1", [r.id])).rowCount, 0, role);
+      assert.equal((await asRole(role, user, school, "UPDATE transport_stops SET name='Nope' WHERE id=$1", [r.stops[0].id])).rowCount, 0, role);
+    }
+    // The history is the trigger's: read-only to the runtime role, whoever asks.
+    const wrote = await asP1("UPDATE transport_routes SET bus_label='Bus 77' WHERE id=$1 RETURNING id", [r.id]);
+    assert.equal(wrote.rowCount, 1);
+    await assert.rejects(asP1("INSERT INTO transport_route_changes(district_id,school_id,route_id,kind,changes) VALUES($1,$2,$3,'route_edited','{}')", [ID.d1, ID.s1, r.id]), refused("42501"));
+    await assert.rejects(asP1("UPDATE transport_route_changes SET changes='{}'"), refused("42501"));
+    await assert.rejects(asP1("DELETE FROM transport_route_changes"), refused("42501"));
+    const seen = (role, user, school) => asRole(role, user, school, "SELECT count(*)::int AS n FROM transport_route_changes").then(x => x.rows[0].n);
+    assert.equal(await seen("teacher", USERS.t1[0], ID.s1), 0);
+    assert.equal(await seen("driver", DRIVER, ID.s1), 0);
+    assert.equal(await seen("parent", USERS.pa[0], ID.s1), 0);
+    assert.equal(await seen("principal", USERS.p2[0], ID.s2), 0, "another school's principal");
+    // A forged "who" is not possible: the trigger writes the session's user.
+    await appDb.query("BEGIN");
+    try {
+      await appDb.query("SELECT set_config('app.district_id',$1,true),set_config('app.user_id',$2,true),set_config('app.role','principal',true),set_config('app.school_id',$3,true)", [ID.d1, USERS.p1[0], ID.s1]);
+      await appDb.query("UPDATE transport_routes SET bus_label='Bus 78' WHERE id=$1", [r.id]);
+      const who = (await appDb.query("SELECT changed_by FROM transport_route_changes WHERE route_id=$1 ORDER BY changed_at DESC LIMIT 1", [r.id])).rows[0].changed_by;
+      assert.equal(who, USERS.p1[0]);
+    } finally { await appDb.query("ROLLBACK"); }
+    assert.equal((await admin.query("SELECT count(*)::int AS n FROM transport_route_changes WHERE route_id=$1", [r.id])).rows[0].n, 0, "every direct write above was rolled back, history with it");
+  });
+});

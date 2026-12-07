@@ -130,13 +130,20 @@ GRANT EXECUTE ON FUNCTION eduos_can_edit_branding(uuid), eduos_in_branding_scope
 -- 32.4.0 role apps: transport, Christie tutor, Comms Hub, notification outbox.
 -- Check-ins and tutor turns are append-only; messages only change through the
 -- moderation columns; reads/receipts are insert-only.
-GRANT SELECT, INSERT, UPDATE ON transport_stops, transport_runs TO eduos_app;
+GRANT SELECT, INSERT, UPDATE ON transport_runs TO eduos_app;
+GRANT SELECT, INSERT ON transport_stops TO eduos_app;
 -- TRN-03 (231): a rider assignment is only ever revoked, checked by the guard trigger.
 GRANT SELECT, INSERT ON transport_rider_assignments TO eduos_app;
 GRANT UPDATE (revoked_at, revoked_by) ON transport_rider_assignments TO eduos_app;
 -- TRN-02 (229): a route's only runtime change is its driver, checked by the guard trigger.
 GRANT SELECT, INSERT ON transport_routes TO eduos_app;
 GRANT UPDATE (driver_user_id) ON transport_routes TO eduos_app;
+-- TRN-01 (265): a route's name, bus label and status, and a stop's name and time, checked by the guard triggers.
+GRANT UPDATE (name, bus_label, status) ON transport_routes TO eduos_app;
+GRANT UPDATE (name, scheduled_time) ON transport_stops TO eduos_app;
+GRANT SELECT ON transport_route_changes TO eduos_app;
+REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON transport_route_changes FROM eduos_app;
+REVOKE ALL ON FUNCTION eduos_transport_route_edit_guard(), eduos_transport_stop_edit_guard(), eduos_transport_route_history() FROM eduos_app;
 GRANT SELECT, INSERT ON transport_checkins TO eduos_app;
 GRANT SELECT, INSERT ON transport_vehicle_inspections TO eduos_app;
 REVOKE UPDATE, DELETE, TRUNCATE ON transport_vehicle_inspections FROM eduos_app;

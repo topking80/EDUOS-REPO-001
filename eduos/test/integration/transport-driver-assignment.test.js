@@ -149,9 +149,9 @@ describe("TRN-02 route driver assignment", { skip }, () => {
       await assert.rejects(asP1("UPDATE transport_routes SET driver_user_id=$2 WHERE id=$1", [id, who]), refused("23514"), who);
     await assert.rejects(asP1(`INSERT INTO transport_routes(district_id,school_id,name,bus_label,direction,driver_user_id,created_by)
       VALUES($1,$2,'TRN-02 direct','Bus','pm',$3,$4)`, [ID.d1, ID.s1, DRIVER_S2, USERS.p1[0]]), refused("23514"));
-    // Only the driver column is updatable, and nothing is deletable.
-    await assert.rejects(asP1("UPDATE transport_routes SET name='renamed' WHERE id=$1", [id]), refused("42501"));
-    await assert.rejects(asP1("UPDATE transport_routes SET status='retired' WHERE id=$1", [id]), refused("42501"));
+    // A route's school and direction are never updatable (name, bus label and status are, under TRN-01's guard), and nothing is deletable.
+    await assert.rejects(asP1("UPDATE transport_routes SET direction='pm' WHERE id=$1", [id]), refused("42501"));
+    await assert.rejects(asP1("UPDATE transport_routes SET school_id=$2 WHERE id=$1", [id, ID.s2]), refused("42501"));
     await assert.rejects(asP1("DELETE FROM transport_routes WHERE id=$1", [id]), refused("42501"));
     // Other roles and another school's principal see no row to update.
     for (const [role, user, school] of [["teacher", USERS.t1[0], ID.s1], ["driver", DRIVER_A, ID.s1], ["parent", USERS.pa[0], ID.s1], ["principal", USERS.p2[0], ID.s2]])

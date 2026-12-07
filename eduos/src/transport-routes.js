@@ -547,6 +547,90 @@ export function registerTransportRoutes(app) {
     }
   });
 
+  // TRN-01: edit or retire a route, with history (db/265). Not while today's run
+  // is in progress; nothing changes on a retired route; a route with riders still
+  // assigned is not retired. The database enforces the same rules.
+  const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
+  const onlyKeys = (body, keys) => body && typeof body === "object" && !Array.isArray(body) && Object.keys(body).length > 0 && Object.keys(body).every(k => keys.includes(k));
+  const editableRoute = async (client, req, forUpdate = true) => {
+    const route = await one(client, `SELECT id,school_id,name,bus_label FROM transport_routes
+        WHERE id=$1 AND status='active' AND ($2='superintendent' OR school_id=$3)${forUpdate ? " FOR UPDATE" : ""}`, [req.params.routeId, req.actor.role, req.actor.schoolId]);
+    if (!route) throw new HttpError(404, "route_not_found");
+    if (await one(client, `SELECT 1 FROM transport_runs WHERE route_id=$1 AND status='in_progress' AND service_date=eduos_school_today($2)`, [route.id, route.school_id])) throw new HttpError(409, "run_in_progress");
+    return route;
+  };
+  const editRefused = (e, res, next) => {
+    if (e?.code === "23505") return res.status(409).json({ error: "route_name_taken" });
+    if (e?.code === "23514") return res.status(409).json({ error: "route_change_refused" }); // a run started, or the route changed, since the checks
+    return sendError(res, next, e);
+  };
+
+  app.patch("/api/transport/routes/:routeId", requireSession, requireCsrf, requirePermission("transport", "manage"), async (req, res, next) => {
+    const { name, busLabel } = req.body || {};
+    if (!validId(req.params.routeId) || !onlyKeys(req.body, ["name", "busLabel"]) || (name !== undefined && !cleanText(name, 80)) || (busLabel !== undefined && !cleanText(busLabel, 40)))
+      return res.status(400).json({ error: "invalid_route" });
+    try {
+      const out = await withTenantTransaction(req.actor, async client => {
+        const route = await editableRoute(client, req);
+        const want = { name: name === undefined ? route.name : name.trim(), busLabel: busLabel === undefined ? route.bus_label : busLabel.trim() };
+        if (want.name === route.name && want.busLabel === route.bus_label) return { id: route.id, ...want, changed: false };
+        await client.query("UPDATE transport_routes SET name=$2,bus_label=$3 WHERE id=$1", [route.id, want.name, want.busLabel]);
+        await audit(client, req, "edit", "transport_route", route.id, `fields=${[want.name !== route.name && "name", want.busLabel !== route.bus_label && "bus_label"].filter(Boolean).join(",")}`);
+        return { id: route.id, ...want, changed: true };
+      });
+      res.json({ data: out });
+    } catch (e) { editRefused(e, res, next); }
+  });
+
+  app.patch("/api/transport/routes/:routeId/stops/:stopId", requireSession, requireCsrf, requirePermission("transport", "manage"), async (req, res, next) => {
+    const { name, time } = req.body || {};
+    if (!validId(req.params.routeId) || !validId(req.params.stopId) || !onlyKeys(req.body, ["name", "time"]) || (name !== undefined && !cleanText(name, 120)) ||
+        (time !== undefined && time !== null && !TIME.test(time))) return res.status(400).json({ error: "invalid_stop" });
+    try {
+      const out = await withTenantTransaction(req.actor, async client => {
+        const route = await editableRoute(client, req, false);
+        const stop = await one(client, "SELECT id,name,scheduled_time::text AS t FROM transport_stops WHERE id=$1 AND route_id=$2 FOR UPDATE", [req.params.stopId, route.id]);
+        if (!stop) throw new HttpError(404, "stop_not_found");
+        const cur = stop.t ? stop.t.slice(0, 5) : null;
+        const want = { name: name === undefined ? stop.name : name.trim(), time: time === undefined ? cur : time };
+        if (want.name === stop.name && want.time === cur) return { id: stop.id, ...want, changed: false };
+        await client.query("UPDATE transport_stops SET name=$2,scheduled_time=$3 WHERE id=$1", [stop.id, want.name, want.time]);
+        await audit(client, req, "edit", "transport_stop", stop.id, `fields=${[want.name !== stop.name && "name", want.time !== cur && "time"].filter(Boolean).join(",")}`);
+        return { id: stop.id, ...want, changed: true };
+      });
+      res.json({ data: out });
+    } catch (e) { editRefused(e, res, next); }
+  });
+
+  app.post("/api/transport/routes/:routeId/retire", requireSession, requireCsrf, requirePermission("transport", "manage"), async (req, res, next) => {
+    if (!validId(req.params.routeId) || (req.body && Object.keys(req.body).length)) return res.status(400).json({ error: "invalid_route" });
+    try {
+      const out = await withTenantTransaction(req.actor, async client => {
+        const route = await editableRoute(client, req);
+        if (await one(client, "SELECT 1 FROM transport_rider_assignments WHERE route_id=$1 AND revoked_at IS NULL", [route.id])) throw new HttpError(409, "route_has_riders");
+        await client.query("UPDATE transport_routes SET status='retired' WHERE id=$1", [route.id]);
+        await audit(client, req, "retire", "transport_route", route.id);
+        return { id: route.id, status: "retired" };
+      });
+      res.json({ data: out });
+    } catch (e) { editRefused(e, res, next); }
+  });
+
+  app.get("/api/transport/routes/:routeId/history", requireSession, requirePermission("transport", "manage"), async (req, res, next) => {
+    if (!validId(req.params.routeId)) return res.status(400).json({ error: "invalid_route" });
+    try {
+      const data = await withTenantTransaction(req.actor, async client => {
+        const route = await one(client, "SELECT id FROM transport_routes WHERE id=$1 AND ($2='superintendent' OR school_id=$3)", [req.params.routeId, req.actor.role, req.actor.schoolId]);
+        if (!route) throw new HttpError(404, "route_not_found");
+        const list = await rows(client, `SELECT c.id,c.kind,c.stop_id AS "stopId",c.changes,c.changed_at AS "changedAt",u.display_name AS "changedBy"
+            FROM transport_route_changes c LEFT JOIN users u ON u.id=c.changed_by WHERE c.route_id=$1 ORDER BY c.changed_at DESC,c.id LIMIT 200`, [route.id]);
+        await audit(client, req, "read", "transport_route_changes", route.id, `count=${list.length}`);
+        return list;
+      });
+      res.json({ data });
+    } catch (e) { sendError(res, next, e); }
+  });
+
   app.post("/api/transport/routes/:routeId/riders", requireSession, requireCsrf, requirePermission("transport", "manage"), async (req, res, next) => {
     const { studentId, stopId } = req.body || {};
     if (!validId(req.params.routeId) || !validId(studentId) || !validId(stopId)) return res.status(400).json({ error: "invalid_rider" });

@@ -112,7 +112,7 @@ HSP-00 and HSP-02–HSP-07 are **Verified** (#414) and are not rebuilt.
 
 | # | ID | PR scope | Depends on | Acceptance test | Who |
 |---|---|---|---|---|---|
-| 4.1 | TRN-01 | Route editing and retirement API (stops, times), with history | — | integration test incl. active-run refusal | Agent (API), Owner (screens) |
+| 4.1 | TRN-01 | Route editing and retirement API (stops, times), with history | — | `transport-route-editing.test.js` | Agent (API: rename, bus, stop name and time, retire, history built, `db/265`; add, remove and reorder stops next), Owner (screens) |
 | 4.2 | TRN-04 | Substitute driver handoff for a route and run | 0.1, 0.5 | integration test | Agent (API) |
 | 4.3 | TRN-05 | Transportation incident reports and follow-up | — | integration test | Agent (API), Owner (screens) |
 | 4.4 | TRN-06 | Transportation eligibility and authorization | 0.3 | integration test | ENG-04 first |
