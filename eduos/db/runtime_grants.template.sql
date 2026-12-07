@@ -1367,6 +1367,12 @@ REVOKE ALL ON FUNCTION eduos_wellbeing_consent_verify(), eduos_sharing_consent_v
 GRANT EXECUTE ON FUNCTION eduos_wellbeing_signing_sha256(uuid, text), eduos_sharing_signing_sha256(uuid, text),
   eduos_association_signing_sha256(uuid, uuid) TO eduos_app;
 
+-- 255 (OPS-11 slice 3a): the day's roll. Marked and corrected, never deleted; the guard sets who and when.
+GRANT SELECT ON activity_day_roll TO eduos_app;
+GRANT INSERT (district_id, school_id, activity_id, roll_date, student_id, status, marked_by) ON activity_day_roll TO eduos_app;
+GRANT UPDATE (status) ON activity_day_roll TO eduos_app;
+REVOKE DELETE, TRUNCATE ON activity_day_roll FROM eduos_app;
+REVOKE ALL ON FUNCTION eduos_day_roll_guard() FROM eduos_app;
 -- 254 (SIGN-01 slice 6): the retention purge is owner-only; the runtime role cannot delete proofs.
 REVOKE ALL ON FUNCTION eduos_retention_feature_signing(jsonb) FROM eduos_app;
 -- 253 (SIGN-01 slice 5)
