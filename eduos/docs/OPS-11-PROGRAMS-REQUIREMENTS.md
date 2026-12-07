@@ -106,6 +106,7 @@ A program differs from a club in three ways:
 | 4 | **Built.** Drop-off and pickup records per program or trip, with the school's release checks (the pass, approved adult, do-not-release flag, custody order and photo-ID check run as at the school's pick-up desk, and the program record points at the school's release). Append-only. | 3 |
 | 5a | **Built.** The `volunteer` role (`db/259`): closed by default, one school, certified by the school's leads with an expiry, assigned to a program or trip, never on the activity's staff list. | 1 |
 | 5b-1 | **Built.** The volunteer's limited view: names, grade levels and the forms on file (physical, permission slips, trip permission), only for an assigned activity with a live certification; every read is logged for the district. | 5a |
+| 5b-2a | **Built.** A volunteer marks today's roll and records drop-offs for an assigned activity, with the school's rules (today, a child on the activity). | 5b-1 |
 | 5b-2 | Owner answers (7 December): eligibility indicators are sports physical, grades (as eligible or not, never the grades), parent approval and every form on file; age shows for learners below grade 6 and grade level from grade 6 up (students have no birth date yet, so this needs one); a volunteer enters pick-up and drop-off only for the club they belong to, under district oversight, and never gets missing-child notices. Not yet built. | 5b-1 |
 
 Slices 3, 4 and 5 serve programs and field trips alike.

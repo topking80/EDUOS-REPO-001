@@ -1485,3 +1485,6 @@ GRANT UPDATE (done_at) ON employee_checklist_items TO eduos_app;
 REVOKE DELETE, TRUNCATE ON employee_checklists, employee_checklist_items FROM eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_checklist_item_keys(text), eduos_checklist_lead(uuid), eduos_has_active_staff_access(uuid) TO eduos_app;
 REVOKE ALL ON FUNCTION eduos_employee_checklist_guard(), eduos_employee_checklist_item_guard() FROM eduos_app;
+
+-- 261 (OPS-11 slice 5b-2): a volunteer marks the roll and records drop-offs through these; each checks the caller is an assigned, certified volunteer.
+GRANT EXECUTE ON FUNCTION eduos_volunteer_mark(uuid, uuid, text), eduos_volunteer_drop_off(uuid, uuid) TO eduos_app;

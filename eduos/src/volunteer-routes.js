@@ -11,6 +11,8 @@
 //   POST /api/activities/:id/volunteers               {userId}  (leads; the volunteer needs a live certification)
 //   POST /api/activities/volunteers/:id/end           (leads)
 //   GET  /api/activities/:id/volunteer-roster         (the assigned, certified volunteer: names, grade levels, forms on file; each read is logged)
+//   PUT  /api/activities/:id/volunteer-roll          {marks: [{studentId, status}]}  (the assigned volunteer; today's roll)
+//   POST /api/activities/:id/volunteer-drop-offs     {studentIds}  (the assigned volunteer; today)
 //   GET  /api/volunteers/access-log?schoolId=         (leads: who read which activity's roster, when)
 import rateLimit from "express-rate-limit";
 import { requireSession, requireCsrf } from "./auth.js";
@@ -166,5 +168,38 @@ export function registerVolunteerRoutes(app) {
       });
       res.setHeader("Cache-Control", "no-store"); res.json({ data });
     } catch (e) { sendError(res, next, e); }
+  });
+
+  // Writes go through db/261's definers; the volunteer reads and writes no roll table directly.
+  const volunteerWrite = (action, work) => async (req, res, next) => {
+    const a = req.actor;
+    if (a.role !== "volunteer") return res.status(403).json({ error: "volunteers_only" });
+    try {
+      const data = await withTenantTransaction(a, async c => {
+        const n = await work(c, req.body);
+        await audit(c, req, action, "volunteer_activity", req.params.id, `count=${n}`);
+        return { recorded: n };
+      });
+      res.status(201).json({ data });
+    } catch (e) {
+      if (e?.code === "42501") return res.status(404).json({ error: "activity_not_found" });
+      if (e?.code === "23514") return res.status(409).json({ error: "child_not_on_activity_today" });
+      if (e?.code === "23505") return res.status(409).json({ error: "already_recorded" });
+      sendError(res, next, e);
+    }
+  };
+  const STATUSES = ["present", "late", "excused", "absent"];
+  app.put("/api/activities/:id/volunteer-roll", requireSession, limit, requireCsrf, (req, res, next) => {
+    const marks = req.body?.marks;
+    if (!validId(req.params.id) || Object.keys(req.body || {}).length !== 1 || !Array.isArray(marks) || marks.length < 1 || marks.length > 200
+      || !marks.every(m => m && typeof m === "object" && Object.keys(m).length === 2 && validId(m.studentId) && STATUSES.includes(m.status))
+      || new Set(marks.map(m => m.studentId)).size !== marks.length) return res.status(400).json({ error: "invalid_roll" });
+    return volunteerWrite("mark", async c => { for (const m of marks) await c.query("SELECT eduos_volunteer_mark($1,$2,$3)", [req.params.id, m.studentId, m.status]); return marks.length; })(req, res, next);
+  });
+  app.post("/api/activities/:id/volunteer-drop-offs", requireSession, limit, requireCsrf, (req, res, next) => {
+    const ids = req.body?.studentIds;
+    if (!validId(req.params.id) || Object.keys(req.body || {}).length !== 1 || !Array.isArray(ids) || ids.length < 1 || ids.length > 10 || new Set(ids).size !== ids.length || !ids.every(validId))
+      return res.status(400).json({ error: "invalid_drop_off" });
+    return volunteerWrite("drop_off", async c => { for (const id of ids) await c.query("SELECT eduos_volunteer_drop_off($1,$2)", [req.params.id, id]); return ids.length; })(req, res, next);
   });
 }
