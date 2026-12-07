@@ -115,6 +115,59 @@ describe("HSP-01 homeschool family workspace", { skip }, () => {
     assert.equal(dash.familyEventsThisWeek, 1);
   });
 
+  it("family settings, invitation revoke and per-learner relationships are the owner's; others are refused and nothing changes", async () => {
+    const NIL = "00000000-0000-4000-8000-000000000000";
+    const ownerOnly = async (who, method, path, body = {}) => assert.equal((await as(who)(method, path, body)).body.error, "family_owner_only", `${who} ${method} ${path}`);
+    // family settings
+    const family = () => admin.query("SELECT display_name, time_zone, jurisdiction_ref FROM homeschool_families WHERE id=$1", [fam.a.familyId || fam.a.id]).then(r => r.rows[0]);
+    const before = await family();
+    for (const who of ["t1", "pb"]) await ownerOnly(who, "PATCH", "/api/homeschool/family", { name: "Hijacked" });
+    for (const bad of [{ name: "x" }, { timeZone: "Mars/Olympus" }, { jurisdiction: "Texas" }]) assert.equal((await as("pa")("PATCH", "/api/homeschool/family", bad)).status, 400, JSON.stringify(bad));
+    assert.deepEqual(await family(), before, "unchanged after every refusal");
+    const upd = await as("pa")("PATCH", "/api/homeschool/family", { name: "Ortiz Home Academy", timeZone: "America/New_York" });
+    assert.equal(upd.status, 200, JSON.stringify(upd.body)); assert.equal(upd.body.data.name, "Ortiz Home Academy");
+    assert.equal((await admin.query("SELECT count(*)::int AS n FROM family_audit_events WHERE action='update' AND resource_type='family'")).rows[0].n, 1);
+
+    // invitation revoke
+    assert.equal((await as("pa")("POST", "/api/homeschool/invitations", { email: "late.helper@x.test", role: "co_educator", learnerIds: [ids.mia] })).status, 201);
+    const inv = (await admin.query("SELECT id FROM family_invitations WHERE email=$1", ["late.helper@x.test"])).rows[0].id;
+    for (const who of ["t1", "pb"]) await ownerOnly(who, "POST", `/api/homeschool/invitations/${inv}/revoke`);
+    assert.equal((await as("pa")("POST", "/api/homeschool/invitations/not-a-uuid/revoke", {})).status, 400);
+    assert.equal((await as("pa")("POST", `/api/homeschool/invitations/${NIL}/revoke`, {})).status, 404);
+    assert.equal((await admin.query("SELECT revoked_at FROM family_invitations WHERE id=$1", [inv])).rows[0].revoked_at, null, "still open after every refusal");
+    assert.equal((await as("pa")("POST", `/api/homeschool/invitations/${inv}/revoke`, {})).status, 200);
+    assert.equal((await as("pa")("POST", `/api/homeschool/invitations/${inv}/revoke`, {})).status, 404, "already revoked");
+
+    // relationships: give the viewer a view-only relationship to Mia, then take it away
+    const mem = async uid => (await admin.query("SELECT id FROM family_memberships WHERE user_id=$1 AND family_id=$2", [uid, fam.a.familyId || fam.a.id])).rows[0].id;
+    const viewer = await mem(USERS.pb[0]), coEd = await mem(USERS.t1[0]);
+    const rel = (who, learner, body) => as(who)("POST", `/api/homeschool/learners/${learner}/relationships`, body);
+    const mine = { membershipId: viewer, relationship: "legal_guardian", authority: "view" };
+    for (const who of ["t1", "pb"]) await ownerOnly(who, "POST", `/api/homeschool/learners/${ids.mia}/relationships`, mine);
+    assert.equal((await rel("pa", "not-a-uuid", mine)).status, 400);
+    assert.equal((await rel("pa", ids.mia, { ...mine, relationship: "friend" })).status, 400);
+    assert.equal((await rel("pa", ids.mia, { ...mine, authority: "owner" })).status, 400);
+    assert.equal((await rel("pa", ids.mia, { ...mine, authority: "educational" })).body.error, "viewer_authority_is_view", "a viewer is only ever given view authority");
+    assert.equal((await rel("pa", ids.mia, { membershipId: coEd, relationship: "co_educator", authority: "full" })).body.error, "full_authority_needs_an_owner_or_guardian");
+    assert.equal((await rel("pa", NIL, mine)).status, 404);
+    assert.deepEqual((await as("pb")("GET", "/api/homeschool/learners")).body.data.map(l => l.displayName), ["Leo"], "the viewer sees only Leo so far");
+    const made = await rel("pa", ids.mia, mine);
+    assert.equal(made.status, 201, JSON.stringify(made.body));
+    assert.equal((await rel("pa", ids.mia, mine)).status, 409, "already related");
+    assert.deepEqual((await as("pb")("GET", "/api/homeschool/learners")).body.data.map(l => l.displayName).sort(), ["Leo", "Mia"], "the viewer now sees Mia");
+    const revoke = (who, id, body) => as(who)("POST", `/api/homeschool/relationships/${id}/revoke`, body);
+    for (const who of ["t1", "pb"]) await ownerOnly(who, "POST", `/api/homeschool/relationships/${made.body.data.id}/revoke`, { reason: "no longer involved" });
+    assert.equal((await revoke("pa", made.body.data.id, {})).status, 400, "a reason is required");
+    assert.equal((await revoke("pa", made.body.data.id, { reason: "x" })).status, 400, "a reason of three characters or more");
+    assert.equal((await revoke("pa", "not-a-uuid", { reason: "no longer involved" })).status, 400);
+    assert.equal((await revoke("pa", NIL, { reason: "no longer involved" })).status, 404);
+    assert.deepEqual((await as("pb")("GET", "/api/homeschool/learners")).body.data.map(l => l.displayName).sort(), ["Leo", "Mia"], "still related after every refusal");
+    assert.equal((await revoke("pa", made.body.data.id, { reason: "no longer involved" })).status, 200);
+    assert.deepEqual((await as("pb")("GET", "/api/homeschool/learners")).body.data.map(l => l.displayName), ["Leo"], "access to Mia ends at once");
+    assert.equal((await revoke("pa", made.body.data.id, { reason: "again" })).status, 404, "already revoked");
+    assert.equal((await admin.query("SELECT count(*)::int AS n FROM family_audit_events WHERE action IN ('relate','unrelate')")).rows[0].n, 2);
+  });
+
   it("two families are isolated, a forged family ID changes nothing, and the database enforces it as the runtime role", async () => {
     const r = await as("p1")("POST", "/api/homeschool/families", { name: "Nguyen Learning" });
     await switchTo("p1", { kind: "homeschool_family", membershipId: r.body.data.membershipId });

@@ -8,6 +8,7 @@ and Flutter app versions remain 37.7.4 and 37.7.4+370704 respectively.
 ## Unreleased
 
 ### Added
+- Route tests for the home-school owner controls: family settings, invitation revoke and per-learner relationships (owner only, bad input, unknown ids, viewer and co-educator authority limits, duplicates, audit rows).
 - Route-level tests for seven pick-up and SafetyOS controls that had none (`test/integration/pickup-safety-controls.test.js`), and `docs/ROUTE-TEST-GAPS-2026-12-07.md`, the other paths in `src/` that no test requests.
 
 - `docs/OWNER-DECISIONS-2026-12-07.md` records the owner's answers on SAFE-08, TRN-09, OPS-11, TRN-05, SAFE-10, OPS-08, OPS-16, TRN-04 and FED-05, with the next step for each (docs only).
