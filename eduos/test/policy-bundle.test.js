@@ -38,3 +38,14 @@ test("altered, re-signed, foreign and malformed bundles are refused", () => {
   assert.equal(parsePublicKey("not a key"), null);
   assert.equal(parsePublicKey(crypto.generateKeyPairSync("ec", { namedCurve: "P-256" }).publicKey.export({ type: "spki", format: "pem" })), null, "Ed25519 only");
 });
+
+test("missing signing keys and unsigned bundles are refused", () => {
+  assert.equal(bundleKeys(""), null);
+  assert.equal(bundleKeys(undefined), null);
+  assert.throws(() => signBundle(body, null), /policy_signing_not_configured/);
+  const keys = bundleKeys(secret), signed = signBundle(body, keys);
+  const { signature, ...unsigned } = signed;
+  assert.deepEqual(verifyBundle(unsigned, parsePublicKey(keys.public)), { ok: false, reason: "malformed" });
+  assert.deepEqual(verifyBundle(signed, null), { ok: false, reason: "wrong_key" });
+  assert.equal(verifyBundle(unsigned, null).ok, false);
+});
