@@ -8,11 +8,13 @@ and Flutter app versions remain 37.7.4 and 37.7.4+370704 respectively.
 ## Unreleased
 
 ### Added
+- A parent's "Outside sites and syllabus" card on the home-school learner screen: add the address of a site such as Khan Academy or IXL, write a syllabus per course, and grade each item by hand. EduOS keeps the link only and never asks for a password (HSP-04 slice 1, web screen).
 - HSP-04 slice 1: home-school resource links and syllabus items (`db/271`, `src/homeschool-syllabus-routes.js`); parent-entered grades create ordinary family work. HTTPS link-out only, no vendor credentials or imported progress. Database-enforced unique syllabus positions; learner-facing reads remain deferred to slice 2. API/database only; no screens.
 - ENG-04 home-school resources and syllabus brief clarified: slice 1 is family-side API/data only; learner reads are deferred to slice 2; grading/voiding is atomic with a database-enforced single live work link; tenant, URL, audit and RLS requirements are explicit (`docs/ENG-04-HOMESCHOOL-RESOURCES-SYLLABUS.md`).
 - Route tests for the home-school owner controls: family settings, invitation revoke and per-learner relationships (owner only, bad input, unknown ids, viewer and co-educator authority limits, duplicates, audit rows).
 - Route tests for clubs and sports results and media (`test/integration/activity-controls.test.js`) and for private-school guardian links, invitation revoke, campus update, calendar cancel and the audit trail (`test/integration/private-school.test.js`).
 - Master Control route tests for assignment revoke, node close, operator sign-out, logout, the exchange dataset list and health (`test/integration/master-control.test.js`).
+- Approved outside learning sites for a school, slice 3a (HSP-04, `db/272`): staff propose a site, the school's principal or the superintendent approves or declines it, and pupils, families and staff of the school see only approved sites. Link-out only: no login is stored and no student data is shared. API only; the owner builds the screens.
 - Route tests for arrival exception acknowledge, assign and history (`test/integration/arrival-exception-controls.test.js`): who may, bad input, unknown ids, and the order of the history.
 - Route-level tests for eight main-API controls that had none (`test/integration/server-controls.test.js`): roster removal, access-grant revoke, guardian-invitation revoke, case update and notes, family message read, family contacts and the node tier.
 - Route-level tests for seven pick-up and SafetyOS controls that had none (`test/integration/pickup-safety-controls.test.js`), and `docs/ROUTE-TEST-GAPS-2026-12-07.md`, the other paths in `src/` that no test requests.
@@ -91,6 +93,7 @@ and Flutter app versions remain 37.7.4 and 37.7.4+370704 respectively.
 
 ### Fixed
 - Text now wraps more evenly (balanced headings, no one-word last lines), numbers in statistics, grades and tables line up, placeholder text has full contrast, selected text uses the accent colour, and disabled and invalid fields look different from normal ones. Styles only (GUI polish 4).
+- Four small controls now meet the 44px target size the design file asks for: the segmented buttons, small buttons, source links and device capability checkboxes; the profile switcher in the header gets a 44px tap area without a taller header. Styles only (GUI polish 2).
 - The light appearance now keeps text readable in the pick-up "flag" notes, the failed pick-up check, and the Present, Missing and Injured buttons of the safety roll (they paired light text with dark fills, 2.1 to 2.7 to 1; now 4.7 to 5.8 to 1). Two duplicated style blocks were removed. Styles only (GUI polish 1).
 - Master Control: revoking a role assignment that is already revoked now returns 409 `assignment_already_revoked` instead of 200, so a second revoke can no longer rewrite the earlier `revoked_on` date or add a second audit entry.
 - Renaming a school event (`PATCH /api/events/:id`) stored the title "true" instead of the new title, and an unreadable `startsAt` or `endsAt` there or on `PUT /api/events/:id/stream` returned 500 instead of 400.
