@@ -737,4 +737,18 @@ describe("FED-03 Master Control against real PostgreSQL", { skip }, () => {
     assert.equal((await fetch(`${mc.base}/mc/api/me`, { headers: { cookie: one.cookie } })).status, 401, "that session is gone");
     assert.equal((await fetch(`${mc.base}/mc/api/me`, { headers: { cookie: s.tea.cookie } })).status, 200, "another session of the same account is not");
   });
+  it("an expired invitation is refused and listed as expired", async () => {
+    const inv = ok(await as("tea")("POST", "/invitations", { nodeId: ids.tx, roleId: "state-oversight", idpId: "tx-idp", displayName: "Late Lee", approvalReference: "x" }), 201);
+    await admin.query("UPDATE master_control.invitations SET expires_at = now() - interval '1 day' WHERE id = $1", [inv.id]);
+    const claims = { email: "lee@tea.texas.gov", email_verified: true, amr: ["mfa"] };
+    assert.equal((await signIn("lee", { via: "tx-idp", invite: inv.code, claims })).status, 403);
+    const row = ok(await as("tea")("GET", `/invitations?nodeId=${ids.tx}`)).find(i => i.id === inv.id);
+    assert.equal(row.state, "expired");
+  });
+  it("nobody delegates authority to themselves", async () => {
+    const me = (await as("sup1")("GET", "/me")).body.data;
+    const r = await as("sup1")("POST", "/delegations", { fromAssignmentId: me.roles[0].id, delegatePrincipalId: s.sup1.me.principalId, delegateHomeNodeId: ids.d1,
+      nodeId: ids.d1, capabilities: ["school.operations.manage"], purpose: "self", effectiveTo: "2099-01-01", approvalReference: "x" });
+    assert.equal(r.status, 403); assert.equal(r.body.error, "cannot_delegate_to_yourself");
+  });
 });
