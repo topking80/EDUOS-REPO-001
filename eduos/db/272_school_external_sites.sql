@@ -45,7 +45,7 @@ BEGIN
   IF TG_OP = 'INSERT' THEN
     NEW.school_id = eduos_ctx_school(); NEW.proposed_by = eduos_ctx_user(); NEW.proposed_at = clock_timestamp();
     NEW.status = 'proposed'; NEW.decision_note = NULL; NEW.decided_by = NULL; NEW.decided_at = NULL;
-    IF eduos_text_names_student(NEW.school_id, NEW.title || ' ' || coalesce(NEW.notes, '')) THEN
+    IF eduos_text_names_student(NEW.school_id, NEW.title || ' ' || coalesce(NEW.provider, '') || ' ' || coalesce(NEW.notes, '')) THEN
       RAISE EXCEPTION 'a site can''t name a student' USING ERRCODE = '23514';
     END IF;
     RETURN NEW;
