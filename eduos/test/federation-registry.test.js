@@ -407,3 +407,18 @@ test("reviewed corrections hold: sources are the organization's own, and governa
   assert.deepEqual(byId.get("us-pr-prhsaa").scope.school_types, ["private"]);
   assert.equal(byId.get("us-vi-vide-sports").organization_type, "government_office");
 });
+
+test("Iowa keeps IHSAA and IGHSAU as two organizations; Puerto Rico's PRHSAA is scoped to private schools; CIF Sections stay a separate record", () => {
+  const byId = new Map(registry.organizations.map(item => [item.id, item]));
+  const ia = ["us-ia-ihsaa", "us-ia-ighsau"].map(id => byId.get(id));
+  assert.ok(ia.every(Boolean), "both Iowa associations exist");
+  assert.notEqual(ia[0].id, ia[1].id);
+  assert.ok(ia.every(o => o.jurisdiction_ids.includes("US-IA") && o.active), "both are current, in Iowa");
+  assert.notDeepEqual(ia[0].scope.activities, ia[1].scope.activities, "each has its own scope, so neither stands in for the other");
+  const pr = byId.get("us-pr-prhsaa");
+  assert.deepEqual(pr.scope.school_types, ["private"], "PRHSAA organizes private schools only");
+  assert.ok(!pr.jurisdiction_ids.some(id => id !== "US-PR"));
+  const sections = byId.get("us-ca-cif-sections");
+  assert.notEqual(sections.id, "us-ca-cif");
+  assert.equal(sections.organization_type, "regional_association", "sections aren't flattened into the state body or into districts");
+});

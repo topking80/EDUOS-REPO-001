@@ -8,6 +8,7 @@ and Flutter app versions remain 37.7.4 and 37.7.4+370704 respectively.
 ## Unreleased
 
 ### Changed
+- FED-01: `docs/FED-01-ACCEPTANCE.md` names the registry tests against each foundation criterion and lists what no test covers; one new test covers the Iowa, Puerto Rico and CIF Sections records. Tests and documents only
 - FED-04: `docs/FED-04-ACCEPTANCE.md` names the existing identity-federation tests against each criterion and lists what no test covers; one new integration test shows an expired invitation is refused and listed as expired. Tests and documents only
 - FED-07: `docs/FED-07-ACCEPTANCE.md` names the existing jurisdiction-rules tests against each criterion and lists what no test covers; one new unit test shows the highest retention minimum wins and a hold set above can't be lifted below. Tests and documents only
 - FED-03: `docs/FED-03-ACCEPTANCE.md` names the existing Master Control tests against each criterion and lists what no test covers; one new integration test shows a delegation to yourself is refused. Tests and documents only
