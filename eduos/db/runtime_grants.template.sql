@@ -1559,3 +1559,8 @@ REVOKE DELETE, TRUNCATE ON school_external_sites FROM eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_site_approver(uuid) TO eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_text_names_student(uuid, text), eduos_supply_approver(uuid) TO eduos_app;
 REVOKE ALL ON FUNCTION eduos_supply_request_guard() FROM eduos_app;
+
+-- 277 (TRN-01 slice 2): the transport coverage audit. SECURITY INVOKER, so the
+-- caller's own RLS decides what it counts; it refuses anyone but the school's
+-- principal or vice principal and the superintendent.
+GRANT EXECUTE ON FUNCTION eduos_transport_coverage_gaps(uuid, smallint) TO eduos_app;
