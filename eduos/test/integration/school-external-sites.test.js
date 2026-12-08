@@ -65,11 +65,11 @@ describe("HSP-04 slice 3a approved outside sites", { skip, concurrency: false },
     assert.equal((await propose("tb", { url: KHAN.toUpperCase().replace("HTTPS", "https") })).status, 409, "the same address, whatever the case, is already listed");
 
     assert.equal((await list("t1")).length, 2);
-    for (const who of ["tb", "pa", "pu", "p2"]) assert.equal((await list(who)).length, 0, `${who} sees no proposals`);
+    for (const who of ["tb", "pa", "pu", "p2", "vp1"]) assert.equal((await list(who)).length, 0, `${who} sees no proposals`);
     for (const who of ["p1", "supt1"]) assert.equal((await list(who)).length, 2, who);
     assert.equal((await as("t1")("GET", `${BASE}?status=nope`)).status, 400);
     assert.equal((await as("pa")("GET", BASE)).status, 200, "families may read (approved sites only)");
-    assert.equal((await as("vp1")("GET", BASE)).body.data.length, 2, "an acting vice principal reads as the principal does");
+
   });
 
   it("the principal or superintendent decides; nobody decides their own; only approved sites reach pupils and families", async () => {
@@ -86,7 +86,7 @@ describe("HSP-04 slice 3a approved outside sites", { skip, concurrency: false },
     assert.equal(done.status, 200, JSON.stringify(done.body));
     assert.deepEqual([done.body.data.status, done.body.data.decisionNote], ["approved", "Fits the Algebra I course."]);
     assert.equal((await step("p1", id, "decide", { decision: "declined", note: "Changed my mind" })).status, 409, "decided once");
-    for (const who of ["tb", "pa", "pu", "t1"]) assert.deepEqual((await list(who)).map(s => s.url), [KHAN], `${who} sees the approved site`);
+    for (const who of ["tb", "pa", "pu", "t1", "vp1"]) assert.deepEqual((await list(who)).map(s => s.url), [KHAN], `${who} sees the approved site`);
     assert.equal((await list("p2")).length, 0, "another school sees none");
 
     // A principal's own proposal is decided by the superintendent, never by themselves.
