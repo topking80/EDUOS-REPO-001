@@ -648,3 +648,53 @@ This targeted refresh supersedes the #446 status snapshot below. `main` is at `3
 ### Audit limits and next work
 
 Phase 2 and Phase 4 rows reflect the listed merged slices, but a complete per-ID source/acceptance re-audit has not been performed across either phase. Phases 5–9 remain due. AUD-01 inventory counts remain historical at #406. No production rollout evidence is inferred from a merge.
+
+## Current-main reconciliation (8 December 2026, #514)
+
+This targeted reconciliation supersedes the 7 December #480 snapshot above. Latest merged PR: #514, merge commit `218b27046ab54698a1e8bbd138d967f745ecf388`. PR #515 is open and is not part of `main`. The last full repository inventory remains the #406 inventory at `ab11062`; counts have not been refreshed. This is a targeted merge-history and PR-scope reconciliation, not a fresh exhaustive source audit of every roadmap ID. A merge is not production rollout evidence.
+
+### Merged since #480
+
+| PR | Roadmap area | Reconciliation |
+|---|---|---|
+| #481 | OPS-08 | School supply request workflow merged (request, decision, fulfilment and cancellation; `db/270`). Web/Flutter screens and purchasing/cost linkage through OPS-07 remain. |
+| #483 | OPS-16 | First school-operations analytics slice merged: aggregate facility and meal-service queue counts. Additional sources, dashboards and acceptance remain. |
+| #484, #488, #491 | Security | Per-account rate limiting extended across safety, transport, pick-up, guardian invite, flow-event and webhook administration paths; associated tests merged. |
+| #485 | SAFE-01–SAFE-05 | Existing safety acceptance tests mapped to each criterion in `docs/SAFETY-ACCEPTANCE.md`; these IDs are **Verified** against the mapped integration tests and CI. |
+| #486 | FED-05 | Acceptance coverage added for policy-release start date and promotion override; retain broader FED-05 status pending full per-ID re-audit. |
+| #487 | FED-06 | Acceptance coverage added for end date and future-dated reports; retain broader FED-06 status pending full per-ID re-audit. |
+| #489–#490 | Governance / audit | Owner decisions recorded; audit hardening, plan-version cap and limiter tests merged. Requirements and guardrails, not standalone application completion. |
+| #492–#493 | API authorization | Route tests added for pick-up, SafetyOS and eight main-API controls; improved evidence, not full application completion. |
+| #494 | FED-03 / Master Control | Route tests for revoke, close, sign-out, logout, datasets and health; broader federation acceptance remains. |
+| #495 | ATH / HSP | Route tests for sports results/media and private-school controls; not completion of athletics federation or private-school ecosystem. |
+| #497 | TRN-ETA | Tests for arrival-exception acknowledgement, assignment and history merged; user-facing screens remain. |
+| #500 | FED-03 / Master Control | A second revoke of the same assignment is refused; focused lifecycle guard only. |
+| #502–#505, #514 | Cross-cutting UI | Contrast, 44px targets, Windows high-contrast/forced-colors, typography/form rendering and hover states improved. Independent accessibility certification remains. |
+| #506 | HSP | Homeschool owner-control tests merged. |
+| #507 | ENG-04 / HSP-04 | Requirements brief for homeschool resources and syllabus; requirements groundwork only. |
+| #508 | HSP-04 | Homeschool resources and syllabus API/database slice merged. |
+| #509 | HSP-04 | School-approved outside-learning-sites API/database slice merged. |
+| #510 | HSP-04 | Learner-screen outside-sites/syllabus card merged. |
+| #512 | HSP-04 | Provider student-name screening and serialized syllabus edit/archive/grade operations merged. PostgreSQL integration, unit, E2E, security and other applicable CI checks passed. |
+| #513 | HSP-04 | School-facing approved-outside-sites card merged; completes the registered HSP-04 backend and web slices with #508–#510 and #512. |
+
+PRs #498, #499, #501 and #511 closed without merge as superseded/abandoned attempts; they are not completion evidence. #476 is also superseded.
+
+### Status changes and remaining boundaries
+
+- **HSP-04 — Verified for the registered outside-learning-sites and syllabus scope.** Evidence: #506–#510, #512–#513 and their merged acceptance tests. This does not complete HSP-01, HSP-08, HSP-09 or HSP-10, and does not imply production rollout.
+- **OPS-08 — Partial.** School supply requests are implemented; purchasing integration, screens and broader inventory/resource workflows remain.
+- **OPS-16 — Partial.** Aggregate facility and meal-service queue counts exist; additional operational sources, dashboards and end-to-end role acceptance remain.
+- **SAFE-01–SAFE-05 — Verified.** #485 names the existing real-PostgreSQL integration tests against acceptance criteria. This is not certification of all emergency operations or SAFE-06–SAFE-10.
+- **FED-05 / FED-06 — acceptance coverage advanced.** #486–#487 add named date/override cases. Do not promote the whole IDs without a complete per-ID acceptance audit.
+- **TRN-ETA — Partial.** #497 adds arrival-exception acknowledgement, assignment and history tests; user-facing guardian/driver ETA screens remain.
+- **Cross-cutting security and accessibility — improved.** #484 and #488–#491 add per-account limiting; #502–#505 and #514 improve UI accessibility and interaction states. Independent accessibility certification and a full security review remain outstanding.
+- **OPS-03/04, APP-09, APP-13/14/15, OPS-10/11/12, TRN-01/02/03/05/07/09 and SAFE-08/10** retain the partial boundaries recorded in the #480 reconciliation; no broader completion is inferred from these newer PRs.
+
+### Open PRs and audit limits
+
+- **#515 — Fix blank pages when printing reports:** open against `main`; not merged and not counted as complete. Track separately until its root cause and affected report paths are audited.
+- Open OBS integration (#378) and federation architecture (#179) remain separate trackers.
+- Phases 1–4 and 5–9 still require full per-ID source, API, database, web, Flutter and acceptance-test reconciliation. These notes are targeted updates, not a declaration that phase audits are complete.
+- The #406 inventory counts remain historical. No current route, migration, test-file or Flutter-test totals are claimed.
+
