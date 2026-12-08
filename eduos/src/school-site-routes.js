@@ -15,7 +15,7 @@ import { audit, rows, one, validId, HttpError, sendError, roleIn, trimmedText as
 
 const PROPOSERS = ["teacher", "counselor", "nurse", "librarian", "coach", "maintenance", "lunch_staff", "school_secretary", "principal"];
 const APPROVERS = ["principal", "superintendent"];
-const READERS = [...PROPOSERS, "pupil", "parent", "superintendent"];
+const READERS = [...PROPOSERS, "vice_principal", "pupil", "parent", "superintendent"];
 const STATUSES = ["proposed", "approved", "declined", "withdrawn"];
 // Same shape as the database check: https, no login in the address, no spaces.
 const urlOk = v => {
