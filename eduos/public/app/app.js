@@ -388,6 +388,56 @@ async function hsReadingCard(id) {
       h("div", { class: "grow" }, h("label", { for: "hr-title" }, "Add a book"), f.title), h("div", {}, h("label", { for: "hr-author" }, "Author"), f.author), h("div", {}, h("label", { for: "hr-status" }, "Status"), f.status),
       h("button", { class: "btn", type: "submit" }, "Add")) : null);
 }
+// ---- HSP-04: outside sites and a syllabus (link-out only: EduOS keeps the address, never a sign-in) ----
+Object.assign(HS_ERRORS, { invalid_resource: "Add a name and an https address with no sign-in details in it.", invalid_item: "Add a title. A due date must be a real date and points must be above 0.",
+  invalid_grade: "Pick the day it was done, not in the future, and add a score with its total or a grade.", item_already_graded: "That item is already graded.",
+  syllabus_full: "That course's syllabus is full.", resource_not_found: "That site is no longer listed.", item_not_found: "That item is no longer listed." });
+async function hsSyllabusCard(id, courses) {
+  const s = (await safe(api.get(`/api/homeschool/learners/${id}/syllabus`)))?.data;
+  if (!s) return null;
+  const can = s.canTeach, reload = () => renderHomeschoolLearner(id);
+  const act = (path, body, msg, fail) => api.post(path, body).then(() => { toast(msg); reload(); }).catch(e => hsErr(e, fail));
+  const siteTitle = rid => s.resources.find(r => r.id === rid)?.title;
+  const num = el => el.value === "" ? undefined : Number(el.value);
+  const site = { title: h("input", { id: "hx-title", required: true, maxlength: 160 }), url: h("input", { id: "hx-url", type: "url", inputmode: "url", required: true, maxlength: 2000, placeholder: "https://" }),
+    provider: h("input", { id: "hx-provider", maxlength: 120 }), notes: h("input", { id: "hx-notes", maxlength: 1000 }) };
+  const gradeForm = (it, slot) => {
+    const day = h("input", { id: `hx-gd-${it.id}`, type: "date", value: hsDay(0), max: hsDay(0), required: true }), score = h("input", { id: `hx-gs-${it.id}`, type: "number", min: 0, step: "any" }),
+      max = h("input", { id: `hx-gm-${it.id}`, type: "number", min: 0, step: "any", value: it.points ?? "" }), label = h("input", { id: `hx-gl-${it.id}`, maxlength: 20, placeholder: "A, Pass, 4/5" });
+    slot.replaceChildren(h("form", { class: "stack", onsubmit: e => { e.preventDefault();
+        if (!score.value && !label.value.trim()) return toast("Add a score with its total, or a grade.");
+        act(`/api/homeschool/syllabus-items/${it.id}/grade`, { doneOn: day.value, score: num(score), maxScore: num(max), gradeLabel: label.value.trim() || undefined }, "Graded.", "Couldn't save the grade."); } },
+      h("label", { for: day.id }, "Done on"), day, h("div", { class: "row" }, h("div", {}, h("label", { for: score.id }, "Score"), score), h("div", {}, h("label", { for: max.id }, "Out of"), max)),
+      h("label", { for: label.id }, "Or a grade"), label, h("div", { class: "btns" }, h("button", { class: "btn small primary", type: "submit" }, "Save grade"), h("button", { class: "btn small", type: "button", onclick: () => slot.replaceChildren() }, "Cancel"))));
+  };
+  const itemRow = it => { const slot = h("div", {});
+    return h("li", {}, h("div", { class: "row wrap" }, h("span", { class: "grow" }, h("b", {}, it.title),
+        h("span", { class: "small muted" }, ` · ${HS_WORK[it.kind]}${it.dueOn ? ` · due ${it.dueOn}` : ""}${it.points != null ? ` · ${it.points} pts` : ""}${it.resourceId && siteTitle(it.resourceId) ? ` · ${siteTitle(it.resourceId)}` : ""}`),
+        it.grade ? h("span", { class: "small" }, ` · ${it.grade.gradeLabel ?? `${it.grade.score}/${it.grade.maxScore}`} on ${it.grade.doneOn}`) : null),
+      h("span", { class: `chip ${it.grade ? "present" : "expected"}` }, it.grade ? "Graded" : "To do"),
+      can && !it.grade ? h("button", { class: "btn small", type: "button", "aria-label": `Grade ${it.title}`, onclick: () => gradeForm(it, slot) }, "Grade") : null,
+      can && !it.grade ? h("button", { class: "link", type: "button", "aria-label": `Remove ${it.title}`, onclick: () => act(`/api/homeschool/syllabus-items/${it.id}/archive`, {}, "Removed.", "Couldn't remove it.") }, "Remove") : null), slot); };
+  const course = (k, n) => { const items = s.items.filter(i => i.courseId === k.id);
+    const t = h("input", { id: `hx-it-${n}`, required: true, maxlength: 200 }), kind = h("select", { id: `hx-ik-${n}` }, Object.entries(HS_WORK).map(([v, x]) => h("option", { value: v }, x))),
+      due = h("input", { id: `hx-id-${n}`, type: "date" }), pts = h("input", { id: `hx-ip-${n}`, type: "number", min: 0, step: "any" }),
+      res = h("select", { id: `hx-ir-${n}` }, h("option", { value: "" }, "No site"), s.resources.map(r => h("option", { value: r.id }, r.title)));
+    if (!items.length && !(can && k.status === "active")) return null;
+    return h("div", {}, h("h4", {}, `${k.title} syllabus`), items.length ? h("ul", { class: "list" }, items.map(itemRow)) : h("p", { class: "muted" }, "Nothing planned yet."),
+      can && k.status === "active" ? h("form", { class: "stack", onsubmit: e => { e.preventDefault();
+          act(`/api/homeschool/courses/${k.id}/syllabus-items`, { title: t.value.trim(), kind: kind.value, dueOn: due.value || undefined, points: num(pts), resourceId: res.value || undefined }, "Added.", "Couldn't add it."); } },
+        h("label", { for: t.id }, "Add to the syllabus"), t, h("label", { for: kind.id }, "Kind"), kind, h("label", { for: due.id }, "Due"), due, h("label", { for: pts.id }, "Points"), pts,
+        h("label", { for: res.id }, "Site"), res, h("button", { class: "btn", type: "submit" }, "Add")) : null); };
+  return h("section", { class: "card", "aria-label": "Outside sites and syllabus" }, h("h3", {}, "Outside sites and syllabus"),
+    h("p", { class: "small muted" }, "EduOS keeps the link only. Sign in on the site yourself: EduOS never asks for or stores that password, and it can't see the learner's work there. Write the syllabus here, then grade each item yourself."),
+    s.resources.length ? h("ul", { class: "list" }, s.resources.map(r => h("li", { class: "row wrap" }, h("span", { class: "grow" }, h("b", {}, r.title), r.provider ? h("span", { class: "small muted" }, ` · ${r.provider}`) : null, r.notes ? h("span", { class: "small" }, ` · ${r.notes}`) : null),
+        h("a", { class: "btn small", href: r.url, target: "_blank", rel: "noopener noreferrer nofollow", "aria-label": `Open ${r.title} in a new tab` }, "Open"),
+        can ? h("button", { class: "link", type: "button", "aria-label": `Remove ${r.title}`, onclick: () => act(`/api/homeschool/resources/${r.id}/archive`, {}, "Removed.", "Couldn't remove it.") }, "Remove") : null))) : h("p", { class: "muted" }, "No sites listed yet."),
+    can ? h("form", { class: "stack", onsubmit: e => { e.preventDefault();
+        act(`/api/homeschool/learners/${id}/resources`, { title: site.title.value.trim(), url: site.url.value.trim(), provider: site.provider.value.trim() || undefined, notes: site.notes.value.trim() || undefined }, "Site added.", "Couldn't add it."); } },
+      h("h4", {}, "Add a site"), h("label", { for: "hx-title" }, "Name"), site.title, h("label", { for: "hx-url" }, "Address"), site.url, h("label", { for: "hx-provider" }, "Site or program"), site.provider,
+      h("label", { for: "hx-notes" }, "Note"), site.notes, h("button", { class: "btn", type: "submit" }, "Add site")) : null,
+    courses.map(course));
+}
 async function renderHomeschoolLearner(id) {
   const [plan, att, work] = await Promise.all([api.get(`/api/homeschool/learners/${id}/plan`), api.get(`/api/homeschool/learners/${id}/attendance?from=${hsDay(30)}&to=${hsDay(0)}`), api.get(`/api/homeschool/learners/${id}/work?from=${hsDay(90)}`)]);
   const p = plan.data, L = p.learner, teach = p.canTeach, reload = () => renderHomeschoolLearner(id), courseName = cid => p.courses.find(c => c.id === cid)?.title;
@@ -432,6 +482,7 @@ async function renderHomeschoolLearner(id) {
         h("label", { for: "hw-source" }, "From an outside course or program"), w.source, h("button", { class: "btn", type: "submit" }, "Save work")) : null,
       h("ul", { class: "list small" }, work.data.slice(0, 30).map(x => h("li", { class: "row wrap" }, h("span", { class: "grow" }, `${x.doneOn} · ${x.title} · ${HS_WORK[x.kind]}${x.score != null ? ` · ${x.score}/${x.maxScore}` : ""}${x.source ? ` · from ${x.source}` : ""}${x.voided ? ` · corrected (${x.voidReason})` : ""}`),
         teach && !x.voided ? voidBtn(`/api/homeschool/work/${x.id}/void`) : null)))),
+    await hsSyllabusCard(id, p.courses),
     await hsReadingCard(id),
     h("section", { class: "card", "aria-label": "Records" }, h("h3", {}, "Reports and records"),
       h("p", { class: "small muted" }, "Family records are labeled as entered by your family. EduOS doesn't verify or accredit them, and files nothing with any agency."),
