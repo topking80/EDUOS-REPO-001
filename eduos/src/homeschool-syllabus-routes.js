@@ -50,7 +50,7 @@ export function registerHomeschoolSyllabusRoutes(app) {
   // The item, its learner, and a check that the signed-in member may teach that learner.
   const itemFor = async (c, id) => {
     if (!validId(id)) throw new HttpError(400, "invalid_item_id");
-    const i = await one(c, `${ITEM_SQL} WHERE i.id=$1 AND i.archived_at IS NULL`, [id]);
+    const i = await one(c, `${ITEM_SQL} WHERE i.id=$1 AND i.archived_at IS NULL FOR UPDATE OF i`, [id]);
     if (!i) throw new HttpError(404, "item_not_found");
     mustTeach(await learner(c, i.learner_id));
     return i;
