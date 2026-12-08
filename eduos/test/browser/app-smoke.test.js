@@ -221,6 +221,9 @@ function mockApi(role, pathname, failWebhookLoads = false) {
     case "/api/homeschool/learners/l1/plan": return { data: { learner: { id: "l1", displayName: "Mia", gradeBand: "3", authority: "full" }, canTeach: true,
       courses: [{ id: "c1", title: "Algebra I", subject: "Math", schoolYear: "2026-2027", status: "active", finalGrade: null, credits: null }],
       goals: [{ id: "g1", courseId: "c1", text: "Two-step equations", status: "open" }] } };
+    // HSP-04 slice 3a: outside learning sites a school's principal approved.
+    case "/api/school-sites": return { data: [{ id: "ss1", schoolId: "s1", title: "Fraction games", url: "https://www.ixl.com/math", status: "approved", proposedAt: now, provider: "IXL" },
+      { id: "ss2", schoolId: "s1", title: "Reading practice", url: "https://www.abcmouse.com", status: "proposed", proposedAt: now, notes: "For grades 1 and 2" }] };
     // HSP-04: outside sites and a syllabus.
     case "/api/homeschool/learners/l1/syllabus": return { data: { canTeach: true, resources: [{ id: "r1", learnerId: "l1", title: "Algebra videos", url: "https://www.khanacademy.org/math/algebra", provider: "Khan Academy", notes: null }],
       items: [{ id: "i1", courseId: "c1", resourceId: "r1", position: 1, title: "Chapter 1 quiz", kind: "test", dueOn: "2026-12-01", points: 20, notes: null, status: "planned", grade: null },
@@ -1206,6 +1209,20 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       await axeScan(page, "principal: paired now", a11y);
       if (page.errors.length) failures.push(`principal timetable: ${page.errors[0].split("\n")[0]}`);
     } finally { page?.close(); }
+  }
+  // HSP-04 slice 3a: a principal sees approved sites and one waiting for a decision.
+  {
+    state.role = "principal";
+    const page = await Page.open(chrome.port);
+    try {
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/apps` });
+      let text = "";
+      for (const end = Date.now() + 8000; Date.now() < end && !text.includes("Outside learning sites"); await new Promise(r => setTimeout(r, 100))) text = await page.mainText();
+      for (const w of ["Outside learning sites", "Fraction games", "IXL", "Waiting for a decision", "Reading practice", "never stores a password", "Suggest a site"])
+        if (!text.includes(w)) failures.push(`outside learning sites: "${w}" is missing`);
+      await axeScan(page, "outside learning sites", a11y);
+      if (page.errors.length) failures.push(`outside learning sites: ${page.errors[0].split("\n")[0]}`);
+    } finally { page.close(); }
   }
   // DEV-03: the paired teacher opens Controls, sends checked commands; no screen viewing anywhere; the screen passes axe.
   {

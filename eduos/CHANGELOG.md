@@ -8,6 +8,7 @@ and Flutter app versions remain 37.7.4 and 37.7.4+370704 respectively.
 ## Unreleased
 
 ### Added
+- An "Outside learning sites" card for the school's approved sites, on the Apps screen for principals and the superintendent and on the Courses screen for teachers and pupils: staff suggest a site, a leader approves, declines or takes it off, and everyone at the school can open the approved ones. EduOS keeps the link only (HSP-04 slice 3a, web screen).
 - A parent's "Outside sites and syllabus" card on the home-school learner screen: add the address of a site such as Khan Academy or IXL, write a syllabus per course, and grade each item by hand. EduOS keeps the link only and never asks for a password (HSP-04 slice 1, web screen).
 - HSP-04 slice 1: home-school resource links and syllabus items (`db/271`, `src/homeschool-syllabus-routes.js`); parent-entered grades create ordinary family work. HTTPS link-out only, no vendor credentials or imported progress. Database-enforced unique syllabus positions; edits, grading and archive serialize on the item row; read-only viewers retain correct 403 behavior. Learner-facing reads remain deferred to slice 2. API/database only; no screens.
 - ENG-04 home-school resources and syllabus brief clarified: slice 1 is family-side API/data only; learner reads are deferred to slice 2; grading/voiding is atomic with a database-enforced single live work link; tenant, URL, audit and RLS requirements are explicit (`docs/ENG-04-HOMESCHOOL-RESOURCES-SYLLABUS.md`).
