@@ -33,7 +33,7 @@ CREATE POLICY tenant_isolation ON emergency_contact_change_markers
   USING (eduos_is_table_owner() OR district_id = eduos_ctx_district())
   WITH CHECK (eduos_is_table_owner() OR district_id = eduos_ctx_district());
 CREATE POLICY contact_change_marker_read ON emergency_contact_change_markers AS RESTRICTIVE FOR SELECT
-  USING (eduos_safety_lead(school_id) OR eduos_pickup_family(student_id));
+  USING (eduos_is_table_owner() OR eduos_safety_lead(school_id) OR eduos_pickup_family(student_id));
 CREATE POLICY contact_change_marker_insert ON emergency_contact_change_markers AS RESTRICTIVE FOR INSERT
   WITH CHECK (eduos_is_table_owner());
 CREATE POLICY contact_change_marker_update ON emergency_contact_change_markers AS RESTRICTIVE FOR UPDATE
