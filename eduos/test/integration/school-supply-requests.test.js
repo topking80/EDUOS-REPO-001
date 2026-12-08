@@ -14,10 +14,10 @@ const MT = "a0000000-0000-4000-8000-0000000008c1"; // maintenance at S1: a reque
 describe("OPS-08 school supply requests", { skip, concurrency: false }, () => {
   let db, idp, server, admin, appDb, sessions = {}, firstName;
   const as = name => client(server.base, sessions[name]);
-  const asRole = async ([role, user, school], sql, params = []) => {
+  const asRole = async ([role, user, school], sql, params = [], membershipRole = role, districtId = ID.d1) => {
     await appDb.query("BEGIN");
     try {
-      await appDb.query("SELECT set_config('app.district_id',$1,true),set_config('app.user_id',$2,true),set_config('app.role',$3,true),set_config('app.school_id',$4,true)", [ID.d1, user, role, school ?? ""]);
+      await appDb.query("SELECT set_config('app.district_id',$1,true),set_config('app.user_id',$2,true),set_config('app.role',$3,true),set_config('app.school_id',$4,true),set_config('app.membership_role',$5,true)", [districtId, user, role, school ?? "", membershipRole]);
       return await appDb.query(sql, params);
     } finally { await appDb.query("ROLLBACK"); }
   };
