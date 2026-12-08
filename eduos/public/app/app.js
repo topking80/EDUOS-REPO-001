@@ -99,7 +99,8 @@ const toHex = rgb => "#" + rgb.map(v => Math.round(Math.max(0, Math.min(255, v))
 const lum = rgb => { const [r, g, b] = rgb.map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
 const contrast = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
 const mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
-const SURFACE = hex("#141a29"), LIGHT_SURFACE = hex("#ffffff"), WHITE = [255, 255, 255], BLACK = [0, 0, 0], INK = hex("#0b0f19");
+// Text colours are adjusted against the lowest-contrast surface of each appearance (--surface-2: lighter than --surface in dark, darker than white in light), so they hold AA on every surface.
+const SURFACE = hex("#1c2436"), LIGHT_SURFACE = hex("#eef2f7"), WHITE = [255, 255, 255], BLACK = [0, 0, 0], INK = hex("#0b0f19");
 // Lightens a colour (dark surface) or darkens it (light surface) until it reaches AA as text on bg.
 function readableOn(bg, color, toward = WHITE) { let c = color; for (let t = 0; t <= 1.0001 && contrast(c, bg) < 4.5; t += 0.05) c = mix(color, toward, t); return c; }
 const onFill = rgb => (contrast(rgb, WHITE) >= 4.5 ? "#ffffff" : "#0b0f19");

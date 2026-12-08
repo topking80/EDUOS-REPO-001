@@ -94,6 +94,7 @@ and Flutter app versions remain 37.7.4 and 37.7.4+370704 respectively.
 - Roadmap and release-readiness evidence through the 6 December 2026 main-branch audit, including the Phase 1 and Phase 4 re-verification. A test now keeps the upgrade guide's migration inventory and the Flutter app version in step with the release.
 
 ### Fixed
+- A school's accent and link colours now keep AA contrast on every surface of the light and dark appearances: they were adjusted only against white (light) or the card colour (dark), so on the light page and card-2 backgrounds a typical teal or orange school reached only 4.0 to 4.4 to 1; they now reach 4.98 or better. The progress ring track is visible in the light appearance. Web app only (GUI polish 9).
 - Text now wraps more evenly (balanced headings, no one-word last lines), numbers in statistics, grades and tables line up, placeholder text has full contrast, selected text uses the accent colour, and disabled and invalid fields look different from normal ones. Styles only (GUI polish 4).
 - The app now stays readable in Windows high-contrast mode: the open tab, pressed buttons, chosen answers, progress bars and primary buttons are drawn with system colours and borders instead of backgrounds. Styles only (GUI polish 3).
 - Four small controls now meet the 44px target size the design file asks for: the segmented buttons, small buttons, source links and device capability checkboxes; the profile switcher in the header gets a 44px tap area without a taller header. Styles only (GUI polish 2).
