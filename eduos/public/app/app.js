@@ -7068,6 +7068,44 @@ for (const view of ["home", "classes", "children"]) {
 }
 const LTI_APPROVE_ERRORS = { lti_second_approver_required: "A different district administrator from the one who registered this tool must approve it.",
   lti_configuration_invalid: "This registration is incomplete; fix it on the full site." };
+// ---- HSP-04 slice 3a: outside learning sites a school's principal approved (link-out only) ----
+const SITE_PROPOSERS = ["teacher", "counselor", "nurse", "librarian", "coach", "maintenance", "lunch_staff", "school_secretary", "principal", "vice_principal"];
+const SITE_ERRORS = { site_already_listed: "That address is already listed for your school.", invalid_site: "Add a name and an https address with no sign-in details in it.",
+  own_proposal: "Another leader has to decide your own proposal.", not_allowed: "You can't do that.", wrong_status: "That site was already decided. Reload to see it.", site_not_found: "That site is no longer listed.", note_required: "Add a reason." };
+async function schoolSitesCard() {
+  const rows = (await safe(api.get("/api/school-sites")))?.data;
+  if (!rows) return null;
+  const role = state.me.role, leader = ["principal", "vice_principal", "superintendent"].includes(role), canPropose = SITE_PROPOSERS.includes(role);
+  const reload = () => go(role === "pupil" || role === "teacher" ? "courses" : "apps", { push: false });
+  const fail = (e, fallback) => toast(SITE_ERRORS[e?.body?.error] || fallback);
+  const decide = (x, decision) => async () => {
+    const note = decision === "declined" ? await ask({ title: `Decline ${x.title}?`, text: "The person who suggested it sees your reason.", label: "Reason", confirm: "Decline", danger: true, maxlength: 500 }) : "";
+    if (note === null || note === false || (decision === "declined" && !note)) return;
+    try { await api.post(`/api/school-sites/${x.id}/decide`, { decision, ...(note ? { note } : {}) }); toast(decision === "approved" ? "Approved." : "Declined."); reload(); } catch (e) { fail(e, "Couldn't save it."); } };
+  const withdraw = x => async () => {
+    const note = x.status === "approved" ? await ask({ title: `Take ${x.title} off the list?`, text: "Learners and families stop seeing it. Say why.", label: "Reason", confirm: "Take off", danger: true, maxlength: 500 }) : "";
+    if (note === null || note === false || (x.status === "approved" && !note)) return;
+    try { await api.post(`/api/school-sites/${x.id}/withdraw`, note ? { note } : {}); toast("Withdrawn."); reload(); } catch (e) { fail(e, "Couldn't withdraw it."); } };
+  const open = x => h("a", { class: "btn small", href: x.url, target: "_blank", rel: "noopener noreferrer nofollow", "aria-label": `Open ${x.title} in a new tab` }, "Open");
+  const line = x => h("span", { class: "grow" }, h("b", {}, x.title), x.provider ? h("span", { class: "small muted" }, ` · ${x.provider}`) : null, x.notes ? h("span", { class: "small" }, ` · ${x.notes}`) : null,
+    x.decisionNote ? h("span", { class: "small muted" }, ` · ${x.decisionNote}`) : null);
+  const approved = rows.filter(x => x.status === "approved"), waiting = rows.filter(x => x.status === "proposed");
+  const f = { title: h("input", { id: "ss-title", required: true, maxlength: 160 }), url: h("input", { id: "ss-url", type: "url", inputmode: "url", required: true, maxlength: 2000, placeholder: "https://" }),
+    provider: h("input", { id: "ss-provider", maxlength: 120 }), notes: h("input", { id: "ss-notes", maxlength: 500 }) };
+  return h("section", { class: "card", "aria-label": "Outside learning sites" }, h("h2", {}, "Outside learning sites"),
+    h("p", { class: "small muted" }, "Websites your school's principal approved. EduOS only links to them: it never shares a student's information with a site and never stores a password for it."),
+    approved.length ? h("ul", { class: "list" }, approved.map(x => h("li", { class: "row wrap" }, line(x), open(x),
+      leader ? h("button", { class: "link", type: "button", "aria-label": `Take off ${x.title}`, onclick: withdraw(x) }, "Take off") : null))) : h("p", { class: "muted" }, "No sites are approved yet."),
+    waiting.length ? h("div", {}, h("h3", {}, leader ? "Waiting for a decision" : "Waiting for your principal"), h("ul", { class: "list" }, waiting.map(x => h("li", { class: "row wrap" }, line(x),
+      leader ? [h("button", { class: "btn small primary", type: "button", "aria-label": `Approve ${x.title}`, onclick: decide(x, "approved") }, "Approve"),
+        h("button", { class: "btn small", type: "button", "aria-label": `Decline ${x.title}`, onclick: decide(x, "declined") }, "Decline")] : null,
+      !leader || canPropose ? h("button", { class: "link", type: "button", "aria-label": `Withdraw ${x.title}`, onclick: withdraw(x) }, "Withdraw") : null)))) : null,
+    canPropose ? h("form", { class: "stack", onsubmit: e => { e.preventDefault();
+        api.post("/api/school-sites", { title: f.title.value.trim(), url: f.url.value.trim(), provider: f.provider.value.trim() || undefined, notes: f.notes.value.trim() || undefined })
+          .then(() => { toast(leader ? "Suggested. Another leader can approve it." : "Sent to your principal."); reload(); }).catch(err => fail(err, "Couldn't send it.")); } },
+      h("h3", {}, "Suggest a site"), h("label", { for: "ss-title" }, "Name"), f.title, h("label", { for: "ss-url" }, "Address"), f.url, h("label", { for: "ss-provider" }, "Site or program"), f.provider,
+      h("label", { for: "ss-notes" }, "Why it helps"), f.notes, h("button", { class: "btn", type: "submit" }, "Send")) : null);
+}
 VIEWS.apps = async () => {
   const district = ["superintendent", "it_admin"].includes(state.me.role);
   const [catalog, requests, grades, launcher] = await Promise.all([
@@ -7128,6 +7166,9 @@ VIEWS.apps = async () => {
     h("a", { class: "btn", href: "/#tab=apps" }, "Open the app catalog")));
   return out;
 };
+// Outside learning sites sit with the apps for leaders and with the courses for teachers and pupils (a new tab would need a Flutter screen).
+for (const v of ["apps", "courses"]) { const base = VIEWS[v];
+  VIEWS[v] = async () => { const out = await base(); if (state.me.role === "parent") return out; const c = await schoolSitesCard(); return c ? [...[out].flat(), c] : out; }; }
 
 // ---------------- COS-01: Chief of Staff (coordination only) ----------------
 const COS_WAITING = { access_request: "Access requests", app_request: "App requests", enrollment_review: "Enrollment reviews", coverage_request: "Coverage requests", coverage_shift: "Open coverage shifts" };
