@@ -169,6 +169,10 @@ describe("HSP-04 homeschool resources and syllabus", { skip }, () => {
     const raceFinal = ok(await as("pa")("GET", `/api/homeschool/learners/${ids.mia}/syllabus?courseId=${ids.alg}`)).items.find(x => x.id === raceItem.id);
     assert.equal(raceFinal.status, "graded");
     assert.equal(raceFinal.title, raceEdit.status === 200 ? "Concurrent edit" : "Race item");
+    assert.ok(raceFinal.grade?.workId, "the graded race item links its ordinary work row");
+    const raceWork = (await admin.query("SELECT title, course_id, learner_id FROM family_work WHERE id=$1", [raceFinal.grade.workId])).rows[0];
+    assert.deepEqual([raceWork.title, raceWork.course_id, raceWork.learner_id], [raceFinal.title, ids.alg, ids.mia],
+      "the work row must reflect the winning serialized item state");
     assert.equal((await as("pa")("PATCH", `/api/homeschool/syllabus-items/${raceItem.id}`, { title: "Too late" })).status, 409);
     assert.equal((await as("pa")("PATCH", `/api/homeschool/syllabus-items/${i2}`, { title: "Changed" })).status, 409, "a graded item is not edited");
     assert.equal((await admin.query("SELECT count(*)::int n FROM family_work")).rows[0].n, 2, "only the original grade and the concurrent grade created work");
@@ -193,7 +197,11 @@ describe("HSP-04 homeschool resources and syllabus", { skip }, () => {
     assert.equal((await grade(i3, { doneOn: day(0), score: 1 })).status, 404, "an archived item is not graded");
     const remaining = ok(await as("pa")("GET", `/api/homeschool/learners/${ids.mia}/syllabus`)).items;
     assert.deepEqual(remaining.map(i => i.title), ["Unit 1 lessons", "Unit 1 quiz", raceFinal.title], "the archived item is gone; the separately graded race item remains");
-    assert.equal((await admin.query("SELECT count(*)::int n FROM family_syllabus_items WHERE title NOT LIKE 'Burst %'")).rows[0].n, 3, "archived, not deleted");
+    const retained = await admin.query("SELECT id, archived_at FROM family_syllabus_items WHERE id = ANY($1::uuid[])", [[ids.i1.id, i2, i3, raceItem.id]]);
+    assert.equal(retained.rows.length, 4, "all four syllabus records remain stored after one is archived");
+    const retainedById = new Map(retained.rows.map(row => [row.id, row.archived_at]));
+    assert.ok(retainedById.get(i3), "the archived item remains stored with its archive timestamp");
+    assert.equal(retainedById.get(raceItem.id), null, "the independently graded race item remains active");
     for (const a of await audits("family_syllabus_item")) assert.doesNotMatch(a.detail ?? "", /https?:|Checked on the site/i);
   });
 
