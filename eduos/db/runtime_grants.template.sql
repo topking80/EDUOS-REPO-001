@@ -1019,6 +1019,12 @@ REVOKE DELETE, TRUNCATE ON family_courses, family_goals, family_attendance, fami
 REVOKE UPDATE ON family_exports FROM eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_family_can_teach(uuid) TO eduos_app;
 
+-- 271 (HSP-04): parent-managed outside sites and syllabus items. Archived, never deleted.
+GRANT SELECT, INSERT ON family_resources, family_syllabus_items TO eduos_app;
+GRANT UPDATE (title, url, provider, notes, archived_by, archived_at) ON family_resources TO eduos_app;
+GRANT UPDATE (title, kind, due_on, points, notes, resource_id, work_id, archived_by, archived_at) ON family_syllabus_items TO eduos_app;
+REVOKE DELETE, TRUNCATE ON family_resources, family_syllabus_items FROM eduos_app;
+
 -- 162 (HSP-03): private schools. Registration, invitation acceptance and verification go through definer functions or the owner.
 GRANT SELECT ON private_schools TO eduos_app;
 GRANT UPDATE (display_name, time_zone, jurisdiction_ref, website_domain, branding, closure_requested_by, closure_requested_at) ON private_schools TO eduos_app;
