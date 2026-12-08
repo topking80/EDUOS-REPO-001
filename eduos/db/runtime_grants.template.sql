@@ -1542,6 +1542,11 @@ GRANT SELECT ON school_supply_requests TO eduos_app;
 GRANT INSERT (district_id, item, quantity, reason) ON school_supply_requests TO eduos_app;
 GRANT UPDATE (status, decision_note) ON school_supply_requests TO eduos_app;
 REVOKE DELETE, TRUNCATE ON school_supply_requests FROM eduos_app;
+-- 275 (OPS-08 slice 2): principal-managed, school-local supply delegations; revocation is permanent.
+GRANT SELECT ON school_supply_delegations TO eduos_app;
+GRANT INSERT (district_id, school_id, vice_principal_user_id, granted_by) ON school_supply_delegations TO eduos_app;
+GRANT UPDATE (revoked_at, revoked_by) ON school_supply_delegations TO eduos_app;
+REVOKE DELETE, TRUNCATE ON school_supply_delegations FROM eduos_app;
 
 -- 272 (HSP-04 slice 3a): outside learning sites a school's principal has approved. Never deleted.
 GRANT SELECT ON school_external_sites TO eduos_app;
