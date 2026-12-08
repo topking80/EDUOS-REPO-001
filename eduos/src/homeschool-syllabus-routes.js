@@ -50,10 +50,18 @@ export function registerHomeschoolSyllabusRoutes(app) {
   // The item, its learner, and a check that the signed-in member may teach that learner.
   const itemFor = async (c, id) => {
     if (!validId(id)) throw new HttpError(400, "invalid_item_id");
-    const i = await one(c, `${ITEM_SQL} WHERE i.id=$1 AND i.archived_at IS NULL FOR UPDATE OF i`, [id]);
-    if (!i) throw new HttpError(404, "item_not_found");
-    mustTeach(await learner(c, i.learner_id));
-    return i;
+    // Check the learner's read access and teaching authority before taking a write lock.
+    // A read-only family viewer can SELECT the item but cannot SELECT ... FOR UPDATE;
+    // locking first would make PostgreSQL hide the row and incorrectly return 404.
+    const visible = await one(c, `${ITEM_SQL} WHERE i.id=$1 AND i.archived_at IS NULL`, [id]);
+    if (!visible) throw new HttpError(404, "item_not_found");
+    mustTeach(await learner(c, visible.learner_id));
+    const locked = await one(c, "SELECT id FROM family_syllabus_items WHERE id=$1 AND archived_at IS NULL FOR UPDATE", [id]);
+    if (!locked) throw new HttpError(404, "item_not_found");
+    // Re-read after acquiring the lock so grading/editing observes the committed winner.
+    const current = await one(c, `${ITEM_SQL} WHERE i.id=$1 AND i.archived_at IS NULL`, [id]);
+    if (!current) throw new HttpError(404, "item_not_found");
+    return current;
   };
 
   app.get("/api/homeschool/learners/:id/syllabus", requireSession, family(async (c, req) => {
