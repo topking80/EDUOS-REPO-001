@@ -447,3 +447,13 @@ html { scrollbar-color: var(--line) var(--bg); }
   .chip.current, .btn.primary, .btn.school { border: 2px solid ButtonText; }
   .dot { border: 1px solid ButtonText; }
 }
+
+/* Hover only where a pointer can hover (not on a touch screen, where it would stick). */
+@media (hover: hover) {
+  .btn:not(.primary):not(.school):not(.danger):not([disabled]):hover, .iconbtn:hover, .famchip:not([aria-pressed="true"]):hover, .seg button:not([aria-pressed="true"]):hover, label.choice:hover, .morelist a:hover {
+    background: color-mix(in srgb, var(--surface-2) 86%, var(--text)); }
+  .btn.primary:not([disabled]):hover, .btn.school:not([disabled]):hover, .famchip[aria-pressed="true"]:hover { filter: brightness(1.08); }
+  .btn.danger:not([disabled]):hover { filter: brightness(1.12); }
+  .tabs a:hover { color: var(--text); }
+  .list.profiles button.profile:hover { background: color-mix(in srgb, var(--surface-2) 70%, transparent); }
+}
