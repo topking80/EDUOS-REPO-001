@@ -425,6 +425,16 @@ html[data-spacing="more"] #main .list li { margin-block-end: 1em; }
 /* Hallmark polish 2026-12-01: pressed state */
 button:not(:disabled):active { transform: translateY(1px); }
 
+/* Text and the parts of the page the browser draws itself. */
+h1, h2, h3 { text-wrap: balance; }
+p, li { text-wrap: pretty; }
+.stat b, .grade, .timer, .ring .val b, table td, table th { font-variant-numeric: tabular-nums; }
+::placeholder { color: var(--muted); opacity: 1; }
+::selection { background: var(--accent); color: var(--on-accent); }
+input, textarea, select { caret-color: var(--accent); }
+input:disabled, textarea:disabled, select:disabled { opacity: .6; cursor: not-allowed; }
+input[aria-invalid="true"], textarea[aria-invalid="true"], select[aria-invalid="true"] { border-color: var(--danger); border-width: 2px; }
+html { scrollbar-color: var(--line) var(--bg); }
 /* Windows high-contrast mode (forced colors) replaces our colours, so state that
    only a background or box-shadow showed must be drawn with borders. */
 @media (forced-colors: active) {
