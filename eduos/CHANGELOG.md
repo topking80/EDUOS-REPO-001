@@ -8,7 +8,7 @@ and Flutter app versions remain 37.7.4 and 37.7.4+370704 respectively.
 ## Unreleased
 
 ### Added
-- HSP-04 slice 3a: school-approved outside learning sites (`db/272`, `src/school-site-routes.js`); staff propose, a principal or superintendent decides, and school readers see approved links only. Provider/title/notes are screened for student names at the database boundary. Link-out only; API/database only.
+- HSP-04 slice 3a: school-approved outside learning sites (`db/272`, `src/school-site-routes.js`); staff propose, the principal or vice principal or superintendent decides, and school readers see approved links only. Provider/title/notes are screened for student names at the database boundary. Link-out only; API/database only.
 - HSP-04 slice 1: home-school resource links and syllabus items (`db/271`, `src/homeschool-syllabus-routes.js`); parent-entered grades create ordinary family work. HTTPS link-out only, no vendor credentials or imported progress. Database-enforced unique syllabus positions; learner-facing reads remain deferred to slice 2. API/database only; no screens.
 - ENG-04 home-school resources and syllabus brief clarified: slice 1 is family-side API/data only; learner reads are deferred to slice 2; grading/voiding is atomic with a database-enforced single live work link; tenant, URL, audit and RLS requirements are explicit (`docs/ENG-04-HOMESCHOOL-RESOURCES-SYLLABUS.md`).
 - Route tests for the home-school owner controls: family settings, invitation revoke and per-learner relationships (owner only, bad input, unknown ids, viewer and co-educator authority limits, duplicates, audit rows).
