@@ -191,7 +191,8 @@ describe("HSP-04 homeschool resources and syllabus", { skip }, () => {
     assert.equal((await as("pa")("POST", `/api/homeschool/syllabus-items/${i3}/archive`, {})).status, 200);
     assert.equal((await as("pa")("POST", `/api/homeschool/syllabus-items/${i3}/archive`, {})).status, 404, "already archived");
     assert.equal((await grade(i3, { doneOn: day(0), score: 1 })).status, 404, "an archived item is not graded");
-    assert.deepEqual(ok(await as("pa")("GET", `/api/homeschool/learners/${ids.mia}/syllabus`)).items.map(i => i.title), ["Unit 1 lessons", "Unit 1 quiz"]);
+    const remaining = ok(await as("pa")("GET", `/api/homeschool/learners/${ids.mia}/syllabus`)).items;
+    assert.deepEqual(remaining.map(i => i.title), ["Unit 1 lessons", "Unit 1 quiz", raceFinal.title], "the archived item is gone; the separately graded race item remains");
     assert.equal((await admin.query("SELECT count(*)::int n FROM family_syllabus_items WHERE title NOT LIKE 'Burst %'")).rows[0].n, 3, "archived, not deleted");
     for (const a of await audits("family_syllabus_item")) assert.doesNotMatch(a.detail ?? "", /https?:|Checked on the site/i);
   });
