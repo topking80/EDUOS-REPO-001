@@ -65,8 +65,9 @@ describe("HSP-04 slice 3a approved outside sites", { skip, concurrency: false },
     assert.equal((await propose("tb", { url: KHAN.toUpperCase().replace("HTTPS", "https") })).status, 409, "the same address, whatever the case, is already listed");
 
     assert.equal((await list("t1")).length, 2);
-    for (const who of ["tb", "pa", "pu", "p2", "vp1"]) assert.equal((await list(who)).length, 0, `${who} sees no proposals`);
-    for (const who of ["p1", "supt1"]) assert.equal((await list(who)).length, 2, who);
+    for (const who of ["tb", "pa", "pu", "p2"]) assert.equal((await list(who)).length, 0, `${who} sees no proposals`);
+    // Vice-principal sessions carry principal route authority; their membership role remains audited separately.
+    for (const who of ["p1", "vp1", "supt1"]) assert.equal((await list(who)).length, 2, who);
     assert.equal((await as("t1")("GET", `${BASE}?status=nope`)).status, 400);
     assert.equal((await as("pa")("GET", BASE)).status, 200, "families may read (approved sites only)");
 
