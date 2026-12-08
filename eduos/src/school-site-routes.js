@@ -3,7 +3,7 @@
 // Link-out only: EduOS stores the address, never a login for the site, and shares no student
 // data with it. A member of a school's staff proposes a site. The school's principal, or the
 // superintendent, approves or declines it (a decline needs a note). The proposer withdraws it
-// while it waits; a principal or the superintendent withdraws an approved site (a note is
+// while it waits; a principal or vice principal, or the superintendent, withdraws an approved site (a note is
 // needed). Nobody decides their own proposal. Pupils, families and staff of the school read
 // only approved sites; a proposer also sees their own; leaders see their school's.
 // Audit detail carries ids and status only: never an address or a note.
