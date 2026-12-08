@@ -156,6 +156,20 @@ describe("HSP-04 homeschool resources and syllabus", { skip }, () => {
     const w = (await admin.query("SELECT * FROM family_work WHERE id=$1", [g.grade.workId])).rows[0];
     assert.deepEqual([w.title, w.kind, w.course_id, w.provenance, w.source], ["Unit 1 quiz", "test", ids.alg, "external", "Khan Academy"], "work from a named site is outside work");
     assert.equal((await grade(i2, { doneOn: day(0), score: 19 })).status, 409, "once only");
+
+    // Editing and grading serialize on the syllabus item row. The edit either wins
+    // before grading (and is the title recorded in work) or loses with 409.
+    const raceItem = ok(await as("pa")("POST", `/api/homeschool/courses/${ids.alg}/syllabus-items`, { title: "Race item" }), 201);
+    const [raceGrade, raceEdit] = await Promise.all([
+      grade(raceItem.id, { doneOn: day(0), gradeLabel: "A" }),
+      as("t1")("PATCH", `/api/homeschool/syllabus-items/${raceItem.id}`, { title: "Concurrent edit" })
+    ]);
+    assert.equal(raceGrade.status, 200, JSON.stringify(raceGrade.body));
+    assert.ok([200, 409].includes(raceEdit.status), JSON.stringify(raceEdit.body));
+    const raceFinal = ok(await as("pa")("GET", `/api/homeschool/learners/${ids.mia}/syllabus?courseId=${ids.alg}`)).items.find(x => x.id === raceItem.id);
+    assert.equal(raceFinal.status, "graded");
+    assert.equal(raceFinal.title, raceEdit.status === 200 ? "Concurrent edit" : "Race item");
+    assert.equal((await as("pa")("PATCH", `/api/homeschool/syllabus-items/${raceItem.id}`, { title: "Too late" })).status, 409);
     assert.equal((await as("pa")("PATCH", `/api/homeschool/syllabus-items/${i2}`, { title: "Changed" })).status, 409, "a graded item is not edited");
     assert.equal((await admin.query("SELECT count(*)::int n FROM family_work")).rows[0].n, 1, "the refused second grade left no second work row");
 
