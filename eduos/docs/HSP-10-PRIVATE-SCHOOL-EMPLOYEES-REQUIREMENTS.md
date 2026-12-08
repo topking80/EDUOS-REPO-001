@@ -1,0 +1,75 @@
+# HSP-10: private-school employee records (ENG-04 brief)
+
+Status: **needs owner decisions** (section 8). No code has been written. This brief follows `ENG-04-REQUIREMENTS.md` for backlog row 3.6, which the roadmap marks Partial: private-school members have staff roles, and role change and revoke already end sessions, but there are no employee records such as credentials, contracts or onboarding.
+
+## 1. Problem
+
+- **Problem:** a private school can invite staff and give them a role, but it cannot record the things an employer has to keep: that a teacher's credential is on file and when it expires, that a contract was signed and for what term, and that onboarding and offboarding steps were done.
+- **Users and context:** private-school administrators, and the staff member for their own record. Homeschool families and district schools are separate contexts and stay out.
+- **Current behavior (read from `src/private-school-routes.js`, `db/162` and `db/262`):**
+  - `private_school_memberships` holds a member, a role and a status. Role change (`POST /api/private-school/members/:id/role`) and revoke (`.../revoke`) exist, and revoke ends the person's sessions.
+  - Every action writes a row to `private_school_audit_events`, and `GET /api/private-school/audit` lists them.
+  - The state-template half of HSP-10 is done (`src/compliance-template.js`, `src/compliance-routes.js`).
+  - `employee_checklists` (`db/262`, OPS-03) is built for district staff. Its table references `districts(id)`, so it does not cover a private school.
+  - Nothing stores a credential, a contract or its term.
+- **Desired outcome (to confirm):** a private-school administrator can keep one record per employee with credentials and expiry dates, a contract term, and onboarding and offboarding steps. The record is visible only to that school's administrators and the employee, and it is audited.
+
+## 2. Scope
+
+- **In scope (proposed):** credential records (kind, issuer, number held as a reference, issue and expiry dates); contract records (kind, start and end dates, signed date); an expiry list for administrators; onboarding and offboarding steps for a private-school member; audit; the API and database. Screens are the owner's.
+- **Out of scope:** pay, benefits, tax or immigration documents, background-check results (only that a check is on file and when), performance reviews, and any change to district staff records. No document or media upload in this slice.
+- **Dependencies:** HSP-03 foundation (`db/162`); the audit table; the media and retention rules if a document is ever attached (not in this slice).
+- **Authority (to confirm):** which private-school roles may create, edit and read employee records, and whether an employee may read their own.
+
+## 3. Acceptance criteria (proposed, testable)
+
+- **Happy path:** given a private school with an administrator and a teacher, when the administrator records a credential and a contract for the teacher, then both appear in that teacher's record and the credential shows in the expiry list as its date nears.
+- **Authorization:** only the confirmed roles can create, change or read an employee record; an employee can read only their own.
+- **Negative cases:** a teacher cannot read a colleague's record; an administrator of another private school gets 403 or an empty list; a district principal, a parent and a homeschool family get 403; a record cannot be written for a member of another school.
+- **Failure and recovery:** a revoked member's records stay readable to administrators for the retention period; an expired credential is flagged, never deleted; a double click does not create two records.
+- **Data lifecycle:** records follow the school's retention setting; closing the school and the existing records-delete flow cover them; a legal hold blocks deletion.
+- **User experience:** web and Flutter screens for the administrator and the employee, with the accessibility rules in `DESIGN.md`.
+- **Operations:** an audit event for create, change and every read of another person's record.
+
+## 4. Safety and governance check
+
+- RLS forced on every new table, with a `tenant_isolation` policy and the private-school boundary; grants only in `db/runtime_grants.template.sql`.
+- Employee records are not child data, but private-school staff work with children, so a credential or background-check flag is sensitive. Notifications about them carry no sensitive words.
+- Nothing here widens access to a learner record or a district record.
+- No blocked capability is involved.
+- A background-check **result** is not stored, only that it is on file.
+
+## 5. Verification
+
+| Requirement | Evidence |
+|---|---|
+| Create, change and read by the right roles | integration test as the runtime role, with a positive and each negative above |
+| School boundary | integration test across two private schools |
+| Expiry list | integration test on dates either side of the window |
+| Retention and delete | integration test with a legal hold |
+| Audit | integration test for audit rows |
+| Web and Flutter | browser smoke with axe; a Dart test (owner) |
+
+## 6. Ready-to-implement check
+
+- [ ] The problem and desired outcome are clear: needs the owner to confirm section 1.
+- [ ] Affected roles and authority are identified: not yet (section 8, question 1).
+- [ ] Scope, non-goals and dependencies are stated: proposed above.
+- [ ] Acceptance criteria are testable: proposed above.
+- [ ] Data lifecycle and governance are addressed: proposed above; retention needs a decision (question 4).
+- [ ] Verification evidence is identified: yes.
+
+## 7. What was not verified
+
+- Which private-school roles exist and what each can do today was read only from the route names, not traced through the permission code.
+- Whether `employee_checklists` can be widened to private schools, or a separate private-school table is cleaner, was not checked.
+- The school's retention setting for staff records was not traced.
+
+## 8. Questions for the owner
+
+1. Which roles may create and read employee records: the school administrator only, or also a business or HR role?
+2. May an employee read their own record, and may they upload or only view?
+3. Which credential kinds should be listed: a fixed list (teaching license, first aid, CPR, background check on file), or free text?
+4. How long are employee records kept after a person leaves, and does the school's retention setting apply?
+5. Do onboarding and offboarding steps reuse the district checklist (`db/262`) for private schools, or are they separate and simpler?
+6. Should the expiry list send a reminder, and to whom?
