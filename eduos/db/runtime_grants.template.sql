@@ -1564,3 +1564,10 @@ REVOKE ALL ON FUNCTION eduos_supply_request_guard() FROM eduos_app;
 -- caller's own RLS decides what it counts; it refuses anyone but the school's
 -- principal or vice principal and the superintendent.
 GRANT EXECUTE ON FUNCTION eduos_transport_coverage_gaps(uuid, smallint) TO eduos_app;
+
+-- 278 (OPS-16 slice 3): each school's minimum request count for supply analytics. The guard sets school, setter and time; only the principal writes. Never deleted.
+GRANT SELECT ON school_supply_settings TO eduos_app;
+GRANT INSERT (district_id, school_id, min_supply_requests) ON school_supply_settings TO eduos_app;
+GRANT UPDATE (min_supply_requests) ON school_supply_settings TO eduos_app;
+REVOKE DELETE, TRUNCATE ON school_supply_settings FROM eduos_app;
+REVOKE ALL ON FUNCTION eduos_school_supply_settings_guard() FROM eduos_app;

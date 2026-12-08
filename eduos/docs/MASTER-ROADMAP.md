@@ -366,7 +366,7 @@ OPS titles use the owner specification. The older `ROADMAP-STATUS-2026-11-28.md`
 | OPS-13 | Student discipline and behavior workflows | Planned / Missing (unverified) | — |
 | OPS-14 | Intervention and support team management | Implemented — API + DB + web UI + Flutter UI + chief-of-staff counts + generic referral-assignment notifications; remaining: production rollout evidence | `db/219_counselor_interventions.sql`, `db/220_counselor_digest.sql`, `src/counselor-interventions-routes.js`, `public/app/app.js`, `mobile/flutter/lib/ui/screens/student_support_screen.dart`, `test/integration/counselor-interventions.test.js` |
 | OPS-15 | District budgeting and financial reporting | Planned / Missing (unverified) | — |
-| OPS-16 | School-level operational analytics | Partial (slices 1–2, 7–8 December) | `src/operations-analytics-routes.js`, `test/integration/operations-analytics.test.js`; counts of the facilities and meal-service queues, plus supply requests once a school has five (minimum-count rule, owner decision 7 December); no screens, no health or counseling counts |
+| OPS-16 | School-level operational analytics | Partial (slices 1–3, 7–8 December) | `src/operations-analytics-routes.js`, `src/school-supply-routes.js`, `db/278_school_supply_settings.sql`, `test/integration/operations-analytics.test.js`; counts of the facilities and meal-service queues, plus supply requests once a school has five (minimum-count rule, owner decision 7 December); each school's principal may raise that minimum up to 50 and the superintendent reads every school's setting (owner decision 8 December); no screens, no health or counseling counts |
 
 ## Phase 3 — Complete the homeschool and private-school ecosystem
 

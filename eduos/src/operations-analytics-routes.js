@@ -7,9 +7,9 @@
 // reads each school of the district. No item text, no people, no individual profiling: it
 // counts the work, not who filed or did it. Row security still limits the rows.
 // Slice 2 adds supply requests (owner decision, 7 December: more sources, with a minimum-count
-// rule). A school's supply counts appear only once it has at least MIN_SUPPLY_REQUESTS requests,
-// so a small school's list can't point at one person. shortcut: the threshold is one constant,
-// not a district setting; raise it or make it a setting if the owner asks.
+// rule). A school's supply counts appear only once it has at least its minimum number of requests,
+// so a small school's list can't point at one person. The minimum is MIN_SUPPLY_REQUESTS (5)
+// unless the school's principal set a higher one (slice 3, db/278, owner decision 8 December).
 import rateLimit from "express-rate-limit";
 import { requireSession } from "./auth.js";
 import { withTenantTransaction } from "./db.js";
@@ -43,8 +43,9 @@ export function registerOperationsAnalyticsRoutes(app) {
                  count(*) FILTER (WHERE r.status = 'fulfilled' AND r.fulfilled_at >= now() - interval '30 days')::int AS "completedLast30Days",
                  (max(floor(extract(epoch FROM now() - r.requested_at) / 86400)) FILTER (WHERE r.status = 'requested'))::int AS "oldestOpenDays"
             FROM school_supply_requests r JOIN schools s ON s.id = r.school_id AND s.district_id = r.district_id
+             LEFT JOIN school_supply_settings st ON st.school_id = r.school_id AND st.district_id = r.district_id
            WHERE r.district_id = $1 AND ($2::uuid IS NULL OR r.school_id = $2)
-           GROUP BY r.school_id, s.name HAVING count(*) >= $3`, [a.districtId, a.role === "superintendent" ? null : a.schoolId, MIN_SUPPLY_REQUESTS]);
+           GROUP BY r.school_id, s.name, st.min_supply_requests HAVING count(*) >= coalesce(st.min_supply_requests, $3)`, [a.districtId, a.role === "superintendent" ? null : a.schoolId, MIN_SUPPLY_REQUESTS]);
         list.push(...supply);
         list.sort((x, y) => x.schoolName.localeCompare(y.schoolName) || x.domain.localeCompare(y.domain));
         await audit(client, req, "read", "operations_analytics", null, `rows=${list.length}`);
