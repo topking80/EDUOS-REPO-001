@@ -9,7 +9,7 @@ import { requireSession, requireCsrf } from "./auth.js";
 import { requirePermission } from "./policy.js";
 import { withTenantTransaction } from "./db.js";
 import { config } from "./config.js";
-import { audit, rows, one, validId, HttpError, sendError } from "./role-app-util.js";
+import { audit, one, validId, HttpError, sendError } from "./role-app-util.js";
 
 export function registerEmergencyContactCheckRoutes(app) {
   const limiter = rateLimit({ windowMs: 60_000, limit: config.safetyRateLimit, standardHeaders: true, legacyHeaders: false, keyGenerator: req => `contact-checks:${req.actor?.userId}` });
