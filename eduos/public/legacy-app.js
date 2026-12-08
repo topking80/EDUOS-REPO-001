@@ -1704,7 +1704,8 @@ function go(p){
   document.querySelectorAll("#nav button[data-page]").forEach(b=>{const active=b.dataset.page===p;b.classList.toggle("active",active);if(active)b.setAttribute("aria-current","page");else b.removeAttribute("aria-current")});
   crumb.textContent=pageNames[p];
   updateWorkspaceChrome(p);
-  content.innerHTML=renderers[p]();flowAfterRender(p,content);linkArtwork(content);linkArtwork(document.querySelector(".ecosystem-hero"));
+  content.innerHTML=renderers[p]();flowAfterRender(p,content);
+  linkArtwork(content);linkArtwork(document.querySelector(".ecosystem-hero"));
   if(p==="deviceops")initDeviceOps();
   if(p==="familymessages")familyMessagesLoad();
   if(window.EduOSApi?.actor?.role==="teacher"||window.EduOSApi?.actor?.role==="principal")ecpLoadServerPreference();

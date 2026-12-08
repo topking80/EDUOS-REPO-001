@@ -37,7 +37,7 @@ test("every picture link target is a real page, with more than one choice where 
 });
 
 test("pictures are linked after every render, on persona change and when the environment picture changes", () => {
-  assert.match(app, /content\.innerHTML=renderers\[p\]\(\);flowAfterRender\(p,content\);linkArtwork\(content\);linkArtwork\(document\.querySelector\("\.ecosystem-hero"\)\);/);
+  assert.match(app, /content\.innerHTML=renderers\[p\]\(\);flowAfterRender\(p,content\);\n  linkArtwork\(content\);linkArtwork\(document\.querySelector\("\.ecosystem-hero"\)\);/);
   assert.match(app, /renderRoleNav\(\);updateWorkflowBell\(\);linkArtwork\(document\.querySelector\("\.ecosystem-hero"\)\);/);
   assert.match(app, /image\.src=item\.src;image\.alt=item\.alt;linkArtwork\(/);
 });
