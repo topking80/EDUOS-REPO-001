@@ -1518,6 +1518,9 @@ REVOKE DELETE, TRUNCATE ON safety_drill_schedules FROM eduos_app;
 REVOKE ALL ON FUNCTION eduos_safety_drill_guard() FROM eduos_app;
 -- 267 (SAFE-08 slice 1): emergency contact checks. Append-only; the guard sets the school, who and when.
 GRANT SELECT ON emergency_contact_checks TO eduos_app;
+GRANT SELECT ON emergency_contact_change_markers TO eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_emergency_contact_effective_change(uuid, uuid) TO eduos_app;
+REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON emergency_contact_change_markers FROM eduos_app;
 GRANT INSERT (district_id, student_id, kind) ON emergency_contact_checks TO eduos_app;
 REVOKE UPDATE, DELETE, TRUNCATE ON emergency_contact_checks FROM eduos_app;
 REVOKE ALL ON FUNCTION eduos_emergency_contact_check_guard() FROM eduos_app;
