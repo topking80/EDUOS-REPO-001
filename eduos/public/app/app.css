@@ -406,7 +406,19 @@ fieldset.caps label.check { display: flex; align-items: center; gap: 6px; min-he
 /* ROOM-01: scanning in and the printable door QR */
 .print-qr { text-align: center; }
 .print-qr .qr { max-width: 320px; margin: 0 auto; }
-@media print { body * { visibility: hidden; } dialog[open] .print-qr, dialog[open] .print-qr * { visibility: visible; } dialog[open] .print-qr { position: fixed; inset: 0; } }
+/* Printing: a door QR prints alone; anything else prints its content without the app's chrome (a report's Print button used to give a blank page). */
+@media print {
+  body:has(dialog[open] .print-qr) * { visibility: hidden; }
+  body:has(dialog[open] .print-qr) dialog[open] .print-qr, body:has(dialog[open] .print-qr) dialog[open] .print-qr * { visibility: visible; }
+  dialog[open] .print-qr { position: fixed; inset: 0; }
+  html, body { background: #fff !important; color: #000 !important; padding: 0 !important; }
+  .top, .tabs, .toast, .netbar, .skip, .btns, .iconbtn, .composer, .toast.show { display: none !important; }
+  main { max-width: none; padding: 0; margin: 0; }
+  .card, .stat, .tablewrap { background: #fff !important; color: #000 !important; border: 1px solid #888; break-inside: avoid; }
+  .muted, .small, .notice { color: #222 !important; }
+  a { color: #000; }
+  h2, h3, h4 { break-after: avoid; }
+}
 
 /* Student app Phase E: each person's display settings (Help → Make EduOS easier
    to read), stored with their account (user_preferences) and applied on load. */

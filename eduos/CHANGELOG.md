@@ -94,6 +94,7 @@ and Flutter app versions remain 37.7.4 and 37.7.4+370704 respectively.
 - Roadmap and release-readiness evidence through the 6 December 2026 main-branch audit, including the Phase 1 and Phase 4 re-verification. A test now keeps the upgrade guide's migration inventory and the Flutter app version in step with the release.
 
 ### Fixed
+- Printing a home-school transcript, progress report or other report, a payment receipt or any page with a Print button no longer gives a blank page: the print rule hid everything except the door QR code. Now only the door QR prints alone, and everything else prints its content on white without the header, tab bar and buttons. Styles only (GUI polish 8).
 - Text now wraps more evenly (balanced headings, no one-word last lines), numbers in statistics, grades and tables line up, placeholder text has full contrast, selected text uses the accent colour, and disabled and invalid fields look different from normal ones. Styles only (GUI polish 4).
 - The app now stays readable in Windows high-contrast mode: the open tab, pressed buttons, chosen answers, progress bars and primary buttons are drawn with system colours and borders instead of backgrounds. Styles only (GUI polish 3).
 - Four small controls now meet the 44px target size the design file asks for: the segmented buttons, small buttons, source links and device capability checkboxes; the profile switcher in the header gets a 44px tap area without a taller header. Styles only (GUI polish 2).
