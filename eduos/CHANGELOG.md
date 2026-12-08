@@ -8,6 +8,7 @@ and Flutter app versions remain 37.7.4 and 37.7.4+370704 respectively.
 ## Unreleased
 
 ### Changed
+- OPS-16 slice 3 (owner decision 8 December): a school's principal sets the minimum number of supply requests before the school's supply counts show in operations analytics (`db/278`, `GET` and `PUT /api/school-supplies/settings`); the minimum is 5 to 50, a school with no setting keeps 5, and a vice principal and the superintendent read it but cannot change it. Not built: a district floor or override, change history beyond the audit log, screens.
 - HSP-10: requirements brief `docs/HSP-10-PRIVATE-SCHOOL-EMPLOYEES-REQUIREMENTS.md` for private-school employee records (credentials, contracts, onboarding); six owner questions, no code.
 - SAFE-06: requirements brief `docs/SAFE-06-DISTRICT-COMMUNICATION-REQUIREMENTS.md` for district-wide and cross-school emergency communication, with six open owner questions. Documents only; no code
 - FED-01: `docs/FED-01-ACCEPTANCE.md` names the registry tests against each foundation criterion and lists what no test covers; one new test covers the Iowa, Puerto Rico and CIF Sections records. Tests and documents only
