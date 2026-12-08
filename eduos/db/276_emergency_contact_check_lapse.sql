@@ -15,10 +15,10 @@
 CREATE TABLE emergency_contact_change_markers (
   district_id uuid NOT NULL REFERENCES districts(id),
   school_id uuid NOT NULL,
-  student_id uuid PRIMARY KEY REFERENCES students(id),
+  student_id uuid PRIMARY KEY REFERENCES students(id) ON DELETE CASCADE,
   contacts_changed_at timestamptz,
   FOREIGN KEY (district_id, school_id) REFERENCES schools(district_id, id),
-  FOREIGN KEY (district_id, student_id) REFERENCES students(district_id, id)
+  FOREIGN KEY (district_id, student_id) REFERENCES students(district_id, id) ON DELETE CASCADE
 );
 -- The trigger definer needs a cross-district link lookup after a guardian name
 -- changes; the runtime role remains behind the existing restrictive link policy.
@@ -49,9 +49,8 @@ END $$;
 CREATE FUNCTION eduos_emergency_contact_touch_marker(p_student uuid) RETURNS void
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
 BEGIN
-  -- Every student gets a marker on insert, so a missing one means the learner's
-  -- records are being deleted (the purge sweep removes markers before pick-up
-  -- adults and custody rows); there is no check left to lapse.
+  -- Every student gets a marker on insert. Student deletion cascades to the marker;
+  -- a late child-row trigger during the same purge is therefore harmless.
   UPDATE emergency_contact_change_markers SET contacts_changed_at=clock_timestamp() WHERE student_id=p_student;
 END $$;
 REVOKE ALL ON FUNCTION eduos_emergency_contact_touch_marker(uuid) FROM PUBLIC;
