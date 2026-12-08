@@ -1537,5 +1537,13 @@ GRANT SELECT ON school_supply_requests TO eduos_app;
 GRANT INSERT (district_id, item, quantity, reason) ON school_supply_requests TO eduos_app;
 GRANT UPDATE (status, decision_note) ON school_supply_requests TO eduos_app;
 REVOKE DELETE, TRUNCATE ON school_supply_requests FROM eduos_app;
+
+-- 272 (HSP-04 slice 3a): school-approved outside learning sites. Never deleted.
+GRANT SELECT ON school_external_sites TO eduos_app;
+GRANT INSERT (district_id, title, url, provider, notes) ON school_external_sites TO eduos_app;
+GRANT UPDATE (status, decision_note) ON school_external_sites TO eduos_app;
+REVOKE DELETE, TRUNCATE ON school_external_sites FROM eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_site_approver(uuid) TO eduos_app;
+
 GRANT EXECUTE ON FUNCTION eduos_text_names_student(uuid, text), eduos_supply_approver(uuid) TO eduos_app;
 REVOKE ALL ON FUNCTION eduos_supply_request_guard() FROM eduos_app;
