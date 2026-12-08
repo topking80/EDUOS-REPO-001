@@ -28,6 +28,51 @@ export function registerSchoolSupplyRoutes(app) {
   const limiter = rateLimit({ windowMs: 60_000, limit: config.safetyRateLimit, standardHeaders: true, legacyHeaders: false, keyGenerator: req => `school-supplies:${req.actor?.userId}` });
   const BASE = "/api/school-supplies";
 
+  app.get(`${BASE}/delegations`, requireSession, limiter, roleIn("principal"), async (req, res, next) => {
+    const a = req.actor;
+    if (a.membershipRole === "vice_principal") return res.status(403).json({ error: "not_allowed" });
+    try {
+      const data = await withTenantTransaction(a, async client => {
+        const list = await rows(client, "SELECT id,vice_principal_user_id,granted_at,revoked_at,revoked_by FROM school_supply_delegations WHERE district_id=$1 AND school_id=$2 ORDER BY granted_at DESC LIMIT 200", [a.districtId, a.schoolId]);
+        await audit(client, req, "read", "school_supply_delegation", null, `rows=${list.length}`);
+        return list.map(d => ({ id: d.id, vicePrincipalUserId: d.vice_principal_user_id, grantedAt: d.granted_at,
+          ...(d.revoked_at ? { revokedAt: d.revoked_at } : {}), ...(d.revoked_by ? { revokedBy: d.revoked_by } : {}) }));
+      });
+      res.json({ data });
+    } catch (e) { sendError(res, next, e); }
+  });
+  app.post(`${BASE}/delegations`, requireSession, limiter, requireCsrf, roleIn("principal"), async (req, res, next) => {
+    const a = req.actor, b = req.body;
+    if (a.membershipRole === "vice_principal") return res.status(403).json({ error: "not_allowed" });
+    if (!keysOnly(b, ["vicePrincipalUserId"]) || !validId(b?.vicePrincipalUserId)) return res.status(400).json({ error: "invalid_delegation" });
+    try {
+      const data = await withTenantTransaction(a, async client => {
+        const d = await one(client, "INSERT INTO school_supply_delegations(district_id,school_id,vice_principal_user_id,granted_by) VALUES($1,$2,$3,$4) RETURNING id,vice_principal_user_id,granted_at", [a.districtId, a.schoolId, b.vicePrincipalUserId, a.userId]);
+        await audit(client, req, "grant", "school_supply_delegation", d.id);
+        return { id: d.id, vicePrincipalUserId: d.vice_principal_user_id, grantedAt: d.granted_at };
+      });
+      res.status(201).json({ data });
+    } catch (e) {
+      if (e?.code === "23514") return res.status(400).json({ error: "invalid_delegate" });
+      if (e?.code === "23505") return res.status(409).json({ error: "already_delegated" });
+      sendError(res, next, e);
+    }
+  });
+  app.post(`${BASE}/delegations/:id/revoke`, requireSession, limiter, requireCsrf, roleIn("principal"), async (req, res, next) => {
+    const a = req.actor;
+    if (a.membershipRole === "vice_principal") return res.status(403).json({ error: "not_allowed" });
+    if (!validId(req.params.id) || !keysOnly(req.body ?? {}, [])) return res.status(400).json({ error: "invalid_delegation" });
+    try {
+      const data = await withTenantTransaction(a, async client => {
+        const d = await one(client, "UPDATE school_supply_delegations SET revoked_at=now(),revoked_by=$3 WHERE id=$1 AND district_id=$2 AND revoked_at IS NULL RETURNING id,vice_principal_user_id,revoked_at,revoked_by", [req.params.id, a.districtId, a.userId]);
+        if (!d) throw new HttpError(404, "delegation_not_found");
+        await audit(client, req, "revoke", "school_supply_delegation", d.id);
+        return { id: d.id, vicePrincipalUserId: d.vice_principal_user_id, revokedAt: d.revoked_at, revokedBy: d.revoked_by };
+      });
+      res.json({ data });
+    } catch (e) { e?.code === "23514" ? res.status(400).json({ error: "revoke_refused" }) : sendError(res, next, e); }
+  });
+
   app.post(BASE, requireSession, limiter, requireCsrf, roleIn(...REQUESTERS), async (req, res, next) => {
     const a = req.actor, b = req.body, item = text(b?.item, 200), reason = b?.reason === undefined ? null : text(b.reason, 500);
     if (!keysOnly(b, ["item", "quantity", "reason"]) || !item || !Number.isInteger(b.quantity) || b.quantity < 1 || b.quantity > 10000 || (b.reason !== undefined && !reason))
@@ -67,10 +112,10 @@ export function registerSchoolSupplyRoutes(app) {
     const to = action === "decide" ? decision : action === "cancel" ? "cancelled" : "fulfilled";
     try {
       const data = await withTenantTransaction(a, async client => {
-        const cur = await one(client, "SELECT status,requested_by FROM school_supply_requests WHERE id=$1 AND district_id=$2", [req.params.id, a.districtId]);
+        const cur = await one(client, "SELECT status,requested_by,school_id FROM school_supply_requests WHERE id=$1 AND district_id=$2", [req.params.id, a.districtId]);
         if (!cur) throw new HttpError(404, "request_not_found");
         if (cur.status !== (action === "fulfill" ? "approved" : "requested")) throw new HttpError(409, "wrong_status");
-        if (action === "cancel" ? cur.requested_by !== a.userId : !APPROVERS.includes(a.role)) throw new HttpError(403, "not_allowed");
+        if (action === "cancel" ? cur.requested_by !== a.userId : (!APPROVERS.includes(a.role) || !(await one(client, "SELECT eduos_supply_approver($1) AS ok", [cur.school_id])).ok)) throw new HttpError(403, "not_allowed");
         if (action === "decide" && cur.requested_by === a.userId) throw new HttpError(403, "own_request");
         const r = await one(client, "UPDATE school_supply_requests SET status=$3, decision_note=COALESCE($4, decision_note) WHERE id=$1 AND district_id=$2 RETURNING *", [req.params.id, a.districtId, to, note]);
         await audit(client, req, action, "school_supply_request", r.id);

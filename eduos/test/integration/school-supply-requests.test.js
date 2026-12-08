@@ -14,10 +14,10 @@ const MT = "a0000000-0000-4000-8000-0000000008c1"; // maintenance at S1: a reque
 describe("OPS-08 school supply requests", { skip, concurrency: false }, () => {
   let db, idp, server, admin, appDb, sessions = {}, firstName;
   const as = name => client(server.base, sessions[name]);
-  const asRole = async ([role, user, school], sql, params = []) => {
+  const asRole = async ([role, user, school], sql, params = [], membershipRole = role, district = ID.d1) => {
     await appDb.query("BEGIN");
     try {
-      await appDb.query("SELECT set_config('app.district_id',$1,true),set_config('app.user_id',$2,true),set_config('app.role',$3,true),set_config('app.school_id',$4,true)", [ID.d1, user, role, school ?? ""]);
+      await appDb.query("SELECT set_config('app.district_id',$1,true),set_config('app.user_id',$2,true),set_config('app.role',$3,true),set_config('app.school_id',$4,true),set_config('app.membership_role',$5,true)", [district, user, role, school ?? "", membershipRole]);
       return await appDb.query(sql, params);
     } finally { await appDb.query("ROLLBACK"); }
   };
@@ -46,7 +46,7 @@ describe("OPS-08 school supply requests", { skip, concurrency: false }, () => {
     sessions.mt = await login(server.base, idp, "ops08-mt", { email: "ops08-mt@test.invalid", email_verified: true });
     firstName = (await admin.query("SELECT display_name FROM students WHERE school_id=$1 AND length(split_part(display_name,' ',1))>=3 LIMIT 1", [ID.s1])).rows[0].display_name.split(" ")[0];
   });
-  afterEach(async () => { await admin.query("DELETE FROM school_supply_requests"); });
+  afterEach(async () => { await admin.query("DELETE FROM school_supply_requests"); await admin.query("DELETE FROM school_supply_delegations"); });
   after(async () => { await server?.stop(); await appDb?.end(); await admin?.end(); await idp?.close(); await db?.drop?.(); });
 
   it("staff request; the principal decides and fulfils; the requester can cancel; reads are scoped", async () => {
@@ -58,7 +58,8 @@ describe("OPS-08 school supply requests", { skip, concurrency: false }, () => {
     assert.equal(withReason.body.data.reason, "Unit on graphs");
     assert.equal((await as("t1")("GET", "/api/school-supplies")).body.data.length, 2);
     assert.equal((await as("tb")("GET", "/api/school-supplies")).body.data.length, 0, "another teacher sees none");
-    for (const who of ["p1", "vp1", "supt1"]) assert.equal((await as(who)("GET", "/api/school-supplies?status=requested")).body.data.length, 2, who);
+    for (const who of ["p1", "supt1"]) assert.equal((await as(who)("GET", "/api/school-supplies?status=requested")).body.data.length, 2, who);
+    assert.equal((await as("vp1")("GET", "/api/school-supplies?status=requested")).body.data.length, 0, "un-delegated vice principal sees no requests");
     assert.equal((await as("p2")("GET", "/api/school-supplies")).body.data.length, 0, "another school's principal sees none");
     const id = r.body.data.id;
     const d = await step("p1", id, "decide", { decision: "approved", note: "Order this week." });
@@ -69,10 +70,82 @@ describe("OPS-08 school supply requests", { skip, concurrency: false }, () => {
     assert.deepEqual([row.decided_by, row.fulfilled_by], [USERS.p1[0], USERS.supt1[0]], "the database set who");
     const c = await step("t1", withReason.body.data.id, "cancel");
     assert.deepEqual([c.status, c.body.data?.status], [200, "cancelled"]);
+    const grant = await as("p1")("POST", "/api/school-supplies/delegations", { vicePrincipalUserId: USERS.vp1[0] });
+    assert.equal(grant.status, 201, JSON.stringify(grant.body));
     const dec = await step("vp1", await mk("tb"), "decide", { decision: "declined", note: "Not in this term's budget." });
     assert.deepEqual([dec.status, dec.body.data?.status], [200, "declined"]);
     const audits = (await admin.query("SELECT detail FROM audit_events WHERE resource_type='school_supply_request'")).rows;
     assert.ok(audits.length >= 8 && audits.every(a => !/markers|graphs|budget/i.test(String(a.detail ?? ""))), "audit events carry ids and counts only");
+  });
+
+  it("principal delegation grants only live same-school vice-principal supply authority", async () => {
+    const request = await mk("t1");
+    assert.equal((await step("vp1", request, "decide", { decision: "approved" })).status, 404, "a vice principal without a delegation cannot decide through the API");
+    assert.equal((await asRole(["principal", USERS.vp1[0], ID.s1], "UPDATE school_supply_requests SET status='approved' WHERE id=$1", [request], "vice_principal")).rowCount, 0, "a vice principal without a delegation cannot decide on direct SQL");
+    const row = await as("p1")("POST", "/api/school-supplies/delegations", { vicePrincipalUserId: USERS.vp1[0] });
+    assert.equal(row.status, 201, JSON.stringify(row.body));
+    assert.deepEqual(Object.keys(row.body.data).sort(), ["grantedAt", "id", "vicePrincipalUserId"]);
+    assert.equal((await step("vp1", request, "decide", { decision: "approved" })).status, 200, "delegated VP decides through API");
+    const approved = (await admin.query("INSERT INTO school_supply_requests(district_id,school_id,requested_by,item,quantity,status,decided_by,decided_at) VALUES($1,$2,$3,'Seed',1,'approved',$4,now()) RETURNING id", [ID.d1, ID.s1, USERS.t1[0], USERS.p1[0]])).rows[0].id;
+    assert.equal((await asRole(["principal", USERS.vp1[0], ID.s1], "UPDATE school_supply_requests SET status='fulfilled' WHERE id=$1", [approved], "vice_principal")).rowCount, 1, "delegated VP fulfils through direct SQL");
+    const live = (await admin.query("SELECT id FROM school_supply_delegations WHERE revoked_at IS NULL")).rows[0].id;
+    assert.equal((await as("p1")("POST", `/api/school-supplies/delegations/${live}/revoke`)).status, 200);
+    assert.equal((await step("vp1", await mk("t1"), "decide", { decision: "approved" })).status, 404, "revocation hides requests from the API");
+    const waiting = (await admin.query("INSERT INTO school_supply_requests(district_id,school_id,requested_by,item,quantity) VALUES($1,$2,$3,'Seed',1) RETURNING id", [ID.d1, ID.s1, USERS.t1[0]])).rows[0].id;
+    assert.equal((await asRole(["principal", USERS.vp1[0], ID.s1], "UPDATE school_supply_requests SET status='approved' WHERE id=$1", [waiting], "vice_principal")).rowCount, 0, "revocation hides requests from direct SQL");
+    assert.equal((await as("p1")("GET", "/api/school-supplies/delegations")).body.data.length, 1);
+    assert.equal((await as("p1")("POST", "/api/school-supplies/delegations", { vicePrincipalUserId: USERS.t1[0] })).status, 400, "teacher cannot be delegated");
+    assert.equal((await as("t1")("POST", "/api/school-supplies/delegations", { vicePrincipalUserId: USERS.vp1[0] })).status, 403, "teacher cannot grant");
+    await assert.rejects(() => asRole(["principal", USERS.vp1[0], ID.s1], "INSERT INTO school_supply_delegations(district_id,school_id,vice_principal_user_id,granted_by) VALUES($1,$2,$3,$4)", [ID.d1, ID.s1, USERS.vp1[0], USERS.vp1[0]], "vice_principal"), code("23514"));
+    assert.equal((await asRole(["principal", USERS.p1[0], ID.s1], "UPDATE school_supply_delegations SET revoked_at=NULL WHERE id=$1", [live])).rowCount, 0, "cannot un-revoke");
+    await assert.rejects(() => asRole(["principal", USERS.p1[0], ID.s1], "DELETE FROM school_supply_delegations WHERE id=$1", [live]), code("42501"), "no DELETE privilege");
+    assert.deepEqual((await admin.query("SELECT granted_by,revoked_by FROM school_supply_delegations WHERE id=$1", [live])).rows[0], { granted_by: USERS.p1[0], revoked_by: USERS.p1[0] }, "database sets grant and revoker identities");
+  });
+
+  it("delegation boundaries: takeover, other school/district, non-leaders and spoofing", async () => {
+    const s2req = await mk("p2"); // s2's principal is a requester too
+    const r1 = await mk("t1");
+    const d1wait = await mk("t1");
+    const grant = await as("p1")("POST", "/api/school-supplies/delegations", { vicePrincipalUserId: USERS.vp1[0] });
+    assert.equal(grant.status, 201, JSON.stringify(grant.body));
+    const grantId = grant.body.data.id;
+
+    // (a) The principal can always take over while a live delegation exists.
+    assert.equal((await step("p1", r1, "decide", { decision: "approved" })).status, 200, "principal decides during a live delegation");
+
+    // (b) The delegation is for s1 only.
+    const otherSchool = await step("vp1", s2req, "decide", { decision: "approved" });
+    assert.ok([403, 404].includes(otherSchool.status), `another school's request is hidden (${otherSchool.status})`);
+    assert.equal((await asRole(["principal", USERS.vp1[0], ID.s1], "UPDATE school_supply_requests SET status='approved' WHERE id=$1", [s2req], "vice_principal")).rowCount, 0, "delegated VP at s1 cannot update an s2 request");
+    assert.equal((await asRole(["principal", USERS.vp1[0], ID.s2], "UPDATE school_supply_requests SET status='approved' WHERE id=$1", [s2req], "vice_principal")).rowCount, 0, "spoofing app.school_id to s2 does not widen the delegation");
+    await assert.rejects(() => asRole(["principal", USERS.vp1[0], ID.s2], "INSERT INTO school_supply_delegations(district_id,school_id,vice_principal_user_id,granted_by) VALUES($1,$2,$3,$4)", [ID.d1, ID.s2, USERS.vp1[0], USERS.vp1[0]], "vice_principal"), code("23514"), "VP cannot grant, even with a spoofed school");
+
+    // (c) A delegation is for d1 only.
+    for (const [who, mrole] of [[USERS.vp1[0], "vice_principal"], [USERS.p1[0], "principal"]]) {
+      const ctx = who === USERS.p1[0] ? P1 : ["principal", who, ID.s1];
+      assert.equal((await asRole(ctx, "SELECT 1 FROM school_supply_delegations", [], mrole, ID.d2)).rowCount, 0, `${mrole} cannot read d1 delegations as d2`);
+      assert.equal((await asRole(ctx, "UPDATE school_supply_delegations SET revoked_at=now(),revoked_by=$1 WHERE id=$2", [who, grantId], mrole, ID.d2)).rowCount, 0, `${mrole} cannot revoke d1 delegation as d2`);
+      assert.equal((await asRole(ctx, "SELECT 1 FROM school_supply_requests WHERE id=$1", [d1wait], mrole, ID.d2)).rowCount, 0, `${mrole} cannot read a d1 request as d2`);
+      assert.equal((await asRole(ctx, "UPDATE school_supply_requests SET status='approved' WHERE id=$1", [d1wait], mrole, ID.d2)).rowCount, 0, `${mrole} cannot update a d1 request as d2`);
+    }
+
+    // (d) Non-leaders never delegate, revoke, list or decide.
+    assert.equal((await as("t1")("GET", "/api/school-supplies/delegations")).status, 403, "teacher cannot list delegations");
+    assert.equal((await as("t1")("POST", `/api/school-supplies/delegations/${grantId}/revoke`)).status, 403, "teacher cannot revoke");
+    assert.equal((await step("t1", d1wait, "decide", { decision: "approved" })).status, 403, "teacher cannot decide");
+    assert.equal((await asRole(["teacher", USERS.t1[0], ID.s1], "UPDATE school_supply_delegations SET revoked_at=now(),revoked_by=$1 WHERE id=$2", [USERS.t1[0], grantId])).rowCount, 0, "teacher cannot revoke on direct SQL");
+    await assert.rejects(() => asRole(["teacher", USERS.t1[0], ID.s1], "UPDATE school_supply_requests SET status='approved' WHERE id=$1", [d1wait]), code("23514"), "teacher cannot decide on direct SQL");
+
+    // (e) Another principal cannot revoke a delegation at a school they do not lead.
+    assert.equal((await as("p2")("POST", `/api/school-supplies/delegations/${grantId}/revoke`)).status, 404, "p2 cannot revoke s1's delegation");
+    assert.equal((await asRole(["principal", USERS.p2[0], ID.s2], "UPDATE school_supply_delegations SET revoked_at=now(),revoked_by=$1 WHERE id=$2", [USERS.p2[0], grantId])).rowCount, 0, "p2 cannot revoke s1's delegation on direct SQL");
+
+    // (f) One live delegation per vice principal, and the database owns the identity columns.
+    const twice = await as("p1")("POST", "/api/school-supplies/delegations", { vicePrincipalUserId: USERS.vp1[0] });
+    assert.deepEqual([twice.status, twice.body.error], [409, "already_delegated"], "a second live delegation is refused");
+    assert.equal((await as("p1")("POST", `/api/school-supplies/delegations/${grantId}/revoke`)).status, 200);
+    const spoof = await asRole(P1, "INSERT INTO school_supply_delegations(district_id,school_id,vice_principal_user_id,granted_by) VALUES($1,$2,$3,$4) RETURNING district_id,school_id,granted_by", [ID.d2, ID.s2, USERS.vp1[0], USERS.vp1[0]]);
+    assert.deepEqual(spoof.rows[0], { district_id: ID.d1, school_id: ID.s1, granted_by: USERS.p1[0] }, "database overwrites district, school and grantor");
   });
 
   it("nobody decides their own request; roles and schools are enforced", async () => {
