@@ -7,6 +7,10 @@ and Flutter app versions remain 37.7.4 and 37.7.4+370704 respectively.
 
 ## Unreleased
 
+### Changed
+- SAFE-08 contact checks now lapse after guardian-link, guardian-name or verified-phone changes, pick-up adult/restriction changes, and custody restriction changes. They also lapse when a live custody restriction reaches its end date; checks remain append-only and marker rows contain timestamps only.
+
+
 ### Added
 - An "Outside learning sites" card for the school's approved sites, on the Apps screen for principals and the superintendent and on the Courses screen for teachers and pupils: staff suggest a site, a leader approves, declines or takes it off, and everyone at the school can open the approved ones. EduOS keeps the link only (HSP-04 slice 3a, web screen).
 - A parent's "Outside sites and syllabus" card on the home-school learner screen: add the address of a site such as Khan Academy or IXL, write a syllabus per course, and grade each item by hand. EduOS keeps the link only and never asks for a password (HSP-04 slice 1, web screen).
