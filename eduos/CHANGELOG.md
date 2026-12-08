@@ -82,6 +82,7 @@ and Flutter app versions remain 37.7.4 and 37.7.4+370704 respectively.
 - Repository review configuration for CodeRabbit (inactive until the app is installed) and plans for optional error monitoring, family SMS/push gaps, and district SSO/roster sync.
 
 ### Changed
+- SAFE-08 emergency-contact checks now report when guardian, health-office contact inputs, pick-up adults or custody restrictions changed after the check; source-table triggers cover API, deletion and DECN import writes, while checks stay append-only and the marker stores timestamps only.
 - DESIGN.md now covers high-contrast (forced colours), print, hover, the contrast rule for school colours, the 44px tap-area rule and the wording for cards that link to outside sites (GUI polish 10). Docs only.
 - Buttons, round icon buttons, family chips, segmented buttons, answer choices and menu rows now respond to the mouse pointer (a slightly lighter fill; primary and danger buttons brighten). Touch screens are not affected. Styles only (GUI polish 7).
 - Pick-up verification (`/api/pickup/verify`, `release`, `deny`), guardian invitations, flow events and webhook admin limiters now count per signed-in account and run after `requireSession`; a school sharing one address no longer shares one counter. `trimmedText` and `keysOnly` moved into `role-app-util.js`.

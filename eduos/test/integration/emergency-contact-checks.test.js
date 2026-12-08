@@ -39,7 +39,10 @@ describe("SAFE-08 emergency contact checks", { skip, concurrency: false }, () =>
 
   it("a leader verifies and a parent confirms; each is who and when, with no contact data", async () => {
     const none = await as("pa")("GET", `/api/students/${ID.alice}/emergency-contact-checks`);
-    assert.deepEqual(none.body.data, { staffVerified: null, familyConfirmed: null });
+    assert.equal(none.body.data.staffVerified, null);
+    assert.equal(none.body.data.familyConfirmed, null);
+    assert.ok(none.body.data.contactsChangedAt);
+    assert.deepEqual([none.body.data.staffVerifiedCurrent, none.body.data.familyConfirmedCurrent, none.body.data.staffVerifiedLapsed, none.body.data.familyConfirmedLapsed], [false, false, false, false]);
     const v = await verify("p1", ID.alice), c = await confirm("pa", ID.alice);
     assert.deepEqual([v.status, v.body.data.kind, c.status, c.body.data.kind], [201, "staff_verified", 201, "family_confirmed"], JSON.stringify([v.body, c.body]));
     assert.deepEqual(Object.keys(v.body.data).sort(), ["checkedAt", "id", "kind"]);
@@ -48,7 +51,7 @@ describe("SAFE-08 emergency contact checks", { skip, concurrency: false }, () =>
     assert.deepEqual([row.checked_by, row.school_id], [USERS.p1[0], ID.s1], "the database set the school and who");
     for (const who of ["p1", "pa"]) {
       const g = await as(who)("GET", `/api/students/${ID.alice}/emergency-contact-checks`);
-      assert.deepEqual(Object.keys(g.body.data).sort(), ["familyConfirmed", "staffVerified"]);
+      assert.deepEqual(Object.keys(g.body.data).sort(), ["contactsChangedAt", "familyConfirmed", "familyConfirmedCurrent", "familyConfirmedLapsed", "staffVerified", "staffVerifiedCurrent", "staffVerifiedLapsed"].sort());
       assert.ok(g.body.data.staffVerified && g.body.data.familyConfirmed, who);
     }
     assert.equal((await verify("supt1", ID.carol)).status, 201, "the superintendent, for any school");
