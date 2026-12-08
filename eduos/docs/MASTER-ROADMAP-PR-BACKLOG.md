@@ -326,3 +326,61 @@ This backlog is reconciled to `main` at `34f148fc` (merge #480, 7 December 2026 
 4. Complete TRN-01 stop add/remove/reorder and screens; TRN-05 notices/screens; TRN-09 screens and owner decision on reunification names.
 5. Continue TRN-02 assignment screens, TRN-GPS, TRN-ETA and TRN-08 client work; finish SIGN-01 native-app return and UI migration.
 6. Perform full per-ID Phase 2 and Phase 4 acceptance audits, then continue Phases 3 and 5–9.
+
+## Current-main status addendum — 8 December 2026 (#514)
+
+This addendum supersedes the #480 snapshot above. Latest merged PR: #514, merge commit `218b27046ab54698a1e8bbd138d967f745ecf388`. PR #515 remains open and is not merged. Sequence numbers are planning labels, never GitHub PR numbers. The last full repository inventory remains #406; this is a targeted merge-history and PR-scope reconciliation, not a fresh exhaustive feature audit.
+
+### Backlog rows completed or advanced since #480
+
+| PR | Backlog ID / area | Status update |
+|---|---|---|
+| #481 | OPS-08 | **Partial:** school supply requests (request, decide, fulfil, cancel; `db/270`) merged. Screens and purchasing/cost integration through OPS-07 remain. |
+| #483 | OPS-16 | **Partial:** first aggregate operations-analytics slice for facilities and meal-service queue counts merged. More sources and screens remain. |
+| #484, #488, #491 | Security | Per-account rate limiting extended to safety, transport, pick-up, guardian invites, flow events and webhook administration; limiter tests merged. |
+| #485 | SAFE-01–SAFE-05 | **Verified:** existing PostgreSQL integration tests mapped to each acceptance criterion in `docs/SAFETY-ACCEPTANCE.md`. |
+| #486 | FED-05 | Acceptance tests added for release start date and promotion override; full FED-05 re-audit remains before promoting the whole ID. |
+| #487 | FED-06 | Acceptance tests added for end date and future-dated reports; full FED-06 re-audit remains before promoting the whole ID. |
+| #492–#493 | API authorization | Pick-up, SafetyOS and eight main-API controls gained route tests; supporting evidence, not full application completion. |
+| #494 | FED-03 / Master Control | Route tests for revoke, close, sign-out, logout, datasets and health merged; broader federation acceptance remains. |
+| #495 | ATH / HSP private-school controls | Route tests for sports results/media and private-school controls merged; not completion of athletics federation or the private-school ecosystem. |
+| #497 | TRN-ETA | Arrival exception acknowledgement, assignment and history tests merged; screens remain. |
+| #500 | FED-03 / Master Control | A second revoke of the same assignment is refused; focused lifecycle guard. |
+| #502–#505, #514 | Cross-cutting UI | Contrast, 44px targets, Windows high-contrast/forced-colors, typography/form rendering and hover states merged. Independent accessibility certification remains. |
+| #506 | HSP owner controls | Homeschool owner-control tests merged. |
+| #507 | ENG-04 / HSP-04 | Requirements brief merged; requirements only, not implementation. |
+| #508 | HSP-04 | Homeschool resources and syllabus API/database slice merged. |
+| #509 | HSP-04 | School-approved outside-learning-sites API/database slice merged. |
+| #510 | HSP-04 | Learner-screen outside-sites/syllabus card merged. |
+| #512 | HSP-04 | Provider student-name screening and serialized syllabus edit/archive/grade operations merged; PostgreSQL integration and all other applicable CI checks passed. |
+| #513 | HSP-04 | School-facing approved-outside-sites card merged. Together #506–#510 and #512–#513 complete the registered HSP-04 scope and acceptance evidence. |
+
+### Reconciled Wave 0–4 status
+
+- **Wave 0:** 0.1 TRN-02 driver reassignment (#416), 0.3 TRN-03 negative rider-authorization tests (#419), 0.4 TRN-07 real-PostgreSQL vehicle-inspection test (#420), and 0.5 TRN-02 weekly driver outlines/scheduling (#427) are merged. 0.6 assignment web/Flutter screens, 0.7 TRN-GPS Flutter sharing, 0.8 TRN-ETA guardian/driver screens, and 0.9 TRN-08 crew screens remain.
+- **Wave 1:** APP-09 library integration, holds, reservations, notices and reading log (#424–#428) are merged; screens/client parity remain. APP-13 inspections and parts inventory (#430–#431) are backend slices; screens and full work-order acceptance remain. APP-14 access-review API (#429) is merged; screens remain. APP-15 substitute submit/lead-confirm and handoff-note screening (#443) is merged; operational rollout evidence remains. Discipline and medication remain blocked on unresolved ENG-04 decisions (#442 is a requirements brief only).
+- **Wave 2:** OPS-03 onboarding/offboarding checklists (#458) and OPS-04 credential expiry/reminders (#459, #462) are merged at API/database/job level; screens and actual access provisioning/removal remain. OPS-06 asset register (#434) is partial. OPS-08 supply requests (#481) are partial. OPS-09 meal-line screens remain. OPS-10 eligibility, prices, accounts and neutral low-balance notices (#417, #421–#423) are merged; slice 4 and screens remain. OPS-11 merged slices #437, #439, #450–#457; fee collection, volunteer eligibility/pickup, club-only movement controls and screens remain. OPS-12 event source audit/bug fixes (#435) remains short of rollout evidence. OPS-16 first aggregate counts slice (#483) is partial.
+- **Wave 3:** **HSP-04 is Verified** for its registered outside-learning-sites and syllabus scope (#506–#510, #512–#513). HSP-00 and HSP-02–HSP-07 remain verified per the prior #414 audit. HSP-01, HSP-08, HSP-09 and HSP-10 remain backlog work; do not rebuild the verified foundation.
+- **Wave 4:** TRN-01 route editing/retirement/history (#464), TRN-05 incident reporting/follow-up/close (#479), TRN-09 counts-only live-run accountability (#478), SAFE-08 contact verification (#473) and SAFE-10 drill scheduling/versioned plans (#470, #480) remain partial as previously documented. SAFE-01–SAFE-05 are now Verified via #485. TRN-ETA arrival-exception tests advanced in #497; screens remain.
+
+### Governance, test and accessibility work
+
+- #489 records owner decisions; #490 records audit fixes and limiter tests.
+- #492–#495 improve route-level acceptance coverage, but route tests alone do not prove end-to-end role workflows.
+- #484 and #488–#491 move selected sensitive endpoints to per-account rate limits. Continue checking each new endpoint against the per-account policy.
+- #502–#505 and #514 are shared UI quality improvements. They do not replace app-specific browser/axe tests, Flutter accessibility checks or independent certification.
+- #498, #499, #501 and #511 closed without merge as superseded/abandoned attempts. They are not delivered work. #476 is also superseded.
+
+### Open item
+
+- **#515 — Fix blank pages when printing reports:** open, not merged. Keep it outside the completed count. Audit affected report paths and acceptance tests before assigning it to a permanent roadmap ID.
+
+### Next execution order
+
+1. Continue Wave 0 client work: TRN-02 assignment screens, TRN-GPS Flutter sharing, TRN-ETA guardian/driver screens and TRN-08 crew screens.
+2. Complete Wave 1/2 parity and acceptance: APP-09, APP-13, APP-14, OPS-03/04, OPS-06, OPS-08, OPS-10, OPS-11 and OPS-16.
+3. Finish SAFE-08/10 screens and remaining TRN-01/05/09 workflows; resolve owner decisions where scope is deliberately withheld.
+4. Preserve HSP-04 as completed; proceed to HSP-01, HSP-08, HSP-09 and HSP-10 without rebuilding HSP-04.
+5. Re-audit FED-03–FED-07 after #486–#500 and then perform full per-ID audits of Waves 5–10.
+6. Keep #515 separate until its defect and test coverage are understood.
+
