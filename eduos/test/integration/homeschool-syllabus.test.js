@@ -171,7 +171,7 @@ describe("HSP-04 homeschool resources and syllabus", { skip }, () => {
     assert.equal(raceFinal.title, raceEdit.status === 200 ? "Concurrent edit" : "Race item");
     assert.equal((await as("pa")("PATCH", `/api/homeschool/syllabus-items/${raceItem.id}`, { title: "Too late" })).status, 409);
     assert.equal((await as("pa")("PATCH", `/api/homeschool/syllabus-items/${i2}`, { title: "Changed" })).status, 409, "a graded item is not edited");
-    assert.equal((await admin.query("SELECT count(*)::int n FROM family_work")).rows[0].n, 1, "the refused second grade left no second work row");
+    assert.equal((await admin.query("SELECT count(*)::int n FROM family_work")).rows[0].n, 2, "only the original grade and the concurrent grade created work");
 
     const own = ok(await grade(i3, { doneOn: day(0), gradeLabel: "B+" }, "t1"));
     assert.deepEqual([own.grade.score, own.grade.gradeLabel], [null, "B+"]);
@@ -184,7 +184,7 @@ describe("HSP-04 homeschool resources and syllabus", { skip }, () => {
     assert.deepEqual([back.status, back.grade], ["planned", null], "voiding the work reopens the item");
     const again = ok(await grade(i2, { doneOn: day(0), score: 16 }));
     assert.notEqual(again.grade.workId, g.grade.workId, "a new work row");
-    assert.equal((await admin.query("SELECT count(*)::int n FROM family_work WHERE voided_at IS NULL")).rows[0].n, 2);
+    assert.equal((await admin.query("SELECT count(*)::int n FROM family_work WHERE voided_at IS NULL")).rows[0].n, 3, "the concurrent grade, new grade, and separate learner grade remain active");
 
     assert.equal((await as("pb")("POST", `/api/homeschool/syllabus-items/${i3}/archive`, {})).status, 403);
     assert.equal((await as("p1")("POST", `/api/homeschool/syllabus-items/${i3}/archive`, {})).status, 404);
