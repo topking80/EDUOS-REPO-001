@@ -1,7 +1,8 @@
-// SAFE-10 slice 2 acceptance: a school's leaders publish emergency response plans as
+// SAFE-10 slices 2 and 3 acceptance: a school's leaders publish emergency response plans as
 // versions that are never changed; leaders and the school's teachers read them; families,
-// pupils and other schools' staff do not; a plan can't name a student. The rules hold on
-// direct SQL as the runtime role (db/269).
+// pupils and other schools' staff do not; a plan can't name a student. A version is approved
+// only by a leader of its school other than its author, only while it is the newest, and
+// once. The rules hold on direct SQL as the runtime role (db/269, db/274).
 import { describe, it, before, after, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import pg from "pg";
@@ -12,14 +13,16 @@ const skip = PG_URL ? false : "set EDUOS_TEST_PG_URL to a PostgreSQL 15+ superus
 describe("SAFE-10 school emergency plans", { skip, concurrency: false }, () => {
   let db, idp, server, admin, appDb, sessions = {}, firstName;
   const as = name => client(server.base, sessions[name]);
-  const asRole = async ([role, user, school], sql, params = []) => {
+  const asRole = async ([role, user, school, district = ID.d1], sql, params = []) => {
     await appDb.query("BEGIN");
     try {
-      await appDb.query("SELECT set_config('app.district_id',$1,true),set_config('app.user_id',$2,true),set_config('app.role',$3,true),set_config('app.school_id',$4,true)", [ID.d1, user, role, school ?? ""]);
+      await appDb.query("SELECT set_config('app.district_id',$1,true),set_config('app.user_id',$2,true),set_config('app.role',$3,true),set_config('app.school_id',$4,true)", [district, user, role, school ?? ""]);
       return await appDb.query(sql, params);
     } finally { await appDb.query("ROLLBACK"); }
   };
   const P1 = ["principal", USERS.p1[0], ID.s1], P2 = ["principal", USERS.p2[0], ID.s2], T1 = ["teacher", USERS.t1[0], ID.s1], T_S2 = ["teacher", USERS.t1[0], ID.s2], PA = ["parent", USERS.pa[0], ID.s1], PU = ["pupil", USERS.pu[0], ID.s1];
+  // A vice principal's session runs as the principal role (authorityRole in src/auth.js).
+  const VP1 = ["principal", USERS.vp1[0], ID.s1];
   const code = c => e => e.code === c;
   const INSERT = "INSERT INTO safety_school_plans(district_id,school_id,kind,title,body) VALUES($1,$2,$3,$4,$5) RETURNING version, created_by";
   const publish = (who, extra = {}) => as(who)("POST", "/api/safety/plans", { kind: "lockdown", title: "Lockdown", body: "Lock the door and turn off the lights.", ...extra });
@@ -32,10 +35,10 @@ describe("SAFE-10 school emergency plans", { skip, concurrency: false }, () => {
     admin = new pg.Client(db.adminUrl); await admin.connect();
     appDb = new pg.Client(db.appUrl); await appDb.connect();
     server = await startServer({ ...env, DATABASE_URL: db.appUrl });
-    for (const name of ["p1", "p2", "vp1", "supt1", "t1", "pa", "pu"]) sessions[name] = await login(server.base, idp, name, { email_verified: true });
+    for (const name of ["p1", "p2", "vp1", "supt1", "supt2", "t1", "pa", "pu"]) sessions[name] = await login(server.base, idp, name, { email_verified: true });
     firstName = (await admin.query("SELECT display_name FROM students WHERE school_id=$1 AND length(split_part(display_name,' ',1))>=3 LIMIT 1", [ID.s1])).rows[0].display_name.split(" ")[0];
   });
-  afterEach(async () => { await admin.query("BEGIN; SET LOCAL session_replication_role = replica; DELETE FROM safety_school_plans; COMMIT"); });
+  afterEach(async () => { await admin.query("BEGIN; SET LOCAL session_replication_role = replica; DELETE FROM safety_school_plan_approvals; DELETE FROM safety_school_plan_approvals; DELETE FROM safety_school_plans; COMMIT"); });
   after(async () => { await server?.stop(); await appDb?.end(); await admin?.end(); await idp?.close(); await db?.drop?.(); });
 
   it("leaders publish versions; the plan in force is the latest; leaders and teachers read, families and pupils do not", async () => {
@@ -74,6 +77,36 @@ describe("SAFE-10 school emergency plans", { skip, concurrency: false }, () => {
     assert.equal(+(await admin.query("SELECT count(*) FROM safety_school_plans")).rows[0].count, 0);
   });
 
+  it("requires an independent leader to approve the current version and reports status", async () => {
+    const v1 = await publish("p1");
+    const path = `/api/safety/plans/${v1.body.data.id}/approve`;
+    assert.equal((await as("p1")("POST", path, {})).status, 403, "author cannot approve their plan");
+    assert.equal((await as("vp1")("POST", path, { unexpected: true })).status, 400, "body must be empty");
+    const ok = await as("vp1")("POST", path);
+    assert.equal(ok.status, 200, JSON.stringify(ok.body));
+    assert.equal(ok.body.data.approvedBy, USERS.vp1[0]);
+    assert.ok(ok.body.data.approvedAt);
+    assert.equal((await as("supt1")("POST", path, {})).status, 409, "a plan has one approval");
+    const visible = await as("t1")("GET", "/api/safety/plans?kind=lockdown");
+    assert.equal(visible.body.data[0].approved, true);
+    assert.equal(visible.body.data[0].approvedBy, USERS.vp1[0]);
+    assert.ok(visible.body.data[0].approvedAt);
+    assert.equal((await as("p2")("POST", path, {})).status, 404, "another school's leader cannot find it");
+    assert.equal((await as("supt2")("POST", path, {})).status, 404, "another district's leader cannot find it");
+    for (const who of ["t1", "pa", "pu"]) assert.equal((await as(who)("POST", path, {})).status, 403, who);
+    const audits = (await admin.query("SELECT detail,resource_id FROM audit_events WHERE resource_type='safety_plan' AND action='approve'")).rows;
+    assert.ok(audits.some(a => a.resource_id === v1.body.data.id && a.detail === "count=1"));
+  });
+
+  it("refuses approval of superseded plans in the API and for runtime SQL", async () => {
+    const old = await publish("p1");
+    await publish("vp1", { title: "Updated lockdown", body: "Use the revised procedure." });
+    const path = `/api/safety/plans/${old.body.data.id}/approve`;
+    assert.equal((await as("supt1")("POST", path, {})).status, 409);
+    const insert = "INSERT INTO safety_school_plan_approvals(district_id,school_id,plan_id) VALUES($1,$2,$3)";
+    await assert.rejects(() => asRole(VP1, insert, [ID.d1, ID.s1, old.body.data.id]), code("42501"));
+  });
+
   it("the runtime role can do no more than the API (direct SQL)", async () => {
     const ins = (who, over = []) => asRole(who, INSERT, [ID.d1, ID.s1, "shelter", "Shelter", "Stay inside.", ...over]);
     for (const who of [T1, PA, PU, P2]) await assert.rejects(() => ins(who), code("42501"));
@@ -83,10 +116,31 @@ describe("SAFE-10 school emergency plans", { skip, concurrency: false }, () => {
     await assert.rejects(() => asRole(P1, INSERT, [ID.d1, ID.s1, "hold", "Hold", `Keep ${firstName} in class.`]), code("23514"), "names a student");
     await assert.rejects(() => asRole(P1, INSERT, [ID.d1, ID.s1, "fire", "t", "b"]), code("23514"), "unknown kind");
     const id = (await admin.query("INSERT INTO safety_school_plans(district_id,school_id,kind,version,title,body,created_by) VALUES($1,$2,'hold',1,'Hold','Stay.',$3) RETURNING id", [ID.d1, ID.s1, USERS.p1[0]])).rows[0].id;
+    const approvalInsert = "INSERT INTO safety_school_plan_approvals(district_id,school_id,plan_id) VALUES($1,$2,$3)";
+    await assert.rejects(() => asRole(T1, approvalInsert, [ID.d1, ID.s1, id]), code("42501"), "teachers cannot approve");
+    await assert.rejects(() => asRole(PA, approvalInsert, [ID.d1, ID.s1, id]), e => ["42501", "23503"].includes(e.code), "parents cannot approve");
+    await assert.rejects(() => asRole(PU, approvalInsert, [ID.d1, ID.s1, id]), e => ["42501", "23503"].includes(e.code), "pupils cannot approve");
+    await assert.rejects(() => asRole(P2, approvalInsert, [ID.d1, ID.s2, id]), e => ["42501", "23503"].includes(e.code), "other school cannot approve");
+    await assert.rejects(() => asRole(["superintendent", USERS.supt2[0], null, ID.d2], approvalInsert, [ID.d2, ID.sd2, id]), e => ["42501", "23503"].includes(e.code), "other district cannot approve");
+    await assert.rejects(() => asRole(P1, approvalInsert, [ID.d1, ID.s1, id]), code("42501"), "author cannot approve directly");
+    const approved = await asRole(VP1, `${approvalInsert} RETURNING approved_by,approved_at`, [ID.d1, ID.s1, id]);
+    assert.deepEqual([approved.rows[0].approved_by, approved.rows[0].approved_at instanceof Date], [USERS.vp1[0], true]);
+    // asRole rolls back, so keep one approval for the checks that follow.
+    await admin.query("INSERT INTO safety_school_plan_approvals(district_id,school_id,plan_id,approved_by) VALUES($1,$2,$3,$4)", [ID.d1, ID.s1, id, USERS.vp1[0]]);
+    await assert.rejects(() => asRole(["superintendent", USERS.supt1[0], null], approvalInsert, [ID.d1, ID.s1, id]), code("23505"), "approval is unique");
+    await assert.rejects(() => asRole(VP1, "INSERT INTO safety_school_plan_approvals(district_id,school_id,plan_id,approved_by) VALUES($1,$2,$3,$4)", [ID.d1, ID.s1, id, USERS.p2[0]]), code("42501"), "approver isn't a granted column");
+    assert.equal((await asRole(T1, "SELECT 1 FROM safety_school_plan_approvals")).rowCount, 1, "a teacher of the school reads approvals");
+    for (const who of [T_S2, P2, PA, PU]) assert.equal((await asRole(who, "SELECT 1 FROM safety_school_plan_approvals")).rowCount, 0, `${who[0]} reads no approvals`);
+    await assert.rejects(() => asRole(P1, "UPDATE safety_school_plan_approvals SET school_id=$2 WHERE plan_id=$1", [id, ID.s2]), code("42501"));
+    await assert.rejects(() => asRole(P1, "DELETE FROM safety_school_plan_approvals WHERE plan_id=$1", [id]), code("42501"));
+    await assert.rejects(() => admin.query("UPDATE safety_school_plan_approvals SET school_id=$2 WHERE plan_id=$1", [id, ID.s2]), /append-only/);
     await assert.rejects(() => asRole(P1, "UPDATE safety_school_plans SET body='changed' WHERE id=$1", [id]), code("42501"));
     await assert.rejects(() => asRole(P1, "DELETE FROM safety_school_plans WHERE id=$1", [id]), code("42501"));
     await assert.rejects(() => admin.query("UPDATE safety_school_plans SET body='changed' WHERE id=$1", [id]), /append-only/, "even the owner path is append-only");
     assert.equal((await asRole(T1, "SELECT 1 FROM safety_school_plans")).rowCount, 1, "a teacher of the school reads it");
     for (const who of [T_S2, P2, PA, PU]) assert.equal((await asRole(who, "SELECT 1 FROM safety_school_plans")).rowCount, 0, who[0]);
+    const supPlan = (await admin.query("INSERT INTO safety_school_plans(district_id,school_id,kind,version,title,body,created_by) VALUES($1,$2,'shelter',1,'Shelter','Stay inside.',$3) RETURNING id", [ID.d1, ID.s1, USERS.supt1[0]])).rows[0].id;
+    await assert.rejects(() => asRole(["superintendent", USERS.supt1[0], null], approvalInsert, [ID.d1, ID.s1, supPlan]), code("42501"), "the superintendent cannot approve their own plan");
+    assert.equal((await asRole(P1, approvalInsert, [ID.d1, ID.s1, supPlan])).rowCount, 1, "the school's principal approves the superintendent's plan");
   });
 });
