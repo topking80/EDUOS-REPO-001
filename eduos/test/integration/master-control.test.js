@@ -745,4 +745,10 @@ describe("FED-03 Master Control against real PostgreSQL", { skip }, () => {
     const row = ok(await as("tea")("GET", `/invitations?nodeId=${ids.tx}`)).find(i => i.id === inv.id);
     assert.equal(row.state, "expired");
   });
+  it("nobody delegates authority to themselves", async () => {
+    const me = (await as("sup1")("GET", "/me")).body.data;
+    const r = await as("sup1")("POST", "/delegations", { fromAssignmentId: me.roles[0].id, delegatePrincipalId: s.sup1.me.principalId, delegateHomeNodeId: ids.d1,
+      nodeId: ids.d1, capabilities: ["school.operations.manage"], purpose: "self", effectiveTo: "2099-01-01", approvalReference: "x" });
+    assert.equal(r.status, 403); assert.equal(r.body.error, "cannot_delegate_to_yourself");
+  });
 });
