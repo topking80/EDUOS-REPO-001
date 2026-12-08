@@ -8,6 +8,7 @@ and Flutter app versions remain 37.7.4 and 37.7.4+370704 respectively.
 ## Unreleased
 
 ### Changed
+- FED-04: `docs/FED-04-ACCEPTANCE.md` names the existing identity-federation tests against each criterion and lists what no test covers; one new integration test shows an expired invitation is refused and listed as expired. Tests and documents only
 - OPS-16 slice 2: `GET /api/operations-analytics` also counts school supply requests (open, approved and awaiting fulfilment, fulfilled in 30 days, oldest open age). A school's supply counts appear only once it has at least five requests, for the principal and the superintendent alike. No migration, no new grant, no item text or people
 - SAFE-08 contact checks now lapse after guardian-link, guardian-name or verified-phone changes, pick-up adult/restriction changes, and custody restriction changes. They also lapse when a live custody restriction reaches its end date; checks remain append-only and marker rows contain timestamps only.
 
