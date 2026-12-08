@@ -203,6 +203,28 @@ describe("HSP-04 homeschool resources and syllabus", { skip }, () => {
     assert.ok(retainedById.get(i3), "the archived item remains stored with its archive timestamp");
     assert.equal(retainedById.get(raceItem.id), null, "the independently graded race item remains active");
     for (const a of await audits("family_syllabus_item")) assert.doesNotMatch(a.detail ?? "", /https?:|Checked on the site/i);
+
+    // Archiving and grading use the same item-row lock. Whichever wins, the archived
+    // item must never be left with a half-created or orphaned work record.
+    const archiveRace = ok(await as("pa")("POST", `/api/homeschool/courses/${ids.alg}/syllabus-items`, { title: "Archive race item" }), 201);
+    const workCountBefore = (await admin.query("SELECT count(*)::int n FROM family_work")).rows[0].n;
+    const [archiveGrade, archiveResult] = await Promise.all([
+      grade(archiveRace.id, { doneOn: day(0), gradeLabel: "C" }),
+      as("pa")("POST", `/api/homeschool/syllabus-items/${archiveRace.id}/archive`, {})
+    ]);
+    assert.equal(archiveResult.status, 200, JSON.stringify(archiveResult.body));
+    assert.ok([200, 404].includes(archiveGrade.status), JSON.stringify(archiveGrade.body));
+    const archivedState = (await admin.query("SELECT archived_at, work_id FROM family_syllabus_items WHERE id=$1", [archiveRace.id])).rows[0];
+    assert.ok(archivedState.archived_at, "the archive operation wins or follows the grade, but the item ends archived");
+    const workCountAfter = (await admin.query("SELECT count(*)::int n FROM family_work")).rows[0].n;
+    if (archiveGrade.status === 200) {
+      assert.ok(archivedState.work_id, "a grade that wins remains linked after archive");
+      assert.equal(archivedState.work_id, archiveGrade.body.data.grade.workId);
+      assert.equal(workCountAfter, workCountBefore + 1, "a successful concurrent grade commits exactly one work row");
+    } else {
+      assert.equal(archivedState.work_id, null, "an archive that wins prevents grading");
+      assert.equal(workCountAfter, workCountBefore, "a refused concurrent grade leaves no work row");
+    }
   });
 
   it("the database refuses what the API would: no delete, no address without https, forced row-level security", async () => {
