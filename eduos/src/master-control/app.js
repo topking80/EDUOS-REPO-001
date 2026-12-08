@@ -623,7 +623,9 @@ export function createApp({ cfg, db, providers }) {
     return keys;
   };
   async function issueBundles(c, m, release, districtIds, stage, contentFor, actor) {
-    const keys = await signingKeysFor(c), issuer = m.nodes.find(n => n.id === release.node_id), out = [];
+    const keys = await signingKeysFor(c);
+    if (!keys) throw new HttpError(503, "policy_signing_not_configured");
+    const issuer = m.nodes.find(n => n.id === release.node_id), out = [];
     for (const did of districtIds) {
       const node = m.nodes.find(n => n.id === did);
       const { rows: [prev] } = await c.query("SELECT version, sha256, issued_at FROM policy_bundles WHERE district_node_id=$1 ORDER BY version DESC LIMIT 1", [did]);
