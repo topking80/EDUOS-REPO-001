@@ -51,6 +51,12 @@ describe("SAFE-08 emergency contact check lapse", { skip, concurrency: false }, 
     assert.equal(lapsed.status, 200);
     assert.equal(lapsed.body.data.staffVerifiedLapsed, true);
     assert.equal(lapsed.body.data.staffVerifiedCurrent, false);
+    // Families cannot SELECT custody rows under RLS; the timestamp-only definer
+    // must still surface the automatic expiry without exposing the restriction.
+    const familyLapsed = await status("pa", ID.alice);
+    assert.equal(familyLapsed.status, 200);
+    assert.equal(familyLapsed.body.data.staffVerifiedLapsed, true);
+    assert.equal(familyLapsed.body.data.contactsChangedAt, lapsed.body.data.contactsChangedAt);
     await admin.query("DELETE FROM student_custody_restrictions WHERE student_id=$1 AND restricted_user_id=$2", [ID.alice, USERS.pa[0]]);
   });
 
