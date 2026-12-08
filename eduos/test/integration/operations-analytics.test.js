@@ -1,5 +1,5 @@
-// OPS-16 slice 1 acceptance: school operations analytics are counts of the facilities and
-// meal-service queues only. A principal reads their own school, the superintendent every
+// OPS-16 acceptance: school operations analytics are counts of the facilities and
+// meal-service queues, plus supply requests once a school has at least five (slice 2). A principal reads their own school, the superintendent every
 // school; nobody else reads any; no item text, people or health or counseling counts appear.
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
@@ -79,5 +79,20 @@ describe("OPS-16 operations analytics", { skip }, () => {
     for (const who of ["t1", "pa", "pu", "maint1", "lunch1", "nurse1", "counselor1"]) assert.equal((await read(who)).status, 403, who);
     const anon = await fetch(`${server.base}/api/operations-analytics`);
     assert.ok([401, 403].includes(anon.status), "signed-out callers are refused");
+  });
+  it("slice 2: supply-request counts appear only once a school has five requests, and respect school boundaries", async () => {
+    const ask = (name, n) => as(name)("POST", "/api/school-supplies", { item: `paper ${n}`, quantity: 1 });
+    const readSupply = async (name, school) => row((await read(name)).body.data, school, "supply_requests");
+    for (let i = 0; i < 4; i++) assert.equal((await ask("t1", i)).status, 201);
+    assert.equal(await readSupply("p1", ID.s1), undefined, "four requests: under the minimum, nothing shown");
+    assert.equal(await readSupply("supt1", ID.s1), undefined, "the superintendent is held to the same minimum");
+    assert.equal((await ask("t1", 4)).status, 201);
+    const shown = await readSupply("p1", ID.s1);
+    assert.deepEqual(shown, { schoolId: ID.s1, schoolName: shown.schoolName, domain: "supply_requests", open: 5, inProgress: 0, completedLast30Days: 0, oldestOpenDays: 0 });
+    assert.ok(await readSupply("supt1", ID.s1), "the superintendent sees the school once it passes the minimum");
+    assert.equal(await readSupply("p2", ID.s1), undefined, "another school's principal sees none of it");
+    assert.equal(await readSupply("p2", ID.s2), undefined);
+    const text = JSON.stringify((await read("p1")).body);
+    assert.ok(!/paper|requested_by|requestedBy|item|reason/i.test(text), "no item text and no people");
   });
 });
