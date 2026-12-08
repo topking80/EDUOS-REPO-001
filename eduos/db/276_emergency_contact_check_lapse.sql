@@ -40,6 +40,26 @@ CREATE POLICY contact_change_marker_update ON emergency_contact_change_markers A
   USING (eduos_is_table_owner()) WITH CHECK (eduos_is_table_owner());
 CREATE POLICY contact_change_marker_delete ON emergency_contact_change_markers AS RESTRICTIVE FOR DELETE
   USING (eduos_is_table_owner());
+
+-- Custody rows are intentionally invisible to families under their table RLS.
+-- This definer returns only the effective timestamp, and only for a caller who
+-- can already read this student's contact-check status.
+CREATE FUNCTION eduos_emergency_contact_effective_change(p_student uuid, p_district uuid)
+RETURNS timestamptz
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $
+  SELECT GREATEST(m.contacts_changed_at, (
+    SELECT max((r.ends_on + 1)::timestamp AT TIME ZONE current_setting('TimeZone'))
+      FROM student_custody_restrictions r
+     WHERE r.student_id=m.student_id AND r.district_id=m.district_id
+       AND r.lifted_at IS NULL AND r.ends_on < current_date
+  ))
+    FROM emergency_contact_change_markers m
+    WHERE m.student_id=p_student AND m.district_id=p_district
+      AND p_district=eduos_ctx_district()
+      AND (eduos_safety_lead(m.school_id) OR eduos_pickup_family(m.student_id))
+$;
+REVOKE ALL ON FUNCTION eduos_emergency_contact_effective_change(uuid, uuid) FROM PUBLIC;
+
 DO $$ BEGIN
   IF to_regprocedure('eduos_close_to_chief_of_staff(regclass)') IS NOT NULL THEN
     PERFORM eduos_close_to_chief_of_staff('emergency_contact_change_markers');
