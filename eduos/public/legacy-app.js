@@ -372,7 +372,7 @@ async function ecpLoadServerPreference(){
 function ecpEmergencyInfo(){const panel=document.getElementById('ecp-checklist');if(panel)panel.hidden=!panel.hidden}
 
 function eduosLayeredArtSuite(){return `<section class="eduos-layered-art-suite" aria-label="EduOS expanded visual systems"><div class="eduos-layered-art-heading"><span>EDUOS VISUAL SYSTEM · EXPANDED LAYERS</span><h2>From platform architecture to everyday learning</h2><p>Project-derived visual language extended across campus systems, learning signals and platform responsibilities.</p></div><div class="eduos-layered-art-grid"><article class="eduos-layered-art-card eduos-campus-layer"><img src="/assets/eduos-campus-systems-cutaway.svg" alt="Conceptual isometric school campus cutaway showing learning wing, student services and campus operations."><div><b>Campus systems cutaway</b><span>Building · learning spaces · student services · infrastructure</span></div></article><article class="eduos-layered-art-card"><img src="/assets/eduos-learning-evidence-flow.svg" alt="Conceptual learning signal flow from teacher planning to pupil learning, evidence, student support and family connection."><div><b>Learning evidence flow</b><span>Plan · learn · evidence · support · connect</span></div></article><article class="eduos-layered-art-card"><img src="/assets/eduos-platform-layer-stack.svg" alt="Conceptual EduOS platform stack showing experience, education services, shared records and governance, infrastructure and observability."><div><b>Platform layer stack</b><span>Experience · services · governance · infrastructure</span></div></article></div><div class="eduos-environment-explorer"><div class="eduos-environment-heading"><div><span>EXPLORE THE ENVIRONMENT</span><h3>District → school → learning space</h3></div><div class="eduos-environment-controls" role="group" aria-label="Choose an environment"><button type="button" class="eduos-env-btn active" aria-pressed="true" data-on-click="eduosSelectEnvironment('district',this)">District</button><button type="button" class="eduos-env-btn" aria-pressed="false" data-on-click="eduosSelectEnvironment('school',this)">School</button><button type="button" class="eduos-env-btn" aria-pressed="false" data-on-click="eduosSelectEnvironment('spaces',this)">Specialist spaces</button></div></div><div class="eduos-environment-stage"><img id="eduos-environment-image" src="/assets/eduos-district-campus-atlas.svg" alt="Illustrative district campus map with three school buildings and shared services."><div class="eduos-environment-info" id="eduos-environment-info" aria-live="polite"><b>District campus atlas</b><span>Explore the conceptual relationship between school sites, shared services, athletics and learning environments.</span></div></div></div><div class="eduos-specialist-art"><img src="/assets/eduos-school-floorplan-explorer.svg" alt="Conceptual school floor plan with classrooms, library, administration, student services, cafeteria, commons and technology."/><img src="/assets/eduos-specialist-school-environments.svg" alt="Illustrations of library, cafeteria, gymnasium and student support spaces."/></div><p class="eduos-art-disclaimer">These are explanatory project visualizations. They do not represent live telemetry, surveyed building plans, actual school locations, automated decisions or verified deployed integrations.</p></section>`}
-function eduosSelectEnvironment(kind,button){const data={district:{src:"/assets/eduos-district-campus-atlas.svg",alt:"Illustrative district campus map with school buildings and shared services.",title:"District campus atlas",desc:"Explore the conceptual relationship between school sites, shared services, athletics and learning environments."},school:{src:"/assets/eduos-school-floorplan-explorer.svg",alt:"Conceptual school floor plan with learning and support spaces.",title:"School floor plan",desc:"Move from the district view into classrooms, library, administration, student services, cafeteria, commons and technology."},spaces:{src:"/assets/eduos-specialist-school-environments.svg",alt:"Illustrations of library, cafeteria, gymnasium and student support spaces.",title:"Specialist learning environments",desc:"Compare the different roles of the library, cafeteria, gymnasium and student support spaces."}};const item=data[kind];if(!item)return;const image=document.getElementById("eduos-environment-image"),info=document.getElementById("eduos-environment-info");if(image){image.src=item.src;image.alt=item.alt}if(info)info.innerHTML="<b>"+item.title+"</b><span>"+item.desc+"</span>";document.querySelectorAll(".eduos-env-btn").forEach(b=>{const active=b===button;b.classList.toggle("active",active);b.setAttribute("aria-pressed",active?"true":"false")})}
+function eduosSelectEnvironment(kind,button){const data={district:{src:"/assets/eduos-district-campus-atlas.svg",alt:"Illustrative district campus map with school buildings and shared services.",title:"District campus atlas",desc:"Explore the conceptual relationship between school sites, shared services, athletics and learning environments."},school:{src:"/assets/eduos-school-floorplan-explorer.svg",alt:"Conceptual school floor plan with learning and support spaces.",title:"School floor plan",desc:"Move from the district view into classrooms, library, administration, student services, cafeteria, commons and technology."},spaces:{src:"/assets/eduos-specialist-school-environments.svg",alt:"Illustrations of library, cafeteria, gymnasium and student support spaces.",title:"Specialist learning environments",desc:"Compare the different roles of the library, cafeteria, gymnasium and student support spaces."}};const item=data[kind];if(!item)return;const image=document.getElementById("eduos-environment-image"),info=document.getElementById("eduos-environment-info");if(image){image.src=item.src;image.alt=item.alt;linkArtwork(image.closest(".art-link")?.parentElement)}if(info)info.innerHTML="<b>"+item.title+"</b><span>"+item.desc+"</span>";document.querySelectorAll(".eduos-env-btn").forEach(b=>{const active=b===button;b.classList.toggle("active",active);b.setAttribute("aria-pressed",active?"true":"false")})}
 function expandedVisualGallery(){return `<section class="eduos-expanded-gallery" aria-label="EduOS expanded project artwork"><div class="eduos-gallery-heading"><div><span class="eyebrow">THE EDUOS VISUAL SYSTEM</span><h2>From district command to classroom experience</h2><p class="sub">Original project diagrams remain the source foundation; new illustrations extend the same architecture into the spaces people operate.</p></div><span class="pill">Conceptual artwork</span></div><div class="eduos-gallery-grid"><article class="eduos-gallery-card wide"><div class="gallery-copy"><span>07 · Command center</span><h3>District operating constellation</h3><p>Leadership, school network, learning services and platform operations in one coherent visual model.</p></div><img src="/assets/eduos-command-center-orbit.svg" alt="District operating constellation linking the four operating layers."></article><article class="eduos-gallery-card"><div class="gallery-copy"><span>08 · School environment</span><h3>Building &amp; service cutaway</h3><p>Classrooms, library, student services, administration and campus technology.</p></div><img src="/assets/eduos-school-building-cutaway.svg" alt="Illustrated school building cross-section with learning, support and administrative spaces."></article><article class="eduos-gallery-card"><div class="gallery-copy"><span>09 · Learning experience</span><h3>Classroom ecosystem</h3><p>Teacher planning, pupil learning, family communication and student support.</p></div><img src="/assets/eduos-classroom-learning-scene.svg" alt="Classroom ecosystem connecting teacher, pupil, family and student support workspaces."></article></div></section>`}
 function infraInput(label,id,val,type="number",step="1"){return `<div><label class="muted">${label}</label><input id="i_${id}" type="${type}" min="0" step="${step}" value="${val}" style="width:100%;padding:9px;border:1px solid var(--line);border-radius:8px"></div>`}
 function replacementDue(pl){return pl.avgDeviceAge>=pl.replacementCycle-1?Math.ceil(pl.studentDevices*.2):0}
@@ -1689,7 +1689,7 @@ function setPersona(id){
  const flowPrev=activePersona;activePersona=id;if(flowPrev!==id)flowHandoff(flowPrev,id);
  const cfg=personaConfig[id],roleLabel=document.getElementById("roleLabel"),av=document.getElementById("personaAvatar");
  if(roleLabel)roleLabel.textContent=cfg.label;if(av)av.textContent=cfg.initials;
- renderRoleNav();updateWorkflowBell();
+ renderRoleNav();updateWorkflowBell();linkArtwork(document.querySelector(".ecosystem-hero"));
  const nav=document.getElementById("nav");if(nav)nav.setAttribute("aria-label",cfg.label+" navigation");
 }
 function go(p){
@@ -1704,7 +1704,7 @@ function go(p){
   document.querySelectorAll("#nav button[data-page]").forEach(b=>{const active=b.dataset.page===p;b.classList.toggle("active",active);if(active)b.setAttribute("aria-current","page");else b.removeAttribute("aria-current")});
   crumb.textContent=pageNames[p];
   updateWorkspaceChrome(p);
-  content.innerHTML=renderers[p]();flowAfterRender(p,content);
+  content.innerHTML=renderers[p]();flowAfterRender(p,content);linkArtwork(content);linkArtwork(document.querySelector(".ecosystem-hero"));
   if(p==="deviceops")initDeviceOps();
   if(p==="familymessages")familyMessagesLoad();
   if(window.EduOSApi?.actor?.role==="teacher"||window.EduOSApi?.actor?.role==="principal")ecpLoadServerPreference();
@@ -1779,6 +1779,62 @@ document.addEventListener("keydown",e=>{const k=e.target&&e.target.classList&&e.
 const workspaceSearch=document.getElementById("workspaceSearch");
 if(workspaceSearch){workspaceSearch.addEventListener("input",()=>{navQuery=workspaceSearch.value;applyWorkspaceSearch()});workspaceSearch.addEventListener("keydown",e=>{if(e.key==="Escape"){workspaceSearch.value="";navQuery="";applyWorkspaceSearch()}})}
 document.addEventListener("keydown",e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="k"){e.preventDefault();workspaceSearch?.focus()}});
+// Pictures as links: each illustration opens the workspace it depicts. The
+// target is the first related page the selected persona can open (never the
+// page already showing); a picture with no such page stays a plain picture.
+const ART_LINK_PAGES={
+ "eduos-agent-christie.svg":["agents","capabilities"],"eduos-agent-helios.svg":["agents","capabilities"],"eduos-agent-vulcan.svg":["agents","capabilities"],"eduos-agent-aurora.svg":["agents","capabilities"],
+ "eduos-five-persona-workspaces.svg":["capabilities","home"],
+ "eduos-operating-model-agent-map.svg":["agents","overview","capabilities"],
+ "eduos-district-learning-loop.svg":["learning","academics"],
+ "eduos-governance-layers.svg":["permissions","capabilities"],
+ "eduos-school-edge-stack.svg":["deviceops","infrastructure","campus"],
+ "eduos-architecture-overview.png":["infrastructure","overview","capabilities"],
+ "eduos-core-services-flow.png":["deviceops","records"],
+ "eduos-deployment-options.png":["costs","infrastructure","capabilities"],
+ "eduos-command-center-orbit.svg":["overview","home"],
+ "eduos-classroom-zones.svg":["buildspec","campus"],"eduos-teacher-workstation.svg":["buildspec","campus"],"eduos-classroom-accessibility.svg":["buildspec","campus"],
+ "eduos-campus-systems-cutaway.svg":["campus","buildspec"],
+ "eduos-learning-evidence-flow.svg":["learning","academics"],
+ "eduos-platform-layer-stack.svg":["infrastructure","capabilities"],
+ "eduos-district-campus-atlas.svg":["map","schools","campus"],
+ "eduos-school-floorplan-explorer.svg":["campus","buildspec"],
+ "eduos-specialist-school-environments.svg":["campus","buildspec"],
+ "eduos-school-building-cutaway.svg":["campus","buildspec","schooldetail"],
+ "eduos-classroom-learning-scene.svg":["learning","academics"],
+ "eduos-family-portal-flow.svg":["parentportal","familymessages","attendance"]
+};
+function artPageAllowed(p){
+ if(!renderers[p]||!pageNames[p]||p===current)return false;
+ if(!personaConfig[activePersona]?.pages.includes(p))return false;
+ if((p==="audit"||p==="accessrequests")&&!["superintendent","principal"].includes(activePersona))return false;
+ return true;
+}
+function artTargetFor(img){
+ const file=(img.getAttribute("src")||"").split("/").pop();
+ return (ART_LINK_PAGES[file]||[]).find(artPageAllowed)||null;
+}
+function linkArtwork(root){
+ if(!root)return;
+ root.querySelectorAll('img[src^="/assets/"]').forEach(img=>{
+  let link=img.closest("a.art-link");
+  if(!link){
+   if(img.closest("a,button"))return;
+   link=document.createElement("a");link.className="art-link";link.href="#content";
+   link.setAttribute("data-on-click","openArtwork(this, event)");
+   const hint=document.createElement("span");hint.className="art-link__hint";
+   img.replaceWith(link);link.append(img,hint);
+  }
+  const page=artTargetFor(img),hint=link.querySelector(".art-link__hint");
+  if(page){link.href="#content";link.dataset.artPage=page;hint.textContent="Open "+pageNames[page]+" →"}
+  else{link.removeAttribute("href");delete link.dataset.artPage;hint.textContent=""}
+ });
+}
+function openArtwork(link,event){
+ event?.preventDefault();
+ const img=link.querySelector("img"),page=img?artTargetFor(img):null;
+ if(page)go(page);
+}
 setPersona("superintendent");
 go("home");
 ecpRestore();
