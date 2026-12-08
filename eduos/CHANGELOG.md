@@ -90,6 +90,7 @@ and Flutter app versions remain 37.7.4 and 37.7.4+370704 respectively.
 - Roadmap and release-readiness evidence through the 6 December 2026 main-branch audit, including the Phase 1 and Phase 4 re-verification. A test now keeps the upgrade guide's migration inventory and the Flutter app version in step with the release.
 
 ### Fixed
+- Four small controls now meet the 44px target size the design file asks for: the segmented buttons, small buttons, source links and device capability checkboxes; the profile switcher in the header gets a 44px tap area without a taller header. Styles only (GUI polish 2).
 - The light appearance now keeps text readable in the pick-up "flag" notes, the failed pick-up check, and the Present, Missing and Injured buttons of the safety roll (they paired light text with dark fills, 2.1 to 2.7 to 1; now 4.7 to 5.8 to 1). Two duplicated style blocks were removed. Styles only (GUI polish 1).
 - Master Control: revoking a role assignment that is already revoked now returns 409 `assignment_already_revoked` instead of 200, so a second revoke can no longer rewrite the earlier `revoked_on` date or add a second audit entry.
 - Renaming a school event (`PATCH /api/events/:id`) stored the title "true" instead of the new title, and an unreadable `startsAt` or `endsAt` there or on `PUT /api/events/:id/stream` returned 500 instead of 400.
