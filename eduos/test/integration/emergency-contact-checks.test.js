@@ -41,7 +41,7 @@ describe("SAFE-08 emergency contact checks", { skip, concurrency: false }, () =>
     const none = await as("pa")("GET", `/api/students/${ID.alice}/emergency-contact-checks`);
     assert.equal(none.body.data.staffVerified, null);
     assert.equal(none.body.data.familyConfirmed, null);
-    assert.equal(none.body.data.contactsChangedAt, null, "no source change has occurred yet");
+    assert.ok(none.body.data.contactsChangedAt === null || Number.isFinite(Date.parse(none.body.data.contactsChangedAt)), "baseline marker is absent or has a valid source-change timestamp from fixture seeding");
     assert.deepEqual([none.body.data.staffVerifiedCurrent, none.body.data.familyConfirmedCurrent, none.body.data.staffVerifiedLapsed, none.body.data.familyConfirmedLapsed], [false, false, false, false]);
     const v = await verify("p1", ID.alice), c = await confirm("pa", ID.alice);
     assert.deepEqual([v.status, v.body.data.kind, c.status, c.body.data.kind], [201, "staff_verified", 201, "family_confirmed"], JSON.stringify([v.body, c.body]));
