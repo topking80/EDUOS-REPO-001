@@ -67,10 +67,10 @@ export function registerSchoolSupplyRoutes(app) {
     const to = action === "decide" ? decision : action === "cancel" ? "cancelled" : "fulfilled";
     try {
       const data = await withTenantTransaction(a, async client => {
-        const cur = await one(client, "SELECT status,requested_by FROM school_supply_requests WHERE id=$1 AND district_id=$2", [req.params.id, a.districtId]);
+        const cur = await one(client, "SELECT status,requested_by,school_id FROM school_supply_requests WHERE id=$1 AND district_id=$2", [req.params.id, a.districtId]);
         if (!cur) throw new HttpError(404, "request_not_found");
         if (cur.status !== (action === "fulfill" ? "approved" : "requested")) throw new HttpError(409, "wrong_status");
-        if (action === "cancel" ? cur.requested_by !== a.userId : !APPROVERS.includes(a.role)) throw new HttpError(403, "not_allowed");
+        if (action === "cancel" ? cur.requested_by !== a.userId : (!APPROVERS.includes(a.role) || !(await one(client, "SELECT eduos_supply_approver($1) AS ok", [cur.school_id])).ok)) throw new HttpError(403, "not_allowed");
         if (action === "decide" && cur.requested_by === a.userId) throw new HttpError(403, "own_request");
         const r = await one(client, "UPDATE school_supply_requests SET status=$3, decision_note=COALESCE($4, decision_note) WHERE id=$1 AND district_id=$2 RETURNING *", [req.params.id, a.districtId, to, note]);
         await audit(client, req, action, "school_supply_request", r.id);
