@@ -46,7 +46,7 @@ CREATE POLICY contact_change_marker_delete ON emergency_contact_change_markers A
 -- can already read this student's contact-check status.
 CREATE FUNCTION eduos_emergency_contact_effective_change(p_student uuid, p_district uuid)
 RETURNS timestamptz
-LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $eff$
   SELECT GREATEST(m.contacts_changed_at, (
     SELECT max((r.ends_on + 1)::timestamp AT TIME ZONE current_setting('TimeZone'))
       FROM student_custody_restrictions r
@@ -57,7 +57,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $
     WHERE m.student_id=p_student AND m.district_id=p_district
       AND p_district=eduos_ctx_district()
       AND (eduos_safety_lead(m.school_id) OR eduos_pickup_family(m.student_id))
-$;
+$eff$;
 REVOKE ALL ON FUNCTION eduos_emergency_contact_effective_change(uuid, uuid) FROM PUBLIC;
 
 DO $$ BEGIN
