@@ -221,6 +221,10 @@ function mockApi(role, pathname, failWebhookLoads = false) {
     case "/api/homeschool/learners/l1/plan": return { data: { learner: { id: "l1", displayName: "Mia", gradeBand: "3", authority: "full" }, canTeach: true,
       courses: [{ id: "c1", title: "Algebra I", subject: "Math", schoolYear: "2026-2027", status: "active", finalGrade: null, credits: null }],
       goals: [{ id: "g1", courseId: "c1", text: "Two-step equations", status: "open" }] } };
+    // HSP-04: outside sites and a syllabus.
+    case "/api/homeschool/learners/l1/syllabus": return { data: { canTeach: true, resources: [{ id: "r1", learnerId: "l1", title: "Algebra videos", url: "https://www.khanacademy.org/math/algebra", provider: "Khan Academy", notes: null }],
+      items: [{ id: "i1", courseId: "c1", resourceId: "r1", position: 1, title: "Chapter 1 quiz", kind: "test", dueOn: "2026-12-01", points: 20, notes: null, status: "planned", grade: null },
+        { id: "i2", courseId: "c1", resourceId: null, position: 2, title: "Lab report", kind: "project", dueOn: null, points: null, notes: null, status: "graded", grade: { workId: "w2", doneOn: "2026-11-30", score: 9, maxScore: 10, gradeLabel: null } }] } };
     case "/api/homeschool/learners/l1/attendance": return { data: { totals: { instructionalDays: 12, absentDays: 1, minutes: 2880, hours: 48, minutesByKind: {} },
       sessions: [{ id: "a1", day: "2026-11-25", minutes: 240, kind: "instruction", courseId: "c1", voided: false }] } };
     case "/api/homeschool/learners/l1/work": return { data: [{ id: "w1", courseId: "c1", title: "Unit 1 test", kind: "test", doneOn: "2026-11-24", score: 18, maxScore: 20, provenance: "parent_entered", voided: false }] };
@@ -1775,7 +1779,7 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       await axeScan(page, "homeschool workspace", a11y);
       await page.eval(`([...document.querySelectorAll("button")].find(b => b.getAttribute("aria-label") === "Open Mia") || {}).click?.()`);
       for (const end = Date.now() + 8000; Date.now() < end && !text.includes("Work and evidence"); await new Promise(r => setTimeout(r, 100))) text = await page.mainText();
-      for (const w of ["Algebra I", "Two-step equations", "12 days · 48 hours · 1 absent", "Unit 1 test", "18/20", "Export transcript", "Progress report (last 90 days)", "Add a course", "Transfer records", "sent to Hillside Academy", "Reading", "3 finished this school year", "Charlotte's Web", "Add a book", "Prepare transfer", "Courses and final grades"])
+      for (const w of ["Algebra I", "Two-step equations", "12 days · 48 hours · 1 absent", "Unit 1 test", "18/20", "Export transcript", "Progress report (last 90 days)", "Add a course", "Transfer records", "sent to Hillside Academy", "Reading", "3 finished this school year", "Charlotte's Web", "Add a book", "Prepare transfer", "Courses and final grades", "Outside sites and syllabus", "Khan Academy", "Algebra I syllabus", "Chapter 1 quiz", "To do", "Graded", "9/10", "Add a site", "never asks for or stores that password"])
         if (!text.includes(w)) failures.push(`homeschool learner: "${w}" is missing`);
       await axeScan(page, "homeschool learner", a11y);
       if (page.errors.length) failures.push(`homeschool workspace: ${page.errors[0].split("\n")[0]}`);
