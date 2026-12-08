@@ -435,3 +435,15 @@ input, textarea, select { caret-color: var(--accent); }
 input:disabled, textarea:disabled, select:disabled { opacity: .6; cursor: not-allowed; }
 input[aria-invalid="true"], textarea[aria-invalid="true"], select[aria-invalid="true"] { border-color: var(--danger); border-width: 2px; }
 html { scrollbar-color: var(--line) var(--bg); }
+/* Windows high-contrast mode (forced colors) replaces our colours, so state that
+   only a background or box-shadow showed must be drawn with borders. */
+@media (forced-colors: active) {
+  .tabs a[aria-current="page"] { color: Highlight; forced-color-adjust: none; }
+  .tabs a[aria-current="page"]::before { background: Highlight; }
+  .seg button[aria-pressed="true"], .famchip[aria-pressed="true"], .kind[aria-pressed="true"] { outline: 3px solid Highlight; outline-offset: -3px; }
+  label.choice:has(input:checked) { outline: 3px solid Highlight; outline-offset: -3px; }
+  .bar-h { border: 1px solid CanvasText; }
+  .bar-h > i { background: Highlight; forced-color-adjust: none; }
+  .chip.current, .btn.primary, .btn.school { border: 2px solid ButtonText; }
+  .dot { border: 1px solid ButtonText; }
+}

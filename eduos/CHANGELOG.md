@@ -93,6 +93,7 @@ and Flutter app versions remain 37.7.4 and 37.7.4+370704 respectively.
 
 ### Fixed
 - Text now wraps more evenly (balanced headings, no one-word last lines), numbers in statistics, grades and tables line up, placeholder text has full contrast, selected text uses the accent colour, and disabled and invalid fields look different from normal ones. Styles only (GUI polish 4).
+- The app now stays readable in Windows high-contrast mode: the open tab, pressed buttons, chosen answers, progress bars and primary buttons are drawn with system colours and borders instead of backgrounds. Styles only (GUI polish 3).
 - Four small controls now meet the 44px target size the design file asks for: the segmented buttons, small buttons, source links and device capability checkboxes; the profile switcher in the header gets a 44px tap area without a taller header. Styles only (GUI polish 2).
 - The light appearance now keeps text readable in the pick-up "flag" notes, the failed pick-up check, and the Present, Missing and Injured buttons of the safety roll (they paired light text with dark fills, 2.1 to 2.7 to 1; now 4.7 to 5.8 to 1). Two duplicated style blocks were removed. Styles only (GUI polish 1).
 - Master Control: revoking a role assignment that is already revoked now returns 409 `assignment_already_revoked` instead of 200, so a second revoke can no longer rewrite the earlier `revoked_on` date or add a second audit entry.
