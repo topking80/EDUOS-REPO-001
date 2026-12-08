@@ -1,10 +1,12 @@
-// SAFE-10 slice 2: school-specific emergency response plans (db/269).
+// SAFE-10 slices 2 and 3: school-specific emergency response plans (db/269) and
+// their approval (db/274).
 //
 // A school's leaders (principal, vice principal; the superintendent for any school of
 // the district) publish a plan for an incident kind. Every publication is a new
 // version, never changed or deleted. Leaders and the school's teachers read the plans;
 // families and pupils do not. A plan is procedure: the database refuses one that names
-// a student of the school.
+// a student of the school. A version counts as approved once a leader of the school
+// other than its author approves it; only the newest version of a kind can be approved.
 import rateLimit from "express-rate-limit";
 import { requireSession, requireCsrf } from "./auth.js";
 import { requirePermission } from "./policy.js";
@@ -42,6 +44,32 @@ export function registerSafetyPlanRoutes(app) {
     }
   });
 
+  app.post("/api/safety/plans/:id/approve", requireSession, limiter, requireCsrf, requirePermission("safety", "lead"), async (req, res, next) => {
+    const a = req.actor, id = req.params.id;
+    if (!validId(id) || (req.body !== undefined && (!req.body || typeof req.body !== "object" || Array.isArray(req.body) || Object.keys(req.body).length)))
+      return res.status(400).json({ error: "invalid_approval" });
+    try {
+      const out = await withTenantTransaction(a, async client => {
+        const p = await one(client, `SELECT p.id,p.school_id,p.created_by,
+          EXISTS (SELECT 1 FROM safety_school_plans n WHERE n.district_id=p.district_id AND n.school_id=p.school_id AND n.kind=p.kind AND n.version>p.version) AS superseded,
+          EXISTS (SELECT 1 FROM safety_school_plan_approvals x WHERE x.plan_id=p.id) AS approved
+          FROM safety_school_plans p WHERE p.id=$1 AND p.district_id=$2`, [id, a.districtId]);
+        if (!p || (a.role !== "superintendent" && p.school_id !== a.schoolId)) throw new HttpError(404, "plan_not_found");
+        if (p.created_by === a.userId) throw new HttpError(403, "plan_author_cannot_approve");
+        if (p.superseded || p.approved) throw new HttpError(409, p.superseded ? "plan_superseded" : "plan_already_approved");
+        const approval = await one(client, `INSERT INTO safety_school_plan_approvals(district_id,school_id,plan_id)
+          VALUES($1,$2,$3) RETURNING approved_at AS "approvedAt",approved_by AS "approvedBy"`, [a.districtId, p.school_id, p.id]);
+        await audit(client, req, "approve", "safety_plan", p.id, "count=1");
+        return approval;
+      });
+      res.json({ data: out });
+    } catch (e) {
+      // A rival approval or a new version landed after the checks above.
+      if (e?.code === "23505" || e?.code === "42501") return res.status(409).json({ error: "plan_changed" });
+      sendError(res, next, e);
+    }
+  });
+
   // The plan in force for each kind; with ?kind=, every version of that kind, newest first.
   app.get("/api/safety/plans", requireSession, limiter, requirePermission("safety", "initiate"), async (req, res, next) => {
     const a = req.actor, { kind } = req.query, schoolId = schoolOf(a, req.query.schoolId);
@@ -50,9 +78,15 @@ export function registerSafetyPlanRoutes(app) {
       const data = await withTenantTransaction(a, async client => {
         await schoolCheck(client, a, schoolId);
         // shortcut: a kind's newest 50 versions only; add paging if a school publishes more.
+        const cols = `p.${COLS.replaceAll(",", ",p.")},x.approved_at AS "approvedAt",x.approved_by AS "approvedBy"`;
+        const from = "FROM safety_school_plans p LEFT JOIN safety_school_plan_approvals x ON x.plan_id=p.id WHERE p.district_id=$1 AND p.school_id=$2";
         const list = kind
-          ? await rows(client, `SELECT ${COLS} FROM safety_school_plans WHERE district_id=$1 AND school_id=$2 AND kind=$3 ORDER BY version DESC LIMIT 50`, [a.districtId, schoolId, kind])
-          : await rows(client, `SELECT DISTINCT ON (kind) ${COLS} FROM safety_school_plans WHERE district_id=$1 AND school_id=$2 ORDER BY kind, version DESC`, [a.districtId, schoolId]);
+          ? await rows(client, `SELECT ${cols} ${from} AND p.kind=$3 ORDER BY p.version DESC LIMIT 50`, [a.districtId, schoolId, kind])
+          : await rows(client, `SELECT DISTINCT ON (p.kind) ${cols} ${from} ORDER BY p.kind, p.version DESC`, [a.districtId, schoolId]);
+        for (const p of list) {
+          p.approved = p.approvedAt !== null;
+          if (!p.approved) { delete p.approvedAt; delete p.approvedBy; }
+        }
         await audit(client, req, "read", "safety_plan", null, `count=${list.length}`);
         return list;
       });
