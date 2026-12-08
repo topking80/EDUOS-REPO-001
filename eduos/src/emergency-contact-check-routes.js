@@ -42,17 +42,8 @@ export function registerEmergencyContactCheckRoutes(app) {
         if (!(await one(client, "SELECT 1 AS ok FROM students WHERE id=$1 AND district_id=$2", [req.params.studentId, a.districtId]))) throw new HttpError(404, "student_not_found");
         if (!(await one(client, "SELECT 1 AS ok FROM emergency_contact_change_markers WHERE student_id=$1 AND district_id=$2", [req.params.studentId, a.districtId]))) throw new HttpError(404, "student_not_found");
         const status = await one(client, `WITH source AS (
-          SELECT s.id, GREATEST(m.contacts_changed_at, custody.expired_at) AS contacts_changed_at
+          SELECT s.id, eduos_emergency_contact_effective_change(s.id, s.district_id) AS contacts_changed_at
             FROM students s
-            LEFT JOIN emergency_contact_change_markers m ON m.student_id=s.id AND m.district_id=s.district_id
-            LEFT JOIN LATERAL (
-              -- A custody restriction also changes the visible contact set when
-              -- ends_on passes, without a row write to fire a trigger.
-              SELECT max((r.ends_on + 1)::timestamp AT TIME ZONE current_setting('TimeZone')) AS expired_at
-                FROM student_custody_restrictions r
-               WHERE r.student_id=s.id AND r.district_id=s.district_id
-                 AND r.lifted_at IS NULL AND r.ends_on < current_date
-            ) custody ON true
            WHERE s.id=$1 AND s.district_id=$2
         )
         SELECT
