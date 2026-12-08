@@ -241,3 +241,18 @@ test("nobody above the district sets district-reserved policy, and settings need
   bad.policy_definitions.find(p => p.id === "student.storage_quota_mb_per_pupil").settable_levels = ["state_education_authority", "district"];
   assert.match(errorsOf(bad), /a district-reserved policy is set only by the district/);
 });
+
+test("a request with no principal or a bad date is denied with its reason; a setting that was turned off below can't be turned on again", () => {
+  const m = fixture();
+  assert.deepEqual([can(m, "", "audit.view", "d1").allowed, can(m, "", "audit.view", "d1").reason], [false, "no_principal"]);
+  const badDate = can(m, "sup1", "audit.view", "d1", "not-a-date");
+  assert.deepEqual([badDate.allowed, badDate.reason], [false, "invalid_date"]);
+  assert.equal(can(m, "sup1", "audit.view", "d1").allowed, true, "the same request with a good date is allowed");
+  let n = 0;
+  const set = (node_id, value, by) => m.policy_settings.push({ id: `ps-${++n}`, policy_id: "media.photo_uploads.enabled", node_id, value, version: 1, status: "active",
+    effective_from: "2026-09-01", set_by_assignment_id: by, reason: "test" });
+  set("d1", false, "a-sup1"); set("k1", true, "a-pr1");
+  const r = resolvePolicy(m, "media.photo_uploads.enabled", "k1", ON);
+  assert.equal(r.value, false, "a school can't turn back on what its district turned off");
+  assert.equal(r.conflicts[0].reason, "looser_than_inherited");
+});
