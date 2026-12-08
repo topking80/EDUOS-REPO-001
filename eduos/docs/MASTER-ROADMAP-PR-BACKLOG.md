@@ -151,7 +151,7 @@ Most FED rows are **completion and verification** PRs for code already on `main`
 | 6.4 | FED-04 | Identity federation acceptance tests | Agent (`docs/FED-04-ACCEPTANCE.md`) |
 | 6.5 | FED-05 | Signed policy distribution and rollback verification | Agent (`docs/FED-05-ACCEPTANCE.md`) |
 | 6.6 | FED-06 | Interoperability gateway authorization and exchange tests | Agent (`docs/FED-06-ACCEPTANCE.md`) |
-| 6.7 | FED-07 | Jurisdiction and residency verification | Agent |
+| 6.7 | FED-07 | Jurisdiction and residency verification | Agent (`docs/FED-07-ACCEPTANCE.md`) |
 | 6.8 | FED-08 | Security operations and incident coordination | ENG-04 first |
 | 6.9 | FED-09 | Service catalog, entitlements and cost allocation tests | Agent |
 | 6.10 | FED-10 | Disconnected operation and recovery | Owner |
