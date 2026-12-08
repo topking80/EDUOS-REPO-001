@@ -8,6 +8,7 @@ and Flutter app versions remain 37.7.4 and 37.7.4+370704 respectively.
 ## Unreleased
 
 ### Changed
+- HSP-10 and SAFE-06: the 8 December owner answers are recorded in each requirements brief (section 9), with the follow-up questions that remain before either can be built. Docs only.
 - HSP-10: requirements brief `docs/HSP-10-PRIVATE-SCHOOL-EMPLOYEES-REQUIREMENTS.md` for private-school employee records (credentials, contracts, onboarding); six owner questions, no code.
 - SAFE-06: requirements brief `docs/SAFE-06-DISTRICT-COMMUNICATION-REQUIREMENTS.md` for district-wide and cross-school emergency communication, with six open owner questions. Documents only; no code
 - FED-01: `docs/FED-01-ACCEPTANCE.md` names the registry tests against each foundation criterion and lists what no test covers; one new test covers the Iowa, Puerto Rico and CIF Sections records. Tests and documents only

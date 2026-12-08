@@ -1,6 +1,6 @@
 # SAFE-06: district-wide and cross-school emergency communication (ENG-04 brief)
 
-Status: **needs owner decisions** (section 8). No code has been written. This brief follows `ENG-04-REQUIREMENTS.md` for backlog row 4.8, which the roadmap marks Partial: an alert already reaches every role at one school, and district-wide or cross-school communication is not covered.
+Status: **owner answered 8 December 2026 (section 9); follow-up questions remain (section 9)**. No code has been written. This brief follows `ENG-04-REQUIREMENTS.md` for backlog row 4.8, which the roadmap marks Partial: an alert already reaches every role at one school, and district-wide or cross-school communication is not covered.
 
 ## 1. Problem
 
@@ -70,3 +70,28 @@ Status: **needs owner decisions** (section 8). No code has been written. This br
 4. Should a district alert replace or sit beside a school's own incident when a school already has one live?
 5. How long is a district alert kept, and does it follow the safety-record minimum?
 6. Should the alert also go to homeschool or private-school families who use the district's safety feed (this brief assumes no)?
+
+## 9. Owner decisions (8 December 2026)
+
+1. **Who may send and cancel:** both the superintendent and a named district safety role. Ownership follows the origin: an alert created at the district is owned by the district; an alert a school starts is owned by that school. The district also controls snow days and teacher in-service days.
+2. **Cross-school alerts:** a school or district may send an administrative alert to other schools. It does not create a new alert at the receiving school; the receiving school keeps ownership of its own incidents.
+3. **Messages:** a fixed list set by schools and the district, with defaults such as weather and intruder.
+4. **Alongside a live school incident:** a district alert sits beside the school's incident and has to be cleared by the district.
+5. **Retention and duration:** a weather alert follows the standard time periods that national weather alerts normally use.
+6. **Homeschool and private-school families:** not included, unless the school declares that it follows that district's policy.
+
+What these decisions change in the proposal above:
+
+- Two kinds of record are now needed: an owned incident (district or school) and an administrative notice sent to other schools. A notice never creates an incident, never takes ownership and never changes the receiving school's one-live-incident rule (`safety_incidents_live`).
+- Snow days and teacher in-service days are district-controlled calendar notices. They are not emergencies, and they need their own path with no lockdown wording.
+- The message list is a fixed catalogue with a district default set and a school extension, so a school cannot send a free-text alert to families.
+- A district alert that sits beside a school incident is cleared only by the district, so clearing it needs a district-only permission and a negative test for the school.
+- Private and homeschool families reach the feed only through a declared "follows this district's policy" setting, which needs a place to store and review the declaration.
+
+**Still open before implementation:**
+
+- A. Which district safety role holds the new permission, and does it also hold `safety.initiate` today (not traced)?
+- B. Who may extend the fixed message list at a school: the principal only, or also a school safety lead? Does the district approve school additions?
+- C. For weather, which national alert periods apply, and does the alert expire on its own at the end of the period or only when cleared?
+- D. Who can send an administrative alert to another school: the district only, or also a principal sending to neighbouring schools?
+- E. What does a snow day or in-service notice reach: families and staff only, and does it replace the school calendar entry?
