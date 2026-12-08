@@ -22,6 +22,7 @@ export function registerEmergencyContactCheckRoutes(app) {
       const out = await withTenantTransaction(a, async client => {
         // Row security shows a leader their school's students and a family member their own child; anyone else gets a 404.
         if (!(await one(client, "SELECT 1 AS ok FROM students WHERE id=$1 AND district_id=$2", [req.params.studentId, a.districtId]))) throw new HttpError(404, "student_not_found");
+        if (!(await one(client, "SELECT 1 AS ok FROM emergency_contact_change_markers WHERE student_id=$1 AND district_id=$2", [req.params.studentId, a.districtId]))) throw new HttpError(404, "student_not_found");
         const c = await one(client, `INSERT INTO emergency_contact_checks(district_id,student_id,kind) VALUES($1,$2,$3) RETURNING id,kind,checked_at AS "checkedAt"`, [a.districtId, req.params.studentId, kind]);
         await audit(client, req, action, "emergency_contact_check", c.id);
         return c;
@@ -39,9 +40,44 @@ export function registerEmergencyContactCheckRoutes(app) {
     try {
       const data = await withTenantTransaction(a, async client => {
         if (!(await one(client, "SELECT 1 AS ok FROM students WHERE id=$1 AND district_id=$2", [req.params.studentId, a.districtId]))) throw new HttpError(404, "student_not_found");
-        const list = await rows(client, `SELECT kind,max(checked_at) AS "checkedAt" FROM emergency_contact_checks WHERE student_id=$1 AND district_id=$2 GROUP BY kind`, [req.params.studentId, a.districtId]);
+        if (!(await one(client, "SELECT 1 AS ok FROM emergency_contact_change_markers WHERE student_id=$1 AND district_id=$2", [req.params.studentId, a.districtId]))) throw new HttpError(404, "student_not_found");
+        const status = await one(client, `WITH source AS (
+          SELECT s.id, GREATEST(m.contacts_changed_at, custody.expired_at) AS contacts_changed_at
+            FROM students s
+            LEFT JOIN emergency_contact_change_markers m ON m.student_id=s.id AND m.district_id=s.district_id
+            LEFT JOIN LATERAL (
+              -- A custody restriction also changes the visible contact set when
+              -- ends_on passes, without a row write to fire a trigger.
+              SELECT max((r.ends_on + 1)::timestamp AT TIME ZONE current_setting('TimeZone')) AS expired_at
+                FROM student_custody_restrictions r
+               WHERE r.student_id=s.id AND r.district_id=s.district_id
+                 AND r.lifted_at IS NULL AND r.ends_on < current_date
+            ) custody ON true
+           WHERE s.id=$1 AND s.district_id=$2
+        )
+        SELECT
+          max(c.checked_at) FILTER (WHERE c.kind='staff_verified') AS "staffVerified",
+          max(c.checked_at) FILTER (WHERE c.kind='family_confirmed') AS "familyConfirmed",
+          source.contacts_changed_at AS "contactsChangedAt",
+          bool_or(c.kind='staff_verified' AND c.checked_at >= source.contacts_changed_at) AS "staffAfterChange",
+          bool_or(c.kind='family_confirmed' AND c.checked_at >= source.contacts_changed_at) AS "familyAfterChange"
+          FROM source
+          LEFT JOIN emergency_contact_checks c ON c.student_id=source.id
+          GROUP BY source.contacts_changed_at`, [req.params.studentId, a.districtId]);
         await audit(client, req, "read", "emergency_contact_check", req.params.studentId);
-        return { staffVerified: list.find(r => r.kind === "staff_verified")?.checkedAt ?? null, familyConfirmed: list.find(r => r.kind === "family_confirmed")?.checkedAt ?? null };
+        // Compared in SQL at microsecond precision; JavaScript dates keep only milliseconds.
+        const current = (checkedAt, afterChange) => Boolean(checkedAt && (!status.contactsChangedAt || afterChange));
+        const staffCurrent = current(status.staffVerified, status.staffAfterChange);
+        const familyCurrent = current(status.familyConfirmed, status.familyAfterChange);
+        return {
+          staffVerified: status.staffVerified,
+          familyConfirmed: status.familyConfirmed,
+          contactsChangedAt: status.contactsChangedAt,
+          staffVerifiedCurrent: staffCurrent,
+          familyConfirmedCurrent: familyCurrent,
+          staffVerifiedLapsed: Boolean(status.staffVerified) && !staffCurrent,
+          familyConfirmedLapsed: Boolean(status.familyConfirmed) && !familyCurrent
+        };
       });
       res.json({ data });
     } catch (e) { sendError(res, next, e); }
