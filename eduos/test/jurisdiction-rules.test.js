@@ -55,3 +55,17 @@ test("a restrict-only enum can only be narrowed below; the catalog validates", (
   model.policy_settings[1].value = "in_state";
   assert.equal(resolvePolicy(model, "data.residency.scope", "dist", "2026-06-01").value, "in_state");
 });
+
+test("the highest retention minimum wins, and a legal hold on above stays on below", () => {
+  const nodes = [{ id: "p", kind: "platform", status: "active", effective_from: "2026-01-01" },
+    { id: "sea", kind: "state_education_authority", parent_id: "p", jurisdiction_id: "US-TX", status: "active", effective_from: "2026-01-01" },
+    { id: "dist", kind: "district", parent_id: "sea", jurisdiction_id: "US-TX", tenant_ref: "t", status: "active", effective_from: "2026-01-01" }];
+  const set = (id, policy, node, value) => ({ id, policy_id: policy, node_id: node, value, version: 1, status: "active", effective_from: "2026-01-01", reason: "r" });
+  const model = { ...catalog, nodes, role_assignments: [], delegations: [], policy_settings: [
+    set("a", "records.audit.minimum_years", "sea", 5), set("b", "records.audit.minimum_years", "dist", 2),
+    set("c", "records.legal_hold", "sea", true), set("d", "records.legal_hold", "dist", false)] };
+  assert.equal(resolvePolicy(model, "records.audit.minimum_years", "dist", "2026-06-01").value, 5, "a district keeps longer, never shorter");
+  assert.equal(resolvePolicy(model, "records.legal_hold", "dist", "2026-06-01").value, true, "the district can't lift the state's hold");
+  model.policy_settings[1].value = 9;
+  assert.equal(resolvePolicy(model, "records.audit.minimum_years", "dist", "2026-06-01").value, 9);
+});

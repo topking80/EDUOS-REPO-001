@@ -9,6 +9,10 @@ and Flutter app versions remain 37.7.4 and 37.7.4+370704 respectively.
 
 ### Changed
 - FED-01: `docs/FED-01-ACCEPTANCE.md` names the registry tests against each foundation criterion and lists what no test covers; one new test covers the Iowa, Puerto Rico and CIF Sections records. Tests and documents only
+- FED-04: `docs/FED-04-ACCEPTANCE.md` names the existing identity-federation tests against each criterion and lists what no test covers; one new integration test shows an expired invitation is refused and listed as expired. Tests and documents only
+- FED-07: `docs/FED-07-ACCEPTANCE.md` names the existing jurisdiction-rules tests against each criterion and lists what no test covers; one new unit test shows the highest retention minimum wins and a hold set above can't be lifted below. Tests and documents only
+- FED-03: `docs/FED-03-ACCEPTANCE.md` names the existing Master Control tests against each criterion and lists what no test covers; one new integration test shows a delegation to yourself is refused. Tests and documents only
+- FED-02: `docs/FED-02-ACCEPTANCE.md` names the existing authority-engine tests against each rule and lists what no test covers; one new unit test covers a request with no principal or a bad date, and a setting turned off below that can't be turned back on. Tests and documents only
 - OPS-16 slice 2: `GET /api/operations-analytics` also counts school supply requests (open, approved and awaiting fulfilment, fulfilled in 30 days, oldest open age). A school's supply counts appear only once it has at least five requests, for the principal and the superintendent alike. No migration, no new grant, no item text or people
 - SAFE-08 contact checks now lapse after guardian-link, guardian-name or verified-phone changes, pick-up adult/restriction changes, and custody restriction changes. They also lapse when a live custody restriction reaches its end date; checks remain append-only and marker rows contain timestamps only.
 

@@ -146,12 +146,12 @@ Most FED rows are **completion and verification** PRs for code already on `main`
 | # | ID | PR scope | Who |
 |---|---|---|---|
 | 6.1 | FED-01 | Jurisdiction onboarding and registry verification | Agent (`docs/FED-01-ACCEPTANCE.md`; source review of the seed needs a human) |
-| 6.2 | FED-02 | Delegated authority and policy inheritance | Agent |
-| 6.3 | FED-03 | Master Control acceptance tests | Agent |
-| 6.4 | FED-04 | Identity federation acceptance tests | Agent |
+| 6.2 | FED-02 | Delegated authority and policy inheritance | Agent (`docs/FED-02-ACCEPTANCE.md`) |
+| 6.3 | FED-03 | Master Control acceptance tests | Agent (`docs/FED-03-ACCEPTANCE.md`) |
+| 6.4 | FED-04 | Identity federation acceptance tests | Agent (`docs/FED-04-ACCEPTANCE.md`) |
 | 6.5 | FED-05 | Signed policy distribution and rollback verification | Agent (`docs/FED-05-ACCEPTANCE.md`) |
 | 6.6 | FED-06 | Interoperability gateway authorization and exchange tests | Agent (`docs/FED-06-ACCEPTANCE.md`) |
-| 6.7 | FED-07 | Jurisdiction and residency verification | Agent |
+| 6.7 | FED-07 | Jurisdiction and residency verification | Agent (`docs/FED-07-ACCEPTANCE.md`) |
 | 6.8 | FED-08 | Security operations and incident coordination | ENG-04 first |
 | 6.9 | FED-09 | Service catalog, entitlements and cost allocation tests | Agent |
 | 6.10 | FED-10 | Disconnected operation and recovery | Owner |
