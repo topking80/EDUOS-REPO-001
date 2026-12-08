@@ -330,6 +330,7 @@ html[data-appearance="light"] .btn.danger { background: #fdecea; border-color: #
 html[data-appearance="light"] .iconbtn.sos, html[data-appearance="light"] .sos-inline.active { color: #a3231b; border-color: #e9a59d; }
 html[data-appearance="light"] .dialog.danger { border-color: #d9534f; }
 html[data-appearance="light"] .top .mascot.initials { background: rgba(255,255,255,.22); color: var(--on-school); }
+html[data-appearance="light"] .ring .track { stroke: rgba(15,26,42,.16); }
 html[data-appearance="light"] .flag, html[data-appearance="light"] .seg button.injured[aria-pressed="true"] { background: #fff4d6; }
 html[data-appearance="light"] .verify.bad, html[data-appearance="light"] .seg button.missing[aria-pressed="true"] { background: #fdecea; }
 html[data-appearance="light"] .seg button.present[aria-pressed="true"] { background: #e6f4ec; }
