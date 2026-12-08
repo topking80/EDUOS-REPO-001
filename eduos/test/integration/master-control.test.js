@@ -7,7 +7,7 @@ import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import { spawn, execFile } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync, readdirSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, readdirSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
@@ -340,6 +340,67 @@ describe("FED-03 Master Control against real PostgreSQL", { skip }, () => {
     const e = log.find(x => x.action === "promote_policy_release" && x.target_id === rel.id && x.decision === "allowed");
     assert.ok(e, "the override is in the audit log");
     assert.deepEqual(e.detail.overridden, [{ district: ids.d1, state: "no_response" }]); assert.equal(e.detail.note, "pilot district unreachable");
+  });
+
+  it("a missing signing key refuses release, promotion and rollback, and signs again when restored", async () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), "mc-signing-key-"));
+    const file = path.join(dir, "policy-signing-secret");
+    const secret = crypto.randomBytes(24).toString("hex");
+    writeFileSync(file, secret);
+    const savedMc = mc, savedTea = s.tea;
+    let extra;
+    try {
+      // A dedicated server whose key comes from the file, so emptying the file
+      // removes the key without stopping it. It shares the database.
+      extra = await startMc({ MC_POLICY_SIGNING_SECRET_FILE: file });
+      mc = extra; s.tea = await signIn("tea"); assert.equal(s.tea.status, 303);
+      const pilot = ok(await as("tea")("POST", "/policy-releases", { nodeId: ids.tx, reason: "pilot without a key", pilotDistrictIds: [ids.d1] }), 201);
+      assert.equal(pilot.status, "piloting");
+      const rels = ok(await as("tea")("GET", `/policy-releases?nodeId=${ids.tx}`));
+      const published = rels.find(r => r.kind === "release" && r.status === "published");
+      assert.ok(published, "a published release to roll back");
+      const bundleCount = async district => (await admin.query("SELECT count(*)::int AS n FROM master_control.policy_bundles WHERE ($1::text IS NULL OR district_node_id=$1)", [district])).rows[0].n;
+      const allowedAudits = async () => Object.fromEntries((await admin.query(`SELECT action, count(*)::int AS n FROM master_control.audit_log
+        WHERE decision='allowed' AND action = ANY($1) GROUP BY action`, [["release_policies", "promote_policy_release", "rollback_policy_release"]])).rows.map(r => [r.action, r.n]));
+      const before = { d1: await bundleCount(ids.d1), all: await bundleCount(null), allowed: await allowedAudits() };
+
+      writeFileSync(file, "");
+      assert.deepEqual(ok(await as("tea")("GET", "/policy-signing-key")), { configured: false });
+      const release = await as("tea")("POST", "/policy-releases", { nodeId: ids.tx, reason: "no key on the box" });
+      assert.equal(release.status, 503); assert.equal(release.body.error, "policy_signing_not_configured");
+      const promote = await as("tea")("POST", `/policy-releases/${pilot.id}/promote`, { force: true, note: "pilot unreachable" });
+      assert.equal(promote.status, 503); assert.equal(promote.body.error, "policy_signing_not_configured");
+      const rollback = await as("tea")("POST", `/policy-releases/${published.id}/rollback`, { reason: "no key to re-sign with" });
+      assert.equal(rollback.status, 503); assert.equal(rollback.body.error, "policy_signing_not_configured");
+
+      assert.equal(await bundleCount(ids.d1), before.d1, "no bundle for the pilot district");
+      assert.equal(await bundleCount(null), before.all, "nothing was issued anywhere");
+      assert.deepEqual(await allowedAudits(), before.allowed, "none of the attempts was audited as allowed");
+      const after = ok(await as("tea")("GET", `/policy-releases?nodeId=${ids.tx}`));
+      assert.equal(after.find(r => r.id === pilot.id).status, "piloting", "nothing was published");
+      assert.equal(after.find(r => r.id === published.id).status, "published", "nothing was rolled back");
+
+      writeFileSync(file, secret);
+      const promoted = ok(await as("tea")("POST", `/policy-releases/${pilot.id}/promote`, { force: true, note: "pilot unreachable" }));
+      assert.equal(promoted.status, "published");
+      const newest = ok(await as("tea")("GET", `/districts/${ids.d2}/policy-bundles`))[0];
+      const signed = await (await fetch(`${mc.base}/mc/api/policy-bundles/${newest.id}/file`, { headers: { cookie: s.tea.cookie } })).json();
+      const check = verifyBundle(signed, parsePublicKey(bundleKeys(secret).public));
+      assert.equal(check.ok, true, check.reason);
+      assert.equal(check.body.district.tenant_ref, "tenant-hill", "the promote is signed with the restored key");
+    } finally {
+      mc = savedMc; s.tea = savedTea;
+      await extra?.stop();
+      // The file secret registered itself in the registry; put the main key back
+      // so later tests see the registry as they left it.
+      const c = new pg.Client(db.adminUrl); await c.connect();
+      try {
+        await c.query("SET search_path = master_control");
+        await registerSigningKey(c, bundleKeys(env.MC_POLICY_SIGNING_SECRET));
+        await c.query("DELETE FROM signing_keys WHERE fingerprint=$1", [bundleKeys(secret).fingerprint]);
+      } finally { await c.end(); }
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   // ---- FED-06: exchange gateway (aggregates only) ---------------------------

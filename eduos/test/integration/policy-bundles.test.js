@@ -69,4 +69,22 @@ describe("FED-05 policy bundles received by a district", { skip }, () => {
     const audits = await admin.query("SELECT count(*)::int AS n FROM audit_events WHERE action='receive' AND resource_type='policy_bundle'");
     assert.equal(audits.rows[0].n, 2);
   });
+
+  it("refuses signed and unsigned bundles when no verification key is configured", async () => {
+    const missingKeyServer = await startServer({ ...baseEnv({ OIDC_ISSUER: idp.issuer, EDUOS_APP_ROLE: db.names.app, MC_POLICY_PUBLIC_KEY: "" }), DATABASE_URL: db.appUrl });
+    try {
+      const missingSession = await login(missingKeyServer.base, idp, "supt1", { email_verified: true });
+      const post = (value) => client(missingKeyServer.base, missingSession)("POST", "/api/district/policy-bundles", value);
+      const before = await admin.query("SELECT count(*)::int AS n FROM district_policy_bundles WHERE district_id=$1", [ID.d1]);
+      const signed = await post(bundle(4));
+      assert.equal(signed.status, 503); assert.equal(signed.body.error, "policy_key_not_configured");
+      const unsigned = bundle(4); delete unsigned.signature;
+      const noSig = await post(unsigned);
+      assert.equal(noSig.status, 503); assert.equal(noSig.body.error, "policy_key_not_configured");
+      const list = await client(missingKeyServer.base, missingSession)("GET", "/api/district/policy-bundles");
+      assert.equal(list.body.data.configured, false);
+      const after = await admin.query("SELECT count(*)::int AS n FROM district_policy_bundles WHERE district_id=$1", [ID.d1]);
+      assert.equal(after.rows[0].n, before.rows[0].n);
+    } finally { await missingKeyServer.stop(); }
+  });
 });
