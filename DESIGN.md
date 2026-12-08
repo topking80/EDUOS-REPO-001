@@ -75,6 +75,9 @@ The working tokens:
 - A school can't publish branding that fails AA: the API refuses it
   (`contrast_failed`), and the designer suggests the nearest passing shade.
 - Check new colour pairs with `EduOSContrast.ratio()`, not by eye.
+- `app.js` adjusts a school's accent and link colours against the
+  lowest-contrast surface of the appearance (`--surface-2`), not just the card
+  colour, so they hold AA on the page, cards and nested cards.
 
 ## Type
 
@@ -96,8 +99,10 @@ The working tokens:
 
 - Cards: `--radius` 18px, 16px padding, 12px apart. Buttons 14px radius,
   big buttons 16px. Inputs 12px.
-- **Every target is at least 44 × 44px** (`.iconbtn`, `.btn`, inputs); big
-  actions 56px, and 64px for young learners.
+- **Every target is at least 44 × 44px** (`.iconbtn`, `.btn`, `.btn.small`,
+  segmented buttons, inputs); big actions 56px, and 64px for young learners.
+  A control that must look smaller (the profile switcher in the header) gets a
+  44px tap area with a pseudo-element instead.
 - Content column: at most 640px, 16px side gutter. Nothing scrolls
   sideways on a phone.
 - The fixed tab bar (`--tab-h` 68px) and sticky header are kept clear of
@@ -134,6 +139,19 @@ db/187), never in the browser, and apply on top of the device's own:
 A new screen works at every combination of these. A new animation stops
 under reduced motion; a new colour pair has a high-contrast value.
 
+## Other ways the page is shown
+
+- **Windows high contrast** (`forced-colors: active`) replaces our colours and
+  drops shadows. A state that only a background or shadow showed (the open
+  tab, a pressed button, a chosen answer, a progress bar) also gets an outline
+  or border in system colours, in the `forced-colors` block of `app.css`.
+- **Print**: the page prints its content on white without the header, tab bar,
+  buttons and toasts. A door QR prints alone while its dialog is open. Keep
+  new print rules inside `@media print` and keep each card on one page.
+- **Hover** shows only where a pointer can hover (`@media (hover: hover)`), so
+  a touch screen never keeps a stuck highlight. Primary, school and danger
+  buttons brighten; other controls lighten.
+
 ## Motion
 
 Motion shows what changed in answer to something the person did (opening,
@@ -149,6 +167,10 @@ that flashes. The mascot animates only when motion isn't reduced.
   "Couldn't save. Check the values." Offline gets its own message:
   "You're offline. EduOS needs a connection to show school data."
 - Empty states say what to do next.
+- A card that links to an outside site (home-school resources, a school's
+  approved sites) says that EduOS keeps the link only: it never asks for or
+  stores a password for the site and sends it no student information. Links
+  open in a new tab with `rel="noopener noreferrer nofollow"`.
 - Anything that leaves EduOS (email, SMS, push) says only "You have a new
   EduOS notification. Open the EduOS app to read it." No names, titles or
   learner details outside the app.
@@ -172,5 +194,7 @@ that flashes. The mascot animates only when motion isn't reduced.
    together, and check it again.
 3. Tab through it with the keyboard; every control shows focus and works.
 4. Check new colour pairs reach 4.5:1 (3:1 for large text and icons).
-5. Do it in Flutter too if the screen exists there, or say in the PR that it
+5. Look at it with Windows high contrast (`forced-colors`) and in print
+   preview if the screen has a Print button.
+6. Do it in Flutter too if the screen exists there, or say in the PR that it
    doesn't.
