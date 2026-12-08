@@ -303,16 +303,6 @@ code.token { display: block; margin-top: 6px; padding: 8px; word-break: break-al
 }
 @media (min-width: 1024px) { .toast { left: calc(232px + 32px); right: auto; max-width: 560px; bottom: 24px; } }
 
-/* GUI-03: mobile teacher action center */
-.action-center{border-color:color-mix(in srgb,var(--accent) 38%,var(--line));}
-.action-center> .row:first-child{align-items:flex-start;}
-.action-center h2{margin:0 0 3px;}
-.action-center .action-item{align-items:flex-start;gap:12px;}
-.action-center .action-item h3{font-size:15px;margin:0 0 3px;}
-.action-center .action-item p{margin:0;line-height:1.4;}
-.action-center .chip{flex:none;min-width:42px;justify-content:center;font-variant-numeric:tabular-nums;}
-.action-center .btns{margin-top:10px;}
-@media(min-width:700px){.action-center .action-item{padding:14px 0;}}
 /* UI-02: app tiles drawn from the school's theme (colours set inline from the theme model). */
 .apptile .apptile-ico { position: relative; display: inline-grid; place-items: center; width: 34px; height: 34px; }
 .apptile .apptile-ico svg { width: 24px; height: 24px; }
@@ -340,6 +330,10 @@ html[data-appearance="light"] .btn.danger { background: #fdecea; border-color: #
 html[data-appearance="light"] .iconbtn.sos, html[data-appearance="light"] .sos-inline.active { color: #a3231b; border-color: #e9a59d; }
 html[data-appearance="light"] .dialog.danger { border-color: #d9534f; }
 html[data-appearance="light"] .top .mascot.initials { background: rgba(255,255,255,.22); color: var(--on-school); }
+html[data-appearance="light"] .flag, html[data-appearance="light"] .seg button.injured[aria-pressed="true"] { background: #fff4d6; }
+html[data-appearance="light"] .verify.bad, html[data-appearance="light"] .seg button.missing[aria-pressed="true"] { background: #fdecea; }
+html[data-appearance="light"] .seg button.present[aria-pressed="true"] { background: #e6f4ec; }
+html[data-appearance="light"] .verify.bad { border-color: #d9534f; }
 
 /* UI-04: choose a child (and their school) on a family's screens. */
 .familybar { margin: 0 0 12px; }
@@ -363,11 +357,6 @@ html[data-appearance="light"] .top .mascot.initials { background: rgba(255,255,2
 .list.profiles button.profile { cursor: pointer; }
 .list.profiles .profile svg { width: 20px; height: 20px; flex: none; color: var(--muted); }
 .list.profiles .profile.current svg { color: var(--ok); }
-
-/* TEACH-01: colleague picker */
-.list.pick { max-height: 46vh; overflow-y: auto; margin: 8px 0; }
-.list.pick label.row { align-items: flex-start; min-height: 44px; cursor: pointer; }
-.list.pick input { width: 22px; height: 22px; margin-top: 2px; flex: none; }
 
 /* TEACH-01: colleague picker */
 .list.pick { max-height: 46vh; overflow-y: auto; margin: 8px 0; }
