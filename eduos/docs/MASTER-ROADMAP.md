@@ -467,7 +467,7 @@ The owner-spec titles are authoritative; older architecture document titles may 
 
 | ID | Scope | Status | Evidence on `main` |
 |---|---|---|---|
-| FED-01 | State, district and school registry | Partial | `docs/architecture/federation/jurisdiction-association-registry.md`, `registry-seed.v0.1.json`, `eduos/src/federation/`; includes all 50 states, DC, Puerto Rico, US Virgin Islands, American Samoa, Guam and Northern Mariana Islands; state authority configurations; district/school onboarding; jurisdiction and national aggregate reporting (unverified) |
+| FED-01 | State, district and school registry | Partial (registry foundation verified; source review of the 50 states pending) | `docs/architecture/federation/jurisdiction-association-registry.md`, `registry-seed.v0.1.json`, `eduos/src/federation/`, `test/federation-registry.test.js`, `docs/FED-01-ACCEPTANCE.md`; includes all 50 states, DC, Puerto Rico, US Virgin Islands, American Samoa, Guam and Northern Mariana Islands; state authority configurations; district/school onboarding; jurisdiction and national aggregate reporting (unverified) |
 | FED-02 | Delegated authority and governance | Partial | `docs/architecture/federation/fed-02-delegated-authority.md`, `eduos/src/master-control/` |
 | FED-03 | Master Control administration | Implemented — needs acceptance test | `fed-03-master-control.md`, `eduos/db/master-control/001_master_control.sql`, `eduos/src/master-control/server.js`, `test/master-control.test.js`, `test/integration/master-control.test.js` |
 | FED-04 | National identity federation | Implemented — needs acceptance test | `fed-04-identity-federation.md`, `db/master-control/002_identity_federation.sql`, `src/master-control/identity.js` |
