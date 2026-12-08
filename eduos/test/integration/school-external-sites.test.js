@@ -52,6 +52,7 @@ describe("HSP-04 slice 3a approved outside sites", { skip, concurrency: false },
     for (const b of bad) assert.equal((await as("t1")("POST", BASE, b)).status, 400, JSON.stringify(b).slice(0, 60));
     assert.equal((await propose("t1", { title: `Math for ${firstName}` })).status, 400, "a site can't name a student");
     assert.equal((await propose("t1", { notes: `For ${firstName}` })).status, 400);
+    assert.equal((await propose("t1", { provider: `Tutor ${firstName}` })).status, 400, "provider cannot expose a student name");
     const noCsrf = await fetch(`${server.base}${BASE}`, { method: "POST", headers: { cookie: sessions.t1.cookie, "content-type": "application/json" }, body: JSON.stringify({ title: "x", url: KHAN }) });
     assert.equal(noCsrf.status, 403, "no CSRF token");
     for (const who of ["pa", "pu", "supt1"]) assert.equal((await propose(who)).status, 403, `${who} cannot propose`);
@@ -129,6 +130,7 @@ describe("HSP-04 slice 3a approved outside sites", { skip, concurrency: false },
     const forged = (await asRole(T1, ins, [ID.d1, "https://direct.example/a"])).rows[0];
     assert.deepEqual([forged.school_id, forged.proposed_by, forged.status], [ID.s1, USERS.t1[0], "proposed"], "school, proposer and status are set by the database");
     await assert.rejects(asRole(T1, "INSERT INTO school_external_sites(district_id,title,url) VALUES($1,'x','http://insecure.example')", [ID.d1]), code("23514"));
+    await assert.rejects(asRole(T1, "INSERT INTO school_external_sites(district_id,title,url,provider) VALUES($1,'Direct','https://direct.example/a',$2)", [ID.d1, "Tutor " + firstName]), code("23514"), "the database rejects student names in provider too");
     await assert.rejects(asRole(T1, "UPDATE school_external_sites SET status='approved' WHERE id=$1", [id]), code("23514"), "a proposer can't approve their own");
     const pid = (await admin.query("INSERT INTO school_external_sites(district_id,school_id,proposed_by,title,url) VALUES($1,$2,$3,'Principal pick','https://principal.example/a') RETURNING id", [ID.d1, ID.s1, USERS.p1[0]])).rows[0].id;
     await assert.rejects(asRole(P1, "UPDATE school_external_sites SET status='approved' WHERE id=$1", [pid]), code("23514"), "a principal can't approve their own proposal either");

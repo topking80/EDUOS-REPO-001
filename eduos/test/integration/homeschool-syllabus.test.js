@@ -156,8 +156,26 @@ describe("HSP-04 homeschool resources and syllabus", { skip }, () => {
     const w = (await admin.query("SELECT * FROM family_work WHERE id=$1", [g.grade.workId])).rows[0];
     assert.deepEqual([w.title, w.kind, w.course_id, w.provenance, w.source], ["Unit 1 quiz", "test", ids.alg, "external", "Khan Academy"], "work from a named site is outside work");
     assert.equal((await grade(i2, { doneOn: day(0), score: 19 })).status, 409, "once only");
+
+    // Editing and grading serialize on the syllabus item row. The edit either wins
+    // before grading (and is the title recorded in work) or loses with 409.
+    const raceItem = ok(await as("pa")("POST", `/api/homeschool/courses/${ids.alg}/syllabus-items`, { title: "Race item" }), 201);
+    const [raceGrade, raceEdit] = await Promise.all([
+      grade(raceItem.id, { doneOn: day(0), gradeLabel: "A" }),
+      as("t1")("PATCH", `/api/homeschool/syllabus-items/${raceItem.id}`, { title: "Concurrent edit" })
+    ]);
+    assert.equal(raceGrade.status, 200, JSON.stringify(raceGrade.body));
+    assert.ok([200, 409].includes(raceEdit.status), JSON.stringify(raceEdit.body));
+    const raceFinal = ok(await as("pa")("GET", `/api/homeschool/learners/${ids.mia}/syllabus?courseId=${ids.alg}`)).items.find(x => x.id === raceItem.id);
+    assert.equal(raceFinal.status, "graded");
+    assert.equal(raceFinal.title, raceEdit.status === 200 ? "Concurrent edit" : "Race item");
+    assert.ok(raceFinal.grade?.workId, "the graded race item links its ordinary work row");
+    const raceWork = (await admin.query("SELECT title, course_id, learner_id FROM family_work WHERE id=$1", [raceFinal.grade.workId])).rows[0];
+    assert.deepEqual([raceWork.title, raceWork.course_id, raceWork.learner_id], [raceFinal.title, ids.alg, ids.mia],
+      "the work row must reflect the winning serialized item state");
+    assert.equal((await as("pa")("PATCH", `/api/homeschool/syllabus-items/${raceItem.id}`, { title: "Too late" })).status, 409);
     assert.equal((await as("pa")("PATCH", `/api/homeschool/syllabus-items/${i2}`, { title: "Changed" })).status, 409, "a graded item is not edited");
-    assert.equal((await admin.query("SELECT count(*)::int n FROM family_work")).rows[0].n, 1, "the refused second grade left no second work row");
+    assert.equal((await admin.query("SELECT count(*)::int n FROM family_work")).rows[0].n, 2, "only the original grade and the concurrent grade created work");
 
     const own = ok(await grade(i3, { doneOn: day(0), gradeLabel: "B+" }, "t1"));
     assert.deepEqual([own.grade.score, own.grade.gradeLabel], [null, "B+"]);
@@ -170,16 +188,43 @@ describe("HSP-04 homeschool resources and syllabus", { skip }, () => {
     assert.deepEqual([back.status, back.grade], ["planned", null], "voiding the work reopens the item");
     const again = ok(await grade(i2, { doneOn: day(0), score: 16 }));
     assert.notEqual(again.grade.workId, g.grade.workId, "a new work row");
-    assert.equal((await admin.query("SELECT count(*)::int n FROM family_work WHERE voided_at IS NULL")).rows[0].n, 2);
+    assert.equal((await admin.query("SELECT count(*)::int n FROM family_work WHERE voided_at IS NULL")).rows[0].n, 3, "the concurrent grade, new grade, and separate learner grade remain active");
 
     assert.equal((await as("pb")("POST", `/api/homeschool/syllabus-items/${i3}/archive`, {})).status, 403);
     assert.equal((await as("p1")("POST", `/api/homeschool/syllabus-items/${i3}/archive`, {})).status, 404);
     assert.equal((await as("pa")("POST", `/api/homeschool/syllabus-items/${i3}/archive`, {})).status, 200);
     assert.equal((await as("pa")("POST", `/api/homeschool/syllabus-items/${i3}/archive`, {})).status, 404, "already archived");
     assert.equal((await grade(i3, { doneOn: day(0), score: 1 })).status, 404, "an archived item is not graded");
-    assert.deepEqual(ok(await as("pa")("GET", `/api/homeschool/learners/${ids.mia}/syllabus`)).items.map(i => i.title), ["Unit 1 lessons", "Unit 1 quiz"]);
-    assert.equal((await admin.query("SELECT count(*)::int n FROM family_syllabus_items WHERE title NOT LIKE 'Burst %'")).rows[0].n, 3, "archived, not deleted");
+    const remaining = ok(await as("pa")("GET", `/api/homeschool/learners/${ids.mia}/syllabus`)).items;
+    assert.deepEqual(remaining.map(i => i.title), ["Unit 1 lessons", "Unit 1 quiz", raceFinal.title], "the archived item is gone; the separately graded race item remains");
+    const retained = await admin.query("SELECT id, archived_at FROM family_syllabus_items WHERE id = ANY($1::uuid[])", [[ids.i1.id, i2, i3, raceItem.id]]);
+    assert.equal(retained.rows.length, 4, "all four syllabus records remain stored after one is archived");
+    const retainedById = new Map(retained.rows.map(row => [row.id, row.archived_at]));
+    assert.ok(retainedById.get(i3), "the archived item remains stored with its archive timestamp");
+    assert.equal(retainedById.get(raceItem.id), null, "the independently graded race item remains active");
     for (const a of await audits("family_syllabus_item")) assert.doesNotMatch(a.detail ?? "", /https?:|Checked on the site/i);
+
+    // Archiving and grading use the same item-row lock. Whichever wins, the archived
+    // item must never be left with a half-created or orphaned work record.
+    const archiveRace = ok(await as("pa")("POST", `/api/homeschool/courses/${ids.alg}/syllabus-items`, { title: "Archive race item" }), 201);
+    const workCountBefore = (await admin.query("SELECT count(*)::int n FROM family_work")).rows[0].n;
+    const [archiveGrade, archiveResult] = await Promise.all([
+      grade(archiveRace.id, { doneOn: day(0), gradeLabel: "C" }),
+      as("pa")("POST", `/api/homeschool/syllabus-items/${archiveRace.id}/archive`, {})
+    ]);
+    assert.equal(archiveResult.status, 200, JSON.stringify(archiveResult.body));
+    assert.ok([200, 404].includes(archiveGrade.status), JSON.stringify(archiveGrade.body));
+    const archivedState = (await admin.query("SELECT archived_at, work_id FROM family_syllabus_items WHERE id=$1", [archiveRace.id])).rows[0];
+    assert.ok(archivedState.archived_at, "the archive operation wins or follows the grade, but the item ends archived");
+    const workCountAfter = (await admin.query("SELECT count(*)::int n FROM family_work")).rows[0].n;
+    if (archiveGrade.status === 200) {
+      assert.ok(archivedState.work_id, "a grade that wins remains linked after archive");
+      assert.equal(archivedState.work_id, archiveGrade.body.data.grade.workId);
+      assert.equal(workCountAfter, workCountBefore + 1, "a successful concurrent grade commits exactly one work row");
+    } else {
+      assert.equal(archivedState.work_id, null, "an archive that wins prevents grading");
+      assert.equal(workCountAfter, workCountBefore, "a refused concurrent grade leaves no work row");
+    }
   });
 
   it("the database refuses what the API would: no delete, no address without https, forced row-level security", async () => {
