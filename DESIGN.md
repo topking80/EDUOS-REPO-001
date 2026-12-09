@@ -39,24 +39,24 @@ The app's tokens (`eduos/design-tokens/eduos-tokens.json`, built into
 | `--eduos-amber` | `#f1b15b` | the default accent and focus ring |
 | `--eduos-paper` | `#edf3f5` | light artwork backgrounds |
 
-The working tokens:
+The working tokens (Gold is the default; Classic, Midnight and Slate provide parallel light and dark palettes):
 
 | Token | Value | Use |
 |---|---|---|
-| `--bg` | `#0b0f19` | page |
-| `--surface` | `#141a29` | cards, controls |
-| `--surface-2` | `#1c2436` | chips, nested surfaces |
-| `--line` | `#2b3550` | borders, dividers |
-| `--text` | `#eef2fa` | body text |
-| `--muted` | `#aab5ca` | secondary text |
-| `--danger` | `#ff8a8a` | errors, refusals |
-| `--ok` | `#6fe3a5` | success, present |
-| `--warn` | `#ffd166` | cautions, drills |
-| `--school` | `--eduos-blue` | the school's colour as a fill (buttons, hero card) |
-| `--on-school` | `#ffffff` | text on `--school` |
-| `--accent` | `--eduos-amber` | highlights, badges, the focus ring |
-| `--on-accent` | `#0b0f19` | text on `--accent` |
-| `--ink` | `#9cc3ff` | the school's colour readable as text and links |
+| `--bg` | `#11100d` | EdOS Gold dark page background (default) |
+| `--surface` | `#1b1914` | Gold dark cards and controls |
+| `--surface-2` | `#29251b` | Gold dark chips and nested surfaces |
+| `--line` | `#4a402c` | Gold dark borders and dividers |
+| `--text` | `#f8f2e5` | Gold dark body text |
+| `--muted` | `#c9bea7` | Gold dark secondary text |
+| `--danger` | `#ff8f82` | errors and refusals |
+| `--ok` | `#79d6a1` | success and present states |
+| `--warn` | `#f5cf72` | cautions and drills |
+| `--school` | `#b8862b` | Gold dark primary school/action fill |
+| `--on-school` | `#171208` | text on the Gold dark primary fill |
+| `--accent` | `#e7b94f` | highlights, badges and focus ring |
+| `--on-accent` | `#211807` | text on the Gold dark accent |
+| `--ink` | `#f0d28a` | Gold dark readable emphasis and links |
 
 - **A school's colours arrive at run time** (`/api/branding/current`) and
   replace `--school`, `--accent` and `--ink`. `app.js` adjusts them so text

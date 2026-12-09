@@ -8,7 +8,7 @@ import { it } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { load, buildCss, buildSiteCss, buildDart, resolve, CSS_OUT, SITE_OUT, DART_OUT } from "../scripts/build-tokens.mjs";
+import { load, buildCss, buildSiteCss, buildDart, resolve, validateThemes, CSS_OUT, SITE_OUT, DART_OUT } from "../scripts/build-tokens.mjs";
 
 const tokens = load();
 const walk = (dir, ext) => fs.readdirSync(dir, { withFileTypes: true }).flatMap(d =>
@@ -56,4 +56,36 @@ it("token references resolve, and colours are 6-digit hex", () => {
   assert.throws(() => resolve({ a: "{b}", b: "{a}" }, "{a}"), /loop/);
   for (const [k, v] of Object.entries({ ...tokens.brand, ...tokens.flutter.brand, ...tokens.flutter.status }))
     assert.match(resolve(tokens, v), /^#[0-9a-f]{6}$/, k);
+});
+
+it("the built-in theme catalogue has a shared Gold default and complete semantic palettes", () => {
+  assert.equal(tokens.themes.default, "gold");
+  assert.deepEqual(validateThemes(tokens), ["gold", "classic", "midnight", "slate"]);
+  const css = buildCss(tokens);
+  const dart = buildDart(tokens);
+  for (const id of ["gold", "classic", "midnight", "slate"]) {
+    assert.ok(css.includes(`html[data-theme="${id}"]`), `web palette missing: ${id}`);
+    assert.ok(dart.includes(`static const ${id} = EduOsThemePalette(`), `Flutter palette missing: ${id}`);
+  }
+  assert.ok(dart.includes("static const defaultThemeId = 'gold';"));
+});
+
+it("theme validation rejects an unknown default and missing semantic roles", () => {
+  const invalidDefault = structuredClone(tokens);
+  invalidDefault.themes.default = "school-custom";
+  assert.throws(() => validateThemes(invalidDefault), /default theme/);
+  const missingRole = structuredClone(tokens);
+  delete missingRole.themes.builtIn.gold.dark.school;
+  assert.throws(() => validateThemes(missingRole), /missing dark semantic roles/);
+});
+
+it("Flutter exposes both appearance palettes and uses Gold for its default brand theme", () => {
+  const dart = fs.readFileSync(DART_OUT, "utf8");
+  for (const id of ["gold", "classic", "midnight", "slate"]) {
+    assert.ok(dart.includes(`static const ${id}Light = EduOsThemePalette(`), `Flutter light palette missing: ${id}`);
+  }
+  assert.ok(dart.includes("static const builtInLight = <String, EduOsThemePalette>{"));
+  const brandTheme = fs.readFileSync("mobile/flutter/lib/branding/eduos_brand_theme.dart", "utf8");
+  assert.ok(brandTheme.includes("this.primary = EduOsTokens.themePrimary"));
+  assert.ok(brandTheme.includes("this.surface = EduOsTokens.themeSurface"));
 });
