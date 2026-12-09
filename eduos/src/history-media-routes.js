@@ -6,7 +6,8 @@
 //                                                    header Idempotency-Key makes retries safe
 //   POST /api/family/children/:studentId/history-contributions/:contributionId/photos  (MEDIA-02, the guardian)
 //   POST /api/history/capsules/:id/photos            (MEDIA-03, the capsule's owner, while a draft)
-//   GET  /api/history/photos/:assetId                -> 302 to a 60-second private link
+//   POST /api/students/:id/profile-photo?alt=       (PHOTO-01, a principal or vice principal; a guardian approves)
+//   GET  /api/history/photos/:assetId                -> 302 to a 60-second private link (history, capsule and profile photos)
 //        (?format=json -> {data: {url, expiresIn: 60}} instead)
 //
 // The server checks every photo before it is stored: the district's limits,
@@ -30,12 +31,14 @@ const policyOut = p => p ? { imagesEnabled: p.images_enabled, maxImageBytes: p.m
   { ...DEFAULTS, documentsEnabled: false, maxDocumentBytes: 1048576, maxDocumentsPerContribution: 5 };
 const IDEMPOTENCY_RE = /^[A-Za-z0-9_-]{8,64}$/;
 const BEGIN_ERRORS = { entry_not_found: 404, entry_not_editable: 409, contribution_not_found: 404, contribution_not_editable: 409, capsule_not_found: 404, capsule_not_a_draft: 409,
-  photos_not_enabled: 409, photo_too_large: 413, too_many_photos: 409, student_storage_full: 409 };
+  photos_not_enabled: 409, photo_too_large: 413, too_many_photos: 409, student_storage_full: 409, student_not_found: 404 };
 // Where a photo is being added: a history item, or a guardian's pending contribution.
 const TARGETS = {
   entry: { begin: "eduos_history_media_begin", set: "eduos_history_media_set" },
   contribution: { begin: "eduos_history_contribution_photo_begin", set: "eduos_history_contribution_photo_set" },
-  capsule: { begin: "eduos_capsule_photo_begin", set: "eduos_capsule_photo_set" }
+  capsule: { begin: "eduos_capsule_photo_begin", set: "eduos_capsule_photo_set" },
+  // PHOTO-01: a student's profile photo (db/280). Not a history photo: no checksum job, its own storage prefix.
+  profile: { begin: "eduos_student_photo_begin", set: "eduos_student_photo_set", prefix: "profile", label: "profile_photo" }
 };
 
 let shared = null;
@@ -104,7 +107,7 @@ export function registerHistoryMediaRoutes(app, providers = historyMedia()) {
       // 1. Reserve it within the district's limits (and the student's total).
       const begun = await withTenantTransaction(req.actor, async c => {
         const r = (await one(c, `SELECT ${T.begin}($1,$2,$3,$4,$5,$6,$7,$8) AS out`,
-          [req.params[idParam], asset, `history/${req.actor.districtId}/pending/${asset}`, mime, photo.length, caption, alt, key])).out;
+          [req.params[idParam], asset, `${T.prefix || "history"}/${req.actor.districtId}/pending/${asset}`, mime, photo.length, caption, alt, key])).out;
         if (r.error) throw new HttpError(BEGIN_ERRORS[r.error] || 400, r.error, r);
         return r;
       });
@@ -124,12 +127,12 @@ export function registerHistoryMediaRoutes(app, providers = historyMedia()) {
       const second = await scanner.scan(out.buffer);
       if (second.verdict !== "clean") { await record("blocked", "failed"); return res.status(422).json({ error: "photo_failed_security_scan" }); }
       // 4. Store only the processed photo, then mark it ready.
-      const storageKey = `history/${req.actor.districtId}/${begun.studentId}/${asset}.${HISTORY_IMAGE_TYPES[mime]}`;
+      const storageKey = `${T.prefix || "history"}/${req.actor.districtId}/${begun.studentId}/${asset}.${HISTORY_IMAGE_TYPES[mime]}`;
       await storage.put(storageKey, out.buffer, out.mimeType);
       await record("clean", "processed", { key: storageKey, bytes: out.buffer.length, width: out.width, height: out.height });
-      // TC-08: the checksum the preservation job verifies against later.
-      await withTenantTransaction(req.actor, c => c.query(`SELECT eduos_history_media_checksum($1,$2)`, [asset, crypto.createHash("sha256").update(out.buffer).digest("hex")]));
-      await withTenantTransaction(req.actor, c => audit(c, req, "add", "history_photo", asset, `${target}=${req.params[idParam]};bytes=${out.buffer.length}`));
+      // TC-08: the checksum the preservation job verifies against later (history photos only).
+      if (!T.prefix) await withTenantTransaction(req.actor, c => c.query(`SELECT eduos_history_media_checksum($1,$2)`, [asset, crypto.createHash("sha256").update(out.buffer).digest("hex")]));
+      await withTenantTransaction(req.actor, c => audit(c, req, "add", T.label || "history_photo", asset, `${target}=${req.params[idParam]};bytes=${out.buffer.length}`));
       res.status(201).json({ data: { assetId: asset, status: "processed", width: out.width, height: out.height, bytes: out.buffer.length } });
     } catch (e) { sendError(res, next, e); }
   };
@@ -139,6 +142,8 @@ export function registerHistoryMediaRoutes(app, providers = historyMedia()) {
   app.post("/api/family/children/:studentId/history-contributions/:contributionId/photos", requireSession, limiter, requireCsrf, raw, acceptPhoto("contribution", "contributionId"));
   // MEDIA-03: the owner's own photos in a draft Time Capsule.
   app.post("/api/history/capsules/:id/photos", requireSession, limiter, requireCsrf, raw, acceptPhoto("capsule", "id"));
+  // PHOTO-01: a student's profile photo, by the school's principal or vice principal; a guardian approves it before it shows.
+  app.post("/api/students/:id/profile-photo", requireSession, limiter, requireCsrf, raw, acceptPhoto("profile", "id"));
 
   // ?format=json answers {data: {url, expiresIn}} instead of redirecting, for
   // clients that can't send the session with an image request (the Roku
@@ -151,7 +156,8 @@ export function registerHistoryMediaRoutes(app, providers = historyMedia()) {
       const m = await withTenantTransaction(req.actor, async c =>
         (await one(c, `SELECT * FROM eduos_history_media_get($1,'read')`, [req.params.assetId]))
         || (await one(c, `SELECT * FROM eduos_history_contribution_photo_get($1)`, [req.params.assetId]))
-        || one(c, `SELECT * FROM eduos_capsule_photo_get($1)`, [req.params.assetId]));
+        || (await one(c, `SELECT * FROM eduos_capsule_photo_get($1)`, [req.params.assetId]))
+        || one(c, `SELECT * FROM eduos_student_photo_get($1)`, [req.params.assetId]));
       if (!m || m.scan_status !== "clean" || m.processing_status !== "processed") return res.status(404).json({ error: "photo_not_found" });
       const link = storage.readUrl(m.storage_key, 60);
       res.setHeader("Cache-Control", "no-store");

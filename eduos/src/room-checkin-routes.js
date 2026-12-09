@@ -128,6 +128,10 @@ export function registerRoomCheckinRoutes(app) {
             return { studentId: s.id, name: s.name, checkedInAt: k?.checked_in_at ?? rm?.checked_in_at ?? null, method: k?.method ?? (rm ? "remote" : null), attendance: s.attendance ?? null }; }),
           others: here.filter(k => !roster.some(s => s.id === k.student_id)).map(k => ({ name: k.name, kind: k.person_kind, at: k.checked_in_at, method: k.method })) });
       }
+      // PHOTO-01: each student's approved profile photo, only where this reader may see it (db/280). Display only.
+      const photos = new Map((await rows(c, `SELECT student_id,asset_id,alt_text FROM eduos_student_photos_for($1::uuid[])`,
+        [[...new Set(out.flatMap(p => p.roster.map(r => r.studentId)))]])).map(r => [r.student_id, { assetId: r.asset_id, alt: r.alt_text }]));
+      for (const p of out) for (const r of p.roster) r.photo = photos.get(r.studentId) ?? null;
       // Outside a period (or in the media center): everyone who checked in today.
       const unscheduled = req.actor.role === "teacher" ? [] : checkins.filter(k => !shown.has(k.id)).map(k => ({ name: k.name, kind: k.person_kind, at: k.checked_in_at, method: k.method }));
       await audit(c, req, "read", "room_roll", room.id, today);
