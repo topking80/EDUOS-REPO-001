@@ -21,6 +21,10 @@ abstract final class EduOsTokens {
   static const waitingFg = Color(0xFF713F12);
   static const alert = Color(0xFF991B1B);
   static const reunification = Color(0xFF1E3A8A);
+  static const themePrimary = Color(0xFF8A5A10);
+  static const themeAccent = Color(0xFFC28B25);
+  static const themeSurface = Color(0xFFFFFDF8);
+  static const themeText = Color(0xFF292315);
 }
 
 /// Generated semantic palettes shared with the web theme catalogue.
