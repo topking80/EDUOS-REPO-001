@@ -60,6 +60,16 @@ BEGIN
   END LOOP;
 END $$;
 
+-- The chief of staff and volunteers get no direct access to these tables (they hold no safety permission).
+DO $$
+BEGIN
+  IF to_regprocedure('eduos_close_to_chief_of_staff(regclass)') IS NOT NULL THEN
+    PERFORM eduos_close_to_chief_of_staff('district_safety_leads');
+    PERFORM eduos_close_to_chief_of_staff('district_safety_alerts');
+    PERFORM eduos_close_to_chief_of_staff('district_safety_alert_schools');
+  END IF;
+END $$;
+
 -- May the caller start and clear district alerts: the superintendent, or a named safety lead acting in a
 -- staff role. Parents and students never qualify, even if the same account is named.
 CREATE FUNCTION eduos_district_alert_sender() RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
