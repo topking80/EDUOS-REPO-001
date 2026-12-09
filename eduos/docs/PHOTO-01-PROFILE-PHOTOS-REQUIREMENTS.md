@@ -1,6 +1,6 @@
 # PHOTO-01: profile photos for everyone, shown in attendance and transportation (ENG-04 brief)
 
-Status: **owner answered 9 December 2026 (section 9); follow-up questions remain**. No code has been written. This brief follows `ENG-04-REQUIREMENTS.md`. There is no roadmap row for it yet.
+Status: **owner answered 9 December 2026 and again later the same day (section 9); the readings marked "assumed" need a yes**. No code has been written. This brief follows `ENG-04-REQUIREMENTS.md`. There is no roadmap row for it yet.
 
 ## 1. Problem
 
@@ -14,16 +14,16 @@ Status: **owner answered 9 December 2026 (section 9); follow-up questions remain
 
 ## 2. Scope
 
-- **In scope (proposed):** one current photo per person, stored in the existing private bucket with the virus scan; an upload and replace flow; display on the teacher roll and the assigned driver's active-run list; the initials fallback; a district and school restriction setting; withdrawal and retention.
+- **In scope (proposed):** one current photo per person, stored in the existing private bucket with the virus scan; an upload and replace flow; display on the teacher roll, the assigned driver's active-run list, and the pickup and dismissal check; a missing-photo notification; the initials fallback; a district and school restriction setting; withdrawal and retention.
 - **Out of scope:** any matching, search or identification by face, including "is this the same person" checks at pickup; photo galleries; photos in notifications, exports to third parties or analytics; any other screen until the owner asks.
 - **Dependencies:** the media pipeline and ClamAV; consent records for what a family controls; the attendance and transportation read paths.
 - **Authority (owner decisions, section 9):** the school administrator creates and updates a photo; a student's change needs guardian approval.
 
 ## 3. Acceptance criteria (proposed, testable)
 
-- **Happy path:** given a student with a published photo, when their teacher opens that class's roll, then the photo shows beside the name; when the assigned driver opens the active run, the rider's photo shows beside the name.
+- **Happy path:** given a student with a published photo, when their teacher opens that class's roll, then the photo shows beside the name; when the assigned driver opens the active run, the rider's photo shows beside the name. At dismissal, the staff member sees the child's photo and the photo of the authorized pickup person.
 - **Authorization:** a photo is readable only by the people who can already open that person's record in that context. The driver sees photos only for riders on their own active run.
-- **Negative cases:** a teacher of another class, a driver of another bus or a run that has ended, a parent of another child, another school's administrator and a district user without scope each get 403 or no image. A student's replacement is not shown until a guardian approves it.
+- **Negative cases:** a teacher of another class, a driver of another bus or a run that has ended, a pickup person whose custody is restricted (cannot approve their own child's photo change), a parent of another child, another school's administrator and a district user without scope each get 403 or no image. A student's replacement is not shown until a guardian approves it.
 - **Failure and recovery:** a failed or infected upload is refused and the previous photo stays; ClamAV down refuses the upload (fails closed); a double click does not create two photos.
 - **Data lifecycle:** location data (EXIF) is stripped on upload; the photo follows the school's retention rule and is removed when the person leaves, subject to a legal hold; withdrawal removes it from every screen.
 - **User experience:** an upload and approval flow in the web app and Flutter, an alt text that names the person, the initials fallback, and the accessibility rules in `DESIGN.md`.
@@ -56,7 +56,7 @@ Status: **owner answered 9 December 2026 (section 9); follow-up questions remain
 - [x] Affected roles and authority are identified: the school administrator, guardian approval, teacher and driver readers.
 - [x] Scope, non-goals and dependencies are stated.
 - [x] Acceptance criteria are testable.
-- [ ] Data lifecycle and governance: the consent and emergency conflict needs a decision (section 9, question 1).
+- [ ] Data lifecycle and governance: addressed with the owner's answers; the two readings marked "assumed" in section 9 need a yes.
 - [x] Verification evidence is identified.
 
 ## 7. What was not verified
@@ -82,11 +82,11 @@ Status: **owner answered 9 December 2026 (section 9); follow-up questions remain
 4. The driver sees photos only for the active run, the assigned driver only: **confirmed**.
 5. The **initials avatar is the fallback**: confirmed.
 
-**Follow-up questions:**
+**Answers to the follow-up questions (9 December, second round):**
 
-1. **Emergency and consent.** "Required for emergency" can mean two things: a photo must exist so staff can use it in an emergency, or a family cannot withdraw it. Which one? If a family withdraws consent, may staff still see the photo during an active emergency alert?
-2. **Restrictions.** What can a district or a school restrict: showing photos on a roll, on a run, or taking a photo at all? If the district and a school disagree, does the stricter one win?
-3. **Adults.** Do staff, drivers and guardians approve their own photo? Does an adult's photo show to the same people as a student's, or to fewer?
-4. **Guardian approval.** Does one guardian's approval do, or must a guardian with the right to approve (custody rules, db/205) do it?
-5. **Existing people.** Profiles created before this change have no photo: does the school collect them in bulk, and who approves?
-6. **Where it shows.** Are the roll and the active run the only places in the first slice, or also the pickup check at dismissal?
+1. **Emergency and consent: yes, "to ensure correct identification."** Assumed reading: a photo must exist for every person, a family cannot withdraw it, and staff may see it during an active emergency alert. A family can still ask that it be hidden from screens other than the roll, the active run and pickup. Needs a yes.
+2. **Restrictions: "those are all good options."** The district and a school can each restrict showing a photo on the roll, on the run and at pickup, and restrict taking one. Assumed: where they disagree, the stricter rule wins. Needs a yes.
+3. **Adults: yes.** Staff, drivers and guardians approve their own photo.
+4. **Guardian approval follows the custody rules** (db/205). A guardian whose custody is restricted cannot approve; the same check as pickup authorization.
+5. **Existing people:** a profile with no photo creates a **missing-photo notification** to the person (or guardian) and to the school administrator. The notice carries no sensitive words and no name of a child.
+6. **Where it shows: roll, active run, and pickup and dismissal.** At pickup the staff member sees the photo of the child and of the authorized pickup person. It stays a picture for a person to look at: nothing compares a photo with the person at the door.
