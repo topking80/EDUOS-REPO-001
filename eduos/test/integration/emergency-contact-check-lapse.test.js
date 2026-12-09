@@ -33,20 +33,27 @@ describe("SAFE-08 emergency contact check lapse", { skip, concurrency: false }, 
   });
   after(async () => { await server?.stop(); await appDb?.end(); await admin?.end(); await idp?.close(); await db?.drop?.(); });
 
-  it("lapses a check when a custody restriction expires without a row update", async () => {
+  it("lapses a check when a custody restriction expires without a row update", async t => {
     const recorded = await check(ID.alice);
     assert.equal(recorded.status, 201);
+    // A restriction lasts through its last day in the school's time zone (db/205), so
+    // "yesterday" is the school's yesterday. Pick a zone whose date differs from UTC's right
+    // now, so the test fails if the lapse ever goes back to the database's UTC date.
+    const tz = new Date().getUTCHours() >= 10 ? "Pacific/Kiritimati" : "Pacific/Pago_Pago";
+    const originalTz = (await admin.query("SELECT timezone FROM schools WHERE id=$1", [ID.s1])).rows[0].timezone;
+    t.after(() => admin.query("UPDATE schools SET timezone=$2 WHERE id=$1", [ID.s1, originalTz]));
+    await admin.query("UPDATE schools SET timezone=$2 WHERE id=$1", [ID.s1, tz]);
     // Seed a pre-existing restriction without firing the marker trigger.
     await admin.query("ALTER TABLE student_custody_restrictions DISABLE TRIGGER emergency_contact_marker_custody");
     try {
       await admin.query(`INSERT INTO student_custody_restrictions(district_id,school_id,student_id,restricted_user_id,kind,basis,set_by,ends_on)
-        VALUES($1,$2,$3,$4,'court_order','Historical order on file',$5,current_date - 1)`,
-        [ID.d1, ID.s1, ID.alice, USERS.pa[0], USERS.p1[0]]);
+        VALUES($1,$2,$3,$4,'court_order','Historical order on file',$5,(now() AT TIME ZONE $6)::date - 1)`,
+        [ID.d1, ID.s1, ID.alice, USERS.pa[0], USERS.p1[0], tz]);
     } finally {
       await admin.query("ALTER TABLE student_custody_restrictions ENABLE TRIGGER emergency_contact_marker_custody");
     }
     // Backdate the append-only check as owner to model a check before expiry.
-    await admin.query("UPDATE emergency_contact_checks SET checked_at=((current_date - 2)::timestamp AT TIME ZONE current_setting('TimeZone')) WHERE id=$1", [recorded.body.data.id]);
+    await admin.query("UPDATE emergency_contact_checks SET checked_at=(((now() AT TIME ZONE $2)::date - 2)::timestamp AT TIME ZONE $2) WHERE id=$1", [recorded.body.data.id, tz]);
     const lapsed = await status("p1", ID.alice);
     assert.equal(lapsed.status, 200);
     assert.equal(lapsed.body.data.staffVerifiedLapsed, true);
@@ -57,6 +64,37 @@ describe("SAFE-08 emergency contact check lapse", { skip, concurrency: false }, 
     assert.equal(familyLapsed.status, 200);
     assert.equal(familyLapsed.body.data.staffVerifiedLapsed, true);
     assert.equal(familyLapsed.body.data.contactsChangedAt, lapsed.body.data.contactsChangedAt);
+    await admin.query("DELETE FROM student_custody_restrictions WHERE student_id=$1 AND restricted_user_id=$2", [ID.alice, USERS.pa[0]]);
+  });
+
+  // db/279: expiry is decided by the school's date and midnight, never UTC's. A zone whose date
+  // differs from UTC's right now is chosen, so each branch fails if the UTC date comes back.
+  it("decides a custody restriction's expiry by the school's date, not UTC's", async t => {
+    const ahead = new Date().getUTCHours() >= 10;
+    const tz = ahead ? "Pacific/Kiritimati" : "Pacific/Pago_Pago";
+    const originalTz = (await admin.query("SELECT timezone FROM schools WHERE id=$1", [ID.s1])).rows[0].timezone;
+    t.after(() => admin.query("UPDATE schools SET timezone=$2 WHERE id=$1", [ID.s1, originalTz]));
+    await admin.query("UPDATE schools SET timezone=$2 WHERE id=$1", [ID.s1, tz]);
+    assert.equal((await check(ID.alice)).status, 201);
+    // Age the marker so only a restriction's expiry can lapse the check.
+    await admin.query("UPDATE emergency_contact_change_markers SET contacts_changed_at = now() - interval '10 days' WHERE student_id=$1", [ID.alice]);
+    // ends_on: the school's yesterday (ahead of UTC: expired for the school, still "today" in UTC) or the
+    // school's today (behind UTC: still in force for the school, already "yesterday" in UTC).
+    // checked_at: before the school's midnight (ahead) or before UTC's midnight (behind).
+    const endsOn = ahead ? "(now() AT TIME ZONE $2)::date - 1" : "(now() AT TIME ZONE $2)::date";
+    const checkedAt = ahead ? "(((now() AT TIME ZONE $2)::date - 2)::timestamp AT TIME ZONE $2)" : "((((now() AT TIME ZONE 'UTC')::date - 1)::timestamp + interval '12 hours') AT TIME ZONE 'UTC')";
+    await admin.query("ALTER TABLE student_custody_restrictions DISABLE TRIGGER emergency_contact_marker_custody");
+    try {
+      await admin.query(`INSERT INTO student_custody_restrictions(district_id,school_id,student_id,restricted_user_id,kind,basis,set_by,ends_on)
+        VALUES($1,$3,$4,$5,'court_order','Order on file',$6,${endsOn})`, [ID.d1, tz, ID.s1, ID.alice, USERS.pa[0], USERS.p1[0]]);
+    } finally {
+      await admin.query("ALTER TABLE student_custody_restrictions ENABLE TRIGGER emergency_contact_marker_custody");
+    }
+    await admin.query(`UPDATE emergency_contact_checks SET checked_at=${checkedAt} WHERE student_id=$1`, ahead ? [ID.alice, tz] : [ID.alice]);
+    const r = await status("p1", ID.alice);
+    assert.equal(r.status, 200);
+    assert.equal(r.body.data.staffVerifiedLapsed, ahead, ahead ? "expired for the school: the check lapses" : "still in force for the school: the check stays current");
+    assert.equal(r.body.data.staffVerifiedCurrent, !ahead);
     await admin.query("DELETE FROM student_custody_restrictions WHERE student_id=$1 AND restricted_user_id=$2", [ID.alice, USERS.pa[0]]);
   });
 
