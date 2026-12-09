@@ -95,6 +95,16 @@ SIGN-01 is now a permanent roadmap ID (added in the master roadmap Phase 2 table
 
 The rule is asymmetric: granting/approving a consent requires fresh verification; denying or withdrawing consent never waits on it. See `docs/SIGN-01-SIGNING-VERIFICATION.md`. Each additional signing kind must be enforced by the database, not only by a client check.
 
+## Cross-cutting UI: UI-EDOS-THEMES-01
+
+| Slice | Scope | Status | Remaining |
+|---|---|---|---|
+| 1 | Theme catalogue and generated tokens | **#545, #547 merged** | — |
+| 2 | Governed preference API and persistence | **#551 merged** | — |
+| 3 | Database enforcement of district theme policy (`db/283`) | **#553** | — |
+| 4 | District theme-policy editor API | Planned | Agent |
+| 5 | Web and Flutter picker/rendering | Planned | Owner |
+
 ## Wave 3: homeschool and private schools
 
 HSP-00 and HSP-02–HSP-07 are **Verified** (#414) and are not rebuilt.
