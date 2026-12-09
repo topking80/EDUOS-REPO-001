@@ -78,3 +78,14 @@ it("theme validation rejects an unknown default and missing semantic roles", () 
   delete missingRole.themes.builtIn.gold.dark.school;
   assert.throws(() => validateThemes(missingRole), /missing dark semantic roles/);
 });
+
+it("Flutter exposes both appearance palettes and uses Gold for its default brand theme", () => {
+  const dart = fs.readFileSync(DART_OUT, "utf8");
+  for (const id of ["gold", "classic", "midnight", "slate"]) {
+    assert.ok(dart.includes(`static const ${id}Light = EduOsThemePalette(`), `Flutter light palette missing: ${id}`);
+  }
+  assert.ok(dart.includes("static const builtInLight = <String, EduOsThemePalette>{"));
+  const brandTheme = fs.readFileSync("mobile/flutter/lib/branding/eduos_brand_theme.dart", "utf8");
+  assert.ok(brandTheme.includes("this.primary = EduOsThemes.goldLight.primary"));
+  assert.ok(brandTheme.includes("this.surface = EduOsThemes.goldLight.surface"));
+});
