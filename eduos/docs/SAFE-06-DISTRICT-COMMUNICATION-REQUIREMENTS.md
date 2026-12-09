@@ -95,3 +95,12 @@ What these decisions change in the proposal above:
 - C. For weather, which national alert periods apply, and does the alert expire on its own at the end of the period or only when cleared?
 - D. Who can send an administrative alert to another school: the district only, or also a principal sending to neighbouring schools?
 - E. What does a snow day or in-service notice reach: families and staff only, and does it replace the school calendar entry?
+
+## 10. Slice 1 as built (9 December 2026)
+
+Owner answers: the superintendent **and a named district safety lead** may send and clear; build now with defaults.
+
+- **Safety lead:** the superintendent names a principal or vice principal (assumed: district IT and chief-of-staff roles hold no safety permission today). Naming and removing is superintendent-only (`db/281`).
+- **Alert:** one of four fixed messages (weather, safety concern, utility outage, secure the area), to chosen schools or all, with a drill flag. Only the district clears it. It sits beside a school incident and never creates, changes or ends one.
+- **Defaults I chose, for review:** a school sees the alert only if it is included; a parent sees it if a linked child is enrolled at an included school; a school sees no recipient list; a weather alert has no automatic end yet (question C); no notifications yet.
+- **Not built:** screens, notifications, administrative notices to other schools (question D), snow-day and in-service notices (question E), school extension of the message list (question B), the private-school declaration, retention beyond keeping the rows.
