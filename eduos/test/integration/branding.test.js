@@ -39,7 +39,7 @@ describe("EduOS 32.3.0 school branding against real PostgreSQL", { skip }, () =>
     admin = new pg.Client(db.adminUrl); await admin.connect();
     appDb = new pg.Client(db.appUrl); await appDb.connect();
     server = await startServer({ ...env, DATABASE_URL: db.appUrl });
-    for (const name of ["supt1", "p1", "p2", "t1", "pu", "pa", "supt2"]) s[name] = await login(server.base, idp, name, { email_verified: true });
+    for (const name of ["supt1", "p1", "p2", "t1", "pu", "pa", "supt2", "pb", "supt1b"]) s[name] = await login(server.base, idp, name, { email_verified: true });
   });
   after(async () => {
     if (process.env.EDUOS_IT_DEBUG) console.log(server?.log().split("\n").filter(l => /fail|error/i.test(l)).join("\n"));
@@ -251,6 +251,116 @@ describe("EduOS 32.3.0 school branding against real PostgreSQL", { skip }, () =>
 
     const allowed = await as("p1")("PUT", `/api/branding/${ID.s1}/draft`, { accent: "#0b5d3b" });
     assert.equal(allowed.status, 200, "unlocked school fields remain editable");
+  });
+
+  describe("district theme policy (db/283)", () => {
+    const defaults = ["gold", "classic", "midnight", "slate"];
+    const setPolicy = (districtId, allowed, forced = null) =>
+      admin.query("UPDATE districts SET theme_allowed_ids=$2, theme_forced_id=$3 WHERE id=$1", [districtId, allowed, forced]);
+    const restore = async () => {
+      await setPolicy(ID.d1, defaults);
+      await setPolicy(ID.d2, defaults);
+    };
+
+    it("the API refuses a disallowed theme and saves an allowed one", async () => {
+      try {
+        await setPolicy(ID.d1, ["gold", "classic"]);
+        const denied = await as("pb")("PUT", "/api/me/preferences", { selectedTheme: "slate" });
+        assert.equal(denied.status, 422); assert.equal(denied.body.error, "theme_not_allowed");
+        const saved = await as("pb")("PUT", "/api/me/preferences", { selectedTheme: "classic" });
+        assert.equal(saved.status, 200, JSON.stringify(saved.body));
+        assert.equal((await as("pb")("GET", "/api/branding/current")).body.data.preferences.selectedTheme, "classic");
+      } finally { await restore(); }
+    });
+
+    it("the API refuses a theme other than the district's forced theme", async () => {
+      try {
+        await setPolicy(ID.d1, ["gold", "classic", "midnight"], "midnight");
+        const denied = await as("pb")("PUT", "/api/me/preferences", { selectedTheme: "gold" });
+        assert.equal(denied.status, 403); assert.equal(denied.body.error, "theme_forced");
+        assert.equal((await as("pb")("GET", "/api/branding/current")).body.data.preferences.selectedTheme, "midnight");
+      } finally { await restore(); }
+    });
+
+    it("direct SQL as the runtime role refuses disallowed and non-forced themes", async () => {
+      try {
+        await setPolicy(ID.d1, ["gold", "classic"]);
+        assert.equal((await as("pb")("PUT", "/api/me/preferences", { selectedTheme: "gold" })).status, 200);
+        await assert.rejects(asRole("parent", USERS.pb[0], ID.s1,
+          "UPDATE user_preferences SET selected_theme='slate' WHERE user_id=$1 AND district_id=$2 RETURNING selected_theme", [USERS.pb[0], ID.d1]), /theme_not_allowed/);
+        await assert.rejects(asRole("principal", USERS.p2[0], ID.s2,
+          "INSERT INTO user_preferences(user_id,district_id,selected_theme) VALUES($1,$2,'slate')", [USERS.p2[0], ID.d1]), /theme_not_allowed/);
+        await setPolicy(ID.d1, ["gold", "classic", "midnight"], "midnight");
+        await assert.rejects(asRole("parent", USERS.pb[0], ID.s1,
+          "UPDATE user_preferences SET selected_theme='classic' WHERE user_id=$1 AND district_id=$2 RETURNING selected_theme", [USERS.pb[0], ID.d1]), /theme_forced/);
+        const forced = await asRole("parent", USERS.pb[0], ID.s1,
+          "UPDATE user_preferences SET selected_theme='midnight' WHERE user_id=$1 AND district_id=$2 RETURNING selected_theme", [USERS.pb[0], ID.d1]);
+        assert.equal(forced[0].selected_theme, "midnight");
+      } finally { await restore(); }
+    });
+
+    it("direct SQL accepts an allowed theme and the API can save the forced theme", async () => {
+      try {
+        await setPolicy(ID.d1, defaults);
+        const inserted = await asRole("principal", USERS.p2[0], ID.s2,
+          "INSERT INTO user_preferences(user_id,district_id,selected_theme) VALUES($1,$2,'classic') RETURNING selected_theme", [USERS.p2[0], ID.d1]);
+        assert.equal(inserted[0].selected_theme, "classic");
+        await setPolicy(ID.d1, ["gold", "midnight"], "midnight");
+        const saved = await as("pb")("PUT", "/api/me/preferences", { selectedTheme: "midnight" });
+        assert.equal(saved.status, 200, JSON.stringify(saved.body));
+        assert.equal((await as("pb")("GET", "/api/branding/current")).body.data.preferences.selectedTheme, "midnight");
+      } finally { await restore(); }
+    });
+
+    it("a direct write that keeps the saved theme is not blocked by a new restriction", async () => {
+      try {
+        await setPolicy(ID.d1, defaults);
+        assert.equal((await as("pb")("PUT", "/api/me/preferences", { selectedTheme: "slate" })).status, 200);
+        await setPolicy(ID.d1, ["gold"]);
+        const same = await asRole("parent", USERS.pb[0], ID.s1,
+          "UPDATE user_preferences SET selected_theme='slate' WHERE user_id=$1 AND district_id=$2 RETURNING selected_theme", [USERS.pb[0], ID.d1]);
+        assert.equal(same[0].selected_theme, "slate");
+      } finally { await restore(); }
+    });
+
+    it("a saved theme survives an unrelated change after the district disallows it", async () => {
+      try {
+        await setPolicy(ID.d1, defaults);
+        assert.equal((await as("pb")("PUT", "/api/me/preferences", { selectedTheme: "slate" })).status, 200);
+        await setPolicy(ID.d1, ["gold"]);
+        const changed = await as("pb")("PUT", "/api/me/preferences", { theme: "high_contrast" });
+        assert.equal(changed.status, 200, JSON.stringify(changed.body));
+        const viaSql = await asRole("parent", USERS.pb[0], ID.s1,
+          "UPDATE user_preferences SET theme='high_contrast' WHERE user_id=$1 AND district_id=$2 RETURNING selected_theme", [USERS.pb[0], ID.d1]);
+        assert.equal(viaSql[0].selected_theme, "slate");
+      } finally { await restore(); }
+    });
+
+    it("another district's policy is unaffected and the own-row policy blocks cross-user writes", async () => {
+      try {
+        await setPolicy(ID.d1, ["gold"]);
+        const d2 = await as("supt2")("PUT", "/api/me/preferences", { selectedTheme: "slate" });
+        assert.equal(d2.status, 200, JSON.stringify(d2.body));
+        assert.equal((await as("supt2")("GET", "/api/branding/current")).body.data.preferences.selectedTheme, "slate");
+        const crossDistrict = await asRole("parent", USERS.pb[0], ID.s1,
+          "UPDATE user_preferences SET selected_theme='gold' WHERE district_id=$1 RETURNING user_id", [ID.d2]);
+        assert.equal(crossDistrict.length, 0, "tenant context isolates another district's preference row");
+        const cross = await asRole("parent", USERS.pb[0], ID.s1,
+          "UPDATE user_preferences SET selected_theme='gold' WHERE user_id=$1 AND district_id=$2 RETURNING user_id", [USERS.pu[0], ID.d1]);
+        assert.equal(cross.length, 0, "own_row policy hides another user's preference");
+      } finally { await restore(); }
+    });
+
+    it("a first preferences save keeps an unrelated setting when gold is disallowed (no existing row)", async () => {
+      try {
+        await setPolicy(ID.d1, ["classic", "slate"]);
+        const saved = await as("supt1b")("PUT", "/api/me/preferences", { textSize: "large" });
+        assert.equal(saved.status, 200, JSON.stringify(saved.body));
+        const cur = await as("supt1b")("GET", "/api/branding/current");
+        assert.equal(cur.status, 200);
+        assert.equal(cur.body.data.preferences.selectedTheme, "classic");
+      } finally { await restore(); }
+    });
   });
 
 });
