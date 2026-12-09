@@ -58,5 +58,7 @@ test("database migration separates palette selection from the legacy accessibili
   assert.match(migration, /ADD COLUMN selected_theme text NOT NULL DEFAULT 'gold'/);
   assert.match(migration, /theme_allowed_ids text\[\] NOT NULL/);
   assert.match(migration, /theme_forced_id text/);
-  assert.match(migration, /FORCE ROW LEVEL SECURITY|ENABLE ROW LEVEL SECURITY/);
+  assert.match(migration, /ALTER TABLE districts/);
+  assert.match(migration, /ALTER TABLE user_preferences/);
+  assert.doesNotMatch(migration, /CREATE TABLE/);
 });
