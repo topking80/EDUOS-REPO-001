@@ -5,7 +5,7 @@ import fs from "node:fs";
 import { DISTRICT_ALERT_CODES, DISTRICT_ALERT_LABEL, districtAlertMessage } from "../src/district-alert-model.js";
 
 const read = f => fs.readFileSync(new URL(f, import.meta.url), "utf8");
-const sql = read("../db/281_district_safety_alerts.sql");
+const sql = read("../db/282_district_safety_alerts.sql");
 const routes = read("../src/district-alert-routes.js");
 const code = s => s.split("\n").filter(l => !/^\s*(--|\/\/)/.test(l)).join("\n");
 

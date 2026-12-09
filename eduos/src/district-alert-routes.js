@@ -1,6 +1,6 @@
 // SAFE-06 slice 1: district-owned alerts. The superintendent, or a safety lead the superintendent names,
 // sends one of a fixed list of messages to chosen schools (or all) and clears it. It sits beside a
-// school's own incident and never changes it. See db/281 and docs/SAFE-06-DISTRICT-COMMUNICATION-REQUIREMENTS.md.
+// school's own incident and never changes it. See db/282 and docs/SAFE-06-DISTRICT-COMMUNICATION-REQUIREMENTS.md.
 import rateLimit from "express-rate-limit";
 import { requireSession, requireCsrf } from "./auth.js";
 import { requirePermission } from "./policy.js";

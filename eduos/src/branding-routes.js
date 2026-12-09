@@ -21,6 +21,7 @@ import { requirePermission, isDistrictRole } from "./policy.js";
 import { withTenantTransaction } from "./db.js";
 import { config } from "./config.js";
 import { BrandModel as M } from "./brand-model.js";
+import { BUILT_IN_THEME_IDS, resolveThemeSelection, themeSelectionError } from "./theme-policy.js";
 import { processMascot, ImageRejected, defaultIconSvg, renderPng, ICON_SIZES } from "./branding-images.js";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -102,7 +103,8 @@ function report(effective, tiles) {
 const canEdit = (actor, schoolId) => isDistrictRole(actor.role) || (actor.role === "principal" && schoolId !== null && schoolId === actor.schoolId);
 
 // A person's display and reading settings (db/175, db/187), as the apps read them.
-const prefView = p => ({ theme: p?.theme || "school", reduceMotion: Boolean(p?.reduce_motion), textSize: p?.text_size || "standard",
+const prefView = (p, policy) => ({ theme: p?.theme || "school", selectedTheme: resolveThemeSelection(p?.selected_theme, policy),
+  reduceMotion: Boolean(p?.reduce_motion), textSize: p?.text_size || "standard",
   readingSpacing: Boolean(p?.reading_spacing), readAloud: Boolean(p?.read_aloud) });
 
 export function registerBrandingRoutes(app, { emitServerFlow }) {
@@ -114,12 +116,14 @@ export function registerBrandingRoutes(app, { emitServerFlow }) {
         const district = (await client.query("SELECT name FROM districts WHERE id=$1", [req.actor.districtId])).rows[0];
         const pub = await client.query(`SELECT * FROM branding_profiles WHERE status='published' AND (school_id IS NULL OR school_id=$1)`, [req.actor.schoolId || null]);
         const sp = pub.rows.find(r => r.school_id), dp = pub.rows.find(r => !r.school_id);
-        const pref = await client.query("SELECT theme,reduce_motion,text_size,reading_spacing,read_aloud FROM user_preferences WHERE user_id=$1 AND district_id=$2", [req.actor.userId, req.actor.districtId]);
+        const pref = await client.query("SELECT theme,selected_theme,reduce_motion,text_size,reading_spacing,read_aloud FROM user_preferences WHERE user_id=$1 AND district_id=$2", [req.actor.userId, req.actor.districtId]);
+        const policyResult = await client.query("SELECT theme_allowed_ids,theme_forced_id FROM districts WHERE id=$1", [req.actor.districtId]);
+        const policy = policyResult.rows[0] || null;
         const eff = M.effective(toApi(sp), toApi(dp));
         return { school, districtName: district?.name || null, branding: eff, mascot: mascotUrls(eff.mascotUploadId),
           versions: { school: sp?.version ?? null, district: dp?.version ?? null },
           publicKey: school ? `${req.actor.districtId}.${school.id}` : null, uploadMaxKb: Math.round(config.brandingUploadMaxBytes / 1024),
-          preferences: prefView(pref.rows[0]) };
+          preferences: prefView(pref.rows[0], policy), themePolicy: { allowed: policy?.theme_allowed_ids || [...BUILT_IN_THEME_IDS], forced: policy?.theme_forced_id || null } };
       });
       res.setHeader("Cache-Control", "no-store");
       res.json({ data: out });
@@ -127,25 +131,31 @@ export function registerBrandingRoutes(app, { emitServerFlow }) {
   });
 
   app.put("/api/me/preferences", requireSession, requireCsrf, async (req, res, next) => {
-    const { theme, reduceMotion, textSize, readingSpacing, readAloud } = req.body || {};
-    if ((theme !== undefined && !["school", "high_contrast"].includes(theme)) || (reduceMotion !== undefined && typeof reduceMotion !== "boolean") ||
+    const { theme, selectedTheme, reduceMotion, textSize, readingSpacing, readAloud } = req.body || {};
+    if ((theme !== undefined && !["school", "high_contrast"].includes(theme)) || (selectedTheme !== undefined && !BUILT_IN_THEME_IDS.includes(selectedTheme)) || (reduceMotion !== undefined && typeof reduceMotion !== "boolean") ||
         (textSize !== undefined && !["standard", "large", "larger"].includes(textSize)) ||
         (readingSpacing !== undefined && typeof readingSpacing !== "boolean") || (readAloud !== undefined && typeof readAloud !== "boolean"))
       return res.status(400).json({ error: "invalid_preferences" });
     try {
-      const row = await withTenantTransaction(req.actor, async client => {
-        const r = await client.query(`INSERT INTO user_preferences(user_id,district_id,theme,reduce_motion,text_size,reading_spacing,read_aloud)
-            VALUES($1,$2,coalesce($3,'school'),coalesce($4,false),coalesce($5,'standard'),coalesce($6,false),coalesce($7,false))
-          ON CONFLICT (user_id,district_id) DO UPDATE SET theme=coalesce($3,user_preferences.theme), reduce_motion=coalesce($4,user_preferences.reduce_motion),
-            text_size=coalesce($5,user_preferences.text_size), reading_spacing=coalesce($6,user_preferences.reading_spacing),
-            read_aloud=coalesce($7,user_preferences.read_aloud), updated_at=now()
-          RETURNING theme,reduce_motion,text_size,reading_spacing,read_aloud`,
-          [req.actor.userId, req.actor.districtId, theme ?? null, reduceMotion ?? null, textSize ?? null, readingSpacing ?? null, readAloud ?? null]);
-        const v = prefView(r.rows[0]);
+      const result = await withTenantTransaction(req.actor, async client => {
+        const policyResult = await client.query("SELECT theme_allowed_ids,theme_forced_id FROM districts WHERE id=$1", [req.actor.districtId]);
+        const policy = policyResult.rows[0] || null;
+        const policyError = themeSelectionError(selectedTheme, policy);
+        if (policyError) return { error: policyError };
+        const r = await client.query(`INSERT INTO user_preferences(user_id,district_id,theme,selected_theme,reduce_motion,text_size,reading_spacing,read_aloud)
+            VALUES($1,$2,coalesce($3,'school'),coalesce($4,'gold'),coalesce($5,false),coalesce($6,'standard'),coalesce($7,false),coalesce($8,false))
+          ON CONFLICT (user_id,district_id) DO UPDATE SET theme=coalesce($3,user_preferences.theme),
+            selected_theme=coalesce($4,user_preferences.selected_theme), reduce_motion=coalesce($5,user_preferences.reduce_motion),
+            text_size=coalesce($6,user_preferences.text_size), reading_spacing=coalesce($7,user_preferences.reading_spacing),
+            read_aloud=coalesce($8,user_preferences.read_aloud), updated_at=now()
+          RETURNING theme,selected_theme,reduce_motion,text_size,reading_spacing,read_aloud`,
+          [req.actor.userId, req.actor.districtId, theme ?? null, selectedTheme ?? null, reduceMotion ?? null, textSize ?? null, readingSpacing ?? null, readAloud ?? null]);
+        const v = prefView(r.rows[0], policy);
         await audit(client, req, "preferences.update", req.actor.userId, v, req.actor.schoolId);
-        return v;
+        return { data: v };
       });
-      res.json({ data: row });
+      if (result.error) return res.status(result.error === "theme_forced" ? 403 : 422).json({ error: result.error });
+      res.json({ data: result.data });
     } catch (e) { next(e); }
   });
 

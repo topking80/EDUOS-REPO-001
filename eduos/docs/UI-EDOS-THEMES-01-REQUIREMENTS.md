@@ -3,6 +3,11 @@
 ## Status
 Requirements baseline for implementation. This document does not claim that theme selection or platform support has shipped.
 
+### Delivery progress (2026-12-09)
+- Slice 1 (catalogue and generated tokens): merged in PR #547; Gold is the generated default and the four built-in palettes are available in the shared source.
+- Slice 2 (governed preference API and persistence): implemented in PR #551. This adds a separate persisted built-in theme identifier, server-owned district allowlists/forced-theme policy, and API-side enforcement. It does not yet include a district policy editor or client theme picker.
+- Web selection/rendering, Flutter selection/rendering, and platform-specific release verification remain future slices.
+
 ## Problem
 EduOS already generates shared CSS and Flutter design tokens from `design-tokens/eduos-tokens.json`, but its current palette is not a selectable multi-theme system and the web and Flutter primary/accent values differ. Users need a consistent visual system across supported clients while schools and districts retain control over approved branding.
 

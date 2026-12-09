@@ -100,7 +100,7 @@ What these decisions change in the proposal above:
 
 Owner answers: the superintendent **and a named district safety lead** may send and clear; build now with defaults.
 
-- **Safety lead:** the superintendent names a principal or vice principal (assumed: district IT and chief-of-staff roles hold no safety permission today). Naming and removing is superintendent-only (`db/281`).
+- **Safety lead:** the superintendent names a principal or vice principal (assumed: district IT and chief-of-staff roles hold no safety permission today). Naming and removing is superintendent-only (`db/282`).
 - **Alert:** one of four fixed messages (weather, safety concern, utility outage, secure the area), to chosen schools or all, with a drill flag. Only the district clears it. It sits beside a school incident and never creates, changes or ends one.
 - **Defaults I chose, for review:** a school sees the alert only if it is included; a parent sees it if a linked child is enrolled at an included school; a school sees no recipient list; a weather alert has no automatic end yet (question C); no notifications yet.
 - **Not built:** screens, notifications, administrative notices to other schools (question D), snow-day and in-service notices (question E), school extension of the message list (question B), the private-school declaration, retention beyond keeping the rows.
