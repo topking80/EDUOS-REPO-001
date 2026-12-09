@@ -1582,3 +1582,9 @@ REVOKE ALL ON student_profile_photos FROM eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_student_photo_begin(uuid, uuid, text, text, bigint, text, text, text), eduos_student_photo_set(uuid, text, bigint, text, text, int, int),
   eduos_student_photo_decide(uuid, text), eduos_student_photo_get(uuid), eduos_student_photo_status(uuid), eduos_student_photos_for(uuid[]) TO eduos_app;
 REVOKE ALL ON FUNCTION eduos_student_photo_reader(uuid, uuid), eduos_student_photo_approver(uuid) FROM eduos_app;
+
+-- SAFE-06 slice 1 (db/282): district alerts. The runtime role has no direct access to these tables;
+-- every read and write goes through the functions, which check the caller's role.
+REVOKE ALL ON district_safety_leads, district_safety_alerts, district_safety_alert_schools FROM eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_district_alert_sender(), eduos_district_safety_lead_set(uuid, boolean), eduos_district_safety_leads(),
+  eduos_district_alert_start(text, boolean, uuid[]), eduos_district_alert_clear(uuid), eduos_district_alerts_for_me() TO eduos_app;
