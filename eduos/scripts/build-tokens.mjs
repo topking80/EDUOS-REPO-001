@@ -95,7 +95,7 @@ export function buildDart(tokens) {
   }
   lines.push("  static const builtIn = <String, EduOsThemePalette>{",
     ...ids.map(id => `    '${id}': ${id},`), "  };", "}", "",
-    "@immutable", "class EduOsThemePalette {",
+    "class EduOsThemePalette {",
     "  const EduOsThemePalette({required this.background, required this.surface, required this.surface2, required this.line, required this.text, required this.muted, required this.danger, required this.success, required this.warning, required this.primary, required this.onPrimary, required this.accent, required this.onAccent, required this.ink});",
     "  final Color background, surface, surface2, line, text, muted, danger, success, warning, primary, onPrimary, accent, onAccent, ink;",
     "}", "");
