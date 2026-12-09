@@ -2,14 +2,14 @@
 -- legacy school/high-contrast display preference. District policy is read by
 -- the API inside the tenant transaction; clients cannot supply policy values.
 CREATE FUNCTION eduos_valid_theme_ids(p_ids text[]) RETURNS boolean
-LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $
+LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $fn$
   SELECT cardinality(p_ids) BETWEEN 1 AND 4
     AND NOT EXISTS (
       SELECT 1 FROM unnest(p_ids) AS item
       WHERE item NOT IN ('gold','classic','midnight','slate')
     )
     AND cardinality(p_ids) = (SELECT count(DISTINCT item)::integer FROM unnest(p_ids) AS item)
-$;
+$fn$;
 
 ALTER TABLE user_preferences
   ADD COLUMN selected_theme text NOT NULL DEFAULT 'gold'
