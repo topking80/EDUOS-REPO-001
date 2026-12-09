@@ -91,6 +91,8 @@ const ago = (iso) => { const m = Math.round((Date.now() - new Date(iso)) / 60000
 // First name for greetings: skips a leading title ("Dr. Maya Chen" -> "Maya").
 const first = (name) => { const w = String(name || "").trim().split(/\s+/); return (w.length > 1 && /^(dr|mr|mrs|ms|mx|miss|prof|rev)\.?$/i.test(w[0]) ? w[1] : w[0]) || ""; };
 const STATUS_TEXT = { boarded: "On board", alighted: "Dropped off", not_riding: "Not riding", expected: "Expected", not_started: "Run not started", present: "Present", absent: "Absent", tardy: "Tardy" };
+// Decorative picture on a home screen's hero card (artwork/chatgpt-library); the heading names the screen, so alt is empty.
+const heroIcon = (file) => h("img", { class: "hero-icon", src: `/app/icons/role/${file}.png`, alt: "", width: 48, height: 48, "aria-hidden": "true" });
 // Decorative status icons (artwork/chatgpt-library): the chip text carries the meaning, so alt is empty.
 const STATUS_ICON = { present: "approved", mastered: "approved", boarded: "approved", alighted: "approved", absent: "absent", not_riding: "denied", tardy: "tardy", expected: "scheduled", not_started: "scheduled", pending: "pending", current: "in-progress" };
 const chip = (status, text) => h("span", { class: `chip ${status}` }, STATUS_ICON[status] ? h("img", { class: "chip-icon", src: `/app/icons/status/${STATUS_ICON[status]}.png`, alt: "", width: 16, height: 16, "aria-hidden": "true" }) : null, text || STATUS_TEXT[status] || status);
@@ -1269,7 +1271,7 @@ VIEWS.home = async () => {
   return [
     await scanCard(),
     await remoteLessonsCard(),
-    h("section", { class: "card hero", "aria-label": "Today" },
+    h("section", { class: "card hero", "aria-label": "Today" }, heroIcon("lms-learning-path"),
       h("div", { class: "row" }, current ? ring(current.mastery, current.title) : null,
         h("div", { class: "grow" }, h("p", { class: "muted small" }, current ? `${current.subject} · up next` : "Learning path"),
           h("h2", {}, current ? current.title : "No practice assigned yet"),
@@ -2737,7 +2739,7 @@ VIEWS.dashboard = async () => {
   const alertCount = safetyLive + (Number(al.unreadNotifications) || 0) + (Number(al.urgentTasksCount) || 0) + (Number(al.pendingArrivalsCount) || 0) + weatherAdvisories.length;
 
   return [
-    h("section", { class: "card hero", "aria-label": "Teacher dashboard" },
+    h("section", { class: "card hero", "aria-label": "Teacher dashboard" }, heroIcon("ops-classroom-management"),
       h("p", { class: "muted small" }, `${d.school?.name || "Your school"} · ${d.date || ""}`),
       h("h2", {}, "Teacher command dashboard"),
       h("p", { class: "muted" }, "Daily overview, work queue, alerts, and shortcuts across your classes and school-day duties."),
@@ -2931,7 +2933,7 @@ VIEWS.schoolday = async () => {
   const generalItems = checklists.filter(x => x.domain === "general");
 
   return [
-    h("section", { class: "card hero", "aria-label": "School day" },
+    h("section", { class: "card hero", "aria-label": "School day" }, heroIcon("ops-daily-schedule"),
       h("h2", {}, "School day"),
       h("p", { class: "muted" }, "Duty boards, arrival confirmations, checklists and staff handoffs for today. Classroom teaching stays in Classes."),
       h("div", { class: "btns" },
@@ -3998,7 +4000,7 @@ VIEWS.overview = async () => {
     ? [stat(d.students, "students"), stat(d.absent_today, "absent today", true), stat(d.open_cases, "open support cases"), stat(d.overdue_follow_ups, "overdue follow-ups", true)]
     : [stat(d.schools, "schools"), stat(d.students, "students"), stat(d.urgent_cases, "urgent cases", true), stat(d.absences_7d, "absences (7 days)", true)];
   return [
-    h("section", { class: "card hero", "aria-label": "Overview" }, h("p", { class: "muted small" }, d.school_name || state.brand?.districtName || ""), h("h2", {}, role === "principal" ? "School overview" : "District overview"),
+    h("section", { class: "card hero", "aria-label": "Overview" }, heroIcon("ops-school-profile"), h("p", { class: "muted small" }, d.school_name || state.brand?.districtName || ""), h("h2", {}, role === "principal" ? "School overview" : "District overview"),
       h("p", { class: "muted" }, `${routes.length} bus run${routes.length === 1 ? "" : "s"} today · ${onBoard} of ${riders} riders on board now`)),
     hosted?.hosted ? h("section", { class: "card alertcard", "aria-label": "Failover" }, h("h2", {}, "Covering from a partner school"),
       h("p", {}, `Your school's own server is down, so you're signed in on a partner school's node until ${fmtTime(hosted.expiresAt)}. SafetyOS, pick-up, buses and attendance work here; everything you record goes back to your school automatically.`),
@@ -5944,7 +5946,7 @@ async function edenNodesView() {
   const online = o.nodes.filter(n => n.online).length;
   const open = o.failovers.filter(f => ["authorized", "active", "handing_back", "returned"].includes(f.status));
   const out = [h("h2", {}, "School nodes"),
-    h("section", { class: "card hero", "aria-label": "District hub" }, h("p", { class: "muted small" }, "EDEN district hub"),
+    h("section", { class: "card hero", "aria-label": "District hub" }, heroIcon("district-schools"), h("p", { class: "muted small" }, "EDEN district hub"),
       h("h2", {}, `${online} of ${o.nodes.length} school node${o.nodes.length === 1 ? "" : "s"} online`),
       h("p", { class: "muted small" }, `Trust root ${o.hub.rootFingerprint || "not set"} · district certificate until ${o.hub.districtCertExpires ? fmtDay(o.hub.districtCertExpires) : "—"} · record transfers ${o.hub.consentExceptions ? "on" : "off"}`))];
   if (open.length) out.push(h("section", { class: "card alertcard", "aria-label": "Failovers in progress" }, h("h2", {}, "Failover in progress"), h("ul", { class: "list" }, open.map(f => h("li", { class: "row wrap" },
@@ -6487,7 +6489,7 @@ async function specializedOpsView() {
     h("button", { class: "btn primary", type: "submit" }, "Add work item"));
   const canCreate = creatable.some(d => ({ facilities: ["maintenance", "principal", "vice_principal"], health_office: ["nurse"], counseling: ["counselor"], meal_service: ["lunch_staff", "principal", "vice_principal"] })[d].includes(state.me.role));
   return [
-    h("section", { class: "card hero" }, h("p", { class: "small muted" }, "SCHOOL OPERATIONS"), h("h2", {}, OPS_ROLE[state.me.membershipRole || state.me.role]?.[0] || (domain ? OPS_TEXT[domain] : "Operations")),
+    h("section", { class: "card hero" }, h("p", { class: "small muted" }, "SCHOOL OPERATIONS"), heroIcon("ops-campus-settings"), h("h2", {}, OPS_ROLE[state.me.membershipRole || state.me.role]?.[0] || (domain ? OPS_TEXT[domain] : "Operations")),
       h("p", { class: "muted" }, OPS_ROLE[state.me.membershipRole || state.me.role]?.[1] || (domain ? "Your team's work queue." : "Work queues for facilities, meal service, counseling and the health office."))),
     h("div", { class: "stats" }, stat(sum("active"), "open"), stat(sum("urgent"), "urgent", true), stat(sum("overdue"), "overdue", true)),
     canCreate ? form : null,
