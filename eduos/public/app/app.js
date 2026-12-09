@@ -3962,11 +3962,13 @@ VIEWS.children = async () => {
       h("p", { class: "small" }, `What staff are told to do: ${pl.whatToDo}`),
       h("button", { class: `btn small${pl.sharedWithStaff ? "" : " primary"}`, type: "button", onclick: () => share(pl, !pl.sharedWithStaff) },
         pl.sharedWithStaff ? `Stop sharing ${pl.conditionName}` : `Share ${pl.conditionName} with staff`))))) : null;
+    const photoCard = await studentPhotoApprovalCard(k);
     out.push(h("section", { class: "card", "aria-label": k.display_name },
-      h("div", { class: "row" }, h("div", { class: "grow" }, h("h2", {}, k.display_name), h("p", { class: "small muted" }, `Grade ${k.grade_level} · ${k.school_name}`)),
+      h("div", { class: "row" }, studentPortrait(k.display_name, photoCard.approved), h("div", { class: "grow" }, h("h2", {}, k.display_name), h("p", { class: "small muted" }, `Grade ${k.grade_level} · ${k.school_name}`)),
         ride ? chip(ride.status) : null),
       h("div", { class: "stats" }, stat(k.absences_30d, "absences (30 days)", true), stat(k.due_7d, "due this week"), stat(k.overdue, "overdue", true), stat(k.to_acknowledge, "to acknowledge", true)),
       days.length ? h("div", {}, h("h3", {}, "Recent attendance"), h("div", { class: "btns" }, days.map(a => h("span", { class: `chip ${a.status}` }, `${fmtDay(a.event_date)}: ${STATUS_TEXT[a.status] || a.status}`)))) : null,
+      photoCard.card,
       familyMemories,
       fromTeachers,
       health,
@@ -4924,7 +4926,9 @@ async function pickupAdmin() {
   const stu = h("select", { id: "r-student", required: true }, students.map(s => h("option", { value: s.id }, `${s.display_name} (${s.grade_level || "-"})`)));
   const kind = h("select", { id: "r-kind" }, h("option", { value: "do_not_release" }, "Do not release to"), h("option", { value: "custody_order" }, "Custody order on file"));
   const person = h("input", { id: "r-person", maxlength: 120 }), detail = h("input", { id: "r-detail", maxlength: 500, required: true }), doc = h("input", { id: "r-doc", type: "checkbox", class: "check" });
+  const photoUpload = state.me.role === "principal" ? await studentPhotoUploadCard(students) : null;
   return [
+    photoUpload,
     h("section", { class: "card", "aria-label": "Adults waiting for approval" }, h("h2", {}, `Adults to approve (${d.pendingAdults.length})`),
       d.pendingAdults.length ? h("ul", { class: "list" }, d.pendingAdults.map(a => h("li", {}, h("h3", {}, `${a.full_name} · ${a.relationship}`), h("p", { class: "small muted" }, `For ${a.student_name} · asked by ${a.requested_by_name} · ${ago(a.requested_at)}`),
         h("div", { class: "btns" }, h("button", { class: "btn primary", type: "button", onclick: async () => { await api.post(`/api/pickup/adults/${a.id}/decision`, { decision: "approve" }); toast("Approved"); go("pickup", { push: false }); } }, "Approve"),
@@ -7603,8 +7607,14 @@ function teacherDeviceControls(d) {
       h("div", { class: "btns" }, has("open_link") ? btn("Open link", d.name, () => sendCommand(d, "open_link", { url: val(d, "url") })) : null,
         has("focus") ? btn("Focus on link", d.name, () => sendCommand(d, "focus", { url: val(d, "url") })) : null)) : null];
 }
-function teacherRollWho(x, at, method) {
-  return [h("span", { class: "grow" }, h("b", {}, x), at ? h("span", { class: "small muted" }, ` · ${timeText(at)}, ${SCAN_METHOD[method]}`) : null)];
+// PHOTO-01: display-only portrait; initials when there is no approved photo. Nothing compares or identifies faces.
+const initialsOf = name => String(name || "?").split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0].toUpperCase()).join("") || "?";
+function studentPortrait(name, photo) {
+  return photo?.assetId ? h("img", { class: "portrait", src: `/api/history/photos/${photo.assetId}`, alt: photo.alt || `Photo of ${name}`, loading: "lazy" })
+    : h("span", { class: "portrait fallback", "aria-hidden": "true" }, initialsOf(name));
+}
+function teacherRollWho(x, at, method, photo) {
+  return [studentPortrait(x, photo), h("span", { class: "grow" }, h("b", {}, x), at ? h("span", { class: "small muted" }, ` · ${timeText(at)}, ${SCAN_METHOD[method]}`) : null)];
 }
 function teacherRollSections(d) {
   return [
@@ -7614,7 +7624,7 @@ function teacherRollSections(d) {
       return h("section", { class: "card", "aria-label": `${p.class || "Period"} ${p.starts}` },
         h("div", { class: "row wrap" }, h("h3", { class: "grow" }, `${p.starts}–${p.ends} · ${p.class || "No class named"}`), p.now ? chip("present", "Now") : null),
         h("p", { class: "small muted" }, `${p.teacher || ""}${roster.length ? ` · ${roster.filter(s => s.checkedInAt).length} of ${roster.length} checked in` : ""}`),
-        roster.length ? h("ul", { class: "list" }, roster.map(s => h("li", { class: "row wrap" }, ...teacherRollWho(s.name, s.checkedInAt, s.method),
+        roster.length ? h("ul", { class: "list" }, roster.map(s => h("li", { class: "row wrap" }, ...teacherRollWho(s.name, s.checkedInAt, s.method, s.photo),
           s.attendance ? chip(...ATT_STATUS[s.attendance]) : s.checkedInAt ? chip("expected", "Checked in") : chip("absent", "Not checked in"),
           state.me.role === "teacher" && !s.attendance ? h("div", { class: "btns" },
             h("button", { class: "btn small", type: "button", "aria-label": `Present: ${s.name}`, onclick: () => confirmAttendance(d.date, [s.studentId], "present") }, "Present"),
@@ -8131,6 +8141,33 @@ function photoStrip(photos) {
   return h("div", { class: "photo-strip" }, photos.map(p => h("figure", {},
     h("img", { src: `/api/history/photos/${p.id}`, alt: p.alt, loading: "lazy", decoding: "async", width: p.width || undefined, height: p.height || undefined, style: "max-width:100%;height:auto;border-radius:8px" }),
     p.caption ? h("figcaption", { class: "small muted" }, p.caption) : null)));
+}
+const PHOTO_WHY = { no_pending_photo: "There is no photo waiting.", not_allowed: "You can't decide this photo." };
+// PHOTO-01: a guardian with custody rights approves or rejects the photo the school added.
+async function studentPhotoApprovalCard(k) {
+  const d = (await safe(api.get(`/api/students/${k.id}/profile-photo`)))?.data;
+  const approved = d?.approved || null;
+  if (!d?.pending || !d.canDecide) return { approved, card: null };
+  const decide = async decision => {
+    try { await api.post(`/api/students/${k.id}/profile-photo/decision`, { decision }); toast(decision === "approve" ? "Photo approved." : "Photo not approved."); go("children", { push: false }); }
+    catch (e) { toast(PHOTO_WHY[e.body?.error] || "Couldn't save your decision."); }
+  };
+  return { approved, card: h("div", { class: "stack" }, h("h3", {}, "New profile photo to approve"),
+    h("img", { class: "portrait large", src: `/api/history/photos/${d.pending.assetId}`, alt: d.pending.alt }),
+    h("p", { class: "small muted" }, "The school added this photo. It is only shown to people who can already see your child's record, and EduOS never uses it to match or identify anyone."),
+    h("div", { class: "btns" }, h("button", { class: "btn primary", type: "button", onclick: () => decide("approve") }, `Approve photo of ${k.display_name}`),
+      h("button", { class: "btn", type: "button", onclick: () => decide("reject") }, "Don't approve"))) };
+}
+// PHOTO-01: school leaders add or replace a student's profile photo (a guardian then approves it).
+async function studentPhotoUploadCard(students) {
+  if (!students.length) return null;
+  const pick = h("select", { id: "sp-student" }, students.map(s => h("option", { value: s.id }, s.display_name)));
+  const slot = h("div", {});
+  const draw = () => slot.replaceChildren(photoAdder(pick.value, `/api/students/${pick.value}/profile-photo`, () => { toast("Photo sent to the family for approval."); }));
+  pick.addEventListener("change", draw); draw();
+  return h("section", { class: "card", "aria-label": "Student profile photos" }, h("h2", {}, "Student profile photos"),
+    h("p", { class: "small muted" }, "A guardian approves each new photo before anyone sees it. Photos are for people to look at, never for matching faces."),
+    h("label", { for: pick.id }, "Learner"), pick, slot);
 }
 function photoAdder(entryId, path = `/api/history/entries/${entryId}/photos`, after = () => go(state.tab, { push: false })) {
   const key = `ph-${entryId.slice(0, 8)}`;

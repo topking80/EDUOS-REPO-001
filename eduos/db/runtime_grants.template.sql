@@ -1571,3 +1571,14 @@ GRANT INSERT (district_id, school_id, min_supply_requests) ON school_supply_sett
 GRANT UPDATE (min_supply_requests) ON school_supply_settings TO eduos_app;
 REVOKE DELETE, TRUNCATE ON school_supply_settings FROM eduos_app;
 REVOKE ALL ON FUNCTION eduos_school_supply_settings_guard() FROM eduos_app;
+
+-- PHOTO-01 slice 1 (db/280): a student's profile photo. The runtime role has no direct access to
+-- the photo table; every read and write goes through these functions, which check the caller.
+GRANT SELECT ON district_student_photo_settings TO eduos_app;
+GRANT INSERT (district_id, enabled, set_by) ON district_student_photo_settings TO eduos_app;
+GRANT UPDATE (enabled, set_by, set_at) ON district_student_photo_settings TO eduos_app;
+REVOKE DELETE, TRUNCATE ON district_student_photo_settings FROM eduos_app;
+REVOKE ALL ON student_profile_photos FROM eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_student_photo_begin(uuid, uuid, text, text, bigint, text, text, text), eduos_student_photo_set(uuid, text, bigint, text, text, int, int),
+  eduos_student_photo_decide(uuid, text), eduos_student_photo_get(uuid), eduos_student_photo_status(uuid), eduos_student_photos_for(uuid[]) TO eduos_app;
+REVOKE ALL ON FUNCTION eduos_student_photo_reader(uuid, uuid), eduos_student_photo_approver(uuid) FROM eduos_app;
