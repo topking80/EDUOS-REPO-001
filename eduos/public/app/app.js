@@ -91,7 +91,9 @@ const ago = (iso) => { const m = Math.round((Date.now() - new Date(iso)) / 60000
 // First name for greetings: skips a leading title ("Dr. Maya Chen" -> "Maya").
 const first = (name) => { const w = String(name || "").trim().split(/\s+/); return (w.length > 1 && /^(dr|mr|mrs|ms|mx|miss|prof|rev)\.?$/i.test(w[0]) ? w[1] : w[0]) || ""; };
 const STATUS_TEXT = { boarded: "On board", alighted: "Dropped off", not_riding: "Not riding", expected: "Expected", not_started: "Run not started", present: "Present", absent: "Absent", tardy: "Tardy" };
-const chip = (status, text) => h("span", { class: `chip ${status}` }, text || STATUS_TEXT[status] || status);
+// Decorative status icons (artwork/chatgpt-library): the chip text carries the meaning, so alt is empty.
+const STATUS_ICON = { present: "approved", mastered: "approved", boarded: "approved", alighted: "approved", absent: "absent", not_riding: "denied", tardy: "tardy", expected: "scheduled", not_started: "scheduled", pending: "pending", current: "in-progress" };
+const chip = (status, text) => h("span", { class: `chip ${status}` }, STATUS_ICON[status] ? h("img", { class: "chip-icon", src: `/app/icons/status/${STATUS_ICON[status]}.png`, alt: "", width: 16, height: 16, "aria-hidden": "true" }) : null, text || STATUS_TEXT[status] || status);
 
 // ---------------- colour: keep school colours readable on dark ----------------
 const hex = c => { const m = /^#?([0-9a-f]{6})$/i.exec(String(c || "")); return m ? [0, 2, 4].map(i => parseInt(m[1].slice(i, i + 2), 16)) : null; };
