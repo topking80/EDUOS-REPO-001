@@ -1,0 +1,92 @@
+# PHOTO-01: profile photos for everyone, shown in attendance and transportation (ENG-04 brief)
+
+Status: **owner answered 9 December 2026 (section 9); follow-up questions remain**. No code has been written. This brief follows `ENG-04-REQUIREMENTS.md`. There is no roadmap row for it yet.
+
+## 1. Problem
+
+- **Problem:** a roll or a boarding list shows names only. A teacher with a substitute class, or a driver on a new route, cannot tell by sight which child a name belongs to. The owner wants a real photo on every person's profile, shown in attendance and transportation.
+- **Users and context:** everyone with a profile (students, guardians, staff, bus drivers), and the teachers, drivers and office staff who see the photo while they work.
+- **Current behavior (read from the repo, not traced through the code):**
+  - No person has a profile photo. `docs/product/school-avatar-creator.md` covers an illustrated school identity, not people.
+  - Photos on student history items are stored in a private bucket and scanned by ClamAV (`docs/MEDIA-STORAGE.md`, `src/history-media-routes.js`, `src/history-image.js`). Family photos are MEDIA-02.
+  - Attendance rolls and driver boarding lists show no image.
+- **Desired outcome (to confirm):** each person has at most one current profile photo, taken when the profile is created. The photo is shown to a human on the attendance roll and on the active-run boarding list, and nowhere it is not needed. With no photo, EduOS shows the generated initials avatar.
+
+## 2. Scope
+
+- **In scope (proposed):** one current photo per person, stored in the existing private bucket with the virus scan; an upload and replace flow; display on the teacher roll and the assigned driver's active-run list; the initials fallback; a district and school restriction setting; withdrawal and retention.
+- **Out of scope:** any matching, search or identification by face, including "is this the same person" checks at pickup; photo galleries; photos in notifications, exports to third parties or analytics; any other screen until the owner asks.
+- **Dependencies:** the media pipeline and ClamAV; consent records for what a family controls; the attendance and transportation read paths.
+- **Authority (owner decisions, section 9):** the school administrator creates and updates a photo; a student's change needs guardian approval.
+
+## 3. Acceptance criteria (proposed, testable)
+
+- **Happy path:** given a student with a published photo, when their teacher opens that class's roll, then the photo shows beside the name; when the assigned driver opens the active run, the rider's photo shows beside the name.
+- **Authorization:** a photo is readable only by the people who can already open that person's record in that context. The driver sees photos only for riders on their own active run.
+- **Negative cases:** a teacher of another class, a driver of another bus or a run that has ended, a parent of another child, another school's administrator and a district user without scope each get 403 or no image. A student's replacement is not shown until a guardian approves it.
+- **Failure and recovery:** a failed or infected upload is refused and the previous photo stays; ClamAV down refuses the upload (fails closed); a double click does not create two photos.
+- **Data lifecycle:** location data (EXIF) is stripped on upload; the photo follows the school's retention rule and is removed when the person leaves, subject to a legal hold; withdrawal removes it from every screen.
+- **User experience:** an upload and approval flow in the web app and Flutter, an alt text that names the person, the initials fallback, and the accessibility rules in `DESIGN.md`.
+- **Operations:** an audit event for upload, replace, approval and removal. A read log for a photo opened outside a roll or run, if the owner wants one.
+
+## 4. Safety and governance check
+
+- This is a photo of a child, so every rule in `AGENTS.md` for child data applies: forced RLS on the new table, a `tenant_isolation` policy, grants only in `db/runtime_grants.template.sql`, and a school boundary tested across two schools.
+- **Display only.** The photo is shown to a person and never used to match or identify anyone. Facial recognition and voiceprints are blocked capabilities. The code has no field, endpoint or job that compares photos, and a test proves it.
+- A family controls their child's photo, so consent, withdrawal and retention are part of the first slice (section 9, question 1 raises a conflict with the emergency rule).
+- A photo is never carried in a notification, and the file name holds no name.
+- Staff and driver photos are adult data, with their own consent rule (section 9, question 3).
+
+## 5. Verification
+
+| Requirement | Evidence |
+|---|---|
+| Upload, scan, replace | integration test with the media pipeline and a failing scan |
+| Guardian approval for a student | integration test: not shown until approved |
+| Roll and run display | integration tests for the roll and the active run |
+| Boundaries | negative tests above, across two schools and two buses |
+| Restriction setting | integration test with a school and a district restriction |
+| EXIF stripped | unit test on a photo with GPS data |
+| No face matching | test that no route or job reads a photo for comparison |
+| Web and Flutter | browser smoke with axe; a Dart test (owner) |
+
+## 6. Ready-to-implement check
+
+- [ ] The problem and desired outcome are clear: needs the owner to confirm section 1.
+- [x] Affected roles and authority are identified: the school administrator, guardian approval, teacher and driver readers.
+- [x] Scope, non-goals and dependencies are stated.
+- [x] Acceptance criteria are testable.
+- [ ] Data lifecycle and governance: the consent and emergency conflict needs a decision (section 9, question 1).
+- [x] Verification evidence is identified.
+
+## 7. What was not verified
+
+- How the media pipeline would store a photo that belongs to a person and not to a history item was not traced.
+- Which attendance and transportation endpoints return the data a photo would attach to was not read.
+- How consent records and retention settings are represented today was not checked.
+- Whether staff and drivers have a profile table that could hold a photo reference was not checked.
+
+## 8. Questions for the owner
+
+1. Who is covered: students only, or everyone?
+2. Who takes the photo, and who may change it?
+3. Is it opt-in or required?
+4. Does the driver see photos only on the active run?
+5. Is the initials avatar the fallback?
+
+## 9. Owner decisions (9 December 2026)
+
+1. **Everyone** has a profile photo.
+2. The photo is taken **when the profile is created**. The **school administrator** can update it, and a **student's** update needs **guardian approval**.
+3. A photo is **required for emergency** use, and the **district and school can restrict** its use.
+4. The driver sees photos only for the active run, the assigned driver only: **confirmed**.
+5. The **initials avatar is the fallback**: confirmed.
+
+**Follow-up questions:**
+
+1. **Emergency and consent.** "Required for emergency" can mean two things: a photo must exist so staff can use it in an emergency, or a family cannot withdraw it. Which one? If a family withdraws consent, may staff still see the photo during an active emergency alert?
+2. **Restrictions.** What can a district or a school restrict: showing photos on a roll, on a run, or taking a photo at all? If the district and a school disagree, does the stricter one win?
+3. **Adults.** Do staff, drivers and guardians approve their own photo? Does an adult's photo show to the same people as a student's, or to fewer?
+4. **Guardian approval.** Does one guardian's approval do, or must a guardian with the right to approve (custody rules, db/205) do it?
+5. **Existing people.** Profiles created before this change have no photo: does the school collect them in bulk, and who approves?
+6. **Where it shows.** Are the roll and the active run the only places in the first slice, or also the pickup check at dismissal?
