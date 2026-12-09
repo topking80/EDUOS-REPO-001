@@ -262,6 +262,65 @@ describe("EduOS 32.3.0 school branding against real PostgreSQL", { skip }, () =>
       await setPolicy(ID.d2, defaults);
     };
 
+    it("district leads update and read only their district policy", async () => {
+      try {
+        const saved = await as("supt1")("PUT", "/api/district/theme-policy", { allowed: ["gold", "classic"], forced: "classic" });
+        assert.equal(saved.status, 200, JSON.stringify(saved.body));
+        assert.deepEqual(saved.body.data, { allowed: ["gold", "classic"], forced: "classic" });
+        assert.deepEqual((await as("supt1")("GET", "/api/district/theme-policy")).body.data, saved.body.data);
+        const current = await as("pb")("GET", "/api/branding/current");
+        assert.deepEqual(current.body.data.themePolicy, saved.body.data);
+        assert.equal(current.body.data.preferences.selectedTheme, "classic");
+        const auditRow = await admin.query("SELECT detail FROM audit_events WHERE action='theme_policy.update' AND resource_id=$1 ORDER BY occurred_at DESC LIMIT 1", [ID.d1]);
+        assert.deepEqual(JSON.parse(auditRow.rows[0].detail), { allowedCount: 2, forced: true });
+        assert.deepEqual((await as("supt2")("GET", "/api/district/theme-policy")).body.data, { allowed: defaults, forced: null });
+        assert.equal((await as("supt2")("PUT", "/api/district/theme-policy", { allowed: ["slate"] })).status, 200);
+        assert.deepEqual((await as("supt1")("GET", "/api/district/theme-policy")).body.data, saved.body.data);
+      } finally { await restore(); }
+    });
+
+    it("refuses non-district roles and invalid policy bodies", async () => {
+      assert.equal((await as("t1")("GET", "/api/district/theme-policy")).status, 403);
+      assert.equal((await as("p1")("PUT", "/api/district/theme-policy", { allowed: ["gold"] })).status, 403);
+      for (const body of [{ allowed: ["gold", "gold"] }, { allowed: [] }, { allowed: ["unknown"] },
+        { allowed: ["gold"], forced: "classic" }, { allowed: ["gold"], extra: true }]) {
+        const response = await as("supt1")("PUT", "/api/district/theme-policy", body);
+        assert.equal(response.status, 400, JSON.stringify(body));
+        assert.equal(response.body.error, "invalid_theme_policy");
+      }
+    });
+
+    it("keeps district updates behind the scoped definer and enforces database invariants", async () => {
+      try {
+        await assert.rejects(asRole("superintendent", USERS.supt1[0], null,
+          "UPDATE districts SET theme_forced_id='classic' WHERE id=$1", [ID.d1]));
+        await assert.rejects(asRole("teacher", USERS.t1[0], ID.s1,
+          "SELECT * FROM eduos_set_district_theme_policy(ARRAY['gold']::text[], NULL::text)"), /district_administrator_required/);
+        const set = await asRole("superintendent", USERS.supt1[0], null,
+          "SELECT changed.*, (SELECT theme_allowed_ids FROM districts WHERE id=$1) AS other_allowed FROM eduos_set_district_theme_policy(ARRAY['gold','classic']::text[], 'classic') changed", [ID.d2]);
+        assert.deepEqual([set[0].theme_allowed_ids, set[0].theme_forced_id], [["gold", "classic"], "classic"]);
+        assert.deepEqual(set[0].other_allowed, defaults, "setter is limited to the district in tenant context");
+        await assert.rejects(asRole("superintendent", USERS.t1[0], null,
+          "SELECT * FROM eduos_set_district_theme_policy(ARRAY['gold']::text[], NULL::text)"), /district_administrator_required/);
+        await admin.query("UPDATE memberships SET status='disabled' WHERE user_id=$1 AND district_id=$2 AND role='superintendent'", [USERS.supt1[0], ID.d1]);
+        try {
+          await assert.rejects(asRole("superintendent", USERS.supt1[0], null,
+            "SELECT * FROM eduos_set_district_theme_policy(ARRAY['gold']::text[], NULL::text)"), /district_administrator_required/);
+        } finally {
+          await admin.query("UPDATE memberships SET status='active' WHERE user_id=$1 AND district_id=$2 AND role='superintendent'", [USERS.supt1[0], ID.d1]);
+        }
+        for (const [sql, expected] of [
+          ["SELECT * FROM eduos_set_district_theme_policy(ARRAY[]::text[], NULL::text)", /theme_allowed_ids_empty_or_invalid/],
+          ["SELECT * FROM eduos_set_district_theme_policy(ARRAY['nope']::text[], NULL::text)", /theme_allowed_ids_unknown/],
+          ["SELECT * FROM eduos_set_district_theme_policy(ARRAY['gold']::text[], 'nope')", /theme_forced_id_unknown/],
+          ["SELECT * FROM eduos_set_district_theme_policy(ARRAY['gold']::text[], 'classic')", /theme_forced_id_not_allowed/]
+        ]) await assert.rejects(asRole("superintendent", USERS.supt1[0], null, sql), expected);
+        await assert.rejects(asRole("superintendent", USERS.supt1[0], null,
+          "SELECT * FROM eduos_set_district_theme_policy(ARRAY['gold','gold']::text[], NULL::text)"), /theme_allowed_ids_duplicate/);
+        await assert.rejects(admin.query("UPDATE districts SET theme_allowed_ids=ARRAY['gold','gold'] WHERE id=$1", [ID.d1]), /districts_theme_allowed_ids_distinct/);
+      } finally { await restore(); }
+    });
+
     it("the API refuses a disallowed theme and saves an allowed one", async () => {
       try {
         await setPolicy(ID.d1, ["gold", "classic"]);
