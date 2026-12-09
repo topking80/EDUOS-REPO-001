@@ -53,7 +53,7 @@ test("preference API reads district policy inside the tenant transaction and per
 });
 
 test("database migration separates palette selection from the legacy accessibility theme", () => {
-  const migrationPath = fileURLToPath(new URL("../db/280_governed_theme_preferences.sql", import.meta.url));
+  const migrationPath = fileURLToPath(new URL("../db/281_governed_theme_preferences.sql", import.meta.url));
   const migration = readFileSync(migrationPath, "utf8");
   assert.match(migration, /ADD COLUMN selected_theme text NOT NULL DEFAULT 'gold'/);
   assert.match(migration, /theme_allowed_ids text\[\] NOT NULL/);
