@@ -39,7 +39,7 @@ describe("EduOS 32.3.0 school branding against real PostgreSQL", { skip }, () =>
     admin = new pg.Client(db.adminUrl); await admin.connect();
     appDb = new pg.Client(db.appUrl); await appDb.connect();
     server = await startServer({ ...env, DATABASE_URL: db.appUrl });
-    for (const name of ["supt1", "p1", "p2", "t1", "pu", "pa", "supt2", "pb"]) s[name] = await login(server.base, idp, name, { email_verified: true });
+    for (const name of ["supt1", "p1", "p2", "t1", "pu", "pa", "supt2", "pb", "supt1b"]) s[name] = await login(server.base, idp, name, { email_verified: true });
   });
   after(async () => {
     if (process.env.EDUOS_IT_DEBUG) console.log(server?.log().split("\n").filter(l => /fail|error/i.test(l)).join("\n"));
@@ -348,6 +348,17 @@ describe("EduOS 32.3.0 school branding against real PostgreSQL", { skip }, () =>
         const cross = await asRole("parent", USERS.pb[0], ID.s1,
           "UPDATE user_preferences SET selected_theme='gold' WHERE user_id=$1 AND district_id=$2 RETURNING user_id", [USERS.pu[0], ID.d1]);
         assert.equal(cross.length, 0, "own_row policy hides another user's preference");
+      } finally { await restore(); }
+    });
+
+    it("a first preferences save keeps an unrelated setting when gold is disallowed (no existing row)", async () => {
+      try {
+        await setPolicy(ID.d1, ["classic", "slate"]);
+        const saved = await as("supt1b")("PUT", "/api/me/preferences", { textSize: "large" });
+        assert.equal(saved.status, 200, JSON.stringify(saved.body));
+        const cur = await as("supt1b")("GET", "/api/branding/current");
+        assert.equal(cur.status, 200);
+        assert.equal(cur.body.data.preferences.selectedTheme, "classic");
       } finally { await restore(); }
     });
   });
