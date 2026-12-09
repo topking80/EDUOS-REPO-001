@@ -95,7 +95,9 @@ const STATUS_TEXT = { boarded: "On board", alighted: "Dropped off", not_riding: 
 const heroIcon = (file) => h("img", { class: "hero-icon", src: `/app/icons/role/${file}.png`, alt: "", width: 48, height: 48, "aria-hidden": "true" });
 // Decorative status icons (artwork/chatgpt-library): the chip text carries the meaning, so alt is empty.
 const STATUS_ICON = { present: "approved", mastered: "approved", boarded: "approved", alighted: "approved", absent: "absent", not_riding: "denied", tardy: "tardy", expected: "scheduled", not_started: "scheduled", pending: "pending", current: "in-progress" };
-const chip = (status, text) => h("span", { class: `chip ${status}` }, STATUS_ICON[status] ? h("img", { class: "chip-icon", src: `/app/icons/status/${STATUS_ICON[status]}.png`, alt: "", width: 16, height: 16, "aria-hidden": "true" }) : null, text || STATUS_TEXT[status] || status);
+// A record state (verified, expiring, on hold...) passes its own picture from icons/state/ as a third argument.
+const chipIcon = (dir, file) => h("img", { class: "chip-icon", src: `/app/icons/${dir}/${file}.png`, alt: "", width: 16, height: 16, "aria-hidden": "true" });
+const chip = (status, text, art) => h("span", { class: `chip ${status}` }, art ? chipIcon("state", art) : STATUS_ICON[status] ? chipIcon("status", STATUS_ICON[status]) : null, text || STATUS_TEXT[status] || status);
 
 // ---------------- colour: keep school colours readable on dark ----------------
 const hex = c => { const m = /^#?([0-9a-f]{6})$/i.exec(String(c || "")); return m ? [0, 2, 4].map(i => parseInt(m[1].slice(i, i + 2), 16)) : null; };
@@ -2427,7 +2429,7 @@ function attendancePanel(activity) {
   load();
   return h("section", { class: "card" }, h("h3", {}, `Attendance · ${activity.title}`), box);
 }
-const PHYS_TEXT = { cleared: ["present", "Physical on file"], expiring: ["expected", "Physical expiring"], expired: ["absent", "Physical expired"], missing: ["absent", "No physical on file"] };
+const PHYS_TEXT = { cleared: ["present", "Physical on file", "cleared"], expiring: ["expected", "Physical expiring", "expiring-soon"], expired: ["absent", "Physical expired", "expired"], missing: ["absent", "No physical on file", "action-required"] };
 function physicalsPanel(activity, canRecord) {
   const box = h("div", { class: "stack" }, h("p", { class: "muted small" }, "Loading physicals…"));
   const load = () => api.get(`/api/activities/${activity.id}/physicals`).then(r => {
@@ -7984,7 +7986,7 @@ async function familySharingCard() {
           catch { e.target.checked = !e.target.checked; toast("Couldn't save it."); } } }), ` Share with ${name}`)))))));
 }
 // ---- SPORTS-02: MaxPreps / Hudl connectors with the school's own account ----
-const CONN_STATUS = { pending: ["expected", "Waiting for district IT"], approved: ["present", "On"], rejected: ["absent", "Not approved"], paused: ["expected", "Paused"] };
+const CONN_STATUS = { pending: ["expected", "Waiting for district IT", "pending"], approved: ["present", "On", "approved"], rejected: ["absent", "Not approved", "not-approved"], paused: ["expected", "Paused", "on-hold"] };
 const CONN_ACTIONS = [["sendRoster", "Send the roster (opted-in athletes only)"], ["sendSchedule", "Send the schedule and scores"], ["pullResults", "Bring results and team stats in (you approve)"], ["pullFilm", "Bring game film links in (Hudl)"]];
 const RUN_TEXT = { send_roster: "Roster sent", send_schedule: "Schedule sent", pull_results: "Results brought in", pull_film: "Film links brought in" };
 async function connectorsCard() {
@@ -8086,7 +8088,7 @@ VIEWS.rankings = async () => {
         prev ? h("p", { class: "small muted" }, `${prev.year}: ${Object.entries(prev.shown).map(([k, v]) => `${k} ${fmtVal(k, v)}`).join(" · ")}`) : null,
         h("p", { class: "small" }, `${cur.year} · source: `, cur.sourceUrl ? h("a", { href: cur.sourceUrl, target: "_blank", rel: "noopener noreferrer" }, cur.sourceNote || "link") : cur.sourceNote,
           ` · entered by ${cur.enteredBy}`),
-        cur.verifiedBy ? chip("present", `Verified by ${cur.verifiedBy}`) : chip("expected", "Not verified yet"),
+        cur.verifiedBy ? chip("present", `Verified by ${cur.verifiedBy}`, "verified") : chip("expected", "Not verified yet", "under-review"),
         supt && !cur.verifiedBy && cur.enteredBy !== state.me.displayName ? h("button", { class: "btn small", type: "button", "aria-label": `Verify: ${ind.name}`, onclick: async () => {
           try { await api.post(`/api/rankings/entries/${cur.id}/verify`, {}); toast("Verified."); go("rankings", { push: false }); }
           catch (e) { toast(e.body?.error === "someone_else_verifies" ? "Someone else verifies what you entered." : "Couldn't verify it."); } } }, "Verify") : null]
@@ -8544,7 +8546,7 @@ VIEWS.emergencyrecords = async () => {
 };
 // ---- STATE-01: the state index and educators' licenses ----------------------
 const LICENSED = ["teacher", "principal", "vice_principal", "superintendent", "coach", "librarian", "counselor"];
-const LIC_STATUS = { self_reported: ["expected", "Not verified yet"], verified: ["present", "Verified by the district"], not_verified: ["absent", "Couldn't be verified"] };
+const LIC_STATUS = { self_reported: ["expected", "Not verified yet", "under-review"], verified: ["present", "Verified by the district", "district-verified"], not_verified: ["absent", "Couldn't be verified", "not-approved"] };
 const expiryText = l => l.expiresOn == null ? "No expiry date" : l.daysLeft < 0 ? `Expired ${-l.daysLeft} day${l.daysLeft === -1 ? "" : "s"} ago` : l.daysLeft <= 90 ? `Expires in ${l.daysLeft} day${l.daysLeft === 1 ? "" : "s"} (${l.expiresOn})` : `Expires ${l.expiresOn}`;
 async function licenseCard() {
   const list = (await safe(api.get("/api/licenses/mine")))?.data || [];
