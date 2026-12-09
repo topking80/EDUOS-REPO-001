@@ -91,7 +91,12 @@ export function buildDart(tokens) {
         `    background: ${color(p.bg)}, surface: ${color(p.surface)}, surface2: ${color(p["surface-2"])},`,
         `    line: ${color(p.line)}, text: ${color(p.text)}, muted: ${color(p.muted)},`,
         `    danger: ${color(p.danger)}, success: ${color(p.ok)}, warning: ${color(p.warn)},`,
-        `    primary: ${color(p.school)}, onPrimary: ${color(p["on-school"])},   lines.push("  static const builtIn = <String, EduOsThemePalette>{",
+        `    primary: ${color(p.school)}, onPrimary: ${color(p["on-school"])}, accent: ${color(p.accent)},`,
+        `    onAccent: ${color(p["on-accent"])}, ink: ${color(p.ink)},`,
+        "  );");
+    }
+  }
+  lines.push("  static const builtIn = <String, EduOsThemePalette>{",
     ...ids.map(id => `    '${id}': ${id},`), "  };",
     "  static const builtInLight = <String, EduOsThemePalette>{",
     ...ids.map(id => `    '${id}': ${id}Light,`), "  };", "}", "",
