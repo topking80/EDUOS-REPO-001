@@ -1,6 +1,16 @@
 -- UI-EDOS-THEMES-01 slice 2: persist a built-in theme separately from the
 -- legacy school/high-contrast display preference. District policy is read by
 -- the API inside the tenant transaction; clients cannot supply policy values.
+CREATE FUNCTION eduos_valid_theme_ids(p_ids text[]) RETURNS boolean
+LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $
+  SELECT cardinality(p_ids) BETWEEN 1 AND 4
+    AND NOT EXISTS (
+      SELECT 1 FROM unnest(p_ids) AS item
+      WHERE item NOT IN ('gold','classic','midnight','slate')
+    )
+    AND cardinality(p_ids) = (SELECT count(DISTINCT item)::integer FROM unnest(p_ids) AS item)
+$;
+
 ALTER TABLE user_preferences
   ADD COLUMN selected_theme text NOT NULL DEFAULT 'gold'
   CHECK (selected_theme IN ('gold','classic','midnight','slate'));
@@ -12,11 +22,7 @@ ALTER TABLE districts
 
 ALTER TABLE districts
   ADD CONSTRAINT districts_theme_allowed_ids_valid
-    CHECK (
-      cardinality(theme_allowed_ids) BETWEEN 1 AND 4
-      AND theme_allowed_ids <@ ARRAY['gold','classic','midnight','slate']::text[]
-      AND cardinality(theme_allowed_ids) = cardinality(ARRAY(SELECT DISTINCT unnest(theme_allowed_ids)))
-    ),
+    CHECK (eduos_valid_theme_ids(theme_allowed_ids)),
   ADD CONSTRAINT districts_theme_forced_id_valid
     CHECK (
       theme_forced_id IS NULL
