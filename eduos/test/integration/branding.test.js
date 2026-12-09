@@ -207,7 +207,7 @@ describe("EduOS 32.3.0 school branding against real PostgreSQL", { skip }, () =>
     assert.equal((await as("t1")("GET", "/api/branding/current")).body.data.preferences.theme, "school");
     assert.equal((await as("pu")("PUT", "/api/me/preferences", { theme: "neon" })).status, 400);
     // Student app Phase E: text size and reduced motion, kept with the theme.
-    const base = { theme: "high_contrast", reduceMotion: true, textSize: "larger", readingSpacing: false, readAloud: false };
+    const base = { theme: "high_contrast", selectedTheme: "gold", reduceMotion: true, textSize: "larger", readingSpacing: false, readAloud: false };
     assert.deepEqual((await as("pu")("PUT", "/api/me/preferences", { textSize: "larger", reduceMotion: true })).body.data, base);
     assert.deepEqual((await as("pu")("GET", "/api/branding/current")).body.data.preferences, base);
     assert.equal((await as("t1")("GET", "/api/branding/current")).body.data.preferences.textSize, "standard");
