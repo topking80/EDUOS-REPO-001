@@ -78,6 +78,37 @@ export function registerSchoolSupplyRoutes(app) {
     } catch (e) { sendError(res, next, e); }
   });
 
+  // OPS-16 slice 3 (db/278): each school's minimum request count for supply analytics. The
+  // principal sets it (5 to 50); a vice principal and the superintendent read it.
+  const settingShape = r => ({ schoolId: r.school_id, minSupplyRequests: r.min_supply_requests, setAt: r.set_at });
+  app.get(BASE + "/settings", requireSession, limiter, roleIn("principal", "superintendent"), async (req, res, next) => {
+    const a = req.actor;
+    try {
+      const data = await withTenantTransaction(a, async client => {
+        const list = await rows(client, "SELECT school_id, min_supply_requests, set_at FROM school_supply_settings WHERE district_id=$1 ORDER BY school_id", [a.districtId]);
+        await audit(client, req, "read", "school_supply_settings", null, `rows=${list.length}`);
+        return list.map(settingShape);
+      });
+      res.json({ data });
+    } catch (e) { sendError(res, next, e); }
+  });
+
+  app.put(BASE + "/settings", requireSession, limiter, requireCsrf, roleIn("principal"), principalOnly, async (req, res, next) => {
+    const a = req.actor, b = req.body;
+    if (!keysOnly(b, ["minSupplyRequests"]) || !Number.isInteger(b.minSupplyRequests) || b.minSupplyRequests < 5 || b.minSupplyRequests > 50)
+      return res.status(400).json({ error: "invalid_setting" });
+    try {
+      const data = await withTenantTransaction(a, async client => {
+        // UPDATE, then INSERT: an upsert would need the row to be visible first.
+        const r = await one(client, "UPDATE school_supply_settings SET min_supply_requests=$2 WHERE school_id=$1 AND district_id=$3 RETURNING *", [a.schoolId, b.minSupplyRequests, a.districtId])
+          ?? await one(client, "INSERT INTO school_supply_settings(district_id,school_id,min_supply_requests) VALUES($1,$2,$3) RETURNING *", [a.districtId, a.schoolId, b.minSupplyRequests]);
+        await audit(client, req, "set", "school_supply_settings", a.schoolId, `min=${r.min_supply_requests}`);
+        return settingShape(r);
+      });
+      res.json({ data });
+    } catch (e) { e?.code === "23514" ? res.status(400).json({ error: "setting_refused" }) : sendError(res, next, e); }
+  });
+
   app.post(BASE, requireSession, limiter, requireCsrf, roleIn(...REQUESTERS), async (req, res, next) => {
     const a = req.actor, b = req.body, item = text(b?.item, 200), reason = b?.reason === undefined ? null : text(b.reason, 500);
     if (!keysOnly(b, ["item", "quantity", "reason"]) || !item || !Number.isInteger(b.quantity) || b.quantity < 1 || b.quantity > 10000 || (b.reason !== undefined && !reason))
