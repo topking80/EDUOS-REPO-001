@@ -81,6 +81,11 @@ export function buildDart(tokens) {
   for (const [k, v] of Object.entries(tokens.brand)) lines.push(`  static const brand${k[0].toUpperCase()}${k.slice(1)} = ${color(v)};`);
   for (const [k, v] of Object.entries(tokens.flutter.brand)) lines.push(`  static const ${k} = ${color(v)};`);
   for (const [k, v] of Object.entries(tokens.flutter.status)) lines.push(`  static const ${k} = ${color(v)};`);
+  const defaultLight = tokens.themes.builtIn[tokens.themes.default].light;
+  lines.push(`  static const themePrimary = ${color(defaultLight.school)};`,
+    `  static const themeAccent = ${color(defaultLight.accent)};`,
+    `  static const themeSurface = ${color(defaultLight.surface)};`,
+    `  static const themeText = ${color(defaultLight.text)};`);
   lines.push("}", "", "/// Generated semantic palettes shared with the web theme catalogue.", "abstract final class EduOsThemes {",
     `  static const defaultThemeId = '${tokens.themes.default}';`);
   for (const id of ids) {
