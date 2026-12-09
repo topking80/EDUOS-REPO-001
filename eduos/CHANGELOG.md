@@ -8,6 +8,7 @@ and Flutter app versions remain 37.7.4 and 37.7.4+370704 respectively.
 ## Unreleased
 
 ### Changed
+- HSP-10 and SAFE-06: the 8 December owner answers are recorded in each requirements brief (section 9), with the follow-up questions that remain before either can be built. Docs only.
 - OPS-16 slice 3 (owner decision 8 December): a school's principal sets the minimum number of supply requests before the school's supply counts show in operations analytics (`db/278`, `GET` and `PUT /api/school-supplies/settings`); the minimum is 5 to 50, a school with no setting keeps 5, and a vice principal and the superintendent read it but cannot change it. Not built: a district floor or override, change history beyond the audit log, screens.
 - HSP-10: requirements brief `docs/HSP-10-PRIVATE-SCHOOL-EMPLOYEES-REQUIREMENTS.md` for private-school employee records (credentials, contracts, onboarding); six owner questions, no code.
 - SAFE-06: requirements brief `docs/SAFE-06-DISTRICT-COMMUNICATION-REQUIREMENTS.md` for district-wide and cross-school emergency communication, with six open owner questions. Documents only; no code

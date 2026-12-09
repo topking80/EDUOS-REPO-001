@@ -1,6 +1,6 @@
 # HSP-10: private-school employee records (ENG-04 brief)
 
-Status: **needs owner decisions** (section 8). No code has been written. This brief follows `ENG-04-REQUIREMENTS.md` for backlog row 3.6, which the roadmap marks Partial: private-school members have staff roles, and role change and revoke already end sessions, but there are no employee records such as credentials, contracts or onboarding.
+Status: **owner answered 8 December 2026 (section 9); two follow-up questions remain (section 9)**. No code has been written. This brief follows `ENG-04-REQUIREMENTS.md` for backlog row 3.6, which the roadmap marks Partial: private-school members have staff roles, and role change and revoke already end sessions, but there are no employee records such as credentials, contracts or onboarding.
 
 ## 1. Problem
 
@@ -73,3 +73,26 @@ Status: **needs owner decisions** (section 8). No code has been written. This br
 4. How long are employee records kept after a person leaves, and does the school's retention setting apply?
 5. Do onboarding and offboarding steps reuse the district checklist (`db/262`) for private schools, or are they separate and simpler?
 6. Should the expiry list send a reminder, and to whom?
+
+## 9. Owner decisions (8 December 2026)
+
+1. **Who may create and read employee records:** both the school administrator and an HR representative.
+2. **Employee access:** an employee can read their own record and submit documents. A submitted document needs the school's approval, with district oversight.
+3. **Credential kinds:** a fixed list.
+4. **Retention:** 5 years after the person leaves, unless a school or the district has a different requirement.
+5. **Onboarding and offboarding:** a simpler, separate checklist for private schools, not the district checklist (`db/262`). Many private schools are a single school, or one school per grade block.
+6. **Reminders:** an expiring credential sends an alert to both the person it belongs to and the place where they are active.
+
+What these decisions change in the proposal above:
+
+- Documents are now in scope (section 2 said no upload in this slice). That brings in the media rules: virus scan, consent, retention and legal hold, and a "submitted, then approved" state set by the school. District oversight needs a defined read path for the district.
+- A new role, HR representative, is needed in the private-school roles, with its own negative tests.
+- Retention is a default of 5 years with a school or district override. FED-07's "highest minimum wins" rule is the model to reuse.
+- The reminder goes to two places. A reminder carries no credential type, number or person's details, only that something is due.
+
+**Still open before implementation:**
+
+- A. Which private-school role is the HR representative: a new membership role, or a flag on an existing one?
+- B. What does "district oversight" mean for a private school with no district: a district that chartered it or a district the school chooses to follow? What can that district see and approve, and what happens when there is none?
+- C. The fixed credential list itself, and whether each kind has a default validity period.
+- D. May a submitted document be seen by the employee's school before approval, and who can reject it?
