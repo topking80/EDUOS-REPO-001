@@ -53,6 +53,7 @@
     hireTeacher: (...a) => hireTeacher(...a),
     importNcesSnapshot: (...a) => importNcesSnapshot(...a),
     loadDistrictPreset: (...a) => loadDistrictPreset(...a),
+    openArtwork: (...a) => openArtwork(...a),
     openAddSchool: (...a) => openAddSchool(...a),
     openDepartment: (...a) => openDepartment(...a),
     openSchoolDetail: (...a) => openSchoolDetail(...a),

@@ -34,3 +34,21 @@ body{background:linear-gradient(145deg,#edf3f5 0%,#f5f7f8 46%,#e8f0f2 100%);colo
 @media(max-width:620px){.ecosystem-hero{margin:12px 12px 0;min-height:156px;padding:20px 18px;border-radius:17px}.ecosystem-hero__copy{max-width:100%}.ecosystem-hero__art{width:66%;opacity:.25;mask-image:linear-gradient(90deg,transparent,#000 90%)}.ecosystem-hero h1{font-size:23px}.ecosystem-hero__summary{max-width:92%;font-size:12px}.ecosystem-hero__tags{gap:5px}.ecosystem-hero__tags span{font-size:9px}#content{padding-top:14px}}
 @media(prefers-reduced-motion:no-preference){.ecosystem-hero{animation:eduosHeroIn .45s ease-out both}@keyframes eduosHeroIn{from{opacity:.65;transform:translateY(7px)}to{opacity:1;transform:none}}}
 @media(prefers-reduced-motion:reduce){.ecosystem-hero{animation:none}}
+
+/* Pictures as links (legacy-app.js linkArtwork): each illustration opens its related workspace. Focus uses the page's a:focus-visible ring. */
+.art-link{position:relative;display:block;color:inherit;text-decoration:none;border-radius:inherit}
+.art-link[href]{cursor:pointer}
+.art-link>img{display:block}
+.agent-artwork>.art-link{width:100%;height:100%}
+a.art-link>span.art-link__hint{position:absolute;right:10px;bottom:10px;z-index:3;padding:5px 10px;border-radius:999px;background:rgba(8,26,53,.9);color:#fff;font:700 12px/1.2 system-ui,sans-serif;opacity:0;transform:translateY(4px);transition:opacity .15s,transform .15s;pointer-events:none}
+a.art-link>span.art-link__hint:empty{display:none}
+a.art-link[href]:focus-visible>span.art-link__hint{opacity:1;transform:none}
+@media(hover:hover){a.art-link[href]:hover>img{filter:brightness(1.06)}a.art-link[href]:hover>span.art-link__hint{opacity:1;transform:none}}
+@media(hover:none){a.art-link[href]>span.art-link__hint{opacity:1;transform:none}}
+@media(prefers-reduced-motion:reduce){a.art-link>span.art-link__hint{transition:none;transform:none}}
+@media(forced-colors:active){a.art-link>span.art-link__hint{border:1px solid CanvasText}}
+@media print{a.art-link>span.art-link__hint{display:none}}
+.ecosystem-hero>.art-link{position:absolute;z-index:1;top:0;right:0;width:49%;height:100%}
+.ecosystem-hero>.art-link>.ecosystem-hero__art{width:100%}
+@media(max-width:900px){.ecosystem-hero>.art-link{width:48%}}
+@media(max-width:620px){.ecosystem-hero>.art-link{width:66%}}
