@@ -326,7 +326,7 @@ html[data-appearance="light"] .tabs { background: rgba(255,255,255,.97); }
 html[data-appearance="light"] .chip.boarded, html[data-appearance="light"] .chip.present, html[data-appearance="light"] .chip.mastered { background: #e6f4ec; border-color: #b4dcc4; }
 html[data-appearance="light"] .chip.alighted { background: #e8effb; color: #1d4ed8; border-color: #c2d3f1; }
 html[data-appearance="light"] .chip.not_riding, html[data-appearance="light"] .chip.absent { background: #fdecea; border-color: #f2c1bb; }
-html[data-appearance="light"] .chip.expected, html[data-appearance="light"] .chip.tardy, html[data-appearance="light"] .chip.not_started { background: #fff4d6; border-color: #ecd08a; }
+html[data-appearance="light"] .chip.expected, html[data-appearance="light"] .chip.tardy, html[data-appearance="light"] .chip.not_started, html[data-appearance="light"] .chip.pending { background: #fff4d6; border-color: #ecd08a; }
 html[data-appearance="light"] .btn.danger { background: #fdecea; border-color: #f2c1bb; }
 html[data-appearance="light"] .iconbtn.sos, html[data-appearance="light"] .sos-inline.active { color: #a3231b; border-color: #e9a59d; }
 html[data-appearance="light"] .dialog.danger { border-color: #d9534f; }
