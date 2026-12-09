@@ -7,11 +7,11 @@ import 'eduos_tokens.dart';
 @immutable
 class EduOsBrandTheme extends ThemeExtension<EduOsBrandTheme> {
   const EduOsBrandTheme({
-    this.primary = EduOsTokens.primary,
-    this.secondary = EduOsTokens.secondary,
-    this.accent = EduOsTokens.accent,
-    this.surface = EduOsTokens.surface,
-    this.ink = EduOsTokens.ink,
+    this.primary = EduOsThemes.goldLight.primary,
+    this.secondary = EduOsThemes.goldLight.accent,
+    this.accent = EduOsThemes.goldLight.accent,
+    this.surface = EduOsThemes.goldLight.surface,
+    this.ink = EduOsThemes.goldLight.text,
   });
 
   final Color primary;
