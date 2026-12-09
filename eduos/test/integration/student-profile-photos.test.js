@@ -74,7 +74,10 @@ describe("PHOTO-01 student profile photos against real PostgreSQL", { skip }, ()
 
   it("off until the superintendent turns it on; nobody else can", async () => {
     assert.equal((await upload("p1", ID.alice, await png())).body.error, "photos_not_enabled");
-    for (const who of ["p1", "t1", "pa", "supt2"]) assert.equal((await as(who)("PUT", "/api/student-photos/settings", { enabled: true })).status, 403, who);
+    for (const who of ["p1", "t1", "pa"]) assert.equal((await as(who)("PUT", "/api/student-photos/settings", { enabled: true })).status, 403, who);
+    // another district's superintendent sets only their own district's switch
+    assert.equal((await as("supt2")("PUT", "/api/student-photos/settings", { enabled: true })).status, 200);
+    assert.equal((await upload("p1", ID.alice, await png())).body.error, "photos_not_enabled", "district 2's switch does not enable district 1");
     assert.equal((await as("supt1")("PUT", "/api/student-photos/settings", { enabled: true })).status, 200);
   });
 
