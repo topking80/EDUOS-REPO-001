@@ -62,3 +62,13 @@ test("database migration separates palette selection from the legacy accessibili
   assert.match(migration, /ALTER TABLE user_preferences/);
   assert.doesNotMatch(migration, /CREATE TABLE/);
 });
+
+test("database trigger enforces the district theme policy on direct writes", () => {
+  const migrationPath = fileURLToPath(new URL("../db/283_theme_preference_policy_guard.sql", import.meta.url));
+  const migration = readFileSync(migrationPath, "utf8");
+  assert.match(migration, /SET search_path = pg_catalog, public/);
+  assert.match(migration, /REVOKE ALL ON FUNCTION eduos_guard_selected_theme\(\) FROM PUBLIC/);
+  assert.match(migration, /BEFORE INSERT OR UPDATE OF selected_theme ON user_preferences/);
+  assert.doesNotMatch(migration, /eduos_app/);
+  assert.doesNotMatch(migration, /SECURITY DEFINER/);
+});
