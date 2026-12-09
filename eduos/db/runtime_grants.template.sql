@@ -25,6 +25,8 @@ GRANT USAGE ON SCHEMA public TO eduos_app;
 GRANT SELECT ON schema_migrations TO eduos_app;
 GRANT SELECT ON districts, users, memberships, district_users, sessions, schools, students,
   student_user_links, attendance_events, audit_events TO eduos_app;
+-- 284 (UI-EDOS-THEMES-01 slice 4)
+GRANT EXECUTE ON FUNCTION eduos_set_district_theme_policy(text[], text) TO eduos_app;
 GRANT INSERT, UPDATE ON sessions TO eduos_app;
 -- UPDATE is used by src/server.js:1173 (/api/attendance/:eventId/acknowledge); student deletion is owner-only SECURITY DEFINER.
 GRANT INSERT, UPDATE ON attendance_events TO eduos_app;

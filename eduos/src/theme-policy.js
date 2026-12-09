@@ -1,5 +1,18 @@
 export const BUILT_IN_THEME_IDS = Object.freeze(["gold", "classic", "midnight", "slate"]);
 
+export function validateThemePolicyInput(body) {
+  if (!body || typeof body !== "object" || Array.isArray(body) || Object.keys(body).some(k => !["allowed", "forced"].includes(k))) return "invalid_theme_policy";
+  const { allowed, forced = null } = body;
+  if (!Array.isArray(allowed) || allowed.length < 1 || allowed.length > 4 || allowed.some(id => !BUILT_IN_THEME_IDS.includes(id)) || new Set(allowed).size !== allowed.length) return "invalid_theme_policy";
+  if (forced !== null && (!BUILT_IN_THEME_IDS.includes(forced) || !allowed.includes(forced))) return "invalid_theme_policy";
+  return null;
+}
+
+export function themeSelectionDatabaseError(error) {
+  if (error?.code !== "23514" || !["theme_forced", "theme_not_allowed"].includes(error.message)) return null;
+  return { error: error.message, status: error.message === "theme_forced" ? 403 : 422 };
+}
+
 export function normalizeThemePolicy(policy) {
   const configured = Array.isArray(policy?.theme_allowed_ids)
     ? policy.theme_allowed_ids.filter(id => BUILT_IN_THEME_IDS.includes(id))

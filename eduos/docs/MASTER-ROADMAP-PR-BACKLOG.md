@@ -101,8 +101,8 @@ The rule is asymmetric: granting/approving a consent requires fresh verification
 |---|---|---|---|
 | 1 | Theme catalogue and generated tokens | **#545, #547 merged** | — |
 | 2 | Governed preference API and persistence | **#551 merged** | — |
-| 3 | Database enforcement of district theme policy (`db/283`) | **#553** | — |
-| 4 | District theme-policy editor API | Planned | Agent |
+| 3 | Database enforcement of district theme policy (`db/283`) | **#553 merged** | — |
+| 4 | District theme-policy editor API | **#554** | — |
 | 5 | Web and Flutter picker/rendering | Planned | Owner |
 
 ## Wave 3: homeschool and private schools

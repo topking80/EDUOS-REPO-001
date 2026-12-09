@@ -7,6 +7,7 @@ Requirements baseline for implementation. This document does not claim that them
 - Slice 1 (catalogue and generated tokens): merged in PR #547; Gold is the generated default and the four built-in palettes are available in the shared source.
 - Slice 2 (governed preference API and persistence): implemented in PR #551. This adds a separate persisted built-in theme identifier, server-owned district allowlists/forced-theme policy, and API-side enforcement. It does not yet include a district policy editor or client theme picker.
 - Slice 3 (database enforcement): implemented in PR #553. A trigger (`db/283`) mirrors the API policy on direct writes to a saved theme, so the runtime role cannot store a disallowed or non-forced theme.
+- Slice 4 (district policy editor API): implemented in PR #554. Superintendent and IT admin can read and update their own district's allowlist and optional forced theme; database authorization checks active membership, and the runtime role has no direct `districts` update grant.
 - Web selection/rendering, Flutter selection/rendering, and platform-specific release verification remain future slices.
 
 ## Problem

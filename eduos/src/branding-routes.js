@@ -21,7 +21,7 @@ import { requirePermission, isDistrictRole } from "./policy.js";
 import { withTenantTransaction } from "./db.js";
 import { config } from "./config.js";
 import { BrandModel as M } from "./brand-model.js";
-import { BUILT_IN_THEME_IDS, resolveThemeSelection, themeSelectionError } from "./theme-policy.js";
+import { BUILT_IN_THEME_IDS, resolveThemeSelection, themeSelectionError, validateThemePolicyInput, themeSelectionDatabaseError } from "./theme-policy.js";
 import { processMascot, ImageRejected, defaultIconSvg, renderPng, ICON_SIZES } from "./branding-images.js";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -108,6 +108,31 @@ const prefView = (p, policy) => ({ theme: p?.theme || "school", selectedTheme: r
   readingSpacing: Boolean(p?.reading_spacing), readAloud: Boolean(p?.read_aloud) });
 
 export function registerBrandingRoutes(app, { emitServerFlow }) {
+  const themePolicyLimiter = rateLimit({ windowMs: 60_000, limit: 60, standardHeaders: true, legacyHeaders: false, keyGenerator: req => `theme-policy:${req.actor?.userId}` });
+  app.get("/api/district/theme-policy", requireSession, async (req, res, next) => {
+    if (!isDistrictRole(req.actor.role)) return res.status(403).json({ error: "district_administrator_required" });
+    try {
+      const policy = await withTenantTransaction(req.actor, client => client.query(
+        "SELECT theme_allowed_ids,theme_forced_id FROM districts WHERE id=$1", [req.actor.districtId]));
+      const row = policy.rows[0];
+      res.json({ data: { allowed: row?.theme_allowed_ids || [...BUILT_IN_THEME_IDS], forced: row?.theme_forced_id || null } });
+    } catch (e) { next(e); }
+  });
+  app.put("/api/district/theme-policy", requireSession, themePolicyLimiter, requireCsrf, async (req, res, next) => {
+    if (!isDistrictRole(req.actor.role)) return res.status(403).json({ error: "district_administrator_required" });
+    if (validateThemePolicyInput(req.body)) return res.status(400).json({ error: "invalid_theme_policy" });
+    const { allowed, forced = null } = req.body;
+    try {
+      const result = await withTenantTransaction(req.actor, async client => {
+        const updated = await client.query("SELECT * FROM eduos_set_district_theme_policy($1::text[], $2::text)", [allowed, forced]);
+        await audit(client, req, "theme_policy.update", req.actor.districtId,
+          { allowedCount: allowed.length, forced: forced !== null });
+        return updated.rows[0];
+      });
+      res.json({ data: { allowed: result.theme_allowed_ids, forced: result.theme_forced_id } });
+    } catch (e) { next(e); }
+  });
+
   // ---- what people see: the selected school's published branding ----
   app.get("/api/branding/current", requireSession, async (req, res, next) => {
     try {
@@ -156,7 +181,11 @@ export function registerBrandingRoutes(app, { emitServerFlow }) {
       });
       if (result.error) return res.status(result.error === "theme_forced" ? 403 : 422).json({ error: result.error });
       res.json({ data: result.data });
-    } catch (e) { next(e); }
+    } catch (e) {
+      const mapped = themeSelectionDatabaseError(e);
+      if (mapped) return res.status(mapped.status).json({ error: mapped.error });
+      next(e);
+    }
   });
 
   // ---- processed images (RLS: same school, the district default, or editors) ----
