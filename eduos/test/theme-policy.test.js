@@ -1,5 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import {
   BUILT_IN_THEME_IDS,
   normalizeThemePolicy,
@@ -38,4 +40,23 @@ test("invalid or empty policy data fails safely to Gold", () => {
   assert.equal(resolveThemeSelection("slate", { theme_allowed_ids: [], theme_forced_id: null }), "gold");
   assert.equal(themeSelectionError("not-a-theme", null), "invalid_theme");
   assert.equal(themeSelectionError(undefined, null), null);
+});
+
+test("preference API reads district policy inside the tenant transaction and persists only the user's selection", () => {
+  const routePath = fileURLToPath(new URL("../src/branding-routes.js", import.meta.url));
+  const routes = readFileSync(routePath, "utf8");
+  assert.match(routes, /SELECT theme_allowed_ids,theme_forced_id FROM districts WHERE id=\$1/);
+  assert.match(routes, /themeSelectionError\(selectedTheme, policy\)/);
+  assert.match(routes, /selected_theme=coalesce\(\$4,user_preferences\.selected_theme\)/);
+  assert.match(routes, /selectedTheme: resolveThemeSelection/);
+  assert.doesNotMatch(routes, /req\.body\.themeAllowedIds|req\.body\.forcedTheme/);
+});
+
+test("database migration separates palette selection from the legacy accessibility theme", () => {
+  const migrationPath = fileURLToPath(new URL("../db/280_governed_theme_preferences.sql", import.meta.url));
+  const migration = readFileSync(migrationPath, "utf8");
+  assert.match(migration, /ADD COLUMN selected_theme text NOT NULL DEFAULT 'gold'/);
+  assert.match(migration, /theme_allowed_ids text\[\] NOT NULL/);
+  assert.match(migration, /theme_forced_id text/);
+  assert.match(migration, /FORCE ROW LEVEL SECURITY|ENABLE ROW LEVEL SECURITY/);
 });
