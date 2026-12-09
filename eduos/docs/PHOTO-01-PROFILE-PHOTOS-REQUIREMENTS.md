@@ -84,8 +84,8 @@ Status: **owner answered 9 December 2026 and again later the same day (section 9
 
 **Answers to the follow-up questions (9 December, second round):**
 
-1. **Emergency and consent: yes, "to ensure correct identification."** Assumed reading: a photo must exist for every person, a family cannot withdraw it, and staff may see it during an active emergency alert. A family can still ask that it be hidden from screens other than the roll, the active run and pickup. Needs a yes.
-2. **Restrictions: "those are all good options."** The district and a school can each restrict showing a photo on the roll, on the run and at pickup, and restrict taking one. Assumed: where they disagree, the stricter rule wins. Needs a yes.
+1. **Emergency and consent: yes, "to ensure correct identification."** Assumed reading: a photo must exist for every person, a family cannot withdraw it, and staff may see it during an active emergency alert. A family can still ask that it be hidden from screens other than the roll, the active run and pickup. **Confirmed by the owner (9 December).**
+2. **Restrictions: "those are all good options."** The district and a school can each restrict showing a photo on the roll, on the run and at pickup, and restrict taking one. Where they disagree, the stricter rule wins. **Confirmed by the owner (9 December).**
 3. **Adults: yes.** Staff, drivers and guardians approve their own photo.
 4. **Guardian approval follows the custody rules** (db/205). A guardian whose custody is restricted cannot approve; the same check as pickup authorization.
 5. **Existing people:** a profile with no photo creates a **missing-photo notification** to the person (or guardian) and to the school administrator. The notice carries no sensitive words and no name of a child.
