@@ -64,9 +64,10 @@ main svg:not(.ring svg) { width: 22px; height: 22px; flex: none; }
 .chip.boarded { background: #12392a; color: var(--ok); border-color: #1f5c43; }
 .chip.alighted { background: #13253f; color: #9cc3ff; border-color: #24406b; }
 .chip.not_riding, .chip.absent { background: #3b1a1f; color: var(--danger); border-color: #5e2730; }
-.chip.expected, .chip.tardy, .chip.not_started { background: #3a3014; color: var(--warn); border-color: #5c4b1d; }
+.chip.expected, .chip.tardy, .chip.not_started, .chip.pending { background: #3a3014; color: var(--warn); border-color: #5c4b1d; }
 .chip.present, .chip.mastered { background: #12392a; color: var(--ok); border-color: #1f5c43; }
 .chip.current { background: var(--accent); color: var(--on-accent); border-color: transparent; }
+.chip-icon { width: 16px; height: 16px; border-radius: 3px; flex: none; }
 
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 10px 18px; border-radius: 14px; border: 1px solid var(--line);
   background: var(--surface-2); cursor: pointer; font-weight: 600; text-decoration: none; color: var(--text); }
