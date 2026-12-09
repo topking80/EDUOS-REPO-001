@@ -1,6 +1,6 @@
 # PHOTO-01: profile photos for everyone, shown in attendance and transportation (ENG-04 brief)
 
-Status: **owner answered 9 December 2026 and again later the same day (section 9); the readings marked "assumed" need a yes**. No code has been written. This brief follows `ENG-04-REQUIREMENTS.md`. There is no roadmap row for it yet.
+Status: **owner answered and confirmed 9 December 2026 (section 9)**. Built so far: slice 1 (students, roll, guardian approval; `db/280`) and slice 2 (assigned driver on the active run, district and school restrictions with the stricter rule winning; `db/281`). Not built: pickup and dismissal, adults' own photos, the family's hide request, the missing-photo notice, withdrawal and retention, and the restriction on taking a photo. This brief follows `ENG-04-REQUIREMENTS.md`. There is no roadmap row for it yet.
 
 ## 1. Problem
 

@@ -1582,3 +1582,7 @@ REVOKE ALL ON student_profile_photos FROM eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_student_photo_begin(uuid, uuid, text, text, bigint, text, text, text), eduos_student_photo_set(uuid, text, bigint, text, text, int, int),
   eduos_student_photo_decide(uuid, text), eduos_student_photo_get(uuid), eduos_student_photo_status(uuid), eduos_student_photos_for(uuid[]) TO eduos_app;
 REVOKE ALL ON FUNCTION eduos_student_photo_reader(uuid, uuid), eduos_student_photo_approver(uuid) FROM eduos_app;
+-- PHOTO-01 slice 2 (db/281): restrictions are read and written only through these functions.
+REVOKE ALL ON student_photo_restrictions FROM eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_student_photo_restrict(uuid, boolean, boolean), eduos_student_photo_restrictions() TO eduos_app;
+REVOKE ALL ON FUNCTION eduos_student_photo_surface_ok(uuid, text) FROM eduos_app;

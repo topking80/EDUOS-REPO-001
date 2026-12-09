@@ -10,7 +10,7 @@ import net from "node:net";
 import pg from "pg";
 import sharp from "sharp";
 import { signS3 } from "../../src/s3-storage.js";
-import { PG_URL, ID, startIdp, baseEnv, run, createDatabase, seed, startServer, login, client } from "./harness.js";
+import { PG_URL, ID, USERS, startIdp, baseEnv, run, createDatabase, seed, startServer, login, client } from "./harness.js";
 
 const skip = PG_URL ? false : "set EDUOS_TEST_PG_URL to a PostgreSQL 15+ superuser URL to run";
 const S3 = { region: "us-east-1", accessKeyId: `TEST${crypto.randomBytes(6).toString("hex").toUpperCase()}`, secretAccessKey: crypto.randomBytes(24).toString("base64url"), bucket: "eduos-media" };
@@ -115,5 +115,94 @@ describe("PHOTO-01 student profile photos against real PostgreSQL", { skip }, ()
     assert.equal(st.approved.assetId, photoId); assert.equal(st.pending.assetId, r.body.data.assetId);
     assert.equal((await as("pa")("POST", `/api/students/${ID.alice}/profile-photo/decision`, { decision: "reject" })).status, 200);
     assert.equal((await status("pa")).body.data.approved.assetId, photoId, "rejecting keeps the approved photo");
+  });
+
+  // ---- slice 2 (db/281): the driver's active run, and district and school restrictions ----
+  const DRIVER = "a0000000-0000-4000-8000-0000000005d1", DRIVER2 = "a0000000-0000-4000-8000-0000000005d2";
+  const ROUTE = "c0000000-0000-4000-8000-0000000005a1", STOP = "c0000000-0000-4000-8000-0000000005a2", RUN = "c0000000-0000-4000-8000-0000000005a3";
+  const restrict = (who, body) => as(who)("PUT", "/api/student-photos/restrictions", body);
+  const manifestPhoto = async who => {
+    const r = await as(who)("GET", "/api/transport/today");
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    return r.body.data.routes.flatMap(x => x.stops.flatMap(st => st.riders || [])).find(x => x.studentId === ID.alice)?.photo ?? null;
+  };
+
+  it("the assigned driver sees the photo only on their own in-progress run today", async () => {
+    for (const [id, sub] of [[DRIVER, "photo-driver"], [DRIVER2, "photo-driver2"]]) {
+      await admin.query("INSERT INTO users(id,oidc_issuer,oidc_subject,display_name,email) VALUES($1,$2,$3,$3,$4)", [id, idp.issuer, sub, `${sub}@test.invalid`]);
+      await admin.query("INSERT INTO memberships(user_id,district_id,school_id,role,is_default) VALUES($1,$2,$3,'driver',true)", [id, ID.d1, ID.s1]);
+      s[sub] = await login(server.base, idp, sub, { email: `${sub}@test.invalid`, email_verified: true });
+    }
+    await admin.query(`INSERT INTO transport_routes(id,district_id,school_id,name,bus_label,direction,driver_user_id,created_by) VALUES($1,$2,$3,'Photo route','Bus 5','pm',$4,$5)`,
+      [ROUTE, ID.d1, ID.s1, DRIVER, USERS.p1[0]]);
+    await admin.query("INSERT INTO transport_stops(id,district_id,school_id,route_id,seq,name,is_school) VALUES($1,$2,$3,$4,1,'School',true)", [STOP, ID.d1, ID.s1, ROUTE]);
+    await admin.query("INSERT INTO transport_rider_assignments(district_id,school_id,route_id,stop_id,student_id,created_by) VALUES($1,$2,$3,$4,$5,$6)", [ID.d1, ID.s1, ROUTE, STOP, ID.alice, USERS.p1[0]]);
+    assert.equal((await photo("photo-driver", photoId)).status, 404, "no run yet");
+    await admin.query("INSERT INTO transport_runs(id,district_id,school_id,route_id,service_date,driver_user_id,status) VALUES($1,$2,$3,$4,eduos_school_today($3),$5,'in_progress')", [RUN, ID.d1, ID.s1, ROUTE, DRIVER]);
+    assert.equal((await photo("photo-driver", photoId)).status, 302, "the assigned driver, run in progress");
+    assert.equal((await manifestPhoto("photo-driver"))?.assetId, photoId, "the manifest carries the photo");
+    assert.equal((await photo("photo-driver2", photoId)).status, 404, "another bus's driver");
+    assert.equal(await manifestPhoto("photo-driver2"), null);
+    await admin.query("UPDATE transport_rider_assignments SET revoked_at=now() WHERE route_id=$1", [ROUTE]);
+    assert.equal((await photo("photo-driver", photoId)).status, 404, "a rider taken off the route");
+    await admin.query("UPDATE transport_rider_assignments SET revoked_at=NULL WHERE route_id=$1", [ROUTE]);
+    await admin.query("UPDATE transport_runs SET status='completed', completed_at=now() WHERE id=$1", [RUN]);
+    assert.equal((await photo("photo-driver", photoId)).status, 404, "the run has ended");
+    assert.equal(await manifestPhoto("photo-driver"), null);
+    await admin.query("UPDATE transport_runs SET status='in_progress', completed_at=NULL WHERE id=$1", [RUN]);
+    assert.equal((await photo("photo-driver", photoId)).status, 302);
+  });
+
+  it("only the superintendent sets the district's rule and a principal their own school's", async () => {
+    // t1 teaches Alice from here on (the roll's reader); a teacher with no class of hers never sees the photo.
+    const COURSE = "c0000000-0000-4000-8000-0000000005c1";
+    assert.equal((await photo("t1", photoId)).status, 404, "a teacher who does not teach her");
+    await admin.query("INSERT INTO courses(id,district_id,school_id,teacher_user_id,title,subject,grade_level) VALUES($1,$2,$3,$4,'Math 3','Math','3')", [COURSE, ID.d1, ID.s1, USERS.t1[0]]);
+    await admin.query("INSERT INTO course_enrollments(course_id,district_id,student_id) VALUES($1,$2,$3)", [COURSE, ID.d1, ID.alice]);
+    for (const who of ["t1", "pa", "pu", "photo-driver"]) {
+      assert.equal((await restrict(who, { roll: true, run: true })).status, 403, who);
+      assert.equal((await as(who)("GET", "/api/student-photos/restrictions")).status, 403, who);
+    }
+    assert.equal((await restrict("supt1", { roll: "yes", run: false })).status, 400);
+    assert.equal((await restrict("p1", { roll: true })).status, 400);
+    assert.equal((await restrict("supt1", { roll: false, run: false })).status, 200);
+    // a principal sets only their own school's rule; another school's rule never reaches school 1
+    assert.equal((await restrict("p2", { roll: true, run: true })).status, 200);
+    assert.equal((await photo("t1", photoId)).status, 302, "school 2's rule does not hide school 1's roll");
+    assert.equal((await photo("photo-driver", photoId)).status, 302);
+    assert.equal((await restrict("p2", { roll: false, run: false })).status, 200);
+    assert.deepEqual((await as("p1")("GET", "/api/student-photos/restrictions")).body.data, { district: { roll: false, run: false }, school: null });
+  });
+
+  it("a restriction hides the photo from the roll and the run; the stricter of district and school wins", async () => {
+    assert.equal((await photo("t1", photoId)).status, 302);
+    // the school restricts the roll only
+    assert.equal((await restrict("p1", { roll: true, run: false })).status, 200);
+    assert.equal((await photo("t1", photoId)).status, 404, "teacher: school hides the roll");
+    assert.equal((await photo("photo-driver", photoId)).status, 302, "the run is not restricted");
+    // the district restricts the run; the school's own rule stays
+    assert.equal((await restrict("supt1", { roll: false, run: true })).status, 200);
+    assert.equal((await photo("photo-driver", photoId)).status, 404, "driver: district hides the run");
+    assert.equal(await manifestPhoto("photo-driver"), null);
+    assert.equal((await photo("t1", photoId)).status, 404);
+    // the school lifting its rule does not lift the district's
+    assert.equal((await restrict("p1", { roll: false, run: false })).status, 200);
+    assert.equal((await photo("t1", photoId)).status, 302, "roll: nobody restricts it now");
+    assert.equal((await photo("photo-driver", photoId)).status, 404, "run: the district still restricts it");
+    // the school's leader and the family keep seeing it under every restriction
+    assert.equal((await restrict("supt1", { roll: true, run: true })).status, 200);
+    for (const who of ["p1", "pa"]) assert.equal((await photo(who, photoId)).status, 302, who);
+    assert.equal((await status("pa")).body.data.approved.assetId, photoId);
+    assert.equal((await restrict("supt1", { roll: false, run: false })).status, 200);
+    assert.equal((await photo("photo-driver", photoId)).status, 302);
+  });
+
+  it("the runtime role cannot read or write restrictions directly", async () => {
+    const app = new pg.Client(db.appUrl); await app.connect();
+    try {
+      await assert.rejects(app.query("SELECT * FROM student_photo_restrictions"), e => e.code === "42501");
+      await assert.rejects(app.query("INSERT INTO student_photo_restrictions(district_id,restrict_roll,set_by) VALUES($1,true,$2)", [ID.d1, USERS.p1[0]]), e => e.code === "42501");
+      await assert.rejects(app.query("SELECT eduos_student_photo_surface_ok($1,'roll')", [ID.s1]), e => e.code === "42501");
+    } finally { await app.end(); }
   });
 });
