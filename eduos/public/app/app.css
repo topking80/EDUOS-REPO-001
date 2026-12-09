@@ -67,6 +67,7 @@ main svg:not(.ring svg) { width: 22px; height: 22px; flex: none; }
 .chip.expected, .chip.tardy, .chip.not_started, .chip.pending { background: #3a3014; color: var(--warn); border-color: #5c4b1d; }
 .chip.present, .chip.mastered { background: #12392a; color: var(--ok); border-color: #1f5c43; }
 .chip.current { background: var(--accent); color: var(--on-accent); border-color: transparent; }
+.title-icon { width: 28px; height: 28px; vertical-align: middle; margin-right: 8px; border-radius: 6px; }
 .hero-icon { float: right; width: 48px; height: 48px; margin: 0 0 8px 12px; border-radius: 8px; }
 .chip-icon { width: 16px; height: 16px; border-radius: 3px; flex: none; }
 
