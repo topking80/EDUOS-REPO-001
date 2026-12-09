@@ -51,6 +51,8 @@
 
   function normalize(input) {
     const value = { ...DEFAULTS, ...(input || {}) };
+    // Initials are typed in any case and stored upper case, so fold before validating.
+    if (typeof value.initials === "string") value.initials = value.initials.toUpperCase();
     const error = validate(value);
     if (error) throw new TypeError(error);
     value.primary = value.primary.toLowerCase();

@@ -44,7 +44,7 @@ test("all built-in mascots, shapes and decorations render without external refer
   for (const shape of M.SHAPES) for (const mascot of M.MASCOTS) for (const decoration of M.DECORATIONS) {
     const svg = M.renderSvg({ ...M.DEFAULTS, shape, mascot, decoration });
     assert.match(svg, /<svg /);
-    assert.doesNotMatch(svg, /https?:\/\//);
+    assert.doesNotMatch(svg.replace(' xmlns="http://www.w3.org/2000/svg"', ""), /https?:\/\//, "only the SVG namespace, which names no resource");
     assert.doesNotMatch(svg, /<script|<foreignObject|<image|<use|<animate/i);
   }
 });
