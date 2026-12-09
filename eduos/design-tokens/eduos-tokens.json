@@ -1,5 +1,5 @@
 {
-  "$comment": "OSS-11 / UI-05: EduOS's one design-token source (informed by REI Cedar's tokens). scripts/build-tokens.mjs generates public/app/eduos-tokens.css and mobile/flutter/lib/branding/eduos_tokens.dart from it; don't edit those by hand. Values are today's, unchanged; 'knownDifferences' records where web and Flutter still disagree, for UI-01 to settle.",
+  "$comment": "EdOS shared design-token source. scripts/build-tokens.mjs generates Web CSS and Flutter Dart tokens. Built-in themes are semantic palettes shared by both clients; do not edit generated outputs by hand.",
   "brand": {
     "ocean": "#102b43",
     "blue": "#245b72",
@@ -97,5 +97,150 @@
   "knownDifferences": {
     "primary": "The web uses the artwork blue #245b72; the apps use the darker #173b63. UI-01 picks one.",
     "accent": "The web uses #f1b15b; the apps use #f2b544. UI-01 picks one."
+  },
+  "themes": {
+    "default": "gold",
+    "builtIn": {
+      "gold": {
+        "label": "EdOS Gold",
+        "dark": {
+          "bg": "#11100d",
+          "surface": "#1b1914",
+          "surface-2": "#29251b",
+          "line": "#4a402c",
+          "text": "#f8f2e5",
+          "muted": "#c9bea7",
+          "danger": "#ff8f82",
+          "ok": "#79d6a1",
+          "warn": "#f5cf72",
+          "school": "#b8862b",
+          "on-school": "#171208",
+          "accent": "#e7b94f",
+          "on-accent": "#211807",
+          "ink": "#f0d28a"
+        },
+        "light": {
+          "bg": "#f7f4ec",
+          "surface": "#fffdf8",
+          "surface-2": "#eee7d8",
+          "line": "#d8c9a8",
+          "text": "#292315",
+          "muted": "#625943",
+          "danger": "#b42318",
+          "ok": "#1b7a46",
+          "warn": "#8a5300",
+          "school": "#8a5a10",
+          "on-school": "#ffffff",
+          "accent": "#c28b25",
+          "on-accent": "#1c1508",
+          "ink": "#765018"
+        }
+      },
+      "classic": {
+        "label": "EdOS Classic",
+        "dark": {
+          "bg": "#101923",
+          "surface": "#182635",
+          "surface-2": "#223448",
+          "line": "#3b536b",
+          "text": "#edf3f8",
+          "muted": "#b5c4d2",
+          "danger": "#ff9188",
+          "ok": "#78d6a1",
+          "warn": "#f4cc70",
+          "school": "#2d6688",
+          "on-school": "#ffffff",
+          "accent": "#78b7d5",
+          "on-accent": "#10202c",
+          "ink": "#a9d5ec"
+        },
+        "light": {
+          "bg": "#f1f5f8",
+          "surface": "#ffffff",
+          "surface-2": "#e7eef3",
+          "line": "#c9d6e0",
+          "text": "#172635",
+          "muted": "#506477",
+          "danger": "#b42318",
+          "ok": "#1b7a46",
+          "warn": "#8a5300",
+          "school": "#245b72",
+          "on-school": "#ffffff",
+          "accent": "#d7a64a",
+          "on-accent": "#211807",
+          "ink": "#245b72"
+        }
+      },
+      "midnight": {
+        "label": "EdOS Midnight",
+        "dark": {
+          "bg": "#0b1020",
+          "surface": "#121a30",
+          "surface-2": "#1b2742",
+          "line": "#344363",
+          "text": "#eff2ff",
+          "muted": "#b3bdd8",
+          "danger": "#ff929b",
+          "ok": "#79dfb0",
+          "warn": "#f5d27a",
+          "school": "#7c83e8",
+          "on-school": "#101329",
+          "accent": "#b5a7ff",
+          "on-accent": "#17122b",
+          "ink": "#c4bdff"
+        },
+        "light": {
+          "bg": "#f2f2fb",
+          "surface": "#ffffff",
+          "surface-2": "#e9e9f7",
+          "line": "#d0d0e7",
+          "text": "#20213b",
+          "muted": "#555777",
+          "danger": "#b42318",
+          "ok": "#1b7a46",
+          "warn": "#8a5300",
+          "school": "#555bb5",
+          "on-school": "#ffffff",
+          "accent": "#8174d5",
+          "on-accent": "#ffffff",
+          "ink": "#555bb5"
+        }
+      },
+      "slate": {
+        "label": "EdOS Slate",
+        "dark": {
+          "bg": "#111820",
+          "surface": "#1a242e",
+          "surface-2": "#25323e",
+          "line": "#40515f",
+          "text": "#edf1f4",
+          "muted": "#b8c3cb",
+          "danger": "#ff9188",
+          "ok": "#7bd5a4",
+          "warn": "#f0cf7b",
+          "school": "#657d91",
+          "on-school": "#ffffff",
+          "accent": "#aab9c6",
+          "on-accent": "#17212a",
+          "ink": "#c2d0db"
+        },
+        "light": {
+          "bg": "#f1f4f6",
+          "surface": "#ffffff",
+          "surface-2": "#e8edf0",
+          "line": "#cbd5dc",
+          "text": "#1d2932",
+          "muted": "#53636e",
+          "danger": "#b42318",
+          "ok": "#1b7a46",
+          "warn": "#8a5300",
+          "school": "#526b7d",
+          "on-school": "#ffffff",
+          "accent": "#a5b4bf",
+          "on-accent": "#1d2932",
+          "ink": "#526b7d"
+        }
+      }
+    }
   }
 }
