@@ -91,6 +91,8 @@ const ago = (iso) => { const m = Math.round((Date.now() - new Date(iso)) / 60000
 // First name for greetings: skips a leading title ("Dr. Maya Chen" -> "Maya").
 const first = (name) => { const w = String(name || "").trim().split(/\s+/); return (w.length > 1 && /^(dr|mr|mrs|ms|mx|miss|prof|rev)\.?$/i.test(w[0]) ? w[1] : w[0]) || ""; };
 const STATUS_TEXT = { boarded: "On board", alighted: "Dropped off", not_riding: "Not riding", expected: "Expected", not_started: "Run not started", present: "Present", absent: "Absent", tardy: "Tardy" };
+// Decorative picture beside a screen title (artwork/chatgpt-library); the title text names the screen, so alt is empty.
+const titleIcon = (file) => h("img", { class: "title-icon", src: `/app/icons/domain/${file}.png`, alt: "", width: 28, height: 28, "aria-hidden": "true" });
 // Decorative picture on a home screen's hero card (artwork/chatgpt-library); the heading names the screen, so alt is empty.
 const heroIcon = (file) => h("img", { class: "hero-icon", src: `/app/icons/role/${file}.png`, alt: "", width: 48, height: 48, "aria-hidden": "true" });
 // Decorative status icons (artwork/chatgpt-library): the chip text carries the meaning, so alt is empty.
@@ -3978,8 +3980,8 @@ VIEWS.children = async () => {
 };
 VIEWS.arrival = async () => {
   const riders = forChild((await api.get("/api/transport/today")).data.riders || []);
-  if (!riders.length) return [h("h2", {}, "Arrival"), empty("No bus assignments for your children.")];
-  return [h("h2", {}, "Arrival & bus"),
+  if (!riders.length) return [h("h2", {}, titleIcon("ops-bus-routes"), "Arrival"), empty("No bus assignments for your children.")];
+  return [h("h2", {}, titleIcon("ops-bus-routes"), "Arrival & bus"),
     ...riders.map(k => h("section", { class: "card", "aria-label": `${k.display_name}, ${k.route_name}` },
       h("div", { class: "row" }, h("div", { class: "grow" }, h("h3", {}, `${k.display_name}`), h("p", { class: "small muted" }, `${k.bus_label} · ${k.route_name} · stop ${k.stop_name}${k.stop_time ? ` (${k.stop_time})` : ""}`)), chip(k.status)),
       k.events.length ? h("ol", { class: "timeline" }, k.events.map(e => h("li", {}, h("time", { datetime: e.recorded_at }, fmtTime(e.recorded_at)), h("span", {}, `${STATUS_TEXT[e.event]} ${e.is_school ? "at school" : `at ${e.stop_name}`}`))))
@@ -4825,8 +4827,8 @@ function passCard(p, heading) {
 VIEWS.pickup = async () => (state.me.role === "parent" ? familyPickup() : staffPickup());
 async function familyPickup() {
   const kids = (await api.get("/api/pickup/family")).data.children;
-  if (!kids.length) return [h("h2", {}, "Pick-up"), empty("No children are linked to your account yet.")];
-  const out = [liveIncidents().length ? h("button", { class: "btn", type: "button", onclick: () => go("safety") }, "‹ Safety update") : null, h("h2", {}, "Pick-up")];
+  if (!kids.length) return [h("h2", {}, titleIcon("ops-check-out"), "Pick-up"), empty("No children are linked to your account yet.")];
+  const out = [liveIncidents().length ? h("button", { class: "btn", type: "button", onclick: () => go("safety") }, "‹ Safety update") : null, h("h2", {}, titleIcon("ops-check-out"), "Pick-up")];
   if (state.pass) out.push(passCard(state.pass, "Pick-up pass"));
   for (const k of forChild(kids)) {
     const me = k.adults.find(a => a.is_me), approved = k.adults.filter(a => a.status === "approved");
@@ -5863,7 +5865,7 @@ VIEWS.edal = async () => {
 VIEWS.alerts = async () => {
   const [n, reports] = await Promise.all([api.get("/api/notifications"), ["principal", "superintendent"].includes(state.me.role) ? safe(api.get("/api/comms/reports")) : null]);
   const items = n.data.items;
-  const out = [h("div", { class: "row" }, h("h2", { class: "grow" }, "Alerts"),
+  const out = [h("div", { class: "row" }, h("h2", { class: "grow" }, titleIcon("family-alerts"), "Alerts"),
     n.data.unread ? h("button", { class: "btn", type: "button", onclick: async () => { await api.post("/api/notifications/read", {}); state.unread = 0; renderTop(); go("alerts", { push: false }); } }, "Mark all read") : null),
     h("section", { class: "card", "aria-label": "Notifications" }, items.length ? h("ul", { class: "list" }, items.map(i => h("li", { class: "row" },
       h("span", { "aria-hidden": "true" }, icon(i.kind === "transport" ? "bus" : i.kind === "christie" ? "spark" : i.kind === "announcement" ? "news" : i.kind === "safety" ? "shield" : i.kind === "pickup" ? "car" : "chat")),
