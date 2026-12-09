@@ -49,7 +49,7 @@ REVOKE ALL ON FUNCTION eduos_student_photo_surface_ok(uuid, text) FROM PUBLIC;
 
 -- Who may see a student's photo: the school's leaders, the student's teachers (unless the roll is
 -- restricted), the driver of an in-progress run today that the student rides (unless the run is
--- restricted), the linked guardian (unless a custody restriction applies) and the student.
+-- restricted; the run's driver must also be the route's assigned driver), the linked guardian (unless a custody restriction applies) and the student.
 CREATE OR REPLACE FUNCTION eduos_student_photo_reader(p_student uuid, p_school uuid) RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
   SELECT (eduos_ctx_role() = 'principal' AND p_school = eduos_ctx_school())
@@ -57,6 +57,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
           AND eduos_student_photo_surface_ok(p_school, 'roll'))
       OR (eduos_ctx_role() = 'driver' AND p_school = eduos_ctx_school() AND eduos_student_photo_surface_ok(p_school, 'run')
           AND EXISTS (SELECT 1 FROM transport_runs x JOIN transport_rider_assignments a ON a.route_id = x.route_id AND a.district_id = x.district_id
+                       JOIN transport_routes r ON r.id = x.route_id AND r.district_id = x.district_id AND r.driver_user_id = eduos_ctx_user()
                        WHERE x.district_id = eduos_ctx_district() AND x.school_id = p_school AND x.driver_user_id = eduos_ctx_user()
                          AND x.status = 'in_progress' AND x.service_date = eduos_school_today(x.school_id)
                          AND a.student_id = p_student AND a.revoked_at IS NULL))
@@ -73,6 +74,8 @@ BEGIN
        OR (eduos_ctx_role() = 'principal' AND p_school IS NOT NULL AND p_school = eduos_ctx_school())) THEN
     RETURN jsonb_build_object('error', 'forbidden');
   END IF;
+  -- Two first saves at once would both miss the UPDATE and collide on the unique index; one waits for the other.
+  PERFORM pg_advisory_xact_lock(hashtextextended('student-photo-restrict:' || eduos_ctx_district()::text || ':' || coalesce(p_school::text, ''), 0));
   UPDATE student_photo_restrictions SET restrict_roll = p_roll, restrict_run = p_run, set_by = eduos_ctx_user(), set_at = clock_timestamp()
    WHERE district_id = eduos_ctx_district() AND school_id IS NOT DISTINCT FROM p_school;
   GET DIAGNOSTICS n = ROW_COUNT;

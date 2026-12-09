@@ -143,9 +143,19 @@ describe("PHOTO-01 student profile photos against real PostgreSQL", { skip }, ()
     assert.equal((await manifestPhoto("photo-driver"))?.assetId, photoId, "the manifest carries the photo");
     assert.equal((await photo("photo-driver2", photoId)).status, 404, "another bus's driver");
     assert.equal(await manifestPhoto("photo-driver2"), null);
-    await admin.query("UPDATE transport_rider_assignments SET revoked_at=now() WHERE route_id=$1", [ROUTE]);
-    assert.equal((await photo("photo-driver", photoId)).status, 404, "a rider taken off the route");
-    await admin.query("UPDATE transport_rider_assignments SET revoked_at=NULL WHERE route_id=$1", [ROUTE]);
+    // another rider stays on the bus: Alice alone being taken off the route hides her photo from the driver
+    await admin.query("INSERT INTO transport_rider_assignments(district_id,school_id,route_id,stop_id,student_id,created_by) VALUES($1,$2,$3,$4,$5,$6)", [ID.d1, ID.s1, ROUTE, STOP, ID.bob, USERS.p1[0]]);
+    await admin.query("UPDATE transport_rider_assignments SET revoked_at=now() WHERE route_id=$1 AND student_id=$2", [ROUTE, ID.alice]);
+    assert.equal((await photo("photo-driver", photoId)).status, 404, "a rider taken off the route, with the run still carrying others");
+    await admin.query("UPDATE transport_rider_assignments SET revoked_at=NULL WHERE route_id=$1 AND student_id=$2", [ROUTE, ID.alice]);
+    // a run left in progress from yesterday gives nothing
+    await admin.query("UPDATE transport_runs SET driver_user_id=$2, service_date=eduos_school_today(school_id)-1 WHERE id=$1", [RUN, DRIVER2]);
+    assert.equal((await photo("photo-driver2", photoId)).status, 404, "an old run");
+    // the run's driver must also be the route's driver (a run row changed directly in SQL)
+    await admin.query("UPDATE transport_runs SET service_date=eduos_school_today(school_id) WHERE id=$1", [RUN]);
+    assert.equal((await photo("photo-driver2", photoId)).status, 404, "run driver is not the route's driver");
+    assert.equal((await photo("photo-driver", photoId)).status, 404, "nor is the route's driver on a run another driver holds");
+    await admin.query("UPDATE transport_runs SET driver_user_id=$2 WHERE id=$1", [RUN, DRIVER]);
     await admin.query("UPDATE transport_runs SET status='completed', completed_at=now() WHERE id=$1", [RUN]);
     assert.equal((await photo("photo-driver", photoId)).status, 404, "the run has ended");
     assert.equal(await manifestPhoto("photo-driver"), null);
