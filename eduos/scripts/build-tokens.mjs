@@ -84,17 +84,17 @@ export function buildDart(tokens) {
   lines.push("}", "", "/// Generated semantic palettes shared with the web theme catalogue.", "abstract final class EduOsThemes {",
     `  static const defaultThemeId = '${tokens.themes.default}';`);
   for (const id of ids) {
-    const p = tokens.themes.builtIn[id].dark;
-    lines.push(`  static const ${id} = EduOsThemePalette(`,
-      `    background: ${color(p.bg)}, surface: ${color(p.surface)}, surface2: ${color(p["surface-2"])},`,
-      `    line: ${color(p.line)}, text: ${color(p.text)}, muted: ${color(p.muted)},`,
-      `    danger: ${color(p.danger)}, success: ${color(p.ok)}, warning: ${color(p.warn)},`,
-      `    primary: ${color(p.school)}, onPrimary: ${color(p["on-school"])}, accent: ${color(p.accent)},`,
-      `    onAccent: ${color(p["on-accent"])}, ink: ${color(p.ink)},`,
-      "  );");
-  }
-  lines.push("  static const builtIn = <String, EduOsThemePalette>{",
-    ...ids.map(id => `    '${id}': ${id},`), "  };", "}", "",
+    for (const mode of ["dark", "light"]) {
+      const p = tokens.themes.builtIn[id][mode];
+      const suffix = mode === "light" ? "Light" : "";
+      lines.push(`  static const ${id}${suffix} = EduOsThemePalette(`,
+        `    background: ${color(p.bg)}, surface: ${color(p.surface)}, surface2: ${color(p["surface-2"])},`,
+        `    line: ${color(p.line)}, text: ${color(p.text)}, muted: ${color(p.muted)},`,
+        `    danger: ${color(p.danger)}, success: ${color(p.ok)}, warning: ${color(p.warn)},`,
+        `    primary: ${color(p.school)}, onPrimary: ${color(p["on-school"])},   lines.push("  static const builtIn = <String, EduOsThemePalette>{",
+    ...ids.map(id => `    '${id}': ${id},`), "  };",
+    "  static const builtInLight = <String, EduOsThemePalette>{",
+    ...ids.map(id => `    '${id}': ${id}Light,`), "  };", "}", "",
     "class EduOsThemePalette {",
     "  const EduOsThemePalette({required this.background, required this.surface, required this.surface2, required this.line, required this.text, required this.muted, required this.danger, required this.success, required this.warning, required this.primary, required this.onPrimary, required this.accent, required this.onAccent, required this.ink});",
     "  final Color background, surface, surface2, line, text, muted, danger, success, warning, primary, onPrimary, accent, onAccent, ink;",
