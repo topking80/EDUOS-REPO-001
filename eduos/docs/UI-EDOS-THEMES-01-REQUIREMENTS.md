@@ -81,3 +81,54 @@ Deliver one reviewable vertical slice per pull request:
 5. Platform-specific build verification and release readiness.
 
 Each pull request must report only tests actually run and must not claim production readiness based on merge or CI alone.
+
+
+## Shared School Theme Library
+
+### Purpose
+Allow schools to contribute institution-created themes to a shared, opt-in library so other schools can discover and adapt themes that fit similar mascots, school identities, colors, or visual styles.
+
+### Contribution and discovery
+- Authorized school branding administrators may submit a theme package for review and publication.
+- A contribution may include a theme name, description, mascot name/type, mascot category, sport or activity, school colors, keywords, preview images, and the semantic color/font/shape tokens needed to reproduce the design.
+- Similar-mascot discovery may use searchable metadata and curated tags (for example: eagle, tiger, bulldog, wildcat, falcon, bear, cardinal, panther), not facial recognition or automated identification of people.
+- Search results should explain why a theme matched (mascot tag, color family, sport, or visual style); similarity is a discovery aid, not proof of affiliation or permission to reuse a protected mark.
+- Schools may browse public/shared contributions and preview them before adopting. Sharing is opt-in and a school may keep a theme private to its own tenant.
+
+### Adaptation and ownership
+- A recipient school must create its own editable copy ("fork") before modifying a shared theme; edits never change the contributor's published original.
+- Recipients can adjust colors, typography, supported shapes, layout tokens, and replace mascot artwork with their own authorized assets.
+- The fork records its source theme and version, attribution preference, adaptation history, and the recipient school's owner/tenant.
+- The recipient's adapted theme is private by default. Publishing it back to the shared library requires a separate explicit action and review.
+- The source school retains ownership of its contributed artwork and identity. Uploaders must confirm they have authority to share the assets and choose a clear license/permission scope (for example: view/preview only, adapt within EduOS, or adapt and redistribute). Do not assume that a mascot name, logo, or artwork is free to reuse.
+- The library must support takedown, unpublish, and license revocation workflows. Existing forks must retain an audit record of their source and the permission terms under which they were created; whether a revoked license requires disabling future use or removing an asset must follow the selected license and policy.
+
+### Safety, moderation, and technical constraints
+- Theme uploads accept only a documented allowlist of image formats and bounded file sizes/dimensions. Reject SVG, HTML, JavaScript, CSS, archives, executable files, and other active content unless a future isolated sanitizer and threat model explicitly approves them.
+- Uploaded images must be decoded and re-encoded by a trusted image pipeline, stripped of unnecessary metadata, scanned, and stored outside executable application paths.
+- Validate every theme against the shared semantic token schema; do not permit arbitrary CSS, scripts, remote fonts, tracking pixels, or external network references.
+- Review contributions for ownership/permission declarations, inappropriate content, impersonation, and confusingly similar institutional identity. Provide reporting and takedown controls.
+- Never expose student records, user profiles, private school data, or tenant-only branding metadata through library search, previews, analytics, or attribution.
+- Theme library access is not a cross-tenant data-sharing permission. Enforce tenant isolation for private drafts, private themes, adoption records, and school administration actions.
+- District policies may disable external theme discovery, restrict contributions, require approval, or restrict which themes may be adopted. A recipient school must be able to customize any adopted theme only within its district's allowed branding rules.
+- The shared library is optional. Schools that do not opt in must not have their private themes indexed or discoverable.
+
+### Additional acceptance criteria
+12. A school branding administrator can save a private theme draft without making it discoverable to other tenants.
+13. A school can explicitly submit a theme for shared-library review and publication.
+14. A different school can search and preview only themes whose sharing permissions allow discovery.
+15. Mascot and style tags support useful similarity discovery without claiming trademark clearance or affiliation.
+16. A recipient can fork an eligible theme; changes to the fork do not alter the source theme or other schools' copies.
+17. A recipient can replace source mascot artwork and adjust supported design tokens to suit its own school identity.
+18. Attribution and license/permission terms remain visible and attached to the fork and any permitted redistribution.
+19. Unauthorized, disallowed, unlicensed, malformed, oversized, or active-content uploads are rejected or held for review.
+20. District-level restrictions and tenant isolation are enforced by server-side authorization, not merely hidden UI controls.
+21. Contributors can unpublish or request takedown; the system records the action and applies the relevant license/policy to existing forks.
+22. Private theme drafts, private school branding, and adoption activity are never exposed to other tenants.
+
+### Additional verification
+- Cross-tenant tests prove school A cannot read or modify school B's private drafts, unpublished themes, or adoption records.
+- Upload tests cover file type spoofing, oversized images, malformed image payloads, metadata handling, and rejection of active content.
+- Permission tests cover opt-in, license scopes, attribution, forking, redistribution, unpublish, and takedown.
+- Similarity search tests verify tag-based discovery and ensure no student/person recognition or private tenant metadata is used.
+- District-policy tests cover disabled library access, contribution approval, adoption restrictions, and theme customization locks.
