@@ -7,6 +7,9 @@ and Flutter app versions remain 37.7.4 and 37.7.4+370704 respectively.
 
 ## Unreleased
 
+### Fixed
+- SAFE-08: a contact check now lapses when a custody restriction expires by the school's date and midnight, not the database's UTC date (`db/279`). Before, between UTC midnight and the school's midnight the lapse and the custody block disagreed, and the SAFE-08 integration test failed in CI every night for hours after 00:00 UTC.
+
 ### Changed
 - HSP-10 and SAFE-06: the 8 December owner answers are recorded in each requirements brief (section 9), with the follow-up questions that remain before either can be built. Docs only.
 - OPS-16 slice 3 (owner decision 8 December): a school's principal sets the minimum number of supply requests before the school's supply counts show in operations analytics (`db/278`, `GET` and `PUT /api/school-supplies/settings`); the minimum is 5 to 50, a school with no setting keeps 5, and a vice principal and the superintendent read it but cannot change it. Not built: a district floor or override, change history beyond the audit log, screens.
