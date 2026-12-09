@@ -86,6 +86,6 @@ it("Flutter exposes both appearance palettes and uses Gold for its default brand
   }
   assert.ok(dart.includes("static const builtInLight = <String, EduOsThemePalette>{"));
   const brandTheme = fs.readFileSync("mobile/flutter/lib/branding/eduos_brand_theme.dart", "utf8");
-  assert.ok(brandTheme.includes("this.primary = EduOsThemes.goldLight.primary"));
-  assert.ok(brandTheme.includes("this.surface = EduOsThemes.goldLight.surface"));
+  assert.ok(brandTheme.includes("this.primary = EduOsTokens.themePrimary"));
+  assert.ok(brandTheme.includes("this.surface = EduOsTokens.themeSurface"));
 });
