@@ -67,7 +67,7 @@ The [master roadmap](MASTER-ROADMAP.md) says *what* EduOS must do and how far ea
 
 | # | ID | PR scope | Depends on | Acceptance test | Who |
 |---|---|---|---|---|---|
-| 2.1 | OPS-03 | Employee onboarding and offboarding checklists (access granted and removed) | — | `employee-checklists.test.js` | **#458 API/DB merged** (`db/262`); screens remain; checklist does not itself grant/revoke access |
+| 2.1 | OPS-03 | Employee onboarding and offboarding checklist screens (access changes remain in access reviews) | — | `employee-checklists.test.js` + browser smoke + Flutter widget test | **#458 API/DB merged** (`db/262`); web and Flutter screens in progress in this PR; checklist does not itself grant/revoke access |
 | 2.2 | OPS-04 | Staff credentials and certification expiry tracking | 2.1 | `staff-credentials.test.js`, `credential-reminders.test.js` | **#459 credentials and #462 reminders merged** (`db/263`–`db/264`); screens and operational acceptance remain |
 | 2.3 | OPS-06 | Equipment and asset inventory | — | integration test | **#434 merged**: API/database asset register; Owner: screens and remaining inventory workflow |
 | 2.4 | OPS-07 | Purchasing requests and approvals | FIN-13 | integration test with separation of duties | Agent (API), Owner (screens) |
