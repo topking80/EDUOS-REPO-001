@@ -24,8 +24,8 @@ CREATE FUNCTION eduos_procurement_vendor_guard() RETURNS trigger
 LANGUAGE plpgsql SET search_path=public,pg_temp AS $function$
 BEGIN
  IF TG_OP='DELETE' THEN RAISE EXCEPTION 'procurement vendors are retained; suspend instead' USING ERRCODE='23514'; END IF;
- IF NOT eduos_procurement_vendor_actor_scope(eduos_ctx_district()) THEN RAISE EXCEPTION 'procurement vendor scope denied' USING ERRCODE='42501'; END IF;
  IF TG_OP='INSERT' THEN
+  IF NOT eduos_procurement_vendor_actor_scope(eduos_ctx_district()) THEN RAISE EXCEPTION 'procurement vendor scope denied' USING ERRCODE='42501'; END IF;
   NEW.district_id:=eduos_ctx_district(); NEW.created_by:=eduos_ctx_user(); NEW.updated_by:=eduos_ctx_user();
   NEW.created_at:=clock_timestamp(); NEW.updated_at:=NEW.created_at;
   IF NEW.district_id IS NULL OR NEW.created_by IS NULL THEN RAISE EXCEPTION 'procurement vendor actor required' USING ERRCODE='42501'; END IF;
@@ -36,6 +36,7 @@ BEGIN
  OR NEW.contact_email IS DISTINCT FROM OLD.contact_email OR NEW.phone IS DISTINCT FROM OLD.phone OR NEW.notes IS DISTINCT FROM OLD.notes
  OR NEW.created_by IS DISTINCT FROM OLD.created_by OR NEW.created_at IS DISTINCT FROM OLD.created_at
  OR NEW.status IS NOT DISTINCT FROM OLD.status THEN RAISE EXCEPTION 'only a vendor status transition is permitted' USING ERRCODE='23514'; END IF;
+ IF NOT eduos_procurement_vendor_actor_scope(eduos_ctx_district()) THEN RAISE EXCEPTION 'procurement vendor scope denied' USING ERRCODE='42501'; END IF;
  NEW.updated_by:=eduos_ctx_user(); NEW.updated_at:=clock_timestamp(); RETURN NEW;
 END $function$;
 CREATE TRIGGER procurement_vendors_guard BEFORE INSERT OR UPDATE OR DELETE ON procurement_vendors FOR EACH ROW EXECUTE FUNCTION eduos_procurement_vendor_guard();
