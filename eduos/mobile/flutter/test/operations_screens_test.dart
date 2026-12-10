@@ -205,8 +205,8 @@ void main() {
     await tester.tap(find.text('Open asset register'));
     await tester.pumpAndSettle();
     expect(find.byType(SchoolAssetsScreen), findsOneWidget);
-    await tester.enterText(find.widgetWithText(TextField, 'Asset tag'), 'AV-001');
-    await tester.enterText(find.widgetWithText(TextField, 'Asset name'), 'Library projector');
+    await tester.enterText(find.byWidgetPredicate((w) => w is TextField && w.decoration?.labelText == 'Asset tag'), 'AV-001');
+    await tester.enterText(find.byWidgetPredicate((w) => w is TextField && w.decoration?.labelText == 'Asset name'), 'Library projector');
     await tester.tap(find.widgetWithText(FilledButton, 'Add asset'));
     await tester.pumpAndSettle();
     expect(fake.sent('POST', '/api/facilities/assets'), hasLength(1));
