@@ -123,7 +123,7 @@ BEGIN
   IF d IS NULL OR u IS NULL OR NOT eduos_financial_control_actor_scope(d,p_school) THEN
     RAISE EXCEPTION 'financial action scope denied' USING ERRCODE='42501';
   END IF;
-  IF p_action_type NOT IN ('purchasing','payment','refund','budget_transfer','vendor_payment','other')
+  IF p_action_type IS NULL OR p_resource_type IS NULL OR p_idempotency_key IS NULL OR p_currency IS NULL OR p_action_type NOT IN ('purchasing','payment','refund','budget_transfer','vendor_payment','other')
      OR p_resource_type !~ '^[a-z][a-z0-9_]{1,63}$' OR p_resource_id IS NULL
      OR p_amount_cents < 0 OR p_amount_cents > 1000000000000
      OR p_currency !~ '^[A-Z]{3}$' OR jsonb_typeof(p_terms) IS DISTINCT FROM 'object'
