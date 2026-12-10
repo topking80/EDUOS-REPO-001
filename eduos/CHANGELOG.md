@@ -7,6 +7,8 @@ and Flutter app versions remain 37.7.4 and 37.7.4+370704 respectively.
 
 ## Unreleased
 
+- TRN-01: transport managers add, retire, and reorder route stops with append-only history (db/285).
+
 ### Fixed
 - SAFE-08: a contact check now lapses when a custody restriction expires by the school's date and midnight, not the database's UTC date (`db/279`). Before, between UTC midnight and the school's midnight the lapse and the custody block disagreed, and the SAFE-08 integration test failed in CI every night for hours after 00:00 UTC.
 
