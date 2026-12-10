@@ -67,8 +67,44 @@ LanguageTool checks grammar; it is not a translation or localisation tool, so it
 
 ## 9. Questions for the owner (answer when back; defaults assumed meanwhile)
 
-1. Which languages first? (assumed: Spanish)
+1. Which languages first? (owner direction 10 December: the five most spoken in the USA, and Native American languages; see section 10)
 2. Who reviews each language before it is marked complete?
 3. May a school set a default language for its guardians, or only each guardian?
 4. Do staff screens need languages too, and when?
 5. Should pick-up pass wording and printed forms follow the guardian's language?
+
+## 10. Languages requested (owner, 10 December 2026)
+
+The owner asked for the five most spoken languages in the USA and all Native American languages.
+
+**Wave 1: the top five** (by home language, US Census American Community Survey; recheck the figures when work starts):
+
+| Language | Tag | Note |
+|---|---|---|
+| English | `en` | Base and fallback |
+| Spanish | `es` | First to ship; `es-MX` and `es-US` use `es` until a variant is needed |
+| Chinese | `zh-Hans`, `zh-Hant` | Two written forms; spoken Mandarin and Cantonese need the same written text but a family may want audio later |
+| Tagalog (Filipino) | `tl` | Use `fil` if the district prefers the national standard (assumed `tl`) |
+| Vietnamese | `vi` | Needs a font with full diacritic support |
+
+**Wave 2: Native American languages.** About 170 Indigenous languages are still spoken in the United States. They cannot be delivered "all at once", and not by me or by machine translation:
+
+- Many have few speakers, no single standard spelling, or are mainly oral. Machine translation is unreliable for them and is not offered for safety text.
+- Each tribe or nation is a sovereign government that decides how its language is written, translated and used. Translation must be led by, reviewed by and credited to the community, with its consent recorded.
+- The catalogue mechanism supports any language by its ISO 639-3 or BCP-47 tag, so none needs new code. Adding one is a content step: a reviewed catalogue file plus its status.
+- Suggested order, by speakers and by tools available (**assumed**, for the owner to change): Navajo (`nv`), Cherokee (`chr`, a syllabary, needs Unicode font checks), Yupik and Inupiaq (Alaska), Dakota and Lakota (`dak`, `lkt`), Ojibwe (`oj`), Choctaw (`cho`), Apache languages. Start with the languages of tribes that serve the district's schools, at that tribe's request.
+- Several languages use special letters or syllabics; the app needs a tested font and a right layout for each before it is marked `complete`.
+
+**Rules for every language:**
+
+- Status per language: `complete` (reviewed by a named speaker), `partial`, or `draft`. Only `complete` text is used for safety and emergency messages; a `draft` falls back to English for those.
+- No outside translation service sees family text. A drafting aid, if used, runs on text that holds no student or family data (the fixed UI strings and fixed safety wording).
+- Credit and consent for each community reviewer are recorded in the catalogue's header.
+- A language with no reviewer is not offered, however complete the file looks.
+
+**Questions for the owner (new):**
+
+1. Which tribes and nations do your schools serve, so wave 2 starts with the right languages?
+2. Who in the district or community can review each language?
+3. Should Chinese start with Simplified, Traditional, or both?
+4. Is audio needed for languages that are mainly spoken?
