@@ -6,6 +6,7 @@ import 'package:eduos_mobile_branding/core/key_value_store.dart';
 import 'package:eduos_mobile_branding/core/session.dart';
 import 'package:eduos_mobile_branding/main.dart';
 import 'package:eduos_mobile_branding/ui/screens/co_teachers_screen.dart';
+import 'package:eduos_mobile_branding/ui/screens/employee_checklists_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -83,6 +84,59 @@ void main() {
   test('every role tab is native now', () {
     final web = [for (final e in roleTabs.entries) for (final t in e.value) if (!t.native) '${e.key}/${t.id}'];
     expect(web, isEmpty);
+  });
+
+  testWidgets('principal opens and completes a staff onboarding checklist', (tester) async {
+    var open = <Map<String, Object?>>[];
+    final fake = FakeServer({
+      'GET /api/staff-management': (_) => {'data': {'absences': [], 'shifts': [], 'coverage': [], 'staffing': []}},
+      'GET /api/access-reviews': (_) => {'data': {'staff': [
+        {'membership_id': 'm1', 'user_id': 'u-teacher', 'display_name': 'Taylor Teacher', 'role': 'teacher', 'school_id': 's1', 'membership_status': 'active'}
+      ], 'windows': []}},
+      'GET /api/employee-checklists': (_) => {'data': open},
+      'POST /api/employee-checklists': (r) {
+        expect(jsonDecode(r.body), {'userId': 'u-teacher', 'kind': 'onboarding'});
+        open = [{
+          'id': 'check-1', 'userId': 'u-teacher', 'kind': 'onboarding', 'openedAt': now,
+          'items': [
+            {'key': 'identity_verified', 'done': false},
+            {'key': 'background_check_on_file', 'done': false},
+          ]
+        }];
+        return {'data': {'id': 'check-1', 'kind': 'onboarding', 'items': open.single['items']}};
+      },
+      'POST /api/employee-checklists/check-1/items/identity_verified/done': (_) {
+        final items = (open.single['items'] as List).cast<Map<String, Object?>>();
+        items[0] = {'key': 'identity_verified', 'done': true};
+        return {'data': {'key': 'identity_verified', 'done': true}};
+      },
+    }, role: 'principal');
+    await launch(tester, fake);
+    await openTab(tester, 'Staffing');
+    expect(find.text('Manage staff checklists'), findsOneWidget);
+    await tester.tap(find.text('Manage staff checklists'));
+    await tester.pumpAndSettle();
+    expect(find.byType(EmployeeChecklistsScreen), findsOneWidget);
+    expect(find.text('Taylor Teacher'), findsOneWidget);
+    await tester.tap(find.text('Open checklist'));
+    await tester.pumpAndSettle();
+    expect(jsonDecode(fake.sent('POST', '/api/employee-checklists').single.body),
+        {'userId': 'u-teacher', 'kind': 'onboarding'});
+    expect(find.text('Identity verified'), findsOneWidget);
+    await tester.tap(find.byType(Checkbox).first);
+    await tester.pumpAndSettle();
+    expect(fake.sent('POST', '/api/employee-checklists/check-1/items/identity_verified/done'), hasLength(1));
+    expect(tester.widget<Checkbox>(find.byType(Checkbox).first).value, isTrue);
+    expect(find.textContaining('does not grant or remove access'), findsOneWidget);
+  });
+
+  testWidgets('vice principal does not see the employee checklist workspace', (tester) async {
+    final fake = FakeServer({
+      'GET /api/staff-management': (_) => {'data': {'absences': [], 'shifts': [], 'coverage': [], 'staffing': []}},
+    }, role: 'vice_principal');
+    await launch(tester, fake);
+    await openTab(tester, 'Staffing');
+    expect(find.text('Manage staff checklists'), findsNothing);
   });
 
   testWidgets('nurse: health-office queue never sends free-text details; completes a task', (tester) async {
