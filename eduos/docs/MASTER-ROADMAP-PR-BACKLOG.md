@@ -130,7 +130,7 @@ HSP-00 and HSP-02–HSP-07 are **Verified** (#414) and are not rebuilt.
 | 4.6 | TRN-10 | Accessible transportation accommodations | LRN-07 | integration test | ENG-04 first |
 | 4.7 | SAFE-01–05 | Name the existing tests against each acceptance criterion | — | existing safety integration tests | Agent (docs + tests) (`docs/SAFETY-ACCEPTANCE.md`) |
 | 4.8 | SAFE-06 | District-wide and cross-school emergency communication | — | integration test | **ENG-04 brief** (`docs/SAFE-06-DISTRICT-COMMUNICATION-REQUIREMENTS.md`): six owner questions open; no code until answered |
-| 4.9 | SAFE-08 | Emergency contact verification (who verified, when; family confirms) | — | `emergency-contact-checks.test.js` | **#473 API/DB merged** (`db/267`): leader verification and family confirmation; contact-change lapse logic, reminders and web/Flutter screens remain |
+| 4.9 | SAFE-08 | Emergency contact verification (who verified, when; family confirms) | — | `emergency-contact-checks.test.js`, `emergency-contact-check-lapse.test.js`, `emergency-contact-check-reminders.test.js` | **#473 API/DB merged** (`db/267`); **#559 reminders (slice 3, db/286):** one neutral in-app reminder per lapsed staff verification to active school leaders; screens remain |
 | 4.10 | SAFE-09 | General incident documentation and follow-up | — | integration test | ENG-04 first |
 | 4.11 | SAFE-10 | Drill scheduling, compliance evidence, school plans | — | `safety-drill-schedule.test.js`, `safety-school-plans.test.js` | **#470 and #480 API/DB merged** (`db/266`, `db/269`): drill scheduling/completion and versioned plans; plan approval and web/Flutter screens remain; counts report is not compliance certification |
 

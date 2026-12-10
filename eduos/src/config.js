@@ -173,6 +173,7 @@ export const config = {
   missingChildIntervalSeconds: Number(process.env.MISSING_CHILD_INTERVAL_SECONDS ?? 60),
   // OPS-04: how often the API sends staff credential expiry reminders (0 = off, e.g. when cron runs it).
   credentialReminderIntervalSeconds: Number(process.env.CREDENTIAL_REMINDER_INTERVAL_SECONDS ?? 3600),
+  contactCheckReminderIntervalSeconds: Number(process.env.CONTACT_CHECK_REMINDER_INTERVAL_SECONDS ?? 3600),
   capsuleReleaseIntervalSeconds: Number(process.env.CAPSULE_RELEASE_INTERVAL_SECONDS ?? 300),
   // Native mobile app sign-in (RFC 8252). Comma-separated redirect URIs the
   // EduOS app may return to after district sign-in, e.g.
@@ -390,6 +391,7 @@ intIn("COMMERCE_RECONCILE_INTERVAL_SECONDS", config.commerceReconcileIntervalSec
 intIn("COMMERCE_RECONCILE_STALE_SECONDS", config.commerceReconcileStaleSeconds, 10, 86400);
 intIn("MISSING_CHILD_INTERVAL_SECONDS", config.missingChildIntervalSeconds, 0, 3600);
 intIn("CREDENTIAL_REMINDER_INTERVAL_SECONDS", config.credentialReminderIntervalSeconds, 0, 86400);
+intIn("CONTACT_CHECK_REMINDER_INTERVAL_SECONDS", config.contactCheckReminderIntervalSeconds, 0, 86400);
 intIn("CAPSULE_RELEASE_INTERVAL_SECONDS", config.capsuleReleaseIntervalSeconds, 0, 86400);
 intIn("HISTORY_PRESERVE_INTERVAL_SECONDS", config.historyPreserveIntervalSeconds, 0, 604800);
 intIn("DONATION_SCHEDULE_INTERVAL_SECONDS", config.donationScheduleIntervalSeconds, 0, 604800);
