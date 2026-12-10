@@ -52,7 +52,7 @@ export function registerFinancialControlRoutes(app) {
   app.post(base, requireSession, limiter, requireCsrf, run(201, async (c, req) => {
     const b = req.body || {};
     if (!keysOnly(b, ["schoolId","actionType","resourceType","resourceId","amountCents","currency","terms","idempotencyKey"])
-      || (b.schoolId != null && !validId(b.schoolId)) || !b.actionType === "purchasing"
+      || (b.schoolId != null && !validId(b.schoolId)) || b.actionType !== "purchasing"
       || typeof b.resourceType !== "string" || !/^[a-z][a-z0-9_]{1,63}$/.test(b.resourceType) || !validId(b.resourceId)
       || (b.amountCents != null && (!Number.isSafeInteger(b.amountCents) || b.amountCents < 0 || b.amountCents > 1_000_000_000_000))
       || (b.currency != null && !/^[A-Z]{3}$/.test(b.currency))
