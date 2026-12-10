@@ -91,6 +91,16 @@ CREATE POLICY operator_audit_scope ON private_school_operator_audit_events
   USING (eduos_is_table_owner() OR cardinality(eduos_ps_operator_roles(operator_id)) > 0)
   WITH CHECK (eduos_is_table_owner() OR actor_user_id=eduos_ctx_user());
 
+-- Bootstrap inserts are performed only by the SECURITY DEFINER functions above.
+-- FORCE RLS still applies to their owner, so each insert has a narrow WITH CHECK
+-- policy. Runtime table privileges remain revoked; callers cannot insert rows
+-- directly and the functions bind every identity to eduos_ctx_user().
+CREATE POLICY operator_create_self ON private_school_operators FOR INSERT
+  WITH CHECK (created_by=eduos_ctx_user());
+CREATE POLICY operator_membership_bootstrap ON private_school_operator_memberships FOR INSERT
+  WITH CHECK (user_id=eduos_ctx_user() AND added_by=eduos_ctx_user() AND role='operator_owner');
+
+
 CREATE FUNCTION eduos_ps_operator_contexts(p_user uuid)
 RETURNS TABLE(operator_id uuid,membership_id uuid,operator_name text,role text,operator_status text)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path=public,pg_temp AS $$
