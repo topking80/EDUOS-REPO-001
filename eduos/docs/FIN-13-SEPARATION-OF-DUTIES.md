@@ -1,6 +1,6 @@
 # FIN-13 — Shared financial separation-of-duties control
 
-Status: design and acceptance contract; implementation follows in the next FIN-13 slice.
+Status: FIN-13a design contract; FIN-13b database/API implementation is in progress on `feat/fin-13b-financial-controls`.
 
 ## Outcome
 
@@ -112,7 +112,7 @@ Remove or weaken each actor-distinctness rule, tenant predicate, transition guar
 ## Delivery sequence
 
 1. **FIN-13a — this PR:** shared control contract, lifecycle, threat boundaries and acceptance test specification.
-2. **FIN-13b:** additive database foundation, transition functions/triggers, runtime grants, API integration and the real-PostgreSQL acceptance suite.
+2. **FIN-13b:** additive district database foundation (`db/287`), guarded transition functions/triggers, forced tenant RLS, runtime grants, authenticated API routes and the real-PostgreSQL acceptance suite. Private-school tenant adaptation remains FIN-13c.
 3. **FIN-13c:** adapt existing financial workflows where the shared control applies; prove HSP-05 compatibility and avoid duplicate ledgers.
 4. **OPS-07:** purchasing request/approval workflow, dependent on FIN-13b being merged and its acceptance suite passing. Add web and Flutter surfaces in their own bounded slice.
 
