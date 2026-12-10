@@ -8,6 +8,7 @@ and Flutter app versions remain 37.7.4 and 37.7.4+370704 respectively.
 ## Unreleased
 
 ### Added
+- I18N-01 slice 1: the language engine (`src/i18n.js`, `src/locales/`, `db/292`). One JSON catalogue per language with English as base and fallback; a language is `complete`, `partial` or `draft`, and only reviewed languages are offered. Safety text uses a language only when it is `complete`, otherwise English. `GET /api/languages`, `GET` and `PUT /api/me/language`. District alert wording moved into the catalogue and follows the reader's language. Spanish is shipped as a draft (not offered) until a reviewer is named. No screens yet, no translator, no audio.
 - SAFE-08 slice 3: an idempotent job sends one neutral in-app reminder to active school leaders for each lapsed staff verification (`db/286`); no family reminders or screens.
 - OPS-03: web and Flutter staff onboarding/offboarding checklist screens in the Staffing workspace for principals and district administrators. The screens use the existing access-review roster, record the fixed checklist steps, and keep account access changes separate.
 - TRN-01: transport managers add, retire, and reorder route stops with append-only history (db/285).

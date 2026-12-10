@@ -1,0 +1,32 @@
+{
+  "meta": {
+    "tag": "es",
+    "name": "Spanish",
+    "nativeName": "Español",
+    "status": "draft",
+    "dir": "ltr",
+    "reviewers": []
+  },
+  "messages": {
+    "language.title": "Idioma",
+    "language.help": "Elija el idioma de esta aplicación.",
+    "language.saved": "Idioma guardado.",
+    "language.fallback": "Algunos textos se muestran en inglés hasta que sean revisados.",
+    "districtAlert.weather.title": "Clima severo",
+    "districtAlert.intruder.title": "Alerta de seguridad cerca de las escuelas",
+    "districtAlert.utility_outage.title": "Corte de servicios",
+    "districtAlert.secure_area.title": "Asegurar el área",
+    "districtAlert.weather.staff": "El distrito emitió una alerta de clima. Siga el plan de clima de su escuela y espere el aviso de que todo está despejado.",
+    "districtAlert.intruder.staff": "El distrito emitió una alerta de seguridad. Siga el plan de su escuela y espere el aviso de que todo está despejado.",
+    "districtAlert.utility_outage.staff": "El distrito informa un corte de servicios. Siga el plan de su escuela y espere más información.",
+    "districtAlert.secure_area.staff": "El distrito pide a las escuelas asegurar el área. Mantenga las puertas cerradas con llave y espere el aviso de que todo está despejado.",
+    "districtAlert.weather.family": "El clima severo afecta la escuela de su hijo. El personal sigue el plan de clima y los estudiantes están con ellos. Le informaremos aquí.",
+    "districtAlert.intruder.family": "El distrito emitió una alerta de seguridad para la escuela de su hijo. Los estudiantes están con el personal. Por favor no venga a la escuela. Le informaremos aquí.",
+    "districtAlert.utility_outage.family": "La escuela de su hijo tiene un corte de servicios. Los estudiantes están con el personal. Le informaremos aquí.",
+    "districtAlert.secure_area.family": "La escuela de su hijo está asegurando el área. Los estudiantes están con el personal. Por favor no venga a la escuela. Le informaremos aquí.",
+    "districtAlert.weather.student": "Quédate con tu maestro y escucha las instrucciones.",
+    "districtAlert.intruder.student": "Quédate con tu maestro y escucha las instrucciones. Estás seguro con tu maestro.",
+    "districtAlert.utility_outage.student": "Quédate con tu maestro. Hoy la clase puede ser diferente.",
+    "districtAlert.secure_area.student": "Quédate con tu maestro. Espera a que un adulto te diga que es seguro."
+  }
+}
