@@ -40,7 +40,8 @@ describe("OPS-07a purchasing request foundation", { skip }, () => {
   it("supports safe list/detail reads and exact idempotent retries", async () => {
     const listed = ok(await as("p1")("GET", B)); assert.equal(listed.length, 1); assert.equal(listed[0].id, request);
     assert.equal(ok(await as("p1")("GET", `${B}/${request}`)).id, request);
-    assert.equal(ok(await as("p1")("POST", B, payload())).id, request);
+    // A replay returns the original creation representation and status (201), without creating a second row.
+    assert.equal(ok(await as("p1")("POST", B, payload()), 201).id, request);
     assert.equal((await as("p1")("POST", B, { ...payload(), title: "Different purchase" })).status, 409);
     assert.equal((await as("supt1b")("POST", B, payload())).status, 409);
   });
