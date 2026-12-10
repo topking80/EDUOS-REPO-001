@@ -6,7 +6,7 @@ import { requireSession, requireCsrf } from "./auth.js";
 import { withTenantTransaction } from "./db.js";
 import { one, rows, validId, keysOnly, HttpError } from "./role-app-util.js";
 
-const FINANCE_ROLES = new Set(["superintendent", "principal", "vice_principal", "finance", "business_manager"]);
+const FINANCE_ROLES = new Set(["superintendent", "principal", "vice_principal"]);
 const actorRole = req => req.actor?.membershipRole || req.actor?.role;
 const needFinance = req => { if (!FINANCE_ROLES.has(actorRole(req))) throw new HttpError(403, "financial_control_role_required"); };
 const plainObject = v => v && typeof v === "object" && !Array.isArray(v) && Object.getPrototypeOf(v) === Object.prototype;
