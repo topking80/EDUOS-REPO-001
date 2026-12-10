@@ -169,7 +169,10 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'Add credential'));
     await tester.pumpAndSettle();
     expect(fake.sent('POST', '/api/staff-credentials'), hasLength(1));
-    expect(find.text('Teaching licence'), findsOneWidget);
+    expect(
+      find.descendant(of: find.byType(ListTile).last, matching: find.text('Teaching licence')),
+      findsOneWidget,
+    );
     expect(find.text('expiring'), findsOneWidget);
     expect(find.text('Renew'), findsOneWidget);
   });
