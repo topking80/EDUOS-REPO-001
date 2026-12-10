@@ -166,7 +166,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Taylor Teacher').last);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Add credential'));
+    await tester.tap(find.widgetWithText(FilledButton, 'Add credential'));
     await tester.pumpAndSettle();
     expect(fake.sent('POST', '/api/staff-credentials'), hasLength(1));
     expect(find.text('Teaching licence'), findsOneWidget);
