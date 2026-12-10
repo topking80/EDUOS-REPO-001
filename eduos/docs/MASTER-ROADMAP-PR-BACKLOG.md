@@ -459,3 +459,12 @@ FIN-13 is not complete when its design document merges. OPS-07 must not start ag
 - **#565:** concurrent idempotency fix; all applicable CI jobs passed.
 - **OPS-07c:** immutable active-vendor selection linked to the request and FIN-13 terms. Acceptance is in `test/integration/purchase-requests.test.js`.
 - Next OPS-07 slices: quote/line-item capture, purchase-order issuance, then owner-built web and Flutter screens. OPS-08 cost/purchasing linkage follows these request/vendor foundations.
+
+
+## OPS-07 continuation — 10 December 2026
+
+- **#563–#565 / OPS-07a–b:** immutable FIN-13-backed purchase requests, district vendor directory and idempotency hardening merged.
+- **#568 / OPS-07c:** immutable same-district active-vendor selection merged.
+- **#567 / HSP-03b.1:** private-school operator registry and school associations merged; CI passed on the final head.
+- **OPS-07d (this PR):** append-only quote and line-item capture. It requires a selected vendor, an existing request in submitted FIN-13 state, and line totals exactly equal to the immutable request amount and currency. Real-PostgreSQL integration tests cover API totals, duplicate capture, tenant hiding, forced RLS and direct-SQL immutability. Backend/database only; no web or Flutter files.
+- Follow-on slices: purchase-order issuance, then owner-built web and Flutter screens. OPS-08 cost/purchasing linkage remains after these request/vendor foundations.
