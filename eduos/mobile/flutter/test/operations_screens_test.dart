@@ -7,6 +7,7 @@ import 'package:eduos_mobile_branding/core/session.dart';
 import 'package:eduos_mobile_branding/main.dart';
 import 'package:eduos_mobile_branding/ui/screens/co_teachers_screen.dart';
 import 'package:eduos_mobile_branding/ui/screens/employee_checklists_screen.dart';
+import 'package:eduos_mobile_branding/ui/screens/school_assets_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -175,6 +176,43 @@ void main() {
     );
     expect(find.text('expiring'), findsOneWidget);
     expect(find.text('Renew'), findsOneWidget);
+  });
+
+  testWidgets('principal registers and updates school equipment assets', (tester) async {
+    final assets = <Map<String, Object?>>[];
+    final fake = FakeServer({
+      'GET /api/facilities/assets': (_) => {'data': assets},
+      'POST /api/facilities/assets': (r) {
+        final body = jsonDecode(r.body) as Map<String, dynamic>;
+        expect(body['tag'], 'AV-001');
+        expect(body['name'], 'Library projector');
+        expect(body['category'], 'audio_visual');
+        assets.add({
+          'id': 'asset-1', 'tag': body['tag'], 'name': body['name'],
+          'category': body['category'], 'location': 'Library',
+          'condition': 'good', 'status': 'in_service',
+        });
+        return {'data': {'id': 'asset-1'}};
+      },
+      'PATCH /api/facilities/assets/asset-1': (r) {
+        final body = jsonDecode(r.body) as Map<String, dynamic>;
+        assets[0] = {...assets[0], ...body};
+        return {'data': assets[0]};
+      },
+    }, role: 'principal');
+    await launch(tester, fake);
+    await openTab(tester, 'Staffing');
+    await tester.tap(find.text('Open asset register'));
+    await tester.pumpAndSettle();
+    expect(find.byType(SchoolAssetsScreen), findsOneWidget);
+    await tester.enterText(find.widgetWithText(TextField, 'Asset tag'), 'AV-001');
+    await tester.enterText(find.widgetWithText(TextField, 'Asset name'), 'Library projector');
+    await tester.tap(find.widgetWithText(FilledButton, 'Add asset'));
+    await tester.pumpAndSettle();
+    expect(fake.sent('POST', '/api/facilities/assets'), hasLength(1));
+    expect(find.text('Library projector · AV-001'), findsOneWidget);
+    expect(find.text('In service'), findsOneWidget);
+    expect(find.text('Update asset'), findsOneWidget);
   });
 
   testWidgets('teacher can view own credentials but cannot manage them', (tester) async {
