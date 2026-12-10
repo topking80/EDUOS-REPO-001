@@ -39,7 +39,7 @@ class FakeServer {
           'GET /api/notifications': (_) => {'data': {'unread': 0, 'items': []}},
           'GET /api/staff-management': (_) => {'data': {'absences': [], 'shifts': [], 'coverage': [], 'staffing': []}},
           'GET /api/access-reviews': (_) => {'data': {'staff': [], 'windows': []}},
-          'GET /api/employee-checklists': (_) => {'data': []}},
+          'GET /api/employee-checklists': (_) => {'data': []},
           'GET /api/school-operations/command-center': (_) => {'data': {
             'summary': [{'domain': 'health_office', 'status': 'open', 'priority': 'urgent', 'count': 2, 'urgent': 2, 'overdue': 1},
                         {'domain': 'facilities', 'status': 'open', 'priority': 'normal', 'count': 3, 'urgent': 0, 'overdue': 0}],
