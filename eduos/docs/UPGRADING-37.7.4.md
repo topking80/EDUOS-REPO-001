@@ -19,7 +19,7 @@ The runner's historical fixed list ends at
 `050_restore_safe_generated_columns.sql`. It discovers every later numbered
 migration with `shippedMigrations()` and applies the discovered files in
 filename order. The 10 December 2026 checkout, including FIN-13, OPS-07c and HSP-03b.1,
-contains **282 numbered migration files**, with the highest prefix at 291:
+contains **283 numbered migration files**, with the highest prefix at 291:
 `291_hsp03b_private_school_operator_registry.sql`. Prefixes 084 and 141–149 are
 intentionally unused. Prefixes 083 and 086 each have two historical files;
 do not rename, renumber, fill gaps, or edit an already-applied migration.
