@@ -9,6 +9,7 @@ import 'substitute_coverage_screen.dart';
 import 'student_support_screen.dart';
 import 'reunification_screen.dart';
 import 'employee_checklists_screen.dart';
+import 'staff_credentials_screen.dart';
 
 const _reasons = {'personal': 'Personal', 'professional_development': 'Professional development', 'other': 'Other'};
 const _departments = ['instruction', 'transport', 'facilities', 'health_office', 'counseling', 'meal_service', 'library', 'administration', 'other'];
@@ -144,6 +145,16 @@ class _StaffingScreenState extends State<StaffingScreen> {
               ),
               icon: const Icon(Icons.support_agent),
               label: const Text('Open student support'),
+            ),
+          ]),
+          SectionCard(title: 'Staff credentials and certifications', children: [
+            const Text('Review credential expiry dates and maintain certification records. Staff members can view their own records.'),
+            FilledButton.tonalIcon(
+              onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                builder: (_) => const StaffCredentialsScreen(),
+              )),
+              icon: const Icon(Icons.verified_user_outlined),
+              label: const Text('Open staff credentials'),
             ),
           ]),
           if (const {'principal', 'superintendent', 'it_admin'}.contains(app.me?.role))
