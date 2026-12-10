@@ -7,7 +7,7 @@ This is the single authoritative roadmap for EduOS. It supersedes the phase tabl
 rebased or force-pushed). [`MASTER-ROADMAP-PR-BACKLOG.md`](MASTER-ROADMAP-PR-BACKLOG.md) plans the remaining
 work as one pull request per row, with dependencies and acceptance tests.
 
-**Baseline:** `origin/main` at `34f148fc` (merge of #480), audited 7 December 2026 at 07:14 Eastern. Current-main marker: `origin/main` at `57c72295` (merge of #559), 9 December 2026.
+**Baseline:** `origin/main` at `34f148fc` (merge of #480), audited 7 December 2026 at 07:14 Eastern. Current-main marker: `origin/main` at `a1f8b313` (merge of #562), 10 December 2026.
 **Refresh:** targeted reconciliation through #559 at `57c72295` (9 December 2026). The last full repository inventory remains the #406 inventory at `ab11062`; it has not been recounted. Merged PRs and relevant source were checked against roadmap/backlog entries; dated #480 and #514 snapshots below remain historical. This is not a complete per-ID acceptance audit of Phases 2 or 4. Phases 5–9 remain due. No capability is promoted to Verified merely because its implementation PR merged.
 **Previous refresh:** `origin/main` at `0eff4e1` (merge of #397), 5 December 2026.
 
@@ -539,7 +539,7 @@ State athletic associations retain appropriate independent governance and decisi
 | FIN-10 | Athletics commerce | Planned / Missing (unverified) | — |
 | FIN-11 | Grants and funding administration | Partial | `src/preservation-fund-routes.js` |
 | FIN-12 | Financial audit trails | Partial | `src/donation-accounting-routes.js` |
-| FIN-13 | Separation of duties | Planned / Missing (unverified) | — |
+| FIN-13 | Separation of duties | In progress: FIN-13a contract and FIN-13b district DB/API foundation are combined in PR #560; not merged or verified | `docs/FIN-13-SEPARATION-OF-DUTIES.md`, `db/287_financial_separation_of_duties.sql`, `src/financial-control-routes.js`, `test/integration/financial-separation-of-duties.test.js` (PR #560 branch evidence only) |
 | FIN-14 | Reconciliation and financial exports | Partial | `src/private-school-finance-routes.js` |
 
 Commerce tables are definer-only with RLS not forced (`db/078`), a reviewed exception to keep in the AUD-06a map.

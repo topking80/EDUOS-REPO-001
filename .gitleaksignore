@@ -13,3 +13,7 @@ f93d5c3775e72c513c6d7910bbf28407b4f315df:eduos/test/integration/history-media.te
 4394f52f2ca4c6f5ea2ec835c20f0fbc110db5e4:eduos/test/browser/app-smoke.test.js:generic-api-key:258
 # SEC-03 redaction tests: a fake, repeated-character private key header in the first commit of PR #250 (since assembled at runtime).
 891eec78c3888d7a5f9f68f93513e9bfc27e7e93:eduos/test/redact-secrets.test.js:private-key:14
+# FIN-13 integration fixtures: deterministic, non-secret idempotency tokens in tests.
+8910fa0859cb90279859f6ad95de219c8d2fd8a5:eduos/test/integration/financial-separation-of-duties.test.js:generic-api-key:14
+8910fa0859cb90279859f6ad95de219c8d2fd8a5:eduos/test/integration/financial-separation-of-duties.test.js:generic-api-key:88
+8910fa0859cb90279859f6ad95de219c8d2fd8a5:eduos/test/integration/financial-separation-of-duties.test.js:generic-api-key:103

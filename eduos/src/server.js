@@ -68,6 +68,7 @@ import { registerHomeschoolSyllabusRoutes } from "./homeschool-syllabus-routes.j
 import { registerPrivateSchoolRoutes } from "./private-school-routes.js";
 import { registerPrivateSchoolAcademicsRoutes } from "./private-school-academics-routes.js";
 import { registerPrivateSchoolFinanceRoutes } from "./private-school-finance-routes.js";
+import { registerFinancialControlRoutes } from "./financial-control-routes.js";
 import { registerLearnerTransferRoutes } from "./learner-transfer-routes.js";
 import { registerHomeschoolCoopRoutes } from "./homeschool-coop-routes.js";
 import { registerHomeschoolReadingRoutes } from "./homeschool-reading-routes.js";
@@ -2269,6 +2270,7 @@ registerHomeschoolSyllabusRoutes(app);
 registerPrivateSchoolRoutes(app);
 registerPrivateSchoolAcademicsRoutes(app);
 registerPrivateSchoolFinanceRoutes(app);
+registerFinancialControlRoutes(app);
 registerLearnerTransferRoutes(app);
 registerHomeschoolCoopRoutes(app);
 registerHomeschoolReadingRoutes(app);
