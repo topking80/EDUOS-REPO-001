@@ -1504,7 +1504,7 @@ async function staffCredentialPanel() {
         } catch { toast("Could not renew this credential."); }
       }}, date.node, h("button", { class: "btn small", type: "submit" }, "Save renewal")) : null;
       const end = canManage ? h("button", { class: "btn danger small", type: "button", onclick: async () => {
-        if (!confirm("End this credential record? Its history will be retained.")) return;
+        if (!(await ask({ title: "End this credential?", text: "This ends the current record. Its history will be retained.", confirm: "End credential", danger: true }))) return;
         try {
           await api.post(`/api/staff-credentials/${encodeURIComponent(c.id)}/end`, {});
           toast("Credential ended."); go("staffing", { push: false });
