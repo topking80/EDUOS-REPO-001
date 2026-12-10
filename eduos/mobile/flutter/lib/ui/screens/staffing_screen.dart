@@ -158,7 +158,7 @@ class _StaffingScreenState extends State<StaffingScreen> {
               label: const Text('Open staff credentials'),
             ),
           ]),
-          if (const {'principal', 'maintenance', 'superintendent', 'it_admin'}.contains(app.me?.role))
+          if (const {'principal', 'vice_principal', 'maintenance', 'superintendent', 'it_admin'}.contains(app.me?.role))
             SectionCard(title: 'Equipment and assets', children: [
               const Text('Register school equipment, track condition and location, and retain retired asset history.'),
               FilledButton.tonalIcon(
