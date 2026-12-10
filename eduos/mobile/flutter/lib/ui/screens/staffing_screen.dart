@@ -10,6 +10,7 @@ import 'student_support_screen.dart';
 import 'reunification_screen.dart';
 import 'employee_checklists_screen.dart';
 import 'staff_credentials_screen.dart';
+import 'school_assets_screen.dart';
 
 const _reasons = {'personal': 'Personal', 'professional_development': 'Professional development', 'other': 'Other'};
 const _departments = ['instruction', 'transport', 'facilities', 'health_office', 'counseling', 'meal_service', 'library', 'administration', 'other'];
@@ -157,6 +158,17 @@ class _StaffingScreenState extends State<StaffingScreen> {
               label: const Text('Open staff credentials'),
             ),
           ]),
+          if (const {'principal', 'maintenance', 'superintendent', 'it_admin'}.contains(app.me?.role))
+            SectionCard(title: 'Equipment and assets', children: [
+              const Text('Register school equipment, track condition and location, and retain retired asset history.'),
+              FilledButton.tonalIcon(
+                onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                  builder: (_) => const SchoolAssetsScreen(),
+                )),
+                icon: const Icon(Icons.inventory_2_outlined),
+                label: const Text('Open asset register'),
+              ),
+            ]),
           if (const {'principal', 'superintendent', 'it_admin'}.contains(app.me?.role))
             SectionCard(title: 'Employee onboarding and offboarding', children: [
               const Text('Track staff account setup and departure steps. Account access is managed separately.'),
