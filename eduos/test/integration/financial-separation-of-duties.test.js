@@ -98,6 +98,10 @@ describe("FIN-13 financial separation of duties", { skip }, () => {
         [ID.d1,"a0000000-0000-4000-8000-000000000001"]);
       await assert.rejects(runtime.query("SELECT * FROM eduos_financial_control_decide($1,true,'self')",[pending.id]), e => e.code === "42501");
     } finally { await runtime.query("ROLLBACK"); }
+    await assert.rejects(admin.query("UPDATE financial_control_actions SET status='approved',approved_by=initiated_by,decided_at=now() WHERE id=$1",[pending.id]),
+      e => e.code === "23514", "the database trigger independently rejects a forged self-approval even for the table owner");
+    await assert.rejects(admin.query("UPDATE financial_control_actions SET initiated_by=approved_by WHERE id=$1",[action]),
+      e => e.code === "23514", "the database trigger protects immutable actor attribution");
   });
 
   it("does not accept forged actor IDs or unknown request properties", async () => {
