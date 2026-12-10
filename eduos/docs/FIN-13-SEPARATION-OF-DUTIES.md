@@ -12,7 +12,7 @@ Every controlled financial action records three independently authenticated peop
 
 The three user IDs must be pairwise distinct. A role label, UI state, client-supplied user ID, or audit-log entry alone is not authorization. The API derives the acting user and tenant from the authenticated session; the database independently rejects invalid transitions and actor combinations.
 
-This is a reusable control contract for school and district finance, including OPS-07 purchasing. It must not replace existing domain authorization, tenant scoping, accounting rules, or payment-provider confirmation.
+This is a reusable control contract for school and district finance, including OPS-07 purchasing. FIN-13b exposes purchasing as the first district adopter; other action types remain unavailable through the API until their domain-specific permissions and integrations are added. It must not replace existing domain authorization, tenant scoping, accounting rules, or payment-provider confirmation.
 
 ## Scope and non-goals
 
