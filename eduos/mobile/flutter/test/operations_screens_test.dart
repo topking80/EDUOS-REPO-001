@@ -187,6 +187,7 @@ void main() {
         expect(body['tag'], 'AV-001');
         expect(body['name'], 'Library projector');
         expect(body['category'], 'audio_visual');
+        expect(body['location'], 'Library');
         assets.add({
           'id': 'asset-1', 'tag': body['tag'], 'name': body['name'],
           'category': body['category'], 'location': 'Library',
@@ -207,6 +208,11 @@ void main() {
     expect(find.byType(SchoolAssetsScreen), findsOneWidget);
     await tester.enterText(find.byWidgetPredicate((w) => w is TextField && w.decoration?.labelText == 'Asset tag'), 'AV-001');
     await tester.enterText(find.byWidgetPredicate((w) => w is TextField && w.decoration?.labelText == 'Asset name'), 'Library projector');
+    await tester.enterText(find.byWidgetPredicate((w) => w is TextField && w.decoration?.labelText == 'Location (optional)'), 'Library');
+    await tester.tap(find.byType(DropdownButtonFormField<String>).first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Audio / visual').last);
+    await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(FilledButton, 'Add asset'));
     await tester.pumpAndSettle();
     expect(fake.sent('POST', '/api/facilities/assets'), hasLength(1));
