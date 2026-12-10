@@ -137,6 +137,60 @@ void main() {
     expect(find.textContaining('do not grant or remove access'), findsOneWidget);
   });
 
+  testWidgets('principal manages staff credentials and expiry records', (tester) async {
+    final credentials = <Map<String, Object?>>[];
+    final fake = FakeServer({
+      'GET /api/staff-credentials': (_) => {'data': credentials},
+      'GET /api/access-reviews': (_) => {'data': {'staff': [
+        {'user_id': 'u-teacher', 'display_name': 'Taylor Teacher', 'role': 'teacher', 'school_id': 's1', 'membership_status': 'active'}
+      ]}},
+      'POST /api/staff-credentials': (r) {
+        expect(jsonDecode(r.body), {
+          'userId': 'u-teacher',
+          'kind': 'teaching_license',
+          isA<String>(): isNotNull,
+        });
+        credentials.add({
+          'id': 'cred-1', 'userId': 'u-teacher', 'name': 'Taylor Teacher',
+          'kind': 'teaching_license', 'expiresOn': today(), 'daysLeft': 0, 'status': 'expiring',
+        });
+        return {'data': {'id': 'cred-1'}};
+      },
+      'POST /api/staff-credentials/cred-1/renew': (_) => {'data': {'id': 'cred-2'}},
+    }, role: 'principal');
+    await launch(tester, fake);
+    await openTab(tester, 'Staffing');
+    await tester.tap(find.text('Open staff credentials'));
+    await tester.pumpAndSettle();
+    expect(find.text('Staff credentials and certifications'), findsOneWidget);
+    await tester.tap(find.text('Staff member'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Taylor Teacher').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Add credential'));
+    await tester.pumpAndSettle();
+    expect(fake.sent('POST', '/api/staff-credentials'), hasLength(1));
+    expect(find.text('Teaching licence'), findsOneWidget);
+    expect(find.text('Expiring'), findsOneWidget);
+    expect(find.text('Renew'), findsOneWidget);
+  });
+
+  testWidgets('teacher can view own credentials but cannot manage them', (tester) async {
+    final fake = FakeServer({
+      'GET /api/staff-credentials': (_) => {'data': [
+        {'id': 'cred-1', 'kind': 'first_aid_cpr', 'expiresOn': today(), 'daysLeft': 0, 'status': 'expiring'}
+      ]},
+    }, role: 'teacher');
+    await launch(tester, fake);
+    await openTab(tester, 'Staffing');
+    await tester.tap(find.text('Open staff credentials'));
+    await tester.pumpAndSettle();
+    expect(find.text('My credentials'), findsOneWidget);
+    expect(find.text('First aid / CPR'), findsOneWidget);
+    expect(find.text('Add credential'), findsNothing);
+    expect(find.text('Renew'), findsNothing);
+  });
+
   testWidgets('vice principal does not see the employee checklist workspace', (tester) async {
     final fake = FakeServer({
       'GET /api/staff-management': (_) => {'data': {'absences': [], 'shifts': [], 'coverage': [], 'staffing': []}},
