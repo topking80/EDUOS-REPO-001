@@ -1396,7 +1396,7 @@ async function staffChecklistPanel() {
     const personById = new Map(people.map(p => [p.user_id, p]));
     const staffSelect = h("select", { id: "ops03-staff", required: true },
       h("option", { value: "" }, "Choose a staff member"),
-      ...people.map(p => h("option", { value: p.user_id }, `${p.display_name || "Staff member"} · ${String(p.role || "staff").replaceAll("_", " ")}${staffDistrict() && staffSchoolName(p.school_id) ? ` · ${schoolName(p.school_id)}` : ""}`)));
+      ...people.map(p => h("option", { value: p.user_id }, `${p.display_name || "Staff member"} · ${String(p.role || "staff").replaceAll("_", " ")}${staffDistrict() && staffSchoolName(p.school_id) ? ` · ${staffSchoolName(p.school_id)}` : ""}`)));
     const kindSelect = h("select", { id: "ops03-kind" },
       h("option", { value: "onboarding" }, "Onboarding"),
       h("option", { value: "offboarding" }, "Offboarding"));
