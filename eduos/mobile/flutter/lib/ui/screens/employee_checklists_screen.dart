@@ -146,19 +146,22 @@ class _EmployeeChecklistsScreenState extends State<EmployeeChecklistsScreen> {
               for (final checklist in checklists)
                 Builder(builder: (context) {
                   final person = peopleById[str(checklist['userId'])];
-                  final allDone = objs(checklist['items']).every((item) => item['done'] == true);
+                  final items = objs(checklist['items']);
+                  final allDone = items.isNotEmpty && items.every((item) => item['done'] == true);
+                  final checklistId = str(checklist['id']);
+                  final kindLabel = checklist['kind'] == 'onboarding' ? 'Onboarding' : 'Offboarding';
                   final school = person == null ? null : schoolNames[str(person['school_id'])];
                   return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                     ListTile(
                       contentPadding: EdgeInsets.zero,
-                      title: Text('${_words(checklist['kind']).replaceFirst('onboarding', 'Onboarding').replaceFirst('offboarding', 'Offboarding')} · ${str(person?['display_name'], 'Staff member')}'),
+                      title: Text('$kindLabel · ${str(person?['display_name'], 'Staff member')}'),
                       subtitle: Text([
                         if (person != null) _words(person['role']),
                         if (school != null) school,
                         'Opened ${fmtDay(date(checklist['openedAt']))}',
                       ].join(' · ')),
                     ),
-                    for (final item in objs(checklist['items']))
+                    for (final item in items)
                       CheckboxListTile(
                         contentPadding: EdgeInsets.zero,
                         controlAffinity: ListTileControlAffinity.leading,
@@ -166,13 +169,13 @@ class _EmployeeChecklistsScreenState extends State<EmployeeChecklistsScreen> {
                         title: Text(_labels[str(item['key'])] ?? _words(item['key'])),
                         onChanged: _busy || item['done'] == true
                             ? null
-                            : (_) => _write('/api/employee-checklists/${checklist['id']}/items/${item['key']}/done', const {}, 'Checklist step recorded.'),
+                            : (_) => _write('/api/employee-checklists/$checklistId/items/${str(item['key'])}/done', const {}, 'Checklist step recorded.'),
                       ),
                     if (allDone)
                       Align(
                         alignment: Alignment.centerRight,
                         child: FilledButton.tonal(
-                          onPressed: _busy ? null : () => _write('/api/employee-checklists/${checklist['id']}/close', const {}, 'Checklist closed.'),
+                          onPressed: _busy ? null : () => _write('/api/employee-checklists/$checklistId/close', const {}, 'Checklist closed.'),
                           child: const Text('Close checklist'),
                         ),
                       ),
