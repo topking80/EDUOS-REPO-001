@@ -116,10 +116,12 @@ class _SchoolAssetsScreenState extends State<SchoolAssetsScreen> {
       _tag.clear();
       _name.clear();
       _location.clear();
-      if (mounted) setState(() {
-        _category = 'furniture';
-        _condition = 'good';
-      });
+      if (mounted) {
+        setState(() {
+          _category = 'furniture';
+          _condition = 'good';
+        });
+      }
     }
   }
 
@@ -228,6 +230,12 @@ class _SchoolAssetsScreenState extends State<SchoolAssetsScreen> {
                   trailing: StatusChip(
                     str(asset['status']),
                     text: _assetStatuses[str(asset['status'])] ?? str(asset['status']),
+                    tone: switch (asset['status']) {
+                      'in_service' => ChipTone.good,
+                      'in_repair' => ChipTone.bad,
+                      'retired' => ChipTone.info,
+                      _ => ChipTone.waiting,
+                    },
                   ),
                 ),
                 if (manager && asset['status'] != 'retired')
