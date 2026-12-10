@@ -106,11 +106,8 @@ class _StaffCredentialsScreenState extends State<StaffCredentialsScreen> {
         key: _key,
         load: () async {
           final credentials = objs((await app.api.get('/api/staff-credentials'))['data']);
-          final people = lead
-              ? objs((await app.api.get('/api/access-reviews'))['data'] is Map
-                  ? obj((await app.api.get('/api/access-reviews'))['data'])['staff']
-                  : null)
-              : <Json>[];
+          final review = lead ? obj((await app.api.get('/api/access-reviews'))['data']) : <String, dynamic>{};
+          final people = lead ? objs(review['staff']) : <Json>[];
           return (credentials, people.where((p) => p['membership_status'] == 'active').toList());
         },
         builder: (context, loaded, _) {
