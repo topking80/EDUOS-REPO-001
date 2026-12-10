@@ -1647,3 +1647,9 @@ GRANT SELECT ON user_language_preferences TO eduos_app;
 GRANT INSERT (user_id, district_id, language) ON user_language_preferences TO eduos_app;
 GRANT UPDATE (language, updated_at) ON user_language_preferences TO eduos_app;
 REVOKE DELETE, TRUNCATE ON user_language_preferences FROM eduos_app;
+
+
+-- OPS-07e: purchase orders are issued once from approved requests and immutable quotes.
+GRANT SELECT, INSERT ON purchase_orders TO eduos_app;
+REVOKE UPDATE, DELETE, TRUNCATE ON purchase_orders FROM eduos_app;
+REVOKE ALL ON FUNCTION eduos_purchase_order_guard() FROM eduos_app;
