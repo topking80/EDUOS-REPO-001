@@ -145,7 +145,7 @@ class _OperationsScreenState extends State<OperationsScreen> {
               Expanded(child: StatTile(sum('overdue'), 'overdue', warnWhenPositive: true)),
             ]),
           ]),
-          if (d == 'facilities' && const {'principal', 'maintenance', 'superintendent', 'it_admin'}.contains(role))
+          if (d == 'facilities' && const {'principal', 'vice_principal', 'maintenance', 'superintendent', 'it_admin'}.contains(role))
             SectionCard(title: 'Equipment and assets', children: [
               const Text('Register equipment, track condition and location, and retain retired asset history.'),
               FilledButton.tonalIcon(
