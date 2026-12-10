@@ -1594,3 +1594,15 @@ REVOKE ALL ON FUNCTION eduos_student_photo_reader(uuid, uuid), eduos_student_pho
 REVOKE ALL ON district_safety_leads, district_safety_alerts, district_safety_alert_schools FROM eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_district_alert_sender(), eduos_district_safety_lead_set(uuid, boolean), eduos_district_safety_leads(),
   eduos_district_alert_start(text, boolean, uuid[]), eduos_district_alert_clear(uuid), eduos_district_alerts_for_me() TO eduos_app;
+
+
+-- FIN-13b: read is tenant/school-scoped by forced RLS; all writes pass through
+-- SECURITY DEFINER transitions so the runtime role cannot forge actors or state.
+GRANT SELECT ON financial_control_actions, financial_control_events TO eduos_app;
+REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON financial_control_actions, financial_control_events FROM eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_financial_control_actor_scope(uuid,uuid),
+  eduos_financial_control_submit(uuid,text,text,uuid,bigint,text,jsonb,text),
+  eduos_financial_control_decide(uuid,boolean,text),
+  eduos_financial_control_execute(uuid,text,jsonb),
+  eduos_financial_control_reconcile(uuid,jsonb,text),
+  eduos_financial_control_cancel(uuid,text) TO eduos_app;
