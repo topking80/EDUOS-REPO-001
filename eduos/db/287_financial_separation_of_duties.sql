@@ -68,7 +68,7 @@ ALTER TABLE financial_control_actions FORCE ROW LEVEL SECURITY;
 CREATE FUNCTION eduos_financial_control_actor_scope(p_district uuid, p_school uuid)
 RETURNS boolean LANGUAGE sql STABLE SECURITY INVOKER SET search_path = public, pg_temp AS $
   SELECT EXISTS (
-    SELECT 1 FROM memberships m
+    SELECT 1 FROM memberships m JOIN users u ON u.id=m.user_id AND u.status='active'
      WHERE m.user_id = eduos_ctx_user() AND m.district_id = p_district AND m.status = 'active'
        AND m.role IN ('superintendent','principal','vice_principal','finance','business_manager')
        AND ((p_school IS NULL AND m.school_id IS NULL)
@@ -85,7 +85,7 @@ ALTER TABLE financial_control_events ENABLE ROW LEVEL SECURITY;
 ALTER TABLE financial_control_events FORCE ROW LEVEL SECURITY;
 CREATE POLICY tenant_isolation ON financial_control_events
   USING (eduos_is_table_owner() OR (district_id = eduos_ctx_district()
-    AND EXISTS (SELECT 1 FROM financial_control_actions a WHERE a.id=action_id AND a.district_id=district_id
+    AND EXISTS (SELECT 1 FROM financial_control_actions a WHERE a.id=financial_control_events.action_id AND a.district_id=financial_control_events.district_id
       AND eduos_financial_control_actor_scope(a.district_id,a.school_id))))
   WITH CHECK (eduos_is_table_owner() OR district_id = eduos_ctx_district());
 DO $$ BEGIN
@@ -157,7 +157,7 @@ BEGIN
   IF u IS NULL OR u=a.initiated_by OR NOT eduos_financial_control_actor_scope(a.district_id,a.school_id) THEN
     RAISE EXCEPTION 'approver must be independent' USING ERRCODE='42501';
   END IF;
-  IF p_reason IS NOT NULL AND length(p_reason)>500 THEN RAISE EXCEPTION 'invalid decision reason' USING ERRCODE='22023'; END IF;
+  IF p_approve IS NULL OR (p_reason IS NOT NULL AND length(p_reason)>500) THEN RAISE EXCEPTION 'invalid decision reason' USING ERRCODE='22023'; END IF;
   next_state := CASE WHEN p_approve THEN 'approved' ELSE 'rejected' END;
   UPDATE financial_control_actions SET status=next_state,approved_by=u,decided_at=clock_timestamp(),decision_reason=nullif(btrim(p_reason),'')
    WHERE id=a.id RETURNING * INTO a;
@@ -207,7 +207,7 @@ DECLARE a financial_control_actions; d uuid := eduos_ctx_district(); u uuid := e
 BEGIN
   SELECT * INTO a FROM financial_control_actions WHERE id=p_action AND district_id=d FOR UPDATE;
   IF NOT FOUND OR NOT eduos_financial_control_actor_scope(a.district_id,a.school_id) THEN RAISE EXCEPTION 'financial action not found' USING ERRCODE='42501'; END IF;
-  IF a.status <> 'submitted' OR u IS DISTINCT FROM a.initiated_by OR length(btrim(p_reason)) NOT BETWEEN 3 AND 500 THEN
+  IF a.status <> 'submitted' OR u IS DISTINCT FROM a.initiated_by OR p_reason IS NULL OR length(btrim(p_reason)) NOT BETWEEN 3 AND 500 THEN
     RAISE EXCEPTION 'only the initiator may cancel a submitted action with a reason' USING ERRCODE='42501';
   END IF;
   UPDATE financial_control_actions SET status='cancelled',cancelled_by=u,cancelled_at=clock_timestamp(),decision_reason=btrim(p_reason)
