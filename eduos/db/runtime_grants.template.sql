@@ -1626,3 +1626,11 @@ REVOKE ALL ON FUNCTION eduos_procurement_vendor_guard() FROM eduos_app;
 GRANT SELECT, INSERT (district_id, request_id, vendor_id) ON purchase_request_vendor_links TO eduos_app;
 REVOKE UPDATE, DELETE, TRUNCATE ON purchase_request_vendor_links FROM eduos_app;
 REVOKE ALL ON FUNCTION eduos_purchase_request_vendor_link_guard() FROM eduos_app;
+
+
+-- HSP-03b slice 1: operator registry operations are exposed only through
+-- SECURITY DEFINER functions that verify the authenticated user and operator membership.
+GRANT EXECUTE ON FUNCTION eduos_ps_operator_contexts(uuid), eduos_ps_operator_create(uuid,text,text),
+  eduos_ps_operator_add_school(uuid,uuid,uuid), eduos_ps_operator_end_school(uuid,uuid,uuid),
+  eduos_ps_operator_overview(uuid,uuid), eduos_ps_operator_schools(uuid,uuid) TO eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_ps_operator_roles(uuid), eduos_ps_operator_can_manage(uuid) TO eduos_app;
