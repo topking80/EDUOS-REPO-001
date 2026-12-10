@@ -115,6 +115,8 @@ describe("EduOS against real PostgreSQL", { skip }, () => {
       "classroom_media_consent_history",
       // OPS-04 reminders (migration 264): written only by the job's definer functions.
       "staff_credential_reminders",
+      // SAFE-08 reminders (migration 286): the owner job alone reads and writes the dedupe ledger.
+      "emergency_contact_check_reminders",
       // PHOTO-01 (migration 280): photo rows are read and written only through definer functions.
       "student_profile_photos",
       // SAFE-06 (migration 282): district alerts and safety leads, definer-only.

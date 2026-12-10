@@ -1514,6 +1514,8 @@ REVOKE DELETE, TRUNCATE ON staff_credentials FROM eduos_app;
 REVOKE ALL ON FUNCTION eduos_staff_credential_guard() FROM eduos_app;
 -- 264 (OPS-04 reminders): the job (a definer) writes the reminder rows; the runtime role has no table access.
 GRANT EXECUTE ON FUNCTION eduos_credential_reminders_due(timestamptz, integer), eduos_credential_reminder_stage(uuid, uuid, text) TO eduos_app;
+-- 286 (SAFE-08): the runtime can ask the owner job for due checks and stage one reminder; ledger remains owner-only.
+GRANT EXECUTE ON FUNCTION eduos_contact_check_reminders_due(integer), eduos_contact_check_reminder_stage(uuid, uuid) TO eduos_app;
 -- 266 (SAFE-10 slice 1): drill schedules. A schedule ends once (cancelled or completed); the guard sets who and when.
 GRANT SELECT ON safety_drill_schedules TO eduos_app;
 GRANT INSERT (district_id, school_id, kind, scheduled_for) ON safety_drill_schedules TO eduos_app;
