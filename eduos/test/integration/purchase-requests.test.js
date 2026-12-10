@@ -148,6 +148,7 @@ describe("OPS-07a purchasing request foundation", { skip }, () => {
     const reconciled = ok(await as("supt1b")("POST", `${F}/${approved.id}/reconciliation`, { evidence: { receivingRecord: "RCV-OPS07-001" } }));
     assert.equal(reconciled.status, "reconciled");
     assert.equal(new Set([reconciled.initiatedBy, reconciled.approvedBy, reconciled.reconciledBy]).size, 3);
+    assert.equal(ok(await as("vp1")("POST", `${B}/${linkedRequest}/purchase-order`, orderPayload), 201).id, purchaseOrderId);
     assert.equal(ok(await as("p1")("GET", `${B}/${linkedRequest}`)).controlStatus, "reconciled");
   });
 
