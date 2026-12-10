@@ -60,8 +60,9 @@ export function registerFinancialControlRoutes(app) {
       || typeof b.idempotencyKey !== "string" || b.idempotencyKey.length < 16 || b.idempotencyKey.length > 128) {
       throw new HttpError(400, "invalid_financial_action");
     }
-    const a = await one(c, "SELECT * FROM eduos_financial_control_submit($1,$2,$3,$4,$5,$6,$7::jsonb,$8)",
+    const created = await one(c, "SELECT eduos_financial_control_submit($1,$2,$3,$4,$5,$6,$7::jsonb,$8) AS id",
       [b.schoolId || null,b.actionType,b.resourceType,b.resourceId,b.amountCents ?? null,b.currency || "USD",JSON.stringify(b.terms),b.idempotencyKey]);
+    const a = await one(c, "SELECT * FROM financial_control_actions WHERE id=$1", [created.id]);
     return out(a);
   }));
   app.post(`${base}/:id/decision`, requireSession, limiter, requireCsrf, run(200, async (c, req) => {
