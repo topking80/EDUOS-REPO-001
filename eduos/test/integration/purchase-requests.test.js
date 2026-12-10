@@ -6,7 +6,7 @@ import { PG_URL, ID, startIdp, baseEnv, run, createDatabase, seed, startServer, 
 const skip = PG_URL ? false : "set EDUOS_TEST_PG_URL to a PostgreSQL 15+ superuser URL to run";
 
 describe("OPS-07a purchasing request foundation", { skip }, () => {
-  let db, idp, server, admin, runtime, env, s = {}, request, linkedRequest, suspendedVendorId, quoteId;
+  let db, idp, server, admin, runtime, env, s = {}, request, linkedRequest, suspendedVendorId, quoteId, purchaseOrderId;
   const as = name => client(server.base, s[name]);
   const ok = (r, status = 200) => { assert.equal(r.status, status, JSON.stringify(r.body)); return r.body.data; };
   const B = "/api/purchasing/requests", F = "/api/finance/controls", V = "/api/purchasing/vendors";
@@ -88,6 +88,8 @@ describe("OPS-07a purchasing request foundation", { skip }, () => {
     assert.equal(read.vendorId, captured.vendorId);
     assert.equal(read.lineItems.length, 2);
     assert.equal((await as("supt2")("GET", `${B}/${linkedRequest}/quote`)).status, 404);
+    assert.equal((await as("p1")("POST", `${B}/${linkedRequest}/purchase-order`,
+      { idempotencyKey: "ops07e-order-before-approval" })).status, 409);
     assert.equal((await as("p1")("POST", `${B}/${linkedRequest}/quote`, { lineItems })).status, 409);
     assert.equal((await as("p1")("POST", `${B}/${request}/quote`, { lineItems })).status, 409);
     assert.equal((await as("p1")("POST", `${B}/${linkedRequest}/quote`, {
@@ -124,7 +126,7 @@ describe("OPS-07a purchasing request foundation", { skip }, () => {
   });
 
   it("uses three independent FIN-13 actors for approval, execution and reconciliation", async () => {
-    const detail = ok(await as("p1")("GET", `${B}/${request}`));
+    const detail = ok(await as("p1")("GET", `${B}/${linkedRequest}`));
     const approved = ok(await as("supt1")("POST", `${F}/${detail.financialControlId}/decision`, { approve: true }));
     assert.equal(approved.status, "approved"); assert.equal(approved.initiatedBy, "a0000000-0000-4000-8000-000000000003");
     const executed = ok(await as("vp1")("POST", `${F}/${approved.id}/execution`, { externalReference: "PO-OPS07-001", evidence: { issued: true } }));
@@ -132,7 +134,18 @@ describe("OPS-07a purchasing request foundation", { skip }, () => {
     const reconciled = ok(await as("supt1b")("POST", `${F}/${approved.id}/reconciliation`, { evidence: { receivingRecord: "RCV-OPS07-001" } }));
     assert.equal(reconciled.status, "reconciled");
     assert.equal(new Set([reconciled.initiatedBy, reconciled.approvedBy, reconciled.reconciledBy]).size, 3);
-    assert.equal(ok(await as("p1")("GET", `${B}/${request}`)).controlStatus, "reconciled");
+    assert.equal(ok(await as("p1")("GET", `${B}/${linkedRequest}`)).controlStatus, "reconciled");
+  });
+
+  it("retains purchase orders and denies runtime or owner mutation", async () => {
+    const { rows } = await admin.query("SELECT relrowsecurity,relforcerowsecurity FROM pg_class WHERE relname='purchase_orders' AND relkind='r'");
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].relrowsecurity, true);
+    assert.equal(rows[0].relforcerowsecurity, true);
+    await assert.rejects(runtime.query("UPDATE purchase_orders SET total_cents=1 WHERE id=$1", [purchaseOrderId]), e => e.code === "42501");
+    await assert.rejects(runtime.query("DELETE FROM purchase_orders WHERE id=$1", [purchaseOrderId]), e => e.code === "42501");
+    await assert.rejects(admin.query("UPDATE purchase_orders SET total_cents=1 WHERE id=$1", [purchaseOrderId]), e => e.code === "23514");
+    await assert.rejects(admin.query("DELETE FROM purchase_orders WHERE id=$1", [purchaseOrderId]), e => e.code === "23514");
   });
 
   it("rejects unauthorized roles and hides requests across district boundaries", async () => {
