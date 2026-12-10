@@ -1634,3 +1634,8 @@ GRANT EXECUTE ON FUNCTION eduos_ps_operator_contexts(uuid), eduos_ps_operator_cr
   eduos_ps_operator_add_school(uuid,uuid,uuid), eduos_ps_operator_end_school(uuid,uuid,uuid),
   eduos_ps_operator_overview(uuid,uuid), eduos_ps_operator_schools(uuid,uuid) TO eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_ps_operator_roles(uuid), eduos_ps_operator_can_manage(uuid) TO eduos_app;
+
+-- OPS-07d: quote headers and line items are append-only; read/write is tenant scoped.
+GRANT SELECT, INSERT ON purchase_request_quotes TO eduos_app;
+GRANT SELECT, INSERT ON purchase_request_quote_items TO eduos_app;
+REVOKE UPDATE, DELETE, TRUNCATE ON purchase_request_quotes,purchase_request_quote_items FROM eduos_app;
