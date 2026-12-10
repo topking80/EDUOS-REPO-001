@@ -1383,7 +1383,7 @@ const checklistLabels = {
   records_reviewed: "Records reviewed", access_removed: "Access removed"
 };
 async function staffChecklistPanel() {
-  if (!checklistLeads.includes(state.me?.role)) return null;
+  if (!checklistLeads.includes(state.me?.role) || state.me?.membershipRole === "vice_principal") return null;
   try {
     const [review, open] = await Promise.all([
       api.get("/api/access-reviews"),
