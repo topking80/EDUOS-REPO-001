@@ -459,3 +459,8 @@ FIN-13 is not complete when its design document merges. OPS-07 must not start ag
 - **#565:** concurrent idempotency fix; all applicable CI jobs passed.
 - **OPS-07c:** immutable active-vendor selection linked to the request and FIN-13 terms. Acceptance is in `test/integration/purchase-requests.test.js`.
 - Next OPS-07 slices: quote/line-item capture, purchase-order issuance, then owner-built web and Flutter screens. OPS-08 cost/purchasing linkage follows these request/vendor foundations.
+
+
+## OPS-07 continuation — 10 December 2026
+
+- **OPS-07d:** append-only quote and line-item capture, requiring the request's immutable active-vendor link and exact match to the submitted FIN-13 amount/currency. Purchase-order issuance and web/Flutter screens remain separate slices.
