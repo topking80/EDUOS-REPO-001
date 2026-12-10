@@ -1392,10 +1392,11 @@ async function staffChecklistPanel() {
     const people = [...new Map((review.data?.staff || []).map(p => [p.user_id, p])).values()]
       .sort((a, b) => String(a.display_name || "").localeCompare(String(b.display_name || "")));
     const checklists = open.data || [];
+    const staffSchoolName = id => staffSchools.list.find(x => x.id === id)?.name;
     const personById = new Map(people.map(p => [p.user_id, p]));
     const staffSelect = h("select", { id: "ops03-staff", required: true },
       h("option", { value: "" }, "Choose a staff member"),
-      ...people.map(p => h("option", { value: p.user_id }, `${p.display_name || "Staff member"} · ${String(p.role || "staff").replaceAll("_", " ")}${staffDistrict() && schoolName(p.school_id) ? ` · ${schoolName(p.school_id)}` : ""}`)));
+      ...people.map(p => h("option", { value: p.user_id }, `${p.display_name || "Staff member"} · ${String(p.role || "staff").replaceAll("_", " ")}${staffDistrict() && staffSchoolName(p.school_id) ? ` · ${schoolName(p.school_id)}` : ""}`)));
     const kindSelect = h("select", { id: "ops03-kind" },
       h("option", { value: "onboarding" }, "Onboarding"),
       h("option", { value: "offboarding" }, "Offboarding"));
@@ -1431,7 +1432,7 @@ async function staffChecklistPanel() {
           }}, "Mark done"))));
       return h("section", { class: "card", "aria-label": `${c.kind} checklist for ${person?.display_name || "staff member"}` },
         h("div", { class: "row" }, h("h3", { class: "grow" }, `${c.kind === "onboarding" ? "Onboarding" : "Offboarding"} · ${person?.display_name || "Staff member"}`), chip(`${items.filter(i => i.done).length}/${items.length} done`)),
-        h("p", { class: "small muted" }, [person?.role?.replaceAll("_", " "), staffDistrict() ? schoolName(person?.school_id) : null, `Opened ${fmtDay(c.openedAt)}`].filter(Boolean).join(" · ")),
+        h("p", { class: "small muted" }, [person?.role?.replaceAll("_", " "), staffDistrict() ? staffSchoolName(person?.school_id) : null, `Opened ${fmtDay(c.openedAt)}`].filter(Boolean).join(" · ")),
         h("ul", { class: "list" }, itemRows),
         allDone ? h("button", { class: "btn primary small", type: "button", onclick: async () => {
           try {
