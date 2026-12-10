@@ -106,8 +106,12 @@ void main() {
         return {'data': {'id': 'check-1', 'kind': 'onboarding', 'items': open.single['items']}};
       },
       'POST /api/employee-checklists/check-1/items/identity_verified/done': (_) {
-        final items = (open.single['items'] as List).cast<Map<String, Object?>>();
+        final current = open.single;
+        final items = (current['items'] as List)
+            .map((item) => Map<String, Object?>.from(item as Map))
+            .toList();
         items[0] = {'key': 'identity_verified', 'done': true};
+        open = [{...current, 'items': items}];
         return {'data': {'key': 'identity_verified', 'done': true}};
       },
     }, role: 'principal');
