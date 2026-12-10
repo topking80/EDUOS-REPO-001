@@ -680,6 +680,7 @@ This targeted reconciliation supersedes the 7 December #480 snapshot above. Late
 | #512 | HSP-04 | Provider student-name screening and serialized syllabus edit/archive/grade operations merged. PostgreSQL integration, unit, E2E, security and other applicable CI checks passed. |
 | #513 | HSP-04 | School-facing approved-outside-sites card merged; completes the registered HSP-04 backend and web slices with #508–#510 and #512. |
 | #557 | TRN-01 slice 3 (db/285) | Managers add, retire and reorder route stops; web and Flutter screens remain with owner. |
+| #558 | OPS-06 screens | Web and Flutter school asset-register screens merged; 17 check runs succeeded and the iOS simulator was skipped by change detection; operational acceptance remains. |
 | #559 | SAFE-08 slice 3 (db/286) | One neutral in-app reminder per lapsed staff verification, sent to active school leaders through the existing outbox; screens remain. |
 
 PRs #498, #499, #501 and #511 closed without merge as superseded/abandoned attempts; they are not completion evidence. #476 is also superseded.
