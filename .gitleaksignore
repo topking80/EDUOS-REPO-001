@@ -20,3 +20,6 @@ f93d5c3775e72c513c6d7910bbf28407b4f315df:eduos/test/integration/history-media.te
 # OPS-07c: deterministic test idempotency values; no credential material.
 132de97b05915a2ff2f61ce38a015e3218f9f4b8:eduos/test/integration/purchase-requests.test.js:generic-api-key:82
 132de97b05915a2ff2f61ce38a015e3218f9f4b8:eduos/test/integration/purchase-requests.test.js:generic-api-key:84
+
+# OPS-07d: deterministic test idempotency value (false-positive generic-api-key; no credential material).
+bbf669bb44cb78a11cd31670c3c1a442e4b41e70:eduos/test/integration/purchase-requests.test.js:generic-api-key:154
