@@ -69,7 +69,7 @@ The [master roadmap](MASTER-ROADMAP.md) says *what* EduOS must do and how far ea
 |---|---|---|---|---|---|
 | 2.1 | OPS-03 | Employee onboarding and offboarding checklist screens (access changes remain in access reviews) | — | `employee-checklists.test.js` + browser smoke + Flutter widget test | **#458 API/DB merged** (`db/262`); web and Flutter screens in progress in this PR; checklist does not itself grant/revoke access |
 | 2.2 | OPS-04 | Staff credentials and certification expiry tracking | 2.1 | `staff-credentials.test.js`, `credential-reminders.test.js`, browser smoke + `operations_screens_test.dart` | **#459 credentials and #462 reminders merged** (`db/263`–`db/264`); web and Flutter credential screens implemented on `feat/ops-04-staff-credentials`; cross-platform CI and operational acceptance pending |
-| 2.3 | OPS-06 | Equipment and asset inventory | — | `school-assets.test.js` + browser smoke + Flutter widget test | **#434 API/DB merged** (`db/245`); web and Flutter asset-register screens implemented on `feat/ops-06-asset-screens`; CI and operational acceptance pending; broader inventory workflows remain |
+| 2.3 | OPS-06 | Equipment and asset inventory | — | `school-assets.test.js` + browser smoke + Flutter widget test | **#434 API/DB and #558 web/Flutter screens merged** (`db/245`); all 18 #558 check runs completed (17 success, iOS simulator skipped by change detection); operational acceptance remains; broader inventory workflows remain |
 | 2.4 | OPS-07 | Purchasing requests and approvals | FIN-13 | integration test with separation of duties | Agent (API), Owner (screens) |
 | 2.5 | OPS-08 | School supplies and resource requests | 2.3 | `school-supply-requests.test.js` | Agent (API: request, decide, fulfil, cancel built, `db/270`; cost and purchasing link wait for OPS-07), Owner (screens) |
 | 2.6 | OPS-09 | Meal-line web and Flutter screens | #228 | browser + Dart tests | Owner |
@@ -81,6 +81,17 @@ The [master roadmap](MASTER-ROADMAP.md) says *what* EduOS must do and how far ea
 | 2.12 | OPS-12 | School events and activities | — | integration test | **#435 merged**: API, DB, web and Flutter audit; two event-route bugs fixed. Production rollout evidence remains |
 | 2.13 | OPS-15 | District budgets and financial reporting | FIN-02 | integration test | Agent (API), Owner (screens) |
 | 2.14 | OPS-16 | School operational analytics (aggregates only, no individual profiling) | — | `operations-analytics.test.js` | Agent (API: facilities and meal-service queue counts built; more queues and sources next), Owner (screens) |
+
+## Phase 8: finance and institutional controls (FIN-13 prerequisite)
+
+| Slice | Scope | Depends on | Acceptance evidence | Status |
+|---|---|---|---|---|
+| FIN-13a | Shared financial control contract, three-actor lifecycle, threat boundaries and test specification | — | `docs/FIN-13-SEPARATION-OF-DUTIES.md` reviewed and merged | In review in `feat/fin-13-separation-of-duties` |
+| FIN-13b | Additive database model, tenant RLS, immutable actor/state guards, narrow transition API and runtime-role PostgreSQL tests | FIN-13a | `test/integration/financial-separation-of-duties.test.js`; API + direct SQL positive/negative tests; mutation checks | Planned |
+| FIN-13c | Adapt applicable existing finance workflows without weakening or duplicating domain controls | FIN-13b | HSP-05 compatibility tests plus domain-specific finance tests | Planned |
+| OPS-07 | Purchasing requests and approvals; web and Flutter screens in bounded slices | FIN-13b merged and acceptance suite passing | Purchasing integration tests prove initiator, approver and reconciler are distinct; browser + Flutter tests | Blocked on FIN-13b |
+
+FIN-13 is not complete when its design document merges. OPS-07 must not start against a documentation-only FIN-13a contract.
 
 ## Cross-cutting signing security: SIGN-01
 
