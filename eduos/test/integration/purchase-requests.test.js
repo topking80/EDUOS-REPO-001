@@ -79,9 +79,9 @@ describe("OPS-07a purchasing request foundation", { skip }, () => {
     ok(await as("p1")("PATCH", `${V}/${suspendedVendorId}/status`, { status: "suspended" }));
     const foreign = ok(await as("supt2")("POST", V, { name: "OPS07c Foreign Vendor" }), 201);
     assert.equal((await as("p1")("POST", B, { ...payload(), vendorName: undefined,
-      vendorId: suspendedVendorId, idempotencyKey: "ops07c-suspended-vendor-01" })).status, 400);
+      vendorId: suspendedVendorId, idempotencyKey: "suspended-vendor-request-test" })).status, 400);
     assert.equal((await as("p1")("POST", B, { ...payload(), vendorName: undefined,
-      vendorId: foreign.id, idempotencyKey: "ops07c-foreign-vendor-key-01" })).status, 400);
+      vendorId: foreign.id, idempotencyKey: "foreign-vendor-request-test" })).status, 400);
   });
 
   it("retains vendor links and denies runtime mutation", async () => {
