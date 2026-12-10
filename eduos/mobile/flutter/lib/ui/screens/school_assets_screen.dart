@@ -79,6 +79,27 @@ class _SchoolAssetsScreenState extends State<SchoolAssetsScreen> {
     }
   }
 
+  Future<void> _patch(String path, Map<String, Object?> body, String success) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      await AppScope.read(context).api.patch(path, body);
+      if (!mounted) return;
+      toast(context, success);
+      _refresh();
+    } on ApiException catch (e) {
+      if (mounted) {
+        toast(context, e.isOffline
+            ? 'You\'re offline. Nothing was changed.'
+            : e.error == 'asset_retired'
+                ? 'Retired assets cannot be changed.'
+                : 'Could not update the asset.');
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   Future<void> _add() async {
     if (_tag.text.trim().isEmpty || _name.text.trim().isEmpty) {
       toast(context, 'Enter an asset tag and name.');
@@ -146,7 +167,7 @@ class _SchoolAssetsScreenState extends State<SchoolAssetsScreen> {
     );
     location.dispose();
     if (result != null && mounted) {
-      await _write('/api/facilities/assets/${asset['id']}', result, 'Asset updated.');
+      await _patch('/api/facilities/assets/${asset['id']}', result, 'Asset updated.');
     }
   }
 
