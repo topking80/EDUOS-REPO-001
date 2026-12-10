@@ -144,6 +144,9 @@ describe("OPS-07a purchasing request foundation", { skip }, () => {
       {...quoteBody.lineItems[0],lineTotalCents:1},quoteBody.lineItems[1]]})).status,400);
     await assert.rejects(runtime.query("UPDATE purchase_request_quotes SET quote_total_cents=1 WHERE id=$1",[quote.id]),e=>e.code==="42501");
     await assert.rejects(admin.query("DELETE FROM purchase_request_quote_items WHERE quote_id=$1",[quote.id]),e=>e.code==="23514");
+    await assert.rejects(runtime.query("INSERT INTO purchase_request_quote_items(quote_id,line_number,description,quantity_milli,unit_price_cents,line_total_cents) VALUES($1,3,$2,1000,100,100)",[quote.id,"Late item"]),e=>e.code==="42501");
+    assert.equal((await as("supt2")("GET",`${B}/${req.id}/quote`)).status,404);
+    assert.equal((await as("t1")("GET",`${B}/${req.id}/quote`)).status,403);
     const {rows}=await admin.query("SELECT relrowsecurity,relforcerowsecurity FROM pg_class WHERE relname=ANY($1) AND relkind='r'",[["purchase_request_quotes","purchase_request_quote_items"]]);
     assert.equal(rows.length,2); for(const r of rows) assert.equal(r.relforcerowsecurity,true);
   });
