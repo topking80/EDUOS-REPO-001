@@ -109,7 +109,8 @@ The post-37.7.4 migration additions on this checkout are:
 | `259_volunteer_role.sql` | The `volunteer` role (one school, made by the school's principal), closed to every table by default like the chief of staff, with certifications that expire on the school's date and assignments to a program or trip; leads certify, assign and end. Records only; the limited roll view is not built yet. |
 | `258_program_fees.sql` | Fees and waivers for programs and field trips: a fee per activity set by the school's leads, and a waiver per child (up to the fee, a coded reason, ended and never deleted) read by the leads and the child's own family. Records only; no money is collected. |
 | `287_financial_separation_of_duties.sql` | Shared financial-control action lifecycle, tenant isolation, independent initiator/approver/reconciler checks, and append-only audit events. |
-| `288_procurement_purchase_requests.sql` | Immutable school/district purchase requests linked to FIN-13 separation-of-duties controls; request creation is atomic with the control action. |\n| `289_procurement_vendor_directory.sql` | District-scoped procurement supplier directory, separate from marketplace app providers; identity is retained and status changes are controlled. |
+| `288_procurement_purchase_requests.sql` | Immutable school/district purchase requests linked to FIN-13 separation-of-duties controls; request creation is atomic with the control action. |
+| `289_procurement_vendor_directory.sql` | District-scoped procurement supplier directory, separate from marketplace app providers; identity is retained and status changes are controlled. |
 
 These migration names describe schema changes, not proof that every associated
 client workflow or production integration is enabled. In particular, migrations
