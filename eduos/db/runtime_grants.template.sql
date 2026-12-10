@@ -1641,3 +1641,9 @@ GRANT SELECT, INSERT ON purchase_quotes, purchase_quote_line_items TO eduos_app;
 REVOKE UPDATE, DELETE, TRUNCATE ON purchase_quotes, purchase_quote_line_items FROM eduos_app;
 REVOKE ALL ON FUNCTION eduos_purchase_quote_guard(), eduos_purchase_quote_line_guard(),
   eduos_purchase_quote_total_check() FROM eduos_app;
+
+-- I18N-01 slice 1 (db/293): each person's own language choice; the row policy limits it to the caller.
+GRANT SELECT ON user_language_preferences TO eduos_app;
+GRANT INSERT (user_id, district_id, language) ON user_language_preferences TO eduos_app;
+GRANT UPDATE (language, updated_at) ON user_language_preferences TO eduos_app;
+REVOKE DELETE, TRUNCATE ON user_language_preferences FROM eduos_app;

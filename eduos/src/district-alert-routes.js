@@ -7,7 +7,8 @@ import { requirePermission } from "./policy.js";
 import { withTenantTransaction } from "./db.js";
 import { audit, rows, one, validId, sendError } from "./role-app-util.js";
 import { audienceFor } from "./safety-model.js";
-import { DISTRICT_ALERT_CODES, DISTRICT_ALERT_LABEL, districtAlertMessage } from "./district-alert-model.js";
+import { DISTRICT_ALERT_CODES, DISTRICT_ALERT_LABEL, districtAlertMessage, districtAlertTitle } from "./district-alert-model.js";
+import { languageOf } from "./language-routes.js";
 
 const FORBIDDEN = new Set(["42501"]);
 
@@ -27,9 +28,10 @@ export function registerDistrictAlertRoutes(app) {
         const canSend = (await one(c, "SELECT eduos_district_alert_sender() AS ok")).ok === true;
         const list = await rows(c, "SELECT * FROM eduos_district_alerts_for_me()");
         const audience = audienceFor(a.role);
+        const language = await languageOf(c, a);
         const alerts = list.map(x => ({
-          id: x.id, code: x.message_code, title: DISTRICT_ALERT_LABEL[x.message_code], isDrill: x.is_drill, startedAt: x.started_at,
-          message: districtAlertMessage(x.message_code, audience),
+          id: x.id, code: x.message_code, title: districtAlertTitle(x.message_code, language), isDrill: x.is_drill, startedAt: x.started_at,
+          message: districtAlertMessage(x.message_code, audience, language),
           ...(canSend ? { allSchools: x.all_schools, schoolIds: x.school_ids } : {})
         }));
         const out = { alerts, canSend };

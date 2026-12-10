@@ -19,8 +19,8 @@ The runner's historical fixed list ends at
 `050_restore_safe_generated_columns.sql`. It discovers every later numbered
 migration with `shippedMigrations()` and applies the discovered files in
 filename order. The 10 December 2026 checkout, including FIN-13, OPS-07c, HSP-03b.1 and OPS-07d,
-contains **283 numbered migration files**, with the highest prefix at 292:
-`292_ops07d_purchase_quote_capture.sql`. Prefixes 084 and 141–149 are
+contains **284 numbered migration files**, with the highest prefix at 293:
+`293_user_language_preferences.sql`. Prefixes 084 and 141–149 are
 intentionally unused. Prefixes 083 and 086 each have two historical files;
 do not rename, renumber, fill gaps, or edit an already-applied migration.
 
@@ -114,6 +114,7 @@ The post-37.7.4 migration additions on this checkout are:
 | `290_purchase_request_vendor_links.sql` | Immutable link from a FIN-13-backed purchase request to an active vendor in the same district; vendor selection is retained and checked against the financial-control terms. |
 | `291_hsp03b_private_school_operator_registry.sql` | Private-school operator registry, explicit school associations and operator-scoped aggregate status counts. |
 | `292_ops07d_purchase_quote_capture.sql` | OPS-07d: immutable quote and line-item capture for the selected vendor; database checks require the line-item total to equal the submitted FIN-13-backed purchase request amount and currency. |
+| `293_user_language_preferences.sql` | I18N-01 slice 1: one language choice per person, readable and changeable only by that person. Column-level grants; no delete. |
 
 These migration names describe schema changes, not proof that every associated
 client workflow or production integration is enabled. In particular, migrations

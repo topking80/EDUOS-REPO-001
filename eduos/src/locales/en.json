@@ -1,0 +1,32 @@
+{
+  "meta": {
+    "tag": "en",
+    "name": "English",
+    "nativeName": "English",
+    "status": "complete",
+    "dir": "ltr",
+    "reviewers": []
+  },
+  "messages": {
+    "districtAlert.weather.title": "Severe weather",
+    "districtAlert.weather.staff": "The district has issued a weather alert. Follow your school's weather plan and wait for the district's all-clear.",
+    "districtAlert.weather.family": "Severe weather is affecting your child's school. Staff are following the weather plan and students are with them. We will update you here.",
+    "districtAlert.weather.student": "Stay with your teacher and listen for instructions.",
+    "districtAlert.intruder.title": "Safety concern near schools",
+    "districtAlert.intruder.staff": "The district has issued a safety alert. Follow your school's plan and wait for the district's all-clear.",
+    "districtAlert.intruder.family": "The district has issued a safety alert for your child's school. Students are with staff. Please do not come to the school. We will update you here.",
+    "districtAlert.intruder.student": "Stay with your teacher and listen for instructions. You are safe with your teacher.",
+    "districtAlert.utility_outage.title": "Utility outage",
+    "districtAlert.utility_outage.staff": "The district reports a utility outage. Follow your school's plan and wait for an update.",
+    "districtAlert.utility_outage.family": "Your child's school has a utility outage. Students are with staff. We will update you here.",
+    "districtAlert.utility_outage.student": "Stay with your teacher. Class may be different today.",
+    "districtAlert.secure_area.title": "Secure the area",
+    "districtAlert.secure_area.staff": "The district asks schools to secure the area. Keep doors locked and wait for the district's all-clear.",
+    "districtAlert.secure_area.family": "Your child's school is securing the area. Students are with staff. Please do not come to the school. We will update you here.",
+    "districtAlert.secure_area.student": "Stay with your teacher. Wait for an adult to tell you it's safe.",
+    "language.title": "Language",
+    "language.help": "Choose the language for this app.",
+    "language.saved": "Language saved.",
+    "language.fallback": "Some text is shown in English until it has been reviewed."
+  }
+}
