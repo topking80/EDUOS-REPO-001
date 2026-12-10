@@ -539,7 +539,7 @@ State athletic associations retain appropriate independent governance and decisi
 | FIN-10 | Athletics commerce | Planned / Missing (unverified) | — |
 | FIN-11 | Grants and funding administration | Partial | `src/preservation-fund-routes.js` |
 | FIN-12 | Financial audit trails | Partial | `src/donation-accounting-routes.js` |
-| FIN-13 | Separation of duties | Planned / Missing (unverified); shared control contract and acceptance specification in `docs/FIN-13-SEPARATION-OF-DUTIES.md`; implementation not yet merged | `docs/FIN-13-SEPARATION-OF-DUTIES.md` (design/acceptance contract only; no runtime control yet) |
+| FIN-13 | Separation of duties | In progress: FIN-13a design PR #560 open; FIN-13b district DB/API implementation in progress on stacked branch; no runtime controls merged to main yet | `docs/FIN-13-SEPARATION-OF-DUTIES.md`, `db/287_financial_separation_of_duties.sql`, `src/financial-control-routes.js`, `test/integration/financial-separation-of-duties.test.js` (branch evidence; not yet merged/verified) |
 | FIN-14 | Reconciliation and financial exports | Partial | `src/private-school-finance-routes.js` |
 
 Commerce tables are definer-only with RLS not forced (`db/078`), a reviewed exception to keep in the AUD-06a map.
