@@ -6615,7 +6615,7 @@ const OPS_ROLE = {
 };
 const OPS_STATUS_CHIP = { open: "expected", in_progress: "boarded", completed: "present", cancelled: "not_started" };
 const opsWords = (v) => String(v || "").replaceAll("_", " ");
-async const ASSET_CATEGORIES = ["furniture", "audio_visual", "sports", "instructional", "kitchen", "grounds", "other"];
+const ASSET_CATEGORIES = ["furniture", "audio_visual", "sports", "instructional", "kitchen", "grounds", "other"];
 const ASSET_CONDITIONS = ["good", "fair", "poor"];
 async function assetRegisterPanel(assets, manager) {
   const refresh = () => go(state.tab, { push: false });
@@ -6674,7 +6674,7 @@ async function assetRegisterPanel(assets, manager) {
     h("p", { class: "small muted" }, "Classroom devices managed by EduOS remain in the device registry, not this general equipment register."));
 }
 
-function specializedOpsView() {
+async function specializedOpsView() {
   const tab = state.tab, lead = ["principal", "vice_principal", "superintendent", "it_admin"].includes(state.me.role);
   const domain = OPS_TABS[tab] || null; // null: the vice principal's operations view across every domain
   const [center, list] = await Promise.all([api.get("/api/school-operations/command-center"), domain ? api.get(`/api/school-operations/${domain}`) : Promise.resolve(null)]);
