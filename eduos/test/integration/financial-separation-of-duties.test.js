@@ -36,7 +36,7 @@ describe("FIN-13 financial separation of duties", { skip }, () => {
     assert.equal(rows.length, 2);
     for (const t of rows) { assert.equal(t.relrowsecurity, true); assert.equal(t.relforcerowsecurity, true); }
     await assert.rejects(runtime.query("INSERT INTO financial_control_events(district_id,action_id,actor_user_id,event_type) VALUES ($1,$2,$3,'submitted')",
-      [ID.d1, ID.draft, s.supt1.userId]), e => e.code === "42501");
+      [ID.d1, ID.draft, "a0000000-0000-4000-8000-000000000001"]), e => e.code === "42501");
     await assert.rejects(runtime.query("UPDATE financial_control_actions SET status='approved'"), e => e.code === "42501");
     await assert.rejects(runtime.query("DELETE FROM financial_control_events"), e => e.code === "42501");
   });
@@ -90,11 +90,13 @@ describe("FIN-13 financial separation of duties", { skip }, () => {
   });
 
   it("enforces actor separation in direct SQL calls as the runtime role", async () => {
+    const pending = ok(await as("supt1")("POST", B, { schoolId: ID.s1, actionType: "purchasing", resourceType: "purchase_request",
+      resourceId: ID.draft, amountCents: 100, currency: "USD", terms: { directSql: true }, idempotencyKey: "fin13-direct-sql-0004" }), 201);
     await runtime.query("BEGIN");
     try {
       await runtime.query("SELECT set_config('app.district_id',$1,true),set_config('app.user_id',$2,true),set_config('app.role','superintendent',true),set_config('app.school_id','',true),set_config('app.membership_role','superintendent',true)",
         [ID.d1,"a0000000-0000-4000-8000-000000000001"]);
-      await assert.rejects(runtime.query("SELECT * FROM eduos_financial_control_decide($1,true,'self')",[action]), e => e.code === "42501");
+      await assert.rejects(runtime.query("SELECT * FROM eduos_financial_control_decide($1,true,'self')",[pending.id]), e => e.code === "42501");
     } finally { await runtime.query("ROLLBACK"); }
   });
 
