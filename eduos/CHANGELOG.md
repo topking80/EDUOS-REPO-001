@@ -8,6 +8,7 @@ and Flutter app versions remain 37.7.4 and 37.7.4+370704 respectively.
 ## Unreleased
 
 ### Added
+- OPS-07d: immutable supplier quote capture with ordered line items, selected-vendor binding, and deferred database total checks against the submitted FIN-13-backed request (db/292). Backend/API slice only; purchase-order issuance and web/Flutter screens remain.
 - SAFE-08 slice 3: an idempotent job sends one neutral in-app reminder to active school leaders for each lapsed staff verification (`db/286`); no family reminders or screens.
 - OPS-03: web and Flutter staff onboarding/offboarding checklist screens in the Staffing workspace for principals and district administrators. The screens use the existing access-review roster, record the fixed checklist steps, and keep account access changes separate.
 - TRN-01: transport managers add, retire, and reorder route stops with append-only history (db/285).
