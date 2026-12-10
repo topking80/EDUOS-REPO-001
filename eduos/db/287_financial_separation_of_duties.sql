@@ -95,19 +95,6 @@ DO $$ BEGIN
   END IF;
 END $$;
 
--- This predicate deliberately checks a live membership on every transition.
--- District-wide membership can act on a school action; school membership can
--- act only on its own school. District-wide actions require district membership.
-CREATE FUNCTION eduos_financial_control_actor_scope(p_district uuid, p_school uuid)
-RETURNS boolean LANGUAGE sql STABLE SECURITY INVOKER SET search_path = public, pg_temp AS $$
-  SELECT EXISTS (
-    SELECT 1 FROM memberships m
-     WHERE m.user_id = eduos_ctx_user() AND m.district_id = p_district AND m.status = 'active'
-       AND ((p_school IS NULL AND m.school_id IS NULL)
-         OR (p_school IS NOT NULL AND (m.school_id IS NULL OR m.school_id = p_school)))
-  )
-$$;
-
 CREATE FUNCTION eduos_financial_control_event(p_district uuid,p_action uuid,p_actor uuid,p_type text,p_data jsonb DEFAULT '{}'::jsonb)
 RETURNS void LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = public, pg_temp AS $$
   INSERT INTO financial_control_events(district_id,action_id,actor_user_id,event_type,event_data)
