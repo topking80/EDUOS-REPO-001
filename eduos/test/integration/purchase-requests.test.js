@@ -6,7 +6,7 @@ import { PG_URL, ID, startIdp, baseEnv, run, createDatabase, seed, startServer, 
 const skip = PG_URL ? false : "set EDUOS_TEST_PG_URL to a PostgreSQL 15+ superuser URL to run";
 
 describe("OPS-07a purchasing request foundation", { skip }, () => {
-  let db, idp, server, admin, runtime, env, s = {}, request, linkedRequest, suspendedVendorId;
+  let db, idp, server, admin, runtime, env, s = {}, request, linkedRequest, suspendedVendorId, quoteId;
   const as = name => client(server.base, s[name]);
   const ok = (r, status = 200) => { assert.equal(r.status, status, JSON.stringify(r.body)); return r.body.data; };
   const B = "/api/purchasing/requests", F = "/api/finance/controls", V = "/api/purchasing/vendors";
@@ -71,6 +71,36 @@ describe("OPS-07a purchasing request foundation", { skip }, () => {
     assert.equal(ok(await as("p1")("GET", `${B}/${selected.id}`)).vendorId, vendor.id);
     assert.equal(ok(await as("p1")("POST", B, { ...payload(), vendorName: undefined,
       vendorId: vendor.id, idempotencyKey: "ops07c-vendor-link-key-001" }), 201).id, selected.id);
+  });
+
+  it("captures one immutable quote whose line items exactly match the selected vendor and request amount", async () => {
+    const lineItems = [
+      { description: "Science lab kits", quantity: 2, unitPriceCents: 100000 },
+      { description: "Consumable materials", quantity: 1, unitPriceCents: 48750 }
+    ];
+    const captured = ok(await as("p1")("POST", `${B}/${linkedRequest}/quote`, { lineItems }), 201);
+    quoteId = captured.id;
+    assert.equal(captured.requestId, linkedRequest);
+    assert.equal(captured.totalCents, 248750);
+    assert.equal(captured.lineItems.reduce((sum, item) => sum + item.lineTotalCents, 0), 248750);
+    const read = ok(await as("p1")("GET", `${B}/${linkedRequest}/quote`));
+    assert.equal(read.id, quoteId);
+    assert.equal(read.vendorId, captured.vendorId);
+    assert.equal(read.lineItems.length, 2);
+    assert.equal((await as("supt2")("GET", `${B}/${linkedRequest}/quote`)).status, 404);
+    assert.equal((await as("p1")("POST", `${B}/${linkedRequest}/quote`, { lineItems })).status, 409);
+    assert.equal((await as("p1")("POST", `${B}/${request}/quote`, { lineItems })).status, 409);
+    assert.equal((await as("p1")("POST", `${B}/${linkedRequest}/quote`, {
+      lineItems: [{ description: "Wrong total", quantity: 1, unitPriceCents: 1 }]
+    })).status, 409);
+    const { rows } = await admin.query(
+      "SELECT relrowsecurity,relforcerowsecurity FROM pg_class WHERE relname IN ('purchase_quotes','purchase_quote_line_items') AND relkind='r'");
+    assert.equal(rows.length, 2);
+    for (const row of rows) { assert.equal(row.relrowsecurity, true); assert.equal(row.relforcerowsecurity, true); }
+    await assert.rejects(runtime.query("UPDATE purchase_quotes SET total_cents=1 WHERE id=$1", [quoteId]), e => e.code === "42501");
+    await assert.rejects(runtime.query("DELETE FROM purchase_quote_line_items WHERE quote_id=$1", [quoteId]), e => e.code === "42501");
+    await assert.rejects(admin.query("UPDATE purchase_quotes SET total_cents=1 WHERE id=$1", [quoteId]), e => e.code === "23514");
+    await assert.rejects(admin.query("DELETE FROM purchase_quote_line_items WHERE quote_id=$1", [quoteId]), e => e.code === "23514");
   });
 
   it("rejects suspended and cross-district vendors", async () => {
