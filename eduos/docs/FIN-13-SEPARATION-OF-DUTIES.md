@@ -1,0 +1,123 @@
+# FIN-13 — Shared financial separation-of-duties control
+
+Status: design and acceptance contract; implementation follows in the next FIN-13 slice.
+
+## Outcome
+
+Every controlled financial action records three independently authenticated people:
+
+1. **Initiator** creates and submits the action.
+2. **Approver** independently authorizes or rejects it.
+3. **Reconciler** independently verifies the resulting payment, settlement, posting, or other completed transaction.
+
+The three user IDs must be pairwise distinct. A role label, UI state, client-supplied user ID, or audit-log entry alone is not authorization. The API derives the acting user and tenant from the authenticated session; the database independently rejects invalid transitions and actor combinations.
+
+This is a reusable control contract for school and district finance, including OPS-07 purchasing. It must not replace existing domain authorization, tenant scoping, accounting rules, or payment-provider confirmation.
+
+## Scope and non-goals
+
+**In scope**
+
+- Shared action lifecycle and immutable actor attribution.
+- API authorization and database enforcement.
+- Tenant/school scope binding on every action.
+- Approval and reconciliation evidence with timestamps and outcomes.
+- Idempotent submission and replay-safe state transitions.
+- Append-only history for approval, rejection, execution, reconciliation, reversal, and correction.
+- Runtime-role direct-SQL negative tests.
+- Compatibility adapters for existing financial domains where they already have workflows.
+
+**Non-goals**
+
+- Replacing the commerce/payment provider integration.
+- Storing card or bank credentials.
+- Making every financial read require three actors.
+- Treating invoice issuance, ordinary budget viewing, or non-financial administrative changes as controlled transactions unless their domain policy explicitly classifies them as such.
+- Allowing an emergency or administrator override to bypass separation of duties. Any future exception requires a separately approved governance design and an independently recorded override path.
+
+## Shared control contract
+
+A controlled action has a stable ID, tenant scope, domain/type, domain object reference, amount/currency where applicable, idempotency key, and lifecycle state. Actor IDs are sourced from the authenticated session and persisted by the database-backed transition—not accepted as authoritative request fields.
+
+| State | Permitted transition | Required actor | Invariants |
+|---|---|---|---|
+| draft | submit | Initiator | Initiator is authenticated and authorized for the exact tenant/object; submission is idempotent |
+| submitted | approve or reject | Approver | Approver differs from initiator; authorization is checked against current tenant and action scope |
+| approved | execute / record outcome | Authorized executor or trusted provider callback | Execution is tied to the approved immutable action/version; duplicate callbacks cannot create duplicate outcomes |
+| executed | reconcile | Reconciler | Reconciler differs from initiator and approver; reconciliation references verifiable transaction evidence |
+| submitted | cancel | Initiator or separately authorized cancel role | No execution has occurred; cancellation is recorded, not deleted |
+| rejected / cancelled | terminal | — | Cannot be approved or executed later |
+| executed / reconciled | correction or reversal | New controlled action | Original history is immutable; correction/reversal links to the original and repeats all three duties |
+
+The core database invariant is pairwise distinct actor identity:
+- `initiator_user_id <> approver_user_id`
+- `initiator_user_id <> reconciler_user_id`
+- `approver_user_id <> reconciler_user_id`
+
+The database must also enforce valid state transitions, required actor/timestamp pairs, immutable tenant/object identity and approved terms, and append-only event history. A check constraint alone is insufficient for transitions that depend on prior rows; use a narrowly scoped trigger or database function with a fixed `search_path`, explicit revokes, and only the required runtime execute grants.
+
+## API contract
+
+- Submit: authenticated initiator; server assigns actor and tenant; strict schema validation; CSRF and actor-keyed rate limit after session authentication.
+- Approve/reject: authenticated approver; server derives actor; reject self-approval with a stable 403/409 domain error; approval records the exact action version and terms.
+- Execute: only an approved action; use an idempotency key and provider/event identity; never trust a client assertion that funds moved.
+- Reconcile: authenticated reconciler; require an executed outcome and evidence reference; reject either prior actor; immutable reconciliation record.
+- Read: only domain-authorized users in the matching tenant; never expose another school/district's action or evidence.
+
+Request bodies must not be able to set or override `initiatorUserId`, `approverUserId`, `reconcilerUserId`, tenant IDs, approval timestamps, execution state, or reconciliation outcome.
+
+## Database and security requirements
+
+- New financial-control tables use ENABLE + FORCE ROW LEVEL SECURITY, tenant-isolation policies, restrictive role policies and the chief-of-staff lockout where the standard helper applies.
+- Runtime grants are added only to `db/runtime_grants.template.sql`; no broad table grants, DELETE, or TRUNCATE.
+- Prefer narrow transition functions over direct runtime UPDATE of actor, state, or immutable action fields.
+- SECURITY DEFINER functions use `SET search_path = public, pg_temp`, revoke PUBLIC, and grant EXECUTE only to the runtime role where required.
+- All tenant and object references are checked together; a valid action ID from another school or district must reveal nothing and cannot be mutated.
+- Audit events contain IDs, action type, outcome and changed field names only; no bank details, payment secrets, or unnecessary personal data.
+- Do not weaken existing HSP-05 controls. Its private-school finance workflow is a compatibility reference: provider/aid/refund approvals already separate proposer/requester from approver, and reconciliation separates preparer from sign-off. FIN-13 adds the shared three-person invariant for controlled actions.
+
+## Acceptance test contract
+
+The primary integration suite is `test/integration/financial-separation-of-duties.test.js`, using real PostgreSQL as the runtime role. Tests must exercise both the public API and direct SQL; unit tests alone do not satisfy FIN-13.
+
+### Positive cases
+
+1. An authorized initiator submits an action in their own school/district; the server records their authenticated user ID.
+2. A different authorized approver approves the unchanged submitted action.
+3. An approved action executes once; a duplicate idempotency key/provider callback returns the existing outcome without a second posting.
+4. A third authorized person reconciles the executed action with transaction evidence.
+5. A valid rejection and a valid pre-execution cancellation are recorded and remain terminal.
+6. A correction/reversal creates a linked new action and preserves the original event history.
+7. Two schools in the same district and two distinct districts can act only within their authorized scopes.
+
+### Mandatory negative cases
+
+1. Initiator attempts to approve their own action: denied by API and direct SQL.
+2. Initiator or approver attempts to reconcile: denied by API and direct SQL.
+3. Same person occupies any two or all three actor positions: database rejects the row/transition.
+4. Caller submits forged actor IDs, tenant IDs, timestamps, state, approval, execution or reconciliation fields: rejected or ignored; persisted identity always comes from the session/database.
+5. Approver lacks the required financial permission or is inactive/revoked: denied.
+6. Initiator, approver or reconciler belongs to another school/district: denied without cross-tenant disclosure.
+7. Action/object tenant mismatch or forged object reference: denied.
+8. Approve before submit, execute before approval, reconcile before execution, second approval, second reconciliation, or mutation after terminal state: denied.
+9. Approved amount/currency/payee/vendor/object/version changes after approval: denied; a changed request must be resubmitted and reapproved.
+10. Replayed submission, execution callback, reconciliation request, or reversal cannot duplicate ledger effects.
+11. Runtime role cannot directly rewrite actor IDs, state, tenant/object identity, approval evidence, execution evidence, or reconciliation evidence; cannot DELETE/TRUNCATE control history.
+12. A table owner / job path is tested separately and does not accidentally become a runtime bypass through SECURITY DEFINER owner semantics.
+
+### Mutation checks
+
+Remove or weaken each actor-distinctness rule, tenant predicate, transition guard, immutable-field guard, replay guard, or append-only grant restriction one at a time. The matching focused test must fail. Keep each test tied to the exact rule it protects.
+
+## Delivery sequence
+
+1. **FIN-13a — this PR:** shared control contract, lifecycle, threat boundaries and acceptance test specification.
+2. **FIN-13b:** additive database foundation, transition functions/triggers, runtime grants, API integration and the real-PostgreSQL acceptance suite.
+3. **FIN-13c:** adapt existing financial workflows where the shared control applies; prove HSP-05 compatibility and avoid duplicate ledgers.
+4. **OPS-07:** purchasing request/approval workflow, dependent on FIN-13b being merged and its acceptance suite passing. Add web and Flutter surfaces in their own bounded slice.
+
+Each implementation PR must name exact callers, routes, tables, migrations, grants and client surfaces. Do not mark FIN-13 Verified until the required tests pass in CI on main. Do not start OPS-07 merely because FIN-13a is merged.
+
+## Rollout and containment
+
+The foundation is additive. Existing financial workflows remain unchanged until explicitly adapted and tested. No existing payment, invoice, purchase, or reconciliation record is silently backfilled with invented actors. If legacy records cannot prove all three actors, preserve their existing status and mark them outside the new control until a reviewed migration/transition plan exists. Disable new controlled-action writes rather than permit a partial or self-approved workflow if a required dependency is unavailable.
