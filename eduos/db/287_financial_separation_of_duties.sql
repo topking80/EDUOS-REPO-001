@@ -81,9 +81,6 @@ CREATE POLICY tenant_isolation ON financial_control_actions
     AND eduos_financial_control_actor_scope(district_id, school_id)))
   WITH CHECK (eduos_is_table_owner() OR (district_id = eduos_ctx_district()
     AND eduos_financial_control_actor_scope(district_id, school_id)));
-CREATE POLICY financial_control_actions_owner_only ON financial_control_actions AS RESTRICTIVE
-  USING (eduos_is_table_owner()) WITH CHECK (eduos_is_table_owner());
-
 ALTER TABLE financial_control_events ENABLE ROW LEVEL SECURITY;
 ALTER TABLE financial_control_events FORCE ROW LEVEL SECURITY;
 CREATE POLICY tenant_isolation ON financial_control_events
@@ -91,9 +88,6 @@ CREATE POLICY tenant_isolation ON financial_control_events
     AND EXISTS (SELECT 1 FROM financial_control_actions a WHERE a.id=action_id AND a.district_id=district_id
       AND eduos_financial_control_actor_scope(a.district_id,a.school_id))))
   WITH CHECK (eduos_is_table_owner() OR district_id = eduos_ctx_district());
-CREATE POLICY financial_control_events_owner_only ON financial_control_events AS RESTRICTIVE
-  USING (eduos_is_table_owner()) WITH CHECK (eduos_is_table_owner());
-
 DO $$ BEGIN
   IF to_regprocedure('eduos_close_to_chief_of_staff(regclass)') IS NOT NULL THEN
     PERFORM eduos_close_to_chief_of_staff('financial_control_actions');
