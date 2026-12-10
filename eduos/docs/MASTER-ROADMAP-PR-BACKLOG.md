@@ -70,7 +70,7 @@ The [master roadmap](MASTER-ROADMAP.md) says *what* EduOS must do and how far ea
 | 2.1 | OPS-03 | Employee onboarding and offboarding checklist screens (access changes remain in access reviews) | — | `employee-checklists.test.js` + browser smoke + Flutter widget test | **#458 API/DB and #555 web/Flutter screens merged** (`db/262`); checklist does not itself grant/revoke access; operational acceptance remains |
 | 2.2 | OPS-04 | Staff credentials and certification expiry tracking | 2.1 | `staff-credentials.test.js`, `credential-reminders.test.js`, browser smoke + `operations_screens_test.dart` | **#459 credentials, #462 reminders and #556 web/Flutter screens merged** (`db/263`–`db/264`); broader operational acceptance remains |
 | 2.3 | OPS-06 | Equipment and asset inventory | — | `school-assets.test.js` + browser smoke + Flutter widget test | **#434 API/DB and #558 web/Flutter screens merged** (`db/245`); broader inventory workflows and operational acceptance remain |
-| 2.4 | OPS-07 | Purchasing requests and approvals | FIN-13 | integration test with separation of duties | Agent (API), Owner (screens) |
+| 2.4 | OPS-07 | Purchasing requests and approvals | FIN-13 | `purchase-requests.test.js` with distinct initiator/approver/reconciler, vendor selection, tenant negatives and direct-SQL immutability | Agent (API/DB), Owner (screens) | **#563–#565 merged; OPS-07c vendor linkage in this PR; quote/line items, purchase orders and screens remain** |
 | 2.5 | OPS-08 | School supplies and resource requests | 2.3 | `school-supply-requests.test.js` | Agent (API: request, decide, fulfil, cancel built, `db/270`; active vice-principal delegation `db/275`, **#523**; cost and purchasing link wait for OPS-07), Owner (screens) |
 | 2.6 | OPS-09 | Meal-line web and Flutter screens | #228 | browser + Dart tests | Owner |
 | 2.7 | OPS-10 | Slice 2: meal prices per school and service, by category, set by the district | 0.2 | `meal-prices.test.js` | Agent (**#421**) |
@@ -450,3 +450,12 @@ claimed, and no production rollout evidence is inferred from merges.
 | OPS-07 | Purchasing requests and approvals; web and Flutter screens in bounded slices | FIN-13b merged and acceptance suite passing | Purchasing integration tests prove initiator, approver and reconciler are distinct; browser + Flutter tests | Blocked on FIN-13b merge and verification |
 
 FIN-13 is not complete when its design document merges. OPS-07 must not start against a documentation-only FIN-13a contract. PR #560 contains FIN-13a and the district FIN-13b foundation together; it remains unmerged and unverified until the final-head CI and PostgreSQL acceptance suite pass.
+
+
+## Current-main OPS-07 continuation (10 December 2026)
+
+- **#563 / OPS-07a:** immutable purchase requests linked atomically to FIN-13.
+- **#564 / OPS-07b:** district-scoped procurement vendor directory.
+- **#565:** concurrent idempotency fix; all applicable CI jobs passed.
+- **OPS-07c:** immutable active-vendor selection linked to the request and FIN-13 terms. Acceptance is in `test/integration/purchase-requests.test.js`.
+- Next OPS-07 slices: quote/line-item capture, purchase-order issuance, then owner-built web and Flutter screens. OPS-08 cost/purchasing linkage follows these request/vendor foundations.
