@@ -3,6 +3,13 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 
 const migration = fs.readFileSync("db/285_transport_stop_editing.sql", "utf8");
+it("owner seeding bypasses stop editing policies while runtime checks remain", () => {
+  for (const policy of ["active_manager_insert", "active_manager_update", "active_stop_assignment_insert"]) {
+    const start = migration.indexOf(`CREATE POLICY ${policy}`);
+    const end = migration.indexOf("CREATE POLICY", start + 1);
+    assert.match(migration.slice(start, end < 0 ? undefined : end), /eduos_is_table_owner\(\) OR/);
+  }
+});
 it("stop-editing functions pin search_path and revoke PUBLIC", () => {
   for (const fn of ["eduos_transport_stop_order_guard", "eduos_transport_stop_edit", "eduos_transport_stop_order_history"]) {
     assert.match(migration, new RegExp(`CREATE FUNCTION ${fn}\\([\\s\\S]*?SET search_path = public, pg_temp`));

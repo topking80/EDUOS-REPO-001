@@ -6,19 +6,19 @@ ALTER TABLE transport_stops DROP CONSTRAINT transport_stops_route_id_seq_key;
 ALTER TABLE transport_stops ADD CONSTRAINT transport_stops_route_seq_unique UNIQUE(route_id, seq) DEFERRABLE INITIALLY DEFERRED;
 CREATE INDEX transport_stops_active_order ON transport_stops(route_id, seq) WHERE active;
 CREATE POLICY active_manager_insert ON transport_stops AS RESTRICTIVE FOR INSERT WITH CHECK (
-  eduos_ctx_role() IN ('principal','superintendent') AND district_id=eduos_ctx_district() AND EXISTS (
+  eduos_is_table_owner() OR (eduos_ctx_role() IN ('principal','superintendent') AND district_id=eduos_ctx_district() AND EXISTS (
     SELECT 1 FROM memberships m WHERE m.user_id=eduos_ctx_user() AND m.district_id=transport_stops.district_id
       AND m.role=eduos_ctx_membership_role() AND m.status='active' AND ((m.role='superintendent' AND m.school_id IS NULL) OR m.school_id=transport_stops.school_id))
   AND EXISTS (SELECT 1 FROM transport_routes r WHERE r.id=transport_stops.route_id AND r.district_id=transport_stops.district_id
       AND r.school_id=transport_stops.school_id AND r.status='active')
   AND NOT EXISTS (SELECT 1 FROM transport_runs x WHERE x.route_id=transport_stops.route_id AND x.district_id=transport_stops.district_id
-      AND x.status='in_progress' AND x.service_date=eduos_school_today(transport_stops.school_id)));
+      AND x.status='in_progress' AND x.service_date=eduos_school_today(transport_stops.school_id))));
 CREATE POLICY active_manager_update ON transport_stops AS RESTRICTIVE FOR UPDATE USING (
-  active AND
+  eduos_is_table_owner() OR (active AND
   eduos_ctx_role() IN ('principal','superintendent') AND district_id=eduos_ctx_district() AND EXISTS (
     SELECT 1 FROM memberships m WHERE m.user_id=eduos_ctx_user() AND m.district_id=transport_stops.district_id
-      AND m.role=eduos_ctx_membership_role() AND m.status='active' AND ((m.role='superintendent' AND m.school_id IS NULL) OR m.school_id=transport_stops.school_id))) WITH CHECK (
-  eduos_ctx_role() IN ('principal','superintendent') AND district_id=eduos_ctx_district() AND EXISTS (
+      AND m.role=eduos_ctx_membership_role() AND m.status='active' AND ((m.role='superintendent' AND m.school_id IS NULL) OR m.school_id=transport_stops.school_id)))) WITH CHECK (
+  eduos_is_table_owner() OR (eduos_ctx_role() IN ('principal','superintendent') AND district_id=eduos_ctx_district() AND EXISTS (
     SELECT 1 FROM memberships m WHERE m.user_id=eduos_ctx_user() AND m.district_id=transport_stops.district_id
       AND m.role=eduos_ctx_membership_role() AND m.status='active' AND ((m.role='superintendent' AND m.school_id IS NULL) OR m.school_id=transport_stops.school_id))
   AND EXISTS (SELECT 1 FROM transport_routes r WHERE r.id=transport_stops.route_id AND r.district_id=transport_stops.district_id
@@ -26,10 +26,10 @@ CREATE POLICY active_manager_update ON transport_stops AS RESTRICTIVE FOR UPDATE
   AND NOT EXISTS (SELECT 1 FROM transport_runs x WHERE x.route_id=transport_stops.route_id AND x.district_id=transport_stops.district_id
       AND x.status='in_progress' AND x.service_date=eduos_school_today(transport_stops.school_id))
   AND (active OR NOT EXISTS (SELECT 1 FROM transport_rider_assignments a WHERE a.stop_id=transport_stops.id
-      AND a.route_id=transport_stops.route_id AND a.revoked_at IS NULL)));
+      AND a.route_id=transport_stops.route_id AND a.revoked_at IS NULL))));
 
 CREATE POLICY active_stop_assignment_insert ON transport_rider_assignments AS RESTRICTIVE FOR INSERT WITH CHECK (
-  EXISTS (SELECT 1 FROM transport_stops s WHERE s.id=transport_rider_assignments.stop_id
+  eduos_is_table_owner() OR EXISTS (SELECT 1 FROM transport_stops s WHERE s.id=transport_rider_assignments.stop_id
     AND s.route_id=transport_rider_assignments.route_id AND s.active));
 CREATE POLICY active_stop_checkin_insert ON transport_checkins AS RESTRICTIVE FOR INSERT WITH CHECK (
   eduos_is_table_owner() OR EXISTS (SELECT 1 FROM transport_stops s WHERE s.id=transport_checkins.stop_id
