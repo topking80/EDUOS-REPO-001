@@ -145,11 +145,10 @@ void main() {
         {'user_id': 'u-teacher', 'display_name': 'Taylor Teacher', 'role': 'teacher', 'school_id': 's1', 'membership_status': 'active'}
       ]}},
       'POST /api/staff-credentials': (r) {
-        expect(jsonDecode(r.body), {
-          'userId': 'u-teacher',
-          'kind': 'teaching_license',
-          isA<String>(): isNotNull,
-        });
+        final body = jsonDecode(r.body) as Map<String, dynamic>;
+        expect(body['userId'], 'u-teacher');
+        expect(body['kind'], 'teaching_license');
+        expect(body['expiresOn'], isA<String>());
         credentials.add({
           'id': 'cred-1', 'userId': 'u-teacher', 'name': 'Taylor Teacher',
           'kind': 'teaching_license', 'expiresOn': today(), 'daysLeft': 0, 'status': 'expiring',
