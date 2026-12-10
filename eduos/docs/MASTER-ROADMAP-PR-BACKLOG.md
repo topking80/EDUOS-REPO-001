@@ -468,3 +468,69 @@ FIN-13 is not complete when its design document merges. OPS-07 must not start ag
 - **#567 / HSP-03b.1:** private-school operator registry and school associations merged; CI passed on the final head.
 - **OPS-07d (this PR):** append-only quote and line-item capture. It requires a selected vendor, an existing request in submitted FIN-13 state, and line totals exactly equal to the immutable request amount and currency. Real-PostgreSQL integration tests cover API totals, duplicate capture, tenant hiding, forced RLS and direct-SQL immutability. Backend/database only; no web or Flutter files.
 - Follow-on slices: purchase-order issuance, then owner-built web and Flutter screens. OPS-08 cost/purchasing linkage remains after these request/vendor foundations.
+
+
+## Current-main PR roadmap refresh — 10 December 2026 (#572; open PRs through #574)
+
+**Current main:** d0cfb3bffd8b90f546dfe29fe4a6531972e93b30 (merge #572). This snapshot supersedes the earlier #562 current-main marker for present-day execution. Historical addenda above remain as audit history; do not treat their open/blocked notes as current when this section updates them. The full inventory is still the #406 inventory; this refresh is a targeted PR and roadmap reconciliation, not a new exhaustive code or acceptance audit.
+
+### Confirmed merged since the #559 snapshot
+
+| PR | Roadmap area | Confirmed result | Remaining work / status rule |
+|---|---|---|---|
+| #560 | FIN-13a | Separation-of-duties contract and district enforcement foundation merged | Treat FIN-13 as implemented foundation, not fully verified until its complete acceptance evidence and applicable finance integrations pass. |
+| #561 | FIN-13b | Three-person financial controls enforced in PostgreSQL/API | Verify final-main CI and real-PostgreSQL acceptance before closing FIN-13; preserve separate initiator, approver and reconciler. |
+| #563 | OPS-07a | FIN-13-backed purchasing request foundation merged | Purchase workflow remains partial. |
+| #564 | OPS-07b | District procurement vendor directory merged | Vendor selection/linkage remains a separate immutable step. |
+| #565 | OPS-07a | Concurrent idempotent purchase submission fix merged | Keep concurrency regression test in acceptance suite. |
+| #566 | HSP-03b | Private-school group operator administration requirements/authority slice merged | Verify group-to-school scope and operator lifecycle against the master HSP requirements. |
+| #567 | HSP-03b.1 | Private-school operator registry and school associations merged | Multi-school operator foundation is on main; full admin UI and end-to-end acceptance are not implied. |
+| #568 | OPS-07c | Active district vendor selection linked to purchase request merged | Quote capture, purchase orders and web/Flutter workflow remain. |
+| #569 | I18N-01 | Multilingual guardian-app requirements brief merged | Requirements only; no complete translated app claim. |
+| #571 | OPS-07d | Append-only purchase quote and line-item capture merged | Purchase-order issuance and owner-built web/Flutter screens remain; OPS-08 cost linkage follows. |
+| #572 | I18N-01 | Language engine and per-person language choice slice 1 merged | Translation catalogue, coverage, app surfaces and acceptance remain; do not mark the full multilingual guardian app complete. |
+
+### Open pull requests — checked against GitHub on 10 December 2026
+
+| PR | Roadmap ID | Title / scope | Live status | Next action |
+|---|---|---|---|---|
+| [#570](https://github.com/topking80/EDUOS-REPO-001/pull/570) | OPS-07d (duplicate attempt) | Append-only purchase quote and line-item capture, earlier branch | Open; GitHub reports not mergeable. The same roadmap slice was subsequently merged as #571. | Do not merge duplicate work. Compare against #571, close as superseded if no unique commits remain, and preserve any unique fix as a follow-up PR. |
+| [#573](https://github.com/topking80/EDUOS-REPO-001/pull/573) | HD-00 | Help Desk and guided walkthrough requirements/roadmap | Open; mergeable | Review and merge as documentation-only foundation. |
+| [#574](https://github.com/topking80/EDUOS-REPO-001/pull/574) | HD-06 | Dedicated Help Desk Agent specification, explicitly separate from Christie AI | Open; mergeable | Review after HD-00; keep as plan-only. No model/provider integration is authorized by this PR. |
+
+No other open PRs were returned by the repository's current open-PR listing at this refresh. Issues are not pull requests and remain tracked separately.
+
+### Rebuilt execution order — next PRs
+
+| Priority | Roadmap ID | Next bounded PR / work package | Depends on | Exit evidence | Owner |
+|---|---|---|---|---|---|
+| P0 | OPS-07 | Reconcile and close/supersede duplicate #570 against merged #571 | #571 | Diff comparison; no unique change lost; open-PR list clean | Agent |
+| P0 | HD-00 | Merge Help Desk requirements foundation | — | PR #573 reviewed; requirements, role boundaries and phased delivery accepted | Owner/reviewer |
+| P0 | HD-06A | Help Desk Agent data-flow, threat model, privacy/provider/retention decision | HD-00, #574 | Explicit approval before any model/provider data flow | Owner + security/privacy |
+| P1 | OPS-07e | Purchase-order issuance with immutable source request/quote and FIN-13 separation | OPS-07a–d, FIN-13 | Real-PostgreSQL positive/negative tests, lifecycle immutability, idempotency and audit | Agent API/DB |
+| P1 | OPS-07f | Purchasing web and Flutter requester/approver/reconciler screens | OPS-07e and approved APIs | Browser/axe + Flutter tests; distinct actors; no self-approval; school/district negatives | Owner |
+| P1 | OPS-08 | Link supply requests to approved OPS-07 purchasing/cost flow | OPS-07e/f | school-supply-requests.test.js plus web/Flutter acceptance | Agent API/DB; Owner screens |
+| P1 | HD-01 | Help home, approved article search and guided walkthrough player | HD-00 | Web + Flutter tests, role/content filtering, accessibility and preserve pupil safety Help | Owner |
+| P2 | HD-06B | Read-only knowledge retrieval and policy/tool gateway | HD-00, HD-06A, HD-01 contracts | Role/tenant/version filters, prompt-injection tests, tool allow-list, no write tools | Agent API/DB |
+| P2 | HD-06C/D | Separate Help Desk Agent web and Flutter interfaces | HD-06B | Source attribution, safe fallback, explicit human escalation, responsive/accessibility tests | Owner |
+| P2 | HD-06E | User-reviewed support-ticket draft and human escalation integration | HD-02 ticket contracts, HD-06B | Explicit consent, tenant routing, audit, transcript excluded by default | Agent API/DB; Owner UI |
+| P1 | UI-EDOS-THEMES-01 | Web and Flutter theme picker/rendering | Slices 1–4 (#545, #547, #551, #553–#554) | Browser + Flutter parity/accessibility tests | Owner |
+| P1 | TRN-01 / TRN-05 / TRN-09 | Remaining transport screens, notices and owner decisions | Existing API slices (#464/#525/#557, #479, #478) | Browser + Flutter tests; no expanded location/student data | Owner |
+| P1 | SAFE-06 / SAFE-08 / SAFE-10 | Remaining district-alert, contact-check and drill-plan screens | Existing API slices (#552, #524/#541/#559, #470/#480/#519) | Role/tenant negative tests, browser + Flutter acceptance | Owner |
+| P1 | OPS-03/04/06 | Complete operational acceptance for onboarding, credentials and assets | #555/#556/#558 | End-to-end lifecycle tests, operational runbooks and screen workflows | Owner |
+| P2 | HSP-03b | Complete private-school group operator management experience | #566/#567 | Operator can administer only explicitly associated schools; cross-operator and cross-tenant negatives; web/Flutter parity | Agent API/DB; Owner UI |
+| P2 | I18N-01 | Continue multilingual guardian app beyond engine and language preference | #569/#572 | Translated end-to-end guardian flows, fallback/RTL/accessibility and Flutter/web coverage | Owner |
+| P2 | OPS-16 | Add remaining approved aggregate operational data sources and screens | #483/#526/#535 | Minimum-count privacy rules, no individual profiling, tenant negatives | Agent API/DB |
+
+### Reconciled status corrections
+
+- **FIN-13:** #560 and #561 are merged. Remove the obsolete statement that FIN-13b is still waiting on #560. Keep FIN-13 partial/implemented until the full acceptance suite and relevant downstream compatibility are evidenced on main.
+- **OPS-07:** #563–#565, #568 and #571 are merged. The earlier statement that quote/line-item capture is still in PR #571 is historical; it is now merged. Purchase orders and web/Flutter screens remain. #570 is a duplicate open PR to reconcile, not the active source of OPS-07d.
+- **HSP-03b:** #566 and #567 establish private-school group operator administration and operator-school association foundations. Do not claim full operator UI or full lifecycle verification without tests and client evidence.
+- **I18N-01:** #569 and #572 deliver requirements plus language engine/person-level language choice slice 1. Remaining translation and guardian-app parity work is still planned.
+- **Help Desk:** HD-00 (#573) and HD-06 (#574) are open, documentation-only PRs. HD-06 explicitly defines a dedicated support agent separate from Christie AI. The agent remains unbuilt and must not send user data to a model provider before HD-06A review.
+- **PR state is not capability state:** a merged PR is delivery evidence for its slice only; the permanent roadmap ID moves to Verified only when its full named acceptance criteria pass on main.
+
+### Operating rule for this refreshed list
+
+Work the P0 items first, then the P1 rows in dependency order. Keep each implementation PR limited to one permanent roadmap ID and a testable slice. Before creating a branch, re-read current main, check the open PR list, inspect the target source and tests, and confirm that no merged PR already delivered the same slice.

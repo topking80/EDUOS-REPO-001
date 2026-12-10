@@ -7,8 +7,8 @@ This is the single authoritative roadmap for EduOS. It supersedes the phase tabl
 rebased or force-pushed). [`MASTER-ROADMAP-PR-BACKLOG.md`](MASTER-ROADMAP-PR-BACKLOG.md) plans the remaining
 work as one pull request per row, with dependencies and acceptance tests.
 
-**Baseline:** `origin/main` at `34f148fc` (merge of #480), audited 7 December 2026 at 07:14 Eastern. Current-main marker: `origin/main` at `a1f8b313` (merge of #562), 10 December 2026.
-**Refresh:** targeted reconciliation through #559 at `57c72295` (9 December 2026). The last full repository inventory remains the #406 inventory at `ab11062`; it has not been recounted. Merged PRs and relevant source were checked against roadmap/backlog entries; dated #480 and #514 snapshots below remain historical. This is not a complete per-ID acceptance audit of Phases 2 or 4. Phases 5–9 remain due. No capability is promoted to Verified merely because its implementation PR merged.
+**Baseline:** `origin/main` at `34f148fc` (merge of #480), audited 7 December 2026 at 07:14 Eastern. Current-main marker: `origin/main` at `d0cfb3bffd8b90f546dfe29fe4a6531972e93b30` (merge #572), 10 December 2026.
+**Refresh:** targeted PR and roadmap reconciliation through #572; open PRs #570, #573 and #574 checked on 10 December 2026. The last full repository inventory remains the #406 inventory at `ab11062`; it has not been recounted. This is not a complete per-ID acceptance audit of every phase. No capability is promoted to Verified merely because its implementation PR merged.
 **Previous refresh:** `origin/main` at `0eff4e1` (merge of #397), 5 December 2026.
 
 ## Rules for this file
@@ -758,3 +758,16 @@ fresh per-ID source or acceptance audit. A merge is not production rollout evide
 - **#567 / HSP-03b.1:** private-school operator registry and explicit school associations merged; operator membership does not grant school-record access.
 - **OPS-07d (this PR):** adds append-only quote and line-item capture for the already selected vendor. Deferred database checks require line totals to equal the request amount; capture is allowed only while the FIN-13 action remains submitted. CI acceptance is pending.
 - Remaining OPS-07: purchase-order issuance, owner-built web and Flutter screens, and full role-level acceptance. OPS-08 cost/purchasing linkage remains a later slice.
+
+
+## Cross-cutting Help Desk and AI support — 10 December 2026
+
+| ID | Scope | Status | Evidence / next work |
+|---|---|---|---|
+| HD-00 | Role-aware Help Desk, searchable approved articles, guided walkthroughs and phased support workflow | **Open requirements PR #573** | Documentation-only; preserve the existing pupil Help safety guidance. Merge and then build HD-01. |
+| HD-01 | Help home, article catalogue/search and walkthrough player (web + Flutter) | Planned | Requires HD-00; preserve age-appropriate pupil help and approved resource boundaries. |
+| HD-02–HD-05 | Ticket API/persistence, requester clients, school/district queues, notifications and operational controls | Planned | Separate bounded PRs with forced RLS, tenant negatives, privacy-safe notifications and retention evidence. |
+| HD-06 | Dedicated Help Desk Agent, separate from Christie AI | **Open specification PR #574** | Plan-only. Distinct identity, tools, UI and audit; no consequential writes or unrestricted student-data access. |
+| HD-06A–F | Threat/data-flow review, read-only knowledge gateway, web/Flutter agent UI, ticket escalation and controlled rollout | Planned / gated | No model-provider integration until security, privacy, residency, retention and data-flow approvals are explicit. |
+
+The Help Desk Agent is a separate support specialist, not a Christie mode. It provides grounded help and user-confirmed troubleshooting, drafts support requests for user review, and escalates to a human. It cannot perform account, academic, finance, safety, health, discipline or permission changes.
