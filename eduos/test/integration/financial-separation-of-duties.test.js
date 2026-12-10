@@ -11,7 +11,7 @@ describe("FIN-13 financial separation of duties", { skip }, () => {
   const as = name => client(server.base, s[name]);
   const ok = (r, status = 200) => { assert.equal(r.status, status, JSON.stringify(r.body)); return r.body.data; };
   const B = "/api/finance/controls";
-  const key = "fin13-test-idempotency-0001";
+  const key = "test-idempotency-0000000001";
 
   before(async () => {
     db = await createDatabase();
@@ -83,12 +83,12 @@ describe("FIN-13 financial separation of duties", { skip }, () => {
   it("records rejection and cancellation as terminal, non-executable states", async () => {
     const base = { schoolId: ID.s1, actionType: "purchasing", resourceType: "purchase_request", resourceId: ID.draft,
       amountCents: 250, currency: "USD", terms: { terminalCase: true } };
-    const rejected = ok(await as("supt1")("POST", B, { ...base, idempotencyKey: "fin13-rejected-case-0005" }), 201);
+    const rejected = ok(await as("supt1")("POST", B, { ...base, idempotencyKey: "test-rejected-case-00000005" }), 201);
     assert.equal(ok(await as("p1")("POST", `${B}/${rejected.id}/decision`, { approve: false, reason: "Outside approved budget" })).status, "rejected");
     assert.equal((await as("p1")("POST", `${B}/${rejected.id}/decision`, { approve: true })).status, 409);
     assert.equal((await as("supt1")("POST", `${B}/${rejected.id}/execution`, { externalReference: "PO-REJECTED", evidence: {} })).status, 409);
 
-    const cancelled = ok(await as("supt1")("POST", B, { ...base, idempotencyKey: "fin13-cancelled-case-0006" }), 201);
+    const cancelled = ok(await as("supt1")("POST", B, { ...base, idempotencyKey: "test-cancelled-case-0000006" }), 201);
     assert.equal((await as("p1")("POST", `${B}/${cancelled.id}/cancel`, { reason: "Not required" })).status, 403,
       "only the initiator can cancel a submitted action");
     assert.equal(ok(await as("supt1")("POST", `${B}/${cancelled.id}/cancel`, { reason: "Request withdrawn" })).status, "cancelled");
@@ -100,13 +100,13 @@ describe("FIN-13 financial separation of duties", { skip }, () => {
     const otherSchool = await as("p1")("GET", B);
     assert.ok(otherSchool.status === 200);
     const p2 = await as("vp1")("POST", B, { schoolId: ID.s2, actionType: "purchasing", resourceType: "purchase_request",
-      resourceId: ID.draft, amountCents: 100, currency: "USD", terms: {}, idempotencyKey: "fin13-scope-test-0002" });
+      resourceId: ID.draft, amountCents: 100, currency: "USD", terms: {}, idempotencyKey: "test-scope-key-000000000002" });
     assert.equal(p2.status, 403, "a school-scoped vice principal cannot submit for another school");
   });
 
   it("enforces actor separation in direct SQL calls as the runtime role", async () => {
     const pending = ok(await as("supt1")("POST", B, { schoolId: ID.s1, actionType: "purchasing", resourceType: "purchase_request",
-      resourceId: ID.draft, amountCents: 100, currency: "USD", terms: { directSql: true }, idempotencyKey: "fin13-direct-sql-0004" }), 201);
+      resourceId: ID.draft, amountCents: 100, currency: "USD", terms: { directSql: true }, idempotencyKey: "test-direct-sql-0000000004" }), 201);
     await runtime.query("BEGIN");
     try {
       await runtime.query("SELECT set_config('app.district_id',$1,true),set_config('app.user_id',$2,true),set_config('app.role','superintendent',true),set_config('app.school_id','',true),set_config('app.membership_role','superintendent',true)",
@@ -121,7 +121,7 @@ describe("FIN-13 financial separation of duties", { skip }, () => {
 
   it("does not accept forged actor IDs or unknown request properties", async () => {
     const bad = await as("supt1")("POST", B, { schoolId: ID.s1, actionType: "purchasing", resourceType: "purchase_request",
-      resourceId: ID.draft, amountCents: 100, currency: "USD", terms: {}, idempotencyKey: "fin13-forgery-test-0003", initiatedBy: "a0000000-0000-4000-8000-000000000003" });
+      resourceId: ID.draft, amountCents: 100, currency: "USD", terms: {}, idempotencyKey: "test-forgery-key-000000000003", initiatedBy: "a0000000-0000-4000-8000-000000000003" });
     assert.equal(bad.status, 400);
     const conflict = await as("supt1b")("POST", B, { schoolId: ID.s1, actionType: "purchasing", resourceType: "purchase_request",
       resourceId: ID.draft, amountCents: 12500, currency: "USD", terms: { vendor: "Stationery Co", itemCount: 12 }, idempotencyKey: key });
