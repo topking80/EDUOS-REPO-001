@@ -129,6 +129,20 @@ describe("OPS-07a purchasing request foundation", { skip }, () => {
     const detail = ok(await as("p1")("GET", `${B}/${linkedRequest}`));
     const approved = ok(await as("supt1")("POST", `${F}/${detail.financialControlId}/decision`, { approve: true }));
     assert.equal(approved.status, "approved"); assert.equal(approved.initiatedBy, "a0000000-0000-4000-8000-000000000003");
+    const orderPayload = { idempotencyKey: "ops07e-purchase-order-key-001" };
+    const issued = ok(await as("vp1")("POST", `${B}/${linkedRequest}/purchase-order`, orderPayload), 201);
+    purchaseOrderId = issued.id;
+    assert.match(issued.orderNumber, /^PO-[A-F0-9]{12}$/);
+    assert.equal(issued.requestId, linkedRequest);
+    assert.equal(issued.quoteId, quoteId);
+    assert.equal(issued.totalCents, 248750);
+    assert.equal(ok(await as("vp1")("POST", `${B}/${linkedRequest}/purchase-order`, orderPayload), 201).id, purchaseOrderId);
+    const orderRead = ok(await as("p1")("GET", `${B}/${linkedRequest}/purchase-order`));
+    assert.equal(orderRead.id, purchaseOrderId);
+    assert.equal(orderRead.lineItems.length, 2);
+    assert.equal((await as("supt2")("GET", `${B}/${linkedRequest}/purchase-order`)).status, 404);
+    assert.equal((await as("p1")("POST", `${B}/${linkedRequest}/purchase-order`,
+      { idempotencyKey: "ops07e-different-key-0001" })).status, 409);
     const executed = ok(await as("vp1")("POST", `${F}/${approved.id}/execution`, { externalReference: "PO-OPS07-001", evidence: { issued: true } }));
     assert.equal(executed.status, "executed");
     const reconciled = ok(await as("supt1b")("POST", `${F}/${approved.id}/reconciliation`, { evidence: { receivingRecord: "RCV-OPS07-001" } }));
