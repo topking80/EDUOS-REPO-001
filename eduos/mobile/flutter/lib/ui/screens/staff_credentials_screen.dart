@@ -73,7 +73,7 @@ class _StaffCredentialsScreenState extends State<StaffCredentialsScreen> {
       );
 
   Future<void> _renew(Json credential) async {
-    final picked = await _chooseDate(date(credential['expiresOn']));
+    final picked = await _chooseDate(date(credential['expiresOn']) ?? DateTime.now());
     if (picked == null || !mounted) return;
     await _write('/api/staff-credentials/${credential['id']}/renew',
         {'expiresOn': picked.toIso8601String().substring(0, 10)}, 'Credential renewed.');
