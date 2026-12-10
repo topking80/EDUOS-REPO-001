@@ -70,6 +70,7 @@ import { registerPrivateSchoolAcademicsRoutes } from "./private-school-academics
 import { registerPrivateSchoolFinanceRoutes } from "./private-school-finance-routes.js";
 import { registerFinancialControlRoutes } from "./financial-control-routes.js";
 import { registerPurchaseRequestRoutes } from "./purchase-request-routes.js";
+import { registerProcurementVendorRoutes } from "./procurement-vendor-routes.js";
 import { registerLearnerTransferRoutes } from "./learner-transfer-routes.js";
 import { registerHomeschoolCoopRoutes } from "./homeschool-coop-routes.js";
 import { registerHomeschoolReadingRoutes } from "./homeschool-reading-routes.js";
@@ -2273,6 +2274,7 @@ registerPrivateSchoolAcademicsRoutes(app);
 registerPrivateSchoolFinanceRoutes(app);
 registerFinancialControlRoutes(app);
 registerPurchaseRequestRoutes(app);
+registerProcurementVendorRoutes(app);
 registerLearnerTransferRoutes(app);
 registerHomeschoolCoopRoutes(app);
 registerHomeschoolReadingRoutes(app);

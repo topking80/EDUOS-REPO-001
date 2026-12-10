@@ -1613,3 +1613,11 @@ GRANT INSERT (id, district_id, school_id, requested_by, title, vendor_name, just
   ON purchase_requests TO eduos_app;
 REVOKE UPDATE, DELETE, TRUNCATE ON purchase_requests FROM eduos_app;
 REVOKE ALL ON FUNCTION eduos_purchase_request_guard() FROM eduos_app;
+
+-- OPS-07b: district procurement vendor directory; identity is immutable, status only.
+GRANT SELECT ON procurement_vendors TO eduos_app;
+GRANT INSERT (district_id, name, website, contact_name, contact_email, phone, notes) ON procurement_vendors TO eduos_app;
+GRANT UPDATE (status) ON procurement_vendors TO eduos_app;
+REVOKE DELETE, TRUNCATE ON procurement_vendors FROM eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_procurement_vendor_actor_scope(uuid) TO eduos_app;
+REVOKE ALL ON FUNCTION eduos_procurement_vendor_guard() FROM eduos_app;
