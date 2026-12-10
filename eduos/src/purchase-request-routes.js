@@ -213,7 +213,6 @@ export function registerPurchaseRequestRoutes(app) {
       JOIN purchase_quotes q ON q.district_id=p.district_id AND q.request_id=p.id
       WHERE p.id=$1 FOR UPDATE OF a`, [req.params.id]);
     if (!source) throw new HttpError(404, "purchase_request_or_quote_not_found");
-    if (source.control_status !== "approved") throw new HttpError(409, "purchase_order_requires_approval");
     const prior = await one(c, "SELECT * FROM purchase_orders WHERE district_id=$1 AND request_id=$2",
       [req.actor.districtId, source.id]);
     if (prior) {
@@ -224,7 +223,7 @@ export function registerPurchaseRequestRoutes(app) {
         quoteId: prior.quote_id, vendorId: prior.vendor_id, financialControlId: prior.financial_control_id,
         currency: prior.currency, totalCents: Number(prior.total_cents), issuedBy: prior.issued_by,
         issuedAt: prior.issued_at };
-    }
+        if (source.control_status !== "approved") throw new HttpError(409, "purchase_order_requires_approval");
     const created = await one(c, `INSERT INTO purchase_orders
       (district_id,request_id,quote_id,financial_control_id,vendor_id,currency,total_cents,idempotency_key,issued_by,order_number)
       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,'pending')
