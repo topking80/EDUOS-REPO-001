@@ -80,6 +80,21 @@ describe("FIN-13 financial separation of duties", { skip }, () => {
     assert.equal(new Set([detail.initiatedBy,detail.approvedBy,detail.reconciledBy]).size, 3);
   });
 
+  it("records rejection and cancellation as terminal, non-executable states", async () => {
+    const base = { schoolId: ID.s1, actionType: "purchasing", resourceType: "purchase_request", resourceId: ID.draft,
+      amountCents: 250, currency: "USD", terms: { terminalCase: true } };
+    const rejected = ok(await as("supt1")("POST", B, { ...base, idempotencyKey: "fin13-rejected-case-0005" }), 201);
+    assert.equal(ok(await as("p1")("POST", `${B}/${rejected.id}/decision`, { approve: false, reason: "Outside approved budget" })).status, "rejected");
+    assert.equal((await as("p1")("POST", `${B}/${rejected.id}/decision`, { approve: true })).status, 409);
+    assert.equal((await as("supt1")("POST", `${B}/${rejected.id}/execution`, { externalReference: "PO-REJECTED", evidence: {} })).status, 409);
+
+    const cancelled = ok(await as("supt1")("POST", B, { ...base, idempotencyKey: "fin13-cancelled-case-0006" }), 201);
+    assert.equal((await as("p1")("POST", `${B}/${cancelled.id}/cancel`, { reason: "Not required" })).status, 403,
+      "only the initiator can cancel a submitted action");
+    assert.equal(ok(await as("supt1")("POST", `${B}/${cancelled.id}/cancel`, { reason: "Request withdrawn" })).status, "cancelled");
+    assert.equal((await as("p1")("POST", `${B}/${cancelled.id}/decision`, { approve: true })).status, 409);
+  });
+
   it("enforces tenant and school scope at the database boundary", async () => {
     assert.equal((await as("supt2")("GET", `${B}/${action}`)).status, 404, "another district cannot read the action");
     const otherSchool = await as("p1")("GET", B);
