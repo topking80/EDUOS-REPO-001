@@ -45,7 +45,7 @@ export function registerPurchaseRequestRoutes(app) {
   }));
   app.get(`${base}/:id`, requireSession, limiter, run(async (c, req) => {
     if (!validId(req.params.id)) throw new HttpError(400, "invalid_purchase_request_id");
-    const r = await one(c, `SELECT p.*, a.status AS control_status
+    const r = await one(c, `SELECT p.*, a.status AS control_status, l.vendor_id AS linked_vendor_id
       FROM purchase_requests p JOIN financial_control_actions a
         ON a.district_id=p.district_id AND a.id=p.financial_control_id
       LEFT JOIN purchase_request_vendor_links l ON l.district_id=p.district_id AND l.request_id=p.id WHERE p.id=$1`, [req.params.id]);
@@ -83,9 +83,10 @@ export function registerPurchaseRequestRoutes(app) {
       WHERE a.district_id=$1 AND a.idempotency_key=$2`, [req.actor.districtId, b.idempotencyKey]);
     if (prior) {
       if (prior.initiated_by !== req.actor.userId || prior.title !== title
-        || prior.vendor_name !== vendorName || prior.justification !== justification
+        || (vendorId === null && prior.vendor_name !== vendorName)
+        || prior.justification !== justification
         || Number(prior.control_amount) !== amountCents || prior.control_currency !== currency
-        || prior.control_school !== schoolId || prior.linked_vendor_id !== vendorId) throw new HttpError(409, "idempotency_key_conflict");
+        || prior.control_school !== schoolId || (prior.linked_vendor_id ?? null) !== vendorId) throw new HttpError(409, "idempotency_key_conflict");
       return shape(prior);
     }
     if (vendorId !== null) {
