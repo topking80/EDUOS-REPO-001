@@ -124,4 +124,37 @@ describe("OPS-07a purchasing request foundation", { skip }, () => {
     assert.equal((await as("p1")("POST", B, { ...payload(), requestedBy: "a0000000-0000-4000-8000-000000000001" })).status, 400);
     assert.equal((await as("p1")("POST", B, { ...payload(), amountCents: 0, idempotencyKey: "ops07a-invalid-money-0001" })).status, 400);
   });
+
+  it("captures an immutable vendor quote whose line items equal the submitted request amount", async () => {
+    const vendor=ok(await as("p1")("POST",V,{name:"OPS07d Quote Vendor"}),201);
+    const req=ok(await as("p1")("POST",B,{...payload(),vendorName:undefined,vendorId:vendor.id,
+      title:"Quoted classroom materials",amountCents:248750,idempotencyKey:"ops07d-quote-request-key-001"}),201);
+    const quoteBody={quoteReference:"Q-2026-104",lineItems:[
+      {description:"Science kits",quantityMilli:5_000,unitPriceCents:25_000,lineTotalCents:125_000},
+      {description:"Consumables",quantityMilli:3_000,unitPriceCents:41_250,lineTotalCents:123_750}
+    ]};
+    const quote=ok(await as("p1")("POST",`${B}/${req.id}/quote`,quoteBody),201);
+    assert.equal(quote.quoteTotalCents,req.amountCents);
+    assert.equal(quote.vendorId,vendor.id);
+    assert.equal(quote.lineItems.length,2);
+    const read=ok(await as("p1")("GET",`${B}/${req.id}/quote`));
+    assert.equal(read.id,quote.id); assert.equal(read.lineItems.reduce((n,x)=>n+x.lineTotalCents,0),req.amountCents);
+    assert.equal((await as("p1")("POST",`${B}/${req.id}/quote`,quoteBody)).status,409);
+    assert.equal((await as("p1")("POST",`${B}/${req.id}/quote`,{...quoteBody,lineItems:[
+      {...quoteBody.lineItems[0],lineTotalCents:1},quoteBody.lineItems[1]]})).status,400);
+    await assert.rejects(runtime.query("UPDATE purchase_request_quotes SET quote_total_cents=1 WHERE id=$1",[quote.id]),e=>e.code==="42501");
+    await assert.rejects(admin.query("DELETE FROM purchase_request_quote_items WHERE quote_id=$1",[quote.id]),e=>e.code==="23514");
+    const {rows}=await admin.query("SELECT relrowsecurity,relforcerowsecurity FROM pg_class WHERE relname=ANY($1) AND relkind='r'",[["purchase_request_quotes","purchase_request_quote_items"]]);
+    assert.equal(rows.length,2); for(const r of rows) assert.equal(r.relforcerowsecurity,true);
+  });
+
+  it("rejects quote totals that differ from the immutable request amount", async () => {
+    const vendor=ok(await as("p1")("POST",V,{name:"OPS07d Mismatch Vendor"}),201);
+    const req=ok(await as("p1")("POST",B,{...payload(),vendorName:undefined,vendorId:vendor.id,
+      title:"Quote mismatch request",idempotencyKey:"ops07d-quote-mismatch-key-01"}),201);
+    const bad={quoteReference:"Q-BAD",lineItems:[{description:"Mismatch",quantityMilli:1_000,
+      unitPriceCents:100_000,lineTotalCents:100_000}]};
+    assert.equal((await as("p1")("POST",`${B}/${req.id}/quote`,bad)).status,409);
+    assert.equal((await as("p1")("GET",`${B}/${req.id}/quote`)).status,404);
+  });
 });
