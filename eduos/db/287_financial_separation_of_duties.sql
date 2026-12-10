@@ -203,7 +203,7 @@ BEGIN
 END $$;
 
 CREATE FUNCTION eduos_financial_control_action_guard() RETURNS trigger
-LANGUAGE plpgsql SET search_path = public, pg_temp AS $
+LANGUAGE plpgsql SET search_path = public, pg_temp AS $function$
 BEGIN
   IF TG_OP='DELETE' THEN RAISE EXCEPTION 'financial actions are retained' USING ERRCODE='23514'; END IF;
   IF NEW.district_id IS DISTINCT FROM OLD.district_id OR NEW.school_id IS DISTINCT FROM OLD.school_id
@@ -224,12 +224,12 @@ BEGIN
     RAISE EXCEPTION 'reconciler must be independent' USING ERRCODE='23514';
   END IF;
   RETURN NEW;
-END $$;
+END $function$;
 CREATE TRIGGER financial_control_actions_guard BEFORE UPDATE OR DELETE ON financial_control_actions
   FOR EACH ROW EXECUTE FUNCTION eduos_financial_control_action_guard();
 
-CREATE FUNCTION eduos_financial_control_events_guard() RETURNS trigger LANGUAGE plpgsql SET search_path = public, pg_temp AS $
-BEGIN RAISE EXCEPTION 'financial control history is append-only' USING ERRCODE='23514'; END $$;
+CREATE FUNCTION eduos_financial_control_events_guard() RETURNS trigger LANGUAGE plpgsql SET search_path = public, pg_temp AS $function$
+BEGIN RAISE EXCEPTION 'financial control history is append-only' USING ERRCODE='23514'; END $function$;
 CREATE TRIGGER financial_control_events_guard BEFORE UPDATE OR DELETE ON financial_control_events
   FOR EACH ROW EXECUTE FUNCTION eduos_financial_control_events_guard();
 
