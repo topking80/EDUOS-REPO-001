@@ -90,7 +90,7 @@ export async function routeDetails(client, routes, { withRiders }) {
   if (!routes.length) return [];
   const routeIds = routes.map(r => r.id);
   const stops = await rows(client, `SELECT id,route_id,seq,name,to_char(scheduled_time,'HH24:MI') AS time,is_school
-    FROM transport_stops WHERE route_id=ANY($1::uuid[]) ORDER BY route_id,seq`, [routeIds]);
+    FROM transport_stops WHERE route_id=ANY($1::uuid[]) AND active ORDER BY route_id,seq`, [routeIds]);
   const runs = await rows(client, `SELECT x.id,x.route_id,x.status,x.started_at,x.completed_at
     FROM transport_runs x JOIN transport_routes r ON r.id=x.route_id
     WHERE x.route_id=ANY($1::uuid[]) AND x.service_date=eduos_school_today(r.school_id)`, [routeIds]);
@@ -151,6 +151,7 @@ export function registerTransportRoutes(app) {
   const checkinLimiter = rateLimit({ windowMs: 60_000, limit: config.transportCheckinRateLimit, standardHeaders: true, legacyHeaders: false });
   const gpsLimiter = rateLimit({ windowMs: 60_000, limit: 60, standardHeaders: true, legacyHeaders: false, keyGenerator: req => `trn-gps:${req.actor?.userId}` });
   const etaLimiter = rateLimit({ windowMs: 60_000, limit: 20, standardHeaders: true, legacyHeaders: false, keyGenerator: req => `trn-eta:${req.actor?.userId}` });
+  const stopEditLimiter = rateLimit({ windowMs: 60_000, limit: 60, standardHeaders: true, legacyHeaders: false, keyGenerator: req => `trn-stop-edit:${req.actor?.userId}` });
 
   app.post("/api/transport/runs/:runId/bus-location", requireSession, gpsLimiter, requireCsrf, roleIn("driver"), async (req, res, next) => {
     if (req._sessionViaBearer !== true) return res.status(403).json({ error: "app_session_required" });
@@ -437,7 +438,7 @@ export function registerTransportRoutes(app) {
         const assignment = await one(client, `SELECT a.id,s.display_name FROM transport_rider_assignments a JOIN students s ON s.id=a.student_id
             WHERE a.route_id=$1 AND a.student_id=$2 AND a.revoked_at IS NULL`, [run.route_id, studentId]);
         if (!assignment) throw new HttpError(404, "rider_not_on_route");
-        const stop = await one(client, `SELECT id,name,is_school FROM transport_stops WHERE id=$1 AND route_id=$2`, [stopId, run.route_id]);
+        const stop = await one(client, `SELECT id,name,is_school FROM transport_stops WHERE id=$1 AND route_id=$2 AND active`, [stopId, run.route_id]);
         if (!stop) throw new HttpError(400, "stop_not_on_route");
         const c = await one(client, `INSERT INTO transport_checkins(district_id,school_id,run_id,student_id,stop_id,event,recorded_by,note,observed_at,queued)
             VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id,event,recorded_at,observed_at,queued`,
@@ -564,6 +565,12 @@ export function registerTransportRoutes(app) {
     if (e?.code === "23514") return res.status(409).json({ error: "route_change_refused" }); // a run started, or the route changed, since the checks
     return sendError(res, next, e);
   };
+  const stopEditRefused = (e, res, next) => {
+    if (e?.code === "22023") return res.status(422).json({ error: "invalid_stop_change" });
+    if (e?.code === "42501") return res.status(403).json({ error: "stop_change_forbidden" });
+    if (e?.code === "23514" || e?.code === "23505") return res.status(409).json({ error: "stop_change_refused" });
+    return sendError(res, next, e);
+  };
 
   app.patch("/api/transport/routes/:routeId", requireSession, requireCsrf, requirePermission("transport", "manage"), async (req, res, next) => {
     const { name, busLabel } = req.body || {};
@@ -589,7 +596,7 @@ export function registerTransportRoutes(app) {
     try {
       const out = await withTenantTransaction(req.actor, async client => {
         const route = await editableRoute(client, req, false);
-        const stop = await one(client, "SELECT id,name,scheduled_time::text AS t FROM transport_stops WHERE id=$1 AND route_id=$2 FOR UPDATE", [req.params.stopId, route.id]);
+        const stop = await one(client, "SELECT id,name,scheduled_time::text AS t FROM transport_stops WHERE id=$1 AND route_id=$2 AND active FOR UPDATE", [req.params.stopId, route.id]);
         if (!stop) throw new HttpError(404, "stop_not_found");
         const cur = stop.t ? stop.t.slice(0, 5) : null;
         const want = { name: name === undefined ? stop.name : name.trim(), time: time === undefined ? cur : time };
@@ -600,6 +607,45 @@ export function registerTransportRoutes(app) {
       });
       res.json({ data: out });
     } catch (e) { editRefused(e, res, next); }
+  });
+
+  app.post("/api/transport/routes/:routeId/stops", requireSession, stopEditLimiter, requireCsrf, requirePermission("transport", "manage"), async (req, res, next) => {
+    const { name, time } = req.body || {};
+    if (!validId(req.params.routeId) || !onlyKeys(req.body, ["name", "time"]) || !cleanText(name, 120) || (time !== undefined && time !== null && !TIME.test(time))) return res.status(400).json({ error: "invalid_stop" });
+    try {
+      const out = await withTenantTransaction(req.actor, async client => {
+        const result = await client.query("SELECT * FROM eduos_transport_stop_edit($1,'add',$2,$3,NULL)", [req.params.routeId, name.trim(), time ?? null]);
+        const stop = result.rows[0];
+        await audit(client, req, "create", "transport_stop", stop.stop_id, `route=${req.params.routeId};count=1`);
+        return { id: stop.stop_id, position: stop.stop_position };
+      });
+      res.status(201).json({ data: out });
+    } catch (e) { stopEditRefused(e, res, next); }
+  });
+
+  app.post("/api/transport/routes/:routeId/stops/:stopId/retire", requireSession, stopEditLimiter, requireCsrf, requirePermission("transport", "manage"), async (req, res, next) => {
+    if (!validId(req.params.routeId) || !validId(req.params.stopId) || (req.body && Object.keys(req.body).length)) return res.status(400).json({ error: "invalid_stop" });
+    try {
+      const out = await withTenantTransaction(req.actor, async client => {
+        await client.query("SELECT * FROM eduos_transport_stop_edit($1,'remove',NULL,NULL,$2::uuid[])", [req.params.routeId, [req.params.stopId]]);
+        await audit(client, req, "retire", "transport_stop", req.params.stopId, `route=${req.params.routeId};count=1`);
+        return { id: req.params.stopId, active: false };
+      });
+      res.json({ data: out });
+    } catch (e) { stopEditRefused(e, res, next); }
+  });
+
+  app.put("/api/transport/routes/:routeId/stops/order", requireSession, stopEditLimiter, requireCsrf, requirePermission("transport", "manage"), async (req, res, next) => {
+    const { stopIds } = req.body || {};
+    if (!validId(req.params.routeId) || !onlyKeys(req.body, ["stopIds"]) || !Array.isArray(stopIds) || stopIds.length > 200 || stopIds.some(id => !validId(id)) || new Set(stopIds).size !== stopIds.length) return res.status(400).json({ error: "invalid_stop_order" });
+    try {
+      const out = await withTenantTransaction(req.actor, async client => {
+        const result = await client.query("SELECT * FROM eduos_transport_stop_edit($1,'reorder',NULL,NULL,$2::uuid[])", [req.params.routeId, stopIds]);
+        await audit(client, req, "reorder", "transport_route_stops", req.params.routeId, `count=${result.rowCount}`);
+        return { count: result.rowCount };
+      });
+      res.json({ data: out });
+    } catch (e) { stopEditRefused(e, res, next); }
   });
 
   app.post("/api/transport/routes/:routeId/retire", requireSession, requireCsrf, requirePermission("transport", "manage"), async (req, res, next) => {
@@ -640,7 +686,7 @@ export function registerTransportRoutes(app) {
         if (!route) throw new HttpError(404, "route_not_found");
         const student = await one(client, `SELECT id FROM students WHERE id=$1 AND school_id=$2 AND records_deleted_at IS NULL`, [studentId, route.school_id]);
         if (!student) throw new HttpError(404, "student_not_in_school");
-        const stop = await one(client, `SELECT id FROM transport_stops WHERE id=$1 AND route_id=$2`, [stopId, route.id]);
+        const stop = await one(client, `SELECT id FROM transport_stops WHERE id=$1 AND route_id=$2 AND active`, [stopId, route.id]);
         if (!stop) throw new HttpError(400, "stop_not_on_route");
         const a = await one(client, `INSERT INTO transport_rider_assignments(district_id,school_id,route_id,stop_id,student_id,created_by)
             VALUES($1,$2,$3,$4,$5,$6) RETURNING id`, [req.actor.districtId, route.school_id, route.id, stopId, studentId, req.actor.userId]);

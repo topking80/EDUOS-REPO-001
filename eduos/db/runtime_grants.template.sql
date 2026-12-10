@@ -143,6 +143,8 @@ GRANT UPDATE (driver_user_id) ON transport_routes TO eduos_app;
 -- TRN-01 (265): a route's name, bus label and status, and a stop's name and time, checked by the guard triggers.
 GRANT UPDATE (name, bus_label, status) ON transport_routes TO eduos_app;
 GRANT UPDATE (name, scheduled_time) ON transport_stops TO eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_transport_stop_edit(uuid, text, text, time, uuid[]) TO eduos_app;
+REVOKE UPDATE (active, seq) ON transport_stops FROM eduos_app;
 GRANT SELECT ON transport_route_changes TO eduos_app;
 REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON transport_route_changes FROM eduos_app;
 REVOKE ALL ON FUNCTION eduos_transport_route_edit_guard(), eduos_transport_stop_edit_guard(), eduos_transport_route_history() FROM eduos_app;

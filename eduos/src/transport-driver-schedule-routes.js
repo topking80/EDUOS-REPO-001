@@ -27,7 +27,7 @@ const clash = (c, s, statuses) => one(c, `SELECT id FROM transport_driver_schedu
   [s.district_id, s.driver_user_id, s.weekday, s.direction, s.route_id, statuses]);
 
 const coverageGaps = async (c, schoolId, weekday, routeId = null) => (await rows(c, `SELECT g.route_id,r.name,r.bus_label,r.direction,g.stop_id,t.name AS stop_name,g.gap,g.riders
-    FROM eduos_transport_coverage_gaps($1,$2::smallint) g JOIN transport_routes r ON r.id=g.route_id LEFT JOIN transport_stops t ON t.id=g.stop_id
+    FROM eduos_transport_coverage_gaps($1,$2::smallint) g JOIN transport_routes r ON r.id=g.route_id LEFT JOIN transport_stops t ON t.id=g.stop_id AND t.active
     WHERE ($3::uuid IS NULL OR (g.route_id=$3 AND g.gap<>'no_outline')) ORDER BY r.direction,r.name,g.gap,t.seq`, [schoolId, weekday, routeId]))
   .map(g => ({ routeId: g.route_id, routeName: g.name, busLabel: g.bus_label, direction: g.direction,
     ...(g.stop_id ? { stopId: g.stop_id, stopName: g.stop_name } : {}), gap: g.gap, riders: g.riders }));
