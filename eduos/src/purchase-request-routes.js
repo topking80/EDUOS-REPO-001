@@ -64,6 +64,11 @@ export function registerPurchaseRequestRoutes(app) {
       throw new HttpError(400, "invalid_purchase_request");
     }
     const terms = { title, vendorName, justification };
+    // Serialize submissions sharing a district-scoped idempotency key. Without this
+    // transaction lock, simultaneous retries can both miss the prior-row lookup;
+    // FIN-13 then correctly rejects the second, newly generated resource ID.
+    await c.query("SELECT pg_advisory_xact_lock(hashtextextended($1 || ':' || $2, 0))",
+      [req.actor.districtId, b.idempotencyKey]);
     const prior = await one(c, `SELECT p.*, a.status AS control_status, a.initiated_by,
         a.amount_cents AS control_amount, a.currency AS control_currency, a.school_id AS control_school
       FROM financial_control_actions a JOIN purchase_requests p
