@@ -1454,6 +1454,81 @@ async function staffChecklistPanel() {
       h("p", { class: "muted" }, "The checklist workspace is temporarily unavailable. Reload Staffing to try again."));
   }
 }
+const credentialKinds = [
+  ["teaching_license", "Teaching licence"], ["background_check", "Background check"],
+  ["first_aid_cpr", "First aid / CPR"], ["commercial_driver_license", "Commercial driver licence"],
+  ["nursing_license", "Nursing licence"], ["food_handler", "Food handler"],
+  ["mandated_reporter_training", "Mandated reporter training"], ["safety_training", "Safety training"]
+];
+const credentialLeadRoles = ["principal", "superintendent", "it_admin"];
+async function staffCredentialPanel() {
+  const role = state.me?.role;
+  const canManage = credentialLeadRoles.includes(role);
+  try {
+    const requests = [api.get("/api/staff-credentials")];
+    if (canManage) requests.push(api.get("/api/access-reviews"));
+    const [listed, review] = await Promise.all(requests);
+    const credentials = listed.data || [];
+    const people = (review?.data?.staff || []).filter(p => p.membership_status === "active");
+    const personOptions = [...new Map(people.map(p => [p.user_id, p])).values()];
+    const kindName = kind => credentialKinds.find(x => x[0] === kind)?.[1] || String(kind).replaceAll("_", " ");
+    const statusName = status => ({valid:"Valid", expiring:"Expiring soon", expired:"Expired"}[status] || status);
+    const staffSelect = h("select", { required: true, "aria-label": "Staff member" },
+      h("option", { value: "" }, "Choose a staff member"),
+      ...personOptions.map(p => h("option", { value: p.user_id },
+        `${p.display_name || "Staff member"} · ${String(p.role || "staff").replaceAll("_", " ")}${staffDistrict() && p.school_id ? ` · ${staffSchools.list.find(x => x.id === p.school_id)?.name || ""}` : ""}`)));
+    const kindSelect = h("select", { required: true, "aria-label": "Credential type" },
+      ...credentialKinds.map(([value, label]) => h("option", { value }, label)));
+    const expiry = staffField("Expiry date", "date", { required: true, value: new Date().toISOString().slice(0,10) });
+    const addForm = h("form", { class: "stack", onsubmit: async e => {
+      e.preventDefault();
+      if (!staffSelect.value || !expiry.input.value) return toast("Choose a staff member and expiry date.");
+      try {
+        await api.post("/api/staff-credentials", { userId: staffSelect.value, kind: kindSelect.value, expiresOn: expiry.input.value });
+        toast("Credential recorded."); go("staffing", { push: false });
+      } catch (err) {
+        toast(err?.error === "credential_exists" ? "An active credential of this type already exists." :
+          err?.error === "credential_refused" ? "This credential could not be recorded for that staff member." : "Could not record the credential.");
+      }
+    }},
+      h("label", {}, h("span", {}, "Staff member"), staffSelect),
+      h("label", {}, h("span", {}, "Credential type"), kindSelect), expiry.node,
+      h("button", { class: "btn primary", type: "submit", disabled: !personOptions.length }, "Add credential"));
+    const cards = credentials.map(c => {
+      const date = staffField("New expiry date", "date", { required: true, value: c.expiresOn });
+      const renew = canManage ? h("form", { class: "stack", onsubmit: async e => {
+        e.preventDefault();
+        try {
+          await api.post(`/api/staff-credentials/${encodeURIComponent(c.id)}/renew`, { expiresOn: date.input.value });
+          toast("Credential renewed."); go("staffing", { push: false });
+        } catch { toast("Could not renew this credential."); }
+      }}, date.node, h("button", { class: "btn small", type: "submit" }, "Save renewal")) : null;
+      const end = canManage ? h("button", { class: "btn danger small", type: "button", onclick: async () => {
+        if (!(await ask({ title: "End this credential?", text: "This ends the current record. Its history will be retained.", confirm: "End credential", danger: true }))) return;
+        try {
+          await api.post(`/api/staff-credentials/${encodeURIComponent(c.id)}/end`, {});
+          toast("Credential ended."); go("staffing", { push: false });
+        } catch { toast("Could not end this credential."); }
+      }}, "End credential") : null;
+      return h("li", { class: "item" },
+        h("div", { class: "row" }, h("strong", { class: "grow" }, kindName(c.kind)), chip(statusName(c.status))),
+        h("p", { class: "small muted" }, [c.name, `Expires ${fmtDay(c.expiresOn)}`, `${c.daysLeft} days remaining`].filter(Boolean).join(" · ")),
+        renew, end);
+    });
+    return h("section", { class: "card", "aria-label": "Staff credentials and certifications" },
+      h("h2", {}, "Staff credentials and certifications"),
+      h("p", { class: "small muted" }, canManage
+        ? "Record, renew and end staff credentials. Expiry status uses the school's local date. Licence numbers and documents are not stored."
+        : "View your own credential records and expiry status. Contact your school principal if a record needs updating."),
+      canManage ? h("div", { class: "stack" }, h("h3", {}, "Add credential"), addForm) : null,
+      h("h3", {}, canManage ? "Staff credentials" : "My credentials"),
+      cards.length ? h("ul", { class: "list" }, cards) : empty("No credential records to display."));
+  } catch {
+    return h("section", { class: "card", "aria-label": "Staff credentials and certifications" },
+      h("h2", {}, "Staff credentials and certifications"),
+      h("p", { class: "muted" }, "Credential records are temporarily unavailable. Reload Staffing to try again."));
+  }
+}
 VIEWS.staffing = async () => {
   if (staffDistrict()) staffSchools.list = ((await safe(api.get("/api/schools")))?.data || []).filter(x => x.status !== "inactive");
   const schoolName = (id) => staffSchools.list.find(x => x.id === id)?.name;
@@ -1464,6 +1539,7 @@ VIEWS.staffing = async () => {
   const date = new Date().toISOString().slice(0, 10);
   const subCoverage = await substituteCoverageView(date);
   const checklistPanel = await staffChecklistPanel();
+  const credentialPanel = await staffCredentialPanel();
   const start = staffField("First day", "date", { required: true, value: date });
   const end = staffField("Last day", "date", { required: true, value: date });
   const reason = h("select", {}, ...[["personal","Personal"],["professional_development","Professional development"],["other","Other"]].map(([v,l]) => h("option", { value:v }, l)));
@@ -1501,6 +1577,7 @@ VIEWS.staffing = async () => {
     h("section", {class:"card"}, h("h2", {}, "Upcoming shifts"),
       shiftItems.length ? h("ul",{class:"list"},shiftItems) : empty("No shifts scheduled in the next 30 days.")),
     checklistPanel,
+    credentialPanel,
     ...(["counselor", "teacher", "aide", "nurse", "driver", "bus_driver", "sro", "librarian", "maintenance", "lunch_staff", "coach", "school_secretary", "principal", "superintendent"].includes(state.me?.role) ? [
       h("section", { class: "card" },
         h("h2", {}, "Student support"),
