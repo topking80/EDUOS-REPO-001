@@ -170,7 +170,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(fake.sent('POST', '/api/staff-credentials'), hasLength(1));
     expect(find.text('Teaching licence'), findsOneWidget);
-    expect(find.text('Expiring'), findsOneWidget);
+    expect(find.text('expiring'), findsOneWidget);
     expect(find.text('Renew'), findsOneWidget);
   });
 
