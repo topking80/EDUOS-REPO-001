@@ -1635,7 +1635,14 @@ GRANT EXECUTE ON FUNCTION eduos_ps_operator_contexts(uuid), eduos_ps_operator_cr
   eduos_ps_operator_overview(uuid,uuid), eduos_ps_operator_schools(uuid,uuid) TO eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_ps_operator_roles(uuid), eduos_ps_operator_can_manage(uuid) TO eduos_app;
 
--- I18N-01 slice 1 (db/292): each person's own language choice; the row policy limits it to the caller.
+-- OPS-07d: quote and line-item rows are append-only; totals are checked by
+-- deferred database constraints before the transaction can commit.
+GRANT SELECT, INSERT ON purchase_quotes, purchase_quote_line_items TO eduos_app;
+REVOKE UPDATE, DELETE, TRUNCATE ON purchase_quotes, purchase_quote_line_items FROM eduos_app;
+REVOKE ALL ON FUNCTION eduos_purchase_quote_guard(), eduos_purchase_quote_line_guard(),
+  eduos_purchase_quote_total_check() FROM eduos_app;
+
+-- I18N-01 slice 1 (db/293): each person's own language choice; the row policy limits it to the caller.
 GRANT SELECT ON user_language_preferences TO eduos_app;
 GRANT INSERT (user_id, district_id, language) ON user_language_preferences TO eduos_app;
 GRANT UPDATE (language, updated_at) ON user_language_preferences TO eduos_app;

@@ -143,7 +143,7 @@ The owner asked for the five most spoken languages in the USA and all Native Ame
 
 - **Engine:** `src/i18n.js`. One JSON catalogue per language in `src/locales/`, English as base and fallback. Tags are BCP-47; `es-MX` falls back to `es`, then `en`. A missing key falls back to English per key, never blank. A bad catalogue fails at start.
 - **Status per language:** `complete` (reviewers named), `partial`, `draft`. Only `complete` and `partial` are offered to choose; only `complete` is used for safety and emergency text; everything else shows English.
-- **Preference:** `db/292`, one row per person, own-row policy, no delete. `GET /api/languages`, `GET` and `PUT /api/me/language` (a language not offered is refused with 400).
+- **Preference:** `db/293`, one row per person, own-row policy, no delete. `GET /api/languages`, `GET` and `PUT /api/me/language` (a language not offered is refused with 400).
 - **Wired in:** district alert wording moved into the catalogue and follows the reader's language (`GET /api/district-alerts`).
 - **Spanish:** shipped as a **draft** that I wrote, so nobody sees it until a Spanish speaker reviews it and the file's status and reviewers are changed.
 - **Not built:** screens and the language picker, Flutter, the school translator, audio, Simplified Chinese, Tagalog, Vietnamese and Native American catalogues (each needs a reviewer), a school or district default.

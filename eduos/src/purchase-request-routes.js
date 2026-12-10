@@ -111,4 +111,73 @@ export function registerPurchaseRequestRoutes(app) {
     await audit(c, req, "create", "purchase_request", r.id, `amount_cents=${amountCents};currency=${currency}`);
     return shape(r);
   }, 201));
+
+  app.get(`${base}/:id/quote`, requireSession, limiter, run(async (c, req) => {
+    if (!validId(req.params.id)) throw new HttpError(400, "invalid_purchase_request_id");
+    const quote = await one(c, `SELECT q.* FROM purchase_quotes q
+      JOIN purchase_requests p ON p.district_id=q.district_id AND p.id=q.request_id
+      WHERE q.request_id=$1`, [req.params.id]);
+    if (!quote) throw new HttpError(404, "purchase_quote_not_found");
+    const items = await rows(c, `SELECT position,description,quantity,unit_price_cents,line_total_cents
+      FROM purchase_quote_line_items WHERE district_id=$1 AND quote_id=$2 ORDER BY position`,
+      [quote.district_id, quote.id]);
+    return { id: quote.id, requestId: quote.request_id, vendorId: quote.vendor_id,
+      currency: quote.currency, totalCents: Number(quote.total_cents), capturedAt: quote.captured_at,
+      lineItems: items.map(item => ({ position: item.position, description: item.description,
+        quantity: item.quantity, unitPriceCents: Number(item.unit_price_cents),
+        lineTotalCents: Number(item.line_total_cents) })) };
+  }));
+  app.post(`${base}/:id/quote`, requireSession, limiter, requireCsrf, run(async (c, req) => {
+    if (!validId(req.params.id)) throw new HttpError(400, "invalid_purchase_request_id");
+    const b = req.body || {};
+    if (!keysOnly(b, ["lineItems"]) || !Array.isArray(b.lineItems)
+      || b.lineItems.length < 1 || b.lineItems.length > 100) {
+      throw new HttpError(400, "invalid_purchase_quote");
+    }
+    const lineItems = b.lineItems.map((item, index) => {
+      if (!item || typeof item !== "object" || Array.isArray(item)
+        || !keysOnly(item, ["description", "quantity", "unitPriceCents"])) {
+        throw new HttpError(400, "invalid_purchase_quote_line");
+      }
+      const description = text(item.description, 200);
+      if (!description || !Number.isSafeInteger(item.quantity) || item.quantity < 1 || item.quantity > 1_000_000
+        || !Number.isSafeInteger(item.unitPriceCents) || item.unitPriceCents < 1
+        || item.unitPriceCents > 1_000_000_000_000
+        || !Number.isSafeInteger(item.quantity * item.unitPriceCents)
+        || item.quantity * item.unitPriceCents > 1_000_000_000_000) {
+        throw new HttpError(400, "invalid_purchase_quote_line");
+      }
+      return { position: index + 1, description, quantity: item.quantity,
+        unitPriceCents: item.unitPriceCents, lineTotalCents: item.quantity * item.unitPriceCents };
+    });
+    const totalCents = lineItems.reduce((sum, item) => sum + item.lineTotalCents, 0);
+    if (!Number.isSafeInteger(totalCents) || totalCents < 1 || totalCents > 1_000_000_000_000) {
+      throw new HttpError(400, "invalid_purchase_quote_total");
+    }
+    const request = await one(c, `SELECT p.id,p.amount_cents,p.currency,p.financial_control_id,
+        a.status AS control_status,l.vendor_id
+      FROM purchase_requests p
+      JOIN financial_control_actions a ON a.district_id=p.district_id AND a.id=p.financial_control_id
+      LEFT JOIN purchase_request_vendor_links l ON l.district_id=p.district_id AND l.request_id=p.id
+      WHERE p.id=$1`, [req.params.id]);
+    if (!request) throw new HttpError(404, "purchase_request_not_found");
+    if (!request.vendor_id) throw new HttpError(409, "purchase_request_vendor_required");
+    if (request.control_status !== "submitted") throw new HttpError(409, "purchase_quote_window_closed");
+    if (Number(request.amount_cents) !== totalCents) throw new HttpError(409, "purchase_quote_total_mismatch");
+    const quote = await one(c, `INSERT INTO purchase_quotes
+      (district_id,request_id,vendor_id,currency,total_cents,captured_by)
+      VALUES($1,$2,$3,$4,$5,$6) RETURNING id,request_id,vendor_id,currency,total_cents,captured_at`,
+      [req.actor.districtId, request.id, request.vendor_id, request.currency, totalCents, req.actor.userId]);
+    for (const item of lineItems) {
+      await c.query(`INSERT INTO purchase_quote_line_items
+        (district_id,quote_id,position,description,quantity,unit_price_cents)
+        VALUES($1,$2,$3,$4,$5,$6)`,
+        [req.actor.districtId, quote.id, item.position, item.description, item.quantity, item.unitPriceCents]);
+    }
+    await audit(c, req, "capture_quote", "purchase_quote", quote.id,
+      `request_id=${request.id};line_count=${lineItems.length};total_cents=${totalCents}`);
+    return { id: quote.id, requestId: quote.request_id, vendorId: quote.vendor_id,
+      currency: quote.currency, totalCents: Number(quote.total_cents), capturedAt: quote.captured_at,
+      lineItems };
+  }, 201));
 }

@@ -1,5 +1,5 @@
 // I18N-01 slice 1: list the languages a person may choose and read or set their own. A person changes only
-// their own row (row policy, db/292). See src/i18n.js for how a language is chosen and when English is used.
+// their own row (row policy, db/293). See src/i18n.js for how a language is chosen and when English is used.
 import rateLimit from "express-rate-limit";
 import { requireSession, requireCsrf } from "./auth.js";
 import { withTenantTransaction } from "./db.js";
