@@ -66,7 +66,7 @@ ALTER TABLE financial_control_actions FORCE ROW LEVEL SECURITY;
 -- Scope and eligible financial-control roles are checked against a live membership.
 -- District-wide roles can act on a school action; school roles stay in their school.
 CREATE FUNCTION eduos_financial_control_actor_scope(p_district uuid, p_school uuid)
-RETURNS boolean LANGUAGE sql STABLE SECURITY INVOKER SET search_path = public, pg_temp AS $
+RETURNS boolean LANGUAGE sql STABLE SECURITY INVOKER SET search_path = public, pg_temp AS $$
   SELECT EXISTS (
     SELECT 1 FROM memberships m JOIN users u ON u.id=m.user_id AND u.status='active'
      WHERE m.user_id = eduos_ctx_user() AND m.district_id = p_district AND m.status = 'active'
@@ -74,8 +74,7 @@ RETURNS boolean LANGUAGE sql STABLE SECURITY INVOKER SET search_path = public, p
        AND ((p_school IS NULL AND m.school_id IS NULL)
          OR (p_school IS NOT NULL AND (m.school_id IS NULL OR m.school_id = p_school)))
   )
-$;
-
+$$;
 CREATE POLICY tenant_isolation ON financial_control_actions
   USING (eduos_is_table_owner() OR (district_id = eduos_ctx_district()
     AND eduos_financial_control_actor_scope(district_id, school_id)))
