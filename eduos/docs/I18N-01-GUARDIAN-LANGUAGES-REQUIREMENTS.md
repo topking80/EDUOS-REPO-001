@@ -108,3 +108,33 @@ The owner asked for the five most spoken languages in the USA and all Native Ame
 2. Who in the district or community can review each language?
 3. Should Chinese start with Simplified, Traditional, or both?
 4. Is audio needed for languages that are mainly spoken?
+
+## 11. Owner answers (10 December 2026) and what they change
+
+1. **Which tribes and nations:** all of them; EduOS serves every US school, so no list of tribes is fixed in advance. Wave 2 is therefore driven by requests: a school or tribe asks for a language, names its reviewer, and it is added as a reviewed catalogue. Nothing is added without a reviewer.
+2. **A school-controlled translator:** the owner wants a translator a school can turn on to help communication between the school and families. This is new scope beyond the fixed catalogue, and it changes one rule in section 10 (see below).
+3. **Chinese:** Simplified (`zh-Hans`) first. Traditional is not in the first slice.
+4. **Audio:** yes, for languages that are mainly spoken.
+
+### Translator (new, assumed defaults for review)
+
+- **Off by default.** A school's principal turns it on for the school; the district can see which schools have it on and can turn it off for a school (assumed: district oversight, as with the photo and supply switches).
+- **Where it applies:** messages and notices between school staff and a family, and free text a staff member writes to a family. It is not used for grades, health, discipline or custody text.
+- **Never for safety or emergency text.** Alerts, lockdowns, pick-up and reunification use only the reviewed catalogue (sections 3 and 10). If no reviewed language exists, the family gets English plus the plain fixed wording.
+- **Always labelled.** A translated message is marked "machine translated" and the original is always kept and one tap away. The sender sees what language it will be sent in. A reader can report a bad translation.
+- **Engine and data rule (the open decision).** Section 3 said no family text leaves EduOS. A translator on free text needs an engine. Assumed order: a self-hosted open-source engine first (nothing leaves EduOS); an outside service only if the district approves it as a vendor under the governance rules (no unrestricted student-data access, no unapproved third-party sharing), with no student names or ids sent and a signed data agreement. Which engine is not chosen here.
+- **Honest coverage.** A translator supports only languages its engine handles well. Most Native American languages are not among them, so the app says "translation not available" for those and never guesses. Their text comes only from the community-reviewed catalogue.
+- **Records:** the translated text is stored with the message, with the engine and language, and follows the message's retention. An audit event records when a school turns the translator on or off.
+
+### Audio (assumed defaults)
+
+- **Text to speech** reads fixed screens and reviewed safety wording aloud in the guardian's language where a voice exists. A mainly-spoken language gets a recording made by a community speaker, stored as a reviewed asset with consent and credit, not a synthetic voice.
+- **No voice collection from families.** Nothing here records, identifies or matches a guardian's or child's voice; voiceprints and speaker identification stay blocked. Existing speech-accent rules (`SPEECH-LANGUAGE-ACCENT-ACCURACY-STANDARD-2026-11-29.md`) apply to anything spoken.
+- **Controls:** play and stop by keyboard and screen reader, no autoplay, captions or text always shown.
+
+### Questions still open for the owner
+
+1. Which engine for the translator: self-hosted only, or may the district approve an outside vendor?
+2. May a school turn the translator on alone, or does the district approve first?
+3. Which message types may be translated (assumed: notices and staff-to-family messages only)?
+4. Who pays for or hosts the translation engine?
