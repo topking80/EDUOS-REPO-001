@@ -213,6 +213,22 @@ void main() {
     expect(find.text('Library projector · AV-001'), findsOneWidget);
     expect(find.text('In service'), findsOneWidget);
     expect(find.text('Update asset'), findsOneWidget);
+
+    await tester.tap(find.text('Update asset'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(DropdownButtonFormField<String>).last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Retired').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Save changes'));
+    await tester.pumpAndSettle();
+    expect(find.text('Retire AV-001?'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, 'Retire asset'));
+    await tester.pumpAndSettle();
+    expect(fake.sent('PATCH', '/api/facilities/assets/asset-1'), hasLength(1));
+    expect(jsonDecode(fake.sent('PATCH', '/api/facilities/assets/asset-1').single.body), {'status': 'retired'});
+    expect(find.text('Retired'), findsOneWidget);
+    expect(find.text('Update asset'), findsNothing);
   });
 
   testWidgets('teacher can view own credentials but cannot manage them', (tester) async {
