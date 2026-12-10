@@ -70,7 +70,7 @@ RETURNS boolean LANGUAGE sql STABLE SECURITY INVOKER SET search_path = public, p
   SELECT EXISTS (
     SELECT 1 FROM memberships m JOIN users u ON u.id=m.user_id AND u.status='active'
      WHERE m.user_id = eduos_ctx_user() AND m.district_id = p_district AND m.status = 'active'
-       AND m.role IN ('superintendent','principal','vice_principal','finance','business_manager')
+       AND m.role IN ('superintendent','principal','vice_principal')
        AND ((p_school IS NULL AND m.school_id IS NULL)
          OR (p_school IS NOT NULL AND (m.school_id IS NULL OR m.school_id = p_school)))
   )
