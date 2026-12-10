@@ -1374,6 +1374,85 @@ const staffSchoolPicker = (id) => {
   const sel = h("select", { id, required: true }, h("option", { value: "" }, "Choose a school"), staffSchools.list.map(x => h("option", { value: x.id }, x.name)));
   return { sel, node: h("label", { for: id }, h("span", {}, "School"), sel), body: () => (sel.value ? { schoolId: sel.value } : {}) };
 };
+const checklistLeads = ["principal", "superintendent", "it_admin"];
+const checklistLabels = {
+  identity_verified: "Identity verified", background_check_on_file: "Background check on file",
+  role_and_school_confirmed: "Role and school confirmed", access_granted: "Access granted",
+  training_assigned: "Training assigned", equipment_issued: "Equipment issued",
+  duties_reassigned: "Duties reassigned", equipment_returned: "Equipment returned",
+  records_reviewed: "Records reviewed", access_removed: "Access removed"
+};
+async function staffChecklistPanel() {
+  if (!checklistLeads.includes(state.me?.role)) return null;
+  try {
+    const [review, open] = await Promise.all([
+      api.get("/api/access-reviews"),
+      api.get("/api/employee-checklists?open=true")
+    ]);
+    const people = [...new Map((review.data?.staff || []).map(p => [p.user_id, p])).values()]
+      .sort((a, b) => String(a.display_name || "").localeCompare(String(b.display_name || "")));
+    const checklists = open.data || [];
+    const personById = new Map(people.map(p => [p.user_id, p]));
+    const staffSelect = h("select", { id: "ops03-staff", required: true },
+      h("option", { value: "" }, "Choose a staff member"),
+      ...people.map(p => h("option", { value: p.user_id }, `${p.display_name || "Staff member"} · ${String(p.role || "staff").replaceAll("_", " ")}${staffDistrict() && schoolName(p.school_id) ? ` · ${schoolName(p.school_id)}` : ""}`)));
+    const kindSelect = h("select", { id: "ops03-kind" },
+      h("option", { value: "onboarding" }, "Onboarding"),
+      h("option", { value: "offboarding" }, "Offboarding"));
+    const create = h("form", { class: "stack", onsubmit: async e => {
+      e.preventDefault();
+      if (!staffSelect.value) return toast("Choose a staff member.");
+      try {
+        await api.post("/api/employee-checklists", { userId: staffSelect.value, kind: kindSelect.value });
+        toast("Staff checklist opened.");
+        go("staffing", { push: false });
+      } catch (err) {
+        toast(err?.error === "checklist_exists" ? "An open checklist of this type already exists." : "Could not open the staff checklist.");
+      }
+    }},
+      h("label", { for: "ops03-staff" }, h("span", {}, "Staff member"), staffSelect),
+      h("label", { for: "ops03-kind" }, h("span", {}, "Checklist type"), kindSelect),
+      h("button", { class: "btn primary", type: "submit", disabled: !people.length }, "Open checklist"));
+    const cards = checklists.map(c => {
+      const person = personById.get(c.userId);
+      const items = c.items || [];
+      const allDone = items.length > 0 && items.every(i => i.done);
+      const itemRows = items.map(item => h("li", { class: "item" },
+        h("div", { class: "row" },
+          h("span", { class: "grow" }, checklistLabels[item.key] || String(item.key).replaceAll("_", " ")),
+          item.done ? chip("done") : h("button", { class: "btn small", type: "button", onclick: async () => {
+            try {
+              await api.post(`/api/employee-checklists/${c.id}/items/${item.key}/done`, {});
+              toast("Checklist step recorded.");
+              go("staffing", { push: false });
+            } catch (err) {
+              toast(err?.error === "checklist_refused" ? "Complete the related account-access change first." : "Could not update that checklist step.");
+            }
+          }}, "Mark done"))));
+      return h("section", { class: "card", "aria-label": `${c.kind} checklist for ${person?.display_name || "staff member"}` },
+        h("div", { class: "row" }, h("h3", { class: "grow" }, `${c.kind === "onboarding" ? "Onboarding" : "Offboarding"} · ${person?.display_name || "Staff member"}`), chip(`${items.filter(i => i.done).length}/${items.length} done`)),
+        h("p", { class: "small muted" }, [person?.role?.replaceAll("_", " "), staffDistrict() ? schoolName(person?.school_id) : null, `Opened ${fmtDay(c.openedAt)}`].filter(Boolean).join(" · ")),
+        h("ul", { class: "list" }, itemRows),
+        allDone ? h("button", { class: "btn primary small", type: "button", onclick: async () => {
+          try {
+            await api.post(`/api/employee-checklists/${c.id}/close`, {});
+            toast("Staff checklist closed.");
+            go("staffing", { push: false });
+          } catch { toast("Could not close the staff checklist."); }
+        }}, "Close checklist") : null);
+    });
+    return h("section", { class: "card", "aria-label": "Employee onboarding and offboarding" },
+      h("h2", {}, "Employee onboarding and offboarding"),
+      h("p", { class: "small muted" }, "Record staff setup and departure steps. This checklist does not grant or remove account access; complete those changes separately in Access reviews."),
+      create,
+      h("h3", {}, "Open checklists"),
+      cards.length ? cards : empty("No open staff checklists."));
+  } catch {
+    return h("section", { class: "card", "aria-label": "Employee onboarding and offboarding" },
+      h("h2", {}, "Employee onboarding and offboarding"),
+      h("p", { class: "muted" }, "The checklist workspace is temporarily unavailable. Reload Staffing to try again."));
+  }
+}
 VIEWS.staffing = async () => {
   if (staffDistrict()) staffSchools.list = ((await safe(api.get("/api/schools")))?.data || []).filter(x => x.status !== "inactive");
   const schoolName = (id) => staffSchools.list.find(x => x.id === id)?.name;
@@ -1383,6 +1462,7 @@ VIEWS.staffing = async () => {
   const pendingAbsences = d.absences.filter(x => x.status === "pending");
   const date = new Date().toISOString().slice(0, 10);
   const subCoverage = await substituteCoverageView(date);
+  const checklistPanel = await staffChecklistPanel();
   const start = staffField("First day", "date", { required: true, value: date });
   const end = staffField("Last day", "date", { required: true, value: date });
   const reason = h("select", {}, ...[["personal","Personal"],["professional_development","Professional development"],["other","Other"]].map(([v,l]) => h("option", { value:v }, l)));
@@ -1419,6 +1499,7 @@ VIEWS.staffing = async () => {
       coverageItems.length ? h("ul", {class:"list"}, coverageItems) : empty("No coverage requests.")),
     h("section", {class:"card"}, h("h2", {}, "Upcoming shifts"),
       shiftItems.length ? h("ul",{class:"list"},shiftItems) : empty("No shifts scheduled in the next 30 days.")),
+    checklistPanel,
     ...(["counselor", "teacher", "aide", "nurse", "driver", "bus_driver", "sro", "librarian", "maintenance", "lunch_staff", "coach", "school_secretary", "principal", "superintendent"].includes(state.me?.role) ? [
       h("section", { class: "card" },
         h("h2", {}, "Student support"),
