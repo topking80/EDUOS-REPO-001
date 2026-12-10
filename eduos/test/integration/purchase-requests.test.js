@@ -154,7 +154,7 @@ describe("OPS-07a purchasing request foundation", { skip }, () => {
   it("rejects quote totals that differ from the immutable request amount", async () => {
     const vendor=ok(await as("p1")("POST",V,{name:"OPS07d Mismatch Vendor"}),201);
     const req=ok(await as("p1")("POST",B,{...payload(),vendorName:undefined,vendorId:vendor.id,
-      title:"Quote mismatch request",idempotencyKey:"ops07d-quote-mismatch-key-01"}),201);
+      title:"Quote mismatch request",idempotencyKey:"quote-mismatch-test-01"}),201);
     const bad={quoteReference:"Q-BAD",lineItems:[{description:"Mismatch",quantityMilli:1_000,
       unitPriceCents:100_000,lineTotalCents:100_000}]};
     assert.equal((await as("p1")("POST",`${B}/${req.id}/quote`,bad)).status,409);
