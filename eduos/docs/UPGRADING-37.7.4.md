@@ -161,3 +161,4 @@ For production, take and verify a restorable database backup before applying
 migrations, run migrations with the owner role, then start the application with
 the non-owner runtime role. Do not set `MIGRATE_APPLY_GRANTS=false` unless the
 deployment has an independently verified grants-management process.
+\n| `292_ops07d_purchase_request_quotes.sql` | Append-only vendor quote headers and line items tied to the selected vendor and exact submitted request amount. |\n
