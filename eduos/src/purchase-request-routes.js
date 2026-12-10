@@ -180,4 +180,63 @@ export function registerPurchaseRequestRoutes(app) {
       currency: quote.currency, totalCents: Number(quote.total_cents), capturedAt: quote.captured_at,
       lineItems };
   }, 201));
+
+  app.get(`${base}/:id/purchase-order`, requireSession, limiter, run(async (c, req) => {
+    if (!validId(req.params.id)) throw new HttpError(400, "invalid_purchase_request_id");
+    const order = await one(c, `SELECT o.* FROM purchase_orders o
+      JOIN purchase_requests p ON p.district_id=o.district_id AND p.id=o.request_id
+      WHERE o.request_id=$1`, [req.params.id]);
+    if (!order) throw new HttpError(404, "purchase_order_not_found");
+    const items = await rows(c, `SELECT position,description,quantity,unit_price_cents,line_total_cents
+      FROM purchase_quote_line_items WHERE district_id=$1 AND quote_id=$2 ORDER BY position`,
+      [order.district_id, order.quote_id]);
+    return { id: order.id, orderNumber: order.order_number, requestId: order.request_id,
+      quoteId: order.quote_id, vendorId: order.vendor_id, financialControlId: order.financial_control_id,
+      currency: order.currency, totalCents: Number(order.total_cents), issuedBy: order.issued_by,
+      issuedAt: order.issued_at, lineItems: items.map(item => ({ position: item.position,
+        description: item.description, quantity: item.quantity,
+        unitPriceCents: Number(item.unit_price_cents), lineTotalCents: Number(item.line_total_cents) })) };
+  }));
+
+  app.post(`${base}/:id/purchase-order`, requireSession, limiter, requireCsrf, run(async (c, req) => {
+    if (!validId(req.params.id)) throw new HttpError(400, "invalid_purchase_request_id");
+    const b = req.body || {};
+    if (!keysOnly(b, ["idempotencyKey"]) || typeof b.idempotencyKey !== "string"
+      || b.idempotencyKey.length < 16 || b.idempotencyKey.length > 128) {
+      throw new HttpError(400, "invalid_purchase_order");
+    }
+    const source = await one(c, `SELECT p.id,p.financial_control_id,p.amount_cents,p.currency,
+        q.id AS quote_id,q.vendor_id,q.total_cents AS quote_total,q.currency AS quote_currency,
+        a.status AS control_status,a.initiated_by,a.approved_by
+      FROM purchase_requests p
+      JOIN financial_control_actions a ON a.district_id=p.district_id AND a.id=p.financial_control_id
+      JOIN purchase_quotes q ON q.district_id=p.district_id AND q.request_id=p.id
+      WHERE p.id=$1 FOR UPDATE OF a`, [req.params.id]);
+    if (!source) throw new HttpError(404, "purchase_request_or_quote_not_found");
+    if (source.control_status !== "approved") throw new HttpError(409, "purchase_order_requires_approval");
+    const prior = await one(c, "SELECT * FROM purchase_orders WHERE district_id=$1 AND request_id=$2",
+      [req.actor.districtId, source.id]);
+    if (prior) {
+      if (prior.idempotency_key !== b.idempotencyKey || prior.issued_by !== req.actor.userId) {
+        throw new HttpError(409, "purchase_order_already_issued");
+      }
+      return { id: prior.id, orderNumber: prior.order_number, requestId: prior.request_id,
+        quoteId: prior.quote_id, vendorId: prior.vendor_id, financialControlId: prior.financial_control_id,
+        currency: prior.currency, totalCents: Number(prior.total_cents), issuedBy: prior.issued_by,
+        issuedAt: prior.issued_at };
+    }
+    const created = await one(c, `INSERT INTO purchase_orders
+      (district_id,request_id,quote_id,financial_control_id,vendor_id,currency,total_cents,idempotency_key,issued_by,order_number)
+      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,'pending')
+      RETURNING id,order_number,request_id,quote_id,vendor_id,financial_control_id,currency,total_cents,issued_by,issued_at`,
+      [req.actor.districtId, source.id, source.quote_id, source.financial_control_id,
+        source.vendor_id, source.quote_currency, source.quote_total, b.idempotencyKey, req.actor.userId]);
+    await audit(c, req, "issue_purchase_order", "purchase_order", created.id,
+      `request_id=${source.id};quote_id=${source.quote_id};total_cents=${source.quote_total}`);
+    return { id: created.id, orderNumber: created.order_number, requestId: created.request_id,
+      quoteId: created.quote_id, vendorId: created.vendor_id, financialControlId: created.financial_control_id,
+      currency: created.currency, totalCents: Number(created.total_cents), issuedBy: created.issued_by,
+      issuedAt: created.issued_at };
+  }, 201));
+
 }
