@@ -164,4 +164,3 @@ For production, take and verify a restorable database backup before applying
 migrations, run migrations with the owner role, then start the application with
 the non-owner runtime role. Do not set `MIGRATE_APPLY_GRANTS=false` unless the
 deployment has an independently verified grants-management process.
-\n| `294_ops07e_purchase_order_issuance.sql` | OPS-07e: immutable purchase orders issued only from approved FIN-13 requests and their captured quotes. |\n
