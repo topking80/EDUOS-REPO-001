@@ -16,6 +16,7 @@ and Flutter app versions remain 37.7.4 and 37.7.4+370704 respectively.
 - SAFE-08: a contact check now lapses when a custody restriction expires by the school's date and midnight, not the database's UTC date (`db/279`). Before, between UTC midnight and the school's midnight the lapse and the custody block disagreed, and the SAFE-08 integration test failed in CI every night for hours after 00:00 UTC.
 
 ### Changed
+- I18N-01: requirements brief `docs/I18N-01-GUARDIAN-LANGUAGES-REQUIREMENTS.md` for a multilingual guardian app (per-user language, string catalogue, translated safety text with English fallback). Docs only; no code.
 - UI-EDOS-THEMES-01 slice 4: superintendent and IT admin district theme-policy API (`GET/PUT /api/district/theme-policy`); database function scopes updates to the actor's district, and runtime keeps no direct district update grant (`db/284`).
 - PHOTO-01: requirements brief `docs/PHOTO-01-PROFILE-PHOTOS-REQUIREMENTS.md` for profile photos for everyone, shown on the attendance roll and the active-run boarding list (display only, never used to identify anyone). Owner answers of 9 December (two rounds) are recorded; two assumed readings need a yes. No code yet.
 - Web app: status chips show a small decorative icon (approved, absent, denied, tardy, scheduled, pending, in progress) beside their text, copied from `artwork/chatgpt-library` to `public/app/icons/status/`. The chip text still carries the meaning; the icon has empty alt text. Other icon packs are not placed yet.
