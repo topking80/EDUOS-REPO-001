@@ -297,6 +297,10 @@ function mockApi(role, pathname, failWebhookLoads = false) {
     case "/api/arrival/today": return { data: role === "teacher" ? [
       { id: "ah1", student_id: "c1", display_name: "Alice A", grade_level: "3", method: "bus", status: "pending", initiated_at: now }
     ] : [] };
+    case "/api/access-reviews": return { data: { staff: role === "principal" || role === "superintendent" || role === "it_admin" ? [
+      { membership_id: "m1", user_id: "u-teacher", display_name: "Teacher S1", role: "teacher", school_id: "s1", membership_status: "active" }
+    ] : [], windows: [] } };
+    case "/api/employee-checklists": return { data: [] };
     case "/api/staff-management": return { data: { absences: [], shifts: role === "teacher" ? [
       { id: "shift1", staff_user_id: "u1", display_name: "Smoke Test", shift_date: today(), starts_at: "08:00", ends_at: "09:00", department: "library", assignment: "Morning library check-in", status: "scheduled" }
     ] : [], coverage: [], staffing: [] } };
@@ -830,6 +834,10 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
           : !text ? "blank"
           : hash !== `#/${tab}` ? `was sent to ${hash}` : null;
         if (problem) failures.push(`${role} #/${tab}: ${problem}`);
+        if (!problem && role === "principal" && tab === "staffing" && !text.includes("Employee onboarding and offboarding"))
+          failures.push("principal #/staffing: employee checklist workspace is missing");
+        if (!problem && role === "vice_principal" && tab === "staffing" && text.includes("Employee onboarding and offboarding"))
+          failures.push("vice principal #/staffing: employee checklist workspace must be hidden");
         // WCAG 2.4.2: each screen's title, and the main region's name, follow its heading.
         if (!problem) {
           const named = await page.eval(`(() => { const h = document.querySelector("#main h2")?.textContent?.trim();

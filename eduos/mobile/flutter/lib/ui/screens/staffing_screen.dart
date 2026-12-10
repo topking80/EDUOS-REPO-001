@@ -8,6 +8,7 @@ import '../widgets.dart';
 import 'substitute_coverage_screen.dart';
 import 'student_support_screen.dart';
 import 'reunification_screen.dart';
+import 'employee_checklists_screen.dart';
 
 const _reasons = {'personal': 'Personal', 'professional_development': 'Professional development', 'other': 'Other'};
 const _departments = ['instruction', 'transport', 'facilities', 'health_office', 'counseling', 'meal_service', 'library', 'administration', 'other'];
@@ -145,6 +146,17 @@ class _StaffingScreenState extends State<StaffingScreen> {
               label: const Text('Open student support'),
             ),
           ]),
+          if (const {'principal', 'superintendent', 'it_admin'}.contains(app.me?.role))
+            SectionCard(title: 'Employee onboarding and offboarding', children: [
+              const Text('Track staff account setup and departure steps. Account access is managed separately.'),
+              FilledButton.tonalIcon(
+                onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                  builder: (_) => const EmployeeChecklistsScreen(),
+                )),
+                icon: const Icon(Icons.assignment_turned_in_outlined),
+                label: const Text('Manage staff checklists'),
+              ),
+            ]),
           SectionCard(title: 'Substitute coverage', children: [
             const Text('Request coverage, claim an open shift, or manage shift assignments.'),
             const SizedBox(height: 8),
