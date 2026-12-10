@@ -1606,3 +1606,10 @@ GRANT EXECUTE ON FUNCTION eduos_financial_control_actor_scope(uuid,uuid),
   eduos_financial_control_execute(uuid,text,jsonb),
   eduos_financial_control_reconcile(uuid,jsonb,text),
   eduos_financial_control_cancel(uuid,text) TO eduos_app;
+
+-- OPS-07a: immutable purchase requests reference a FIN-13 purchasing action.
+GRANT SELECT ON purchase_requests TO eduos_app;
+GRANT INSERT (id, district_id, school_id, requested_by, title, vendor_name, justification, amount_cents, currency, financial_control_id)
+  ON purchase_requests TO eduos_app;
+REVOKE UPDATE, DELETE, TRUNCATE ON purchase_requests FROM eduos_app;
+REVOKE ALL ON FUNCTION eduos_purchase_request_guard() FROM eduos_app;
