@@ -1621,3 +1621,8 @@ GRANT UPDATE (status) ON procurement_vendors TO eduos_app;
 REVOKE DELETE, TRUNCATE ON procurement_vendors FROM eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_procurement_vendor_actor_scope(uuid) TO eduos_app;
 REVOKE ALL ON FUNCTION eduos_procurement_vendor_guard() FROM eduos_app;
+
+-- OPS-07c: vendor selection is immutable and scoped to the purchasing request.
+GRANT SELECT, INSERT (district_id, request_id, vendor_id) ON purchase_request_vendor_links TO eduos_app;
+REVOKE UPDATE, DELETE, TRUNCATE ON purchase_request_vendor_links FROM eduos_app;
+REVOKE ALL ON FUNCTION eduos_purchase_request_vendor_link_guard() FROM eduos_app;

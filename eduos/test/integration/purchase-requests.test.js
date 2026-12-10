@@ -6,10 +6,10 @@ import { PG_URL, ID, startIdp, baseEnv, run, createDatabase, seed, startServer, 
 const skip = PG_URL ? false : "set EDUOS_TEST_PG_URL to a PostgreSQL 15+ superuser URL to run";
 
 describe("OPS-07a purchasing request foundation", { skip }, () => {
-  let db, idp, server, admin, runtime, env, s = {}, request;
+  let db, idp, server, admin, runtime, env, s = {}, request, linkedRequest, suspendedVendorId;
   const as = name => client(server.base, s[name]);
   const ok = (r, status = 200) => { assert.equal(r.status, status, JSON.stringify(r.body)); return r.body.data; };
-  const B = "/api/purchasing/requests", F = "/api/finance/controls";
+  const B = "/api/purchasing/requests", F = "/api/finance/controls", V = "/api/purchasing/vendors";
   const key = "ops07a-request-key-000001";
   before(async () => {
     db = await createDatabase(); idp = await startIdp();
@@ -57,6 +57,40 @@ describe("OPS-07a purchasing request foundation", { skip }, () => {
     const second = ok(responses[1], 201);
     assert.equal(first.id, second.id);
     assert.equal(first.financialControlId, second.financialControlId);
+  });
+
+  it("links an active same-district vendor into immutable FIN-13 terms", async () => {
+    const vendor = ok(await as("p1")("POST", V, { name: "OPS07c Approved Vendor" }), 201);
+    const selected = ok(await as("p1")("POST", B, { ...payload(), vendorName: undefined,
+      vendorId: vendor.id, idempotencyKey: "ops07c-vendor-link-key-001" }), 201);
+    linkedRequest = selected.id;
+    assert.equal(selected.vendorId, vendor.id);
+    assert.equal(selected.vendorName, "OPS07c Approved Vendor");
+    const control = ok(await as("p1")("GET", `${F}/${selected.financialControlId}`));
+    assert.equal(control.terms.vendorId, vendor.id);
+    assert.equal(ok(await as("p1")("GET", `${B}/${selected.id}`)).vendorId, vendor.id);
+    assert.equal(ok(await as("p1")("POST", B, { ...payload(), vendorName: undefined,
+      vendorId: vendor.id, idempotencyKey: "ops07c-vendor-link-key-001" }), 201).id, selected.id);
+  });
+
+  it("rejects suspended and cross-district vendors", async () => {
+    const suspended = ok(await as("p1")("POST", V, { name: "OPS07c Suspended Vendor" }), 201);
+    suspendedVendorId = suspended.id;
+    ok(await as("p1")("PATCH", `${V}/${suspendedVendorId}/status`, { status: "suspended" }));
+    const foreign = ok(await as("supt2")("POST", V, { name: "OPS07c Foreign Vendor" }), 201);
+    assert.equal((await as("p1")("POST", B, { ...payload(), vendorName: undefined,
+      vendorId: suspendedVendorId, idempotencyKey: "suspended-vendor-request-test" })).status, 400);
+    assert.equal((await as("p1")("POST", B, { ...payload(), vendorName: undefined,
+      vendorId: foreign.id, idempotencyKey: "foreign-vendor-request-test" })).status, 400);
+  });
+
+  it("retains vendor links and denies runtime mutation", async () => {
+    const { rows } = await admin.query("SELECT relrowsecurity,relforcerowsecurity FROM pg_class WHERE relname='purchase_request_vendor_links' AND relkind='r'");
+    assert.equal(rows.length, 1); assert.equal(rows[0].relrowsecurity, true); assert.equal(rows[0].relforcerowsecurity, true);
+    await assert.rejects(runtime.query("UPDATE purchase_request_vendor_links SET vendor_id=$2 WHERE request_id=$1", [linkedRequest, suspendedVendorId]), e => e.code === "42501");
+    await assert.rejects(runtime.query("DELETE FROM purchase_request_vendor_links WHERE request_id=$1", [linkedRequest]), e => e.code === "42501");
+    await assert.rejects(admin.query("UPDATE purchase_request_vendor_links SET vendor_id=$2 WHERE request_id=$1", [linkedRequest, suspendedVendorId]), e => e.code === "23514");
+    await assert.rejects(admin.query("DELETE FROM purchase_request_vendor_links WHERE request_id=$1", [linkedRequest]), e => e.code === "23514");
   });
 
   it("uses three independent FIN-13 actors for approval, execution and reconciliation", async () => {

@@ -17,3 +17,6 @@ f93d5c3775e72c513c6d7910bbf28407b4f315df:eduos/test/integration/history-media.te
 8910fa0859cb90279859f6ad95de219c8d2fd8a5:eduos/test/integration/financial-separation-of-duties.test.js:generic-api-key:14
 8910fa0859cb90279859f6ad95de219c8d2fd8a5:eduos/test/integration/financial-separation-of-duties.test.js:generic-api-key:88
 8910fa0859cb90279859f6ad95de219c8d2fd8a5:eduos/test/integration/financial-separation-of-duties.test.js:generic-api-key:103
+# OPS-07c: deterministic test idempotency values; no credential material.
+132de97b05915a2ff2f61ce38a015e3218f9f4b8:eduos/test/integration/purchase-requests.test.js:generic-api-key:82
+132de97b05915a2ff2f61ce38a015e3218f9f4b8:eduos/test/integration/purchase-requests.test.js:generic-api-key:84
