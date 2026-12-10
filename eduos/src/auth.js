@@ -378,11 +378,11 @@ function guardRefusal(req) { for (const g of sessionGuards) { const code = g(req
 // workspace (/api/homeschool), session and sign-out routes; everything else is
 // a district route and answers district_context_required. District sessions
 // reach /api/homeschool only to create a family or accept an invitation.
-const FAMILY_PATHS = /^\/(api\/homeschool(\/|$)|api\/session\/|api\/csrf$|api\/me$|auth\/logout$)/;
+const FAMILY_PATHS = /^\/(api\/homeschool(\/|$)|api\/private-school\/operators(\/|$)|api\/session\/|api\/csrf$|api\/me$|auth\/logout$)/;
 const FROM_ANY_CONTEXT = /^\/api\/homeschool\/(families|invitations\/accept)$/;
 // HSP-03: the same for an independent private school (/api/private-school).
 const PRIVATE_SCHOOL_PATHS = /^\/(api\/private-school(\/|$)|api\/session\/|api\/csrf$|api\/me$|auth\/logout$)/;
-const PS_FROM_ANY_CONTEXT = /^\/api\/private-school\/(schools|invitations\/accept)$/;
+const PS_FROM_ANY_CONTEXT = /^\/api\/private-school\/(schools|invitations\/accept|operators)(\/|$)/
 addSessionGuard(req => {
   const path = (req.originalUrl || req.url || "").split("?")[0];
   const kind = req.actor?.tenantKind;

@@ -91,6 +91,8 @@ describe("EduOS against real PostgreSQL", { skip }, () => {
       "history_donation_counters", "student_history_contribution_documents",
       // HSP-01 (migration 160): the tenant registry is owner-only; families are created by eduos_create_family().
       "tenants",
+      // HSP-03b.1 (migration 291): operator data is read only through membership-checking SECURITY DEFINER functions.
+      "private_school_operators", "private_school_operator_memberships", "private_school_operator_schools", "private_school_operator_audit_events",
       // HSP-05 (migration 164): invoice and receipt numbers come only from eduos_ps_next_number().
       "ps_invoice_counters", "ps_receipt_counters",
       // SEC-01 (migration 179): redaction reads the token index through eduos_student_identifiers_match().
