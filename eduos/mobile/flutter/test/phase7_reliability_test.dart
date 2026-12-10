@@ -114,6 +114,7 @@ void main() {
         await openTab(tester, tab.label);
         expect(find.byType(expectedScreen(role, tab.id)), findsWidgets, reason: '$role/${tab.id}');
         expect(find.byType(WebFallbackScreen), findsNothing, reason: '$role/${tab.id} fell back to the web');
+                if (role == 'it_admin' && tab.id == 'staffing') expect(find.text('Manage staff checklists'), findsOneWidget);
         expect(tester.takeException(), isNull, reason: '$role/${tab.id} threw');
       }
     });
