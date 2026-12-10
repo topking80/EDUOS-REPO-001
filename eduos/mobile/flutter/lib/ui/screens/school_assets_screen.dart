@@ -20,7 +20,7 @@ const _assetStatuses = <String, String>{
   'in_repair': 'In repair',
   'retired': 'Retired',
 };
-const _assetManagers = {'principal', 'maintenance'};
+const _assetManagers = {'principal', 'vice_principal', 'maintenance'};
 
 /// OPS-06 asset register. The API/database own school scope and immutable
 /// retirement; the client never offers deletion or edits a retired asset.
@@ -127,8 +127,11 @@ class _SchoolAssetsScreenState extends State<SchoolAssetsScreen> {
 
   Future<void> _edit(Json asset) async {
     final location = TextEditingController(text: str(asset['location']));
-    var condition = str(asset['condition'], 'good');
-    var status = str(asset['status'], 'in_service');
+    final originalLocation = str(asset['location']);
+    final originalCondition = str(asset['condition'], 'good');
+    final originalStatus = str(asset['status'], 'in_service');
+    var condition = originalCondition;
+    var status = originalStatus;
     final result = await showDialog<Map<String, Object?>>(
       context: context,
       builder: (dialogContext) => StatefulBuilder(
@@ -156,11 +159,15 @@ class _SchoolAssetsScreenState extends State<SchoolAssetsScreen> {
           actions: [
             TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Cancel')),
             FilledButton(
-              onPressed: () => Navigator.pop(dialogContext, {
-                'location': location.text.trim().isEmpty ? null : location.text.trim(),
-                'condition': condition,
-                'status': status,
-              }),
+              onPressed: () {
+                final nextLocation = location.text.trim();
+                Navigator.pop(dialogContext, <String, Object?>{
+                  if (nextLocation != originalLocation)
+                    'location': nextLocation.isEmpty ? null : nextLocation,
+                  if (condition != originalCondition) 'condition': condition,
+                  if (status != originalStatus) 'status': status,
+                });
+              },
               child: const Text('Save changes'),
             ),
           ],
@@ -168,7 +175,7 @@ class _SchoolAssetsScreenState extends State<SchoolAssetsScreen> {
       ),
     );
     location.dispose();
-    if (result != null && mounted) {
+    if (result != null && result.isNotEmpty && mounted) {
       if (result['status'] == 'retired' && asset['status'] != 'retired') {
         final approved = await confirm(
           context,
