@@ -169,6 +169,16 @@ class _SchoolAssetsScreenState extends State<SchoolAssetsScreen> {
     );
     location.dispose();
     if (result != null && mounted) {
+      if (result['status'] == 'retired' && asset['status'] != 'retired') {
+        final approved = await confirm(
+          context,
+          title: 'Retire ${str(asset['tag'])}?',
+          text: 'Retirement is permanent. The asset remains in the register and cannot be edited or deleted.',
+          action: 'Retire asset',
+          danger: true,
+        );
+        if (!approved || !mounted) return;
+      }
       await _patch('/api/facilities/assets/${asset['id']}', result, 'Asset updated.');
     }
   }
