@@ -114,6 +114,7 @@ void main() {
         await openTab(tester, tab.label);
         expect(find.byType(expectedScreen(role, tab.id)), findsWidgets, reason: '$role/${tab.id}');
         expect(find.byType(WebFallbackScreen), findsNothing, reason: '$role/${tab.id} fell back to the web');
+                if (role == 'it_admin' && tab.id == 'staffing') expect(find.text('Manage staff checklists'), findsOneWidget);
         expect(tester.takeException(), isNull, reason: '$role/${tab.id} threw');
       }
     });
@@ -225,10 +226,10 @@ void main() {
       expect(fake.sent('POST', '/api/library/loans/checkout'), hasLength(1));
     });
 
-    testWidgets('IT admin: Nodes and Library only, and can circulate', (tester) async {
+    testWidgets('IT admin: Nodes, Staffing and Library, and can circulate', (tester) async {
       await launch(tester, FakeServer(desk(), role: 'it_admin'));
       final labels = tester.widgetList<NavigationDestination>(find.byType(NavigationDestination)).map((d) => d.label).toList();
-      expect(labels, ['Nodes', 'Library']);
+      expect(labels, ['Nodes', 'Staffing', 'Library']);
       await openTab(tester, 'Library');
       expect(find.text('Check out a book'), findsOneWidget);
     });

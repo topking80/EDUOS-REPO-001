@@ -7,6 +7,8 @@ and Flutter app versions remain 37.7.4 and 37.7.4+370704 respectively.
 
 ## Unreleased
 
+### Added
+- OPS-03: web and Flutter staff onboarding/offboarding checklist screens in the Staffing workspace for principals and district administrators. The screens use the existing access-review roster, record the fixed checklist steps, and keep account access changes separate.
 - TRN-01: transport managers add, retire, and reorder route stops with append-only history (db/285).
 
 ### Fixed
