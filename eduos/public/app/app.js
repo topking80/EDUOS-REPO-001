@@ -6615,10 +6615,71 @@ const OPS_ROLE = {
 };
 const OPS_STATUS_CHIP = { open: "expected", in_progress: "boarded", completed: "present", cancelled: "not_started" };
 const opsWords = (v) => String(v || "").replaceAll("_", " ");
+const ASSET_CATEGORIES = ["furniture", "audio_visual", "sports", "instructional", "kitchen", "grounds", "other"];
+const ASSET_CONDITIONS = ["good", "fair", "poor"];
+async function assetRegisterPanel(assets, manager) {
+  const refresh = () => go(state.tab, { push: false });
+  const tagIn = h("input", { maxlength: 40, required: true, placeholder: "Asset tag", "aria-label": "Asset tag" });
+  const nameIn = h("input", { maxlength: 120, required: true, placeholder: "Asset name", "aria-label": "Asset name" });
+  const category = h("select", { "aria-label": "Asset category" }, ASSET_CATEGORIES.map(v => h("option", { value: v }, opsWords(v))));
+  const location = h("input", { maxlength: 80, placeholder: "Location (optional)", "aria-label": "Asset location" });
+  const condition = h("select", { "aria-label": "Asset condition" }, ASSET_CONDITIONS.map(v => h("option", { value: v }, opsWords(v))));
+  const add = h("form", { class: "stack", "aria-label": "Add an asset", onsubmit: async e => {
+    e.preventDefault();
+    if (!tagIn.value.trim() || !nameIn.value.trim()) return toast("Enter an asset tag and name.");
+    try {
+      await api.post("/api/facilities/assets", { tag: tagIn.value.trim(), name: nameIn.value.trim(), category: category.value, condition: condition.value, ...(location.value.trim() ? { location: location.value.trim() } : {}) });
+      toast("Asset added."); refresh();
+    } catch (err) { toast(err.body?.error === "asset_tag_exists" ? "That asset tag is already in use at this school." : "Couldn't add that asset."); }
+  } }, h("h3", {}, "Add an asset"), tagIn, nameIn, category, location, condition,
+    h("button", { class: "btn primary", type: "submit" }, "Add asset"));
+  const rows = assets.length ? h("ul", { class: "list" }, assets.map(asset => {
+    const actions = [];
+    if (manager && asset.status !== "retired") {
+      const setCondition = h("select", { "aria-label": "Condition for " + asset.tag }, ASSET_CONDITIONS.map(v => h("option", { value: v, selected: v === asset.condition }, opsWords(v))));
+      setCondition.addEventListener("change", async () => {
+        try { await api.req("PATCH", "/api/facilities/assets/" + asset.id, { condition: setCondition.value }); toast("Condition updated."); refresh(); }
+        catch { toast("Couldn't update the asset."); }
+      });
+      const editLocation = h("button", { class: "btn small", type: "button", onclick: async () => {
+        const value = await ask({ title: "Location: " + asset.tag, text: "Leave blank to clear the current location.", label: "Location", value: asset.location || "", confirm: "Save" });
+        if (value === null) return;
+        try { await api.req("PATCH", "/api/facilities/assets/" + asset.id, { location: value || null }); toast("Location updated."); refresh(); }
+        catch { toast("Couldn't update the asset."); }
+      } }, "Edit location");
+      const toggle = h("button", { class: "btn small", type: "button", onclick: async () => {
+        const status = asset.status === "in_repair" ? "in_service" : "in_repair";
+        try { await api.req("PATCH", "/api/facilities/assets/" + asset.id, { status }); toast(status === "in_repair" ? "Marked in repair." : "Returned to service."); refresh(); }
+        catch { toast("Couldn't update the asset."); }
+      } }, asset.status === "in_repair" ? "Return to service" : "Mark in repair");
+      const retire = h("button", { class: "btn danger small", type: "button", onclick: async () => {
+        const yes = await ask({ title: "Retire " + asset.tag + "?", text: "Retirement is permanent. The asset stays in the register and cannot be changed.", confirm: "Retire asset", danger: true });
+        if (!yes) return;
+        try { await api.req("PATCH", "/api/facilities/assets/" + asset.id, { status: "retired" }); toast("Asset retired."); refresh(); }
+        catch { toast("Couldn't retire the asset."); }
+      } }, "Retire");
+      actions.push(setCondition, editLocation, toggle, retire);
+    }
+    return h("li", { class: "stack" }, h("div", { class: "row wrap" },
+      h("div", { class: "grow" }, h("b", {}, asset.name + " · " + asset.tag),
+        h("p", { class: "small muted" }, [opsWords(asset.category), asset.location, opsWords(asset.condition)].filter(Boolean).join(" · "))),
+      chip(asset.status === "retired" ? "none" : asset.status === "in_repair" ? "absent" : "present", opsWords(asset.status))),
+      actions.length ? h("div", { class: "btns wrap" }, actions) : null);
+  })) : empty("No assets have been registered.");
+  return h("section", { class: "card stack", "aria-label": "Equipment and asset register" },
+    h("div", { class: "row wrap" }, h("h2", { class: "grow" }, "Equipment and assets"),
+      h("span", { class: "small muted" }, assets.length + " assets · " + assets.filter(a => a.status === "in_repair").length + " in repair · " + assets.filter(a => a.status === "retired").length + " retired")),
+    h("p", { class: "small muted" }, manager ? "Tags are unique within this school. Retired assets remain in history and cannot be changed." : "District read-only view. School staff maintain asset records."),
+    manager ? add : null, rows,
+    h("p", { class: "small muted" }, "Classroom devices managed by EduOS remain in the device registry, not this general equipment register."));
+}
+
 async function specializedOpsView() {
   const tab = state.tab, lead = ["principal", "vice_principal", "superintendent", "it_admin"].includes(state.me.role);
   const domain = OPS_TABS[tab] || null; // null: the vice principal's operations view across every domain
   const [center, list] = await Promise.all([api.get("/api/school-operations/command-center"), domain ? api.get(`/api/school-operations/${domain}`) : Promise.resolve(null)]);
+  const canReadAssets = domain === "facilities" && ["principal", "vice_principal", "maintenance", "superintendent", "it_admin"].includes(state.me.role);
+  const assets = canReadAssets ? (await api.get("/api/facilities/assets")).data : null;
   const summary = center.data.summary || [];
   const sum = (k) => summary.filter(r => !domain || r.domain === domain).reduce((n, r) => n + (k === "active" ? (["open", "in_progress"].includes(r.status) ? r.count : 0) : r[k] || 0), 0);
   const items = domain ? list.data : center.data.work;
@@ -6660,6 +6721,7 @@ async function specializedOpsView() {
       h("p", { class: "muted" }, OPS_ROLE[state.me.membershipRole || state.me.role]?.[1] || (domain ? "Your team's work queue." : "Work queues for facilities, meal service, counseling and the health office."))),
     h("div", { class: "stats" }, stat(sum("active"), "open"), stat(sum("urgent"), "urgent", true), stat(sum("overdue"), "overdue", true)),
     canCreate ? form : null,
+    canReadAssets ? await assetRegisterPanel(assets, ["principal", "vice_principal", "maintenance"].includes(state.me.role)) : null,
     h("section", { class: "card", "aria-label": "Work items" }, h("h2", {}, domain ? "Work queue" : "Open work"),
       items.length ? h("ul", { class: "list" }, items.map(it => h("li", {},
         h("div", { class: "row" }, h("div", { class: "grow" }, h("h3", {}, it.summary),

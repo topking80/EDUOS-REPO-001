@@ -357,7 +357,7 @@ OPS titles use the owner specification. The older `ROADMAP-STATUS-2026-11-28.md`
 | OPS-03 | Employee onboarding and offboarding | Partial: API/database plus web and Flutter checklist screens; checklists record steps only and never grant or remove access | `db/262_employee_checklists.sql`, `src/employee-checklist-routes.js`, `test/integration/employee-checklists.test.js`, `public/app/app.js` (staffing workspace), `mobile/flutter/lib/ui/screens/employee_checklists_screen.dart`, `test/browser/app-smoke.test.js`, `mobile/flutter/test/operations_screens_test.dart` |
 | OPS-04 | Staff credentials and certification tracking | Partial: API/database, neutral expiry reminders, and web + Flutter credential screens on `feat/ops-04-staff-credentials`; CI and operational acceptance pending | `db/263_staff_credentials.sql`, `db/264_credential_reminders.sql`, `src/staff-credential-routes.js`, `src/credential-reminders.js`, `test/integration/staff-credentials.test.js`, `test/integration/credential-reminders.test.js` |
 | OPS-05 | Facilities management | Partial | `src/school-operations-routes.js` |
-| OPS-06 | Equipment and asset inventory | Partial: API and database (slice 1, asset register); no screens | `db/245_school_assets.sql`, `src/school-asset-routes.js`, `test/integration/school-assets.test.js`. Classroom devices EduOS controls stay in the device registry (`db/108`); parts stock is APP-13 (`db/243`). |
+| OPS-06 | Equipment and asset inventory | Partial: API/database plus web and Flutter asset-register screens on `feat/ops-06-asset-screens`; CI and operational acceptance pending | `db/245_school_assets.sql`, `src/school-asset-routes.js`, `test/integration/school-assets.test.js`, `public/app/app.js`, `mobile/flutter/lib/ui/screens/school_assets_screen.dart`, `mobile/flutter/test/operations_screens_test.dart`. Classroom devices EduOS controls stay in the device registry (`db/108`); parts stock is APP-13 (`db/243`). |
 | OPS-07 | Purchasing and procurement | Planned / Missing (unverified) | — |
 | OPS-08 | School supply and resource management | Partial (slice 1, 7 December) | `db/270`, `src/school-supply-routes.js`, `test/integration/school-supply-requests.test.js`; staff request, leaders decide and fulfil, no cost or purchasing link, no screens |
 | OPS-09 | Cafeteria point-of-sale and meal operations | Partial — slice 1: meal service at the line (lunch staff record served meals per learner per service on the school day, one reimbursable meal per learner per service per day in API and DB, void with reason, daily counts; principals and district leads read). Remaining: web/Flutter screens, prices and meal accounts, eligibility, production rollout evidence | `db/228_meal_service_records.sql`, `src/meal-service-routes.js`, `test/integration/meal-service.test.js` |
@@ -589,7 +589,7 @@ This is a targeted refresh of the relevant rows, not a replacement for the outst
 | #429 | APP-14 | Staff access-review API and database rules; device/integration/access-review screens remain. |
 | #430–#431 | APP-13 | Facilities inspections and parts inventory; screens and complete role acceptance remain. |
 | #432–#433 | OPS queues | School/role scoping for service work and operation schedules. |
-| #434 | OPS-06 | School asset register API/database; asset screens and broader inventory remain. |
+| #434 | OPS-06 | School asset register API/database; web and Flutter screens implemented on `feat/ops-06-asset-screens`; broader inventory workflows remain. |
 | #435 | OPS-12 | Events/tickets/attendance/results/livestream source audit; two event-route defects fixed; rollout evidence remains. |
 | #436–#437 | OPS-11 | Requirements and program/enrollment slice 1. |
 | #438 | APP-03 | OpenBoard evaluated through app catalog; no runtime connection claimed. |
@@ -606,7 +606,7 @@ This is a targeted refresh of the relevant rows, not a replacement for the outst
 - **SIGN-01:** a permanent roadmap ID, now Partial. Fresh re-authentication is tied to exact agreement terms; denial and withdrawal do not require it.
 - **OPS-13 / APP-07:** #442 is requirements, not implementation. Resolve open ENG-04 questions before discipline or medication code.
 - **TRN-ETA:** #441 is a focused correction, not completion of the driver/guardian experience.
-- **APP-09, APP-13, APP-14 and OPS-06:** backend work has advanced; client screens and role-level acceptance evidence remain.
+- **APP-09, APP-13, APP-14 and OPS-06:** backend work has advanced; client screens and role-level acceptance evidence remain. OPS-06 web/Flutter register screens are now in review on `feat/ops-06-asset-screens`.
 
 ### Audit limits
 

@@ -285,6 +285,7 @@ function mockApi(role, pathname, failWebhookLoads = false) {
     case "/api/attendance": return { data: [{ id: "e1", event_date: today(), status: "absent", display_name: "Bob B" }] };
     case "/api/attendance/day": return { data: { date: today(), counts: { present: 3, absent: 1, tardy: 0, excused: 0 }, exceptions: [{ student_id: "s1", status: "absent", display_name: "Bob B" }] } };
     case "/api/school-operations/command-center": return { data: { summary: [], work: [{ id: "w1", domain: "facilities", kind: "repair", status: "open", priority: "high", summary: "Gym door", escalation_level: 0, created_at: now }] } };
+    case "/api/facilities/assets": return { data: [] };
     case "/api/staff-workspace": return { data: {
       tasks: role === "teacher" ? [{ id: "tk1", domain: "library", kind: "follow_up", status: "open", priority: "high", summary: "Reshelve overnight returns", due_at: null, assigned_to: "u1" }] : [],
       checklists: role === "teacher" ? [
