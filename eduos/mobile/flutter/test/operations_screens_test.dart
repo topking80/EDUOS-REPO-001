@@ -134,7 +134,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(fake.sent('POST', '/api/employee-checklists/check-1/items/identity_verified/done'), hasLength(1));
     expect(tester.widget<Checkbox>(find.byType(Checkbox).first).value, isTrue);
-    expect(find.textContaining('does not grant or remove access'), findsOneWidget);
+    expect(find.textContaining('do not grant or remove access'), findsOneWidget);
   });
 
   testWidgets('vice principal does not see the employee checklist workspace', (tester) async {
