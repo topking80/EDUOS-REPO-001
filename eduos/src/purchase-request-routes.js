@@ -13,6 +13,7 @@ const shape = r => ({
   title: r.title, ...(r.vendor_name ? { vendorName: r.vendor_name } : {}),
   justification: r.justification, amountCents: Number(r.amount_cents),
   currency: r.currency, financialControlId: r.financial_control_id,
+  ...(r.linked_vendor_id ? { vendorId: r.linked_vendor_id } : {}),
   controlStatus: r.control_status, createdAt: r.created_at
 });
 
@@ -35,9 +36,10 @@ export function registerPurchaseRequestRoutes(app) {
   };
 
   app.get(base, requireSession, limiter, run(async c => {
-    const list = await rows(c, `SELECT p.*, a.status AS control_status
+    const list = await rows(c, `SELECT p.*, a.status AS control_status, l.vendor_id AS linked_vendor_id
       FROM purchase_requests p JOIN financial_control_actions a
         ON a.district_id=p.district_id AND a.id=p.financial_control_id
+      LEFT JOIN purchase_request_vendor_links l ON l.district_id=p.district_id AND l.request_id=p.id
       ORDER BY p.created_at DESC LIMIT 200`);
     return list.map(shape);
   }));
@@ -45,42 +47,54 @@ export function registerPurchaseRequestRoutes(app) {
     if (!validId(req.params.id)) throw new HttpError(400, "invalid_purchase_request_id");
     const r = await one(c, `SELECT p.*, a.status AS control_status
       FROM purchase_requests p JOIN financial_control_actions a
-        ON a.district_id=p.district_id AND a.id=p.financial_control_id WHERE p.id=$1`, [req.params.id]);
+        ON a.district_id=p.district_id AND a.id=p.financial_control_id
+      LEFT JOIN purchase_request_vendor_links l ON l.district_id=p.district_id AND l.request_id=p.id WHERE p.id=$1`, [req.params.id]);
     if (!r) throw new HttpError(404, "purchase_request_not_found");
     return shape(r);
   }));
   app.post(base, requireSession, limiter, requireCsrf, run(async (c, req) => {
     const b = req.body || {};
-    const title = text(b.title, 160), vendorName = b.vendorName === undefined ? null : text(b.vendorName, 160);
+    const title = text(b.title, 160);
+    const vendorId = b.vendorId === undefined ? null : b.vendorId;
+    let vendorName = b.vendorName === undefined ? null : text(b.vendorName, 160);
     const justification = text(b.justification, 1000);
     const schoolId = b.schoolId === undefined ? (req.actor.schoolId ?? null) : b.schoolId;
     const amountCents = b.amountCents, currency = b.currency === undefined ? "USD" : b.currency;
-    if (!keysOnly(b, ["schoolId", "title", "vendorName", "justification", "amountCents", "currency", "idempotencyKey"])
+    if (!keysOnly(b, ["schoolId", "title", "vendorId", "vendorName", "justification", "amountCents", "currency", "idempotencyKey"])
       || (schoolId !== null && !validId(schoolId)) || !title || !justification
       || (b.vendorName !== undefined && !vendorName)
+      || (vendorId !== null && (!validId(vendorId) || b.vendorName !== undefined))
       || !Number.isSafeInteger(amountCents) || amountCents < 1 || amountCents > 1_000_000_000_000
       || typeof currency !== "string" || !/^[A-Z]{3}$/.test(currency)
       || typeof b.idempotencyKey !== "string" || b.idempotencyKey.length < 16 || b.idempotencyKey.length > 128) {
       throw new HttpError(400, "invalid_purchase_request");
     }
-    const terms = { title, vendorName, justification };
     // Serialize submissions sharing a district-scoped idempotency key. Without this
     // transaction lock, simultaneous retries can both miss the prior-row lookup;
     // FIN-13 then correctly rejects the second, newly generated resource ID.
     await c.query("SELECT pg_advisory_xact_lock(hashtextextended($1 || ':' || $2, 0))",
       [req.actor.districtId, b.idempotencyKey]);
     const prior = await one(c, `SELECT p.*, a.status AS control_status, a.initiated_by,
-        a.amount_cents AS control_amount, a.currency AS control_currency, a.school_id AS control_school
+        a.amount_cents AS control_amount, a.currency AS control_currency, a.school_id AS control_school,
+        l.vendor_id AS linked_vendor_id
       FROM financial_control_actions a JOIN purchase_requests p
         ON p.district_id=a.district_id AND p.financial_control_id=a.id
+      LEFT JOIN purchase_request_vendor_links l ON l.district_id=p.district_id AND l.request_id=p.id
       WHERE a.district_id=$1 AND a.idempotency_key=$2`, [req.actor.districtId, b.idempotencyKey]);
     if (prior) {
       if (prior.initiated_by !== req.actor.userId || prior.title !== title
         || prior.vendor_name !== vendorName || prior.justification !== justification
         || Number(prior.control_amount) !== amountCents || prior.control_currency !== currency
-        || prior.control_school !== schoolId) throw new HttpError(409, "idempotency_key_conflict");
+        || prior.control_school !== schoolId || prior.linked_vendor_id !== vendorId) throw new HttpError(409, "idempotency_key_conflict");
       return shape(prior);
     }
+    if (vendorId !== null) {
+      const vendor = await one(c, "SELECT name FROM procurement_vendors WHERE id=$1 AND district_id=$2 AND status='active'",
+        [vendorId, req.actor.districtId]);
+      if (!vendor) throw new HttpError(400, "invalid_or_inactive_vendor");
+      vendorName = vendor.name;
+    }
+    const terms = { title, vendorName, justification, ...(vendorId ? { vendorId } : {}) };
     const id = randomUUID();
     const control = await one(c, `SELECT eduos_financial_control_submit($1,'purchasing','purchase_request',$2,$3,$4,$5::jsonb,$6) AS id`,
       [schoolId, id, amountCents, currency, JSON.stringify(terms), b.idempotencyKey]);
@@ -88,6 +102,11 @@ export function registerPurchaseRequestRoutes(app) {
       (id,district_id,school_id,requested_by,title,vendor_name,justification,amount_cents,currency,financial_control_id)
       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *, 'submitted'::text AS control_status`,
       [id, req.actor.districtId, schoolId, req.actor.userId, title, vendorName, justification, amountCents, currency, control.id]);
+    if (vendorId !== null) {
+      await one(c, "INSERT INTO purchase_request_vendor_links(district_id,request_id,vendor_id) VALUES($1,$2,$3) RETURNING request_id",
+        [req.actor.districtId, r.id, vendorId]);
+      r.linked_vendor_id = vendorId;
+    }
     await audit(c, req, "create", "purchase_request", r.id, `amount_cents=${amountCents};currency=${currency}`);
     return shape(r);
   }, 201));
