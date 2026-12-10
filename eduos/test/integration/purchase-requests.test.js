@@ -46,6 +46,19 @@ describe("OPS-07a purchasing request foundation", { skip }, () => {
     assert.equal((await as("supt1b")("POST", B, payload())).status, 409);
   });
 
+  it("serializes concurrent retries with the same idempotency key", async () => {
+    const concurrentPayload = { ...payload(), title: "Concurrent supply request",
+      idempotencyKey: "ops07a-concurrent-key-0001" };
+    const responses = await Promise.all([
+      as("p1")("POST", B, concurrentPayload),
+      as("p1")("POST", B, concurrentPayload)
+    ]);
+    const first = ok(responses[0], 201);
+    const second = ok(responses[1], 201);
+    assert.equal(first.id, second.id);
+    assert.equal(first.financialControlId, second.financialControlId);
+  });
+
   it("uses three independent FIN-13 actors for approval, execution and reconciliation", async () => {
     const detail = ok(await as("p1")("GET", `${B}/${request}`));
     const approved = ok(await as("supt1")("POST", `${F}/${detail.financialControlId}/decision`, { approve: true }));
