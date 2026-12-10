@@ -25,7 +25,7 @@ export function registerFinancialControlRoutes(app) {
   const run = (status, fn) => async (req, res, next) => {
     try {
       needFinance(req);
-      const data = await withTenantTransaction(req.actor, fn);
+      const data = await withTenantTransaction(req.actor, client => fn(client, req));
       res.setHeader("Cache-Control", "no-store");
       res.status(status).json({ data });
     } catch (e) {
