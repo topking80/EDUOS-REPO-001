@@ -1,0 +1,89 @@
+// OPS-07a: immutable purchasing requests linked to the FIN-13 control lifecycle.
+// Decisions, execution and reconciliation stay on /api/finance/controls.
+import { randomUUID } from "node:crypto";
+import rateLimit from "express-rate-limit";
+import { requireSession, requireCsrf } from "./auth.js";
+import { withTenantTransaction } from "./db.js";
+import { audit, rows, one, validId, HttpError, sendError, keysOnly, trimmedText as text } from "./role-app-util.js";
+
+const FINANCE_ROLES = new Set(["superintendent", "principal", "vice_principal"]);
+const actorRole = req => req.actor?.membershipRole || req.actor?.role;
+const shape = r => ({
+  id: r.id, schoolId: r.school_id, requestedBy: r.requested_by,
+  title: r.title, ...(r.vendor_name ? { vendorName: r.vendor_name } : {}),
+  justification: r.justification, amountCents: Number(r.amount_cents),
+  currency: r.currency, financialControlId: r.financial_control_id,
+  controlStatus: r.control_status, createdAt: r.created_at
+});
+
+export function registerPurchaseRequestRoutes(app) {
+  const limiter = rateLimit({ windowMs: 60_000, limit: 60, standardHeaders: true, legacyHeaders: false,
+    keyGenerator: req => `purchase-requests:${req.actor?.userId}` });
+  const base = "/api/purchasing/requests";
+  const run = (fn, status = 200) => async (req, res, next) => {
+    try {
+      if (!FINANCE_ROLES.has(actorRole(req))) throw new HttpError(403, "purchasing_role_required");
+      const data = await withTenantTransaction(req.actor, client => fn(client, req));
+      res.setHeader("Cache-Control", "no-store");
+      res.status(status).json({ data });
+    } catch (e) {
+      if (e instanceof HttpError) return res.status(e.status).json({ error: e.code, ...e.extra });
+      if (e?.code === "42501") return res.status(403).json({ error: "purchasing_forbidden" });
+      if (e?.code === "23505" || e?.code === "23514") return res.status(409).json({ error: "purchasing_conflict" });
+      sendError(res, next, e);
+    }
+  };
+
+  app.get(base, requireSession, limiter, run(async c => {
+    const list = await rows(c, `SELECT p.*, a.status AS control_status
+      FROM purchase_requests p JOIN financial_control_actions a
+        ON a.district_id=p.district_id AND a.id=p.financial_control_id
+      ORDER BY p.created_at DESC LIMIT 200`);
+    return list.map(shape);
+  }));
+  app.get(`${base}/:id`, requireSession, limiter, run(async (c, req) => {
+    if (!validId(req.params.id)) throw new HttpError(400, "invalid_purchase_request_id");
+    const r = await one(c, `SELECT p.*, a.status AS control_status
+      FROM purchase_requests p JOIN financial_control_actions a
+        ON a.district_id=p.district_id AND a.id=p.financial_control_id WHERE p.id=$1`, [req.params.id]);
+    if (!r) throw new HttpError(404, "purchase_request_not_found");
+    return shape(r);
+  }));
+  app.post(base, requireSession, limiter, requireCsrf, run(async (c, req) => {
+    const b = req.body || {};
+    const title = text(b.title, 160), vendorName = b.vendorName === undefined ? null : text(b.vendorName, 160);
+    const justification = text(b.justification, 1000);
+    const schoolId = b.schoolId === undefined ? (req.actor.schoolId ?? null) : b.schoolId;
+    const amountCents = b.amountCents, currency = b.currency === undefined ? "USD" : b.currency;
+    if (!keysOnly(b, ["schoolId", "title", "vendorName", "justification", "amountCents", "currency", "idempotencyKey"])
+      || (schoolId !== null && !validId(schoolId)) || !title || !justification
+      || (b.vendorName !== undefined && !vendorName)
+      || !Number.isSafeInteger(amountCents) || amountCents < 1 || amountCents > 1_000_000_000_000
+      || typeof currency !== "string" || !/^[A-Z]{3}$/.test(currency)
+      || typeof b.idempotencyKey !== "string" || b.idempotencyKey.length < 16 || b.idempotencyKey.length > 128) {
+      throw new HttpError(400, "invalid_purchase_request");
+    }
+    const terms = { title, vendorName, justification };
+    const prior = await one(c, `SELECT p.*, a.status AS control_status, a.initiated_by,
+        a.amount_cents AS control_amount, a.currency AS control_currency, a.school_id AS control_school
+      FROM financial_control_actions a JOIN purchase_requests p
+        ON p.district_id=a.district_id AND p.financial_control_id=a.id
+      WHERE a.district_id=$1 AND a.idempotency_key=$2`, [req.actor.districtId, b.idempotencyKey]);
+    if (prior) {
+      if (prior.initiated_by !== req.actor.userId || prior.title !== title
+        || prior.vendor_name !== vendorName || prior.justification !== justification
+        || Number(prior.control_amount) !== amountCents || prior.control_currency !== currency
+        || prior.control_school !== schoolId) throw new HttpError(409, "idempotency_key_conflict");
+      return shape(prior);
+    }
+    const id = randomUUID();
+    const control = await one(c, `SELECT eduos_financial_control_submit($1,'purchasing','purchase_request',$2,$3,$4,$5::jsonb,$6) AS id`,
+      [schoolId, id, amountCents, currency, JSON.stringify(terms), b.idempotencyKey]);
+    const r = await one(c, `INSERT INTO purchase_requests
+      (id,district_id,school_id,requested_by,title,vendor_name,justification,amount_cents,currency,financial_control_id)
+      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *, 'submitted'::text AS control_status`,
+      [id, req.actor.districtId, schoolId, req.actor.userId, title, vendorName, justification, amountCents, currency, control.id]);
+    await audit(c, req, "create", "purchase_request", r.id, `amount_cents=${amountCents};currency=${currency}`);
+    return shape(r);
+  }, 201));
+}
