@@ -113,6 +113,7 @@ The post-37.7.4 migration additions on this checkout are:
 | `289_procurement_vendor_directory.sql` | District-scoped procurement supplier directory, separate from marketplace app providers; identity is retained and status changes are controlled. |
 | `290_purchase_request_vendor_links.sql` | Immutable link from a FIN-13-backed purchase request to an active vendor in the same district; vendor selection is retained and checked against the financial-control terms. |
 | `291_hsp03b_private_school_operator_registry.sql` | Private-school operator registry, explicit school associations and operator-scoped aggregate status counts. |
+| `292_ops07d_purchase_request_quotes.sql` | Append-only vendor quote headers and line items tied to the selected vendor and exact submitted request amount. |
 
 These migration names describe schema changes, not proof that every associated
 client workflow or production integration is enabled. In particular, migrations
@@ -162,4 +163,3 @@ migrations, run migrations with the owner role, then start the application with
 the non-owner runtime role. Do not set `MIGRATE_APPLY_GRANTS=false` unless the
 deployment has an independently verified grants-management process.
 
-| `292_ops07d_purchase_request_quotes.sql` | Append-only vendor quote headers and line items tied to the selected vendor and exact submitted request amount. |
