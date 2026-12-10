@@ -750,3 +750,5 @@ fresh per-ID source or acceptance audit. A merge is not production rollout evide
 - #563 established immutable FIN-13-backed purchasing requests; #564 added the district procurement vendor directory; #565 fixed concurrent idempotent submissions and passed all applicable CI jobs.
 - OPS-07c adds immutable active-vendor selection on a request, constrained to the same district and included in the FIN-13 terms. This is not quote capture or purchase-order issuance.
 - Remaining OPS-07: quote/line-item capture, purchase-order issuance, web and Flutter screens, and complete role-level acceptance. OPS-08 cost/purchasing linkage remains a subsequent slice.
+\n
+- **OPS-07d (this PR):** append-only quote and line-item capture for a purchase request, requiring its immutable active-vendor link and exact match to the submitted FIN-13 amount/currency. Purchase-order issuance and owner-built web/Flutter screens remain separate follow-on slices.
