@@ -146,3 +146,10 @@ and Flutter app versions remain 37.7.4 and 37.7.4+370704 respectively.
 ## 37.7.4
 
 See [RELEASE-NOTES-37.7.4.md](RELEASE-NOTES-37.7.4.md) for the weather-warning Update/Cancel behavior, decision-race handling, and related tests.
+
+
+## 10 December 2026 — OPS-07d
+
+- Added append-only purchase quote capture and line items, tied to the request's selected active vendor and exact FIN-13 request amount/currency.
+- Added scoped quote read/create endpoints and PostgreSQL integration coverage for totals, tenant boundaries and immutability.
+- Purchase-order issuance and web/Flutter screens remain separate follow-on work.
