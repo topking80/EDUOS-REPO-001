@@ -422,6 +422,7 @@ fresh exhaustive audit. Sequence numbers remain planning labels, never GitHub PR
 | #545, #547, #551, #553–#554 | UI-EDOS-THEMES-01 | Theme requirements/catalogue, governed preference API/database, direct-write policy guard and district policy editor merged; web/Flutter picker and rendering remain. |
 | #555–#556, #558 | OPS-03/04/06 | Web and Flutter checklist, credential and asset-register screens merged; broader operational acceptance remains. |
 | #559 | SAFE-08 | One neutral reminder per lapsed staff verification to active school leaders merged (`db/286`); screens remain. |
+| #562 | AUD-01 | Docs-only refresh of headers, statuses and remaining-work lists through #559. |
 
 ### Reconciled Wave 0–4 status and next work
 

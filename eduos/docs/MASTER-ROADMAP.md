@@ -727,6 +727,7 @@ fresh per-ID source or acceptance audit. A merge is not production rollout evide
 | #545, #547, #551, #553–#554 | UI-EDOS-THEMES-01 | Theme requirements/catalogue, governed preference API/database, direct-write policy guard and district policy editor merged; web/Flutter picker and rendering remain. |
 | #555–#556, #558 | OPS-03/04/06 | Web and Flutter checklist, credential and asset-register screens merged; role-level CI and operational acceptance remain. |
 | #559 | SAFE-08 | One neutral reminder per lapsed staff verification to active school leaders merged (`db/286`); family confirmations are not reminded and screens remain. |
+| #562 | AUD-01 | Docs-only refresh of headers, statuses and remaining-work lists through #559. |
 | #517–#518, #534, #538, #540, #542, #544, #546, #548 | Cross-cutting UI/tooling | Design guidance, session tooling, school-workspace links, artwork and display polish merged; these do not complete an application roadmap ID or independent accessibility certification. |
 
 ### Current status and remaining boundaries
