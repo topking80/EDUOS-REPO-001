@@ -357,7 +357,7 @@ OPS titles use the owner specification. The older `ROADMAP-STATUS-2026-11-28.md`
 | OPS-03 | Employee onboarding and offboarding | Partial: API/database plus web and Flutter checklist screens; checklists record steps only and never grant or remove access | `db/262_employee_checklists.sql`, `src/employee-checklist-routes.js`, `test/integration/employee-checklists.test.js`, `public/app/app.js` (staffing workspace), `mobile/flutter/lib/ui/screens/employee_checklists_screen.dart`, `test/browser/app-smoke.test.js`, `mobile/flutter/test/operations_screens_test.dart` |
 | OPS-04 | Staff credentials and certification tracking | Partial: API/database, neutral expiry reminders, and web + Flutter credential screens on `feat/ops-04-staff-credentials`; CI and operational acceptance pending | `db/263_staff_credentials.sql`, `db/264_credential_reminders.sql`, `src/staff-credential-routes.js`, `src/credential-reminders.js`, `test/integration/staff-credentials.test.js`, `test/integration/credential-reminders.test.js` |
 | OPS-05 | Facilities management | Partial | `src/school-operations-routes.js` |
-| OPS-06 | Equipment and asset inventory | Partial: API/database plus web and Flutter asset-register screens on `feat/ops-06-asset-screens`; CI and operational acceptance pending | `db/245_school_assets.sql`, `src/school-asset-routes.js`, `test/integration/school-assets.test.js`, `public/app/app.js`, `mobile/flutter/lib/ui/screens/school_assets_screen.dart`, `mobile/flutter/test/operations_screens_test.dart`. Classroom devices EduOS controls stay in the device registry (`db/108`); parts stock is APP-13 (`db/243`). |
+| OPS-06 | Equipment and asset inventory | Partial: API/database plus web and Flutter asset-register screens merged in #558; all 18 PR check runs completed (17 success, iOS simulator skipped by change detection); operational acceptance remains | `db/245_school_assets.sql`, `src/school-asset-routes.js`, `test/integration/school-assets.test.js`, `public/app/app.js`, `mobile/flutter/lib/ui/screens/school_assets_screen.dart`, `mobile/flutter/test/operations_screens_test.dart`. Classroom devices EduOS controls stay in the device registry (`db/108`); parts stock is APP-13 (`db/243`). |
 | OPS-07 | Purchasing and procurement | Planned / Missing (unverified) | — |
 | OPS-08 | School supply and resource management | Partial (slice 1, 7 December) | `db/270`, `src/school-supply-routes.js`, `test/integration/school-supply-requests.test.js`; staff request, leaders decide and fulfil, no cost or purchasing link, no screens |
 | OPS-09 | Cafeteria point-of-sale and meal operations | Partial — slice 1: meal service at the line (lunch staff record served meals per learner per service on the school day, one reimbursable meal per learner per service per day in API and DB, void with reason, daily counts; principals and district leads read). Remaining: web/Flutter screens, prices and meal accounts, eligibility, production rollout evidence | `db/228_meal_service_records.sql`, `src/meal-service-routes.js`, `test/integration/meal-service.test.js` |
@@ -539,7 +539,7 @@ State athletic associations retain appropriate independent governance and decisi
 | FIN-10 | Athletics commerce | Planned / Missing (unverified) | — |
 | FIN-11 | Grants and funding administration | Partial | `src/preservation-fund-routes.js` |
 | FIN-12 | Financial audit trails | Partial | `src/donation-accounting-routes.js` |
-| FIN-13 | Separation of duties | Planned / Missing (unverified) | — |
+| FIN-13 | Separation of duties | Planned / Missing (unverified); shared control contract and acceptance specification in `docs/FIN-13-SEPARATION-OF-DUTIES.md`; implementation not yet merged | `docs/FIN-13-SEPARATION-OF-DUTIES.md` (design/acceptance contract only; no runtime control yet) |
 | FIN-14 | Reconciliation and financial exports | Partial | `src/private-school-finance-routes.js` |
 
 Commerce tables are definer-only with RLS not forced (`db/078`), a reviewed exception to keep in the AUD-06a map.
@@ -589,7 +589,7 @@ This is a targeted refresh of the relevant rows, not a replacement for the outst
 | #429 | APP-14 | Staff access-review API and database rules; device/integration/access-review screens remain. |
 | #430–#431 | APP-13 | Facilities inspections and parts inventory; screens and complete role acceptance remain. |
 | #432–#433 | OPS queues | School/role scoping for service work and operation schedules. |
-| #434 | OPS-06 | School asset register API/database; web and Flutter screens implemented on `feat/ops-06-asset-screens`; broader inventory workflows remain. |
+| #434 | OPS-06 | School asset register API/database; #558 adds web and Flutter screens and merges; all PR checks completed successfully except iOS simulator skipped by change detection; operational acceptance and broader inventory workflows remain. |
 | #435 | OPS-12 | Events/tickets/attendance/results/livestream source audit; two event-route defects fixed; rollout evidence remains. |
 | #436–#437 | OPS-11 | Requirements and program/enrollment slice 1. |
 | #438 | APP-03 | OpenBoard evaluated through app catalog; no runtime connection claimed. |
