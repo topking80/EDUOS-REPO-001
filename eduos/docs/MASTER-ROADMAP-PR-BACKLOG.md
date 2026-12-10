@@ -10,7 +10,7 @@ The [master roadmap](MASTER-ROADMAP.md) says *what* EduOS must do and how far ea
 - **Sensitive features** (health, discipline, eligibility, money, minors' media, location) start with an ENG-04 scope agreed with the owner.
 - **Never built:** the blocked capabilities in `AGENTS.md`.
 
-**The sequence numbers are not GitHub PR numbers.** Several rows need their own source audit before a branch is created; "Missing" in the roadmap means "not found", not "proven absent". Current baseline: `main` at `34f148fc` (merge #480), 7 December 2026 at 07:14 Eastern. This backlog is reconciled against merged PRs #416–#480.
+**The sequence numbers are not GitHub PR numbers.** Several rows need their own source audit before a branch is created; "Missing" in the roadmap means "not found", not "proven absent". Historical baseline: `main` at `34f148fc` (merge #480), 7 December 2026 at 07:14 Eastern. Current-main marker: `origin/main` at `a1f8b313` (merge #562), 10 December 2026; reconciled through #562.
 
 ## What every PR must carry
 
@@ -67,11 +67,11 @@ The [master roadmap](MASTER-ROADMAP.md) says *what* EduOS must do and how far ea
 
 | # | ID | PR scope | Depends on | Acceptance test | Who |
 |---|---|---|---|---|---|
-| 2.1 | OPS-03 | Employee onboarding and offboarding checklist screens (access changes remain in access reviews) | — | `employee-checklists.test.js` + browser smoke + Flutter widget test | **#458 API/DB merged** (`db/262`); web and Flutter screens in progress in this PR; checklist does not itself grant/revoke access |
-| 2.2 | OPS-04 | Staff credentials and certification expiry tracking | 2.1 | `staff-credentials.test.js`, `credential-reminders.test.js`, browser smoke + `operations_screens_test.dart` | **#459 credentials and #462 reminders merged** (`db/263`–`db/264`); web and Flutter credential screens implemented on `feat/ops-04-staff-credentials`; cross-platform CI and operational acceptance pending |
-| 2.3 | OPS-06 | Equipment and asset inventory | — | `school-assets.test.js` + browser smoke + Flutter widget test | **#434 API/DB and #558 web/Flutter screens merged** (`db/245`); #558 PR checks passed (17 success, iOS skipped); post-merge CI had 15 successes, iOS skipped and integration cancelled, and the cancelled integration job was rerun; operational acceptance remains; broader inventory workflows remain |
+| 2.1 | OPS-03 | Employee onboarding and offboarding checklist screens (access changes remain in access reviews) | — | `employee-checklists.test.js` + browser smoke + Flutter widget test | **#458 API/DB and #555 web/Flutter screens merged** (`db/262`); checklist does not itself grant/revoke access; operational acceptance remains |
+| 2.2 | OPS-04 | Staff credentials and certification expiry tracking | 2.1 | `staff-credentials.test.js`, `credential-reminders.test.js`, browser smoke + `operations_screens_test.dart` | **#459 credentials, #462 reminders and #556 web/Flutter screens merged** (`db/263`–`db/264`); broader operational acceptance remains |
+| 2.3 | OPS-06 | Equipment and asset inventory | — | `school-assets.test.js` + browser smoke + Flutter widget test | **#434 API/DB and #558 web/Flutter screens merged** (`db/245`); broader inventory workflows and operational acceptance remain |
 | 2.4 | OPS-07 | Purchasing requests and approvals | FIN-13 | integration test with separation of duties | Agent (API), Owner (screens) |
-| 2.5 | OPS-08 | School supplies and resource requests | 2.3 | `school-supply-requests.test.js` | Agent (API: request, decide, fulfil, cancel built, `db/270`; cost and purchasing link wait for OPS-07), Owner (screens) |
+| 2.5 | OPS-08 | School supplies and resource requests | 2.3 | `school-supply-requests.test.js` | Agent (API: request, decide, fulfil, cancel built, `db/270`; active vice-principal delegation `db/275`, **#523**; cost and purchasing link wait for OPS-07), Owner (screens) |
 | 2.6 | OPS-09 | Meal-line web and Flutter screens | #228 | browser + Dart tests | Owner |
 | 2.7 | OPS-10 | Slice 2: meal prices per school and service, by category, set by the district | 0.2 | `meal-prices.test.js` | Agent (**#421**) |
 | 2.8 | OPS-10 | Slice 3: meal accounts (deposits by lunch staff and district; a charge per served meal; balance may go negative; neutral family notice) | 2.7 | `meal-accounts.test.js` | Agent (3a: ledger, charges and deposits, **#422**; 3b: family notice, **#423**) |
@@ -80,18 +80,7 @@ The [master roadmap](MASTER-ROADMAP.md) says *what* EduOS must do and how far ea
 | 2.11 | OPS-11 | Before/after-school programs and field trips | — | integration tests for programs, trips, fees, roll, missing-child alerts, movements and volunteers | **#437, #439, #450–#453, #455–#457 merged:** enrollment, trips/permission, fees/waivers (records only), daily roll, missing-child escalation, drop-off/pick-up, volunteer role/roster/roll/drop-offs. Remaining: fee collection via commerce, volunteer eligibility from grades/age, volunteer pickup, club-only movement controls and web/Flutter screens |
 | 2.12 | OPS-12 | School events and activities | — | integration test | **#435 merged**: API, DB, web and Flutter audit; two event-route bugs fixed. Production rollout evidence remains |
 | 2.13 | OPS-15 | District budgets and financial reporting | FIN-02 | integration test | Agent (API), Owner (screens) |
-| 2.14 | OPS-16 | School operational analytics (aggregates only, no individual profiling) | — | `operations-analytics.test.js` | Agent (API: facilities and meal-service queue counts built; more queues and sources next), Owner (screens) |
-
-## Phase 8: finance and institutional controls (FIN-13 prerequisite)
-
-| Slice | Scope | Depends on | Acceptance evidence | Status |
-|---|---|---|---|---|
-| FIN-13a | Shared financial control contract, three-actor lifecycle, threat boundaries and test specification | — | `docs/FIN-13-SEPARATION-OF-DUTIES.md` reviewed and merged | In review in `feat/fin-13-separation-of-duties` |
-| FIN-13b | Additive district database model (`db/287`), forced tenant RLS, immutable actor/state guards, authenticated transition API and runtime-role PostgreSQL tests | FIN-13a | `test/integration/financial-separation-of-duties.test.js`; API + direct SQL positive/negative tests; mutation checks | In progress on `feat/fin-13b-financial-controls`; stacked on FIN-13a PR #560 |
-| FIN-13c | Adapt applicable existing finance workflows without weakening or duplicating domain controls | FIN-13b | HSP-05 compatibility tests plus domain-specific finance tests | Planned |
-| OPS-07 | Purchasing requests and approvals; web and Flutter screens in bounded slices | FIN-13b merged and acceptance suite passing | Purchasing integration tests prove initiator, approver and reconciler are distinct; browser + Flutter tests | Blocked on FIN-13b |
-
-FIN-13 is not complete when its design document merges. OPS-07 must not start against a documentation-only FIN-13a contract.
+| 2.14 | OPS-16 | School operational analytics (aggregates only, no individual profiling) | — | `operations-analytics.test.js` | Agent (API: facilities and meal-service counts **#483**, supply-request counts **#526**, school-set minimum **#535**; more queues and sources next), Owner (screens) |
 
 ## Cross-cutting signing security: SIGN-01
 
@@ -113,7 +102,7 @@ The rule is asymmetric: granting/approving a consent requires fresh verification
 | 1 | Theme catalogue and generated tokens | **#545, #547 merged** | — |
 | 2 | Governed preference API and persistence | **#551 merged** | — |
 | 3 | Database enforcement of district theme policy (`db/283`) | **#553 merged** | — |
-| 4 | District theme-policy editor API | **#554** | — |
+| 4 | District theme-policy editor API | **#554 merged** | — |
 | 5 | Web and Flutter picker/rendering | Planned | Owner |
 
 ## Wave 3: homeschool and private schools
@@ -133,17 +122,17 @@ HSP-00 and HSP-02–HSP-07 are **Verified** (#414) and are not rebuilt.
 
 | # | ID | PR scope | Depends on | Acceptance test | Who |
 |---|---|---|---|---|---|
-| 4.1 | TRN-01 | Route editing and retirement API (stops, times), with history | — | `transport-route-editing.test.js`, `transport-coverage-audit.test.js` | **#464 API/DB merged** (`db/265`): rename route/bus/stop, change time, retire, history. **Slice 2 (coverage audit, owner decision 7 December; `db/277`):** `GET /api/transport/driver-schedules/coverage` lists routes with riders and no eligible driver or approved outline for the weekday and stops with riders and no time; an outline isn't approved while its route has a driver or stop gap. slice 3 (stop add/remove/reorder, db/285) **#557**; web/Flutter screens remain |
+| 4.1 | TRN-01 | Route editing and retirement API (stops, times), with history | — | `transport-route-editing.test.js`, `transport-coverage-audit.test.js`, `transport-stop-editing.test.js` | **#464, #525 and #557 API/DB merged** (`db/265`, `db/277`, `db/285`): route/stop edits and history; coverage audit and outline guard; stop add, retirement and reorder. Web/Flutter screens remain |
 | 4.2 | TRN-04 | Substitute driver handoff for a route and run | 0.1, 0.5 | integration test | Agent (API) |
 | 4.3 | TRN-05 | Transportation incident reports and follow-up | — | `transport-incident-reports.test.js` | **#479 API/DB merged** (`db/268`): operational incident report, follow-up and close; neutral notices and web/Flutter screens remain; student behaviour/injury reporting requires separate owner scope |
 | 4.4 | TRN-06 | Transportation eligibility and authorization | 0.3 | integration test | ENG-04 first |
 | 4.5 | TRN-09 | Per-run rider accountability in an emergency | SAFE-01 | `transport-accountability.test.js` | **#478 API merged:** counts-only per-run view during live/reunification incidents; no names, stops, times or location; screens and owner decision on reunification names remain |
 | 4.6 | TRN-10 | Accessible transportation accommodations | LRN-07 | integration test | ENG-04 first |
 | 4.7 | SAFE-01–05 | Name the existing tests against each acceptance criterion | — | existing safety integration tests | Agent (docs + tests) (`docs/SAFETY-ACCEPTANCE.md`) |
-| 4.8 | SAFE-06 | District-wide and cross-school emergency communication | — | integration test | **ENG-04 brief** (`docs/SAFE-06-DISTRICT-COMMUNICATION-REQUIREMENTS.md`): six owner questions open; no code until answered |
-| 4.9 | SAFE-08 | Emergency contact verification (who verified, when; family confirms) | — | `emergency-contact-checks.test.js`, `emergency-contact-check-lapse.test.js`, `emergency-contact-check-reminders.test.js` | **#473 API/DB merged** (`db/267`); **#559 reminders (slice 3, db/286):** one neutral in-app reminder per lapsed staff verification to active school leaders; screens remain |
+| 4.8 | SAFE-06 | District-wide and cross-school emergency communication | — | `district-safety-alerts.test.js` | **#532 requirements brief and #552 slice 1 merged** (`db/282`): district alerts to chosen schools or all schools; remaining owner-approved scope stays open |
+| 4.9 | SAFE-08 | Emergency contact verification (who verified, when; family confirms) | — | `emergency-contact-checks.test.js`, `emergency-contact-check-lapse.test.js`, `emergency-contact-check-reminders.test.js` | **#473 API/DB, #524/#541 school-date lapse handling, and #559 reminders merged** (`db/267`, `db/276`, `db/279`, `db/286`); one neutral in-app reminder per lapsed staff verification to active school leaders; screens remain |
 | 4.10 | SAFE-09 | General incident documentation and follow-up | — | integration test | ENG-04 first |
-| 4.11 | SAFE-10 | Drill scheduling, compliance evidence, school plans | — | `safety-drill-schedule.test.js`, `safety-school-plans.test.js` | **#470 and #480 API/DB merged** (`db/266`, `db/269`): drill scheduling/completion and versioned plans; plan approval and web/Flutter screens remain; counts report is not compliance certification |
+| 4.11 | SAFE-10 | Drill scheduling, compliance evidence, school plans | — | `safety-drill-schedule.test.js`, `safety-school-plans.test.js` | **#470, #480 and #519 API/DB merged** (`db/266`, `db/269`, `db/274`): drill scheduling/completion, versioned plans and independent leader approval; web/Flutter screens remain; counts report is not compliance certification |
 
 ## Wave 5: teacher capabilities (proposed IDs, register first)
 
@@ -271,6 +260,7 @@ Every money movement keeps initiate, approve and reconcile with different people
 3. Wave 10 certifies production; its agent rows (10.1–10.4) can run alongside.
 
 Owner decisions recorded so far: OPS-10 (6 December): the district sets a learner's meal category and the learner's principal reads it; lunch staff and the district record deposits; a meal is always served and a balance may go negative.
+
 
 ## Log
 
@@ -405,3 +395,58 @@ This addendum supersedes the #480 snapshot above. Latest merged PR: #514, merge 
 5. Re-audit FED-03–FED-07 after #486–#500 and then perform full per-ID audits of Waves 5–10.
 6. Keep #515 separate until its defect and test coverage are understood.
 
+## Current-main status addendum — 9 December 2026 (#559)
+
+This addendum supersedes the 8 December #514 snapshot above. `origin/main` is at
+`57c72295` (merge #559). Merged PRs and relevant code in `eduos/db`, `eduos/src` and
+`eduos/test` were reconciled through #559. The #406 inventory remains historical; this is not a
+fresh exhaustive audit. Sequence numbers remain planning labels, never GitHub PR numbers.
+
+### Merged since #514
+
+| PR | Backlog ID / area | Status update |
+|---|---|---|
+| #515 | Reporting UI | Print-layout fix merged; the prior open-PR note is historical. |
+| #516 | AUD-01 / AUD-02 | Prior docs reconciliation through #514; superseded by this current-main addendum. |
+| #517–#518, #534, #538, #540, #542, #544, #546, #548 | Cross-cutting UI / tooling | Design and session-tooling updates, school workspace links, artwork and display polish merged; not application completion or independent accessibility certification. |
+| #519 | SAFE-10 | Independent approval of the newest school emergency-plan version merged (`db/274`); screens remain. |
+| #521, #527–#531 | FED-01–FED-07 | Focused acceptance docs and tests merged; full per-ID audit remains before broad status changes. |
+| #523 | OPS-08 | Supply-decision delegation to an active vice principal merged (`db/275`); screens and cost/purchasing integration remain. |
+| #524, #541 | SAFE-08 | Contact-check lapse handling merged and corrected to use the school's date/midnight (`db/276`, `db/279`). |
+| #525, #557 | TRN-01 | Coverage audit/approval guard (`db/277`) and stop add, retirement and reorder (`db/285`) merged; screens remain. |
+| #526, #535 | OPS-16 | Supply-request aggregate counts and a school-configurable minimum merged (`db/278`); more sources and screens remain. |
+| #532, #552 | SAFE-06 | Requirements brief and district alerts to chosen schools or all schools merged (`db/282`); broader owner-approved scope remains. |
+| #533 | HSP-10 | Private-school employee-record requirements brief merged; implementation remains. |
+| #537, #539 | School branding | Avatar-creator brief and safe avatar model/SVG renderer merged; no new permanent roadmap ID is inferred. |
+| #543, #549 | PHOTO-01 | Requirements and student profile-photo slice 1 merged (`db/280`); the wider all-person profile and display scope remains. |
+| #545, #547, #551, #553–#554 | UI-EDOS-THEMES-01 | Theme requirements/catalogue, governed preference API/database, direct-write policy guard and district policy editor merged; web/Flutter picker and rendering remain. |
+| #555–#556, #558 | OPS-03/04/06 | Web and Flutter checklist, credential and asset-register screens merged; broader operational acceptance remains. |
+| #559 | SAFE-08 | One neutral reminder per lapsed staff verification to active school leaders merged (`db/286`); screens remain. |
+| #562 | AUD-01 | Docs-only refresh of headers, statuses and remaining-work lists through #559. |
+
+### Reconciled Wave 0–4 status and next work
+
+- **Wave 0:** TRN-02 assignment screens, TRN-GPS Flutter sharing, TRN-ETA guardian/driver screens and TRN-08 crew screens remain.
+- **Wave 1:** APP-09, APP-13, APP-14 and APP-15 retain their prior partial boundaries. OPS-03, OPS-04 and OPS-06 screens are merged (#555, #556, #558); broader acceptance remains. Discipline and medication remain blocked on ENG-04 decisions (#442).
+- **Wave 2:** OPS-08 requests and delegated vice-principal decisions are merged (#481, #523); screens and OPS-07 cost/purchasing link remain. OPS-16 slices 1–3 are merged (#483, #526, #535); more sources and screens remain. OPS-10/11/12 boundaries remain as recorded above.
+- **Wave 3:** HSP-04 remains Verified for its registered scope (#506–#510, #512–#513); HSP-01, HSP-08, HSP-09 and HSP-10 remain work, with HSP-10 implementation awaiting requirements follow-through (#533).
+- **Wave 4:** TRN-01 coverage and stop editing are merged (#525, #557); screens remain. SAFE-06 has district alert slice 1 (#552), with broader scope open. SAFE-08 lapse handling and reminders are merged (#524, #541, #559); screens remain. SAFE-10 plan approval is merged (#519); screens remain. TRN-05/09 client work and owner decisions remain. SAFE-01–SAFE-05 remain Verified via #485.
+- **UI-EDOS-THEMES-01:** slices 1–4 are merged (#545, #547, #551, #553–#554); picker/rendering is owner work.
+- **FED-01–FED-07:** #521 and #527–#531 add focused acceptance evidence; complete a per-ID audit before promoting any broader roadmap status.
+- **Other owner work:** photo workflows follow PHOTO-01 requirements (#543) and implementation slice #549; school avatar scope is in its product brief (#537) with model/rendering code in #539.
+
+The prior #514 entry about #515 being open is retained as history; #515 is merged. The last full
+repository inventory remains #406. No current migration, route, test-file or Flutter-test counts are
+claimed, and no production rollout evidence is inferred from merges.
+
+
+## Phase 8: finance and institutional controls
+
+| Slice | Scope | Depends on | Acceptance evidence | Status |
+|---|---|---|---|---|
+| FIN-13a | Shared financial-control contract, three-actor lifecycle, threat boundaries and acceptance specification | — | `docs/FIN-13-SEPARATION-OF-DUTIES.md` | Included in PR #560; pending review and merge |
+| FIN-13b | District database model (`db/287`), forced tenant RLS, immutable actor/state guards, authenticated transition API and runtime-role PostgreSQL tests | FIN-13a | `test/integration/financial-separation-of-duties.test.js`; API and direct-SQL positive/negative tests | Implemented on PR #560 branch; CI must pass on final head |
+| FIN-13c | Adapt applicable existing finance workflows without weakening or duplicating domain controls | FIN-13b | HSP-05 compatibility tests plus domain-specific finance tests | Planned |
+| OPS-07 | Purchasing requests and approvals; web and Flutter screens in bounded slices | FIN-13b merged and acceptance suite passing | Purchasing integration tests prove initiator, approver and reconciler are distinct; browser + Flutter tests | Blocked on FIN-13b merge and verification |
+
+FIN-13 is not complete when its design document merges. OPS-07 must not start against a documentation-only FIN-13a contract. PR #560 contains FIN-13a and the district FIN-13b foundation together; it remains unmerged and unverified until the final-head CI and PostgreSQL acceptance suite pass.
