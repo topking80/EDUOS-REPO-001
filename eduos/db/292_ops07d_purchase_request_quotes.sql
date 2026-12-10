@@ -56,7 +56,7 @@ BEGIN
   SELECT * INTO q FROM purchase_request_quotes WHERE id=NEW.quote_id AND district_id=eduos_ctx_district();
   SELECT * INTO p FROM purchase_requests WHERE district_id=q.district_id AND id=q.request_id;
   SELECT * INTO a FROM financial_control_actions WHERE district_id=p.district_id AND id=p.financial_control_id;
-  IF q.id IS NULL OR a.status<>'submitted'
+  IF q.id IS NULL OR a.status<>'submitted' OR q.created_at < transaction_timestamp()
     OR NOT eduos_financial_control_actor_scope(q.district_id,p.school_id) THEN
     RAISE EXCEPTION 'submitted purchase quote scope required' USING ERRCODE='42501';
   END IF;
