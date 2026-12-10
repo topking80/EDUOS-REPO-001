@@ -679,7 +679,7 @@ This targeted reconciliation supersedes the 7 December #480 snapshot above. Late
 | #510 | HSP-04 | Learner-screen outside-sites/syllabus card merged. |
 | #512 | HSP-04 | Provider student-name screening and serialized syllabus edit/archive/grade operations merged. PostgreSQL integration, unit, E2E, security and other applicable CI checks passed. |
 | #513 | HSP-04 | School-facing approved-outside-sites card merged; completes the registered HSP-04 backend and web slices with #508–#510 and #512. |
-| #NNN | TRN-01 slice 3 (db/285) | Managers add, retire and reorder route stops; web and Flutter screens remain with owner. |
+| #557 | TRN-01 slice 3 (db/285) | Managers add, retire and reorder route stops; web and Flutter screens remain with owner. |
 
 PRs #498, #499, #501 and #511 closed without merge as superseded/abandoned attempts; they are not completion evidence. #476 is also superseded.
 
