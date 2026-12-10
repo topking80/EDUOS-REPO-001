@@ -6678,7 +6678,7 @@ async function specializedOpsView() {
   const tab = state.tab, lead = ["principal", "vice_principal", "superintendent", "it_admin"].includes(state.me.role);
   const domain = OPS_TABS[tab] || null; // null: the vice principal's operations view across every domain
   const [center, list] = await Promise.all([api.get("/api/school-operations/command-center"), domain ? api.get(`/api/school-operations/${domain}`) : Promise.resolve(null)]);
-  const canReadAssets = domain === "facilities" && ["principal", "maintenance", "superintendent", "it_admin"].includes(state.me.role);
+  const canReadAssets = domain === "facilities" && ["principal", "vice_principal", "maintenance", "superintendent", "it_admin"].includes(state.me.role);
   const assets = canReadAssets ? (await api.get("/api/facilities/assets")).data : null;
   const summary = center.data.summary || [];
   const sum = (k) => summary.filter(r => !domain || r.domain === domain).reduce((n, r) => n + (k === "active" ? (["open", "in_progress"].includes(r.status) ? r.count : 0) : r[k] || 0), 0);
@@ -6721,7 +6721,7 @@ async function specializedOpsView() {
       h("p", { class: "muted" }, OPS_ROLE[state.me.membershipRole || state.me.role]?.[1] || (domain ? "Your team's work queue." : "Work queues for facilities, meal service, counseling and the health office."))),
     h("div", { class: "stats" }, stat(sum("active"), "open"), stat(sum("urgent"), "urgent", true), stat(sum("overdue"), "overdue", true)),
     canCreate ? form : null,
-    canReadAssets ? await assetRegisterPanel(assets, ["principal", "maintenance"].includes(state.me.role)) : null,
+    canReadAssets ? await assetRegisterPanel(assets, ["principal", "vice_principal", "maintenance"].includes(state.me.role)) : null,
     h("section", { class: "card", "aria-label": "Work items" }, h("h2", {}, domain ? "Work queue" : "Open work"),
       items.length ? h("ul", { class: "list" }, items.map(it => h("li", {},
         h("div", { class: "row" }, h("div", { class: "grow" }, h("h3", {}, it.summary),
