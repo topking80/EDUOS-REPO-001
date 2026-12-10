@@ -62,6 +62,12 @@ The selector is a navigation and tenancy context, never an authorization mechani
 - Support tuition and fee workflows only through configured, compliant payment providers. Separate tuition invoices, scholarships/aid, credits, refunds, receipts, and reconciliation; no payment credentials stored by EduOS.
 - Financial permissions must be separated from academic/student-record permissions. No student data may be used for advertising or targeting.
 
+
+### Private-school group administration (HSP-03 extension)
+
+A private-school operator can register and administer multiple independent school tenants, analogous to district-level administration without becoming a public district. The operator layer owns group memberships and explicit school relationships; each school retains separate tenant isolation, principals, student/staff records, calendars, policies, finance and audit history. Group administrators receive only explicitly granted aggregate/reporting capabilities and must hold a school membership to enter a school's operational context. Group policy templates support controlled school overrides. Group membership never grants blanket access to student-level or financial records.
+
+Track this as **HSP-03b — Private-school group/operator administration**, after the existing private-school foundation. It requires operator onboarding, school association lifecycle, group roles, authorized aggregate dashboard, school-context switching, policy-template governance, and cross-operator/school isolation tests. It does not merge school tenants or reuse district IDs.
 ## Shared capabilities and interoperability
 
 - Reuse the learning core, EDAL provenance/verification, portfolio and Time Capsule only where the existing authorization and consent rules permit.
