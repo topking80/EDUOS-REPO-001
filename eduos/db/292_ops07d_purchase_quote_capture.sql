@@ -86,9 +86,10 @@ CREATE FUNCTION eduos_purchase_quote_total_check() RETURNS trigger
 LANGUAGE plpgsql SET search_path = public, pg_temp AS $function$
 DECLARE q purchase_quotes; item_total bigint; request_total bigint;
 BEGIN
-  SELECT * INTO q FROM purchase_quotes WHERE district_id=NEW.district_id AND id=NEW.quote_id;
-  IF q.id IS NULL THEN
+  IF TG_TABLE_NAME = 'purchase_quotes' THEN
     SELECT * INTO q FROM purchase_quotes WHERE district_id=NEW.district_id AND id=NEW.id;
+  ELSE
+    SELECT * INTO q FROM purchase_quotes WHERE district_id=NEW.district_id AND id=NEW.quote_id;
   END IF;
   IF q.id IS NULL THEN RETURN NULL; END IF;
   SELECT coalesce(sum(line_total_cents),0) INTO item_total
