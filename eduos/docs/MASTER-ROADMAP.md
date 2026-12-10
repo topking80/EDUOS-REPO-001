@@ -750,3 +750,11 @@ fresh per-ID source or acceptance audit. A merge is not production rollout evide
 - #563 established immutable FIN-13-backed purchasing requests; #564 added the district procurement vendor directory; #565 fixed concurrent idempotent submissions and passed all applicable CI jobs.
 - OPS-07c adds immutable active-vendor selection on a request, constrained to the same district and included in the FIN-13 terms. This is not quote capture or purchase-order issuance.
 - Remaining OPS-07: quote/line-item capture, purchase-order issuance, web and Flutter screens, and complete role-level acceptance. OPS-08 cost/purchasing linkage remains a subsequent slice.
+
+
+## Current-main OPS-07 continuation (10 December 2026, #568 / #567)
+
+- **#568 / OPS-07c:** immutable active-vendor selection linked to the purchase request and FIN-13 terms.
+- **#567 / HSP-03b.1:** private-school operator registry and explicit school associations merged; operator membership does not grant school-record access.
+- **OPS-07d (this PR):** adds append-only quote and line-item capture for the already selected vendor. Deferred database checks require line totals to equal the request amount; capture is allowed only while the FIN-13 action remains submitted. CI acceptance is pending.
+- Remaining OPS-07: purchase-order issuance, owner-built web and Flutter screens, and full role-level acceptance. OPS-08 cost/purchasing linkage remains a later slice.
