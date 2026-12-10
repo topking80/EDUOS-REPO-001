@@ -237,6 +237,20 @@ void main() {
     expect(find.text('Update asset'), findsNothing);
   });
 
+  testWidgets('vice principal can manage school equipment assets', (tester) async {
+    final fake = FakeServer({
+      'GET /api/facilities/assets': (_) => {'data': []},
+    }, role: 'vice_principal');
+    await launch(tester, fake);
+    await openTab(tester, 'Staffing');
+    expect(find.text('Open asset register'), findsOneWidget);
+    await tester.tap(find.text('Open asset register'));
+    await tester.pumpAndSettle();
+    expect(find.byType(SchoolAssetsScreen), findsOneWidget);
+    expect(find.text('Add an asset'), findsOneWidget);
+    expect(fake.sent('GET', '/api/facilities/assets'), hasLength(1));
+  });
+
   testWidgets('teacher can view own credentials but cannot manage them', (tester) async {
     final fake = FakeServer({
       'GET /api/staff-credentials': (_) => {'data': [
