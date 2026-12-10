@@ -87,7 +87,7 @@ The [master roadmap](MASTER-ROADMAP.md) says *what* EduOS must do and how far ea
 | Slice | Scope | Depends on | Acceptance evidence | Status |
 |---|---|---|---|---|
 | FIN-13a | Shared financial control contract, three-actor lifecycle, threat boundaries and test specification | — | `docs/FIN-13-SEPARATION-OF-DUTIES.md` reviewed and merged | In review in `feat/fin-13-separation-of-duties` |
-| FIN-13b | Additive database model, tenant RLS, immutable actor/state guards, narrow transition API and runtime-role PostgreSQL tests | FIN-13a | `test/integration/financial-separation-of-duties.test.js`; API + direct SQL positive/negative tests; mutation checks | Planned |
+| FIN-13b | Additive district database model (`db/287`), forced tenant RLS, immutable actor/state guards, authenticated transition API and runtime-role PostgreSQL tests | FIN-13a | `test/integration/financial-separation-of-duties.test.js`; API + direct SQL positive/negative tests; mutation checks | In progress on `feat/fin-13b-financial-controls`; stacked on FIN-13a PR #560 |
 | FIN-13c | Adapt applicable existing finance workflows without weakening or duplicating domain controls | FIN-13b | HSP-05 compatibility tests plus domain-specific finance tests | Planned |
 | OPS-07 | Purchasing requests and approvals; web and Flutter screens in bounded slices | FIN-13b merged and acceptance suite passing | Purchasing integration tests prove initiator, approver and reconciler are distinct; browser + Flutter tests | Blocked on FIN-13b |
 
