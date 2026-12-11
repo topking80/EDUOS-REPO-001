@@ -7224,12 +7224,15 @@ async function libraryReadingCards(inventory) {
   // A librarian has no student directory, only the library's own school-only search.
   const search = role === "librarian" ? "/api/library/reading/students" : ["principal", "superintendent"].includes(role) ? "/api/students" : null;
   if (search) {
-    const q = h("input", { class: "field", type: "search", maxlength: 100, ...(role === "librarian" ? { required: true, minlength: 2 } : {}), "aria-label": "Student name or number", placeholder: "Student name or number" });
+    const q = h("input", { class: "field", type: "search", maxlength: 100, "aria-label": "Student name or number", placeholder: "Student name or number" });
     const found = h("div", {}), open = h("div", {});
     const show = async s => { open.replaceChildren(await readingLogCard(s, { title: `${s.display_name}'s reading log`, canRecord: true, canRemove: () => true, inventory })); };
     out.push(h("section", { class: "card", "aria-label": "Reading log" }, h("h3", {}, "Reading log"),
       h("p", { class: "muted small" }, "Find a student to see and add the books they've finished. It counts books by each book's grade level and never scores the student."),
-      h("form", { class: "row wrap", role: "search", onsubmit: async e => { e.preventDefault(); const list = (await safe(api.get(`${search}?q=${encodeURIComponent(q.value.trim())}&limit=20`)))?.data || [];
+      h("form", { class: "row wrap", role: "search", onsubmit: async e => { e.preventDefault();
+        // The library's own search needs two characters or more.
+        if (role === "librarian" && q.value.trim().length < 2) return toast("Type at least two letters of the name or number.");
+        const list = (await safe(api.get(`${search}?q=${encodeURIComponent(q.value.trim())}&limit=20`)))?.data || [];
         found.replaceChildren(list.length ? h("ul", { class: "list" }, list.map(s => h("li", { class: "row" }, h("span", { class: "grow" }, s.display_name, h("br"), h("span", { class: "muted small" }, [s.grade_level && `Grade ${s.grade_level}`, s.school_name].filter(Boolean).join(" · "))),
           h("button", { class: "btn small", type: "button", "aria-label": `Open reading log: ${s.display_name}`, onclick: () => show(s) }, "Open")))) : empty("No student matches.")); } },
         q, h("button", { class: "btn small", type: "submit" }, "Find")), found), open);

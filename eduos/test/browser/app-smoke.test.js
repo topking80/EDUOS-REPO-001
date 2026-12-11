@@ -1660,8 +1660,9 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       if (!(await waitFor(`!!document.querySelector('section[aria-label="Book grade levels"]')`))) failures.push("librarian: no book grade levels card");
       if (!(await waitFor(`!!document.querySelector('section[aria-label="Reading log"]')`))) failures.push("librarian: no reading log search");
       else {
-        await page.eval(`(() => { const q = document.querySelector('input[aria-label="Student name or number"]'); q.value = "A"; return q.closest("form").checkValidity(); })()`)
-          .then(valid => { if (valid) failures.push("librarian: a one-letter search is allowed"); });
+        await page.eval(`(() => { const q = document.querySelector('input[aria-label="Student name or number"]'); q.value = "A"; q.closest("form").requestSubmit(); })()`);
+        if (!(await waitFor(`(document.getElementById("toast")?.textContent || "") === "Type at least two letters of the name or number."`))) failures.push("librarian: a one-letter search is allowed");
+        if (await page.eval(`!!document.querySelector('button[aria-label="Open reading log: Alice A"]')`)) failures.push("librarian: a one-letter search found someone");
         await page.eval(`(() => { const q = document.querySelector('input[aria-label="Student name or number"]'); q.value = "Alice"; q.closest("form").requestSubmit(); })()`);
         if (!(await waitFor(`!!document.querySelector('button[aria-label="Open reading log: Alice A"]')`))) failures.push("librarian: student search found no one");
         // The library search's row (no school name), not the student directory's.
