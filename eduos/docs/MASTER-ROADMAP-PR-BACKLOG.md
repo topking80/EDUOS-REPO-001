@@ -28,8 +28,8 @@ The [master roadmap](MASTER-ROADMAP.md) says *what* EduOS must do and how far ea
 
 ## Who can take a row
 
-- **Agent:** backend, database and tests only. Coding agents currently may not edit `public/app/app.js` or `mobile/flutter/`, so their PRs leave the screens for a later row.
-- **Owner:** needs web or Flutter screens (until that rule changes), repository settings, signing keys, hardware, vendors or independent reviewers.
+- **Agent:** backend, database, tests, and (owner decision, 11 December 2026) web and Flutter screens. A screen PR still follows `DESIGN.md`, adds a browser smoke check and a Dart test, and is reviewed by the owner before merge. Rows below marked "Owner (screens)" were written before that change and may now be taken by an agent.
+- **Owner:** repository settings, signing keys, hardware, vendors or independent reviewers, and the final review of every screen PR.
 - **ENG-04 first:** scope and privacy review with the owner before any code.
 
 ## Wave 0: finish work already under way
@@ -41,7 +41,7 @@ The [master roadmap](MASTER-ROADMAP.md) says *what* EduOS must do and how far ea
 | 0.3 | TRN-03 | Negative tests: who may not assign or revoke a rider, through the API and direct SQL | — | `transport-rider-authorization.test.js` | Agent | **#419** |
 | 0.4 | TRN-07 | Vehicle inspections against real PostgreSQL as the runtime role | — | `transport-vehicle-inspections.test.js` | Agent | **#420** |
 | 0.5 | TRN-02 | Driver schedules (which runs a driver covers on which days) | 0.1 | schedule integration test with conflicts and negatives | Agent (API), Owner (screens) | **#427** |
-| 0.6 | TRN-02 | Web and Flutter assignment screens | 0.1, 0.5 | browser smoke + Dart test | Owner | Planned |
+| 0.6 | TRN-02 | Web and Flutter assignment screens | 0.1, 0.5 | browser smoke + `operations_screens_test.dart` | Agent (owner review) | **In review**: route driver, weekly plans and coverage screens on the Transport tab (web) and Manage bus drivers (Flutter); no API, database or permission change |
 | 0.7 | TRN-GPS | Driver-controlled active-run sharing in the Flutter driver app, under TRN-GOV | TRN-GOV | Dart test: shares only during the driver's in-progress run | Owner (separate review) | Planned |
 | 0.8 | TRN-ETA | Guardian arrival-notice screens and preset control; #441 corrected an arrival exception note but did not deliver the screens | 0.7 | browser + Dart tests | Owner | Planned |
 | 0.9 | TRN-08 | Dismissal and transport crew screens (web, Flutter) | `db/227` | browser + Dart tests | Owner | Planned |

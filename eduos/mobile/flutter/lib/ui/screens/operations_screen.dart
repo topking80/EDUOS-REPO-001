@@ -5,6 +5,7 @@ import '../../core/api_client.dart';
 import '../../core/format.dart';
 import '../../core/models.dart';
 import '../widgets.dart';
+import 'driver_assignments_screen.dart';
 import 'school_assets_screen.dart';
 
 /// Tab id -> work-queue domain. Operations (vice principal) covers every domain.
@@ -333,6 +334,15 @@ class TransportScreen extends StatelessWidget {
       builder: (context, routes, _) => ListView(padding: const EdgeInsets.all(16), children: [
         Semantics(header: true, child: Text('Transport status', style: Theme.of(context).textTheme.titleLarge)),
         const SizedBox(height: 8),
+        if (const {'principal', 'superintendent'}.contains(app.me?.role))
+          SectionCard(title: 'Bus drivers', children: [
+            const Text('Choose who drives each route, and propose or approve weekly driver plans.'),
+            FilledButton.tonalIcon(
+              onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const DriverAssignmentsScreen())),
+              icon: const Icon(Icons.badge_outlined),
+              label: const Text('Manage bus drivers'),
+            ),
+          ]),
         if (routes.isEmpty) const SectionCard(children: [EmptyState('No routes set up.')]),
         for (final r in routes)
           () {
