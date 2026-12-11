@@ -41,10 +41,10 @@ The [master roadmap](MASTER-ROADMAP.md) says *what* EduOS must do and how far ea
 | 0.3 | TRN-03 | Negative tests: who may not assign or revoke a rider, through the API and direct SQL | — | `transport-rider-authorization.test.js` | Agent | **#419** |
 | 0.4 | TRN-07 | Vehicle inspections against real PostgreSQL as the runtime role | — | `transport-vehicle-inspections.test.js` | Agent | **#420** |
 | 0.5 | TRN-02 | Driver schedules (which runs a driver covers on which days) | 0.1 | schedule integration test with conflicts and negatives | Agent (API), Owner (screens) | **#427** |
-| 0.6 | TRN-02 | Web and Flutter assignment screens | 0.1, 0.5 | browser smoke + `operations_screens_test.dart` | Agent (owner review) | **In review**: route driver, weekly plans and coverage screens on the Transport tab (web) and Manage bus drivers (Flutter); no API, database or permission change |
+| 0.6 | TRN-02 | Web and Flutter assignment screens | 0.1, 0.5 | browser smoke + `operations_screens_test.dart` | Agent (owner review) | **#581** (merged): route driver, weekly plans and coverage screens on the Transport tab (web) and Manage bus drivers (Flutter); no API, database or permission change |
 | 0.7 | TRN-GPS | Driver-controlled active-run sharing in the Flutter driver app, under TRN-GOV | TRN-GOV | Dart test: shares only during the driver's in-progress run | Owner (separate review) | Planned |
 | 0.8 | TRN-ETA | Guardian arrival-notice screens and preset control; #441 corrected an arrival exception note but did not deliver the screens | 0.7 | browser + Dart tests | Owner | Planned |
-| 0.9 | TRN-08 | Dismissal and transport crew screens (web, Flutter) | `db/227` | browser + Dart tests | Owner | Planned |
+| 0.9 | TRN-08 | Dismissal and transport crew screens (web, Flutter) | `db/227` | browser smoke + `dismissal_crew_screen_test.dart` | Agent (owner review) | **In review**: principal names and removes crew members and the superintendent views a school's crew (Transport tab, web and Flutter); SROs, counselors and secretaries get a Dismissal tab with student lookup and the crew's screens; no API, database or permission change |
 
 ## Wave 1: complete the role applications
 
