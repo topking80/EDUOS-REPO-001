@@ -128,7 +128,7 @@ const BRAND = (role) => ({ data: { school: { id: "s1", name: "Maple" }, district
     tiles: { preset: "bold", base: { shape: "square", bg: "cycle", glyphMode: "color", glyphColor: "auto", labelColor: "auto", badge: false }, overrides: {} } },
   // db/187: the pupil screens run with reading spacing and Read aloud on, so axe and the 320px reflow check cover them.
   preferences: role === "pupil" ? { theme: "school", reduceMotion: false, textSize: "standard", readingSpacing: true, readAloud: true } : { theme: "school", reduceMotion: false } } });
-let mockSchool = "s1", switches = [], copies = [], draftSaves = [], planSaves = [], commandsSent = [], pairedRoom = false, checkins = [], attendanceSent = [], remoteJoins = [], adultStudent = false, liveLockdown = false, liveStatus = "active", roomReports = [], sosCaps = false, libraryNotices = [], readingSent = [];
+let mockSchool = "s1", switches = [], copies = [], draftSaves = [], planSaves = [], commandsSent = [], pairedRoom = false, checkins = [], attendanceSent = [], remoteJoins = [], adultStudent = false, liveLockdown = false, liveStatus = "active", roomReports = [], sosCaps = false, libraryNotices = [], readingSent = [], facilitySent = [];
 function mockApi(role, pathname, failWebhookLoads = false) {
   const now = new Date().toISOString();
   // TEACH-04: today's classes and one plan (any date).
@@ -286,6 +286,11 @@ function mockApi(role, pathname, failWebhookLoads = false) {
     case "/api/attendance/day": return { data: { date: today(), counts: { present: 3, absent: 1, tardy: 0, excused: 0 }, exceptions: [{ student_id: "s1", status: "absent", display_name: "Bob B" }] } };
     case "/api/school-operations/command-center": return { data: { summary: [], work: [{ id: "w1", domain: "facilities", kind: "repair", status: "open", priority: "high", summary: "Gym door", escalation_level: 0, created_at: now }] } };
     case "/api/facilities/assets": return { data: [] };
+    // APP-13 (1.3): one inspection that opened a work order; one facilities schedule and one health office schedule (not shown).
+    case "/api/facilities/inspections": return { data: [{ id: "fi1", school_id: "s1", area: "Gym", result: "needs_work", note: "Loose floor board", inspected_on: today(), work_id: "w1", created_at: now }] };
+    case "/api/school-operations/schedules": return { data: [
+      { id: "ps1", school_id: "s1", domain: "facilities", kind: "repair", summary: "Change HVAC filters", priority: "normal", cadence: "monthly", next_run_at: now, active: true, created_at: now },
+      { id: "ps2", school_id: "s1", domain: "health_office", kind: "supply", summary: "Restock first-aid kits", priority: "normal", cadence: "weekly", next_run_at: now, active: true, created_at: now }] };
     case "/api/staff-workspace": return { data: {
       tasks: role === "teacher" ? [{ id: "tk1", domain: "library", kind: "follow_up", status: "open", priority: "high", summary: "Reshelve overnight returns", due_at: null, assigned_to: "u1" }] : [],
       checklists: role === "teacher" ? [
@@ -766,6 +771,12 @@ function startServer() {
         let raw = ""; req.on("data", c => { raw += c; });
         return req.on("end", () => { libraryNotices.push(JSON.parse(raw || "{}"));
           res.writeHead(201, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify({ data: { queued: 2, notified: 5, channel: "in_app", noticeType: "overdue_digest" } })); });
+      }
+      if ((pathname === "/api/facilities/inspections" || pathname.startsWith("/api/school-operations/schedules")) && req.method === "POST") {
+        let raw = ""; req.on("data", c => { raw += c; });
+        return req.on("end", () => { facilitySent.push({ path: pathname, ...JSON.parse(raw || "{}") });
+          res.writeHead(201, { "content-type": "application/json", "cache-control": "no-store" });
+          res.end(JSON.stringify({ data: pathname.endsWith("/run-due") ? { generatedCount: 2, work: [] } : { id: "fx1" } })); });
       }
       if (pathname.startsWith("/api/library/reading/") && req.method === "POST") {
         let raw = ""; req.on("data", c => { raw += c; });
@@ -1674,6 +1685,63 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       }
       if (page.errors.length) failures.push(`librarian reading log: ${page.errors[0].split("\n")[0]}`);
     } finally { page?.close(); readingSent = []; }
+  }
+  // APP-13 (1.3): a principal records a needs-work inspection and creates due work orders after a question;
+  // maintenance records inspections and gets no schedules; a superintendent reads both and changes neither. All pass axe.
+  {
+    let page;
+    const waitFor = async js => { for (let i = 0; i < 100; i++) { if (await page.eval(js)) return true; await new Promise(r => setTimeout(r, 100)); } return false; };
+    const open = async (role, tab) => { state.role = role; page = await Page.open(chrome.port); await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/${tab}` }); await page.mainText(); };
+    const has = sel => page.eval(`!!document.querySelector('${sel}')`);
+    try {
+      await open("principal", "staffing");
+      if (!(await waitFor(`!!document.querySelector('section[aria-label="Facilities inspections"] li')`))) failures.push("principal: no inspections");
+      else {
+        const main = await page.eval(`document.querySelector("main").textContent`);
+        for (const w of ["Gym", "Work order opened", "Change HVAC filters", "Create due work orders"]) if (!main.includes(w)) failures.push(`principal facilities: "${w}" is missing`);
+        if (main.includes("Restock first-aid kits")) failures.push("principal facilities: a health office schedule shows");
+        await axeScan(page, "principal: inspections and maintenance", a11y);
+        await page.eval(`(() => { const f = document.querySelector('form[aria-label="Record an inspection"]');
+          f.querySelector('input[aria-label="Area checked"]').value = "Boiler room";
+          const r = f.querySelector('select[aria-label="Result"]'); r.value = "needs_work"; r.dispatchEvent(new Event("change"));
+          f.querySelector('select[aria-label="Work order priority"]').value = "urgent"; f.requestSubmit(); })()`);
+        if (!(await waitFor(`(document.getElementById("toast")?.textContent || "") === "Inspection recorded. A work order is open for it."`))) failures.push("principal: no inspection toast");
+        if (JSON.stringify(facilitySent) !== JSON.stringify([{ path: "/api/facilities/inspections", area: "Boiler room", result: "needs_work", priority: "urgent" }])) failures.push(`principal: inspection sent ${JSON.stringify(facilitySent)}`);
+        facilitySent = [];
+        await waitFor(`[...document.querySelectorAll("main button")].some(b => b.textContent === "Create due work orders")`);
+        await page.eval(`[...document.querySelectorAll("main button")].find(b => b.textContent === "Create due work orders").click()`);
+        if (!(await waitFor(`!!document.querySelector("dialog[open]")`))) failures.push("principal: creating due work didn't ask first");
+        else {
+          if (facilitySent.length) failures.push("principal: due work created before the answer");
+          await page.eval(`document.querySelector("dialog[open] button[type=submit]").click()`);
+          if (!(await waitFor(`(document.getElementById("toast")?.textContent || "") === "2 work orders created."`))) failures.push("principal: no due work toast");
+          if (JSON.stringify(facilitySent) !== JSON.stringify([{ path: "/api/school-operations/schedules/run-due" }])) failures.push(`principal: run-due sent ${JSON.stringify(facilitySent)}`);
+        }
+      }
+      if (page.errors.length) failures.push(`principal facilities: ${page.errors[0].split("\n")[0]}`);
+      page.close(); page = null;
+
+      await open("maintenance", "facilities");
+      if (!(await waitFor(`!!document.querySelector('section[aria-label="Facilities inspections"] li')`))) failures.push("maintenance: no inspections");
+      else {
+        if (!(await has('form[aria-label="Record an inspection"]'))) failures.push("maintenance: no inspection form");
+        if (await has('section[aria-label="Preventive maintenance"]')) failures.push("maintenance: sees schedules");
+        await axeScan(page, "maintenance: inspections", a11y);
+      }
+      if (page.errors.length) failures.push(`maintenance facilities: ${page.errors[0].split("\n")[0]}`);
+      page.close(); page = null;
+
+      await open("superintendent", "staffing");
+      if (!(await waitFor(`!!document.querySelector('section[aria-label="Preventive maintenance"] li')`))) failures.push("superintendent: no schedules");
+      else {
+        if (await has('form[aria-label="Record an inspection"]')) failures.push("superintendent: can record an inspection");
+        if (await has('form[aria-label="Add a maintenance schedule"]')) failures.push("superintendent: can add a schedule");
+        const buttons = await page.eval(`[...document.querySelectorAll("main button")].map(b => b.textContent).join("|")`);
+        for (const w of ["Pause", "Create due work orders"]) if (buttons.split("|").includes(w)) failures.push(`superintendent: "${w}" shows`);
+        await axeScan(page, "superintendent: inspections and maintenance", a11y);
+      }
+      if (page.errors.length) failures.push(`superintendent facilities: ${page.errors[0].split("\n")[0]}`);
+    } finally { page?.close(); facilitySent = []; }
   }
   // TC-05: the records office's privacy page; the superintendent's emergency reviews; an adult student's sharing; a counselor's emergency form. All pass axe.
   {
