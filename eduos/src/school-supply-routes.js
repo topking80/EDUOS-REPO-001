@@ -192,6 +192,8 @@ export function registerSchoolSupplyRoutes(app) {
             throw new HttpError(403, "purchasing_request_scope_mismatch");
           if (purchase.control_status !== "submitted")
             throw new HttpError(409, "purchasing_request_not_submitted");
+          await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1 || ':supply-link:' || $2, 0))",
+            [a.districtId, supply.id]);
           const prior = await one(client,
             "SELECT * FROM school_supply_purchase_links WHERE district_id=$1 AND supply_request_id=$2",
             [a.districtId, supply.id]);
@@ -217,7 +219,7 @@ export function registerSchoolSupplyRoutes(app) {
       }
     });
   app.get(`${BASE}/:id/purchasing-link`, requireSession, limiter,
-    roleIn("principal", "vice_principal", "superintendent"), async (req, res, next) => {
+    roleIn("principal", "superintendent"), async (req, res, next) => {
       const a = req.actor;
       if (!validId(req.params.id)) return res.status(400).json({ error: "invalid_supply_request_id" });
       try {
