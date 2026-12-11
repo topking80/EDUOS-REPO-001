@@ -67,6 +67,9 @@ void main() {
 
   Future<void> save(WidgetTester tester, FakeServer fake, String amount) async {
     fake.requests.clear();
+    // Clear the last toast so each check reads only this save's message.
+    ScaffoldMessenger.of(tester.element(find.widgetWithText(FilledButton, 'Save'))).clearSnackBars();
+    await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField).first, amount);
     await tapIt(tester, find.widgetWithText(FilledButton, 'Save'));
   }
@@ -87,6 +90,7 @@ void main() {
     expect(body(fake, 'POST', '/api/facilities/parts/pt1/movements'), {'reason': 'used', 'change': -2, 'workId': 'w9'});
 
     await save(tester, fake, '9');
+    expect(fake.sent('POST', '/api/facilities/parts/pt1/movements'), hasLength(1), reason: 'the server decides what is on hand');
     expect(find.text('That\'s more than is on hand.'), findsOneWidget);
 
     await pick(tester, 'What happened', 'Counted on hand');

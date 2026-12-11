@@ -36,6 +36,11 @@ class _FacilityPartsScreenState extends State<FacilityPartsScreen> {
   Key _key = UniqueKey();
   final _amount = TextEditingController();
   final _note = TextEditingController();
+  // Dialog fields live with the screen: a dialog still draws them while it closes.
+  final _newName = TextEditingController();
+  final _newUnit = TextEditingController();
+  final _newReorder = TextEditingController();
+  final _reorder = TextEditingController();
   String? _part;
   String _reason = 'received';
   String? _order;
@@ -43,8 +48,9 @@ class _FacilityPartsScreenState extends State<FacilityPartsScreen> {
 
   @override
   void dispose() {
-    _amount.dispose();
-    _note.dispose();
+    for (final c in [_amount, _note, _newName, _newUnit, _newReorder, _reorder]) {
+      c.dispose();
+    }
     super.dispose();
   }
 
@@ -123,7 +129,7 @@ class _FacilityPartsScreenState extends State<FacilityPartsScreen> {
   }
 
   Future<void> _addPart() async {
-    final name = TextEditingController(), unit = TextEditingController(text: 'each'), reorder = TextEditingController(text: '0');
+    final name = _newName..clear(), unit = _newUnit..text = 'each', reorder = _newReorder..text = '0';
     final body = await showDialog<Map<String, Object?>>(
       context: context,
       builder: (dialogContext) => AlertDialog(
@@ -148,9 +154,6 @@ class _FacilityPartsScreenState extends State<FacilityPartsScreen> {
         ],
       ),
     );
-    name.dispose();
-    unit.dispose();
-    reorder.dispose();
     if (body == null || !mounted) return;
     if (str(body['name']).isEmpty || str(body['unit']).isEmpty) {
       toast(context, 'Add the part\'s name and what it\'s counted in.');
@@ -161,7 +164,7 @@ class _FacilityPartsScreenState extends State<FacilityPartsScreen> {
 
   Future<void> _details(Json part, bool keeper) async {
     final api = AppScope.read(context).api;
-    final reorder = TextEditingController(text: str(part['reorder_at']));
+    final reorder = _reorder..text = str(part['reorder_at']);
     final save = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
@@ -196,7 +199,6 @@ class _FacilityPartsScreenState extends State<FacilityPartsScreen> {
       ),
     );
     final n = int.tryParse(reorder.text.trim());
-    reorder.dispose();
     if (save != true || !mounted) return;
     if (n == null || n < 0) {
       toast(context, 'Enter a whole number.');

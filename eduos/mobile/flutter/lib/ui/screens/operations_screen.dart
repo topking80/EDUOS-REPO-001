@@ -150,37 +150,33 @@ class _OperationsScreenState extends State<OperationsScreen> {
             ]),
           ]),
           if (d == 'facilities' && const {'principal', 'vice_principal', 'maintenance', 'superintendent', 'it_admin'}.contains(role))
-            SectionCard(title: 'Equipment and assets', children: [
-              const Text('Register equipment, track condition and location, and retain retired asset history.'),
-              FilledButton.tonalIcon(
-                onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
-                  builder: (_) => const SchoolAssetsScreen(),
-                )),
-                icon: const Icon(Icons.inventory_2_outlined),
-                label: const Text('Open asset register'),
-              ),
-            ]),
-          if (d == 'facilities' && facilityPlanningRoles.contains(role))
-            SectionCard(title: 'Inspections and maintenance', children: [
-              const Text('Record area checks and keep repeating facilities jobs.'),
-              FilledButton.tonalIcon(
-                onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
-                  builder: (_) => const FacilityInspectionsScreen(),
-                )),
-                icon: const Icon(Icons.fact_check_outlined),
-                label: const Text('Open inspections and maintenance'),
-              ),
-            ]),
-          if (d == 'facilities' && facilityPartsRoles.contains(role))
-            SectionCard(title: 'Parts and work orders', children: [
-              const Text('Keep maintenance parts in stock and assign facilities work.'),
-              FilledButton.tonalIcon(
-                onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
-                  builder: (_) => const FacilityPartsScreen(),
-                )),
-                icon: const Icon(Icons.handyman_outlined),
-                label: const Text('Open parts and work orders'),
-              ),
+            SectionCard(title: 'Facilities', children: [
+              const Text('Equipment, inspections, maintenance schedules, parts and work orders.'),
+              const SizedBox(height: 8),
+              Wrap(spacing: 8, runSpacing: 8, children: [
+                FilledButton.tonalIcon(
+                  onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                    builder: (_) => const SchoolAssetsScreen(),
+                  )),
+                  icon: const Icon(Icons.inventory_2_outlined),
+                  label: const Text('Open asset register'),
+                ),
+                FilledButton.tonalIcon(
+                  onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                    builder: (_) => const FacilityInspectionsScreen(),
+                  )),
+                  icon: const Icon(Icons.fact_check_outlined),
+                  label: const Text('Open inspections and maintenance'),
+                ),
+                if (facilityPartsRoles.contains(role))
+                  FilledButton.tonalIcon(
+                    onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                      builder: (_) => const FacilityPartsScreen(),
+                    )),
+                    icon: const Icon(Icons.handyman_outlined),
+                    label: const Text('Open parts and work orders'),
+                  ),
+              ]),
             ]),
           if (creatable.isNotEmpty)
             SectionCard(title: 'New work item', children: [
