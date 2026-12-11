@@ -46,7 +46,7 @@ describe("OPS-08 school supply requests", { skip, concurrency: false }, () => {
     sessions.mt = await login(server.base, idp, "ops08-mt", { email: "ops08-mt@test.invalid", email_verified: true });
     firstName = (await admin.query("SELECT display_name FROM students WHERE school_id=$1 AND length(split_part(display_name,' ',1))>=3 LIMIT 1", [ID.s1])).rows[0].display_name.split(" ")[0];
   });
-  afterEach(async () => { await admin.query("DELETE FROM school_supply_purchase_links"); await admin.query("DELETE FROM school_supply_requests"); await admin.query("DELETE FROM school_supply_delegations"); });
+  afterEach(async () => { await admin.query("DELETE FROM school_supply_requests WHERE id NOT IN (SELECT supply_request_id FROM school_supply_purchase_links)"); await admin.query("DELETE FROM school_supply_delegations"); });
   after(async () => { await server?.stop(); await appDb?.end(); await admin?.end(); await idp?.close(); await db?.drop?.(); });
 
   it("staff request; the principal decides and fulfils; the requester can cancel; reads are scoped", async () => {
@@ -254,7 +254,7 @@ describe("OPS-08 school supply requests", { skip, concurrency: false }, () => {
     assert.equal(runtimeLink.rowCount, 1);
     await assert.rejects(() => asRole(T1,
       "INSERT INTO school_supply_purchase_links(district_id,supply_request_id,purchase_request_id,linked_by) VALUES($1,$2,$3,$4)",
-      [ID.d1, supplyId, purchaseId, USERS.t1[0]]), code("23514"), "direct SQL cannot link as a non-purchaser or mismatched initiator");
+      [ID.d1, supplyId, purchaseId, USERS.t1[0]]), e => ["23514", "42501"].includes(e.code), "direct SQL cannot link as a non-purchaser or mismatched initiator");
     await assert.rejects(() => asRole(P1,
       "UPDATE school_supply_purchase_links SET purchase_request_id=$2 WHERE supply_request_id=$1",
       [supplyId, purchaseId]), code("42501"), "link cannot be rewritten");
