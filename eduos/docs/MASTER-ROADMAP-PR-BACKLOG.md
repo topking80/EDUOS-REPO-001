@@ -573,7 +573,7 @@ or OPS-08 purchasing linkage as future work.
 2. **OPS-07f — owner.** Build requester, independent approver and reconciler purchasing workflows in web and Flutter against the merged APIs. Preserve FIN-13's three distinct actors and no self-approval.
 3. **OPS-08 client completion — owner.** Add supply request approval, explicit purchasing-request creation/linking and status visibility to web and Flutter; do not infer price/vendor from supply quantities.
 4. **HD-01 — owner.** Build role-aware help home, approved article search and walkthrough player after HD-00; preserve pupil safety guidance.
-5. **OPS-16 API/DB continuation — agent, after scope audit.** Inspect existing aggregate sources and minimum-count rules before proposing one additional source slice. No individual-level profiling, no new sensitive source without ENG-04 owner approval.
+5. **OPS-16 API/DB continuation — pending owner scope.** The source audit found only facilities, meal-service and thresholded supply-request aggregates in `src/operations-analytics-routes.js`, with acceptance in `test/integration/operations-analytics.test.js`. Supply analytics are hidden below five requests (principal may raise the threshold to 50); health-office and counseling are intentionally excluded. No next source category or privacy threshold is authorized. Owner must select a non-sensitive aggregate source and approve its minimum-count rule before an agent opens an implementation PR.
 
 There is no unblocked, clearly specified agent-owned implementation PR ahead of
 the owner work above. Do not invent an additional financial or student-data
