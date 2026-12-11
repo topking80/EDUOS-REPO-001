@@ -549,3 +549,34 @@ Work the P0 items first, then the P1 rows in dependency order. Keep each impleme
 - **Scope:** an authorized purchaser explicitly associates an approved school supply request with an independently created, same-school FIN-13 purchasing request. This slice does not invent item pricing, vendor selection, or budget policy. The purchaser creates the financial request through OPS-07 with its own amount, currency and justification, then links it to the approved supply request.
 - **Controls:** the database requires the supply request to be approved, both records to belong to the same district and school, the linked FIN-13 action to be a submitted purchasing action, and the purchasing request initiator to be the linking actor. One supply request maps to one purchasing request and vice versa. The link is immutable; FIN-13 remains the only approval, execution and reconciliation lifecycle.
 - **Acceptance:** real-PostgreSQL API/direct-SQL tests for unapproved, missing, cross-school, cross-district, duplicate, spoofed-actor and mutation attempts; verify linking does not advance FIN-13. Web/Flutter screens remain owner work.
+
+
+## Superseding current-main refresh — 10 December 2026 (#573, #574, #576, #577)
+
+**Current main:** `cd1e708e2be421556d4f8d1aa832e125040065ec` (merge #577).
+The GitHub open-PR listing was empty at this refresh. This section supersedes
+older rows above that still describe #573, #574 or #576 as open, #570 as open,
+or OPS-08 purchasing linkage as future work.
+
+| PR | Roadmap ID | Live status | Delivered slice | Still outstanding |
+|---|---|---|---|---|
+| #570 | OPS-07d duplicate | Closed, unmerged | None; superseded by #571 | No further action unless a unique lost change is identified. |
+| #571 | OPS-07d | Merged | Immutable quote and line-item capture | Purchasing UI and full workflow acceptance. |
+| #573 | HD-00 | Merged | Help Desk requirements foundation | Owner-built help home, article search and walkthroughs. |
+| #574 | HD-06 | Merged | Dedicated Help Desk Agent specification | HD-06A owner/security/privacy approval before any provider data flow. |
+| #576 | OPS-07e | Merged | Immutable purchase-order issuance from approved FIN-13 request and captured quote | Owner-built web/Flutter purchasing workflows and role-level acceptance. |
+| #577 | OPS-08 slice 3 | Merged | Immutable manual supply-to-FIN-13 purchasing association | Owner-built supply/purchasing UI and full OPS-08 acceptance. |
+
+### Correct next-work sequence
+
+1. **HD-06A — owner + security/privacy gate.** Agree data-flow diagram, model/provider boundary, permitted data, residency, retention, logging, threat model and explicit approval. No agent implementation can safely proceed until this decision exists.
+2. **OPS-07f — owner.** Build requester, independent approver and reconciler purchasing workflows in web and Flutter against the merged APIs. Preserve FIN-13's three distinct actors and no self-approval.
+3. **OPS-08 client completion — owner.** Add supply request approval, explicit purchasing-request creation/linking and status visibility to web and Flutter; do not infer price/vendor from supply quantities.
+4. **HD-01 — owner.** Build role-aware help home, approved article search and walkthrough player after HD-00; preserve pupil safety guidance.
+5. **OPS-16 API/DB continuation — pending owner scope.** The source audit found only facilities, meal-service and thresholded supply-request aggregates in `src/operations-analytics-routes.js`, with acceptance in `test/integration/operations-analytics.test.js`. Supply analytics are hidden below five requests (principal may raise the threshold to 50); health-office and counseling are intentionally excluded. No next source category or privacy threshold is authorized. Owner must select a non-sensitive aggregate source and approve its minimum-count rule before an agent opens an implementation PR.
+
+There is no unblocked, clearly specified agent-owned implementation PR ahead of
+the owner work above. Do not invent an additional financial or student-data
+workflow just to create another PR. The next agent action, when authorized, is
+a source-and-test audit for a narrowly scoped OPS-16 aggregate source; otherwise
+the project is correctly waiting on the owner decisions and UI work listed here.
