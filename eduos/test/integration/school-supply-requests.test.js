@@ -46,7 +46,7 @@ describe("OPS-08 school supply requests", { skip, concurrency: false }, () => {
     sessions.mt = await login(server.base, idp, "ops08-mt", { email: "ops08-mt@test.invalid", email_verified: true });
     firstName = (await admin.query("SELECT display_name FROM students WHERE school_id=$1 AND length(split_part(display_name,' ',1))>=3 LIMIT 1", [ID.s1])).rows[0].display_name.split(" ")[0];
   });
-  afterEach(async () => { await admin.query("DELETE FROM school_supply_requests"); await admin.query("DELETE FROM school_supply_delegations"); });
+  afterEach(async () => { await admin.query("DELETE FROM school_supply_purchase_links"); await admin.query("DELETE FROM school_supply_requests"); await admin.query("DELETE FROM school_supply_delegations"); });
   after(async () => { await server?.stop(); await appDb?.end(); await admin?.end(); await idp?.close(); await db?.drop?.(); });
 
   it("staff request; the principal decides and fulfils; the requester can cancel; reads are scoped", async () => {
@@ -222,4 +222,63 @@ describe("OPS-08 school supply requests", { skip, concurrency: false }, () => {
     for (const who of [PA, PU, P2]) assert.equal((await asRole(who, "SELECT 1 FROM school_supply_requests")).rowCount, 0, who[0]);
     assert.equal((await asRole(SUPT, "SELECT 1 FROM school_supply_requests")).rowCount, 5, "the superintendent reads the district's");
   });
+
+  it("links an approved supply request to a separately submitted FIN-13 request only once", async () => {
+    const supplyId = await mk("t1");
+    assert.equal((await as("p1")("POST", `/api/school-supplies/${supplyId}/purchasing-link`,
+      { purchaseRequestId: "a0000000-0000-4000-8000-000000000099" })).status, 404,
+      "missing purchasing request is hidden");
+    assert.equal((await step("p1", supplyId, "decide", { decision: "approved" })).status, 200);
+    const created = await as("p1")("POST", "/api/purchasing/requests", {
+      schoolId: ID.s1, title: "School supplies: Whiteboard markers",
+      justification: "Approved supply request; manual purchaser conversion.",
+      amountCents: 12500, currency: "USD", idempotencyKey: "ops08-manual-link-test-0001"
+    });
+    assert.equal(created.status, 201, JSON.stringify(created.body));
+    const purchaseId = created.body.data.id;
+    const link = await as("p1")("POST", `/api/school-supplies/${supplyId}/purchasing-link`,
+      { purchaseRequestId: purchaseId });
+    assert.equal(link.status, 201, JSON.stringify(link.body));
+    assert.deepEqual([link.body.data.supplyRequestId, link.body.data.purchaseRequestId, link.body.data.linkedBy],
+      [supplyId, purchaseId, USERS.p1[0]]);
+    const replay = await as("p1")("POST", `/api/school-supplies/${supplyId}/purchasing-link`,
+      { purchaseRequestId: purchaseId });
+    assert.equal(replay.status, 201, "same link safely replays");
+    assert.equal(replay.body.data.id, link.body.data.id);
+    assert.equal((await as("t1")("POST", `/api/school-supplies/${supplyId}/purchasing-link`,
+      { purchaseRequestId: purchaseId })).status, 403, "requester cannot create the finance link");
+    assert.equal((await as("p1")("GET", `/api/school-supplies/${supplyId}/purchasing-link`)).body.data.purchaseRequestId, purchaseId);
+    const status = (await as("p1")("GET", `/api/purchasing/requests/${purchaseId}`)).body.data.controlStatus;
+    assert.equal(status, "submitted", "linking does not approve or execute FIN-13");
+    const runtimeLink = await asRole(P1, "SELECT id FROM school_supply_purchase_links WHERE supply_request_id=$1", [supplyId]);
+    assert.equal(runtimeLink.rowCount, 1);
+    await assert.rejects(() => asRole(T1,
+      "INSERT INTO school_supply_purchase_links(district_id,supply_request_id,purchase_request_id,linked_by) VALUES($1,$2,$3,$4)",
+      [ID.d1, supplyId, purchaseId, USERS.t1[0]]), code("23514"), "direct SQL cannot link as a non-purchaser or mismatched initiator");
+    await assert.rejects(() => asRole(P1,
+      "UPDATE school_supply_purchase_links SET purchase_request_id=$2 WHERE supply_request_id=$1",
+      [supplyId, purchaseId]), code("42501"), "link cannot be rewritten");
+    await assert.rejects(() => admin.query("DELETE FROM school_supply_purchase_links WHERE supply_request_id=$1", [supplyId]),
+      code("23514"), "owner cannot delete an immutable link");
+  });
+
+  it("refuses purchasing links for unapproved supply requests and cross-school purchasing requests", async () => {
+    const waiting = await mk("t1");
+    const unapprovedPurchase = await as("p1")("POST", "/api/purchasing/requests", {
+      schoolId: ID.s1, title: "School supplies: markers",
+      justification: "Manual conversion negative test.", amountCents: 12500,
+      currency: "USD", idempotencyKey: "ops08-manual-link-test-0002"
+    });
+    assert.equal(unapprovedPurchase.status, 201, JSON.stringify(unapprovedPurchase.body));
+    assert.equal((await as("p1")("POST", `/api/school-supplies/${waiting}/purchasing-link`,
+      { purchaseRequestId: unapprovedPurchase.body.data.id })).status, 409);
+    const s2 = await ask("p2");
+    assert.equal(s2.status, 201);
+    const s2id = s2.body.data.id;
+    assert.equal((await step("p2", s2id, "decide", { decision: "approved" })).status, 200);
+    const cross = await as("p1")("POST", `/api/school-supplies/${s2id}/purchasing-link`,
+      { purchaseRequestId: unapprovedPurchase.body.data.id });
+    assert.ok([403,404].includes(cross.status), `cross-school request hidden (${cross.status})`);
+  });
+
 });
