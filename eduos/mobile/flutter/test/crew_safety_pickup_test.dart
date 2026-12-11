@@ -1,7 +1,8 @@
 // TRN-08: during a live incident the app shows the safety screen. Once
-// reunification starts, releases resume, and a counselor or SRO the principal
+// reunification starts, releases resume, and a counselor, SRO or school secretary the principal
 // named to the dismissal crew (db/227) gets the pick-up line, as a teacher does.
 // Before reunification, or when not named, there is no pick-up line.
+import 'package:eduos_mobile_branding/app/role_tabs.dart';
 import 'package:eduos_mobile_branding/ui/screens/staff_pickup_screen.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -29,6 +30,23 @@ void main() {
   testWidgets('a named SRO gets the pick-up line in reunification too', (tester) async {
     await launch(tester, FakeServer(crew(true), role: 'sro', incidents: [live('reunification')]));
     expect(find.text(pickupLine), findsOneWidget);
+  });
+
+  test('a school secretary has the web tabs except gift accounts, which stay on the web', () {
+    expect([for (final t in tabsFor('school_secretary')) t.id], ['staffing', 'crew', 'messages']);
+  });
+
+  testWidgets('a named school secretary gets the pick-up line in reunification', (tester) async {
+    final fake = FakeServer(crew(true), role: 'school_secretary', incidents: [live('reunification')]);
+    await launch(tester, fake);
+    await tester.tap(find.text(pickupLine));
+    await tester.pumpAndSettle();
+    expect(find.byType(StaffPickupScreen), findsOneWidget);
+  });
+
+  testWidgets('a school secretary who is not named gets no pick-up line', (tester) async {
+    await launch(tester, FakeServer(crew(false), role: 'school_secretary', incidents: [live('reunification')]));
+    expect(find.text(pickupLine), findsNothing);
   });
 
   testWidgets('no pick-up line while the alert is still active, when releases are paused', (tester) async {
