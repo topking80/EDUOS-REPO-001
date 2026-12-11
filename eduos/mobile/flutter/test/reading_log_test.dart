@@ -96,7 +96,7 @@ void main() {
     await tester.tap(find.text('Find'));
     await tester.pumpAndSettle();
     expect(fake.sent('GET', '/api/library/reading/students').single.url.queryParameters['q'], 'Ada');
-    expect(fake.sent('GET', '/api/students'), isEmpty, 'a librarian has no student directory');
+    expect(fake.sent('GET', '/api/students'), isEmpty, reason: 'a librarian has no student directory');
     expect(find.text('Grade 4'), findsOneWidget);
     await tester.ensureVisible(find.widgetWithText(OutlinedButton, 'Open'));
     await tester.tap(find.widgetWithText(OutlinedButton, 'Open'));
