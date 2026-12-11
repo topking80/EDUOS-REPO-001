@@ -26,7 +26,7 @@ CREATE TABLE purchase_orders (
 CREATE INDEX purchase_orders_scope_recent ON purchase_orders(district_id,issued_at DESC);
 
 CREATE FUNCTION eduos_purchase_order_guard() RETURNS trigger
-LANGUAGE plpgsql SET search_path = public, pg_temp AS $function$
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $function$
 DECLARE p purchase_requests; q purchase_quotes; a financial_control_actions;
 BEGIN
   IF TG_OP <> 'INSERT' THEN
