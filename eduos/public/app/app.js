@@ -1546,6 +1546,7 @@ VIEWS.staffing = async () => {
   const subCoverage = await substituteCoverageView(date);
   const checklistPanel = await staffChecklistPanel();
   const credentialPanel = await staffCredentialPanel();
+  const facilityPanels = ["principal", "superintendent", "it_admin"].includes(state.me?.role) ? await facilityPlanningPanels() : [];
   const start = staffField("First day", "date", { required: true, value: date });
   const end = staffField("Last day", "date", { required: true, value: date });
   const reason = h("select", {}, ...[["personal","Personal"],["professional_development","Professional development"],["other","Other"]].map(([v,l]) => h("option", { value:v }, l)));
@@ -1584,6 +1585,7 @@ VIEWS.staffing = async () => {
       shiftItems.length ? h("ul",{class:"list"},shiftItems) : empty("No shifts scheduled in the next 30 days.")),
     checklistPanel,
     credentialPanel,
+    ...facilityPanels,
     ...(["counselor", "teacher", "aide", "nurse", "driver", "bus_driver", "sro", "librarian", "maintenance", "lunch_staff", "coach", "school_secretary", "principal", "superintendent"].includes(state.me?.role) ? [
       h("section", { class: "card" },
         h("h2", {}, "Student support"),
@@ -6864,6 +6866,84 @@ async function assetRegisterPanel(assets, manager) {
     h("p", { class: "small muted" }, "Classroom devices managed by EduOS remain in the device registry, not this general equipment register."));
 }
 
+// APP-13 (1.3): facilities inspections and preventive-maintenance schedules.
+// A school's principal or maintenance staff record a check; "needs work" opens a
+// work order. School leads keep repeating facilities jobs; each due one becomes a
+// work order when a lead creates them. District roles read every school. A vice
+// principal signs in with the principal's role, so they get the principal's view.
+const INSPECTORS = ["principal", "maintenance"], SCHEDULE_LEADS = ["principal", "vice_principal"], FAC_DISTRICT = ["superintendent", "it_admin"];
+const CADENCE = { daily: "Every day", weekly: "Every week", monthly: "Every month" };
+async function facilityPlanningPanels() {
+  const role = state.me.role, district = FAC_DISTRICT.includes(role), refresh = () => go(state.tab, { push: false });
+  const readsInspections = district || INSPECTORS.includes(role), readsSchedules = district || SCHEDULE_LEADS.includes(role);
+  if (!readsInspections && !readsSchedules) return [];
+  const [ins, sch, schools] = await Promise.all([readsInspections ? safe(api.get("/api/facilities/inspections")) : null,
+    readsSchedules ? safe(api.get("/api/school-operations/schedules")) : null, district ? safe(api.get("/api/schools")) : null]);
+  const schoolName = id => (schools?.data || []).find(x => x.id === id)?.name;
+  const out = [];
+  if (readsInspections) {
+    const list = ins?.data;
+    const area = h("input", { type: "text", maxlength: 120, required: true, "aria-label": "Area checked", placeholder: "Area checked, like Gym or Room 12" });
+    const result = h("select", { "aria-label": "Result" }, h("option", { value: "pass" }, "Pass"), h("option", { value: "needs_work" }, "Needs work"));
+    const priority = h("select", { "aria-label": "Work order priority" }, ["normal", "low", "high", "urgent"].map(p => h("option", { value: p }, opsWords(p))));
+    const note = h("textarea", { maxlength: 500, rows: 2, "aria-label": "Note (optional)", placeholder: "Note (optional)" });
+    const prioRow = h("div", { hidden: true }, priority);
+    result.addEventListener("change", () => { prioRow.hidden = result.value !== "needs_work"; });
+    const form = h("form", { class: "stack", "aria-label": "Record an inspection", onsubmit: async e => {
+      e.preventDefault();
+      if (!area.value.trim()) return toast("Add the area you checked.");
+      const work = result.value === "needs_work";
+      try {
+        await api.post("/api/facilities/inspections", { area: area.value.trim(), result: result.value, ...(note.value.trim() ? { note: note.value.trim() } : {}), ...(work ? { priority: priority.value } : {}) });
+        toast(work ? "Inspection recorded. A work order is open for it." : "Inspection recorded."); refresh();
+      } catch { toast("Couldn't record that inspection."); }
+    } }, h("h3", {}, "Record an inspection"), area, h("div", { class: "row wrap" }, result, prioRow), note, h("button", { class: "btn primary", type: "submit" }, "Record inspection"));
+    out.push(h("section", { class: "card stack", "aria-label": "Facilities inspections" }, h("h2", {}, "Facilities inspections"),
+      h("p", { class: "small muted" }, district ? "Every school's recent checks. School staff record them." : "Record a check of an area. Needs work opens a facilities work order."),
+      INSPECTORS.includes(role) ? form : null,
+      !list ? empty("Inspections couldn't load.") : list.length ? h("ul", { class: "list" }, list.map(i => h("li", { class: "row wrap" },
+        h("div", { class: "grow" }, h("b", {}, i.area), h("br"), h("span", { class: "small muted" },
+          [fmtDay(`${i.inspected_on}T12:00:00`), district ? schoolName(i.school_id) : null, i.work_id ? "Work order opened" : null].filter(Boolean).join(" · ")),
+          i.note ? h("p", { class: "small" }, i.note) : null),
+        chip(i.result === "pass" ? "present" : "absent", i.result === "pass" ? "Pass" : "Needs work")))) : empty("No inspections recorded yet.")));
+  }
+  if (readsSchedules) {
+    const list = sch?.data?.filter(x => x.domain === "facilities");
+    const summary = h("input", { type: "text", maxlength: 300, required: true, "aria-label": "Job", placeholder: "Job, like Change HVAC filters" });
+    const kind = h("select", { "aria-label": "Kind" }, OPS_KINDS.facilities.map(k => h("option", { value: k }, opsWords(k))));
+    const cadence = h("select", { "aria-label": "How often" }, Object.entries(CADENCE).map(([v, t]) => h("option", { value: v }, t)));
+    const priority = h("select", { "aria-label": "Priority" }, ["normal", "low", "high", "urgent"].map(p => h("option", { value: p }, opsWords(p))));
+    const first = h("input", { type: "date", required: true, value: rlToday(), "aria-label": "First due" });
+    const form = h("form", { class: "stack", "aria-label": "Add a maintenance schedule", onsubmit: async e => {
+      e.preventDefault();
+      if (!summary.value.trim()) return toast("Add the job.");
+      try {
+        await api.post("/api/school-operations/schedules", { domain: "facilities", kind: kind.value, summary: summary.value.trim(), cadence: cadence.value, priority: priority.value,
+          nextRunAt: new Date(`${first.value}T07:00:00`).toISOString() });
+        toast("Schedule added."); refresh();
+      } catch { toast("Couldn't add that schedule."); }
+    } }, h("h3", {}, "Add a schedule"), summary, h("div", { class: "row wrap" }, kind, cadence, priority, first), h("button", { class: "btn primary", type: "submit" }, "Add schedule"));
+    const setActive = async (x, active) => {
+      try { await api.post(`/api/school-operations/schedules/${x.id}/active`, { active }); toast(active ? "Schedule resumed." : "Schedule paused."); refresh(); }
+      catch { toast("Couldn't change that schedule."); }
+    };
+    const runDue = h("button", { class: "btn", type: "button", onclick: async () => {
+      if (!(await ask({ title: "Create the work orders that are due?", text: "Every schedule at your school that's due, in every area, becomes an open work order.", confirm: "Create work orders" }))) return;
+      try { const n = (await api.post("/api/school-operations/schedules/run-due", {})).data.generatedCount; toast(n ? `${n} ${n === 1 ? "work order" : "work orders"} created.` : "Nothing is due yet."); refresh(); }
+      catch { toast("Couldn't create the work orders."); }
+    } }, "Create due work orders");
+    const lead = SCHEDULE_LEADS.includes(role);
+    out.push(h("section", { class: "card stack", "aria-label": "Preventive maintenance" }, h("h2", {}, "Preventive maintenance"),
+      h("p", { class: "small muted" }, district ? "Every school's repeating facilities jobs. School leads keep them." : "Repeating facilities jobs. When one is due, create its work order."),
+      lead ? form : null, lead ? runDue : null,
+      !list ? empty("Schedules couldn't load.") : list.length ? h("ul", { class: "list" }, list.map(x => h("li", { class: "row wrap" },
+        h("div", { class: "grow" }, h("b", {}, x.summary), h("br"), h("span", { class: "small muted" },
+          [CADENCE[x.cadence], opsWords(x.kind), opsWords(x.priority), x.active ? `next ${fmtDay(x.next_run_at)}` : null, district ? schoolName(x.school_id) : null].filter(Boolean).join(" · "))),
+        chip(x.active ? "present" : "absent", x.active ? "Active" : "Paused"),
+        lead ? h("button", { class: "btn small", type: "button", "aria-label": `${x.active ? "Pause" : "Resume"}: ${x.summary}`, onclick: () => setActive(x, !x.active) }, x.active ? "Pause" : "Resume") : null))) : empty("No maintenance schedules yet.")));
+  }
+  return out;
+}
 async function specializedOpsView() {
   const tab = state.tab, lead = ["principal", "vice_principal", "superintendent", "it_admin"].includes(state.me.role);
   const domain = OPS_TABS[tab] || null; // null: the vice principal's operations view across every domain
@@ -6912,6 +6992,7 @@ async function specializedOpsView() {
     h("div", { class: "stats" }, stat(sum("active"), "open"), stat(sum("urgent"), "urgent", true), stat(sum("overdue"), "overdue", true)),
     canCreate ? form : null,
     canReadAssets ? await assetRegisterPanel(assets, ["principal", "vice_principal", "maintenance"].includes(state.me.role)) : null,
+    ...(domain === "facilities" ? await facilityPlanningPanels() : []),
     h("section", { class: "card", "aria-label": "Work items" }, h("h2", {}, domain ? "Work queue" : "Open work"),
       items.length ? h("ul", { class: "list" }, items.map(it => h("li", {},
         h("div", { class: "row" }, h("div", { class: "grow" }, h("h3", {}, it.summary),

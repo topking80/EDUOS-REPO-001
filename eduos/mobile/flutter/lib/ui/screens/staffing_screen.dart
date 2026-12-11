@@ -10,6 +10,7 @@ import 'student_support_screen.dart';
 import 'reunification_screen.dart';
 import 'employee_checklists_screen.dart';
 import 'staff_credentials_screen.dart';
+import 'facility_inspections_screen.dart';
 import 'school_assets_screen.dart';
 
 const _reasons = {'personal': 'Personal', 'professional_development': 'Professional development', 'other': 'Other'};
@@ -167,6 +168,17 @@ class _StaffingScreenState extends State<StaffingScreen> {
                 )),
                 icon: const Icon(Icons.inventory_2_outlined),
                 label: const Text('Open asset register'),
+              ),
+            ]),
+          if (facilityPlanningRoles.contains(app.me?.role))
+            SectionCard(title: 'Inspections and maintenance', children: [
+              const Text('Record area checks and keep repeating facilities jobs.'),
+              FilledButton.tonalIcon(
+                onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                  builder: (_) => const FacilityInspectionsScreen(),
+                )),
+                icon: const Icon(Icons.fact_check_outlined),
+                label: const Text('Open inspections and maintenance'),
               ),
             ]),
           if (const {'principal', 'superintendent', 'it_admin'}.contains(app.me?.role))
