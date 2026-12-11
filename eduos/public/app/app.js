@@ -7141,6 +7141,50 @@ for (const [view, roles, title, text, target] of [["home", ["pupil"], "Check in"
     h("p", { class: "small muted" }, "Crisis alerts and check-ins for your school. Urgent items also appear in the counseling queue below."), h("button", { class: "btn primary", type: "button", onclick: () => go("wbqueue") }, "Open well-being")) : null,
     ...[await base()].flat()];
 }
+// APP-09 (1.2a, 1.2b): the hold queue and the overdue notices. A hold goes waiting, ready, picked up, or is cancelled (db/237).
+// A notice goes to the student and their family and names no book or student (db/238); a book gets one of each kind a day.
+const HOLD_ERRORS = { reservation_already_exists: "That student already has a hold on this book.", invalid_reservation_transition: "That hold had already changed. The list is up to date now.",
+  borrower_not_active_in_district: "That student isn't active in the district.", student_card_not_found: "Student card was not recognized.", library_item_not_found: "Book barcode not found." };
+const NOTICE_NAME = { overdue_digest: "Overdue notice", due_soon: "Due-soon reminder" };
+async function libraryHoldCards(canCirculate, inventory, refresh) {
+  const school = state.me?.schoolId;
+  const open = s => safe(api.get(`/api/library/reservations?status=${s}`)).then(r => (r?.data || []).filter(x => x.status === s));
+  const [queued, ready, overdue, notices] = await Promise.all([open("queued"), open("ready"), safe(api.get("/api/library/overdue")), school ? safe(api.get("/api/library/notices")) : null]);
+  const act = async (fn, msg) => { try { const v = await fn(); toast(typeof msg === "function" ? msg(v) : msg); } catch (e) { toast(HOLD_ERRORS[e.body?.error] || "That didn't work."); } refresh(); };
+  const move = (r, status, label, msg) => h("button", { class: "btn small", type: "button", "aria-label": `${label}: ${r.title}`, onclick: () => act(() => api.post(`/api/library/reservations/${r.id}/status`, { status }), msg) }, label);
+  const cancel = r => h("button", { class: "btn small secondary", type: "button", "aria-label": `Cancel hold: ${r.title}`, onclick: async () => {
+    if (await ask({ title: `Cancel the hold on ${r.title}?`, text: "The student leaves the queue for this book.", confirm: "Cancel hold", cancel: "Keep it", danger: true }))
+      act(() => api.post(`/api/library/reservations/${r.id}/status`, { status: "cancelled" }), "Hold cancelled."); } }, "Cancel");
+  const holdRow = r => h("li", { class: "row wrap" }, h("span", { class: "grow" }, h("b", {}, r.title), h("br"),
+      h("span", { class: "muted small" }, r.status === "ready" ? `Ready since ${fmtDay(r.ready_at)}` : `Waiting since ${fmtDay(r.created_at)}`)),
+    chip(r.status === "ready" ? "present" : "expected", r.status === "ready" ? "Ready" : "Waiting"),
+    canCirculate ? (r.status === "ready" ? [move(r, "fulfilled", "Picked up", "Marked picked up."), cancel(r)] : [move(r, "ready", "Ready for pick-up", "Marked ready for pick-up."), cancel(r)]) : null);
+  const book = h("input", { class: "field", type: "text", autocomplete: "off", "aria-label": "Book barcode for a hold", placeholder: "Scan book barcode…" });
+  const who = h("input", { class: "field", type: "text", autocomplete: "off", "aria-label": "Borrower card or account ID for a hold", placeholder: "Scan student ID card or enter account UUID" });
+  const place = h("form", { class: "stack", onsubmit: e => { e.preventDefault(); act(async () => {
+      const item = inventory.find(x => x.barcode === book.value.trim()); if (!item) throw { body: { error: "library_item_not_found" } };
+      let borrowerUserId = who.value.trim();
+      if (!/^[0-9a-f-]{36}$/i.test(borrowerUserId)) borrowerUserId = (await api.post("/api/library/borrower-cards/lookup", { barcode: borrowerUserId })).data?.borrowerUserId;
+      await api.post("/api/library/reservations", { itemId: item.id, borrowerUserId }); }, "Hold placed."); } },
+    book, who, h("button", { class: "btn", type: "submit" }, "Place hold"));
+  const send = (noticeType, label, text) => h("button", { class: "btn small", type: "button", onclick: async () => {
+    if (await ask({ title: `${label}?`, text, confirm: label }))
+      act(async () => (await api.post("/api/library/notices/prepare-overdue", { noticeType })).data, r => r?.queued ? `Sent for ${r.queued} ${r.queued === 1 ? "book" : "books"}.` : "Nothing new to send today."); } }, label);
+  const late = overdue?.data || [], sent = (notices?.data || []).slice(0, 20), holds = [...ready, ...queued];
+  return [
+    h("section", { class: "card", "aria-label": "Holds" }, h("h3", {}, "Holds"),
+      h("p", { class: "muted small" }, "A student waiting for a book that's out. When it comes back, mark it ready, then picked up."),
+      holds.length ? h("ul", { class: "list" }, holds.slice(0, 100).map(holdRow)) : empty("No one is waiting for a book."),
+      canCirculate ? h("details", {}, h("summary", {}, "Place a hold"), place) : null),
+    h("section", { class: "card", "aria-label": "Overdue books" }, h("h3", {}, "Overdue books"),
+      late.length ? h("ul", { class: "list" }, late.slice(0, 100).map(l => h("li", { class: "row" }, h("span", { class: "grow" }, h("b", {}, l.title), h("br"),
+        h("span", { class: "muted small" }, `${l.barcode || l.isbn || "No barcode"} · Due ${fmtDay(l.due_at)}`)), chip("absent", "Overdue")))) : empty("No overdue books."),
+      school && canCirculate ? [h("p", { class: "muted small" }, "Notices go to the student and their family in EduOS. They say a library book is overdue or due soon and name no book."),
+        h("div", { class: "row wrap" }, send("overdue_digest", "Send overdue notices", "Each student with an overdue book, and their family, gets a notice. A book gets one a day."),
+          send("due_soon", "Send due-soon reminders", "Each student with a book due in the next two days, and their family, gets a reminder. A book gets one a day."))] : null,
+      school ? [h("h4", {}, "Notices sent"), sent.length ? h("ul", { class: "list" }, sent.map(n => h("li", { class: "row" }, h("span", { class: "grow" }, n.title, h("br"),
+        h("span", { class: "muted small" }, `${NOTICE_NAME[n.notice_type] || n.notice_type} · ${fmtDay(n.notice_date)}`))))) : empty("No notices sent yet.")] : null)];
+}
 VIEWS.library = async () => {
   if (state.me.role === "parent" || state.me.role === "pupil") {
     const endpoint = state.me.role === "parent" ? "/api/library/family-loans" : "/api/library/my-loans";
@@ -7174,6 +7218,7 @@ VIEWS.library = async () => {
     due.value=new Date(Date.now()+14*86400000).toISOString().slice(0,10);
   }
   out.push(h("section",{class:"card"},h("h3",{},"Active loans"),activeLoans.length?h("ul",{class:"list"},activeLoans.slice(0,100).map(l=>h("li",{class:"row"},h("span",{class:"grow"},h("b",{},l.title),h("br"),h("span",{class:"muted small"},`${l.barcode||l.isbn||"No barcode"} · Due ${fmtDay(l.due_at)}`)),chip(l.overdue?"absent":"expected",l.overdue?"Overdue":"Checked out")))):empty("No active loans.")));
+  out.push(...await libraryHoldCards(canCirculate, inventory, refresh));
   out.push(h("section",{class:"card"},h("h3",{},"Scanner compatibility"),h("ul",{class:"list"},h("li",{},"USB wired HID keyboard-wedge scanners"),h("li",{},"Bluetooth HID scanners paired as keyboards"),h("li",{},"Wireless 2.4 GHz USB-dongle scanners"),h("li",{},"Scanners configured to append Enter/Return")),h("p",{class:"muted small"},"No vendor-specific driver or SDK is required for keyboard-wedge mode. Configure scanners to send the barcode followed by Enter; focus the scan field before scanning.")));
   setTimeout(()=>scanInput?.focus(),0);
   return out;
