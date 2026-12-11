@@ -148,7 +148,7 @@ These IDs are proposals and must be added to the roadmap before work starts. Gue
 | 5.6 | TEACH-MEDIA | Authorized media delivery and publication | ENG-04 first |
 | 5.7 | TEACH-OBS | Local OBS pairing and recording controls (issue #378) | ENG-04 first |
 | 5.8 | TEACH-OBS | Approved live-stream provider | ENG-04 first |
-| 5.9 | VISIT-01 | Front-office visitor sign-in and sign-out, with the visitor roster during an emergency (shared with 5.3 and 5.4) | ENG-04 first: `docs/VISIT-01-FRONT-OFFICE-VISITORS-REQUIREMENTS.md` (draft, owner decisions open) |
+| 5.9 | VISIT-01 | Front-office visitor sign-in and sign-out, with the visitor roster during an emergency (shared with 5.3 and 5.4) | ENG-04 first: `docs/VISIT-01-FRONT-OFFICE-VISITORS-REQUIREMENTS.md` (owner answered 11 Dec; six follow-up questions open) |
 
 ## Wave 6: education federation (issue #179)
 
