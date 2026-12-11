@@ -162,12 +162,14 @@ class _DriverAssignmentsScreenState extends State<DriverAssignmentsScreen> {
     final school = schoolId == null ? '' : '&schoolId=$schoolId';
     try {
       final c = obj((await api.get('/api/transport/driver-schedules/coverage?weekday=$_coverageDay$school'))['data']);
-      if (mounted) setState(() {
+      if (!mounted) return;
+      setState(() {
         _coverage = c;
         _coverageFailed = false;
       });
     } on ApiException {
-      if (mounted) setState(() {
+      if (!mounted) return;
+      setState(() {
         _coverage = null;
         _coverageFailed = true;
       });
