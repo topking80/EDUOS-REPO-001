@@ -297,6 +297,25 @@ describe("APP-09 library circulation", { skip: !PG_URL && "EDUOS_TEST_PG_URL not
       assert.equal((await asRuntime(name, "SELECT id FROM library_reading_records")).rowCount, count, name);
   });
 
+  it("a librarian finds a learner for the reading log at their own school only, and no one else uses this search", async () => {
+    const find = (name, q) => api(name)("GET", `/api/library/reading/students${q === undefined ? "" : `?q=${encodeURIComponent(q)}`}`, undefined, false);
+    assert.deepEqual(expect(await find("lib1", "ali"), 200), [{ id: ID.alice, display_name: "Alice A", grade_level: "3" }], "only what the reading log needs");
+    assert.deepEqual(expect(await find("lib1", "S1-"), 200).map(s => s.display_name), ["Alice A", "Bob B"], "by student number too");
+    for (const q of ["Carol", "S2-", "Xavier", "%%", "__"]) assert.deepEqual(expect(await find("lib1", q), 200), [], `lib1: ${q}`);
+    assert.deepEqual(expect(await find("lib2", "Carol"), 200).map(s => s.id), [ID.carol]);
+    assert.deepEqual(expect(await find("lib2", "Alice"), 200), []);
+    for (const q of [undefined, "", "a", " a ", "x".repeat(101)]) expect(await find("lib1", q), 400, "invalid_student_search");
+    for (const name of ["t1", "t2", "p1", "supt1", "pa", "pu", "drv"]) expect(await find(name, "Alice"), 403, "librarian_required");
+    const logged = await admin.query("SELECT detail FROM audit_events WHERE actor_user_id=$1 AND resource_type='student_directory' ORDER BY occurred_at DESC LIMIT 1", [CUSTOM.lib1[0]]);
+    assert.match(logged.rows[0]?.detail ?? "", /^library_reading_search;count=/, "each search is in the audit log");
+    // The database holds the same: as the runtime role a librarian reads only their school's students.
+    assert.deepEqual((await asRuntime("lib1", "SELECT display_name FROM students ORDER BY display_name")).rows.map(r => r.display_name), ["Alice A", "Bob B"]);
+    assert.deepEqual((await asRuntime("lib2", "SELECT display_name FROM students ORDER BY display_name")).rows.map(r => r.display_name), ["Carol C"]);
+    // What they find, they can keep: a librarian records a book for the learner.
+    const today = (await asRuntime("lib1", "SELECT eduos_school_today($1)::text AS d", [ID.s1])).rows[0].d;
+    expect(await api("lib1")("POST", `/api/library/reading/${ID.alice}`, { title: "Holes", finishedOn: today }), 201);
+  });
+
   it("overdue and due-soon notices reach the learner and their family, naming no book", async () => {
     // A court order blocks the teacher-parent (tp) from Alice's records: no notice for them.
     await admin.query(`INSERT INTO student_custody_restrictions(district_id, school_id, student_id, restricted_user_id, kind, basis, set_by)
