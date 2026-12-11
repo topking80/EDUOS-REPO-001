@@ -1546,7 +1546,7 @@ VIEWS.staffing = async () => {
   const subCoverage = await substituteCoverageView(date);
   const checklistPanel = await staffChecklistPanel();
   const credentialPanel = await staffCredentialPanel();
-  const facilityPanels = ["principal", "superintendent", "it_admin"].includes(state.me?.role) ? await facilityPlanningPanels() : [];
+  const facilityPanels = ["principal", "superintendent", "it_admin"].includes(state.me?.role) ? [...await facilityPlanningPanels(), ...await facilityPartsPanels()] : [];
   const start = staffField("First day", "date", { required: true, value: date });
   const end = staffField("Last day", "date", { required: true, value: date });
   const reason = h("select", {}, ...[["personal","Personal"],["professional_development","Professional development"],["other","Other"]].map(([v,l]) => h("option", { value:v }, l)));
@@ -6944,6 +6944,113 @@ async function facilityPlanningPanels() {
   }
   return out;
 }
+// APP-13 (1.4): maintenance parts and work-order assignment. Principals and
+// maintenance keep their school's parts; stock changes only as received, used on
+// a facilities work order, or a count correction, and never goes below zero.
+// A principal assigns open facilities work to a maintenance staff member at the
+// school. District roles read every school.
+const PART_ERRORS = { part_exists: "This school already has a part with that name.", not_enough_stock: "That's more than is on hand.",
+  work_order_not_found: "That work order isn't open at your school.", assignee_not_active_in_school: "That person isn't active maintenance staff at your school.",
+  invalid_due_date: "Pick a due date that isn't in the past.", work_item_not_found: "That work order is closed or isn't at your school." };
+const partError = (err, fallback) => PART_ERRORS[err?.body?.error] || fallback;
+async function facilityPartsPanels() {
+  const role = state.me.role, district = FAC_DISTRICT.includes(role), keeper = INSPECTORS.includes(role), lead = role === "principal";
+  if (!district && !keeper) return [];
+  const refresh = () => go(state.tab, { push: false });
+  const [partsRes, workRes, staffRes, schools] = await Promise.all([safe(api.get("/api/facilities/parts")), safe(api.get("/api/school-operations/command-center")),
+    lead ? safe(api.get("/api/substitute-coverage/staff")) : null, district ? safe(api.get("/api/schools")) : null]);
+  const schoolName = id => (schools?.data || []).find(x => x.id === id)?.name;
+  const parts = partsRes?.data, work = workRes?.data?.work?.filter(w => w.domain === "facilities");
+  const crew = [...new Map((staffRes?.data || []).filter(p => p.role === "maintenance" && p.schoolId === state.me.schoolId).map(p => [p.userId, p])).values()];
+  const who = id => crew.find(p => p.userId === id)?.displayName || "a maintenance staff member";
+  const out = [];
+
+  // Parts
+  const stockForm = () => {
+    const part = h("select", { "aria-label": "Part" }, parts.map(p => h("option", { value: p.id }, `${p.name} (${p.on_hand} on hand)`)));
+    const reason = h("select", { "aria-label": "What happened" }, h("option", { value: "received" }, "Received"), h("option", { value: "used" }, "Used on a work order"), h("option", { value: "correction" }, "Counted on hand"));
+    const amount = h("input", { type: "number", min: 0, max: 100000, step: 1, required: true, "aria-label": "How many" });
+    const order = h("select", { "aria-label": "Work order" }, (work || []).map(w => h("option", { value: w.id }, w.summary)));
+    const orderRow = h("div", { hidden: true }, (work || []).length ? order : h("p", { class: "small muted" }, "No open facilities work orders."));
+    const note = h("input", { type: "text", maxlength: 200, "aria-label": "Note (optional)", placeholder: "Note (optional)" });
+    reason.addEventListener("change", () => { orderRow.hidden = reason.value !== "used"; amount.setAttribute("aria-label", reason.value === "correction" ? "How many you counted" : "How many"); });
+    return h("form", { class: "stack", "aria-label": "Record stock", onsubmit: async e => {
+      e.preventDefault();
+      const p = parts.find(x => x.id === part.value), n = Number(amount.value);
+      if (!p || !Number.isInteger(n) || n < 0) return toast("Enter a whole number.");
+      const change = reason.value === "received" ? n : reason.value === "used" ? -n : n - p.on_hand;
+      if (!change) return toast(reason.value === "correction" ? "That matches what's on hand." : "Enter how many.");
+      if (reason.value === "used" && !order.value) return toast("Pick the work order the part was used on.");
+      try {
+        const r = await api.post(`/api/facilities/parts/${p.id}/movements`, { reason: reason.value, change, ...(reason.value === "used" ? { workId: order.value } : {}), ...(note.value.trim() ? { note: note.value.trim() } : {}) });
+        toast(`Saved. ${r.data.on_hand} ${p.unit} of ${p.name} on hand.`); refresh();
+      } catch (err) { toast(partError(err, "Couldn't save that.")); }
+    } }, h("h3", {}, "Record stock"), part, h("div", { class: "row wrap" }, reason, amount), orderRow, note, h("button", { class: "btn primary", type: "submit" }, "Save"));
+  };
+  const addForm = () => {
+    const name = h("input", { type: "text", maxlength: 120, required: true, "aria-label": "Part name", placeholder: "Part name, like Furnace filter 20x25" });
+    const unit = h("input", { type: "text", maxlength: 30, value: "each", required: true, "aria-label": "Counted in" });
+    const reorder = h("input", { type: "number", min: 0, max: 100000, step: 1, value: 0, "aria-label": "Reorder when this many are left" });
+    return h("details", {}, h("summary", {}, "Add a part"), h("form", { class: "stack", "aria-label": "Add a part", onsubmit: async e => {
+      e.preventDefault();
+      if (!name.value.trim() || !unit.value.trim()) return toast("Add the part's name and what it's counted in.");
+      try { await api.post("/api/facilities/parts", { name: name.value.trim(), unit: unit.value.trim(), reorderAt: Number(reorder.value) || 0 }); toast("Part added."); refresh(); }
+      catch (err) { toast(partError(err, "Couldn't add that part.")); }
+    } }, name, h("div", { class: "row wrap" }, unit, reorder), h("button", { class: "btn primary", type: "submit" }, "Add part")));
+  };
+  const partDetails = p => {
+    const box = h("div", { class: "stack" });
+    const reorder = h("input", { type: "number", min: 0, max: 100000, step: 1, value: p.reorder_at, "aria-label": `Reorder level for ${p.name}` });
+    const d = h("details", { ontoggle: async () => {
+      if (!d.open || box.dataset.loaded) return;
+      box.dataset.loaded = "1";
+      const m = (await safe(api.get(`/api/facilities/parts/${p.id}/movements`)))?.data;
+      box.replaceChildren(!m ? empty("History couldn't load.") : m.length ? h("ul", { class: "list" }, m.map(x => h("li", { class: "small" },
+        `${fmtDay(x.recorded_at)} · ${x.change > 0 ? "+" : ""}${x.change} · ${{ received: "Received", used: "Used on a work order", correction: "Count correction" }[x.reason] || x.reason}${x.note ? ` · ${x.note}` : ""}`))) : empty("No stock changes yet."));
+    } }, h("summary", {}, `History${keeper ? " and reorder level" : ""}: ${p.name}`),
+      keeper ? h("form", { class: "row wrap", "aria-label": `Reorder level for ${p.name}`, onsubmit: async e => {
+        e.preventDefault();
+        const n = Number(reorder.value);
+        if (!Number.isInteger(n) || n < 0) return toast("Enter a whole number.");
+        try { await api.req("PATCH", `/api/facilities/parts/${p.id}`, { reorderAt: n }); toast("Reorder level saved."); refresh(); }
+        catch { toast("Couldn't save the reorder level."); }
+      } }, reorder, h("button", { class: "btn small", type: "submit" }, "Save reorder level")) : null, box);
+    return d;
+  };
+  out.push(h("section", { class: "card stack", "aria-label": "Maintenance parts" }, h("h2", {}, "Maintenance parts"),
+    h("p", { class: "small muted" }, district ? "Every school's parts. School staff keep them." : "Stock changes when parts are received, used on a work order, or counted."),
+    !parts ? empty("Parts couldn't load.") : [keeper && parts.length ? stockForm() : null, keeper ? addForm() : null,
+      parts.length ? h("ul", { class: "list" }, parts.map(p => h("li", { class: "stack" }, h("div", { class: "row wrap" },
+        h("div", { class: "grow" }, h("b", {}, p.name), h("br"), h("span", { class: "small muted" },
+          [`${p.on_hand} ${p.unit} on hand`, `reorder at ${p.reorder_at}`, district ? schoolName(p.school_id) : null].filter(Boolean).join(" · "))),
+        chip(p.low ? "absent" : "present", p.low ? "Low" : "In stock")), partDetails(p)))) : empty("No parts yet.")]));
+
+  // Work-order assignment
+  const assignForm = w => {
+    const person = h("select", { "aria-label": `Assign ${w.summary} to` }, h("option", { value: "" }, "Choose who"), crew.map(p => h("option", { value: p.userId }, p.displayName)));
+    if (w.assigned_to) person.value = w.assigned_to;
+    const keepDue = w.due_at && Date.parse(w.due_at) > Date.now();
+    const due = h("input", { type: "date", min: rlToday(), value: keepDue ? new Date(w.due_at).toLocaleDateString("en-CA") : "", "aria-label": `Due date for ${w.summary} (optional)` });
+    return h("form", { class: "row wrap", "aria-label": `Assign ${w.summary}`, onsubmit: async e => {
+      e.preventDefault();
+      if (!person.value) return toast("Choose who to assign it to.");
+      try {
+        await api.post(`/api/school-operations/facilities/${w.id}/assign`, { assignedTo: person.value, ...(due.value ? { dueAt: new Date(`${due.value}T23:59:00`).toISOString() } : {}) });
+        toast("Assigned."); refresh();
+      } catch (err) { toast(partError(err, "Couldn't assign that work order.")); }
+    } }, person, due, h("button", { class: "btn small", type: "submit" }, w.assigned_to ? "Reassign" : "Assign"));
+  };
+  // Maintenance already sees its queue on the Facilities tab; this card is for whoever assigns or oversees it.
+  if (lead || district) out.push(h("section", { class: "card stack", "aria-label": "Facilities work orders" }, h("h2", {}, "Facilities work orders"),
+    h("p", { class: "small muted" }, lead ? (crew.length ? "Assign open work to your maintenance staff. Leaving the due date blank clears it." : "No active maintenance staff at your school to assign work to.")
+      : "Every school's open facilities work."),
+    !work ? empty("Work orders couldn't load.") : work.length ? h("ul", { class: "list" }, work.map(w => h("li", { class: "stack" },
+      h("div", { class: "row wrap" }, h("div", { class: "grow" }, h("b", {}, w.summary), h("br"), h("span", { class: "small muted" },
+        [opsWords(w.priority), w.due_at ? `due ${fmtDay(w.due_at)}` : null, w.assigned_to ? `assigned to ${who(w.assigned_to)}` : "not assigned", district ? schoolName(w.school_id) : null].filter(Boolean).join(" · "))),
+        chip(w.assigned_to ? "present" : "expected", w.assigned_to ? "Assigned" : "Open")),
+      lead && crew.length ? assignForm(w) : null))) : empty("No open facilities work orders.")));
+  return out;
+}
 async function specializedOpsView() {
   const tab = state.tab, lead = ["principal", "vice_principal", "superintendent", "it_admin"].includes(state.me.role);
   const domain = OPS_TABS[tab] || null; // null: the vice principal's operations view across every domain
@@ -6992,7 +7099,7 @@ async function specializedOpsView() {
     h("div", { class: "stats" }, stat(sum("active"), "open"), stat(sum("urgent"), "urgent", true), stat(sum("overdue"), "overdue", true)),
     canCreate ? form : null,
     canReadAssets ? await assetRegisterPanel(assets, ["principal", "vice_principal", "maintenance"].includes(state.me.role)) : null,
-    ...(domain === "facilities" ? await facilityPlanningPanels() : []),
+    ...(domain === "facilities" ? [...await facilityPlanningPanels(), ...await facilityPartsPanels()] : []),
     h("section", { class: "card", "aria-label": "Work items" }, h("h2", {}, domain ? "Work queue" : "Open work"),
       items.length ? h("ul", { class: "list" }, items.map(it => h("li", {},
         h("div", { class: "row" }, h("div", { class: "grow" }, h("h3", {}, it.summary),

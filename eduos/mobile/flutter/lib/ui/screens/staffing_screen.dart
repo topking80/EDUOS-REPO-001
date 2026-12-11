@@ -11,6 +11,7 @@ import 'reunification_screen.dart';
 import 'employee_checklists_screen.dart';
 import 'staff_credentials_screen.dart';
 import 'facility_inspections_screen.dart';
+import 'facility_parts_screen.dart';
 import 'school_assets_screen.dart';
 
 const _reasons = {'personal': 'Personal', 'professional_development': 'Professional development', 'other': 'Other'};
@@ -179,6 +180,17 @@ class _StaffingScreenState extends State<StaffingScreen> {
                 )),
                 icon: const Icon(Icons.fact_check_outlined),
                 label: const Text('Open inspections and maintenance'),
+              ),
+            ]),
+          if (facilityPartsRoles.contains(app.me?.role))
+            SectionCard(title: 'Parts and work orders', children: [
+              const Text('Keep maintenance parts in stock and assign facilities work.'),
+              FilledButton.tonalIcon(
+                onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                  builder: (_) => const FacilityPartsScreen(),
+                )),
+                icon: const Icon(Icons.handyman_outlined),
+                label: const Text('Open parts and work orders'),
               ),
             ]),
           if (const {'principal', 'superintendent', 'it_admin'}.contains(app.me?.role))

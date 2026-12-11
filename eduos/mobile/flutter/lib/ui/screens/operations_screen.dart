@@ -8,6 +8,7 @@ import '../widgets.dart';
 import 'dismissal_crew_screen.dart';
 import 'driver_assignments_screen.dart';
 import 'facility_inspections_screen.dart';
+import 'facility_parts_screen.dart';
 import 'school_assets_screen.dart';
 
 /// Tab id -> work-queue domain. Operations (vice principal) covers every domain.
@@ -168,6 +169,17 @@ class _OperationsScreenState extends State<OperationsScreen> {
                 )),
                 icon: const Icon(Icons.fact_check_outlined),
                 label: const Text('Open inspections and maintenance'),
+              ),
+            ]),
+          if (d == 'facilities' && facilityPartsRoles.contains(role))
+            SectionCard(title: 'Parts and work orders', children: [
+              const Text('Keep maintenance parts in stock and assign facilities work.'),
+              FilledButton.tonalIcon(
+                onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                  builder: (_) => const FacilityPartsScreen(),
+                )),
+                icon: const Icon(Icons.handyman_outlined),
+                label: const Text('Open parts and work orders'),
               ),
             ]),
           if (creatable.isNotEmpty)
