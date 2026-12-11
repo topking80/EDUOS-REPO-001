@@ -6,6 +6,7 @@ import '../../core/api_client.dart';
 import '../../core/format.dart';
 import '../../core/models.dart';
 import '../widgets.dart';
+import 'reading_log_card.dart';
 
 const _circulators = {'principal', 'superintendent', 'it_admin', 'librarian'};
 final _uuid = RegExp(r'^[0-9a-f-]{36}$', caseSensitive: false);
@@ -38,6 +39,10 @@ class _LibraryDeskScreenState extends State<LibraryDeskScreen> {
   final Key _key = UniqueKey();
   final _checkIn = TextEditingController(), _book = TextEditingController(), _borrower = TextEditingController();
   final _holdBook = TextEditingController(), _holdWho = TextEditingController();
+  final _find = TextEditingController(), _gradeBook = TextEditingController();
+  List<Json>? _found;
+  Json? _reader;
+  int? _bookGrade;
   final _checkInFocus = FocusNode(), _bookFocus = FocusNode();
   // One desk transaction at a time: a double scan or double tap can't send a
   // second return or checkout while the first is in flight.
@@ -48,7 +53,7 @@ class _LibraryDeskScreenState extends State<LibraryDeskScreen> {
 
   @override
   void dispose() {
-    for (final c in [_checkIn, _book, _borrower, _holdBook, _holdWho]) {
+    for (final c in [_checkIn, _book, _borrower, _holdBook, _holdWho, _find, _gradeBook]) {
       c.dispose();
     }
     _checkInFocus.dispose();
@@ -186,6 +191,30 @@ class _LibraryDeskScreenState extends State<LibraryDeskScreen> {
     }, reload);
   }
 
+  // APP-09 (1.2c): the school's leaders find a learner to open their reading log.
+  Future<void> _findReader() async {
+    final api = AppScope.read(context).api;
+    try {
+      final list = objs((await api.get('/api/students?q=${Uri.encodeQueryComponent(_find.text.trim())}&limit=20'))['data']);
+      if (mounted) setState(() => _found = list);
+    } on ApiException catch (e) {
+      if (mounted) toast(context, e.isOffline ? 'You\'re offline. The desk needs a connection.' : 'That didn\'t work.');
+    }
+  }
+
+  Future<void> _setGrade(_Desk d) async {
+    final item = d.inventory.where((x) => x['barcode'] == _gradeBook.text.trim()).firstOrNull;
+    if (item == null) return toast(context, 'Book barcode not found.');
+    final api = AppScope.read(context).api;
+    try {
+      await api.put('/api/library/items/${item['id']}/reading-grade', {'readingGrade': _bookGrade});
+      _gradeBook.clear();
+      if (mounted) toast(context, '${str(item['title'])}: ${readingGrade(_bookGrade)}.');
+    } on ApiException catch (e) {
+      if (mounted) toast(context, e.isOffline ? 'You\'re offline. The desk needs a connection.' : 'That didn\'t work.');
+    }
+  }
+
   Widget _holdTile(Json r, bool circulate, Future<void> Function() reload) {
     final ready = r['status'] == 'ready';
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -214,6 +243,7 @@ class _LibraryDeskScreenState extends State<LibraryDeskScreen> {
   Widget build(BuildContext context) {
     final app = AppScope.of(context);
     final circulate = _circulators.contains(app.me?.role);
+    final findReaders = const {'principal', 'superintendent'}.contains(app.me?.role);
     return Loader<_Desk>(
       key: _key,
       load: () async {
@@ -373,6 +403,53 @@ class _LibraryDeskScreenState extends State<LibraryDeskScreen> {
               ),
           ],
         ]),
+        if (findReaders)
+          SectionCard(title: 'Reading log', children: [
+            Text('Find a student to see and add the books they\'ve finished. It counts books by each book\'s grade level and never scores the student.',
+                style: Theme.of(context).textTheme.bodySmall),
+            TextField(
+              controller: _find,
+              textInputAction: TextInputAction.search,
+              onSubmitted: (_) => _findReader(),
+              decoration: const InputDecoration(labelText: 'Student name or number'),
+            ),
+            const SizedBox(height: 8),
+            FilledButton.tonal(onPressed: _findReader, child: const Text('Find')),
+            if (_found != null && _found!.isEmpty) const EmptyState('No student matches.'),
+            for (final s in _found ?? const <Json>[])
+              ListTile(
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                title: Text(str(s['display_name'])),
+                subtitle: Text('Grade ${str(s['grade_level'])} · ${str(s['school_name'])}'),
+                trailing: OutlinedButton(
+                  onPressed: () => setState(() => _reader = s),
+                  child: Text('Open', semanticsLabel: 'Open reading log: ${str(s['display_name'])}'),
+                ),
+              ),
+          ]),
+        if (findReaders && _reader != null)
+          ReadingLogCard(
+            key: ValueKey('reading-${_reader!['id']}'),
+            studentId: str(_reader!['id']),
+            title: '${str(_reader!['display_name'])}\'s reading log',
+            canRecord: true,
+            canRemove: (_) => true,
+            inventory: d.inventory,
+          ),
+        if (circulate)
+          SectionCard(title: 'Book grade levels', children: [
+            Text('A book\'s grade level goes on the reading log each time a student finishes it.', style: Theme.of(context).textTheme.bodySmall),
+            TextField(controller: _gradeBook, autocorrect: false, decoration: const InputDecoration(labelText: 'Book barcode for its grade level')),
+            DropdownButtonFormField<int?>(
+              value: _bookGrade,
+              decoration: const InputDecoration(labelText: 'Grade level for this book'),
+              items: [for (final g in <int?>[null, for (var i = 0; i <= 12; i++) i]) DropdownMenuItem(value: g, child: Text(g == null ? 'Not set' : readingGrade(g)))],
+              onChanged: (g) => setState(() => _bookGrade = g),
+            ),
+            const SizedBox(height: 8),
+            FilledButton.tonal(onPressed: () => _setGrade(d), child: const Text('Save grade level')),
+          ]),
       ]),
     );
   }

@@ -128,7 +128,7 @@ const BRAND = (role) => ({ data: { school: { id: "s1", name: "Maple" }, district
     tiles: { preset: "bold", base: { shape: "square", bg: "cycle", glyphMode: "color", glyphColor: "auto", labelColor: "auto", badge: false }, overrides: {} } },
   // db/187: the pupil screens run with reading spacing and Read aloud on, so axe and the 320px reflow check cover them.
   preferences: role === "pupil" ? { theme: "school", reduceMotion: false, textSize: "standard", readingSpacing: true, readAloud: true } : { theme: "school", reduceMotion: false } } });
-let mockSchool = "s1", switches = [], copies = [], draftSaves = [], planSaves = [], commandsSent = [], pairedRoom = false, checkins = [], attendanceSent = [], remoteJoins = [], adultStudent = false, liveLockdown = false, liveStatus = "active", roomReports = [], sosCaps = false, libraryNotices = [];
+let mockSchool = "s1", switches = [], copies = [], draftSaves = [], planSaves = [], commandsSent = [], pairedRoom = false, checkins = [], attendanceSent = [], remoteJoins = [], adultStudent = false, liveLockdown = false, liveStatus = "active", roomReports = [], sosCaps = false, libraryNotices = [], readingSent = [];
 function mockApi(role, pathname, failWebhookLoads = false) {
   const now = new Date().toISOString();
   // TEACH-04: today's classes and one plan (any date).
@@ -382,6 +382,9 @@ function mockApi(role, pathname, failWebhookLoads = false) {
     case "/api/library/reservations": return { data: [{ id: "rs1", item_id: "i1", title: "Holes", status: "queued", created_at: now }, { id: "rs2", item_id: "i2", title: "Wonder", status: "ready", created_at: now, ready_at: now }] };
     case "/api/library/overdue": return { data: [{ id: "ol1", title: "Matilda", barcode: "3900009", due_at: now }] };
     case "/api/library/notices": return { data: [{ id: "nt1", notice_type: "overdue_digest", notice_date: today(), title: "Matilda" }] };
+    // APP-09 (1.2c): a learner's reading log; u1 (the signed-in user) added Holes, someone else added Wonder.
+    case "/api/library/reading/c9": return { data: { records: [{ id: "rr1", item_id: "i1", title: "Holes", reading_grade: 4, finished_on: today(), recorded_by: "u1", recorded_at: now },
+      { id: "rr2", item_id: null, title: "Wonder", reading_grade: null, finished_on: today(), recorded_by: "u9", recorded_at: now }], byGrade: [{ readingGrade: 4, books: 1 }, { readingGrade: null, books: 1 }] } };
     case "/api/library/my-loans": return { data: role === "pupil" ? [{ id: "ln1", title: "Charlotte's Web", due_at: now, returned_at: null, overdue: true, status: "checked_out" }] : [] };
     case "/api/sports/my-roles": return { data: { athleticDirector: false, coachOf: role === "teacher" || role === "coach" ? ["a1"] : [] } };
     case "/api/activities/a1/staff": return { data: [{ user_id: "u7", name: "Teacher Two", staff_role: "coach", home_school: "Oak Middle", visiting: true }] };
@@ -762,6 +765,11 @@ function startServer() {
         let raw = ""; req.on("data", c => { raw += c; });
         return req.on("end", () => { libraryNotices.push(JSON.parse(raw || "{}"));
           res.writeHead(201, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify({ data: { queued: 2, notified: 5, channel: "in_app", noticeType: "overdue_digest" } })); });
+      }
+      if (pathname.startsWith("/api/library/reading/") && req.method === "POST") {
+        let raw = ""; req.on("data", c => { raw += c; });
+        return req.on("end", () => { readingSent.push({ path: pathname, ...JSON.parse(raw || "{}") });
+          res.writeHead(201, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify({ data: { id: "rr3" } })); });
       }
       if (pathname === "/api/attendance" && req.method === "POST") {
         let raw = ""; req.on("data", c => { raw += c; });
@@ -1593,6 +1601,64 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       for (const w of ["Send overdue notices", "Notices sent"]) if (district.includes(w)) failures.push(`superintendent with no school: "${w}" shows`);
       if (page.errors.length) failures.push(`superintendent holds: ${page.errors[0].split("\n")[0]}`);
     } finally { page?.close(); mockSchool = "s1"; libraryNotices = []; }
+  }
+  // APP-09 (1.2c): a principal finds a learner and removes a book after a question; a learner removes only books they added;
+  // a family reads the log and can't change it; a librarian (no student search) sets grade levels only. All pass axe.
+  {
+    let page;
+    const waitFor = async js => { for (let i = 0; i < 100; i++) { if (await page.eval(js)) return true; await new Promise(r => setTimeout(r, 100)); } return false; };
+    const open = async role => { state.role = role; page = await Page.open(chrome.port); await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/library` }); await page.mainText(); };
+    const removeButtons = `[...document.querySelectorAll("main button")].filter(b => b.textContent === "Remove").map(b => b.getAttribute("aria-label")).join("|")`;
+    try {
+      await open("principal");
+      if (!(await waitFor(`!!document.querySelector('section[aria-label="Reading log"]')`))) failures.push("principal: no reading log card");
+      else {
+        await page.eval(`(() => { const q = document.querySelector('input[aria-label="Student name or number"]'); q.value = "Alice"; q.closest("form").requestSubmit(); })()`);
+        if (!(await waitFor(`!!document.querySelector('button[aria-label="Open reading log: Alice A"]')`))) failures.push("principal: student search found no one");
+        else {
+          await page.eval(`document.querySelector('button[aria-label="Open reading log: Alice A"]').click()`);
+          if (!(await waitFor(`!!document.querySelector('section[aria-label="Alice A\\'s reading log"] li')`))) failures.push("principal: the reading log didn't open");
+          const log = await page.eval(`document.querySelector("main").textContent`);
+          for (const w of ["2 books: Grade 4, 1 · Grade level not set, 1", "Holes", "Wonder", "Add a book", "Book grade levels"]) if (!log.includes(w)) failures.push(`principal reading log: "${w}" is missing`);
+          if (await page.eval(removeButtons) !== "Remove Holes|Remove Wonder") failures.push(`principal: remove buttons ${await page.eval(removeButtons)}`);
+          await axeScan(page, "principal: reading log", a11y);
+          await page.eval(`document.querySelector('button[aria-label="Remove Wonder"]').click()`);
+          if (!(await waitFor(`!!document.querySelector("dialog[open]")`))) failures.push("principal: removing a book didn't ask first");
+          else {
+            if (readingSent.length) failures.push("principal: book removed before the answer");
+            await page.eval(`document.querySelector("dialog[open] button[type=submit]").click()`);
+            if (!(await waitFor(`(document.getElementById("toast")?.textContent || "") === "Removed."`))) failures.push("principal: no removed toast");
+            if (JSON.stringify(readingSent) !== JSON.stringify([{ path: "/api/library/reading/records/rr2/void" }])) failures.push(`principal: sent ${JSON.stringify(readingSent)}`);
+          }
+        }
+      }
+      if (page.errors.length) failures.push(`principal reading log: ${page.errors[0].split("\n")[0]}`);
+      page.close(); page = null;
+
+      await open("pupil");
+      if (!(await waitFor(`!!document.querySelector('section[aria-label="Books I\\'ve read"] li')`))) failures.push("pupil: no reading log");
+      else {
+        if (await page.eval(removeButtons) !== "Remove Holes") failures.push(`pupil: remove buttons ${await page.eval(removeButtons)}`);
+        if (!(await page.eval(`!!document.querySelector('section[aria-label="Books I\\'ve read"] details summary')`))) failures.push("pupil: no Add a book form");
+        await axeScan(page, "pupil: reading log", a11y);
+      }
+      if (page.errors.length) failures.push(`pupil reading log: ${page.errors[0].split("\n")[0]}`);
+      page.close(); page = null;
+
+      await open("parent");
+      if (!(await waitFor(`!!document.querySelector('section[aria-label="Books Alice A has read"] li')`))) failures.push("parent: no reading log");
+      else {
+        if (await page.eval(removeButtons)) failures.push("parent: can remove a book");
+        if (await page.eval(`!!document.querySelector("main details summary")`)) failures.push("parent: can add a book");
+        await axeScan(page, "parent: reading log", a11y);
+      }
+      if (page.errors.length) failures.push(`parent reading log: ${page.errors[0].split("\n")[0]}`);
+      page.close(); page = null;
+
+      await open("librarian");
+      if (!(await waitFor(`!!document.querySelector('section[aria-label="Book grade levels"]')`))) failures.push("librarian: no book grade levels card");
+      if (await page.eval(`!!document.querySelector('section[aria-label="Reading log"]')`)) failures.push("librarian: gets a student search");
+    } finally { page?.close(); readingSent = []; }
   }
   // TC-05: the records office's privacy page; the superintendent's emergency reviews; an adult student's sharing; a counselor's emergency form. All pass axe.
   {
