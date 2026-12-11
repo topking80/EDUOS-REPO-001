@@ -178,16 +178,19 @@ export function registerSchoolSupplyRoutes(app) {
         return res.status(400).json({ error: "invalid_purchasing_link" });
       try {
         const data = await withTenantTransaction(a, async client => {
-          const supply = await one(client,
-            "SELECT id, school_id, status FROM school_supply_requests WHERE district_id=$1 AND id=$2",
-            [a.districtId, req.params.id]);
-          if (!supply) throw new HttpError(404, "supply_request_not_found");
-          if (supply.status !== "approved") throw new HttpError(409, "supply_request_not_approved");
+          // Resolve the requested purchasing record before evaluating the supply
+          // state. This keeps a missing/cross-tenant purchase id a 404 even when
+          // the source supply request is still awaiting approval.
           const purchase = await one(client, `SELECT p.id,p.school_id,p.requested_by,a.status AS control_status
             FROM purchase_requests p JOIN financial_control_actions a
               ON a.district_id=p.district_id AND a.id=p.financial_control_id
             WHERE p.district_id=$1 AND p.id=$2`, [a.districtId, b.purchaseRequestId]);
           if (!purchase) throw new HttpError(404, "purchase_request_not_found");
+          const supply = await one(client,
+            "SELECT id, school_id, status FROM school_supply_requests WHERE district_id=$1 AND id=$2",
+            [a.districtId, req.params.id]);
+          if (!supply) throw new HttpError(404, "supply_request_not_found");
+          if (supply.status !== "approved") throw new HttpError(409, "supply_request_not_approved");
           if (purchase.school_id !== supply.school_id || purchase.requested_by !== a.userId)
             throw new HttpError(403, "purchasing_request_scope_mismatch");
           if (purchase.control_status !== "submitted")
