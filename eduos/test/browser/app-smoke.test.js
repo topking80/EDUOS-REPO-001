@@ -128,7 +128,7 @@ const BRAND = (role) => ({ data: { school: { id: "s1", name: "Maple" }, district
     tiles: { preset: "bold", base: { shape: "square", bg: "cycle", glyphMode: "color", glyphColor: "auto", labelColor: "auto", badge: false }, overrides: {} } },
   // db/187: the pupil screens run with reading spacing and Read aloud on, so axe and the 320px reflow check cover them.
   preferences: role === "pupil" ? { theme: "school", reduceMotion: false, textSize: "standard", readingSpacing: true, readAloud: true } : { theme: "school", reduceMotion: false } } });
-let mockSchool = "s1", switches = [], copies = [], draftSaves = [], planSaves = [], commandsSent = [], pairedRoom = false, checkins = [], attendanceSent = [], remoteJoins = [], adultStudent = false, liveLockdown = false, roomReports = [], sosCaps = false;
+let mockSchool = "s1", switches = [], copies = [], draftSaves = [], planSaves = [], commandsSent = [], pairedRoom = false, checkins = [], attendanceSent = [], remoteJoins = [], adultStudent = false, liveLockdown = false, liveStatus = "active", roomReports = [], sosCaps = false;
 function mockApi(role, pathname, failWebhookLoads = false) {
   const now = new Date().toISOString();
   // TEACH-04: today's classes and one plan (any date).
@@ -236,7 +236,7 @@ function mockApi(role, pathname, failWebhookLoads = false) {
     case "/api/session/contexts": return { data: { current: role === "homeschool" ? { kind: "homeschool_family", membershipId: "m1" } : { kind: "district" },
       contexts: [{ kind: "district", membershipId: "dm1", label: "Lakeside ISD · Maple", role: "parent" }, { kind: "homeschool_family", membershipId: "m1", label: "Ortiz Homeschool", role: "owner" }] } };
     case "/api/session": return { csrfToken: "smoke" };
-    case "/api/safety/status": return { data: { incidents: liveLockdown ? [{ id: "inc1", schoolId: "s1", schoolName: "Maple", kind: "lockdown", label: "Lockdown", isDrill: true, status: "active",
+    case "/api/safety/status": return { data: { incidents: liveLockdown ? [{ id: "inc1", schoolId: "s1", schoolName: "Maple", kind: "lockdown", label: "Lockdown", isDrill: true, status: liveStatus,
         startedAt: now, message: "Lock doors, lights off, out of sight.", audience: "staff", instructions: null }] : [], canInitiate: sosCaps, canLead: sosCaps,
         weather: sosCaps ? [{ id: "w1", schoolId: "s1", school: "Maple", event: "Tornado Warning", level: "warning", hazard: "tornado", hazardLabel: "Tornado warning", suggestedKind: "shelter",
           headline: "Tornado Warning issued until 8:15PM", instruction: "TAKE COVER NOW!", expires: now, prompt: true }] : [] } };
@@ -313,6 +313,10 @@ function mockApi(role, pathname, failWebhookLoads = false) {
     case "/api/transport/driver-schedules": return { data: [{ id: "ds1", school_id: "s1", route_id: "rt1", route_name: "North", bus_label: "Bus 12", weekday: 1, direction: "am",
       driver_user_id: "u-driver", status: "proposed", proposed_by: "u1", proposed_at: now, decided_by: null, decided_at: null }] };
     case "/api/users": return { data: [{ id: "u-driver", displayName: "Dana Driver", status: "active", memberships: [{ id: "m-driver", role: "driver", schoolId: "s1", status: "active" }] }], page: { limit: 1000, offset: 0, nextOffset: null } };
+    // TRN-08 (0.9): the dismissal and transport crew; crew roles are named in this mock.
+    case "/api/dismissal-crew": return { data: { crew: [{ id: "dc1", schoolId: "s1", userId: "u-sro", role: "sro", addedBy: "u1", addedAt: now, displayName: "Sam Officer" }],
+      eligible: role === "principal" ? [{ userId: "u-couns", role: "counselor", displayName: "Casey Counselor" }] : [] } };
+    case "/api/dismissal-crew/me": return { data: { onCrew: ["sro", "counselor", "school_secretary"].includes(role) } };
     case "/api/christie/path": return { data: { learner: { grade: "4" }, skills: [], activeSessionId: null } };
     case "/api/christie/copilot": return { data: { suggestions: [], note: "", bySkill: [] } };
     case "/api/learning/courses": return { data: { courses: [] } };
@@ -1626,7 +1630,30 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       await page.mainText();
       if (!(await waitFor(`!!document.querySelector("main #rs-room")`))) failures.push("nurse lockdown: no room status");
       await axeScan(page, "nurse: room status", a11y);
-    } finally { page?.close(); liveLockdown = false; }
+      page.close();
+
+      // TRN-08: releases are paused in the lockdown, so a named counselor gets no pick-up line and #/pickup stays on Safety.
+      state.role = "counselor"; page = await Page.open(chrome.port);
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/safety` });
+      await page.mainText();
+      if ((await page.mainText()).includes("Pick-up line")) failures.push("counselor lockdown: pick-up line offered before reunification");
+      await page.eval(`location.hash = "#/pickup"`);
+      await new Promise(r => setTimeout(r, 1000));
+      if (await page.eval(`!!document.querySelector("main #pass-code") || !document.querySelector("main .sos-banner")`)) failures.push("counselor lockdown: #/pickup left the safety screen");
+      page.close();
+
+      // Once reunification starts, the named counselor opens the pick-up line from Safety.
+      liveStatus = "reunification"; page = await Page.open(chrome.port);
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/safety` });
+      await page.mainText();
+      if (!(await waitFor(`[...document.querySelectorAll("main button")].some(b => b.textContent.includes("Pick-up line: release to approved adults"))`))) failures.push("counselor reunification: no pick-up line");
+      else {
+        await axeScan(page, "counselor: safety in reunification", a11y);
+        await page.eval(`[...document.querySelectorAll("main button")].find(b => b.textContent.includes("Pick-up line: release to approved adults")).click()`);
+        if (!(await waitFor(`location.hash === "#/pickup" && !!document.querySelector("main #pass-code")`))) failures.push("counselor reunification: pick-up line didn't open");
+      }
+      if (page.errors.length) failures.push(`counselor reunification: ${page.errors[0].split("\n")[0]}`);
+    } finally { page?.close(); liveLockdown = false; liveStatus = "active"; }
   }
   // HO-01: the nurse's visits above the operations queue; the family's view; the teacher's course card; the superintendent's setting.
   for (const [role, hash, label, wants] of [

@@ -183,6 +183,9 @@ const APP_NAME = { chief_of_staff: "Chief of Staff", coach: "Coach", pupil: "Stu
 const state = { me: null, brand: null, tab: null, unread: 0, home: null, safety: [], safetySig: "" };
 let interventionsWriteBusy = false;
 const STAFF_ROLES = ["teacher", "principal", "vice_principal", "superintendent"];
+// db/227: roles a principal can name to the dismissal and transport crew. Named, they release at pick-up.
+const DISMISSAL_CREW_ROLES = ["sro", "counselor", "school_secretary"];
+const onDismissalCrew = () => api.get("/api/dismissal-crew/me").then(r => r.data?.onCrew === true, () => false);
 
 function renderTop() {
   const b = state.brand, me = state.me;
@@ -1113,9 +1116,12 @@ async function go(tab, { push = true } = {}) {
   // full-screen safety state. Staff can still open pick-up (reunification)
   // and the start screen; everything else waits for the all-clear.
   // Families may open pick-up only once reunification starts (to show a pass).
+  // A named crew member may open pick-up once reunification starts, as a teacher's safety screen offers it.
   const live = liveIncidents();
+  const reunify = live.some(i => i.status === "reunification");
   const open = STAFF_ROLES.includes(state.me?.role) ? ["safety", "pickup", "sos", "me"]
-    : ["safety", "me", ...(state.me?.role === "parent" && live.some(i => i.status === "reunification") ? ["pickup"] : [])];
+    : ["safety", "me", ...(state.me?.role === "parent" && reunify ? ["pickup"] : []),
+      ...(tab === "pickup" && reunify && DISMISSAL_CREW_ROLES.includes(state.me?.role) && await onDismissalCrew() ? ["pickup"] : [])];
   if (live.length && !open.includes(tab)) tab = "safety";
   document.body.classList.toggle("sos-mode", liveIncidents().length > 0);
   clearInterval(state.quizTimer); clearInterval(state.draftTimer); clearInterval(state.roomTimer);
@@ -4762,6 +4768,9 @@ VIEWS.safety = async () => {
     } else if (role === "pupil") {
       out.push(h("p", { class: "notice" }, "Stay with your teacher. Your phone does not need to do anything."));
     }
+    // TRN-08: releases resume at reunification; the school's named crew helps at the pick-up line.
+    if (i.status === "reunification" && DISMISSAL_CREW_ROLES.includes(role) && await onDismissalCrew())
+      out.push(h("button", { class: "btn school block", type: "button", onclick: () => go("pickup") }, icon("car"), "Pick-up line: release to approved adults"));
   }
   return out;
 };
