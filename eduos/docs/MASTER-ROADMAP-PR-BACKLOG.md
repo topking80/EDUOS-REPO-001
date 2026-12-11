@@ -542,3 +542,10 @@ Work the P0 items first, then the P1 rows in dependency order. Keep each impleme
 |---|---|---|---|
 | **#576 (open):** issue one immutable purchase order from a captured quote after the linked FIN-13 purchasing action is approved. Bind request, quote, vendor, amount and currency; generate a unique order number; support idempotent replay; expose read/issue API only. Do not add a second approval/execution/reconciliation state machine. | OPS-07a–d and FIN-13 (#563–#565, #568, #571) | Real-PostgreSQL integration tests: submitted/rejected/unquoted requests cannot issue; approved matching quote issues once; idempotent replay; duplicate/different-key rejection; cross-district hiding; forced RLS; runtime and owner mutation denied; FIN-13 remains independently executed/reconciled. | Agent API/DB |
 
+
+
+## OPS-08 slice 3 — manual purchasing association
+
+- **Scope:** an authorized purchaser explicitly associates an approved school supply request with an independently created, same-school FIN-13 purchasing request. This slice does not invent item pricing, vendor selection, or budget policy. The purchaser creates the financial request through OPS-07 with its own amount, currency and justification, then links it to the approved supply request.
+- **Controls:** the database requires the supply request to be approved, both records to belong to the same district and school, the linked FIN-13 action to be a submitted purchasing action, and the purchasing request initiator to be the linking actor. One supply request maps to one purchasing request and vice versa. The link is immutable; FIN-13 remains the only approval, execution and reconciliation lifecycle.
+- **Acceptance:** real-PostgreSQL API/direct-SQL tests for unapproved, missing, cross-school, cross-district, duplicate, spoofed-actor and mutation attempts; verify linking does not advance FIN-13. Web/Flutter screens remain owner work.

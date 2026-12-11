@@ -163,4 +163,81 @@ export function registerSchoolSupplyRoutes(app) {
   app.post(`${BASE}/:id/decide`, requireSession, limiter, requireCsrf, roleIn(...APPROVERS), step("decide"));
   app.post(`${BASE}/:id/fulfill`, requireSession, limiter, requireCsrf, roleIn(...APPROVERS), step("fulfill"));
   app.post(`${BASE}/:id/cancel`, requireSession, limiter, requireCsrf, roleIn(...REQUESTERS), step("cancel"));
+
+  // OPS-08 slice 3: a purchaser explicitly associates an already-approved supply
+  // request with a separately-created FIN-13 purchasing request. No cost, vendor,
+  // approval or purchase-order state is copied or inferred from the supply request.
+  const purchasingLinkShape = r => ({
+    id: r.id, supplyRequestId: r.supply_request_id, purchaseRequestId: r.purchase_request_id,
+    linkedBy: r.linked_by, linkedAt: r.linked_at
+  });
+  app.post(`${BASE}/:id/purchasing-link`, requireSession, limiter, requireCsrf,
+    roleIn("principal", "superintendent"), async (req, res, next) => {
+      const a = req.actor, b = req.body ?? {};
+      if (!validId(req.params.id) || !keysOnly(b, ["purchaseRequestId"]) || !validId(b.purchaseRequestId))
+        return res.status(400).json({ error: "invalid_purchasing_link" });
+      try {
+        const data = await withTenantTransaction(a, async client => {
+          // Resolve the requested purchasing record before evaluating the supply
+          // state. This keeps a missing/cross-tenant purchase id a 404 even when
+          // the source supply request is still awaiting approval.
+          const purchase = await one(client, `SELECT p.id,p.school_id,p.requested_by,a.status AS control_status
+            FROM purchase_requests p JOIN financial_control_actions a
+              ON a.district_id=p.district_id AND a.id=p.financial_control_id
+            WHERE p.district_id=$1 AND p.id=$2`, [a.districtId, b.purchaseRequestId]);
+          if (!purchase) throw new HttpError(404, "purchase_request_not_found");
+          const supply = await one(client,
+            "SELECT id, school_id, status FROM school_supply_requests WHERE district_id=$1 AND id=$2",
+            [a.districtId, req.params.id]);
+          if (!supply) throw new HttpError(404, "supply_request_not_found");
+          if (supply.status !== "approved") throw new HttpError(409, "supply_request_not_approved");
+          if (purchase.school_id !== supply.school_id || purchase.requested_by !== a.userId)
+            throw new HttpError(403, "purchasing_request_scope_mismatch");
+          if (purchase.control_status !== "submitted")
+            throw new HttpError(409, "purchasing_request_not_submitted");
+          await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1 || ':supply-link:' || $2, 0))",
+            [a.districtId, supply.id]);
+          const prior = await one(client,
+            "SELECT * FROM school_supply_purchase_links WHERE district_id=$1 AND supply_request_id=$2",
+            [a.districtId, supply.id]);
+          if (prior) {
+            if (prior.purchase_request_id !== purchase.id || prior.linked_by !== a.userId)
+              throw new HttpError(409, "supply_request_already_linked");
+            return purchasingLinkShape(prior);
+          }
+          const linked = await one(client, `INSERT INTO school_supply_purchase_links
+            (district_id,supply_request_id,purchase_request_id,linked_by)
+            VALUES($1,$2,$3,$4) RETURNING *`,
+            [a.districtId, supply.id, purchase.id, a.userId]);
+          await audit(client, req, "link_purchasing_request", "school_supply_request", supply.id,
+            `purchase_request_id=${purchase.id}`);
+          return purchasingLinkShape(linked);
+        });
+        res.status(201).json({ data });
+      } catch (e) {
+        if (e instanceof HttpError) return res.status(e.status).json({ error: e.code });
+        if (e?.code === "23505" || e?.code === "23514") return res.status(409).json({ error: "purchasing_link_conflict" });
+        if (e?.code === "42501") return res.status(403).json({ error: "purchasing_link_forbidden" });
+        sendError(res, next, e);
+      }
+    });
+  app.get(`${BASE}/:id/purchasing-link`, requireSession, limiter,
+    roleIn("principal", "superintendent"), async (req, res, next) => {
+      const a = req.actor;
+      if (!validId(req.params.id)) return res.status(400).json({ error: "invalid_supply_request_id" });
+      try {
+        const data = await withTenantTransaction(a, async client => {
+          const linked = await one(client,
+            "SELECT * FROM school_supply_purchase_links WHERE district_id=$1 AND supply_request_id=$2",
+            [a.districtId, req.params.id]);
+          if (!linked) throw new HttpError(404, "purchasing_link_not_found");
+          return purchasingLinkShape(linked);
+        });
+        res.json({ data });
+      } catch (e) {
+        if (e instanceof HttpError) return res.status(e.status).json({ error: e.code });
+        sendError(res, next, e);
+      }
+    });
+
 }

@@ -1551,6 +1551,10 @@ GRANT SELECT ON school_supply_requests TO eduos_app;
 GRANT INSERT (district_id, item, quantity, reason) ON school_supply_requests TO eduos_app;
 GRANT UPDATE (status, decision_note) ON school_supply_requests TO eduos_app;
 REVOKE DELETE, TRUNCATE ON school_supply_requests FROM eduos_app;
+-- 295 (OPS-08 slice 3): immutable association to an independently submitted FIN-13 request.
+GRANT SELECT, INSERT ON school_supply_purchase_links TO eduos_app;
+REVOKE UPDATE, DELETE, TRUNCATE ON school_supply_purchase_links FROM eduos_app;
+REVOKE ALL ON FUNCTION eduos_school_supply_purchase_link_guard() FROM eduos_app;
 -- 275 (OPS-08 slice 2): principal-managed, school-local supply delegations; revocation is permanent.
 GRANT SELECT ON school_supply_delegations TO eduos_app;
 GRANT INSERT (district_id, school_id, vice_principal_user_id, granted_by) ON school_supply_delegations TO eduos_app;
