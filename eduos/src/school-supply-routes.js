@@ -172,7 +172,7 @@ export function registerSchoolSupplyRoutes(app) {
     linkedBy: r.linked_by, linkedAt: r.linked_at
   });
   app.post(`${BASE}/:id/purchasing-link`, requireSession, limiter, requireCsrf,
-    roleIn("principal", "vice_principal", "superintendent"), async (req, res, next) => {
+    roleIn("principal", "superintendent"), async (req, res, next) => {
       const a = req.actor, b = req.body ?? {};
       if (!validId(req.params.id) || !keysOnly(b, ["purchaseRequestId"]) || !validId(b.purchaseRequestId))
         return res.status(400).json({ error: "invalid_purchasing_link" });
