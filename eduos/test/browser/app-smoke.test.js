@@ -308,6 +308,11 @@ function mockApi(role, pathname, failWebhookLoads = false) {
     case "/api/transport/today": return { data: { routes: [], riders: role === "teacher" ? [
       { display_name: "Alice A", bus_label: "Bus 12", route_name: "North", direction: "am", stop_name: "Oak St", status: "boarded" }
     ] : [] } };
+    // TRN-02 (0.6): driver assignment and weekly plans for principals and the superintendent.
+    case "/api/transport/routes": return { data: [{ id: "rt1", name: "North", bus_label: "Bus 12", direction: "am", school_id: "s1", driver_user_id: "u-driver", driver_name: "Dana Driver", status: "active", stops: [] }] };
+    case "/api/transport/driver-schedules": return { data: [{ id: "ds1", school_id: "s1", route_id: "rt1", route_name: "North", bus_label: "Bus 12", weekday: 1, direction: "am",
+      driver_user_id: "u-driver", status: "proposed", proposed_by: "u1", proposed_at: now, decided_by: null, decided_at: null }] };
+    case "/api/users": return { data: [{ id: "u-driver", displayName: "Dana Driver", status: "active", memberships: [{ id: "m-driver", role: "driver", schoolId: "s1", status: "active" }] }], page: { limit: 1000, offset: 0, nextOffset: null } };
     case "/api/christie/path": return { data: { learner: { grade: "4" }, skills: [], activeSessionId: null } };
     case "/api/christie/copilot": return { data: { suggestions: [], note: "", bySkill: [] } };
     case "/api/learning/courses": return { data: { courses: [] } };
@@ -837,6 +842,10 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
         if (problem) failures.push(`${role} #/${tab}: ${problem}`);
         if (!problem && role === "principal" && tab === "staffing" && !text.includes("Employee onboarding and offboarding"))
           failures.push("principal #/staffing: employee checklist workspace is missing");
+        const driverExpect = { "principal/transport": ["Bus drivers", "Save driver", "Weekly driver plans", "Monday · Bus 12 · North", "Waiting for approval", "Propose a weekly plan", "Check coverage"],
+          "superintendent/transport": ["Bus drivers", "Weekly driver plans", "Approve", "Decline", "Withdraw", "Check coverage"] }[`${role}/${tab}`];
+        if (!problem) for (const want of driverExpect || []) if (!text.includes(want)) failures.push(`${role} #/${tab}: "${want}" is missing`);
+        if (!problem && role === "principal" && tab === "transport" && text.includes("Approve")) failures.push("principal #/transport: only the superintendent approves driver plans");
         if (!problem && role === "vice_principal" && tab === "staffing" && text.includes("Employee onboarding and offboarding"))
           failures.push("vice principal #/staffing: employee checklist workspace must be hidden");
         // WCAG 2.4.2: each screen's title, and the main region's name, follow its heading.

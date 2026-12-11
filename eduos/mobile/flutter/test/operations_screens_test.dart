@@ -6,6 +6,7 @@ import 'package:eduos_mobile_branding/core/key_value_store.dart';
 import 'package:eduos_mobile_branding/core/session.dart';
 import 'package:eduos_mobile_branding/main.dart';
 import 'package:eduos_mobile_branding/ui/screens/co_teachers_screen.dart';
+import 'package:eduos_mobile_branding/ui/screens/driver_assignments_screen.dart';
 import 'package:eduos_mobile_branding/ui/screens/employee_checklists_screen.dart';
 import 'package:eduos_mobile_branding/ui/screens/school_assets_screen.dart';
 import 'package:flutter/material.dart';
@@ -586,5 +587,132 @@ void main() {
     await tester.pumpAndSettle();
     expect(jsonDecode(fake.sent('POST', '/api/health/care-plans/cp1/status').single.body), {'status': 'active'});
     expect(find.text('Waiting for the family'), findsOneWidget);
+  });
+
+  // TRN-02 (0.6): driver assignment and weekly plans. The API's own tests
+  // (transport-driver-assignment, transport-driver-schedules) prove who may write.
+  Map<String, Handler> transportRoutes(List<Map<String, Object?>> routes, List<Map<String, Object?>> plans) => {
+        'GET /api/transport/today': (_) => {'data': {'routes': [
+          {'id': 'rt1', 'name': 'North', 'bus_label': 'Bus 12', 'direction': 'am', 'school_id': 's1', 'school_name': 'Maple Elementary',
+           'driver_name': 'Dana Driver', 'run': null, 'stops': [], 'counts': {'onBoard': 0, 'expected': 3, 'alighted': 0, 'notRiding': 0}}
+        ], 'riders': []}},
+        'GET /api/transport/routes': (_) => {'data': routes},
+        'GET /api/transport/driver-schedules': (_) => {'data': plans},
+        'GET /api/users': (r) {
+          expect(r.url.queryParameters['role'], 'driver');
+          return {'data': [
+            {'id': 'u-d1', 'displayName': 'Dana Driver', 'status': 'active', 'memberships': [{'role': 'driver', 'schoolId': 's1', 'status': 'active'}]},
+            {'id': 'u-d2', 'displayName': 'Sam Spare', 'status': 'active', 'memberships': [{'role': 'driver', 'schoolId': 's1', 'status': 'active'}]},
+            {'id': 'u-d3', 'displayName': 'Other School Driver', 'status': 'active', 'memberships': [{'role': 'driver', 'schoolId': 's2', 'status': 'active'}]},
+            {'id': 'u-d4', 'displayName': 'Left Driver', 'status': 'active', 'memberships': [{'role': 'driver', 'schoolId': 's1', 'status': 'inactive'}]},
+          ]};
+        },
+      };
+
+  testWidgets('principal changes a route driver and proposes a weekly plan, but cannot approve it', (tester) async {
+    final routes = [
+      {'id': 'rt1', 'name': 'North', 'bus_label': 'Bus 12', 'direction': 'am', 'school_id': 's1', 'driver_user_id': 'u-d1', 'driver_name': 'Dana Driver', 'status': 'active'}
+    ];
+    final plans = <Map<String, Object?>>[];
+    final fake = FakeServer({
+      ...transportRoutes(routes, plans),
+      'PUT /api/transport/routes/rt1/driver': (r) {
+        routes[0] = {...routes[0], 'driver_user_id': 'u-d2', 'driver_name': 'Sam Spare'};
+        return {'data': {'id': 'rt1', 'driverUserId': 'u-d2', 'changed': true}};
+      },
+      'POST /api/transport/driver-schedules': (r) {
+        plans.add({'id': 'ds1', 'school_id': 's1', 'route_id': 'rt1', 'route_name': 'North', 'bus_label': 'Bus 12', 'weekday': 3, 'direction': 'am',
+          'driver_user_id': 'u-d2', 'status': 'proposed'});
+        return {'data': plans.single};
+      },
+    }, role: 'principal');
+    await launch(tester, fake);
+    await openTab(tester, 'Transport');
+    await tester.tap(find.text('Manage bus drivers'));
+    await tester.pumpAndSettle();
+    expect(find.byType(DriverAssignmentsScreen), findsOneWidget);
+    expect(find.text('Bus 12 · North'), findsOneWidget);
+
+    await tester.tap(find.byType(DropdownButtonFormField<String?>).first);
+    await tester.pumpAndSettle();
+    // Only active drivers at the route's school are offered.
+    expect(find.text('Other School Driver'), findsNothing);
+    expect(find.text('Left Driver'), findsNothing);
+    await tester.tap(find.text('Sam Spare').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(OutlinedButton, 'Save driver'));
+    await tester.pumpAndSettle();
+    expect(jsonDecode(fake.sent('PUT', '/api/transport/routes/rt1/driver').single.body), {'driverUserId': 'u-d2'});
+    expect(find.text('Morning · driven by Sam Spare'), findsOneWidget);
+
+    await tester.ensureVisible(find.widgetWithText(FilledButton, 'Send for approval'));
+    await tester.tap(find.byType(DropdownButtonFormField<int>).first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Wednesday').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(DropdownButtonFormField<String?>).last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Sam Spare').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Send for approval'));
+    await tester.pumpAndSettle();
+    expect(jsonDecode(fake.sent('POST', '/api/transport/driver-schedules').single.body), {'routeId': 'rt1', 'weekday': 3, 'driverUserId': 'u-d2'});
+    expect(find.text('Wednesday · Bus 12 · North'), findsOneWidget);
+    expect(find.text('Waiting for approval'), findsOneWidget);
+    expect(find.text('Approve'), findsNothing);
+    expect(find.text('Withdraw'), findsOneWidget);
+  });
+
+  testWidgets('superintendent sees a coverage refusal, checks coverage by counts, then approves a plan', (tester) async {
+    final routes = [
+      {'id': 'rt1', 'name': 'North', 'bus_label': 'Bus 12', 'direction': 'am', 'school_id': 's1', 'driver_user_id': null, 'driver_name': null, 'status': 'active'}
+    ];
+    final plans = [
+      {'id': 'ds1', 'school_id': 's1', 'route_id': 'rt1', 'route_name': 'North', 'bus_label': 'Bus 12', 'weekday': 1, 'direction': 'am',
+        'driver_user_id': 'u-d1', 'status': 'proposed'}
+    ];
+    var refuse = true;
+    final fake = FakeServer({
+      ...transportRoutes(routes, plans),
+      'POST /api/transport/driver-schedules/ds1/decision': (r) {
+        if (refuse) {
+          refuse = false;
+          return http.Response('{"error":"coverage_gaps","gaps":[{"gap":"no_driver"}]}', 409, headers: {'content-type': 'application/json'});
+        }
+        plans[0] = {...plans[0], 'status': 'approved'};
+        return {'data': plans[0]};
+      },
+      'GET /api/transport/driver-schedules/coverage': (r) {
+        expect(r.url.queryParameters, {'weekday': '1', 'schoolId': 's1'});
+        return {'data': {'schoolId': 's1', 'weekday': 1, 'covered': false, 'gaps': [
+          {'routeId': 'rt1', 'routeName': 'North', 'busLabel': 'Bus 12', 'direction': 'am', 'gap': 'no_driver', 'riders': 3}
+        ]}};
+      },
+    }, role: 'superintendent');
+    await launch(tester, fake);
+    await openTab(tester, 'Transport');
+    await tester.tap(find.text('Manage bus drivers'));
+    await tester.pumpAndSettle();
+    expect(find.text('Monday · Bus 12 · North'), findsOneWidget);
+    expect(find.text('Morning · Dana Driver · Maple Elementary'), findsOneWidget);
+    expect(find.text('Propose a weekly plan'), findsNothing);
+
+    await tester.tap(find.widgetWithText(FilledButton, 'Approve'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Can\'t approve yet'), findsOneWidget);
+    expect(find.text('Waiting for approval'), findsOneWidget);
+
+    await tester.ensureVisible(find.widgetWithText(OutlinedButton, 'Check coverage'));
+    await tester.tap(find.widgetWithText(OutlinedButton, 'Check coverage'));
+    await tester.pumpAndSettle();
+    expect(find.text('Bus 12 · North has riders and no driver: 3 riders.'), findsOneWidget);
+
+    await tester.ensureVisible(find.widgetWithText(FilledButton, 'Approve'));
+    await tester.tap(find.widgetWithText(FilledButton, 'Approve'));
+    await tester.pumpAndSettle();
+    expect(fake.sent('POST', '/api/transport/driver-schedules/ds1/decision').map((r) => jsonDecode(r.body)).toList(),
+        [{'decision': 'approved'}, {'decision': 'approved'}]);
+    expect(find.text('Approved'), findsOneWidget);
+    expect(find.text('Approve'), findsNothing);
   });
 }

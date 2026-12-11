@@ -4198,8 +4198,114 @@ VIEWS.transport = async () => {
         chip(r.run ? (r.run.status === "completed" ? "alighted" : "boarded") : "not_started", r.run ? (r.run.status === "completed" ? "Completed" : "In progress") : "Not started")),
       h("div", { class: "counter" }, stat(r.counts.onBoard, "on board"), stat(r.counts.expected, "expected"), stat(r.counts.alighted, "dropped off"), stat(r.counts.notRiding, "not riding")),
       h("p", { class: "small muted" }, `${r.stops.length} stops${r.run ? ` · started ${fmtTime(r.run.started_at)}` : ""}`))) : h("section", { class: "card" }, empty("No routes set up.")),
+    ["principal", "superintendent"].includes(state.me.role) ? await driverPanels(new Map(routes.map(r => [r.school_id, r.school_name]))) : null,
     h("p", { class: "notice" }, "Counts come from driver check-ins at stops. No GPS or location data is collected.")];
 };
+
+// TRN-02 (0.6): who drives each route, and the weekly plans the principal proposes and the
+// superintendent approves. The API and db/229, db/239 and db/277 decide; this only asks.
+const DAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+const PLAN_CHIP = { proposed: ["expected", "Waiting for approval"], approved: ["present", "Approved"], declined: ["absent", "Declined"], withdrawn: ["none", "Withdrawn"] };
+const GAP_TEXT = { no_driver: "has riders and no driver", no_outline: "has riders and no approved plan for that day", stop_without_time: "has a stop with riders and no time" };
+const DRIVER_ERRORS = {
+  run_in_progress: "Today's run is under way. Change the driver after it ends.",
+  driver_change_refused: "Today's run is under way. Change the driver after it ends.",
+  driver_not_in_school: "That person isn't an active driver at this school.",
+  route_not_found: "That route isn't active any more.",
+  driver_schedule_pending: "That route already has a plan waiting for approval on that day.",
+  driver_schedule_conflict: "That driver is already planned for another route at that time of day.",
+  driver_schedule_refused: "The plan changed while you were saving. Reload and try again.",
+  invalid_driver_schedule_transition: "That plan has already been decided.",
+  driver_schedule_not_found: "That plan isn't there any more."
+};
+const driverError = (e, fallback) => e.body?.error === "coverage_gaps"
+  ? `Can't approve yet: the route ${e.body.gaps?.length === 1 ? "has a gap" : `has ${e.body.gaps?.length ?? "some"} gaps`}. Check coverage for that day.`
+  : DRIVER_ERRORS[e.body?.error] || fallback;
+async function driverPanels(schoolNames) {
+  const role = state.me.role;
+  const [routes, plans, users] = await Promise.all([
+    safe(api.get("/api/transport/routes"), { data: [] }),
+    safe(api.get("/api/transport/driver-schedules"), { data: [] }),
+    // shortcut: one page of 1,000 drivers, enough for a district; page it if a district outgrows that.
+    safe(api.get("/api/users?role=driver&limit=1000"), { data: [] })]);
+  const active = (routes.data || []).filter(r => r.status === "active");
+  const drivers = (users.data || []).filter(u => u.status === "active");
+  const driversAt = schoolId => drivers.filter(u => u.memberships.some(m => m.role === "driver" && m.status === "active" && m.schoolId === schoolId));
+  const nameOf = id => drivers.find(u => u.id === id)?.displayName || "A driver who has left";
+  const refresh = () => go("transport", { push: false });
+  // The current driver stays listed after leaving the school, so the field shows who it is.
+  const driverOptions = (schoolId, current, none, currentName) => [h("option", { value: "" }, none),
+    ...driversAt(schoolId).map(u => h("option", { value: u.id, selected: u.id === current }, u.displayName)),
+    current && !driversAt(schoolId).some(u => u.id === current) ? h("option", { value: current, selected: true }, currentName || "Current driver") : null];
+
+  const assign = active.length ? h("ul", { class: "list" }, active.map(r => {
+    const pick = h("select", { "aria-label": `Driver for ${r.bus_label} · ${r.name}` }, driverOptions(r.school_id, r.driver_user_id, "No driver", r.driver_name));
+    return h("li", { class: "stack" },
+      h("div", { class: "row wrap" }, h("div", { class: "grow" }, h("b", {}, `${r.bus_label} · ${r.name}`),
+        h("p", { class: "small muted" }, `${r.direction === "am" ? "Morning" : "Afternoon"} · ${r.driver_name ? `driven by ${r.driver_name}` : "no driver"}`))),
+      h("div", { class: "row wrap" }, pick, h("button", { class: "btn small", type: "button", onclick: async () => {
+        const driverUserId = pick.value || null;
+        if (driverUserId === (r.driver_user_id || null)) return toast("That driver is already on this route.");
+        if (!driverUserId && !(await ask({ title: `Remove the driver from ${r.bus_label}?`, text: "The route will have no driver until you choose one.", confirm: "Remove driver", danger: true }))) return;
+        try { await api.put(`/api/transport/routes/${r.id}/driver`, { driverUserId }); toast(driverUserId ? "Driver saved." : "Driver removed."); refresh(); }
+        catch (e) { toast(driverError(e, "Couldn't save the driver. Try again.")); }
+      } }, "Save driver")));
+  })) : empty(role === "principal" ? "Add a route before choosing its driver." : "No routes are active yet.");
+
+  const decide = (p, decision, done) => async () => {
+    if (decision === "withdrawn" && !(await ask({ title: "Withdraw this plan?", text: "It stays in the list as withdrawn and can't be used again.", confirm: "Withdraw plan", danger: true }))) return;
+    try { await api.post(`/api/transport/driver-schedules/${p.id}/decision`, { decision }); toast(done); refresh(); }
+    catch (e) { toast(driverError(e, "Couldn't save that decision. Try again.")); }
+  };
+  const planList = (plans.data || []).length ? h("ul", { class: "list" }, plans.data.map(p => {
+    const [tone, label] = PLAN_CHIP[p.status] || ["none", p.status];
+    const acts = [];
+    if (p.status === "proposed" && role === "superintendent")
+      acts.push(h("button", { class: "btn small primary", type: "button", onclick: decide(p, "approved", "Plan approved.") }, "Approve"),
+        h("button", { class: "btn small", type: "button", onclick: decide(p, "declined", "Plan declined.") }, "Decline"));
+    if (["proposed", "approved"].includes(p.status)) acts.push(h("button", { class: "btn small danger", type: "button", onclick: decide(p, "withdrawn", "Plan withdrawn.") }, "Withdraw"));
+    return h("li", { class: "stack" }, h("div", { class: "row wrap" },
+      h("div", { class: "grow" }, h("b", {}, `${DAY_NAMES[p.weekday - 1]} · ${p.bus_label} · ${p.route_name}`),
+        h("p", { class: "small muted" }, [p.direction === "am" ? "Morning" : "Afternoon", nameOf(p.driver_user_id), role === "superintendent" ? schoolNames.get(p.school_id) : null].filter(Boolean).join(" · "))), chip(tone, label)),
+      acts.length ? h("div", { class: "btns wrap" }, acts) : null);
+  })) : empty(role === "principal" ? "No weekly plans yet. Propose one below." : "No weekly plans have been proposed.");
+
+  let propose = null;
+  if (role === "principal" && active.length) {
+    const route = h("select", { "aria-label": "Route" }, active.map(r => h("option", { value: r.id }, `${r.bus_label} · ${r.name} (${r.direction === "am" ? "morning" : "afternoon"})`)));
+    const day = h("select", { "aria-label": "Day" }, DAY_NAMES.map((d, i) => h("option", { value: i + 1 }, d)));
+    const who = h("select", { "aria-label": "Driver" }, driverOptions(active[0].school_id, null, "Choose a driver"));
+    propose = h("form", { class: "stack", "aria-label": "Propose a weekly plan", onsubmit: async e => {
+      e.preventDefault();
+      if (!who.value) return toast("Choose a driver.");
+      try { await api.post("/api/transport/driver-schedules", { routeId: route.value, weekday: Number(day.value), driverUserId: who.value }); toast("Plan sent for approval."); refresh(); }
+      catch (err) { toast(driverError(err, "Couldn't send the plan. Try again.")); }
+    } }, h("h3", {}, "Propose a weekly plan"), route, day, who, h("button", { class: "btn primary", type: "submit" }, "Send for approval"));
+  }
+
+  // Coverage: counts only, never a rider's name (db/277).
+  const schools = [...new Map(active.map(r => [r.school_id, schoolNames.get(r.school_id) || "School"])).entries()];
+  const covSchool = role === "superintendent" && schools.length ? h("select", { "aria-label": "School" }, schools.map(([id, name]) => h("option", { value: id }, name))) : null;
+  const covDay = h("select", { "aria-label": "Day to check" }, DAY_NAMES.map((d, i) => h("option", { value: i + 1 }, d)));
+  const covOut = h("div", { role: "status" });
+  const coverage = role === "principal" || covSchool ? h("form", { class: "stack", "aria-label": "Check coverage", onsubmit: async e => {
+    e.preventDefault();
+    const q = new URLSearchParams({ weekday: covDay.value, ...(covSchool ? { schoolId: covSchool.value } : {}) });
+    try {
+      const c = (await api.get(`/api/transport/driver-schedules/coverage?${q}`)).data;
+      covOut.replaceChildren(c.covered ? h("p", {}, `Every route with riders is covered on ${DAY_NAMES[c.weekday - 1]}.`)
+        : h("ul", { class: "list" }, c.gaps.map(g => h("li", {}, `${g.busLabel} · ${g.routeName}${g.stopName ? ` (${g.stopName})` : ""} ${GAP_TEXT[g.gap] || "has a gap"}: ${g.riders} rider${g.riders === 1 ? "" : "s"}.`))));
+    } catch { covOut.replaceChildren(h("p", {}, "Couldn't check coverage. Try again.")); }
+  } }, h("h3", {}, "Check coverage"), covSchool, covDay, h("button", { class: "btn", type: "submit" }, "Check coverage"), covOut) : null;
+
+  return [
+    h("section", { class: "card stack", "aria-label": "Bus drivers" }, h("h2", {}, "Bus drivers"),
+      h("p", { class: "small muted" }, "Choose who drives each route. The driver can't change while today's run is under way."), assign),
+    h("section", { class: "card stack", "aria-label": "Weekly driver plans" }, h("h2", {}, "Weekly driver plans"),
+      h("p", { class: "small muted" }, role === "principal" ? "Propose who covers a route on each day. The superintendent approves it. A plan doesn't change today's driver."
+        : "Principals propose who covers a route on each day. Approve a plan once the route has no coverage gaps. A plan doesn't change today's driver."),
+      planList, propose, coverage)];
+}
 
 // ---------------- driver ----------------
 VIEWS.route = async () => {
