@@ -7185,6 +7185,72 @@ async function libraryHoldCards(canCirculate, inventory, refresh) {
       school ? [h("h4", {}, "Notices sent"), sent.length ? h("ul", { class: "list" }, sent.map(n => h("li", { class: "row" }, h("span", { class: "grow" }, n.title, h("br"),
         h("span", { class: "muted small" }, `${NOTICE_NAME[n.notice_type] || n.notice_type} · ${fmtDay(n.notice_date)}`))))) : empty("No notices sent yet.")] : null)];
 }
+// APP-09 (1.2c): the reading log. Which books a learner finished, with each book's grade level, and a count of
+// books per grade level. It records what was read and computes no score, level or prediction (db/240).
+// A mistake is removed (voided), never edited; only the school's staff or whoever added it can remove it.
+const RL_GRADE = g => g === null || g === undefined ? "Grade level not set" : g === 0 ? "Kindergarten" : `Grade ${g}`;
+const RL_ERRORS = { invalid_finished_on: "Pick a day in the last year, not in the future.", invalid_reading_record: "Add the book's title and the day it was finished.",
+  library_item_not_found: "That book isn't in this school's library.", reading_record_already_voided: "That book was already removed.", invalid_reading_grade: "Pick a grade level." };
+const rlToday = () => new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+const rlGradeSelect = (label, none) => h("select", { class: "field", "aria-label": label }, h("option", { value: "" }, none), ...Array.from({ length: 13 }, (_, g) => h("option", { value: String(g) }, RL_GRADE(g))));
+async function readingLogCard(student, { title, canRecord = false, canRemove = () => false, inventory = [] }) {
+  const box = h("section", { class: "card", "aria-label": title });
+  const act = async (fn, msg) => { try { await fn(); toast(msg); } catch (e) { toast(RL_ERRORS[e.body?.error] || "That didn't work."); } load(); };
+  async function load() {
+    const d = (await safe(api.get(`/api/library/reading/${student.id}`)))?.data;
+    if (!d) return box.replaceChildren(h("h3", {}, title), empty("The reading log couldn't load."));
+    const book = h("input", { class: "field", type: "text", required: true, maxlength: 300, "aria-label": inventory.length ? "Book barcode or title" : "Book title", placeholder: inventory.length ? "Scan a book or type its title" : "Book title" });
+    const grade = rlGradeSelect("Book's grade level, if it isn't a library book", "Grade level not set");
+    const day = h("input", { class: "field", type: "date", required: true, value: rlToday(), max: rlToday(), "aria-label": "Day finished" });
+    const add = h("form", { class: "stack", onsubmit: e => { e.preventDefault(); const item = inventory.find(x => x.barcode === book.value.trim());
+      act(() => api.post(`/api/library/reading/${student.id}`, item ? { itemId: item.id, finishedOn: day.value }
+        : { title: book.value.trim(), ...(grade.value ? { readingGrade: Number(grade.value) } : {}), finishedOn: day.value }), "Added to the reading log."); } },
+      book, h("div", { class: "row wrap" }, grade, day), h("button", { class: "btn", type: "submit" }, "Add a book"));
+    const remove = r => h("button", { class: "btn small secondary", type: "button", "aria-label": `Remove ${r.title}`, onclick: async () => {
+      if (await ask({ title: `Remove ${r.title}?`, text: "It comes off the reading log. The school's record keeps a note that it was removed.", confirm: "Remove" }))
+        act(() => api.post(`/api/library/reading/records/${r.id}/void`, {}), "Removed."); } }, "Remove");
+    box.replaceChildren(...[h("h3", {}, title),
+      d.records.length ? [h("p", { class: "small muted" }, `${d.records.length} ${d.records.length === 1 ? "book" : "books"}: ${d.byGrade.map(g => `${RL_GRADE(g.readingGrade)}, ${g.books}`).join(" · ")}`),
+        h("ul", { class: "list" }, d.records.slice(0, 200).map(r => h("li", { class: "row wrap" }, h("span", { class: "grow" }, h("b", {}, r.title), h("br"),
+          h("span", { class: "muted small" }, `Finished ${fmtDay(`${r.finished_on}T12:00:00`)} · ${RL_GRADE(r.reading_grade)}`)), canRemove(r) ? remove(r) : null)))] : empty("No books on the reading log yet."),
+      canRecord ? h("details", {}, h("summary", {}, "Add a book"), add) : null].flat().filter(Boolean));
+  }
+  await load();
+  return box;
+}
+// The school's leaders find a learner to open their log; library managers set a book's grade level.
+async function libraryReadingCards(inventory) {
+  const out = [], role = state.me.role;
+  if (["principal", "superintendent"].includes(role)) {
+    const q = h("input", { class: "field", type: "search", maxlength: 100, "aria-label": "Student name or number", placeholder: "Student name or number" });
+    const found = h("div", {}), open = h("div", {});
+    const show = async s => { open.replaceChildren(await readingLogCard(s, { title: `${s.display_name}'s reading log`, canRecord: true, canRemove: () => true, inventory })); };
+    out.push(h("section", { class: "card", "aria-label": "Reading log" }, h("h3", {}, "Reading log"),
+      h("p", { class: "muted small" }, "Find a student to see and add the books they've finished. It counts books by each book's grade level and never scores the student."),
+      h("form", { class: "row wrap", role: "search", onsubmit: async e => { e.preventDefault(); const list = (await safe(api.get(`/api/students?q=${encodeURIComponent(q.value.trim())}&limit=20`)))?.data || [];
+        found.replaceChildren(list.length ? h("ul", { class: "list" }, list.map(s => h("li", { class: "row" }, h("span", { class: "grow" }, s.display_name, h("br"), h("span", { class: "muted small" }, `Grade ${s.grade_level} · ${s.school_name}`)),
+          h("button", { class: "btn small", type: "button", "aria-label": `Open reading log: ${s.display_name}`, onclick: () => show(s) }, "Open")))) : empty("No student matches.")); } },
+        q, h("button", { class: "btn small", type: "submit" }, "Find")), found), open);
+  }
+  if (["principal", "superintendent", "it_admin", "librarian"].includes(role)) {
+    const code = h("input", { class: "field", type: "text", autocomplete: "off", "aria-label": "Book barcode for its grade level", placeholder: "Scan book barcode…" });
+    const pick = rlGradeSelect("Grade level for this book", "Not set");
+    out.push(h("section", { class: "card", "aria-label": "Book grade levels" }, h("h3", {}, "Book grade levels"),
+      h("p", { class: "muted small" }, "A book's grade level goes on the reading log each time a student finishes it."),
+      h("form", { class: "row wrap", onsubmit: async e => { e.preventDefault(); const item = inventory.find(x => x.barcode === code.value.trim());
+        if (!item) return toast("Book barcode not found.");
+        try { await api.put(`/api/library/items/${item.id}/reading-grade`, { readingGrade: pick.value === "" ? null : Number(pick.value) }); toast(`${item.title}: ${RL_GRADE(pick.value === "" ? null : Number(pick.value))}.`); code.value = ""; }
+        catch (err) { toast(RL_ERRORS[err.body?.error] || "That didn't work."); } } }, code, pick, h("button", { class: "btn small", type: "submit" }, "Save"))));
+  }
+  return out;
+}
+// A learner's own log (they can add books and remove ones they added); a family sees each child's.
+async function familyReadingCards() {
+  const pupil = state.me.role === "pupil", kids = (await safe(api.get("/api/students?limit=20")))?.data || [];
+  const list = pupil ? kids.slice(0, 1) : forChild(kids);
+  return Promise.all(list.map(s => readingLogCard(s, pupil ? { title: "Books I've read", canRecord: true, canRemove: r => r.recorded_by === state.me.userId }
+    : { title: `Books ${s.display_name} has read` })));
+}
 VIEWS.library = async () => {
   if (state.me.role === "parent" || state.me.role === "pupil") {
     const endpoint = state.me.role === "parent" ? "/api/library/family-loans" : "/api/library/my-loans";
@@ -7193,7 +7259,7 @@ VIEWS.library = async () => {
     return [h("h2", {}, state.me.role === "parent" ? "Family library books" : "My library books"),
       h("p", { class: "muted" }, "View current loans, due dates, returns and overdue items. Renewals are subject to school library rules."),
       loans.length ? h("section", { class: "card" }, h("ul", { class: "list" }, loans.map(l => h("li", { class: "row" }, h("span", { class: "grow" }, h("b", {}, l.title), h("br"), h("span", { class: "muted small" }, `${l.student_name ? `${l.student_name} · ` : ""}Due ${fmtDay(l.due_at)}`)), chip(l.overdue ? "absent" : l.returned_at ? "expected" : "present", l.returned_at ? "Returned" : l.overdue ? "Overdue" : "Checked out"))))) : empty("No library loans to display."),
-      h("p", { class: "muted small" }, "For renewals, returns or questions, contact your school library.")];
+      h("p", { class: "muted small" }, "For renewals, returns or questions, contact your school library."), ...await familyReadingCards()];
   }
   const canCirculate = ["principal", "superintendent", "it_admin", "librarian"].includes(state.me.role);
   const [inv, loans, summary] = await Promise.all([
@@ -7218,7 +7284,7 @@ VIEWS.library = async () => {
     due.value=new Date(Date.now()+14*86400000).toISOString().slice(0,10);
   }
   out.push(h("section",{class:"card"},h("h3",{},"Active loans"),activeLoans.length?h("ul",{class:"list"},activeLoans.slice(0,100).map(l=>h("li",{class:"row"},h("span",{class:"grow"},h("b",{},l.title),h("br"),h("span",{class:"muted small"},`${l.barcode||l.isbn||"No barcode"} · Due ${fmtDay(l.due_at)}`)),chip(l.overdue?"absent":"expected",l.overdue?"Overdue":"Checked out")))):empty("No active loans.")));
-  out.push(...await libraryHoldCards(canCirculate, inventory, refresh));
+  out.push(...await libraryHoldCards(canCirculate, inventory, refresh), ...await libraryReadingCards(inventory));
   out.push(h("section",{class:"card"},h("h3",{},"Scanner compatibility"),h("ul",{class:"list"},h("li",{},"USB wired HID keyboard-wedge scanners"),h("li",{},"Bluetooth HID scanners paired as keyboards"),h("li",{},"Wireless 2.4 GHz USB-dongle scanners"),h("li",{},"Scanners configured to append Enter/Return")),h("p",{class:"muted small"},"No vendor-specific driver or SDK is required for keyboard-wedge mode. Configure scanners to send the barcode followed by Enter; focus the scan field before scanning.")));
   setTimeout(()=>scanInput?.focus(),0);
   return out;
