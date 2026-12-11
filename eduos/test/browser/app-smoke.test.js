@@ -383,6 +383,7 @@ function mockApi(role, pathname, failWebhookLoads = false) {
     case "/api/library/overdue": return { data: [{ id: "ol1", title: "Matilda", barcode: "3900009", due_at: now }] };
     case "/api/library/notices": return { data: [{ id: "nt1", notice_type: "overdue_digest", notice_date: today(), title: "Matilda" }] };
     // APP-09 (1.2c): a learner's reading log; u1 (the signed-in user) added Holes, someone else added Wonder.
+    case "/api/library/reading/students": return { data: [{ id: "c9", display_name: "Alice A", grade_level: "10" }] }; // the librarian's search: no school or number
     case "/api/library/reading/c9": return { data: { records: [{ id: "rr1", item_id: "i1", title: "Holes", reading_grade: 4, finished_on: today(), recorded_by: "u1", recorded_at: now },
       { id: "rr2", item_id: null, title: "Wonder", reading_grade: null, finished_on: today(), recorded_by: "u9", recorded_at: now }], byGrade: [{ readingGrade: 4, books: 1 }, { readingGrade: null, books: 1 }] } };
     case "/api/library/my-loans": return { data: role === "pupil" ? [{ id: "ln1", title: "Charlotte's Web", due_at: now, returned_at: null, overdue: true, status: "checked_out" }] : [] };
@@ -1603,7 +1604,7 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
     } finally { page?.close(); mockSchool = "s1"; libraryNotices = []; }
   }
   // APP-09 (1.2c): a principal finds a learner and removes a book after a question; a learner removes only books they added;
-  // a family reads the log and can't change it; a librarian (no student search) sets grade levels only. All pass axe.
+  // a family reads the log and can't change it; a librarian finds a learner through the library's own search and sets grade levels. All pass axe.
   {
     let page;
     const waitFor = async js => { for (let i = 0; i < 100; i++) { if (await page.eval(js)) return true; await new Promise(r => setTimeout(r, 100)); } return false; };
@@ -1657,7 +1658,21 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
 
       await open("librarian");
       if (!(await waitFor(`!!document.querySelector('section[aria-label="Book grade levels"]')`))) failures.push("librarian: no book grade levels card");
-      if (await page.eval(`!!document.querySelector('section[aria-label="Reading log"]')`)) failures.push("librarian: gets a student search");
+      if (!(await waitFor(`!!document.querySelector('section[aria-label="Reading log"]')`))) failures.push("librarian: no reading log search");
+      else {
+        await page.eval(`(() => { const q = document.querySelector('input[aria-label="Student name or number"]'); q.value = "A"; q.closest("form").requestSubmit(); })()`);
+        if (!(await waitFor(`(document.getElementById("toast")?.textContent || "") === "Type at least two letters of the name or number."`))) failures.push("librarian: a one-letter search is allowed");
+        if (await page.eval(`!!document.querySelector('button[aria-label="Open reading log: Alice A"]')`)) failures.push("librarian: a one-letter search found someone");
+        await page.eval(`(() => { const q = document.querySelector('input[aria-label="Student name or number"]'); q.value = "Alice"; q.closest("form").requestSubmit(); })()`);
+        if (!(await waitFor(`!!document.querySelector('button[aria-label="Open reading log: Alice A"]')`))) failures.push("librarian: student search found no one");
+        // The library search's row (no school name), not the student directory's.
+        const row = await page.eval(`document.querySelector('button[aria-label="Open reading log: Alice A"]').closest("li").querySelector(".muted").textContent`);
+        if (row !== "Grade 10") failures.push(`librarian: search row "${row}"`);
+        await page.eval(`document.querySelector('button[aria-label="Open reading log: Alice A"]').click()`);
+        if (!(await waitFor(`!!document.querySelector('section[aria-label="Alice A\\'s reading log"] li')`))) failures.push("librarian: the reading log didn't open");
+        await axeScan(page, "librarian: reading log", a11y);
+      }
+      if (page.errors.length) failures.push(`librarian reading log: ${page.errors[0].split("\n")[0]}`);
     } finally { page?.close(); readingSent = []; }
   }
   // TC-05: the records office's privacy page; the superintendent's emergency reviews; an adult student's sharing; a counselor's emergency form. All pass axe.

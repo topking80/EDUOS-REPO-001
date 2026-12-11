@@ -191,11 +191,16 @@ class _LibraryDeskScreenState extends State<LibraryDeskScreen> {
     }, reload);
   }
 
-  // APP-09 (1.2c): the school's leaders find a learner to open their reading log.
+  // APP-09 (1.2c): the school's leaders and its librarian find a learner to open
+  // their reading log. A librarian has no student directory, only the library's
+  // own school-only search, which needs two characters or more.
   Future<void> _findReader() async {
-    final api = AppScope.read(context).api;
+    final app = AppScope.read(context), q = _find.text.trim();
+    final librarian = app.me?.role == 'librarian';
+    if (librarian && q.length < 2) return toast(context, 'Type at least two letters of the name or number.');
     try {
-      final list = objs((await api.get('/api/students?q=${Uri.encodeQueryComponent(_find.text.trim())}&limit=20'))['data']);
+      final path = librarian ? '/api/library/reading/students' : '/api/students';
+      final list = objs((await app.api.get('$path?q=${Uri.encodeQueryComponent(q)}&limit=20'))['data']);
       if (mounted) setState(() => _found = list);
     } on ApiException catch (e) {
       if (mounted) toast(context, e.isOffline ? 'You\'re offline. The desk needs a connection.' : 'That didn\'t work.');
@@ -243,7 +248,7 @@ class _LibraryDeskScreenState extends State<LibraryDeskScreen> {
   Widget build(BuildContext context) {
     final app = AppScope.of(context);
     final circulate = _circulators.contains(app.me?.role);
-    final findReaders = const {'principal', 'superintendent'}.contains(app.me?.role);
+    final findReaders = const {'principal', 'superintendent', 'librarian'}.contains(app.me?.role);
     return Loader<_Desk>(
       key: _key,
       load: () async {
@@ -421,7 +426,7 @@ class _LibraryDeskScreenState extends State<LibraryDeskScreen> {
                 dense: true,
                 contentPadding: EdgeInsets.zero,
                 title: Text(str(s['display_name'])),
-                subtitle: Text('Grade ${str(s['grade_level'])} · ${str(s['school_name'])}'),
+                subtitle: Text([if (s['grade_level'] != null) 'Grade ${str(s['grade_level'])}', if (s['school_name'] != null) str(s['school_name'])].join(' · ')),
                 trailing: OutlinedButton(
                   onPressed: () => setState(() => _reader = s),
                   child: Text('Open', semanticsLabel: 'Open reading log: ${str(s['display_name'])}'),
