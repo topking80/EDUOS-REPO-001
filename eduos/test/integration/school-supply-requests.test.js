@@ -275,7 +275,8 @@ describe("OPS-08 school supply requests", { skip, concurrency: false }, () => {
     const s2 = await ask("p2");
     assert.equal(s2.status, 201);
     const s2id = s2.body.data.id;
-    assert.equal((await step("p2", s2id, "decide", { decision: "approved" })).status, 200);
+    // The superintendent is independent of the principal who requested the supplies.
+    assert.equal((await step("supt1", s2id, "decide", { decision: "approved" })).status, 200);
     const cross = await as("p1")("POST", `/api/school-supplies/${s2id}/purchasing-link`,
       { purchaseRequestId: unapprovedPurchase.body.data.id });
     assert.ok([403,404].includes(cross.status), `cross-school request hidden (${cross.status})`);
