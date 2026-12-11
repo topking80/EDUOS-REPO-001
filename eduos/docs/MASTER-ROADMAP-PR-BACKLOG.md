@@ -534,3 +534,11 @@ No other open PRs were returned by the repository's current open-PR listing at t
 ### Operating rule for this refreshed list
 
 Work the P0 items first, then the P1 rows in dependency order. Keep each implementation PR limited to one permanent roadmap ID and a testable slice. Before creating a branch, re-read current main, check the open PR list, inspect the target source and tests, and confirm that no merged PR already delivered the same slice.
+
+
+## OPS-07e — Purchase-order issuance
+
+| Scope | Depends on | Acceptance evidence | Owner |
+|---|---|---|---|
+| **#576 (open):** issue one immutable purchase order from a captured quote after the linked FIN-13 purchasing action is approved. Bind request, quote, vendor, amount and currency; generate a unique order number; support idempotent replay; expose read/issue API only. Do not add a second approval/execution/reconciliation state machine. | OPS-07a–d and FIN-13 (#563–#565, #568, #571) | Real-PostgreSQL integration tests: submitted/rejected/unquoted requests cannot issue; approved matching quote issues once; idempotent replay; duplicate/different-key rejection; cross-district hiding; forced RLS; runtime and owner mutation denied; FIN-13 remains independently executed/reconciled. | Agent API/DB |
+

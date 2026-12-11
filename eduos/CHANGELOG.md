@@ -8,7 +8,8 @@ and Flutter app versions remain 37.7.4 and 37.7.4+370704 respectively.
 ## Unreleased
 
 ### Added
-- OPS-07d: immutable supplier quote capture with ordered line items, selected-vendor binding, and deferred database total checks against the submitted FIN-13-backed request (db/293). Backend/API slice only; purchase-order issuance and web/Flutter screens remain.
+- OPS-07e: immutable purchase-order issuance from an approved FIN-13-backed request and its captured quote. The API supports one order per request and idempotent replay; FIN-13 remains the only approval, execution and reconciliation lifecycle. Backend/API/database slice only; web and Flutter screens remain.
+- OPS-07d: immutable supplier quote capture with ordered line items, selected-vendor binding, and deferred database total checks against the submitted FIN-13-backed request (db/292). Backend/API slice only; purchase-order issuance and web/Flutter screens remain.
 - I18N-01 slice 1: the language engine (`src/i18n.js`, `src/locales/`, `db/293`). One JSON catalogue per language with English as base and fallback; a language is `complete`, `partial` or `draft`, and only reviewed languages are offered. Safety text uses a language only when it is `complete`, otherwise English. `GET /api/languages`, `GET` and `PUT /api/me/language`. District alert wording moved into the catalogue and follows the reader's language. Spanish is shipped as a draft (not offered) until a reviewer is named. No screens yet, no translator, no audio.
 - SAFE-08 slice 3: an idempotent job sends one neutral in-app reminder to active school leaders for each lapsed staff verification (`db/286`); no family reminders or screens.
 - OPS-03: web and Flutter staff onboarding/offboarding checklist screens in the Staffing workspace for principals and district administrators. The screens use the existing access-review roster, record the fixed checklist steps, and keep account access changes separate.
