@@ -60,7 +60,7 @@ class SafetyScreen extends StatelessWidget {
           ],
           if (role == 'sro') SroStatusCard(key: ValueKey('sro-${i.id}'), incident: i, officer: true),
           // TRN-08: releases resume at reunification; the school's named crew helps at the pick-up line.
-          if (i.reunification && (role == 'sro' || role == 'counselor')) _CrewPickupButton(key: ValueKey('crew-${i.id}')),
+          if (i.reunification && const {'sro', 'counselor', 'school_secretary'}.contains(role)) _CrewPickupButton(key: ValueKey('crew-${i.id}')),
           if (app.canLeadSafety && role != 'teacher' && role != 'sro') ...[
             SafetyBoardCards(key: ValueKey('board-${i.id}-${i.status}'), incident: i, onOpenPickup: onOpenPickup),
             if (role == 'principal' || role == 'superintendent') SroStatusCard(key: ValueKey('sro-lead-${i.id}'), incident: i, officer: false),
