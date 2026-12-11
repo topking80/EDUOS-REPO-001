@@ -211,7 +211,7 @@ export function registerPurchaseRequestRoutes(app) {
       FROM purchase_requests p
       JOIN financial_control_actions a ON a.district_id=p.district_id AND a.id=p.financial_control_id
       JOIN purchase_quotes q ON q.district_id=p.district_id AND q.request_id=p.id
-      WHERE p.id=$1 FOR UPDATE OF a`, [req.params.id]);
+      WHERE p.id=$1`, [req.params.id]);
     if (!source) throw new HttpError(404, "purchase_request_or_quote_not_found");
     const prior = await one(c, "SELECT * FROM purchase_orders WHERE district_id=$1 AND request_id=$2",
       [req.actor.districtId, source.id]);
@@ -228,9 +228,21 @@ export function registerPurchaseRequestRoutes(app) {
     const created = await one(c, `INSERT INTO purchase_orders
       (district_id,request_id,quote_id,financial_control_id,vendor_id,currency,total_cents,idempotency_key,issued_by,order_number)
       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,'pending')
+      ON CONFLICT (district_id,request_id) DO NOTHING
       RETURNING id,order_number,request_id,quote_id,vendor_id,financial_control_id,currency,total_cents,issued_by,issued_at`,
       [req.actor.districtId, source.id, source.quote_id, source.financial_control_id,
         source.vendor_id, source.quote_currency, source.quote_total, b.idempotencyKey, req.actor.userId]);
+    if (!created) {
+      const raced = await one(c, "SELECT * FROM purchase_orders WHERE district_id=$1 AND request_id=$2",
+        [req.actor.districtId, source.id]);
+      if (!raced || raced.idempotency_key !== b.idempotencyKey || raced.issued_by !== req.actor.userId) {
+        throw new HttpError(409, "purchase_order_already_issued");
+      }
+      return { id: raced.id, orderNumber: raced.order_number, requestId: raced.request_id,
+        quoteId: raced.quote_id, vendorId: raced.vendor_id, financialControlId: raced.financial_control_id,
+        currency: raced.currency, totalCents: Number(raced.total_cents), issuedBy: raced.issued_by,
+        issuedAt: raced.issued_at };
+    }
     await audit(c, req, "issue_purchase_order", "purchase_order", created.id,
       `request_id=${source.id};quote_id=${source.quote_id};total_cents=${source.quote_total}`);
     return { id: created.id, orderNumber: created.order_number, requestId: created.request_id,
