@@ -88,7 +88,7 @@ const roleTabs = <String, List<RoleTab>>{
     RoleTab('messages', 'Messages', Icons.chat_bubble_outline, native: true),
     RoleTab('capsules', 'Time Capsules', Icons.hourglass_bottom, native: true),
   ],
-  'counselor': [RoleTab('guidance', 'Counseling', Icons.favorite_border, native: true), RoleTab('staffing', 'Staffing', Icons.groups_outlined, native: true), RoleTab('messages', 'Messages', Icons.chat_bubble_outline, native: true)],
+  'counselor': [RoleTab('guidance', 'Counseling', Icons.favorite_border, native: true), RoleTab('staffing', 'Staffing', Icons.groups_outlined, native: true), RoleTab('crew', 'Dismissal', Icons.directions_car_outlined, native: true), RoleTab('messages', 'Messages', Icons.chat_bubble_outline, native: true)],
   'nurse': [RoleTab('healthoffice', 'Health office', Icons.monitor_heart_outlined, native: true), RoleTab('staffing', 'Staffing', Icons.groups_outlined, native: true), RoleTab('messages', 'Messages', Icons.chat_bubble_outline, native: true)],
   'maintenance': [RoleTab('facilities', 'Facilities', Icons.build_outlined, native: true), RoleTab('staffing', 'Staffing', Icons.groups_outlined, native: true), RoleTab('messages', 'Messages', Icons.chat_bubble_outline, native: true)],
   'lunch_staff': [RoleTab('meals', 'Meal service', Icons.restaurant, native: true), RoleTab('staffing', 'Staffing', Icons.groups_outlined, native: true), RoleTab('messages', 'Messages', Icons.chat_bubble_outline, native: true)],
@@ -112,7 +112,7 @@ const roleTabs = <String, List<RoleTab>>{
     RoleTab('capsules', 'Time Capsules', Icons.hourglass_bottom, native: true),
   ],
   'driver': [RoleTab('route', 'Route', Icons.directions_bus, native: true), RoleTab('handoffs', 'Handoffs', Icons.diversity_3_outlined, native: true), RoleTab('messages', 'Messages', Icons.chat_bubble_outline, native: true), RoleTab('alerts', 'Alerts', Icons.notifications_none, native: true)],
-  'sro': [RoleTab('safety', 'Safety', Icons.shield_outlined, native: true), RoleTab('reunification', 'Handoffs', Icons.diversity_3_outlined, native: true), RoleTab('alerts', 'Alerts', Icons.notifications_none, native: true)],
+  'sro': [RoleTab('safety', 'Safety', Icons.shield_outlined, native: true), RoleTab('reunification', 'Handoffs', Icons.diversity_3_outlined, native: true), RoleTab('crew', 'Dismissal', Icons.directions_car_outlined, native: true), RoleTab('alerts', 'Alerts', Icons.notifications_none, native: true)],
   // COACH-01: a coach profile at a school where the person coaches but doesn't teach.
   'coach': [RoleTab('teams', 'My teams', Icons.emoji_events_outlined, native: true), RoleTab('alerts', 'Alerts', Icons.notifications_none, native: true)],
   'it_admin': [RoleTab('nodes', 'Nodes', Icons.dns_outlined, native: true), RoleTab('staffing', 'Staffing', Icons.groups_outlined, native: true), RoleTab('library', 'Library', Icons.menu_book, native: true)],

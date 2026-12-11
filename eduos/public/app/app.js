@@ -164,16 +164,16 @@ const ROLE_TABS = {
   librarian: [["library", "Library desk", "book"], ["mediacenter", "Media center", "check"], ["messages", "Messages", "chat"]],
   // A vice principal gets this plus every principal tab (tabsFor).
   vice_principal: [["operations", "Operations", "grid"]],
-  counselor: [["guidance", "Counseling", "heart"], ["staffing", "Staffing", "people"], ["messages", "Messages", "chat"]],
+  counselor: [["guidance", "Counseling", "heart"], ["staffing", "Staffing", "people"], ["crew", "Dismissal", "car"], ["messages", "Messages", "chat"]],
   nurse: [["healthoffice", "Health office", "heart-pulse"], ["staffing", "Staffing", "people"], ["messages", "Messages", "chat"]],
   maintenance: [["facilities", "Facilities", "wrench"], ["staffing", "Staffing", "people"], ["messages", "Messages", "chat"]],
   lunch_staff: [["meals", "Meal service", "utensils"], ["staffing", "Staffing", "people"], ["messages", "Messages", "chat"]],
   // TC-13: gift accounts once the superintendent designates them (db/140).
-  school_secretary: [["gifts", "Gift accounts", "check"], ["staffing", "Staffing", "people"], ["messages", "Messages", "chat"]],
+  school_secretary: [["gifts", "Gift accounts", "check"], ["staffing", "Staffing", "people"], ["crew", "Dismissal", "car"], ["messages", "Messages", "chat"]],
   principal: [["overview", "School", "grid"], ["apps", "Apps", "apps"], ["capsules", "Time Capsules", "spark"], ["history", "Student history", "book"], ["staffing", "Staffing", "people"], ["library", "Library", "book"], ["pickup", "Pick-up", "car"], ["transport", "Transport", "bus"], ["activities", "Clubs & Sports", "trophy"], ["messages", "Messages", "chat"], ["network", "Colleagues", "people"], ["devices", "Rooms & devices", "server"], ["alerts", "Alerts", "bell"]],
   superintendent: [["overview", "District", "grid"], ["apps", "Apps", "apps"], ["capsules", "Time Capsules", "spark"], ["history", "Student history", "book"], ["staffing", "Staffing", "people"], ["library", "Library", "book"], ["alerts", "Alerts", "bell"], ["transport", "Transport", "bus"], ["nodes", "Nodes", "server"], ["integrations", "Data links", "link"], ["followups", "Follow-ups", "check"]],
   driver: [["route", "Route", "bus"], ["handoffs", "Handoffs", "people"], ["messages", "Messages", "chat"], ["alerts", "Alerts", "bell"]],
-  sro: [["safety", "Safety", "shield"], ["reunification", "Handoffs", "people"], ["alerts", "Alerts", "bell"]],
+  sro: [["safety", "Safety", "shield"], ["reunification", "Handoffs", "people"], ["crew", "Dismissal", "car"], ["alerts", "Alerts", "bell"]],
   coach: [["teams", "My teams", "trophy"], ["alerts", "Alerts", "bell"]],
   // COS-01: the district Chief of Staff, coordination only (db/186).
   chief_of_staff: [["cos", "District", "grid"], ["followups", "Follow-ups", "check"], ["alerts", "Alerts", "bell"]],
@@ -1610,7 +1610,9 @@ const handoffError = error => ({
 
 VIEWS.reunification = async () => {
   const role = state.me?.role;
-  if (!reunificationStaff.includes(role)) return [empty("This workspace is not available for your role.")];
+  // A school secretary takes part only while named on the crew (db/227).
+  if (!reunificationStaff.includes(role) && !(role === "school_secretary" && (await safe(api.get("/api/dismissal-crew/me")))?.data?.onCrew))
+    return [empty("This workspace is not available for your role.")];
   const lead = reunificationLeads.includes(role);
   const district = role === "superintendent";
   const schools = district ? ((await safe(api.get("/api/schools")))?.data || []).filter(x => x.status !== "inactive") : [];
@@ -4199,6 +4201,7 @@ VIEWS.transport = async () => {
       h("div", { class: "counter" }, stat(r.counts.onBoard, "on board"), stat(r.counts.expected, "expected"), stat(r.counts.alighted, "dropped off"), stat(r.counts.notRiding, "not riding")),
       h("p", { class: "small muted" }, `${r.stops.length} stops${r.run ? ` · started ${fmtTime(r.run.started_at)}` : ""}`))) : h("section", { class: "card" }, empty("No routes set up.")),
     ["principal", "superintendent"].includes(state.me.role) ? await driverPanels(new Map(routes.map(r => [r.school_id, r.school_name]))) : null,
+    ["principal", "superintendent"].includes(state.me.role) ? await crewPanel() : null,
     h("p", { class: "notice" }, "Counts come from driver check-ins at stops. No GPS or location data is collected.")];
 };
 
@@ -4306,6 +4309,78 @@ async function driverPanels(schoolNames) {
         : "Principals propose who covers a route on each day. Approve a plan once the route has no coverage gaps. A plan doesn't change today's driver."),
       planList, propose, coverage)];
 }
+
+// TRN-08 / SAFE-07 (0.9): the school's dismissal and transport crew (db/227). A principal names
+// SROs, counselors and secretaries; being named opens the pick-up desk, bus status and handoffs.
+// The superintendent can only look. The API decides; this only asks.
+const CREW_ROLE_NAME = { sro: "School resource officer", counselor: "Counselor", school_secretary: "School secretary" };
+const CREW_ERRORS = {
+  not_eligible: "That person isn't an active SRO, counselor or secretary at this school.",
+  already_on_crew: "That person is already on the crew.",
+  already_removed: "That person was already taken off the crew.",
+  reason_required: "Enter a reason of 300 characters or fewer.",
+  not_found: "That crew member isn't there any more."
+};
+async function crewPanel() {
+  const principal = state.me.role === "principal";
+  const refresh = () => go("transport", { push: false });
+  const schools = principal ? [] : ((await safe(api.get("/api/schools")))?.data || []).filter(x => x.status !== "inactive");
+  const schoolId = schools.some(x => x.id === state.crewSchoolId) ? state.crewSchoolId : null;
+  const pickSchool = principal ? null : h("label", {}, h("span", {}, "School"),
+    h("select", { onchange: e => { state.crewSchoolId = e.target.value; refresh(); } },
+      h("option", { value: "" }, "Choose a school"), schools.map(x => h("option", { value: x.id, selected: x.id === schoolId }, x.name))));
+  const d = principal || schoolId ? (await safe(api.get(`/api/dismissal-crew${schoolId ? `?schoolId=${schoolId}` : ""}`)))?.data : null;
+  const name = m => m.displayName || "This person";
+  const list = !d ? empty(principal ? "Couldn't load the crew. Try again." : "Choose a school to see its crew.")
+    : d.crew.length ? h("ul", { class: "list" }, d.crew.map(m => h("li", { class: "row wrap" },
+      h("div", { class: "grow" }, h("b", {}, name(m)), h("p", { class: "small muted" }, `${CREW_ROLE_NAME[m.role] || m.role} · added ${fmtDay(m.addedAt)}`)),
+      principal ? h("button", { class: "btn small danger", type: "button", "aria-label": `Remove ${name(m)} from the crew`, onclick: async () => {
+        const reason = await ask({ title: `Remove ${name(m)} from the crew?`, text: "They lose the pick-up desk, bus status and handoffs straight away.", label: "Reason", maxlength: 300, confirm: "Remove", danger: true });
+        if (!reason) return;
+        try { await api.post(`/api/dismissal-crew/${m.id}/remove`, { reason }); toast("Removed from the crew."); refresh(); }
+        catch (e) { toast(CREW_ERRORS[e.body?.error] || "Couldn't remove them. Try again."); }
+      } }, "Remove") : null)))
+    : empty(principal ? "Nobody is on the crew yet. Add someone below." : "Nobody is on this school's crew.");
+  // Who can still be named: an eligible person and role not already on the crew.
+  const open = principal && d ? d.eligible.filter(e => !d.crew.some(m => m.userId === e.userId && m.role === e.role)) : [];
+  const who = h("select", {}, open.map((e, i) => h("option", { value: i }, `${e.displayName} (${CREW_ROLE_NAME[e.role] || e.role})`)));
+  const add = !principal || !d ? null : open.length ? h("form", { class: "stack", "aria-label": "Add to the crew", onsubmit: async ev => {
+    ev.preventDefault();
+    const e = open[Number(who.value)];
+    try { await api.post("/api/dismissal-crew", { userId: e.userId, role: e.role }); toast(`${e.displayName} is on the crew.`); refresh(); }
+    catch (err) { toast(CREW_ERRORS[err.body?.error] || "Couldn't add them. Try again."); }
+  } }, h("label", {}, h("span", {}, "Person"), who), h("button", { class: "btn primary", type: "submit" }, "Add to crew"))
+    : h("p", { class: "small muted" }, "Everyone at your school who can be named is on the crew.");
+  return h("section", { class: "card stack", "aria-label": "Dismissal and transport crew" }, h("h2", {}, "Dismissal and transport crew"),
+    h("p", { class: "small muted" }, principal ? "Name the SROs, counselors and secretaries who help at dismissal. Being named opens the pick-up desk, bus status and handoffs for them."
+      : "Principals name each school's crew. You can see who is on it."),
+    pickSchool, list, add);
+}
+
+// A crew member's own tab: whether they're named, a student lookup, and the screens the crew opens.
+VIEWS.crew = async () => {
+  const on = (await safe(api.get("/api/dismissal-crew/me")))?.data?.onCrew === true;
+  if (!on) return [h("h2", {}, "Dismissal crew"), h("section", { class: "card" },
+    empty("Your principal hasn't named you to the dismissal and transport crew. Once they do, the pick-up desk, bus status and handoffs open here."))];
+  const q = h("input", { id: "crew-q", type: "search", maxlength: 100, autocomplete: "off" });
+  const out = h("div", { "aria-live": "polite" });
+  const find = h("form", { class: "stack", role: "search", "aria-label": "Find a student", onsubmit: async e => {
+    e.preventDefault();
+    if (q.value.trim().length < 2) return toast("Type at least 2 letters or a student number.");
+    try {
+      const list = (await api.get(`/api/dismissal-crew/learners?q=${encodeURIComponent(q.value.trim())}`)).data;
+      out.replaceChildren(list.length ? h("ul", { class: "list" }, list.map(s => h("li", {}, h("b", {}, s.displayName),
+        h("p", { class: "small muted" }, [s.grade ? `Grade ${s.grade}` : null, s.localStudentNumber ? `Student number ${s.localStudentNumber}` : null].filter(Boolean).join(" · ")))))
+        : empty("No student at your school matches."));
+    } catch { out.replaceChildren(h("p", {}, "Couldn't search. Try again.")); }
+  } }, h("label", { for: "crew-q" }, "Name or student number"), q, h("button", { class: "btn primary", type: "submit" }, "Search"), out);
+  return [h("h2", {}, "Dismissal crew"), h("p", { class: "muted" }, "You're on your school's dismissal and transport crew."),
+    h("section", { class: "card stack" }, h("h2", {}, "Find a student"), find),
+    h("section", { class: "card stack" }, h("h2", {}, "Crew screens"), h("div", { class: "btns wrap" },
+      h("button", { class: "btn", type: "button", onclick: () => go("pickup") }, "Open pick-up desk"),
+      h("button", { class: "btn", type: "button", onclick: () => go("transport") }, "Open bus status"),
+      h("button", { class: "btn", type: "button", onclick: () => go("reunification") }, "Open handoffs")))];
+};
 
 // ---------------- driver ----------------
 VIEWS.route = async () => {
