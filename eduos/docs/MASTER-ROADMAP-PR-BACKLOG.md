@@ -44,14 +44,14 @@ The [master roadmap](MASTER-ROADMAP.md) says *what* EduOS must do and how far ea
 | 0.6 | TRN-02 | Web and Flutter assignment screens | 0.1, 0.5 | browser smoke + `operations_screens_test.dart` | Agent (owner review) | **#581** (merged): route driver, weekly plans and coverage screens on the Transport tab (web) and Manage bus drivers (Flutter); no API, database or permission change |
 | 0.7 | TRN-GPS | Driver-controlled active-run sharing in the Flutter driver app, under TRN-GOV | TRN-GOV | Dart test: shares only during the driver's in-progress run | Owner (separate review) | Planned |
 | 0.8 | TRN-ETA | Guardian arrival-notice screens and preset control; #441 corrected an arrival exception note but did not deliver the screens | 0.7 | browser + Dart tests | Owner | Planned |
-| 0.9 | TRN-08 | Dismissal and transport crew screens (web, Flutter) | `db/227` | browser smoke + `dismissal_crew_screen_test.dart` | Agent (owner review) | **In review**: principal names and removes crew members and the superintendent views a school's crew (Transport tab, web and Flutter); SROs, counselors and secretaries get a Dismissal tab with student lookup and the crew's screens; no API, database or permission change |
+| 0.9 | TRN-08 | Dismissal and transport crew screens (web, Flutter) | `db/227` | browser smoke + `dismissal_crew_screen_test.dart` | Agent (owner review) | **#582** (merged): principal names and removes crew members and the superintendent views a school's crew (Transport tab, web and Flutter); SROs, counselors and secretaries get a Dismissal tab with student lookup and the crew's screens; no API, database or permission change. **#583** (merged): once reunification starts, a named crew member opens the pick-up line from the Safety screen, as a teacher does |
 
 ## Wave 1: complete the role applications
 
 | # | ID | PR scope | Depends on | Acceptance test | Who |
 |---|---|---|---|---|---|
 | 1.1 | APP-09 | Library integration tests on real PostgreSQL (catalog, circulation, school scope) | — | `library-circulation.test.js` (integration) | Agent (**#424**) |
-| 1.2 | APP-09 | Reservations, overdue notices, reading programs | 1.1 | integration test with family and cross-school negatives | Agent (API: 1.2a hold queue **#425**; 1.2b family notices **#426**; 1.2c reading log **#428**), Owner (screens) |
+| 1.2 | APP-09 | Reservations, overdue notices, reading programs | 1.1 | integration test with family and cross-school negatives | Agent (API: 1.2a hold queue **#425**; 1.2b family notices **#426**; 1.2c reading log **#428**); screens: holds and overdue notices on the library desk (web and Flutter) in review; reading-log screens next |
 | 1.3 | APP-13 | Facilities inspections and preventive-maintenance schedules | OPS-05 | integration test | Agent (API: schedules exist in `db/029`; 1.3a inspections **#430**), Owner (screens) |
 | 1.4 | APP-13 | Maintenance parts inventory and work-order assignment | 1.3 | integration test | Agent (API: assignment exists; parts inventory **#431**), Owner (screens) |
 | 1.5 | APP-04 | Principal discipline management | ENG-04, 2.10 | integration test | ENG-04 first |

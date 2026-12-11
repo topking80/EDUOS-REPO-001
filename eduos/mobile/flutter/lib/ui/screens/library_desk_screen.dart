@@ -9,11 +9,20 @@ import '../widgets.dart';
 
 const _circulators = {'principal', 'superintendent', 'it_admin', 'librarian'};
 final _uuid = RegExp(r'^[0-9a-f-]{36}$', caseSensitive: false);
+const _holdErrors = {
+  'reservation_already_exists': 'That student already has a hold on this book.',
+  'invalid_reservation_transition': 'That hold had already changed. The list is up to date now.',
+  'borrower_not_active_in_district': 'That student isn\'t active in the district.',
+  'student_card_not_found': 'Student card was not recognized.',
+};
+const _noticeName = {'overdue_digest': 'Overdue notice', 'due_soon': 'Due-soon reminder'};
 
 class _Desk {
-  const _Desk(this.inventory, this.activeLoans, this.totals);
-  final List<Json> inventory, activeLoans;
+  const _Desk(this.inventory, this.activeLoans, this.totals, this.holds, this.overdue, this.notices);
+  final List<Json> inventory, activeLoans, holds, overdue;
   final Json totals;
+  // Null when the caller has no school (district roles): notices are per school.
+  final List<Json>? notices;
 }
 
 /// Library desk: check in and check out by barcode. Works with Bluetooth
@@ -28,6 +37,7 @@ class LibraryDeskScreen extends StatefulWidget {
 class _LibraryDeskScreenState extends State<LibraryDeskScreen> {
   final Key _key = UniqueKey();
   final _checkIn = TextEditingController(), _book = TextEditingController(), _borrower = TextEditingController();
+  final _holdBook = TextEditingController(), _holdWho = TextEditingController();
   final _checkInFocus = FocusNode(), _bookFocus = FocusNode();
   // One desk transaction at a time: a double scan or double tap can't send a
   // second return or checkout while the first is in flight.
@@ -38,7 +48,7 @@ class _LibraryDeskScreenState extends State<LibraryDeskScreen> {
 
   @override
   void dispose() {
-    for (final c in [_checkIn, _book, _borrower]) {
+    for (final c in [_checkIn, _book, _borrower, _holdBook, _holdWho]) {
       c.dispose();
     }
     _checkInFocus.dispose();
@@ -122,6 +132,84 @@ class _LibraryDeskScreenState extends State<LibraryDeskScreen> {
     }
   }
 
+  // APP-09 (1.2a, 1.2b): a hold goes waiting, ready, picked up, or is cancelled (db/237).
+  Future<void> _write(Future<String> Function() run, Future<void> Function() reload) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      final msg = await run();
+      if (mounted) toast(context, msg);
+    } on ApiException catch (e) {
+      if (mounted) toast(context, e.isOffline ? 'You\'re offline. The desk needs a connection.' : _holdErrors[e.error] ?? 'That didn\'t work.');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+    if (mounted) await reload();
+  }
+
+  Future<void> _holdTo(Json r, String status, String done, Future<void> Function() reload) async {
+    if (status == 'cancelled' &&
+        !await confirm(context, title: 'Cancel the hold on ${str(r['title'])}?', text: 'The student leaves the queue for this book.', action: 'Cancel hold', danger: true)) {
+      return;
+    }
+    if (!mounted) return;
+    final api = AppScope.read(context).api;
+    await _write(() async {
+      await api.post('/api/library/reservations/${r['id']}/status', {'status': status});
+      return done;
+    }, reload);
+  }
+
+  Future<void> _placeHold(_Desk d, Future<void> Function() reload) async {
+    final api = AppScope.read(context).api;
+    final item = d.inventory.where((x) => x['barcode'] == _holdBook.text.trim()).firstOrNull;
+    if (item == null) return toast(context, 'Book barcode not found.');
+    var borrower = _holdWho.text.trim();
+    if (borrower.isEmpty) return toast(context, 'Scan the student\'s card first.');
+    await _write(() async {
+      if (!_uuid.hasMatch(borrower)) borrower = str(obj((await api.post('/api/library/borrower-cards/lookup', {'barcode': borrower})).data)['borrowerUserId']);
+      await api.post('/api/library/reservations', {'itemId': item['id'], 'borrowerUserId': borrower});
+      _holdBook.clear();
+      _holdWho.clear();
+      return 'Hold placed.';
+    }, reload);
+  }
+
+  // A notice goes to the student and their family and names no book or student (db/238); a book gets one of each kind a day.
+  Future<void> _send(String type, String label, String text, Future<void> Function() reload) async {
+    if (!await confirm(context, title: '$label?', text: text, action: label)) return;
+    if (!mounted) return;
+    final api = AppScope.read(context).api;
+    await _write(() async {
+      final n = integer(obj((await api.post('/api/library/notices/prepare-overdue', {'noticeType': type})).data)['queued']);
+      return n == 0 ? 'Nothing new to send today.' : 'Sent for $n ${n == 1 ? 'book' : 'books'}.';
+    }, reload);
+  }
+
+  Widget _holdTile(Json r, bool circulate, Future<void> Function() reload) {
+    final ready = r['status'] == 'ready';
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      ListTile(
+        dense: true,
+        contentPadding: EdgeInsets.zero,
+        title: Text(str(r['title']), style: const TextStyle(fontWeight: FontWeight.w600)),
+        subtitle: Text(ready ? 'Ready since ${fmtDay(date(r['ready_at']))}' : 'Waiting since ${fmtDay(date(r['created_at']))}'),
+        trailing: ready ? const StatusChip('present', text: 'Ready') : const StatusChip('expected', text: 'Waiting'),
+      ),
+      if (circulate)
+        Wrap(spacing: 8, children: [
+          FilledButton.tonal(
+            onPressed: _busy ? null : () => _holdTo(r, ready ? 'fulfilled' : 'ready', ready ? 'Marked picked up.' : 'Marked ready for pick-up.', reload),
+            child: Text(ready ? 'Picked up' : 'Ready for pick-up', semanticsLabel: '${ready ? 'Picked up' : 'Ready for pick-up'}: ${str(r['title'])}'),
+          ),
+          OutlinedButton(
+            onPressed: _busy ? null : () => _holdTo(r, 'cancelled', 'Hold cancelled.', reload),
+            child: Text('Cancel', semanticsLabel: 'Cancel hold: ${str(r['title'])}'),
+          ),
+        ]),
+    ]);
+  }
+
   @override
   Widget build(BuildContext context) {
     final app = AppScope.of(context);
@@ -138,8 +226,25 @@ class _LibraryDeskScreenState extends State<LibraryDeskScreen> {
           }
         }
 
-        final r = await Future.wait([optional('/api/library/inventory'), optional('/api/library/loans'), optional('/api/library/summary')]);
-        return _Desk(objs(r[0]?['data']), objs(r[1]?['data']).where((x) => x['returned_at'] == null).toList(), obj(obj(r[2]?['data'])['totals']));
+        final school = app.me?.schoolId != null;
+        final r = await Future.wait([
+          optional('/api/library/inventory'),
+          optional('/api/library/loans'),
+          optional('/api/library/summary'),
+          optional('/api/library/reservations?status=ready'),
+          optional('/api/library/reservations?status=queued'),
+          optional('/api/library/overdue'),
+          if (school) optional('/api/library/notices'),
+        ]);
+        List<Json> only(Map<String, Object?>? res, String status) => objs(res?['data']).where((x) => x['status'] == status).toList();
+        return _Desk(
+          objs(r[0]?['data']),
+          objs(r[1]?['data']).where((x) => x['returned_at'] == null).toList(),
+          obj(obj(r[2]?['data'])['totals']),
+          [...only(r[3], 'ready'), ...only(r[4], 'queued')],
+          objs(r[5]?['data']),
+          school ? objs(r[6]?['data']) : null,
+        );
       },
       builder: (context, d, reload) => ListView(padding: const EdgeInsets.all(16), children: [
         Semantics(header: true, child: Text('Library desk', style: Theme.of(context).textTheme.titleLarge)),
@@ -208,6 +313,65 @@ class _LibraryDeskScreenState extends State<LibraryDeskScreen> {
               subtitle: Text('${str(l['barcode'], str(l['isbn'], 'No barcode'))} · due ${fmtDay(date(l['due_at']))}'),
               trailing: l['overdue'] == true ? const StatusChip('absent', text: 'Overdue') : const StatusChip('expected', text: 'Checked out'),
             ),
+        ]),
+        SectionCard(title: 'Holds', children: [
+          Text('A student waiting for a book that\'s out. When it comes back, mark it ready, then picked up.', style: Theme.of(context).textTheme.bodySmall),
+          if (d.holds.isEmpty) const EmptyState('No one is waiting for a book.'),
+          for (final r in d.holds.take(100)) _holdTile(r, circulate, reload),
+          if (circulate)
+            ExpansionTile(
+              title: const Text('Place a hold'),
+              tilePadding: EdgeInsets.zero,
+              childrenPadding: const EdgeInsets.only(bottom: 8),
+              children: [
+                TextField(controller: _holdBook, autocorrect: false, textInputAction: TextInputAction.next, decoration: const InputDecoration(labelText: 'Book barcode for a hold')),
+                TextField(
+                  controller: _holdWho,
+                  autocorrect: false,
+                  textInputAction: TextInputAction.done,
+                  onSubmitted: (_) => _placeHold(d, reload),
+                  decoration: const InputDecoration(labelText: 'Borrower card or account ID for a hold'),
+                ),
+                const SizedBox(height: 8),
+                FilledButton(onPressed: _busy ? null : () => _placeHold(d, reload), child: const Text('Place hold')),
+              ],
+            ),
+        ]),
+        SectionCard(title: 'Overdue books', children: [
+          if (d.overdue.isEmpty) const EmptyState('No overdue books.'),
+          for (final l in d.overdue.take(100))
+            ListTile(
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+              title: Text(str(l['title']), style: const TextStyle(fontWeight: FontWeight.w600)),
+              subtitle: Text('${str(l['barcode'], str(l['isbn'], 'No barcode'))} · due ${fmtDay(date(l['due_at']))}'),
+              trailing: const StatusChip('absent', text: 'Overdue'),
+            ),
+          if (d.notices != null && circulate) ...[
+            Text('Notices go to the student and their family in EduOS. They say a library book is overdue or due soon and name no book.', style: Theme.of(context).textTheme.bodySmall),
+            Wrap(spacing: 8, children: [
+              FilledButton.tonal(
+                onPressed: _busy ? null : () => _send('overdue_digest', 'Send overdue notices', 'Each student with an overdue book, and their family, gets a notice. A book gets one a day.', reload),
+                child: const Text('Send overdue notices'),
+              ),
+              OutlinedButton(
+                onPressed: _busy ? null : () => _send('due_soon', 'Send due-soon reminders', 'Each student with a book due in the next two days, and their family, gets a reminder. A book gets one a day.', reload),
+                child: const Text('Send due-soon reminders'),
+              ),
+            ]),
+          ],
+          if (d.notices != null) ...[
+            const SizedBox(height: 8),
+            Semantics(header: true, child: Text('Notices sent', style: Theme.of(context).textTheme.titleSmall)),
+            if (d.notices!.isEmpty) const EmptyState('No notices sent yet.'),
+            for (final n in d.notices!.take(20))
+              ListTile(
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                title: Text(str(n['title'])),
+                subtitle: Text('${_noticeName[n['notice_type']] ?? str(n['notice_type'])} · ${fmtDay(date(n['notice_date']))}'),
+              ),
+          ],
         ]),
       ]),
     );

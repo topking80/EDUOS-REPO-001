@@ -128,7 +128,7 @@ const BRAND = (role) => ({ data: { school: { id: "s1", name: "Maple" }, district
     tiles: { preset: "bold", base: { shape: "square", bg: "cycle", glyphMode: "color", glyphColor: "auto", labelColor: "auto", badge: false }, overrides: {} } },
   // db/187: the pupil screens run with reading spacing and Read aloud on, so axe and the 320px reflow check cover them.
   preferences: role === "pupil" ? { theme: "school", reduceMotion: false, textSize: "standard", readingSpacing: true, readAloud: true } : { theme: "school", reduceMotion: false } } });
-let mockSchool = "s1", switches = [], copies = [], draftSaves = [], planSaves = [], commandsSent = [], pairedRoom = false, checkins = [], attendanceSent = [], remoteJoins = [], adultStudent = false, liveLockdown = false, liveStatus = "active", roomReports = [], sosCaps = false;
+let mockSchool = "s1", switches = [], copies = [], draftSaves = [], planSaves = [], commandsSent = [], pairedRoom = false, checkins = [], attendanceSent = [], remoteJoins = [], adultStudent = false, liveLockdown = false, liveStatus = "active", roomReports = [], sosCaps = false, libraryNotices = [];
 function mockApi(role, pathname, failWebhookLoads = false) {
   const now = new Date().toISOString();
   // TEACH-04: today's classes and one plan (any date).
@@ -378,6 +378,10 @@ function mockApi(role, pathname, failWebhookLoads = false) {
     // COACH-01: a team the teacher coaches; the coach workspace; its staff list.
     case "/api/activities": return { data: [{ id: "a1", school_id: "s1", kind: "sport", title: "Falcons Soccer", description: "", grade_min: null, grade_max: null, meeting_details: "Mon/Wed 3:30", status: "published", member_count: 2, school_name: "Maple", ...(role === "pupil" ? { myStatus: "active" } : {}) }] };
     // Student app Phase D: a learner's own loans for the Today card.
+    // APP-09 (1.2a, 1.2b): the desk's holds, overdue books and the notices sent.
+    case "/api/library/reservations": return { data: [{ id: "rs1", item_id: "i1", title: "Holes", status: "queued", created_at: now }, { id: "rs2", item_id: "i2", title: "Wonder", status: "ready", created_at: now, ready_at: now }] };
+    case "/api/library/overdue": return { data: [{ id: "ol1", title: "Matilda", barcode: "3900009", due_at: now }] };
+    case "/api/library/notices": return { data: [{ id: "nt1", notice_type: "overdue_digest", notice_date: today(), title: "Matilda" }] };
     case "/api/library/my-loans": return { data: role === "pupil" ? [{ id: "ln1", title: "Charlotte's Web", due_at: now, returned_at: null, overdue: true, status: "checked_out" }] : [] };
     case "/api/sports/my-roles": return { data: { athleticDirector: false, coachOf: role === "teacher" || role === "coach" ? ["a1"] : [] } };
     case "/api/activities/a1/staff": return { data: [{ user_id: "u7", name: "Teacher Two", staff_role: "coach", home_school: "Oak Middle", visiting: true }] };
@@ -753,6 +757,11 @@ function startServer() {
         let raw = ""; req.on("data", c => { raw += c; });
         return req.on("end", () => { roomReports.push(JSON.parse(raw || "{}"));
           res.writeHead(201, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify({ data: { id: "rr1", status: "needs_help", room: "Room 12", alerted: 2, at: new Date().toISOString() } })); });
+      }
+      if (pathname === "/api/library/notices/prepare-overdue" && req.method === "POST") {
+        let raw = ""; req.on("data", c => { raw += c; });
+        return req.on("end", () => { libraryNotices.push(JSON.parse(raw || "{}"));
+          res.writeHead(201, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify({ data: { queued: 2, notified: 5, channel: "in_app", noticeType: "overdue_digest" } })); });
       }
       if (pathname === "/api/attendance" && req.method === "POST") {
         let raw = ""; req.on("data", c => { raw += c; });
@@ -1550,6 +1559,40 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       await axeScan(page, `${role}: digital resources`, a11y);
       if (page.errors.length) failures.push(`${role} digital resources: ${page.errors[0].split("\n")[0]}`);
     } finally { page.close(); }
+  }
+  // APP-09 (1.2a, 1.2b): a librarian's holds and overdue notices; a district leader with no school sends no notices. Both pass axe.
+  {
+    let page;
+    const waitFor = async js => { for (let i = 0; i < 100; i++) { if (await page.eval(js)) return true; await new Promise(r => setTimeout(r, 100)); } return false; };
+    try {
+      state.role = "librarian"; page = await Page.open(chrome.port);
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/library` });
+      await page.mainText();
+      if (!(await waitFor(`!!document.querySelector('section[aria-label="Holds"]')`))) failures.push("librarian: no holds card");
+      const desk = await page.eval(`document.querySelector("main").textContent`);
+      for (const w of ["Holes", "Waiting since", "Wonder", "Ready since", "Ready for pick-up", "Picked up", "Place a hold", "Overdue books", "Matilda", "Send overdue notices", "Send due-soon reminders", "Notices sent", "Overdue notice"])
+        if (!desk.includes(w)) failures.push(`librarian holds and notices: "${w}" is missing`);
+      await axeScan(page, "librarian: holds and overdue notices", a11y);
+      await page.eval(`[...document.querySelectorAll("main button")].find(b => b.textContent === "Send overdue notices").click()`);
+      if (!(await waitFor(`!!document.querySelector("dialog[open]")`))) failures.push("librarian: sending notices didn't ask first");
+      else {
+        if (libraryNotices.length) failures.push("librarian: notices sent before the answer");
+        await page.eval(`document.querySelector("dialog[open] button[type=submit]").click()`);
+        if (!(await waitFor(`(document.getElementById("toast")?.textContent || "") === "Sent for 2 books."`))) failures.push("librarian: no sent toast");
+        if (JSON.stringify(libraryNotices) !== JSON.stringify([{ noticeType: "overdue_digest" }])) failures.push(`librarian: notices sent ${JSON.stringify(libraryNotices)}`);
+      }
+      if (page.errors.length) failures.push(`librarian holds: ${page.errors[0].split("\n")[0]}`);
+      page.close(); page = null;
+
+      state.role = "superintendent"; mockSchool = null; page = await Page.open(chrome.port);
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/library` });
+      await page.mainText();
+      if (!(await waitFor(`!!document.querySelector('section[aria-label="Overdue books"]')`))) failures.push("superintendent: no overdue card");
+      const district = await page.eval(`document.querySelector("main").textContent`);
+      if (!district.includes("Matilda")) failures.push("superintendent: overdue book missing");
+      for (const w of ["Send overdue notices", "Notices sent"]) if (district.includes(w)) failures.push(`superintendent with no school: "${w}" shows`);
+      if (page.errors.length) failures.push(`superintendent holds: ${page.errors[0].split("\n")[0]}`);
+    } finally { page?.close(); mockSchool = "s1"; libraryNotices = []; }
   }
   // TC-05: the records office's privacy page; the superintendent's emergency reviews; an adult student's sharing; a counselor's emergency form. All pass axe.
   {
