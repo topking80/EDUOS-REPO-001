@@ -20,6 +20,7 @@ Bands are frozen after publication. Clients send bands in display order.
 A score must match an interval that includes its minimum and excludes its
 maximum. A score equal to a shared cut point falls in the band that starts
 there. Gaps are permitted and scores in a gap are refused.
+Privileged band updates and deletes must first lock the program row (`SELECT ... FOR NO KEY UPDATE`) or use `eduos_clear_draft_reading_bands`.
 
 The live student row supplies the school and current grade. Programs use
 the resource catalog's grade order from pre-kindergarten through grade 12.

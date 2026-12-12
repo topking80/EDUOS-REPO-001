@@ -1,3 +1,6 @@
+ALTER FUNCTION eduos_school_year(date) SET search_path = public, pg_temp;
+REVOKE ALL ON FUNCTION eduos_school_year(date) FROM PUBLIC;
+
 CREATE TABLE reading_proficiency_programs (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   district_id uuid NOT NULL REFERENCES districts(id),
@@ -143,6 +146,7 @@ BEGIN
   RETURN NEW;
 END $$;
 
+-- For privileged band updates and deletes, lock the program row with FOR NO KEY UPDATE first or use eduos_clear_draft_reading_bands.
 CREATE FUNCTION eduos_reading_band_guard() RETURNS trigger
 LANGUAGE plpgsql SET search_path = public, pg_temp AS $$
 DECLARE band reading_proficiency_bands; program_status text;
