@@ -102,6 +102,72 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  for (final withActive in [true, false]) {
+    testWidgets(
+        'calendar agenda prioritizes ${withActive ? 'active' : 'next'} notices on a small screen',
+        (tester) async {
+      final fake = FakeServer({
+        'GET $_path': (request) {
+          final from = DateTime.parse(request.url.queryParameters['from']!);
+          String day(int offset) =>
+              DateTime(from.year, from.month, from.day + 1 + offset)
+                  .toIso8601String()
+                  .split('T')
+                  .first;
+          Map<String, Object> row(String kind, int start, int end,
+                  {bool cancelled = false}) =>
+              {
+                'kind': kind,
+                'startDate': day(start),
+                'endDate': day(end),
+                'cancelled': cancelled,
+              };
+          return {
+            'data': {
+              'notices': [
+                row('in_service', 3, 3),
+                row('snow_day', -1, -1),
+                if (withActive) row('snow_day', -1, 0),
+                row('snow_day', 1, 2),
+                row('in_service', 0, 0, cancelled: true),
+              ],
+            },
+          };
+        },
+      }, role: 'teacher');
+      await launch(tester, fake);
+      await openTab(tester, 'School notices');
+      expect(find.text('Teacher in-service day'), findsOneWidget);
+      final featured =
+          find.text(withActive ? 'Happening now' : 'Next on the calendar');
+      final firstNotice = find.text('Snow day').first;
+      final upcomingHeading =
+          find.text(withActive ? 'Upcoming' : 'More upcoming');
+      expect(tester.getTopLeft(featured).dy,
+          lessThan(tester.getTopLeft(firstNotice).dy));
+      expect(tester.getTopLeft(firstNotice).dy,
+          lessThan(tester.getTopLeft(upcomingHeading).dy));
+      tester.view.physicalSize = const Size(320, 640);
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await tester.pumpAndSettle();
+
+      final lead =
+          find.text(withActive ? 'Happening now' : 'Next on the calendar');
+      expect(lead, findsOneWidget);
+      expect(find.text(withActive ? 'Next on the calendar' : 'Happening now'),
+          findsNothing);
+      final upcoming = find.text(withActive ? 'Upcoming' : 'More upcoming');
+      await tester.scrollUntilVisible(upcoming, 100);
+      await tester.pumpAndSettle();
+      expect(upcoming, findsOneWidget);
+      await tester.scrollUntilVisible(find.text('Recently ended'), 100);
+      await tester.pumpAndSettle();
+      expect(find.text('Recently ended'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   test('the navigation does not offer district notices outside eligible roles',
       () {
     for (final role in [
