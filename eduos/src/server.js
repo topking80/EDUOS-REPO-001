@@ -1828,7 +1828,9 @@ async function otherLearnerRecords(client,studentId){
     try{
       const r=await client.query(`SELECT * FROM ${JSON.stringify(t)} WHERE ${JSON.stringify(col)}=$1`,[studentId]);   // complete: a records request has no cap
       await client.query("RELEASE SAVEPOINT export_table");
-      if(r.rows.length)(otherRecords[t]||=[]).push(...r.rows.map(row=>Object.fromEntries(Object.entries(row).filter(([k])=>!EXPORT_SECRET_COLUMN.test(k)))));
+      if(r.rows.length)(otherRecords[t]||=[]).push(...r.rows.map(row=>Object.fromEntries(Object.entries(row)
+        .filter(([key,value])=>!EXPORT_SECRET_COLUMN.test(key)
+          && !(t==="reading_screening_results" && value===null && ["voided_by","voided_at","void_reason"].includes(key))))));
     }catch(e){
       await client.query("ROLLBACK TO SAVEPOINT export_table");
       if(e.code!=="42501")throw e;

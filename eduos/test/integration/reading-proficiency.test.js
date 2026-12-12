@@ -27,6 +27,7 @@ const create = `INSERT INTO reading_proficiency_programs (district_id,name,scree
   VALUES ($1,$2,$3,$4,$5,$6) RETURNING *`;
 const band = `INSERT INTO reading_proficiency_bands (district_id,program_id,label,min_score,max_score,sort_order)
   VALUES ($1,$2,$3,$4,$5,$6) RETURNING *`;
+const clearBands = "SELECT eduos_clear_draft_reading_bands($1) AS cleared";
 const publish = "UPDATE reading_proficiency_programs SET status='published',published_by=$2 WHERE id=$1 RETURNING *";
 const retire = "UPDATE reading_proficiency_programs SET status='retired',retired_by=$2 WHERE id=$1 RETURNING *";
 const resultColumns = "district_id,school_id,student_id,program_id,score,screening_window,administered_on,recorded_by";
@@ -91,9 +92,9 @@ describe("LRN-09 reading proficiency", { skip: !PG_URL && "set EDUOS_TEST_PG_URL
     return reply.body.data;
   }
 
-  async function setActor(name, overrides = {}) {
+  async function setActor(name, overrides = {}, connection = runtime) {
     const [district, school, role] = extras[name] ? ["d1", ...extras[name].slice(1)] : USERS[name][3][0];
-    await runtime.query(`SELECT set_config('app.district_id',$1,true), set_config('app.school_id',$2,true),
+    await connection.query(`SELECT set_config('app.district_id',$1,true), set_config('app.school_id',$2,true),
       set_config('app.user_id',$3,true), set_config('app.role',$4,true), set_config('app.membership_role',$5,true)`,
     [ID[district], overrides.school ?? ID[school] ?? "", user(name), role === "vice_principal" ? "principal" : role, role]);
   }
@@ -135,7 +136,7 @@ describe("LRN-09 reading proficiency", { skip: !PG_URL && "set EDUOS_TEST_PG_URL
     assert.ok(ready.published_at >= ready.created_at);
     await api("supt1", "PUT", `${path}/bands`, 409, { bands: [] });
     await assert.rejects(sql("supt1", band, [ID.d1, created.id, "Other", 50, 60, 3]), { code: "23514" });
-    await assert.rejects(sql("supt1", "DELETE FROM reading_proficiency_bands WHERE program_id=$1", [created.id]), { code: "23514" });
+    await assert.rejects(sql("supt1", clearBands, [created.id]), { code: "23514", message: /replacement requires a draft/ });
     await assert.rejects(admin.query("UPDATE reading_proficiency_bands SET label='Edit' WHERE id=$1", [edited.bands[0].id]), { code: "23514" });
     await assert.rejects(sql("supt1", retire, [created.id, user("supt2")]), { code: "42501" });
     const ended = await api("supt1", "POST", `${path}/retire`, 200);
@@ -181,9 +182,8 @@ describe("LRN-09 reading proficiency", { skip: !PG_URL && "set EDUOS_TEST_PG_URL
   });
 
   it("enforces active district and school roles and actor identity in the API and runtime SQL", async () => {
-    for (const [name, status, sqlCode] of [
-      ["t1", 403, "42501"], ["pa", 403, "23514"], ["pu", 403, "23514"],
-      ["chief", 403, "23514"], ["p2", 404, "42501"], ["supt2", 404, "23514"]
+    for (const [name, status] of [
+      ["t1", 403], ["pa", 403], ["pu", 403], ["chief", 403], ["p2", 404], ["supt2", 404]
     ]) {
       await api(name, "GET", studentResults(ID.alice), status);
       await api(name, "GET", `${results(published)}?school_id=${ID.s1}`, status);
@@ -191,7 +191,7 @@ describe("LRN-09 reading proficiency", { skip: !PG_URL && "set EDUOS_TEST_PG_URL
       await api(name, "POST", voidResult(recorded.id), status, reason);
       assert.equal((await sql(name, record, [recorded.id])).rowCount, 0, name);
       assert.equal((await sql(name, voidSql, [recorded.id, user(name), reason.reason])).rowCount, 0, name);
-      await assert.rejects(sql(name, insert, resultArgs(published, name)), { code: sqlCode });
+      await assert.rejects(sql(name, insert, resultArgs(published, name)), { code: "42501" });
     }
     for (const name of ["pa", "pu", "chief"]) {
       await api(name, "GET", programs, 403);
@@ -203,7 +203,19 @@ describe("LRN-09 reading proficiency", { skip: !PG_URL && "set EDUOS_TEST_PG_URL
     await api("t1", "POST", programs, 403, definition);
     await assert.rejects(sql("t1", create, catalogArgs("Forbidden", "t1")), { code: "42501" });
     await assert.rejects(sql("t1", band, [ID.d1, draft, "Forbidden", 50, 60, 3]), { code: "23514" });
-    assert.equal((await sql("t1", "DELETE FROM reading_proficiency_bands WHERE program_id=$1", [draft])).rowCount, 0);
+    await assert.rejects(sql("supt1", "DELETE FROM reading_proficiency_bands WHERE program_id=$1", [draft]), { code: "42501" });
+    const { rows: [{ public_execute }] } = await admin.query(`SELECT EXISTS (
+      SELECT 1 FROM pg_proc p, aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
+      WHERE p.oid = 'eduos_clear_draft_reading_bands(uuid)'::regprocedure
+        AND a.grantee = 0 AND a.privilege_type = 'EXECUTE'
+    ) AS public_execute`);
+    assert.equal(public_execute, false);
+    for (const name of ["t1", "pa", "pu", "chief", "p1"]) {
+      await assert.rejects(sql(name, clearBands, [draft]), { code: "42501" });
+    }
+    assert.equal((await sql("supt2", clearBands, [draft])).rows[0].cleared, false);
+    await api("supt2", "PUT", `${programs}/${draft}/bands`, 404, { bands: [] });
+    assert.equal((await api("supt1", "GET", `${programs}/${draft}`, 200)).bands.length, bands.length);
     assert.equal((await sql("t1", publish, [draft, user("t1")])).rowCount, 0);
     await assert.rejects(sql("supt1", create, catalogArgs("Spoof", "supt2")), { code: "42501" });
     await assert.rejects(sql("p1", insert, resultArgs(published, "p2")), { code: "42501" });
@@ -213,7 +225,7 @@ describe("LRN-09 reading proficiency", { skip: !PG_URL && "set EDUOS_TEST_PG_URL
     try {
       await api("counselor", "GET", studentResults(ID.alice), 401);
       assert.equal((await sql("counselor", record, [recorded.id])).rowCount, 0);
-      await assert.rejects(sql("counselor", insert, resultArgs(published, "counselor")), { code: "23514" });
+      await assert.rejects(sql("counselor", insert, resultArgs(published, "counselor")), { code: "42501" });
     } finally {
       await admin.query("UPDATE memberships SET status='active' WHERE user_id=$1", [user("counselor")]);
     }
@@ -245,7 +257,7 @@ describe("LRN-09 reading proficiency", { skip: !PG_URL && "set EDUOS_TEST_PG_URL
     await assert.rejects(sql("p1", "UPDATE reading_screening_results SET score=3 WHERE id=$1", [recorded.id]), { code: "42501" });
     await assert.rejects(sql("p1", `
       CREATE TEMP TABLE reading_trigger_fixture (id uuid);
-      CREATE TRIGGER reading_target_fixture AFTER INSERT ON reading_trigger_fixture
+      CREATE TRIGGER reading_target_fixture BEFORE INSERT ON reading_trigger_fixture
         FOR EACH ROW EXECUTE FUNCTION eduos_reading_result_targets();
       INSERT INTO reading_trigger_fixture DEFAULT VALUES
     `), { code: "42501", message: /require the screening results table/ });
@@ -266,6 +278,12 @@ describe("LRN-09 reading proficiency", { skip: !PG_URL && "set EDUOS_TEST_PG_URL
       assert.equal(items.length, 3);
       assert.ok(items.some(row => row.id === recorded.id && row.student_id === ID.alice));
       assert.ok(items.every(row => row.student_id === ID.alice));
+      const voided = items.find(row => row.voided_at);
+      assert.equal(voided.void_reason, reason.reason);
+      assert.equal(voided.voided_by, user("p1"));
+      for (const row of items.filter(row => row.id !== voided.id)) {
+        for (const key of ["voided_at", "voided_by", "void_reason"]) assert.equal(key in row, false);
+      }
       assert.equal("reading_proficiency_programs" in exported.body.otherRecords, false);
     }
     await admin.query("UPDATE students SET grade_level='3' WHERE id=$1", [ID.carol]);
@@ -278,6 +296,43 @@ describe("LRN-09 reading proficiency", { skip: !PG_URL && "set EDUOS_TEST_PG_URL
       "reading_result_record", "reading_result_record", "reading_result_record", "reading_result_void"
     ]);
     assert.ok(events.every(event => event.detail === null));
+  });
+
+  it("commits one concurrent void and audits only the winner", async () => {
+    const id = await makeProgram("Concurrent void");
+    const entry = await api("p1", "POST", results(id), 201, screening);
+    const actors = ["p1", "vp1"];
+    const reasons = ["Wrong screening", "Duplicate entry"];
+    await admin.query("BEGIN");
+    let pending;
+    try {
+      await admin.query("SELECT id FROM reading_screening_results WHERE id=$1 FOR NO KEY UPDATE", [entry.id]);
+      pending = Promise.all(reasons.map((reason, index) =>
+        client(server.base, sessions[actors[index]])("POST", voidResult(entry.id), { reason })));
+      let waiting = 0;
+      for (let attempt = 0; attempt < 100 && waiting < 2; attempt++) {
+        await admin.query("SELECT pg_stat_clear_snapshot()");
+        const { rows: [locks] } = await admin.query(`SELECT count(*)::int AS waiting FROM pg_stat_activity
+          WHERE datname = current_database() AND usename = $1 AND wait_event_type = 'Lock'
+            AND query LIKE '%FROM reading_screening_results WHERE id = $1 FOR NO KEY UPDATE%'`, [db.names.app]);
+        waiting = locks.waiting;
+        if (waiting < 2) await setTimeout(15);
+      }
+      assert.equal(waiting, 2);
+    } finally {
+      await admin.query("ROLLBACK");
+      await pending;
+    }
+    const attempts = await pending;
+    assert.deepEqual(attempts.map(reply => reply.status).sort(), [200, 409]);
+    const winner = attempts.findIndex(reply => reply.status === 200);
+    assert.equal(attempts[winner].body.data.void_reason, reasons[winner]);
+
+    const stored = await admin.query(record, [entry.id]);
+    assert.equal(stored.rows[0].void_reason, reasons[winner]);
+    const { rows: events } = await admin.query(`SELECT actor_user_id, detail FROM audit_events
+      WHERE action = 'reading_result_void' AND resource_type = 'reading_screening_result' AND resource_id = $1`, [entry.id]);
+    assert.deepEqual(events, [{ actor_user_id: user(actors[winner]), detail: null }]);
   });
 
   it("preserves identities, metadata and chronology in privileged SQL", async () => {
@@ -380,6 +435,7 @@ describe("LRN-09 reading proficiency", { skip: !PG_URL && "set EDUOS_TEST_PG_URL
       await assert.rejects(admin.query(voidSql, [futureResult.id, user("p1"), reason.reason]), { code: "23514" });
       await admin.query("ROLLBACK TO SAVEPOINT before_void");
       await admin.query("COMMIT");
+      await api("supt1", "PUT", `${programs}/${future.id}/bands`, 409, { bands: [] });
       await api("supt1", "POST", `${programs}/${future.id}/publish`, 409);
       await api("supt1", "POST", `${programs}/${futureRetire.id}/retire`, 409);
       await api("p1", "POST", voidResult(futureResult.id), 409, reason);
@@ -433,7 +489,8 @@ describe("LRN-09 reading proficiency", { skip: !PG_URL && "set EDUOS_TEST_PG_URL
     const empty = await makeProgram("Empty race", "draft");
     await admin.query("BEGIN");
     try {
-      await admin.query("DELETE FROM reading_proficiency_bands WHERE program_id=$1", [empty]);
+      await setActor("supt1", {}, admin);
+      assert.equal((await admin.query(clearBands, [empty])).rows[0].cleared, true);
       pending = sql("supt1", publish, [empty, user("supt1")]).catch(error => error);
       assert.ok(await waitForBlock(admin, runtime, admin), "publication must wait for band deletion");
       await admin.query("COMMIT");
@@ -446,7 +503,50 @@ describe("LRN-09 reading proficiency", { skip: !PG_URL && "set EDUOS_TEST_PG_URL
     }
   });
 
-  it("rechecks the derived interval when a draft band changes before publication", async () => {
+  it("locks the draft program before waiting to delete a band", async () => {
+    const id = await makeProgram("Replacement lock order", "draft");
+    await admin.query("BEGIN");
+    let pending;
+    try {
+      await admin.query("SELECT id FROM reading_proficiency_bands WHERE program_id=$1 FOR UPDATE", [id]);
+      pending = sql("supt1", clearBands, [id]).catch(error => error);
+      assert.ok(await waitForBlock(admin, runtime, admin), "replacement must wait for the band lock");
+      await assert.rejects(
+        admin.query("SELECT id FROM reading_proficiency_programs WHERE id=$1 FOR NO KEY UPDATE NOWAIT", [id]),
+        { code: "55P03" });
+    } finally {
+      await admin.query("ROLLBACK");
+      await pending;
+    }
+    const outcome = await pending;
+    if (outcome instanceof Error) throw outcome;
+    assert.equal(outcome.rows[0].cleared, true);
+  });
+
+  it("serializes result insertion with draft band replacement and publication", async () => {
+    const id = await makeProgram("Replacement race", "draft");
+    await admin.query("BEGIN");
+    let pending;
+    try {
+      await admin.query(`SET LOCAL ROLE ${db.names.app}`);
+      await setActor("supt1", {}, admin);
+      await admin.query("SELECT id FROM reading_proficiency_programs WHERE id=$1 FOR NO KEY UPDATE", [id]);
+      pending = sql("p1", insert, resultArgs(id)).catch(error => error);
+      assert.ok(await waitForBlock(admin, runtime, admin), "insert must wait for the program lock");
+      assert.equal((await admin.query(clearBands, [id])).rows[0].cleared, true);
+      const { rows: [replacement] } = await admin.query(band, bandArgs(id, 1));
+      await admin.query(publish, [id, user("supt1")]);
+      await admin.query("COMMIT");
+      const outcome = await pending;
+      if (outcome instanceof Error) throw outcome;
+      assert.equal(outcome.rows[0].band_id, replacement.id);
+    } finally {
+      await admin.query("ROLLBACK");
+      await pending;
+    }
+  });
+
+  it("derives the interval after a draft band changes and the program is published", async () => {
     const id = await makeProgram("Band derivation race", "draft");
     await admin.query("BEGIN");
     let pending;
@@ -458,7 +558,7 @@ describe("LRN-09 reading proficiency", { skip: !PG_URL && "set EDUOS_TEST_PG_URL
       await admin.query("COMMIT");
       const result = await pending;
       assert.equal(result?.code, "23514");
-      assert.match(result.message, /band changed during screening entry/i);
+      assert.match(result.message, /outside the benchmark bands/i);
     } finally {
       await admin.query("ROLLBACK");
       await pending;
@@ -495,7 +595,7 @@ describe("LRN-09 reading proficiency", { skip: !PG_URL && "set EDUOS_TEST_PG_URL
       assert.ok(await waitForBlock(admin, runtime, admin), "insert must wait for student deletion marker");
       await admin.query("COMMIT");
       assert.equal((await pending)?.code, "23503");
-      await assert.rejects(sql("p1", insert, resultArgs(retired)), { code: "42501" });
+      await assert.rejects(sql("p1", insert, resultArgs(retired)), { code: "23503" });
     } finally {
       await admin.query("ROLLBACK");
       await pending;

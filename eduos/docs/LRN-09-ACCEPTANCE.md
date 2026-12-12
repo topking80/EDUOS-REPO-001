@@ -63,5 +63,7 @@ student lock from migration 312. Normal deletes are refused.
 
 The integration suite exercises API and runtime SQL access, benchmark
 boundaries, lifecycle validation, records exports, purge and concurrent
-writes. Apply migration 313 and its runtime grants before deploying the
+writes. Draft replacement locks the program before deleting bands. Result
+inserts lock the program before deriving the band, and concurrent voids
+retain the winning reason and audit event. Apply migration 314 and its runtime grants before deploying the
 API. Existing records require no backfill.

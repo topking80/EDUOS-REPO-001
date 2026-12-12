@@ -185,12 +185,6 @@ BEGIN
     END IF;
     NEW.school_year := coalesce(NEW.school_year, eduos_school_year(NEW.administered_on));
     NEW.recorded_at := clock_timestamp();
-    SELECT id INTO NEW.band_id FROM reading_proficiency_bands
-      WHERE district_id = NEW.district_id AND program_id = NEW.program_id
-        AND min_score <= NEW.score AND NEW.score < max_score;
-    IF NOT FOUND THEN
-      RAISE EXCEPTION 'Score is outside the benchmark bands' USING ERRCODE = '23514';
-    END IF;
   ELSE
     IF (to_jsonb(NEW) - ARRAY['voided_by','voided_at','void_reason'])
       IS DISTINCT FROM (to_jsonb(OLD) - ARRAY['voided_by','voided_at','void_reason']) THEN
@@ -204,14 +198,22 @@ BEGIN
   RETURN NEW;
 END $$;
 
--- After RLS authorizes the insert, lock its targets without granting staff write access to them.
+-- Lock the program before deriving the band or taking its foreign-key lock.
 CREATE FUNCTION eduos_reading_result_targets() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
-DECLARE student_grade integer; program reading_proficiency_programs;
+DECLARE
+  caller name := coalesce(nullif(current_setting('role'), 'none'), session_user::text);
+  student_grade integer;
+  program reading_proficiency_programs;
 BEGIN
-  -- The locking read relies on the result table having authorized the insert.
   IF TG_RELID <> 'public.reading_screening_results'::regclass THEN
     RAISE EXCEPTION 'Reading result target checks require the screening results table' USING ERRCODE = '42501';
+  END IF;
+  IF caller <> current_user AND NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = caller AND rolsuper)
+    AND (NEW.district_id IS DISTINCT FROM eduos_ctx_district()
+      OR NEW.recorded_by IS DISTINCT FROM eduos_ctx_user()
+      OR NOT eduos_intervention_manager(NEW.school_id)) THEN
+    RAISE EXCEPTION 'Reading result is outside the caller scope' USING ERRCODE = '42501';
   END IF;
   SELECT eduos_grade_rank(grade_level) INTO student_grade FROM students
     WHERE (district_id, school_id, id) = (NEW.district_id, NEW.school_id, NEW.student_id)
@@ -227,16 +229,37 @@ BEGIN
   IF (student_grade BETWEEN eduos_grade_rank(program.grade_min) AND eduos_grade_rank(program.grade_max)) IS NOT TRUE THEN
     RAISE EXCEPTION 'Student grade is outside the reading program grade band' USING ERRCODE = '23514';
   END IF;
-  IF NOT EXISTS (SELECT 1 FROM reading_proficiency_bands b
-    WHERE (b.district_id, b.program_id, b.id) = (NEW.district_id, NEW.program_id, NEW.band_id)
-      AND b.min_score <= NEW.score AND NEW.score < b.max_score) THEN
-    RAISE EXCEPTION 'Benchmark band changed during screening entry' USING ERRCODE = '23514';
+  SELECT id INTO NEW.band_id FROM reading_proficiency_bands
+    WHERE district_id = NEW.district_id AND program_id = NEW.program_id
+      AND min_score <= NEW.score AND NEW.score < max_score;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Score is outside the benchmark bands' USING ERRCODE = '23514';
   END IF;
-  RETURN NULL;
+  RETURN NEW;
+END $$;
+
+-- A definer keeps direct band DELETE unavailable to the runtime role.
+CREATE FUNCTION eduos_clear_draft_reading_bands(p_program uuid) RETURNS boolean
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE program reading_proficiency_programs;
+BEGIN
+  IF NOT eduos_state_standards_access(true) THEN
+    RAISE EXCEPTION 'Reading bands require district curriculum access' USING ERRCODE = '42501';
+  END IF;
+  SELECT * INTO program FROM reading_proficiency_programs
+    WHERE district_id = eduos_ctx_district() AND id = p_program FOR NO KEY UPDATE;
+  IF NOT FOUND THEN
+    RETURN false;
+  END IF;
+  IF program.status <> 'draft' OR clock_timestamp() < program.created_at THEN
+    RAISE EXCEPTION 'Reading band replacement requires a draft with a valid creation time' USING ERRCODE = '23514';
+  END IF;
+  DELETE FROM reading_proficiency_bands WHERE district_id = program.district_id AND program_id = program.id;
+  RETURN true;
 END $$;
 
 REVOKE ALL ON FUNCTION eduos_reading_program_guard(), eduos_reading_band_guard(),
-  eduos_reading_result_guard(), eduos_reading_result_targets() FROM PUBLIC;
+  eduos_reading_result_guard(), eduos_reading_result_targets(), eduos_clear_draft_reading_bands(uuid) FROM PUBLIC;
 
 CREATE TRIGGER reading_program_guard BEFORE INSERT OR UPDATE OR DELETE ON reading_proficiency_programs
   FOR EACH ROW EXECUTE FUNCTION eduos_reading_program_guard();
@@ -244,5 +267,5 @@ CREATE TRIGGER reading_band_guard BEFORE INSERT OR UPDATE OR DELETE ON reading_p
   FOR EACH ROW EXECUTE FUNCTION eduos_reading_band_guard();
 CREATE TRIGGER reading_result_guard BEFORE INSERT OR UPDATE OR DELETE ON reading_screening_results
   FOR EACH ROW EXECUTE FUNCTION eduos_reading_result_guard();
-CREATE TRIGGER reading_result_targets AFTER INSERT ON reading_screening_results
+CREATE TRIGGER reading_result_targets BEFORE INSERT ON reading_screening_results
   FOR EACH ROW EXECUTE FUNCTION eduos_reading_result_targets();

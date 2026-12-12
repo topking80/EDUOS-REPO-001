@@ -881,7 +881,7 @@ these PRs. The repository open-PR listing was empty at this refresh.
 
 | Work | Delivered | Follow-up |
 |---|---|---|
-| LRN-09 slice 1 | Migration 313 and the learning API define district reading programs and benchmark bands and retain school-scoped screening results. | Web and Flutter screens, family reads, improvement plans and notifications. |
+| LRN-09 slice 1 | Migration 314 and the learning API define district reading programs and benchmark bands and retain school-scoped screening results. | Web and Flutter screens, family reads, improvement plans and notifications. |
 
 ### LRN-10 implementation log
 

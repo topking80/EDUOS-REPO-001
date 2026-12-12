@@ -143,8 +143,8 @@ export function registerReadingProficiencyRoutes(app) {
 
   app.put(`${path}/:id/bands`, requireSession, requireCsrf, writeLimiter, wrap(async (client, req, body) => {
     const { id } = req.params;
-    await lockProgram(client, id, "draft");
-    await client.query("DELETE FROM reading_proficiency_bands WHERE program_id = $1", [id]);
+    const { cleared } = await one(client, "SELECT eduos_clear_draft_reading_bands($1) AS cleared", [id]);
+    if (!cleared) throw new HttpError(404, "reading_program_not_found");
     await client.query(`INSERT INTO reading_proficiency_bands (district_id, program_id, label, min_score, max_score, sort_order)
       SELECT $1, $2, b->>'label', (b->>'min_score')::numeric, (b->>'max_score')::numeric, position
       FROM jsonb_array_elements($3::jsonb) WITH ORDINALITY AS bands(b, position)`,
