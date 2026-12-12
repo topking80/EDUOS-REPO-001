@@ -3,6 +3,8 @@
 A plain-language map of what each part of the repository does and how the parts connect, for people and
 coding agents who are new to the code. Checked against `main` at `bd9eeb8` (package version 37.7.4) on
 12 December 2026. Counts drift as work merges; the folders and the order of checks change rarely.
+`AGENTS.md` asks every pull request that adds, moves or removes a part described here to update this map in
+the same pull request.
 
 The working rules are in [`AGENTS.md`](../../AGENTS.md) and the UI rules in [`DESIGN.md`](../../DESIGN.md).
 Read those before changing anything.
