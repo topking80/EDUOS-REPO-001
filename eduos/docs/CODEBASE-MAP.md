@@ -191,6 +191,9 @@ as the web app.
   there: safety roll call, bus check-ins and attendance. Health writes never can.
 - **Packages:** http, flutter_secure_storage, flutter_web_auth_2, url_launcher, flutter_svg and rive (for the
   mascot).
+- **Drills and school plans (SAFE-10):** `safety_drills_screen.dart`, and `VIEWS.drills` / `VIEWS.plans` on the
+  web, open from the Safety screen: leaders schedule, complete and cancel drills and see the counts; leaders and
+  teachers read plans, and only leaders publish and approve them.
 
 ## Tests, CI and dev tools
 
