@@ -7,3 +7,5 @@ These 44 images came from the ChatGPT EduOS artwork archive. They are source she
 Images 02 and 30 share the Academics, Curriculum & Learning Management Library title, but they are different images. Image 30 is named with an `-alternate` suffix.
 
 Images 17, 19, and 28 have no banner title. Their names describe the picture.
+
+Sheets 45–52 add eight boards covering navigation, assessment, operations, desktop themes, and district leadership. Their matching packs under `icons/` contain reference cuts with native pixels and transparent square padding. The two icon indexes record each cut’s source sheet and crop box, and `icons/index-with-sections.csv` also records its section.
