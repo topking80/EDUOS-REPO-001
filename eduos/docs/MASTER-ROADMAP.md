@@ -494,8 +494,8 @@ The owner-spec titles are authoritative; older architecture document titles may 
 | ATH-08 | Officials registration and assignment | Partial (slice 1, API and database) | District credentials and school contest assignments. Web and Flutter screens remain. |
 | ATH-09 | Team registration | Partial (slice 1, API and database) | Seasonal school team registration with ATH-03 membership validation and district approval. Web and Flutter screens remain. |
 | ATH-10 | Competition schedules and results | Partial (slice 1, API and database) | `db/302_ath10_contest_results.sql`, `src/athletic-contest-routes.js` and PostgreSQL integration tests |
-| ATH-11 | State championships | Planned / Missing (unverified) | — |
-| ATH-12 | National championships | Planned / Missing (unverified) | — |
+| ATH-11 | State championships | Partial (slice 1, API and database) | Migration 303 and runtime-role tests cover qualified school entries, district confirmation, championship contests and final placements. |
+| ATH-12 | National championships | Partial (slice 1, API and database) | Migration 304 and runtime-role tests cover state qualification, district confirmation and national placements. |
 | ATH-13 | Sanctions and appeals | Planned / Missing (unverified) | — |
 | ATH-14 | Athletic director dashboards | Planned / Missing (unverified) | — |
 | ATH-15 | Participation and safety reporting | Partial | `src/ranking-routes.js`, `src/sports-connector-routes.js` |
@@ -839,3 +839,15 @@ these PRs. The repository open-PR listing was empty at this refresh.
 | Slice | Delivered | Remaining |
 |---|---|---|
 | ATH-10 slice 1 (db/302) | Host principals and athletic directors link existing sport events to approved ATH-09 team registrations. A contest names a same-district opponent registration or an outside school by name. The host reports after the event ends, and a different user acting as district superintendent verifies with evidence. Corrections supersede the current result and require verification again. The school scoreboard remains independent in `activity_event_results`. | Web and Flutter screens. ATH-11 can consume the current verified result for championship workflows. |
+
+### ATH-11 implementation log
+
+| Slice | Delivered | Remaining |
+|---|---|---|
+| ATH-11 slice 1 (db/303) | A district superintendent records the association's published championship with source evidence. The exact school sport title identifies the activity across schools, and approved ATH-09 registration dates establish season coverage. School principals, athletic directors and district superintendents enter qualified teams before the school-local start date. A different district superintendent confirms each entry with evidence and can record its immutable final placement after the school-local end date. Championship contests use existing ATH-10 schedules and require confirmed entries from both schools. Appeal evidence cites the association's approved decision for district review. | Web and Flutter screens. ATH-12 and ATH-15 can consume confirmed entries, championship contests and placements. |
+
+### ATH-12 implementation log
+
+| Slice | Delivered | Remaining |
+| --- | --- | --- |
+| ATH-12 slice 1 (db/304) | A district superintendent records the national association's published championship. Each school can enter one team using a confirmed ATH-11 entry for the same sport title and level. A state finish requires a recorded final placement. The association publication and independent district confirmation document which ranks qualify. At-large bids and appeal decisions require evidence. Entry closes on the school-local start date. Final placements are distinct and immutable after the school-local end date. | Web and Flutter screens depend on this API. |
