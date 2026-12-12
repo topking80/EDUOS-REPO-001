@@ -104,10 +104,10 @@ BEGIN
       ) THEN
         RAISE EXCEPTION 'CTE program requires two courses and a concentrator or capstone' USING ERRCODE = '23514';
       END IF;
-      NEW.published_at := now();
+      NEW.published_at := clock_timestamp();
     ELSIF OLD.status IN ('draft', 'published') AND NEW.status = 'retired'
       AND (NEW.published_by, NEW.published_at) IS NOT DISTINCT FROM (OLD.published_by, OLD.published_at) THEN
-      NEW.retired_at := now();
+      NEW.retired_at := clock_timestamp();
     ELSE
       RAISE EXCEPTION 'invalid CTE program transition' USING ERRCODE = '23514';
     END IF;
@@ -127,7 +127,7 @@ BEGIN
   IF TG_OP = 'INSERT' THEN
     SELECT status INTO program_status FROM cte_programs
       WHERE district_id = NEW.district_id AND id = NEW.program_id FOR NO KEY UPDATE;
-    NEW.added_at := now();
+    NEW.added_at := clock_timestamp();
   ELSE
     SELECT status INTO program_status FROM cte_programs
       WHERE district_id = OLD.district_id AND id = OLD.program_id FOR NO KEY UPDATE;

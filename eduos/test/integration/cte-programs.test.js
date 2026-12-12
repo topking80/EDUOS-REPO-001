@@ -91,7 +91,7 @@ describe("LRN-10 CTE programs", { skip: !PG_URL && "set EDUOS_TEST_PG_URL" }, ()
     const [district, school, role] = extra[actor] ? ["d1", ...extra[actor].slice(1)] : USERS[actor][3][0];
     await runtime.query(context.repeatable ? "BEGIN ISOLATION LEVEL REPEATABLE READ" : "BEGIN");
     try {
-      await runtime.query("SET LOCAL lock_timeout = '1s'");
+      await runtime.query("SELECT set_config('lock_timeout', $1, true)", [context.lockTimeout ?? "1s"]);
       await runtime.query(`SELECT set_config('app.district_id',$1,true), set_config('app.user_id',$2,true),
         set_config('app.role',$3,true), set_config('app.school_id',$4,true)`,
       [ID[district], uid(actor), context.role ?? role, context.school ?? ID[school] ?? ""]);
@@ -228,6 +228,24 @@ describe("LRN-10 CTE programs", { skip: !PG_URL && "set EDUOS_TEST_PG_URL" }, ()
     await assert.rejects(addSql(other.id, foreign, 3, "capstone", "supt1", ID.d2), { code: "42501" });
   });
 
+  it("restricts runtime inserts to API columns", async () => {
+    const { rows: [{ id }] } = await admin.query(insert + " RETURNING id",
+      [ID.d1, "Restricted insert columns", uid("supt1")]);
+    for (const [column, value] of [
+      ["id", "gen_random_uuid()"], ["status", "'draft'"], ["created_at", "now()"],
+      ["published_by", "NULL"], ["published_at", "NULL"], ["retired_by", "NULL"],
+      ["retired_at", "NULL"], ["retire_reason", "NULL"]
+    ]) {
+      const statement = insert.replace("created_by)", `created_by, ${column})`)
+        .replace("$3)", `$3, ${value})`);
+      await assert.rejects(sql("supt1", statement, [ID.d1, "Explicit column", uid("supt1")]), { code: "42501" },
+        column);
+    }
+    const statement = add.replace("added_by)", "added_by, added_at)").replace("$6)", "$6, now())");
+    await assert.rejects(sql("supt1", statement, [ID.d1, id, first, 1, "introductory", uid("supt1")]),
+      { code: "42501" });
+  });
+
   it("rejects invalid publication and preserves history on both retirement paths", async () => {
     const { id } = await create("Publication checks");
     const denied = async () => {
@@ -353,16 +371,7 @@ describe("LRN-10 CTE programs", { skip: !PG_URL && "set EDUOS_TEST_PG_URL" }, ()
     try {
       assert.equal((await admin.query(remove, [id, second])).rowCount, 1);
       request = client(server.base, sessions.supt1b)("POST", target(id, "/publish"));
-      const deadline = Date.now() + 5000;
-      let blocked = false;
-      while (!blocked && Date.now() < deadline) {
-        const { rows: [state] } = await admin.query(`SELECT EXISTS (
-          SELECT FROM pg_stat_activity WHERE usename = $1 AND $2 = ANY(pg_blocking_pids(pid))) AS blocked`,
-        [db.names.app, admin.processID]);
-        blocked = state.blocked;
-        if (!blocked) await setTimeout(20);
-      }
-      assert.ok(blocked, "publication should wait for the pending course deletion");
+      await waitForPublicationLock();
       await admin.query("COMMIT");
       const reply = await request;
       assert.equal(reply.status, 409);
@@ -382,6 +391,79 @@ describe("LRN-10 CTE programs", { skip: !PG_URL && "set EDUOS_TEST_PG_URL" }, ()
       await admin.query("ROLLBACK");
     }
     await assert.rejects(addSql(id, first, 3, "capstone"), { code: "23514" });
+  });
+
+  async function waitForPublicationLock(pid = null) {
+    const deadline = Date.now() + 5000;
+    while (Date.now() < deadline) {
+      const { rows: [state] } = await admin.query(`SELECT EXISTS (
+        SELECT FROM pg_stat_activity WHERE usename = $1 AND ($2::int IS NULL OR pid = $2)
+          AND pg_backend_pid() = ANY(pg_blocking_pids(pid))) AS blocked`, [db.names.app, pid]);
+      if (state.blocked) return;
+      await setTimeout(20);
+    }
+    assert.fail("the lifecycle request should wait for the parent row lock");
+  }
+
+  it("rechecks the sequence after a runtime publication waits for deletion", async () => {
+    const { rows: [{ id }] } = await admin.query(insert + " RETURNING id",
+      [ID.d1, "Concurrent runtime deletion", uid("supt1")]);
+    await admin.query(add, [ID.d1, id, first, 1, "concentrator", uid("supt1")]);
+    await admin.query(add, [ID.d1, id, second, 2, "introductory", uid("supt1")]);
+    await admin.query("BEGIN");
+    let publication;
+    try {
+      assert.equal((await admin.query(remove, [id, first])).rowCount, 1);
+      publication = assert.rejects(sql("supt1", publish, [id, uid("supt1")], { lockTimeout: "10s" }),
+        { code: "23514" });
+      publication.catch(() => {});
+      await waitForPublicationLock(runtime.processID);
+      await admin.query("COMMIT");
+    } finally {
+      await admin.query("ROLLBACK");
+      await publication;
+    }
+  });
+
+  it("stamps lifecycle transitions after waiting for sequence edits", async () => {
+    const { rows: [{ id }] } = await admin.query(insert + " RETURNING id",
+      [ID.d1, "Concurrent runtime addition", uid("supt1")]);
+    await admin.query(add, [ID.d1, id, first, 1, "concentrator", uid("supt1")]);
+    await admin.query("BEGIN");
+    let publication;
+    try {
+      await admin.query("SELECT id FROM cte_programs WHERE id = $1 FOR NO KEY UPDATE", [id]);
+      publication = sql("supt1", publish + " RETURNING published_at::text", [id, uid("supt1")], { lockTimeout: "10s" });
+      publication.catch(() => {});
+      await waitForPublicationLock(runtime.processID);
+      const { rows: [course] } = await admin.query(add + " RETURNING added_at::text, added_at > now() AS stamped",
+        [ID.d1, id, second, 2, "introductory", uid("supt1")]);
+      await admin.query("COMMIT");
+      const { rows: [program] } = await publication;
+      const { rows: [times] } = await admin.query(
+        "SELECT $1::timestamptz >= $2::timestamptz AS ordered", [program.published_at, course.added_at]);
+      assert.ok(times.ordered, "publication should follow the course addition");
+      assert.ok(course.stamped, "course addition should follow the transaction start");
+    } finally {
+      await admin.query("ROLLBACK");
+      await publication;
+    }
+
+    await admin.query("BEGIN");
+    let retirement;
+    try {
+      await admin.query("SELECT id FROM cte_programs WHERE id = $1 FOR NO KEY UPDATE", [id]);
+      retirement = api("supt1b", "POST", target(id, "/retire"), 200, reason);
+      retirement.catch(() => {});
+      await waitForPublicationLock();
+      await admin.query(publish, [id, uid("supt1")]);
+      await admin.query("COMMIT");
+      const retired = await retirement;
+      assert.ok(retired.retired_at >= retired.published_at);
+    } finally {
+      await admin.query("ROLLBACK");
+      await retirement;
+    }
   });
 
   it("validates filters and IDs, checks CSRF and isolates the account limiters", async () => {

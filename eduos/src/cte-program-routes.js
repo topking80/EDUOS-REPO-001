@@ -101,8 +101,10 @@ export function registerCteProgramRoutes(app) {
     body.description?.trim() ?? null, req.actor.userId]), "create", 201));
 
   async function lockProgram(client, id) {
-    const program = await one(client, `SELECT status, now() >= greatest(created_at, published_at) AS time_valid
-      FROM cte_programs WHERE id = $1 FOR NO KEY UPDATE`, [id]);
+    const program = await one(client, `WITH locked AS MATERIALIZED (
+        SELECT status, created_at, published_at FROM cte_programs WHERE id = $1 FOR NO KEY UPDATE
+      )
+      SELECT status, clock_timestamp() >= greatest(created_at, published_at) AS time_valid FROM locked`, [id]);
     if (!program) throw new HttpError(404, "cte_program_not_found");
     return program;
   }
