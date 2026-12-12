@@ -141,13 +141,18 @@ void main() {
       tester.platformDispatcher.textScaleFactorTestValue = 2;
       addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
       await tester.pumpAndSettle();
-      await tester.tap(find.text('More'));
+      expect(tester.takeException(), isNull,
+          reason: 'the compact Dashboard must lay out before opening More');
+      await tester.tap(find.text('More').hitTestable());
       await tester.pumpAndSettle();
       final tab = find.text('School notices');
       await tester.ensureVisible(tab);
       await tester.pumpAndSettle();
-      await tester.tap(tab);
+      expect(tab.hitTestable(), findsOneWidget);
+      await tester.tap(tab.hitTestable());
       await tester.pumpAndSettle();
+      expect(find.byType(SchoolNoticesScreen), findsOneWidget);
+      expect(fake.sent('GET', _path), hasLength(1));
 
       final lead =
           find.text(withActive ? 'Happening now' : 'Next on the calendar');
