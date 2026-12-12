@@ -35,6 +35,7 @@ import 'package:eduos_mobile_branding/ui/screens/student_support_screen.dart';
 import 'package:eduos_mobile_branding/ui/screens/overview_screen.dart';
 import 'package:eduos_mobile_branding/ui/screens/safety_board.dart';
 import 'package:eduos_mobile_branding/ui/screens/safety_screen.dart';
+import 'package:eduos_mobile_branding/ui/screens/school_notices_screen.dart';
 import 'package:eduos_mobile_branding/ui/screens/staff_pickup_screen.dart';
 import 'package:eduos_mobile_branding/ui/screens/staffing_screen.dart';
 import 'package:eduos_mobile_branding/ui/screens/teacher_screens.dart';
@@ -96,6 +97,7 @@ Type expectedScreen(String role, String tab) => switch (tab) {
       'nodes' => NodesScreen,
       'messages' => MessagesScreen,
       'alerts' => AlertsScreen,
+      'school-notices' => SchoolNoticesScreen,
       'capsules' => TimeCapsulesScreen,
       'portfolio' => HistoryTimeline,
       'contributions' => TeacherHistoryItemsScreen,

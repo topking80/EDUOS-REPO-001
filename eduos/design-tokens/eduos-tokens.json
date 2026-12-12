@@ -76,7 +76,9 @@
       "waitingBg": "#fef3c7",
       "waitingFg": "#713f12",
       "alert": "#991b1b",
-      "reunification": "#1e3a8a"
+      "reunification": "#1e3a8a",
+      "noticeSnowDay": "#1e88e5",
+      "noticeInService": "#6b4eff"
     }
   },
   "parity": {
