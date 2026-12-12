@@ -136,6 +136,9 @@ Migration `310_lrn08_intervention_progress_monitoring.sql` links measurable goal
 Migration `311_lrn10_cte_programs_of_study.sql` links programs to existing courses and preserves publication and retirement history.
 Migration `312_lrn10_cte_student_participation.sql` retains school-scoped participation and counts sequenced courses with posted final grades.
 
+`reading-proficiency-routes.js` handles district reading screeners, benchmark bands and school-scoped screening results.
+Migration `313_lrn09_reading_proficiency_programs.sql` derives the band from the recorded score and retains voided results.
+
 Some work runs as jobs, not routes, started by `package.json` scripts: database migrations, retention,
 webhook delivery, SIS sync, donation charges, arrival escalations and history preservation.
 

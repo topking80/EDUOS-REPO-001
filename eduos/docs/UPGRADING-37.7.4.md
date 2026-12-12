@@ -18,9 +18,9 @@ DATABASE_URL=<owner url> npm run db:migrate
 The runner's historical fixed list ends at
 `050_restore_safe_generated_columns.sql`. It discovers every later numbered
 migration with `shippedMigrations()` and applies the discovered files in
-filename order. The checkout through LRN-10 slice 1
-contains **303 numbered migration files**, with the highest prefix at 312
-(`312_lrn10_cte_student_participation.sql`). Prefixes 084 and 141–149 are
+filename order. The checkout through LRN-09 slice 1
+contains **304 numbered migration files**, with the highest prefix at 313
+(`313_lrn09_reading_proficiency_programs.sql`). Prefixes 084 and 141–149 are
 intentionally unused. Prefixes 083 and 086 each have two historical files;
 do not rename, renumber, fill gaps, or edit an already-applied migration.
 
@@ -134,6 +134,7 @@ The post-37.7.4 migration additions on this checkout are:
 | `310_lrn08_intervention_progress_monitoring.sql` | LRN-08 slice 1. Adds measures and dated observations to MTSS support plans. Existing plans need no backfill. |
 | `311_lrn10_cte_programs_of_study.sql` | LRN-10 slice 1. Adds district CTE programs of study and course sequences. Existing courses need no backfill. |
 | `312_lrn10_cte_student_participation.sql` | LRN-10 slice 2. Adds retained student participation in published programs. Counts use existing final course grades. No backfill is needed. |
+| `313_lrn09_reading_proficiency_programs.sql` | LRN-09 slice 1. Adds district reading programs, draft benchmark bands and school-scoped screening results. No backfill is needed. |
 
 These migration names describe schema changes, not proof that every associated
 client workflow or production integration is enabled. In particular, migrations
