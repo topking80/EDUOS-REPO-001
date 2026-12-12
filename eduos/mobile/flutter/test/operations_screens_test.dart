@@ -38,6 +38,7 @@ class FakeServer {
           'GET /api/me': (_) => {'userId': 'u1', 'displayName': 'Staff Member', 'role': role, 'districtId': 'd1', 'schoolId': 's1'},
           'GET /api/branding/current': (_) => {'data': {'school': {'name': 'Maple Elementary'}, 'branding': {}}},
           'GET /api/safety/status': (_) => {'data': {'incidents': incidents, 'canInitiate': false, 'canLead': canLead}},
+          'GET /api/district-calendar-notices': (_) => {'data': {'notices': []}},
           'GET /api/notifications': (_) => {'data': {'unread': 0, 'items': []}},
           'GET /api/staff-management': (_) => {'data': {'absences': [], 'shifts': [], 'coverage': [], 'staffing': []}},
           'GET /api/access-reviews': (_) => {'data': {'staff': [], 'windows': []}},
