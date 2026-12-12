@@ -148,7 +148,7 @@ These IDs are proposals and must be added to the roadmap before work starts. Gue
 | 5.6 | TEACH-MEDIA | Authorized media delivery and publication | ENG-04 first |
 | 5.7 | TEACH-OBS | Local OBS pairing and recording controls (issue #378) | ENG-04 first |
 | 5.8 | TEACH-OBS | Approved live-stream provider | ENG-04 first |
-| 5.9 | VISIT-01 | Front-office visitor sign-in and sign-out, with the visitor roster during an emergency (shared with 5.3 and 5.4) | ENG-04 first: `docs/VISIT-01-FRONT-OFFICE-VISITORS-REQUIREMENTS.md` (owner answered 11 Dec; two watch-list questions open, section 11) |
+| 5.9 | VISIT-01 | Front-office visitor sign-in and sign-out, with the visitor roster during an emergency (shared with 5.3 and 5.4) | ENG-04 first: `docs/VISIT-01-FRONT-OFFICE-VISITORS-REQUIREMENTS.md` (owner answered 11 and 12 Dec; how the state offender list gets in is open, section 11) |
 | 5.10 | CAM-01 | Camera use by role: teachers assign it case by case in tasks and use it for classroom work and instruction with students' faces blurred; office staff use it for administrative tasks such as visitor ID images (owner decision, 11 Dec). Changes the app-wide no-camera rule in `AGENTS.md`, `DESIGN.md`, ENG-04, the PR template, two tests and the `Caddyfile` permissions policy; no facial recognition | ENG-04 first |
 
 ## Wave 6: education federation (issue #179)
