@@ -88,11 +88,32 @@ describe("SAFE-06 slice 2 against PostgreSQL runtime role", { skip }, () => {
   });
 
   it("district settings gate group visibility and calendar notices use a distinct colour", async () => {
-    assert.equal((await as("supt1")("PUT", "/api/district-calendar-notice-settings", { kind: "in_service", groups: ["staff"] })).status, 200);
+    const noticePath = "/api/district-calendar-notices";
+    const rangePath = `${noticePath}?from=${isoDate(0)}&to=${isoDate(4)}`;
+    const settingsPath = "/api/district-calendar-notice-settings";
+    const defaults = await as("supt1")("GET", settingsPath);
+    assert.equal(defaults.status, 200);
+    assert.deepEqual(defaults.body.data.settings.find(x => x.kind === "in_service")?.groups, ["staff"]);
+    const made = await as("supt1")("POST", noticePath, { kind: "in_service", startDate: isoDate(2), schoolIds: [ID.s1] });
+    assert.equal(made.status, 201, JSON.stringify(made.body));
+    const id = made.body.data.id;
+    for (const [who, expected] of [["p1", true], ["p2", false], ["pa", false], ["pu", false], ["supt2", false]]) {
+      const response = await as(who)("GET", rangePath);
+      assert.equal(response.status, 200, who);
+      assert.equal(response.body.data.notices.some(x => x.id === id), expected, `default in-service audience: ${who}`);
+    }
+    assert.equal((await as("supt1")("PUT", settingsPath, { kind: "in_service", groups: ["staff", "families"] })).status, 200);
+    const familyOverride = await as("pa")("GET", rangePath);
+    assert.equal(familyOverride.status, 200);
+    assert.equal(familyOverride.body.data.notices.some(x => x.id === id), true);
+    const pupilOverride = await as("pu")("GET", rangePath);
+    assert.equal(pupilOverride.status, 200);
+    assert.equal(pupilOverride.body.data.notices.some(x => x.id === id), false);
+
+    assert.equal((await as("supt1")("PUT", settingsPath, { kind: "in_service", groups: ["staff"] })).status, 200);
     assert.equal((await as("supt1")("PUT", "/api/district-calendar-notice-settings", { kind: "snow_day", groups: [] })).status, 400);
     assert.equal((await as("p1")("PUT", "/api/district-calendar-notice-settings", { kind: "in_service", groups: ["staff"] })).status, 403);
     for (const who of ["t1", "pa", "pu", "p2"]) assert.equal((await as(who)("PUT", "/api/district-calendar-notice-settings", { kind: "in_service", groups: ["staff"] })).status, 403, who);
-    const made = await as("supt1")("POST", "/api/district-calendar-notices", { kind: "in_service", startDate: isoDate(2), schoolIds: [ID.s1] }); assert.equal(made.status, 201, JSON.stringify(made.body));
     assert.equal((await as("supt1")("POST", "/api/district-calendar-notices", { kind: "snow_day", startDate: "2026-02-31" })).status, 400);
     assert.equal((await as("supt1")("GET", "/api/district-calendar-notices?from=2026-02-31&to=2026-03-01")).status, 400);
     const staff = await as("p1")("GET", `/api/district-calendar-notices?from=${isoDate(0)}&to=${isoDate(4)}`);
