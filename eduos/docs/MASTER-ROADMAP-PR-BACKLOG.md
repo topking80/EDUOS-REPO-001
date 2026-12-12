@@ -203,7 +203,7 @@ AI assistants never make consequential decisions about learners.
 | 8.7 | LRN-07 | Special education and accommodations completion | ENG-04 first |
 | 8.8 | LRN-08 | Intervention tracking | Agent. API/DB slice 1 (progress monitoring) in this PR; web and Flutter screens remain. |
 | 8.9 | LRN-09 | Reading proficiency programs | Agent |
-| 8.10 | LRN-10 | Career and technical education | Agent |
+| 8.10 | LRN-10 | Career and technical education | Agent. API/DB slice 1 (programs of study) in this PR; student participation, web and Flutter screens remain. |
 | 8.11 | LRN-11 | College and career readiness | Agent |
 | 8.12 | LRN-12 | Workforce credentialing | Agent |
 | 8.13 | LRN-13 | Continuing education | Agent |
