@@ -516,7 +516,7 @@ State athletic associations retain appropriate independent governance and decisi
 | LRN-08 | Intervention tracking | Partial (API/DB slice 1: progress monitoring) | [LRN-08 acceptance and API contract](LRN-08-ACCEPTANCE.md). Web and Flutter screens remain. |
 | LRN-09 | Reading proficiency programs | Partial (API/DB slice 1) | [LRN-09 acceptance and API contract](LRN-09-ACCEPTANCE.md). Web and Flutter screens, family reads, improvement plans and notifications remain. |
 | LRN-10 | Career and technical education | Partial (API/DB slices 1 and 2) | [LRN-10 acceptance and API contract](LRN-10-ACCEPTANCE.md). Web and Flutter screens remain. |
-| LRN-11 | College and career readiness | Planned / Missing (unverified) | — |
+| LRN-11 | College and career readiness | Partial (API/DB slice 1) | [LRN-11 acceptance and API contract](LRN-11-ACCEPTANCE.md). Web and Flutter screens and family reads remain. |
 | LRN-12 | Workforce credentialing | Planned / Missing (unverified) | — |
 | LRN-13 | Continuing education | Planned / Missing (unverified) | — |
 | LRN-14 | Approved AI teaching assistants | Planned / Missing (unverified) | — |
@@ -889,3 +889,9 @@ these PRs. The repository open-PR listing was empty at this refresh.
 |---|---|---|
 | LRN-10 slice 1 | Migration 311 and the learning API add district CTE programs with National Career Clusters, ordered course sequences and retained publication history. | Delivered in #625. |
 | LRN-10 slice 2 | Migration 312 and the learning API record and retain student participation and report concentrator status from posted final course grades. | Web and Flutter screens. |
+
+### LRN-11 implementation log
+
+| Slice | Delivered | Remaining |
+|---|---|---|
+| LRN-11 slice 1 | Migration 315 and the learning API support district milestone definitions and staff-confirmed student completions. | Web and Flutter screens and family reads. |

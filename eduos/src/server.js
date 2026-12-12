@@ -135,6 +135,7 @@ import { registerLearningRoutes } from "./learning-routes.js";
 import { registerLearningStandardsMappingRoutes } from "./learning-standards-mapping-routes.js";
 import { registerCourseCurriculumAlignmentRoutes } from "./course-curriculum-alignment-routes.js";
 import { registerCteProgramRoutes } from "./cte-program-routes.js";
+import { registerReadinessRoutes } from "./readiness-routes.js";
 import { registerReadingProficiencyRoutes } from "./reading-proficiency-routes.js";
 import { registerAssessmentBankRoutes } from "./assessment-bank-routes.js";
 import { registerEdalRoutes } from "./edal-routes.js";
@@ -1830,7 +1831,7 @@ async function otherLearnerRecords(client,studentId){
       await client.query("RELEASE SAVEPOINT export_table");
       if(r.rows.length)(otherRecords[t]||=[]).push(...r.rows.map(row=>Object.fromEntries(Object.entries(row)
         .filter(([key,value])=>!EXPORT_SECRET_COLUMN.test(key)
-          && !(t==="reading_screening_results" && value===null && ["voided_by","voided_at","void_reason"].includes(key))))));
+          && !(["reading_screening_results","student_readiness_records"].includes(t) && value===null && ["voided_by","voided_at","void_reason"].includes(key))))));
     }catch(e){
       await client.query("ROLLBACK TO SAVEPOINT export_table");
       if(e.code!=="42501")throw e;
@@ -2352,6 +2353,7 @@ registerLearningStandardsMappingRoutes(app);
 registerCourseCurriculumAlignmentRoutes(app);
 registerCteProgramRoutes(app);
 registerReadingProficiencyRoutes(app);
+registerReadinessRoutes(app);
 registerAssessmentBankRoutes(app);
 registerEdalRoutes(app);
 registerWalletRoutes(app);
