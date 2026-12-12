@@ -116,6 +116,7 @@ Migration `302_ath10_contest_results.sql` links contests to existing sport event
 Migration `303_ath11_state_championships.sql` enforces qualification, district confirmation and links to sanctioned contests.
 `athletic-national-championship-routes.js` handles published national championships, school entries and final placements.
 Migration `304_ath12_national_championships.sql` checks ATH-11 qualification, active staff membership and entry limits.
+`athletic-participation-report-routes.js` reads existing athletics records under runtime RLS and returns school and district aggregates with participant suppression.
 
 Some work runs as jobs, not routes, started by `package.json` scripts: database migrations, retention,
 webhook delivery, SIS sync, donation charges, arrival escalations and history preservation.
@@ -138,6 +139,8 @@ The migrations in `db/` run in number order, from `001_initial.sql` upward.
   then grants table by table and function by function. Migrations never grant
   (`test/migration-grants.test.js`).
 - **Master Control has its own database:** its migrations and grants are in `db/master-control/`.
+  `src/master-control/service-catalog.js` and migration `008_service_catalog.sql` handle national services,
+  district entitlement periods and two-person cost allocation.
 
 A role reaching a row it shouldn't is stopped twice: once by `policy.js` in the server, and again by the row
 policy in PostgreSQL.

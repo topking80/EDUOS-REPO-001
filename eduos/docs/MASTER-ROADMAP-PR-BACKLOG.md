@@ -165,7 +165,7 @@ Most FED rows are **completion and verification** PRs for code already on `main`
 | 6.6 | FED-06 | Interoperability gateway authorization and exchange tests | Agent (`docs/FED-06-ACCEPTANCE.md`) |
 | 6.7 | FED-07 | Jurisdiction and residency verification | Agent (`docs/FED-07-ACCEPTANCE.md`) |
 | 6.8 | FED-08 | Security operations and incident coordination | ENG-04 first |
-| 6.9 | FED-09 | Service catalog, entitlements and cost allocation tests | Agent |
+| 6.9 | FED-09 | Service catalog, entitlements and cost allocation tests | Agent. API/DB slice 1 in this PR; Master Control console screen remains. |
 | 6.10 | FED-10 | Disconnected operation and recovery | Owner |
 
 ## Wave 7: athletics federation
@@ -186,7 +186,7 @@ National administration never takes over a state association's eligibility or sa
 | 7.10 | ATH-12 | National championships | Agent. API/DB slice 1 in this PR; web and Flutter screens remain. |
 | 7.11 | ATH-13 | Sanctions and appeals | ENG-04 first |
 | 7.12 | ATH-14 | Athletic director dashboards | Owner |
-| 7.13 | ATH-15 | Participation and safety reporting (aggregates) | Agent |
+| 7.13 | ATH-15 | Participation and safety reporting (aggregates) | Agent. API slice 1 in this PR; web and Flutter screens remain. |
 
 ## Wave 8: learning and curriculum
 

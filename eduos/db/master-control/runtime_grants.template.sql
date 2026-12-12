@@ -20,3 +20,15 @@ GRANT SELECT, INSERT ON master_control.exchange_deliveries TO mc_app;
 GRANT SELECT, INSERT, UPDATE ON master_control.signing_keys, master_control.incidents TO mc_app;
 -- FED-10
 GRANT SELECT, INSERT ON master_control.restore_events TO mc_app;
+-- FED-09
+GRANT SELECT ON master_control.service_catalog, master_control.service_entitlements,
+  master_control.cost_allocations, master_control.cost_allocation_lines TO mc_app;
+GRANT INSERT (key, name, description, billing_unit) ON master_control.service_catalog TO mc_app;
+GRANT INSERT (id, district_node_id, service_key, effective_from, effective_to, granted_by)
+  ON master_control.service_entitlements TO mc_app;
+GRANT INSERT (id, service_key, period_start, period_end, total_cents, currency, basis, student_counts, recorded_by)
+  ON master_control.cost_allocations TO mc_app;
+GRANT UPDATE (status, retired_at, retire_reason) ON master_control.service_catalog TO mc_app;
+GRANT UPDATE (revoked_by, revoke_reason) ON master_control.service_entitlements TO mc_app;
+GRANT UPDATE (status, approved_by, voided_by, void_reason) ON master_control.cost_allocations TO mc_app;
+GRANT EXECUTE ON FUNCTION master_control.service_platform_operator() TO mc_app;

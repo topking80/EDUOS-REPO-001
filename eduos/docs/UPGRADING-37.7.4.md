@@ -141,6 +141,12 @@ runtime role must already exist, must not be a superuser or have `BYPASSRLS`,
 and must not own EduOS tables. Migration and server startup refuse unsafe
 runtime roles.
 
+FED-09 slice 1 adds `db/master-control/008_service_catalog.sql` to the separate
+Master Control schema. Run `npm run mc:migrate` using the Master Control migration
+owner and the configured `MC_APP_ROLE` before starting the updated Master Control
+server. This applies the migration and runtime grants. Existing records need no
+backfill. See [FED-09 acceptance](FED-09-ACCEPTANCE.md) for API verification.
+
 ## 3. Start the application
 
 `assertSchemaReady()` refuses startup if `schema_migrations` is missing, the
@@ -157,6 +163,44 @@ The weather Update/Cancel fix is migration
 
 The Flutter app version in `mobile/flutter/pubspec.yaml` is
 `37.7.4+370704`, aligned with the package version 37.7.4.
+
+### ATH-15 participation and safety reports
+
+ATH-15 uses existing runtime grants and row-level security through migration 304. The report requires no schema changes or backfill.
+
+`GET /api/athletics/participation-report` accepts one of these inclusive ranges:
+
+- `from=YYYY-MM-DD&to=YYYY-MM-DD`
+- `schoolYear=YYYY-YYYY` with consecutive years, covering July 1 through June 30
+
+Optional `sportTitle` matches the stored title exactly, including case. Omitting it includes all sports.
+An optional `schoolId` UUID requests one school within the caller's scope. By default, district
+superintendents see all district schools and a district total. Principals, vice principals and assigned
+athletic directors see their own school. The route allows 30 requests per account per minute and audits
+successful requests with the actor, district and scope IDs, normalized date range, and a SHA-256 digest
+of the optional sport title.
+
+The response's `data` contains `districtId`, a `schools` array with `schoolId` on each row, and
+`districtTotal` for district-wide requests. Each row and total use the same metrics:
+
+| Field | Counting rule |
+| --- | --- |
+| `approvedTeamRegistrations` | Currently approved ATH-09 registrations whose effective dates overlap the range |
+| `participants` | Distinct students on current active rosters of those teams, counted once per school and once across the district. The roster stores current status, so past ranges do not reconstruct past rosters. |
+| `contestsScheduled`, `contestsCancelled` | ATH-10 records grouped by current status and attributed to the host school. The school event's host-local start date determines inclusion, with a UTC fallback. |
+| `contestsVerified`, `forfeits` | Current verified ATH-10 results, including a forfeit count based on the verified outcome |
+| `contestsWithApprovedOfficials` | Scheduled contests with at least one approved ATH-08 assignment for the linked school event |
+| `stateEntriesConfirmed`, `statePlacements`, `nationalEntriesConfirmed`, `nationalPlacements` | Confirmed entries and entries with final placements at published ATH-11/12 championships whose dates overlap the range |
+
+`participants` is an object with `count` and `suppressed`. The minimum `MIN_REPORT_CELL` is 10.
+Counts below 10, including zero, return `{ "count": null, "suppressed": true }`. If any school
+participant cell is suppressed, the district participant total also returns that marker. Other
+counts are integers and may be zero. Roster identifiers stay inside the database aggregate.
+
+Operational safety coverage comes from approved officials assignments and contest cancellation status.
+ATH-10 stores cancellation reasons as free text. The schema has no structured cancellation reason
+category, postponement status or dedicated non-health athletics incident source. The report uses no
+reason text, health, medical clearance, eligibility or discipline records.
 
 ## 5. Verify the upgrade
 

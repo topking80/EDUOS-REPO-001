@@ -477,7 +477,7 @@ The owner-spec titles are authoritative; older architecture document titles may 
 | FED-06 | Interoperability gateway | **Verified** (documented gaps) | `fed-06-exchange-gateway.md`, `db/master-control/004_exchange_gateway.sql`, `src/exchange-routes.js`, `test/exchange.test.js`, `test/integration/exchange.test.js`, `test/integration/master-control.test.js`, `docs/FED-06-ACCEPTANCE.md` |
 | FED-07 | Jurisdiction and data residency | **Verified** (documented gaps) | `fed-07-jurisdiction-rules.md`, `db/master-control/005_jurisdiction_rules.sql`, `src/jurisdiction-rules.js`, `test/jurisdiction-rules.test.js`, `test/integration/jurisdiction-rules.test.js`, `docs/FED-07-ACCEPTANCE.md`; includes state/district policy acknowledgments and controlled cross-state student record exchange (unverified) |
 | FED-08 | National security operations | Partial | `fed-08-security-operations.md`, `db/master-control/006_security_operations.sql` |
-| FED-09 | Service catalog and entitlements | Implemented — needs acceptance test | `fed-09-observability.md`, `db/158_federation_status_metrics.sql`, `src/federation-metrics.js`, `test/federation-metrics.test.js`. Owner-spec title is authoritative; older architecture doc title differs (Observability). |
+| FED-09 | Service catalog, entitlements and cost allocation | Partial — API/DB slice 1; Master Control console screen remains | `fed-09-observability.md`, `db/158_federation_status_metrics.sql`, `src/federation-metrics.js`, `test/federation-metrics.test.js`. `db/master-control/008_service_catalog.sql`, `src/master-control/service-catalog.js`, `docs/FED-09-ACCEPTANCE.md`. Owner-spec title is authoritative; older architecture doc title differs (Observability). |
 | FED-10 | Resilience and recovery | Partial | `fed-10-resilience.md`, `db/master-control/007_restore_events.sql` |
 
 ## Phase 6 — National athletics federation
@@ -498,7 +498,7 @@ The owner-spec titles are authoritative; older architecture document titles may 
 | ATH-12 | National championships | Partial (slice 1, API and database) | Migration 304 and runtime-role tests cover state qualification, district confirmation and national placements. |
 | ATH-13 | Sanctions and appeals | Planned / Missing (unverified) | — |
 | ATH-14 | Athletic director dashboards | Planned / Missing (unverified) | — |
-| ATH-15 | Participation and safety reporting | Partial | `src/ranking-routes.js`, `src/sports-connector-routes.js` |
+| ATH-15 | Participation and safety reporting | Partial (API slice 1) | `src/athletic-participation-report-routes.js`, `test/integration/athletic-participation-reports.test.js`. Web and Flutter screens remain. |
 
 State athletic associations retain appropriate independent governance and decision-making authority.
 
@@ -851,3 +851,10 @@ these PRs. The repository open-PR listing was empty at this refresh.
 | Slice | Delivered | Remaining |
 | --- | --- | --- |
 | ATH-12 slice 1 (db/304) | A district superintendent records the national association's published championship. Each school can enter one team using a confirmed ATH-11 entry for the same sport title and level. A state finish requires a recorded final placement. The association publication and independent district confirmation document which ranks qualify. At-large bids and appeal decisions require evidence. Entry closes on the school-local start date. Final placements are distinct and immutable after the school-local end date. | Web and Flutter screens depend on this API. |
+
+
+### ATH-15 implementation log
+
+| Slice | Delivered | Remaining |
+| --- | --- | --- |
+| ATH-15 slice 1 | District superintendents can read district totals and a school breakdown. Principals and athletic directors can read their own school's totals. The API counts approved team registrations, distinct active roster members, sanctioned contests and verified outcomes, approved officials coverage, and confirmed state and national entries and placements. It suppresses participant cells below 10 and hides the district participant total whenever a school participant cell is suppressed. [Report contract and source limits](UPGRADING-37.7.4.md#ath-15-participation-and-safety-reports). | Web and Flutter screens depend on this API. |
