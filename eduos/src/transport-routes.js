@@ -267,6 +267,10 @@ export function registerTransportRoutes(app) {
           const routes = await rows(client, `SELECT r.id,r.name,r.bus_label,r.direction,r.school_id,sc.name AS school_name FROM transport_routes r
               JOIN schools sc ON sc.id=r.school_id WHERE r.driver_user_id=$1 AND r.status='active' AND r.school_id=$2 ORDER BY r.direction,r.name`, [a.userId, a.schoolId]);
           const out = await routeDetails(client, routes, { withRiders: true });
+          // PHOTO-01: a rider's approved photo, only while the route's run is in progress (db/313). Display only.
+          const ids = [...new Set(out.flatMap(d => d.stops.flatMap(s => (s.riders || []).map(r => r.studentId))))];
+          const photos = new Map(ids.length ? (await rows(client, `SELECT student_id,asset_id,alt_text FROM eduos_student_photos_for($1::uuid[])`, [ids])).map(p => [p.student_id, { assetId: p.asset_id, alt: p.alt_text }]) : []);
+          for (const d of out) for (const s of d.stops) for (const r of s.riders || []) r.photo = photos.get(r.studentId) ?? null;
           await audit(client, req, "read", "transport_manifest", null, `routes=${out.length}`);
           return { role: a.role, routes: out };
         }
