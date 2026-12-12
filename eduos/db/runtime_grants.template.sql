@@ -1672,3 +1672,14 @@ GRANT INSERT (district_id, school_id, association_ref, association_name, activit
 GRANT UPDATE (status, approved_by, approval_evidence, withdrawn_by, withdraw_reason)
   ON school_association_memberships TO eduos_app;
 REVOKE ALL ON FUNCTION eduos_association_membership_guard() FROM eduos_app;
+
+-- ATH-04: preserve district competition groupings and school placement history.
+GRANT SELECT ON athletic_competition_groupings, school_competition_placements TO eduos_app;
+GRANT INSERT (district_id, association_ref, grouping_type, name, parent_grouping_id, activity_scope, exclusive,
+  effective_from, effective_to, recognition_evidence, recorded_by, status) ON athletic_competition_groupings TO eduos_app;
+GRANT UPDATE (status, retired_by, retire_reason) ON athletic_competition_groupings TO eduos_app;
+GRANT INSERT (district_id, school_id, grouping_id, activity_id, effective_from, effective_to, basis, basis_evidence,
+  requested_by, status) ON school_competition_placements TO eduos_app;
+GRANT UPDATE (status, approved_by, withdrawn_by, withdraw_reason) ON school_competition_placements TO eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_competition_placement_error(uuid,uuid,uuid,uuid,date,date,uuid) TO eduos_app;
+REVOKE ALL ON FUNCTION eduos_competition_grouping_guard(), eduos_competition_placement_guard() FROM eduos_app;

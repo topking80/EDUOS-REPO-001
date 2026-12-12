@@ -50,7 +50,7 @@ Tests: `eduos/test/federation-competition.test.js`.
 
 ## Not in this slice
 
-- Storage, APIs and screens. Associations would maintain these records through Master Control, under FED-02 authority, with audit.
+- Association-managed storage, APIs and screens through Master Control under FED-02 authority, with audit. Districts can record published groupings and school placements through ATH-04 (`eduos/db/298_ath04_competition_groupings.sql`). Placement approval checks the entire period against ATH-03. Placement status records the approval decision. A consumer must re-check grouping status, placement dates, school activity ownership, and current membership before using a placement as evidence of eligibility.
 - Automatic alignment or classification calculations; associations decide these.
 - Brackets generated from seeds.
 - Tie-breaker rules (association-specific; to be referenced as rule versions).
