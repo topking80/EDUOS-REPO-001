@@ -8,6 +8,7 @@ and Flutter app versions remain 37.7.4 and 37.7.4+370704 respectively.
 ## Unreleased
 
 ### Added
+- LRN-09 slice 1 (`db/314`). The learning API adds district reading screeners with benchmark bands and school-scoped screening results. PostgreSQL derives bands from recorded scores. Web and Flutter screens remain.
 - PHOTO-01 slice 2 (`db/313`). The assigned bus driver sees each rider's approved profile photo on the run's stop list, only while that route's run is in progress today; before the run, after it, and for any other driver the photo is refused. The web driver screen shows the photo, or initials when there is none. Display only: nothing compares or identifies faces.
 - LRN-10 slice 2 (`db/312`). Authorized staff can record, complete and withdraw student participation in published CTE programs. Participation lists report completed course counts and concentrator status from posted final grades.
 - SAFE-06 screens. The web app polls `/api/district-alerts` with the safety check and shows each active district alert as a banner on every role's screens, with the API's generic text. A superintendent or named district safety lead also gets a send card (message, schools, drill or real) and a clear button on the Safety screen. Weather alerts sent from the screen lapse after 6 hours unless cleared (assumed default). The browser smoke test mocks one active alert so axe checks the banner for every role. No API or database change.
