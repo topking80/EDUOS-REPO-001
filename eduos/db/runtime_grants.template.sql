@@ -1776,3 +1776,9 @@ GRANT EXECUTE ON FUNCTION eduos_resource_alignment_guard() TO eduos_app;
 GRANT SELECT, INSERT ON course_curriculum_alignments TO eduos_app;
 GRANT UPDATE (status, approved_by, retired_by, retire_reason) ON course_curriculum_alignments TO eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_course_curriculum_alignment_guard() TO eduos_app;
+
+-- LRN-05 (309): district assessment item bank.
+GRANT SELECT, INSERT ON assessment_bank_items TO eduos_app;
+GRANT UPDATE (status, approved_by, retired_by, retire_reason) ON assessment_bank_items TO eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_assessment_bank_access(boolean), eduos_assessment_bank_guard(),
+  eduos_quiz_has_attempts(uuid) TO eduos_app;

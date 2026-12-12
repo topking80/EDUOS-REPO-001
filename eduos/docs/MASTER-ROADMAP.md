@@ -510,7 +510,7 @@ State athletic associations retain appropriate independent governance and decisi
 | LRN-02 | State standards mapping | Partial (API/DB slice 1) | [Acceptance and API contract](LRN-02-ACCEPTANCE.md). Web and Flutter screens remain. |
 | LRN-03 | Curriculum alignment | Partial (API/DB slice 1: course alignment and coverage) | [LRN-03 acceptance and API contract](LRN-03-ACCEPTANCE.md). Web and Flutter screens remain. |
 | LRN-04 | Curriculum authoring and publishing | Planned / Missing (unverified) | — |
-| LRN-05 | Lesson and assessment libraries | Partial | `src/learning-routes.js`, `src/christie-routes.js` |
+| LRN-05 | Lesson and assessment libraries | Partial (API/DB slice 1: assessment item bank) | [LRN-05 acceptance and API contract](LRN-05-ACCEPTANCE.md). Web and Flutter screens remain. |
 | LRN-06 | Differentiated instruction | Planned / Missing (unverified) | — |
 | LRN-07 | Special education and accommodation workflows | Partial | `src/learning-routes.js` |
 | LRN-08 | Intervention tracking | Planned / Missing (unverified) | — |
@@ -864,3 +864,9 @@ these PRs. The repository open-PR listing was empty at this refresh.
 | Slice | Delivered | Remaining |
 | --- | --- | --- |
 | LRN-03 slice 1 | Migration 307 and the course curriculum API add district-scoped set approval and report coverage through approved state mappings. | Web and Flutter screens. |
+
+### LRN-05 implementation log
+
+| Item | Shipped in slice | Remaining work |
+|---|---|---|
+| LRN-05 slice 1 | Migration 309 and the assessment bank API add district item review and copying into authorized quizzes. | Web and Flutter screens. |

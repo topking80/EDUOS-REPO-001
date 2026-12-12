@@ -18,9 +18,9 @@ DATABASE_URL=<owner url> npm run db:migrate
 The runner's historical fixed list ends at
 `050_restore_safe_generated_columns.sql`. It discovers every later numbered
 migration with `shippedMigrations()` and applies the discovered files in
-filename order. The checkout through the SAFE-06 audience fix
-contains **299 numbered migration files**, with the highest prefix at 308
-(`308_safe06_calendar_notice_audience_defaults.sql`). Prefixes 084 and 141–149 are
+filename order. The checkout through LRN-05 slice 1
+contains **300 numbered migration files**, with the highest prefix at 309
+(`309_lrn05_assessment_item_bank.sql`). Prefixes 084 and 141–149 are
 intentionally unused. Prefixes 083 and 086 each have two historical files;
 do not rename, renumber, fill gaps, or edit an already-applied migration.
 
@@ -130,6 +130,7 @@ The post-37.7.4 migration additions on this checkout are:
 | `306_lrn01_resource_standard_alignments.sql` | LRN-01 slice 1. Adds resource links to district standards with independent approval. Existing resources need no backfill. |
 | `307_lrn03_course_curriculum_alignments.sql` | LRN-03 slice 1. Links courses to state standards sets with independent approval. Existing courses need no backfill. |
 | `308_safe06_calendar_notice_audience_defaults.sql` | SAFE-06. Uses the same default audiences for district notice settings and calendar reads: staff for in-service days; families, students, and staff for snow days. Explicit district settings still apply. |
+| `309_lrn05_assessment_item_bank.sql` | LRN-05 slice 1. Adds the reviewed district bank and source attribution for quiz copies. Existing quiz items need no backfill. |
 
 These migration names describe schema changes, not proof that every associated
 client workflow or production integration is enabled. In particular, migrations
@@ -236,6 +237,14 @@ approved mappings. See the [acceptance criteria and API contract](LRN-03-ACCEPTA
 
 If the API must be rolled back, restore the prior application and retain the
 alignment table and review history.
+
+### LRN-05 district assessment item bank
+
+Apply migration 309 and the runtime grants before serving the new routes.
+The bank starts empty. See the [acceptance criteria and API contract](LRN-05-ACCEPTANCE.md).
+
+If the API must be rolled back, restore the prior application and retain the
+bank, review history and quiz copies.
 
 ## 5. Verify the upgrade
 

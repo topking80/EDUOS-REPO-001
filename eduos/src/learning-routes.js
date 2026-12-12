@@ -44,12 +44,30 @@ async function courseFor(client, id, { manage = false } = {}) {
   if (manage && !c.can_manage) throw new HttpError(403, "not_your_course");
   return c;
 }
-async function assignmentFor(client, id) {
+export async function assignmentFor(client, id) {
   if (!validId(id)) throw new HttpError(400, "invalid_assignment_id");
   const a = await one(client, `SELECT a.*,eduos_can_manage_assignment(a.id) AS can_manage FROM assignments a WHERE a.id=$1 AND eduos_can_see_assignment(a.id)`, [id]);
   if (!a) throw new HttpError(404, "assignment_not_found");
   return a;
 }
+export async function insertQuizItem(client, districtId, assignmentId, seq, item, bankItemId = null) {
+  const row = await one(client, `INSERT INTO quiz_items
+      (district_id,assignment_id,seq,kind,prompt,choices,points,standard_id,source_id,bank_item_id)
+      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`,
+    [districtId, assignmentId, seq, item.kind, item.prompt.trim(), item.choices ?? null, Number(item.points ?? 1),
+      item.standardId ?? null, item.sourceId || null, bankItemId]);
+  await client.query(`INSERT INTO quiz_item_keys(item_id,district_id,answer_key) VALUES($1,$2,$3)`,
+    [row.id, districtId, JSON.stringify(item.key || {})]);
+  return row;
+}
+
+// Starts can overlap each other, but cannot overlap a change to quiz content.
+export function lockQuizContent(client, assignmentId, editing = false) {
+  return editing
+    ? client.query("SELECT pg_advisory_xact_lock(hashtext('quiz_content'), hashtext($1))", [assignmentId])
+    : client.query("SELECT pg_advisory_xact_lock_shared(hashtext('quiz_content'), hashtext($1))", [assignmentId]);
+}
+
 async function enrolledLearner(client, actor, courseId) {
   const learner = await resolveLearner(client, actor);
   const e = await one(client, `SELECT 1 FROM course_enrollments WHERE course_id=$1 AND student_id=$2 AND status='active'`, [courseId, learner.id]);
@@ -363,9 +381,7 @@ export function registerLearningRoutes(app) {
     let seq = 1;
     for (const it of items) {
       if (it.sourceId && !(await one(client, `SELECT 1 FROM primary_sources WHERE id=$1 AND status='approved'`, [it.sourceId]))) throw new HttpError(400, "source_not_approved");
-      const row = await one(client, `INSERT INTO quiz_items(district_id,assignment_id,seq,kind,prompt,choices,points,standard_id,source_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`,
-        [req.actor.districtId, a.id, seq++, it.kind, it.prompt.trim(), it.choices || null, Number(it.points ?? 1), it.standardId || null, it.sourceId || null]);
-      await client.query(`INSERT INTO quiz_item_keys(item_id,district_id,answer_key) VALUES($1,$2,$3)`, [row.id, req.actor.districtId, JSON.stringify(it.key || {})]);
+      await insertQuizItem(client, req.actor.districtId, a.id, seq++, it);
     }
     await audit(client, req, "create", "assignment", a.id, `kind=${kind};items=${items.length}`);
     return created(a);
@@ -467,6 +483,7 @@ export function registerLearningRoutes(app) {
     if (a.kind !== "quiz" || a.status !== "published") throw new HttpError(409, "quiz_not_open");
     if (a.due_at && new Date(a.due_at) < Date.now()) throw new HttpError(409, "quiz_past_due");
     const learner = await enrolledLearner(client, req.actor, a.course_id);
+    await lockQuizContent(client, a.id);
     // SEC-07: starts for one learner and quiz take turns, so a double tap or a
     // retry resumes the attempt the first one opened instead of failing on the
     // one-open-attempt index, and the attempt count can't be raced past the limit.

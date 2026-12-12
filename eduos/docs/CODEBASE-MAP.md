@@ -126,6 +126,9 @@ Migration `306_lrn01_resource_standard_alignments.sql` links catalog resources f
 `course-curriculum-alignment-routes.js` handles course targets and reports state standard coverage from published lessons and published or closed assignments.
 Migration `307_lrn03_course_curriculum_alignments.sql` links courses to state standards sets and preserves independent approval and retirement history.
 
+`assessment-bank-routes.js` handles district assessment item review and copying approved items into managed quizzes.
+Migration `309_lrn05_assessment_item_bank.sql` retains item history and links quiz copies to their source.
+
 Some work runs as jobs, not routes, started by `package.json` scripts: database migrations, retention,
 webhook delivery, SIS sync, donation charges, arrival escalations and history preservation.
 
