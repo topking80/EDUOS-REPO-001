@@ -184,6 +184,9 @@ as the web app.
 
 - **Tabs:** `lib/app/role_tabs.dart` keeps the same tabs, order and labels as `ROLE_TABS` in the web app.
   `phase7_reliability_test.dart` checks that every role tab has a native screen.
+- **Athletic association memberships (ATH-03):** `association_memberships_screen.dart`, reached from the
+  School and District overviews and, for the school's athletic director, the Dashboard or Operations tab. On
+  the web they're cards on Clubs & Sports and the superintendent's Data links.
 - **Screens:** `lib/ui/screens/`, such as `safety_screen.dart`, `library_desk_screen.dart` and
   `facility_parts_screen.dart`. District IT's Apps, Classroom devices and Data links tabs are in
   `it_admin_screens.dart`: they approve what's waiting and turn a data link off, and link to the web for setup.
@@ -198,9 +201,6 @@ as the web app.
   in the offline queue.
 - **Packages:** http, flutter_secure_storage, flutter_web_auth_2, url_launcher, flutter_svg and rive (for the
   mascot).
-- **Athletic association memberships (ATH-03):** `association_memberships_screen.dart`, reached from the
-  School and District overviews and, for the school's athletic director, the Dashboard or Operations tab. On
-  the web they're cards on Clubs & Sports and the superintendent's Data links.
 - **Emergency contact checks (SAFE-08):** `emergency_contact_check.dart` (and `emergencyCheckBlock` in `app.js`)
   shows when a student's contacts were last verified and confirmed. Leaders record a verification from Pick-up >
   Approvals (web: Student history); families confirm on each child's card. It never shows the contacts.
