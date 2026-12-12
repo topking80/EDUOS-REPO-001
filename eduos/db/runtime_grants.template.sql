@@ -1789,3 +1789,9 @@ GRANT UPDATE (status, retired_by, retire_reason) ON support_plan_measures TO edu
 GRANT SELECT, INSERT ON support_plan_progress_points TO eduos_app;
 -- The runtime must not be able to attach the owner-run trigger to another table.
 GRANT EXECUTE ON FUNCTION eduos_intervention_progress_access(uuid, uuid, uuid) TO eduos_app;
+
+-- LRN-10: district CTE programs of study and draft course sequences.
+GRANT SELECT, INSERT ON cte_programs TO eduos_app;
+GRANT UPDATE (status, published_by, retired_by, retire_reason) ON cte_programs TO eduos_app;
+GRANT SELECT, INSERT, DELETE ON cte_program_courses TO eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_cte_program_guard(), eduos_cte_program_course_guard() TO eduos_app;

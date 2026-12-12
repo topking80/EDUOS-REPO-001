@@ -70,6 +70,7 @@ export const NOT_PINNED = {
 
 // B6: tables the runtime role may DELETE from. Everything else keeps its rows (or retires them by status).
 export const DELETE_OK = {
+  cte_program_courses: "draft sequence rows can be replaced; the program trigger freezes published and retired sequences",
   teacher_student_rosters: "a roster link, removed when a teacher stops teaching the learner",
   oidc_pending_logins: "one-time OIDC login state, deleted when the sign-in completes",
   native_login_handoffs: "single-use native sign-in handoff, deleted on redemption",
