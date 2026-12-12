@@ -493,7 +493,7 @@ The owner-spec titles are authoritative; older architecture document titles may 
 | ATH-07 | Physical and medical clearance workflows | Planned / Missing (unverified) | — |
 | ATH-08 | Officials registration and assignment | Partial (slice 1, API and database) | District credentials and school contest assignments. Web and Flutter screens remain. |
 | ATH-09 | Team registration | Partial (slice 1, API and database) | Seasonal school team registration with ATH-03 membership validation and district approval. Web and Flutter screens remain. |
-| ATH-10 | Competition schedules and results | Partial | `src/activity-operations-routes.js` |
+| ATH-10 | Competition schedules and results | Partial (slice 1, API and database) | `db/302_ath10_contest_results.sql`, `src/athletic-contest-routes.js` and PostgreSQL integration tests |
 | ATH-11 | State championships | Planned / Missing (unverified) | — |
 | ATH-12 | National championships | Planned / Missing (unverified) | — |
 | ATH-13 | Sanctions and appeals | Planned / Missing (unverified) | — |
@@ -833,3 +833,9 @@ these PRs. The repository open-PR listing was empty at this refresh.
 | Slice | Delivered | Remaining |
 |---|---|---|
 | ATH-09 slice 1 (db/301) | School principals and athletic directors register existing sport teams for an association, competitive level and season. Requests and district approvals require active ATH-03 membership covering the team and season. A different district superintendent approves with evidence before the season expires. Either authority can withdraw with a reason. Registrations preserve history and reference existing activities and optional ATH-04 placements and assigned coaches. Rosters remain in the existing athletics records. | Web and Flutter screens. |
+
+### ATH-10 implementation log
+
+| Slice | Delivered | Remaining |
+|---|---|---|
+| ATH-10 slice 1 (db/302) | Host principals and athletic directors link existing sport events to approved ATH-09 team registrations. A contest names a same-district opponent registration or an outside school by name. The host reports after the event ends, and a different user acting as district superintendent verifies with evidence. Corrections supersede the current result and require verification again. The school scoreboard remains independent in `activity_event_results`. | Web and Flutter screens. ATH-11 can consume the current verified result for championship workflows. |
