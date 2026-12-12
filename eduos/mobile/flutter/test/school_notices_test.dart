@@ -1,4 +1,5 @@
 import 'package:eduos_mobile_branding/app/role_tabs.dart';
+import 'package:eduos_mobile_branding/ui/screens/school_notices_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -101,6 +102,86 @@ void main() {
     expect(find.text('No school notices in this date range.'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  for (final withActive in [true, false]) {
+    testWidgets(
+        'calendar agenda prioritizes ${withActive ? 'active' : 'next'} notices on a small screen',
+        (tester) async {
+      final fake = FakeServer({
+        'GET $_path': (request) {
+          final from = DateTime.parse(request.url.queryParameters['from']!);
+          String day(int offset) =>
+              DateTime(from.year, from.month, from.day + 1 + offset)
+                  .toIso8601String()
+                  .split('T')
+                  .first;
+          Map<String, Object> row(String kind, int start, int end,
+                  {bool cancelled = false}) =>
+              {
+                'kind': kind,
+                'startDate': day(start),
+                'endDate': day(end),
+                'cancelled': cancelled,
+              };
+          return {
+            'data': {
+              'notices': [
+                row('in_service', 3, 3),
+                row('snow_day', -1, -1),
+                if (withActive) row('snow_day', -1, 0),
+                row('snow_day', 1, 2),
+                row('in_service', 0, 0, cancelled: true),
+              ],
+            },
+          };
+        },
+      }, role: 'teacher');
+      await launch(tester, fake);
+      tester.view.physicalSize = const Size(320, 640);
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull,
+          reason: 'the compact Dashboard must lay out before opening More');
+      await tester.tap(find.text('More').hitTestable());
+      await tester.pumpAndSettle();
+      final tab = find.text('School notices');
+      await tester.ensureVisible(tab);
+      await tester.pumpAndSettle();
+      expect(tab.hitTestable(), findsOneWidget);
+      await tester.tap(tab.hitTestable());
+      await tester.pumpAndSettle();
+      expect(find.byType(SchoolNoticesScreen), findsOneWidget);
+      expect(fake.sent('GET', _path), hasLength(1));
+
+      final agenda = find.descendant(
+          of: find.byType(SchoolNoticesScreen),
+          matching: find.byType(Scrollable));
+      expect(find.text('Something went wrong'), findsNothing,
+          reason: 'the calendar fixture must load successfully');
+      expect(find.text('No school notices in this date range.'), findsNothing);
+      final lead =
+          find.text(withActive ? 'Happening now' : 'Next on the calendar');
+      await tester.scrollUntilVisible(lead, 80, scrollable: agenda);
+      await tester.pumpAndSettle();
+      expect(lead.hitTestable(), findsOneWidget);
+      expect(find.text(withActive ? 'Next on the calendar' : 'Happening now'),
+          findsNothing);
+      final firstNotice = find.text('Snow day').first;
+      expect(tester.getTopLeft(lead).dy,
+          lessThan(tester.getTopLeft(firstNotice).dy));
+
+      final upcoming = find.text(withActive ? 'Upcoming' : 'More upcoming');
+      await tester.scrollUntilVisible(upcoming, 100, scrollable: agenda);
+      await tester.pumpAndSettle();
+      expect(upcoming, findsOneWidget);
+      await tester.scrollUntilVisible(find.text('Recently ended'), 100,
+          scrollable: agenda);
+      await tester.pumpAndSettle();
+      expect(find.text('Recently ended'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
 
   test('the navigation does not offer district notices outside eligible roles',
       () {

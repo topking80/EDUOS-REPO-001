@@ -372,16 +372,20 @@ class TeacherDashboardScreen extends StatelessWidget {
               SectionCard(title: 'Your day at a glance', children: [
                 LayoutBuilder(builder: (context, constraints) {
                   final columns = constraints.maxWidth >= 560 ? 4 : 2;
-                  return GridView.count(
-                    crossAxisCount: columns,
-                    shrinkWrap: true,
-                    physics: const NeverScrollableScrollPhysics(),
-                    childAspectRatio: columns == 4 ? 1.55 : 1.8,
+                  const gap = 8.0;
+                  final tileWidth =
+                      (constraints.maxWidth - gap * (columns - 1)) / columns;
+                  return Wrap(
+                    spacing: gap,
+                    runSpacing: 12,
                     children: [
-                      StatTile(data.students, 'Learners'),
-                      StatTile(data.toGrade, 'To grade', warnWhenPositive: true),
-                      StatTile(data.waitingArrivals, 'Arrivals', warnWhenPositive: true),
-                      StatTile(data.waitingPickup, 'Pick-up queue', warnWhenPositive: true),
+                      for (final tile in [
+                        StatTile(data.students, 'Learners'),
+                        StatTile(data.toGrade, 'To grade', warnWhenPositive: true),
+                        StatTile(data.waitingArrivals, 'Arrivals', warnWhenPositive: true),
+                        StatTile(data.waitingPickup, 'Pick-up queue', warnWhenPositive: true),
+                      ])
+                        SizedBox(width: tileWidth, child: tile),
                     ],
                   );
                 }),
