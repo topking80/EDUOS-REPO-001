@@ -191,6 +191,9 @@ as the web app.
   there: safety roll call, bus check-ins and attendance. Health writes never can.
 - **Packages:** http, flutter_secure_storage, flutter_web_auth_2, url_launcher, flutter_svg and rive (for the
   mascot).
+- **Emergency contact checks (SAFE-08):** `emergency_contact_check.dart` (and `emergencyCheckBlock` in `app.js`)
+  shows when a student's contacts were last verified and confirmed. Leaders record a verification from Pick-up >
+  Approvals (web: Student history); families confirm on each child's card. It never shows the contacts.
 
 ## Tests, CI and dev tools
 

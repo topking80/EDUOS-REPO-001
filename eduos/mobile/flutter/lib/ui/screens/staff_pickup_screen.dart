@@ -6,6 +6,7 @@ import '../../core/api_client.dart';
 import '../../core/format.dart';
 import '../../core/models.dart';
 import '../widgets.dart';
+import 'emergency_contact_check.dart';
 
 const _kindText = {'lockdown': 'LOCKDOWN', 'shelter': 'SHELTER IN PLACE', 'evacuate': 'EVACUATE', 'hold': 'HOLD IN ROOMS'};
 const _reasonText = {
@@ -420,6 +421,7 @@ class _PickupApprovalsState extends State<PickupApprovals> {
             _RestrictionForm(students: students, onSaved: _reload),
             const Notice('Only school leaders see these. Staff on the pick-up line see a flag, never the file.'),
           ]),
+          _EmergencyChecks(students: students),
         ]);
       },
     );
@@ -493,6 +495,39 @@ class _RestrictionFormState extends State<_RestrictionForm> {
       TextField(controller: _detail, maxLength: 500, decoration: const InputDecoration(labelText: 'Detail (e.g. court order number)')),
       CheckboxListTile(contentPadding: EdgeInsets.zero, value: _document, onChanged: (v) => setState(() => _document = v ?? false), title: const Text('Document on file')),
       OutlinedButton(onPressed: _save, child: const Text('Add restriction')),
+    ]);
+  }
+}
+
+/// SAFE-08: a leader picks a learner, sees when their emergency contacts were
+/// last verified and confirmed, and records a verification.
+class _EmergencyChecks extends StatefulWidget {
+  const _EmergencyChecks({required this.students});
+  final List<Json> students;
+
+  @override
+  State<_EmergencyChecks> createState() => _EmergencyChecksState();
+}
+
+class _EmergencyChecksState extends State<_EmergencyChecks> {
+  Json? _student;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = _student;
+    return SectionCard(title: 'Emergency contact checks', children: [
+      const Text('Record that you checked a learner\'s emergency contacts. A check says when, and lapses when the contacts change. This screen never shows the contacts.'),
+      DropdownButtonFormField<String>(
+        value: s == null ? null : str(s['id']),
+        isExpanded: true,
+        decoration: const InputDecoration(labelText: 'Learner for emergency contact checks'),
+        items: [
+          for (final x in widget.students)
+            DropdownMenuItem(value: str(x['id']), child: Text('${str(x['display_name'])} (${str(x['grade_level'], '-')})', overflow: TextOverflow.ellipsis)),
+        ],
+        onChanged: (v) => setState(() => _student = widget.students.where((x) => str(x['id']) == v).firstOrNull),
+      ),
+      if (s != null) EmergencyContactCheck(key: ValueKey(str(s['id'])), studentId: str(s['id']), name: str(s['display_name']), verify: true),
     ]);
   }
 }
