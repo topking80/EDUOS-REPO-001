@@ -270,9 +270,7 @@ describe("LRN-03 course curriculum alignments", { skip: !PG_URL && "set EDUOS_TE
 
     await admin.query("BEGIN");
     try {
-      await admin.query(`SET LOCAL ROLE ${db.names.owner}`);
-      // Rollback restores forced RLS and the trigger after the owner tests the checks in isolation.
-      await admin.query("ALTER TABLE course_curriculum_alignments NO FORCE ROW LEVEL SECURITY");
+      // The test superuser can reach the row checks with forced RLS enabled.
       await admin.query("ALTER TABLE course_curriculum_alignments DISABLE TRIGGER course_curriculum_alignment_guard");
       for (const [fields, code] of [
         ["district_id = NULL", "23502"],
