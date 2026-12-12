@@ -31,3 +31,18 @@ it("every limiter keyed only on the signed-in account runs after requireSession"
   assert.ok(checked > 100, `checked ${checked} routes`);
   assert.deepEqual(wrong, []);
 });
+
+it("an inline rateLimit keyed on the signed-in account also runs after requireSession", () => {
+  const wrong = [];
+  for (const f of walk("src")) {
+    const s = fs.readFileSync(f, "utf8");
+    for (const m of s.matchAll(/app\.(get|post|put|patch|delete)\(/g)) {
+      const head = s.slice(m.index, m.index + 700).split(/\basync\b|\bwrap\(/)[0];
+      const lim = head.indexOf("rateLimit(");
+      if (lim < 0 || !/keyGenerator:[^\n]*req\.actor/.test(head) || /keyGenerator:[^\n]*ip/i.test(head)) continue;
+      const session = head.indexOf("requireSession");
+      if (session < 0 || session > lim) wrong.push(`${f}: ${m[1].toUpperCase()} ${head.slice(m[0].length, m[0].length + 40).trim()} (inline rateLimit before requireSession)`);
+    }
+  }
+  assert.deepEqual(wrong, []);
+});
