@@ -9,7 +9,7 @@ The slice excludes readiness scores or indexes, test scores, percentages,
 completion ratios, rankings, on-track or at-risk labels, predictions, aptitude
 or interest profiling, career matching or steering, recommendations, behavioral
 data, and free-text student notes. Staff can list factual records by student.
-There is no per-student roll-up. The void reason documents a correction.
+There is no per-student roll-up. Voiding stores a fixed correction code.
 
 ## API contract
 
@@ -25,7 +25,7 @@ All routes below are under `/api/learning`.
 | GET `/readiness-milestones/:id/records` | Lists visible records with optional `school_id` and `school_year` filters. |
 | POST `/readiness-milestones/:id/records` | Records completion from `student_id` and `completed_on`. |
 | GET `/students/:studentId/readiness-records` | Lists visible records for a live student. |
-| POST `/readiness-records/:id/void` | Voids a record once with a nonblank `reason` of up to 500 characters. |
+| POST `/readiness-records/:id/void` | Voids a record once with `reason` set to `duplicate` or `incorrect_record`. |
 
 Categories are `academic`, `application`, `financial_aid`, `testing`, and
 `career_exploration`. Grades use the same pre-K through 12 representation as

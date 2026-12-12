@@ -11,7 +11,7 @@ const studentRecords = id => `/api/learning/students/${id}/readiness-records`;
 const voidRecord = id => `/api/learning/readiness-records/${id}/void`;
 const definition = { name: "Attended a career fair", category: "career_exploration", grade_min: "K", grade_max: "3" };
 const completion = { student_id: ID.alice, completed_on: "2025-06-30" };
-const reason = { reason: "Correction to the completion record." };
+const reason = { reason: "incorrect_record" };
 const extras = {
   counselor: [randomUUID(), "s1", "counselor"],
   chief: [randomUUID(), null, "chief_of_staff"],
@@ -172,8 +172,8 @@ describe("LRN-11 readiness milestones", { skip: !PG_URL && "set EDUOS_TEST_PG_UR
     assert.deepEqual(await api("vp1", "GET", studentRecords(ID.alice), 200), [entry]);
     assert.deepEqual(await api("supt1", "GET", records(published) + `?school_id=${ID.s1}&school_year=2024-2025`, 200), [entry]);
     assert.deepEqual(await api("supt1", "GET", records(published) + "?school_year=2025-2026", 200), []);
-    await api("p1", "POST", voidRecord(entry.id), 400, { reason: " " });
-    for (const invalid of [" ", null, "x".repeat(501)]) {
+    for (const invalid of [" ", null, "x".repeat(501), "Arbitrary text", " duplicate "]) {
+      await api("p1", "POST", voidRecord(entry.id), 400, { reason: invalid });
       await assert.rejects(sql("p1", voidSql, [entry.id, user("p1"), invalid]), { code: "23514" });
     }
     await assert.rejects(sql("p1", voidSql, [entry.id, user("vp1"), reason.reason]), { code: "42501" });
@@ -217,6 +217,26 @@ describe("LRN-11 readiness milestones", { skip: !PG_URL && "set EDUOS_TEST_PG_UR
     await assert.rejects(sql("vp1", insert, recordArgs(published, "p1", ID.bob)), { code: "42501" });
     await api("p2", "GET", records(published) + `?school_id=${ID.s1}`, 404);
     assert.deepEqual(await api("p2", "GET", records(published), 200), []);
+  });
+
+  it("denies catalog lifecycle updates to readers and other districts", async () => {
+    for (const name of ["t1", "supt2"]) {
+      assert.equal((await sql(name, publish, [draft, user(name)])).rowCount, 0);
+      assert.equal((await sql(name, retire, [published, user(name)])).rowCount, 0);
+    }
+  });
+
+  it("rejects spoofed actors and wrong-school inserts before locking the milestone", async () => {
+    await runtime.query("SET lock_timeout = '1s'");
+    await admin.query("BEGIN");
+    try {
+      await admin.query("SELECT id FROM readiness_milestones WHERE id=$1 FOR UPDATE", [published]);
+      await assert.rejects(sql("p1", insert, recordArgs(published, "vp1")), { code: "42501" });
+      await assert.rejects(sql("p2", insert, recordArgs(published, "p2")), { code: "42501" });
+    } finally {
+      await admin.query("ROLLBACK");
+      await runtime.query("RESET lock_timeout");
+    }
   });
 
   it("rejects inconsistent lifecycle history even when the writer can supply the timestamps", async () => {
@@ -361,7 +381,7 @@ describe("LRN-11 readiness milestones", { skip: !PG_URL && "set EDUOS_TEST_PG_UR
     try {
       await admin.query("SELECT id FROM student_readiness_records WHERE id=$1 FOR NO KEY UPDATE", [entry.id]);
       pending = Promise.all(["p1", "vp1"].map(actor =>
-        client(server.base, sessions[actor])("POST", voidRecord(entry.id), reason)));
+        client(server.base, sessions[actor])("POST", voidRecord(entry.id), { reason: "duplicate" })));
       let waiting = 0;
       for (let attempt = 0; attempt < 100 && waiting < 2; attempt++) {
         await admin.query("SELECT pg_stat_clear_snapshot()");

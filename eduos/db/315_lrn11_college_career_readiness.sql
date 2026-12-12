@@ -42,7 +42,7 @@ CREATE TABLE student_readiness_records (
   recorded_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   voided_by uuid REFERENCES users(id),
   voided_at timestamptz,
-  void_reason text CHECK (void_reason IS NULL OR (length(void_reason) <= 500 AND void_reason ~ '[^[:space:]]')),
+  void_reason text CHECK (void_reason IN ('duplicate', 'incorrect_record')),
   CHECK (school_year = eduos_school_year(completed_on)),
   CHECK ((voided_by IS NULL) = (voided_at IS NULL)),
   CHECK ((void_reason IS NULL) = (voided_at IS NULL)),
@@ -136,7 +136,7 @@ BEGIN
       RAISE EXCEPTION 'Recorded completion fields are immutable' USING ERRCODE = '23514';
     END IF;
     IF OLD.voided_at IS NOT NULL OR NEW.voided_by IS NULL OR NEW.void_reason IS NULL THEN
-      RAISE EXCEPTION 'A readiness record may be voided once with a reason' USING ERRCODE = '23514';
+      RAISE EXCEPTION 'A readiness record may be voided once with a correction code' USING ERRCODE = '23514';
     END IF;
     NEW.voided_at := clock_timestamp();
   END IF;

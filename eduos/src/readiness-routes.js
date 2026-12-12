@@ -5,6 +5,7 @@ import { withTenantTransaction } from "./db.js";
 import { audit, HttpError, keysOnly, one, rows, sendError, validId } from "./role-app-util.js";
 
 const categories = ["academic", "application", "financial_aid", "testing", "career_exploration"];
+const voidReasons = ["duplicate", "incorrect_record"];
 const validSchoolYear = value => {
   if (typeof value !== "string" || !/^(0|[1-9]\d{0,3})-[1-9]\d{0,3}$/.test(value)) return false;
   const [start, end] = value.split("-").map(Number);
@@ -31,7 +32,7 @@ function parseInput(action, body = {}) {
         && validId(body.student_id) && validDate(body.completed_on);
       break;
     case "readiness_record_void":
-      valid = keysOnly(body, ["reason"]) && fitsText(body.reason, 500);
+      valid = keysOnly(body, ["reason"]) && voidReasons.includes(body.reason);
       break;
     default:
       valid = keysOnly(body, []);
@@ -161,6 +162,6 @@ export function registerReadinessRoutes(app) {
     if (!existing) throw new HttpError(404, "readiness_record_not_found");
     if (existing.voided_at || !existing.time_valid) throw new HttpError(409, "readiness_conflict");
     return one(client, `UPDATE student_readiness_records SET voided_by = $2, void_reason = $3
-      WHERE id = $1 RETURNING *`, [id, req.actor.userId, body.reason.trim()]);
+      WHERE id = $1 RETURNING *`, [id, req.actor.userId, body.reason]);
   }, { record: true, action: "readiness_record_void" }));
 }
