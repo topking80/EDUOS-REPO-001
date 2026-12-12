@@ -8,6 +8,7 @@ and Flutter app versions remain 37.7.4 and 37.7.4+370704 respectively.
 ## Unreleased
 
 ### Added
+- SAFE-06 screens. The web app polls `/api/district-alerts` with the safety check and shows each active district alert as a banner on every role's screens, with the API's generic text. A superintendent or named district safety lead also gets a send card (message, schools, drill or real) and a clear button on the Safety screen. Weather alerts sent from the screen lapse after 6 hours unless cleared (assumed default). The browser smoke test mocks one active alert so axe checks the banner for every role. No API or database change.
 - LRN-10 slice 1 (`db/311`). District superintendents can draft, publish and retire CTE programs of study with ordered courses. District staff can read the catalog. Student participation, web and Flutter screens remain.
 - LRN-08 slice 1 (`db/310`). MTSS plan staff can define measurable goals, record dated observations and see the latest value against the target. Student records exports include measures and observations alongside support plan sessions. Web and Flutter screens remain.
 - LRN-08 rechecks progress access during lead reassignment, keeps plan starts within recorded history, and reserves retirement timestamps for the database.
@@ -35,10 +36,12 @@ and Flutter app versions remain 37.7.4 and 37.7.4+370704 respectively.
 - TRN-01: transport managers add, retire, and reorder route stops with append-only history (db/285).
 
 ### Fixed
+- Private-school messages: creating a message ran its rate limiter before `requireSession`, so every caller shared one counter (60 a minute for the whole deployment). The limiter now runs after the session check. The same mistake was in two learner-transfer routes (`PUT /api/transfers/settings` and the two `release` routes), which also shared one counter; fixed too. `test/limiter-order.test.js` now also checks routes whose path is a variable and limiters written inline, which it skipped before.
 - SAFE-08: a contact check now lapses when a custody restriction expires by the school's date and midnight, not the database's UTC date (`db/279`). Before, between UTC midnight and the school's midnight the lapse and the custody block disagreed, and the SAFE-08 integration test failed in CI every night for hours after 00:00 UTC.
 
 ### Changed
 - Audit: `docs/AUDIT-2026-12-12.md` (ENG-02): one finding fixed in #629, branch hygiene noted, and what was not checked. Docs only.
+- DESIGN.md: text size floor of 11px for the web app (labels only; reading text 13px or more), with a test that fails if a smaller size is added to `app.css`. Matches what ships; pages outside the app are not covered yet.
 - I18N-01: requirements brief `docs/I18N-01-GUARDIAN-LANGUAGES-REQUIREMENTS.md` for a multilingual guardian app (per-user language, string catalogue, translated safety text with English fallback). Docs only; no code.
 - UI-EDOS-THEMES-01 slice 4: superintendent and IT admin district theme-policy API (`GET/PUT /api/district/theme-policy`); database function scopes updates to the actor's district, and runtime keeps no direct district update grant (`db/284`).
 - PHOTO-01: requirements brief `docs/PHOTO-01-PROFILE-PHOTOS-REQUIREMENTS.md` for profile photos for everyone, shown on the attendance roll and the active-run boarding list (display only, never used to identify anyone). Owner answers of 9 December (two rounds) are recorded; two assumed readings need a yes. No code yet.

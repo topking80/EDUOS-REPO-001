@@ -1137,7 +1137,7 @@ async function go(tab, { push = true } = {}) {
     const node = await view();
     // A late calendar response must not replace an emergency or another profile.
     if (tab === "schoolnotices" && (state.tab !== tab || state.me !== profile)) return;
-    main.replaceChildren(...[familyBar(), node].flat(Infinity).filter(Boolean));
+    main.replaceChildren(...[familyBar(), tab === "safety" ? null : districtAlertBanner(), node].flat(Infinity).filter(Boolean));
   } catch (e) {
     if (tab === "schoolnotices" && (state.tab !== tab || state.me !== profile)) return;
     if (e.status === 401) return renderSignIn();
@@ -1167,6 +1167,17 @@ async function checkSafety({ rerender = true } = {}) {
     state.weather = wx; state.weatherSig = wsig;
     if (fresh.length && !first) toast(`${fresh[0].event} (National Weather Service) for ${fresh[0].school}. Open Safety to decide.`);
     if (!first && ["sos", "safety"].includes(state.tab) && !document.querySelector("dialog[open]") && !liveIncidents().length) go(state.tab, { push: false });
+  }
+  // SAFE-06: district alerts sit beside school incidents. A failed poll keeps what was last shown.
+  const da = await safe(api.get("/api/district-alerts"));
+  if (Array.isArray(da?.data?.alerts)) {
+    const dsig = da.data.alerts.map(a => a.id).join("|");
+    state.districtAlerts = da.data;
+    if (dsig !== state.districtAlertSig) {
+      const first = state.districtAlertSig === undefined;
+      state.districtAlertSig = dsig;
+      if (!first && rerender && !document.querySelector("dialog[open]") && !liveIncidents().length) go(state.tab, { push: false });
+    }
   }
   const sig = liveIncidents().map(i => `${i.id}:${i.status}`).join("|");
   if (sig !== state.safetySig) {
@@ -2894,6 +2905,7 @@ async function activitiesLiveView() {
         : "Paid tickets and live video are not enabled. No payment is collected here."),
       family ? h("button", { class: "btn block", type: "button", onclick: () => go("tickets") }, "Tickets & receipts") : null,
       ["principal", "superintendent", "vice_principal", "teacher"].includes(role) || my.athleticDirector ? h("button", { class: "btn block", type: "button", onclick: () => go("commerce") }, "Ticketing & revenue") : null),
+    (role === "principal" || my.athleticDirector) && state.me.schoolId ? schoolAssociationMembershipsCard(state.me.schoolId, Boolean(my.athleticDirector), activities.filter(a => a.kind === "sport")) : null,
     adCard
   ];
 }
@@ -4951,9 +4963,38 @@ function sosBanner(i) {
     i.instructions ? h("p", { class: "sos-note" }, h("strong", {}, "From the school: "), i.instructions) : null,
     i.status === "reunification" && i.reunificationPoint ? h("p", { class: "sos-note" }, h("strong", {}, "Reunification point: "), i.reunificationPoint) : null);
 }
+// SAFE-06: text comes from the API, already generic for families and students.
+function districtAlertBanner() {
+  const list = state.districtAlerts?.alerts || [];
+  if (!list.length) return null;
+  return h("div", {}, list.map(a => h("section", { class: "sos-banner hold", role: "alert", "aria-labelledby": `da-${a.id}` },
+    a.isDrill ? h("p", { class: "drill" }, "DRILL · THIS IS A DRILL") : h("p", { class: "drill real" }, "DISTRICT ALERT"),
+    h("div", { class: "row" }, icon("shield"), h("div", { class: "grow" }, h("h2", { id: `da-${a.id}` }, a.title), h("p", { class: "small" }, `Since ${fmtTime(a.startedAt)}`))),
+    h("p", { class: "sos-msg" }, a.message),
+    state.districtAlerts.canSend ? h("button", { class: "btn block", type: "button", onclick: async () => {
+      try { await api.post(`/api/district-alerts/${a.id}/clear`, {}); toast("District alert cleared"); await checkSafety(); } catch { toast("Couldn't clear the alert."); }
+    } }, "Clear this alert") : null)));
+}
+function districtAlertSendCard() {
+  const d = state.districtAlerts;
+  if (!d?.canSend) return null;
+  const sel = h("select", { id: "da-msg" }, d.messages.map(m => h("option", { value: m.code }, m.title)));
+  const drill = h("select", { id: "da-drill" }, h("option", { value: "drill" }, "Drill"), h("option", { value: "real" }, "Real alert"));
+  const schools = h("select", { id: "da-schools" }, h("option", { value: "all" }, "All schools"), d.schools.map(x => h("option", { value: x.id }, x.name)));
+  return h("section", { class: "card", "aria-label": "Send a district alert" }, h("h2", {}, "Send a district alert"),
+    h("p", { class: "small muted" }, "This sits beside each school's own emergency. It never starts or ends a school incident."),
+    h("label", { for: "da-msg" }, "Message"), sel,
+    h("label", { for: "da-schools" }, "Send to"), schools,
+    h("label", { for: "da-drill" }, "Type"), drill,
+    h("button", { class: "btn primary block", type: "button", onclick: async () => {
+      const body = { code: sel.value, isDrill: drill.value === "drill", schoolIds: schools.value === "all" ? null : [schools.value] };
+      if (body.code === "weather") body.expiresAt = new Date(Date.now() + 6 * 3600e3).toISOString(); // assumed: weather alerts lapse after 6 hours unless cleared
+      try { await api.post("/api/district-alerts", body); toast("District alert sent"); await checkSafety(); } catch (e) { toast(e?.status === 409 ? "That alert is already active." : "Couldn't send the alert."); }
+    } }, "Send alert"));
+}
 VIEWS.safety = async () => {
   const list = liveIncidents();
-  if (!list.length) return [h("h2", {}, "Safety"), weatherPromptCard(), empty("No emergency is active. The school will alert you here if one starts.")];
+  if (!list.length) return [h("h2", {}, "Safety"), districtAlertBanner(), districtAlertSendCard(), weatherPromptCard(), empty("No emergency is active. The school will alert you here if one starts.")];
   const role = state.me.role, out = [];
   for (const i of list) {
     out.push(sosBanner(i));
@@ -4971,6 +5012,7 @@ VIEWS.safety = async () => {
     } else if (role === "principal" || role === "vice_principal" || role === "superintendent") {
       out.push(await roomBoardCard(i));
       out.push(await boardCards(i));
+      out.push(await busRunsCard(i));
       out.push(await sroCoordinationCard(i));
       if (role !== "superintendent") out.push(await roomStatusCard(i, true));
     } else if (role === "sro") {
@@ -4988,6 +5030,20 @@ VIEWS.safety = async () => {
   }
   return out;
 };
+// TRN-09: riders accounted for on each bus run in progress, counts only, for safety leads
+// (GET /api/safety/incidents/:id/transport-accountability). No names, stops, times or location.
+async function busRunsCard(i) {
+  if (!state.safetyCaps?.canLead) return null;
+  const d = (await safe(api.get(`/api/safety/incidents/${i.id}/transport-accountability`)))?.data;
+  if (!d) return null;
+  return h("section", { class: "card", "aria-label": "Bus runs in progress" }, h("h2", {}, "Bus runs in progress"),
+    d.runs.length ? h("ul", { class: "list" }, d.runs.map(r => h("li", {},
+      h("h3", {}, `${r.routeName} · ${r.busLabel} · ${r.direction === "am" ? "morning" : "afternoon"} run`),
+      h("p", { class: "small muted" }, `${r.counts.riders} rider${r.counts.riders === 1 ? "" : "s"} assigned`),
+      h("div", { class: "stats" }, stat(r.counts.onBoard, "on the bus"), stat(r.counts.alighted, "off the bus"), stat(r.counts.notRiding, "not riding today"),
+        stat(r.counts.expected, "not checked in yet", true))))) : empty("No bus runs are in progress at this school."),
+    h("p", { class: "small muted" }, "Counts from drivers' check-ins only. No names, stops, times or bus location are shown here."));
+}
 async function sroIncidentCard(i) {
   const card=h("section",{class:"card","aria-label":"SRO incident workspace"});
   try {
@@ -6906,6 +6962,76 @@ async function associationAgreementsCard() {
       h("label", { for: "aa-basis" }, "Legal basis (rule, statute or board approval)"), f.basis, h("label", { for: "aa-to" }, "Ends on"), f.to,
       h("button", { class: "btn", type: "submit" }, "Approve agreement")));
 }
+// ATH-03: a school's membership in an athletic association. The school's
+// athletic director asks for it, the superintendent approves it with evidence,
+// and either can withdraw it. The principal and superintendent read the history.
+const MEMBERSHIP_STATUS = { requested: ["expected", "Waiting for approval"], active: ["present", "Active"], withdrawn: ["absent", "Withdrawn"] };
+const MEMBERSHIP_ERRORS = { membership_overlap: "An active membership with this association already covers one of these sports on those dates.",
+  membership_expired: "Its end date has passed, so it can't be approved.", invalid_membership_transition: "It was already changed. Reload to see it.",
+  invalid_activity_scope: "Pick sports teams at this school.", invalid_membership: "Check the fields: an id like us-tx-uil, the name, at least one sport and the dates.",
+  athletic_director_only: "Only the school's athletic director can ask for a membership.", membership_action_forbidden: "You can't change this membership." };
+const memErr = (e, fallback) => toast(MEMBERSHIP_ERRORS[e?.body?.error] || fallback);
+const fullDay = d => d ? new Date(d.length === 10 ? `${d}T12:00:00` : d).toLocaleDateString([], { year: "numeric", month: "short", day: "numeric" }) : "";
+function associationMembershipsPanel(box, schoolId, { director = false, sports = [] } = {}) {
+  const supt = state.me.role === "superintendent", names = new Map(sports.map(s => [s.id, s.title]));
+  const path = "/api/athletics/association-memberships";
+  const act = (m, kind) => e => reasonForm(e.target.parentNode, kind === "approve" ? "Approval evidence (board minutes, letter or rule)" : "Why withdraw this membership?", async text => {
+    try { await api.post(`${path}/${m.id}/${kind}`, kind === "approve" ? { approvalEvidence: text } : { reason: text }); toast(kind === "approve" ? "Approved. The membership is active." : "Withdrawn."); load(); }
+    catch (err) { memErr(err, kind === "approve" ? "Couldn't approve it." : "Couldn't withdraw it."); } });
+  const sportsText = m => { const known = m.activityScope.map(id => names.get(id)).filter(Boolean);
+    return known.length === m.activityScope.length ? known.join(", ") : `${m.activityScope.length} sport${m.activityScope.length === 1 ? "" : "s"}`; };
+  const item = m => h("li", {}, h("div", { class: "row wrap" }, h("b", { class: "grow" }, m.associationName), chip(...(MEMBERSHIP_STATUS[m.status] || ["expected", m.status]))),
+    h("p", { class: "small muted" }, [m.membershipClass, `${fullDay(m.effectiveFrom)} to ${fullDay(m.effectiveTo)}`, sportsText(m)].filter(Boolean).join(" · ")),
+    m.approvedAt ? h("p", { class: "small muted" }, `Approved ${fullDay(m.approvedAt)}: ${m.approvalEvidence}`) : null,
+    m.withdrawnAt ? h("p", { class: "small muted" }, `Withdrawn ${fullDay(m.withdrawnAt)}: ${m.withdrawReason}`) : null,
+    h("div", { class: "btns" },
+      supt && m.status === "requested" && m.requestedBy !== state.me.userId ? h("span", {}, h("button", { class: "btn small", type: "button", "aria-label": `Approve: ${m.associationName}`, onclick: act(m, "approve") }, "Approve")) : null,
+      (supt || director) && m.status !== "withdrawn" ? h("span", {}, h("button", { class: "btn small", type: "button", "aria-label": `Withdraw: ${m.associationName}`, onclick: act(m, "withdraw") }, "Withdraw")) : null));
+  const requestForm = () => {
+    if (!sports.length) return h("p", { class: "small muted" }, "Add a sports team at this school first, then ask for a membership for it.");
+    const f = { ref: h("input", { id: "am-ref", placeholder: "e.g. us-tx-uil", pattern: "[a-z0-9][a-z0-9-]{1,79}", required: true }), name: h("input", { id: "am-name", required: true, minlength: 2, maxlength: 200 }),
+      cls: h("input", { id: "am-class", maxlength: 100 }), from: h("input", { id: "am-from", type: "date", required: true }), to: h("input", { id: "am-to", type: "date", required: true }),
+      picks: sports.map(s => h("input", { type: "checkbox", value: s.id })) };
+    return h("form", { class: "stack", onsubmit: async e => { e.preventDefault();
+        const activityScope = f.picks.filter(p => p.checked).map(p => p.value);
+        if (!activityScope.length) return toast("Pick at least one sport.");
+        if (f.to.value < f.from.value) return toast("The end date can't be before the start date.");
+        try { await api.post(path, { schoolId, associationRef: f.ref.value.trim(), associationName: f.name.value.trim(), activityScope, effectiveFrom: f.from.value, effectiveTo: f.to.value,
+            ...(f.cls.value.trim() ? { membershipClass: f.cls.value.trim() } : {}) });
+          toast("Sent to the superintendent for approval."); load(); }
+        catch (err) { memErr(err, "Couldn't send the request."); } } },
+      h("h4", {}, "Ask for a membership"), h("label", { for: "am-ref" }, "Association id"), f.ref, h("label", { for: "am-name" }, "Association name"), f.name,
+      h("label", { for: "am-class" }, "Class or division (optional)"), f.cls, h("label", { for: "am-from" }, "Starts on"), f.from, h("label", { for: "am-to" }, "Ends on"), f.to,
+      h("fieldset", {}, h("legend", {}, "Sports it covers"), sports.map((s, i) => h("label", { class: "check" }, f.picks[i], ` ${s.title}`))),
+      h("button", { class: "btn", type: "submit" }, "Ask for approval"));
+  };
+  const load = async () => {
+    const r = await safe(api.get(`${path}?schoolId=${encodeURIComponent(schoolId)}`));
+    if (!r || !Array.isArray(r.data)) return box.replaceChildren(h("p", { class: "muted small" }, "Couldn't load this school's memberships."));
+    box.replaceChildren(r.data.length ? h("ul", { class: "list" }, r.data.map(item)) : empty("No association memberships yet."), director ? requestForm() : null);
+  };
+  load();
+  return box;
+}
+function schoolAssociationMembershipsCard(schoolId, director, sports) {
+  return h("section", { class: "card", "aria-label": "Athletic association memberships" }, h("h3", {}, "Athletic association memberships"),
+    h("p", { class: "small muted" }, director ? "Which athletic associations this school's teams belong to. You ask; the superintendent approves with evidence. You can withdraw a membership."
+      : "Which athletic associations this school's teams belong to. The athletic director asks and the superintendent approves."),
+    associationMembershipsPanel(h("div", { class: "stack", "aria-live": "polite" }), schoolId, { director, sports }));
+}
+async function districtAssociationMembershipsCard() {
+  const [schools, acts] = await Promise.all([safe(api.get("/api/schools"), { data: [] }), safe(api.get("/api/activities"), { data: [] })]);
+  const list = actList(schools?.data);
+  if (!list.length) return null;
+  const sports = actList(acts?.data).filter(a => a.kind === "sport");
+  const box = h("div", { class: "stack", "aria-live": "polite" });
+  const show = id => associationMembershipsPanel(box, id, { sports: sports.filter(s => s.schoolId === id) });
+  const pick = h("select", { id: "am-school", onchange: e => show(e.target.value) }, list.map(s => h("option", { value: s.id }, s.name)));
+  show(list[0].id);
+  return h("section", { class: "card", "aria-label": "School association memberships" }, h("h2", {}, "School association memberships"),
+    h("p", { class: "small muted" }, "Each school's athletic director asks for a membership for its teams. Approve it with evidence (board minutes, a letter or a rule), or withdraw one with a reason. Every change is audited."),
+    h("label", { for: "am-school" }, "School"), pick, box);
+}
 async function masterControlPoliciesCard() {
   const d = (await safe(api.get("/api/district/policy-bundles")))?.data;
   if (!d || !Array.isArray(d.bundles)) return null;
@@ -6942,7 +7068,8 @@ VIEWS.integrations = async () => {
     ["superintendent", "it_admin"].includes(state.me.role) ? await masterControlPoliciesCard() : null,
     ["superintendent", "it_admin"].includes(state.me.role) ? await jurisdictionRulesCard() : null,
     state.me.role === "superintendent" ? await exchangeCard() : null,
-    state.me.role === "superintendent" ? await associationAgreementsCard() : null];
+    state.me.role === "superintendent" ? await associationAgreementsCard() : null,
+    state.me.role === "superintendent" ? await districtAssociationMembershipsCard() : null];
   if (!enabled) return [...out, h("p", { class: "notice" }, "Data links are off on this server. District IT turns them on by setting INTEGRATIONS_KEY.")];
   const results = new Map(); // connector id -> last preview/apply result (this page view)
   const resultCard = (c, res) => {

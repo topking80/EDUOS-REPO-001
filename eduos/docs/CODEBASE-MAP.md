@@ -191,11 +191,16 @@ as the web app.
 
 - **Tabs:** `lib/app/role_tabs.dart` keeps the same tabs, order and labels as `ROLE_TABS` in the web app.
   `phase7_reliability_test.dart` checks that every role tab has a native screen.
+- **Athletic association memberships (ATH-03):** `association_memberships_screen.dart`, reached from the
+  School and District overviews and, for the school's athletic director, the Dashboard or Operations tab. On
+  the web they're cards on Clubs & Sports and the superintendent's Data links.
 - **Screens:** `lib/ui/screens/`, such as `safety_screen.dart`, `library_desk_screen.dart` and
   `facility_parts_screen.dart`. District IT's Apps, Classroom devices and Data links tabs are in
   `it_admin_screens.dart`: they approve what's waiting and turn a data link off, and link to the web for setup.
 - **Core:** `lib/core/api_client.dart` talks to the server, `auth_service.dart` signs in with PKCE,
   `session.dart` holds the session, and `privacy_lock.dart` locks the app.
+- **Bus runs in an incident (TRN-09):** `bus_run_accountability_card.dart` (and `busRunsCard` in `app.js`) shows
+  safety leads, on the live incident screen, how many riders are accounted for on each run in progress. Counts only.
 - **Offline:** `lib/core/offline_queue.dart` keeps writes on the phone and only ever replays them for the
   account that made them. They're deleted after 24 hours or at sign-out. Only three kinds of write can wait
   there: safety roll call, bus check-ins and attendance. Health writes never can.

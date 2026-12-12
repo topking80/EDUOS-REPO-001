@@ -85,6 +85,7 @@ The working tokens (Gold is the default; Classic, Midnight and Slate provide par
   UI", Roboto, sans-serif`) at **16px / 1.45**. Headings are small and
   weight-led: `h1` 19px, `h2` 17px, `h3` 16px; secondary text 13px. Large
   numbers (stats, rings, pick-up codes) carry the size instead.
+- **Text size floor: 11px.** Nothing in the web app (`eduos/public/app/app.css`) is set below 11px, and 11px is only for short labels (badges, chart legends). Anything a person has to read to act is 13px or more. The floor matches Apple's smallest iOS text (11pt). `design-md.test.js` fails if a smaller size is added. Pages outside the app (`public/assets`, the vision page, the legacy page) still have 9 and 10px text; they are not covered yet.
 - Schools may pick a family from the brand model (system, rounded, serif,
   slab, or "extra readable" Verdana); nothing else.
 - The signed-out page uses **Atkinson Hyperlegible** (Braille Institute,
