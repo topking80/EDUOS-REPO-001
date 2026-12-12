@@ -120,6 +120,9 @@ Migration `304_ath12_national_championships.sql` checks ATH-11 qualification, ac
 `learning-standards-mapping-routes.js` handles state standards sets, independent mapping approval and district coverage.
 Migration `305_lrn02_state_standards_mapping.sql` links the state catalog to the district catalog from migration 014.
 
+`learning-resource-routes.js` handles the resource catalog, independent alignment review and resource lookup by state standard.
+Migration `306_lrn01_resource_standard_alignments.sql` links catalog resources from migration 171 to district learning standards.
+
 Some work runs as jobs, not routes, started by `package.json` scripts: database migrations, retention,
 webhook delivery, SIS sync, donation charges, arrival escalations and history preservation.
 

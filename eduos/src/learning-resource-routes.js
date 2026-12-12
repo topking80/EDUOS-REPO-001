@@ -22,7 +22,8 @@
 import rateLimit from "express-rate-limit";
 import { requireSession, requireCsrf } from "./auth.js";
 import { withTenantTransaction } from "./db.js";
-import { audit, rows, one, validId, cleanText, HttpError, sendError } from "./role-app-util.js";
+import { validText } from "./association-membership-routes.js";
+import { audit, keysOnly, rows, one, validId, cleanText, HttpError, sendError } from "./role-app-util.js";
 
 const TYPES = ["reference", "pdf", "ebook", "offline_archive", "audio", "video", "image", "map_package", "course_package"];
 const AUDIENCES = ["everyone", "staff", "emergency_staff"];
@@ -68,6 +69,19 @@ const COLUMNS = { title: "title", description: "description", resourceType: "res
   version: "version", sha256: "sha256", sizeBytes: "size_bytes" };
 // Licence-relevant details: changing them sends the licence back for review.
 const LICENSE_FIELDS = ["sourceUrl", "licenseName", "licenseUrl", "sha256", "version"];
+
+const omitNull = row => Object.fromEntries(Object.entries(row).filter(([, value]) => value !== null));
+
+export function parseResourceAlignmentInput(action, body = {}) {
+  const valid = action === "propose"
+    ? keysOnly(body, ["learning_standard_id", "note"]) && validId(body.learning_standard_id)
+      && (body.note === undefined || validText(body.note, 500))
+    : action === "retire"
+      ? keysOnly(body, ["retire_reason"]) && validText(body.retire_reason, 500)
+      : keysOnly(body, []);
+  if (!valid) throw new HttpError(400, "invalid_resource_alignment_input");
+  return body;
+}
 
 export function registerLearningResourceRoutes(app) {
   const limiter = rateLimit({ windowMs: 60_000, limit: 120, standardHeaders: true, legacyHeaders: false, keyGenerator: req => `lr:${req.actor?.userId}` });
@@ -156,6 +170,81 @@ export function registerLearningResourceRoutes(app) {
     await c.query("UPDATE learning_resources SET status='retired', retired_by=$2, retired_at=now(), retire_reason=$3 WHERE id=$1", [r0.id, req.actor.userId, why.trim()]);
     await audit(c, req, "retire", "learning_resource", r0.id, why.trim());
     return { status: "retired" };
+  }));
+
+  const alignmentRead = rateLimit({ windowMs: 60_000, limit: 60, standardHeaders: true, legacyHeaders: false,
+    keyGenerator: req => req.actor.userId });
+  const alignmentWrite = rateLimit({ windowMs: 60_000, limit: 30, standardHeaders: true, legacyHeaders: false,
+    keyGenerator: req => req.actor.userId });
+  const alignment = (handler, action, status) => run(async (c, req) => {
+    if (!validId(req.params.id)) throw new HttpError(400, "invalid_id");
+    const body = action ? parseResourceAlignmentInput(action, req.body) : undefined;
+    if (action) manager(req);
+    const { allowed } = await one(c, "SELECT eduos_state_standards_access(false) AS allowed");
+    if (!allowed) throw new HttpError(403, "staff_only");
+    try {
+      const data = await handler(c, req, body);
+      if (!action) return data;
+      await audit(c, req, action, "learning_resource_alignment", data.id);
+      return omitNull(data);
+    } catch (error) {
+      if (error.code === "23505") throw new HttpError(409, "live_alignment_exists");
+      if (error.code === "23514") throw new HttpError(409, "resource_alignment_conflict");
+      if (error.code === "23503") throw new HttpError(404, "alignment_target_not_found");
+      throw error;
+    }
+  }, status);
+
+  app.post("/api/resources/:id/alignments", requireSession, requireCsrf, alignmentWrite, alignment(async (c, req, body) => {
+    const resource = await resourceOf(c, req.params.id);
+    if (resource.status === "retired") throw new HttpError(409, "resource_retired");
+    return one(c, `INSERT INTO learning_resource_alignments
+      (district_id, resource_id, learning_standard_id, note, proposed_by)
+      VALUES ($1,$2,$3,$4,$5) RETURNING *`,
+    [resource.district_id, resource.id, body.learning_standard_id, body.note?.trim() ?? null, req.actor.userId]);
+  }, "propose", 201));
+
+  app.post("/api/resource-alignments/:id/approve", requireSession, requireCsrf, alignmentWrite, alignment(async (c, req) => {
+    const { id } = req.params;
+    const proposed = await one(c, "SELECT * FROM learning_resource_alignments WHERE id=$1 FOR UPDATE", [id]);
+    if (!proposed) throw new HttpError(404, "alignment_not_found");
+    if (proposed.status !== "proposed") throw new HttpError(409, "alignment_not_proposed");
+    if (proposed.proposed_by === req.actor.userId) throw new HttpError(403, "independent_approver_required");
+    const resource = await resourceOf(c, proposed.resource_id);
+    if (resource.status === "retired") throw new HttpError(409, "resource_retired");
+    return one(c, `UPDATE learning_resource_alignments SET status='approved', approved_by=$2
+      WHERE id=$1 RETURNING *`, [id, req.actor.userId]);
+  }, "approve"));
+
+  app.post("/api/resource-alignments/:id/retire", requireSession, requireCsrf, alignmentWrite, alignment(async (c, req, body) => {
+    const saved = await one(c, `UPDATE learning_resource_alignments SET status='retired', retired_by=$2, retire_reason=$3
+      WHERE id=$1 RETURNING *`, [req.params.id, req.actor.userId, body.retire_reason.trim()]);
+    if (!saved) throw new HttpError(404, "alignment_not_found");
+    return saved;
+  }, "retire"));
+
+  app.get("/api/resources/:id/alignments", requireSession, alignmentRead, alignment(async (c, req) => {
+    const resource = await resourceOf(c, req.params.id);
+    return (await rows(c, `SELECT * FROM learning_resource_alignments
+      WHERE district_id=$1 AND resource_id=$2 ORDER BY proposed_at, id`, [resource.district_id, resource.id])).map(omitNull);
+  }));
+
+  app.get("/api/state-standards/:id/resources", requireSession, alignmentRead, alignment(async (c, req) => {
+    const result = await one(c, `SELECT ARRAY(
+      SELECT to_jsonb(r) FROM learning_resources r WHERE r.district_id=st.district_id AND EXISTS (
+        SELECT 1 FROM standard_mappings m JOIN learning_resource_alignments a
+          ON (a.district_id, a.learning_standard_id) = (m.district_id, m.learning_standard_id)
+        WHERE (m.district_id, m.state_standard_id) = (st.district_id, st.id) AND m.status='approved'
+          AND a.resource_id=r.id AND a.status='approved'
+      ) ORDER BY r.title, r.id
+    ) AS resources FROM state_standards st
+    JOIN state_standard_sets s ON (s.district_id, s.id) = (st.district_id, st.set_id)
+    WHERE st.id=$1 AND s.status='published'`, [req.params.id]);
+    if (!result) throw new HttpError(404, "published_state_standard_not_found");
+    return result.resources.map(r => {
+      const resource = resourceOut(r, false);
+      return omitNull({ ...resource, license: omitNull(resource.license) });
+    });
   }));
 
   // ---------- collections ----------

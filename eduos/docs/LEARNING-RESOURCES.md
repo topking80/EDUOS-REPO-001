@@ -58,6 +58,13 @@ GET   /api/resources?q&subject&grade&type                      everyone, filtere
 GET   /api/resources/:id
 ```
 
+## Structured standards alignment
+
+District catalog managers can link resources to district standards with
+independent approval. Staff can find visible resources through the approved
+state standards crosswalk. See the [LRN-01 API contract](LRN-01-ACCEPTANCE.md).
+The original free-text standards array remains available.
+
 ## Not yet
 
 - Files on school nodes, quotas and resumable transfer (LRH-03, LRH-04).
