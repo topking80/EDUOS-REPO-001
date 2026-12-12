@@ -5,6 +5,7 @@ import '../../core/api_client.dart';
 import '../../core/format.dart';
 import '../../core/models.dart';
 import '../widgets.dart';
+import 'safety_drills_screen.dart';
 
 const kindText = {'lockdown': 'LOCKDOWN', 'shelter': 'SHELTER IN PLACE', 'evacuate': 'EVACUATE', 'hold': 'HOLD IN ROOMS'};
 const kindHelp = {
@@ -334,6 +335,22 @@ class _SafetyCenterScreenState extends State<SafetyCenterScreen> {
             ]),
           ),
         const Notice('A person starts every alert. EduOS has no cameras, location tracking, facial recognition or threat scoring.'),
+        // SAFE-10: drills for leaders (safety:lead); plans for leaders and teachers (safety:initiate).
+        if (app.canLeadSafety || planReaders.contains(app.me?.role))
+          SectionCard(title: 'Drills and plans', children: [
+            Wrap(spacing: 8, runSpacing: 8, children: [
+              if (app.canLeadSafety)
+                FilledButton.tonal(
+                  onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const DrillScheduleScreen())),
+                  child: const Text('Drill schedule'),
+                ),
+              if (planReaders.contains(app.me?.role))
+                FilledButton.tonal(
+                  onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const SchoolPlansScreen())),
+                  child: const Text('School plans'),
+                ),
+            ]),
+          ]),
       ]);
     return widget.embedded ? body : Scaffold(appBar: AppBar(title: const Text('Safety')), body: body);
   }

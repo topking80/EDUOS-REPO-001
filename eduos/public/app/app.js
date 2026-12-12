@@ -5301,6 +5301,147 @@ VIEWS.sos = async () => {
   };
 }
 
+// ---------------- SAFE-10: drill schedule, drill counts and school plans ----------------
+// Opened from the Safety page. The API (src/safety-drill-routes.js, src/safety-plan-routes.js)
+// decides every rule; these screens only ask. Drills are for safety:lead (principal, vice
+// principal, superintendent); plans are read with safety:initiate, which teachers have too.
+const DRILL_KIND = { lockdown: "Lockdown", shelter: "Shelter in place", evacuate: "Evacuate", hold: "Hold in rooms" };
+const PLAN_READERS = ["teacher", "principal", "vice_principal", "superintendent"];
+const schoolDay = s => fmtDay(`${s}T12:00:00`); // a date at the school, not an instant
+{
+  const base = VIEWS.sos;
+  VIEWS.sos = async () => {
+    const out = [await base()].flat();
+    if (liveIncidents().length) return out;
+    const lead = !!state.safetyCaps?.canLead, plans = PLAN_READERS.includes(state.me.role);
+    if (!lead && !plans) return out;
+    return [...out, h("section", { class: "card", "aria-label": "Drills and plans" }, h("h2", {}, "Drills and plans"),
+      h("div", { class: "row wrap" },
+        lead ? h("button", { class: "btn", type: "button", onclick: () => go("drills") }, icon("calendar"), "Drill schedule") : null,
+        plans ? h("button", { class: "btn", type: "button", onclick: () => go("plans") }, icon("book"), "School plans") : null))];
+  };
+}
+VIEWS.drills = async () => {
+  const out = [h("button", { class: "btn", type: "button", onclick: () => go("sos") }, "‹ Safety"), h("h2", {}, "Drill schedule")];
+  if (!state.safetyCaps?.canLead) return [...out, h("section", { class: "card" }, h("p", {}, "School leaders schedule drills and see drill counts."))];
+  const sup = state.me.role === "superintendent", today = localDate();
+  const range = state.drillRange ||= { from: localDate(new Date(Date.now() - 364 * 864e5)), to: today };
+  const [list, schools, past, report] = await Promise.all([
+    api.get("/api/safety/drills").then(r => r.data || []),
+    sup ? safe(api.get("/api/schools")).then(r => (r?.data || []).filter(x => x.status !== "inactive")) : [],
+    safe(api.get("/api/safety/incidents")).then(r => r?.data || []),
+    safe(api.get(`/api/safety/drills/report?from=${range.from}&to=${range.to}`)).then(r => r?.data || null)]);
+  const schoolName = id => schools.find(x => x.id === id)?.name;
+  const label = d => `${DRILL_KIND[d.kind] || d.kind}${schoolName(d.schoolId) ? ` · ${schoolName(d.schoolId)}` : ""}`;
+  const used = new Set(list.map(d => d.incidentId).filter(Boolean));
+  const reload = () => go("drills", { push: false });
+
+  const kind = h("select", { id: "dr-kind" }, Object.entries(DRILL_KIND).map(([k, t]) => h("option", { value: k }, t)));
+  const day = h("input", { id: "dr-day", type: "date", min: today, max: localDate(new Date(Date.now() + 400 * 864e5)), value: today, required: true });
+  const school = sup ? h("select", { id: "dr-school" }, schools.map(x => h("option", { value: x.id }, x.name))) : null;
+  out.push(h("section", { class: "card", "aria-label": "Schedule a drill" }, h("h2", {}, "Schedule a drill"),
+    h("p", { class: "small muted" }, "Only school leaders see the schedule, so a drill can stay unannounced."),
+    h("form", { class: "stack", onsubmit: async e => { e.preventDefault();
+      try { await api.post("/api/safety/drills", { kind: kind.value, scheduledFor: day.value, ...(school ? { schoolId: school.value } : {}) }); toast("Drill scheduled."); reload(); }
+      catch (err) { toast({ drill_change_refused: "Pick a date from today up to 400 days ahead.", school_not_found: "That school isn't in your district." }[err.body?.error] || "Couldn't schedule it. Check the drill and date."); } } },
+      h("label", { for: "dr-kind" }, "Drill"), kind, h("label", { for: "dr-day" }, "Date"), day,
+      school ? [h("label", { for: "dr-school" }, "School"), school] : null,
+      h("button", { class: "btn primary", type: "submit", disabled: sup && !schools.length }, "Schedule drill"))));
+
+  const upcoming = list.filter(d => d.status === "scheduled").sort((a, b) => a.scheduledFor.localeCompare(b.scheduledFor));
+  out.push(h("section", { class: "card", "aria-label": "Scheduled drills" }, h("h2", {}, "Scheduled drills"),
+    upcoming.length ? h("ul", { class: "list" }, upcoming.map(d => {
+      // A drill is done with the closed drill incident that was run for it: same school and kind, started after it was scheduled.
+      const runs = past.filter(x => x.isDrill && x.status === "closed" && x.kind === d.kind && x.schoolId === d.schoolId && !used.has(x.id) && Date.parse(x.startedAt) >= Date.parse(d.createdAt));
+      const pick = runs.length ? h("select", { id: `dr-run-${d.id}` }, runs.map(x => h("option", { value: x.id }, `${fmtDay(x.closedAt || x.startedAt)} ${fmtTime(x.startedAt)}`))) : null;
+      return h("li", {},
+        h("div", { class: "row wrap" }, h("div", { class: "grow" }, h("h3", {}, label(d)), h("p", { class: "small muted" }, schoolDay(d.scheduledFor))),
+          d.scheduledFor < today ? chip("absent", "Overdue") : chip("pending", "Scheduled"),
+          h("button", { class: "btn small", type: "button", "aria-label": `Cancel the ${label(d)} drill on ${schoolDay(d.scheduledFor)}`, onclick: async () => {
+            if (!(await ask({ title: "Cancel this drill?", text: `${label(d)} on ${schoolDay(d.scheduledFor)}. It stays in the history as cancelled.`, confirm: "Cancel drill", cancel: "Keep it", danger: true }))) return;
+            try { await api.post(`/api/safety/drills/${d.id}/cancel`); toast("Drill cancelled."); reload(); } catch { toast("Couldn't cancel it. It may already be done or cancelled."); reload(); } } }, "Cancel")),
+        pick ? h("div", { class: "row wrap" }, h("div", { class: "grow" }, h("label", { for: pick.id }, "Drill that was run"), pick),
+          h("button", { class: "btn small", type: "button", "aria-label": `Mark done: ${label(d)} drill`, onclick: async () => {
+            try { await api.post(`/api/safety/drills/${d.id}/complete`, { incidentId: pick.value }); toast("Drill marked done."); reload(); }
+            catch (err) { toast({ incident_already_used: "That drill run already completes another scheduled drill.", drill_change_refused: "That run doesn't match: it must be a closed drill of the same kind at this school, started after the drill was scheduled." }[err.body?.error] || "Couldn't mark it done."); } } }, "Mark done"))
+          : h("p", { class: "small muted" }, "To mark it done, run it from Start an alert as a drill and close it. It then shows here."));
+    })) : empty("No drills scheduled. Schedule one above.")));
+
+  const ended = list.filter(d => d.status !== "scheduled").slice(0, 10);
+  if (ended.length) out.push(h("section", { class: "card", "aria-label": "Past drills" }, h("h2", {}, "Done and cancelled"),
+    h("ul", { class: "list" }, ended.map(d => h("li", { class: "row wrap" }, h("span", { class: "grow" }, `${label(d)} · ${schoolDay(d.scheduledFor)}`),
+      d.status === "completed" ? chip("present", "Done") : chip("not_riding", "Cancelled"))))));
+
+  const from = h("input", { id: "dr-from", type: "date", value: range.from, required: true }), to = h("input", { id: "dr-to", type: "date", value: range.to, required: true });
+  out.push(h("section", { class: "card", "aria-label": "Drill counts" }, h("h2", {}, "Drill counts"),
+    h("p", { class: "notice" }, "Counts and dates of closed drills, from the drill alerts themselves. This is not a compliance certification: check your state's drill rules yourself."),
+    h("form", { class: "row wrap", onsubmit: e => { e.preventDefault();
+      if (!from.value || !to.value || from.value > to.value || Date.parse(to.value) - Date.parse(from.value) > 400 * 864e5) return toast("Pick a start before the end, at most 400 days apart.");
+      state.drillRange = { from: from.value, to: to.value }; reload(); } },
+      h("div", {}, h("label", { for: "dr-from" }, "From"), from), h("div", {}, h("label", { for: "dr-to" }, "To"), to), h("button", { class: "btn small", type: "submit" }, "Show counts")),
+    !report ? h("p", { class: "muted" }, "Couldn't load the counts.")
+      : (report.completed || []).length ? h("div", { class: "tablewrap", role: "region", "aria-label": "Completed drills by school and kind", tabindex: 0 }, h("table", {}, h("caption", { class: "sr" }, `Completed drills from ${schoolDay(report.from)} to ${schoolDay(report.to)}`),
+        h("thead", {}, h("tr", {}, ["School", "Drill", "Completed", "Last on"].map(t => h("th", { scope: "col" }, t)))),
+        h("tbody", {}, report.completed.map(c => h("tr", {}, h("th", { scope: "row" }, c.schoolName), h("td", {}, DRILL_KIND[c.kind] || c.kind), h("td", {}, String(c.completed)), h("td", {}, schoolDay(c.lastOn)))))))
+      : empty("No completed drills in these dates."),
+    (report?.overdue || []).length ? [h("h3", {}, "Overdue"), h("ul", { class: "list" }, report.overdue.map(o => h("li", {}, `${DRILL_KIND[o.kind] || o.kind}${schoolName(o.schoolId) ? ` · ${schoolName(o.schoolId)}` : ""}: ${o.overdue} scheduled drill${o.overdue === 1 ? "" : "s"} past ${o.overdue === 1 ? "its" : "their"} date`)))] : null));
+  return out;
+};
+
+const PLAN_ERR = { plan_refused: "A plan can't name a student. Take the name out and publish again.", plan_conflict: "Another leader published at the same moment. Try again.",
+  invalid_plan: "Give the plan a title and the steps.", plan_author_cannot_approve: "Another school leader has to approve a version you published.",
+  plan_superseded: "A newer version was published. Approve that one.", plan_already_approved: "This version is already approved.", plan_changed: "Someone else changed this plan just now. Look again." };
+VIEWS.plans = async () => {
+  const out = [h("button", { class: "btn", type: "button", onclick: () => go("sos") }, "‹ Safety"), h("h2", {}, "School plans")];
+  if (!PLAN_READERS.includes(state.me.role)) return [...out, h("section", { class: "card" }, h("p", {}, "School leaders and teachers see the school's emergency plans."))];
+  const lead = !!state.safetyCaps?.canLead, sup = state.me.role === "superintendent";
+  let schoolId = null;
+  if (sup) {
+    const schools = ((await safe(api.get("/api/schools")))?.data || []).filter(x => x.status !== "inactive");
+    schoolId = schools.some(x => x.id === state.planSchool) ? state.planSchool : schools[0]?.id;
+    if (!schoolId) return [...out, empty("No schools yet.")];
+    out.push(h("label", { for: "pl-school" }, "School"), h("select", { id: "pl-school", onchange: e => { state.planSchool = e.target.value; go("plans", { push: false }); } },
+      schools.map(x => h("option", { value: x.id, selected: x.id === schoolId }, x.name))));
+  }
+  const q = sup ? `schoolId=${encodeURIComponent(schoolId)}` : "";
+  const plans = (await api.get(`/api/safety/plans${q ? `?${q}` : ""}`)).data || [];
+  const reload = () => go("plans", { push: false });
+  const paras = body => String(body || "").split(/\n+/).filter(Boolean).map(l => h("p", {}, l));
+  out.push(h("p", { class: "small muted" }, lead
+    ? "Each kind of alert has one plan in force: its newest version. A version is approved when a second school leader, not its author, approves it."
+    : "What to do in each kind of alert at your school. School leaders write and approve these."));
+  for (const [k, kt] of Object.entries(DRILL_KIND)) {
+    const p = plans.find(x => x.kind === k), slot = h("div", {});
+    const edit = () => {
+      const title = h("input", { id: `pl-t-${k}`, maxlength: 120, required: true, value: p?.title || `${kt} plan` });
+      const body = h("textarea", { id: `pl-b-${k}`, maxlength: 8000, rows: 8, required: true });
+      body.value = p?.body || "";
+      slot.replaceChildren(h("form", { class: "stack", onsubmit: async e => { e.preventDefault();
+        try { await api.post("/api/safety/plans", { kind: k, title: title.value.trim(), body: body.value.trim(), ...(sup ? { schoolId } : {}) }); toast("Published. Another leader approves it next."); reload(); }
+        catch (err) { toast(PLAN_ERR[err.body?.error] || "Couldn't publish it."); } } },
+        h("label", { for: title.id }, "Title"), title, h("label", { for: body.id }, "Steps (procedure only, no student names)"), body,
+        h("div", { class: "row wrap" }, h("button", { class: "btn primary", type: "submit" }, `Publish version ${(p?.version || 0) + 1}`), h("button", { class: "btn", type: "button", onclick: () => slot.replaceChildren() }, "Close"))));
+      title.focus();
+    };
+    const history = async () => {
+      const all = (await safe(api.get(`/api/safety/plans?kind=${k}${q ? `&${q}` : ""}`)))?.data;
+      if (!all) return toast("Couldn't load the versions.");
+      slot.replaceChildren(h("h4", {}, "All versions"), h("ul", { class: "list" }, all.map(v => h("li", {}, h("details", {}, h("summary", {}, `Version ${v.version}: ${v.title} · ${fmtDay(v.createdAt)} · ${v.approved ? "approved" : "not approved"}`), paras(v.body))))));
+    };
+    out.push(h("section", { class: "card", "aria-label": `${kt} plan` }, h("h3", {}, kt),
+      p ? [h("div", { class: "row wrap" }, h("div", { class: "grow" }, h("p", {}, h("b", {}, p.title)), h("p", { class: "small muted" }, `Version ${p.version} · published ${fmtDay(p.createdAt)}${p.approved ? ` · approved ${fmtDay(p.approvedAt)}` : ""}`)),
+          p.approved ? chip("present", "Approved") : chip("pending", "Awaiting approval")), paras(p.body)] : empty("No plan yet."),
+      h("div", { class: "row wrap" },
+        lead && p && !p.approved ? h("button", { class: "btn small", type: "button", "aria-label": `Approve version ${p.version} of the ${kt} plan`, onclick: async () => {
+          if (!(await ask({ title: `Approve version ${p.version}?`, text: `${p.title}. Approve only if you have read it and it's right for this school.`, confirm: "Approve" }))) return;
+          try { await api.post(`/api/safety/plans/${p.id}/approve`); toast("Approved."); reload(); } catch (err) { toast(PLAN_ERR[err.body?.error] || "Couldn't approve it."); } } }, "Approve") : null,
+        p && p.version > 1 ? h("button", { class: "btn small", type: "button", "aria-label": `All versions of the ${kt} plan`, onclick: history }, "All versions") : null,
+        lead ? h("button", { class: "btn small", type: "button", "aria-label": p ? `Publish a new version of the ${kt} plan` : `Write plan: ${kt}`, onclick: edit }, p ? "New version" : "Write plan") : null),
+      slot));
+  }
+  return out;
+};
+
 // ---------------- car pick-up ----------------
 function qrSvg(rows, label) {
   const n = rows.length, q = 4;
@@ -10431,7 +10572,7 @@ async function boot() {
   if (ret && /^[0-9a-f-]{36}$/i.test(ret)) state.cmReturn = { id: ret, cancelled: qs.get("commerce_cancel") === "1" };
   if (ret) history.replaceState(history.state, "", location.pathname + location.hash);
   if (liveIncidents().length) return go("safety", { push: false }); // opening the app during an alert always shows it first
-  go(tabsFor().some(t => t[0] === want) || ["me", "more", "sos", "safety", "pickup", ...SUBVIEWS].includes(want) ? want : tabsFor()[0][0], { push: false });
+  go(tabsFor().some(t => t[0] === want) || ["me", "more", "sos", "safety", "pickup", "drills", "plans", ...SUBVIEWS].includes(want) ? want : tabsFor()[0][0], { push: false });
 }
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") checkSafety(); });
 window.addEventListener("popstate", () => { const t = location.hash.replace(/^#\//, ""); if (state.me && t) go(t, { push: false }); });

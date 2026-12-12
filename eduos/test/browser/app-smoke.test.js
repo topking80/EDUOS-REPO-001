@@ -129,6 +129,8 @@ const BRAND = (role) => ({ data: { school: { id: "s1", name: "Maple" }, district
   // db/187: the pupil screens run with reading spacing and Read aloud on, so axe and the 320px reflow check cover them.
   preferences: role === "pupil" ? { theme: "school", reduceMotion: false, textSize: "standard", readingSpacing: true, readAloud: true } : { theme: "school", reduceMotion: false } } });
 let mockSchool = "s1", switches = [], copies = [], draftSaves = [], planSaves = [], commandsSent = [], pairedRoom = false, checkins = [], attendanceSent = [], remoteJoins = [], adultStudent = false, liveLockdown = false, liveStatus = "active", roomReports = [], sosCaps = false, libraryNotices = [], readingSent = [], facilitySent = [], partsSent = [], eccSent = [];
+// SAFE-10: every drill and plan request, and what the drill and plan writes sent.
+const safetyTrail = [], safetySent = [];
 function mockApi(role, pathname, failWebhookLoads = false) {
   const now = new Date().toISOString();
   // TEACH-04: today's classes and one plan (any date).
@@ -240,6 +242,16 @@ function mockApi(role, pathname, failWebhookLoads = false) {
         startedAt: now, message: "Lock doors, lights off, out of sight.", audience: "staff", instructions: null }] : [], canInitiate: sosCaps, canLead: sosCaps,
         weather: sosCaps ? [{ id: "w1", schoolId: "s1", school: "Maple", event: "Tornado Warning", level: "warning", hazard: "tornado", hazardLabel: "Tornado warning", suggestedKind: "shelter",
           headline: "Tornado Warning issued until 8:15PM", instruction: "TAKE COVER NOW!", expires: now, prompt: true }] : [] } };
+    // SAFE-10: the drill schedule (one with a drill run to complete it, one overdue), counts and school plans.
+    case "/api/safety/drills": return { data: [
+      { id: "dr1", schoolId: "s1", kind: "lockdown", scheduledFor: "2099-01-15", status: "scheduled", incidentId: null, createdAt: "2026-01-01T00:00:00.000Z", endedAt: null },
+      { id: "dr2", schoolId: "s1", kind: "hold", scheduledFor: "2026-01-02", status: "scheduled", incidentId: null, createdAt: "2026-01-01T00:00:00.000Z", endedAt: null },
+      { id: "dr3", schoolId: "s1", kind: "evacuate", scheduledFor: "2026-02-01", status: "completed", incidentId: "inc8", createdAt: "2026-01-01T00:00:00.000Z", endedAt: now }] };
+    case "/api/safety/incidents": return { data: [{ id: "inc9", schoolId: "s1", schoolName: "Maple", kind: "lockdown", label: "Lockdown", isDrill: true, status: "closed", startedAt: now, closedAt: now, debrief: null }] };
+    case "/api/safety/drills/report": return { data: { from: "2026-01-01", to: "2026-12-31", completed: [{ schoolId: "s1", schoolName: "Maple", kind: "evacuate", completed: 2, lastOn: "2026-02-01" }],
+      overdue: [{ schoolId: "s1", kind: "hold", overdue: 1 }] } };
+    case "/api/safety/plans": return { data: [{ id: "pl-l2", schoolId: "s1", kind: "lockdown", version: 2, title: "Lockdown at Maple", body: "Lock the door.\nLights off, out of sight.", createdAt: now, approved: false },
+      { id: "pl-e1", schoolId: "s1", kind: "evacuate", version: 1, title: "Evacuate to the field", body: "Leave by the nearest exit.", createdAt: now, approved: true, approvedAt: now, approvedBy: "u2" }] };
     case "/api/safety/weather": return { data: { enabled: true, running: true, canToggle: false, schools: [{ id: "s1", name: "Maple", lat: 39.7393, lon: -104.9903 }],
         alerts: [{ id: "w2", school: "Maple", event: "Wind Advisory", level: "advisory", prompt: false, expires: now }] } };
     // SAFE-01: room status.
@@ -763,6 +775,12 @@ function startServer() {
       return res.end(JSON.stringify({ data: { notices } }));
     }
     if (pathname.startsWith("/api/")) {
+      if (/^\/api\/safety\/(drills|plans)/.test(pathname)) safetyTrail.push({ role: state.role, method: req.method, path: pathname });
+      if (/^\/api\/safety\/(drills|plans)/.test(pathname) && req.method === "POST") {
+        let raw = ""; req.on("data", c => { raw += c; });
+        return req.on("end", () => { safetySent.push({ path: pathname, body: JSON.parse(raw || "{}") });
+          res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify({ data: {} })); });
+      }
       const endpoint = pathname.match(/^\/api\/commerce\/providers\/(paypal|square|btcpay)\/webhook-endpoint(?:\/(rotate))?$/);
       if (endpoint && req.method === "POST" && endpoint[2] === "rotate") {
         const processor = endpoint[1], webhookUrl = `https://hooks.example.test/api/commerce/webhooks/${processor}/smoke-token-${state.endpointOps.issued + 1}`;
@@ -2133,6 +2151,68 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       if (!(await waitFor(`document.querySelector("main #sos-hazard")?.value === "tornado"`))) failures.push("sos: weather prompt didn't choose the tornado");
       await axeScan(page, "principal: start a shelter with a hazard", a11y);
       if (page.errors.length) failures.push(`sos hazard: ${page.errors[0].split("\n")[0]}`);
+    } finally { page?.close(); sosCaps = false; }
+  }
+  // SAFE-10: a leader completes a drill, sees counts that say they are no certification, and approves a plan;
+  // a teacher reads plans only and gets no drill schedule; a family gets neither. All pass axe.
+  {
+    let page;
+    const waitFor = async js => { for (let i = 0; i < 100; i++) { if (await page.eval(js)) return true; await new Promise(r => setTimeout(r, 100)); } return false; };
+    const textWith = async wants => { let t = ""; for (const end = Date.now() + 6000; Date.now() < end && !wants.every(w => t.includes(w)); await new Promise(r => setTimeout(r, 50))) t = await page.mainText(); return t; };
+    const open = async hash => { page?.close(); page = await Page.open(chrome.port); await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/${hash}` }); await page.mainText(); };
+    const buttons = () => page.eval(`[...document.querySelectorAll("main button")].map(b => b.textContent.trim())`);
+    const sentTo = path => safetySent.filter(x => x.path === path);
+    const landed = async path => { for (let i = 0; i < 50 && !sentTo(path).length; i++) await new Promise(r => setTimeout(r, 100)); return sentTo(path); };
+    try {
+      state.role = "principal"; sosCaps = true;
+      await open("sos");
+      if (!(await waitFor(`[...document.querySelectorAll("main button")].some(b => b.textContent === "Drill schedule")`))) failures.push("principal sos: no Drill schedule button");
+      await page.eval(`[...document.querySelectorAll("main button")].find(b => b.textContent === "Drill schedule").click()`);
+      const drills = ["Schedule a drill", "Scheduled drills", "Lockdown", "Overdue", "Drill that was run", "To mark it done, run it from Start an alert", "Done and cancelled",
+        "Drill counts", "This is not a compliance certification", "Maple", "Evacuate", "Hold in rooms: 1 scheduled drill past its date"];
+      let text = await textWith(drills);
+      for (const want of drills) if (!text.includes(want)) failures.push(`principal #/drills: "${want}" is missing`);
+      if (/compliant|passed|failed/i.test(text)) failures.push("principal #/drills: the counts give a verdict");
+      await axeScan(page, "principal: drill schedule", a11y);
+      await page.eval(`document.querySelector('main button[aria-label="Mark done: Lockdown drill"]').click()`);
+      if (JSON.stringify((await landed("/api/safety/drills/dr1/complete")).map(x => x.body)) !== JSON.stringify([{ incidentId: "inc9" }])) failures.push(`principal #/drills: complete sent ${JSON.stringify(safetySent)}`);
+      if (page.errors.length) failures.push(`principal #/drills: ${page.errors[0].split("\n")[0]}`);
+
+      await open("plans");
+      const plans = ["School plans", "Lockdown at Maple", "Lights off, out of sight.", "Version 2", "Awaiting approval", "Evacuate to the field", "Approved", "Shelter in place", "No plan yet."];
+      text = await textWith(plans);
+      for (const want of plans) if (!text.includes(want)) failures.push(`principal #/plans: "${want}" is missing`);
+      for (const want of ["Approve", "All versions", "New version", "Write plan"]) if (!(await buttons()).includes(want)) failures.push(`principal #/plans: no "${want}" button`);
+      await axeScan(page, "principal: school plans", a11y);
+      await page.eval(`document.querySelector('main button[aria-label="Approve version 2 of the Lockdown plan"]').click()`);
+      if (!(await waitFor(`!!document.querySelector("dialog[open] button.primary")`))) failures.push("principal #/plans: no approval question");
+      await page.eval(`document.querySelector("dialog[open] button.primary").click()`);
+      if ((await landed("/api/safety/plans/pl-l2/approve")).length !== 1) failures.push(`principal #/plans: approve sent ${JSON.stringify(safetySent)}`);
+      if (page.errors.length) failures.push(`principal #/plans: ${page.errors[0].split("\n")[0]}`);
+      sosCaps = false;
+
+      // Negative: a teacher (no safety:lead) and a family.
+      state.role = "teacher"; safetyTrail.length = 0;
+      await open("sos");
+      if (!(await waitFor(`[...document.querySelectorAll("main button")].some(b => b.textContent === "School plans")`))) failures.push("teacher sos: no School plans button");
+      if ((await buttons()).includes("Drill schedule")) failures.push("teacher sos: a Drill schedule button");
+      await open("drills");
+      text = await page.mainText();
+      if (!text.includes("School leaders schedule drills") || text.includes("Schedule a drill") || text.includes("Drill counts")) failures.push(`teacher #/drills: ${text.slice(0, 120)}`);
+      await open("plans");
+      text = await textWith(["Lockdown at Maple"]);
+      if (!text.includes("Lockdown at Maple")) failures.push("teacher #/plans: the plan is missing");
+      const teacherButtons = await buttons();
+      for (const no of ["Approve", "New version", "Write plan"]) if (teacherButtons.includes(no)) failures.push(`teacher #/plans: a "${no}" button`);
+      await axeScan(page, "teacher: school plans", a11y);
+      if (safetyTrail.some(x => x.path.startsWith("/api/safety/drills") || x.method !== "GET")) failures.push(`teacher: asked for ${JSON.stringify(safetyTrail)}`);
+      state.role = "parent"; safetyTrail.length = 0;
+      await open("plans");
+      text = await page.mainText();
+      if (!text.includes("School leaders and teachers see") || text.includes("Lockdown at Maple")) failures.push(`parent #/plans: ${text.slice(0, 120)}`);
+      await open("drills");
+      if ((await page.mainText()).includes("Schedule a drill")) failures.push("parent #/drills: the schedule form");
+      if (safetyTrail.length) failures.push(`parent: asked for ${JSON.stringify(safetyTrail)}`);
     } finally { page?.close(); sosCaps = false; }
   }
   // STATE-01: Account shows my licenses; the state index and staff licenses open and pass axe.
