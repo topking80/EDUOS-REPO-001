@@ -10439,7 +10439,7 @@ async function boot() {
   if (ret && /^[0-9a-f-]{36}$/i.test(ret)) state.cmReturn = { id: ret, cancelled: qs.get("commerce_cancel") === "1" };
   if (ret) history.replaceState(history.state, "", location.pathname + location.hash);
   if (liveIncidents().length) return go("safety", { push: false }); // opening the app during an alert always shows it first
-  go(tabsFor().some(t => t[0] === want) || ["me", "more", "sos", "safety", "pickup", ...SUBVIEWS].includes(want) ? want : tabsFor()[0][0], { push: false });
+  go(tabsFor().some(t => t[0] === want) || ["me", "more", "sos", "safety", "pickup", "drills", "plans", ...SUBVIEWS].includes(want) ? want : tabsFor()[0][0], { push: false });
 }
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") checkSafety(); });
 window.addEventListener("popstate", () => { const t = location.hash.replace(/^#\//, ""); if (state.me && t) go(t, { push: false }); });
