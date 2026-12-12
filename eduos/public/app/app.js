@@ -4972,6 +4972,7 @@ VIEWS.safety = async () => {
     } else if (role === "principal" || role === "vice_principal" || role === "superintendent") {
       out.push(await roomBoardCard(i));
       out.push(await boardCards(i));
+      out.push(await busRunsCard(i));
       out.push(await sroCoordinationCard(i));
       if (role !== "superintendent") out.push(await roomStatusCard(i, true));
     } else if (role === "sro") {
@@ -4989,6 +4990,20 @@ VIEWS.safety = async () => {
   }
   return out;
 };
+// TRN-09: riders accounted for on each bus run in progress, counts only, for safety leads
+// (GET /api/safety/incidents/:id/transport-accountability). No names, stops, times or location.
+async function busRunsCard(i) {
+  if (!state.safetyCaps?.canLead) return null;
+  const d = (await safe(api.get(`/api/safety/incidents/${i.id}/transport-accountability`)))?.data;
+  if (!d) return null;
+  return h("section", { class: "card", "aria-label": "Bus runs in progress" }, h("h2", {}, "Bus runs in progress"),
+    d.runs.length ? h("ul", { class: "list" }, d.runs.map(r => h("li", {},
+      h("h3", {}, `${r.routeName} · ${r.busLabel} · ${r.direction === "am" ? "morning" : "afternoon"} run`),
+      h("p", { class: "small muted" }, `${r.counts.riders} rider${r.counts.riders === 1 ? "" : "s"} assigned`),
+      h("div", { class: "stats" }, stat(r.counts.onBoard, "on the bus"), stat(r.counts.alighted, "off the bus"), stat(r.counts.notRiding, "not riding today"),
+        stat(r.counts.expected, "not checked in yet", true))))) : empty("No bus runs are in progress at this school."),
+    h("p", { class: "small muted" }, "Counts from drivers' check-ins only. No names, stops, times or bus location are shown here."));
+}
 async function sroIncidentCard(i) {
   const card=h("section",{class:"card","aria-label":"SRO incident workspace"});
   try {

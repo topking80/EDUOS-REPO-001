@@ -279,6 +279,11 @@ function mockApi(role, pathname, failWebhookLoads = false) {
         rooms: [{ id: "r12", name: "Room 12", building: "North", areas: { tornado: { id: "a2", area: "Interior hallway B", route: null, setBy: "Principal S1", setAt: now } } }, { id: "r14", name: "Room 14", building: "North", areas: {} }] } };
     case "/api/safety/incidents/inc1/rollcall": return { data: { incident: {}, learners: [{ studentId: "c9", name: "Alice A", grade: "3", status: null, note: null }], extras: [], submittedAt: null } };
     case "/api/safety/incidents/inc1/sro-status": return { data: { incident: {}, updates: [] } };
+    case "/api/safety/incidents/inc1/board": return { data: { totals: { enrolled: 2, accounted: 1, present: 1, missing: 0, injured: 0, unaccounted: 1, extra: 0, released: 0 },
+        missing: [], injured: [], teachers: [{ name: "Teacher S1", roster: 2, submittedAt: null }], unaccounted: [{ name: "Ben A", grade: "3" }], events: [] } };
+    // TRN-09: counts only, and only for safety leads (the API refuses everyone else).
+    case "/api/safety/incidents/inc1/transport-accountability": return ["principal", "vice_principal", "superintendent"].includes(role) ? { data: { incidentId: "inc1", schoolId: "s1",
+        runs: [{ routeId: "rt1", routeName: "North", busLabel: "Bus 12", direction: "pm", counts: { riders: 4, boarded: 2, alighted: 1, notRiding: 0, onBoard: 2, expected: 1 } }] } } : null;
     case "/api/home": if (role === "parent") return { data: { children: [{ id: "c1", display_name: "Alice A", grade_level: "3", school_id: "s1", school_name: "Maple", absences_30d: 0, due_7d: 0, overdue: 0, to_acknowledge: 0 },
       { id: "c2", display_name: "Ben A", grade_level: "7", school_id: "s2", school_name: "Oak Middle", absences_30d: 1, due_7d: 2, overdue: 0, to_acknowledge: 0 }] } };
     // TEACH-01: the district teacher network.
@@ -2146,7 +2151,22 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       const sent = roomReports.at(-1);
       if (!sent || sent.status !== "needs_help" || sent.need !== "medical" || sent.roomId !== "r12" || sent.students !== 2) failures.push(`teacher lockdown: sent ${JSON.stringify(sent)}`);
       if (page.errors.length) failures.push(`teacher lockdown: ${page.errors[0].split("\n")[0]}`);
+      if ((await page.mainText()).includes("Bus runs in progress")) failures.push("teacher lockdown: bus run counts shown to a role the API refuses");
       page.close();
+
+      // TRN-09: the principal (a safety lead) sees riders accounted for on each bus run in progress, as counts only.
+      state.role = "principal"; sosCaps = true; page = await Page.open(chrome.port);
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/safety` });
+      await page.mainText();
+      if (!(await waitFor(`!!document.querySelector('main section[aria-label="Bus runs in progress"]')`))) failures.push("principal lockdown: no bus run counts");
+      else {
+        const runs = await page.eval(`document.querySelector('main section[aria-label="Bus runs in progress"]').textContent`);
+        for (const want of ["North · Bus 12 · afternoon run", "4 riders assigned", "on the bus", "off the bus", "not riding today", "not checked in yet"])
+          if (!runs.includes(want)) failures.push(`principal lockdown: bus runs missing "${want}"`);
+        await axeScan(page, "principal: bus runs in a lockdown", a11y);
+      }
+      if (page.errors.length) failures.push(`principal lockdown: ${page.errors[0].split("\n")[0]}`);
+      page.close(); sosCaps = false;
 
       state.role = "sro"; page = await Page.open(chrome.port);
       await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/safety` });
@@ -2186,7 +2206,7 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
         if (!(await waitFor(`location.hash === "#/pickup" && !!document.querySelector("main #pass-code")`))) failures.push("counselor reunification: pick-up line didn't open");
       }
       if (page.errors.length) failures.push(`counselor reunification: ${page.errors[0].split("\n")[0]}`);
-    } finally { page?.close(); liveLockdown = false; liveStatus = "active"; }
+    } finally { page?.close(); liveLockdown = false; liveStatus = "active"; sosCaps = false; }
   }
   // HO-01: the nurse's visits above the operations queue; the family's view; the teacher's course card; the superintendent's setting.
   for (const [role, hash, label, wants] of [
