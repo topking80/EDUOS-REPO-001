@@ -129,6 +129,9 @@ Migration `307_lrn03_course_curriculum_alignments.sql` links courses to state st
 `assessment-bank-routes.js` handles district assessment item review and copying approved items into managed quizzes.
 Migration `309_lrn05_assessment_item_bank.sql` retains item history and links quiz copies to their source.
 
+`counselor-interventions-routes.js` handles MTSS teams, referrals, support plans, session logs and progress monitoring.
+Migration `310_lrn08_intervention_progress_monitoring.sql` links measurable goals and dated observations to the plans from migration 219.
+
 Some work runs as jobs, not routes, started by `package.json` scripts: database migrations, retention,
 webhook delivery, SIS sync, donation charges, arrival escalations and history preservation.
 
@@ -189,11 +192,18 @@ as the web app.
 - **Offline:** `lib/core/offline_queue.dart` keeps writes on the phone and only ever replays them for the
   account that made them. They're deleted after 24 hours or at sign-out. Only three kinds of write can wait
   there: safety roll call, bus check-ins and attendance. Health writes never can.
+- **Bus incident reports:** a driver reports a breakdown, delay, collision or road hazard from the Route
+  tab, and the principal or superintendent follows it up and closes it from Transport
+  (`bus_incident_screens.dart`, and `incidentPanel` in the web app). They need a connection and never wait
+  in the offline queue.
 - **Packages:** http, flutter_secure_storage, flutter_web_auth_2, url_launcher, flutter_svg and rive (for the
   mascot).
 - **Athletic association memberships (ATH-03):** `association_memberships_screen.dart`, reached from the
   School and District overviews and, for the school's athletic director, the Dashboard or Operations tab. On
   the web they're cards on Clubs & Sports and the superintendent's Data links.
+- **Emergency contact checks (SAFE-08):** `emergency_contact_check.dart` (and `emergencyCheckBlock` in `app.js`)
+  shows when a student's contacts were last verified and confirmed. Leaders record a verification from Pick-up >
+  Approvals (web: Student history); families confirm on each child's card. It never shows the contacts.
 
 ## Tests, CI and dev tools
 

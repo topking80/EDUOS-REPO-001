@@ -100,6 +100,61 @@ const noteResult = row => ({
   createdAt: row.created_at
 });
 
+const validMeasurement = value => Number.isFinite(value) && Math.abs(value) <= 1e9;
+const progressText = (value, max) => clean(value, max) && value.isWellFormed() && !value.includes("\0");
+
+export function validateInterventionProgress(action, params, body) {
+  if (!validId(params.id) || ((action === "retire" || action === "point") && !validId(params.measureId))) {
+    throw new HttpError(400, "invalid_id");
+  }
+  if (action === "create" && (!validKeys(body, ["name", "unit", "baseline", "target", "direction"])
+    || !progressText(body.name, 120) || !progressText(body.unit, 40)
+    || !validMeasurement(body.baseline) || !validMeasurement(body.target)
+    || !((body.direction === "increase" && body.target > body.baseline)
+      || (body.direction === "decrease" && body.target < body.baseline)))) {
+    throw new HttpError(400, "invalid_measure");
+  }
+  if (action === "retire" && (!validKeys(body, ["retire_reason"]) || !progressText(body.retire_reason, 500))) {
+    throw new HttpError(400, "invalid_retire_reason");
+  }
+  if (action === "point" && (!validKeys(body, ["observed_on", "value", "note"])
+    || !validDate(body.observed_on) || body.observed_on.startsWith("0000")
+    || !validMeasurement(body.value) || (own(body, "note") && !progressText(body.note, 500)))) {
+    throw new HttpError(400, "invalid_point");
+  }
+}
+
+const measureResult = ({ active_slot, retire_reason, retired_by, retired_at, ...measure }) => ({
+  ...measure,
+  baseline: Number(measure.baseline),
+  target: Number(measure.target),
+  ...(retired_at ? { retired_at, retired_by, retire_reason } : {})
+});
+const pointResult = ({ note, recorded_at, ...point }) => ({
+  ...point,
+  recorded_at: new Date(recorded_at).toISOString(),
+  value: Number(point.value),
+  ...(note === null ? {} : { note })
+});
+
+async function progressPlan(client, id) {
+  const plan = await one(client, `
+    SELECT id, district_id, school_id, student_id, status, start_date::text, current_date::text AS today
+    FROM student_support_plans
+    WHERE id = $1 AND eduos_intervention_progress_access(school_id, lead_user_id, team_id)
+  `, [id]);
+  if (!plan) throw new HttpError(404, "plan_not_found");
+  return plan;
+}
+
+async function progressMeasure(client, planId, measureId) {
+  const measure = await one(client, `
+    SELECT status FROM support_plan_measures WHERE plan_id = $1 AND id = $2
+  `, [planId, measureId]);
+  if (!measure) throw new HttpError(404, "measure_not_found");
+  if (measure.status !== "active") throw new HttpError(409, "measure_not_active");
+}
+
 const wrap = fn => async (req, res, next) => {
   try {
     const data = await withTenantTransaction(req.actor, client => fn(client, req));
@@ -107,6 +162,9 @@ const wrap = fn => async (req, res, next) => {
     res.status(req.method === "POST" ? 201 : 200).json({ data });
   } catch (error) {
     if (error?.code === "23514") {
+      if (error.constraint === "plan_start_after_first_observation") {
+        return res.status(409).json({ error: "plan_start_after_first_observation" });
+      }
       const code = /plan review date/i.test(error.message) ? "invalid_review_date"
         : /plan not active|session.*active/i.test(error.message) ? "plan_not_active"
           : /outcome required/i.test(error.message) ? "outcome_required"
@@ -505,6 +563,86 @@ export function registerCounselorInterventionsRoutes(app) {
     if (!session) throw new HttpError(404, "plan_not_found");
     await audit(client, req, "create", "support_plan_sessions", session.id);
     return sessionResult(session);
+  }, true);
+
+  route("get", "/api/interventions/plans/:id/measures", async (client, req) => {
+    validateInterventionProgress("list", req.params);
+    const plan = await progressPlan(client, req.params.id);
+    const result = await rows(client, `
+      SELECT m.*, to_jsonb(p) AS point,
+        CASE WHEN m.direction = 'increase' THEN p.value >= m.target ELSE p.value <= m.target END AS met_target
+      FROM support_plan_measures m
+      LEFT JOIN support_plan_progress_points p ON p.measure_id = m.id
+      WHERE m.plan_id = $1
+      ORDER BY m.created_at, m.id, p.observed_on
+    `, [plan.id]);
+    const measures = new Map();
+    for (const { point, met_target, ...row } of result) {
+      if (!measures.has(row.id)) {
+        measures.set(row.id, { ...measureResult(row), points: [], summary: { points_count: 0, met_target: false } });
+      }
+      if (point) {
+        const measure = measures.get(row.id);
+        const observed = pointResult(point);
+        measure.points.push(observed);
+        measure.summary = { points_count: measure.points.length, latest_value: observed.value, met_target };
+      }
+    }
+    return [...measures.values()];
+  });
+
+  route("post", "/api/interventions/plans/:id/measures", async (client, req) => {
+    validateInterventionProgress("create", req.params, req.body);
+    const plan = await progressPlan(client, req.params.id);
+    if (plan.status !== "active") throw new HttpError(409, "plan_not_active");
+    const { count } = await one(client, `
+      SELECT count(*) FROM support_plan_measures WHERE plan_id = $1 AND status = 'active'
+    `, [plan.id]);
+    if (Number(count) >= 5) throw new HttpError(409, "measure_limit_reached");
+    const { name, unit, baseline, target, direction } = req.body;
+    const measure = await one(client, `
+      INSERT INTO support_plan_measures
+        (district_id, school_id, student_id, plan_id, created_by, name, unit, baseline, target, direction)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+      RETURNING *
+    `, [plan.district_id, plan.school_id, plan.student_id, plan.id, req.actor.userId,
+      name.trim(), unit.trim(), baseline, target, direction]);
+    await audit(client, req, "create", "support_plan_measures", measure.id);
+    return measureResult(measure);
+  }, true);
+
+  route("post", "/api/interventions/plans/:id/measures/:measureId/retire", async (client, req) => {
+    validateInterventionProgress("retire", req.params, req.body);
+    const plan = await progressPlan(client, req.params.id);
+    await progressMeasure(client, plan.id, req.params.measureId);
+    const measure = await one(client, `
+      UPDATE support_plan_measures SET status = 'retired', retired_by = $3, retire_reason = $4
+      WHERE plan_id = $1 AND id = $2 AND status = 'active'
+      RETURNING *
+    `, [plan.id, req.params.measureId, req.actor.userId, req.body.retire_reason.trim()]);
+    if (!measure) throw new HttpError(409, "measure_not_active");
+    await audit(client, req, "retire", "support_plan_measures", measure.id);
+    return measureResult(measure);
+  }, true);
+
+  route("post", "/api/interventions/plans/:id/measures/:measureId/points", async (client, req) => {
+    validateInterventionProgress("point", req.params, req.body);
+    const plan = await progressPlan(client, req.params.id);
+    if (plan.status !== "active") throw new HttpError(409, "plan_not_active");
+    await progressMeasure(client, plan.id, req.params.measureId);
+    const { observed_on, value, note } = req.body;
+    if (observed_on < plan.start_date || observed_on > plan.today) {
+      throw new HttpError(400, "invalid_observation_date");
+    }
+    const point = await one(client, `
+      INSERT INTO support_plan_progress_points
+        (district_id, school_id, student_id, plan_id, measure_id, recorded_by, observed_on, value, note)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+      RETURNING *, observed_on::text AS observed_on
+    `, [plan.district_id, plan.school_id, plan.student_id, plan.id, req.params.measureId, req.actor.userId,
+      observed_on, value, note?.trim() ?? null]);
+    await audit(client, req, "create", "support_plan_progress_points", point.id);
+    return pointResult(point);
   }, true);
 
   route("get", "/api/interventions/case-notes", async (client, req) => {

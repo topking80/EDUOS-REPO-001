@@ -4093,7 +4093,7 @@ VIEWS.history = async () => {
         h("button", { class: "btn danger", type: "button", onclick: () => decide("reject") }, "Reject")));
   }) : [h("p", { class: "small muted" }, "No family memories are waiting for review.")];
   const teacher = await teacherReviewSection();
-  const privacy = ["principal", "vice_principal", "superintendent"].includes(state.me.role) ? [recordsPrivacyCard(), await incomingTransfersCard(), await districtXferOfficeCard(), state.me.role === "superintendent" ? [await emergencyReviewCard(), await mediaPolicyCard(), await donationSettingsCard(), await fundSettingsCard()] : null, await preservationCard()] : null;
+  const privacy = ["principal", "vice_principal", "superintendent"].includes(state.me.role) ? [recordsPrivacyCard(), await incomingTransfersCard(), await districtXferOfficeCard(), state.me.role === "superintendent" ? [await emergencyReviewCard(), await mediaPolicyCard(), await donationSettingsCard(), await fundSettingsCard()] : null, await preservationCard(), emergencyChecksCard()] : null;
   const accounts = ["parent", "pupil"].includes(state.me.role) ? null : [await fundApprovalsCard(), await donationAccountsCard(), await fundDisbursementsCard()];
   return [privacy, accounts, h("div", { class: "row" }, h("h2", { class: "grow" }, "Student history review"),
     h("button", { class: "btn", type: "button", onclick: () => go("history", { push: false }) }, "Refresh")),
@@ -4107,6 +4107,53 @@ VIEWS.gifts = async () => {
   const cards = [await donationAccountsCard(), await fundDisbursementsCard()].filter(Boolean);
   return cards.length ? cards : empty("Gift accounts appear here once your superintendent designates you as a finance reviewer.");
 };
+// SAFE-08: when a student's emergency contacts were last verified by a school leader
+// ("verify") or confirmed by a linked family member ("confirm"), and whether a change
+// since has lapsed either. The API returns times only: never who, never the contacts.
+const ECC_ERRORS = { check_refused: "You can't record this check.", student_not_found: "This student isn't available to you." };
+const eccRow = (label, at, current, lapsed) => h("li", { class: "row wrap" },
+  h("span", { class: "grow" }, label, h("br"), h("span", { class: "small muted" }, at ? fmtDay(at) : "Not recorded")),
+  chip(current ? "present" : lapsed ? "absent" : "expected", current ? "Up to date" : lapsed ? "Contacts changed since" : "Not yet"));
+async function emergencyCheckBlock(student, kind) {
+  const box = h("div", { class: "stack" }), name = student.display_name, leader = kind === "verify";
+  const record = async () => {
+    if (!await ask(leader ? { title: `Record that you verified ${name}'s emergency contacts?`, text: "This records that you checked them, and when. It doesn't change the contacts.", confirm: "Record" }
+      : { title: `Confirm ${name}'s emergency contacts are current?`, text: "This tells the school you checked them, and when. If a contact has changed, tell the school office.", confirm: "Confirm" })) return;
+    try {
+      await api.post(`/api/students/${student.id}/emergency-contact-checks/${leader ? "verify" : "confirm"}`, {});
+      toast(leader ? "Verification recorded." : "Confirmed. Thank you.");
+      await load();
+    } catch (e) { toast(ECC_ERRORS[e.body?.error] || (e.status === 429 ? "Too many tries. Wait a moment and try again." : "Couldn't record it. Try again.")); }
+  };
+  const load = async () => {
+    let s;
+    try { s = (await api.get(`/api/students/${student.id}/emergency-contact-checks`)).data; }
+    catch (e) { if (e.status === 401) throw e; return leader ? box.replaceChildren(empty(ECC_ERRORS[e.body?.error] || "Couldn't load this student's checks.")) : box.replaceChildren(); }
+    box.replaceChildren(...[
+      leader ? null : h("p", { class: "small" }, `Let the school know the emergency contacts they have for ${first(name)} are still right.`),
+      h("ul", { class: "list" }, eccRow("Verified by the school", s.staffVerified, s.staffVerifiedCurrent, s.staffVerifiedLapsed),
+        eccRow("Confirmed by the family", s.familyConfirmed, s.familyConfirmedCurrent, s.familyConfirmedLapsed)),
+      s.contactsChangedAt ? h("p", { class: "small muted" }, `Contacts last changed ${fmtDay(s.contactsChangedAt)}.`) : null,
+      h("button", { class: "btn", type: "button", "aria-label": `${leader ? "Record that I verified them" : "Confirm emergency contacts"}: ${name}`, onclick: record },
+        leader ? "Record that I verified them" : "Confirm emergency contacts")].filter(Boolean));
+  };
+  await load();
+  return box;
+}
+// SAFE-08: a school leader finds a student and records that they verified the student's emergency contacts.
+function emergencyChecksCard() {
+  const q = h("input", { id: "ecc-q", type: "search", maxlength: 100, placeholder: "Name or student number" });
+  const found = h("div", {}), open = h("div", { "aria-live": "polite" });
+  const show = async s => open.replaceChildren(h("h3", {}, s.display_name), await emergencyCheckBlock(s, "verify"));
+  return h("section", { class: "card", "aria-label": "Emergency contact checks" }, h("h2", {}, "Emergency contact checks"),
+    h("p", { class: "small muted" }, "Record that you checked a student's emergency contacts. A check says when, and lapses when the contacts change. This screen never shows the contacts."),
+    h("form", { class: "row wrap", role: "search", onsubmit: async e => { e.preventDefault();
+      const list = (await safe(api.get(`/api/students?q=${encodeURIComponent(q.value.trim())}&limit=20`)))?.data || [];
+      found.replaceChildren(list.length ? h("ul", { class: "list" }, list.map(s => h("li", { class: "row" },
+        h("span", { class: "grow" }, s.display_name, h("br"), h("span", { class: "muted small" }, [s.grade_level && `Grade ${s.grade_level}`, s.school_name].filter(Boolean).join(" · "))),
+        h("button", { class: "btn small", type: "button", "aria-label": `Open emergency contact checks: ${s.display_name}`, onclick: () => show(s) }, "Open")))) : empty("No student matches.")); } },
+      h("label", { for: "ecc-q" }, "Student name or number"), q, h("button", { class: "btn small", type: "submit" }, "Find")), found, open);
+}
 VIEWS.children = async () => {
   const [home, bus] = await Promise.all([api.get("/api/home"), safe(api.get("/api/transport/today"))]);
   const kids = home.data.children || [];
@@ -4137,6 +4184,7 @@ VIEWS.children = async () => {
       h("button", { class: `btn small${pl.sharedWithStaff ? "" : " primary"}`, type: "button", onclick: () => share(pl, !pl.sharedWithStaff) },
         pl.sharedWithStaff ? `Stop sharing ${pl.conditionName}` : `Share ${pl.conditionName} with staff`))))) : null;
     const photoCard = await studentPhotoApprovalCard(k);
+    const contacts = await emergencyCheckBlock(k, "confirm");
     out.push(h("section", { class: "card", "aria-label": k.display_name },
       h("div", { class: "row" }, studentPortrait(k.display_name, photoCard.approved), h("div", { class: "grow" }, h("h2", {}, k.display_name), h("p", { class: "small muted" }, `Grade ${k.grade_level} · ${k.school_name}`)),
         ride ? chip(ride.status) : null),
@@ -4148,6 +4196,7 @@ VIEWS.children = async () => {
       health,
       carePlans,
       emergencyLog,
+      contacts.childNodes.length ? h("div", {}, h("h3", {}, "Emergency contacts"), contacts) : null,
       h("button", { class: "btn block", type: "button", "aria-label": `History & portfolio: ${k.display_name}`, onclick: () => openView("portfolio", { learnerId: k.id, portfolioFilters: {} }) }, icon("book"), "History & portfolio"),
       h("button", { class: "btn primary block", type: "button", "aria-label": `Grades & progress: ${k.display_name}`, onclick: () => openView("progress", { learnerId: k.id }) }, icon("book"), "Grades & progress"),
       ride ? h("button", { class: "btn block", type: "button", onclick: () => go("arrival") }, icon("bus"), `Bus: ${STATUS_TEXT[ride.status] || ride.status}`) : null));
@@ -4215,6 +4264,7 @@ VIEWS.transport = async () => {
       h("p", { class: "small muted" }, `${r.stops.length} stops${r.run ? ` · started ${fmtTime(r.run.started_at)}` : ""}`))) : h("section", { class: "card" }, empty("No routes set up.")),
     ["principal", "superintendent"].includes(state.me.role) ? await driverPanels(new Map(routes.map(r => [r.school_id, r.school_name]))) : null,
     ["principal", "superintendent"].includes(state.me.role) ? await crewPanel() : null,
+    ["principal", "superintendent"].includes(state.me.role) ? await incidentPanel(null, () => go("transport", { push: false })) : null,
     h("p", { class: "notice" }, "Counts come from driver check-ins at stops. No GPS or location data is collected.")];
 };
 
@@ -4370,6 +4420,67 @@ async function crewPanel() {
     pickSchool, list, add);
 }
 
+// TRN-05 (4.3): bus incident reports (db/268). A driver reports a collision, breakdown, delay or
+// road hazard with no student named and no place kept; the principal or superintendent follows
+// each report up and then closes it. The API and db/248's text screen decide; this only asks.
+const INCIDENT_KIND = { collision: "Collision", breakdown: "Breakdown", delay: "Delay", road_hazard: "Road hazard", other: "Other" };
+const INCIDENT_CHIP = { open: ["expected", "Open"], followed_up: ["current", "Followed up"], closed: ["present", "Closed"] };
+const INCIDENT_ERRORS = {
+  route_not_found: "That route isn't active any more.",
+  wrong_status: "That report has already moved on. Reload to see it.",
+  report_not_found: "That report isn't there any more.",
+  report_refused: "Couldn't save the report. Check that the time isn't in the future."
+};
+const incidentError = (e, fallback) => e.body?.error === "note_not_allowed"
+  ? e.body.message || "Leave out student names and health, IEP or discipline details." : INCIDENT_ERRORS[e.body?.error] || fallback;
+// routes: the driver's own routes; null for a leader, whose school's routes are loaded here.
+async function incidentPanel(routes, refresh) {
+  const lead = routes === null;
+  const [list, reports] = await Promise.all([lead ? safe(api.get("/api/transport/routes")).then(d => d?.data || []) : routes,
+    safe(api.get("/api/transport/incident-reports")).then(d => d?.data)]);
+  const routeName = new Map(list.map(r => [r.id, `${r.bus_label} · ${r.name}`]));
+  const step = async (r, path, body, done) => {
+    try { await api.post(`/api/transport/incident-reports/${r.id}/${path}`, body); toast(done); refresh(); }
+    catch (e) { toast(incidentError(e, "Couldn't save that. Try again.")); }
+  };
+  const shown = !reports ? empty("Couldn't load the reports. Try again.") : reports.length ? h("ul", { class: "list" }, reports.map(r => {
+    const title = `${INCIDENT_KIND[r.kind] || r.kind} · ${routeName.get(r.routeId) || "A route"}`;
+    return h("li", { class: "row wrap" },
+      h("div", { class: "grow" }, h("b", {}, title), h("p", { class: "small" }, r.summary),
+        h("p", { class: "small muted" }, `${fmtDay(r.occurredAt)} ${fmtTime(r.occurredAt)}${r.ridersOnBoard != null ? ` · ${r.ridersOnBoard} on board` : ""}`),
+        r.followUpNote ? h("p", { class: "small" }, `Follow-up: ${r.followUpNote}`) : null),
+      chip(...(INCIDENT_CHIP[r.status] || ["none", r.status])),
+      lead && r.status === "open" ? h("button", { class: "btn small", type: "button", "aria-label": `Follow up: ${title}`, onclick: async () => {
+        const note = await ask({ title: "Follow up", text: "Say what was done. Leave out student names and health details.", label: "Follow-up note", maxlength: 1000, confirm: "Save follow-up" });
+        if (note) step(r, "follow-up", { note }, "Follow-up saved.");
+      } }, "Follow up") : null,
+      lead && r.status === "followed_up" ? h("button", { class: "btn small", type: "button", "aria-label": `Close: ${title}`, onclick: async () => {
+        if (await ask({ title: "Close this report?", text: "It stays in the list as closed.", confirm: "Close report" })) step(r, "close", {}, "Report closed.");
+      } }, "Close") : null);
+  })) : empty(lead ? "No bus incidents have been reported." : "You haven't sent any reports.");
+  const nowLocal = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+  const route = h("select", { required: true }, list.map(r => h("option", { value: r.id }, routeName.get(r.id))));
+  const kind = h("select", {}, Object.entries(INCIDENT_KIND).map(([k, v]) => h("option", { value: k, selected: k === "breakdown" }, v)));
+  const when = h("input", { type: "datetime-local", required: true, value: nowLocal, max: nowLocal });
+  const riders = h("input", { type: "number", min: 0, max: 200, step: 1, inputmode: "numeric" });
+  const summary = h("textarea", { maxlength: 1000, required: true, rows: 3 });
+  const form = !list.length ? null : h("form", { class: "stack", "aria-label": "Report a bus incident", onsubmit: async ev => {
+    ev.preventDefault();
+    const r = list.find(x => x.id === route.value);
+    const body = { routeId: r.id, kind: kind.value, summary: summary.value.trim(), occurredAt: new Date(when.value).toISOString() };
+    if (r.run?.id) body.runId = r.run.id;
+    if (riders.value !== "") body.ridersOnBoard = Number(riders.value);
+    try { await api.post("/api/transport/incident-reports", body); toast("Report sent."); refresh(); }
+    catch (e) { toast(incidentError(e, "Couldn't send the report. Try again.")); }
+  } }, h("label", {}, h("span", {}, "Route"), route), h("label", {}, h("span", {}, "What kind of incident"), kind),
+    h("label", {}, h("span", {}, "When"), when), h("label", {}, h("span", {}, "Riders on board (optional)"), riders),
+    h("label", {}, h("span", {}, "What happened"), summary), h("button", { class: "btn primary", type: "submit" }, "Send report"));
+  return h("section", { class: "card stack", "aria-label": "Bus incident reports" }, h("h2", {}, "Bus incident reports"),
+    h("p", { class: "small muted" }, lead ? "Drivers report breakdowns, delays, collisions and road hazards. Follow each one up, then close it."
+      : "Report a breakdown, delay, collision or road hazard. Leave out student names, injuries and behaviour: tell your school about those directly."),
+    shown, form);
+}
+
 // A crew member's own tab: whether they're named, a student lookup, and the screens the crew opens.
 VIEWS.crew = async () => {
   const on = (await safe(api.get("/api/dismissal-crew/me")))?.data?.onCrew === true;
@@ -4433,6 +4544,7 @@ VIEWS.route = async () => {
     try { await api.post(`/api/transport/runs/${r.run.id}/complete`, {}); toast("Run completed"); go("route", { push: false }); }
     catch (e) { toast(e.body?.error === "riders_still_on_board" ? `${e.body.onBoard} rider(s) still on board. Check everyone off first.` : "Couldn't finish the run."); }
   } }, "Finish run"));
+  out.push(await incidentPanel(routes, () => go("route", { push: false })));
   out.push(h("p", { class: "notice" }, "Tap ON BOARD when a rider gets on and OFF when they get off. EduOS records only these taps at named stops; it does not use GPS or track anyone's location."));
   return out;
 };
