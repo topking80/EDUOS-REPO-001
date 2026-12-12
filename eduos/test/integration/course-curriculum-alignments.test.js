@@ -1,6 +1,7 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { setTimeout } from "node:timers/promises";
 import pg from "pg";
 import { PG_URL, ID, USERS, startIdp, baseEnv, run, createDatabase, seed, startServer, login, client } from "./harness.js";
 
@@ -16,7 +17,7 @@ const approve = "UPDATE course_curriculum_alignments SET status = 'approved', ap
 const retire = `UPDATE course_curriculum_alignments SET status = 'retired', retired_by = $2, retire_reason = $3 WHERE id = $1`;
 
 describe("LRN-03 course curriculum alignments", { skip: !PG_URL && "set EDUOS_TEST_PG_URL" }, () => {
-  let db, idp, server, admin, runtime, course, otherCourse, foreignCourse;
+  let db, idp, server, admin, runtime, course, otherCourse, foreignCourse, publicExecuteBeforeGrants;
   const sessions = {};
   const extra = {
     chief: [randomUUID(), "d1", null, "chief_of_staff"],
@@ -31,12 +32,18 @@ describe("LRN-03 course curriculum alignments", { skip: !PG_URL && "set EDUOS_TE
     db = await createDatabase();
     idp = await startIdp();
     const env = baseEnv({ OIDC_ISSUER: idp.issuer, EDUOS_APP_ROLE: db.names.app });
-    const migration = await run(["src/migrate.js"], { ...env, DATABASE_URL: db.ownerUrl });
+    const migrationEnv = { ...env, DATABASE_URL: db.ownerUrl };
+    const migration = await run(["src/migrate.js"], { ...migrationEnv, MIGRATE_APPLY_GRANTS: "false" });
     assert.equal(migration.code, 0, migration.out);
-    await seed(db.adminUrl, idp.issuer);
     admin = new pg.Client(db.adminUrl);
-    runtime = new pg.Client(db.appUrl);
     await admin.connect();
+    const privilege = await admin.query(`SELECT has_function_privilege(
+      'public', 'eduos_course_curriculum_alignment_guard()', 'EXECUTE') AS allowed`);
+    publicExecuteBeforeGrants = privilege.rows[0].allowed;
+    const grants = await run(["src/migrate.js"], { ...migrationEnv, MIGRATE_APPLY_GRANTS: "true" });
+    assert.equal(grants.code, 0, grants.out);
+    await seed(db.adminUrl, idp.issuer);
+    runtime = new pg.Client(db.appUrl);
     await runtime.connect();
     for (const [name, [user, district, school, role]] of Object.entries(extra)) {
       await admin.query(`INSERT INTO users(id,oidc_issuer,oidc_subject,display_name,email)
@@ -105,6 +112,10 @@ describe("LRN-03 course curriculum alignments", { skip: !PG_URL && "set EDUOS_TE
     return api("supt1", "POST", alignments(target), 201, proposal(set));
   }
 
+  it("revokes PUBLIC execution in the migration before runtime grants run", () => {
+    assert.equal(publicExecuteBeforeGrants, false);
+  });
+
   it("rejects unauthorized scopes and forged requester identities in the API and under runtime RLS", async () => {
     const set = await makeSet();
     const unused = await makeSet();
@@ -112,7 +123,9 @@ describe("LRN-03 course curriculum alignments", { skip: !PG_URL && "set EDUOS_TE
     const alignment = await propose(set.id);
     const foreignAlignment = await api("supt2", "POST", alignments(foreignCourse), 201, proposal(foreign.id));
     assert.equal((await sql("supt1", "SELECT id FROM course_curriculum_alignments WHERE id = $1", [foreignAlignment.id])).rowCount, 0);
-    assert.equal((await sql("inactive", "SELECT id FROM course_curriculum_alignments WHERE id = $1", [alignment.id])).rowCount, 0);
+    const inactiveRead = await sql("inactive", `SELECT eduos_can_manage_course($1) AS can_manage,
+      EXISTS (SELECT FROM course_curriculum_alignments WHERE id = $2) AS can_read`, [course, alignment.id]);
+    assert.deepEqual(inactiveRead.rows, [{ can_manage: true, can_read: false }]);
     await assert.rejects(sql("t1", approve.replace("approved_by = $2", "approved_by = $2, approved_at = now()"),
       [alignment.id, uid("t1")]), { code: "42501" });
     for (const [actor, denied] of [["tp", 404], ["p2", 404], ["pa", 403], ["pu", 403], ["chief", 403],
@@ -136,6 +149,10 @@ describe("LRN-03 course curriculum alignments", { skip: !PG_URL && "set EDUOS_TE
     await assert.rejects(sql("supt1", insert, [ID.d1, course, foreign.id, uid("supt1")]), { code: "23503" });
     await assert.rejects(sql("supt1", insert, [ID.d2, foreignCourse, foreign.id, uid("supt1")]), { code: "42501" });
     await assert.rejects(sql("supt1", insert, [ID.d1, course, unused.id, uid("supt1b")]), { code: "42501" });
+    await assert.rejects(sql("supt1", `INSERT INTO course_curriculum_alignments
+      (district_id, course_id, state_standard_set_id, proposed_by, status, approved_by, approved_at)
+      VALUES ($1,$2,$3,$4,'approved',$5,now())`,
+    [ID.d1, course, unused.id, uid("supt1"), uid("supt1b")]), { code: "23514" });
     for (const [actor, settings] of [["t1", {}], ["t1", { role: "superintendent", school: "" }],
       ["inactive", {}], ["t1", { school: ID.s2 }], ["supt1", { school: ID.s1 }]]) {
       await assert.rejects(sql(actor, insert, [ID.d1, course, unused.id, uid(actor)], settings), { code: "42501" });
@@ -170,6 +187,8 @@ describe("LRN-03 course curriculum alignments", { skip: !PG_URL && "set EDUOS_TE
     await assert.rejects(sql("supt1", insert, params), { code: "23505" });
     assert.equal(approved.approved_by, uid("supt1b"));
     await assert.rejects(sql("supt1b", retire, [created.id, uid("supt2"), reason.retire_reason]), { code: "42501" });
+    await assert.rejects(sql("supt1b", `UPDATE course_curriculum_alignments
+      SET status = 'proposed' WHERE id = $1`, [created.id]), { code: "23514" });
     assert.ok(approved.approved_at >= approved.proposed_at);
     await api("supt1b", "POST", review(created.id, "approve"), 409, undefined, "alignment_not_proposed");
     await assert.rejects(sql("supt1b", approve, [created.id, uid("supt1b")]), { code: "23514" });
@@ -251,6 +270,9 @@ describe("LRN-03 course curriculum alignments", { skip: !PG_URL && "set EDUOS_TE
 
     await admin.query("BEGIN");
     try {
+      await admin.query(`SET LOCAL ROLE ${db.names.owner}`);
+      // Rollback restores forced RLS and the trigger after the owner tests the checks in isolation.
+      await admin.query("ALTER TABLE course_curriculum_alignments NO FORCE ROW LEVEL SECURITY");
       await admin.query("ALTER TABLE course_curriculum_alignments DISABLE TRIGGER course_curriculum_alignment_guard");
       for (const [fields, code] of [
         ["district_id = NULL", "23502"],
@@ -276,11 +298,46 @@ describe("LRN-03 course curriculum alignments", { skip: !PG_URL && "set EDUOS_TE
         ["status = 'approved', retired_by = NULL, retired_at = NULL", "23514"],
       ]) {
         await admin.query("SAVEPOINT invalid_alignment");
-        await assert.rejects(admin.query(`UPDATE course_curriculum_alignments SET ${fields} WHERE id = $1`, [a.id]), { code });
+        await assert.rejects(admin.query(`UPDATE course_curriculum_alignments SET ${fields} WHERE id = $1`, [a.id]), { code }, fields);
         await admin.query("ROLLBACK TO invalid_alignment");
       }
     } finally {
       await admin.query("ROLLBACK");
+    }
+  });
+
+  it("returns the specific API conflict after a concurrent retirement commits", async () => {
+    const set = await makeSet();
+    const alignment = await propose(set.id);
+    for (const [change, params, path, body, error] of [
+      [retire, [alignment.id, uid("supt1"), reason.retire_reason],
+        review(alignment.id, "retire"), reason, "alignment_already_retired"],
+      ["UPDATE state_standard_sets SET status = 'retired', retire_reason = 'Replaced' WHERE id = $1",
+        [set.id], alignments(otherCourse), proposal(set.id), "state_standard_set_not_published"],
+    ]) {
+      await admin.query("BEGIN");
+      let request;
+      try {
+        await admin.query(change, params);
+        request = client(server.base, sessions.supt1b)("POST", path, body);
+        const deadline = Date.now() + 5000;
+        let blocked = false;
+        while (!blocked && Date.now() < deadline) {
+          const state = await admin.query(`SELECT EXISTS (
+            SELECT FROM pg_stat_activity WHERE usename = $1
+              AND $2 = ANY(pg_blocking_pids(pid))) AS blocked`, [db.names.app, admin.processID]);
+          blocked = state.rows[0].blocked;
+          if (!blocked) await setTimeout(20);
+        }
+        assert.ok(blocked, `request should wait for the pending retirement at ${path}`);
+        await admin.query("COMMIT");
+        const reply = await request;
+        assert.equal(reply.status, 409);
+        assert.equal(reply.body.error, error);
+      } finally {
+        await admin.query("ROLLBACK");
+        await request;
+      }
     }
   });
 
