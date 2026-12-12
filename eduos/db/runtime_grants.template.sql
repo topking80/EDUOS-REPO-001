@@ -1742,3 +1742,15 @@ GRANT UPDATE (status,confirmed_by,confirmation_evidence,withdrawn_by,withdraw_re
 GRANT EXECUTE ON FUNCTION eduos_championship_evidence(text), eduos_championship_superintendent(),
   eduos_championship_local_date(uuid,timestamptz), eduos_championship_guard(), eduos_championship_entry_guard(),
   eduos_championship_contest_error(uuid,uuid,uuid,uuid), eduos_championship_contest_guard() TO eduos_app;
+
+-- ATH-12 records national championships and state-qualified school entries.
+GRANT SELECT ON athletic_national_championships, athletic_national_championship_entries TO eduos_app;
+GRANT INSERT (district_id,association_ref,activity_title,level,classification,name,format,starts_on,ends_on,
+  entry_limit,source_evidence,recorded_by) ON athletic_national_championships TO eduos_app;
+GRANT UPDATE (status,cancelled_by,cancel_reason) ON athletic_national_championships TO eduos_app;
+GRANT INSERT (district_id,school_id,championship_id,state_entry_id,qualification_basis,qualification_evidence,seed,entered_by)
+  ON athletic_national_championship_entries TO eduos_app;
+GRANT UPDATE (status,confirmed_by,confirmation_evidence,final_placement,placed_by)
+  ON athletic_national_championship_entries TO eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_national_championship_writer(uuid), eduos_national_championship_guard(),
+  eduos_national_championship_entry_guard() TO eduos_app;

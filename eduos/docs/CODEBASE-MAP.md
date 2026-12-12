@@ -114,6 +114,8 @@ Migration `301_ath09_team_registrations.sql` checks membership coverage and pres
 Migration `302_ath10_contest_results.sql` links contests to existing sport events and preserves result history separately from the school scoreboard.
 `athletic-championship-routes.js` handles state championships, school entries and final placements.
 Migration `303_ath11_state_championships.sql` enforces qualification, district confirmation and links to sanctioned contests.
+`athletic-national-championship-routes.js` handles published national championships, school entries and final placements.
+Migration `304_ath12_national_championships.sql` checks ATH-11 qualification, active staff membership and entry limits.
 
 Some work runs as jobs, not routes, started by `package.json` scripts: database migrations, retention,
 webhook delivery, SIS sync, donation charges, arrival escalations and history preservation.
