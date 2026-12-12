@@ -83,6 +83,10 @@ describe("LRN-08 intervention progress", { skip: !PG_URL && "EDUOS_TEST_PG_URL n
     runtime = new pg.Client(db.appUrl);
     await admin.connect();
     await runtime.connect();
+    await admin.query(`SELECT set_config('app.user_id', $1, false),
+      set_config('app.role', 'principal', false), set_config('app.membership_role', 'principal', false),
+      set_config('app.district_id', $2, false), set_config('app.school_id', $3, false)`,
+    [actor("p1").id, ID.d1, ID.s1]);
     for (const [name, [id, role, school]] of Object.entries(extra)) {
       await admin.query("INSERT INTO users(id, oidc_issuer, oidc_subject, display_name, email) VALUES($1,$2,$3,$3,$4)",
         [id, idp.issuer, name, `${name}@test.invalid`]);
@@ -308,11 +312,16 @@ describe("LRN-08 intervention progress", { skip: !PG_URL && "EDUOS_TEST_PG_URL n
       has_function_privilege(current_user, 'eduos_intervention_progress_insert()', 'EXECUTE') AS attachable`);
     assert.equal(privilege.attachable, false);
     await reject(admin, "UPDATE support_plan_measures SET status = 'active' WHERE id = $1", [m.id], "23514");
-    await asRuntime("t1", async () => {
-      const row = (await runtime.query(`${retire.replace("WHERE", ", retired_at = '2000-01-01' WHERE")}
+    const spoofRetirement = retire.replace("WHERE", ", retired_at = '2000-01-01' WHERE");
+    await runtimeReject("t1", spoofRetirement, [m.id, actor("t1").id]);
+    await admin.query("BEGIN");
+    try {
+      const row = (await admin.query(`${spoofRetirement}
         RETURNING retired_at = now() AS server_set`, [m.id, actor("t1").id])).rows[0];
       assert.equal(row.server_set, true);
-    });
+    } finally {
+      await admin.query("ROLLBACK");
+    }
     await asRuntime("t1", async () => {
       const row = (await runtime.query(`${insertPoint.replace("observed_on, value)", "observed_on, value, recorded_at)")
         .replace("25)", "25,'2000-01-01')")} RETURNING recorded_at = now() AS server_set`,
@@ -325,6 +334,17 @@ describe("LRN-08 intervention progress", { skip: !PG_URL && "EDUOS_TEST_PG_URL n
       params("t1"))).rows[0];
       assert.equal(row.server_set, true);
     });
+  });
+
+  it("keeps the plan start on or before the earliest observation, including retired history", async () => {
+    const url = `/api/interventions/plans/${plan}`;
+    const update = "UPDATE student_support_plans SET start_date = $2 WHERE id = $1";
+    assert.deepEqual(await api("p1", "PATCH", url, 409, { startDate: dates.yesterday }),
+      { error: "plan_start_after_first_observation" });
+    await asRuntime("p1", () => assert.rejects(runtime.query(update, [plan, dates.yesterday]),
+      { code: "23514", constraint: "plan_start_after_first_observation" }));
+    await api("p1", "PATCH", url, 200, { startDate: dates.before });
+    assert.equal((await api("p1", "PATCH", url, 200, { startDate: dates.start })).startDate, dates.start);
   });
 
   it("exports the student's measures and observations alongside sessions", async () => {
@@ -407,14 +427,16 @@ describe("LRN-08 intervention progress", { skip: !PG_URL && "EDUOS_TEST_PG_URL n
     try {
       await admin.query(update, values);
       pending = fn().then(() => null, error => error);
-      for (let i = 0; i < 100; i++) {
+      let blocked = false;
+      for (let i = 0; i < 100 && !blocked; i++) {
         const { rows: [row] } = await admin.query(`SELECT EXISTS (
           SELECT 1 FROM pg_stat_activity WHERE datname = current_database()
             AND pg_backend_pid() = ANY(pg_blocking_pids(pid))
         ) AS blocked`);
-        if (row.blocked) break;
-        await new Promise(resolve => setTimeout(resolve, 10));
+        blocked = row.blocked;
+        if (!blocked) await new Promise(resolve => setTimeout(resolve, 10));
       }
+      assert.ok(blocked, "concurrent operation waited on the open transaction");
       await admin.query("COMMIT");
     } finally {
       await admin.query("ROLLBACK");
@@ -422,6 +444,34 @@ describe("LRN-08 intervention progress", { skip: !PG_URL && "EDUOS_TEST_PG_URL n
     }
     return pending;
   }
+
+  it("denies both progress inserts waiting on a lead reassignment", async () => {
+    const url = `/api/interventions/plans/${draft}`;
+    await api("p1", "PATCH", url, 200, { status: "active" });
+    const measure = await api("t1", "POST", path(draft), 201, measureBody);
+    for (const [insert, args] of [
+      [insertMeasure, params("t1", draft)],
+      [insertPoint, [...params("t1", draft), measure.id, dates.today]]
+    ]) {
+      const error = await afterConcurrentWrite(
+        "UPDATE student_support_plans SET lead_user_id = $2 WHERE id = $1", [draft, actor("unrelated").id],
+        () => asRuntime("t1", () => runtime.query(insert, args)));
+      await api("p1", "PATCH", url, 200, { leadUserId: actor("t1").id });
+      assert.equal(error?.code, "42501");
+      assert.equal(error?.message, "progress plan access changed");
+    }
+  });
+
+  it("rejects a plan start update waiting on an earlier observation", async () => {
+    const measure = await api("t1", "POST", path(draft), 201, measureBody);
+    const update = "UPDATE student_support_plans SET start_date = $2 WHERE id = $1";
+    const error = await afterConcurrentWrite(insertPoint, [...params("p1", draft), measure.id, dates.start],
+      () => asRuntime("p1", () => runtime.query(update, [draft, dates.yesterday])));
+    assert.equal(error?.constraint, "plan_start_after_first_observation");
+    const stale = await afterConcurrentWrite(insertPoint, [...params("p1", draft), measure.id, dates.yesterday],
+      () => asRuntime("p1", () => runtime.query(update, [draft, dates.today]), {}, true));
+    assert.equal(stale?.code, "40001");
+  });
 
   it("rechecks lifecycle after a concurrent plan pause or measure retirement", async () => {
     for (const [update, values, insert, args] of [

@@ -48,6 +48,7 @@ CREATE TABLE support_plan_progress_points (
     REFERENCES support_plan_measures(district_id, school_id, student_id, plan_id, id) ON DELETE CASCADE,
   UNIQUE (measure_id, observed_on)
 );
+CREATE INDEX support_plan_progress_points_plan_date ON support_plan_progress_points(plan_id, observed_on);
 COMMENT ON COLUMN support_plan_progress_points.note IS
   'Record only the minimum detail needed to explain an observation. Do not include diagnoses.';
 
@@ -116,13 +117,16 @@ REVOKE ALL ON FUNCTION eduos_intervention_point_timestamp() FROM PUBLIC;
 CREATE FUNCTION eduos_intervention_progress_insert() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
 DECLARE
-  plan_status text;
-  plan_start date;
+  plan student_support_plans%ROWTYPE;
   measure_status text;
 BEGIN
-  SELECT status, start_date INTO plan_status, plan_start
-  FROM student_support_plans WHERE id = NEW.plan_id FOR SHARE;
-  IF plan_status IS DISTINCT FROM 'active' THEN
+  SELECT * INTO plan FROM student_support_plans WHERE id = NEW.plan_id FOR NO KEY UPDATE;
+  IF NOT eduos_owner_session()
+    AND (plan.district_id = eduos_ctx_district()
+      AND eduos_intervention_progress_access(plan.school_id, plan.lead_user_id, plan.team_id)) IS NOT TRUE THEN
+    RAISE EXCEPTION 'progress plan access changed' USING ERRCODE = '42501';
+  END IF;
+  IF plan.status IS DISTINCT FROM 'active' THEN
     RAISE EXCEPTION 'plan not active' USING ERRCODE = '23514';
   END IF;
   IF TG_TABLE_NAME = 'support_plan_progress_points' THEN
@@ -131,15 +135,35 @@ BEGIN
     IF measure_status IS DISTINCT FROM 'active' THEN
       RAISE EXCEPTION 'measure not active' USING ERRCODE = '23514';
     END IF;
-    IF NEW.observed_on < plan_start OR NEW.observed_on > current_date THEN
+    IF NEW.observed_on < plan.start_date OR NEW.observed_on > current_date THEN
       RAISE EXCEPTION 'observation date outside plan window' USING ERRCODE = '23514';
     END IF;
+    -- Give a concurrent plan edit with an older snapshot a row-version conflict.
+    UPDATE student_support_plans SET updated_at = now() WHERE id = plan.id;
   END IF;
   RETURN NULL;
 END
 $$;
 REVOKE ALL ON FUNCTION eduos_intervention_progress_insert() FROM PUBLIC;
 
+CREATE FUNCTION eduos_intervention_plan_start_guard() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM support_plan_progress_points
+    WHERE plan_id = NEW.id AND observed_on < NEW.start_date
+  ) THEN
+    RAISE EXCEPTION 'plan start date cannot follow the first observation'
+      USING ERRCODE = '23514', CONSTRAINT = 'plan_start_after_first_observation';
+  END IF;
+  RETURN NULL;
+END
+$$;
+REVOKE ALL ON FUNCTION eduos_intervention_plan_start_guard() FROM PUBLIC;
+
+CREATE TRIGGER student_support_plans_progress_start AFTER UPDATE OF start_date ON student_support_plans
+  FOR EACH ROW WHEN (NEW.start_date > OLD.start_date)
+  EXECUTE FUNCTION eduos_intervention_plan_start_guard();
 CREATE TRIGGER support_plan_measures_transition BEFORE INSERT OR UPDATE ON support_plan_measures
   FOR EACH ROW EXECUTE FUNCTION eduos_intervention_measure_transition();
 CREATE TRIGGER support_plan_progress_points_timestamp BEFORE INSERT ON support_plan_progress_points

@@ -1785,7 +1785,7 @@ GRANT EXECUTE ON FUNCTION eduos_assessment_bank_access(boolean), eduos_assessmen
 
 -- LRN-08: retire measure definitions and append observations.
 GRANT SELECT, INSERT ON support_plan_measures TO eduos_app;
-GRANT UPDATE (status, retired_by, retired_at, retire_reason) ON support_plan_measures TO eduos_app;
+GRANT UPDATE (status, retired_by, retire_reason) ON support_plan_measures TO eduos_app;
 GRANT SELECT, INSERT ON support_plan_progress_points TO eduos_app;
 -- The runtime must not be able to attach the owner-run trigger to another table.
 GRANT EXECUTE ON FUNCTION eduos_intervention_progress_access(uuid, uuid, uuid) TO eduos_app;

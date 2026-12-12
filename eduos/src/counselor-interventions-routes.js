@@ -162,6 +162,9 @@ const wrap = fn => async (req, res, next) => {
     res.status(req.method === "POST" ? 201 : 200).json({ data });
   } catch (error) {
     if (error?.code === "23514") {
+      if (error.constraint === "plan_start_after_first_observation") {
+        return res.status(409).json({ error: "plan_start_after_first_observation" });
+      }
       const code = /plan review date/i.test(error.message) ? "invalid_review_date"
         : /plan not active|session.*active/i.test(error.message) ? "plan_not_active"
           : /outcome required/i.test(error.message) ? "outcome_required"

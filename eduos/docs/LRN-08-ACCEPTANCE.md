@@ -24,12 +24,16 @@ the separate Student 360 case workflow do not supply that relationship.
 |---|---|
 | Active district or school managers, the active school staff plan lead and active school staff team members can access progress. Unrelated staff, families, pupils, chiefs of staff, volunteers and out-of-scope schools and districts are excluded. | Live API and runtime-role SQL assertions in `test/integration/intervention-progress.test.js`. |
 | Measures start on active plans. A plan can hold up to five active measures. Retiring a measure requires a reason and retains its history. Retire and recreate a measure to change its definition. | API, concurrent creates, column grants, database checks and trigger assertions. |
-| Points append to an active measure on an active plan. Observation dates run from the plan start through the database's current date, inclusive. A measure accepts one point per date. | API and direct SQL checks. The database supplies creation, retirement and recording timestamps. |
+| Points append to an active measure on an active plan. Observation dates run from the plan start through the database's current date, inclusive. A measure accepts one point per date. A plan start cannot move past its first observation, including retired history. | API and runtime-role SQL checks, including a plan edit waiting on an observation. The database supplies creation, retirement and recording timestamps and denies runtime writes to the retirement timestamp. |
 | Summaries use the latest observation by date and compare its value with the target in the measure's direction. | Integration fixtures post observations out of order and cover both directions and empty measures. |
 | Writes require CSRF. Rate limits follow authentication. Audit events contain IDs and no submitted text or values. | Route unit tests and live API, audit and account-isolation assertions. |
 
 Both tables use forced row security and inherit plan scope. An internal slot
-index preserves the five-measure cap when transactions overlap. The student's
+index preserves the five-measure cap when transactions overlap. Measure and
+point inserts recheck access after locking the plan, so a concurrent lead
+reassignment can revoke access before an insert proceeds. Recording an
+observation updates the plan's modification timestamp and makes a plan edit
+with a stale repeatable-read snapshot retry. The student's
 records export includes measures and observations alongside support plan
 sessions in `otherRecords`. The integration test verifies that an authorized
 records officer receives only the requested student's rows and that officers
@@ -69,7 +73,8 @@ measure even after the plan leaves active status.
 Invalid requests return 400. Missing CSRF returns 403. Missing or out-of-scope
 plans and measures return 404. Duplicate observation dates, an inactive plan
 or measure for an action that requires it to be active, and a reached measure
-limit return 409. The intervention routes share the existing 30 requests per
+limit return 409. A plan PATCH that moves the start past the first observation
+returns 409 with `plan_start_after_first_observation`. The intervention routes share the existing 30 requests per
 account per minute and return 429 after it is exceeded.
 
 ## Mutation verification
