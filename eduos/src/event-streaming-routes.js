@@ -110,14 +110,21 @@ export function registerEventStreamingRoutes(app) {
         const startsAt = b.startsAt !== undefined ? new Date(b.startsAt).toISOString() : cur.starts_at;
         const endsAt = b.endsAt !== undefined ? new Date(b.endsAt).toISOString() : cur.ends_at;
         if (Date.parse(endsAt) <= Date.parse(startsAt)) throw new HttpError(400, "invalid_event_dates");
-        const r = await one(c, `UPDATE school_events SET event_kind=$2,title=$3,description=$4,venue=$5,starts_at=$6,ends_at=$7,status=$8 WHERE id=$1 RETURNING *`,
+        const r = await one(c, `UPDATE school_events SET event_kind=$2,title=$3,description=$4,venue=$5,
+          starts_at=coalesce($6,starts_at),ends_at=coalesce($7,ends_at),status=$8 WHERE id=$1 RETURNING *`,
           [cur.id, b.eventKind ?? cur.event_kind, title, b.description !== undefined ? String(b.description).slice(0, 4000) : cur.description,
-           b.venue !== undefined ? String(b.venue).trim().slice(0, 300) : cur.venue, startsAt, endsAt, b.status ?? cur.status]);
+           b.venue !== undefined ? String(b.venue).trim().slice(0, 300) : cur.venue,
+           b.startsAt === undefined ? null : startsAt, b.endsAt === undefined ? null : endsAt, b.status ?? cur.status]);
         await audit(c, req, "update", "school_event", r.id, `kind=${r.event_kind};status=${r.status}`);
         return r;
       });
       res.json({ data });
-    } catch (e) { sendError(res, next, e); }
+    } catch (e) {
+      if (e.constraint === "official_contest_schedule_locked") {
+        return res.status(409).json({ error: e.constraint });
+      }
+      sendError(res, next, e);
+    }
   });
 
   // Stream seasons for season passes.

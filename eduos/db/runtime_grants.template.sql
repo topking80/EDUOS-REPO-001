@@ -1683,3 +1683,16 @@ GRANT INSERT (district_id, school_id, grouping_id, activity_id, effective_from, 
 GRANT UPDATE (status, approved_by, withdrawn_by, withdraw_reason) ON school_competition_placements TO eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_competition_placement_error(uuid,uuid,uuid,uuid,date,date,uuid) TO eduos_app;
 REVOKE ALL ON FUNCTION eduos_competition_grouping_guard(), eduos_competition_placement_guard() FROM eduos_app;
+
+-- ATH-08: preserve official credentials and contest assignment history.
+GRANT SELECT ON athletic_officials, athletic_official_assignments TO eduos_app;
+GRANT INSERT (district_id, association_ref, registration_ref, display_name, activity_scope, certified_from,
+  certified_to, certification_evidence, staff_user_id, recorded_by) ON athletic_officials TO eduos_app;
+GRANT UPDATE (status, retired_by, retire_reason) ON athletic_officials TO eduos_app;
+GRANT INSERT (district_id, school_id, contest_id, official_id, role, requested_by)
+  ON athletic_official_assignments TO eduos_app;
+GRANT UPDATE (status, approved_by, withdrawn_by, withdraw_reason) ON athletic_official_assignments TO eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_official_staff_member(uuid,uuid,uuid), eduos_official_contest(uuid),
+  eduos_official_approval_error(uuid) TO eduos_app;
+REVOKE ALL ON FUNCTION eduos_athletic_official_guard(), eduos_athletic_official_assignment_guard(),
+  eduos_official_contest_schedule_guard() FROM eduos_app;

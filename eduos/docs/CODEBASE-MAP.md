@@ -104,6 +104,9 @@ Handlers share helpers from `src/role-app-util.js`: input checks (`validId`, `cl
 | `master-control/` | The federation server (runs on its own) |
 | `locales/` | Translations |
 
+`athletic-official-routes.js` handles district credentials and assignments to existing sports events.
+Migration `299_ath08_officials.sql` enforces approval rules and keeps assignment history.
+
 Some work runs as jobs, not routes, started by `package.json` scripts: database migrations, retention,
 webhook delivery, SIS sync, donation charges, arrival escalations and history preservation.
 
