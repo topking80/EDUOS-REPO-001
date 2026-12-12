@@ -1819,7 +1819,7 @@ GRANT EXECUTE ON FUNCTION eduos_school_year(date), eduos_reading_program_guard()
 
 -- LRN-11 milestone catalog and factual completion records (db/315).
 GRANT SELECT ON readiness_milestones, student_readiness_records TO eduos_app;
-GRANT INSERT (district_id, name, category, grade_min, grade_max, created_by) ON readiness_milestones TO eduos_app;
+GRANT INSERT (district_id, code, grade_min, grade_max, created_by) ON readiness_milestones TO eduos_app;
 GRANT UPDATE (status, published_by, retired_by) ON readiness_milestones TO eduos_app;
 GRANT INSERT (district_id, school_id, student_id, milestone_id, completed_on, recorded_by)
   ON student_readiness_records TO eduos_app;

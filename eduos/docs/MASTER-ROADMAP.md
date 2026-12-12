@@ -894,4 +894,4 @@ these PRs. The repository open-PR listing was empty at this refresh.
 
 | Slice | Delivered | Remaining |
 |---|---|---|
-| LRN-11 slice 1 | Migration 315 and the learning API support district milestone definitions and staff-confirmed student completions. | Web and Flutter screens and family reads. |
+| LRN-11 slice 1 | Migration 315 and the learning API support district milestones selected from approved codes and staff-confirmed student completions. | Web and Flutter screens and family reads. |

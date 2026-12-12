@@ -9,7 +9,7 @@ const milestones = "/api/learning/readiness-milestones";
 const records = id => `${milestones}/${id}/records`;
 const studentRecords = id => `/api/learning/students/${id}/readiness-records`;
 const voidRecord = id => `/api/learning/readiness-records/${id}/void`;
-const definition = { name: "Attended a career fair", category: "career_exploration", grade_min: "K", grade_max: "3" };
+const definition = { code: "career_fair_attended", grade_min: "K", grade_max: "3" };
 const completion = { student_id: ID.alice, completed_on: "2025-06-30" };
 const reason = { reason: "incorrect_record" };
 const extras = {
@@ -19,8 +19,8 @@ const extras = {
   control: [randomUUID(), "s1", "principal"]
 };
 const user = name => extras[name]?.[0] ?? USERS[name][0];
-const create = `INSERT INTO readiness_milestones (district_id,name,category,grade_min,grade_max,created_by)
-  VALUES ($1,$2,$3,$4,$5,$6) RETURNING *`;
+const create = `INSERT INTO readiness_milestones (district_id,code,grade_min,grade_max,created_by)
+  VALUES ($1,$2,$3,$4,$5) RETURNING *`;
 const publish = "UPDATE readiness_milestones SET status='published',published_by=$2 WHERE id=$1 RETURNING *";
 const retire = "UPDATE readiness_milestones SET status='retired',retired_by=$2 WHERE id=$1 RETURNING *";
 const insert = `INSERT INTO student_readiness_records (district_id,school_id,student_id,milestone_id,completed_on,recorded_by)
@@ -30,12 +30,12 @@ const voidSql = "UPDATE student_readiness_records SET voided_by=$2,void_reason=$
 describe("LRN-11 readiness milestones", { skip: !PG_URL && "set EDUOS_TEST_PG_URL" }, () => {
   let db, idp, server, admin, runtime, published, draft, retired, replacement;
   const sessions = {};
-  const catalogArgs = (name, creator = "supt1") => [ID.d1, name, definition.category, "K", "3", user(creator)];
+  const catalogArgs = (code, creator = "supt1") => [ID.d1, code, "K", "3", user(creator)];
   const recordArgs = (id = published, name = "p1", student = ID.alice, school = ID.s1, date = completion.completed_on) =>
     [ID.d1, school, student, id, date, user(name)];
 
-  async function makeMilestone(name, status = "published") {
-    const { rows: [{ id }] } = await admin.query(create, catalogArgs(name));
+  async function makeMilestone(code, status = "published") {
+    const { rows: [{ id }] } = await admin.query(create, catalogArgs(code));
     if (status !== "draft") await admin.query(publish, [id, user("supt1")]);
     if (status === "retired") await admin.query(retire, [id, user("supt1")]);
     return id;
@@ -59,9 +59,9 @@ describe("LRN-11 readiness milestones", { skip: !PG_URL && "set EDUOS_TEST_PG_UR
       await admin.query("INSERT INTO memberships (user_id,district_id,school_id,role,is_default) VALUES ($1,$2,$3,$4,true)",
         [id, ID.d1, ID[school] ?? null, role]);
     }
-    published = await makeMilestone("Published");
-    draft = await makeMilestone("Draft", "draft");
-    retired = await makeMilestone("Retired", "retired");
+    published = await makeMilestone("graduation_plan_meeting");
+    draft = await makeMilestone("dual_enrollment_course_completed", "draft");
+    retired = await makeMilestone("advanced_course_completed", "retired");
     server = await startServer({ ...env, DATABASE_URL: db.appUrl });
     for (const name of ["supt1", "supt2", "p1", "p2", "vp1", "t1", "pa", "pu", ...Object.keys(extras)]) {
       sessions[name] = await login(server.base, idp, name);
@@ -103,16 +103,21 @@ describe("LRN-11 readiness milestones", { skip: !PG_URL && "set EDUOS_TEST_PG_UR
     const entry = await api("supt1", "POST", milestones, 201, definition);
     const path = `${milestones}/${entry.id}`;
     assert.equal(entry.status, "draft");
+    assert.equal(entry.code, definition.code);
+    assert.equal(entry.category, "career_exploration");
+    assert.equal(entry.label, "Attended a career fair");
+    assert.equal("name" in entry, false);
     assert.equal(entry.created_by, user("supt1"));
     assert.equal("published_at" in entry, false);
     assert.ok((await api("t1", "GET", milestones, 200)).some(row => row.id === entry.id));
     assert.deepEqual(await api("p1", "GET", path, 200), entry);
     await api("supt2", "GET", path, 404);
-    await api("supt1", "POST", milestones, 409, { ...definition, name: definition.name.toUpperCase() });
+    await api("supt1", "POST", milestones, 409, definition);
     await api("supt1", "POST", `${path}/retire`, 409);
     await assert.rejects(sql("supt1", publish, [entry.id, user("p1")]), { code: "42501" });
     const live = await api("supt1", "POST", `${path}/publish`, 200);
     assert.ok(live.published_at >= live.created_at);
+    assert.equal(live.label, entry.label);
     await api("supt1", "POST", `${path}/publish`, 409);
     await assert.rejects(sql("supt1", retire, [entry.id, user("p1")]), { code: "42501" });
     const closed = await api("supt1", "POST", `${path}/retire`, 200);
@@ -121,10 +126,10 @@ describe("LRN-11 readiness milestones", { skip: !PG_URL && "set EDUOS_TEST_PG_UR
     await assert.rejects(admin.query(`UPDATE readiness_milestones SET status='published', published_by=$2,
       retired_by=NULL, retired_at=NULL WHERE id=$1`, [entry.id, user("supt1")]), { code: "23514" });
     await api("supt1", "POST", milestones, 201, definition);
-    await assert.rejects(admin.query("UPDATE readiness_milestones SET name='Changed' WHERE id=$1", [entry.id]),
+    await assert.rejects(admin.query("UPDATE readiness_milestones SET code='fafsa_completed' WHERE id=$1", [entry.id]),
       { code: "23514", message: /metadata is immutable/ });
     await assert.rejects(admin.query("DELETE FROM readiness_milestones WHERE id=$1", [entry.id]), { code: "23514" });
-    await assert.rejects(sql("supt1", create, catalogArgs("Spoof", "p1")), { code: "42501" });
+    await assert.rejects(sql("supt1", create, catalogArgs("fafsa_completed", "p1")), { code: "42501" });
   });
 
   it("validates inputs and refuses unpublished milestones, wrong grades and future dates", async () => {
@@ -144,16 +149,20 @@ describe("LRN-11 readiness milestones", { skip: !PG_URL && "set EDUOS_TEST_PG_UR
     await api("p1", "GET", records(published) + "?school_id=bad", 400);
     await api("p1", "GET", records(published) + "?extra=1", 400);
     await api("p1", "GET", records("bad"), 400);
-    await api("supt1", "POST", milestones, 400, { ...definition, category: "other" });
-    for (const [name, category, min, max] of [
-      [" ", definition.category, "K", "3"],
-      ["x".repeat(201), definition.category, "K", "3"],
-      ["Invalid category", "other", "K", "3"],
-      ["Invalid minimum", definition.category, "unknown", "3"],
-      ["Invalid maximum", definition.category, "K", "13"],
-      ["Reversed grades", definition.category, "4", "3"]
-    ]) {
-      await assert.rejects(sql("supt1", create, [ID.d1, name, category, min, max, user("supt1")]), { code: "23514" });
+    const studentText = "Synthetic Learner is at risk";
+    for (const field of ["name", "label", "category"]) {
+      await api("supt1", "POST", milestones, 400, { ...definition, [field]: studentText });
+      await assert.rejects(sql("supt1", `INSERT INTO readiness_milestones
+        (district_id,code,grade_min,grade_max,created_by,${field}) VALUES ($1,$2,$3,$4,$5,$6)`,
+      [...catalogArgs("fafsa_completed"), studentText]), { code: "42703" });
+    }
+    for (const code of [studentText, " ", "x".repeat(201), "CAREER_FAIR_ATTENDED", "constructor"]) {
+      await api("supt1", "POST", milestones, 400, { ...definition, code });
+      await assert.rejects(sql("supt1", create, catalogArgs(code)), { code: "23514" });
+    }
+    for (const [min, max] of [["unknown", "3"], ["K", "13"], ["4", "3"]]) {
+      await assert.rejects(sql("supt1", create, [ID.d1, "fafsa_completed", min, max, user("supt1")]),
+        { code: "23514" });
     }
     const noCsrf = await fetch(server.base + records(published), {
       method: "POST", headers: { cookie: sessions.p1.cookie, "content-type": "application/json" }, body: JSON.stringify(completion)
@@ -212,7 +221,7 @@ describe("LRN-11 readiness milestones", { skip: !PG_URL && "set EDUOS_TEST_PG_UR
       assert.equal((await sql(name, "SELECT id FROM student_readiness_records WHERE id=$1", [replacement.id])).rowCount, 0);
       assert.equal((await sql(name, voidSql, [replacement.id, user(name), reason.reason])).rowCount, 0);
       await assert.rejects(sql(name, insert, recordArgs(published, name, ID.bob)), { code: "42501" });
-      await assert.rejects(sql(name, create, catalogArgs("Out of scope", name)), { code: "42501" });
+      await assert.rejects(sql(name, create, catalogArgs("fafsa_completed", name)), { code: "42501" });
     }
     await assert.rejects(sql("vp1", insert, recordArgs(published, "p1", ID.bob)), { code: "42501" });
     await api("p2", "GET", records(published) + `?school_id=${ID.s1}`, 404);
@@ -240,12 +249,12 @@ describe("LRN-11 readiness milestones", { skip: !PG_URL && "set EDUOS_TEST_PG_UR
   });
 
   it("rejects inconsistent lifecycle history even when the writer can supply the timestamps", async () => {
-    const id = await makeMilestone("Lifecycle chronology", "draft");
-    const recordMilestone = await makeMilestone("Record chronology");
+    const id = await makeMilestone("scholarship_application_submitted", "draft");
+    const recordMilestone = await makeMilestone("college_application_submitted");
     const { rows: [{ valid: creationStamped }] } = await admin.query(`WITH draft AS (
-      INSERT INTO readiness_milestones (district_id,name,category,grade_min,grade_max,created_by,created_at)
-      VALUES ($1,$2,$3,$4,$5,$6,'-infinity') RETURNING created_at
-    ) SELECT isfinite(created_at) AS valid FROM draft`, catalogArgs("Creation clock"));
+      INSERT INTO readiness_milestones (district_id,code,grade_min,grade_max,created_by,created_at)
+      VALUES ($1,$2,$3,$4,$5,'-infinity') RETURNING created_at
+    ) SELECT isfinite(created_at) AS valid FROM draft`, catalogArgs("college_visit_completed"));
     assert.equal(creationStamped, true);
     const { rows: [entry] } = await admin.query(`INSERT INTO student_readiness_records
       (district_id,school_id,student_id,milestone_id,completed_on,recorded_by,recorded_at)
@@ -260,9 +269,9 @@ describe("LRN-11 readiness milestones", { skip: !PG_URL && "set EDUOS_TEST_PG_UR
     }
     await assert.rejects(admin.query(publish, [id, null]), { code: "23514" });
     await assert.rejects(admin.query(`INSERT INTO readiness_milestones
-      (district_id,name,category,grade_min,grade_max,created_by,status,published_by,published_at)
-      VALUES ($1,$2,$3,$4,$5,$6,'published',$6,clock_timestamp() + interval '1 second')`,
-    catalogArgs("Invalid initial state")), { code: "23514", message: /start as drafts/ });
+      (district_id,code,grade_min,grade_max,created_by,status,published_by,published_at)
+      VALUES ($1,$2,$3,$4,$5,'published',$5,clock_timestamp() + interval '1 second')`,
+    catalogArgs("college_visit_completed")), { code: "23514", message: /start as drafts/ });
     const probes = [
       ["readiness_milestones", "NEW.published_at := NEW.created_at - interval '1 second'", publish, [id, user("supt1")]],
       ["readiness_milestones", "NEW.published_at := NULL", publish, [id, user("supt1")]],
@@ -292,6 +301,7 @@ describe("LRN-11 readiness milestones", { skip: !PG_URL && "set EDUOS_TEST_PG_UR
       retire, [id, user("supt1")]]);
     await assert.rejects(admin.query(`UPDATE readiness_milestones SET status='retired', retired_by=$2,
       published_by=$2 WHERE id=$1`, [id, user("p1")]), { code: "23514" });
+    await admin.query(retire, [recordMilestone, user("supt1")]);
   });
 
   it("returns conflicts when stored lifecycle timestamps are ahead of the server clock", async () => {
@@ -305,14 +315,14 @@ describe("LRN-11 readiness milestones", { skip: !PG_URL && "set EDUOS_TEST_PG_UR
         END IF;
         RETURN NEW;
       END $$`);
-    const recordMilestone = await makeMilestone("Future record clock");
-    const futurePublication = await makeMilestone("Future publication clock", "draft");
+    const recordMilestone = await makeMilestone("fafsa_completed");
+    const futurePublication = await makeMilestone("college_entrance_exam_taken", "draft");
     try {
       await admin.query(`CREATE TRIGGER zz_readiness_clock BEFORE INSERT OR UPDATE ON readiness_milestones
         FOR EACH ROW EXECUTE FUNCTION readiness_future_clock();
         CREATE TRIGGER zz_readiness_clock BEFORE INSERT ON student_readiness_records
         FOR EACH ROW EXECUTE FUNCTION readiness_future_clock()`);
-      const futureDraft = await makeMilestone("Future draft clock", "draft");
+      const futureDraft = await makeMilestone("job_shadow_completed", "draft");
       await admin.query(publish, [futurePublication, user("supt1")]);
       const { rows: [futureRecord] } = await admin.query(insert, recordArgs(recordMilestone, "p1", ID.bob));
       await api("supt1", "POST", `${milestones}/${futureDraft}/publish`, 409);
@@ -358,7 +368,7 @@ describe("LRN-11 readiness milestones", { skip: !PG_URL && "set EDUOS_TEST_PG_UR
   }
 
   it("waits for retirement and then refuses the racing insert", async () => {
-    const id = await makeMilestone("Retirement race");
+    const id = await makeMilestone("advanced_course_completed");
     await admin.query("BEGIN");
     let pending;
     try {
@@ -374,7 +384,7 @@ describe("LRN-11 readiness milestones", { skip: !PG_URL && "set EDUOS_TEST_PG_UR
   });
 
   it("serializes concurrent void requests and audits only the winner", async () => {
-    const id = await makeMilestone("Concurrent correction");
+    const id = await makeMilestone("advanced_course_completed");
     const entry = await api("p1", "POST", records(id), 201, completion);
     await admin.query("BEGIN");
     let pending;
@@ -405,7 +415,8 @@ describe("LRN-11 readiness milestones", { skip: !PG_URL && "set EDUOS_TEST_PG_UR
   });
 
   it("sweeps a concurrent completion and refuses a write to a learner tombstone", async () => {
-    const id = await makeMilestone("Purge race");
+    const id = await makeMilestone("college_application_submitted");
+    const catalog = await api("supt1", "GET", milestones, 200);
     await runtime.query("BEGIN");
     await admin.query("BEGIN");
     let pending;
@@ -427,6 +438,8 @@ describe("LRN-11 readiness milestones", { skip: !PG_URL && "set EDUOS_TEST_PG_UR
       await pending;
       await admin.query("ROLLBACK");
     }
+
+    assert.deepEqual(await api("supt1", "GET", milestones, 200), catalog);
 
     await admin.query("BEGIN");
     try {

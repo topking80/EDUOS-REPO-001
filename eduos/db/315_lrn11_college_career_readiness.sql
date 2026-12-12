@@ -6,8 +6,18 @@
 CREATE TABLE readiness_milestones (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   district_id uuid NOT NULL REFERENCES districts(id),
-  name text NOT NULL CHECK (length(name) <= 200 AND name ~ '[^[:space:]]'),
-  category text NOT NULL CHECK (category IN ('academic', 'application', 'financial_aid', 'testing', 'career_exploration')),
+  code text NOT NULL CHECK (code IN (
+    'graduation_plan_meeting',
+    'dual_enrollment_course_completed',
+    'advanced_course_completed',
+    'college_application_submitted',
+    'college_visit_completed',
+    'fafsa_completed',
+    'scholarship_application_submitted',
+    'college_entrance_exam_taken',
+    'career_fair_attended',
+    'job_shadow_completed'
+  )),
   grade_min text NOT NULL CHECK ((eduos_grade_rank(grade_min) BETWEEN -1 AND 12) IS TRUE),
   grade_max text NOT NULL CHECK ((eduos_grade_rank(grade_max) BETWEEN -1 AND 12) IS TRUE),
   status text NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'published', 'retired')),
@@ -27,8 +37,8 @@ CREATE TABLE readiness_milestones (
   CHECK (retired_at >= published_at)
 );
 
-CREATE UNIQUE INDEX readiness_milestones_live_name
-  ON readiness_milestones (district_id, lower(name)) WHERE status <> 'retired';
+CREATE UNIQUE INDEX readiness_milestones_live_code
+  ON readiness_milestones (district_id, code) WHERE status <> 'retired';
 
 CREATE TABLE student_readiness_records (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -99,9 +109,9 @@ BEGIN
     END IF;
     NEW.created_at := clock_timestamp();
   ELSE
-    IF (NEW.id, NEW.district_id, NEW.name, NEW.category, NEW.grade_min, NEW.grade_max, NEW.created_by, NEW.created_at)
+    IF (NEW.id, NEW.district_id, NEW.code, NEW.grade_min, NEW.grade_max, NEW.created_by, NEW.created_at)
        IS DISTINCT FROM
-       (OLD.id, OLD.district_id, OLD.name, OLD.category, OLD.grade_min, OLD.grade_max, OLD.created_by, OLD.created_at) THEN
+       (OLD.id, OLD.district_id, OLD.code, OLD.grade_min, OLD.grade_max, OLD.created_by, OLD.created_at) THEN
       RAISE EXCEPTION 'Readiness milestone metadata is immutable' USING ERRCODE = '23514';
     END IF;
     IF OLD.status = 'draft' AND NEW.status = 'published' THEN

@@ -1,10 +1,21 @@
 import { rateLimit } from "express-rate-limit";
-import { validDate, validText } from "./association-membership-routes.js";
+import { validDate } from "./association-membership-routes.js";
 import { requireCsrf, requireSession } from "./auth.js";
 import { withTenantTransaction } from "./db.js";
 import { audit, HttpError, keysOnly, one, rows, sendError, validId } from "./role-app-util.js";
 
-const categories = ["academic", "application", "financial_aid", "testing", "career_exploration"];
+const milestonesByCode = {
+  graduation_plan_meeting: { category: "academic", label: "Completed a graduation plan meeting" },
+  dual_enrollment_course_completed: { category: "academic", label: "Completed a dual enrollment course" },
+  advanced_course_completed: { category: "academic", label: "Completed an AP, IB or other advanced course" },
+  college_application_submitted: { category: "application", label: "Submitted a college application" },
+  college_visit_completed: { category: "application", label: "Completed a college visit" },
+  fafsa_completed: { category: "financial_aid", label: "Completed the FAFSA" },
+  scholarship_application_submitted: { category: "financial_aid", label: "Submitted a scholarship application" },
+  college_entrance_exam_taken: { category: "testing", label: "Took a college entrance exam (ACT or SAT)" },
+  career_fair_attended: { category: "career_exploration", label: "Attended a career fair" },
+  job_shadow_completed: { category: "career_exploration", label: "Completed a job shadow" },
+};
 const voidReasons = ["duplicate", "incorrect_record"];
 const validSchoolYear = value => {
   if (typeof value !== "string" || !/^(0|[1-9]\d{0,3})-[1-9]\d{0,3}$/.test(value)) return false;
@@ -16,15 +27,17 @@ const gradeRank = value => {
   if (value === "K" || value === "k") return 0;
   return typeof value === "string" && /^\d{1,2}$/.test(value) && Number(value) <= 12 ? Number(value) : NaN;
 };
-const fitsText = (value, max) => validText(value, max * 2) && [...value.trim()].length <= max;
-const view = row => Object.fromEntries(Object.entries(row).filter(([, value]) => value !== null));
+function view(row) {
+  const data = Object.fromEntries(Object.entries(row).filter(([, value]) => value !== null));
+  return row.code === undefined ? data : { ...data, ...milestonesByCode[row.code] };
+}
 
 function parseInput(action, body = {}) {
   let valid;
   switch (action) {
     case "readiness_milestone_create":
-      valid = keysOnly(body, ["name", "category", "grade_min", "grade_max"])
-        && fitsText(body.name, 200) && categories.includes(body.category)
+      valid = keysOnly(body, ["code", "grade_min", "grade_max"])
+        && typeof body.code === "string" && Object.hasOwn(milestonesByCode, body.code)
         && gradeRank(body.grade_min) <= gradeRank(body.grade_max);
       break;
     case "readiness_record_create":
@@ -115,10 +128,10 @@ export function registerReadinessRoutes(app) {
 
   const path = "/api/learning/readiness-milestones";
   const records = `${path}/:id/records`;
-  app.get(path, requireSession, readLimiter, wrap(client => rows(client, "SELECT * FROM readiness_milestones ORDER BY lower(name), id")));
+  app.get(path, requireSession, readLimiter, wrap(client => rows(client, "SELECT * FROM readiness_milestones ORDER BY code, id")));
   app.post(path, requireSession, requireCsrf, writeLimiter, wrap((client, req, body) => one(client, `INSERT INTO readiness_milestones
-    (district_id, name, category, grade_min, grade_max, created_by) VALUES ($1,$2,$3,$4,$5,$6) RETURNING *`,
-  [req.actor.districtId, body.name.trim(), body.category, body.grade_min, body.grade_max, req.actor.userId]),
+    (district_id, code, grade_min, grade_max, created_by) VALUES ($1,$2,$3,$4,$5) RETURNING *`,
+  [req.actor.districtId, body.code, body.grade_min, body.grade_max, req.actor.userId]),
   { action: "readiness_milestone_create", status: 201 }));
   app.get(`${path}/:id`, requireSession, readLimiter, wrap((client, req) => getMilestone(client, req.params.id)));
 

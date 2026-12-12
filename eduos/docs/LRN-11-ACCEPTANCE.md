@@ -18,7 +18,7 @@ All routes below are under `/api/learning`.
 | Method and path | Input or behavior |
 |---|---|
 | GET `/readiness-milestones` | Lists the district catalog. |
-| POST `/readiness-milestones` | Creates a draft from `name`, `category`, `grade_min`, and `grade_max`. |
+| POST `/readiness-milestones` | Creates a draft from `code`, `grade_min`, and `grade_max`. |
 | GET `/readiness-milestones/:id` | Reads a catalog entry. |
 | POST `/readiness-milestones/:id/publish` | Publishes a draft. |
 | POST `/readiness-milestones/:id/retire` | Retires a published milestone. |
@@ -27,10 +27,24 @@ All routes below are under `/api/learning`.
 | GET `/students/:studentId/readiness-records` | Lists visible records for a live student. |
 | POST `/readiness-records/:id/void` | Voids a record once with `reason` set to `duplicate` or `incorrect_record`. |
 
-Categories are `academic`, `application`, `financial_aid`, `testing`, and
-`career_exploration`. Grades use the same pre-K through 12 representation as
-LRN-09. Catalog metadata is fixed on creation. Names are unique within a
-district among drafts and published milestones, ignoring case.
+The API and database accept only the approved codes below. Catalog responses
+derive `category` and `label` from the code. The create endpoint rejects
+`name`, `label`, and `category` input. Grades use the same pre-K through 12
+representation as LRN-09. Catalog metadata is fixed on creation. Each district
+can have one draft or published milestone per code.
+
+| Code | Category | Label |
+|---|---|---|
+| `graduation_plan_meeting` | `academic` | Completed a graduation plan meeting |
+| `dual_enrollment_course_completed` | `academic` | Completed a dual enrollment course |
+| `advanced_course_completed` | `academic` | Completed an AP, IB or other advanced course |
+| `college_application_submitted` | `application` | Submitted a college application |
+| `college_visit_completed` | `application` | Completed a college visit |
+| `fafsa_completed` | `financial_aid` | Completed the FAFSA |
+| `scholarship_application_submitted` | `financial_aid` | Submitted a scholarship application |
+| `college_entrance_exam_taken` | `testing` | Took a college entrance exam (ACT or SAT) |
+| `career_fair_attended` | `career_exploration` | Attended a career fair |
+| `job_shadow_completed` | `career_exploration` | Completed a job shadow |
 
 Catalog access follows LRN-09. Active eligible district staff read and district
 superintendents write. Active superintendents and same-school principals,
@@ -44,7 +58,8 @@ replacement while the milestone is published.
 Writes require CSRF and audit resource IDs. Responses omit absent optional
 fields. Staff records exports include visible completions, including voided
 history, and omit the district catalog. Learner-records deletion sweeps
-completions under the existing retention controls.
+completions under the existing retention controls. The district catalog holds
+fixed milestone codes and cannot retain learner-specific text.
 
 Web and Flutter screens and family reads remain outside this slice.
 This slice sends no notifications.
