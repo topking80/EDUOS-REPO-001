@@ -9,6 +9,7 @@ import 'dismissal_crew_screen.dart';
 import 'driver_assignments_screen.dart';
 import 'facility_inspections_screen.dart';
 import 'facility_parts_screen.dart';
+import 'operations_analytics_screen.dart';
 import 'school_assets_screen.dart';
 
 /// Tab id -> work-queue domain. Operations (vice principal) covers every domain.
@@ -149,6 +150,7 @@ class _OperationsScreenState extends State<OperationsScreen> {
               Expanded(child: StatTile(sum('overdue'), 'overdue', warnWhenPositive: true)),
             ]),
           ]),
+          if (d == null && role == 'vice_principal') const OperationsAnalyticsEntry(),
           if (d == 'facilities' && const {'principal', 'vice_principal', 'maintenance', 'superintendent', 'it_admin'}.contains(role))
             SectionCard(title: 'Facilities', children: [
               const Text('Equipment, inspections, maintenance schedules, parts and work orders.'),

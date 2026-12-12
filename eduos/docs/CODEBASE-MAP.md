@@ -174,6 +174,9 @@ installs on a phone from `/app/`.
   messages.
 - **Styles:** `app.css` plus the design tokens in `eduos-tokens.css` and `eduos-visual-system.css`, following
   `DESIGN.md`.
+- **Operations counts (OPS-16):** `VIEWS.opsanalytics`, opened from the School and District overview, and
+  `operations_analytics_screen.dart` in Flutter show principals, vice principals and the superintendent the
+  counts `GET /api/operations-analytics` returns, and nothing more.
 
 `public/index.html` and the `eduos-vision.*` files are the older landing and vision pages.
 

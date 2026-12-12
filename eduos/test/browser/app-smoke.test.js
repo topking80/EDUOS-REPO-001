@@ -528,6 +528,12 @@ function mockApi(role, pathname, failWebhookLoads = false) {
     case "/api/storage/settings": return { data: { cloudEnabled: true, retentionDays: 365 } };
     case "/api/portfolio/cloud": return { data: [] };
     case "/api/storage/offloads": return { data: [{ owner: "Teacher S1", target: "device", device: "Blue drive", items: 2, at: now, sha256: "a".repeat(64) }] };
+    // OPS-16: operations counts; only school leaders and the superintendent are answered.
+    case "/api/operations-analytics": return ["principal", "superintendent"].includes(role) ? { data: [
+      { schoolId: "s1", schoolName: "Maple", domain: "facilities", open: 3, inProgress: 1, completedLast30Days: 4, highPriorityOpen: 2, oldestOpenDays: 9 },
+      { schoolId: "s1", schoolName: "Maple", domain: "meal_service", open: 0, inProgress: 0, completedLast30Days: 1, highPriorityOpen: 0 },
+      { schoolId: "s1", schoolName: "Maple", domain: "supply_requests", open: 5, inProgress: 2, completedLast30Days: 0, oldestOpenDays: 3 },
+      ...(role === "superintendent" ? [{ schoolId: "s2", schoolName: "Oak", domain: "facilities", open: 1, inProgress: 0, completedLast30Days: 0, highPriorityOpen: 0, oldestOpenDays: 1 }] : [])] } : null;
     // TEACH-05: the portable teacher profile.
     case "/api/portfolio/preview": return { data: { items: [{ id: "u1", kind: "unit", title: "Fractions", approval: { by: "Principal S1", at: "2026-10-01", district: "Riverside" }, rights: null, schoolKeepsCopy: true },
       { id: "cp1", kind: "coaching_plan", title: "Tuesday practice", approval: null, rights: { type: "copyright" }, schoolKeepsCopy: false }], licenses: 1, excluded: [{ kind: "unit", title: "Class stories", reason: "may_mention_students" }] } };
@@ -2282,4 +2288,42 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
   if (process.env.EDUOS_A11Y_REPORT) fs.writeFileSync(process.env.EDUOS_A11Y_REPORT, JSON.stringify(a11y, null, 2));
   assert.deepEqual(failures, []);
   assert.deepEqual(a11y.map(v => `${v.screen}: ${v.id} (${v.impact}) ${v.help} :: ${v.nodes.join(" | ")}`), [], "accessibility violations (WCAG 2.2 A/AA, axe-core)");
+});
+
+test("OPS-16: operations counts open for school and district leaders only, as the API returns them", { skip: !CHROME && !required && "Chrome not installed" }, async t => {
+  const { server, state, port } = await startServer();
+  t.after(() => { server.closeAllConnections?.(); server.close(); });
+  const chrome = await startChrome(t);
+  const open = async (role, tab) => {
+    state.role = role;
+    const page = await Page.open(chrome.port);
+    t.after(() => page.close());
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/${tab}` });
+    return { text: await page.mainText(), page };
+  };
+  const asked = page => page.eval(`performance.getEntriesByType("resource").some(e => e.name.includes("/api/operations-analytics"))`);
+  const a11y = [];
+  for (const role of ["principal", "vice_principal", "superintendent"]) {
+    const overview = await open(role, "overview");
+    assert.match(overview.text, /Open operations counts/, `${role}: the overview links to the counts`);
+    assert.equal(await asked(overview.page), false, `${role}: nothing is read until the screen opens`);
+    const { text, page } = await open(role, "opsanalytics");
+    assert.deepEqual(page.errors, [], role);
+    assert.match(text, /Operations counts.*Maple.*Facilities.*high or urgent.*days, oldest open.*Meal service.*Supply requests.*approved/s, role);
+    assert.equal(await asked(page), true, role);
+    // The meal queue has no open item, so the API sends no age; supply requests carry no priority. None is made up.
+    assert.equal(await page.eval(`[...document.querySelectorAll("main .stat span")].filter(s => s.textContent === "days, oldest open").length`), role === "superintendent" ? 3 : 2, role);
+    assert.equal(await page.eval(`[...document.querySelectorAll("main .stat span")].filter(s => s.textContent === "high or urgent").length`), role === "superintendent" ? 3 : 2, role);
+    if (role === "superintendent") assert.match(text, /Oak/); else assert.doesNotMatch(text, /Oak/);
+    await axeScan(page, `${role} #/opsanalytics`, a11y);
+    await layoutScan(page, `${role} #/opsanalytics`, a11y);
+  }
+  // Negative: roles the API refuses get no link and no screen, and never ask for the counts.
+  for (const role of ["teacher", "parent", "pupil", "nurse", "counselor", "maintenance", "lunch_staff", "it_admin"]) {
+    const { text, page } = await open(role, "opsanalytics");
+    assert.doesNotMatch(text, /Operations counts|Open operations counts/, role);
+    assert.equal(await page.eval(`!!document.querySelector('[aria-label="Operations counts"]')`), false, role);
+    assert.equal(await asked(page), false, role);
+  }
+  assert.deepEqual(a11y.map(v => `${v.screen}: ${v.id} (${v.impact}) ${v.help} :: ${v.nodes.join(" | ")}`), []);
 });

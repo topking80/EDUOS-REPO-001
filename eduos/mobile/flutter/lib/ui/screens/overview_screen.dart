@@ -5,6 +5,7 @@ import '../../core/api_client.dart';
 import '../../core/models.dart';
 import '../widgets.dart';
 import 'messages_screen.dart';
+import 'operations_analytics_screen.dart';
 import 'web_fallback_screen.dart';
 
 class _Overview {
@@ -97,6 +98,7 @@ class _OverviewScreenState extends State<OverviewScreen> {
             const SizedBox(height: 8),
             OutlinedButton.icon(icon: const Icon(Icons.open_in_new), label: const Text('Review approvals on the web'), onPressed: () => openWebApp(context, path: '/app/#/approvals')),
           ]),
+          const OperationsAnalyticsEntry(),
           if (principal) SectionCard(title: 'Announce to the school', children: [_AnnounceForm(onPosted: () => setState(() => _key = UniqueKey()))]),
           SectionCard(title: 'Announcements', children: [AnnouncementList(o.announcements.take(3).toList(), onChanged: reload)]),
         ]);
