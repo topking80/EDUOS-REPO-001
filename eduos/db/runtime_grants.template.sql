@@ -1664,3 +1664,11 @@ REVOKE DELETE, TRUNCATE ON user_language_preferences FROM eduos_app;
 GRANT SELECT, INSERT ON purchase_orders TO eduos_app;
 REVOKE UPDATE, DELETE, TRUNCATE ON purchase_orders FROM eduos_app;
 REVOKE ALL ON FUNCTION eduos_purchase_order_guard() FROM eduos_app;
+
+-- ATH-03: requests and lifecycle actions keep the membership history.
+GRANT SELECT ON school_association_memberships TO eduos_app;
+GRANT INSERT (district_id, school_id, association_ref, association_name, activity_scope, membership_class,
+  effective_from, effective_to, status, requested_by) ON school_association_memberships TO eduos_app;
+GRANT UPDATE (status, approved_by, approval_evidence, withdrawn_by, withdraw_reason)
+  ON school_association_memberships TO eduos_app;
+REVOKE ALL ON FUNCTION eduos_association_membership_guard() FROM eduos_app;
