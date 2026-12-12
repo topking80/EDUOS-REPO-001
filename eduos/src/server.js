@@ -66,6 +66,7 @@ import { registerAssociationMembershipRoutes } from "./association-membership-ro
 import { registerCompetitionGroupingRoutes } from "./competition-grouping-routes.js";
 import { registerAthleticOfficialRoutes } from "./athletic-official-routes.js";
 import { registerAthleticRulebookRoutes } from "./athletic-rulebook-routes.js";
+import { registerAthleticTeamRegistrationRoutes } from "./athletic-team-registration-routes.js";
 import { registerHomeschoolRoutes } from "./homeschool-routes.js";
 import { registerHomeschoolLearningRoutes } from "./homeschool-learning-routes.js";
 import { registerHomeschoolSyllabusRoutes } from "./homeschool-syllabus-routes.js";
@@ -2276,6 +2277,7 @@ registerAssociationMembershipRoutes(app);
 registerCompetitionGroupingRoutes(app);
 registerAthleticOfficialRoutes(app);
 registerAthleticRulebookRoutes(app);
+registerAthleticTeamRegistrationRoutes(app);
 registerHomeschoolRoutes(app);
 registerHomeschoolLearningRoutes(app);
 registerHomeschoolSyllabusRoutes(app);

@@ -492,7 +492,7 @@ The owner-spec titles are authoritative; older architecture document titles may 
 | ATH-06 | Eligibility and transfer verification | Partial | `src/sports-eligibility-routes.js` |
 | ATH-07 | Physical and medical clearance workflows | Planned / Missing (unverified) | — |
 | ATH-08 | Officials registration and assignment | Partial (slice 1, API and database) | District credentials and school contest assignments. Web and Flutter screens remain. |
-| ATH-09 | Team registration | Partial | `src/clubs-sports-routes.js` |
+| ATH-09 | Team registration | Partial (slice 1, API and database) | Seasonal school team registration with ATH-03 membership validation and district approval. Web and Flutter screens remain. |
 | ATH-10 | Competition schedules and results | Partial | `src/activity-operations-routes.js` |
 | ATH-11 | State championships | Planned / Missing (unverified) | — |
 | ATH-12 | National championships | Planned / Missing (unverified) | — |
@@ -827,3 +827,9 @@ these PRs. The repository open-PR listing was empty at this refresh.
 | Slice | Delivered | Remaining |
 |---|---|---|
 | ATH-08 slice 1 (db/299) | District superintendents record and retire association credentials. Recertification creates a new record to preserve history. Hosting school athletic directors request assignments to existing sports events. A different superintendent approves after checking certification on the host's local contest date, current date, schedule overlap and active staff membership at the host. School events identify the host only. Either authority can withdraw with a reason. Approved assignments must be withdrawn before changing the event's sport or times. | Web and Flutter screens. |
+
+### ATH-09 implementation log
+
+| Slice | Delivered | Remaining |
+|---|---|---|
+| ATH-09 slice 1 (db/301) | School principals and athletic directors register existing sport teams for an association, competitive level and season. Requests and district approvals require active ATH-03 membership covering the team and season. A different district superintendent approves with evidence before the season expires. Either authority can withdraw with a reason. Registrations preserve history and reference existing activities and optional ATH-04 placements and assigned coaches. Rosters remain in the existing athletics records. | Web and Flutter screens. |

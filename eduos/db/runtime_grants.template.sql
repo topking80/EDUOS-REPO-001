@@ -1708,3 +1708,12 @@ GRANT UPDATE (status, approved_by, withdrawn_by, withdraw_reason) ON athletic_ru
 GRANT EXECUTE ON FUNCTION eduos_rulebook_director(uuid) TO eduos_app;
 REVOKE ALL ON FUNCTION eduos_athletic_rulebook_guard(), eduos_athletic_rule_modification_guard(),
   eduos_athletic_rule_modification_parent_guard() FROM eduos_app;
+
+-- ATH-09: preserve seasonal team registrations and their lifecycle history.
+GRANT SELECT ON athletic_team_registrations TO eduos_app;
+GRANT INSERT (district_id, school_id, activity_id, association_ref, membership_id, placement_id,
+  head_coach_id, level, effective_from, effective_to, requested_by) ON athletic_team_registrations TO eduos_app;
+GRANT UPDATE (status, approved_by, approval_evidence, withdrawn_by, withdraw_reason)
+  ON athletic_team_registrations TO eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_team_registration_error(uuid,uuid,uuid,text,uuid,uuid,uuid,date,date) TO eduos_app;
+REVOKE ALL ON FUNCTION eduos_athletic_team_registration_guard() FROM eduos_app;
