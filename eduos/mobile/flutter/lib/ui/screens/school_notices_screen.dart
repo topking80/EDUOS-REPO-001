@@ -95,18 +95,8 @@ class SchoolNoticesScreen extends StatelessWidget {
                   width: 36, height: 36, excludeFromSemantics: true),
               const SizedBox(width: 12),
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Semantics(
-                        header: true,
-                        child: Text('District calendar notices',
-                            style: theme.textTheme.titleLarge)),
-                    const SizedBox(height: 4),
-                    Text('Snow days and teacher in-service days.',
-                        style: muted),
-                  ],
-                ),
+                child: Text('Snow days and teacher in-service days.',
+                    style: muted),
               ),
             ]),
             const SizedBox(height: 18),

@@ -154,18 +154,23 @@ void main() {
       expect(find.byType(SchoolNoticesScreen), findsOneWidget);
       expect(fake.sent('GET', _path), hasLength(1));
 
+      final agenda = find.descendant(
+          of: find.byType(SchoolNoticesScreen),
+          matching: find.byType(Scrollable));
+      expect(find.text('Something went wrong'), findsNothing,
+          reason: 'the calendar fixture must load successfully');
+      expect(find.text('No school notices in this date range.'), findsNothing);
       final lead =
           find.text(withActive ? 'Happening now' : 'Next on the calendar');
-      expect(lead, findsOneWidget);
+      await tester.scrollUntilVisible(lead, 80, scrollable: agenda);
+      await tester.pumpAndSettle();
+      expect(lead.hitTestable(), findsOneWidget);
       expect(find.text(withActive ? 'Next on the calendar' : 'Happening now'),
           findsNothing);
       final firstNotice = find.text('Snow day').first;
       expect(tester.getTopLeft(lead).dy,
           lessThan(tester.getTopLeft(firstNotice).dy));
 
-      final agenda = find.descendant(
-          of: find.byType(SchoolNoticesScreen),
-          matching: find.byType(Scrollable));
       final upcoming = find.text(withActive ? 'Upcoming' : 'More upcoming');
       await tester.scrollUntilVisible(upcoming, 100, scrollable: agenda);
       await tester.pumpAndSettle();
