@@ -508,7 +508,7 @@ State athletic associations retain appropriate independent governance and decisi
 |---|---|---|---|
 | LRN-01 | National curriculum resource catalog | Partial (API/DB slice 1: standards alignment) | [LRN-01 acceptance and API contract](LRN-01-ACCEPTANCE.md). Web and Flutter screens remain. |
 | LRN-02 | State standards mapping | Partial (API/DB slice 1) | [Acceptance and API contract](LRN-02-ACCEPTANCE.md). Web and Flutter screens remain. |
-| LRN-03 | Curriculum alignment | Planned / Missing (unverified) | — |
+| LRN-03 | Curriculum alignment | Partial (API/DB slice 1: course alignment and coverage) | [LRN-03 acceptance and API contract](LRN-03-ACCEPTANCE.md). Web and Flutter screens remain. |
 | LRN-04 | Curriculum authoring and publishing | Planned / Missing (unverified) | — |
 | LRN-05 | Lesson and assessment libraries | Partial | `src/learning-routes.js`, `src/christie-routes.js` |
 | LRN-06 | Differentiated instruction | Planned / Missing (unverified) | — |
@@ -858,3 +858,9 @@ these PRs. The repository open-PR listing was empty at this refresh.
 | Slice | Delivered | Remaining |
 | --- | --- | --- |
 | ATH-15 slice 1 | District superintendents can read district totals and a school breakdown. Principals and athletic directors can read their own school's totals. The API counts approved team registrations, distinct active roster members, sanctioned contests and verified outcomes, approved officials coverage, and confirmed state and national entries and placements. It suppresses participant cells below 10 and hides the district participant total whenever a school participant cell is suppressed. [Report contract and source limits](UPGRADING-37.7.4.md#ath-15-participation-and-safety-reports). | Web and Flutter screens depend on this API. |
+
+### LRN-03 implementation log
+
+| Slice | Delivered | Remaining |
+| --- | --- | --- |
+| LRN-03 slice 1 | Migration 307 and the course curriculum API add district-scoped set approval and report coverage through approved state mappings. | Web and Flutter screens. |

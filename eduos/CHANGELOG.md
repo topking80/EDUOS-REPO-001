@@ -8,6 +8,7 @@ and Flutter app versions remain 37.7.4 and 37.7.4+370704 respectively.
 ## Unreleased
 
 ### Added
+- LRN-03 slice 1 (`db/307`). District superintendents align courses to published state standards sets with independent approval. Authorized course staff can see coverage and gaps. Web and Flutter screens remain.
 - LRN-01 slice 1 (`db/306`). District catalog managers align resources to district standards with independent approval. Staff can find visible resources through approved state standards mappings. Web and Flutter screens remain.
 - FED-09 slice 1 (`db/master-control/008`). Platform operators manage the national service catalog and district entitlements, record exact closed-period USD allocations, and approve them with a second operator. The Master Control console screen remains.
 - LRN-02 slice 1 (`db/305`). District superintendents publish state standards sets and approve mappings proposed by a different eligible user. District staff can report covered and uncovered state standards. Web and Flutter screens remain.

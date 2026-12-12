@@ -18,9 +18,9 @@ DATABASE_URL=<owner url> npm run db:migrate
 The runner's historical fixed list ends at
 `050_restore_safe_generated_columns.sql`. It discovers every later numbered
 migration with `shippedMigrations()` and applies the discovered files in
-filename order. The checkout through LRN-01 slice 1
-contains **297 numbered migration files**, with the highest prefix at 306
-(`306_lrn01_resource_standard_alignments.sql`). Prefixes 084 and 141–149 are
+filename order. The checkout through LRN-03 slice 1
+contains **298 numbered migration files**, with the highest prefix at 307
+(`307_lrn03_course_curriculum_alignments.sql`). Prefixes 084 and 141–149 are
 intentionally unused. Prefixes 083 and 086 each have two historical files;
 do not rename, renumber, fill gaps, or edit an already-applied migration.
 
@@ -128,6 +128,7 @@ The post-37.7.4 migration additions on this checkout are:
 | `304_ath12_national_championships.sql` | ATH-12 slice 1. Adds national championships and school entries linked to ATH-11 state entries. Existing rows need no backfill. |
 | `305_lrn02_state_standards_mapping.sql` | LRN-02 slice 1. Adds state standards sets and district crosswalk mappings with independent approval. Existing rows need no backfill. |
 | `306_lrn01_resource_standard_alignments.sql` | LRN-01 slice 1. Adds resource links to district standards with independent approval. Existing resources need no backfill. |
+| `307_lrn03_course_curriculum_alignments.sql` | LRN-03 slice 1. Links courses to state standards sets with independent approval. Existing courses need no backfill. |
 
 These migration names describe schema changes, not proof that every associated
 client workflow or production integration is enabled. In particular, migrations
@@ -222,6 +223,15 @@ Apply migration 306 and the runtime grants before serving the new routes.
 The alignment table starts empty. Existing resource metadata, including the
 free-text standards array, requires no backfill. See the
 [acceptance criteria and API contract](LRN-01-ACCEPTANCE.md).
+
+If the API must be rolled back, restore the prior application and retain the
+alignment table and review history.
+
+### LRN-03 course curriculum alignment
+
+Apply migration 307 and the runtime grants before serving the new routes.
+The alignment table starts empty. Coverage uses existing course content tags and
+approved mappings. See the [acceptance criteria and API contract](LRN-03-ACCEPTANCE.md).
 
 If the API must be rolled back, restore the prior application and retain the
 alignment table and review history.
