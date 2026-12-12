@@ -488,7 +488,7 @@ The owner-spec titles are authoritative; older architecture document titles may 
 | ATH-02 | Autonomous state athletic associations | Partial | `docs/architecture/federation/sport-02-governance-lifecycle.md`, `sport-03-rules-eligibility-classification.md`, `sport-04-competition-structure.md`, `sport-05-eligibility-attestations.md` |
 | ATH-03 | District and school membership | Partial (slice 1, API and database, **#595**) | Districts can record school association membership. Web and Flutter screens remain. |
 | ATH-04 | Conference, league, region and division structures | Partial (slice 1, API and database, **#596**) | District competition groupings and time-bound school placements. Web and Flutter screens remain. |
-| ATH-05 | Sport-specific rulebooks | Planned / Missing (unverified) | — |
+| ATH-05 | Sport-specific rulebooks | Partial (slice 1, API and database) | District rulebook editions and local modification approvals. Web and Flutter screens remain. |
 | ATH-06 | Eligibility and transfer verification | Partial | `src/sports-eligibility-routes.js` |
 | ATH-07 | Physical and medical clearance workflows | Planned / Missing (unverified) | — |
 | ATH-08 | Officials registration and assignment | Partial (slice 1, API and database) | District credentials and school contest assignments. Web and Flutter screens remain. |
@@ -815,6 +815,12 @@ these PRs. The repository open-PR listing was empty at this refresh.
 | Slice | Delivered | Remaining |
 |---|---|---|
 | ATH-04 slice 1 (db/298, **#596**) | District superintendents record and retire association groupings. School athletic directors request placements, and district superintendents approve them after verifying full-period ATH-03 membership. Either may withdraw a placement with a reason. | Web and Flutter screens. |
+
+### ATH-05 implementation log
+
+| Slice | Delivered | Remaining |
+|---|---|---|
+| ATH-05 slice 1 (db/300) | District superintendents record and retire association rulebook editions by sport and season. Active editions for the same association and activity have disjoint periods. The activity’s school athletic director or a district superintendent can propose and withdraw short local modifications. A different district superintendent can approve while the rulebook is active and unexpired. The district stores edition references, short summaries and lifecycle history. | Web and Flutter screens. |
 
 ### ATH-08 implementation log
 

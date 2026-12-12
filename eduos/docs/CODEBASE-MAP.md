@@ -106,6 +106,8 @@ Handlers share helpers from `src/role-app-util.js`: input checks (`validId`, `cl
 
 `athletic-official-routes.js` handles district credentials and assignments to existing sports events.
 Migration `299_ath08_officials.sql` enforces approval rules and keeps assignment history.
+`athletic-rulebook-routes.js` handles district rulebook editions and local modifications.
+Migration `300_ath05_rulebooks.sql` enforces edition periods and preserves approval and withdrawal history.
 
 Some work runs as jobs, not routes, started by `package.json` scripts: database migrations, retention,
 webhook delivery, SIS sync, donation charges, arrival escalations and history preservation.

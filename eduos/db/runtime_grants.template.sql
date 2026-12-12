@@ -1696,3 +1696,15 @@ GRANT EXECUTE ON FUNCTION eduos_official_staff_member(uuid,uuid,uuid), eduos_off
   eduos_official_approval_error(uuid) TO eduos_app;
 REVOKE ALL ON FUNCTION eduos_athletic_official_guard(), eduos_athletic_official_assignment_guard(),
   eduos_official_contest_schedule_guard() FROM eduos_app;
+
+-- ATH-05: preserve district rulebook editions and local modification history.
+GRANT SELECT ON athletic_rulebooks, athletic_rule_modifications TO eduos_app;
+GRANT INSERT (district_id, association_ref, activity_id, season_label, effective_from, effective_to,
+  title, edition_label, publisher_url, recorded_by) ON athletic_rulebooks TO eduos_app;
+GRANT UPDATE (status, retired_by, retire_reason) ON athletic_rulebooks TO eduos_app;
+GRANT INSERT (district_id, rulebook_id, section_ref, summary, rationale, proposed_by)
+  ON athletic_rule_modifications TO eduos_app;
+GRANT UPDATE (status, approved_by, withdrawn_by, withdraw_reason) ON athletic_rule_modifications TO eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_rulebook_director(uuid) TO eduos_app;
+REVOKE ALL ON FUNCTION eduos_athletic_rulebook_guard(), eduos_athletic_rule_modification_guard(),
+  eduos_athletic_rule_modification_parent_guard() FROM eduos_app;
