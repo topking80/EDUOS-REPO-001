@@ -29,6 +29,7 @@ import 'screens/nodes_screen.dart';
 import 'screens/operations_screen.dart';
 import 'screens/overview_screen.dart';
 import 'screens/safety_board.dart';
+import 'screens/school_notices_screen.dart';
 import 'screens/staff_pickup_screen.dart';
 import 'screens/staffing_screen.dart';
 import 'screens/student_support_screen.dart';
@@ -145,6 +146,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
       'nodes' => const NodesScreen(),
       'messages' => const MessagesScreen(),
       'alerts' => const AlertsScreen(),
+      'school-notices' => const SchoolNoticesScreen(),
       // Time Capsules and student history (TC-01..TC-11).
       'capsules' => const TimeCapsulesScreen(),
       'portfolio' => const HistoryTimeline(),
