@@ -41,15 +41,19 @@ it("accepts the CTE write contract and rejects malformed or extra fields", () =>
 });
 
 
-it("registers seven CTE routes with session, CSRF on writes and an account limiter", () => {
+it("registers CTE catalog and participation routes with session, CSRF on writes and an account limiter", () => {
   const registered = [];
   const app = Object.fromEntries(["get", "post", "delete"].map(method =>
     [method, (path, ...handlers) => registered.push({ method, path, handlers })]));
   registerCteProgramRoutes(app);
   assert.deepEqual(registered.map(({ method, path }) =>
-    [method, path.slice("/api/learning/cte-programs".length)]), [
-    ["get", ""], ["get", "/:id"], ["post", ""], ["post", "/:id/courses"],
-    ["delete", "/:id/courses/:courseId"], ["post", "/:id/publish"], ["post", "/:id/retire"]
+    [method, path.slice("/api/learning".length)]), [
+    ["get", "/cte-programs"], ["get", "/cte-programs/:id"], ["post", "/cte-programs"],
+    ["post", "/cte-programs/:id/courses"], ["delete", "/cte-programs/:id/courses/:courseId"],
+    ["post", "/cte-programs/:id/publish"], ["post", "/cte-programs/:id/retire"],
+    ["get", "/cte-programs/:id/participants"], ["get", "/students/:studentId/cte-participation"],
+    ["post", "/cte-programs/:id/participants"], ["post", "/cte-participants/:id/complete"],
+    ["post", "/cte-participants/:id/withdraw"]
   ]);
   for (const { method, handlers } of registered) {
     assert.equal(handlers[0], requireSession);

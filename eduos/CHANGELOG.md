@@ -8,7 +8,8 @@ and Flutter app versions remain 37.7.4 and 37.7.4+370704 respectively.
 ## Unreleased
 
 ### Added
-- LRN-10 slice 1 (`db/311`). District superintendents can draft, publish and retire CTE programs of study with ordered courses. District staff can read the catalog. Student participation, web and Flutter screens remain.
+- LRN-10 slice 2 (`db/312`). Authorized staff can record, complete and withdraw student participation in published CTE programs. Participation lists report completed course counts and concentrator status from posted final grades.
+- LRN-10 slice 1 (`db/311`). District superintendents can draft, publish and retire CTE programs of study with ordered courses. District staff can read the catalog. Web and Flutter screens remain.
 - LRN-08 slice 1 (`db/310`). MTSS plan staff can define measurable goals, record dated observations and see the latest value against the target. Student records exports include measures and observations alongside support plan sessions. Web and Flutter screens remain.
 - LRN-08 rechecks progress access during lead reassignment, keeps plan starts within recorded history, and reserves retirement timestamps for the database.
 - LRN-05 slice 1 (`db/309`). Teachers, principals and district superintendents can author district assessment items. A different district superintendent approves each item, and authorized staff can copy approved items into quizzes before attempts begin. Web and Flutter screens remain.
