@@ -8,6 +8,7 @@ and Flutter app versions remain 37.7.4 and 37.7.4+370704 respectively.
 ## Unreleased
 
 ### Added
+- ATH-03 slice 1 (`db/297`). School athletic directors can request time-bound association membership for school sports. District superintendents approve with evidence, and either can withdraw with a reason. The API preserves membership history within the district. Web and Flutter screens remain.
 - SAFE-06 slice 2 (`db/296`): principal/vice-principal school message extensions with district inbox notice; sender-expiring weather alerts; same-district school-to-school administrative notices; superintendent-configured snow-day and in-service calendar notices with distinct colour. API/database only; no screens or push/SMS delivery.
 - OPS-08 slice 3: a school leader/purchaser can explicitly link an approved school supply request to a separately created, same-school FIN-13 purchasing request. The link is immutable and does not copy a cost, select a vendor, or advance financial approval/execution/reconciliation; those remain in OPS-07/FIN-13. API/database only; no screens.
 - OPS-07e: immutable purchase-order issuance from an approved FIN-13-backed request and its captured quote. The API supports one order per request and idempotent replay; FIN-13 remains the only approval, execution and reconciliation lifecycle. Backend/API/database slice only; web and Flutter screens remain.
