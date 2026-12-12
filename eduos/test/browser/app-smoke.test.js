@@ -128,7 +128,7 @@ const BRAND = (role) => ({ data: { school: { id: "s1", name: "Maple" }, district
     tiles: { preset: "bold", base: { shape: "square", bg: "cycle", glyphMode: "color", glyphColor: "auto", labelColor: "auto", badge: false }, overrides: {} } },
   // db/187: the pupil screens run with reading spacing and Read aloud on, so axe and the 320px reflow check cover them.
   preferences: role === "pupil" ? { theme: "school", reduceMotion: false, textSize: "standard", readingSpacing: true, readAloud: true } : { theme: "school", reduceMotion: false } } });
-let mockSchool = "s1", switches = [], copies = [], draftSaves = [], planSaves = [], commandsSent = [], pairedRoom = false, checkins = [], attendanceSent = [], remoteJoins = [], adultStudent = false, liveLockdown = false, liveStatus = "active", roomReports = [], sosCaps = false, libraryNotices = [], readingSent = [], facilitySent = [], partsSent = [];
+let mockSchool = "s1", switches = [], copies = [], draftSaves = [], planSaves = [], commandsSent = [], pairedRoom = false, checkins = [], attendanceSent = [], remoteJoins = [], adultStudent = false, liveLockdown = false, liveStatus = "active", roomReports = [], sosCaps = false, libraryNotices = [], readingSent = [], facilitySent = [], partsSent = [], eccSent = [];
 // SAFE-10: every drill and plan request, and what the drill and plan writes sent.
 const safetyTrail = [], safetySent = [];
 function mockApi(role, pathname, failWebhookLoads = false) {
@@ -333,6 +333,10 @@ function mockApi(role, pathname, failWebhookLoads = false) {
     case "/api/transport/driver-schedules": return { data: [{ id: "ds1", school_id: "s1", route_id: "rt1", route_name: "North", bus_label: "Bus 12", weekday: 1, direction: "am",
       driver_user_id: "u-driver", status: "proposed", proposed_by: "u1", proposed_at: now, decided_by: null, decided_at: null }] };
     case "/api/users": return { data: [{ id: "u-driver", displayName: "Dana Driver", status: "active", memberships: [{ id: "m-driver", role: "driver", schoolId: "s1", status: "active" }] }], page: { limit: 1000, offset: 0, nextOffset: null } };
+    // TRN-05 (4.3): bus incident reports; leaders follow up an open report and close a followed-up one.
+    case "/api/transport/incident-reports": return { data: [
+      { id: "ti1", schoolId: "s1", routeId: "rt1", kind: "breakdown", summary: "Flat tyre on the way in", ridersOnBoard: 14, occurredAt: now, reportedBy: "u-driver", reportedAt: now, status: "open" },
+      { id: "ti2", schoolId: "s1", routeId: "rt1", kind: "delay", summary: "Road works on Oak St", occurredAt: now, reportedBy: "u-driver", reportedAt: now, status: "followed_up", followUpNote: "Families told", followUpAt: now }] };
     // TRN-08 (0.9): the dismissal and transport crew; crew roles are named in this mock.
     case "/api/dismissal-crew": return { data: { crew: [{ id: "dc1", schoolId: "s1", userId: "u-sro", role: "sro", addedBy: "u1", addedAt: now, displayName: "Sam Officer" }],
       eligible: role === "principal" ? [{ userId: "u-couns", role: "counselor", displayName: "Casey Counselor" }] : [] } };
@@ -737,6 +741,15 @@ function mockApi(role, pathname, failWebhookLoads = false) {
       whatToDo: "Use her EpiPen in the outer thigh, call 911, then the nurse.", medicineLocation: "Nurse's office", whoToCall: "911", reviewBy: null, sharedWithStaff: false, approvedBy: null, approvedAt: null, updatedAt: now }] };
     default:
       if (pathname.startsWith("/api/node/")) return null; // no local node: 404
+      // SAFE-08: emergency contact checks, times only. Alice (c9) has a verification the contacts' change lapsed.
+      // Only school leaders and a linked family member get an answer; the API gives everyone else a 404.
+      if (/^\/api\/students\/[^/]+\/emergency-contact-checks$/.test(pathname)) {
+        if (!["principal", "superintendent", "parent"].includes(role)) return null;
+        const did = k => eccSent.some(x => x.path === `${pathname}/${k}`), alice = pathname.includes("/c9/");
+        return { data: { staffVerified: did("verify") ? now : alice ? "2026-11-02T15:00:00Z" : null, familyConfirmed: did("confirm") ? now : alice ? "2026-11-20T15:00:00Z" : null,
+          contactsChangedAt: alice ? "2026-11-10T15:00:00Z" : null, staffVerifiedCurrent: did("verify"), familyConfirmedCurrent: did("confirm") || alice,
+          staffVerifiedLapsed: alice && !did("verify"), familyConfirmedLapsed: false } };
+      }
       if (/^\/api\/family\/children\/[^/]+\/history-items\/pending$/.test(pathname))
         return { data: [{ id: "h4", studentId: "c1", entryType: "project", title: "Volcano project", body: "Built a model.", occurredAt: now, status: "approved", authorName: "Teacher S1", updatedAt: now }] };
       return { data: [] };
@@ -817,6 +830,12 @@ function startServer() {
         let raw = ""; req.on("data", c => { raw += c; });
         return req.on("end", () => { readingSent.push({ path: pathname, ...JSON.parse(raw || "{}") });
           res.writeHead(201, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify({ data: { id: "rr3" } })); });
+      }
+      if (/^\/api\/students\/[^/]+\/emergency-contact-checks\/(verify|confirm)$/.test(pathname) && req.method === "POST") {
+        let raw = ""; req.on("data", c => { raw += c; });
+        return req.on("end", () => { eccSent.push({ path: pathname, role: state.role, body: JSON.parse(raw || "{}") });
+          res.writeHead(201, { "content-type": "application/json", "cache-control": "no-store" });
+          res.end(JSON.stringify({ data: { id: "ecc1", kind: pathname.endsWith("/verify") ? "staff_verified" : "family_confirmed", checkedAt: new Date().toISOString() } })); });
       }
       if (pathname === "/api/attendance" && req.method === "POST") {
         let raw = ""; req.on("data", c => { raw += c; });
@@ -996,6 +1015,9 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
           "sro/crew": ["Find a student", "Open pick-up desk", "Open bus status", "Open handoffs"],
           "counselor/crew": ["Find a student", "Open pick-up desk"], "school_secretary/crew": ["Find a student", "Open pick-up desk"] }[`${role}/${tab}`];
         if (!problem) for (const want of crewExpect || []) if (!text.includes(want)) failures.push(`${role} #/${tab}: "${want}" is missing`);
+        const incidentExpect = ["principal/transport", "superintendent/transport"].includes(`${role}/${tab}`)
+          ? ["Bus incident reports", "Breakdown · Bus 12 · North", "Flat tyre on the way in", "14 on board", "Follow up", "Follow-up: Families told", "Close", "Send report"] : [];
+        if (!problem) for (const want of incidentExpect) if (!text.includes(want)) failures.push(`${role} #/${tab}: "${want}" is missing`);
         if (!problem && role === "superintendent" && tab === "transport" && text.includes("Add to crew")) failures.push("superintendent #/transport: only the principal names the crew");
         if (!problem && role === "vice_principal" && tab === "staffing" && text.includes("Employee onboarding and offboarding"))
           failures.push("vice principal #/staffing: employee checklist workspace must be hidden");
@@ -1046,6 +1068,13 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
             "Waiting for approvals", "Supt Two (District administrator) approved", "Lee Principal (Principal) approved", "principal 0/1 · district administrators 0/2",
             "Fund payments to approve", "you approve as a district administrator", "Add the totals as a footnote on student grade cards", "Record payment", "Save fund settings"] }[`${role}/${tab}`];
         for (const want of giftExpect || []) if (!text.includes(want)) failures.push(`${role} #/${tab}: "${want}" is missing`);
+        // SAFE-08: leaders find a student to verify; a family confirms each child; nobody else sees either.
+        const eccExpect = { "principal/history": ["Emergency contact checks", "Student name or number", "never shows the contacts"],
+          "vice_principal/history": ["Emergency contact checks", "Student name or number"], "superintendent/history": ["Emergency contact checks", "Student name or number"],
+          "parent/children": ["Emergency contacts", "Let the school know the emergency contacts they have for Alice are still right.", "Verified by the school", "Confirmed by the family", "Confirm emergency contacts"] }[`${role}/${tab}`];
+        for (const want of eccExpect || []) if (!text.includes(want)) failures.push(`${role} #/${tab}: "${want}" is missing`);
+        if (!["principal", "vice_principal", "superintendent"].includes(role)) for (const w of ["Emergency contact checks", "Record that I verified them"]) if (text.includes(w)) failures.push(`${role} #/${tab}: "${w}" shows to a role the API refuses`);
+        if (role !== "parent" && text.includes("Confirm emergency contacts")) failures.push(`${role} #/${tab}: "Confirm emergency contacts" shows to a role the API refuses`);
         if (["principal", "teacher"].includes(role) && tab === "history" && text.includes("Gift accounts")) failures.push(`${role} #/history: gift accounts shown without being named`);
         if (role === "pupil" && tab === "portfolio" && text.includes("Support preservation")) failures.push("pupil #/portfolio: students must not be asked to give");
         // TC-08: preservation for the records office; settings and holds for the superintendent.
@@ -1797,6 +1826,59 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       }
       if (page.errors.length) failures.push(`librarian reading log: ${page.errors[0].split("\n")[0]}`);
     } finally { page?.close(); readingSent = []; }
+  }
+  // SAFE-08 (4.9): a principal finds a student, sees that a change lapsed the last verification and records one after a
+  // question; a family confirms a child's contacts after a question. Each sends an empty body and passes axe.
+  {
+    let page;
+    const waitFor = async js => { for (let i = 0; i < 100; i++) { if (await page.eval(js)) return true; await new Promise(r => setTimeout(r, 100)); } return false; };
+    const open = async (role, tab) => { state.role = role; page = await Page.open(chrome.port); await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/${tab}` }); await page.mainText(); };
+    const card = `(document.querySelector('section[aria-label="Emergency contact checks"]')?.textContent || "")`;
+    try {
+      await open("principal", "history");
+      if (!(await waitFor(`!!document.getElementById("ecc-q")`))) failures.push("principal: no emergency contact checks card");
+      else {
+        await page.eval(`(() => { const q = document.getElementById("ecc-q"); q.value = "Alice"; q.closest("form").requestSubmit(); })()`);
+        if (!(await waitFor(`!!document.querySelector('button[aria-label="Open emergency contact checks: Alice A"]')`))) failures.push("principal: emergency contact search found no one");
+        else {
+          await page.eval(`document.querySelector('button[aria-label="Open emergency contact checks: Alice A"]').click()`);
+          if (!(await waitFor(`!!document.querySelector('button[aria-label="Record that I verified them: Alice A"]')`))) failures.push("principal: the checks didn't open");
+          else {
+            const text = await page.eval(card);
+            for (const w of ["Verified by the school", "Contacts changed since", "Confirmed by the family", "Up to date", "Contacts last changed"]) if (!text.includes(w)) failures.push(`principal checks: "${w}" is missing`);
+            if (text.includes("Confirm emergency contacts")) failures.push("principal: offered the family's confirmation");
+            await axeScan(page, "principal: emergency contact checks", a11y);
+            await page.eval(`document.querySelector('button[aria-label="Record that I verified them: Alice A"]').click()`);
+            if (!(await waitFor(`!!document.querySelector("dialog[open]")`))) failures.push("principal: recording a verification didn't ask first");
+            else {
+              if (eccSent.length) failures.push("principal: verification sent before the answer");
+              await page.eval(`document.querySelector("dialog[open] button[type=submit]").click()`);
+              if (!(await waitFor(`(document.getElementById("toast")?.textContent || "") === "Verification recorded."`))) failures.push("principal: no recorded toast");
+              if (JSON.stringify(eccSent) !== JSON.stringify([{ path: "/api/students/c9/emergency-contact-checks/verify", role: "principal", body: {} }])) failures.push(`principal: sent ${JSON.stringify(eccSent)}`);
+              if (!(await waitFor(`!${card}.includes("Contacts changed since")`))) failures.push("principal: the lapsed verification still shows after recording one");
+            }
+          }
+        }
+      }
+      if (page.errors.length) failures.push(`principal emergency contact checks: ${page.errors[0].split("\n")[0]}`);
+      page.close(); page = null; eccSent = [];
+
+      await open("parent", "children");
+      if (!(await waitFor(`!!document.querySelector('button[aria-label="Confirm emergency contacts: Alice A"]')`))) failures.push("parent: no emergency contacts confirmation");
+      else {
+        if (await page.eval(`document.querySelector("main").textContent.includes("Record that I verified them")`)) failures.push("parent: offered the school's verification");
+        await page.eval(`document.querySelector('button[aria-label="Confirm emergency contacts: Alice A"]').click()`);
+        if (!(await waitFor(`!!document.querySelector("dialog[open]")`))) failures.push("parent: confirming didn't ask first");
+        else {
+          if (eccSent.length) failures.push("parent: confirmation sent before the answer");
+          await page.eval(`document.querySelector("dialog[open] button[type=submit]").click()`);
+          if (!(await waitFor(`(document.getElementById("toast")?.textContent || "") === "Confirmed. Thank you."`))) failures.push("parent: no confirmed toast");
+          if (JSON.stringify(eccSent) !== JSON.stringify([{ path: "/api/students/c1/emergency-contact-checks/confirm", role: "parent", body: {} }])) failures.push(`parent: sent ${JSON.stringify(eccSent)}`);
+        }
+        await axeScan(page, "parent: emergency contacts", a11y);
+      }
+      if (page.errors.length) failures.push(`parent emergency contacts: ${page.errors[0].split("\n")[0]}`);
+    } finally { page?.close(); eccSent = []; }
   }
   // APP-13 (1.3): a principal records a needs-work inspection and creates due work orders after a question;
   // maintenance records inspections and gets no schedules; a superintendent reads both and changes neither. All pass axe.

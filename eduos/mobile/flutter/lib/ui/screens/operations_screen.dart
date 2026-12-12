@@ -5,6 +5,7 @@ import '../../core/api_client.dart';
 import '../../core/format.dart';
 import '../../core/models.dart';
 import '../widgets.dart';
+import 'bus_incident_screens.dart';
 import 'dismissal_crew_screen.dart';
 import 'driver_assignments_screen.dart';
 import 'facility_inspections_screen.dart';
@@ -371,6 +372,15 @@ class TransportScreen extends StatelessWidget {
               onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const DismissalCrewScreen())),
               icon: const Icon(Icons.groups_outlined),
               label: const Text('Open dismissal crew'),
+            ),
+          ]),
+        if (const {'principal', 'superintendent'}.contains(app.me?.role))
+          SectionCard(title: 'Bus incident reports', children: [
+            const Text('Read what drivers report about breakdowns, delays, collisions and road hazards, then follow up and close each one.'),
+            FilledButton.tonalIcon(
+              onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const BusIncidentsScreen())),
+              icon: const Icon(Icons.report_outlined),
+              label: const Text('Open incident reports'),
             ),
           ]),
         if (routes.isEmpty) const SectionCard(children: [EmptyState('No routes set up.')]),

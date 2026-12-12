@@ -124,13 +124,13 @@ HSP-00 and HSP-02–HSP-07 are **Verified** (#414) and are not rebuilt.
 |---|---|---|---|---|---|
 | 4.1 | TRN-01 | Route editing and retirement API (stops, times), with history | — | `transport-route-editing.test.js`, `transport-coverage-audit.test.js`, `transport-stop-editing.test.js` | **#464, #525 and #557 API/DB merged** (`db/265`, `db/277`, `db/285`): route/stop edits and history; coverage audit and outline guard; stop add, retirement and reorder. Web/Flutter screens remain |
 | 4.2 | TRN-04 | Substitute driver handoff for a route and run | 0.1, 0.5 | integration test | Agent (API) |
-| 4.3 | TRN-05 | Transportation incident reports and follow-up | — | `transport-incident-reports.test.js` | **#479 API/DB merged** (`db/268`): operational incident report, follow-up and close; neutral notices and web/Flutter screens remain; student behaviour/injury reporting requires separate owner scope |
+| 4.3 | TRN-05 | Transportation incident reports and follow-up | — | `transport-incident-reports.test.js` | **#479 API/DB merged** (`db/268`): operational incident report, follow-up and close. In review: web and Flutter screens (drivers report from Route; principals and superintendents follow up and close from Transport). Neutral notices remain; student behaviour/injury reporting requires separate owner scope |
 | 4.4 | TRN-06 | Transportation eligibility and authorization | 0.3 | integration test | ENG-04 first |
 | 4.5 | TRN-09 | Per-run rider accountability in an emergency | SAFE-01 | `transport-accountability.test.js` | **#478 API merged:** counts-only per-run view during live/reunification incidents; no names, stops, times or location; screens and owner decision on reunification names remain |
 | 4.6 | TRN-10 | Accessible transportation accommodations | LRN-07 | integration test | ENG-04 first |
 | 4.7 | SAFE-01–05 | Name the existing tests against each acceptance criterion | — | existing safety integration tests | Agent (docs + tests) (`docs/SAFETY-ACCEPTANCE.md`) |
 | 4.8 | SAFE-06 | District-wide and cross-school emergency communication | — | `district-safety-alerts.test.js`, `district-communication.test.js` | **#532 requirements brief and #552 slice 1 merged** (`db/282`); slice 2 (school messages, weather expiry, school-to-school notices, snow-day/in-service notices, db/296) **#593** |
-| 4.9 | SAFE-08 | Emergency contact verification (who verified, when; family confirms) | — | `emergency-contact-checks.test.js`, `emergency-contact-check-lapse.test.js`, `emergency-contact-check-reminders.test.js` | **#473 API/DB, #524/#541 school-date lapse handling, and #559 reminders merged** (`db/267`, `db/276`, `db/279`, `db/286`); one neutral in-app reminder per lapsed staff verification to active school leaders; screens remain |
+| 4.9 | SAFE-08 | Emergency contact verification (who verified, when; family confirms) | — | `emergency-contact-checks.test.js`, `emergency-contact-check-lapse.test.js`, `emergency-contact-check-reminders.test.js` | **#473 API/DB, #524/#541 school-date lapse handling, and #559 reminders merged** (`db/267`, `db/276`, `db/279`, `db/286`); one neutral in-app reminder per lapsed staff verification to active school leaders; **web and Flutter screens in review**: leaders find a student and record a verification (web Student history, Flutter Pick-up > Approvals), families confirm on each child's card, both see what has lapsed; times only, never the contacts |
 | 4.10 | SAFE-09 | General incident documentation and follow-up | — | integration test | ENG-04 first |
 | 4.11 | SAFE-10 | Drill scheduling, compliance evidence, school plans | — | `safety-drill-schedule.test.js`, `safety-school-plans.test.js` | **#470, #480 and #519 API/DB merged** (`db/266`, `db/269`, `db/274`): drill scheduling/completion, versioned plans and independent leader approval; **web and Flutter screens in review** (drill schedule, complete/cancel, counts report; school plans with publish and second-leader approval); counts report is not compliance certification |
 
@@ -201,7 +201,7 @@ AI assistants never make consequential decisions about learners.
 | 8.5 | LRN-05 | Lesson and assessment libraries completion | Agent. API/DB slice 1 (assessment item bank) in this PR; web and Flutter screens remain. |
 | 8.6 | LRN-06 | Differentiated instruction | ENG-04 first |
 | 8.7 | LRN-07 | Special education and accommodations completion | ENG-04 first |
-| 8.8 | LRN-08 | Intervention tracking | Agent |
+| 8.8 | LRN-08 | Intervention tracking | Agent. API/DB slice 1 (progress monitoring) in this PR; web and Flutter screens remain. |
 | 8.9 | LRN-09 | Reading proficiency programs | Agent |
 | 8.10 | LRN-10 | Career and technical education | Agent |
 | 8.11 | LRN-11 | College and career readiness | Agent |
