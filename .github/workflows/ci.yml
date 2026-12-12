@@ -149,6 +149,13 @@ jobs:
         options: >-
           --health-cmd "pg_isready -h 127.0.0.1 -U postgres"
           --health-interval 2s --health-timeout 5s --health-retries 30
+      postgres-restore:
+        image: postgres:16-alpine
+        env: { POSTGRES_PASSWORD: ci-restore-only-password }
+        ports: ["5433:5432"]
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U postgres"
+          --health-interval 2s --health-timeout 5s --health-retries 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
@@ -157,6 +164,7 @@ jobs:
       - run: npm run test:integration
         env:
           EDUOS_TEST_PG_URL: postgres://postgres:ci-only-password@127.0.0.1:5432/postgres
+          EDUOS_TEST_RESTORE_PG_URL: postgres://postgres:ci-restore-only-password@127.0.0.1:5433/postgres
 
   edge:
     runs-on: ubuntu-24.04
