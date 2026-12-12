@@ -1798,3 +1798,10 @@ GRANT SELECT, DELETE ON cte_program_courses TO eduos_app;
 GRANT INSERT (program_id, district_id, course_id, sequence_position, course_role, added_by)
   ON cte_program_courses TO eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_cte_program_guard(), eduos_cte_program_course_guard() TO eduos_app;
+
+GRANT SELECT ON cte_program_participants TO eduos_app;
+GRANT INSERT (district_id, school_id, student_id, program_id, started_on, started_by)
+  ON cte_program_participants TO eduos_app;
+GRANT UPDATE (status, ended_by, end_reason) ON cte_program_participants TO eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_cte_participant_guard(), eduos_cte_participant_targets(),
+  eduos_cte_courses_completed(uuid) TO eduos_app;

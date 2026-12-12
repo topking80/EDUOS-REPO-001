@@ -1,8 +1,8 @@
 # Career and technical education programs of study (LRN-10)
 
 Slice 1 adds district programs of study and ordered course sequences through
-`311_lrn10_cte_programs_of_study.sql` and the learning API. Student
-participation, concentrator status, and web and Flutter screens remain.
+`311_lrn10_cte_programs_of_study.sql` and the learning API. Slice 2 adds student participation and concentrator counts
+through migration 312. Web and Flutter screens remain.
 Industry credentials belong to LRN-12.
 
 ## Source audit
@@ -43,8 +43,7 @@ a student reference or links to enrollments. Family/student records export
 discovery only selects tables with student or learner UUID columns, so it
 does not include either table. `EXPORT_NEVER` needs no entry. The export
 test verifies that a student's existing course enrollment still appears
-without any CTE program or sequence rows. The slice collects no
-participation data and computes no student predictions or profiles.
+without any CTE program or sequence rows. Slice 1 collects no participation data.
 
 ## API contract
 
@@ -91,5 +90,56 @@ and 30 writes per minute.
 Apply migration 311 with the existing migration runner and runtime grants
 before deploying the new API. Existing courses need no backfill. Rolling
 back the API leaves the catalog and its history available to a later
-deployment. Student participation and client screens depend on the
-catalog contract and need their own verification.
+deployment.
+
+## Slice 2 student participation
+
+At `origin/main` (`843d450f`), there was no CTE participation or
+concentrator implementation. The API resolves school from
+`students.school_id` and uses the district and school relationship in
+the student foreign key. The API and forced RLS reuse LRN-08's
+`eduos_intervention_manager` for active principals, vice principals
+and counselors at their school, and active superintendents in their district.
+Like LRN-08, the student-school foreign key prevents in-place school changes
+while participation records reference that school.
+
+Migration 014 enrollments have active and dropped statuses. The count uses a posted
+`course_final_grades` record as evidence that a course was completed and graded.
+It counts sequenced courses once per student and program, including courses taught
+at another school in the district. Correcting a grade leaves the count
+unchanged. The count measures graded completion regardless of the letter
+awarded. Two completed courses in the same program set `is_concentrator`
+to true. The database exposes only the count under participation access rules.
+The count is deterministic. This slice adds no predictions, profiles,
+notifications, family read endpoints or client screens.
+
+| Method and path relative to `/api/learning` | Input and response |
+|---|---|
+| GET `/cte-programs/:id/participants` | Lists visible participation. Optional `school_id` and `status` filters. |
+| GET `/students/:studentId/cte-participation` | Lists participation history for a visible student. |
+| POST `/cte-programs/:id/participants` | Requires `student_id` and `started_on` as YYYY-MM-DD through the database server date. Returns 201. |
+| POST `/cte-participants/:id/complete` | Completes active participation. Accepts optional `reason`. |
+| POST `/cte-participants/:id/withdraw` | Withdraws active participation. Requires `reason`. |
+
+Responses use `{ data }`. Rows include IDs, `status`, `started_on`,
+`started_by` and `started_at`, with `ended_by`, `ended_at` and
+`end_reason` when present. Both list endpoints add `courses_completed`
+and `is_concentrator`. Reasons are trimmed, nonblank and at most 500
+characters. Malformed inputs and unknown keys return 400. Missing sessions
+return 401. Unauthorized roles and missing CSRF return 403. Missing or
+out-of-scope targets return 404. Duplicate active participation and invalid
+lifecycle actions return 409. The catalog and participation routes share
+per-account limits of 60 reads and 30 writes per minute.
+
+| Criterion | Evidence |
+|---|---|
+| Authorized staff can start, list, complete and withdraw participation. | API and runtime SQL tests in `test/integration/cte-participants.test.js`, including scope, identity and disabled membership. |
+| Participation starts in a published program, once per active student and program. | Partial unique index, date constraints and runtime SQL tests including a concurrent retirement. |
+| Terminal rows are immutable and retained. | Database transition guard, lifecycle constraints, restricted column grants and direct SQL assertions. Authorized records deletion uses the existing legal-hold checks and purge path. Concurrent transaction tests verify that the purge sweeps a start that commits first and that a start refuses a student marked deleted while it waits. |
+| Reads count zero, one or two completed courses correctly. | Tests cover enrollment alone, off-sequence and other-student grades, corrections and a failing grade in a cross-school course. |
+| Writes require CSRF, limit by account and log only IDs. | API tests exercise CSRF, isolated limiter accounts and audit rows. |
+| Staff-mediated records exports include participation. | The existing student UUID discovery includes participation in `otherRecords`, as with LRN-08 support plans. Export tests cover principals and superintendents and exclude other students. |
+
+Apply migration 312 and runtime grants before deploying the API. Existing
+programs and enrollments require no backfill. Rolling back the API leaves
+participation history in place.
