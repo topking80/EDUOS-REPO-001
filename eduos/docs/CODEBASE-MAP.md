@@ -192,10 +192,17 @@ as the web app.
 - **Offline:** `lib/core/offline_queue.dart` keeps writes on the phone and only ever replays them for the
   account that made them. They're deleted after 24 hours or at sign-out. Only three kinds of write can wait
   there: safety roll call, bus check-ins and attendance. Health writes never can.
+- **Bus incident reports:** a driver reports a breakdown, delay, collision or road hazard from the Route
+  tab, and the principal or superintendent follows it up and closes it from Transport
+  (`bus_incident_screens.dart`, and `incidentPanel` in the web app). They need a connection and never wait
+  in the offline queue.
 - **Packages:** http, flutter_secure_storage, flutter_web_auth_2, url_launcher, flutter_svg and rive (for the
   mascot).
 - **Bus runs in an incident (TRN-09):** `bus_run_accountability_card.dart` (and `busRunsCard` in `app.js`) shows
   safety leads, on the live incident screen, how many riders are accounted for on each run in progress. Counts only.
+- **Emergency contact checks (SAFE-08):** `emergency_contact_check.dart` (and `emergencyCheckBlock` in `app.js`)
+  shows when a student's contacts were last verified and confirmed. Leaders record a verification from Pick-up >
+  Approvals (web: Student history); families confirm on each child's card. It never shows the contacts.
 
 ## Tests, CI and dev tools
 

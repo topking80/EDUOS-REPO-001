@@ -5,6 +5,7 @@ import '../../core/api_client.dart';
 import '../../core/format.dart';
 import '../../core/models.dart';
 import '../widgets.dart';
+import 'bus_incident_screens.dart';
 import 'reunification_screen.dart';
 
 /// Bus driver: today's run, stop by stop (GET /api/transport/today).
@@ -289,6 +290,14 @@ class _RouteView extends StatelessWidget {
           },
           child: const Text('Finish run'),
         ),
+      OutlinedButton.icon(
+        onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
+          builder: (_) => BusIncidentReportScreen(
+              routeId: route.id, routeLabel: '${route.busLabel} · ${route.name}', runId: run?.id, ridersOnBoard: live ? onBoard.length : null),
+        )),
+        icon: const Icon(Icons.report_outlined),
+        label: const Text('Report an incident'),
+      ),
       const Notice('Tap ON BOARD when a rider gets on and OFF when they get off. EduOS records only these taps at named stops; it does not use GPS or track anyone\'s location.'),
     ]);
   }
