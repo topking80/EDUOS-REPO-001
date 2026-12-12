@@ -281,10 +281,13 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
                 if (i < primary.length) return _go(primary[i].id);
                 final picked = await showModalBottomSheet<String>(
                   context: context,
+                  isScrollControlled: true,
                   builder: (context) => SafeArea(
-                    child: Column(mainAxisSize: MainAxisSize.min, children: [
-                      for (final t in overflow) ListTile(leading: Icon(t.icon), title: Text(t.label), onTap: () => Navigator.pop(context, t.id)),
-                    ]),
+                    child: SingleChildScrollView(
+                      child: Column(mainAxisSize: MainAxisSize.min, children: [
+                        for (final t in overflow) ListTile(leading: Icon(t.icon), title: Text(t.label), onTap: () => Navigator.pop(context, t.id)),
+                      ]),
+                    ),
                   ),
                 );
                 if (picked != null) _go(picked);

@@ -86,6 +86,22 @@ void main() {
     expect(find.text('No school notices in this date range.'), findsOneWidget);
   });
 
+  testWidgets('a small screen can scroll its More menu to School notices',
+      (tester) async {
+    await launch(tester, FakeServer({}, role: 'parent'));
+    tester.view.physicalSize = const Size(390, 320);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('More'));
+    await tester.pumpAndSettle();
+    final notices = find.text('School notices');
+    await tester.ensureVisible(notices);
+    await tester.pumpAndSettle();
+    await tester.tap(notices);
+    await tester.pumpAndSettle();
+    expect(find.text('No school notices in this date range.'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   test('the navigation does not offer district notices outside eligible roles',
       () {
     for (final role in [

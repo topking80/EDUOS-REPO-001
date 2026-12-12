@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../app/app_scope.dart';
+import '../../branding/eduos_tokens.dart';
 import '../../core/models.dart';
 import '../widgets.dart';
 
@@ -44,11 +45,11 @@ class SchoolNoticesScreen extends StatelessWidget {
         for (final notice in notices) {
           if (notice['cancelled'] == true) continue;
           final kind = switch (notice['kind']) {
-            'snow_day' => ('Snow day', Icons.ac_unit, const Color(0xFF1E88E5)),
+            'snow_day' => ('Snow day', Icons.ac_unit, EduOsTokens.noticeSnowDay),
             'in_service' => (
                 'Teacher in-service day',
                 Icons.school_outlined,
-                const Color(0xFF6B4EFF)
+                EduOsTokens.noticeInService
               ),
             _ => null,
           };
