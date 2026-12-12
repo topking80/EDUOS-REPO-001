@@ -183,7 +183,7 @@ National administration never takes over a state association's eligibility or sa
 | 7.7 | ATH-09 | Team registration completion | Agent. API/DB slice 1 in this PR; web and Flutter screens remain. |
 | 7.8 | ATH-10 | Schedules and results completion | Agent. API/DB slice 1 in this PR; web and Flutter screens remain. |
 | 7.9 | ATH-11 | State championships | Agent. API/DB slice 1 in this PR; web and Flutter screens remain. |
-| 7.10 | ATH-12 | National championships | Agent |
+| 7.10 | ATH-12 | National championships | Agent. API/DB slice 1 in this PR; web and Flutter screens remain. |
 | 7.11 | ATH-13 | Sanctions and appeals | ENG-04 first |
 | 7.12 | ATH-14 | Athletic director dashboards | Owner |
 | 7.13 | ATH-15 | Participation and safety reporting (aggregates) | Agent |
