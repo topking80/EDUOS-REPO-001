@@ -18,9 +18,9 @@ DATABASE_URL=<owner url> npm run db:migrate
 The runner's historical fixed list ends at
 `050_restore_safe_generated_columns.sql`. It discovers every later numbered
 migration with `shippedMigrations()` and applies the discovered files in
-filename order. The checkout through ATH-12 slice 1
-contains **295 numbered migration files**, with the highest prefix at 304:
-`304_ath12_national_championships.sql`. Prefixes 084 and 141–149 are
+filename order. The checkout through LRN-02 slice 1
+contains **296 numbered migration files**, with the highest prefix at 305
+(`305_lrn02_state_standards_mapping.sql`). Prefixes 084 and 141–149 are
 intentionally unused. Prefixes 083 and 086 each have two historical files;
 do not rename, renumber, fill gaps, or edit an already-applied migration.
 
@@ -126,6 +126,7 @@ The post-37.7.4 migration additions on this checkout are:
 | `302_ath10_contest_results.sql` | ATH-10 slice 1. Adds sanctioned contests and versioned district results. Preserves the existing school scoreboard. |
 | `303_ath11_state_championships.sql` | ATH-11 slice 1. Adds championships and qualified school entries. The nullable contest link preserves existing ATH-10 schedules. |
 | `304_ath12_national_championships.sql` | ATH-12 slice 1. Adds national championships and school entries linked to ATH-11 state entries. Existing rows need no backfill. |
+| `305_lrn02_state_standards_mapping.sql` | LRN-02 slice 1. Adds state standards sets and district crosswalk mappings with independent approval. Existing rows need no backfill. |
 
 These migration names describe schema changes, not proof that every associated
 client workflow or production integration is enabled. In particular, migrations
@@ -201,6 +202,18 @@ Operational safety coverage comes from approved officials assignments and contes
 ATH-10 stores cancellation reasons as free text. The schema has no structured cancellation reason
 category, postponement status or dedicated non-health athletics incident source. The report uses no
 reason text, health, medical clearance, eligibility or discipline records.
+
+### LRN-02 state standards mapping
+
+Apply migration 305 and the runtime grants before serving the new routes.
+The tables start empty. Existing district standards, lesson and assignment
+links, and mastery records require no backfill. District superintendents
+record and publish official sets, propose mappings and approve proposals by
+another eligible user. The coverage report counts approved mappings to
+published sets. See the [acceptance criteria and API contract](LRN-02-ACCEPTANCE.md).
+
+If the API must be rolled back, restore the prior application and retain
+the new tables and their history.
 
 ## 5. Verify the upgrade
 
