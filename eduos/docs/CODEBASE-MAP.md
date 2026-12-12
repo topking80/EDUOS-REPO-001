@@ -1,0 +1,205 @@
+# EduOS codebase map
+
+A plain-language map of what each part of the repository does and how the parts connect, for people and
+coding agents who are new to the code. Checked against `main` at `bd9eeb8` (package version 37.7.4) on
+12 December 2026. Counts drift as work merges; the folders and the order of checks change rarely.
+`AGENTS.md` asks every pull request that adds, moves or removes a part described here to update this map in
+the same pull request.
+
+The working rules are in [`AGENTS.md`](../../AGENTS.md) and the UI rules in [`DESIGN.md`](../../DESIGN.md).
+Read those before changing anything.
+
+## The big picture
+
+EduOS is one API server and one PostgreSQL database, with three apps on top: the web app, the Flutter phone
+and desktop app, and a Roku TV channel. Everything that runs lives in `eduos/`. It serves three kinds of
+school through one sign-in: districts, homeschool families and private schools. The database keeps each one
+apart.
+
+| Part | Where | What it does |
+| --- | --- | --- |
+| API server | `eduos/src/` | Node 22 and Express 5. Signs people in, checks roles, reads and writes the database |
+| Database | `eduos/db/` | Numbered PostgreSQL migrations plus the grants template |
+| Web app | `eduos/public/app/` | Plain JavaScript, installable on a phone at `/app/` |
+| Flutter app | `eduos/mobile/flutter/` | Native app for Android, iOS and Windows |
+| Roku channel | `eduos/clients/roku/` | Look-only TV app for Time Capsules |
+| School node (EDEN) | `eduos/src/eden/`, `eduos/deploy/school-node/` | A full EduOS for one school that keeps working offline |
+| Master Control | `eduos/src/master-control/` | Separate server that runs the federation across districts |
+| School device OS | `eduos/edge-platform/eduos/` | Fedora CoreOS-based OS for school devices: enrollment, update and health agents |
+| Tests and CI | `eduos/test/`, `.github/workflows/` | Unit, integration on real PostgreSQL, browser, Flutter and security checks |
+| Rules and plans | `AGENTS.md`, `DESIGN.md`, `eduos/docs/`, `skills/` | How work is done and what comes next |
+
+## How a request moves through the parts
+
+Every request is checked in the server, then again in the database.
+
+```mermaid
+flowchart LR
+  subgraph Apps
+    WEB[Web app<br/>public/app/app.js]
+    FLU[Flutter app<br/>mobile/flutter]
+    ROKU[Roku channel<br/>clients/roku]
+  end
+  subgraph API["API server (src/server.js)"]
+    S1[Edge checks<br/>headers, body size, IP limits] --> S2[Sign-in<br/>requireSession sets req.actor]
+    S2 --> S3[CSRF and account limits<br/>on every change]
+    S3 --> S4[Permission check<br/>policy.js: role and school]
+    S4 --> S5[Route handler<br/>*-routes.js]
+  end
+  subgraph DB["PostgreSQL (db/)"]
+    D1[Tenant context<br/>withTenantTransaction sets app.district_id] --> D2[Runtime role<br/>not the table owner]
+    D2 --> D3[Row policies<br/>tenant_isolation on every district table]
+    D3 --> D4[Tables]
+  end
+  WEB --> S1
+  FLU --> S1
+  ROKU --> S1
+  S5 --> D1
+  EDEN[School node EDEN<br/>full EduOS for one school,<br/>sends only aggregate counts up] -- sync --> API
+  MC[Master Control<br/>own server and database,<br/>signed policy bundles] --> API
+```
+
+A tap in any app reaches the server, passes sign-in, CSRF and the role check, and only then reaches a route.
+The route opens a tenant transaction, and PostgreSQL checks the same request again with its row policies
+before any row comes back.
+
+## The API server
+
+The server is one Express app started from `src/server.js`. It loads about 130 route files named
+`*-routes.js` and registers about 1,050 `/api` addresses. It has eight dependencies: express, pg, helmet,
+compression, express-rate-limit, jose, qrcode and sharp.
+
+Every request passes the same layers in `server.js` before any route runs:
+
+1. Security headers and the content security policy (`helmet`, `src/csp.js`).
+2. Metrics, compression and a size limit on the request body.
+3. A request id and a no-store cache header on `/api`, `/auth` and `/lti`.
+4. Rate limits per network address and per account.
+
+Then each route adds its own checks, in this order:
+
+- **Sign-in:** `requireSession` in `src/auth.js` finds the session and sets `req.actor` (user, role, district,
+  school).
+- **CSRF:** `requireCsrf` on every change.
+- **Per-account limits:** limiters keyed on `req.actor`, which only work after sign-in
+  (`test/limiter-order.test.js` guards this).
+- **Permission:** `requirePermission(resource, action)` and `requireSchoolScope` in `src/policy.js`.
+
+`src/policy.js` lists what each of the 18 roles may do: superintendent, IT admin, chief of staff, principal,
+vice principal, teacher, coach, counselor, nurse, librarian, school secretary, SRO, bus driver, maintenance,
+lunch staff, volunteer, parent and pupil. A vice principal acts with the principal's authority
+(`authorityRole` in `src/auth.js`).
+
+Handlers share helpers from `src/role-app-util.js`: input checks (`validId`, `cleanText`), `audit`, `one`,
+`rows` and `HttpError`.
+
+| Folder in `src/` | What it holds |
+| --- | --- |
+| `ai/` | The AI gateway; outside AI is off unless the district allows it |
+| `christie/` | The Christie tutor, approved content only |
+| `integrations/` | SIS sync: OneRoster, PowerSchool, Ed-Fi, Canvas, a scheduler |
+| `commerce/`, `wallet/`, `marketplace/` | Payments, credentials wallet, app catalog |
+| `sports-adapters/` | Links to outside sports systems |
+| `eden/` | The offline school node and its district hub |
+| `master-control/` | The federation server (runs on its own) |
+| `locales/` | Translations |
+
+Some work runs as jobs, not routes, started by `package.json` scripts: database migrations, retention,
+webhook delivery, SIS sync, donation charges, arrival escalations and history preservation.
+
+## The database
+
+The database itself enforces who sees which rows, so a bug in a route can't leak another district's data.
+The migrations in `db/` run in number order, from `001_initial.sql` upward.
+
+- **Two database roles:** the owner runs the migrations; the server runs as a separate runtime role that
+  doesn't own the tables and can't bypass row-level security. The server refuses to start otherwise.
+  `db/init/00-eduos-roles.sh` creates the roles.
+- **Row-level security on every district table:** each table has `ENABLE` and `FORCE ROW LEVEL SECURITY`
+  and a `tenant_isolation` policy. `test/integration/rls-coverage.test.js` checks this.
+- **How a policy knows who's asking:** `withTenantTransaction(actor, …)` in `src/db.js` opens a transaction
+  and sets `app.district_id`, `app.user_id`, `app.role`, `app.school_id` and `app.session_id`. Policies
+  compare each row against those values, through helpers like `eduos_ctx_district()`. Families and private
+  schools get their own set of values.
+- **One place for grants:** `db/runtime_grants.template.sql` takes everything away from the runtime role,
+  then grants table by table and function by function. Migrations never grant
+  (`test/migration-grants.test.js`).
+- **Master Control has its own database:** its migrations and grants are in `db/master-control/`.
+
+A role reaching a row it shouldn't is stopped twice: once by `policy.js` in the server, and again by the row
+policy in PostgreSQL.
+
+## The web app
+
+The web app is one plain JavaScript file, `public/app/app.js`, with no framework. It runs in a browser and
+installs on a phone from `/app/`.
+
+- **Tabs by role:** `ROLE_TABS` lists each role's tabs, and `VIEWS` holds the screens that draw them. A vice
+  principal gets the principal's tabs plus an Operations tab.
+- **Drawing the page:** a small `h()` function builds the page from code. `reasonForm()` asks for a reason in
+  the page instead of a browser pop-up.
+- **Talking to the server:** the `api` object fetches the CSRF token once and sends it on every change.
+- **Offline:** some writes go into an offline queue (`OQ`) with an idempotency key, so a retry is never
+  counted twice. The service worker `public/app/sw.js` caches only the app shell, never names, grades or
+  messages.
+- **Styles:** `app.css` plus the design tokens in `eduos-tokens.css` and `eduos-visual-system.css`, following
+  `DESIGN.md`.
+
+`public/index.html` and the `eduos-vision.*` files are the older landing and vision pages.
+
+## The Flutter app
+
+The Flutter app is the native version of the same tabs, for Android, iOS and Windows. It calls the same API
+as the web app.
+
+- **Tabs:** `lib/app/role_tabs.dart` keeps the same tabs, order and labels as `ROLE_TABS` in the web app.
+  `phase7_reliability_test.dart` checks that every role tab has a native screen.
+- **Screens:** `lib/ui/screens/`, such as `safety_screen.dart`, `library_desk_screen.dart` and
+  `facility_parts_screen.dart`.
+- **Core:** `lib/core/api_client.dart` talks to the server, `auth_service.dart` signs in with PKCE,
+  `session.dart` holds the session, and `privacy_lock.dart` locks the app.
+- **Offline:** `lib/core/offline_queue.dart` keeps writes on the phone and only ever replays them for the
+  account that made them. They're deleted after 24 hours or at sign-out. Only three kinds of write can wait
+  there: safety roll call, bus check-ins and attendance. Health writes never can.
+- **Packages:** http, flutter_secure_storage, flutter_web_auth_2, url_launcher, flutter_svg and rive (for the
+  mascot).
+
+## Tests, CI and dev tools
+
+Every pull request runs the same checks on GitHub, and the database tests run as the real runtime role, not
+the owner. That's what catches a row policy that's too open. How to run them locally is in `AGENTS.md`.
+
+| Check | Where | What it proves |
+| --- | --- | --- |
+| unit | `eduos/test/*.test.js` | Server logic, route inventory, limiter order, migration grants |
+| integration | `eduos/test/integration/` | Routes and row policies against real PostgreSQL |
+| e2e | `dev/browser-smoke.mjs`, `scripts/smoke.sh` | The whole stack in Docker, each role's screens in headless Chrome, accessibility (axe) and the security policy |
+| flutter-mobile | `mobile/flutter/test/` | `flutter analyze` and `flutter test` |
+| edge, roku-channel | `edge-platform/`, `clients/roku/` | The school device OS (enrollment, update agents, container images) and the Roku channel |
+| ios-simulator | CI only | Runs only when iOS files change |
+| security | `source-and-container-security`, `dependency-security`, `eduos-semgrep-gates`, `codeql.yml` | Code scanning, dependency audit, container checks |
+| prometheus-rules | `monitoring/` | Monitoring alert and SLO rules |
+
+Other workflows build the Android APK (`android-apk.yml`) and the Windows package (`windows-msix.yml`).
+
+For local work, `eduos/dev/` has `seed-demo.js` (demo data), `dev-idp.js` (a fake sign-in provider), the
+smoke scripts and `ui-screens.mjs` (screenshots of each screen). `make up` starts the stack with Docker
+Compose.
+
+## Docs, roadmap and rules
+
+The rules for changing the code sit at the top of the repo, and the plan for what comes next sits in
+`eduos/docs/`.
+
+| File | What it's for |
+| --- | --- |
+| `AGENTS.md` | The working rules for people and coding agents: what never gets cut, the smallest complete change, patterns that have caused bugs before, how to review |
+| `DESIGN.md` | Colours, type, 44px tap targets, words and the UI checklist |
+| `eduos/docs/MASTER-ROADMAP.md` | The one roadmap, Phases 0 to 9, with status |
+| `eduos/docs/MASTER-ROADMAP-PR-BACKLOG.md` | The remaining work as one pull request per row, with dependencies and tests |
+| `eduos/docs/ENG-04` to `ENG-07` | Requirements, roadmap delivery, reproduce-first bug diagnosis, release evidence |
+| `skills/` | Eight optional agent skills: accessibility, API work, architecture audit, CI repair, Flutter, release readiness, security review, UI design |
+| `docs/` (top level) | Federation architecture, the Time Capsule roadmap and its threat model |
+
+Many files in `eduos/docs/` are feature write-ups and release notes kept as history. The `RELEASE-*`,
+`README-32.*` and `VALIDATION-*` files directly in `eduos/` are older release records.
