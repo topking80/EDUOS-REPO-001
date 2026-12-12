@@ -507,7 +507,7 @@ State athletic associations retain appropriate independent governance and decisi
 | ID | Capability | Status | Evidence on `main` |
 |---|---|---|---|
 | LRN-01 | National curriculum resource catalog | Partial | `src/learning-resource-routes.js`, `db/171_lrh01_resource_catalog.sql` |
-| LRN-02 | State standards mapping | Planned / Missing (unverified) | — |
+| LRN-02 | State standards mapping | Partial (API/DB slice 1) | [Acceptance and API contract](LRN-02-ACCEPTANCE.md). Web and Flutter screens remain. |
 | LRN-03 | Curriculum alignment | Planned / Missing (unverified) | — |
 | LRN-04 | Curriculum authoring and publishing | Planned / Missing (unverified) | — |
 | LRN-05 | Lesson and assessment libraries | Partial | `src/learning-routes.js`, `src/christie-routes.js` |

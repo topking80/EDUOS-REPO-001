@@ -132,6 +132,7 @@ import { registerEnrollmentRoutes } from "./enrollment-routes.js";
 import { registerArrivalRoutes } from "./arrival-routes.js";
 import { registerArrivalExceptionRoutes } from "./arrival-exception-routes.js";
 import { registerLearningRoutes } from "./learning-routes.js";
+import { registerLearningStandardsMappingRoutes } from "./learning-standards-mapping-routes.js";
 import { registerEdalRoutes } from "./edal-routes.js";
 import { registerWalletRoutes } from "./wallet-routes.js";
 import { registerLibraryRoutes } from "./library-routes.js";
@@ -2341,6 +2342,7 @@ registerEnrollmentRoutes(app);
 registerArrivalRoutes(app);
 registerArrivalExceptionRoutes(app);
 registerLearningRoutes(app);
+registerLearningStandardsMappingRoutes(app);
 registerEdalRoutes(app);
 registerWalletRoutes(app);
 registerLibraryRoutes(app);
@@ -2460,7 +2462,7 @@ export { app };
 if(process.argv[1]&&fileURLToPath(import.meta.url)===path.resolve(process.argv[1])){
   try{await assertSafeRuntimeRole();await assertSchemaReady();}
   catch(error){console.error(error.message);process.exit(1);}
-  app.listen(config.port,()=>{
+  const server=app.listen(config.port,()=>{
     console.log(`EduOS API listening on ${config.port}${config.nodeTier?` (EDEN ${config.nodeTier} tier)`:""}`);
     startWebhookSweep();
     startWeatherSweep();
@@ -2477,4 +2479,7 @@ if(process.argv[1]&&fileURLToPath(import.meta.url)===path.resolve(process.argv[1
     startEmergencyContactCheckReminders();
     if(config.nodeTier==="school"&&process.env.EDEN_AGENT!=="off")startAgent();
   });
+  // Outlast proxy and client idle timeouts to avoid closing sockets as they are reused.
+  server.keepAliveTimeout=65_000;
+  server.headersTimeout=66_000;
 }
