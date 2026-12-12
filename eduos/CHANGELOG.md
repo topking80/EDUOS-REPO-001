@@ -8,6 +8,7 @@ and Flutter app versions remain 37.7.4 and 37.7.4+370704 respectively.
 ## Unreleased
 
 ### Added
+- ATH-08 slice 1 (`db/299`). District superintendents record and retire sports official credentials and approve assignments requested by hosting school athletic directors. Approval checks the official's certification, schedule, and staff conflicts. Web and Flutter screens remain.
 - ATH-04 slice 1 (`db/298`). District superintendents can record and retire association competition groupings and approve school placement requests from athletic directors. Approvals require full-period ATH-03 membership and enforce exclusive grouping periods. Web and Flutter screens remain.
 - ATH-03 slice 1 (`db/297`). School athletic directors can request time-bound association membership for school sports. District superintendents approve with evidence, and either can withdraw with a reason. The API preserves membership history within the district. Web and Flutter screens remain.
 - SAFE-06 slice 2 (`db/296`): principal/vice-principal school message extensions with district inbox notice; sender-expiring weather alerts; same-district school-to-school administrative notices; superintendent-configured snow-day and in-service calendar notices with distinct colour. API/database only; no screens or push/SMS delivery.

@@ -491,7 +491,7 @@ The owner-spec titles are authoritative; older architecture document titles may 
 | ATH-05 | Sport-specific rulebooks | Planned / Missing (unverified) | — |
 | ATH-06 | Eligibility and transfer verification | Partial | `src/sports-eligibility-routes.js` |
 | ATH-07 | Physical and medical clearance workflows | Planned / Missing (unverified) | — |
-| ATH-08 | Officials registration and assignment | Planned / Missing (unverified) | — |
+| ATH-08 | Officials registration and assignment | Partial (slice 1, API and database) | District credentials and school contest assignments. Web and Flutter screens remain. |
 | ATH-09 | Team registration | Partial | `src/clubs-sports-routes.js` |
 | ATH-10 | Competition schedules and results | Partial | `src/activity-operations-routes.js` |
 | ATH-11 | State championships | Planned / Missing (unverified) | — |
@@ -815,3 +815,9 @@ these PRs. The repository open-PR listing was empty at this refresh.
 | Slice | Delivered | Remaining |
 |---|---|---|
 | ATH-04 slice 1 (db/298, **#596**) | District superintendents record and retire association groupings. School athletic directors request placements, and district superintendents approve them after verifying full-period ATH-03 membership. Either may withdraw a placement with a reason. | Web and Flutter screens. |
+
+### ATH-08 implementation log
+
+| Slice | Delivered | Remaining |
+|---|---|---|
+| ATH-08 slice 1 (db/299) | District superintendents record and retire association credentials. Recertification creates a new record to preserve history. Hosting school athletic directors request assignments to existing sports events. A different superintendent approves after checking certification on the host's local contest date, current date, schedule overlap and active staff membership at the host. School events identify the host only. Either authority can withdraw with a reason. Approved assignments must be withdrawn before changing the event's sport or times. | Web and Flutter screens. |
