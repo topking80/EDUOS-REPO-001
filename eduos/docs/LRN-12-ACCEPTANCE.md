@@ -73,6 +73,7 @@ an active district superintendent and refuse active student history holds and
 district policy holds. The database has no access to the application's signing
 key revocation list. It checks the newest effective bundle per signing key and
 keeps a hold in force when a different key's bundle would clear it.
+EDEN node pruning and DECN handback use their existing authorization and pre-316 retention rules.
 
 Web and Flutter screens, notifications, family reads and wallet issuance are
 outside this slice.

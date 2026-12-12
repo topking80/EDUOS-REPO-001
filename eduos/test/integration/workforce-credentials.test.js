@@ -498,6 +498,12 @@ describe("LRN-12 workforce credentials", { skip: !PG_URL && "set EDUOS_TEST_PG_U
     assert.deepEqual(events, [{ actor_user_id: winner, detail: null }]);
   });
 
+  it("denies the runtime role direct execution of the internal purge function", async () => {
+    await assert.rejects(sql("supt1", "SELECT eduos_purge_student_body($1, false)", [ID.alice]), {
+      code: "42501", message: "permission denied for function eduos_purge_student_body",
+    });
+  });
+
   it("requires an active superintendent and honors legal holds in both runtime purge overloads", async () => {
     const statements = ["SELECT eduos_purge_student($1)", "SELECT eduos_purge_student($1, false)"];
     const checkDenied = async (actor, student, error) => {

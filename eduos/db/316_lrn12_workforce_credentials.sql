@@ -211,34 +211,15 @@ CREATE TRIGGER workforce_credential_attainment_guard BEFORE INSERT OR UPDATE OR 
 CREATE TRIGGER workforce_credential_attainment_targets BEFORE INSERT ON student_credential_attainments
   FOR EACH ROW EXECUTE FUNCTION eduos_workforce_credential_attainment_targets();
 
--- Both purge overloads use this entry point.
-CREATE OR REPLACE FUNCTION eduos_purge_student(p_student uuid, p_with_history boolean) RETURNS jsonb
+-- EDEN maintenance uses the pre-316 purge behavior after its own authorization checks.
+CREATE FUNCTION eduos_purge_student_body(p_student uuid, p_with_history boolean) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
 DECLARE d uuid := nullif(current_setting('app.district_id', true), '')::uuid; rest jsonb; swept jsonb; gone boolean; named boolean; keep_history boolean;
 BEGIN
-  IF NOT eduos_state_standards_access(true) THEN
-    RAISE EXCEPTION 'superintendent_required' USING ERRCODE = '42501';
-  END IF;
-  -- A hold from one signing key cannot be cleared by a different key whose revocation status is unknown here.
-  IF eduos_history_on_hold(d, p_student) OR EXISTS (
-    SELECT 1 FROM (
-      SELECT DISTINCT ON (key_fingerprint) bundle
-      FROM district_policy_bundles
-      WHERE district_id = d
-        AND bundle->>'effective_from' <= to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD')
-      ORDER BY key_fingerprint, version DESC
-    ) effective
-    CROSS JOIN LATERAL jsonb_array_elements(effective.bundle->'policies') AS policy
-    WHERE policy->>'id' = 'records.legal_hold' AND policy->'value' IS DISTINCT FROM 'false'::jsonb
-  ) THEN
-    RAISE EXCEPTION 'legal_hold' USING ERRCODE = '23514';
-  END IF;
+  IF d IS NULL THEN RAISE EXCEPTION 'app.district_id is required'; END IF;
   -- Lock before sweeping so a concurrent participation start cannot escape deletion.
   PERFORM 1 FROM students WHERE id = p_student AND district_id = d FOR UPDATE;
   IF NOT FOUND THEN RETURN NULL; END IF;
-  IF eduos_history_on_hold(d, p_student) THEN
-    RAISE EXCEPTION 'legal_hold' USING ERRCODE = '23514';
-  END IF;
   -- Student History is kept (with what guards it) only if there is some and the family didn't ask for it to go.
   keep_history := NOT p_with_history AND (EXISTS (SELECT 1 FROM student_history_entries WHERE student_id = p_student)
                                        OR EXISTS (SELECT 1 FROM student_time_capsules WHERE student_id = p_student));
@@ -263,4 +244,114 @@ BEGIN
   RETURN coalesce(rest, '{}'::jsonb) || jsonb_build_object('other', swept, 'learner', CASE WHEN gone THEN 'deleted' ELSE 'kept_for_retained_records' END,
     'kept', jsonb_build_object('studentHistory', keep_history, 'healthOfficeVisits', (SELECT count(*)::int FROM ho_visits WHERE student_id = p_student)));
 END $$;
+REVOKE ALL ON FUNCTION eduos_purge_student_body(uuid, boolean) FROM PUBLIC;
+
+-- Both purge overloads use this entry point.
+CREATE OR REPLACE FUNCTION eduos_purge_student(p_student uuid, p_with_history boolean) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE d uuid := nullif(current_setting('app.district_id', true), '')::uuid;
+BEGIN
+  IF NOT eduos_state_standards_access(true) THEN
+    RAISE EXCEPTION 'superintendent_required' USING ERRCODE = '42501';
+  END IF;
+  -- A hold from one signing key cannot be cleared by a different key whose revocation status is unknown here.
+  IF eduos_history_on_hold(d, p_student) OR EXISTS (
+    SELECT 1 FROM (
+      SELECT DISTINCT ON (key_fingerprint) bundle
+      FROM district_policy_bundles
+      WHERE district_id = d
+        AND bundle->>'effective_from' <= to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD')
+      ORDER BY key_fingerprint, version DESC
+    ) effective
+    CROSS JOIN LATERAL jsonb_array_elements(effective.bundle->'policies') AS policy
+    WHERE policy->>'id' = 'records.legal_hold' AND policy->'value' IS DISTINCT FROM 'false'::jsonb
+  ) THEN
+    RAISE EXCEPTION 'legal_hold' USING ERRCODE = '23514';
+  END IF;
+  -- Recheck the hold after taking the same learner lock as the purge.
+  PERFORM 1 FROM students WHERE id = p_student AND district_id = d FOR UPDATE;
+  IF NOT FOUND THEN RETURN NULL; END IF;
+  IF eduos_history_on_hold(d, p_student) THEN
+    RAISE EXCEPTION 'legal_hold' USING ERRCODE = '23514';
+  END IF;
+  RETURN eduos_purge_student_body(p_student, p_with_history);
+END $$;
 REVOKE ALL ON FUNCTION eduos_purge_student(uuid, boolean) FROM PUBLIC;
+
+-- Partner node: erase everything held for the hosted school.
+CREATE OR REPLACE FUNCTION eduos_decn_purge(p_failover uuid) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE d uuid := eduos_ctx_district(); h decn_hosting; sid uuid; c jsonb := '{}'::jsonb; n int; kept int := 0; deleted int := 0; r record;
+BEGIN
+  PERFORM eduos_eden_agent_only();
+  SELECT * INTO h FROM decn_hosting WHERE failover_id=p_failover AND district_id=d FOR UPDATE;
+  IF h.failover_id IS NULL THEN RAISE EXCEPTION 'not hosting this failover'; END IF;
+  IF h.status = 'purged' THEN RETURN h.purge_counts; END IF;
+  -- Sessions of hosted staff end first.
+  UPDATE sessions SET revoked_at=now() WHERE revoked_at IS NULL AND school_id=h.hosted_school_id AND district_id=d;
+  GET DIAGNOSTICS n = ROW_COUNT; c := c || jsonb_build_object('sessions_revoked', n);
+  n := 0;
+  FOR sid IN SELECT row_id::uuid FROM decn_hosted_rows WHERE failover_id=p_failover AND table_name='students' LOOP
+    PERFORM eduos_purge_student_body(sid, false); n := n + 1;
+  END LOOP;
+  c := c || jsonb_build_object('students', n);
+  PERFORM set_config('eduos.retention_purge', 'on', true);
+  DELETE FROM pickup_events WHERE district_id=d AND school_id=h.hosted_school_id;
+  DELETE FROM safety_rollcall_entries WHERE district_id=d AND school_id=h.hosted_school_id;
+  DELETE FROM safety_events WHERE district_id=d AND school_id=h.hosted_school_id; GET DIAGNOSTICS n = ROW_COUNT; c := c || jsonb_build_object('safety_events', n);
+  DELETE FROM safety_incidents WHERE district_id=d AND school_id=h.hosted_school_id; GET DIAGNOSTICS n = ROW_COUNT; c := c || jsonb_build_object('incidents', n);
+  DELETE FROM transport_checkins WHERE district_id=d AND school_id=h.hosted_school_id;
+  DELETE FROM transport_runs WHERE district_id=d AND school_id=h.hosted_school_id; GET DIAGNOSTICS n = ROW_COUNT; c := c || jsonb_build_object('transport_runs', n);
+  DELETE FROM transport_rider_assignments WHERE id IN (SELECT row_id::uuid FROM decn_hosted_rows WHERE failover_id=p_failover AND table_name='transport_rider_assignments');
+  DELETE FROM transport_stops WHERE id IN (SELECT row_id::uuid FROM decn_hosted_rows WHERE failover_id=p_failover AND table_name='transport_stops');
+  DELETE FROM transport_routes WHERE id IN (SELECT row_id::uuid FROM decn_hosted_rows WHERE failover_id=p_failover AND table_name='transport_routes');
+  GET DIAGNOSTICS n = ROW_COUNT; c := c || jsonb_build_object('transport_routes', n);
+  DELETE FROM notification_outbox WHERE district_id=d AND school_id=h.hosted_school_id;
+  DELETE FROM flow_events WHERE district_id=d AND school_id=h.hosted_school_id AND occurred_at >= h.activated_at;
+  DELETE FROM memberships WHERE id IN (SELECT row_id::uuid FROM decn_hosted_rows WHERE failover_id=p_failover AND table_name='memberships');
+  GET DIAGNOSTICS n = ROW_COUNT; c := c || jsonb_build_object('memberships', n);
+  UPDATE memberships SET status='disabled' WHERE id IN (SELECT row_id::uuid FROM decn_hosted_rows WHERE failover_id=p_failover AND table_name='memberships_reenabled');
+  -- Staff accounts created for hosting: deleted, or disabled when this node's
+  -- own audit trail references them (audit rows are never deleted).
+  FOR r IN SELECT row_id FROM decn_hosted_rows WHERE failover_id=p_failover AND table_name='district_users' LOOP
+    BEGIN DELETE FROM district_users WHERE district_id=d AND user_id=r.row_id::uuid; EXCEPTION WHEN foreign_key_violation THEN NULL; END;
+  END LOOP;
+  FOR r IN SELECT row_id FROM decn_hosted_rows WHERE failover_id=p_failover AND table_name='users' LOOP
+    BEGIN DELETE FROM users WHERE id=r.row_id::uuid; deleted := deleted + 1;
+    EXCEPTION WHEN foreign_key_violation THEN UPDATE users SET status='disabled' WHERE id=r.row_id::uuid; kept := kept + 1; END;
+  END LOOP;
+  c := c || jsonb_build_object('staff_accounts_deleted', deleted, 'staff_accounts_disabled_for_audit', kept);
+  PERFORM set_config('eduos.retention_purge', 'off', true);
+  c := c || jsonb_build_object('remaining_students', (SELECT count(*) FROM students WHERE district_id=d AND school_id=h.hosted_school_id),
+                               'remaining_memberships', (SELECT count(*) FROM memberships WHERE district_id=d AND school_id=h.hosted_school_id AND status='active'),
+                               'remaining_pickup_adults', (SELECT count(*) FROM pickup_adults WHERE district_id=d AND school_id=h.hosted_school_id));
+  DELETE FROM decn_hosted_rows WHERE failover_id=p_failover;
+  UPDATE decn_hosting SET status='purged', purged_at=now(), purge_counts=c WHERE failover_id=p_failover;
+  RETURN c;
+END; $$;
+
+-- Provisioning helper (owner only): keep one school on a school node.
+CREATE OR REPLACE FUNCTION eduos_node_prune_to_school(p_keep uuid) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE d uuid := eduos_ctx_district(); sid uuid; n int := 0; c jsonb := '{}'::jsonb; m int;
+BEGIN
+  IF NOT eduos_owner_session() THEN RAISE EXCEPTION 'owner session required' USING ERRCODE='42501'; END IF;
+  FOR sid IN SELECT id FROM students WHERE district_id=d AND school_id<>p_keep LOOP PERFORM eduos_purge_student_body(sid, false); n := n + 1; END LOOP;
+  c := c || jsonb_build_object('students_purged', n);
+  PERFORM set_config('eduos.retention_purge', 'on', true);
+  DELETE FROM pickup_events WHERE district_id=d AND school_id<>p_keep;
+  DELETE FROM safety_rollcall_entries WHERE district_id=d AND school_id<>p_keep;
+  DELETE FROM safety_events WHERE district_id=d AND school_id<>p_keep;
+  DELETE FROM safety_incidents WHERE district_id=d AND school_id<>p_keep;
+  DELETE FROM transport_checkins WHERE district_id=d AND school_id<>p_keep;
+  DELETE FROM transport_runs WHERE district_id=d AND school_id<>p_keep;
+  DELETE FROM transport_rider_assignments WHERE district_id=d AND school_id<>p_keep;
+  DELETE FROM transport_stops WHERE district_id=d AND school_id<>p_keep;
+  DELETE FROM transport_routes WHERE district_id=d AND school_id<>p_keep;
+  DELETE FROM notification_outbox WHERE district_id=d AND school_id IS NOT NULL AND school_id<>p_keep;
+  PERFORM set_config('eduos.retention_purge', 'off', true);
+  UPDATE sessions SET revoked_at=now() WHERE revoked_at IS NULL AND school_id IS NOT NULL AND school_id<>p_keep;
+  UPDATE memberships SET status='disabled' WHERE district_id=d AND school_id IS NOT NULL AND school_id<>p_keep AND status='active';
+  GET DIAGNOSTICS m = ROW_COUNT; c := c || jsonb_build_object('memberships_disabled', m);
+  RETURN c;
+END; $$;
