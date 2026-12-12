@@ -36,9 +36,11 @@ class _EmergencyContactCheckState extends State<EmergencyContactCheck> {
   }
 
   Future<void> _record() async {
-    final ok = widget.verify
-        ? await confirm(context, title: 'Record that you verified ${widget.name}\'s emergency contacts?', text: 'This records that you checked them, and when. It doesn\'t change the contacts.', action: 'Record')
-        : await confirm(context, title: 'Confirm ${widget.name}\'s emergency contacts are current?', text: 'This tells the school you checked them, and when. If a contact has changed, tell the school office.', action: 'Confirm');
+    final v = widget.verify;
+    final ok = await confirm(context,
+        title: v ? 'Record that you verified ${widget.name}\'s emergency contacts?' : 'Confirm ${widget.name}\'s emergency contacts are current?',
+        text: v ? 'This records that you checked them, and when. It doesn\'t change the contacts.' : 'This tells the school you checked them, and when. If a contact has changed, tell the school office.',
+        action: v ? 'Record' : 'Confirm');
     if (!ok) return;
     if (!mounted) return;
     setState(() => _busy = true);
