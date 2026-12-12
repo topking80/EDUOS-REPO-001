@@ -80,7 +80,7 @@ The [master roadmap](MASTER-ROADMAP.md) says *what* EduOS must do and how far ea
 | 2.11 | OPS-11 | Before/after-school programs and field trips | — | integration tests for programs, trips, fees, roll, missing-child alerts, movements and volunteers | **#437, #439, #450–#453, #455–#457 merged:** enrollment, trips/permission, fees/waivers (records only), daily roll, missing-child escalation, drop-off/pick-up, volunteer role/roster/roll/drop-offs. Remaining: fee collection via commerce, volunteer eligibility from grades/age, volunteer pickup, club-only movement controls and web/Flutter screens |
 | 2.12 | OPS-12 | School events and activities | — | integration test | **#435 merged**: API, DB, web and Flutter audit; two event-route bugs fixed. Production rollout evidence remains |
 | 2.13 | OPS-15 | District budgets and financial reporting | FIN-02 | integration test | Agent (API), Owner (screens) |
-| 2.14 | OPS-16 | School operational analytics (aggregates only, no individual profiling) | — | `operations-analytics.test.js` | Agent (API: facilities and meal-service counts **#483**, supply-request counts **#526**, school-set minimum **#535**; more queues and sources next), Owner (screens) |
+| 2.14 | OPS-16 | School operational analytics (aggregates only, no individual profiling) | — | `operations-analytics.test.js` | Agent (API: facilities and meal-service counts **#483**, supply-request counts **#526**, school-set minimum **#535**; web and Flutter screens for principals, vice principals and the superintendent in review; more queues and sources next) |
 
 ## Cross-cutting signing security: SIGN-01
 
@@ -165,7 +165,7 @@ Most FED rows are **completion and verification** PRs for code already on `main`
 | 6.6 | FED-06 | Interoperability gateway authorization and exchange tests | Agent (`docs/FED-06-ACCEPTANCE.md`) |
 | 6.7 | FED-07 | Jurisdiction and residency verification | Agent (`docs/FED-07-ACCEPTANCE.md`) |
 | 6.8 | FED-08 | Security operations and incident coordination | ENG-04 first |
-| 6.9 | FED-09 | Service catalog, entitlements and cost allocation tests | Agent. API/DB slice 1 in this PR; Master Control console screen remains. |
+| 6.9 | FED-09 | Service catalog, entitlements and cost allocation tests | Agent. API/DB slice 1 merged (#605); Master Control console screen (platform node card) in review. |
 | 6.10 | FED-10 | Disconnected operation and recovery | Owner |
 
 ## Wave 7: athletics federation
@@ -203,7 +203,7 @@ AI assistants never make consequential decisions about learners.
 | 8.7 | LRN-07 | Special education and accommodations completion | ENG-04 first |
 | 8.8 | LRN-08 | Intervention tracking | Agent. API/DB slice 1 (progress monitoring) in this PR; web and Flutter screens remain. |
 | 8.9 | LRN-09 | Reading proficiency programs | Agent |
-| 8.10 | LRN-10 | Career and technical education | Agent |
+| 8.10 | LRN-10 | Career and technical education | Agent. API/DB slice 1 (programs of study) in this PR; student participation, web and Flutter screens remain. |
 | 8.11 | LRN-11 | College and career readiness | Agent |
 | 8.12 | LRN-12 | Workforce credentialing | Agent |
 | 8.13 | LRN-13 | Continuing education | Agent |

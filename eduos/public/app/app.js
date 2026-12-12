@@ -4214,6 +4214,24 @@ VIEWS.arrival = async () => {
 };
 
 // ---------------- school & district leaders ----------------
+// OPS-16: operations counts exactly as GET /api/operations-analytics returns them. The server
+// applies each school's supply-request minimum and leaves out health and counseling; nothing is added up here.
+const OPS_ANALYTICS_ROLES = ["principal", "superintendent"]; // a vice principal acts as "principal"
+const OPS_DOMAIN = { facilities: "Facilities", meal_service: "Meal service", supply_requests: "Supply requests" };
+VIEWS.opsanalytics = async () => {
+  if (!OPS_ANALYTICS_ROLES.includes(state.me?.role)) return (VIEWS[tabsFor()[0]?.[0]] || VIEWS.me)();
+  const schools = new Map();
+  for (const r of (await api.get("/api/operations-analytics")).data || []) schools.set(r.schoolId, [...(schools.get(r.schoolId) || []), r]);
+  return [h("h2", {}, "Operations counts"),
+    h("p", { class: "notice" }, "Counts of work, never people or item text. Health office and counseling are left out. A school's supply requests show only once it has at least its minimum number of requests."),
+    schools.size ? [...schools.values()].map(rs => h("section", { class: "card", "aria-label": rs[0].schoolName }, h("h3", {}, rs[0].schoolName),
+      rs.map(r => [h("h4", {}, OPS_DOMAIN[r.domain] || r.domain), h("div", { class: "stats" },
+        stat(r.open, "open"), stat(r.inProgress, r.domain === "supply_requests" ? "approved" : "in progress"), stat(r.completedLast30Days, "done (30 days)"),
+        "highPriorityOpen" in r ? stat(r.highPriorityOpen, "high or urgent", true) : null,
+        "oldestOpenDays" in r ? stat(r.oldestOpenDays, "days, oldest open") : null)])))
+      : h("section", { class: "card" }, empty("No operations counts yet. They appear once facilities or meal-service work is logged."))];
+};
+SUBVIEWS.push("opsanalytics");
 VIEWS.overview = async () => {
   const [home, bus, review, reports, news, approvals, ledger] = await Promise.all([api.get("/api/home"), safe(api.get("/api/transport/today")), safe(api.get("/api/christie/review")), safe(api.get("/api/comms/reports")), safe(api.get("/api/comms/announcements")),
     safe(api.get("/api/learning/approvals")), safe(api.get("/api/edal/verify"))]);
@@ -4247,6 +4265,9 @@ VIEWS.overview = async () => {
       h("div", { class: "btns" }, h("button", { class: "btn", type: "button", onclick: () => go("approvals") }, icon("check"), "Approvals"),
         h("button", { class: "btn", type: "button", onclick: () => go("edal") }, icon("ledger"), "Records ledger"),
         h("button", { class: "btn", type: "button", onclick: () => go("courses") }, icon("book"), "Courses"))),
+    hosted?.hosted ? null : h("section", { class: "card", "aria-label": "Operations counts" }, h("h2", {}, "Operations counts"),
+      h("p", { class: "muted" }, "How much facilities, meal-service and supply work is open, in progress and done. Counts only."),
+      h("div", { class: "btns" }, h("button", { class: "btn", type: "button", onclick: () => go("opsanalytics") }, icon("grid"), "Open operations counts"))),
     ["principal", "vice_principal"].includes(role) && state.me.schoolId ? await bellScheduleCard(true) : null,
     ["principal", "vice_principal"].includes(role) && state.me.schoolId ? await schoolCalendarCard() : null,
         role === "principal" && !hosted?.hosted ? h("section", { class: "card", "aria-label": "School announcement" }, h("h2", {}, "Announce to the school"), announceForm("school")) : null,

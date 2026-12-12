@@ -515,7 +515,7 @@ State athletic associations retain appropriate independent governance and decisi
 | LRN-07 | Special education and accommodation workflows | Partial | `src/learning-routes.js` |
 | LRN-08 | Intervention tracking | Partial (API/DB slice 1: progress monitoring) | [LRN-08 acceptance and API contract](LRN-08-ACCEPTANCE.md). Web and Flutter screens remain. |
 | LRN-09 | Reading proficiency programs | Partial | `src/library-routes.js` |
-| LRN-10 | Career and technical education | Planned / Missing (unverified) | — |
+| LRN-10 | Career and technical education | Partial (API/DB slice 1: programs of study) | [LRN-10 acceptance and API contract](LRN-10-ACCEPTANCE.md). Student participation, web and Flutter screens remain. |
 | LRN-11 | College and career readiness | Planned / Missing (unverified) | — |
 | LRN-12 | Workforce credentialing | Planned / Missing (unverified) | — |
 | LRN-13 | Continuing education | Planned / Missing (unverified) | — |
@@ -876,3 +876,9 @@ these PRs. The repository open-PR listing was empty at this refresh.
 | Item | Shipped in slice | Remaining work |
 |---|---|---|
 | LRN-08 slice 1 | Migration 310 and the intervention API add measurable goals, dated observations and target summaries to MTSS plans. | Web and Flutter screens. |
+
+### LRN-10 implementation log
+
+| Item | Shipped in slice | Remaining work |
+|---|---|---|
+| LRN-10 slice 1 | Migration 311 and the learning API add district CTE programs with National Career Clusters, ordered course sequences and retained publication history. | Student participation and concentrator status. Web and Flutter screens. |

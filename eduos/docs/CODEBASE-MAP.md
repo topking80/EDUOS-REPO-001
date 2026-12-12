@@ -132,6 +132,9 @@ Migration `309_lrn05_assessment_item_bank.sql` retains item history and links qu
 `counselor-interventions-routes.js` handles MTSS teams, referrals, support plans, session logs and progress monitoring.
 Migration `310_lrn08_intervention_progress_monitoring.sql` links measurable goals and dated observations to the plans from migration 219.
 
+`cte-program-routes.js` handles district CTE programs and their ordered course sequences.
+Migration `311_lrn10_cte_programs_of_study.sql` links programs to existing courses and preserves publication and retirement history.
+
 Some work runs as jobs, not routes, started by `package.json` scripts: database migrations, retention,
 webhook delivery, SIS sync, donation charges, arrival escalations and history preservation.
 
@@ -154,7 +157,8 @@ The migrations in `db/` run in number order, from `001_initial.sql` upward.
   (`test/migration-grants.test.js`).
 - **Master Control has its own database:** its migrations and grants are in `db/master-control/`.
   `src/master-control/service-catalog.js` and migration `008_service_catalog.sql` handle national services,
-  district entitlement periods and two-person cost allocation.
+  district entitlement periods and two-person cost allocation. Platform operators use them on the platform
+  node's card in the console, `src/master-control/console/mc.js` (`test/master-control-console.test.js`).
 
 A role reaching a row it shouldn't is stopped twice: once by `policy.js` in the server, and again by the row
 policy in PostgreSQL.
@@ -174,6 +178,9 @@ installs on a phone from `/app/`.
   messages.
 - **Styles:** `app.css` plus the design tokens in `eduos-tokens.css` and `eduos-visual-system.css`, following
   `DESIGN.md`.
+- **Operations counts (OPS-16):** `VIEWS.opsanalytics`, opened from the School and District overview, and
+  `operations_analytics_screen.dart` in Flutter show principals, vice principals and the superintendent the
+  counts `GET /api/operations-analytics` returns, and nothing more.
 
 `public/index.html` and the `eduos-vision.*` files are the older landing and vision pages.
 

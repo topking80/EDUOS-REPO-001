@@ -10,7 +10,7 @@ const h = (tag, attrs = {}, ...kids) => {
   return el;
 };
 const main = document.getElementById("main");
-let me = null, catalog = null, nodes = [], selected = null, providers = [];
+let me = null, catalog = null, nodes = [], selected = null, providers = [], entDistrict = null;
 
 async function api(method, path, body) {
   const res = await fetch(`/mc/api${path}`, { method, headers: { ...(body ? { "content-type": "application/json" } : {}), ...(method !== "GET" ? { "x-csrf-token": me?.csrfToken || "" } : {}) },
@@ -76,7 +76,7 @@ async function nodePanel(id) {
   if (n.kind === "district") out.push(await bundlesCard(n, await can("policy.set")));
   if (n.kind !== "school") out.push(await exchangeCard(n, await can("exchange.share")));
   if (await can("security.incident.coordinate")) out.push(await incidentsCard(n));
-  if (n.kind === "platform" && await can("platform.config.manage")) out.push(await securityCard());
+  if (n.kind === "platform" && await can("platform.config.manage")) out.push(await securityCard(), await servicesCard());
   if (await can("audit.view")) out.push(await auditCard(n));
   return out;
 }
@@ -251,6 +251,74 @@ async function securityCard() {
         h("td", {}, k.status !== "revoked" ? h("button", { class: "link", type: "button", onclick: async () => { const reason = prompt("Reason for revoking this key?"); if (!reason) return;
           try { await api("POST", `/signing-keys/${k.fingerprint}/revoke`, { reason }); await refresh(); } catch (err) { alertCard(message(err)); } } }, "Revoke") : k.revokeReason))))
       : h("p", { class: "muted" }, "No key has signed anything yet."));
+}
+// FED-09: service catalog, district entitlements and two-person cost allocation (platform operators).
+const dollars = cents => `$${cents.length > 2 ? cents.slice(0, -2) : "0"}.${cents.slice(-2).padStart(2, "0")}`;
+async function serviceCall(path, body) { try { await api("POST", path, body); await refresh(); } catch (err) { alertCard(message(err)); } }
+// A button that asks for a reason in the page (no browser pop-up) before it posts.
+function reasonButton(label, path) {
+  const btn = h("button", { class: "link", type: "button", onclick: () => {
+    const why = h("input", { required: true, minlength: 3, maxlength: 500 });
+    btn.replaceWith(h("form", { onsubmit: e => { e.preventDefault(); serviceCall(path, { reason: why.value }); } }, field("Reason", why), h("button", { class: "btn", type: "submit" }, label)));
+  } }, label);
+  return btn;
+}
+async function servicesCard() {
+  const districts = nodes.filter(x => x.kind === "district");
+  if (!districts.some(d => d.id === entDistrict)) entDistrict = districts[0]?.id || null;
+  const [allocations, entitlements] = await Promise.all([api("GET", "/cost-allocations"),
+    entDistrict ? api("GET", `/districts/${encodeURIComponent(entDistrict)}/service-entitlements`) : []]);
+  const key = h("input", { required: true, pattern: "[a-z][a-z0-9]*(-[a-z0-9]+)*", maxlength: 64 }), name = h("input", { required: true, maxlength: 200 });
+  const desc = h("input", { required: true, maxlength: 1000 }), unit = h("select", {}, h("option", { value: "flat" }, "Flat"), h("option", { value: "per_student" }, "Per student"));
+  const retireKey = h("input", { required: true, maxlength: 64 }), retireWhy = h("input", { required: true, minlength: 3, maxlength: 500 });
+  const pick = h("select", { onchange: e => { entDistrict = e.target.value; refresh(); } }, districts.map(d => h("option", { value: d.id, selected: d.id === entDistrict }, d.name)));
+  const entKey = h("input", { required: true, maxlength: 64 }), from = h("input", { type: "date", required: true }), to = h("input", { type: "date" });
+  const caKey = h("input", { required: true, maxlength: 64 }), start = h("input", { type: "date", required: true }), end = h("input", { type: "date", required: true });
+  const total = h("input", { required: true, inputmode: "numeric", pattern: "[1-9][0-9]*" });
+  const basis = h("select", {}, h("option", { value: "equal" }, "Equal shares"), h("option", { value: "per_student" }, "By student count"));
+  const counts = districts.map(d => h("input", { type: "number", min: 0, step: 1, "aria-label": `Students: ${d.name}` }));
+  const nameOf = id => nodes.find(x => x.id === id)?.name || id;
+  const allocationRow = a => {
+    const linesOut = h("div", {});
+    const own = a.recorded_by === me.principalId;
+    return h("tr", {}, h("td", {}, a.service_key, h("br"), h("code", {}, a.id)), h("td", {}, `${a.period_start} – ${a.period_end}`),
+      h("td", {}, `${dollars(a.total_cents)} · ${a.basis === "per_student" ? "by students" : "equal"}`, linesOut), h("td", {}, a.status, own ? " (yours)" : ""),
+      h("td", {}, h("button", { class: "link", type: "button", onclick: async () => {
+          try { const d = await api("GET", `/cost-allocations/${encodeURIComponent(a.id)}`);
+            linesOut.replaceChildren(h("ul", {}, d.lines.map(l => h("li", {}, `${nameOf(l.district_node_id)}: ${dollars(l.share_cents)}`)))); }
+          catch (err) { alertCard(message(err)); } } }, "Lines"), " ",
+        // Two-person rule: the API refuses approval by the operator who recorded it, so it's never offered.
+        a.status === "draft" && !own ? h("button", { class: "link", type: "button", onclick: () => serviceCall(`/cost-allocations/${encodeURIComponent(a.id)}/approve`) }, "Approve") : null,
+        a.status === "draft" && own ? h("span", { class: "muted" }, "Another operator approves this. ") : null,
+        a.status !== "void" ? reasonButton("Void", `/cost-allocations/${encodeURIComponent(a.id)}/void`) : null));
+  };
+  return h("section", { class: "card", "aria-label": "Services and cost allocation" }, h("h3", {}, "Services and cost allocation"),
+    h("h4", {}, "Add a service"),
+    h("form", { onsubmit: e => { e.preventDefault(); serviceCall("/service-catalog", { key: key.value, name: name.value, description: desc.value, billingUnit: unit.value }); } },
+      field("Key (lowercase, dashes)", key), field("Name", name), field("Description", desc), field("Billing unit", unit), h("button", { class: "btn", type: "submit" }, "Add service")),
+    h("h4", {}, "Retire a service"), h("p", { class: "muted" }, "Existing periods stay for accounting; no new grants."),
+    h("form", { onsubmit: e => { e.preventDefault(); serviceCall(`/service-catalog/${encodeURIComponent(retireKey.value)}/retire`, { reason: retireWhy.value }); } },
+      field("Service key", retireKey), field("Reason", retireWhy), h("button", { class: "btn", type: "submit" }, "Retire service")),
+    h("h4", {}, "District entitlements"),
+    districts.length ? [field("District", pick),
+      entitlements.length ? h("table", {}, h("tr", {}, h("th", {}, "Service"), h("th", {}, "Period"), h("th", {}, "")),
+        entitlements.map(x => h("tr", {}, h("td", {}, x.service_key), h("td", {}, `${x.effective_from} – ${x.effective_to || "open"}${x.revoked_at ? " · revoked" : ""}`),
+          h("td", {}, x.revoked_at ? x.revoke_reason : reasonButton("Revoke", `/service-entitlements/${encodeURIComponent(x.id)}/revoke`))))) : h("p", { class: "muted" }, "No entitlements."),
+      h("form", { onsubmit: e => { e.preventDefault(); serviceCall(`/districts/${encodeURIComponent(entDistrict)}/service-entitlements`,
+          { serviceKey: entKey.value, effectiveFrom: from.value, ...(to.value && { effectiveTo: to.value }) }); } },
+        field("Service key", entKey), field("From", from), field("To (optional, inclusive)", to), h("button", { class: "btn", type: "submit" }, "Grant"))]
+      : h("p", { class: "muted" }, "No districts yet."),
+    h("h4", {}, "Cost allocations"),
+    allocations.length ? h("table", {}, h("tr", {}, h("th", {}, "Service"), h("th", {}, "Period"), h("th", {}, "Total"), h("th", {}, "Status"), h("th", {}, "")),
+      allocations.map(allocationRow)) : h("p", { class: "muted" }, "No allocations yet."),
+    h("form", { onsubmit: e => { e.preventDefault();
+        const studentCounts = Object.fromEntries(districts.map((d, i) => [d.id, counts[i].value]).filter(([, v]) => v !== ""));
+        serviceCall("/cost-allocations", { serviceKey: caKey.value, periodStart: start.value, periodEnd: end.value, totalCents: total.value, basis: basis.value,
+          ...(basis.value === "per_student" && { studentCounts }) }); } },
+      h("h4", {}, "Record an allocation (a different operator approves it)"), field("Service key", caKey), field("Period start", start), field("Period end (before today)", end),
+      field("Total (US cents)", total), field("Split", basis),
+      districts.length ? h("fieldset", {}, h("legend", {}, "Student counts (by student count only; entitled districts)"), districts.map((d, i) => field(d.name, counts[i]))) : null,
+      h("button", { class: "btn", type: "submit" }, "Record allocation")));
 }
 function alertCard(text) { const el = h("p", { class: "bad", role: "alert" }, text); main.prepend(el); setTimeout(() => el.remove(), 8000); }
 boot();
