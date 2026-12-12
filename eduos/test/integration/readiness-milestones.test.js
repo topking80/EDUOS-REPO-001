@@ -248,6 +248,34 @@ describe("LRN-11 readiness milestones", { skip: !PG_URL && "set EDUOS_TEST_PG_UR
     }
   });
 
+  it("rejects foreign students and milestones without waiting for their row locks", async () => {
+    const foreign = await api("supt2", "POST", milestones, 201,
+      { ...definition, code: "college_visit_completed" });
+    await api("supt2", "POST", `${milestones}/${foreign.id}/publish`, 200);
+
+    await runtime.query("SET lock_timeout = '250ms'");
+    try {
+      await admin.query("BEGIN");
+      assert.equal((await admin.query("SELECT id FROM readiness_milestones WHERE id=$1 FOR UPDATE",
+        [foreign.id])).rowCount, 1);
+      assert.equal((await admin.query("SELECT id FROM students WHERE id IN ($1,$2) FOR UPDATE",
+        [ID.carol, ID.xavier])).rowCount, 2);
+
+      for (const [student, scope] of [[ID.carol, "other school"], [ID.xavier, "other district"]]) {
+        await assert.rejects(sql("p1", insert, recordArgs(published, "p1", student)),
+          { code: "23503", message: /require a live student/ }, scope);
+      }
+      await assert.rejects(sql("p1", insert, recordArgs(foreign.id)),
+        { code: "23514", message: /require a published milestone/ });
+      assert.equal((await admin.query(`SELECT id FROM student_readiness_records
+        WHERE district_id=$1 AND school_id=$2 AND (student_id IN ($3,$4) OR milestone_id=$5)`,
+        [ID.d1, ID.s1, ID.carol, ID.xavier, foreign.id])).rowCount, 0);
+    } finally {
+      await admin.query("ROLLBACK");
+      await runtime.query("RESET lock_timeout");
+    }
+  });
+
   it("rejects inconsistent lifecycle history even when the writer can supply the timestamps", async () => {
     const id = await makeMilestone("scholarship_application_submitted", "draft");
     const recordMilestone = await makeMilestone("college_application_submitted");
