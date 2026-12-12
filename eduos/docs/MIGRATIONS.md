@@ -59,6 +59,28 @@ procedure on every CI run: it backs up a populated database, restores it into
 a new one, re-applies grants, and checks that the API serves it as the
 runtime role with districts still isolated.
 
+### Recovering after loss of the PostgreSQL server
+
+A database dump does not carry cluster-level login roles or their credentials.
+On the replacement server, before creating the restored database, recreate
+the owner and runtime roles with the exact role names referenced by the dump
+and new credentials from your secret store. Neither role should be a
+superuser or have `BYPASSRLS`; the runtime role should not own any restored
+objects. Provision any other referenced roles and required extensions before
+restoring. Use a database name that is not serving traffic and leave the API
+pointed away from that database until the restore, grants and smoke checks
+are complete. If the restore fails midstream, do not reuse the partial
+database for another attempt; start with a new empty database.
+
+The integration workflow runs this rehearsal against a **second PostgreSQL
+cluster**, then signs in through OIDC and verifies the restored API as the
+runtime role. To run just the drill locally, set `EDUOS_TEST_PG_URL` and
+`EDUOS_TEST_RESTORE_PG_URL` to superuser URLs on two disposable clusters and
+run `node --test test/integration/backup-restore.test.js` from `eduos/`.
+Without a restore URL it runs only the same-cluster rollback case. Do not
+point the rehearsal at a live cluster. This drill does not validate
+production backup retention, point-in-time recovery, or recovery times.
+
 ## Writing migrations
 
 - **Changing existing rows:** migrations run as the owner with no district

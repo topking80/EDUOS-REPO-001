@@ -123,6 +123,9 @@ Migration `305_lrn02_state_standards_mapping.sql` links the state catalog to the
 `learning-resource-routes.js` handles the resource catalog, independent alignment review and resource lookup by state standard.
 Migration `306_lrn01_resource_standard_alignments.sql` links catalog resources from migration 171 to district learning standards.
 
+`course-curriculum-alignment-routes.js` handles course targets and reports state standard coverage from published lessons and published or closed assignments.
+Migration `307_lrn03_course_curriculum_alignments.sql` links courses to state standards sets and preserves independent approval and retirement history.
+
 Some work runs as jobs, not routes, started by `package.json` scripts: database migrations, retention,
 webhook delivery, SIS sync, donation charges, arrival escalations and history preservation.
 

@@ -478,3 +478,8 @@ html { scrollbar-color: var(--line) var(--bg); }
 .portrait { width: 40px; height: 40px; border-radius: 50%; object-fit: cover; flex: none; background: var(--surface-2); }
 .portrait.large { width: 160px; height: 160px; }
 .portrait.fallback { display: inline-flex; align-items: center; justify-content: center; font-weight: 600; font-size: 14px; color: var(--text); border: 1px solid var(--line); }
+
+/* Calendar colours supplement the written notice kind; text keeps the app's contrast. */
+.school-notice-label { border-inline-start: .25rem solid; padding-inline-start: .5rem; }
+.school-notice-label.snow_day { border-inline-start-color: #1E88E5; }
+.school-notice-label.in_service { border-inline-start-color: #6B4EFF; }

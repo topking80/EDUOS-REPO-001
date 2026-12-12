@@ -196,7 +196,7 @@ AI assistants never make consequential decisions about learners.
 |---|---|---|---|
 | 8.1 | LRN-01 | Resource catalog completion | Agent. API/DB slice 1 (standards alignment) in this PR; web and Flutter screens remain. |
 | 8.2 | LRN-02 | State standards mapping | Agent. API/DB slice 1 in this PR; web and Flutter screens remain. |
-| 8.3 | LRN-03 | Curriculum alignment | Agent |
+| 8.3 | LRN-03 | Curriculum alignment | Agent. API/DB slice 1 (course alignment and coverage) in this PR; web and Flutter screens remain. |
 | 8.4 | LRN-04 | Curriculum authoring and publishing | Agent (API), Owner (screens) |
 | 8.5 | LRN-05 | Lesson and assessment libraries completion | Agent |
 | 8.6 | LRN-06 | Differentiated instruction | ENG-04 first |

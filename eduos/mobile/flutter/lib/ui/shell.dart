@@ -29,6 +29,7 @@ import 'screens/nodes_screen.dart';
 import 'screens/operations_screen.dart';
 import 'screens/overview_screen.dart';
 import 'screens/safety_board.dart';
+import 'screens/school_notices_screen.dart';
 import 'screens/staff_pickup_screen.dart';
 import 'screens/staffing_screen.dart';
 import 'screens/student_support_screen.dart';
@@ -145,6 +146,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
       'nodes' => const NodesScreen(),
       'messages' => const MessagesScreen(),
       'alerts' => const AlertsScreen(),
+      'school-notices' => const SchoolNoticesScreen(),
       // Time Capsules and student history (TC-01..TC-11).
       'capsules' => const TimeCapsulesScreen(),
       'portfolio' => const HistoryTimeline(),
@@ -279,10 +281,13 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
                 if (i < primary.length) return _go(primary[i].id);
                 final picked = await showModalBottomSheet<String>(
                   context: context,
+                  isScrollControlled: true,
                   builder: (context) => SafeArea(
-                    child: Column(mainAxisSize: MainAxisSize.min, children: [
-                      for (final t in overflow) ListTile(leading: Icon(t.icon), title: Text(t.label), onTap: () => Navigator.pop(context, t.id)),
-                    ]),
+                    child: SingleChildScrollView(
+                      child: Column(mainAxisSize: MainAxisSize.min, children: [
+                        for (final t in overflow) ListTile(leading: Icon(t.icon), title: Text(t.label), onTap: () => Navigator.pop(context, t.id)),
+                      ]),
+                    ),
                   ),
                 );
                 if (picked != null) _go(picked);

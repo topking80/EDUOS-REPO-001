@@ -112,7 +112,7 @@ const roleTabs = (() => {
   for (const m of block.matchAll(/^\s*(\w+):\s*\[(.*)\],?\s*$/gm)) out[m[1]] = [...m[2].matchAll(/\["(\w+)", "/g)].map(x => x[1]);
   // A vice principal sees the principal screens (db/121); those run under
   // "principal" already, so here: their own queue and two principal screens.
-  out.vice_principal = [...out.vice_principal, "overview", "history"];
+  out.vice_principal = [...out.vice_principal, "overview", "history", "schoolnotices"];
   return out;
 })();
 
@@ -732,9 +732,17 @@ function mockApi(role, pathname, failWebhookLoads = false) {
 }
 
 function startServer() {
-  const state = { role: "parent", endpointOps: { issued: 0, revoked: 0, urls: [] } };
+  const state = { role: "parent", calendarRequests: [], calendarError: false, endpointOps: { issued: 0, revoked: 0, urls: [] } };
   const server = http.createServer((req, res) => {
-    const { pathname } = new URL(req.url, "http://x");
+    const { pathname, searchParams } = new URL(req.url, "http://x");
+    if (pathname === "/api/district-calendar-notices") {
+      state.calendarRequests.push({ role: state.role, method: req.method, from: searchParams.get("from"), to: searchParams.get("to") });
+      const notices = state.role === "parent" ? [{ kind: "snow_day", startDate: "2026-12-12", endDate: "2026-12-13" }]
+        : state.role === "teacher" ? [{ kind: "in_service", startDate: "2026-12-14", endDate: "2026-12-14" }]
+        : state.role === "superintendent" ? [{ kind: "snow_day", startDate: "2026-12-12", endDate: "2026-12-12", cancelled: true }] : [];
+      res.writeHead(state.calendarError ? 503 : 200, { "content-type": "application/json", "cache-control": "no-store" });
+      return res.end(JSON.stringify({ data: { notices } }));
+    }
     if (pathname.startsWith("/api/")) {
       const endpoint = pathname.match(/^\/api\/commerce\/providers\/(paypal|square|btcpay)\/webhook-endpoint(?:\/(rotate))?$/);
       if (endpoint && req.method === "POST" && endpoint[2] === "rotate") {
@@ -846,6 +854,58 @@ function startServer() {
   server.unref(); // never keep the test process alive
   return new Promise(resolve => server.listen(0, "127.0.0.1", () => resolve({ server, state, port: server.address().port })));
 }
+
+test("school calendar notices open by role with local dates, and stay separate from emergency alerts", { skip: !CHROME && !required && "Chrome not installed" }, async t => {
+  const { server, state, port } = await startServer();
+  t.after(() => { server.closeAllConnections?.(); server.close(); });
+  const chrome = await startChrome(t);
+  const open = async (role) => {
+    state.role = role;
+    const page = await Page.open(chrome.port);
+    t.after(() => page.close());
+    await page.send("Emulation.setTimezoneOverride", { timezoneId: "Pacific/Honolulu" });
+    await page.send("Page.addScriptToEvaluateOnNewDocument", { source: `
+      const Clock = Date;
+      window.Date = class extends Clock {
+        constructor(...args) { super(...(args.length ? args : ["2026-12-12T02:30:00Z"])); }
+        static now() { return Clock.parse("2026-12-12T02:30:00Z"); }
+      };
+    ` });
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/schoolnotices` });
+    return { text: await page.mainText(), page };
+  };
+  const { text, page } = await open("parent");
+  assert.match(text, /School notices.*Snow day/s);
+  assert.doesNotMatch(text, /Lockdown|All-clear/i);
+  assert.deepEqual(await page.eval('[...document.querySelectorAll("main .school-notice-label")].map(el => el.textContent)'), ["Snow day"]);
+  assert.equal(await page.eval('document.querySelector("main h2 img")?.alt'), "");
+  assert.deepEqual(await page.eval('[...document.querySelectorAll("main time")].map(t => t.dateTime)'), ["2026-12-12", "2026-12-13"]);
+  assert.equal(await page.eval('document.body.classList.contains("sos-mode")'), false);
+  const a11y = [];
+  await page.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+  await axeScan(page, "parent school notices", a11y);
+  await layoutScan(page, "parent school notices", a11y);
+  assert.equal(a11y.length, 0, JSON.stringify(a11y));
+  assert.deepEqual(state.calendarRequests.at(-1), { role: "parent", method: "GET", from: "2026-12-10", to: "2027-01-10" });
+  assert.match((await open("teacher")).text, /Teacher in-service day/);
+  assert.match((await open("superintendent")).text, /No school calendar notices/);
+  const calls = state.calendarRequests.length;
+  const denied = await open("it_admin");
+  assert.doesNotMatch(denied.text, /School notices/);
+  assert.equal(await denied.page.eval(`[...document.querySelectorAll("#tabs a")].some(a => a.hash === "#/schoolnotices")`), false);
+  assert.equal(state.calendarRequests.length, calls);
+  state.calendarError = true;
+  assert.match((await open("parent")).text, /Something went wrong.*Retry/s);
+  state.calendarError = false;
+  liveLockdown = true;
+  try {
+    const count = state.calendarRequests.length;
+    const incident = await open("parent");
+    assert.match(incident.text, /Lockdown/i);
+    assert.equal(await incident.page.eval('document.body.classList.contains("sos-mode")'), true);
+    assert.equal(state.calendarRequests.length, count);
+  } finally { liveLockdown = false; }
+});
 
 test("web app boots and every role's tabs render", { skip: !CHROME && !required && "Chrome not installed (set EDUOS_REQUIRE_BROWSER=1 to require it)", timeout: 600000 }, async (t) => {
   assert.ok(CHROME, "EDUOS_REQUIRE_BROWSER=1 but no Chrome found (set CHROME_PATH)");

@@ -1771,3 +1771,8 @@ GRANT EXECUTE ON FUNCTION eduos_state_standards_access(boolean), eduos_state_sta
 GRANT SELECT, INSERT ON learning_resource_alignments TO eduos_app;
 GRANT UPDATE (status, approved_by, retired_by, retire_reason) ON learning_resource_alignments TO eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_resource_alignment_guard() TO eduos_app;
+
+-- LRN-03: course curriculum alignment.
+GRANT SELECT, INSERT ON course_curriculum_alignments TO eduos_app;
+GRANT UPDATE (status, approved_by, retired_by, retire_reason) ON course_curriculum_alignments TO eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_course_curriculum_alignment_guard() TO eduos_app;
