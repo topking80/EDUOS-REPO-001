@@ -6,22 +6,24 @@ import { audit, HttpError, keysOnly, one, rows, sendError, validId } from "./rol
 
 const contests = "/api/athletics/contests";
 const results = "/api/athletics/contest-results";
-const kinds = ["conference", "non_conference", "tournament", "scrimmage"];
+const kinds = ["conference", "non_conference", "tournament", "scrimmage", "championship"];
 const statuses = ["scheduled", "cancelled"];
 const outcomes = ["final", "forfeit_by_host", "forfeit_by_opponent", "no_contest"];
 const districtApprover = actor => actor.role === "superintendent" && !actor.schoolId;
 const validScore = value => Number.isInteger(value) && value >= 0 && value <= 999;
 
 export function parseContest(body) {
-  if (!keysOnly(body, ["eventId", "hostRegistrationId", "opponentRegistrationId", "opponentName", "contestKind"])
+  if (!keysOnly(body, ["eventId", "hostRegistrationId", "opponentRegistrationId", "opponentName", "contestKind", "championshipId"])
       || !validId(body.eventId) || !validId(body.hostRegistrationId) || !kinds.includes(body.contestKind)
+      || (body.contestKind === "championship") !== (body.championshipId != null)
+      || (body.championshipId != null && (!validId(body.championshipId) || body.opponentRegistrationId == null))
       || (body.opponentRegistrationId == null) === (body.opponentName == null)
       || (body.opponentRegistrationId != null && !validId(body.opponentRegistrationId))
       || (body.opponentName != null && !validText(body.opponentName, 120))) {
     throw new HttpError(400, "invalid_contest");
   }
-  const { eventId, hostRegistrationId, opponentRegistrationId, opponentName, contestKind } = body;
-  return { eventId, hostRegistrationId, contestKind,
+  const { eventId, hostRegistrationId, opponentRegistrationId, opponentName, contestKind, championshipId } = body;
+  return { eventId, hostRegistrationId, contestKind, ...(championshipId == null ? {} : { championshipId }),
     ...(opponentRegistrationId == null ? { opponentName: opponentName.trim() } : { opponentRegistrationId }) };
 }
 
@@ -55,6 +57,7 @@ const parseAction = field => body => {
 const contestOut = c => ({
   id: c.id, schoolId: c.school_id, eventId: c.event_id, hostRegistrationId: c.host_registration_id,
   contestKind: c.contest_kind, status: c.status, scheduledBy: c.scheduled_by, scheduledAt: c.scheduled_at,
+  ...(c.championship_id == null ? {} : { championshipId: c.championship_id }),
   ...(c.opponent_registration_id === null ? { opponentName: c.opponent_name } : { opponentRegistrationId: c.opponent_registration_id }),
   ...(c.cancelled_by === null ? {} : { cancelledBy: c.cancelled_by, cancelledAt: c.cancelled_at, cancelReason: c.cancel_reason }),
 });
@@ -67,6 +70,7 @@ const resultOut = r => ({
 });
 
 const errorStatus = {
+  championship_not_found: 404, championship_not_published: 409, championship_contest_date: 400, championship_contest_entries: 400,
   contest_not_found: 404, contest_event_not_found: 404, contest_registration_not_found: 404,
   contest_event_cancelled: 400, contest_host_ineligible: 400, contest_opponent_ineligible: 400,
   athletic_contest_event_current: 409, athletic_contest_result_current: 409,
@@ -145,10 +149,15 @@ export function registerAthleticContestRoutes(app) {
     const scope = [actor.districtId, actor.schoolId, value.eventId, value.hostRegistrationId, value.opponentRegistrationId ?? null];
     const { issue } = await one(c, "SELECT eduos_contest_schedule_error($1,$2,$3,$4,$5) AS issue", scope);
     if (issue) throw new HttpError(errorStatus[issue], issue);
+    if (value.championshipId) {
+      const { issue: championshipIssue } = await one(c, "SELECT eduos_championship_contest_error($1,$2,$3,$4) AS issue",
+        [value.championshipId, value.eventId, value.hostRegistrationId, value.opponentRegistrationId]);
+      if (championshipIssue) throw new HttpError(errorStatus[championshipIssue], championshipIssue);
+    }
     const contest = await one(c, `INSERT INTO athletic_contests
-      (district_id, school_id, event_id, host_registration_id, opponent_registration_id, opponent_name, contest_kind, scheduled_by)
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
-    [...scope, value.opponentName ?? null, value.contestKind, actor.userId]);
+      (district_id, school_id, event_id, host_registration_id, opponent_registration_id, opponent_name, contest_kind, scheduled_by, championship_id)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
+    [...scope, value.opponentName ?? null, value.contestKind, actor.userId, value.championshipId ?? null]);
     await audit(c, req, "schedule", "athletic_contest", contest.id);
     return contestOut(contest);
   }, 201));

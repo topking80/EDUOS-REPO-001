@@ -19,8 +19,8 @@ The runner's historical fixed list ends at
 `050_restore_safe_generated_columns.sql`. It discovers every later numbered
 migration with `shippedMigrations()` and applies the discovered files in
 filename order. The checkout through ATH-10 slice 1
-contains **293 numbered migration files**, with the highest prefix at 302:
-`302_ath10_contest_results.sql`. Prefixes 084 and 141–149 are
+contains **294 numbered migration files**, with the highest prefix at 303:
+`303_ath11_state_championships.sql`. Prefixes 084 and 141–149 are
 intentionally unused. Prefixes 083 and 086 each have two historical files;
 do not rename, renumber, fill gaps, or edit an already-applied migration.
 
@@ -124,6 +124,7 @@ The post-37.7.4 migration additions on this checkout are:
 | `300_ath05_rulebooks.sql` | ATH-05 slice 1. District rulebook editions and local modification history with period overlap and approval checks. |
 | `301_ath09_team_registrations.sql` | ATH-09 slice 1. Seasonal school team registrations with association membership checks and district approval history. |
 | `302_ath10_contest_results.sql` | ATH-10 slice 1. Adds sanctioned contests and versioned district results. Preserves the existing school scoreboard. |
+| `303_ath11_state_championships.sql` | ATH-11 slice 1. Adds championships and qualified school entries. The nullable contest link preserves existing ATH-10 schedules. |
 
 These migration names describe schema changes, not proof that every associated
 client workflow or production integration is enabled. In particular, migrations
