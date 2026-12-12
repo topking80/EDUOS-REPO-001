@@ -5,6 +5,7 @@ import '../../branding/eduos_tokens.dart';
 import '../../core/format.dart';
 import '../../core/models.dart';
 import '../widgets.dart';
+import 'bus_run_accountability_card.dart';
 import 'roll_call_card.dart';
 import 'safety_board.dart';
 import 'staff_pickup_screen.dart';
@@ -64,6 +65,7 @@ class SafetyScreen extends StatelessWidget {
           if (app.canLeadSafety && role != 'teacher' && role != 'sro') ...[
             SafetyBoardCards(key: ValueKey('board-${i.id}-${i.status}'), incident: i, onOpenPickup: onOpenPickup),
             if (role == 'principal' || role == 'superintendent') SroStatusCard(key: ValueKey('sro-lead-${i.id}'), incident: i, officer: false),
+            BusRunAccountabilityCard(key: ValueKey('bus-runs-${i.id}'), incidentId: i.id),
           ],
           if (!const {'parent', 'pupil', 'teacher', 'sro'}.contains(role) && !app.canLeadSafety)
             const Notice('Follow your school\'s emergency plan and your leaders\' instructions. Staff can still open pick-up from the menu if reunification starts.'),

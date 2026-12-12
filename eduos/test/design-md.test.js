@@ -39,3 +39,12 @@ test("contrast thresholds, preference hooks, brand fonts and target size match t
 test("AGENTS.md sends UI changes to DESIGN.md", () => {
   assert.ok(read("../../AGENTS.md").includes("[`DESIGN.md`](DESIGN.md)"));
 });
+
+test("the web app sets no text below the 11px floor that DESIGN.md states", () => {
+  assert.match(design, /Text size floor: 11px/);
+  for (const f of ["../public/app/app.css", "../public/app/eduos-tokens.css"]) {
+    const sizes = [...read(f).matchAll(/font-size:\s*([0-9.]+)(px|rem)/g)].map(m => (m[2] === "rem" ? Number(m[1]) * 16 : Number(m[1])));
+    const small = sizes.filter(px => px < 11);
+    assert.deepEqual(small, [], `${f} has text below 11px`);
+  }
+});

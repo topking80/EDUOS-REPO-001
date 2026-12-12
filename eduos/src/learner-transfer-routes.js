@@ -102,8 +102,8 @@ export function registerLearnerTransferRoutes(app) {
   // Districts take part only once the superintendent turns transfers on.
   app.get("/api/transfers/settings", requireSession, district(async c =>
     ({ enabled: !!(await one(c, "SELECT eduos_district_transfers_on(eduos_ctx_district()) AS on")).on })));
-  app.put("/api/transfers/settings", rateLimit({ windowMs: 60_000, limit: 10, standardHeaders: true, legacyHeaders: false, keyGenerator: req => `xfer-s:${req.actor?.userId}` }),
-    requireSession, requireCsrf, district(async (c, req) => {
+  app.put("/api/transfers/settings", requireSession, rateLimit({ windowMs: 60_000, limit: 10, standardHeaders: true, legacyHeaders: false, keyGenerator: req => `xfer-s:${req.actor?.userId}` }),
+    requireCsrf, district(async (c, req) => {
       if (req.actor.role !== "superintendent") throw new HttpError(403, "superintendent_only");
       if (typeof req.body?.enabled !== "boolean") throw new HttpError(400, "invalid_setting");
       await c.query(`INSERT INTO district_transfer_settings(district_id, enabled, changed_by) VALUES ($1,$2,$3)
@@ -113,8 +113,8 @@ export function registerLearnerTransferRoutes(app) {
     }));
   // The guardian's release is registered first so "receive" isn't read as an id.
   for (const [path, wrap] of [["/api/transfers/:id/release", district], ["/api/private-school/transfers/:id/release", school]])
-    app.post(path, rateLimit({ windowMs: 60_000, limit: 30, standardHeaders: true, legacyHeaders: false, keyGenerator: req => `xfer-r:${req.actor?.userId}` }),
-    requireSession, requireCsrf, wrap(async (c, req) => {
+    app.post(path, requireSession, rateLimit({ windowMs: 60_000, limit: 30, standardHeaders: true, legacyHeaders: false, keyGenerator: req => `xfer-r:${req.actor?.userId}` }),
+    requireCsrf, wrap(async (c, req) => {
       if (!validId(req.params.id)) throw new HttpError(400, "invalid_id");
       const token = newCode();
       const out = check((await one(c, "SELECT eduos_transfer_release($1,$2) AS out", [req.params.id, sha256(token)])).out);
