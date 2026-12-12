@@ -486,7 +486,7 @@ The owner-spec titles are authoritative; older architecture document titles may 
 |---|---|---|---|
 | ATH-01 | National athletics governing body | Partial | `db/159_athletic_association_attestations.sql`, `src/association-attestation-routes.js` |
 | ATH-02 | Autonomous state athletic associations | Partial | `docs/architecture/federation/sport-02-governance-lifecycle.md`, `sport-03-rules-eligibility-classification.md`, `sport-04-competition-structure.md`, `sport-05-eligibility-attestations.md` |
-| ATH-03 | District and school membership | Partial (slice 1, API and database) | Districts can record school association membership. Web and Flutter screens remain. |
+| ATH-03 | District and school membership | Partial (slice 1, API and database, **#595**) | Districts can record school association membership. Web and Flutter screens remain. |
 | ATH-04 | Conference, league, region and division structures | Planned / Missing (unverified) | — |
 | ATH-05 | Sport-specific rulebooks | Planned / Missing (unverified) | — |
 | ATH-06 | Eligibility and transfer verification | Partial | `src/sports-eligibility-routes.js` |
@@ -808,4 +808,4 @@ these PRs. The repository open-PR listing was empty at this refresh.
 
 | Slice | Delivered | Remaining |
 |---|---|---|
-| ATH-03 slice 1 (db/297) | API and database for school athletic directors to request time-bound association memberships, superintendents to approve them, and either to withdraw them with a reason. Membership history stays in the district. | Web and Flutter screens. |
+| ATH-03 slice 1 (db/297, **#595**) | API and database for school athletic directors to request time-bound association memberships, superintendents to approve them, and either to withdraw them with a reason. Membership history stays in the district. | Web and Flutter screens. |
