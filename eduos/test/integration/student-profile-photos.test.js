@@ -10,7 +10,7 @@ import net from "node:net";
 import pg from "pg";
 import sharp from "sharp";
 import { signS3 } from "../../src/s3-storage.js";
-import { PG_URL, ID, startIdp, baseEnv, run, createDatabase, seed, startServer, login, client } from "./harness.js";
+import { PG_URL, ID, USERS, startIdp, baseEnv, run, createDatabase, seed, startServer, login, client } from "./harness.js";
 
 const skip = PG_URL ? false : "set EDUOS_TEST_PG_URL to a PostgreSQL 15+ superuser URL to run";
 const S3 = { region: "us-east-1", accessKeyId: `TEST${crypto.randomBytes(6).toString("hex").toUpperCase()}`, secretAccessKey: crypto.randomBytes(24).toString("base64url"), bucket: "eduos-media" };
@@ -141,5 +141,21 @@ describe("PHOTO-01 student profile photos against real PostgreSQL", { skip }, ()
     await admin.query("UPDATE transport_runs SET status='completed', completed_at=now() WHERE id=$1", [runId]);
     assert.equal((await photo("photo-driver", approved)).status, 404, "after the run ends");
     assert.equal((await as("photo-driver")("GET", "/api/transport/today")).body.data.routes[0].stops[0].riders[0].photo, null);
+  });
+
+  it("a named crew member sees the photo of a learner in today's pick-up queue, and only then", async () => {
+    const CREW = "a0000000-0000-4000-8000-0000000000c1", OTHER = "a0000000-0000-4000-8000-0000000000c2";
+    for (const [id, sub] of [[CREW, "photo-secretary"], [OTHER, "photo-secretary-unnamed"]]) {
+      await admin.query("INSERT INTO users(id, oidc_issuer, oidc_subject, display_name, email) VALUES($1,$2,$3,$3,$4)", [id, idp.issuer, sub, `${sub}@test.invalid`]);
+      await admin.query("INSERT INTO memberships(user_id, district_id, school_id, role, is_default) VALUES($1,$2,$3,'school_secretary',true)", [id, ID.d1, ID.s1]);
+      s[sub] = await login(server.base, idp, sub, { email_verified: true });
+    }
+    const approved = (await status("pa")).body.data.approved.assetId;
+    await admin.query("INSERT INTO school_dismissal_crew(district_id, school_id, user_id, role, added_by) VALUES($1,$2,$3,'school_secretary',$4)", [ID.d1, ID.s1, CREW, USERS.p1[0]]);
+    assert.equal((await photo("photo-secretary", approved)).status, 404, "no pick-up event today yet");
+    await admin.query(`INSERT INTO pickup_events(district_id, school_id, student_id, event, recorded_by, service_date)
+        VALUES($1,$2,$3,'verified',$4,eduos_school_today($2))`, [ID.d1, ID.s1, ID.alice, CREW]);
+    assert.equal((await photo("photo-secretary", approved)).status, 302, "learner is in today's queue");
+    assert.equal((await photo("photo-secretary-unnamed", approved)).status, 404, "a secretary not named on the crew");
   });
 });

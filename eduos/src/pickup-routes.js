@@ -63,6 +63,10 @@ export async function lookup(client, code) {
 }
 export const liveIncident = (client, schoolId) => one(client, `SELECT id,status,kind,is_drill FROM safety_incidents WHERE school_id=$1 AND status IN ('active','reunification')`, [schoolId]);
 
+// PHOTO-01: the approved photo of each learner, only where this reader may see it (db/314). Display only.
+const photosOf = async (client, ids) => new Map(ids.length ? (await rows(client, `SELECT student_id,asset_id,alt_text FROM eduos_student_photos_for($1::uuid[])`,
+  [[...new Set(ids)]])).map(p => [p.student_id, { assetId: p.asset_id, alt: p.alt_text }]) : []);
+
 export function registerPickupRoutes(app) {
   const verifyLimiter = rateLimit({ windowMs: 60_000, limit: config.pickupVerifyRateLimit, standardHeaders: true, legacyHeaders: false, keyGenerator: req => `pickup-verify:${req.actor?.userId}` });
   const limiter = rateLimit({ windowMs: 60_000, limit: config.safetyRateLimit, standardHeaders: true, legacyHeaders: false, keyGenerator: req => `pickup:${req.actor?.userId}` });
@@ -244,7 +248,9 @@ export function registerPickupRoutes(app) {
         const incident = await liveIncident(client, req.actor.schoolId);
         const map = r => ({ studentId: r.student_id, name: r.display_name, grade: r.grade_level, adult: r.adult_name, relationship: r.relationship, at: r.at, by: r.by_name, reason: r.reason, reunification: Boolean(r.incident_id) });
         const { waiting, released } = queueFrom(today);
-        return { waiting: waiting.map(map), released: released.map(map),
+        const photos = await photosOf(client, [...waiting, ...released].map(r => r.student_id));
+        const withPhoto = r => ({ ...map(r), photo: photos.get(r.student_id) ?? null });
+        return { waiting: waiting.map(withPhoto), released: released.map(withPhoto),
           blocked: today.filter(t => t.event === "blocked").length, denied: today.filter(t => t.event === "denied").length, earlyDismissals: early,
           incident: incident ? { status: incident.status, kind: incident.kind, isDrill: incident.is_drill } : null };
       });
@@ -283,6 +289,8 @@ export function registerPickupRoutes(app) {
             earlyDismissal: early ? { id: early.id, time: early.time } : null });
         }
         const f = found[0];
+        const photos = await photosOf(client, students.map(x => x.studentId));
+        for (const x of students) x.photo = photos.get(x.studentId) ?? null;
         await audit(client, req, "verify", "pickup_tag", f.tag_id, students.map(s => s.eligible ? "ok" : s.reason).join(","), students.some(s => s.eligible) ? "success" : "failure");
         return { tagId: f.tag_id, pass: f.tag_state, adult: { name: f.adult_name, relationship: f.relationship, kind: f.adult_kind, status: f.adult_status },
           students, blocked: students.some(s => s.reason === "do_not_release"), reunification: incident?.status === "reunification",

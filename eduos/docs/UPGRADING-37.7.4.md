@@ -19,8 +19,8 @@ The runner's historical fixed list ends at
 `050_restore_safe_generated_columns.sql`. It discovers every later numbered
 migration with `shippedMigrations()` and applies the discovered files in
 filename order. The checkout through LRN-10 slice 1
-contains **304 numbered migration files**, with the highest prefix at 313
-(`313_student_photo_driver_run.sql`). Prefixes 084 and 141–149 are
+contains **305 numbered migration files**, with the highest prefix at 314
+(`314_student_photo_pickup_crew.sql`). Prefixes 084 and 141–149 are
 intentionally unused. Prefixes 083 and 086 each have two historical files;
 do not rename, renumber, fill gaps, or edit an already-applied migration.
 
@@ -135,6 +135,7 @@ The post-37.7.4 migration additions on this checkout are:
 | `311_lrn10_cte_programs_of_study.sql` | LRN-10 slice 1. Adds district CTE programs of study and course sequences. Existing courses need no backfill. |
 | `312_lrn10_cte_student_participation.sql` | LRN-10 slice 2. Adds retained student participation in published programs. Counts use existing final course grades. No backfill is needed. |
 | `313_student_photo_driver_run.sql` | PHOTO-01 slice 2. The assigned bus driver may see a rider's approved profile photo only while that route's run is in progress today. Display only; replaces one function, no new table, no backfill. |
+| `314_student_photo_pickup_crew.sql` | PHOTO-01 slice 3. The school's named dismissal crew may see the approved photo of a learner with a pick-up event today at their school. Display only; replaces one function, no new table, no backfill. |
 
 These migration names describe schema changes, not proof that every associated
 client workflow or production integration is enabled. In particular, migrations
