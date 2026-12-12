@@ -6227,21 +6227,43 @@ VIEWS.schoolnotices = async () => {
   if (!tabsFor().some(([id]) => id === "schoolnotices")) {
     return [title, empty("School notices aren't available for this profile.")];
   }
-  const from = new Date(), to = new Date(from);
+  const from = new Date(), to = new Date(from), today = localDate(from);
   from.setDate(from.getDate() - 1); // Include yesterday for families near a local date boundary.
   to.setDate(to.getDate() + 30);
   const { data } = await api.get(`/api/district-calendar-notices?from=${localDate(from)}&to=${localDate(to)}`);
-  const notices = data.notices.filter(n => !n.cancelled && Object.hasOwn(SCHOOL_NOTICE_LABEL, n.kind));
+  const notices = data.notices.filter(n => !n.cancelled && Object.hasOwn(SCHOOL_NOTICE_LABEL, n.kind))
+    .sort((a, b) => a.startDate.localeCompare(b.startDate) || a.endDate.localeCompare(b.endDate));
+  const current = notices.filter(n => n.startDate <= today && n.endDate >= today);
+  const future = notices.filter(n => n.startDate > today);
+  const recent = notices.filter(n => n.endDate < today).sort((a, b) => b.endDate.localeCompare(a.endDate));
+  const next = current.length ? current : future.splice(0, 1);
   const noticeDate = day => h("time", { datetime: day }, fmtDay(`${day}T12:00:00`));
+  const monthLabel = new Intl.DateTimeFormat([], { month: "short" });
+  const dayLabel = new Intl.DateTimeFormat([], { day: "numeric" });
+  const noticeRow = n => {
+    const date = new Date(`${n.startDate}T12:00:00`);
+    return h("li", { class: "school-notice-row" },
+      h("span", { class: "school-notice-stamp", "aria-hidden": "true" },
+        h("span", {}, monthLabel.format(date)), h("b", {}, dayLabel.format(date))),
+      h("div", { class: "school-notice-info" },
+        h("h4", { class: "school-notice-label" }, SCHOOL_NOTICE_LABEL[n.kind]),
+        h("p", { class: "school-notice-date" }, noticeDate(n.startDate),
+          n.startDate === n.endDate ? null : [" to ", noticeDate(n.endDate)])));
+  };
+  const group = (label, rows, featured = false) => rows.length
+    ? h("div", { class: featured ? "school-notice-group featured" : "school-notice-group" },
+      h("h3", { class: "school-notice-group-title" }, label),
+      h("ul", { class: "list" }, rows.map(noticeRow)))
+    : null;
   return h("div", { class: "school-notices" },
     h("header", { class: "school-notices-head" }, title,
-      h("p", { class: "muted" }, "Snow days and teacher in-service days. Emergency alerts are shown separately.")),
-    h("section", { "aria-label": "District calendar notices" },
-      notices.length ? h("ul", { class: "list school-notices-list" }, notices.map(n => h("li", { class: "school-notice-row" },
-        h("h3", { class: `school-notice-label ${n.kind}` }, SCHOOL_NOTICE_LABEL[n.kind]),
-        h("p", { class: "school-notice-date" }, noticeDate(n.startDate),
-          n.startDate === n.endDate ? null : [" to ", noticeDate(n.endDate)]))))
-        : empty("No school calendar notices in this date range.")));
+      h("p", { class: "muted" }, "Snow days and teacher in-service days.")),
+    h("section", { "aria-label": "District calendar notices" }, notices.length
+      ? [group(current.length ? "Happening now" : "Next on the calendar", next, true),
+        group(current.length ? "Upcoming" : "More upcoming", future),
+        group("Recently ended", recent)]
+      : empty("No school calendar notices in this date range.")),
+    h("p", { class: "school-notices-foot small muted" }, "Emergency alerts appear separately."));
 };
 // ---------------- alerts & account ----------------
 VIEWS.alerts = async () => {
