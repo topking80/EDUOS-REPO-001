@@ -204,7 +204,7 @@ AI assistants never make consequential decisions about learners.
 | 8.8 | LRN-08 | Intervention tracking | Agent. API/DB slice 1 (progress monitoring) in this PR; web and Flutter screens remain. |
 | 8.9 | LRN-09 | Reading proficiency programs | Agent. API/DB slice 1 (programs, benchmark bands, screening results) in this PR; web and Flutter screens remain. |
 | 8.10 | LRN-10 | Career and technical education | Agent. API/DB slices 1 (programs of study, #625) and 2 (student participation) done; web and Flutter screens remain. |
-| 8.11 | LRN-11 | College and career readiness | Agent |
+| 8.11 | LRN-11 | College and career readiness | Agent. API/DB slice 1 (readiness milestones and student completion records, no scoring or profiling) in this PR; web and Flutter screens remain. |
 | 8.12 | LRN-12 | Workforce credentialing | Agent |
 | 8.13 | LRN-13 | Continuing education | Agent |
 | 8.14 | LRN-14 | District-approved AI teaching assistants | ENG-04 first |
