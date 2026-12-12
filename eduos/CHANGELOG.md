@@ -8,7 +8,7 @@ and Flutter app versions remain 37.7.4 and 37.7.4+370704 respectively.
 ## Unreleased
 
 ### Added
-- LRN-08 slice 1 (`db/310`). MTSS plan staff can define measurable goals, record dated observations and see the latest value against the target. Web and Flutter screens remain.
+- LRN-08 slice 1 (`db/310`). MTSS plan staff can define measurable goals, record dated observations and see the latest value against the target. Student records exports include measures and observations alongside support plan sessions. Web and Flutter screens remain.
 - LRN-05 slice 1 (`db/309`). Teachers, principals and district superintendents can author district assessment items. A different district superintendent approves each item, and authorized staff can copy approved items into quizzes before attempts begin. Web and Flutter screens remain.
 - LRN-03 slice 1 (`db/307`). District superintendents align courses to published state standards sets with independent approval. Authorized course staff can see coverage and gaps. Web and Flutter screens remain.
 - LRN-01 slice 1 (`db/306`). District catalog managers align resources to district standards with independent approval. Staff can find visible resources through approved state standards mappings. Web and Flutter screens remain.

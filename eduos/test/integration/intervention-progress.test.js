@@ -2,7 +2,7 @@ import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import pg from "pg";
 import {
-  PG_URL, ID, USERS, baseEnv, run, createDatabase, seed, startIdp, startServer, login, client
+  PG_URL, ID, USERS, baseEnv, run, createDatabase, seed, startIdp, startServer, login
 } from "./harness.js";
 
 const extra = {
@@ -327,11 +327,38 @@ describe("LRN-08 intervention progress", { skip: !PG_URL && "EDUOS_TEST_PG_URL n
     });
   });
 
-  it("excludes measures and observations from the records export", async () => {
-    const result = await client(server.base, sessions.p1)("POST", `/api/students/${ID.alice}/records-export`, {});
-    assert.equal(result.status, 200, JSON.stringify(result.body));
-    assert.ok(!("support_plan_measures" in result.body.otherRecords));
-    assert.ok(!("support_plan_progress_points" in result.body.otherRecords));
+  it("exports the student's measures and observations alongside sessions", async () => {
+    for (const [user, studentId] of [["p1", ID.bob], ["p2", ID.carol]]) {
+      const otherPlan = await api(user, "POST", "/api/interventions/plans", 201, {
+        studentId, leadUserId: actor(user).id, tier: 2, focusArea: "academic",
+        goals: "Practice reading", startDate: dates.start, reviewDate: dates.review, status: "active"
+      });
+      const otherMeasure = await api(user, "POST", path(otherPlan.id), 201, measureBody);
+      await api(user, "POST", `${path(otherPlan.id)}/${otherMeasure.id}/points`, 201,
+        { observed_on: dates.today, value: 24 });
+    }
+    const session = await api("t1", "POST", `/api/interventions/plans/${plan}/sessions`, 201,
+      { sessionKind: "session", startedAt: `${dates.yesterday}T12:00:00Z` });
+    const exportPath = studentId => `/api/students/${studentId}/records-export`;
+    const { otherRecords } = await api("p1", "POST", exportPath(ID.alice), 200, {});
+    const { support_plan_sessions: exportedSessions, support_plan_measures: exportedMeasures,
+      support_plan_progress_points: exportedPoints } = otherRecords;
+    assert.deepEqual(exportedSessions.map(row => row.id), [session.id]);
+    assert.ok(Array.isArray(exportedMeasures), "measures are included in otherRecords");
+    assert.ok(Array.isArray(exportedPoints), "observations are included in otherRecords");
+    const measure = exportedMeasures.find(row => row.id === measures.t1.id);
+    assert.ok(measure, "the student's measure is exported");
+    assert.equal(measure.plan_id, plan);
+    assert.equal(measure.name, measureBody.name);
+    const point = exportedPoints.find(row => row.measure_id === measure.id && row.observed_on === dates.today);
+    assert.ok(point, "the student's observation is exported");
+    assert.equal(point.plan_id, plan);
+    assert.equal(point.value, "25");
+    for (const row of [...exportedSessions, ...exportedMeasures, ...exportedPoints]) {
+      assert.deepEqual([row.district_id, row.school_id, row.student_id], [ID.d1, ID.s1, ID.alice]);
+    }
+    await api("p1", "POST", exportPath(ID.carol), 404, {});
+    await api("supt2", "POST", exportPath(ID.alice), 404, {});
   });
 
   it("enforces measure and point CHECKs independently of lifecycle triggers", async () => {

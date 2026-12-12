@@ -29,8 +29,12 @@ the separate Student 360 case workflow do not supply that relationship.
 | Writes require CSRF. Rate limits follow authentication. Audit events contain IDs and no submitted text or values. | Route unit tests and live API, audit and account-isolation assertions. |
 
 Both tables use forced row security and inherit plan scope. An internal slot
-index preserves the five-measure cap when transactions overlap. The records
-export excludes progress tables. The AI gateway has no progress data source.
+index preserves the five-measure cap when transactions overlap. The student's
+records export includes measures and observations alongside support plan
+sessions in `otherRecords`. The integration test verifies that an authorized
+records officer receives only the requested student's rows and that officers
+outside the student's school or district scope cannot export the record.
+The AI gateway has no progress data source.
 Use the minimum detail needed in a point note and omit diagnoses. This slice
 records observed measurements and applies no automatic tier changes or
 predictive analysis.
