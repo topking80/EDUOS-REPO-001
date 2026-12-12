@@ -9,3 +9,5 @@ Images 02 and 30 share the Academics, Curriculum & Learning Management Library t
 Images 17, 19, and 28 have no banner title. Their names describe the picture.
 
 Sheets 45–53 add nine boards covering navigation, assessment, operations, desktop themes, and district leadership. Their matching packs under `icons/` contain reference cuts with native pixels and transparent square padding. The two icon indexes record each cut’s source sheet and crop box, and `icons/index-with-sections.csv` also records its section.
+
+Sheets 54–70 add seventeen Education Destination Portal screens covering state, district and school selection, the destination dashboard, and the Tennessee and California state portals.
