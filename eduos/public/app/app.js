@@ -6233,12 +6233,15 @@ VIEWS.schoolnotices = async () => {
   const { data } = await api.get(`/api/district-calendar-notices?from=${localDate(from)}&to=${localDate(to)}`);
   const notices = data.notices.filter(n => !n.cancelled && Object.hasOwn(SCHOOL_NOTICE_LABEL, n.kind));
   const noticeDate = day => h("time", { datetime: day }, fmtDay(`${day}T12:00:00`));
-  return [title, h("section", { class: "card", "aria-label": "District calendar notices" },
-    h("p", { class: "small muted" }, "Recent and upcoming snow days and teacher in-service days. Emergency alerts are shown separately."),
-    notices.length ? h("ul", { class: "list" }, notices.map(n => h("li", { class: "item" },
-      h("h3", { class: `school-notice-label ${n.kind}` }, SCHOOL_NOTICE_LABEL[n.kind]),
-      h("p", {}, noticeDate(n.startDate), n.startDate === n.endDate ? null : [" to ", noticeDate(n.endDate)]))))
-      : empty("No school calendar notices in this date range."))];
+  return h("div", { class: "school-notices" },
+    h("header", { class: "school-notices-head" }, title,
+      h("p", { class: "muted" }, "Snow days and teacher in-service days. Emergency alerts are shown separately.")),
+    h("section", { "aria-label": "District calendar notices" },
+      notices.length ? h("ul", { class: "list school-notices-list" }, notices.map(n => h("li", { class: "school-notice-row" },
+        h("h3", { class: `school-notice-label ${n.kind}` }, SCHOOL_NOTICE_LABEL[n.kind]),
+        h("p", { class: "school-notice-date" }, noticeDate(n.startDate),
+          n.startDate === n.endDate ? null : [" to ", noticeDate(n.endDate)]))))
+        : empty("No school calendar notices in this date range.")));
 };
 // ---------------- alerts & account ----------------
 VIEWS.alerts = async () => {

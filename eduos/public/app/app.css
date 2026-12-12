@@ -480,6 +480,18 @@ html { scrollbar-color: var(--line) var(--bg); }
 .portrait.fallback { display: inline-flex; align-items: center; justify-content: center; font-weight: 600; font-size: 14px; color: var(--text); border: 1px solid var(--line); }
 
 /* Calendar colours supplement the written notice kind; text keeps the app's contrast. */
-.school-notice-label { border-inline-start: .25rem solid; padding-inline-start: .5rem; }
-.school-notice-label.snow_day { border-inline-start-color: #1E88E5; }
-.school-notice-label.in_service { border-inline-start-color: #6B4EFF; }
+/* School notices: a single calendar list, with the date aligned across entries. */
+.school-notices { padding-block-start: clamp(16px, 4vw, 44px); }
+.school-notices-head { margin-block-end: 24px; }
+.school-notices-head h2 { display: flex; align-items: center; gap: 12px; min-width: 0; overflow-wrap: break-word;
+  font-size: clamp(26px, 4vw, 36px); line-height: 1.16; margin: 0 0 12px; }
+.school-notices-head .title-icon { flex: none; width: 44px; height: 44px; margin: 0; }
+.school-notices-head p { max-width: 43ch; margin: 0; }
+.school-notices-list { border-block: 1px solid var(--line); }
+.school-notices-list > .school-notice-row { display: grid; grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline; gap: 4px 16px; padding-block: 18px; }
+.school-notice-label { font-size: 18px; line-height: 1.25; margin: 0; overflow-wrap: break-word; }
+.school-notice-date { color: var(--muted); font-variant-numeric: tabular-nums; font-size: 16px; margin: 0; }
+@media (max-width: 560px) {
+  .school-notices-list > .school-notice-row { grid-template-columns: minmax(0, 1fr); }
+}
