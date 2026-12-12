@@ -135,8 +135,8 @@ per-account limits of 60 reads and 30 writes per minute.
 |---|---|
 | Authorized staff can start, list, complete and withdraw participation. | API and runtime SQL tests in `test/integration/cte-participants.test.js`, including scope, identity and disabled membership. |
 | Participation starts in a published program, once per active student and program. | Partial unique index, date constraints and runtime SQL tests including a concurrent retirement. |
-| Terminal rows are immutable and retained. | Database transition guard, lifecycle constraints, restricted column grants and direct SQL assertions. Authorized records deletion uses the existing legal-hold checks and purge path. |
-| Reads count zero, one or two completed courses correctly. | Tests cover enrollment alone, off-sequence and other-student grades, corrections and a cross-school course. |
+| Terminal rows are immutable and retained. | Database transition guard, lifecycle constraints, restricted column grants and direct SQL assertions. Authorized records deletion uses the existing legal-hold checks and purge path. Concurrent transaction tests verify that the purge sweeps a start that commits first and that a start refuses a student marked deleted while it waits. |
+| Reads count zero, one or two completed courses correctly. | Tests cover enrollment alone, off-sequence and other-student grades, corrections and a failing grade in a cross-school course. |
 | Writes require CSRF, limit by account and log only IDs. | API tests exercise CSRF, isolated limiter accounts and audit rows. |
 | Staff-mediated records exports include participation. | The existing student UUID discovery includes participation in `otherRecords`, as with LRN-08 support plans. Export tests cover principals and superintendents and exclude other students. |
 

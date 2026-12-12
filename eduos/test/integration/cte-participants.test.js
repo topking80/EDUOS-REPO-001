@@ -86,13 +86,17 @@ describe("LRN-10 CTE student participation", { skip: !PG_URL && "set EDUOS_TEST_
     return reply.body.data;
   }
 
-  async function sql(name, statement, params = [], overrides = {}) {
+  async function setRuntimeActor(name, overrides = {}) {
     const [district, school, role] = extra[name] ? ["d1", ...extra[name].slice(1)] : USERS[name][3][0];
+    await runtime.query(`SELECT set_config('app.district_id',$1,true), set_config('app.school_id',$2,true),
+      set_config('app.user_id',$3,true), set_config('app.role',$4,true), set_config('app.membership_role',$5,true)`,
+    [ID[district], overrides.school ?? ID[school] ?? "", user(name), role === "vice_principal" ? "principal" : role, role]);
+  }
+
+  async function sql(name, statement, params = [], overrides = {}) {
     await runtime.query("BEGIN");
     try {
-      await runtime.query(`SELECT set_config('app.district_id',$1,true), set_config('app.school_id',$2,true),
-        set_config('app.user_id',$3,true), set_config('app.role',$4,true), set_config('app.membership_role',$5,true)`,
-      [ID[district], overrides.school ?? ID[school] ?? "", user(name), role === "vice_principal" ? "principal" : role, role]);
+      await setRuntimeActor(name, overrides);
       return await runtime.query(statement, params);
     } finally {
       await runtime.query("ROLLBACK");
@@ -116,6 +120,8 @@ describe("LRN-10 CTE student participation", { skip: !PG_URL && "set EDUOS_TEST_
     assert.deepEqual(await api("p1", "GET", roster(published, "?status=withdrawn"), 200), []);
     assert.equal((await api("p1", "GET", student(), 200))[0].id, active.id);
     assert.equal((await sql("p1", record, [active.id])).rowCount, 1);
+    await assert.rejects(sql("p1", `UPDATE cte_program_participants
+      SET status='completed', ended_by=$2, ended_at=now() WHERE id=$1`, [active.id, user("p1")]), { code: "42501" });
     assert.equal((await sql("p1", complete, [active.id, user("p1")])).rowCount, 1);
   });
 
@@ -176,11 +182,11 @@ describe("LRN-10 CTE student participation", { skip: !PG_URL && "set EDUOS_TEST_
       assert.equal(participation.courses_completed, count);
       assert.equal(participation.is_concentrator, concentrator);
     };
-    async function grade(course, school, learner, supersedes = null) {
+    async function grade(course, school, learner, supersedes = null, percent = 90, letter = "A") {
       const { rows: [{ id }] } = await admin.query(`INSERT INTO course_final_grades
         (district_id,school_id,course_id,student_id,percent,letter,posted_by,supersedes,reason)
-        VALUES ($1,$2,$3,$4,90,'A',$5,$6,$7) RETURNING id`,
-      [ID.d1, school, course, learner, user("supt1"), supersedes, supersedes ? "Corrected grade" : null]);
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`,
+      [ID.d1, school, course, learner, percent, letter, user("supt1"), supersedes, supersedes ? "Corrected grade" : null]);
       return id;
     }
     await admin.query("INSERT INTO course_enrollments (district_id,course_id,student_id) VALUES ($1,$2,$3)",
@@ -191,7 +197,7 @@ describe("LRN-10 CTE student participation", { skip: !PG_URL && "set EDUOS_TEST_
     const original = await grade(courses[0], ID.s1, ID.alice);
     await grade(courses[0], ID.s1, ID.alice, original);
     await check(1, false);
-    await grade(courses[1], ID.s2, ID.alice);
+    await grade(courses[1], ID.s2, ID.alice, null, 50, "F");
     await check(2, true);
   });
 
@@ -261,6 +267,61 @@ describe("LRN-10 CTE student participation", { skip: !PG_URL && "set EDUOS_TEST_
     }
   });
 
+  async function waitsFor(observer, waiter, blocker) {
+    for (let attempt = 0; attempt < 100; attempt++) {
+      const { rows: [{ blocked }] } = await observer.query(
+        "SELECT $2::int = ANY(pg_blocking_pids($1)) AS blocked", [waiter.processID, blocker.processID]);
+      if (blocked) return true;
+      await setTimeout(15);
+    }
+    return false;
+  }
+
+  it("sweeps participation committed while the purge waits for the student lock", async () => {
+    const learner = randomUUID();
+    await admin.query(`INSERT INTO students(id,district_id,school_id,local_student_number,display_name)
+      VALUES ($1,$2,$3,'CTE-PURGE','CTE purge fixture')`, [learner, ID.d1, ID.s1]);
+    await runtime.query("BEGIN");
+    await admin.query("BEGIN");
+    let purge;
+    try {
+      await setRuntimeActor("p1");
+      await runtime.query(insert, [ID.d1, ID.s1, learner, published, started_on, user("p1")]);
+      await admin.query(`SET LOCAL ROLE ${db.names.app}`);
+      await admin.query("SELECT set_config('app.district_id',$1,true)", [ID.d1]);
+      purge = admin.query("SELECT eduos_purge_student($1, false) AS counts", [learner]).catch(error => error);
+      assert.ok(await waitsFor(runtime, admin, runtime), "the purge must wait for the start transaction");
+      await runtime.query("COMMIT");
+      const result = await purge;
+      if (result instanceof Error) throw result;
+      await admin.query("COMMIT");
+      assert.equal((await admin.query("SELECT id FROM cte_program_participants WHERE student_id=$1", [learner])).rowCount, 0);
+      assert.equal(result.rows[0].counts.other.cte_program_participants, 1);
+    } finally {
+      await runtime.query("ROLLBACK");
+      await purge;
+      await admin.query("ROLLBACK");
+    }
+  });
+
+  it("rechecks the live student after a concurrent records-deleted update", async () => {
+    await admin.query("BEGIN");
+    let pending;
+    try {
+      await admin.query("UPDATE students SET records_deleted_at=now() WHERE id=$1", [ID.carol]);
+      pending = sql("p2", insert, [ID.d1, ID.s2, ID.carol, raceProgram, started_on, user("p2")]).catch(error => error);
+      assert.ok(await waitsFor(admin, runtime, admin), "the start must wait for the records-deleted update");
+      await admin.query("COMMIT");
+      const result = await pending;
+      assert.equal(result?.code, "23503");
+      assert.match(result.message, /requires a live student/);
+    } finally {
+      await admin.query("ROLLBACK");
+      await pending;
+      await admin.query("UPDATE students SET records_deleted_at=NULL WHERE id=$1", [ID.carol]);
+    }
+  });
+
   it("enforces lifecycle constraints and database timestamps for privileged SQL", async () => {
     const fields = "district_id,school_id,student_id,program_id,started_on,started_by";
     const values = "$1,$2,$3,$4,$5,$6";
@@ -276,6 +337,7 @@ describe("LRN-10 CTE student participation", { skip: !PG_URL && "set EDUOS_TEST_
 
     await admin.query("BEGIN");
     try {
+      await admin.query("SELECT set_config('app.district_id',$1,true)", [ID.d1]);
       const { rows: [entered] } = await admin.query(`INSERT INTO cte_program_participants (${fields},started_at)
         VALUES (${values},'2000-01-01') RETURNING id, started_at`, initial);
       assert.ok(entered.started_at > new Date("2026-01-01"));
@@ -323,14 +385,7 @@ describe("LRN-10 CTE student participation", { skip: !PG_URL && "set EDUOS_TEST_
       await admin.query("UPDATE cte_programs SET status='retired', retired_by=$2, retire_reason='Replaced' WHERE id=$1",
         [raceProgram, user("supt1")]);
       pending = sql("p1", insert, args("p1", raceProgram)).catch(error => error);
-      let blocked = false;
-      for (let attempt = 0; attempt < 100 && !blocked; attempt++) {
-        const { rows: [{ count }] } = await admin.query(
-          "SELECT cardinality(pg_blocking_pids($1)) AS count", [runtime.processID]);
-        blocked = count > 0;
-        if (!blocked) await setTimeout(15);
-      }
-      assert.ok(blocked, "the insert must wait for the lifecycle lock");
+      assert.ok(await waitsFor(admin, runtime, admin), "the insert must wait for the lifecycle lock");
       await admin.query("COMMIT");
       assert.equal((await pending).code, "23514");
     } finally {
