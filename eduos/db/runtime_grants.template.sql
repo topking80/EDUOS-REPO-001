@@ -1721,7 +1721,7 @@ REVOKE ALL ON FUNCTION eduos_athletic_team_registration_guard() FROM eduos_app;
 -- 302: sanctioned contest schedules and versioned district results.
 GRANT SELECT ON athletic_contests, athletic_contest_results TO eduos_app;
 GRANT INSERT (district_id, school_id, event_id, host_registration_id, opponent_registration_id,
-  opponent_name, contest_kind, scheduled_by) ON athletic_contests TO eduos_app;
+  opponent_name, contest_kind, scheduled_by, championship_id) ON athletic_contests TO eduos_app;
 GRANT UPDATE (status, cancelled_by, cancel_reason) ON athletic_contests TO eduos_app;
 GRANT INSERT (district_id, school_id, contest_id, home_score, away_score, outcome, reported_by,
   supersedes_id, correction_reason) ON athletic_contest_results TO eduos_app;
@@ -1729,3 +1729,16 @@ GRANT UPDATE (status, verified_by, verification_evidence) ON athletic_contest_re
 GRANT EXECUTE ON FUNCTION eduos_contest_host_writer(uuid),
   eduos_contest_schedule_error(uuid,uuid,uuid,uuid,uuid), eduos_athletic_contest_guard(),
   eduos_athletic_contest_result_guard(), eduos_athletic_contest_event_guard() TO eduos_app;
+
+-- ATH-11 publishes state championships and records school entries.
+GRANT SELECT ON athletic_championships, athletic_championship_entries TO eduos_app;
+GRANT INSERT (district_id,association_ref,activity_title,level,classification,name,format,starts_on,ends_on,
+  entry_limit,source_evidence,recorded_by) ON athletic_championships TO eduos_app;
+GRANT UPDATE (status,cancelled_by,cancel_reason) ON athletic_championships TO eduos_app;
+GRANT INSERT (district_id,school_id,championship_id,registration_id,qualification_basis,placement_id,
+  qualification_evidence,seed,entered_by) ON athletic_championship_entries TO eduos_app;
+GRANT UPDATE (status,confirmed_by,confirmation_evidence,withdrawn_by,withdraw_reason,final_placement,placed_by)
+  ON athletic_championship_entries TO eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_championship_evidence(text), eduos_championship_superintendent(),
+  eduos_championship_local_date(uuid,timestamptz), eduos_championship_guard(), eduos_championship_entry_guard(),
+  eduos_championship_contest_error(uuid,uuid,uuid,uuid), eduos_championship_contest_guard() TO eduos_app;
