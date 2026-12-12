@@ -27,8 +27,15 @@ try {
   };
 }
 
-if (!audit.error && !audit.metadata?.vulnerabilities) {
+if (!audit?.error && !audit?.metadata?.vulnerabilities) {
   audit = { error: 'npm audit response is missing vulnerability metadata', stderr: (result.stderr || '').slice(0, 12000), exitCode: result.status };
+}
+// npm uses exit 1 for advisories and for other failures. Only a report
+// with findings can use the non-blocking, below-high-severity path.
+if (!audit.error && (result.error || (result.status !== 0 &&
+  (result.status !== 1 || !(audit.metadata.vulnerabilities.total > 0))))) {
+  audit.error = 'npm audit did not exit successfully or return advisory findings';
+  audit.stderr = (result.stderr || '').slice(0, 12000);
 }
 const metadata = audit.metadata?.vulnerabilities || {};
 const summary = {
