@@ -9,6 +9,7 @@ and Flutter app versions remain 37.7.4 and 37.7.4+370704 respectively.
 
 ### Added
 - LRN-09 slice 1 (`db/313`). The learning API adds district reading screeners with benchmark bands and school-scoped screening results. PostgreSQL derives bands from recorded scores. Web and Flutter screens remain.
+- PHOTO-01 slice 2 (`db/313`). The assigned bus driver sees each rider's approved profile photo on the run's stop list, only while that route's run is in progress today; before the run, after it, and for any other driver the photo is refused. The web driver screen shows the photo, or initials when there is none. Display only: nothing compares or identifies faces.
 - LRN-10 slice 2 (`db/312`). Authorized staff can record, complete and withdraw student participation in published CTE programs. Participation lists report completed course counts and concentrator status from posted final grades.
 - SAFE-06 screens. The web app polls `/api/district-alerts` with the safety check and shows each active district alert as a banner on every role's screens, with the API's generic text. A superintendent or named district safety lead also gets a send card (message, schools, drill or real) and a clear button on the Safety screen. Weather alerts sent from the screen lapse after 6 hours unless cleared (assumed default). The browser smoke test mocks one active alert so axe checks the banner for every role. No API or database change.
 - LRN-10 slice 1 (`db/311`). District superintendents can draft, publish and retire CTE programs of study with ordered courses. District staff can read the catalog. Web and Flutter screens remain.
@@ -42,6 +43,7 @@ and Flutter app versions remain 37.7.4 and 37.7.4+370704 respectively.
 - SAFE-08: a contact check now lapses when a custody restriction expires by the school's date and midnight, not the database's UTC date (`db/279`). Before, between UTC midnight and the school's midnight the lapse and the custody block disagreed, and the SAFE-08 integration test failed in CI every night for hours after 00:00 UTC.
 
 ### Changed
+- Audit: `docs/AUDIT-2026-12-12.md` (ENG-02): one finding fixed in #629, branch hygiene noted, and what was not checked. Docs only.
 - DESIGN.md: text size floor of 11px for the web app (labels only; reading text 13px or more), with a test that fails if a smaller size is added to `app.css`. Matches what ships; pages outside the app are not covered yet.
 - I18N-01: requirements brief `docs/I18N-01-GUARDIAN-LANGUAGES-REQUIREMENTS.md` for a multilingual guardian app (per-user language, string catalogue, translated safety text with English fallback). Docs only; no code.
 - UI-EDOS-THEMES-01 slice 4: superintendent and IT admin district theme-policy API (`GET/PUT /api/district/theme-policy`); database function scopes updates to the actor's district, and runtime keeps no direct district update grant (`db/284`).

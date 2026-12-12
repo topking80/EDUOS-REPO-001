@@ -116,4 +116,30 @@ describe("PHOTO-01 student profile photos against real PostgreSQL", { skip }, ()
     assert.equal((await as("pa")("POST", `/api/students/${ID.alice}/profile-photo/decision`, { decision: "reject" })).status, 200);
     assert.equal((await status("pa")).body.data.approved.assetId, photoId, "rejecting keeps the approved photo");
   });
+
+  it("the assigned driver sees a rider's photo only while that route's run is in progress", async () => {
+    const mk = async (id, sub) => {
+      await admin.query("INSERT INTO users(id, oidc_issuer, oidc_subject, display_name, email) VALUES($1,$2,$3,$3,$4)", [id, idp.issuer, sub, `${sub}@test.invalid`]);
+      await admin.query("INSERT INTO memberships(user_id, district_id, school_id, role, is_default) VALUES($1,$2,$3,'driver',true)", [id, ID.d1, ID.s1]);
+      s[sub] = await login(server.base, idp, sub, { email_verified: true });
+    };
+    const D1 = "a0000000-0000-4000-8000-0000000000d1", D2 = "a0000000-0000-4000-8000-0000000000d2";
+    await mk(D1, "photo-driver"); await mk(D2, "other-driver");
+    const route = (await admin.query(`INSERT INTO transport_routes(district_id, school_id, name, bus_label, direction, driver_user_id, created_by)
+        VALUES($1,$2,'Photo route','Bus 4','am',$3,$3) RETURNING id`, [ID.d1, ID.s1, D1])).rows[0].id;
+    const stop = (await admin.query(`INSERT INTO transport_stops(district_id, school_id, route_id, seq, name, is_school) VALUES($1,$2,$3,1,'Corner',false) RETURNING id`, [ID.d1, ID.s1, route])).rows[0].id;
+    await admin.query(`INSERT INTO transport_rider_assignments(district_id, school_id, route_id, stop_id, student_id, created_by) VALUES($1,$2,$3,$4,$5,$6)`, [ID.d1, ID.s1, route, stop, ID.alice, D1]);
+    const approved = (await status("pa")).body.data.approved.assetId;
+    // no run yet: nothing is shown to the driver
+    assert.equal((await photo("photo-driver", approved)).status, 404, "before the run starts");
+    const runId = (await admin.query(`INSERT INTO transport_runs(district_id, school_id, route_id, service_date, driver_user_id, status)
+        VALUES($1,$2,$3,eduos_school_today($2),$4,'in_progress') RETURNING id`, [ID.d1, ID.s1, route, D1])).rows[0].id;
+    assert.equal((await photo("photo-driver", approved)).status, 302, "during the run");
+    const manifest = (await as("photo-driver")("GET", "/api/transport/today")).body.data;
+    assert.equal(manifest.routes[0].stops[0].riders[0].photo.assetId, approved);
+    assert.equal((await photo("other-driver", approved)).status, 404, "a driver of another route");
+    await admin.query("UPDATE transport_runs SET status='completed', completed_at=now() WHERE id=$1", [runId]);
+    assert.equal((await photo("photo-driver", approved)).status, 404, "after the run ends");
+    assert.equal((await as("photo-driver")("GET", "/api/transport/today")).body.data.routes[0].stops[0].riders[0].photo, null);
+  });
 });
