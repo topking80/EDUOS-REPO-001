@@ -5,6 +5,7 @@ import '../../core/api_client.dart';
 import '../../core/format.dart';
 import '../../core/models.dart';
 import '../widgets.dart';
+import 'emergency_contact_check.dart';
 import 'health_office_screen.dart';
 import 'tickets_screen.dart';
 
@@ -140,6 +141,7 @@ class _ChildCard extends StatelessWidget {
       FamilyHealthVisits(studentId: k.id), // HO-01
       FamilyCarePlans(studentId: k.id), // HO-02
       FamilyEmergencyAccess(studentId: k.id), // HO-03
+      EmergencyContactCheck(studentId: k.id, name: k.name, verify: false), // SAFE-08
       if (ride != null) ...[
         const SizedBox(height: 12),
         OutlinedButton.icon(
