@@ -194,6 +194,8 @@ as the web app.
   there: safety roll call, bus check-ins and attendance. Health writes never can.
 - **Packages:** http, flutter_secure_storage, flutter_web_auth_2, url_launcher, flutter_svg and rive (for the
   mascot).
+- **Bus runs in an incident (TRN-09):** `bus_run_accountability_card.dart` (and `busRunsCard` in `app.js`) shows
+  safety leads, on the live incident screen, how many riders are accounted for on each run in progress. Counts only.
 
 ## Tests, CI and dev tools
 
