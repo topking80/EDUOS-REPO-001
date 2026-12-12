@@ -737,9 +737,9 @@ function startServer() {
     const { pathname, searchParams } = new URL(req.url, "http://x");
     if (pathname === "/api/district-calendar-notices") {
       state.calendarRequests.push({ role: state.role, method: req.method, from: searchParams.get("from"), to: searchParams.get("to") });
-      const notices = state.role === "parent" ? [{ kind: "snow_day", startDate: "2026-12-12", endDate: "2026-12-13" }]
+      const notices = state.calendarNotices ?? (state.role === "parent" ? [{ kind: "snow_day", startDate: "2026-12-12", endDate: "2026-12-13" }]
         : state.role === "teacher" ? [{ kind: "in_service", startDate: "2026-12-14", endDate: "2026-12-14" }]
-        : state.role === "superintendent" ? [{ kind: "snow_day", startDate: "2026-12-12", endDate: "2026-12-12", cancelled: true }] : [];
+        : state.role === "superintendent" ? [{ kind: "snow_day", startDate: "2026-12-12", endDate: "2026-12-12", cancelled: true }] : []);
       res.writeHead(state.calendarError ? 503 : 200, { "content-type": "application/json", "cache-control": "no-store" });
       return res.end(JSON.stringify({ data: { notices } }));
     }
@@ -894,6 +894,31 @@ test("school calendar notices open by role with local dates, and stay separate f
   assert.doesNotMatch(denied.text, /School notices/);
   assert.equal(await denied.page.eval(`[...document.querySelectorAll("#tabs a")].some(a => a.hash === "#/schoolnotices")`), false);
   assert.equal(state.calendarRequests.length, calls);
+  state.calendarNotices = [
+    { kind: "in_service", startDate: "2026-12-15", endDate: "2026-12-15" },
+    { kind: "snow_day", startDate: "2026-12-10", endDate: "2026-12-10" },
+    { kind: "snow_day", startDate: "2026-12-10", endDate: "2026-12-11" },
+    { kind: "snow_day", startDate: "2026-12-12", endDate: "2026-12-13" },
+    { kind: "snow_day", startDate: "2026-12-11", endDate: "2026-12-11", cancelled: true },
+  ];
+  // It is still Dec 11 in Honolulu. The ongoing notice leads; a cancelled notice does not render.
+  const agenda = (await open("teacher")).page;
+  const groups = p => p.eval(`[...document.querySelectorAll('.school-notice-group')].map(group => [
+    group.querySelector('h3').textContent,
+    [...group.querySelectorAll('time')].map(day => day.dateTime)
+  ])`);
+  assert.deepEqual(await groups(agenda), [
+    ["Happening now", ["2026-12-10", "2026-12-11"]],
+    ["Upcoming", ["2026-12-12", "2026-12-13", "2026-12-15"]],
+    ["Recently ended", ["2026-12-10"]],
+  ]);
+  state.calendarNotices.splice(2, 1);
+  assert.deepEqual(await groups((await open("teacher")).page), [
+    ["Next on the calendar", ["2026-12-12", "2026-12-13"]],
+    ["More upcoming", ["2026-12-15"]],
+    ["Recently ended", ["2026-12-10"]],
+  ]);
+  delete state.calendarNotices;
   state.calendarError = true;
   assert.match((await open("parent")).text, /Something went wrong.*Retry/s);
   state.calendarError = false;

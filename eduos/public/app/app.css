@@ -480,6 +480,26 @@ html { scrollbar-color: var(--line) var(--bg); }
 .portrait.fallback { display: inline-flex; align-items: center; justify-content: center; font-weight: 600; font-size: 14px; color: var(--text); border: 1px solid var(--line); }
 
 /* Calendar colours supplement the written notice kind; text keeps the app's contrast. */
-.school-notice-label { border-inline-start: .25rem solid; padding-inline-start: .5rem; }
-.school-notice-label.snow_day { border-inline-start-color: #1E88E5; }
-.school-notice-label.in_service { border-inline-start-color: #6B4EFF; }
+/* School notices: a date-led agenda within existing EdOS brand tokens. */
+.school-notices { padding-block-start: clamp(14px, 3vw, 32px); }
+.school-notices-head { margin-block-end: 20px; }
+.school-notices-head h2 { display: flex; align-items: center; gap: 10px; min-width: 0; overflow-wrap: break-word;
+  font-size: clamp(26px, 4vw, 36px); line-height: 1.15; margin: 0 0 6px; }
+.school-notices-head .title-icon { flex: none; width: 36px; height: 36px; margin: 0; }
+.school-notices-head p { margin: 0; }
+.school-notice-group { margin-block-end: 18px; }
+.school-notice-group-title { color: var(--muted); font-size: 14px; margin: 0; padding-block: 5px 6px; }
+.school-notice-group > .list { border-block: 1px solid var(--line); }
+.school-notice-group .school-notice-row { display: grid; grid-template-columns: minmax(44px, auto) minmax(0, 1fr);
+  align-items: center; gap: 12px; padding-block: 9px; }
+.school-notice-stamp { display: grid; place-items: center; align-content: center; min-height: 44px; padding: 4px;
+  background: var(--surface-2); border-radius: 9px; color: var(--text); font-size: 11px; line-height: 1.05; }
+.school-notice-stamp b { font-size: 20px; font-variant-numeric: tabular-nums; }
+.school-notice-label { font-size: 16px; line-height: 1.2; margin: 0 0 3px; overflow-wrap: break-word; }
+.school-notice-date { color: var(--muted); font-size: 14px; margin: 0; }
+.school-notice-group.featured { background: var(--surface); border: 1px solid var(--line);
+  border-inline-start: 3px solid var(--accent); border-radius: var(--radius); padding: 10px 13px 5px; }
+.featured .school-notice-group-title { color: var(--ink); }
+.featured > .list { border-block: 0; }
+.featured .school-notice-label { font-size: clamp(20px, 2.4vw, 25px); }
+.school-notices-foot { margin-block: 2px 0; padding-block: 2px; }
