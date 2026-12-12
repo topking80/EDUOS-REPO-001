@@ -513,7 +513,7 @@ State athletic associations retain appropriate independent governance and decisi
 | LRN-05 | Lesson and assessment libraries | Partial (API/DB slice 1: assessment item bank) | [LRN-05 acceptance and API contract](LRN-05-ACCEPTANCE.md). Web and Flutter screens remain. |
 | LRN-06 | Differentiated instruction | Planned / Missing (unverified) | — |
 | LRN-07 | Special education and accommodation workflows | Partial | `src/learning-routes.js` |
-| LRN-08 | Intervention tracking | Planned / Missing (unverified) | — |
+| LRN-08 | Intervention tracking | Partial (API/DB slice 1: progress monitoring) | [LRN-08 acceptance and API contract](LRN-08-ACCEPTANCE.md). Web and Flutter screens remain. |
 | LRN-09 | Reading proficiency programs | Partial | `src/library-routes.js` |
 | LRN-10 | Career and technical education | Planned / Missing (unverified) | — |
 | LRN-11 | College and career readiness | Planned / Missing (unverified) | — |
@@ -870,3 +870,9 @@ these PRs. The repository open-PR listing was empty at this refresh.
 | Item | Shipped in slice | Remaining work |
 |---|---|---|
 | LRN-05 slice 1 | Migration 309 and the assessment bank API add district item review and copying into authorized quizzes. | Web and Flutter screens. |
+
+### LRN-08 implementation log
+
+| Item | Shipped in slice | Remaining work |
+|---|---|---|
+| LRN-08 slice 1 | Migration 310 and the intervention API add measurable goals, dated observations and target summaries to MTSS plans. | Web and Flutter screens. |
