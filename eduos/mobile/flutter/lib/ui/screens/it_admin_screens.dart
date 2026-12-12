@@ -1,0 +1,277 @@
+// APP-14 (1.11): district IT's Apps, Classroom devices and Data links tabs on
+// the phone. Each shows what's waiting and the quick decisions; registering,
+// keys, rooms, sync and secrets stay on the web, where there's room to read
+// what each step does. The server decides who may approve (a second district
+// lead for apps and data links).
+import 'package:flutter/material.dart';
+
+import '../../app/app_scope.dart';
+import '../../core/api_client.dart';
+import '../../core/format.dart';
+import '../../core/models.dart';
+import '../widgets.dart';
+import 'web_fallback_screen.dart';
+
+const _offline = 'You\'re offline. Nothing was changed.';
+
+/// Shared reload and write handling for the three tabs.
+mixin _ItWrites<T extends StatefulWidget> on State<T> {
+  Key loadKey = UniqueKey();
+  bool busy = false;
+
+  Future<void> write(Future<void> Function() call, String success, String failure, [Map<String, String> errors = const {}]) async {
+    if (busy) return;
+    setState(() => busy = true);
+    try {
+      await call();
+      if (!mounted) return;
+      toast(context, success);
+      setState(() => loadKey = UniqueKey());
+    } on ApiException catch (e) {
+      if (mounted) toast(context, e.isOffline ? _offline : errors[e.error] ?? failure);
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Widget webLink(String label, String tab) => Align(
+        alignment: Alignment.centerLeft,
+        child: OutlinedButton.icon(icon: const Icon(Icons.open_in_new), label: Text(label), onPressed: () => openWebApp(context, path: '/app/#/$tab')),
+      );
+}
+
+class ItAppsScreen extends StatefulWidget {
+  const ItAppsScreen({super.key});
+
+  @override
+  State<ItAppsScreen> createState() => _ItAppsScreenState();
+}
+
+class _ItAppsScreenState extends State<ItAppsScreen> with _ItWrites<ItAppsScreen> {
+  static const _ltiErrors = {
+    'lti_second_approver_required': 'A different district administrator from the one who registered this tool must approve it.',
+    'lti_configuration_invalid': 'This registration is incomplete; fix it on the web.',
+  };
+
+  Future<(List<Json>, int)> _load() async {
+    final api = AppScope.read(context).api;
+    final r = await Future.wait([api.get('/api/apps?limit=100'), api.get('/api/app-requests?status=pending')]);
+    final lti = objs(r[0]['data']).where((a) => a['integrationType'] == 'lti13' && a['registrationStatus'] == 'pending').toList();
+    return (lti, objs(r[1]['data']).length);
+  }
+
+  @override
+  Widget build(BuildContext context) => Loader<(List<Json>, int)>(
+        key: loadKey,
+        load: _load,
+        builder: (context, d, reload) => RefreshIndicator(
+          onRefresh: reload,
+          child: ListView(padding: const EdgeInsets.all(16), children: [
+            SectionCard(title: 'Waiting for you', children: [
+              if (d.$1.isEmpty && d.$2 == 0) const EmptyState('Nothing is waiting.'),
+              for (final a in d.$1)
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(str(a['name']), style: const TextStyle(fontWeight: FontWeight.w600)),
+                  subtitle: Text('${str(a['vendor'])} · LTI tool waiting for district approval'),
+                  trailing: FilledButton(
+                    onPressed: busy
+                        ? null
+                        : () async {
+                            final ok = await confirm(context,
+                                title: 'Approve ${a['name']}?',
+                                text: 'People given access can then open it. Any later change to its settings needs approval again.',
+                                action: 'Approve');
+                            if (!ok || !mounted) return;
+                            await write(() => AppScope.read(context).api.post('/api/apps/${a['id']}/lti/approve'), '${a['name']} approved.', 'Couldn\'t approve it.', _ltiErrors);
+                          },
+                    child: Text('Approve', semanticsLabel: 'Approve ${a['name']}'),
+                  ),
+                ),
+              if (d.$2 > 0) Text('${d.$2} app request${d.$2 == 1 ? '' : 's'} from schools waiting. Decide on them on the web.'),
+            ]),
+            SectionCard(title: 'Catalog, licenses and access', children: [
+              const Text('Adding apps, licenses, who can use them, LTI tool details and app requests are on the web.'),
+              const SizedBox(height: 8),
+              webLink('Open the app catalog', 'apps'),
+            ]),
+          ]),
+        ),
+      );
+}
+
+const _deviceKind = {'display': 'Display', 'student_device': 'Student devices', 'equipment': 'Room equipment', 'kiosk': 'Check-in kiosk'};
+const _capText = {
+  'checkin': 'Check students in with their ID card', 'show': 'Show a teacher\'s screen', 'blank': 'Blank the screen', 'input': 'Switch input',
+  'volume': 'Volume', 'power': 'Power on/off', 'lights': 'Lights', 'lock': 'Lock', 'unlock': 'Unlock',
+  'open_link': 'Open a link for the class', 'focus': 'Focus mode (one app or site)',
+};
+const _deviceStatus = {
+  'pending': ('expected', 'Waiting for district IT'),
+  'approved': ('approved', 'Approved'),
+  'rejected': ('rejected', 'Not approved'),
+};
+
+class ClassroomDevicesScreen extends StatefulWidget {
+  const ClassroomDevicesScreen({super.key});
+
+  @override
+  State<ClassroomDevicesScreen> createState() => _ClassroomDevicesScreenState();
+}
+
+class _ClassroomDevicesScreenState extends State<ClassroomDevicesScreen> with _ItWrites<ClassroomDevicesScreen> {
+  Future<List<Json>> _load() async => objs((await AppScope.read(context).api.get('/api/devices'))['data']);
+
+  Future<void> _decide(Json d, String decision) async {
+    String? note;
+    if (decision == 'approved') {
+      if (!await confirm(context, title: 'Approve ${d['name']}?', text: '${d['school']} can then put it in a room.', action: 'Approve')) return;
+    } else {
+      note = await promptText(context, title: 'Don\'t approve ${d['name']}?', label: 'Why, so the school knows', action: 'Don\'t approve');
+      if (note == null) return;
+    }
+    if (!mounted) return;
+    await write(() => AppScope.read(context).api.post('/api/devices/${d['id']}/decision', {'decision': decision, 'note': note}), 'Saved.', 'Couldn\'t save it.');
+  }
+
+  Widget _device(Json d) {
+    final caps = [for (final c in (d['capabilities'] is List ? d['capabilities'] as List : const [])) _capText[c] ?? str(c)];
+    final s = _deviceStatus[d['status']];
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      ListTile(
+        contentPadding: EdgeInsets.zero,
+        isThreeLine: true,
+        title: Text(str(d['name']), style: const TextStyle(fontWeight: FontWeight.w600)),
+        subtitle: Text([
+          [_deviceKind[d['kind']] ?? str(d['kind']), str(d['school']), if (d['room'] != null) 'in ${d['room']}'].where((x) => x.isNotEmpty).join(' · '),
+          if (caps.isNotEmpty) 'Can: ${caps.join(', ')}',
+          if (d['note'] != null) 'District IT: ${d['note']}',
+        ].join('\n')),
+        trailing: s == null ? null : StatusChip(s.$1, text: s.$2),
+      ),
+      if (d['status'] == 'pending')
+        Wrap(spacing: 8, children: [
+          FilledButton(onPressed: busy ? null : () => _decide(d, 'approved'), child: Text('Approve', semanticsLabel: 'Approve ${d['name']}')),
+          OutlinedButton(onPressed: busy ? null : () => _decide(d, 'rejected'), child: Text('Don\'t approve', semanticsLabel: 'Don\'t approve ${d['name']}')),
+        ]),
+      const Divider(),
+    ]);
+  }
+
+  @override
+  Widget build(BuildContext context) => Loader<List<Json>>(
+        key: loadKey,
+        load: _load,
+        builder: (context, devices, reload) {
+          final waiting = devices.where((d) => d['status'] == 'pending').toList();
+          final rest = devices.where((d) => d['status'] != 'pending').toList();
+          return RefreshIndicator(
+            onRefresh: reload,
+            child: ListView(padding: const EdgeInsets.all(16), children: [
+              SectionCard(title: 'Waiting for approval', children: [
+                const Text('Approve what\'s on the district\'s list; the school then puts it in a room.'),
+                if (waiting.isEmpty) const EmptyState('Nothing waiting for approval.'),
+                for (final d in waiting) _device(d),
+              ]),
+              SectionCard(title: 'All devices', children: [
+                if (rest.isEmpty) const EmptyState('No devices yet.'),
+                for (final d in rest) _device(d),
+              ]),
+              SectionCard(children: [
+                const Text('Registering devices, rooms, device keys, retiring, teachers\' storage and sports connectors are on the web.'),
+                const SizedBox(height: 8),
+                webLink('Open classroom devices', 'devices'),
+              ]),
+            ]),
+          );
+        },
+      );
+}
+
+const _connectorKind = {'oneroster': 'OneRoster 1.2', 'edfi': 'Ed-Fi API', 'powerschool': 'PowerSchool SIS', 'canvas': 'Canvas LMS API'};
+const _connectorStatus = {
+  'pending_approval': ('expected', 'Needs approval'),
+  'active': ('approved', 'Active'),
+  'disabled': ('rejected', 'Off'),
+};
+
+class DataLinksScreen extends StatefulWidget {
+  const DataLinksScreen({super.key});
+
+  @override
+  State<DataLinksScreen> createState() => _DataLinksScreenState();
+}
+
+class _DataLinksScreenState extends State<DataLinksScreen> with _ItWrites<DataLinksScreen> {
+  Future<Json> _load() async => obj((await AppScope.read(context).api.get('/api/integrations/connectors'))['data']);
+
+  Widget _connector(Json c) {
+    final s = _connectorStatus[c['status']];
+    final last = c['lastSyncAt'] == null ? 'never synced' : 'last ${str(c['lastSyncStatus'])} ${ago(date(c['lastSyncAt']))}';
+    final rosters = (c['dataScope'] is List && (c['dataScope'] as List).contains('class_rosters')) ? 'students and class rosters' : 'students only';
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      ListTile(
+        contentPadding: EdgeInsets.zero,
+        isThreeLine: true,
+        title: Text(str(c['name']), style: const TextStyle(fontWeight: FontWeight.w600)),
+        subtitle: Text([
+          _connectorKind[c['kind']] ?? str(c['kind']),
+          'set up by ${str(c['updatedBy'])}',
+          if (c['approvedBy'] != null) 'approved by ${c['approvedBy']}',
+          rosters,
+          last,
+        ].join(' · ')),
+        trailing: s == null ? null : StatusChip(s.$1, text: s.$2),
+      ),
+      Wrap(spacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
+        if (c['status'] != 'active' && c['canApprove'] == true)
+          FilledButton(
+            onPressed: busy
+                ? null
+                : () => write(() => AppScope.read(context).api.post('/api/integrations/connectors/${c['id']}/approve'), 'Approved.', 'Couldn\'t approve.',
+                    const {'approver_must_differ': 'Someone else has to approve it: you set it up last.'}),
+            child: Text('Approve', semanticsLabel: 'Approve ${c['name']}'),
+          ),
+        if (c['status'] != 'active' && c['canApprove'] != true) const Text('Waiting for another district lead to approve.'),
+        if (c['status'] != 'disabled')
+          OutlinedButton(
+            onPressed: busy
+                ? null
+                : () async {
+                    final ok = await confirm(context, title: 'Turn off ${c['name']}?', text: 'Nothing more is read from it until it is set up and approved again.', action: 'Turn off', danger: true);
+                    if (!ok || !mounted) return;
+                    await write(() => AppScope.read(context).api.post('/api/integrations/connectors/${c['id']}/disable'), 'Turned off.', 'Couldn\'t turn it off.');
+                  },
+            child: Text('Turn off', semanticsLabel: 'Turn off ${c['name']}'),
+          ),
+      ]),
+      const Divider(),
+    ]);
+  }
+
+  @override
+  Widget build(BuildContext context) => Loader<Json>(
+        key: loadKey,
+        load: _load,
+        builder: (context, d, reload) {
+          final connectors = objs(d['connectors']);
+          return RefreshIndicator(
+            onRefresh: reload,
+            child: ListView(padding: const EdgeInsets.all(16), children: [
+              if (d['enabled'] != true)
+                const SectionCard(title: 'Data links', children: [Notice('Data links are off on this server. District IT turns them on by setting INTEGRATIONS_KEY.')])
+              else
+                SectionCard(title: 'Connectors', children: [
+                  if (connectors.isEmpty) const EmptyState('No data links yet.'),
+                  for (final c in connectors) _connector(c),
+                ]),
+              SectionCard(children: [
+                const Text('Adding a data link, previews and imports, school and teacher matches, secrets, Canvas and payment setup are on the web.'),
+                const SizedBox(height: 8),
+                webLink('Open data links', 'integrations'),
+              ]),
+            ]),
+          );
+        },
+      );
+}

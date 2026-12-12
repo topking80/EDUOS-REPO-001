@@ -182,7 +182,8 @@ as the web app.
 - **Tabs:** `lib/app/role_tabs.dart` keeps the same tabs, order and labels as `ROLE_TABS` in the web app.
   `phase7_reliability_test.dart` checks that every role tab has a native screen.
 - **Screens:** `lib/ui/screens/`, such as `safety_screen.dart`, `library_desk_screen.dart` and
-  `facility_parts_screen.dart`.
+  `facility_parts_screen.dart`. District IT's Apps, Classroom devices and Data links tabs are in
+  `it_admin_screens.dart`: they approve what's waiting and turn a data link off, and link to the web for setup.
 - **Core:** `lib/core/api_client.dart` talks to the server, `auth_service.dart` signs in with PKCE,
   `session.dart` holds the session, and `privacy_lock.dart` locks the app.
 - **Offline:** `lib/core/offline_queue.dart` keeps writes on the phone and only ever replays them for the

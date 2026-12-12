@@ -125,7 +125,8 @@ const roleTabs = <String, List<RoleTab>>{
   'coach': [RoleTab('teams', 'My teams', Icons.emoji_events_outlined, native: true), RoleTab('alerts', 'Alerts', Icons.notifications_none, native: true), _schoolNotices],
   // TC-13 / TRN-08: the school office. Gift accounts (refunds and period sign-offs) stay on the web.
   'school_secretary': [RoleTab('staffing', 'Staffing', Icons.groups_outlined, native: true), RoleTab('crew', 'Dismissal', Icons.directions_car_outlined, native: true), RoleTab('messages', 'Messages', Icons.chat_bubble_outline, native: true), _schoolNotices],
-  'it_admin': [RoleTab('nodes', 'Nodes', Icons.dns_outlined, native: true), RoleTab('staffing', 'Staffing', Icons.groups_outlined, native: true), RoleTab('library', 'Library', Icons.menu_book, native: true)],
+  // APP-14: district IT approves apps, classroom devices and data links on the phone; setup stays on the web.
+  'it_admin': [RoleTab('apps', 'Apps', Icons.apps, native: true), RoleTab('devices', 'Classroom devices', Icons.devices_outlined, native: true), RoleTab('nodes', 'Nodes', Icons.dns_outlined, native: true), RoleTab('integrations', 'Data links', Icons.link, native: true), RoleTab('staffing', 'Staffing', Icons.groups_outlined, native: true), RoleTab('library', 'Library', Icons.menu_book, native: true)],
 };
 
 const roleNames = {
