@@ -13,6 +13,7 @@ describe("SAFE-06 district alerts against real PostgreSQL", { skip }, () => {
   const as = name => client(server.base, s[name]);
   const list = async who => (await as(who)("GET", "/api/district-alerts"));
   const start = (who, body) => as(who)("POST", "/api/district-alerts", body);
+  const expiresAt = () => new Date(Date.now() + 60 * 60 * 1000).toISOString().replace(/\.\d{3}Z$/, "Z");
 
   before(async () => {
     db = await createDatabase();
@@ -27,7 +28,7 @@ describe("SAFE-06 district alerts against real PostgreSQL", { skip }, () => {
   after(async () => { await server?.stop(); await idp?.close(); await db?.drop(); });
 
   it("nobody but the superintendent sends before a lead is named; the superintendent sees the options", async () => {
-    for (const who of ["p1", "vp1", "t1", "pa", "pu"]) assert.equal((await start(who, { code: "weather", isDrill: false })).status, 403, who);
+    for (const who of ["p1", "vp1", "t1", "pa", "pu"]) assert.equal((await start(who, { code: "weather", isDrill: false, expiresAt: expiresAt() })).status, 403, who);
     const r = (await list("supt1")).body.data;
     assert.equal(r.canSend, true);
     assert.deepEqual(r.messages.map(m => m.code), ["weather", "intruder", "utility_outage", "secure_area"]);
@@ -47,17 +48,17 @@ describe("SAFE-06 district alerts against real PostgreSQL", { skip }, () => {
   it("bad input and another district's schools are refused and write nothing", async () => {
     assert.equal((await start("supt1", { code: "free text", isDrill: false })).status, 400);
     assert.equal((await start("supt1", { code: "weather" })).status, 400, "the drill flag is required");
-    assert.equal((await start("supt1", { code: "weather", isDrill: false, schoolIds: [ID.sd2] })).status, 400, "a school of another district");
-    assert.equal((await start("supt1", { code: "weather", isDrill: false, schoolIds: [ID.s1, ID.sd2] })).status, 400, "one bad school fails the whole request");
-    assert.equal((await start("supt2", { code: "weather", isDrill: false, schoolIds: [ID.s1] })).status, 400, "another district's superintendent cannot reach these schools");
+    assert.equal((await start("supt1", { code: "weather", isDrill: false, schoolIds: [ID.sd2], expiresAt: expiresAt() })).status, 400, "a school of another district");
+    assert.equal((await start("supt1", { code: "weather", isDrill: false, schoolIds: [ID.s1, ID.sd2], expiresAt: expiresAt() })).status, 400, "one bad school fails the whole request");
+    assert.equal((await start("supt2", { code: "weather", isDrill: false, schoolIds: [ID.s1], expiresAt: expiresAt() })).status, 400, "another district's superintendent cannot reach these schools");
     assert.equal((await list("supt1")).body.data.alerts.length, 0);
   });
 
   it("an alert reaches only the chosen school, in generic text for each audience, and a double click does not repeat it", async () => {
-    const r = await start("vp1", { code: "weather", isDrill: false, schoolIds: [ID.s1] });
+    const r = await start("vp1", { code: "weather", isDrill: false, schoolIds: [ID.s1], expiresAt: expiresAt() });
     assert.equal(r.status, 201, JSON.stringify(r.body));
     alertId = r.body.data.id;
-    assert.equal((await start("supt1", { code: "weather", isDrill: false, schoolIds: [ID.s1] })).status, 409);
+    assert.equal((await start("supt1", { code: "weather", isDrill: false, schoolIds: [ID.s1], expiresAt: expiresAt() })).status, 409);
     for (const who of ["p1", "t1"]) assert.equal((await list(who)).body.data.alerts[0].code, "weather", who);
     assert.match((await list("pa")).body.data.alerts[0].message, /your child's school/i);
     assert.match((await list("pu")).body.data.alerts[0].message, /teacher/i);
@@ -80,7 +81,7 @@ describe("SAFE-06 district alerts against real PostgreSQL", { skip }, () => {
     for (const who of ["p1", "p2"]) assert.equal((await list(who)).body.data.alerts[0].isDrill, true, who);
     assert.equal((await as("supt1")("PUT", `/api/district-alerts/leads/${USERS.vp1}`, { on: false })).status, 200);
     assert.equal((await as("vp1")("POST", `/api/district-alerts/${r.body.data.id}/clear`)).status, 403);
-    assert.equal((await start("vp1", { code: "weather", isDrill: false })).status, 403);
+    assert.equal((await start("vp1", { code: "weather", isDrill: false, expiresAt: expiresAt() })).status, 403);
     assert.equal((await as("supt1")("POST", `/api/district-alerts/${r.body.data.id}/clear`)).status, 200);
   });
 });

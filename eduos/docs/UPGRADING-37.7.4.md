@@ -19,8 +19,8 @@ The runner's historical fixed list ends at
 `050_restore_safe_generated_columns.sql`. It discovers every later numbered
 migration with `shippedMigrations()` and applies the discovered files in
 filename order. The 10 December 2026 checkout, including FIN-13, OPS-07c, HSP-03b.1, OPS-07d and OPS-07e,
-contains **286 numbered migration files**, with the highest prefix at 295:
-`295_ops08_supply_purchase_links.sql`. Prefixes 084 and 141–149 are
+contains **287 numbered migration files**, with the highest prefix at 296:
+`296_safe06_communication.sql`. Prefixes 084 and 141–149 are
 intentionally unused. Prefixes 083 and 086 each have two historical files;
 do not rename, renumber, fill gaps, or edit an already-applied migration.
 
@@ -117,6 +117,7 @@ The post-37.7.4 migration additions on this checkout are:
 | `293_user_language_preferences.sql` | I18N-01 slice 1: one language choice per person, readable and changeable only by that person. Column-level grants; no delete. |
 | `294_ops07e_purchase_order_issuance.sql` | OPS-07e: immutable purchase orders issued only from approved FIN-13 requests and their captured quotes. |
 | `295_ops08_supply_purchase_links.sql` | OPS-08 slice 3: immutable manual link from an approved school supply request to a separately submitted, same-school FIN-13 purchasing request. |
+| `296_safe06_communication.sql` | SAFE-06 slice 2: school message extensions, weather expiry, same-district school notices, and district snow-day/in-service notices. |
 
 These migration names describe schema changes, not proof that every associated
 client workflow or production integration is enabled. In particular, migrations

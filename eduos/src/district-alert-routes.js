@@ -5,10 +5,12 @@ import rateLimit from "express-rate-limit";
 import { requireSession, requireCsrf } from "./auth.js";
 import { requirePermission } from "./policy.js";
 import { withTenantTransaction } from "./db.js";
-import { audit, rows, one, validId, sendError } from "./role-app-util.js";
+import { audit, rows, one, validId, sendError, keysOnly } from "./role-app-util.js";
 import { audienceFor } from "./safety-model.js";
-import { DISTRICT_ALERT_CODES, DISTRICT_ALERT_LABEL, districtAlertMessage, districtAlertTitle } from "./district-alert-model.js";
+import { DISTRICT_ALERT_CODES, DISTRICT_ALERT_LABEL, districtAlertMessage, districtAlertTitle, validDistrictAlertExpiry } from "./district-alert-model.js";
 import { languageOf } from "./language-routes.js";
+import { enqueueNotifications } from "./notify.js";
+import { isCalendarDate } from "./csv.js";
 
 const FORBIDDEN = new Set(["42501"]);
 
@@ -17,7 +19,8 @@ export function registerDistrictAlertRoutes(app) {
   const limiter = rateLimit({ windowMs: 60_000, limit: 30, standardHeaders: true, legacyHeaders: false, keyGenerator: req => `districtalert:${req.actor?.userId}` });
   const fail = (res, next, e) => {
     if (FORBIDDEN.has(e?.code)) return res.status(403).json({ error: "not_authorized_for_district_alerts" });
-    if (e?.code === "22023") return res.status(400).json({ error: e.message === "not_eligible" ? "not_eligible" : "invalid_schools" });
+    if (e?.code === "22023" || e?.code === "23514") return res.status(400).json({ error: e.message === "not_eligible" ? "not_eligible" : "invalid_district_communication" });
+    if (e?.code === "23505") return res.status(409).json({ error: "district_communication_conflict" });
     return sendError(res, next, e);
   };
 
@@ -39,6 +42,9 @@ export function registerDistrictAlertRoutes(app) {
           out.messages = DISTRICT_ALERT_CODES.map(code => ({ code, title: DISTRICT_ALERT_LABEL[code] }));
           out.schools = await rows(c, "SELECT id, name FROM schools WHERE district_id=$1 ORDER BY name", [a.districtId]);
         }
+        if (a.role === "principal") {
+          out.schoolMessages = (await rows(c, "SELECT * FROM eduos_school_message_catalog() WHERE school_id=$1", [a.schoolId])).map(x => ({ id: x.id, code: x.code, label: x.label, active: x.active }));
+        }
         return out;
       });
       res.setHeader("Cache-Control", "no-store");
@@ -47,13 +53,14 @@ export function registerDistrictAlertRoutes(app) {
   });
 
   app.post("/api/district-alerts", requireSession, limiter, requireCsrf, requirePermission("safety", "read"), async (req, res, next) => {
-    const { code, isDrill, schoolIds = null } = req.body || {};
-    if (!DISTRICT_ALERT_CODES.includes(code) || typeof isDrill !== "boolean" || (schoolIds !== null && (!Array.isArray(schoolIds) || schoolIds.length > 500 || !schoolIds.every(validId))))
+    const { code, isDrill, schoolIds = null, expiresAt } = req.body || {};
+    if (!keysOnly(req.body, ["code", "isDrill", "schoolIds", "expiresAt"]) || !DISTRICT_ALERT_CODES.includes(code) || typeof isDrill !== "boolean" || (schoolIds !== null && (!Array.isArray(schoolIds) || schoolIds.length > 500 || !schoolIds.every(validId)))
+      || !validDistrictAlertExpiry(code, expiresAt))
       return res.status(400).json({ error: "invalid_district_alert", messages: DISTRICT_ALERT_CODES });
     try {
       const out = await withTenantTransaction(req.actor, async c => {
-        const id = (await one(c, "SELECT eduos_district_alert_start($1,$2,$3::uuid[]) AS id", [code, isDrill, schoolIds])).id;
-        if (id) await audit(c, req, "start", "district_safety_alert", id, `${code}${isDrill ? " drill" : ""}`);
+        const id = (await one(c, "SELECT eduos_district_alert_start($1,$2,$3::uuid[],$4::timestamptz) AS id", [code, isDrill, schoolIds, expiresAt ?? null])).id;
+        if (id) await audit(c, req, "start", "district_safety_alert", id, null);
         return id;
       });
       if (!out) return res.status(409).json({ error: "alert_already_active" });
@@ -95,6 +102,127 @@ export function registerDistrictAlertRoutes(app) {
         await audit(c, req, req.body.on ? "name" : "remove", "district_safety_lead", req.params.userId, null);
       });
       res.json({ data: { userId: req.params.userId, on: req.body.on } });
+    } catch (e) { fail(res, next, e); }
+  });
+
+  // School additions notify district safety leaders through the existing in-app inbox.
+  app.post("/api/school-safety-messages", requireSession, limiter, requireCsrf, requirePermission("safety", "read"), async (req, res, next) => {
+    const { code, label } = req.body || {};
+    if (!keysOnly(req.body, ["code", "label"]) || typeof code !== "string" || DISTRICT_ALERT_CODES.includes(code) || !/^[a-z][a-z0-9_]{1,47}$/.test(code) || typeof label !== "string" || label.trim().length < 2 || label.trim().length > 60 || /\b(student|pupil|child|room|classroom|street|address)\b/i.test(label)) return res.status(400).json({ error: "invalid_school_message" });
+    try {
+      const id = await withTenantTransaction(req.actor, async c => {
+        const result = (await one(c, "SELECT eduos_school_message_add($1,$2) AS id", [code, label.trim()])).id;
+        const recipients = await rows(c, "SELECT * FROM eduos_school_message_recipients()");
+        await enqueueNotifications(c, { districtId: req.actor.districtId, schoolId: req.actor.schoolId, recipients: recipients.map(x => x.user_id), kind: "safety", title: "School message added", body: "A school added a message to its administrative notice catalogue.", refType: "district_safety_message", refId: result });
+        await audit(c, req, "add", "school_safety_message", result, null);
+        return result;
+      });
+      res.status(201).json({ data: { id } });
+    } catch (e) { fail(res, next, e); }
+  });
+
+  app.post("/api/school-safety-messages/:id/retire", requireSession, limiter, requireCsrf, requirePermission("safety", "read"), async (req, res, next) => {
+    if (!keysOnly(req.body ?? {}, [])) return res.status(400).json({ error: "invalid_body" });
+    if (!validId(req.params.id)) return res.status(400).json({ error: "invalid_id" });
+    try {
+      const done = await withTenantTransaction(req.actor, async c => {
+        const ok = (await one(c, "SELECT eduos_school_message_retire($1) AS ok", [req.params.id])).ok;
+        if (ok) await audit(c, req, "retire", "school_safety_message", req.params.id, null);
+        return ok;
+      });
+      if (!done) return res.status(404).json({ error: "school_message_not_found" });
+      res.json({ data: { id: req.params.id, retired: true } });
+    } catch (e) { fail(res, next, e); }
+  });
+
+  app.post("/api/school-safety-notices", requireSession, limiter, requireCsrf, requirePermission("safety", "read"), async (req, res, next) => {
+    const { code, schoolIds } = req.body || {};
+    if (!keysOnly(req.body, ["code", "schoolIds"]) || typeof code !== "string" || !/^[a-z][a-z0-9_]{1,47}$/.test(code) || !Array.isArray(schoolIds) || !schoolIds.length || schoolIds.length > 500 || !schoolIds.every(validId) || new Set(schoolIds).size !== schoolIds.length) return res.status(400).json({ error: "invalid_school_notice" });
+    try {
+      const id = await withTenantTransaction(req.actor, async c => {
+        const id = (await one(c, "SELECT eduos_school_notice_send($1,$2::uuid[]) AS id", [code, schoolIds])).id;
+        await audit(c, req, "send", "school_safety_notice", id, `recipients=${schoolIds.length}`);
+        return id;
+      });
+      res.status(201).json({ data: { id } });
+    } catch (e) { fail(res, next, e); }
+  });
+
+  app.get("/api/school-safety-notices", requireSession, limiter, requirePermission("safety", "read"), async (req, res, next) => {
+    try {
+      const notices = await withTenantTransaction(req.actor, async c => (await rows(c, "SELECT * FROM eduos_school_notices_for_me()")).map(x => ({ id: x.id, createdAt: x.created_at, message: "Your school received an administrative notice." })));
+      res.setHeader("Cache-Control", "no-store"); res.json({ data: { notices } });
+    } catch (e) { fail(res, next, e); }
+  });
+
+  app.post("/api/school-safety-notices/:id/clear", requireSession, limiter, requireCsrf, requirePermission("safety", "read"), async (req, res, next) => {
+    if (!keysOnly(req.body ?? {}, [])) return res.status(400).json({ error: "invalid_body" });
+    if (!validId(req.params.id)) return res.status(400).json({ error: "invalid_id" });
+    try {
+      const done = await withTenantTransaction(req.actor, async c => {
+        const ok = (await one(c, "SELECT eduos_school_notice_clear($1) AS ok", [req.params.id])).ok;
+        if (ok) await audit(c, req, "clear", "school_safety_notice", req.params.id, null);
+        return ok;
+      });
+      if (!done) return res.status(404).json({ error: "school_notice_not_found" });
+      res.json({ data: { id: req.params.id, cleared: true } });
+    } catch (e) { fail(res, next, e); }
+  });
+
+  app.get("/api/district-calendar-notice-settings", requireSession, limiter, requirePermission("safety", "read"), async (req, res, next) => {
+    try {
+      const settings = await withTenantTransaction(req.actor, async c => rows(c, "SELECT * FROM eduos_district_notice_settings_get()"));
+      res.json({ data: { settings: settings.length ? settings.map(x => ({ kind: x.kind, groups: x.groups })) : [{ kind: "snow_day", groups: ["families", "students", "staff"] }, { kind: "in_service", groups: ["staff"] }] } });
+    } catch (e) { fail(res, next, e); }
+  });
+
+  app.put("/api/district-calendar-notice-settings", requireSession, limiter, requireCsrf, requirePermission("safety", "read"), async (req, res, next) => {
+    const { kind, groups } = req.body || {};
+    if (!keysOnly(req.body, ["kind", "groups"]) || !["snow_day", "in_service"].includes(kind) || !Array.isArray(groups) || !groups.length || groups.some(x => !["families", "students", "staff"].includes(x)) || new Set(groups).size !== groups.length) return res.status(400).json({ error: "invalid_notice_settings" });
+    try {
+      await withTenantTransaction(req.actor, async c => { await one(c, "SELECT eduos_district_notice_settings_set($1,$2::text[]) AS ok", [kind, groups]); await audit(c, req, "update", "district_notice_settings", req.actor.districtId, `groups=${groups.length}`); });
+      res.json({ data: { kind, groups } });
+    } catch (e) { fail(res, next, e); }
+  });
+
+  app.post("/api/district-calendar-notices", requireSession, limiter, requireCsrf, requirePermission("safety", "read"), async (req, res, next) => {
+    const { kind, startDate, endDate = startDate, schoolIds = null } = req.body || {};
+    const dateOk = x => typeof x === "string" && /^\d{4}-\d\d-\d\d$/.test(x) && Number.isFinite(Date.parse(`${x}T00:00:00Z`)) && new Date(`${x}T00:00:00Z`).toISOString().slice(0, 10) === x;
+    if (!keysOnly(req.body, ["kind", "startDate", "endDate", "schoolIds"]) || !["snow_day", "in_service"].includes(kind) || !dateOk(startDate) || !dateOk(endDate) || endDate < startDate || (schoolIds !== null && (!Array.isArray(schoolIds) || schoolIds.length > 500 || !schoolIds.every(validId) || new Set(schoolIds).size !== schoolIds.length))) return res.status(400).json({ error: "invalid_calendar_notice" });
+    try {
+      const id = await withTenantTransaction(req.actor, async c => {
+        const id = (await one(c, "SELECT eduos_district_calendar_notice_create($1,$2::date,$3::date,$4::uuid[]) AS id", [kind, startDate, endDate, schoolIds])).id;
+        await audit(c, req, "create", "district_calendar_notice", id, `schools=${schoolIds?.length || 0}`);
+        return id;
+      });
+      res.status(201).json({ data: { id } });
+    } catch (e) { fail(res, next, e); }
+  });
+
+  app.get("/api/district-calendar-notices", requireSession, limiter, requirePermission("safety", "read"), async (req, res, next) => {
+    const from = req.query.from || new Date().toISOString().slice(0, 10), to = req.query.to || from;
+    if (!isCalendarDate(from) || !isCalendarDate(to) || to < from) return res.status(400).json({ error: "invalid_date_range" });
+    try {
+      const data = await withTenantTransaction(req.actor, async c => {
+        const districtSender = (await one(c, "SELECT eduos_safe06_district_sender() AS ok")).ok;
+        const list = await rows(c, "SELECT * FROM eduos_district_calendar_notices_for_me($1::date,$2::date)", [from, to]);
+        return { notices: list.map(x => ({ id: x.id, kind: x.kind, startDate: x.start_date, endDate: x.end_date, colour: x.kind === "snow_day" ? "#1E88E5" : "#6B4EFF", ...(districtSender ? { groups: x.groups, schoolIds: x.school_ids, cancelled: x.cancelled } : {}) })) };
+      });
+      res.setHeader("Cache-Control", "no-store"); res.json({ data });
+    } catch (e) { fail(res, next, e); }
+  });
+
+  app.post("/api/district-calendar-notices/:id/cancel", requireSession, limiter, requireCsrf, requirePermission("safety", "read"), async (req, res, next) => {
+    if (!keysOnly(req.body ?? {}, [])) return res.status(400).json({ error: "invalid_body" });
+    if (!validId(req.params.id)) return res.status(400).json({ error: "invalid_id" });
+    try {
+      const done = await withTenantTransaction(req.actor, async c => {
+        const ok = (await one(c, "SELECT eduos_district_calendar_notice_cancel($1) AS ok", [req.params.id])).ok;
+        if (ok) await audit(c, req, "cancel", "district_calendar_notice", req.params.id, null);
+        return ok;
+      });
+      if (!done) return res.status(404).json({ error: "calendar_notice_not_found" });
+      res.json({ data: { id: req.params.id, cancelled: true } });
     } catch (e) { fail(res, next, e); }
   });
 }

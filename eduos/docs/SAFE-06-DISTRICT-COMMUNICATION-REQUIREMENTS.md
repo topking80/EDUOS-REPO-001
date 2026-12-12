@@ -1,6 +1,6 @@
 # SAFE-06: district-wide and cross-school emergency communication (ENG-04 brief)
 
-Status: **owner answered 8 December 2026 (section 9); follow-up questions remain (section 9)**. No code has been written. This brief follows `ENG-04-REQUIREMENTS.md` for backlog row 4.8, which the roadmap marks Partial: an alert already reaches every role at one school, and district-wide or cross-school communication is not covered.
+Status: **slice 2 implemented on this branch; owner decisions B-E recorded below**. This brief follows `ENG-04-REQUIREMENTS.md` for backlog row 4.8, which remains Partial until client screens and full acceptance are complete.
 
 ## 1. Problem
 
@@ -88,13 +88,7 @@ What these decisions change in the proposal above:
 - A district alert that sits beside a school incident is cleared only by the district, so clearing it needs a district-only permission and a negative test for the school.
 - Private and homeschool families reach the feed only through a declared "follows this district's policy" setting, which needs a place to store and review the declaration.
 
-**Still open before implementation:**
-
-- A. Which district safety role holds the new permission, and does it also hold `safety.initiate` today (not traced)?
-- B. Who may extend the fixed message list at a school: the principal only, or also a school safety lead? Does the district approve school additions?
-- C. For weather, which national alert periods apply, and does the alert expire on its own at the end of the period or only when cleared?
-- D. Who can send an administrative alert to another school: the district only, or also a principal sending to neighbouring schools?
-- E. What does a snow day or in-service notice reach: families and staff only, and does it replace the school calendar entry?
+**Owner answers to B-E (8-11 December 2026):** principals add school messages and district leaders are notified without approval; the sender chooses weather expiry and it expires automatically; principals can send administrative notices to other schools in the same district; snow-day and in-service audiences are configured at setup and those notices appear in a separate calendar read with fixed kind colours (`snow_day` `#1E88E5`, `in_service` `#6B4EFF`). The seven-day weather-expiry cap is a conservative implementation choice for owner confirmation.
 
 ## 10. Slice 1 as built (9 December 2026)
 
@@ -102,5 +96,13 @@ Owner answers: the superintendent **and a named district safety lead** may send 
 
 - **Safety lead:** the superintendent names a principal or vice principal (assumed: district IT and chief-of-staff roles hold no safety permission today). Naming and removing is superintendent-only (`db/282`).
 - **Alert:** one of four fixed messages (weather, safety concern, utility outage, secure the area), to chosen schools or all, with a drill flag. Only the district clears it. It sits beside a school incident and never creates, changes or ends one.
-- **Defaults I chose, for review:** a school sees the alert only if it is included; a parent sees it if a linked child is enrolled at an included school; a school sees no recipient list; a weather alert has no automatic end yet (question C); no notifications yet.
-- **Not built:** screens, notifications, administrative notices to other schools (question D), snow-day and in-service notices (question E), school extension of the message list (question B), the private-school declaration, retention beyond keeping the rows.
+- **Defaults:** a school sees the alert only if it is included; a parent sees it if a linked child is enrolled at an included school; a school sees no recipient list. Slice 2 adds sender-selected expiry for weather alerts, bounded to seven days as the conservative owner-approved implementation stand-in.
+- **Not built:** screens, push/SMS delivery, the private-school declaration, or retention changes.
+
+## 11. Slice 2 as built (December 2026)
+
+- Principals and vice principals add and retire school-local fixed-code messages. Labels are short, student-name checked, and shown only to the school's principal. Additions notify the superintendent and active named district safety leads through the existing in-app `notification_outbox` path. There is no approval gate.
+- A weather district alert requires a sender-selected expiry strictly after issue and no more than seven days ahead; the database enforces the same bound, expired alerts disappear from recipient reads, and a later start retires expired rows before the one-live check.
+- Principals and vice principals send school-to-school administrative notices to one or more other schools in their district. Receiving schools see a generic notice; families and pupils also receive generic text. These rows do not touch `safety_incidents`; the sender school or district clears them.
+- Superintendents set each notice kind's audience groups; the conservative default for in-service is staff only. District senders create snow-day or in-service notices for selected or all schools and cancel them. A separate `GET /api/district-calendar-notices` read returns fixed kind colours (`snow_day` `#1E88E5`, `in_service` `#6B4EFF`); it does not write `school_calendar_days`. Dates are checked against each target school's local date.
+- Audit detail contains only record IDs or counts. No screens, push/SMS delivery, private-school declaration, or retention changes are included.
