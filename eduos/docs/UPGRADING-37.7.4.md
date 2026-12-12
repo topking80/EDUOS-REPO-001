@@ -18,9 +18,9 @@ DATABASE_URL=<owner url> npm run db:migrate
 The runner's historical fixed list ends at
 `050_restore_safe_generated_columns.sql`. It discovers every later numbered
 migration with `shippedMigrations()` and applies the discovered files in
-filename order. The checkout through ATH-03 slice 1
-contains **288 numbered migration files**, with the highest prefix at 297:
-`297_ath03_association_memberships.sql`. Prefixes 084 and 141–149 are
+filename order. The checkout through ATH-04 slice 1
+contains **289 numbered migration files**, with the highest prefix at 298:
+`298_ath04_competition_groupings.sql`. Prefixes 084 and 141–149 are
 intentionally unused. Prefixes 083 and 086 each have two historical files;
 do not rename, renumber, fill gaps, or edit an already-applied migration.
 
@@ -119,6 +119,7 @@ The post-37.7.4 migration additions on this checkout are:
 | `295_ops08_supply_purchase_links.sql` | OPS-08 slice 3: immutable manual link from an approved school supply request to a separately submitted, same-school FIN-13 purchasing request. |
 | `296_safe06_communication.sql` | SAFE-06 slice 2: school message extensions, weather expiry, same-district school notices, and district snow-day/in-service notices. |
 | `297_ath03_association_memberships.sql` | ATH-03 slice 1. District-scoped school association membership requests, approval, and withdrawal history. |
+| `298_ath04_competition_groupings.sql` | ATH-04 slice 1. District competition groupings and school placement history, with association membership checked at approval. |
 
 These migration names describe schema changes, not proof that every associated
 client workflow or production integration is enabled. In particular, migrations

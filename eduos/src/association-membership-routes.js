@@ -5,10 +5,10 @@ import { audit, cleanText, HttpError, keysOnly, one, rows, sendError, validId } 
 
 const requestKeys = ["schoolId", "associationRef", "associationName", "activityScope",
   "membershipClass", "effectiveFrom", "effectiveTo"];
-const validDate = value => typeof value === "string" && /^(?!0000)\d{4}-\d{2}-\d{2}$/.test(value)
+export const validDate = value => typeof value === "string" && /^(?!0000)\d{4}-\d{2}-\d{2}$/.test(value)
   && Number.isFinite(Date.parse(`${value}T00:00:00Z`))
   && new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) === value;
-const validText = (value, max, min = 1) => cleanText(value, max) && !value.includes("\0")
+export const validText = (value, max, min = 1) => cleanText(value, max) && !value.includes("\0")
   && value.isWellFormed() && [...value.trim()].length >= min;
 
 export function parseMembershipRequest(body) {
@@ -53,7 +53,7 @@ const run = (parse, handle, status = 200) => async (req, res, next) => {
   }
 };
 
-async function schoolAccess(c, actor, id) {
+export async function schoolAccess(c, actor, id) {
   if (actor.role !== "superintendent" && actor.schoolId !== id) throw new HttpError(404, "school_not_found");
   const school = await one(c, "SELECT eduos_is_athletic_director(id) AS director FROM schools WHERE id=$1 AND district_id=$2",
     [id, actor.districtId]);

@@ -175,7 +175,7 @@ National administration never takes over a state association's eligibility or sa
 | # | ID | PR scope | Who |
 |---|---|---|---|
 | 7.1 | ATH-03 | District and school association membership | Agent. API/DB slice 1 in PR **#595**; web and Flutter screens remain. |
-| 7.2 | ATH-04 | Conferences, leagues, regions, divisions | Agent |
+| 7.2 | ATH-04 | Conferences, leagues, regions, divisions | Agent. API/DB slice 1 in PR **#596**; web and Flutter screens remain. |
 | 7.3 | ATH-05 | Sport-specific rulebooks | Agent |
 | 7.4 | ATH-06 | Eligibility and transfer verification completion | ENG-04 first |
 | 7.5 | ATH-07 | Physical and medical clearance | ENG-04 first |
