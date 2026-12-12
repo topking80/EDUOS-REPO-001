@@ -67,7 +67,7 @@ class _DrillScheduleScreenState extends State<DrillScheduleScreen> {
       drills: objs((results[0] as Json)['data']),
       schools: objs((results[1] as Json)['data']).where((s) => s['status'] != 'inactive').toList(),
       runs: objs((results[2] as Json)['data']),
-      report: results[3] as Json?,
+      report: results[3],
     );
   }
 
