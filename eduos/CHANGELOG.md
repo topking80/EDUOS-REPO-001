@@ -8,6 +8,7 @@ and Flutter app versions remain 37.7.4 and 37.7.4+370704 respectively.
 ## Unreleased
 
 ### Added
+- FED-09 slice 1 (`db/master-control/008`). Platform operators manage the national service catalog and district entitlements, record exact closed-period USD allocations, and approve them with a second operator. The Master Control console screen remains.
 - ATH-15 slice 1. District superintendents, school principals and athletic directors can request scoped participation and operational safety aggregates. Participant counts below 10 and district participant totals with any suppressed school cell are hidden. Web and Flutter screens remain.
 - ATH-12 slice 1 (`db/304`). District superintendents record national championships with association evidence. Schools enter teams using confirmed state entries and final placements or documented exceptions. A different district superintendent confirms each entry. Final placements are recorded after the school-local end date. Web and Flutter screens remain.
 - ATH-11 slice 1 (`db/303`). District superintendents record state championships with association evidence. Eligible schools enter approved teams, a different district superintendent confirms them, and ATH-10 contests link confirmed teams. District superintendents record final placements after the championship ends. Web and Flutter screens remain.

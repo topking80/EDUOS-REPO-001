@@ -11,6 +11,7 @@ import helmet from "helmet";
 import rateLimit from "express-rate-limit";
 import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
+import { registerServiceCatalog } from "./service-catalog.js";
 import { registerSigningKey, freezingIncident, securityAlerts, KeyRevokedError } from "./security.js";
 import { metricsMiddleware, metricsHandler } from "../federation/prometheus.js";
 import { federationGauges, cachedGauges } from "./metrics.js";
@@ -200,7 +201,7 @@ export function createApp({ cfg, db, providers }) {
       if (!s) return res.status(401).json({ error: "sign_in_required" });
       if (req.method !== "GET" && req.method !== "HEAD") {
         const t = req.get("x-csrf-token") || "", want = csrfFor(raw);
-        if (t.length !== want.length || !crypto.timingSafeEqual(Buffer.from(t), Buffer.from(want))) return res.status(403).json({ error: "csrf_failed" });
+        if (Buffer.byteLength(t) !== want.length || !crypto.timingSafeEqual(Buffer.from(t), Buffer.from(want))) return res.status(403).json({ error: "csrf_failed" });
       }
       req.raw = raw; req.principal = s.principal_id; req.operatorName = s.display_name;
       next();
@@ -1066,11 +1067,17 @@ export function createApp({ cfg, db, providers }) {
     return securityAlerts(db, { currentFingerprint: policyKeys()?.fingerprint || null, threshold: alertThreshold() });
   }));
 
+  registerServiceCatalog(app, { db, requireOperator, platformDecision, HttpError, id, text });
+
   // ---- console -------------------------------------------------------------
   app.use("/mc", express.static(fileURLToPath(new URL("./console/", import.meta.url)), { index: "index.html", maxAge: 0 }));
   app.use((req, res) => res.status(404).json({ error: "not_found" }));
   // eslint-disable-next-line no-unused-vars
-  app.use((err, req, res, next) => { console.error("master control error:", err.message); res.status(err.status === 400 ? 400 : 500).json({ error: err.status === 400 ? "bad_request" : "server_error" }); });
+  app.use((err, req, res, next) => {
+    if (err.status === 400 || err.status === 413) return res.status(400).json({ error: "bad_request" });
+    console.error("master control error:", err.message);
+    res.status(500).json({ error: "server_error" });
+  });
   return app;
 }
 

@@ -139,6 +139,8 @@ The migrations in `db/` run in number order, from `001_initial.sql` upward.
   then grants table by table and function by function. Migrations never grant
   (`test/migration-grants.test.js`).
 - **Master Control has its own database:** its migrations and grants are in `db/master-control/`.
+  `src/master-control/service-catalog.js` and migration `008_service_catalog.sql` handle national services,
+  district entitlement periods and two-person cost allocation.
 
 A role reaching a row it shouldn't is stopped twice: once by `policy.js` in the server, and again by the row
 policy in PostgreSQL.
