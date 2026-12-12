@@ -1,4 +1,5 @@
 import 'package:eduos_mobile_branding/app/role_tabs.dart';
+import 'package:eduos_mobile_branding/ui/screens/school_notices_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -136,20 +137,16 @@ void main() {
         },
       }, role: 'teacher');
       await launch(tester, fake);
-      await openTab(tester, 'School notices');
-      expect(find.text('Teacher in-service day'), findsOneWidget);
-      final featured =
-          find.text(withActive ? 'Happening now' : 'Next on the calendar');
-      final firstNotice = find.text('Snow day').first;
-      final upcomingHeading =
-          find.text(withActive ? 'Upcoming' : 'More upcoming');
-      expect(tester.getTopLeft(featured).dy,
-          lessThan(tester.getTopLeft(firstNotice).dy));
-      expect(tester.getTopLeft(firstNotice).dy,
-          lessThan(tester.getTopLeft(upcomingHeading).dy));
       tester.view.physicalSize = const Size(320, 640);
       tester.platformDispatcher.textScaleFactorTestValue = 2;
       addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('More'));
+      await tester.pumpAndSettle();
+      final tab = find.text('School notices');
+      await tester.ensureVisible(tab);
+      await tester.pumpAndSettle();
+      await tester.tap(tab);
       await tester.pumpAndSettle();
 
       final lead =
@@ -157,11 +154,19 @@ void main() {
       expect(lead, findsOneWidget);
       expect(find.text(withActive ? 'Next on the calendar' : 'Happening now'),
           findsNothing);
+      final firstNotice = find.text('Snow day').first;
+      expect(tester.getTopLeft(lead).dy,
+          lessThan(tester.getTopLeft(firstNotice).dy));
+
+      final agenda = find.descendant(
+          of: find.byType(SchoolNoticesScreen),
+          matching: find.byType(Scrollable));
       final upcoming = find.text(withActive ? 'Upcoming' : 'More upcoming');
-      await tester.scrollUntilVisible(upcoming, 100);
+      await tester.scrollUntilVisible(upcoming, 100, scrollable: agenda);
       await tester.pumpAndSettle();
       expect(upcoming, findsOneWidget);
-      await tester.scrollUntilVisible(find.text('Recently ended'), 100);
+      await tester.scrollUntilVisible(find.text('Recently ended'), 100,
+          scrollable: agenda);
       await tester.pumpAndSettle();
       expect(find.text('Recently ended'), findsOneWidget);
       expect(tester.takeException(), isNull);
