@@ -234,10 +234,10 @@ void main() {
       expect(fake.sent('POST', '/api/library/loans/checkout'), hasLength(1));
     });
 
-    testWidgets('IT admin: Nodes, Staffing and Library, and can circulate', (tester) async {
+    testWidgets('IT admin: Apps, Classroom devices, Nodes and Data links first, then Staffing and Library under More, and can circulate', (tester) async {
       await launch(tester, FakeServer(desk(), role: 'it_admin'));
       final labels = tester.widgetList<NavigationDestination>(find.byType(NavigationDestination)).map((d) => d.label).toList();
-      expect(labels, ['Nodes', 'Staffing', 'Library']);
+      expect(labels, ['Apps', 'Classroom devices', 'Nodes', 'Data links', 'More']);
       await openTab(tester, 'Library');
       expect(find.text('Check out a book'), findsOneWidget);
     });
