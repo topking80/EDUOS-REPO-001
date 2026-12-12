@@ -162,7 +162,7 @@ export function registerWorkforceCredentialRoutes(app) {
   app.post(attainments, requireSession, requireCsrf, writeLimiter, wrap(async (client, req, body) => {
     const student = await getStudent(client, body.student_id);
     const credential = await getCredential(client, req.params.id);
-    const { valid } = await one(client, "SELECT $1::date <= current_date AS valid", [body.earned_on]);
+    const { valid } = await one(client, "SELECT $1::date <= (CURRENT_TIMESTAMP AT TIME ZONE 'UTC')::date AS valid", [body.earned_on]);
     if (!valid) throw new HttpError(400, "invalid_workforce_credential_date");
     if (credential.status !== "published") throw new HttpError(409, "workforce_credential_not_published");
     return one(client, `INSERT INTO student_credential_attainments

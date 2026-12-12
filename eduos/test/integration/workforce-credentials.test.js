@@ -122,6 +122,7 @@ describe("LRN-12 workforce credentials", { skip: !PG_URL && "set EDUOS_TEST_PG_U
     await assert.rejects(sql("supt1", retire, [entry.id, user("p1")]), { code: "42501" });
     const closed = await api("supt1", "POST", `${path}/retire`, 200);
     assert.ok(closed.retired_at >= closed.published_at);
+    await assert.rejects(sql("supt1", retire, [entry.id, user("supt1")]), { code: "23514" });
     await api("supt1", "POST", `${path}/publish`, 409);
     await assert.rejects(admin.query(`UPDATE workforce_credentials SET status='published', published_by=$2,
       retired_by=NULL, retired_at=NULL WHERE id=$1`, [entry.id, user("supt1")]), { code: "23514" });
@@ -219,6 +220,42 @@ describe("LRN-12 workforce credentials", { skip: !PG_URL && "set EDUOS_TEST_PG_U
     assert.equal(replacement.school_year, "2025-2026");
   });
 
+  it("uses the UTC earning date even when the runtime session crosses midnight", async () => {
+    const id = await makeCredential("nims_machining_level_1");
+    await runtime.query("BEGIN");
+    let tomorrow;
+    try {
+      await setActor("p1");
+      const { rows: [dates] } = await runtime.query(`SELECT
+        to_char((CURRENT_TIMESTAMP AT TIME ZONE 'UTC')::date, 'YYYY-MM-DD') AS today,
+        to_char((CURRENT_TIMESTAMP AT TIME ZONE 'UTC')::date + 1, 'YYYY-MM-DD') AS tomorrow,
+        CASE WHEN (CURRENT_TIMESTAMP AT TIME ZONE 'Pacific/Kiritimati')::date >
+          (CURRENT_TIMESTAMP AT TIME ZONE 'UTC')::date THEN 'Pacific/Kiritimati' ELSE 'Etc/GMT+12' END AS zone`);
+      tomorrow = dates.tomorrow;
+      await runtime.query("SELECT set_config('TimeZone',$1,true)", [dates.zone]);
+      const { rows: [{ local_day }] } = await runtime.query("SELECT to_char(current_date, 'YYYY-MM-DD') AS local_day");
+      assert.notEqual(local_day, dates.today);
+      await runtime.query(insert, recordArgs(id, "p1", ID.bob, ID.s1, dates.today));
+      await assert.rejects(runtime.query(insert, recordArgs(id, "p1", ID.alice, ID.s1, tomorrow)), { code: "23514" });
+    } finally {
+      await runtime.query("ROLLBACK");
+    }
+    await api("p1", "POST", records(id), 400, { ...attainment, earned_on: tomorrow });
+  });
+
+  it("prevents a later student school-key change from orphaning an attainment", async () => {
+    await admin.query("BEGIN");
+    try {
+      const { rows: [{ id }] } = await admin.query(`INSERT INTO students
+        (district_id, school_id, local_student_number, display_name) VALUES ($1,$2,'LRN12-FK','Synthetic Learner') RETURNING id`, [ID.d1, ID.s1]);
+      await admin.query(insert, recordArgs(published, "p1", id));
+      await assert.rejects(admin.query("UPDATE students SET school_id=$2 WHERE id=$1", [id, ID.s2]),
+        { code: "23503", table: "student_credential_attainments" });
+    } finally {
+      await admin.query("ROLLBACK");
+    }
+  });
+
   it("keeps API and runtime SQL within role, school and district boundaries", async () => {
     for (const name of ["t1", "pa", "pu", "chief", "p2", "supt2"]) {
       const scoped = ["p2", "supt2"].includes(name);
@@ -271,6 +308,7 @@ describe("LRN-12 workforce credentials", { skip: !PG_URL && "set EDUOS_TEST_PG_U
       await admin.query("BEGIN");
       assert.equal((await admin.query("SELECT id FROM workforce_credentials WHERE id=$1 FOR UPDATE",
         [foreign.id])).rowCount, 1);
+      await admin.query("SELECT id FROM workforce_credentials WHERE id=$1 FOR UPDATE", [published]);
       assert.equal((await admin.query("SELECT id FROM students WHERE id IN ($1,$2) FOR UPDATE",
         [ID.carol, ID.xavier])).rowCount, 2);
 
@@ -460,6 +498,33 @@ describe("LRN-12 workforce credentials", { skip: !PG_URL && "set EDUOS_TEST_PG_U
     assert.deepEqual(events, [{ actor_user_id: winner, detail: null }]);
   });
 
+  it("requires an active superintendent and honors legal holds in both runtime purge overloads", async () => {
+    const statements = ["SELECT eduos_purge_student($1)", "SELECT eduos_purge_student($1, false)"];
+    const checkDenied = async (actor, student, error) => {
+      for (const statement of statements) await assert.rejects(sql(actor, statement, [student]), error);
+    };
+    await checkDenied("pa", ID.alice, { code: "42501" });
+    await admin.query("UPDATE users SET status='disabled' WHERE id=$1", [user("supt1")]);
+    try {
+      await checkDenied("supt1", ID.alice, { code: "42501" });
+    } finally {
+      await admin.query("UPDATE users SET status='active' WHERE id=$1", [user("supt1")]);
+    }
+    await admin.query(`INSERT INTO history_legal_holds (district_id,school_id,student_id,reason,placed_by)
+      VALUES ($1,$2,$3,'Synthetic hold',$4)`, [ID.d1, ID.s1, ID.alice, user("supt1")]);
+    await checkDenied("supt1", ID.alice, { code: "23514", message: "legal_hold" });
+    const policyBundle = value => ({ effective_from: "2000-01-01", policies: [{ id: "records.legal_hold", value }] });
+    await admin.query(`INSERT INTO district_policy_bundles
+      (district_id,bundle_id,release_id,version,sha256,key_fingerprint,bundle,received_by)
+      VALUES ($1,'synthetic-hold','synthetic-hold',1,repeat('a',64),repeat('b',32),$2,$4),
+             ($1,'synthetic-clear','synthetic-clear',2,repeat('c',64),repeat('d',32),$3,$4)`,
+    [ID.d2, policyBundle(true), policyBundle(false), user("supt2")]);
+    await checkDenied("supt2", ID.xavier, { code: "23514", message: "legal_hold" });
+    await api("supt2", "POST", `/api/students/${ID.xavier}/records-delete`, 409,
+      { confirmLocalStudentNumber: "D2-X", reason: "Synthetic learner deletion request" });
+    assert.equal((await sql("p1", "SELECT id FROM student_credential_attainments WHERE id=$1", [replacement.id])).rowCount, 1);
+  });
+
   it("sweeps a concurrent attainment and refuses a write to a learner tombstone", async () => {
     const id = await makeCredential("ase_entry_level");
     const catalog = await api("supt1", "GET", credentials, 200);
@@ -470,7 +535,7 @@ describe("LRN-12 workforce credentials", { skip: !PG_URL && "set EDUOS_TEST_PG_U
       await setActor("p1");
       await runtime.query(insert, recordArgs(id, "p1", ID.bob));
       await admin.query(`SET LOCAL ROLE ${db.names.app}`);
-      await admin.query("SELECT set_config('app.district_id',$1,true)", [ID.d1]);
+      await setActor("supt1", {}, admin);
       pending = admin.query("SELECT eduos_purge_student($1, false) AS counts", [ID.bob]).catch(error => error);
       assert.ok(await waitForBlock(runtime, admin, runtime));
       await runtime.query("COMMIT");
@@ -505,6 +570,8 @@ describe("LRN-12 workforce credentials", { skip: !PG_URL && "set EDUOS_TEST_PG_U
     await admin.query("BEGIN");
     let pending;
     try {
+      await admin.query(`SET LOCAL ROLE ${db.names.app}`);
+      await setActor("supt1", {}, admin);
       const { rows: [{ counts }] } = await admin.query(
         "SELECT eduos_purge_student($1, false) AS counts", [ID.carol]);
       assert.ok(counts);

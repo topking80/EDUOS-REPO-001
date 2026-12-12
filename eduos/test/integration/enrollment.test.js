@@ -111,7 +111,8 @@ describe("37.6.0 enrollment funnel against real PostgreSQL", { skip }, () => {
     assert.deepEqual(events.rows.map(r => r.to_status), ["applied", "review", "offered", "accepted", "enrolled"]);
     await assert.rejects(admin.query("UPDATE enrollment_events SET note='x' WHERE application_id=$1", [appA]));
     // FERPA purge removes the application, history and documents.
-    await admin.query("BEGIN"); await admin.query("SELECT set_config('app.district_id',$1,true)", [ID.d1]);
+    await admin.query("BEGIN"); await admin.query(`SELECT set_config('app.district_id',$1,true), set_config('app.user_id',$2,true),
+        set_config('app.role','superintendent',true), set_config('app.school_id','',true)`, [ID.d1, USERS.supt1[0]]);
     const out = (await admin.query("SELECT eduos_purge_student($1) AS j", [e.body.data.studentId])).rows[0].j;
     await admin.query("COMMIT");
     assert.equal(out.enrollment_applications, 1);

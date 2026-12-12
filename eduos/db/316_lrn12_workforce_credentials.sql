@@ -50,7 +50,7 @@ CREATE TABLE student_credential_attainments (
   student_id uuid NOT NULL,
   credential_id uuid NOT NULL,
   school_year text NOT NULL,
-  earned_on date NOT NULL CHECK (earned_on BETWEEN DATE '0001-01-01' AND current_date),
+  earned_on date NOT NULL CHECK (earned_on BETWEEN DATE '0001-01-01' AND (CURRENT_TIMESTAMP AT TIME ZONE 'UTC')::date),
   expires_on date CHECK (expires_on > earned_on AND expires_on <= DATE '9999-12-31'),
   verification_code text NOT NULL CHECK (verification_code IN (
     'certificate_viewed', 'issuer_portal_verified', 'issuer_report_received'
@@ -181,6 +181,12 @@ BEGIN
       OR NOT eduos_intervention_manager(NEW.school_id)) THEN
     RAISE EXCEPTION 'Credential attainment is outside the caller scope' USING ERRCODE = '42501';
   END IF;
+  PERFORM 1 FROM students
+    WHERE (district_id, school_id, id) = (NEW.district_id, NEW.school_id, NEW.student_id)
+      AND records_deleted_at IS NULL;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Credential attainments require a live student' USING ERRCODE = '23503';
+  END IF;
   SELECT status INTO credential_status FROM workforce_credentials
     WHERE district_id = NEW.district_id AND id = NEW.credential_id FOR SHARE;
   IF credential_status IS DISTINCT FROM 'published' THEN
@@ -204,3 +210,57 @@ CREATE TRIGGER workforce_credential_attainment_guard BEFORE INSERT OR UPDATE OR 
   FOR EACH ROW EXECUTE FUNCTION eduos_workforce_credential_attainment_guard();
 CREATE TRIGGER workforce_credential_attainment_targets BEFORE INSERT ON student_credential_attainments
   FOR EACH ROW EXECUTE FUNCTION eduos_workforce_credential_attainment_targets();
+
+-- Both purge overloads use this entry point.
+CREATE OR REPLACE FUNCTION eduos_purge_student(p_student uuid, p_with_history boolean) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE d uuid := nullif(current_setting('app.district_id', true), '')::uuid; rest jsonb; swept jsonb; gone boolean; named boolean; keep_history boolean;
+BEGIN
+  IF NOT eduos_state_standards_access(true) THEN
+    RAISE EXCEPTION 'superintendent_required' USING ERRCODE = '42501';
+  END IF;
+  -- A hold from one signing key cannot be cleared by a different key whose revocation status is unknown here.
+  IF eduos_history_on_hold(d, p_student) OR EXISTS (
+    SELECT 1 FROM (
+      SELECT DISTINCT ON (key_fingerprint) bundle
+      FROM district_policy_bundles
+      WHERE district_id = d
+        AND bundle->>'effective_from' <= to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD')
+      ORDER BY key_fingerprint, version DESC
+    ) effective
+    CROSS JOIN LATERAL jsonb_array_elements(effective.bundle->'policies') AS policy
+    WHERE policy->>'id' = 'records.legal_hold' AND policy->'value' IS DISTINCT FROM 'false'::jsonb
+  ) THEN
+    RAISE EXCEPTION 'legal_hold' USING ERRCODE = '23514';
+  END IF;
+  -- Lock before sweeping so a concurrent participation start cannot escape deletion.
+  PERFORM 1 FROM students WHERE id = p_student AND district_id = d FOR UPDATE;
+  IF NOT FOUND THEN RETURN NULL; END IF;
+  IF eduos_history_on_hold(d, p_student) THEN
+    RAISE EXCEPTION 'legal_hold' USING ERRCODE = '23514';
+  END IF;
+  -- Student History is kept (with what guards it) only if there is some and the family didn't ask for it to go.
+  keep_history := NOT p_with_history AND (EXISTS (SELECT 1 FROM student_history_entries WHERE student_id = p_student)
+                                       OR EXISTS (SELECT 1 FROM student_time_capsules WHERE student_id = p_student));
+  PERFORM set_config('eduos.purge_keep_history', CASE WHEN keep_history THEN 'on' ELSE 'off' END, true);
+  rest := eduos_purge_student_pre_sweep(p_student);
+  swept := eduos_purge_rows(p_student, eduos_purge_kept_tables(keep_history));
+  named := keep_history OR EXISTS (SELECT 1 FROM ho_visits WHERE student_id = p_student);
+  PERFORM set_config('eduos.retention_purge', 'on', true);
+  BEGIN
+    DELETE FROM students WHERE id = p_student AND district_id = d;
+  EXCEPTION WHEN foreign_key_violation THEN
+    -- Kept records still reference the learner. Health office and Student
+    -- History records need to name them; the ledger alone doesn't.
+    UPDATE students SET records_deleted_at = coalesce(records_deleted_at, now()), grade_level = NULL,
+           display_name = CASE WHEN named THEN display_name ELSE 'Deleted learner' END,
+           local_student_number = CASE WHEN named THEN local_student_number ELSE 'deleted-' || id END
+     WHERE id = p_student AND district_id = d;
+  END;
+  gone := NOT EXISTS (SELECT 1 FROM students WHERE id = p_student AND district_id = d);
+  PERFORM set_config('eduos.retention_purge', 'off', true);
+  PERFORM set_config('eduos.purge_keep_history', 'off', true);
+  RETURN coalesce(rest, '{}'::jsonb) || jsonb_build_object('other', swept, 'learner', CASE WHEN gone THEN 'deleted' ELSE 'kept_for_retained_records' END,
+    'kept', jsonb_build_object('studentHistory', keep_history, 'healthOfficeVisits', (SELECT count(*)::int FROM ho_visits WHERE student_id = p_student)));
+END $$;
+REVOKE ALL ON FUNCTION eduos_purge_student(uuid, boolean) FROM PUBLIC;

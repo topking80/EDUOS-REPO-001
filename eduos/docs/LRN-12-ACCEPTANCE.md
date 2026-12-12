@@ -51,8 +51,8 @@ derive the category and label from the code.
 | `adobe_certified_professional` | `arts_media` | Adobe Certified Professional |
 
 A published entry and a live student enrolled at the recording school are
-required. Dates use YYYY-MM-DD. The earned date cannot be after the database
-server's current date. Expiry, when supplied, must be later than the earned date.
+required. Dates use YYYY-MM-DD. The earned date cannot be after the current UTC
+date. Expiry, when supplied, must be later than the earned date.
 The school year is derived from the earned date with a July boundary.
 Verification codes are `certificate_viewed`, `issuer_portal_verified` and
 `issuer_report_received`. Only one unvoided attainment per student and catalog
@@ -68,7 +68,11 @@ keys or codes, gets 400. Out-of-scope targets get 404 for callers eligible to us
 the route. State conflicts get 409. Responses omit absent optional fields.
 Staff learner records exports include visible attainments and void history.
 The district catalog is excluded. Learner-records deletion sweeps attainments
-under the existing retention controls.
+under the existing retention controls. Both database purge entry points require
+an active district superintendent and refuse active student history holds and
+district policy holds. The database has no access to the application's signing
+key revocation list. It checks the newest effective bundle per signing key and
+keeps a hold in force when a different key's bundle would clear it.
 
 Web and Flutter screens, notifications, family reads and wallet issuance are
 outside this slice.
