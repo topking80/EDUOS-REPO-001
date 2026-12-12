@@ -1826,3 +1826,13 @@ GRANT INSERT (district_id, school_id, student_id, milestone_id, completed_on, re
 GRANT UPDATE (voided_by, void_reason) ON student_readiness_records TO eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_readiness_milestone_guard(), eduos_readiness_record_guard(),
   eduos_readiness_record_targets() TO eduos_app;
+
+-- LRN-12 workforce credential catalog and factual attainments (db/316).
+GRANT SELECT ON workforce_credentials, student_credential_attainments TO eduos_app;
+GRANT INSERT (district_id, credential_code, created_by) ON workforce_credentials TO eduos_app;
+GRANT UPDATE (status, published_by, retired_by) ON workforce_credentials TO eduos_app;
+GRANT INSERT (district_id, school_id, student_id, credential_id, earned_on, expires_on, verification_code, recorded_by)
+  ON student_credential_attainments TO eduos_app;
+GRANT UPDATE (voided_by, void_reason_code) ON student_credential_attainments TO eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_workforce_credential_guard(), eduos_workforce_credential_attainment_guard(),
+  eduos_workforce_credential_attainment_targets() TO eduos_app;

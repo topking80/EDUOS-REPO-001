@@ -517,7 +517,7 @@ State athletic associations retain appropriate independent governance and decisi
 | LRN-09 | Reading proficiency programs | Partial (API/DB slice 1) | [LRN-09 acceptance and API contract](LRN-09-ACCEPTANCE.md). Web and Flutter screens, family reads, improvement plans and notifications remain. |
 | LRN-10 | Career and technical education | Partial (API/DB slices 1 and 2) | [LRN-10 acceptance and API contract](LRN-10-ACCEPTANCE.md). Web and Flutter screens remain. |
 | LRN-11 | College and career readiness | Partial (API/DB slice 1) | [LRN-11 acceptance and API contract](LRN-11-ACCEPTANCE.md). Web and Flutter screens and family reads remain. |
-| LRN-12 | Workforce credentialing | Planned / Missing (unverified) | — |
+| LRN-12 | Workforce credentialing | Partial (API/DB slice 1) | [LRN-12 acceptance and API contract](LRN-12-ACCEPTANCE.md). Web and Flutter screens remain. |
 | LRN-13 | Continuing education | Planned / Missing (unverified) | — |
 | LRN-14 | Approved AI teaching assistants | Planned / Missing (unverified) | — |
 | LRN-15 | Learning analytics with explainable evidence | Partial | `src/edal-routes.js`, `src/portfolio-routes.js`, `src/day-planner-routes.js` |
@@ -895,3 +895,9 @@ these PRs. The repository open-PR listing was empty at this refresh.
 | Slice | Delivered | Remaining |
 |---|---|---|
 | LRN-11 slice 1 | Migration 315 and the learning API support district milestones selected from approved codes and staff-confirmed student completions. | Web and Flutter screens and family reads. |
+
+### LRN-12 implementation log
+
+| Slice | Delivered | Remaining |
+|---|---|---|
+| LRN-12 slice 1 | Migration 316 and the learning API support district workforce credentials from approved codes and staff-confirmed student attainments. | Web and Flutter screens. |
