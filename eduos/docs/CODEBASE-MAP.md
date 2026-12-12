@@ -191,6 +191,9 @@ as the web app.
   there: safety roll call, bus check-ins and attendance. Health writes never can.
 - **Packages:** http, flutter_secure_storage, flutter_web_auth_2, url_launcher, flutter_svg and rive (for the
   mascot).
+- **Athletic association memberships (ATH-03):** `association_memberships_screen.dart`, reached from the
+  School and District overviews and, for the school's athletic director, the Dashboard or Operations tab. On
+  the web they're cards on Clubs & Sports and the superintendent's Data links.
 
 ## Tests, CI and dev tools
 

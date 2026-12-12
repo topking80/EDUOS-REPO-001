@@ -5,6 +5,7 @@ import '../../core/api_client.dart';
 import '../../core/format.dart';
 import '../../core/models.dart';
 import '../widgets.dart';
+import 'association_memberships_screen.dart';
 import 'dismissal_crew_screen.dart';
 import 'driver_assignments_screen.dart';
 import 'facility_inspections_screen.dart';
@@ -259,6 +260,7 @@ class _OperationsScreenState extends State<OperationsScreen> {
                 const Divider(),
               ]),
           ]),
+          if (d == null && app.me?.role == 'vice_principal') const AssociationMembershipsEntry(),
         ]);
       },
     );

@@ -121,6 +121,8 @@ const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(
 
 // LTI-02: when set, the course list holds one course whose assignment has a tool link.
 let withCourse = false;
+// ATH-03: when set, the teacher is the athletic director and the school has two association memberships.
+let ath03 = false, membershipSent = [];
 // UI-02: the school theme the app receives; the light pass switches its appearance.
 let appearance = "dark";
 const BRAND = (role) => ({ data: { school: { id: "s1", name: "Maple" }, districtName: "Riverside", mascot: null, publicKey: null,
@@ -151,6 +153,15 @@ function mockApi(role, pathname, failWebhookLoads = false) {
     case "/api/my/apps": return { data: [{ id: "app1", name: "Practice Tool", integrationType: "lti13", deepLinking: true }] };
     case "/api/lti/course-sharing": return { data: { canManage: role === "teacher", shared: [{ appId: "app1", appName: "Practice Tool", enabledBy: "Teacher S1", enabledAt: now }],
       candidates: role === "teacher" ? [{ appId: "app1", appName: "Practice Tool" }] : [] } };
+  }
+  if (ath03) switch (pathname) {
+    case "/api/sports/my-roles": return { data: { athleticDirector: role === "teacher", coachOf: [] } };
+    case "/api/schools": return { data: [{ id: "s1", name: "Maple", school_level: "elementary", status: "active" }] };
+    case "/api/athletics/association-memberships": return { data: [
+      { id: "am1", schoolId: "s1", associationRef: "us-tx-uil", associationName: "University Interscholastic League", activityScope: ["a1"], effectiveFrom: "2026-08-01", effectiveTo: "2027-06-30",
+        status: "requested", requestedBy: "u9", requestedAt: now, membershipClass: "4A" },
+      { id: "am2", schoolId: "s1", associationRef: "us-tx-tapps", associationName: "Texas Private Schools Association", activityScope: ["a1"], effectiveFrom: "2025-08-01", effectiveTo: "2026-06-30",
+        status: "active", requestedBy: "u9", requestedAt: now, approvedBy: "u8", approvedAt: now, approvalEvidence: "Board minutes 42" }] };
   }
   switch (pathname) {
     case "/api/branding/current": return BRAND(role);
@@ -384,7 +395,7 @@ function mockApi(role, pathname, failWebhookLoads = false) {
       unmatchedTeachers: [{ externalId: "tch-2", reason: "no_matching_eduos_teacher", name: "New Hire", email: "new.hire@d1.test" }] } };
     // 37.7.0 commerce (sandbox) screens.
     // COACH-01: a team the teacher coaches; the coach workspace; its staff list.
-    case "/api/activities": return { data: [{ id: "a1", school_id: "s1", kind: "sport", title: "Falcons Soccer", description: "", grade_min: null, grade_max: null, meeting_details: "Mon/Wed 3:30", status: "published", member_count: 2, school_name: "Maple", ...(role === "pupil" ? { myStatus: "active" } : {}) }] };
+    case "/api/activities": return { data: [{ id: "a1", school_id: "s1", schoolId: "s1", kind: "sport", title: "Falcons Soccer", description: "", grade_min: null, grade_max: null, meeting_details: "Mon/Wed 3:30", status: "published", member_count: 2, school_name: "Maple", ...(role === "pupil" ? { myStatus: "active" } : {}) }] };
     // Student app Phase D: a learner's own loans for the Today card.
     // APP-09 (1.2a, 1.2b): the desk's holds, overdue books and the notices sent.
     case "/api/library/reservations": return { data: [{ id: "rs1", item_id: "i1", title: "Holes", status: "queued", created_at: now }, { id: "rs2", item_id: "i2", title: "Wonder", status: "ready", created_at: now, ready_at: now }] };
@@ -799,6 +810,11 @@ function startServer() {
         let raw = ""; req.on("data", c => { raw += c; });
         return req.on("end", () => { readingSent.push({ path: pathname, ...JSON.parse(raw || "{}") });
           res.writeHead(201, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify({ data: { id: "rr3" } })); });
+      }
+      if (pathname.startsWith("/api/athletics/association-memberships") && req.method === "POST") {
+        let raw = ""; req.on("data", c => { raw += c; });
+        return req.on("end", () => { membershipSent.push({ path: pathname, ...JSON.parse(raw || "{}") });
+          res.writeHead(201, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify({ data: { id: "am3", status: "requested" } })); });
       }
       if (pathname === "/api/attendance" && req.method === "POST") {
         let raw = ""; req.on("data", c => { raw += c; });
@@ -1568,6 +1584,76 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       await axeScan(page, "principal: connect an account", a11y);
       if (page.errors.length) failures.push(`principal connectors: ${page.errors[0].split("\n")[0]}`);
     } finally { page?.close(); }
+  }
+  // ATH-03: the athletic director asks for an association membership and withdraws one; the superintendent approves one
+  // with evidence; the principal only reads; a teacher who isn't the director and a parent see no memberships. All pass axe.
+  {
+    let page;
+    const waitFor = async js => { for (let i = 0; i < 100; i++) { if (await page.eval(js)) return true; await new Promise(r => setTimeout(r, 100)); } return false; };
+    const sentCount = async n => { for (let i = 0; i < 50 && membershipSent.length < n; i++) await new Promise(r => setTimeout(r, 100)); };
+    const card = `document.querySelector('main section[aria-label="Athletic association memberships"]')`;
+    const confirm = (label, text) => `(() => { const i = document.querySelector('input[aria-label="${label}"]'); i.value = ${JSON.stringify(text)}; i.form.querySelector("button[type=submit]").click(); })()`;
+    ath03 = true; membershipSent = [];
+    try {
+      state.role = "teacher"; page = await Page.open(chrome.port);
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/activities` });
+      await page.mainText();
+      if (!(await waitFor(`(${card}?.innerText || "").includes("Texas Private Schools Association")`))) failures.push("athletic director: no memberships card");
+      const t = await page.eval(`${card}?.innerText || ""`);
+      for (const w of ["University Interscholastic League", "Waiting for approval", "4A", "Falcons Soccer", "Active", "Approved", "Board minutes 42", "Ask for a membership", "Sports it covers", "Ask for approval"])
+        if (!t.includes(w)) failures.push(`athletic director memberships: "${w}" is missing`);
+      if (await page.eval(`!!${card}?.querySelector('button[aria-label^="Approve"]')`)) failures.push("athletic director: sees Approve");
+      await axeScan(page, "athletic director: association memberships", a11y);
+      await page.eval(`(() => { for (const [id, v] of [["am-ref", "us-tx-uil"], ["am-name", "University Interscholastic League"], ["am-from", "2026-08-01"], ["am-to", "2027-06-30"]]) document.getElementById(id).value = v;
+        ${card}.querySelector("fieldset input[type=checkbox]").checked = true; ${card}.querySelector("form button[type=submit]").click(); })()`);
+      await sentCount(1);
+      if (JSON.stringify(membershipSent[0]) !== JSON.stringify({ path: "/api/athletics/association-memberships", schoolId: "s1", associationRef: "us-tx-uil", associationName: "University Interscholastic League",
+        activityScope: ["a1"], effectiveFrom: "2026-08-01", effectiveTo: "2027-06-30" })) failures.push(`athletic director request: ${JSON.stringify(membershipSent[0])}`);
+      await waitFor(`!!document.querySelector('button[aria-label="Withdraw: Texas Private Schools Association"]')`);
+      await page.eval(`document.querySelector('button[aria-label="Withdraw: Texas Private Schools Association"]').click()`);
+      await waitFor(`!!document.querySelector('input[aria-label="Why withdraw this membership?"]')`);
+      await page.eval(confirm("Why withdraw this membership?", "School left the association"));
+      await sentCount(2);
+      if (JSON.stringify(membershipSent[1]) !== JSON.stringify({ path: "/api/athletics/association-memberships/am2/withdraw", reason: "School left the association" })) failures.push(`athletic director withdraw: ${JSON.stringify(membershipSent[1])}`);
+      if (page.errors.length) failures.push(`athletic director memberships: ${page.errors[0].split("\n")[0]}`);
+      page.close();
+
+      state.role = "superintendent"; page = await Page.open(chrome.port);
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/integrations` });
+      await page.mainText();
+      const district = `document.querySelector('main section[aria-label="School association memberships"]')`;
+      if (!(await waitFor(`(${district}?.innerText || "").includes("Board minutes 42")`))) failures.push("superintendent: no school association memberships card");
+      const d = await page.eval(`${district}?.innerText || ""`);
+      for (const w of ["School association memberships", "University Interscholastic League", "Waiting for approval", "Falcons Soccer", "Board minutes 42"]) if (!d.includes(w)) failures.push(`superintendent memberships: "${w}" is missing`);
+      if (await page.eval(`!!document.querySelector('button[aria-label="Approve: Texas Private Schools Association"]')`)) failures.push("superintendent: Approve on an active membership");
+      if (await page.eval(`!!${district}?.querySelector("#am-ref")`)) failures.push("superintendent: sees the request form");
+      await axeScan(page, "superintendent: school association memberships", a11y);
+      await page.eval(`document.querySelector('button[aria-label="Approve: University Interscholastic League"]').click()`);
+      await waitFor(`!!document.querySelector('input[aria-label="Approval evidence (board minutes, letter or rule)"]')`);
+      await page.eval(confirm("Approval evidence (board minutes, letter or rule)", "Board minutes 43"));
+      await sentCount(3);
+      if (JSON.stringify(membershipSent[2]) !== JSON.stringify({ path: "/api/athletics/association-memberships/am1/approve", approvalEvidence: "Board minutes 43" })) failures.push(`superintendent approve: ${JSON.stringify(membershipSent[2])}`);
+      if (page.errors.length) failures.push(`superintendent memberships: ${page.errors[0].split("\n")[0]}`);
+      page.close();
+
+      state.role = "principal"; page = await Page.open(chrome.port);
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/activities` });
+      await page.mainText();
+      if (!(await waitFor(`(${card}?.innerText || "").includes("Board minutes 42")`))) failures.push("principal: no memberships card");
+      if (await page.eval(`!!${card}?.querySelector("button, form")`)) failures.push("principal: can change memberships");
+      await axeScan(page, "principal: association memberships", a11y);
+      page.close();
+
+      // Refused by the API, so no card: a parent, and a teacher who isn't the athletic director.
+      for (const [role, director] of [["parent", true], ["teacher", false]]) {
+        ath03 = director; state.role = role; page = await Page.open(chrome.port);
+        await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/activities` });
+        await page.mainText();
+        await new Promise(r => setTimeout(r, 500));
+        if (await page.eval(`!!${card} || (document.querySelector("main")?.innerText || "").includes("association membership")`)) failures.push(`${role}${director ? "" : " (not the director)"}: sees association memberships`);
+        page.close();
+      }
+    } finally { page?.close(); ath03 = false; }
   }
   // RANK-01: the superintendent sees every school's coverage, opens one, and can verify; the principal enters figures. Pass axe.
   {
