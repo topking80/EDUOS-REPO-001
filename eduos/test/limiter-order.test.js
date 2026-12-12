@@ -19,7 +19,7 @@ it("every limiter keyed only on the signed-in account runs after requireSession"
     const accountOnly = [...s.matchAll(/const (\w+) = rateLimit\(\{([^;]*?)\}\);/gs)]
       .filter(m => /keyGenerator:[^\n]*req\.actor/.test(m[2]) && !/keyGenerator:[^\n]*ip/i.test(m[2])).map(m => m[1]);
     if (!accountOnly.length) continue;
-    for (const m of s.matchAll(/app\.(get|post|put|patch|delete)\(\s*("[^"]*"|`[^`]*`|\[[^\]]*\])\s*,([^\n]*)/g)) {
+    for (const m of s.matchAll(/app\.(get|post|put|patch|delete)\(\s*("[^"]*"|`[^`]*`|\[[^\]]*\]|[A-Za-z_][\w.]*)\s*,([^\n]*)/g)) {
       const names = m[3].split(",").map(a => (a.trim().match(/^[\w.]+/) || [a.trim()])[0]);
       const lim = names.findIndex(n => accountOnly.includes(n));
       if (lim < 0) continue;
