@@ -8,6 +8,7 @@ and Flutter app versions remain 37.7.4 and 37.7.4+370704 respectively.
 ## Unreleased
 
 ### Added
+- ATH-09 slice 1 (`db/301`). School principals and athletic directors can register existing sport teams with their association for a season. District superintendents approve with evidence while the membership covers the team and season. Either authority can withdraw with a reason. Web and Flutter screens remain.
 - ATH-05 slice 1 (`db/300`). District superintendents record and retire association rulebook editions for an activity and season. School athletic directors and district superintendents propose local modifications with a short summary and rationale. A different district superintendent approves while the edition is active and unexpired. Web and Flutter screens remain.
 - ATH-08 slice 1 (`db/299`). District superintendents record and retire sports official credentials and approve assignments requested by hosting school athletic directors. Approval checks the official's certification, schedule, and staff conflicts. Web and Flutter screens remain.
 - ATH-04 slice 1 (`db/298`). District superintendents can record and retire association competition groupings and approve school placement requests from athletic directors. Approvals require full-period ATH-03 membership and enforce exclusive grouping periods. Web and Flutter screens remain.
