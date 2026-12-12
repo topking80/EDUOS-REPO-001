@@ -416,6 +416,7 @@ html[data-eduos-theme="high_contrast"] #eduos-api-data.api-signed-out .api-welco
     operationalStream.addEventListener("error",()=>{operationalStreamState="reconnecting";const status=el("operations-stream-status");if(status)status.textContent="Reconnecting to the server event stream…";});
   }
   function render(tab){
+    if(tab!=="webhooks")ext.deliveries=null;
     activeTab=tab;
     const role=API.actor?.role||"",schoolOptions=data.schools.map(s=>`<option value="${esc(s.id)}">${esc(s.name)}</option>`).join(""),studentOptions=data.students.map(s=>`<option value="${esc(s.id)}">${esc(s.display_name)} · ${esc(s.grade_level||"Grade not set")}</option>`).join("");
     let body="";
@@ -553,6 +554,7 @@ html[data-eduos-theme="high_contrast"] #eduos-api-data.api-signed-out .api-welco
   const ext={users:[],roles:[],rosters:[],invitations:[],lastInviteUrl:"",sisRuns:[],sisResult:null,webhooks:{enabled:false,eventTypes:[],data:[]},webhookSecret:null,deliveries:null,arrival:{handoffs:[],students:[],teachers:[],transport:null},command:{handoffs:[],transport:null,teachers:[]}};
   function fmtDate(v){if(!v)return "—";const d=new Date(v);return Number.isNaN(d.getTime())?String(v):d.toLocaleString([], {dateStyle:"medium",timeStyle:/T00:00:00/.test(String(v))?undefined:"short"})}
   async function openTab(tab){
+    if(tab!=="webhooks")ext.deliveries=null;
     const role=API.actor?.role,load=async(key,url,pick=r=>r?.data||[])=>{try{ext[key]=pick(await API.request(url));delete data.errors[key];}catch(e){data.errors[key]=e.message;}};
     if(!data.errors)data.errors={};
     if(window.EduOSMesh.TABS.includes(tab)){await window.EduOSMesh.load(tab,meshCtx());render(tab);return;}
@@ -643,11 +645,16 @@ html[data-eduos-theme="high_contrast"] #eduos-api-data.api-signed-out .api-welco
     }
     if(tab==="webhooks"){
       const w=ext.webhooks;
+      const history=ext.deliveries;
       return `<div class="api-card"><b>Webhooks</b>${w.enabled?"":`<div class="api-notice"><strong>Webhooks are disabled</strong>Set WEBHOOK_SIGNING_KEY on the server to enable deliveries.</div>`}<p class="api-muted">EduOS POSTs signed JSON (no student names or other PII, only ids) to HTTPS endpoints when these events happen. Verify the <code>X-EduOS-Signature</code> header with the secret shown once at creation.</p>
       <form data-form="webhook-create"><label for="api-webhook-url">Endpoint URL</label><input id="api-webhook-url" name="url" type="url" required placeholder="https://hooks.example.org/eduos"><fieldset><legend>Events</legend>${w.eventTypes.map(t=>`<label class="api-check"><input type="checkbox" name="eventTypes" value="${esc(t)}" checked> ${esc(t)}</label>`).join("")}</fieldset><button class="primary" ${w.enabled?"":"disabled"}>Add webhook</button></form>
       ${ext.webhookSecret?`<div class="api-notice info" style="margin-top:8px"><strong>Signing secret (copy it now; it is not shown again)</strong><input readonly id="api-webhook-secret" value="${esc(ext.webhookSecret)}" style="width:100%"><button type="button" data-action="copy" data-target="api-webhook-secret">Copy secret</button></div>`:""}</div>
-      <div class="api-card" style="margin-top:10px"><b>Subscriptions</b><table class="api-table"><thead><tr><th>URL</th><th>Events</th><th>Status</th><th>Last delivery</th><th></th></tr></thead><tbody>${w.data.map(s=>`<tr><td>${esc(s.url)}</td><td>${esc((s.eventTypes||[]).join(", "))}</td><td>${esc(s.status)}${s.failureCount?` · ${esc(s.failureCount)} failures`:""}</td><td>${esc(fmtDate(s.lastDeliveryAt))} ${esc(s.lastOutcome||"")}</td><td>${s.status==="active"?`<button data-action="webhook-test" data-id="${esc(s.id)}"${w.enabled?"":" disabled"}>Send test</button> <button data-action="webhook-deliveries" data-id="${esc(s.id)}">Deliveries</button> <button data-action="webhook-disable" data-id="${esc(s.id)}">Disable</button>`:`<button data-action="webhook-deliveries" data-id="${esc(s.id)}">Deliveries</button>`}</td></tr>`).join("")||'<tr><td colspan="5">No webhooks yet.</td></tr>'}</tbody></table></div>
-      ${ext.deliveries?`<div class="api-card" style="margin-top:10px"><b>Recent deliveries</b><table class="api-table"><thead><tr><th>When</th><th>Event</th><th>Attempt</th><th>Outcome</th><th>HTTP</th><th>ms</th></tr></thead><tbody>${ext.deliveries.map(d=>`<tr><td>${esc(fmtDate(d.occurredAt))}</td><td>${esc(d.eventType)}</td><td>${esc(d.attempt)}</td><td>${esc(d.outcome)}</td><td>${esc(d.statusCode??"—")}</td><td>${esc(d.durationMs??"")}</td></tr>`).join("")||'<tr><td colspan="6">No deliveries yet.</td></tr>'}</tbody></table></div>`:""}`;
+      <div class="api-card" style="margin-top:10px"><b>Subscriptions</b><table class="api-table"><thead><tr><th>URL</th><th>Events</th><th>Status</th><th>Last delivery</th><th></th></tr></thead><tbody>${w.data.map(s=>`<tr><td>${esc(s.url)}</td><td>${esc((s.eventTypes||[]).join(", "))}</td><td>${esc(s.status)}${s.failureCount?` · ${esc(s.failureCount)} failures`:""}</td><td>${esc(fmtDate(s.lastDeliveryAt))} ${esc(s.lastOutcome||"")}</td><td>${s.status==="active"?`<button data-action="webhook-test" data-id="${esc(s.id)}"${w.enabled?"":" disabled"}>Send test</button> <button type="button" data-action="webhook-deliveries" data-id="${esc(s.id)}" aria-pressed="${history?.id===s.id}" aria-label="Deliveries for ${esc(s.url)}">Deliveries</button> <button data-action="webhook-disable" data-id="${esc(s.id)}">Disable</button>`:`<button type="button" data-action="webhook-deliveries" data-id="${esc(s.id)}" aria-pressed="${history?.id===s.id}" aria-label="Deliveries for ${esc(s.url)}">Deliveries</button>`}</td></tr>`).join("")||'<tr><td colspan="5">No webhooks yet.</td></tr>'}</tbody></table></div>
+      ${history?`<section class="api-card" style="margin-top:10px" aria-labelledby="api-webhook-history">
+        <h2 id="api-webhook-history">Recent deliveries</h2><p class="api-muted">${esc(history.url)}</p>
+        ${history.error?'<p role="status">Could not load delivery history. Select Deliveries to try again.</p>':!history.rows?'<p role="status">Loading deliveries…</p>':
+          `<div class="api-scroll"><table class="api-table"><caption class="sr-only">Deliveries for ${esc(history.url)}</caption><thead><tr><th scope="col">When</th><th scope="col">Event</th><th scope="col">Attempt</th><th scope="col">Outcome</th><th scope="col">HTTP</th><th scope="col">ms</th></tr></thead><tbody>${history.rows.map(d=>`<tr><td>${esc(fmtDate(d.occurredAt))}</td><td>${esc(d.eventType)}</td><td>${esc(d.attempt)}</td><td>${esc(d.outcome)}</td><td>${esc(d.statusCode??"—")}</td><td>${esc(d.durationMs??"")}</td></tr>`).join("")||'<tr><td colspan="6">No deliveries yet.</td></tr>'}</tbody></table></div>`}
+      </section>`:""}`;
     }
     if(tab==="command"){
       const c=ext.command||{handoffs:[],transport:null,teachers:[]};
@@ -779,7 +786,19 @@ html[data-eduos-theme="high_contrast"] #eduos-api-data.api-signed-out .api-welco
     if(a==="roster-remove"){await API.request(`/api/rosters/${b.dataset.teacher}/${id}`,{method:"DELETE"});notify("Removed from roster.");await openTab("rosters");return true;}
     if(a==="invite-revoke"){await post(`/api/guardian-invitations/${id}/revoke`,{});notify("Invitation revoked.");await openTab("guardians");return true;}
     if(a==="webhook-test"){const r=await post(`/api/webhooks/${id}/test`,{});notify(`Test delivery: ${r.outcome}${r.statusCode?` (HTTP ${r.statusCode})`:""}.`);await openTab("webhooks");return true;}
-    if(a==="webhook-deliveries"){const r=await API.request(`/api/webhooks/${id}/deliveries`);ext.deliveries=r.data||[];render("webhooks");return true;}
+    if(a==="webhook-deliveries"){
+      const subscription=ext.webhooks.data.find(s=>s.id===id), actor=API.actor;
+      if(!subscription)return true;
+      const history={id,url:subscription.url,rows:null,error:false};
+      ext.deliveries=history;
+      render("webhooks");
+      try{
+        const r=await API.request(`/api/webhooks/${id}/deliveries`);
+        history.rows=r.data||[];
+      }catch{history.error=true;}
+      if(ext.deliveries===history&&activeTab==="webhooks"&&API.actor===actor)render("webhooks");
+      return true;
+    }
     if(a==="webhook-disable"){if(!confirm("Disable this webhook?"))return true;await API.request(`/api/webhooks/${id}`,{method:"DELETE"});ext.webhookSecret=null;notify("Webhook disabled.");await openTab("webhooks");return true;}
     if(a==="assignment-status"){await post(`/api/assignments/${id}`,{status:b.dataset.status},"PATCH");notify(`Assignment ${b.dataset.status}.`);await loadAll();render("assignments");return true;}
     if(a==="records-export"){
