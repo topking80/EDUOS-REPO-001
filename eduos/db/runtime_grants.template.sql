@@ -1754,3 +1754,20 @@ GRANT UPDATE (status,confirmed_by,confirmation_evidence,final_placement,placed_b
   ON athletic_national_championship_entries TO eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_national_championship_writer(uuid), eduos_national_championship_guard(),
   eduos_national_championship_entry_guard() TO eduos_app;
+
+-- LRN-02: district state standards and two-person crosswalk.
+GRANT SELECT ON state_standard_sets, state_standards, standard_mappings TO eduos_app;
+GRANT INSERT (district_id,state_code,subject,title,version,adopted_on,source_url,created_by)
+  ON state_standard_sets TO eduos_app;
+GRANT INSERT (district_id,set_id,code,grade_level,description) ON state_standards TO eduos_app;
+GRANT INSERT (district_id,learning_standard_id,state_standard_id,relation,note,proposed_by)
+  ON standard_mappings TO eduos_app;
+GRANT UPDATE (status,retire_reason) ON state_standard_sets TO eduos_app;
+GRANT UPDATE (status,approved_by,retire_reason) ON standard_mappings TO eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_state_standards_access(boolean), eduos_state_standard_set_guard(),
+  eduos_state_standard_guard(), eduos_standard_mapping_guard() TO eduos_app;
+
+-- LRN-01: structured resource alignment.
+GRANT SELECT, INSERT ON learning_resource_alignments TO eduos_app;
+GRANT UPDATE (status, approved_by, retired_by, retire_reason) ON learning_resource_alignments TO eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_resource_alignment_guard() TO eduos_app;
