@@ -141,6 +141,12 @@ runtime role must already exist, must not be a superuser or have `BYPASSRLS`,
 and must not own EduOS tables. Migration and server startup refuse unsafe
 runtime roles.
 
+FED-09 slice 1 adds `db/master-control/008_service_catalog.sql` to the separate
+Master Control schema. Run `npm run mc:migrate` using the Master Control migration
+owner and the configured `MC_APP_ROLE` before starting the updated Master Control
+server. This applies the migration and runtime grants. Existing records need no
+backfill. See [FED-09 acceptance](FED-09-ACCEPTANCE.md) for API verification.
+
 ## 3. Start the application
 
 `assertSchemaReady()` refuses startup if `schema_migrations` is missing, the
