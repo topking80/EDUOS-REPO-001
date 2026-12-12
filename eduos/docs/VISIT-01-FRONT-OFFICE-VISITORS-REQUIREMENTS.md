@@ -1,6 +1,6 @@
 # VISIT-01: front-office visitor sign-in and the visitor roster in an emergency (ENG-04 brief)
 
-Status: **owner answered 11 December 2026 (sections 9 and 10); two questions remain open (section 11). Not ready for implementation.** No code has been written. The owner picked visitor management on 11 December 2026 after school secretaries got their phone tabs (#589).
+Status: **owner answered 11 and 12 December 2026 (sections 9 to 11); one question remains open (section 11). Not ready for implementation.** No code has been written. The owner picked visitor management on 11 December 2026 after school secretaries got their phone tabs (#589).
 
 VISIT-01 is a proposed roadmap ID. It covers the everyday visitor at the front office. It does not replace the guest-speaker brief (`TEACHER-GUEST-SPEAKER-REQUIREMENTS.md`, backlog rows 5.1 to 5.4). Instead it builds the visitor list and the emergency roster that brief asks for (row 5.4, TEACH-VISITOR), so that a guest speaker's pass checks in at the same desk.
 
@@ -44,7 +44,7 @@ VISIT-01 is a proposed roadmap ID. It covers the everyday visitor at the front o
 - Contractor onboarding, vendor access to EduOS, and background checks. Screening belongs to the district, as the guest-speaker brief already records.
 - Texting or emailing visitors.
 
-**Dependencies:** SAFE-01 to SAFE-05 (incidents, roll call and the board); the guest-speaker brief (rows 5.1 to 5.4) for passes; OPS-11 volunteers (`db/259` to `db/261`); custody settings (`db/202`); `historyMedia()` storage and ClamAV for ID images; an approved source for each watch list (section 11, question 1); the separate camera change (section 10, follow-up 2) for capturing ID images with a camera.
+**Dependencies:** SAFE-01 to SAFE-05 (incidents, roll call and the board); the guest-speaker brief (rows 5.1 to 5.4) for passes; OPS-11 volunteers (`db/259` to `db/261`); custody settings (`db/202`); `historyMedia()` storage and ClamAV for ID images; the state's sex-offender list getting into EduOS (section 11); the separate camera change (section 10, follow-up 2) for capturing ID images with a camera.
 
 ## 3. Authority
 
@@ -56,7 +56,7 @@ VISIT-01 is a proposed roadmap ID. It covers the everyday visitor at the front o
 | See today's visitor list | Desk staff and principal | Own school only |
 | Choose who may view ID images | School (follow-up 5) | Own school only |
 | View an ID image | The staff the school chose | Own school only; every view audited |
-| Keep the district watch list | To confirm (section 11, question 1) | Own district only |
+| Enter and keep the no-entry list | The school's SRO and principal (watch-list answer 1) | Own school only |
 | Receive watch-list and volunteer alerts | Principal and the school's safety contact (SRO, or the person the principal names) | Own school only |
 | Choose who sees the emergency roster | Principal (answer 6). The default is the principal, the SRO and the front desk, because not every school has an SRO | Own school only |
 | See the emergency roster and mark visitors | The roster readers the principal chose, and the superintendent (read only) | Only while an incident is live at that school, plus its debrief afterwards |
@@ -67,12 +67,12 @@ VISIT-01 is a proposed roadmap ID. It covers the everyday visitor at the front o
 
 ## 4. Watch lists and the AI cross-check
 
-- **Lists:** a district no-entry list and a state sex-offender registry check (answer 2). The owner says the office staff are all aware of these lists. Where the registry data comes from, and who keeps the district list in EduOS, are still open (section 11, question 1).
+- **Lists:** a no-entry list that the SRO and principal at each school enter and keep, and the sex-offender list the state provides (answer 2, watch-list answer 1). How the state's list gets into EduOS is still open (section 11).
 - **When:** at every sign-in, by staff or by self sign-in, before the visit is shown as on site.
 - **How:** an AI cross-check compares the visitor's name with the lists, catching spelling variations and nicknames. It returns "possible match" or "no match", with the list entry it matched.
 - **What happens on a match:** the principal and the safety contact get an in-app warning at once. The desk sees "Please wait for the office", never the list entry or a reason. A person decides whether the visitor may come in, and that decision is recorded with their name.
 - **What the AI never does:** it never decides on its own to admit or refuse someone, never uses the ID image or a face, never scores behaviour, and never looks at student records.
-- **Where it runs:** inside EduOS, or through a service the district has approved. Visitor names never go to an unapproved third party. Which of the two is still open (section 11, question 2).
+- **Where it runs:** inside EduOS (watch-list answer 2). Visitor names and list entries never leave EduOS for the check.
 - **Self sign-in:** the tablet runs the same check and shows the visitor the same neutral "Please wait for the office".
 
 ## 5. How it fits the safety features already built
@@ -114,7 +114,7 @@ VISIT-01 is a proposed roadmap ID. It covers the everyday visitor at the front o
 - Nothing widens an existing policy. Desk staff gain rights only on the new visitor tables, and a negative test proves who stays out. Reading custody restrictions for a warning goes through a definer that returns only "warn" or "don't warn".
 - An ID image shows a government ID number. It is stored like other uploads, scanned, readable only by the roles in section 3, audited on every view, and deleted under the retention rules above. It never leaves EduOS.
 - None of the blocked capabilities is involved. There is no face matching, no photo of the visitor, no tracking of where anyone is, and no behaviour scoring. This work adds no camera code; the camera change is separate (section 10, follow-up 2). The AI cross-check compares names of adults with lists and only raises a warning for a person to decide.
-- No unapproved third-party data sharing: the cross-check and any registry lookup run in EduOS or through a service the district approved.
+- No third-party data sharing: the cross-check runs inside EduOS, and visitor names and list entries never leave it.
 - Visitor data is about adults. It never joins student records, apart from the existing pick-up rules for a parent collecting a child.
 
 ## 8. Verification
@@ -155,25 +155,25 @@ VISIT-01 is a proposed roadmap ID. It covers the everyday visitor at the front o
    - **This changes an app-wide rule, so it is a separate change.** Today the repository forbids the camera: `AGENTS.md` ("The web app never uses ... the camera"), `DESIGN.md` ("no camera (`getUserMedia`)"), `ENG-04-REQUIREMENTS.md` ("Do not add camera access to school app workflows"), the pull-request template's governance checklist, the tests in `test/safety-32500.test.js` and `test/learning-32600.test.js`, and the `camera=()` permissions policy in the `Caddyfile`.
    - The camera change needs its own brief and PR. It covers who may use the camera and for what, how a teacher assigns it in a task, how students' faces are blurred before anything is stored, and how the rules, tests and permissions policy above change. Blurring finds faces in order to hide them; it must never identify anyone, because facial recognition stays blocked.
    - Until then, VISIT-01 takes the ID image as an uploaded file, such as a scan from a desk scanner. Capturing it on the self sign-in tablet waits for the camera change.
-3. **Watch lists:** "the office staff are all aware." The office staff know the lists. Who keeps them in EduOS and where the AI check runs are still open (section 11).
+3. **Watch lists:** "the office staff are all aware." The office staff know the lists. Who keeps them in EduOS and where the AI check runs are answered in section 11.
 4. **Emergency records:** "yes and it should always follow legal directives." Records from a day with a real emergency follow the school's emergency-record retention, and legal directives always come first, ID images included.
 5. **Who views ID images:** "That is a school decision." Each school chooses which staff may view ID images.
 6. **Drills:** "drills also." New visits stop during lockdown drills too.
 
-## 11. Questions still open
+## 11. Watch-list answers (12 December 2026)
 
-1. **Watch-list keeping:** who enters and maintains the district no-entry list in EduOS, and how does the registry check reach EduOS: a state service the district approves, or staff looking it up and recording the result?
-2. **Where the AI check runs:** inside EduOS, or through a service the district approves?
+1. **Who keeps the lists:** "The sro and principal at each school… the sate provides offender list." Each school's SRO and principal enter and keep its no-entry list. The state provides the sex-offender list.
+2. **Where the AI check runs:** "through a Edos." The check runs inside EduOS.
 
-The watch-list check can't be built until both are answered. Sign-in, sign-out, the emergency roster, lockdown suspension, alerts and retention don't depend on them.
+**Still open:** how the state's sex-offender list gets into EduOS. One option is a file the district or school uploads on a schedule; the other is an automatic feed from the state. The watch-list check against the state list waits on this answer. The check against the school's no-entry list, and the rest of VISIT-01, don't.
 
 ## 12. Ready-to-implement check
 
 - [x] The problem and desired outcome are clear: confirmed by the owner's answers.
-- [ ] Affected roles and authority are identified: all but the watch-list keeper (section 11).
+- [x] Affected roles and authority are identified.
 - [x] Scope, non-goals and dependencies are stated.
 - [x] Acceptance criteria are testable.
-- [ ] Data lifecycle and governance are addressed: retention is settled; watch-list sources and where the AI check runs are open, and camera capture needs its own change (sections 10 and 11).
+- [ ] Data lifecycle and governance are addressed: retention and the watch-list keepers are settled; how the state's list gets in is open, and camera capture needs its own change (sections 10 and 11).
 - [x] Verification evidence is identified.
 
 ## 13. What was not verified
