@@ -1137,7 +1137,7 @@ async function go(tab, { push = true } = {}) {
     const node = await view();
     // A late calendar response must not replace an emergency or another profile.
     if (tab === "schoolnotices" && (state.tab !== tab || state.me !== profile)) return;
-    main.replaceChildren(...[familyBar(), node].flat(Infinity).filter(Boolean));
+    main.replaceChildren(...[familyBar(), tab === "safety" ? null : districtAlertBanner(), node].flat(Infinity).filter(Boolean));
   } catch (e) {
     if (tab === "schoolnotices" && (state.tab !== tab || state.me !== profile)) return;
     if (e.status === 401) return renderSignIn();
@@ -1167,6 +1167,17 @@ async function checkSafety({ rerender = true } = {}) {
     state.weather = wx; state.weatherSig = wsig;
     if (fresh.length && !first) toast(`${fresh[0].event} (National Weather Service) for ${fresh[0].school}. Open Safety to decide.`);
     if (!first && ["sos", "safety"].includes(state.tab) && !document.querySelector("dialog[open]") && !liveIncidents().length) go(state.tab, { push: false });
+  }
+  // SAFE-06: district alerts sit beside school incidents. A failed poll keeps what was last shown.
+  const da = await safe(api.get("/api/district-alerts"));
+  if (Array.isArray(da?.data?.alerts)) {
+    const dsig = da.data.alerts.map(a => a.id).join("|");
+    state.districtAlerts = da.data;
+    if (dsig !== state.districtAlertSig) {
+      const first = state.districtAlertSig === undefined;
+      state.districtAlertSig = dsig;
+      if (!first && rerender && !document.querySelector("dialog[open]") && !liveIncidents().length) go(state.tab, { push: false });
+    }
   }
   const sig = liveIncidents().map(i => `${i.id}:${i.status}`).join("|");
   if (sig !== state.safetySig) {
@@ -4951,9 +4962,38 @@ function sosBanner(i) {
     i.instructions ? h("p", { class: "sos-note" }, h("strong", {}, "From the school: "), i.instructions) : null,
     i.status === "reunification" && i.reunificationPoint ? h("p", { class: "sos-note" }, h("strong", {}, "Reunification point: "), i.reunificationPoint) : null);
 }
+// SAFE-06: text comes from the API, already generic for families and students.
+function districtAlertBanner() {
+  const list = state.districtAlerts?.alerts || [];
+  if (!list.length) return null;
+  return h("div", {}, list.map(a => h("section", { class: "sos-banner hold", role: "alert", "aria-labelledby": `da-${a.id}` },
+    a.isDrill ? h("p", { class: "drill" }, "DRILL · THIS IS A DRILL") : h("p", { class: "drill real" }, "DISTRICT ALERT"),
+    h("div", { class: "row" }, icon("shield"), h("div", { class: "grow" }, h("h2", { id: `da-${a.id}` }, a.title), h("p", { class: "small" }, `Since ${fmtTime(a.startedAt)}`))),
+    h("p", { class: "sos-msg" }, a.message),
+    state.districtAlerts.canSend ? h("button", { class: "btn block", type: "button", onclick: async () => {
+      try { await api.post(`/api/district-alerts/${a.id}/clear`, {}); toast("District alert cleared"); await checkSafety(); } catch { toast("Couldn't clear the alert."); }
+    } }, "Clear this alert") : null)));
+}
+function districtAlertSendCard() {
+  const d = state.districtAlerts;
+  if (!d?.canSend) return null;
+  const sel = h("select", { id: "da-msg" }, d.messages.map(m => h("option", { value: m.code }, m.title)));
+  const drill = h("select", { id: "da-drill" }, h("option", { value: "drill" }, "Drill"), h("option", { value: "real" }, "Real alert"));
+  const schools = h("select", { id: "da-schools" }, h("option", { value: "all" }, "All schools"), d.schools.map(x => h("option", { value: x.id }, x.name)));
+  return h("section", { class: "card", "aria-label": "Send a district alert" }, h("h2", {}, "Send a district alert"),
+    h("p", { class: "small muted" }, "This sits beside each school's own emergency. It never starts or ends a school incident."),
+    h("label", { for: "da-msg" }, "Message"), sel,
+    h("label", { for: "da-schools" }, "Send to"), schools,
+    h("label", { for: "da-drill" }, "Type"), drill,
+    h("button", { class: "btn primary block", type: "button", onclick: async () => {
+      const body = { code: sel.value, isDrill: drill.value === "drill", schoolIds: schools.value === "all" ? null : [schools.value] };
+      if (body.code === "weather") body.expiresAt = new Date(Date.now() + 6 * 3600e3).toISOString(); // assumed: weather alerts lapse after 6 hours unless cleared
+      try { await api.post("/api/district-alerts", body); toast("District alert sent"); await checkSafety(); } catch (e) { toast(e?.status === 409 ? "That alert is already active." : "Couldn't send the alert."); }
+    } }, "Send alert"));
+}
 VIEWS.safety = async () => {
   const list = liveIncidents();
-  if (!list.length) return [h("h2", {}, "Safety"), weatherPromptCard(), empty("No emergency is active. The school will alert you here if one starts.")];
+  if (!list.length) return [h("h2", {}, "Safety"), districtAlertBanner(), districtAlertSendCard(), weatherPromptCard(), empty("No emergency is active. The school will alert you here if one starts.")];
   const role = state.me.role, out = [];
   for (const i of list) {
     out.push(sosBanner(i));

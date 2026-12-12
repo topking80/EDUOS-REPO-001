@@ -223,6 +223,8 @@ function mockApi(role, pathname, failWebhookLoads = false) {
     case "/api/homeschool/learners/l1/plan": return { data: { learner: { id: "l1", displayName: "Mia", gradeBand: "3", authority: "full" }, canTeach: true,
       courses: [{ id: "c1", title: "Algebra I", subject: "Math", schoolYear: "2026-2027", status: "active", finalGrade: null, credits: null }],
       goals: [{ id: "g1", courseId: "c1", text: "Two-step equations", status: "open" }] } };
+    // SAFE-06: one active district alert, so axe sees the banner on every role's screens.
+    case "/api/district-alerts": return { data: { canSend: false, alerts: [{ id: "da1", code: "weather", title: "Weather alert", isDrill: false, startedAt: now, message: "Weather in the area. Follow staff directions." }] } };
     // HSP-04 slice 3a: outside learning sites a school's principal approved.
     case "/api/school-sites": return { data: [{ id: "ss1", schoolId: "s1", title: "Fraction games", url: "https://www.ixl.com/math", status: "approved", proposedAt: now, provider: "IXL" },
       { id: "ss2", schoolId: "s1", title: "Reading practice", url: "https://www.abcmouse.com", status: "proposed", proposedAt: now, notes: "For grades 1 and 2" }] };
