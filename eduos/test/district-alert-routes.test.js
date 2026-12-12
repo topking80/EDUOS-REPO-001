@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { DISTRICT_ALERT_CODES, DISTRICT_ALERT_LABEL, districtAlertMessage } from "../src/district-alert-model.js";
+import { DISTRICT_ALERT_CODES, DISTRICT_ALERT_LABEL, districtAlertMessage, validDistrictAlertExpiry } from "../src/district-alert-model.js";
 
 const read = f => fs.readFileSync(new URL(f, import.meta.url), "utf8");
 const sql = read("../db/282_district_safety_alerts.sql");
@@ -44,4 +44,31 @@ test("rate limiter runs after requireSession and every write needs CSRF", () => 
     assert.ok(m[0].indexOf("requireSession") < m[0].indexOf("limiter"), m[0]);
     if (/app\.(put|post)/.test(m[0])) assert.match(m[0], /requireCsrf/, m[0]);
   }
+});
+
+test("weather expiry is mandatory and bounded; other messages refuse expiry", () => {
+  const now = Date.parse("2026-12-11T12:00:00Z");
+  assert.equal(validDistrictAlertExpiry("weather", undefined, now), false);
+  assert.equal(validDistrictAlertExpiry("weather", "2026-12-11T11:59:00Z", now), false);
+  assert.equal(validDistrictAlertExpiry("weather", "2026-12-11T12:00:00Z", now), false);
+  assert.equal(validDistrictAlertExpiry("weather", "2026-12-18T12:00:01Z", now), false);
+  assert.equal(validDistrictAlertExpiry("weather", "2026-12-18T12:00:00Z", now), true);
+  assert.equal(validDistrictAlertExpiry("intruder", undefined, now), true);
+  assert.equal(validDistrictAlertExpiry("intruder", "2026-12-12T12:00:00Z", now), false);
+});
+
+test("slice 2 keeps expiry and scope checks in PostgreSQL and uses only guarded functions", () => {
+  const migration = read("../db/296_safe06_communication.sql");
+  const definitions = migration.split(/CREATE(?: OR REPLACE)? FUNCTION/i).slice(1);
+  assert.ok(definitions.length >= 15);
+  for (const definition of definitions) assert.match(definition.slice(0, definition.indexOf("AS $$")), /SET search_path\s*=\s*public,\s*pg_temp/i);
+  assert.match(migration, /district_safety_alert_expiry_after_start/);
+  assert.match(migration, /district_safety_alert_expiry_guard/);
+  assert.match(migration, /expires_at>now\(\)/);
+  for (const table of ["school_safety_messages", "school_safety_notices", "school_safety_notice_schools", "district_notice_settings", "district_calendar_notices", "district_calendar_notice_schools"])
+    assert.match(migration, new RegExp(`'${table}'`));
+  assert.match(migration, /CREATE POLICY school_notice_clear[\s\S]*sender_school_id/);
+  assert.match(migration, /school_id<>eduos_ctx_school\(\)/);
+  assert.match(migration, /REVOKE ALL ON FUNCTION[\s\S]*FROM PUBLIC/);
+  assert.doesNotMatch(code(migration), /eduos_app|\bGRANT\b/i);
 });

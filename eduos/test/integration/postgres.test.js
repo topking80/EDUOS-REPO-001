@@ -121,8 +121,9 @@ describe("EduOS against real PostgreSQL", { skip }, () => {
       "emergency_contact_check_reminders",
       // PHOTO-01 (migration 280): photo rows are read and written only through definer functions.
       "student_profile_photos",
-      // SAFE-06 (migration 282): district alerts and safety leads, definer-only.
-      "district_safety_leads", "district_safety_alerts", "district_safety_alert_schools"];
+      // SAFE-06 (migrations 282/296): safety communications stay behind guarded functions.
+      "district_safety_leads", "district_safety_alerts", "district_safety_alert_schools", "school_safety_messages", "school_safety_notices",
+      "school_safety_notice_schools", "district_notice_settings", "district_calendar_notices", "district_calendar_notice_schools"];
     assert.deepEqual(r.rows.map(x => x.tablename).filter(t => !definerOnly.includes(t)), []);
     for (const fn of ["eduos_webhook_slot_acquire(integer,integer)", "eduos_webhook_slot_release(uuid)", "eduos_webhook_slots_free(integer)"])
       assert.ok((await sql("SELECT has_function_privilege($1,$2,'EXECUTE') AS ok", [db.names.app, fn])).rows[0].ok, fn);

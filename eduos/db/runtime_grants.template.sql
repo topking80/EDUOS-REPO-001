@@ -1593,11 +1593,18 @@ GRANT EXECUTE ON FUNCTION eduos_student_photo_begin(uuid, uuid, text, text, bigi
   eduos_student_photo_decide(uuid, text), eduos_student_photo_get(uuid), eduos_student_photo_status(uuid), eduos_student_photos_for(uuid[]) TO eduos_app;
 REVOKE ALL ON FUNCTION eduos_student_photo_reader(uuid, uuid), eduos_student_photo_approver(uuid) FROM eduos_app;
 
--- SAFE-06 slice 1 (db/282): district alerts. The runtime role has no direct access to these tables;
--- every read and write goes through the functions, which check the caller's role.
-REVOKE ALL ON district_safety_leads, district_safety_alerts, district_safety_alert_schools FROM eduos_app;
+-- SAFE-06 slices 1-2: table access remains closed; callers use guarded functions only.
+REVOKE ALL ON district_safety_leads, district_safety_alerts, district_safety_alert_schools,
+  school_safety_messages, school_safety_notices, school_safety_notice_schools,
+  district_notice_settings, district_calendar_notices, district_calendar_notice_schools FROM eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_district_alert_sender(), eduos_district_safety_lead_set(uuid, boolean), eduos_district_safety_leads(),
-  eduos_district_alert_start(text, boolean, uuid[]), eduos_district_alert_clear(uuid), eduos_district_alerts_for_me() TO eduos_app;
+  eduos_district_alert_start(text, boolean, uuid[], timestamptz), eduos_district_alert_clear(uuid), eduos_district_alerts_for_me(),
+  eduos_safe06_school_principal(uuid), eduos_safe06_district_sender(), eduos_school_message_add(text,text),
+  eduos_school_message_retire(uuid), eduos_school_message_catalog(), eduos_school_message_recipients(), eduos_school_notice_send(text,uuid[]),
+  eduos_school_notice_clear(uuid), eduos_school_notices_for_me(), eduos_district_notice_settings_get(),
+  eduos_district_notice_settings_set(text,text[]), eduos_district_calendar_notice_create(text,date,date,uuid[]),
+  eduos_district_calendar_notice_cancel(uuid), eduos_district_calendar_notices_for_me(date,date) TO eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_safe06_school_notice_sender(uuid) TO eduos_app;
 
 
 -- FIN-13b: read is tenant/school-scoped by forced RLS; all writes pass through

@@ -794,6 +794,7 @@ these PRs. The repository open-PR listing was empty at this refresh.
 | #576 | OPS-07e | Immutable purchase-order issuance merged, tied to the exact captured quote, vendor, amount/currency and approved FIN-13 request. | Browser/Flutter purchasing workflows and full role-level acceptance remain. FIN-13 remains the only approval/execution/reconciliation lifecycle. |
 | #577 | OPS-08 slice 3 | Immutable manual link from an approved supply request to a separately created, same-school submitted FIN-13 purchasing request merged. | Web/Flutter supply-to-purchasing experience remains owner work; OPS-08 stays Partial until the complete workflow is accepted. |
 | #570 | OPS-07d duplicate | Closed unmerged; #571 is the merged source of quote/line-item capture. | No unique outstanding implementation is tracked in #570. |
+| #593 | SAFE-06 slice 2 (db/296) | School messages, weather expiry, same-district school-to-school notices, and snow-day/in-service notices. | Screens, push/SMS delivery, private-school declaration and retention changes remain out of scope. |
 
 ### Updated capability boundaries
 
