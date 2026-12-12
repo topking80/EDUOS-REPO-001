@@ -1,6 +1,6 @@
 # Service catalog, entitlements and cost allocation (FED-09)
 
-Slice 1 adds a Master Control API and migration `db/master-control/008_service_catalog.sql`. The console screen remains. The records contain service and district identifiers, operator identifiers, accounting cents and optional district-level student counts.
+Slice 1 adds a Master Control API and migration `db/master-control/008_service_catalog.sql`. Slice 2 adds the console screen: a "Services and cost allocation" card on the platform node for operators who hold `platform.config.manage`. The records contain service and district identifiers, operator identifiers, accounting cents and optional district-level student counts.
 
 | Criterion | Test |
 |---|---|
@@ -9,6 +9,7 @@ Slice 1 adds a Master Control API and migration `db/master-control/008_service_c
 | Only closed periods and positive integer USD cents are accepted. Student weights must cover exactly the entitled districts and include at least one positive weight. | FED-09 allocation cases in the Master Control suite and input validation in `test/service-catalog.test.js`. |
 | The database snapshots overlapping districts, breaks rounding ties by district ID, and verifies the line sum. | FED-09 equal and weighted allocations in the Master Control suite, including bigint cents. |
 | A different platform operator approves a draft. Voiding preserves the allocation, its lines and any approval. Approval cannot be edited and a void is terminal. | FED-09 approval, void and runtime-role SQL cases in the Master Control suite. |
+| The console shows the screen only to platform operators and never offers an operator approval of an allocation they recorded. | `test/master-control-console.test.js`. |
 | Audit records include identifiers and decision codes. | FED-09 audit assertions in the Master Control suite. |
 
 ## API conventions
