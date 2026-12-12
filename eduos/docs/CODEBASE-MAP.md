@@ -129,6 +129,9 @@ Migration `307_lrn03_course_curriculum_alignments.sql` links courses to state st
 `assessment-bank-routes.js` handles district assessment item review and copying approved items into managed quizzes.
 Migration `309_lrn05_assessment_item_bank.sql` retains item history and links quiz copies to their source.
 
+`counselor-interventions-routes.js` handles MTSS teams, referrals, support plans, session logs and progress monitoring.
+Migration `310_lrn08_intervention_progress_monitoring.sql` links measurable goals and dated observations to the plans from migration 219.
+
 Some work runs as jobs, not routes, started by `package.json` scripts: database migrations, retention,
 webhook delivery, SIS sync, donation charges, arrival escalations and history preservation.
 
