@@ -1766,3 +1766,8 @@ GRANT UPDATE (status,retire_reason) ON state_standard_sets TO eduos_app;
 GRANT UPDATE (status,approved_by,retire_reason) ON standard_mappings TO eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_state_standards_access(boolean), eduos_state_standard_set_guard(),
   eduos_state_standard_guard(), eduos_standard_mapping_guard() TO eduos_app;
+
+-- LRN-01: structured resource alignment.
+GRANT SELECT, INSERT ON learning_resource_alignments TO eduos_app;
+GRANT UPDATE (status, approved_by, retired_by, retire_reason) ON learning_resource_alignments TO eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_resource_alignment_guard() TO eduos_app;
