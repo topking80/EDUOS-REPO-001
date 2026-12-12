@@ -321,6 +321,10 @@ function mockApi(role, pathname, failWebhookLoads = false) {
     case "/api/transport/driver-schedules": return { data: [{ id: "ds1", school_id: "s1", route_id: "rt1", route_name: "North", bus_label: "Bus 12", weekday: 1, direction: "am",
       driver_user_id: "u-driver", status: "proposed", proposed_by: "u1", proposed_at: now, decided_by: null, decided_at: null }] };
     case "/api/users": return { data: [{ id: "u-driver", displayName: "Dana Driver", status: "active", memberships: [{ id: "m-driver", role: "driver", schoolId: "s1", status: "active" }] }], page: { limit: 1000, offset: 0, nextOffset: null } };
+    // TRN-05 (4.3): bus incident reports; leaders follow up an open report and close a followed-up one.
+    case "/api/transport/incident-reports": return { data: [
+      { id: "ti1", schoolId: "s1", routeId: "rt1", kind: "breakdown", summary: "Flat tyre on the way in", ridersOnBoard: 14, occurredAt: now, reportedBy: "u-driver", reportedAt: now, status: "open" },
+      { id: "ti2", schoolId: "s1", routeId: "rt1", kind: "delay", summary: "Road works on Oak St", occurredAt: now, reportedBy: "u-driver", reportedAt: now, status: "followed_up", followUpNote: "Families told", followUpAt: now }] };
     // TRN-08 (0.9): the dismissal and transport crew; crew roles are named in this mock.
     case "/api/dismissal-crew": return { data: { crew: [{ id: "dc1", schoolId: "s1", userId: "u-sro", role: "sro", addedBy: "u1", addedAt: now, displayName: "Sam Officer" }],
       eligible: role === "principal" ? [{ userId: "u-couns", role: "counselor", displayName: "Casey Counselor" }] : [] } };
@@ -978,6 +982,9 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
           "sro/crew": ["Find a student", "Open pick-up desk", "Open bus status", "Open handoffs"],
           "counselor/crew": ["Find a student", "Open pick-up desk"], "school_secretary/crew": ["Find a student", "Open pick-up desk"] }[`${role}/${tab}`];
         if (!problem) for (const want of crewExpect || []) if (!text.includes(want)) failures.push(`${role} #/${tab}: "${want}" is missing`);
+        const incidentExpect = ["principal/transport", "superintendent/transport"].includes(`${role}/${tab}`)
+          ? ["Bus incident reports", "Breakdown · Bus 12 · North", "Flat tyre on the way in", "14 on board", "Follow up", "Follow-up: Families told", "Close", "Send report"] : [];
+        if (!problem) for (const want of incidentExpect) if (!text.includes(want)) failures.push(`${role} #/${tab}: "${want}" is missing`);
         if (!problem && role === "superintendent" && tab === "transport" && text.includes("Add to crew")) failures.push("superintendent #/transport: only the principal names the crew");
         if (!problem && role === "vice_principal" && tab === "staffing" && text.includes("Employee onboarding and offboarding"))
           failures.push("vice principal #/staffing: employee checklist workspace must be hidden");

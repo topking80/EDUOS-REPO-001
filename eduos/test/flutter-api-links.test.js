@@ -66,6 +66,9 @@ function serverRoutes() {
           return (loops[v[1]] || bases).map(b => c.slice(0, v.index) + b + c.slice(v.index + v[0].length)); });
       cands.filter(c => !c.includes("${")).forEach(add);
     }
+    // Routes registered with a path constant, e.g. `app.get(base, …)` in src/integrations/routes.js.
+    for (const m of src.matchAll(/const (\w+) = "(\/(?:api|auth)[^"$]*)";/g))
+      if (new RegExp(`\\b(?:app|router)\\.(?:get|post|put|patch|delete|all)\\(\\s*${m[1]}\\s*,`).test(src)) add(m[2]);
     // Helpers that map a method/path pair through app[method], including role-app routes.
     for (const m of src.matchAll(/const route = \(method, path,[\s\S]{0,100}?=> app\[method\]/g)) {
       for (const call of src.matchAll(/\broute\("(?:get|post|put|patch|delete)",\s*"(\/[^" ]+)"/g)) add(call[1]);

@@ -188,6 +188,10 @@ as the web app.
 - **Offline:** `lib/core/offline_queue.dart` keeps writes on the phone and only ever replays them for the
   account that made them. They're deleted after 24 hours or at sign-out. Only three kinds of write can wait
   there: safety roll call, bus check-ins and attendance. Health writes never can.
+- **Bus incident reports:** a driver reports a breakdown, delay, collision or road hazard from the Route
+  tab, and the principal or superintendent follows it up and closes it from Transport
+  (`bus_incident_screens.dart`, and `incidentPanel` in the web app). They need a connection and never wait
+  in the offline queue.
 - **Packages:** http, flutter_secure_storage, flutter_web_auth_2, url_launcher, flutter_svg and rive (for the
   mascot).
 

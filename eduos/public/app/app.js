@@ -4214,6 +4214,7 @@ VIEWS.transport = async () => {
       h("p", { class: "small muted" }, `${r.stops.length} stops${r.run ? ` · started ${fmtTime(r.run.started_at)}` : ""}`))) : h("section", { class: "card" }, empty("No routes set up.")),
     ["principal", "superintendent"].includes(state.me.role) ? await driverPanels(new Map(routes.map(r => [r.school_id, r.school_name]))) : null,
     ["principal", "superintendent"].includes(state.me.role) ? await crewPanel() : null,
+    ["principal", "superintendent"].includes(state.me.role) ? await incidentPanel(null, () => go("transport", { push: false })) : null,
     h("p", { class: "notice" }, "Counts come from driver check-ins at stops. No GPS or location data is collected.")];
 };
 
@@ -4369,6 +4370,67 @@ async function crewPanel() {
     pickSchool, list, add);
 }
 
+// TRN-05 (4.3): bus incident reports (db/268). A driver reports a collision, breakdown, delay or
+// road hazard with no student named and no place kept; the principal or superintendent follows
+// each report up and then closes it. The API and db/248's text screen decide; this only asks.
+const INCIDENT_KIND = { collision: "Collision", breakdown: "Breakdown", delay: "Delay", road_hazard: "Road hazard", other: "Other" };
+const INCIDENT_CHIP = { open: ["expected", "Open"], followed_up: ["current", "Followed up"], closed: ["present", "Closed"] };
+const INCIDENT_ERRORS = {
+  route_not_found: "That route isn't active any more.",
+  wrong_status: "That report has already moved on. Reload to see it.",
+  report_not_found: "That report isn't there any more.",
+  report_refused: "Couldn't save the report. Check that the time isn't in the future."
+};
+const incidentError = (e, fallback) => e.body?.error === "note_not_allowed"
+  ? e.body.message || "Leave out student names and health, IEP or discipline details." : INCIDENT_ERRORS[e.body?.error] || fallback;
+// routes: the driver's own routes; null for a leader, whose school's routes are loaded here.
+async function incidentPanel(routes, refresh) {
+  const lead = routes === null;
+  const [list, reports] = await Promise.all([lead ? safe(api.get("/api/transport/routes")).then(d => d?.data || []) : routes,
+    safe(api.get("/api/transport/incident-reports")).then(d => d?.data)]);
+  const routeName = new Map(list.map(r => [r.id, `${r.bus_label} · ${r.name}`]));
+  const step = async (r, path, body, done) => {
+    try { await api.post(`/api/transport/incident-reports/${r.id}/${path}`, body); toast(done); refresh(); }
+    catch (e) { toast(incidentError(e, "Couldn't save that. Try again.")); }
+  };
+  const shown = !reports ? empty("Couldn't load the reports. Try again.") : reports.length ? h("ul", { class: "list" }, reports.map(r => {
+    const title = `${INCIDENT_KIND[r.kind] || r.kind} · ${routeName.get(r.routeId) || "A route"}`;
+    return h("li", { class: "row wrap" },
+      h("div", { class: "grow" }, h("b", {}, title), h("p", { class: "small" }, r.summary),
+        h("p", { class: "small muted" }, `${fmtDay(r.occurredAt)} ${fmtTime(r.occurredAt)}${r.ridersOnBoard != null ? ` · ${r.ridersOnBoard} on board` : ""}`),
+        r.followUpNote ? h("p", { class: "small" }, `Follow-up: ${r.followUpNote}`) : null),
+      chip(...(INCIDENT_CHIP[r.status] || ["none", r.status])),
+      lead && r.status === "open" ? h("button", { class: "btn small", type: "button", "aria-label": `Follow up: ${title}`, onclick: async () => {
+        const note = await ask({ title: "Follow up", text: "Say what was done. Leave out student names and health details.", label: "Follow-up note", maxlength: 1000, confirm: "Save follow-up" });
+        if (note) step(r, "follow-up", { note }, "Follow-up saved.");
+      } }, "Follow up") : null,
+      lead && r.status === "followed_up" ? h("button", { class: "btn small", type: "button", "aria-label": `Close: ${title}`, onclick: async () => {
+        if (await ask({ title: "Close this report?", text: "It stays in the list as closed.", confirm: "Close report" })) step(r, "close", {}, "Report closed.");
+      } }, "Close") : null);
+  })) : empty(lead ? "No bus incidents have been reported." : "You haven't sent any reports.");
+  const nowLocal = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+  const route = h("select", { required: true }, list.map(r => h("option", { value: r.id }, routeName.get(r.id))));
+  const kind = h("select", {}, Object.entries(INCIDENT_KIND).map(([k, v]) => h("option", { value: k, selected: k === "breakdown" }, v)));
+  const when = h("input", { type: "datetime-local", required: true, value: nowLocal, max: nowLocal });
+  const riders = h("input", { type: "number", min: 0, max: 200, step: 1, inputmode: "numeric" });
+  const summary = h("textarea", { maxlength: 1000, required: true, rows: 3 });
+  const form = !list.length ? null : h("form", { class: "stack", "aria-label": "Report a bus incident", onsubmit: async ev => {
+    ev.preventDefault();
+    const r = list.find(x => x.id === route.value);
+    const body = { routeId: r.id, kind: kind.value, summary: summary.value.trim(), occurredAt: new Date(when.value).toISOString() };
+    if (r.run?.id) body.runId = r.run.id;
+    if (riders.value !== "") body.ridersOnBoard = Number(riders.value);
+    try { await api.post("/api/transport/incident-reports", body); toast("Report sent."); refresh(); }
+    catch (e) { toast(incidentError(e, "Couldn't send the report. Try again.")); }
+  } }, h("label", {}, h("span", {}, "Route"), route), h("label", {}, h("span", {}, "What kind of incident"), kind),
+    h("label", {}, h("span", {}, "When"), when), h("label", {}, h("span", {}, "Riders on board (optional)"), riders),
+    h("label", {}, h("span", {}, "What happened"), summary), h("button", { class: "btn primary", type: "submit" }, "Send report"));
+  return h("section", { class: "card stack", "aria-label": "Bus incident reports" }, h("h2", {}, "Bus incident reports"),
+    h("p", { class: "small muted" }, lead ? "Drivers report breakdowns, delays, collisions and road hazards. Follow each one up, then close it."
+      : "Report a breakdown, delay, collision or road hazard. Leave out student names, injuries and behaviour: tell your school about those directly."),
+    shown, form);
+}
+
 // A crew member's own tab: whether they're named, a student lookup, and the screens the crew opens.
 VIEWS.crew = async () => {
   const on = (await safe(api.get("/api/dismissal-crew/me")))?.data?.onCrew === true;
@@ -4432,6 +4494,7 @@ VIEWS.route = async () => {
     try { await api.post(`/api/transport/runs/${r.run.id}/complete`, {}); toast("Run completed"); go("route", { push: false }); }
     catch (e) { toast(e.body?.error === "riders_still_on_board" ? `${e.body.onBoard} rider(s) still on board. Check everyone off first.` : "Couldn't finish the run."); }
   } }, "Finish run"));
+  out.push(await incidentPanel(routes, () => go("route", { push: false })));
   out.push(h("p", { class: "notice" }, "Tap ON BOARD when a rider gets on and OFF when they get off. EduOS records only these taps at named stops; it does not use GPS or track anyone's location."));
   return out;
 };
