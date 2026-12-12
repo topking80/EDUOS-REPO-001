@@ -110,6 +110,8 @@ Migration `299_ath08_officials.sql` enforces approval rules and keeps assignment
 Migration `300_ath05_rulebooks.sql` enforces edition periods and preserves approval and withdrawal history.
 `athletic-team-registration-routes.js` handles seasonal association registrations for existing school sport teams.
 Migration `301_ath09_team_registrations.sql` checks membership coverage and preserves registration history.
+`athletic-contest-routes.js` handles sanctioned schedules, reports, verification and corrections.
+Migration `302_ath10_contest_results.sql` links contests to existing sport events and preserves result history separately from the school scoreboard.
 
 Some work runs as jobs, not routes, started by `package.json` scripts: database migrations, retention,
 webhook delivery, SIS sync, donation charges, arrival escalations and history preservation.

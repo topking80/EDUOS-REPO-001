@@ -120,7 +120,7 @@ export function registerEventStreamingRoutes(app) {
       });
       res.json({ data });
     } catch (e) {
-      if (e.constraint === "official_contest_schedule_locked") {
+      if (["official_contest_schedule_locked", "athletic_contest_schedule_locked"].includes(e.constraint)) {
         return res.status(409).json({ error: e.constraint });
       }
       sendError(res, next, e);

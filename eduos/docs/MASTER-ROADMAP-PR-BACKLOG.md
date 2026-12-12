@@ -181,7 +181,7 @@ National administration never takes over a state association's eligibility or sa
 | 7.5 | ATH-07 | Physical and medical clearance | ENG-04 first |
 | 7.6 | ATH-08 | Officials registration and assignment | Agent. API/DB slice 1 in this PR; web and Flutter screens remain. |
 | 7.7 | ATH-09 | Team registration completion | Agent. API/DB slice 1 in this PR; web and Flutter screens remain. |
-| 7.8 | ATH-10 | Schedules and results completion | Agent |
+| 7.8 | ATH-10 | Schedules and results completion | Agent. API/DB slice 1 in this PR; web and Flutter screens remain. |
 | 7.9 | ATH-11 | State championships | Agent |
 | 7.10 | ATH-12 | National championships | Agent |
 | 7.11 | ATH-13 | Sanctions and appeals | ENG-04 first |

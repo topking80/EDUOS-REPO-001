@@ -1717,3 +1717,15 @@ GRANT UPDATE (status, approved_by, approval_evidence, withdrawn_by, withdraw_rea
   ON athletic_team_registrations TO eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_team_registration_error(uuid,uuid,uuid,text,uuid,uuid,uuid,date,date) TO eduos_app;
 REVOKE ALL ON FUNCTION eduos_athletic_team_registration_guard() FROM eduos_app;
+
+-- 302: sanctioned contest schedules and versioned district results.
+GRANT SELECT ON athletic_contests, athletic_contest_results TO eduos_app;
+GRANT INSERT (district_id, school_id, event_id, host_registration_id, opponent_registration_id,
+  opponent_name, contest_kind, scheduled_by) ON athletic_contests TO eduos_app;
+GRANT UPDATE (status, cancelled_by, cancel_reason) ON athletic_contests TO eduos_app;
+GRANT INSERT (district_id, school_id, contest_id, home_score, away_score, outcome, reported_by,
+  supersedes_id, correction_reason) ON athletic_contest_results TO eduos_app;
+GRANT UPDATE (status, verified_by, verification_evidence) ON athletic_contest_results TO eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_contest_host_writer(uuid),
+  eduos_contest_schedule_error(uuid,uuid,uuid,uuid,uuid), eduos_athletic_contest_guard(),
+  eduos_athletic_contest_result_guard(), eduos_athletic_contest_event_guard() TO eduos_app;
