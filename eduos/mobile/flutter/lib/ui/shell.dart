@@ -22,6 +22,7 @@ import 'screens/environment_screens.dart';
 import 'screens/family_forms_screen.dart';
 import 'screens/family_progress_screen.dart';
 import 'screens/health_office_screen.dart';
+import 'screens/it_admin_screens.dart';
 import 'screens/learner_screens.dart';
 import 'screens/messages_screen.dart';
 import 'screens/library_desk_screen.dart';
@@ -144,6 +145,9 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
       'transport' => const TransportScreen(),
       'library' => const LibraryDeskScreen(),
       'nodes' => const NodesScreen(),
+      'apps' when role == 'it_admin' => const ItAppsScreen(),
+      'devices' when role == 'it_admin' => const ClassroomDevicesScreen(),
+      'integrations' when role == 'it_admin' => const DataLinksScreen(),
       'messages' => const MessagesScreen(),
       'alerts' => const AlertsScreen(),
       'school-notices' => const SchoolNoticesScreen(),
