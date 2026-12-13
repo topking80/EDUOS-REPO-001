@@ -4340,7 +4340,7 @@ VIEWS.transport = async () => {
     ["principal", "superintendent"].includes(state.me.role) ? await driverPanels(new Map(routes.map(r => [r.school_id, r.school_name]))) : null,
     ["principal", "superintendent"].includes(state.me.role) ? await crewPanel() : null,
     ["principal", "superintendent"].includes(state.me.role) ? await incidentPanel(null, () => go("transport", { push: false })) : null,
-    h("p", { class: "notice" }, "Counts come from driver check-ins at stops. No GPS or location data is collected.")];
+    h("p", { class: "notice" }, "Counts come from driver check-ins at stops. During a run, the driver's phone may share the bus's latest location; it is never kept per student and is removed when the run ends.")];
 };
 
 // TRN-02 (0.6): who drives each route, and the weekly plans the principal proposes and the
