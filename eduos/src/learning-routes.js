@@ -145,9 +145,11 @@ async function attemptView(client, actor, attemptId) {
 }
 
 export function registerLearningRoutes(app) {
-  const limiter = rateLimit({ windowMs: 60_000, limit: 240, standardHeaders: true, legacyHeaders: false });
+  // Per account, after requireSession: pupils behind one school address must not share a budget.
+  const limiter = rateLimit({ windowMs: 60_000, limit: 240, standardHeaders: true, legacyHeaders: false,
+    keyGenerator: req => `learning:${req.actor.userId}` });
   const read = [requireSession, requirePermission("learning", "read")];
-  const write = (action) => [limiter, requireSession, requireCsrf, requirePermission("learning", action)];
+  const write = (action) => [requireSession, limiter, requireCsrf, requirePermission("learning", action)];
 
   // ---------- standards and primary sources ----------
   app.get("/api/learning/standards", ...read, wrap(async client =>
