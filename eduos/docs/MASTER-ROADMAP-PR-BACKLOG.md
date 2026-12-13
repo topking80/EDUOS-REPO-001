@@ -206,7 +206,7 @@ AI assistants never make consequential decisions about learners.
 | 8.10 | LRN-10 | Career and technical education | Agent. API/DB slices 1 (programs of study, #625) and 2 (student participation) done; web and Flutter screens remain. |
 | 8.11 | LRN-11 | College and career readiness | Agent. API/DB slice 1 (readiness milestones and student completion records, no scoring or profiling) in this PR; web and Flutter screens remain. |
 | 8.12 | LRN-12 | Workforce credentialing | Agent. API/DB slice 1 (approved workforce credential catalog and staff-confirmed student attainments, fixed codes only, no scoring or profiling) in this PR; web and Flutter screens remain. |
-| 8.13 | LRN-13 | Continuing education | Agent |
+| 8.13 | LRN-13 | Continuing education | Agent. API/DB slice 1 (approved staff continuing-education catalog and manager-confirmed completion records with credit totals, fixed codes only, no scoring) in this PR; web and Flutter screens remain. |
 | 8.14 | LRN-14 | District-approved AI teaching assistants | ENG-04 first |
 | 8.15 | LRN-15 | Explainable learning analytics (no individual prediction) | ENG-04 first |
 | 8.16 | LRN-16 | Project NOMAD offline library (architecture and licence review) | Owner |
