@@ -152,7 +152,8 @@ describe("37.6.0 well-being check-ins and crisis hook against real PostgreSQL", 
   });
 
   it("FERPA purge removes the learner's well-being records", async () => {
-    await admin.query("BEGIN"); await admin.query("SELECT set_config('app.district_id',$1,true)", [ID.d1]);
+    await admin.query("BEGIN"); await admin.query(`SELECT set_config('app.district_id',$1,true), set_config('app.user_id',$2,true),
+        set_config('app.role','superintendent',true), set_config('app.school_id','',true)`, [ID.d1, USERS.supt1[0]]);
     const out = (await admin.query("SELECT eduos_purge_student($1) AS j", [ID.alice])).rows[0].j;
     await admin.query("COMMIT");
     assert.ok(out.wellbeing_checkins >= 1);

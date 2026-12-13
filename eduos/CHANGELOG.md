@@ -8,6 +8,7 @@ and Flutter app versions remain 37.7.4 and 37.7.4+370704 respectively.
 ## Unreleased
 
 ### Added
+- LRN-12 slice 1 (`db/316`). District superintendents curate a fixed-code workforce credential catalog. Authorized staff record and void factual student attainments. Web and Flutter screens remain.
 - LRN-11 slice 1 (`db/315`). District superintendents configure readiness milestones from approved codes. Authorized staff record and void factual student completions. Web and Flutter screens and family reads remain.
 - LRN-09 slice 1 (`db/314`). The learning API adds district reading screeners with benchmark bands and school-scoped screening results. PostgreSQL derives bands from recorded scores. Web and Flutter screens remain.
 - PHOTO-01 slice 2 (`db/313`). The assigned bus driver sees each rider's approved profile photo on the run's stop list, only while that route's run is in progress today; before the run, after it, and for any other driver the photo is refused. The web driver screen shows the photo, or initials when there is none. Display only: nothing compares or identifies faces.

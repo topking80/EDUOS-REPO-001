@@ -573,7 +573,7 @@ describe("LRN-09 reading proficiency", { skip: !PG_URL && "set EDUOS_TEST_PG_URL
       await setActor("p1");
       await runtime.query(insert, resultArgs(published, "p1", ID.bob));
       await admin.query(`SET LOCAL ROLE ${db.names.app}`);
-      await admin.query("SELECT set_config('app.district_id',$1,true)", [ID.d1]);
+      await setActor("supt1", {}, admin);
       pending = admin.query("SELECT eduos_purge_student($1, false) AS counts", [ID.bob]).catch(error => error);
       assert.ok(await waitForBlock(runtime, admin, runtime), "purge must wait for the screening write");
       await runtime.query("COMMIT");

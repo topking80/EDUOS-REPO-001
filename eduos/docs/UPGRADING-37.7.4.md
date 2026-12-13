@@ -18,9 +18,9 @@ DATABASE_URL=<owner url> npm run db:migrate
 The runner's historical fixed list ends at
 `050_restore_safe_generated_columns.sql`. It discovers every later numbered
 migration with `shippedMigrations()` and applies the discovered files in
-filename order. The checkout through LRN-11 slice 1
-contains **306 numbered migration files**, with the highest prefix at 315
-(`315_lrn11_college_career_readiness.sql`). Prefixes 084 and 141–149 are
+filename order. The checkout through LRN-12 slice 1
+contains **307 numbered migration files**, with the highest prefix at 316
+(`316_lrn12_workforce_credentials.sql`). Prefixes 084 and 141–149 are
 intentionally unused. Prefixes 083 and 086 each have two historical files;
 do not rename, renumber, fill gaps, or edit an already-applied migration.
 
@@ -137,6 +137,7 @@ The post-37.7.4 migration additions on this checkout are:
 | `313_student_photo_driver_run.sql` | PHOTO-01 slice 2. The assigned bus driver may see a rider's approved profile photo only while that route's run is in progress today. Display only; replaces one function, no new table, no backfill. |
 | `314_lrn09_reading_proficiency_programs.sql` | LRN-09 slice 1. Adds district reading programs, draft benchmark bands and school-scoped screening results. No backfill is needed. |
 | `315_lrn11_college_career_readiness.sql` | LRN-11 slice 1. Adds district readiness milestones and school-scoped completion records. No backfill is needed. |
+| `316_lrn12_workforce_credentials.sql` | LRN-12 slice 1. Adds the fixed-code district workforce credential catalog and school-scoped student attainments. No backfill is needed. |
 
 These migration names describe schema changes, not proof that every associated
 client workflow or production integration is enabled. In particular, migrations

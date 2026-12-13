@@ -135,6 +135,7 @@ import { registerLearningRoutes } from "./learning-routes.js";
 import { registerLearningStandardsMappingRoutes } from "./learning-standards-mapping-routes.js";
 import { registerCourseCurriculumAlignmentRoutes } from "./course-curriculum-alignment-routes.js";
 import { registerCteProgramRoutes } from "./cte-program-routes.js";
+import { registerWorkforceCredentialRoutes } from "./workforce-credential-routes.js";
 import { registerReadinessRoutes } from "./readiness-routes.js";
 import { registerReadingProficiencyRoutes } from "./reading-proficiency-routes.js";
 import { registerAssessmentBankRoutes } from "./assessment-bank-routes.js";
@@ -1831,7 +1832,8 @@ async function otherLearnerRecords(client,studentId){
       await client.query("RELEASE SAVEPOINT export_table");
       if(r.rows.length)(otherRecords[t]||=[]).push(...r.rows.map(row=>Object.fromEntries(Object.entries(row)
         .filter(([key,value])=>!EXPORT_SECRET_COLUMN.test(key)
-          && !(["reading_screening_results","student_readiness_records"].includes(t) && value===null && ["voided_by","voided_at","void_reason"].includes(key))))));
+          && !(["reading_screening_results","student_readiness_records"].includes(t) && value===null && ["voided_by","voided_at","void_reason"].includes(key))
+          && !(t==="student_credential_attainments" && value===null && ["expires_on","voided_by","voided_at","void_reason_code"].includes(key))))));
     }catch(e){
       await client.query("ROLLBACK TO SAVEPOINT export_table");
       if(e.code!=="42501")throw e;
@@ -1936,7 +1938,11 @@ app.post("/api/students/:studentId/records-delete",requireSession,requireCsrf,as
     // nightly retention run.
     const files=await withTenantTransaction(req.actor,client=>drainStorageDeletions(client,historyMedia().storage)).catch(()=>({removed:0,failed:0,waiting:null}));
     res.json({deleted:true,counts:result.counts,files});
-  }catch(e){next(e)}
+  }catch(e){
+    if(e.code==="23514"&&e.message==="legal_hold")return res.status(409).json({error:"legal_hold"});
+    if(e.code==="42501"&&e.message==="superintendent_required")return res.status(403).json({error:"superintendent_required"});
+    next(e);
+  }
 });
 
 // ---- Phase 32.0.44: cross-profile flow events and signed outbound webhooks ----
@@ -2354,6 +2360,7 @@ registerCourseCurriculumAlignmentRoutes(app);
 registerCteProgramRoutes(app);
 registerReadingProficiencyRoutes(app);
 registerReadinessRoutes(app);
+registerWorkforceCredentialRoutes(app);
 registerAssessmentBankRoutes(app);
 registerEdalRoutes(app);
 registerWalletRoutes(app);
