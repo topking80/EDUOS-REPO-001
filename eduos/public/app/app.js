@@ -5137,22 +5137,32 @@ async function sroCoordinationCard(i) {
 async function rollCallCard(i) {
   const d = (await api.get(`/api/safety/incidents/${i.id}/rollcall`)).data;
   const marks = new Map([...d.learners, ...d.extras].filter(l => l.status).map(l => [l.studentId, l.status]));
-  const extras = [...d.extras];
+  const extras = [...d.extras], added = new Set(); // added: extras not sent yet, so they can still be taken off
+  let matches = [];
   const card = h("section", { class: "card", "aria-label": "Roll call" });
+  const addExtra = f => { extras.push({ ...f, status: "extra" }); added.add(f.studentId); marks.set(f.studentId, "extra"); matches = []; draw(); };
   const draw = () => {
     const opts = [["present", "Present"], ["missing", "Missing"], ["injured", "Injured"]];
     card.replaceChildren(h("h2", {}, "Roll call · my class"),
       h("p", { class: "small muted" }, d.submittedAt ? `Last sent ${fmtTime(d.submittedAt)}. You can update it any time.` : "Mark everyone, then send. The office sees it right away."),
       d.learners.length ? h("ul", { class: "list" }, d.learners.map(l => h("li", {}, h("h3", {}, l.name),
-        h("div", { class: "seg", role: "group", "aria-label": `${l.name}: status` }, opts.map(([v, t]) => h("button", { type: "button", "aria-pressed": String(marks.get(l.studentId) === v), class: v,
-          onclick: () => { marks.set(l.studentId, v); draw(); } }, t)))))) : empty("No learners on your roster."),
-      extras.length ? h("div", {}, h("h3", {}, "Also in my room"), h("ul", { class: "list" }, extras.map(x => h("li", { class: "row" }, h("span", { class: "grow" }, x.name), chip("current", "Extra"))))) : null,
+        h("div", { class: "seg", role: "group", "aria-label": `${l.name}: status`, "data-sid": l.studentId }, opts.map(([v, t]) => h("button", { type: "button", "aria-pressed": String(marks.get(l.studentId) === v), class: v, "data-v": v,
+          // Keep keyboard and screen-reader focus on the pressed button after the redraw.
+          onclick: () => { marks.set(l.studentId, v); draw(); card.querySelector(`[data-sid="${l.studentId}"] [data-v="${v}"]`)?.focus(); } }, t)))))) : empty("No learners on your roster."),
+      extras.length ? h("div", {}, h("h3", {}, "Also in my room"), h("ul", { class: "list" }, extras.map(x => h("li", { class: "row" }, h("span", { class: "grow" }, x.name), chip("current", "Extra"),
+        added.has(x.studentId) ? h("button", { class: "btn small", type: "button", "aria-label": `Take ${x.name} off`, onclick: () => {
+          extras.splice(extras.indexOf(x), 1); added.delete(x.studentId); marks.delete(x.studentId); draw(); card.querySelector("#extra-q")?.focus(); } }, "Take off") : null)))) : null,
+      matches.length ? h("div", { role: "group", "aria-label": "Pick the learner who is with you" }, h("p", { class: "small" }, "Which learner is with you?"),
+        h("ul", { class: "list" }, matches.map(f => h("li", {}, h("button", { class: "btn small", type: "button", onclick: () => addExtra(f) }, f.grade ? `${f.name} · grade ${f.grade}` : f.name))))) : null,
       h("form", { class: "row", onsubmit: async (e) => {
         e.preventDefault();
         const q = e.target.querySelector("input").value.trim(); if (q.length < 2) return;
-        const found = (await api.get(`/api/safety/incidents/${i.id}/students?q=${encodeURIComponent(q)}`)).data.filter(f => !d.learners.some(l => l.studentId === f.studentId) && !extras.some(x => x.studentId === f.studentId));
+        let found;
+        try { found = (await api.get(`/api/safety/incidents/${i.id}/students?q=${encodeURIComponent(q)}`)).data.filter(f => !d.learners.some(l => l.studentId === f.studentId) && !extras.some(x => x.studentId === f.studentId)); }
+        catch { return toast("Couldn't search. Try again."); }
         if (!found.length) return toast("No learner found at this school.");
-        const f = found[0]; extras.push({ ...f, status: "extra" }); marks.set(f.studentId, "extra"); draw();
+        // Never guess between two learners with the same name: the teacher picks.
+        matches = found; draw(); card.querySelector('[aria-label="Pick the learner who is with you"] button')?.focus();
       } }, h("label", { for: "extra-q", class: "sr" }, "Add a learner from another class who is with you"),
         h("input", { id: "extra-q", placeholder: "Add a learner who is with you", autocomplete: "off", maxlength: 60 }), h("button", { class: "btn", type: "submit" }, "Add")),
       h("button", { class: "btn primary block big", type: "button", onclick: async () => {
@@ -5161,6 +5171,7 @@ async function rollCallCard(i) {
         if (!entries.length) return toast("Mark at least one learner.");
         if (unmarked && !(await ask({ title: "Send roll call?", text: `${unmarked} learner${unmarked > 1 ? "s are" : " is"} not marked yet. You can send now and update later.`, confirm: "Send now" }))) return;
         try { const sent = await api.post(`/api/safety/incidents/${i.id}/rollcall`, { entries }); d.submittedAt = new Date().toISOString();
+          added.clear();
           if (sent.queued) { toast("Roll call saved on this phone. It sends as soon as you're back online."); return draw(); }
           const r = sent.data; toast(`Roll call sent: ${r.counts.present} present, ${r.counts.missing} missing, ${r.counts.injured} injured`); draw(); }
         catch { toast("Couldn't send. Try again."); }
@@ -5295,7 +5306,10 @@ async function weatherSettingsCard() {
       return h("li", {}, h("b", {}, sc.name), h("div", { class: "row wrap" },
         h("div", {}, h("label", { for: `wx-lat-${sc.id}` }, "Latitude"), lat), h("div", {}, h("label", { for: `wx-lon-${sc.id}` }, "Longitude"), lon),
         h("button", { class: "btn small", type: "button", "aria-label": `Save location: ${sc.name}`, onclick: async () => {
-          try { await api.put("/api/safety/weather/points", { schoolId: sc.id, lat: Number(lat.value), lon: Number(lon.value) }); toast("Saved."); } catch { toast("Enter a latitude and longitude, e.g. 39.7392 and -104.9903."); } } }, "Save")),
+          // Number("") is 0: an empty box must never save the school at 0 degrees.
+          const la = lat.value.trim(), lo = lon.value.trim();
+          if (!la || !lo || !Number.isFinite(Number(la)) || !Number.isFinite(Number(lo))) return toast("Enter a latitude and longitude, e.g. 39.7392 and -104.9903.");
+          try { await api.put("/api/safety/weather/points", { schoolId: sc.id, lat: Number(la), lon: Number(lo) }); toast("Saved."); } catch { toast("Enter a latitude and longitude, e.g. 39.7392 and -104.9903."); } } }, "Save")),
         d.canPassOn ? h("label", { class: "check" }, h("input", { type: "checkbox", checked: sc.passOn, onchange: async e => {
           try { await api.put("/api/safety/weather/share", { schoolId: sc.id, passOn: e.target.checked }); toast(e.target.checked ? "Teachers will see active weather advisories." : "Teachers will not see weather advisories."); go(state.tab, { push: false }); }
           catch { toast("Couldn't change it."); } } }), " Pass active weather advisories on to teachers")
@@ -5328,11 +5342,14 @@ async function boardCards(i) {
       h("ul", { class: "list" }, b.teachers.map(x => h("li", { class: "row" }, h("span", { class: "grow" }, `${x.name} · ${x.roster} learners`), x.submittedAt ? chip("present", `Sent ${fmtTime(x.submittedAt)}`) : chip("expected", "Waiting"))))),
     b.unaccounted.length ? h("section", { class: "card", "aria-label": "Not reported yet" }, h("h2", {}, "Not reported yet"), names(b.unaccounted.slice(0, 12), ""), b.unaccounted.length > 12 ? h("p", { class: "small muted" }, `and ${b.unaccounted.length - 12} more`) : null) : null,
     h("section", { class: "card", "aria-label": "Actions" }, h("h2", {}, "Actions"), h("div", { class: "btns" },
-      h("button", { class: "btn", type: "button", onclick: async () => { const d = await ask({ title: "Log first responders", label: "What happened? (e.g. police on scene)", confirm: "Log it", value: "First responders on scene" }); if (d) { await api.post(`/api/safety/incidents/${i.id}/events`, { event: "responders", detail: d }); toast("Logged"); go("safety", { push: false }); } } }, "First responders"),
-      h("button", { class: "btn", type: "button", onclick: async () => { const d = await ask({ title: "Add to the incident log", label: "Note (no student details)", confirm: "Add note" }); if (d) { await api.post(`/api/safety/incidents/${i.id}/events`, { event: "note", detail: d }); go("safety", { push: false }); } } }, "Log a note"),
+      h("button", { class: "btn", type: "button", onclick: async () => { const d = await ask({ title: "Log first responders", label: "What happened? (e.g. police on scene)", confirm: "Log it", value: "First responders on scene" }); if (d) { try { await api.post(`/api/safety/incidents/${i.id}/events`, { event: "responders", detail: d }); toast("Logged"); go("safety", { push: false }); } catch { toast("Couldn't log it. Try again."); } } } }, "First responders"),
+      h("button", { class: "btn", type: "button", onclick: async () => { const d = await ask({ title: "Add to the incident log", label: "Note (no student details)", confirm: "Add note" }); if (d) { try { await api.post(`/api/safety/incidents/${i.id}/events`, { event: "note", detail: d }); toast("Added"); go("safety", { push: false }); } catch { toast("Couldn't add the note. Try again."); } } } }, "Log a note"),
       i.status === "active" ? h("button", { class: "btn school", type: "button", onclick: async () => {
-        const point = await ask({ title: "Start reunification", text: "Families are told where to go and to bring photo ID and their pick-up pass. Students are released only through pick-up verification.", label: "Reunification point", confirm: "Start reunification" });
-        if (point) { await api.post(`/api/safety/incidents/${i.id}/reunification`, { point }); await checkSafety(); }
+        const point = await ask({ title: "Start reunification", text: "Families are told where to go and to bring photo ID and their pick-up pass. Students are released only through pick-up verification.", label: "Reunification point", confirm: "Start reunification", maxlength: 200 });
+        if (point) {
+          try { await api.post(`/api/safety/incidents/${i.id}/reunification`, { point }); await checkSafety(); }
+          catch { toast("Reunification didn't start, so families weren't told. Try again."); }
+        }
       } }, "Start reunification") : h("button", { class: "btn school", type: "button", onclick: () => go("pickup") }, icon("car"), "Release at pick-up"),
       h("button", { class: "btn primary", type: "button", onclick: async () => {
         if (!(await ask({ title: `All clear: end the ${i.isDrill ? "drill" : KIND_TEXT[i.kind].toLowerCase()}?`, text: "Everyone at the school, its drivers and families are told that normal operations resume.", confirm: "Yes, all clear", danger: true }))) return;
@@ -5382,7 +5399,7 @@ VIEWS.sos = async () => {
     const past = (await safe(api.get("/api/safety/incidents")))?.data || [];
     out.push(h("section", { class: "card", "aria-label": "Recent incidents" }, h("h2", {}, "Recent incidents and drills"), past.length ? h("ul", { class: "list" }, past.slice(0, 8).map(x => h("li", {},
       h("div", { class: "row" }, h("div", { class: "grow" }, h("h3", {}, `${x.label}${x.isDrill ? " (drill)" : ""}`), h("p", { class: "small muted" }, `${x.schoolName} · ${fmtDay(x.startedAt)} ${fmtTime(x.startedAt)} · ${x.status}`)),
-        x.status === "closed" && !x.debrief ? h("button", { class: "btn small", type: "button", onclick: async () => { const t = await ask({ title: "Debrief", text: "What went well and what to fix. No student names.", label: "Debrief notes", confirm: "Save debrief", maxlength: 4000 }); if (t) { await api.post(`/api/safety/incidents/${x.id}/debrief`, { text: t }); toast("Debrief saved"); go("sos", { push: false }); } } }, "Debrief") : x.debrief ? chip("present", "Debriefed") : null)))) : empty("No incidents yet.")));
+        x.status === "closed" && !x.debrief ? h("button", { class: "btn small", type: "button", onclick: async () => { const t = await ask({ title: "Debrief", text: "What went well and what to fix. No student names.", label: "Debrief notes", confirm: "Save debrief", maxlength: 4000 }); if (t) { try { await api.post(`/api/safety/incidents/${x.id}/debrief`, { text: t }); toast("Debrief saved"); go("sos", { push: false }); } catch { toast("Couldn't save the debrief. Try again."); } } } }, "Debrief") : x.debrief ? chip("present", "Debriefed") : null)))) : empty("No incidents yet.")));
   }
   out.push(h("p", { class: "notice" }, "A person starts every alert. EduOS has no cameras, location tracking, facial recognition or threat scoring."));
   if (["principal", "superintendent"].includes(state.me.role) && caps.canLead) out.push(await weatherSettingsCard());
@@ -7790,14 +7807,19 @@ VIEWS.wbconsent = async () => {
 };
 VIEWS.wbqueue = async () => {
   const q = (await api.get("/api/wellbeing/queue")).data;
-  const act = (c, action, label) => h("button", { class: "btn small", type: "button", onclick: async () => { await api.post(`/api/wellbeing/checkins/${c.id}/actions`, { action }); go("wbqueue", { push: false }); } }, label);
+  const act = (c, action, label) => h("button", { class: "btn small", type: "button", onclick: async () => {
+    try { await api.post(`/api/wellbeing/checkins/${c.id}/actions`, { action }); go("wbqueue", { push: false }); } catch { toast("Couldn't save that. Try again."); } } }, label);
   const item = c => h("li", {}, h("div", { class: "row" }, h("b", { class: "grow" }, `${c.student.name} · grade ${c.student.grade}`), c.crisis ? chip("absent", "Crisis words") : null, chip("expected", c.status)),
     h("p", { class: "small" }, `${WB_MOOD[c.mood]}${c.needs.length ? ` · ${c.needs.map(n => WB_NEED[n] || n).join(", ")}` : ""} · ${ago(c.createdAt)}`),
     c.note ? h("p", {}, c.note) : null,
     h("div", { class: "row wrap" }, act(c, "seen", "Seen"), act(c, "assigned", "I'll take it"), act(c, "met_with_student", "Met"), act(c, "contacted_family", "Called family"), c.status === "closed" ? act(c, "reopened", "Reopen") : act(c, "closed", "Close")));
   return [back("guidance", "Back"), h("h2", {}, "Well-being"),
     ...q.alerts.map(a => h("section", { class: "card hero", role: "alert" }, h("h2", {}, `Crisis words: ${a.student.name}`), h("p", {}, `${a.source === "christie" ? "In a Christie chat" : "In a check-in"} · ${ago(a.at)}. Find the student now.`),
-      h("button", { class: "btn primary", type: "button", onclick: async () => { await api.post(`/api/wellbeing/alerts/${a.id}/ack`); toast("Acknowledged"); go("wbqueue", { push: false }); } }, "I'm on it"))),
+      h("button", { class: "btn primary", type: "button", onclick: async () => {
+        // A 404 means a colleague already took it; either way reload so the card shows who has it.
+        try { await api.post(`/api/wellbeing/alerts/${a.id}/ack`); toast("Acknowledged"); }
+        catch (e) { toast(e?.status === 404 ? "Another counselor already took this one." : "Couldn't record it. Try again, and find the student now."); }
+        go("wbqueue", { push: false }); } }, "I'm on it"))),
     h("section", { class: "card" }, h("h2", {}, "Needs a person now"), q.now.length ? h("ul", { class: "list" }, q.now.map(item)) : empty("No one right now.")),
     h("section", { class: "card" }, h("h2", {}, "Today"), q.today.length ? h("ul", { class: "list" }, q.today.map(item)) : empty("Nothing waiting.")),
     h("p", { class: "small muted" }, q.rule)];
@@ -10227,9 +10249,29 @@ const CM_ERR = { paid_ticketing_not_configured: "Paid tickets aren't turned on f
   provider_auth_failed: "The processor rejected these credentials.", provider_unreachable: "Couldn't reach the processor. Try again.", provider_http_error: "The processor returned an error.",
   provider_host_not_allowed: "That processor address isn't allowed.", provider_amount_mismatch: "The processor's amount didn't match. Nothing was issued; contact the district.",
   provider_bad_response: "The processor sent an unexpected reply.", provider_refund_failed: "The processor didn't accept the refund.", currency_not_supported: "Only US dollars are supported.",
-  order_not_awaiting_payment: "This order isn't waiting for payment any more.", purchase_not_awaiting_payment: "This purchase isn't waiting for payment any more." };
+  order_not_awaiting_payment: "This order isn't waiting for payment any more.", payment_not_confirmable: "This payment was already settled.", purchase_not_awaiting_payment: "This purchase isn't waiting for payment any more." };
 const cmErr = (e, fallback = "Couldn't do that.") => toast(CM_ERR[e?.body?.error] || fallback);
 const cmKey = () => [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, "0")).join("");
+// A paid ticket order's key, kept for this tab by payment id: replaying it is the only way back to codes
+// that were made while the family was away (the processor's webhook settled first) or whose reply was lost.
+const tkOrders = () => { try { return JSON.parse(sessionStorage.getItem("eduos-tickets") || "{}"); } catch { return {}; } };
+function tkSave(paymentId, order) { try { sessionStorage.setItem("eduos-tickets", JSON.stringify({ ...tkOrders(), [paymentId]: order })); } catch {} }
+async function tkCodes(out, o) {
+  try {
+    const r = (await api.post(`/api/events/${o.eventId}/tickets`, { ticketTypeId: o.ticketTypeId, quantity: o.quantity, idempotencyKey: o.key })).data;
+    const codes = (r.tickets || []).filter(t => t.code);
+    out.replaceChildren(codes.length ? issuedTickets(codes) : h("p", { class: "muted" }, "There are no unused tickets on this order to show."));
+  } catch (e) { cmErr(e, "Couldn't get your codes."); }
+}
+// A confirm that finds the payment already settled: paid tickets get a way back to their codes.
+function cmSettled(out, paymentId, e) {
+  if (e?.body?.error !== "payment_not_confirmable" || e.body.status !== "succeeded") return false;
+  const o = tkOrders()[paymentId];
+  out.replaceChildren(h("p", {}, "This payment already went through."),
+    o ? h("p", { class: "small muted" }, "Showing the codes makes new ones; any you saved before stop working.") : h("p", { class: "small muted" }, "If you can't see your ticket codes, ask the school office."),
+    o ? h("button", { class: "btn primary", type: "button", onclick: () => tkCodes(out, o) }, "Show my codes") : null);
+  return true;
+}
 const pct = bps => `${(bps / 100).toFixed(bps % 100 ? 2 : 0)}%`;
 const PROC_LABEL = { sandbox: "Sandbox", paypal: "PayPal", square: "Square", btcpay: "BTCPay Server" };
 function cmBanner(st) {
@@ -10273,7 +10315,7 @@ function cmResume(onDone) {
   const out = h("div", { class: "stack", role: "status" }, h("p", { class: "muted" }, ret.cancelled ? "" : "Checking your payment…"));
   const check = async () => {
     try { cmShowResult(out, (await api.post(`/api/commerce/payments/${ret.id}/confirm`, {})).data, null, onDone, check); }
-    catch (e) { out.replaceChildren(h("p", { class: "muted" }, CM_ERR[e?.body?.error] || "Couldn't check the payment.")); }
+    catch (e) { if (!cmSettled(out, ret.id, e)) out.replaceChildren(h("p", { class: "muted" }, CM_ERR[e?.body?.error] || "Couldn't check the payment.")); }
   };
   if (ret.cancelled) out.replaceChildren(h("p", { class: "muted" }, "You left the payment page. Nothing was charged; held seats are released when the hold ends."),
     h("button", { class: "btn", type: "button", onclick: check }, "I did pay: check again"));
@@ -10289,7 +10331,7 @@ function payPanel(pay, { onDone } = {}) {
   const out = h("div", { class: "stack" });
   const confirmPay = async outcome => {
     try { cmShowResult(out, (await api.post(`/api/commerce/payments/${pay.id}/confirm`, outcome ? { testOutcome: outcome } : {})).data, pay, onDone, () => confirmPay()); }
-    catch (e) { cmErr(e, "Couldn't confirm the payment."); }
+    catch (e) { if (!cmSettled(out, pay.id, e)) cmErr(e, "Couldn't confirm the payment."); }
   };
   const head = [h("h3", {}, `Pay ${money(pay.amountCents, pay.currency)}`),
     pay.holdExpiresAt ? h("p", { class: "small muted" }, `Seats are held until ${fmtTime(pay.holdExpiresAt)}.`) : null];
@@ -10319,8 +10361,10 @@ VIEWS.tickets = async () => {
   if (resumed) area.append(resumed);
   const buy = async (ev, t, qty) => {
     try {
-      const r = (await api.post(`/api/events/${ev.id}/tickets`, { ticketTypeId: t.id, quantity: qty, idempotencyKey: cmKey(),
+      const key = cmKey();
+      const r = (await api.post(`/api/events/${ev.id}/tickets`, { ticketTypeId: t.id, quantity: qty, idempotencyKey: key,
         paymentMethod: t.priceCents > 0 ? pickedMethod(pick, s) : undefined })).data;
+      if (r.payment) tkSave(r.payment.id, { eventId: ev.id, ticketTypeId: t.id, quantity: qty, key });
       area.replaceChildren(r.payment ? payPanel(r.payment) : issuedTickets(r.tickets, "Your free tickets"));
       area.scrollIntoView?.({ behavior: "smooth" });
     } catch (e) { cmErr(e, "Couldn't get tickets."); }
