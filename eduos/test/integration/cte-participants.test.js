@@ -288,7 +288,8 @@ describe("LRN-10 CTE student participation", { skip: !PG_URL && "set EDUOS_TEST_
       await setRuntimeActor("p1");
       await runtime.query(insert, [ID.d1, ID.s1, learner, published, started_on, user("p1")]);
       await admin.query(`SET LOCAL ROLE ${db.names.app}`);
-      await admin.query("SELECT set_config('app.district_id',$1,true)", [ID.d1]);
+      await admin.query(`SELECT set_config('app.district_id',$1,true), set_config('app.user_id',$2,true),
+        set_config('app.role','superintendent',true), set_config('app.school_id','',true)`, [ID.d1, USERS.supt1[0]]);
       purge = admin.query("SELECT eduos_purge_student($1, false) AS counts", [learner]).catch(error => error);
       assert.ok(await waitsFor(runtime, admin, runtime), "the purge must wait for the start transaction");
       await runtime.query("COMMIT");

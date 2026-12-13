@@ -67,6 +67,7 @@ describe("PHOTO-01 student profile photos against real PostgreSQL", { skip }, ()
     assert.equal(migrated.code, 0, migrated.out);
     await seed(db.adminUrl, idp.issuer);
     admin = new pg.Client(db.adminUrl); await admin.connect();
+    await admin.query("SELECT set_config('app.district_id',$1,false)", [ID.d1]);
     server = await startServer({ ...env, DATABASE_URL: db.appUrl });
     for (const name of ["t1", "p1", "p2", "supt1", "supt2", "pa", "pb", "pu"]) s[name] = await login(server.base, idp, name, { email_verified: true });
   });

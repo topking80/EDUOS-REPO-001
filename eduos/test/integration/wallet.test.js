@@ -5,7 +5,7 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import pg from "pg";
-import { PG_URL, ID, startIdp, baseEnv, run, createDatabase, seed, startServer, login, client } from "./harness.js";
+import { PG_URL, ID, USERS, startIdp, baseEnv, run, createDatabase, seed, startServer, login, client } from "./harness.js";
 import { verifyDataIntegrity, deriveIssuerSeed, keyPairFromSeed } from "../../src/wallet/vc.js";
 
 const skip = PG_URL ? false : "set EDUOS_TEST_PG_URL to a PostgreSQL 15+ superuser URL to run";
@@ -127,7 +127,8 @@ describe("37.6.0 Credentials Wallet against real PostgreSQL", { skip }, () => {
       await app.query("ROLLBACK");
     } finally { await app.end(); }
     await admin.query("BEGIN");
-    await admin.query("SELECT set_config('app.district_id',$1,true)", [ID.d1]);
+    await admin.query(`SELECT set_config('app.district_id',$1,true), set_config('app.user_id',$2,true),
+        set_config('app.role','superintendent',true), set_config('app.school_id','',true)`, [ID.d1, USERS.supt1[0]]);
     const out = (await admin.query("SELECT eduos_purge_student($1) AS j", [ID.alice])).rows[0].j;
     await admin.query("COMMIT");
     assert.equal(out.wallet_shares, n);

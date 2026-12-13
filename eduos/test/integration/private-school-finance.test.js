@@ -4,6 +4,7 @@
 // guardian visibility and isolation.
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
+import { setTimeout as delay } from "node:timers/promises";
 import pg from "pg";
 import { PG_URL, ID, USERS, startIdp, baseEnv, run, createDatabase, seed, startServer, login, client } from "./harness.js";
 
@@ -39,12 +40,12 @@ describe("HSP-05 private school tuition and finance", { skip }, () => {
     server = await startServer({ ...env, DATABASE_URL: db.appUrl });
     for (const n of ["pa", "pb", "t1", "p1", "supt1", "supt1b"]) s[n] = await login(server.base, idp, n, { email_verified: true });
     const r = ok(await as("pa")("POST", "/api/private-school/schools", { legalName: "Hillside Academy, Inc.", displayName: "Hillside Academy", campusName: "Main Campus", timeZone: "UTC" }), 201);
-    ids.school = r.schoolId; ids.main = r.campusId;
+    ids.school = r.schoolId; ids.main = r.campusId; ids.admin = r.membershipId;
     await switchTo("pa", r.membershipId);
     assert.equal((await run(["src/private-school-verify.js", "--school", ids.school, "--ref", "Registry", "--by", "Trust"], { ...env, DATABASE_URL: db.ownerUrl })).code, 0);
     ids.ava = ok(await as("pa")("POST", "/api/private-school/learners", { displayName: "Ava Lin", campusId: ids.main, gradeLevel: "4" }), 201).id;
     ids.ben = ok(await as("pa")("POST", "/api/private-school/learners", { displayName: "Ben Lin", campusId: ids.main, gradeLevel: "2" }), 201).id;
-    await join("pa", { email: USERS.supt1[2], role: "finance" }, "supt1");
+    ids.finance = await join("pa", { email: USERS.supt1[2], role: "finance" }, "supt1");
     await join("pa", { email: USERS.t1[2], role: "teacher", campusId: ids.main }, "t1");
     await join("pa", { email: USERS.p1[2], role: "registrar" }, "p1");
     ids.payer = await join("pa", { email: USERS.pb[2], role: "guardian", learnerIds: [ids.ava, ids.ben] }, "pb");
@@ -113,6 +114,7 @@ describe("HSP-05 private school tuition and finance", { skip }, () => {
     assert.equal((await as("supt1")("POST", `${B}/payments/${ids.payment}/refunds`, { amountCents: 200000, reason: "Overpaid" })).body.error, "more_than_the_payment");
     const r = ok(await as("supt1")("POST", `${B}/payments/${ids.payment}/refunds`, { amountCents: 25000, reason: "Withdrew from the activity" }), 201);
     assert.equal((await as("supt1")("POST", `${B}/refunds/${r.id}/decide`, { approve: true })).body.error, "school_admin_only");
+    ids.approved = r.id;
     const rec0 = ok(await as("supt1")("POST", `${B}/reconciliations`, { from: today(), to: today() }), 201);
     assert.equal((await as("pa")("POST", `${B}/reconciliations/${rec0.id}/sign-off`, {})).body.error, "refunds_awaiting_a_decision");
     ok(await as("pa")("POST", `${B}/refunds/${r.id}/decide`, { approve: true }));
@@ -132,6 +134,7 @@ describe("HSP-05 private school tuition and finance", { skip }, () => {
   it("another school and a district reach none of it, as the runtime role too", async () => {
     const r = ok(await as("supt1b")("POST", "/api/private-school/schools", { legalName: "Other Prep LLC", displayName: "Other Prep", campusName: "Campus" }), 201);
     await switchTo("supt1b", r.membershipId);
+    ids.other = r.schoolId; ids.otherAdmin = r.membershipId;
     assert.deepEqual(ok(await as("supt1b")("GET", `${B}/invoices`)), []);
     assert.equal((await as("supt1b")("GET", `${B}/invoices/${ids.invoice}`)).status, 404);
     assert.equal((await as("supt1b")("GET", `${B}/payments/${ids.payment}/receipt`)).status, 404);
@@ -139,10 +142,305 @@ describe("HSP-05 private school tuition and finance", { skip }, () => {
     try {
       await app.query("BEGIN");
       await app.query("SELECT set_config('app.district_id',$1,true), set_config('app.user_id',$2,true), set_config('app.role','superintendent',true)", [ID.d1, USERS.supt1[0]]);
-      for (const t of TABLES) assert.equal((await app.query(`SELECT * FROM ${t}`)).rowCount, 0, `a district sees no ${t}`);
+      for (const t of TABLES) assert.equal((await app.query(`SELECT ${t === "ps_refunds" ? "id" : "*"} FROM ${t}`)).rowCount, 0, `a district sees no ${t}`);
       await app.query("ROLLBACK");
       await assert.rejects(app.query("SELECT * FROM ps_invoice_counters"), /permission denied/);
       await assert.rejects(app.query("DELETE FROM ps_payments"), /permission denied/);
     } finally { await app.end(); }
   });
+  const requestRefund = async (who = "supt1") => ok(await as(who)("POST", `${B}/payments/${ids.payment}/refunds`,
+    { amountCents: 100, reason: "Duplicate charge" }), 201).id;
+  const decide = (id, approve) => as("pa")("POST", `${B}/refunds/${id}/decide`, { approve });
+  const reconcile = (who, id, body = { payoutReference: "Cheque 123" }) => as(who)("POST", `${B}/refunds/${id}/reconcile`, body);
+  const error = (res, status, code) => {
+    assert.equal(res.status, status, JSON.stringify(res.body));
+    assert.equal(res.body.error, code);
+  };
+
+  it("requires three active people and keeps payout evidence out of family reads and audit details", async () => {
+    s.p2 = await login(server.base, idp, "p2", { email_verified: true });
+    ids.reconciler = await join("pa", { email: USERS.p2[2], role: "finance" }, "p2");
+    const id = ids.approved;
+    const { rows: [prior] } = await admin.query("SELECT reconciled_by, reconciled_at, payout_reference FROM ps_refunds WHERE id=$1", [id]);
+    assert.deepEqual(prior, { reconciled_by: null, reconciled_at: null, payout_reference: null });
+    error(await reconcile("supt1", id), 409, "reconcile_someone_elses_refund");
+    error(await reconcile("pa", id), 409, "reconcile_someone_elses_refund");
+    for (const who of ["pb", "t1"]) error(await reconcile(who, id), 403, "finance_only");
+    error(await reconcile("supt1b", id), 404, "refund_not_found");
+    error(await reconcile("p2", "bad"), 400, "invalid_id");
+    for (const payoutReference of [undefined, null, 123, "  ab  ", "😀😀", "abc\0", "a".repeat(121)]) {
+      error(await reconcile("p2", id, { payoutReference }), 400, "invalid_payout_reference");
+    }
+
+    const rejected = await requestRefund();
+    error(await reconcile("p2", rejected), 409, "not_approved");
+    ok(await decide(rejected, false));
+    error(await reconcile("p2", rejected), 409, "not_approved");
+    const self = await requestRefund("pa");
+    error(await decide(self, true), 409, "decide_someone_elses_request");
+
+    const report = () => as("pa")("GET", `${B}/reconciliation?from=${today()}&to=${today()}`).then(r => ok(r));
+    const before = await report();
+    const confirmed = ok(await reconcile("p2", id, { payoutReference: "  Cheque 123  ", reconciledBy: USERS.pa[0], status: "rejected" }));
+    assert.deepEqual(confirmed, { id, status: "approved", reconciled: true });
+    assert.deepEqual(await report(), before);
+    error(await reconcile("p2", id), 409, "already_reconciled");
+    const { rows: [stored] } = await admin.query("SELECT * FROM ps_refunds WHERE id=$1", [id]);
+    assert.deepEqual([stored.requested_by, stored.decided_by, stored.reconciled_by, stored.payout_reference],
+      [USERS.supt1[0], USERS.pa[0], USERS.p2[0], "Cheque 123"]);
+    assert.ok(stored.requested_at <= stored.decided_at && stored.decided_at <= stored.reconciled_at);
+    const refund = ok(await as("pb")("GET", `${B}/mine`))[0].invoices[0].refunds.find(r => r.id === id);
+    assert.deepEqual(Object.keys(refund).sort(), ["amountCents", "id", "paymentId", "reason", "reconciled", "status"]);
+    assert.equal(refund.reconciled, true);
+    const { rows } = await admin.query("SELECT actor_user_id, detail FROM private_school_audit_events WHERE action='reconcile_refund' AND resource_id=$1", [id]);
+    assert.deepEqual(rows, [{ actor_user_id: USERS.p2[0], detail: null }]);
+  });
+
+  it("serializes refund decisions and payout confirmations", async () => {
+    const id = await requestRefund();
+    const race = async (first, second) => {
+      await admin.query("BEGIN");
+      let pending;
+      try {
+        await admin.query("SELECT id FROM ps_refunds WHERE id=$1 FOR UPDATE", [id]);
+        pending = Promise.all([first(), second()]);
+        const deadline = Date.now() + 10_000;
+        let waiting;
+        do {
+          await admin.query("SELECT pg_stat_clear_snapshot()");
+          const { rows: [activity] } = await admin.query(`SELECT count(*)::int AS waiting FROM pg_stat_activity
+            WHERE datname=current_database() AND wait_event_type='Lock' AND query LIKE '%ps_refunds%'`);
+          waiting = activity.waiting;
+          if (waiting === 2) break;
+          await delay(20);
+        } while (Date.now() < deadline);
+        assert.equal(waiting, 2, "both requests reached the locked refund");
+      } finally {
+        await admin.query("ROLLBACK");
+      }
+      return pending;
+    };
+    const decisions = await race(() => decide(id, true), () => decide(id, true));
+    const [winner, loser] = decisions.sort((a, b) => a.status - b.status);
+    assert.deepEqual(ok(winner), { id, status: "approved" });
+    error(loser, 409, "already_decided");
+    const payouts = await race(
+      () => reconcile("p2", id, { payoutReference: "Cheque 456" }),
+      () => reconcile("p2", id, { payoutReference: "Cheque 789" }),
+    );
+    const [paid, duplicate] = payouts.sort((a, b) => a.status - b.status);
+    ok(paid);
+    error(duplicate, 409, "already_reconciled");
+    const { rows } = await admin.query("SELECT action FROM private_school_audit_events WHERE resource_id=$1 ORDER BY id", [id]);
+    assert.deepEqual(rows.map(r => r.action), ["request_refund", "approve_refund", "reconcile_refund"]);
+  });
+
+  it("requires a session and CSRF and limits requests per account", async () => {
+    const url = `${server.base}${B}/refunds/${ids.approved}/reconcile`;
+    assert.equal((await fetch(url, { method: "POST" })).status, 401);
+    const remaining = async who => {
+      s[who] = await login(server.base, idp, who, { email_verified: true });
+      ids[who] = await join("pa", { email: USERS[who][2], role: "finance" }, who);
+      const res = await fetch(url, { method: "POST", headers: { cookie: s[who].cookie } });
+      assert.equal(res.status, 403);
+      return res.headers.get("ratelimit-remaining");
+    };
+    assert.equal(await remaining("tp"), "119");
+    assert.equal(await remaining("vp1"), "119");
+  });
+
+  it("waits for membership revocation or demotion before changing a refund", async () => {
+    const payable = await requestRefund();
+    ok(await decide(payable, true));
+    const tpAdmin = await join("pa", { email: USERS.tp[2], role: "school_admin" }, "tp");
+    const nextAdmin = await join("pa", { email: USERS.supt1b[2], role: "school_admin" }, "supt1b");
+    for (const [who, membership, id, action, change] of [
+      ["vp1", ids.vp1, payable, "reconcile", "status='revoked', revoked_at=now()"],
+      ["tp", tpAdmin, await requestRefund(), "decide", "status='revoked', revoked_at=now()"],
+      ["supt1b", nextAdmin, await requestRefund(), "decide", "role='registrar'"],
+    ]) {
+      let pending, response;
+      let waiting = false;
+      await admin.query("BEGIN");
+      try {
+        await admin.query(`UPDATE private_school_memberships SET ${change} WHERE id=$1`, [membership]);
+        pending = as(who)("POST", `${B}/refunds/${id}/${action}`, { approve: true, payoutReference: "Cheque 555" })
+          .then(result => { response = result; return result; });
+        const deadline = Date.now() + 5_000;
+        while (!response && Date.now() < deadline) {
+          await admin.query("SELECT pg_stat_clear_snapshot()");
+          const { rows: [activity] } = await admin.query(`SELECT EXISTS (
+            SELECT 1 FROM pg_stat_activity WHERE datname=current_database()
+              AND wait_event_type='Lock' AND query LIKE '%eduos_ps_lock_refund_membership()%'
+          ) AS waiting`);
+          if (activity.waiting) {
+            await admin.query("SELECT id FROM ps_refunds WHERE id=$1 FOR UPDATE NOWAIT", [id]);
+            waiting = true;
+            break;
+          }
+          await delay(20);
+        }
+      } finally {
+        await admin.query("COMMIT");
+      }
+      error(await pending, 403, "not_allowed");
+      assert.ok(waiting, "the request waited for the membership change");
+      const { rows: [refund] } = await admin.query("SELECT status, reconciled_at FROM ps_refunds WHERE id=$1", [id]);
+      assert.deepEqual(refund, { status: action === "decide" ? "requested" : "approved", reconciled_at: null });
+      const auditAction = action === "decide" ? "approve_refund" : "reconcile_refund";
+      assert.equal((await admin.query("SELECT id FROM private_school_audit_events WHERE resource_id=$1 AND action=$2", [id, auditAction])).rowCount, 0);
+    }
+    await switchTo("supt1b", ids.otherAdmin);
+  });
+
+  it("rejects a zero-row update before writing any refund audit event", async () => {
+    const requested = await requestRefund();
+    const approved = await requestRefund();
+    ok(await decide(approved, true));
+    await admin.query(`CREATE FUNCTION skip_test_refund_update() RETURNS trigger LANGUAGE plpgsql AS
+      $$ BEGIN RETURN NULL; END $$;
+      CREATE TRIGGER zz_skip_test_refund_update BEFORE UPDATE ON ps_refunds
+      FOR EACH ROW EXECUTE FUNCTION skip_test_refund_update()`);
+    try {
+      error(await decide(requested, true), 403, "not_allowed");
+      error(await reconcile("p2", approved), 403, "not_allowed");
+      assert.equal((await admin.query(`SELECT id FROM private_school_audit_events
+        WHERE (resource_id=$1 AND action='approve_refund') OR (resource_id=$2 AND action='reconcile_refund')`, [requested, approved])).rowCount, 0);
+    } finally {
+      await admin.query("DROP TRIGGER zz_skip_test_refund_update ON ps_refunds; DROP FUNCTION skip_test_refund_update()");
+    }
+  });
+
+  it("enforces refund transitions, actor attribution and school scope in SQL", async () => {
+    const requested = await requestRefund();
+    const own = await requestRefund("pa");
+    const dual = await requestRefund("supt1");
+    const dualAdmin = await join("pa", { email: USERS.supt1[2], role: "school_admin" }, "supt1");
+    error(await as("supt1")("POST", `${B}/refunds/${dual}/decide`, { approve: true }), 409, "decide_someone_elses_request");
+    const approved = await requestRefund();
+    ok(await decide(approved, true));
+    const rejected = await requestRefund();
+    ok(await decide(rejected, false));
+    const app = new pg.Client(db.appUrl);
+    const owner = new pg.Client(db.ownerUrl);
+    await app.connect();
+    await owner.connect();
+    const sql = async (who, membership, query, args, school = ids.school, role = "") => {
+      await app.query("BEGIN");
+      try {
+        await app.query("SELECT set_config('app.private_school_id',$1,true), set_config('app.ps_membership_id',$2,true), set_config('app.user_id',$3,true), set_config('app.role',$4,true)", [school, membership, USERS[who][0], role]);
+        return await app.query(query, args);
+      } finally { await app.query("ROLLBACK"); }
+    };
+    const decision = "UPDATE ps_refunds SET status='approved', decided_by=$2, decided_at=now() WHERE id=$1";
+    const payout = "UPDATE ps_refunds SET reconciled_by=$2, reconciled_at=now(), payout_reference='Cheque 321' WHERE id=$1";
+    const withCode = code => ({ code });
+    try {
+      await assert.rejects(sql("pa", ids.admin, decision, [own, USERS.pa[0]]), withCode("23514"));
+      await assert.rejects(sql("pa", ids.admin, decision, [requested, USERS.p2[0]]), withCode("42501"));
+      await assert.rejects(sql("p2", ids.reconciler, decision, [requested, USERS.p2[0]]), withCode("42501"));
+      await assert.rejects(sql("supt1", dualAdmin, decision, [dual, USERS.supt1[0]]), withCode("23514"));
+      ok(await decide(dual, true));
+      error(await reconcile("supt1", dual), 409, "reconcile_someone_elses_refund");
+      for (const membership of [dualAdmin, ids.finance]) {
+        await assert.rejects(sql("supt1", membership, payout, [dual, USERS.supt1[0]]), withCode("23514"));
+      }
+      await switchTo("supt1", ids.finance);
+
+      const readEvidence = "SELECT * FROM eduos_ps_refund_payout($1)";
+      for (const field of ["payout_reference", "reconciled_by"]) {
+        await assert.rejects(sql("pb", ids.payer, `SELECT ${field} FROM ps_refunds WHERE id=$1`, [ids.approved]), withCode("42501"));
+      }
+      assert.equal((await sql("pb", ids.payer, readEvidence, [ids.approved])).rowCount, 0);
+      assert.equal((await sql("supt1b", ids.otherAdmin, readEvidence, [ids.approved], ids.other)).rowCount, 0);
+      assert.equal((await sql("p2", ids.reconciler, readEvidence, [ids.approved], ids.school, "chief_of_staff")).rowCount, 0);
+      assert.deepEqual((await sql("p2", ids.reconciler, readEvidence, [ids.approved])).rows,
+        [{ reconciled_by: USERS.p2[0], payout_reference: "Cheque 123" }]);
+
+      for (const time of ["now() + interval '1 day'", "requested_at"]) {
+        await assert.rejects(sql("pa", ids.admin, decision.replace("now()", time), [requested, USERS.pa[0]]), /invalid refund decision time/);
+      }
+      for (const time of ["now() + interval '1 day'", "decided_at"]) {
+        await assert.rejects(sql("p2", ids.reconciler, payout.replace("now()", time), [approved, USERS.p2[0]]), /invalid refund payout time/);
+      }
+      for (const time of ["NULL", "'infinity'", "requested_at - interval '1 second'"]) {
+        const invalidDecision = decision.replace("now()", time);
+        await assert.rejects(sql("pa", ids.admin, invalidDecision, [requested, USERS.pa[0]]), withCode("23514"));
+        await assert.rejects(owner.query(invalidDecision, [requested, USERS.pa[0]]), withCode("23514"));
+      }
+      for (const [who, membership] of [["supt1", ids.finance], ["pa", ids.admin]]) {
+        await assert.rejects(sql(who, membership, payout, [approved, USERS[who][0]]), withCode("23514"));
+      }
+      await assert.rejects(sql("p2", ids.reconciler, payout, [approved, USERS.p1[0]]), withCode("42501"));
+      for (const id of [requested, rejected, ids.approved]) {
+        await assert.rejects(sql("p2", ids.reconciler, payout, [id, USERS.p2[0]]), withCode("23514"));
+      }
+      await assert.rejects(sql("pa", ids.admin, "UPDATE ps_refunds SET status='rejected' WHERE id=$1", [approved]), withCode("23514"));
+      await assert.rejects(sql("pa", ids.admin, "UPDATE ps_refunds SET decided_by=$2 WHERE id=$1", [approved, USERS.p2[0]]), withCode("23514"));
+      for (const field of ["amount_cents=1", "requested_by=decided_by"]) {
+        await assert.rejects(sql("pa", ids.admin, `UPDATE ps_refunds SET ${field} WHERE id=$1`, [approved]), withCode("42501"));
+      }
+      const forgedRequest = "INSERT INTO ps_refunds(school_id,payment_id,amount_cents,reason,requested_by,decided_at) SELECT school_id,payment_id,1,'Duplicate',$2,$3 FROM ps_refunds WHERE id=$1";
+      await assert.rejects(sql("p2", ids.reconciler, forgedRequest, [requested, USERS.supt1[0], null]), withCode("42501"));
+      await assert.rejects(sql("p2", ids.reconciler, forgedRequest, [requested, USERS.p2[0], new Date()]), withCode("42501"));
+      await assert.rejects(sql("pb", ids.payer, forgedRequest, [approved, USERS.pb[0], null]), withCode("42501"));
+      await assert.rejects(sql("p2", ids.reconciler, forgedRequest.replace("requested_by,decided_at)", "requested_by,decided_at,decided_by,status)")
+        .replace("$2,$3 FROM", "$2,$3,decided_by,'approved' FROM"), [approved, USERS.p2[0], null]), withCode("42501"));
+      assert.equal((await sql("pb", ids.payer, "SELECT id FROM ps_refunds WHERE id=$1 FOR UPDATE", [approved])).rowCount, 0);
+      assert.equal((await sql("supt1b", ids.otherAdmin, payout, [approved, USERS.supt1b[0]], ids.other)).rowCount, 0);
+      await assert.rejects(sql("pa", ids.admin, "DELETE FROM ps_refunds WHERE id=$1", [approved]), withCode("42501"));
+
+      for (const field of ["id=gen_random_uuid()", "school_id=gen_random_uuid()", "payment_id=gen_random_uuid()",
+        "amount_cents=1", "reason='Changed'", "requested_by=decided_by", "requested_at=requested_at - interval '1 second'"]) {
+        await assert.rejects(owner.query(payout.replace(" SET ", ` SET ${field}, `), [approved, USERS.p2[0]]), /refund request is immutable/);
+      }
+      for (const field of ["decided_by=requested_by", "decided_at=decided_at - interval '1 second'"]) {
+        await assert.rejects(owner.query(payout.replace(" SET ", ` SET ${field}, `), [approved, USERS.p2[0]]), /invalid refund transition/);
+      }
+      await assert.rejects(owner.query(decision.replace("now()", "decided_at"), [approved, USERS.pa[0]]), /invalid refund transition/);
+      await assert.rejects(owner.query(decision.replace("status='approved', decided_by=$2", "decided_by=$2"), [requested, USERS.pa[0]]), /invalid refund transition/);
+      await assert.rejects(owner.query(decision.replace("status='approved'", "status='approved', reconciled_by=requested_by"), [requested, USERS.pa[0]]), /invalid refund transition/);
+      await assert.rejects(owner.query(payout.replace(" SET ", " SET status='rejected', "), [approved, USERS.p2[0]]), /invalid refund transition/);
+      await assert.rejects(owner.query("UPDATE ps_refunds SET payout_reference='Different cheque' WHERE id=$1", [ids.approved]), /invalid refund transition/);
+      await assert.rejects(owner.query("UPDATE ps_refunds SET status='approved' WHERE id=$1", [approved]), /invalid refund transition/);
+      await assert.rejects(owner.query(payout.replace(" SET ", " SET status='approved', "), [rejected, USERS.p2[0]]), /invalid refund transition/);
+      await assert.rejects(owner.query("DELETE FROM ps_refunds WHERE id=$1", [approved]), /refunds are retained/);
+      await assert.rejects(owner.query("UPDATE ps_refunds SET status='rejected' WHERE id=$1", [approved]), /invalid refund transition/);
+
+      for (const [original, value, constraint] of [
+        ["now()", "NULL", "ps_refund_payout_fields"],
+        ["'Cheque 321'", "NULL", "ps_refund_payout_fields"],
+        ["'Cheque 321'", "'ab'", "ps_refund_payout_reference"],
+        ["'Cheque 321'", "repeat('a',121)", "ps_refund_payout_reference"],
+        ["'Cheque 321'", "repeat(' ',120) || 'abc'", "ps_refund_payout_reference"],
+        ["now()", "decided_at - interval '1 second'", "ps_refund_payout_time"],
+        ["now()", "'infinity'", "ps_refund_payout_time"],
+      ]) {
+        await assert.rejects(owner.query(payout.replace(original, value), [approved, USERS.p2[0]]), { code: "23514", constraint });
+      }
+      for (const [status, decidedAt, constraint] of [
+        ["rejected", "decided_at", "ps_refund_payout_approved"],
+        ["approved", "NULL", "ps_refund_payout_time"],
+        ["approved", "'-infinity'", "ps_refund_payout_time"],
+      ]) {
+        await assert.rejects(owner.query(`INSERT INTO ps_refunds
+          (school_id,payment_id,amount_cents,reason,requested_by,status,decided_by,decided_at,reconciled_by,reconciled_at,payout_reference)
+          SELECT school_id,payment_id,amount_cents,reason,requested_by,$3,decided_by,${decidedAt},$2,clock_timestamp(),'Cheque 321'
+          FROM ps_refunds WHERE id=$1`, [approved, USERS.p2[0], status]), { code: "23514", constraint });
+      }
+
+      await owner.query("BEGIN");
+      try {
+        assert.equal((await owner.query(payout, [approved, USERS.p2[0]])).rowCount, 1);
+      } finally { await owner.query("ROLLBACK"); }
+
+      await admin.query("UPDATE private_school_memberships SET status='revoked', revoked_at=now() WHERE id=$1", [ids.reconciler]);
+      assert.equal((await reconcile("p2", approved)).status, 401);
+      assert.equal((await sql("p2", ids.reconciler, payout, [approved, USERS.p2[0]])).rowCount, 0);
+    } finally {
+      await app.end();
+      await owner.end();
+    }
+  });
+
 });

@@ -202,11 +202,11 @@ AI assistants never make consequential decisions about learners.
 | 8.6 | LRN-06 | Differentiated instruction | ENG-04 first |
 | 8.7 | LRN-07 | Special education and accommodations completion | ENG-04 first |
 | 8.8 | LRN-08 | Intervention tracking | Agent. API/DB slice 1 (progress monitoring) in this PR; web and Flutter screens remain. |
-| 8.9 | LRN-09 | Reading proficiency programs | Agent |
+| 8.9 | LRN-09 | Reading proficiency programs | Agent. API/DB slice 1 (programs, benchmark bands, screening results) in this PR; web and Flutter screens remain. |
 | 8.10 | LRN-10 | Career and technical education | Agent. API/DB slices 1 (programs of study, #625) and 2 (student participation) done; web and Flutter screens remain. |
-| 8.11 | LRN-11 | College and career readiness | Agent |
-| 8.12 | LRN-12 | Workforce credentialing | Agent |
-| 8.13 | LRN-13 | Continuing education | Agent |
+| 8.11 | LRN-11 | College and career readiness | Agent. API/DB slice 1 (readiness milestones and student completion records, no scoring or profiling) in this PR; web and Flutter screens remain. |
+| 8.12 | LRN-12 | Workforce credentialing | Agent. API/DB slice 1 (approved workforce credential catalog and staff-confirmed student attainments, fixed codes only, no scoring or profiling) in this PR; web and Flutter screens remain. |
+| 8.13 | LRN-13 | Continuing education | Agent. API/DB slice 1 (approved staff continuing-education catalog and manager-confirmed completion records with credit totals, fixed codes only, no scoring) in this PR; web and Flutter screens remain. |
 | 8.14 | LRN-14 | District-approved AI teaching assistants | ENG-04 first |
 | 8.15 | LRN-15 | Explainable learning analytics (no individual prediction) | ENG-04 first |
 | 8.16 | LRN-16 | Project NOMAD offline library (architecture and licence review) | Owner |
@@ -448,7 +448,7 @@ claimed, and no production rollout evidence is inferred from merges.
 |---|---|---|---|---|
 | FIN-13a | Shared financial-control contract, three-actor lifecycle, threat boundaries and acceptance specification | — | `docs/FIN-13-SEPARATION-OF-DUTIES.md` | Included in PR #560; pending review and merge |
 | FIN-13b | District database model (`db/287`), forced tenant RLS, immutable actor/state guards, authenticated transition API and runtime-role PostgreSQL tests | FIN-13a | `test/integration/financial-separation-of-duties.test.js`; API and direct-SQL positive/negative tests | Implemented on PR #560 branch; CI must pass on final head |
-| FIN-13c | Adapt applicable existing finance workflows without weakening or duplicating domain controls | FIN-13b | HSP-05 compatibility tests plus domain-specific finance tests | Planned |
+| FIN-13c | Adapt applicable existing finance workflows without weakening or duplicating domain controls | FIN-13b | HSP-05 compatibility tests plus domain-specific finance tests | Slice 1 (HSP-05 refunds three-person payout confirmation, db/318) in this PR; other finance workflows remain |
 | OPS-07 | Purchasing requests and approvals; web and Flutter screens in bounded slices | FIN-13b merged and acceptance suite passing | Purchasing integration tests prove initiator, approver and reconciler are distinct; browser + Flutter tests | Blocked on FIN-13b merge and verification |
 
 FIN-13 is not complete when its design document merges. OPS-07 must not start against a documentation-only FIN-13a contract. PR #560 contains FIN-13a and the district FIN-13b foundation together; it remains unmerged and unverified until the final-head CI and PostgreSQL acceptance suite pass.
