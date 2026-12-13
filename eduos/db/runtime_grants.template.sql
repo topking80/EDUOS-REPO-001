@@ -1836,3 +1836,15 @@ GRANT INSERT (district_id, school_id, student_id, credential_id, earned_on, expi
 GRANT UPDATE (voided_by, void_reason_code) ON student_credential_attainments TO eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_workforce_credential_guard(), eduos_workforce_credential_attainment_guard(),
   eduos_workforce_credential_attainment_targets() TO eduos_app;
+
+-- LRN-13 district continuing education catalog and staff completion records (db/317).
+GRANT SELECT ON continuing_education_activities, staff_continuing_education_completions TO eduos_app;
+GRANT INSERT (district_id, topic_code, credit_type, credit_amount, delivery_code, provider_code, created_by)
+  ON continuing_education_activities TO eduos_app;
+GRANT UPDATE (status, published_by, retired_by) ON continuing_education_activities TO eduos_app;
+GRANT INSERT (district_id, staff_user_id, activity_id, completed_on, verification_code, recorded_by)
+  ON staff_continuing_education_completions TO eduos_app;
+GRANT UPDATE (voided_by, void_reason_code) ON staff_continuing_education_completions TO eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_continuing_education_staff(), eduos_continuing_education_manager(),
+  eduos_continuing_education_target(uuid, boolean),
+  eduos_continuing_education_lock_staff(uuid, uuid, uuid, boolean) TO eduos_app;

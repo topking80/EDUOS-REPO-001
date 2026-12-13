@@ -142,6 +142,8 @@ Migration `314_lrn09_reading_proficiency_programs.sql` derives the band from the
 Migration `315_lrn11_college_career_readiness.sql` enforces milestone lifecycle, grade eligibility and void-once history.
 `workforce-credential-routes.js` handles the district workforce credential catalog and school-scoped student attainments.
 Migration `316_lrn12_workforce_credentials.sql` enforces catalog lifecycle, student scope and void-once history.
+`continuing-education-routes.js` handles the district staff continuing-education catalog, completion records and credit totals.
+Migration `317_lrn13_continuing_education.sql` enforces district staff scope, catalog lifecycle and retained void history.
 
 Some work runs as jobs, not routes, started by `package.json` scripts: database migrations, retention,
 webhook delivery, SIS sync, donation charges, arrival escalations and history preservation.
