@@ -448,7 +448,7 @@ claimed, and no production rollout evidence is inferred from merges.
 |---|---|---|---|---|
 | FIN-13a | Shared financial-control contract, three-actor lifecycle, threat boundaries and acceptance specification | — | `docs/FIN-13-SEPARATION-OF-DUTIES.md` | Included in PR #560; pending review and merge |
 | FIN-13b | District database model (`db/287`), forced tenant RLS, immutable actor/state guards, authenticated transition API and runtime-role PostgreSQL tests | FIN-13a | `test/integration/financial-separation-of-duties.test.js`; API and direct-SQL positive/negative tests | Implemented on PR #560 branch; CI must pass on final head |
-| FIN-13c | Adapt applicable existing finance workflows without weakening or duplicating domain controls | FIN-13b | HSP-05 compatibility tests plus domain-specific finance tests | Planned |
+| FIN-13c | Adapt applicable existing finance workflows without weakening or duplicating domain controls | FIN-13b | HSP-05 compatibility tests plus domain-specific finance tests | Slice 1 (HSP-05 refunds three-person payout confirmation, db/318) in this PR; other finance workflows remain |
 | OPS-07 | Purchasing requests and approvals; web and Flutter screens in bounded slices | FIN-13b merged and acceptance suite passing | Purchasing integration tests prove initiator, approver and reconciler are distinct; browser + Flutter tests | Blocked on FIN-13b merge and verification |
 
 FIN-13 is not complete when its design document merges. OPS-07 must not start against a documentation-only FIN-13a contract. PR #560 contains FIN-13a and the district FIN-13b foundation together; it remains unmerged and unverified until the final-head CI and PostgreSQL acceptance suite pass.

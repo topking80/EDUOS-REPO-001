@@ -11,6 +11,7 @@
 //   Payments       POST .../invoices/:id/payments {amountCents, method, providerId?, reference?, receivedOn}: a receipt (RCT-YYYY-NNNN)
 //                  GET  .../payments/:id/receipt
 //   Refunds        POST .../payments/:id/refunds {amountCents, reason}; POST .../refunds/:id/decide {approve} (school admin, not the requester)
+//                  POST .../refunds/:id/reconcile {payoutReference} (third finance user or school admin)
 //   Reconciliation GET .../reconciliation?from&to; POST .../reconciliations {from, to, note?}; POST .../reconciliations/:id/sign-off (school admin, not the preparer)
 //   Guardians      GET /api/private-school/billing/mine            their accounts, issued invoices, payments, refunds, balances
 //
@@ -18,7 +19,7 @@
 // payments record a method and reference. Money is in US cents.
 import rateLimit from "express-rate-limit";
 import { requireSession, requireCsrf } from "./auth.js";
-import { rows, one, validId, cleanText, HttpError } from "./role-app-util.js";
+import { rows, one, validId, cleanText, HttpError, sendError } from "./role-app-util.js";
 import { school, psAudit } from "./private-school-routes.js";
 
 const PROVIDERS = ["manual", "paypal", "square", "btcpay", "other"];
@@ -40,7 +41,7 @@ async function invoiceFull(c, id) {
   if (!i) throw new HttpError(404, "invoice_not_found");
   const lines = await rows(c, `SELECT x.*, l.display_name AS learner FROM ps_invoice_lines x LEFT JOIN private_school_learners l ON l.id=x.learner_id WHERE x.invoice_id=$1 ORDER BY x.kind IN ('tuition','fee') DESC, x.description`, [i.id]);
   const payments = await rows(c, "SELECT * FROM ps_payments WHERE invoice_id=$1 ORDER BY received_on, recorded_at", [i.id]);
-  const refunds = payments.length ? await rows(c, "SELECT * FROM ps_refunds WHERE payment_id = ANY($1) ORDER BY requested_at", [payments.map(p => p.id)]) : [];
+  const refunds = payments.length ? await rows(c, "SELECT id, payment_id, amount_cents, reason, status, reconciled_at FROM ps_refunds WHERE payment_id = ANY($1) ORDER BY requested_at", [payments.map(p => p.id)]) : [];
   const total = i.total_cents != null ? Number(i.total_cents) : lines.reduce((n, l) => n + Number(l.amount_cents), 0);
   const paid = payments.reduce((n, p) => n + Number(p.amount_cents), 0), refunded = refunds.filter(r => r.status === "approved").reduce((n, r) => n + Number(r.amount_cents), 0);
   return { i, lines, payments, refunds, total, paid, refunded, balance: i.status === "void" ? 0 : total - paid + refunded };
@@ -50,7 +51,7 @@ const invoiceOut = f => ({ id: f.i.id, accountId: f.i.account_id, account: f.i.a
   lines: f.lines.map(l => ({ id: l.id, kind: l.kind, description: l.description, learnerId: l.learner_id, learner: l.learner, amountCents: Number(l.amount_cents),
     needsApproval: ["aid", "discount"].includes(l.kind) && !l.approved_by, approved: !!l.approved_by })),
   payments: f.payments.map(p => ({ id: p.id, amountCents: Number(p.amount_cents), method: p.method, reference: p.reference, receivedOn: ymd(p.received_on), receiptNumber: p.receipt_number })),
-  refunds: f.refunds.map(r => ({ id: r.id, paymentId: r.payment_id, amountCents: Number(r.amount_cents), reason: r.reason, status: r.status })) });
+  refunds: f.refunds.map(r => ({ id: r.id, paymentId: r.payment_id, amountCents: Number(r.amount_cents), reason: r.reason, status: r.status, reconciled: !!r.reconciled_at })) });
 
 // Period totals for reconciliation: issued invoices, payments received, approved refunds, by method.
 async function periodTotals(c, from, to, tz) {
@@ -250,14 +251,42 @@ export function registerPrivateSchoolFinanceRoutes(app) {
   app.post(`${B}/refunds/:id/decide`, requireSession, limiter, requireCsrf, school(async (c, req) => {
     needAdmin(req);
     if (!validId(req.params.id) || typeof req.body?.approve !== "boolean") throw new HttpError(400, "invalid_decision");
-    const r0 = await one(c, "SELECT * FROM ps_refunds WHERE id=$1", [req.params.id]);
+    const membership = await one(c, "SELECT eduos_ps_lock_refund_membership() AS role");
+    if (membership.role !== "school_admin") throw new HttpError(403, "not_allowed");
+    const r0 = await one(c, "SELECT id, status, requested_by, amount_cents FROM ps_refunds WHERE id=$1 FOR UPDATE", [req.params.id]);
     if (!r0) throw new HttpError(404, "refund_not_found");
     if (r0.status !== "requested") throw new HttpError(409, "already_decided");
     if (r0.requested_by === req.actor.userId) throw new HttpError(409, "decide_someone_elses_request");
     const status = req.body.approve ? "approved" : "rejected";
-    await c.query("UPDATE ps_refunds SET status=$2, decided_by=$3, decided_at=now() WHERE id=$1", [r0.id, status, req.actor.userId]);
+    const result = await c.query("UPDATE ps_refunds SET status=$2, decided_by=$3, decided_at=now() WHERE id=$1", [r0.id, status, req.actor.userId]);
+    if (result.rowCount !== 1) throw new HttpError(403, "not_allowed");
     await psAudit(c, req, status === "approved" ? "approve_refund" : "reject_refund", "ps_refund", r0.id, `${r0.amount_cents}`);
     return { id: r0.id, status };
+  }));
+
+  app.post(`${B}/refunds/:id/reconcile`, requireSession, limiter, requireCsrf, (req, res, next) => {
+    const reference = req.body?.payoutReference;
+    if (!validId(req.params.id)) return sendError(res, next, new HttpError(400, "invalid_id"));
+    if (!cleanText(reference, 120, 3) || [...reference.trim()].length < 3 || reference.includes("\0")) {
+      return sendError(res, next, new HttpError(400, "invalid_payout_reference"));
+    }
+    next();
+  }, school(async (c, req) => {
+    needFinance(req);
+    const membership = await one(c, "SELECT eduos_ps_lock_refund_membership() AS role");
+    if (membership.role !== req.actor.privateSchoolRole) throw new HttpError(403, "not_allowed");
+    const r = await one(c, "SELECT id, status, requested_by, decided_by, reconciled_at FROM ps_refunds WHERE id=$1 FOR UPDATE", [req.params.id]);
+    if (!r) throw new HttpError(404, "refund_not_found");
+    if (r.status !== "approved") throw new HttpError(409, "not_approved");
+    if (r.reconciled_at) throw new HttpError(409, "already_reconciled");
+    if (r.requested_by === req.actor.userId || r.decided_by === req.actor.userId) {
+      throw new HttpError(409, "reconcile_someone_elses_refund");
+    }
+    const result = await c.query("UPDATE ps_refunds SET reconciled_by=$2, reconciled_at=now(), payout_reference=$3 WHERE id=$1",
+      [r.id, req.actor.userId, req.body.payoutReference.trim()]);
+    if (result.rowCount !== 1) throw new HttpError(403, "not_allowed");
+    await psAudit(c, req, "reconcile_refund", "ps_refund", r.id);
+    return { id: r.id, status: r.status, reconciled: true };
   }));
 
   // ---------- reconciliation ----------
