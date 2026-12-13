@@ -6961,6 +6961,8 @@ async function exchangeCard() {
         const f = file.files?.[0]; if (!f) return toast("Choose the terms file first.");
         let terms; try { terms = JSON.parse(await f.text()); } catch { return toast(XR_ERRORS.not_exchange_terms); }
         try {
+          // A reload keeps the session but not the token; fetch it first, as the other raw uploads do.
+          if (!api.csrf) api.csrf = (await api.req("GET", "/api/csrf")).csrfToken;
           const r = await fetch("/api/district/exchange/reports", { method: "POST", credentials: "same-origin", headers: { "content-type": "application/json", "x-csrf-token": api.csrf || "" }, body: JSON.stringify({ terms }) });
           if (!r.ok) { const j = await r.json().catch(() => ({})); return toast(XR_ERRORS[j.error] || "Couldn't build the report."); }
           const name = /filename="([^"]+)"/.exec(r.headers.get("content-disposition") || "")?.[1] || "exchange-report.json";

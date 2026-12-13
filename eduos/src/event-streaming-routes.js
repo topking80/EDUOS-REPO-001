@@ -248,9 +248,10 @@ export function registerEventStreamingRoutes(app) {
         const hasPass = await userHasStreamPass(c, a.districtId, a.userId, stream);
         const unconsentedCount = await countUnconsentedParticipants(c, a.districtId, event);
         const gate = evaluateStreamAccess({ stream, hasPass, isLead: LEAD(a.role), unconsentedCount });
+        // Return the denial so the transaction commits its audit row (a throw would roll it back).
         if (!gate.allowed) {
           await audit(c, req, "stream_access_denied", "event_stream", stream.id, `reason=${gate.reason}`, "failure");
-          throw new HttpError(gate.status, gate.reason);
+          return { denied: gate };
         }
         const issued = signStreamToken({
           streamId: stream.id, eventId: event.id, districtId: a.districtId, userId: a.userId,
@@ -271,6 +272,7 @@ export function registerEventStreamingRoutes(app) {
           }
         };
       });
+      if (data.denied) return res.status(data.denied.status).json({ error: data.denied.reason });
       res.json({ data });
     } catch (e) { sendError(res, next, e); }
   });
