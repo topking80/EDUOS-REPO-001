@@ -1683,9 +1683,15 @@ VIEWS.reunification = async () => {
   const detail = selectedId ? (await safe(api.get(`/api/reunification/events/${selectedId}`)))?.data : null;
   let controls = [];
   if (detail?.status === "active") {
-    const students = (await safe(api.get(`/api/students?schoolId=${encodeURIComponent(detail.school_id)}&limit=100`)))?.data || [];
-    const studentSelect = h("select", { required: true, "aria-label": "Student" }, h("option", { value: "" }, "Choose a student"),
-      ...students.map(s => h("option", { value: s.id }, `${s.display_name} · ${s.grade_level || "Student"}`)));
+    const studentsAt = q => `/api/students?schoolId=${encodeURIComponent(detail.school_id)}&limit=100${q ? `&q=${encodeURIComponent(q)}` : ""}`;
+    const studentOptions = list => [h("option", { value: "" }, list.length ? "Choose a student" : "No match"),
+      ...list.map(s => h("option", { value: s.id }, `${s.display_name} · ${s.grade_level || "Student"}`))];
+    const students = (await safe(api.get(studentsAt(""))))?.data || [];
+    const studentSelect = h("select", { required: true, "aria-label": "Student" }, ...studentOptions(students));
+    // The list shows the first 100 by name; search reaches every student at the school.
+    const studentFind = h("input", { "aria-label": "Student name or number", maxlength: 100, placeholder: "Name or student number" });
+    const findStudent = async () => { const r = (await safe(api.get(studentsAt(studentFind.value.trim()))))?.data || []; studentSelect.replaceChildren(...studentOptions(r)); studentSelect.focus(); };
+    studentFind.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); findStudent(); } });
     const records = detail.records || [];
     const recordRows = await Promise.all(records.map(async record => {
       let actions = [];
@@ -1731,7 +1737,9 @@ VIEWS.reunification = async () => {
         h("div", { class: "stack" }, ...actions));
     }));
     const openRecords = records.some(r => ["accounted", "guardian_verified"].includes(r.status));
-    controls = [h("section", { class: "card" }, h("h2", {}, "Account a student"), h("label", {}, h("span", {}, "Student"), studentSelect),
+    controls = [h("section", { class: "card" }, h("h2", {}, "Account a student"),
+      h("div", { class: "row wrap" }, studentFind, h("button", { class: "btn small", type: "button", onclick: findStudent }, "Find")),
+      h("label", {}, h("span", {}, "Student"), studentSelect),
       h("button", { class: "btn", type: "button", onclick: () => studentSelect.value && send(`/api/reunification/events/${selectedId}/records`, { studentId: studentSelect.value }, "Student accounted.") }, "Account student")),
       h("section", { class: "card" }, h("h2", {}, "Student records"),
         h("div", { class: "stats" }, ...Object.entries(detail.counts || {}).map(([key, value]) => stat(value, key.replaceAll("_", " ")))),
@@ -5171,11 +5179,15 @@ async function roomStatusCard(i, compact = false) {
   const card = h(compact ? "details" : "section", { class: "card", "aria-label": "My room" });
   if (!d) return null;
   let status = d.last?.status || null, need = d.last?.need || "medical";
-  const draw = () => {
-    const room = h("select", { id: "rs-room" }, d.rooms.map(r => h("option", { value: r.id, selected: r.id === d.suggestedRoomId }, r.building ? `${r.name} (${r.building})` : r.name)),
-      h("option", { value: "", selected: !d.suggestedRoomId }, "Somewhere else"));
-    const place = h("input", { id: "rs-place", maxlength: 80, placeholder: "e.g. Gym, hallway B, bus loop", value: d.last?.place || "" });
-    const placeRow = h("div", { hidden: Boolean(d.suggestedRoomId) || undefined }, h("label", { for: "rs-place" }, "Where are you?"), place);
+  // A status tap redraws the card: keep what the person already chose and typed, and their focus.
+  const draw = (keep = true) => {
+    const was = id => keep ? card.querySelector(`#${id}`)?.value : undefined;
+    const roomWas = was("rs-room"), pickedRoom = roomWas !== undefined ? roomWas : (d.suggestedRoomId || "");
+    const focusStatus = keep && document.activeElement?.closest?.("#rs-status") ? status : null;
+    const room = h("select", { id: "rs-room" }, d.rooms.map(r => h("option", { value: r.id, selected: r.id === pickedRoom }, r.building ? `${r.name} (${r.building})` : r.name)),
+      h("option", { value: "", selected: !pickedRoom }, "Somewhere else"));
+    const place = h("input", { id: "rs-place", maxlength: 80, placeholder: "e.g. Gym, hallway B, bus loop", value: was("rs-place") ?? (d.last?.place || "") });
+    const placeRow = h("div", { hidden: Boolean(pickedRoom) || undefined }, h("label", { for: "rs-place" }, "Where are you?"), place);
     const shelterFor = id => (d.rooms.find(r => r.id === id)?.shelter) || (id ? null : d.defaultArea);
     const shelterNote = h("p", { class: "notice", "aria-live": "polite" });
     const showShelter = () => { const a = d.hazard ? shelterFor(room.value) : null;
@@ -5183,16 +5195,16 @@ async function roomStatusCard(i, compact = false) {
     room.onchange = () => { placeRow.hidden = Boolean(room.value); showShelter(); };
     showShelter();
     const needSel = h("select", { id: "rs-need", onchange: e => { need = e.target.value; } }, Object.entries(ROOM_NEED_TEXT).map(([k, t]) => h("option", { value: k, selected: k === need }, t)));
-    const num = (id, label, max) => h("div", {}, h("label", { for: id }, label), h("input", { id, type: "number", inputmode: "numeric", min: 0, max, style: "width:6em" }));
+    const num = (id, label, max) => h("div", {}, h("label", { for: id }, label), h("input", { id, type: "number", inputmode: "numeric", min: 0, max, style: "width:6em", value: was(id) ?? "" }));
     const body = [h(compact ? "summary" : "h2", {}, "My room"),
       d.last ? h("p", { class: "small" }, chip(ROOM_CHIP[d.last.status], ROOM_STATUS_TEXT[d.last.status]), ` Sent ${fmtTime(d.last.at)}. Send again whenever it changes.`)
         : h("p", { class: "small muted" }, "Tell the office how your room stands. Send again whenever it changes."),
       shelterNote, h("label", { for: "rs-room" }, "Room"), room, placeRow,
-      h("div", { class: "seg", role: "group", "aria-label": "Room status" }, Object.entries(ROOM_STATUS_TEXT).map(([k, t]) =>
-        h("button", { type: "button", class: k === "secured" ? "present" : k === "moved" ? "" : "missing", "aria-pressed": String(status === k), onclick: () => { status = k; draw(); } }, t))),
+      h("div", { class: "seg", id: "rs-status", role: "group", "aria-label": "Room status" }, Object.entries(ROOM_STATUS_TEXT).map(([k, t]) =>
+        h("button", { type: "button", "data-status": k, class: k === "secured" ? "present" : k === "moved" ? "" : "missing", "aria-pressed": String(status === k), onclick: () => { status = k; draw(); } }, t))),
       status === "needs_help" ? h("div", {}, h("label", { for: "rs-need" }, "What help?"), needSel) : null,
       h("div", { class: "row wrap" }, num("rs-st", "Students with me", 500), num("rs-ad", "Adults", 50)),
-      h("label", { for: "rs-note" }, "Note (optional, no student names)"), h("input", { id: "rs-note", maxlength: 200 }),
+      h("label", { for: "rs-note" }, "Note (optional, no student names)"), h("input", { id: "rs-note", maxlength: 200, value: was("rs-note") ?? "" }),
       h("button", { class: "btn primary block big", type: "button", onclick: async () => {
         if (!status) return toast("Choose how your room stands.");
         const n = id => { const v = document.getElementById(id).value; return v === "" ? null : Number(v); };
@@ -5203,10 +5215,11 @@ async function roomStatusCard(i, compact = false) {
           const sent = await api.post(`/api/safety/incidents/${i.id}/room-status`, body);
           if (sent.queued) { toast("Saved on this phone. It sends as soon as you're back online."); return; }
           d.last = { status, need: body.need, at: new Date().toISOString(), place: body.place || null }; d.suggestedRoomId = body.roomId || null;
-          toast(status === "needs_help" || status === "not_secured" ? "Sent. The office and the SRO were alerted." : "Sent."); draw();
+          toast(status === "needs_help" || status === "not_secured" ? "Sent. The office and the SRO were alerted." : "Sent."); draw(false);
         } catch { toast("Couldn't send. Try again."); }
       } }, icon("check"), "Send room status")];
     card.replaceChildren(...body.filter(Boolean));
+    if (focusStatus) card.querySelector(`#rs-status [data-status="${focusStatus}"]`)?.focus();
   };
   draw();
   return card;
