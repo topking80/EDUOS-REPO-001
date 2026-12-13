@@ -128,8 +128,9 @@ class _OperationsScreenState extends State<OperationsScreen> {
     final areas = d != null ? [d] : const ['facilities', 'meal_service'];
     final creatable = areas.where((a) => _canCreate[a]!.contains(role)).toList();
     if (creatable.isNotEmpty && !creatable.contains(_area)) _area = creatable.first;
-    final title = _roleText[role]?.$1 ?? (d != null ? _domainText[d]! : 'Operations');
-    final blurb = _roleText[role]?.$2 ?? (d != null ? 'Your team\'s work queue.' : 'Work queues for facilities, meal service, counseling and the health office.');
+    final view = app.me?.viewRole ?? role;
+    final title = _roleText[view]?.$1 ?? (d != null ? _domainText[d]! : 'Operations');
+    final blurb = _roleText[view]?.$2 ?? (d != null ? 'Your team\'s work queue.' : 'Work queues for facilities, meal service, counseling and the health office.');
     return Loader<(List<Json>, List<Json>)>(
       key: _key,
       load: () async {
@@ -152,7 +153,7 @@ class _OperationsScreenState extends State<OperationsScreen> {
               Expanded(child: StatTile(sum('overdue'), 'overdue', warnWhenPositive: true)),
             ]),
           ]),
-          if (d == null && role == 'vice_principal') const OperationsAnalyticsEntry(),
+          if (d == null && app.me?.isVicePrincipal == true) const OperationsAnalyticsEntry(),
           if (d == 'facilities' && const {'principal', 'vice_principal', 'maintenance', 'superintendent', 'it_admin'}.contains(role))
             SectionCard(title: 'Facilities', children: [
               const Text('Equipment, inspections, maintenance schedules, parts and work orders.'),
@@ -263,7 +264,7 @@ class _OperationsScreenState extends State<OperationsScreen> {
                 const Divider(),
               ]),
           ]),
-          if (d == null && app.me?.role == 'vice_principal') const AssociationMembershipsEntry(),
+          if (d == null && app.me?.isVicePrincipal == true) const AssociationMembershipsEntry(),
         ]);
       },
     );

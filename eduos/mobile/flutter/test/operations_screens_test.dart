@@ -21,6 +21,11 @@ String today() => DateTime.now().toIso8601String().substring(0, 10);
 
 typedef Handler = Object? Function(http.Request r);
 
+/// The role fields of /api/me as the server sends them: a vice principal's
+/// session acts as 'principal' and keeps the membership in membershipRole
+/// (src/auth.js authorityRole).
+Map<String, Object?> meRole(String role) => {'role': role == 'vice_principal' ? 'principal' : role, 'membershipRole': role};
+
 class FakeServer {
   FakeServer(this.routes, {required this.role, this.incidents = const [], this.canLead = false});
   final Map<String, Handler> routes;
@@ -35,7 +40,7 @@ class FakeServer {
         requests.add(r);
         final key = '${r.method} ${r.url.path}';
         final common = <String, Handler>{
-          'GET /api/me': (_) => {'userId': 'u1', 'displayName': 'Staff Member', 'role': role, 'districtId': 'd1', 'schoolId': 's1'},
+          'GET /api/me': (_) => {'userId': 'u1', 'displayName': 'Staff Member', ...meRole(role), 'districtId': 'd1', 'schoolId': 's1'},
           'GET /api/branding/current': (_) => {'data': {'school': {'name': 'Maple Elementary'}, 'branding': {}}},
           'GET /api/safety/status': (_) => {'data': {'incidents': incidents, 'canInitiate': false, 'canLead': canLead}},
           'GET /api/district-calendar-notices': (_) => {'data': {'notices': []}},

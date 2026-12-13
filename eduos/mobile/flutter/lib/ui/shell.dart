@@ -194,7 +194,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     final app = AppScope.of(context);
     final role = app.me?.role ?? '';
-    final tabs = tabsFor(role, tv: app.isTv);
+    final tabs = tabsFor(app.me?.viewRole ?? '', tv: app.isTv);
     final live = app.liveIncidents;
     // SafetyOS: while an incident is live, families see the safety screen;
     // they may open pick-up once reunification starts (as in the web app).

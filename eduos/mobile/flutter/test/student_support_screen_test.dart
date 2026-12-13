@@ -11,6 +11,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
+import 'operations_screens_test.dart' show meRole;
+
 const _server = 'https://eduos.example.test';
 const _student = {
   'id': 's1',
@@ -57,7 +59,7 @@ class _FakeApi {
           data = {
             'userId': 'user-1',
             'displayName': 'Staff One',
-            'role': role,
+            ...meRole(role),
             'districtId': 'district-1',
             'schoolId': 'school-1'
           };
