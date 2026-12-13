@@ -177,7 +177,9 @@ async function releasesCard(n) {
       h("button", { class: "btn", type: "submit" }, "Sign and release")) : null);
 }
 async function promote(r) {
-  const note = prompt("Promote to all districts. Note (required to override pilots that haven't accepted):") || undefined;
+  const typed = prompt("Promote to all districts. Note (required to override pilots that haven't accepted):");
+  if (typed === null) return; // Cancel promotes nothing.
+  const note = typed || undefined;
   try { await api("POST", `/policy-releases/${encodeURIComponent(r.id)}/promote`, { note, force: !!note }); await refresh(); } catch (err) { alertCard(message(err)); }
 }
 async function rollback(r) {
