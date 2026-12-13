@@ -1694,6 +1694,15 @@ GRANT EXECUTE ON FUNCTION eduos_purchase_budget_committed(uuid),
   eduos_purchase_budget_link(uuid, uuid) TO eduos_app;
 REVOKE ALL ON FUNCTION eduos_purchase_budget_line_guard() FROM eduos_app;
 
+-- FIN-05 slice 1: invoices against issued purchase orders are read under forced
+-- RLS; the only write path is the guarded function that locks the order and
+-- creates the matching FIN-13 vendor_payment action.
+GRANT SELECT ON purchase_order_invoices TO eduos_app;
+REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON purchase_order_invoices FROM eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_purchase_order_invoiced(uuid),
+  eduos_purchase_order_invoice_record(uuid, text, bigint, text) TO eduos_app;
+REVOKE ALL ON FUNCTION eduos_purchase_order_invoice_guard() FROM eduos_app;
+
 -- ATH-03: requests and lifecycle actions keep the membership history.
 GRANT SELECT ON school_association_memberships TO eduos_app;
 GRANT INSERT (district_id, school_id, association_ref, association_name, activity_scope, membership_class,

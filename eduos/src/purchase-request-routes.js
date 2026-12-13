@@ -16,6 +16,12 @@ const shape = r => ({
   ...(r.linked_vendor_id ? { vendorId: r.linked_vendor_id } : {}),
   controlStatus: r.control_status, createdAt: r.created_at
 });
+const invoiceShape = r => ({
+  id: r.id, purchaseOrderId: r.purchase_order_id, invoiceNumber: r.invoice_number,
+  amountCents: Number(r.amount_cents), currency: r.currency, receivedBy: r.received_by,
+  receivedAt: r.received_at, financialControlId: r.financial_control_id,
+  controlStatus: r.control_status ?? "submitted"
+});
 
 export function registerPurchaseRequestRoutes(app) {
   const limiter = rateLimit({ windowMs: 60_000, limit: 60, standardHeaders: true, legacyHeaders: false,
@@ -30,6 +36,7 @@ export function registerPurchaseRequestRoutes(app) {
     } catch (e) {
       if (e instanceof HttpError) return res.status(e.status).json({ error: e.code, ...e.extra });
       if (e?.code === "42501") return res.status(403).json({ error: "purchasing_forbidden" });
+      if (e?.code === "22023") return res.status(400).json({ error: "invalid_purchasing_request" });
       if (e?.code === "23505" || e?.code === "23514") return res.status(409).json({ error: "purchasing_conflict" });
       sendError(res, next, e);
     }
@@ -249,6 +256,61 @@ export function registerPurchaseRequestRoutes(app) {
       quoteId: created.quote_id, vendorId: created.vendor_id, financialControlId: created.financial_control_id,
       currency: created.currency, totalCents: Number(created.total_cents), issuedBy: created.issued_by,
       issuedAt: created.issued_at };
+  }, 201));
+
+  // FIN-05: accounts-payable invoices against the request's issued purchase
+  // order. Recording an invoice creates its FIN-13 vendor_payment action; the
+  // database locks the order total so live invoices cannot exceed it.
+  app.get(`${base}/:id/invoices`, requireSession, limiter, run(async (c, req) => {
+    if (!validId(req.params.id)) throw new HttpError(400, "invalid_purchase_request_id");
+    const order = await one(c, `SELECT o.id,o.order_number,o.currency,o.total_cents
+      FROM purchase_orders o JOIN purchase_requests p ON p.district_id=o.district_id AND p.id=o.request_id
+      WHERE o.request_id=$1`, [req.params.id]);
+    if (!order) throw new HttpError(404, "purchase_order_not_found");
+    const invoices = await rows(c, `SELECT i.*, a.status AS control_status
+      FROM purchase_order_invoices i JOIN financial_control_actions a
+        ON a.district_id=i.district_id AND a.id=i.financial_control_id
+      WHERE i.purchase_order_id=$1 ORDER BY i.received_at, i.id`, [order.id]);
+    const invoiced = await one(c, "SELECT eduos_purchase_order_invoiced($1) AS invoiced", [order.id]);
+    const invoicedCents = Number(invoiced.invoiced);
+    return { purchaseOrderId: order.id, orderNumber: order.order_number, currency: order.currency,
+      totalCents: Number(order.total_cents), invoicedCents,
+      remainingCents: Number(order.total_cents) - invoicedCents, invoices: invoices.map(invoiceShape) };
+  }));
+
+  app.post(`${base}/:id/invoices`, requireSession, limiter, requireCsrf, run(async (c, req) => {
+    if (!validId(req.params.id)) throw new HttpError(400, "invalid_purchase_request_id");
+    const b = req.body || {};
+    const invoiceNumber = text(b.invoiceNumber, 160);
+    if (!keysOnly(b, ["invoiceNumber", "amountCents", "idempotencyKey"]) || !invoiceNumber
+      || !Number.isSafeInteger(b.amountCents) || b.amountCents < 1 || b.amountCents > 1_000_000_000_000
+      || typeof b.idempotencyKey !== "string" || b.idempotencyKey.length < 16 || b.idempotencyKey.length > 128) {
+      throw new HttpError(400, "invalid_purchase_order_invoice");
+    }
+    const order = await one(c, `SELECT o.id FROM purchase_orders o
+      JOIN purchase_requests p ON p.district_id=o.district_id AND p.id=o.request_id
+      WHERE o.request_id=$1`, [req.params.id]);
+    if (!order) throw new HttpError(409, "purchase_order_required");
+    // Serialize retries sharing the district-scoped idempotency key, as the
+    // purchase-request create route does, so a replay returns the same invoice.
+    await c.query("SELECT pg_advisory_xact_lock(hashtextextended($1 || ':' || $2, 0))",
+      [req.actor.districtId, b.idempotencyKey]);
+    const prior = await one(c, `SELECT i.*, a.status AS control_status, a.initiated_by AS action_initiated_by
+      FROM financial_control_actions a JOIN purchase_order_invoices i
+        ON i.district_id=a.district_id AND i.financial_control_id=a.id
+      WHERE a.district_id=$1 AND a.idempotency_key=$2`, [req.actor.districtId, b.idempotencyKey]);
+    if (prior) {
+      if (prior.action_initiated_by !== req.actor.userId || prior.purchase_order_id !== order.id
+        || prior.invoice_number !== invoiceNumber || Number(prior.amount_cents) !== b.amountCents) {
+        throw new HttpError(409, "idempotency_key_conflict");
+      }
+      return invoiceShape(prior);
+    }
+    const invoice = await one(c, "SELECT * FROM eduos_purchase_order_invoice_record($1,$2,$3,$4)",
+      [req.params.id, invoiceNumber, b.amountCents, b.idempotencyKey]);
+    await audit(c, req, "record_purchase_order_invoice", "purchase_order_invoice", invoice.id,
+      `request_id=${req.params.id};amount_cents=${b.amountCents};currency=${invoice.currency}`);
+    return invoiceShape(invoice);
   }, 201));
 
   // FIN-04: the initiator encumbers one approved same-school budget line while
