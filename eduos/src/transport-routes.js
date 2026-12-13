@@ -148,7 +148,8 @@ export async function routeDetails(client, routes, { withRiders }) {
 }
 
 export function registerTransportRoutes(app) {
-  const checkinLimiter = rateLimit({ windowMs: 60_000, limit: config.transportCheckinRateLimit, standardHeaders: true, legacyHeaders: false });
+  // Per account, after requireSession: drivers behind one depot address replaying offline check-ins must not share a budget.
+  const checkinLimiter = rateLimit({ windowMs: 60_000, limit: config.transportCheckinRateLimit, standardHeaders: true, legacyHeaders: false, keyGenerator: req => `trn-checkin:${req.actor.userId}` });
   const gpsLimiter = rateLimit({ windowMs: 60_000, limit: 60, standardHeaders: true, legacyHeaders: false, keyGenerator: req => `trn-gps:${req.actor?.userId}` });
   const etaLimiter = rateLimit({ windowMs: 60_000, limit: 20, standardHeaders: true, legacyHeaders: false, keyGenerator: req => `trn-eta:${req.actor?.userId}` });
   const stopEditLimiter = rateLimit({ windowMs: 60_000, limit: 60, standardHeaders: true, legacyHeaders: false, keyGenerator: req => `trn-stop-edit:${req.actor?.userId}` });
@@ -421,7 +422,7 @@ export function registerTransportRoutes(app) {
   });
 
   // ---- driver (or principal, for corrections): ON BOARD / OFF check-in ----
-  app.post("/api/transport/runs/:runId/checkins", checkinLimiter, requireSession, requireCsrf, roleIn("driver", "principal"), async (req, res, next) => {
+  app.post("/api/transport/runs/:runId/checkins", requireSession, checkinLimiter, requireCsrf, roleIn("driver", "principal"), async (req, res, next) => {
     const { studentId, stopId, event, note = null } = req.body || {};
     if (!validId(req.params.runId) || !validId(studentId) || !validId(stopId) || !EVENTS.includes(event) || (note !== null && !cleanText(note, 200)))
       return res.status(400).json({ error: "invalid_checkin", events: EVENTS });
