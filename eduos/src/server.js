@@ -1817,8 +1817,10 @@ const EXPORT_SHAPED=new Set(["attendance_events","assignment_submissions","stude
   "comms_threads","safety_rollcall_entries","pickup_adults","pickup_restrictions","pickup_early_dismissals","pickup_events","course_enrollments",
   "quiz_attempts","student_accommodations","mastery_evidence","standard_mastery","course_final_grades","credentials","edal_entries",
   "reunification_records","transport_handoffs"]);
-// Never exported: clinical records, confidential counselor notes, audit logs, redaction tokens, and staff continuing education completions.
-const EXPORT_NEVER=/^(ho_|audit_events$|family_audit_events$|private_school_audit_events$|student_redact_tokens$|counselor_case_notes$|staff_continuing_education_completions$)/;
+// The district learner export skips private-school invoice lines, the billing
+// rows with a learner ID. It also skips clinical records, confidential counselor
+// notes, audit logs, redaction tokens, and staff continuing education completions.
+const EXPORT_NEVER=/^(ho_|audit_events$|family_audit_events$|private_school_audit_events$|ps_invoice_lines$|student_redact_tokens$|counselor_case_notes$|staff_continuing_education_completions$)/;
 const EXPORT_SECRET_COLUMN=/(hash|token|secret|password|storage_key|object_key)$/i;
 async function otherLearnerRecords(client,studentId){
   const cols=(await client.query(`SELECT c.table_name::text AS t,c.column_name::text AS col FROM information_schema.columns c

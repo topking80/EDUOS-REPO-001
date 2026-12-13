@@ -218,13 +218,13 @@ function mockApi(role, pathname, failWebhookLoads = false) {
     case "/api/private-school/billing/accounts": return { data: [{ id: "pba1", name: "Lin family", payer: "Gwen Lin", status: "active", balanceCents: 555000 }] };
     case "/api/private-school/billing/learners": return { data: [{ id: "pl1", displayName: "Ava Lin", enrolled: true }] };
     case "/api/private-school/billing/invoices": return { data: [{ id: "pbi1", accountId: "pba1", account: "Lin family", number: "INV-2026-0001", title: "Fall tuition", status: "issued", dueOn: "2027-09-01",
-      totalCents: 1155000, paidCents: 600000, refundedCents: 0, balanceCents: 555000, lines: [{ id: "pbl1", kind: "tuition", description: "Fall tuition", learner: "Ava Lin", amountCents: 1200000, needsApproval: false, approved: false },
-        { id: "pbl2", kind: "aid", description: "Sibling discount", learner: null, amountCents: -45000, needsApproval: false, approved: true }],
+      totalCents: 1155000, paidCents: 600000, refundedCents: 0, balanceCents: 555000, lines: [{ id: "pbl1", kind: "tuition", description: "Fall tuition", learner: "Ava Lin", amountCents: 1200000, needsApproval: false, approved: false, needsVerification: false, verified: false },
+        { id: "pbl2", kind: "aid", description: "Sibling discount", learner: null, amountCents: -45000, needsApproval: false, approved: true, needsVerification: false, verified: true }],
       payments: [{ id: "pbp1", amountCents: 600000, method: "check", reference: "Check 1001", receivedOn: "2026-11-20", receiptNumber: "RCT-2026-0001" }],
       refunds: [{ id: "pbr1", paymentId: "pbp1", amountCents: 25000, reason: "Activity cancelled", status: "requested" }] },
       { id: "pbi2", accountId: "pba1", account: "Lin family", number: null, title: "Spring tuition", status: "draft", totalCents: 1000, paidCents: 0, refundedCents: 0, balanceCents: 1000,
-        lines: [{ id: "pbl3", kind: "discount", description: "Early payment", amountCents: -100, needsApproval: true, approved: false }], payments: [], refunds: [] }] };
-    case "/api/private-school/billing/providers": return { data: [{ id: "pbv1", provider: "square", label: "Square (front office)", accountReference: "sq-1", status: "proposed" }] };
+        lines: [{ id: "pbl3", kind: "discount", description: "Early payment", amountCents: -100, needsApproval: true, approved: false, needsVerification: true, verified: false }], payments: [], refunds: [] }] };
+    case "/api/private-school/billing/providers": return { data: [{ id: "pbv1", provider: "square", label: "Square (front office)", accountReference: "sq-1", status: "proposed", verified: false }] };
     case "/api/private-school/billing/reconciliations": return { data: [{ id: "pbc1", from: "2026-11-01", to: "2026-11-20", totals: { receivedCents: 600000, refundedCents: 0, netCents: 600000 }, preparedBy: "Fran Finance", signedOffBy: null }] };
     case "/api/private-school/schedule": return { data: [{ classId: "pk1", name: "Math 4", weekday: 1, starts: "09:00", ends: "09:50", room: "12" }] };
     // HSP-01: a homeschool family session (owner).
@@ -793,6 +793,48 @@ function startServer() {
       return res.end(JSON.stringify({ data: { notices } }));
     }
     if (pathname.startsWith("/api/")) {
+      if (state.billing) {
+        const billing = state.billing;
+        const prefix = "/api/private-school/billing";
+        const reply = (status, body) => {
+          res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" });
+          return res.end(JSON.stringify(body));
+        };
+        if (pathname === "/api/private-school/me" || pathname === "/api/me") {
+          const body = mockApi("private_school", pathname);
+          const person = billing.person;
+          if (pathname === "/api/me") return reply(200, { ...body, userId: person, privateSchoolRole: billing.role });
+          return reply(200, { data: { ...body.data, displayName: person, role: billing.role } });
+        }
+        if (pathname === `${prefix}/invoices` && req.method === "GET") return reply(200, { data: billing.invoices });
+        if (pathname === `${prefix}/providers` && req.method === "GET") return reply(200, { data: billing.providers });
+        if (pathname.startsWith(`${prefix}/`) && req.method === "POST") {
+          let raw = "";
+          req.on("data", c => { raw += c; });
+          return req.on("end", () => {
+            const body = JSON.parse(raw || "{}");
+            billing.writes.push({ person: billing.person, path: pathname.slice(prefix.length), body });
+            const draft = billing.invoices[1];
+            const line = draft.lines.find(l => l.id === "pbl3");
+            const provider = billing.providers[0];
+            switch (pathname.slice(prefix.length)) {
+              case "/invoices/pbi2/lines":
+                draft.lines.push({ ...body, id: "pbl3", needsApproval: true, needsVerification: true, approved: false, verified: false });
+                break;
+              case "/providers":
+                billing.providers.push({ ...body, id: "pbv1", status: "proposed", verified: false });
+                break;
+              case "/invoice-lines/pbl3/approve": Object.assign(line, { approved: true, needsApproval: false }); break;
+              case "/providers/pbv1/approve": provider.status = "approved"; break;
+              case "/invoice-lines/pbl3/verify": Object.assign(line, { verified: true, needsVerification: false }); break;
+              case "/providers/pbv1/verify": provider.verified = true; break;
+              case "/invoices/pbi2/issue": Object.assign(draft, { status: "issued", number: "INV-2026-0002" }); break;
+              default: return reply(404, { error: "not_found" });
+            }
+            return reply(200, { data: {} });
+          });
+        }
+      }
       if (/^\/api\/safety\/(drills|plans)/.test(pathname)) safetyTrail.push({ role: state.role, method: req.method, path: pathname });
       if (/^\/api\/safety\/(drills|plans)/.test(pathname) && req.method === "POST") {
         let raw = ""; req.on("data", c => { raw += c; });
@@ -996,6 +1038,112 @@ test("school calendar notices open by role with local dates, and stay separate f
     assert.equal(await incident.page.eval('document.body.classList.contains("sos-mode")'), true);
     assert.equal(state.calendarRequests.length, count);
   } finally { liveLockdown = false; }
+});
+
+test("private-school billing supports three-person verification before issue or provider payment",
+  { skip: !CHROME && !required && "Chrome not installed", timeout: 60000 }, async t => {
+  const { server, state, port } = await startServer();
+  t.after(() => { server.closeAllConnections?.(); server.close(); });
+  const chrome = await startChrome(t);
+  const page = await Page.open(chrome.port);
+  t.after(() => page.close());
+  const invoices = mockApi("private_school", "/api/private-school/billing/invoices").data;
+  invoices[1].lines = [{ id: "tuition", kind: "tuition", description: "Tuition", amountCents: 10000,
+    needsApproval: false, approved: false, needsVerification: false, verified: false }];
+  state.role = "private_school";
+  state.billing = { invoices, providers: [], writes: [], person: "Creator", role: "finance" };
+  const scope = `document.querySelector('section[aria-label="Billing"]')`;
+  const button = (label, row = "") => `[...${scope}.querySelectorAll("button")].find(b => b.textContent === ${JSON.stringify(label)}
+    && b.closest("li")?.textContent.includes(${JSON.stringify(row)}))`;
+  const wait = async expr => {
+    for (const end = Date.now() + 8000; Date.now() < end; await new Promise(r => setTimeout(r, 50))) {
+      if (await page.eval(`Boolean(${scope} && (${expr}))`)) return;
+    }
+    assert.fail(`Billing did not reach ${expr}`);
+  };
+  const open = async (person, role) => {
+    Object.assign(state.billing, { person, role });
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html?actor=${person}` });
+    await wait(`document.querySelector("#top h1")?.textContent === "Hi, ${person}"`);
+  };
+  const picker = `${scope}.querySelector('select[aria-label="Method"]')`;
+  const offered = `[...${picker}.options].some(o => o.value === "p:pbv1")`;
+  const typeAndSubmit = async (expr, fields) => page.eval(`(() => {
+    const form = ${expr};
+    for (const [selector, value] of Object.entries(${JSON.stringify(fields)})) form.querySelector(selector).value = value;
+    form.requestSubmit();
+  })()`);
+  await open("Creator", "finance");
+  await typeAndSubmit(`${scope}.querySelector('[aria-label="Line kind"]').form`,
+    { '[aria-label="Line kind"]': "discount", '[aria-label="Description"]': "Early payment", '[aria-label="Amount"]': "1" });
+  await wait(`${scope}.textContent.includes("Approve aid and discounts before issuing.")`);
+  await typeAndSubmit('document.getElementById("pb-p-label").form', { "#pb-p-label": "Test provider" });
+  await wait(`${scope}.textContent.includes("Test provider")`);
+  assert.equal(await page.eval(`${button("Issue", "Spring tuition")}.disabled`), true);
+
+  await open("Approver", "school_admin");
+  await page.eval(`${button("Approve", "Early payment")}.click()`);
+  await wait(`${scope}.textContent.includes("Verify aid and discounts before issuing.")`);
+  await page.eval(`${button("Approve", "Test provider")}.click()`);
+  await wait(button("Verify", "Test provider"));
+
+  await open("Verifier", "finance");
+  assert.equal(await page.eval(offered), false);
+  assert.equal(await page.eval(`${button("Issue", "Spring tuition")}.disabled`), true);
+  assert.equal(await page.eval(`Boolean(${button("Remove", "Early payment")})`), false);
+  const a11y = [];
+  assert.ok(AXE_SOURCE || process.env.EDUOS_REQUIRE_AXE !== "1", "axe-core is required");
+  const verify = async (row, forcedColors = false) => {
+    await page.eval(`${button("Verify", row)}.focus()`);
+    assert.equal(await page.eval(`document.activeElement === (${button("Verify", row)})`), true);
+    await page.send("Input.dispatchKeyEvent", { type: "rawKeyDown", key: " ", code: "Space", windowsVirtualKeyCode: 32 });
+    await page.send("Input.dispatchKeyEvent", { type: "keyUp", key: " ", code: "Space", windowsVirtualKeyCode: 32 });
+    const input = `document.querySelector('input[aria-label="Document or ticket reference (DOC-123 or TKT-456)"]')`;
+    await wait(input);
+    assert.equal(await page.eval(`document.activeElement === ${input}`), true);
+    assert.equal(await page.eval(`${input}.maxLength`), 16);
+    const cancel = `[...${input}.form.querySelectorAll("button")].find(b => b.textContent === "Cancel")`;
+    for (let step = 0; step < 2; step++) {
+      await page.send("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 });
+      await page.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 });
+    }
+    assert.equal(await page.eval(`document.activeElement === (${cancel})`), true);
+    await page.send("Input.dispatchKeyEvent", { type: "rawKeyDown", key: " ", code: "Space", windowsVirtualKeyCode: 32 });
+    await page.send("Input.dispatchKeyEvent", { type: "keyUp", key: " ", code: "Space", windowsVirtualKeyCode: 32 });
+    assert.equal(await page.eval(`document.activeElement === (${button("Verify", row)})`), true);
+    await page.send("Input.dispatchKeyEvent", { type: "rawKeyDown", key: " ", code: "Space", windowsVirtualKeyCode: 32 });
+    await page.send("Input.dispatchKeyEvent", { type: "keyUp", key: " ", code: "Space", windowsVirtualKeyCode: 32 });
+    await wait(input);
+    await axeScan(page, `billing verification for ${row}`, a11y);
+    if (forcedColors) {
+      await page.send("Emulation.setEmulatedMedia", { features: [{ name: "forced-colors", value: "active" }] });
+      assert.equal(await page.eval(`matchMedia("(forced-colors: active)").matches && ${input}.getClientRects().length > 0`), true);
+    }
+    assert.equal(await page.eval(`getComputedStyle(${input}).outlineStyle !== "none"`), true);
+    await typeAndSubmit(`${input}.form`, { 'input[aria-label="Document or ticket reference (DOC-123 or TKT-456)"]': "DOC-321" });
+    await wait(`!${input} && !(${button("Verify", row)})`);
+  };
+  await page.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+  await page.eval(`Object.assign(document.documentElement.dataset, { appearance: "light", contrast: "more", motion: "reduce", text: "large", spacing: "more" })`);
+  await page.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
+  await verify("Early payment");
+  await page.send("Emulation.clearDeviceMetricsOverride");
+  await page.eval(`document.documentElement.dataset.appearance = "dark"`);
+  await verify("Test provider", true);
+  await wait(offered);
+  assert.equal(await page.eval(`${button("Issue", "Spring tuition")}.disabled`), false);
+  await page.eval(`${button("Issue", "Spring tuition")}.click()`);
+  await wait(`${scope}.textContent.includes("INV-2026-0002")`);
+  assert.deepEqual(state.billing.writes.map(({ person, path }) => [person, path]), [
+    ["Creator", "/invoices/pbi2/lines"], ["Creator", "/providers"],
+    ["Approver", "/invoice-lines/pbl3/approve"], ["Approver", "/providers/pbv1/approve"],
+    ["Verifier", "/invoice-lines/pbl3/verify"], ["Verifier", "/providers/pbv1/verify"], ["Verifier", "/invoices/pbi2/issue"],
+  ]);
+  for (const { path, body } of state.billing.writes.filter(w => w.path.endsWith("/verify"))) {
+    assert.deepEqual(body, { reference: "DOC-321" }, path);
+  }
+  assert.equal(a11y.length, 0, JSON.stringify(a11y));
+  assert.deepEqual(page.errors, []);
 });
 
 test("web app boots and every role's tabs render", { skip: !CHROME && !required && "Chrome not installed (set EDUOS_REQUIRE_BROWSER=1 to require it)", timeout: 600000 }, async (t) => {

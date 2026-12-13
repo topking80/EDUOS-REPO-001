@@ -1,6 +1,7 @@
 // HSP-05: private school tuition and finance, in a private-school session (db/164).
 //
-//   Providers      GET/POST /api/private-school/billing/providers; POST .../providers/:id/approve | /disable (school admin, not the proposer)
+//   Verification   POST .../invoice-lines/:id/verify or .../providers/:id/verify {reference} (independent finance member or school admin)
+//   Providers      GET/POST /api/private-school/billing/providers; POST .../providers/:id/approve (independent school admin) | /disable (school admin)
 //   Accounts       GET/POST /api/private-school/billing/accounts {name, payerMembershipId (a guardian), learnerIds}; GET .../accounts/:id
 //   Learners       GET /api/private-school/billing/learners        names only, for invoice lines
 //   Invoices       GET/POST /api/private-school/billing/invoices {accountId, title, dueOn?, lines: [{kind, description, learnerId?, amountCents}]}
@@ -39,17 +40,18 @@ async function invoiceFull(c, id) {
   if (!validId(id)) throw new HttpError(400, "invalid_id");
   const i = await one(c, "SELECT i.*, a.name AS account FROM ps_invoices i JOIN ps_billing_accounts a ON a.id=i.account_id WHERE i.id=$1", [id]);
   if (!i) throw new HttpError(404, "invoice_not_found");
-  const lines = await rows(c, `SELECT x.*, l.display_name AS learner FROM ps_invoice_lines x LEFT JOIN private_school_learners l ON l.id=x.learner_id WHERE x.invoice_id=$1 ORDER BY x.kind IN ('tuition','fee') DESC, x.description`, [i.id]);
+  const lines = await rows(c, `SELECT x.id, x.kind, x.description, x.learner_id, x.amount_cents, x.approved_by, x.verified_at, l.display_name AS learner FROM ps_invoice_lines x LEFT JOIN private_school_learners l ON l.id=x.learner_id WHERE x.invoice_id=$1 ORDER BY x.kind IN ('tuition','fee') DESC, x.description`, [i.id]);
   const payments = await rows(c, "SELECT * FROM ps_payments WHERE invoice_id=$1 ORDER BY received_on, recorded_at", [i.id]);
   const refunds = payments.length ? await rows(c, "SELECT id, payment_id, amount_cents, reason, status, reconciled_at FROM ps_refunds WHERE payment_id = ANY($1) ORDER BY requested_at", [payments.map(p => p.id)]) : [];
   const total = i.total_cents != null ? Number(i.total_cents) : lines.reduce((n, l) => n + Number(l.amount_cents), 0);
   const paid = payments.reduce((n, p) => n + Number(p.amount_cents), 0), refunded = refunds.filter(r => r.status === "approved").reduce((n, r) => n + Number(r.amount_cents), 0);
   return { i, lines, payments, refunds, total, paid, refunded, balance: i.status === "void" ? 0 : total - paid + refunded };
 }
-const invoiceOut = f => ({ id: f.i.id, accountId: f.i.account_id, account: f.i.account, number: f.i.number, title: f.i.title, status: f.i.status, dueOn: ymd(f.i.due_on), issuedAt: f.i.issued_at,
+const invoiceOut = (f, finance = true) => ({ id: f.i.id, accountId: f.i.account_id, account: f.i.account, number: f.i.number, title: f.i.title, status: f.i.status, dueOn: ymd(f.i.due_on), issuedAt: f.i.issued_at,
   voidReason: f.i.void_reason, totalCents: f.total, paidCents: f.paid, refundedCents: f.refunded, balanceCents: f.balance,
   lines: f.lines.map(l => ({ id: l.id, kind: l.kind, description: l.description, learnerId: l.learner_id, learner: l.learner, amountCents: Number(l.amount_cents),
-    needsApproval: ["aid", "discount"].includes(l.kind) && !l.approved_by, approved: !!l.approved_by })),
+    needsApproval: ["aid", "discount"].includes(l.kind) && !l.approved_by, approved: !!l.approved_by,
+    ...(finance ? { needsVerification: ["aid", "discount"].includes(l.kind) && !l.verified_at, verified: !!l.verified_at } : {}) })),
   payments: f.payments.map(p => ({ id: p.id, amountCents: Number(p.amount_cents), method: p.method, reference: p.reference, receivedOn: ymd(p.received_on), receiptNumber: p.receipt_number })),
   refunds: f.refunds.map(r => ({ id: r.id, paymentId: r.payment_id, amountCents: Number(r.amount_cents), reason: r.reason, status: r.status, reconciled: !!r.reconciled_at })) });
 
@@ -64,6 +66,31 @@ async function periodTotals(c, from, to, tz) {
     byMethod: Object.fromEntries(pays.map(p => [p.method, Number(p.cents)])), refunds: ref.n, refundedCents: Number(ref.cents), netCents: received - Number(ref.cents), pendingRefunds: pending.n };
 }
 
+function validateVerification(req, res, next) {
+  const reference = req.body?.reference;
+  if (!validId(req.params.id)) return sendError(res, next, new HttpError(400, "invalid_id"));
+  if (typeof reference !== "string" || !/^(DOC|TKT)-[0-9]{3,12}(?![\s\S])/.test(reference)) {
+    return sendError(res, next, new HttpError(400, "invalid_verification_reference"));
+  }
+  next();
+}
+
+async function lockMembership(c, req) {
+  const membership = await one(c, "SELECT eduos_ps_lock_refund_membership() AS role");
+  if (membership.role !== req.actor.privateSchoolRole) throw new HttpError(403, "not_allowed");
+}
+
+function checkTransition(error) {
+  if (!error) return;
+  const status = error === "not_allowed" ? 403 : error.endsWith("_not_found") ? 404
+    : ["only_aid_and_discounts_need_approval", "invoice_has_no_lines", "invoice_total_below_zero", "reason_required"].includes(error) ? 400 : 409;
+  const hint = {
+    legacy_line_approval_missing_timestamp: "Void this draft invoice and create a new draft for approval and verification.",
+    legacy_provider_approval_missing_timestamp: "Create a replacement provider and have it approved and verified.",
+  }[error];
+  throw new HttpError(status, error, hint ? { hint } : undefined);
+}
+
 export function registerPrivateSchoolFinanceRoutes(app) {
   const limiter = rateLimit({ windowMs: 60_000, limit: 120, standardHeaders: true, legacyHeaders: false, keyGenerator: req => `psf:${req.actor?.userId}` });
   const B = "/api/private-school/billing";
@@ -71,7 +98,7 @@ export function registerPrivateSchoolFinanceRoutes(app) {
   // ---------- providers ----------
   app.get(`${B}/providers`, requireSession, school(async (c, req) => {
     needFinance(req);
-    return (await rows(c, "SELECT * FROM ps_payment_providers ORDER BY proposed_at")).map(p => ({ id: p.id, provider: p.provider, label: p.label, accountReference: p.account_reference, status: p.status }));
+    return (await rows(c, "SELECT id, provider, label, account_reference, status, verified_at FROM ps_payment_providers ORDER BY proposed_at")).map(p => ({ id: p.id, provider: p.provider, label: p.label, ...(p.account_reference == null ? {} : { accountReference: p.account_reference }), status: p.status, verified: !!p.verified_at }));
   }));
   app.post(`${B}/providers`, requireSession, limiter, requireCsrf, school(async (c, req) => {
     needFinance(req);
@@ -83,21 +110,20 @@ export function registerPrivateSchoolFinanceRoutes(app) {
     return p;
   }, 201));
   const providerAct = act => school(async (c, req) => {
-    req.params.act = act;
-    needAdmin(req);
-    if (!validId(req.params.id)) throw new HttpError(400, "invalid_id");
-    const p0 = await one(c, "SELECT * FROM ps_payment_providers WHERE id=$1", [req.params.id]);
-    if (!p0) throw new HttpError(404, "provider_not_found");
-    if (req.params.act === "approve") {
-      if (p0.status !== "proposed") throw new HttpError(409, "not_proposed");
-      if (p0.proposed_by === req.actor.userId) throw new HttpError(409, "approve_someone_elses_proposal");
-      await c.query("UPDATE ps_payment_providers SET status='approved', approved_by=$2, approved_at=now() WHERE id=$1", [p0.id, req.actor.userId]);
-    } else await c.query("UPDATE ps_payment_providers SET status='disabled' WHERE id=$1", [p0.id]);
-    await psAudit(c, req, req.params.act, "ps_payment_provider", p0.id);
-    return { id: p0.id, status: req.params.act === "approve" ? "approved" : "disabled" };
+    if (act === "verify") needFinance(req);
+    else needAdmin(req);
+    if (act !== "verify" && !validId(req.params.id)) throw new HttpError(400, "invalid_id");
+    await lockMembership(c, req);
+    const { error } = await one(c, "SELECT eduos_ps_provider_transition($1,$2,$3) AS error",
+      [req.params.id, act, act === "verify" ? req.body.reference : null]);
+    checkTransition(error);
+    await psAudit(c, req, act, "ps_payment_provider", req.params.id);
+    return act === "verify" ? { id: req.params.id, status: "approved", verified: true }
+      : { id: req.params.id, status: act === "approve" ? "approved" : "disabled" };
   });
   app.post(`${B}/providers/:id/approve`, requireSession, limiter, requireCsrf, providerAct("approve"));
   app.post(`${B}/providers/:id/disable`, requireSession, limiter, requireCsrf, providerAct("disable"));
+  app.post(`${B}/providers/:id/verify`, requireSession, limiter, requireCsrf, validateVerification, providerAct("verify"));
 
   // ---------- accounts ----------
   app.get(`${B}/learners`, requireSession, school(async (c, req) => { needFinance(req); return (await rows(c, "SELECT * FROM eduos_ps_billing_learners()")).map(l => ({ id: l.id, displayName: l.display_name, enrolled: l.enrollment_status === "enrolled" })); }));
@@ -130,7 +156,7 @@ export function registerPrivateSchoolFinanceRoutes(app) {
     const a = await one(c, "SELECT * FROM ps_billing_accounts WHERE id=$1", [req.params.id]);
     if (!a) throw new HttpError(404, "account_not_found");
     const inv = await rows(c, "SELECT id FROM ps_invoices WHERE account_id=$1 ORDER BY created_at DESC", [a.id]);
-    const invoices = []; for (const x of inv) invoices.push(invoiceOut(await invoiceFull(c, x.id)));
+    const invoices = []; for (const x of inv) invoices.push(invoiceOut(await invoiceFull(c, x.id), finance(req)));
     return { id: a.id, name: a.name, status: a.status, invoices, balanceCents: invoices.filter(i => i.status === "issued").reduce((n, i) => n + i.balanceCents, 0) };
   }));
 
@@ -154,7 +180,7 @@ export function registerPrivateSchoolFinanceRoutes(app) {
     await psAudit(c, req, "create", "ps_invoice", i.id, `lines=${lines.length}`);
     return invoiceOut(await invoiceFull(c, i.id));
   }, 201));
-  app.get(`${B}/invoices/:id`, requireSession, school(async (c, req) => invoiceOut(await invoiceFull(c, req.params.id))));
+  app.get(`${B}/invoices/:id`, requireSession, school(async (c, req) => invoiceOut(await invoiceFull(c, req.params.id), finance(req))));
   app.post(`${B}/invoices/:id/lines`, requireSession, limiter, requireCsrf, school(async (c, req) => {
     needFinance(req);
     const f = await invoiceFull(c, req.params.id), l = req.body || {};
@@ -168,44 +194,40 @@ export function registerPrivateSchoolFinanceRoutes(app) {
   app.delete(`${B}/invoices/:id/lines/:lineId`, requireSession, limiter, requireCsrf, school(async (c, req) => {
     needFinance(req);
     if (!validId(req.params.id) || !validId(req.params.lineId)) throw new HttpError(400, "invalid_id");
-    const r = await c.query("DELETE FROM ps_invoice_lines WHERE id=$1 AND invoice_id=$2", [req.params.lineId, req.params.id]);
-    if (!r.rowCount) throw new HttpError(404, "line_not_found");
+    const { error } = await one(c, "SELECT eduos_ps_remove_invoice_line($1,$2) AS error", [req.params.id, req.params.lineId]);
+    checkTransition(error);
     await psAudit(c, req, "remove_line", "ps_invoice", req.params.id);
     return { removed: true };
   }));
-  app.post(`${B}/invoice-lines/:id/approve`, requireSession, limiter, requireCsrf, school(async (c, req) => {
-    needAdmin(req);
-    if (!validId(req.params.id)) throw new HttpError(400, "invalid_id");
-    const l = await one(c, "SELECT x.*, i.status FROM ps_invoice_lines x JOIN ps_invoices i ON i.id=x.invoice_id WHERE x.id=$1", [req.params.id]);
-    if (!l) throw new HttpError(404, "line_not_found");
-    if (!["aid", "discount"].includes(l.kind)) throw new HttpError(400, "only_aid_and_discounts_need_approval");
-    if (l.status !== "draft") throw new HttpError(409, "invoice_not_draft");
-    if (l.created_by === req.actor.userId) throw new HttpError(409, "approve_someone_elses_line");
-    await c.query("UPDATE ps_invoice_lines SET approved_by=$2, approved_at=now() WHERE id=$1", [l.id, req.actor.userId]);
-    await psAudit(c, req, "approve", "ps_invoice_line", l.id, `${l.kind};${l.amount_cents}`);
-    return { approved: true };
-  }));
+  const lineAct = act => school(async (c, req) => {
+    if (act === "verify") needFinance(req);
+    else needAdmin(req);
+    if (act !== "verify" && !validId(req.params.id)) throw new HttpError(400, "invalid_id");
+    await lockMembership(c, req);
+    const { error } = await one(c, "SELECT eduos_ps_line_transition($1,$2,$3) AS error",
+      [req.params.id, act, act === "verify" ? req.body.reference : null]);
+    checkTransition(error);
+    const line = act === "approve" ? await one(c, "SELECT kind, amount_cents FROM ps_invoice_lines WHERE id=$1", [req.params.id]) : null;
+    await psAudit(c, req, act, "ps_invoice_line", req.params.id, line ? `${line.kind};${line.amount_cents}` : null);
+    return act === "verify" ? { verified: true } : { approved: true };
+  });
+  app.post(`${B}/invoice-lines/:id/approve`, requireSession, limiter, requireCsrf, lineAct("approve"));
+  app.post(`${B}/invoice-lines/:id/verify`, requireSession, limiter, requireCsrf, validateVerification, lineAct("verify"));
   app.post(`${B}/invoices/:id/issue`, requireSession, limiter, requireCsrf, school(async (c, req) => {
     needFinance(req);
+    if (!validId(req.params.id)) throw new HttpError(400, "invalid_id");
+    checkTransition((await one(c, "SELECT eduos_ps_invoice_transition($1,'issue',NULL) AS error", [req.params.id])).error);
     const f = await invoiceFull(c, req.params.id);
-    if (f.i.status !== "draft") throw new HttpError(409, "invoice_not_draft");
-    if (!f.lines.length) throw new HttpError(400, "invoice_has_no_lines");
-    if (f.lines.some(l => ["aid", "discount"].includes(l.kind) && !l.approved_by)) throw new HttpError(409, "aid_needs_approval");
-    if (f.total < 0) throw new HttpError(400, "invoice_total_below_zero");
-    const number = (await one(c, "SELECT eduos_ps_next_number('invoice') AS n")).n;
-    await c.query("UPDATE ps_invoices SET status='issued', number=$2, issued_by=$3, issued_at=now(), total_cents=$4 WHERE id=$1", [f.i.id, number, req.actor.userId, f.total]);
-    await psAudit(c, req, "issue", "ps_invoice", f.i.id, `${number};${f.total}`);
-    return invoiceOut(await invoiceFull(c, f.i.id));
+    await psAudit(c, req, "issue", "ps_invoice", f.i.id, `${f.i.number};${f.total}`);
+    return invoiceOut(f);
   }));
   app.post(`${B}/invoices/:id/void`, requireSession, limiter, requireCsrf, school(async (c, req) => {
     needFinance(req);
     const reason = req.body?.reason;
     if (!cleanText(reason, 300, 3)) throw new HttpError(400, "reason_required");
-    const f = await invoiceFull(c, req.params.id);
-    if (f.i.status === "void") throw new HttpError(409, "already_void");
-    if (f.paid - f.refunded > 0) throw new HttpError(409, "refund_payments_first");
-    await c.query("UPDATE ps_invoices SET status='void', voided_by=$2, voided_at=now(), void_reason=$3 WHERE id=$1", [f.i.id, req.actor.userId, reason.trim()]);
-    await psAudit(c, req, "void", "ps_invoice", f.i.id, reason.trim());
+    if (!validId(req.params.id)) throw new HttpError(400, "invalid_id");
+    checkTransition((await one(c, "SELECT eduos_ps_invoice_transition($1,'void',$2) AS error", [req.params.id, reason.trim()])).error);
+    await psAudit(c, req, "void", "ps_invoice", req.params.id, reason.trim());
     return { voided: true };
   }));
 
@@ -216,15 +238,30 @@ export function registerPrivateSchoolFinanceRoutes(app) {
     if (!Number.isInteger(b.amountCents) || b.amountCents <= 0 || b.amountCents > 100000000 || !METHODS.includes(b.method) || !DAY(b.receivedOn) || b.receivedOn > req.today
       || (b.reference != null && !cleanText(b.reference, 120)) || (b.method === "provider") !== validId(b.providerId))
       throw new HttpError(400, "invalid_payment", { hint: "amountCents, method (check, ach, cash, provider with providerId, other), reference, receivedOn (not in the future)" });
+    if (!validId(req.params.id)) throw new HttpError(400, "invalid_id");
+    await lockMembership(c, req);
     const f = await invoiceFull(c, req.params.id);
     if (f.i.status !== "issued") throw new HttpError(409, "invoice_not_issued");
     if (b.amountCents > f.balance) throw new HttpError(409, "more_than_the_balance", { balanceCents: f.balance });
-    if (b.providerId && !(await one(c, "SELECT id FROM ps_payment_providers WHERE id=$1 AND status='approved'", [b.providerId]))) throw new HttpError(409, "provider_not_approved");
-    const receipt = (await one(c, "SELECT eduos_ps_next_number('receipt') AS n")).n;
-    const p = await one(c, `INSERT INTO ps_payments(school_id, invoice_id, amount_cents, method, provider_id, reference, received_on, receipt_number, recorded_by)
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`, [req.actor.privateSchoolId, f.i.id, b.amountCents, b.method, b.providerId ?? null, b.reference?.trim() ?? null, b.receivedOn, receipt, req.actor.userId]);
-    await psAudit(c, req, "record_payment", "ps_payment", p.id, `${receipt};${b.amountCents};${b.method}`);
-    return { id: p.id, receiptNumber: receipt, balanceCents: f.balance - b.amountCents };
+    if (b.providerId) {
+      const provider = await one(c, "SELECT status, verified_at FROM ps_payment_providers WHERE id=$1", [b.providerId]);
+      if (provider?.status !== "approved") throw new HttpError(409, "provider_not_approved");
+      if (!provider.verified_at) throw new HttpError(409, "provider_not_verified");
+    }
+    let p;
+    try {
+      p = await one(c, `INSERT INTO ps_payments(school_id, invoice_id, amount_cents, method, provider_id, reference, received_on, recorded_by)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id, receipt_number`, [req.actor.privateSchoolId, f.i.id, b.amountCents, b.method, b.providerId ?? null, b.reference?.trim() ?? null, b.receivedOn, req.actor.userId]);
+    } catch (e) {
+      if (e.constraint === "ps_payment_received_on") throw new HttpError(400, "invalid_payment");
+      if (e.constraint === "ps_payment_invoice_issued") throw new HttpError(409, "invoice_not_issued");
+      if (e.constraint === "ps_payment_balance") throw new HttpError(409, "more_than_the_balance");
+      if (e.constraint === "ps_payment_provider_approved") throw new HttpError(409, "provider_not_approved");
+      if (e.constraint === "ps_payment_provider_verified") throw new HttpError(409, "provider_not_verified");
+      throw e;
+    }
+    await psAudit(c, req, "record_payment", "ps_payment", p.id, `${p.receipt_number};${b.amountCents};${b.method}`);
+    return { id: p.id, receiptNumber: p.receipt_number, balanceCents: (await invoiceFull(c, f.i.id)).balance };
   }, 201));
   app.get(`${B}/payments/:id/receipt`, requireSession, school(async (c, req) => {
     if (!validId(req.params.id)) throw new HttpError(400, "invalid_id");
@@ -273,8 +310,7 @@ export function registerPrivateSchoolFinanceRoutes(app) {
     next();
   }, school(async (c, req) => {
     needFinance(req);
-    const membership = await one(c, "SELECT eduos_ps_lock_refund_membership() AS role");
-    if (membership.role !== req.actor.privateSchoolRole) throw new HttpError(403, "not_allowed");
+    await lockMembership(c, req);
     const r = await one(c, "SELECT id, status, requested_by, decided_by, reconciled_at FROM ps_refunds WHERE id=$1 FOR UPDATE", [req.params.id]);
     if (!r) throw new HttpError(404, "refund_not_found");
     if (r.status !== "approved") throw new HttpError(409, "not_approved");
@@ -332,7 +368,7 @@ export function registerPrivateSchoolFinanceRoutes(app) {
     const out = [];
     for (const a of accounts) {
       const inv = await rows(c, "SELECT id FROM ps_invoices WHERE account_id=$1 ORDER BY issued_at DESC", [a.id]);
-      const invoices = []; for (const x of inv) invoices.push(invoiceOut(await invoiceFull(c, x.id)));
+      const invoices = []; for (const x of inv) invoices.push(invoiceOut(await invoiceFull(c, x.id), false));
       out.push({ id: a.id, name: a.name, invoices, balanceCents: invoices.filter(i => i.status === "issued").reduce((n, i) => n + i.balanceCents, 0) });
     }
     return out;

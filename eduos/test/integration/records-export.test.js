@@ -63,6 +63,13 @@ describe("records export covers every learner table (IMP-01)", { skip }, () => {
     for (const key of ["voided_at", "voided_by", "void_reason_code", "void_reason_label"]) assert.equal(key in own.completions[0], false);
   });
 
+  it("excludes private-school billing tables and verification evidence from district learner exports", async () => {
+    const out = ok(await as("p1")("POST", `/api/students/${ID.alice}/records-export`, {}));
+    assert.equal(Object.keys(out.otherRecords).some(table => /^ps_/.test(table)), false);
+    assert.equal(out.notReadableByYourRole.some(table => /^ps_/.test(table)), false);
+    assert.doesNotMatch(JSON.stringify(out), /"verified_by"|"verified_at"|"verification_reference"/);
+  });
+
   it("is still for records officers only", async () => {
     assert.equal((await as("t1")("POST", `/api/students/${ID.alice}/records-export`, {})).status, 403);
   });

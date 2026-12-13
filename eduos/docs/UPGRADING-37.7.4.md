@@ -18,9 +18,9 @@ DATABASE_URL=<owner url> npm run db:migrate
 The runner's historical fixed list ends at
 `050_restore_safe_generated_columns.sql`. It discovers every later numbered
 migration with `shippedMigrations()` and applies the discovered files in
-filename order. The checkout through FIN-13c slice 1
-contains **309 numbered migration files**, with the highest prefix at 318
-(`318_fin13c_private_school_refund_reconciliation.sql`). Prefixes 084 and 141–149 are
+filename order. The checkout through FIN-13c slice 2
+contains **310 numbered migration files**, with the highest prefix at 319
+(`319_fin13c_private_school_aid_provider_verification.sql`). Prefixes 084 and 141–149 are
 intentionally unused. Prefixes 083 and 086 each have two historical files;
 do not rename, renumber, fill gaps, or edit an already-applied migration.
 
@@ -140,6 +140,7 @@ The post-37.7.4 migration additions on this checkout are:
 | `316_lrn12_workforce_credentials.sql` | LRN-12 slice 1. Adds the fixed-code district workforce credential catalog and school-scoped student attainments. No backfill is needed. |
 | `317_lrn13_continuing_education.sql` | LRN-13 slice 1. Adds the fixed-code district continuing-education catalog and staff completion records with credit totals. No backfill is needed. |
 | `318_fin13c_private_school_refund_reconciliation.sql` | FIN-13c slice 1. Adds independent payout confirmation to private-school refunds and guards decision and confirmation history. Existing approved refunds retain their status without a backfill. |
+| `319_fin13c_private_school_aid_provider_verification.sql` | FIN-13c slice 2. Requires independent verification before issuing an invoice with aid or discounts or recording payments through a provider. Existing approvals and issued invoices stay intact. A third active finance member or school administrator must verify legacy approved providers before new payments and legacy approved draft aid or discounts before issue. For approvals missing their timestamp, void and recreate the draft invoice or propose a replacement provider. Repeat approval and verification for the new record. |
 
 These migration names describe schema changes, not proof that every associated
 client workflow or production integration is enabled. In particular, migrations

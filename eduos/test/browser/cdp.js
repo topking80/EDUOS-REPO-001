@@ -76,6 +76,12 @@ export class Page {
     }
     return text;
   }
-  close() { this.ws.close(); }
+  close() {
+    if (this.ws.readyState === WebSocket.OPEN) {
+      // Release the tab as well as the debugging connection during multi-page scans.
+      this.ws.send(JSON.stringify({ id: ++this.id, method: "Page.close" }));
+    }
+    this.ws.close();
+  }
 }
 
