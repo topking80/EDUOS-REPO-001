@@ -92,6 +92,19 @@ export function registerSchoolBudgetRoutes(app) {
 
   app.get(`${base}/:id`, requireSession, limiter, run(200, async (client, req) => budgetDetail(client, req.params.id)));
 
+  // FIN-04: committed and remaining cents on one approved-budget line, for the
+  // same readers who can see the budget. Rejected and cancelled purchases free
+  // their amount; FIN-13 stays the approval lifecycle.
+  app.get(`${base}/:id/lines/:lineId/availability`, requireSession, limiter, run(200, async (client, req) => {
+    const l = await one(client, `SELECT id, amount_cents FROM school_budget_lines
+      WHERE district_id = eduos_ctx_district() AND budget_id = $1 AND id = $2`, [req.params.id, req.params.lineId]);
+    if (!l) throw new HttpError(404, "school_budget_line_not_found");
+    const committed = await one(client, "SELECT eduos_purchase_budget_committed($1) AS committed", [l.id]);
+    const committedCents = Number(committed.committed);
+    return { budgetLineId: l.id, amountCents: Number(l.amount_cents),
+      committedCents, remainingCents: Number(l.amount_cents) - committedCents };
+  }));
+
   app.post(base, requireSession, limiter, requireCsrf, run(null, async (client, req, res) => {
     const body = req.body || {};
     if (!keysOnly(body, ["schoolId", "fiscalYear"]) || !validId(body.schoolId) || !validFiscalYear(body.fiscalYear)) {

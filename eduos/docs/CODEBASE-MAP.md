@@ -147,6 +147,9 @@ Migration `317_lrn13_continuing_education.sql` enforces district staff scope, ca
 
 `school-budget-routes.js` handles per-school fiscal-year budgets, their lines, submission and district approval.
 Migration `320_fin02_school_budgets.sql` keeps budgets school-scoped, refuses self-approval and locks approved lines.
+`purchase-request-routes.js` handles FIN-13-backed purchasing requests and, with migration
+`321_fin04_purchase_budget_lines.sql`, links each request to one approved same-school budget line under a
+database lock so purchases cannot exceed the line's remaining amount.
 
 Some work runs as jobs, not routes, started by `package.json` scripts: database migrations, retention,
 webhook delivery, SIS sync, donation charges, arrival escalations and history preservation.
