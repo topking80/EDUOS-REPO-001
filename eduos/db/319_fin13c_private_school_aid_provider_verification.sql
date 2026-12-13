@@ -260,10 +260,16 @@ DECLARE
   invoices uuid[];
   line_count bigint;
 BEGIN
-  IF eduos_ctx_private_school() IS NULL OR NOT (eduos_ps_roles() && ARRAY['school_admin', 'registrar']) THEN
+  PERFORM 1 FROM private_school_memberships m
+    WHERE m.id = eduos_ctx_ps_membership() AND m.school_id = eduos_ctx_private_school()
+      AND m.user_id = eduos_ctx_user() AND m.status = 'active'
+      AND m.role IN ('school_admin','registrar')
+    FOR SHARE;
+  IF NOT FOUND OR NOT (eduos_ps_roles() && ARRAY['school_admin', 'registrar']) THEN
     RAISE EXCEPTION 'school_admin_or_registrar_only' USING ERRCODE = '42501';
   END IF;
   IF NOT EXISTS (SELECT 1 FROM private_school_learners WHERE id = p_learner AND school_id = eduos_ctx_private_school()) THEN RETURN NULL; END IF;
+  PERFORM eduos_ps_begin_lifecycle();
   invoices := ARRAY(
     SELECT i.id FROM ps_invoices i
     WHERE i.school_id = eduos_ctx_private_school()

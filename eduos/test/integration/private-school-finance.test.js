@@ -105,7 +105,7 @@ describe("HSP-05 private school tuition and finance", { skip }, () => {
     ids.verifier = await join("pa", { email: USERS.supt2[2], role: "finance" }, "supt2");
     ids.finance = await join("pa", { email: USERS.supt1[2], role: "finance" }, "supt1");
     await join("pa", { email: USERS.t1[2], role: "teacher", campusId: ids.main }, "t1");
-    await join("pa", { email: USERS.p1[2], role: "registrar" }, "p1");
+    ids.registrar = await join("pa", { email: USERS.p1[2], role: "registrar" }, "p1");
     ids.payer = await join("pa", { email: USERS.pb[2], role: "guardian", learnerIds: [ids.ava, ids.ben] }, "pb");
   });
   after(async () => { await server?.stop(); await admin?.end(); await idp?.close(); await db?.drop(); });
@@ -1469,6 +1469,75 @@ describe("HSP-05 private school tuition and finance", { skip }, () => {
         }
       }
     } finally { await app.end(); }
+  });
+
+  for (const purgeFirst of [false, true]) {
+    it(purgeFirst ? "rejects a draft edit after learner purge before locking the other draft"
+      : "rejects learner purge after a draft edit before locking the other draft", async () => {
+      const targets = [];
+      for (const title of ["First draft", "Second draft"]) {
+        const learner = ok(await as("pa")("POST", "/api/private-school/learners", {
+          displayName: title, campusId: ids.main, gradeLevel: "2",
+        }), 201).id;
+        const draft = ok(await as("supt1")("POST", `${B}/invoices`, { accountId: ids.account, title,
+          lines: [{ kind: "tuition", description: "Tuition", learnerId: learner, amountCents: 1000 }],
+        }), 201);
+        targets.push({ learner, invoice: draft.id });
+      }
+      const apps = targets.map(() => new pg.Client(db.appUrl));
+      const purge = (app, target) => app.query("SELECT eduos_purge_ps_learner($1) AS counts", [target.learner]);
+      const edit = (app, target) => app.query(`INSERT INTO ps_invoice_lines(school_id,invoice_id,kind,description,amount_cents,created_by)
+        VALUES ($1,$2,'fee','Draft fee',100,$3)`, [ids.school, target.invoice, USERS.pa[0]]);
+      try {
+        for (const app of apps) {
+          await app.connect();
+          await useFinance(app, { who: "pa", membership: ids.admin });
+          await app.query("SET LOCAL lock_timeout = '500ms'");
+        }
+        for (const [i, app] of apps.entries()) {
+          if (purgeFirst) assert.equal((await purge(app, targets[i])).rows[0].counts.ps_invoice_lines, 1);
+          else assert.equal((await edit(app, targets[i])).rowCount, 1);
+        }
+        await Promise.all(apps.map((app, i) =>
+          assert.rejects((purgeFirst ? edit : purge)(app, targets[1 - i]), { code: "25000" })));
+      } finally { await Promise.all(apps.map(app => app.end())); }
+    });
+  }
+
+  it("rechecks learner purge membership while the target invoice is held", async () => {
+    const learner = ok(await as("pa")("POST", "/api/private-school/learners", {
+      displayName: "Revoked Purge", campusId: ids.main, gradeLevel: "2",
+    }), 201).id;
+    const draft = ok(await as("supt1")("POST", `${B}/invoices`, { accountId: ids.account, title: "Revoked purge",
+      lines: [{ kind: "tuition", description: "Tuition", learnerId: learner, amountCents: 1000 }],
+    }), 201);
+    const app = new pg.Client(db.appUrl);
+    const revoker = new pg.Client(db.adminUrl);
+    const query = "SELECT eduos_purge_ps_learner($1)";
+    await Promise.all([app.connect(), revoker.connect()]);
+    try {
+      await useFinance(app, { who: "p1", membership: ids.registrar });
+      await app.query("SET LOCAL statement_timeout = '10s'");
+      await admin.query("BEGIN");
+      await revoker.query("BEGIN");
+      let pending;
+      try {
+        await admin.query("SELECT id FROM ps_invoices WHERE id=$1 FOR NO KEY UPDATE", [draft.id]);
+        await revoker.query("UPDATE private_school_memberships SET status='revoked', revoked_at=now() WHERE id=$1", [ids.registrar]);
+        pending = app.query(query, [learner]).catch(error => error);
+        await waitForLocks(query, 1);
+        await revoker.query("COMMIT");
+        assert.equal((await pending).code, "42501");
+      } finally {
+        await admin.query("ROLLBACK");
+        await revoker.query("ROLLBACK");
+        await pending;
+        await app.query("ROLLBACK");
+        await admin.query("UPDATE private_school_memberships SET status='active', revoked_at=NULL WHERE id=$1", [ids.registrar]);
+      }
+      assert.equal((await admin.query("SELECT id FROM private_school_learners WHERE id=$1", [learner])).rowCount, 1);
+      assert.equal((await admin.query("SELECT id FROM ps_invoice_lines WHERE invoice_id=$1", [draft.id])).rowCount, 1);
+    } finally { await Promise.all([app.end(), revoker.end()]); }
   });
 
   it("preserves the authorized learner purge for issued invoice lines", async () => {
