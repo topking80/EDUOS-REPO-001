@@ -145,6 +145,9 @@ Migration `316_lrn12_workforce_credentials.sql` enforces catalog lifecycle, stud
 `continuing-education-routes.js` handles the district staff continuing-education catalog, completion records and credit totals.
 Migration `317_lrn13_continuing_education.sql` enforces district staff scope, catalog lifecycle and retained void history.
 
+`school-budget-routes.js` handles per-school fiscal-year budgets, their lines, submission and district approval.
+Migration `320_fin02_school_budgets.sql` keeps budgets school-scoped, refuses self-approval and locks approved lines.
+
 Some work runs as jobs, not routes, started by `package.json` scripts: database migrations, retention,
 webhook delivery, SIS sync, donation charges, arrival escalations and history preservation.
 

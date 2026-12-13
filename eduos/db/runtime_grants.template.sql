@@ -1625,6 +1625,20 @@ GRANT EXECUTE ON FUNCTION eduos_financial_control_actor_scope(uuid,uuid),
   eduos_financial_control_reconcile(uuid,jsonb,text),
   eduos_financial_control_cancel(uuid,text) TO eduos_app;
 
+-- FIN-02: school budgets are read under forced tenant/school RLS; every write
+-- is a guarded SECURITY DEFINER transition, so the runtime role cannot edit
+-- lines on an approved budget or forge the submitter/approver.
+GRANT SELECT ON school_budgets, school_budget_lines TO eduos_app;
+REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON school_budgets, school_budget_lines FROM eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_school_budget_scope(uuid,uuid),
+  eduos_school_budget_is_district_finance(uuid),
+  eduos_school_budget_create(uuid,text),
+  eduos_school_budget_add_line(uuid,integer,text,text,bigint),
+  eduos_school_budget_update_line(uuid,uuid,text,text,bigint),
+  eduos_school_budget_delete_line(uuid,uuid),
+  eduos_school_budget_submit(uuid),
+  eduos_school_budget_decide(uuid,boolean,text) TO eduos_app;
+
 -- OPS-07a: immutable purchase requests reference a FIN-13 purchasing action.
 GRANT SELECT ON purchase_requests TO eduos_app;
 GRANT INSERT (id, district_id, school_id, requested_by, title, vendor_name, justification, amount_cents, currency, financial_control_id)

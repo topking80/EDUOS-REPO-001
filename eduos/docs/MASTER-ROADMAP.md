@@ -528,7 +528,7 @@ State athletic associations retain appropriate independent governance and decisi
 | ID | Capability | Status | Evidence on `main` |
 |---|---|---|---|
 | FIN-01 | District financial administration | Partial | `src/commerce-routes.js` |
-| FIN-02 | School budgets | Planned / Missing (unverified) | — |
+| FIN-02 | School budgets | Partial (API/DB slice 1) | `db/320_fin02_school_budgets.sql`, `src/school-budget-routes.js`, `test/integration/school-budgets.test.js`. Web and Flutter screens remain. |
 | FIN-03 | Vendor management | Partial | `src/commerce-routes.js` |
 | FIN-04 | Purchase orders | Planned / Missing (unverified) | — |
 | FIN-05 | Accounts payable and receivable | Partial | `src/commerce-routes.js` |
@@ -909,3 +909,9 @@ these PRs. The repository open-PR listing was empty at this refresh.
 | FIN-13c slice 1 | Migration 318 and the private-school billing API require a third person to confirm an approved refund payout on the existing HSP-05 row. | Other finance workflows. |
 | FIN-13c slice 2 | Migration 319 and the private-school billing API require independent verification of aid and discounts before invoice issue and of payment providers before payment recording. | Other finance workflows. |
 | LRN-13 slice 1 | Migration 317 and the staff API support a fixed-code district continuing-education catalog and manager-confirmed staff completions with school-year credit totals. | Web and Flutter screens. |
+
+### FIN-02 implementation log
+
+| Slice | Delivered | Remaining |
+|---|---|---|
+| FIN-02 slice 1 | Migration 320 and the school budget API add per-school fiscal-year budgets and lines with draft, submitted, approved and returned states. A school's principal or vice principal prepares; district finance approves; the preparer and submitter cannot approve; approved lines are locked. | Web and Flutter screens. |
