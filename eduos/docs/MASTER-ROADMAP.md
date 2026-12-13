@@ -531,7 +531,7 @@ State athletic associations retain appropriate independent governance and decisi
 | FIN-02 | School budgets | Partial (API/DB slice 1) | `db/320_fin02_school_budgets.sql`, `src/school-budget-routes.js`, `test/integration/school-budgets.test.js`. Web and Flutter screens remain. |
 | FIN-03 | Vendor management | Partial | `src/commerce-routes.js` |
 | FIN-04 | Purchase orders | Partial (API/DB slice 1: budget-line checks) | `db/321_fin04_purchase_budget_lines.sql`, `src/purchase-request-routes.js`, `src/school-budget-routes.js`, `test/integration/purchase-budget-lines.test.js`. Purchase-order issuance and FIN-13 approval already exist (OPS-07e); this slice encumbers an approved budget line. Web and Flutter screens remain. |
-| FIN-05 | Accounts payable and receivable | Partial | `src/commerce-routes.js` |
+| FIN-05 | Accounts payable and receivable | Partial (API/DB slice 1: vendor invoices against purchase orders) | `db/322_fin05_vendor_invoices.sql`, `src/purchase-request-routes.js`, `test/integration/purchase-order-invoices.test.js`. Accounts receivable (family payments, receipts, refunds) already exist in `src/commerce-routes.js`; this slice adds accounts payable by recording an immutable vendor invoice against an issued purchase order and its FIN-13 vendor_payment action. Web and Flutter screens remain. |
 | FIN-06 | Tuition and payment processing | Partial | `src/private-school-finance-routes.js` |
 | FIN-07 | School store | Partial | `src/marketplace-routes.js` |
 | FIN-08 | Event tickets | Planned / Missing (unverified) | — |
@@ -921,3 +921,9 @@ these PRs. The repository open-PR listing was empty at this refresh.
 | Slice | Delivered | Remaining |
 |---|---|---|
 | FIN-04 slice 1 | Migration 321 links a purchase request to one approved same-school budget line. The initiator links while the FIN-13 action is submitted; the database locks the line and refuses a purchase larger than the remaining amount, so concurrent links cannot overspend. Rejected and cancelled requests free their amount. Approval guard: the immutable, lock-checked encumbrance is sufficient, because approved line amounts and request amounts cannot change afterwards. Budget link optional in slice 1; requiring it before approval/PO is a later slice. | Web and Flutter screens; quote/PO linkage remains from OPS-07. |
+
+### FIN-05 implementation log
+
+| Slice | Delivered | Remaining |
+|---|---|---|
+| FIN-05 slice 1 | Migration 322 adds immutable vendor invoices against an issued purchase order. Recording an invoice creates the matching FIN-13 `vendor_payment` action; the database locks the order and refuses invoices whose live total exceeds the order total, so concurrent invoices cannot overspend. Rejected and cancelled actions free their amount; approved, executed and reconciled invoices still count. The recorder cannot approve their own vendor payment. | Web and Flutter screens; receipt matching and reconciliation exports beyond the FIN-13 lifecycle remain. |

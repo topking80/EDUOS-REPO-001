@@ -149,7 +149,10 @@ Migration `317_lrn13_continuing_education.sql` enforces district staff scope, ca
 Migration `320_fin02_school_budgets.sql` keeps budgets school-scoped, refuses self-approval and locks approved lines.
 `purchase-request-routes.js` handles FIN-13-backed purchasing requests and, with migration
 `321_fin04_purchase_budget_lines.sql`, links each request to one approved same-school budget line under a
-database lock so purchases cannot exceed the line's remaining amount.
+database lock so purchases cannot exceed the line's remaining amount. Migration
+`322_fin05_vendor_invoices.sql` and the same route file record accounts-payable vendor invoices against an
+issued purchase order, creating the matching FIN-13 `vendor_payment` action and refusing invoices whose
+live total exceeds the order total.
 
 Some work runs as jobs, not routes, started by `package.json` scripts: database migrations, retention,
 webhook delivery, SIS sync, donation charges, arrival escalations and history preservation.
