@@ -83,9 +83,15 @@ LANGUAGE sql STABLE SET search_path = public, pg_temp AS $$
   SELECT EXISTS (
     SELECT 1 FROM memberships m JOIN users u ON u.id = m.user_id
     WHERE m.district_id = eduos_ctx_district() AND m.user_id = p_staff
-      AND m.status = 'active' AND u.status = 'active' AND m.role NOT IN ('volunteer', 'chief_of_staff')
-      AND eduos_access_reviewer(m)
-  )
+      AND m.status = 'active' AND u.status = 'active'
+      AND m.role NOT IN ('parent', 'pupil', 'coach', 'volunteer', 'chief_of_staff')
+      AND (eduos_is_table_owner() OR (SELECT rolsuper FROM pg_roles WHERE rolname = current_user)
+        OR eduos_access_reviewer(m))
+  ) AND (eduos_ctx_role() <> 'it_admin' OR NOT EXISTS (
+    SELECT 1 FROM memberships m
+    WHERE m.district_id = eduos_ctx_district() AND m.user_id = p_staff
+      AND m.role IN ('superintendent', 'it_admin')
+  ))
 $$;
 
 DO $$
@@ -124,6 +130,35 @@ CREATE POLICY scope_update ON staff_continuing_education_completions AS RESTRICT
   WITH CHECK (eduos_is_table_owner() OR (
     (SELECT eduos_continuing_education_manager()) AND voided_by = eduos_ctx_user()));
 
+-- Take the activity or existing completion lock first, then memberships by ID
+-- and users by ID. EDEN purge takes the same membership and user order.
+-- Separate statements in this volatile function refresh authorization after lock waits.
+CREATE FUNCTION eduos_continuing_education_lock_staff(p_district uuid, p_actor uuid, p_staff uuid) RETURNS void
+LANGUAGE plpgsql SET search_path = public, pg_temp AS $$
+DECLARE privileged boolean := eduos_is_table_owner() OR (SELECT rolsuper FROM pg_roles WHERE rolname = current_user);
+DECLARE requester uuid := CASE WHEN NOT privileged THEN p_actor END;
+BEGIN
+  IF NOT privileged AND (p_district IS DISTINCT FROM eduos_ctx_district()
+      OR p_actor IS DISTINCT FROM eduos_ctx_user() OR NOT eduos_continuing_education_manager()) THEN
+    RAISE EXCEPTION 'Continuing education write is outside the caller scope' USING ERRCODE = '42501';
+  END IF;
+  IF p_staff IS NOT NULL AND NOT eduos_continuing_education_target(p_staff) THEN
+    RAISE EXCEPTION 'Completion requires active staff in scope' USING ERRCODE = '23503';
+  END IF;
+  PERFORM 1 FROM memberships m
+    WHERE m.district_id = p_district AND (m.user_id = p_staff OR (
+      m.user_id = requester AND m.role = eduos_ctx_membership_role()
+      AND m.school_id IS NOT DISTINCT FROM eduos_ctx_school()))
+    ORDER BY m.id FOR SHARE OF m;
+  PERFORM 1 FROM users u WHERE u.id IN (requester, p_staff) ORDER BY u.id FOR SHARE OF u;
+  IF NOT privileged AND NOT eduos_continuing_education_manager() THEN
+    RAISE EXCEPTION 'Continuing education requester is no longer authorized' USING ERRCODE = '42501';
+  END IF;
+  IF p_staff IS NOT NULL AND NOT eduos_continuing_education_target(p_staff) THEN
+    RAISE EXCEPTION 'Completion requires active staff in scope' USING ERRCODE = '23503';
+  END IF;
+END $$;
+
 CREATE FUNCTION eduos_continuing_education_activity_guard() RETURNS trigger
 LANGUAGE plpgsql SET search_path = public, pg_temp AS $$
 BEGIN
@@ -133,6 +168,7 @@ BEGIN
     IF NEW.status <> 'draft' THEN
       RAISE EXCEPTION 'Continuing education activities start as drafts' USING ERRCODE = '23514';
     END IF;
+    PERFORM eduos_continuing_education_lock_staff(NEW.district_id, NEW.created_by, NULL);
     NEW.created_at := clock_timestamp();
   ELSE
     IF (to_jsonb(NEW) - ARRAY['status','published_by','published_at','retired_by','retired_at'])
@@ -140,9 +176,11 @@ BEGIN
       RAISE EXCEPTION 'Continuing education activity metadata is immutable' USING ERRCODE = '23514';
     END IF;
     IF OLD.status = 'draft' AND NEW.status = 'published' THEN
+      PERFORM eduos_continuing_education_lock_staff(NEW.district_id, NEW.published_by, NULL);
       NEW.published_at := clock_timestamp();
     ELSIF OLD.status = 'published' AND NEW.status = 'retired'
       AND (NEW.published_by, NEW.published_at) IS NOT DISTINCT FROM (OLD.published_by, OLD.published_at) THEN
+      PERFORM eduos_continuing_education_lock_staff(NEW.district_id, NEW.retired_by, NULL);
       NEW.retired_at := clock_timestamp();
     ELSE
       RAISE EXCEPTION 'Invalid continuing education activity transition' USING ERRCODE = '23514';
@@ -160,6 +198,9 @@ BEGIN
     IF NEW.voided_by IS NOT NULL OR NEW.voided_at IS NOT NULL OR NEW.void_reason_code IS NOT NULL THEN
       RAISE EXCEPTION 'New completions start unvoided' USING ERRCODE = '23514';
     END IF;
+    IF NEW.district_id IS DISTINCT FROM eduos_ctx_district() THEN
+      RAISE EXCEPTION 'Completion requires matching district context' USING ERRCODE = '42501';
+    END IF;
     IF NEW.completed_on > eduos_district_today(NEW.district_id) THEN
       RAISE EXCEPTION 'Completion date cannot be in the future' USING ERRCODE = '23514';
     END IF;
@@ -172,14 +213,13 @@ BEGIN
     IF OLD.voided_at IS NOT NULL OR NEW.voided_by IS NULL OR NEW.void_reason_code IS NULL THEN
       RAISE EXCEPTION 'A completion may be voided once with a correction code' USING ERRCODE = '23514';
     END IF;
+    PERFORM eduos_continuing_education_lock_staff(NEW.district_id, NEW.voided_by, NULL);
     NEW.voided_at := clock_timestamp();
   END IF;
   RETURN NEW;
 END $$;
 
--- Check scope without locks first. When multiple rows need locks, take the
--- activity FOR SHARE, then the staff membership and user, then the completion.
--- Retirement and void take only their own row lock. Offboarding keeps the history.
+-- Check scope before locking the catalog row. Offboarding keeps the history.
 CREATE FUNCTION eduos_continuing_education_completion_targets() RETURNS trigger
 LANGUAGE plpgsql SET search_path = public, pg_temp AS $$
 DECLARE activity continuing_education_activities;
@@ -193,12 +233,7 @@ BEGIN
   IF NEW.recorded_by = NEW.staff_user_id THEN
     RAISE EXCEPTION 'Staff cannot record their own completions' USING ERRCODE = '23514';
   END IF;
-  PERFORM 1 FROM memberships m JOIN users u ON u.id = m.user_id
-    WHERE m.district_id = NEW.district_id AND m.user_id = NEW.staff_user_id
-      AND m.status = 'active' AND u.status = 'active'
-      AND m.role NOT IN ('parent', 'pupil', 'coach', 'volunteer', 'chief_of_staff')
-      AND (privileged OR eduos_access_reviewer(m));
-  IF NOT FOUND THEN
+  IF NOT eduos_continuing_education_target(NEW.staff_user_id) THEN
     RAISE EXCEPTION 'Completion requires active staff in scope' USING ERRCODE = '23503';
   END IF;
   SELECT * INTO activity FROM continuing_education_activities
@@ -209,15 +244,7 @@ BEGIN
   IF activity.status <> 'published' THEN
     RAISE EXCEPTION 'Completion requires a published activity' USING ERRCODE = '23514';
   END IF;
-  PERFORM 1 FROM memberships m JOIN users u ON u.id = m.user_id
-    WHERE m.district_id = NEW.district_id AND m.user_id = NEW.staff_user_id
-      AND m.status = 'active' AND u.status = 'active'
-      AND m.role NOT IN ('parent', 'pupil', 'coach', 'volunteer', 'chief_of_staff')
-      AND (privileged OR eduos_access_reviewer(m))
-    FOR SHARE OF m, u;
-  IF NOT FOUND THEN
-    RAISE EXCEPTION 'Completion requires active staff in scope' USING ERRCODE = '23503';
-  END IF;
+  PERFORM eduos_continuing_education_lock_staff(NEW.district_id, NEW.recorded_by, NEW.staff_user_id);
   NEW.credit_type := activity.credit_type;
   NEW.credit_amount := activity.credit_amount;
   NEW.recorded_at := clock_timestamp();
@@ -225,7 +252,8 @@ BEGIN
 END $$;
 
 REVOKE ALL ON FUNCTION eduos_continuing_education_staff(), eduos_continuing_education_manager(),
-  eduos_continuing_education_target(uuid), eduos_continuing_education_activity_guard(),
+  eduos_continuing_education_target(uuid), eduos_continuing_education_lock_staff(uuid, uuid, uuid),
+  eduos_continuing_education_activity_guard(),
   eduos_continuing_education_completion_guard(), eduos_continuing_education_completion_targets() FROM PUBLIC;
 
 CREATE TRIGGER continuing_education_activity_guard BEFORE INSERT OR UPDATE OR DELETE ON continuing_education_activities
@@ -234,3 +262,61 @@ CREATE TRIGGER continuing_education_completion_guard BEFORE INSERT OR UPDATE OR 
   FOR EACH ROW EXECUTE FUNCTION eduos_continuing_education_completion_guard();
 CREATE TRIGGER continuing_education_completion_targets BEFORE INSERT ON staff_continuing_education_completions
   FOR EACH ROW EXECUTE FUNCTION eduos_continuing_education_completion_targets();
+
+-- Keep EDEN purge in the same lock order as continuing education writes.
+CREATE OR REPLACE FUNCTION eduos_decn_purge(p_failover uuid) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE d uuid := eduos_ctx_district(); h decn_hosting; sid uuid; c jsonb := '{}'::jsonb; n int; kept int := 0; deleted int := 0; r record;
+BEGIN
+  PERFORM eduos_eden_agent_only();
+  SELECT * INTO h FROM decn_hosting WHERE failover_id=p_failover AND district_id=d FOR UPDATE;
+  IF h.failover_id IS NULL THEN RAISE EXCEPTION 'not hosting this failover'; END IF;
+  IF h.status = 'purged' THEN RETURN h.purge_counts; END IF;
+  -- Sessions of hosted staff end first.
+  UPDATE sessions SET revoked_at=now() WHERE revoked_at IS NULL AND school_id=h.hosted_school_id AND district_id=d;
+  GET DIAGNOSTICS n = ROW_COUNT; c := c || jsonb_build_object('sessions_revoked', n);
+  n := 0;
+  FOR sid IN SELECT row_id::uuid FROM decn_hosted_rows WHERE failover_id=p_failover AND table_name='students' LOOP
+    PERFORM eduos_purge_student_body(sid, false); n := n + 1;
+  END LOOP;
+  c := c || jsonb_build_object('students', n);
+  PERFORM set_config('eduos.retention_purge', 'on', true);
+  DELETE FROM pickup_events WHERE district_id=d AND school_id=h.hosted_school_id;
+  DELETE FROM safety_rollcall_entries WHERE district_id=d AND school_id=h.hosted_school_id;
+  DELETE FROM safety_events WHERE district_id=d AND school_id=h.hosted_school_id; GET DIAGNOSTICS n = ROW_COUNT; c := c || jsonb_build_object('safety_events', n);
+  DELETE FROM safety_incidents WHERE district_id=d AND school_id=h.hosted_school_id; GET DIAGNOSTICS n = ROW_COUNT; c := c || jsonb_build_object('incidents', n);
+  DELETE FROM transport_checkins WHERE district_id=d AND school_id=h.hosted_school_id;
+  DELETE FROM transport_runs WHERE district_id=d AND school_id=h.hosted_school_id; GET DIAGNOSTICS n = ROW_COUNT; c := c || jsonb_build_object('transport_runs', n);
+  DELETE FROM transport_rider_assignments WHERE id IN (SELECT row_id::uuid FROM decn_hosted_rows WHERE failover_id=p_failover AND table_name='transport_rider_assignments');
+  DELETE FROM transport_stops WHERE id IN (SELECT row_id::uuid FROM decn_hosted_rows WHERE failover_id=p_failover AND table_name='transport_stops');
+  DELETE FROM transport_routes WHERE id IN (SELECT row_id::uuid FROM decn_hosted_rows WHERE failover_id=p_failover AND table_name='transport_routes');
+  GET DIAGNOSTICS n = ROW_COUNT; c := c || jsonb_build_object('transport_routes', n);
+  DELETE FROM notification_outbox WHERE district_id=d AND school_id=h.hosted_school_id;
+  DELETE FROM flow_events WHERE district_id=d AND school_id=h.hosted_school_id AND occurred_at >= h.activated_at;
+  -- Lock both hosted membership sets together before deleting or disabling either.
+  PERFORM 1 FROM memberships m WHERE m.id IN (
+    SELECT row_id::uuid FROM decn_hosted_rows WHERE failover_id=p_failover
+      AND table_name IN ('memberships','memberships_reenabled')
+  ) ORDER BY m.id FOR UPDATE;
+  DELETE FROM memberships WHERE id IN (SELECT row_id::uuid FROM decn_hosted_rows WHERE failover_id=p_failover AND table_name='memberships');
+  GET DIAGNOSTICS n = ROW_COUNT; c := c || jsonb_build_object('memberships', n);
+  UPDATE memberships SET status='disabled' WHERE id IN (SELECT row_id::uuid FROM decn_hosted_rows WHERE failover_id=p_failover AND table_name='memberships_reenabled');
+  -- Staff accounts created for hosting: deleted, or disabled when this node's
+  -- own audit trail references them (audit rows are never deleted).
+  FOR r IN SELECT row_id FROM decn_hosted_rows WHERE failover_id=p_failover AND table_name='district_users' LOOP
+    BEGIN DELETE FROM district_users WHERE district_id=d AND user_id=r.row_id::uuid; EXCEPTION WHEN foreign_key_violation THEN NULL; END;
+  END LOOP;
+  FOR r IN SELECT row_id FROM decn_hosted_rows WHERE failover_id=p_failover AND table_name='users' ORDER BY row_id::uuid LOOP
+    BEGIN DELETE FROM users WHERE id=r.row_id::uuid; deleted := deleted + 1;
+    EXCEPTION WHEN foreign_key_violation THEN UPDATE users SET status='disabled' WHERE id=r.row_id::uuid; kept := kept + 1; END;
+  END LOOP;
+  c := c || jsonb_build_object('staff_accounts_deleted', deleted, 'staff_accounts_disabled_for_audit', kept);
+  PERFORM set_config('eduos.retention_purge', 'off', true);
+  c := c || jsonb_build_object('remaining_students', (SELECT count(*) FROM students WHERE district_id=d AND school_id=h.hosted_school_id),
+                               'remaining_memberships', (SELECT count(*) FROM memberships WHERE district_id=d AND school_id=h.hosted_school_id AND status='active'),
+                               'remaining_pickup_adults', (SELECT count(*) FROM pickup_adults WHERE district_id=d AND school_id=h.hosted_school_id));
+  DELETE FROM decn_hosted_rows WHERE failover_id=p_failover;
+  UPDATE decn_hosting SET status='purged', purged_at=now(), purge_counts=c WHERE failover_id=p_failover;
+  RETURN c;
+END; $$;
+REVOKE ALL ON FUNCTION eduos_decn_purge(uuid) FROM PUBLIC;

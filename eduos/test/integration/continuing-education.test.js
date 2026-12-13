@@ -468,6 +468,121 @@ describe("LRN-13 continuing education", { skip: !PG_URL && "set EDUOS_TEST_PG_UR
     }
   });
 
+  it("rejects writes when the requester loses authority while waiting for a row", async () => {
+    const pendingDraft = await makeActivity("draft");
+    const pendingActivity = await makeActivity();
+    const entry = await api("supt1b", "POST", records(pendingActivity), 201, completion);
+    const revoke = "UPDATE memberships SET status=$1 WHERE user_id=$2 AND district_id=$3";
+    const args = [user("it"), ID.d1];
+
+    for (const [table, id, statement, params, pattern] of [
+      ["continuing_education_activities", pendingActivity, insert,
+        recordArgs(pendingActivity, "it", { ...completion, staff_user_id: user("control") }), "INSERT"],
+      ["continuing_education_activities", pendingDraft, publish, [pendingDraft, user("it")], "UPDATE"],
+      ["continuing_education_activities", pendingActivity, retire, [pendingActivity, user("it")], "UPDATE"],
+      ["staff_continuing_education_completions", entry.id, voidSql, [entry.id, user("it"), reason.reason_code], "UPDATE"],
+    ]) {
+      await admin.query("BEGIN");
+      let pending;
+      try {
+        await admin.query(`SELECT id FROM ${table} WHERE id=$1 FOR UPDATE`, [id]);
+        pending = sql("it", statement, params).catch(error => error);
+        await waitForRuntimeLock(`${pattern} %`);
+        await admin.query(revoke, ["disabled", ...args]);
+        await admin.query("COMMIT");
+        assert.equal((await pending).code, "42501", statement);
+      } finally {
+        await admin.query("ROLLBACK");
+        await pending;
+        await admin.query(revoke, ["active", ...args]);
+      }
+    }
+
+    await admin.query("BEGIN");
+    let pending;
+    try {
+      await admin.query(revoke, ["disabled", ...args]);
+      pending = sql("it", create, activityArgs("it")).catch(error => error);
+      await waitForRuntimeLock("INSERT INTO continuing_education_activities%");
+      await admin.query("COMMIT");
+      assert.equal((await pending).code, "42501");
+    } finally {
+      await admin.query("ROLLBACK");
+      await pending;
+      await admin.query(revoke, ["active", ...args]);
+    }
+  });
+
+  it("rejects completion after EDEN purges multiple memberships in lock order", async () => {
+    const id = await makeActivity();
+    const failover = randomUUID();
+    const school = randomUUID();
+    const lower = "00000000-0000-4000-8000-000000000001";
+    const higher = "ffffffff-ffff-4fff-bfff-ffffffffffff";
+    await admin.query("BEGIN");
+    try {
+      await admin.query("INSERT INTO schools (id,district_id,name) VALUES ($1,$2,'Hosted school')", [school, ID.d1]);
+      await admin.query(`INSERT INTO memberships (id,user_id,district_id,school_id,role)
+        VALUES ($1,$3,$4,$5,'librarian'),($2,$3,$4,$5,'teacher')`, [higher, lower, user("pa"), ID.d1, school]);
+      await admin.query(`INSERT INTO decn_hosting (failover_id,district_id,hosted_school_id,origin_node_id,expires_at,package_sha256)
+        VALUES ($1,$2,$3,$1,now(),repeat('0',64))`, [failover, ID.d1, school]);
+      await admin.query(`INSERT INTO decn_hosted_rows (district_id,failover_id,table_name,row_id)
+        VALUES ($1,$2,'memberships',$3),($1,$2,'memberships_reenabled',$4)`, [ID.d1, failover, higher, lower]);
+      await admin.query("COMMIT");
+    } finally {
+      await admin.query("ROLLBACK");
+    }
+    const agent = new pg.Client(db.appUrl);
+    await agent.connect();
+    await admin.query("BEGIN");
+    let pending, purge;
+    try {
+      await admin.query("SELECT id FROM memberships WHERE id=$1 FOR UPDATE", [lower]);
+      await agent.query(`SELECT set_config('app.district_id',$1,false), set_config('app.role','eden_agent',false)`, [ID.d1]);
+      purge = agent.query("SELECT eduos_decn_purge($1)", [failover]).catch(error => error);
+      await waitForRuntimeLock("SELECT eduos_decn_purge%");
+      await admin.query("SAVEPOINT probe");
+      await admin.query("SELECT id FROM memberships WHERE id=$1 FOR UPDATE NOWAIT", [higher]);
+      await admin.query("ROLLBACK TO SAVEPOINT probe");
+
+      pending = sql("supt1b", insert, recordArgs(id, "supt1b", { ...completion, staff_user_id: user("pa") })).catch(error => error);
+      await waitForRuntimeLock("INSERT INTO staff_continuing_education_completions%");
+      await admin.query("SELECT id FROM memberships WHERE id=$1 FOR UPDATE NOWAIT", [higher]);
+      await admin.query("COMMIT");
+
+      assert.equal((await purge).rows?.[0].eduos_decn_purge.memberships, 1);
+      assert.equal((await pending).code, "23503");
+    } finally {
+      await admin.query("ROLLBACK");
+      await pending;
+      await purge;
+      await agent.end();
+    }
+  });
+
+  it("protects leadership accounts with an additional staff membership from IT writes", async () => {
+    const id = await makeActivity();
+    for (const [name, role] of [["supt1", null], ["control", "it_admin"]]) {
+      const { rows: [membership] } = await admin.query(`INSERT INTO memberships (user_id,district_id,school_id,role,status)
+        VALUES ($1,$2,$3,$4,$5) RETURNING id`, [user(name), ID.d1, role ? null : ID.s1,
+        role ?? "teacher", role ? "disabled" : "active"]);
+      const target = { ...completion, staff_user_id: user(name) };
+      try {
+        await api("it", "POST", records(id), 404, target);
+        await assert.rejects(sql("it", insert, recordArgs(id, "it", target)), { code: "23503" });
+        await admin.query("BEGIN");
+        await admin.query("SELECT id FROM memberships WHERE id=$1 FOR UPDATE", [membership.id]);
+        await runtime.query("SET lock_timeout = '250ms'");
+        await assert.rejects(sql("it", "SELECT eduos_continuing_education_lock_staff($1,$2,$3)",
+          [ID.d1, user("it"), target.staff_user_id]), { code: "23503" });
+      } finally {
+        await admin.query("ROLLBACK");
+        await runtime.query("RESET lock_timeout");
+        await admin.query("DELETE FROM memberships WHERE id=$1", [membership.id]);
+      }
+    }
+  });
+
   it("rechecks the IT administrator's target authority after a membership change", async () => {
     const id = await makeActivity();
     const target = { ...completion, staff_user_id: user("control") };
@@ -518,6 +633,40 @@ describe("LRN-13 continuing education", { skip: !PG_URL && "set EDUOS_TEST_PG_UR
     await assert.rejects(sql("supt1b", insert, recordArgs(id, "supt1b", { ...completion, completed_on: east }),
       { timezone: "Pacific/Kiritimati" }), { code: "23514" });
     await api("supt1b", "POST", records(id), 201, { ...completion, completed_on: today });
+  });
+
+  it("requires privileged inserts to use the activity district's date context", async () => {
+    const id = await makeActivity();
+    await admin.query(`INSERT INTO district_place (district_id, location, time_zone)
+      VALUES ($1,'Test district','Etc/GMT+12')
+      ON CONFLICT (district_id) DO UPDATE SET time_zone=EXCLUDED.time_zone`, [ID.d1]);
+    const owner = new pg.Client(db.ownerUrl);
+    await owner.connect();
+    try {
+      for (const privileged of [admin, owner]) {
+        await privileged.query("BEGIN");
+        try {
+          const { rows: [{ today, tomorrow }] } = await privileged.query(`SELECT
+            (now() AT TIME ZONE 'Etc/GMT+12')::date::text AS today,
+            ((now() AT TIME ZONE 'Etc/GMT+12')::date + 1)::text AS tomorrow`);
+          for (const [district, date, code] of [
+            ["", tomorrow, "42501"], [ID.d2, tomorrow, "42501"], [ID.d1, tomorrow, "23514"],
+          ]) {
+            await privileged.query("SELECT set_config('app.district_id',$1,true)", [district]);
+            await privileged.query("SAVEPOINT completion_date");
+            await assert.rejects(privileged.query(insert,
+              recordArgs(id, "supt1", { ...completion, completed_on: date })), { code });
+            await privileged.query("ROLLBACK TO SAVEPOINT completion_date");
+          }
+          assert.equal((await privileged.query(insert,
+            recordArgs(id, "supt1", { ...completion, completed_on: today }))).rowCount, 1);
+        } finally {
+          await privileged.query("ROLLBACK");
+        }
+      }
+    } finally {
+      await owner.end();
+    }
   });
 
   it("rejects disabled actor accounts and memberships in the database", async () => {
