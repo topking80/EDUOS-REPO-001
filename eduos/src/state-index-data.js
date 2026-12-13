@@ -37,9 +37,9 @@ export const NATIONAL = [
 ];
 
 // State agency: the U.S. Department of Education's contact page for each
-// state, which names the state education agency and related offices. Each
-// page was opened and confirmed on the date given (ME and WV could not be
-// read on 2026-11-23 and are left out until they are).
+// state, which names the state education agency and related offices. Where
+// the federal contact page was unavailable at review, use the state agency's
+// own school-data page below.
 const ed = (code, checked) => ({ category: "agency", title: `U.S. Department of Education: ${STATE_NAME[code]} contacts`,
   url: `https://www.ed.gov/about/contact-us/state-contacts/${code.toLowerCase()}`,
   description: "Names the state education agency and related state offices, with addresses and phone numbers.",
@@ -51,6 +51,16 @@ const ed = (code, checked) => ({ category: "agency", title: `U.S. Department of 
 const NFHS_HANDBOOK = "https://assets.nfhs.org/storyblok/f/1022696/x/54e2358c8d/2026-27-nfhs-handbook.pdf";
 const assoc = (title, url) => ({ category: "athletics", title, url, description: "The state's NFHS member high school athletic/activities association.", source: NFHS_HANDBOOK, checked: "2026-11-23" });
 const AGENCY_CHECKED = { AL: "2026-11-23", AK: "2026-11-23", AZ: "2026-11-23", AR: "2026-11-23", CA: "2026-11-22", CO: "2026-11-23", CT: "2026-11-23", DE: "2026-11-22", DC: "2026-11-22", FL: "2026-11-23", GA: "2026-11-23", HI: "2026-11-23", ID: "2026-11-23", IL: "2026-11-23", IN: "2026-11-23", IA: "2026-11-23", KS: "2026-11-23", KY: "2026-11-23", LA: "2026-11-22", MD: "2026-11-23", MA: "2026-11-22", MI: "2026-11-23", MN: "2026-11-22", MS: "2026-11-22", MO: "2026-11-23", MT: "2026-11-23", NE: "2026-11-22", NV: "2026-11-23", NH: "2026-11-22", NJ: "2026-11-23", NM: "2026-11-23", NY: "2026-11-22", NC: "2026-11-23", ND: "2026-11-23", OH: "2026-11-22", OK: "2026-11-23", OR: "2026-11-23", PA: "2026-11-23", RI: "2026-11-23", SC: "2026-11-23", SD: "2026-11-23", TN: "2026-11-23", TX: "2026-11-22", UT: "2026-11-23", VT: "2026-11-23", VA: "2026-11-23", WA: "2026-11-22", WI: "2026-11-23", WY: "2026-11-23" };
+const STATE_AGENCY_DATA = {
+  ME: { category: "agency", title: "Maine Department of Education: School report cards",
+    url: "https://www.maine.gov/doe/index.php/dashboard",
+    description: "Maine's ESSA dashboard and public school report cards.",
+    source: "https://www.maine.gov/doe/node/4059", checked: "2026-12-12" },
+  WV: { category: "agency", title: "West Virginia Department of Education: Accountability data",
+    url: "https://wvde.us/data-school-improvement/accountability/data-dashboard",
+    description: "West Virginia's public school and county accountability dashboard, including Balanced Scorecard indicators.",
+    source: "https://wvde.us/data-school-improvement/accountability/west-virginia-accountability-system", checked: "2026-12-12" }
+};
 const ATHLETICS = {
   AL: ["Alabama High School Athletic Association", "https://www.ahsaa.com/"],
   AK: ["Alaska School Activities Association", "https://www.asaa.org/"],
@@ -112,7 +122,7 @@ const DC_ATHLETICS = { category: "athletics", title: "District of Columbia State
   source: "https://nfhs.org/about", checked: "2026-11-26" };
 
 export const ENTRIES = Object.fromEntries(JURISDICTIONS.map(([code]) => [code, [
-  ...(AGENCY_CHECKED[code] ? [ed(code, AGENCY_CHECKED[code])] : []),
+  ...(STATE_AGENCY_DATA[code] ? [STATE_AGENCY_DATA[code]] : AGENCY_CHECKED[code] ? [ed(code, AGENCY_CHECKED[code])] : []),
   ...(ATHLETICS[code] ? [assoc(...ATHLETICS[code])] : code === "DC" ? [DC_ATHLETICS] : [])]]));
 
 /** The curated index for one state: its own checked entries plus the national directories. */

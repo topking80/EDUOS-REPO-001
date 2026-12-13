@@ -13,20 +13,23 @@ test("every curated link is https, sourced, dated, in a known category and a kno
   const codes = new Set(JURISDICTIONS.map(j => j[0]));
   for (const [code, list] of Object.entries(ENTRIES)) {
     assert.ok(codes.has(code), code);
-    for (const e of list) checkEntry(e);
+    for (const e of list) checkEntry(e, code);
   }
-  NATIONAL.forEach(checkEntry);
-  function checkEntry(e) {
+  NATIONAL.forEach(e => checkEntry(e));
+  function checkEntry(e, code) {
     assert.ok(CATEGORIES[e.category], e.title);
-    for (const u of [e.url, e.source]) assert.match(u, /^https:\/\/[a-z0-9.-]+\.(gov|org|com|net|cc)\//, e.title);
-    assert.match(e.source, /^https:\/\/(www\.ed\.gov|nfhs\.org|assets\.nfhs\.org)\//, `${e.title}: sourced from ed.gov or NFHS`);
+    for (const u of [e.url, e.source]) assert.match(u, /^https:\/\/[a-z0-9.-]+\.(gov|org|com|net|cc|us)\//, e.title);
+    const allowedSourceHosts = ["www.ed.gov", "nfhs.org", "assets.nfhs.org"];
+    const stateAgencyHost = { ME: "www.maine.gov", WV: "wvde.us" }[code];
+    if (e.category === "agency" && stateAgencyHost) allowedSourceHosts.push(stateAgencyHost);
+    assert.ok(allowedSourceHosts.includes(new URL(e.source).hostname), `${e.title}: unrecognized official source`);
     assert.match(e.checked, /^\d{4}-\d{2}-\d{2}$/);
   }
 });
 
-test("coverage: agency pages for 49, athletics associations for all 51 (50 states and DC)", () => {
+test("coverage: agency pages for all 51, athletics associations for all 51 (50 states and DC)", () => {
   const n = cat => Object.values(ENTRIES).filter(l => l.some(e => e.category === cat)).length;
-  assert.equal(n("agency"), 49);
+  assert.equal(n("agency"), JURISDICTIONS.length);
   assert.equal(n("athletics"), 51);
 });
 
