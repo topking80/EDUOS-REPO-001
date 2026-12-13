@@ -212,9 +212,11 @@ export function registerPurchaseRequestRoutes(app) {
       || b.idempotencyKey.length < 16 || b.idempotencyKey.length > 128) {
       throw new HttpError(400, "invalid_purchase_order");
     }
-    const source = await one(c, `SELECT p.id,p.financial_control_id,p.amount_cents,p.currency,
+    const source = await one(c, `SELECT p.id,p.school_id,p.financial_control_id,p.amount_cents,p.currency,
         q.id AS quote_id,q.vendor_id,q.total_cents AS quote_total,q.currency AS quote_currency,
-        a.status AS control_status,a.initiated_by,a.approved_by
+        a.status AS control_status,a.initiated_by,a.approved_by,
+        EXISTS (SELECT 1 FROM purchase_request_budget_lines l
+          WHERE l.district_id=p.district_id AND l.request_id=p.id) AS has_budget_line
       FROM purchase_requests p
       JOIN financial_control_actions a ON a.district_id=p.district_id AND a.id=p.financial_control_id
       JOIN purchase_quotes q ON q.district_id=p.district_id AND q.request_id=p.id
@@ -232,6 +234,12 @@ export function registerPurchaseRequestRoutes(app) {
         issuedAt: prior.issued_at };
     }
     if (source.control_status !== "approved") throw new HttpError(409, "purchase_order_requires_approval");
+    // FIN-04 slice 2: a school-level request must carry its approved budget line
+    // before the money is committed to a vendor. A district-level request has no
+    // school budget to link, so it stays exempt; db/323 enforces the same rule.
+    if (source.school_id !== null && !source.has_budget_line) {
+      throw new HttpError(409, "purchase_order_requires_budget_line");
+    }
     const created = await one(c, `INSERT INTO purchase_orders
       (district_id,request_id,quote_id,financial_control_id,vendor_id,currency,total_cents,idempotency_key,issued_by,order_number)
       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,'pending')
@@ -314,9 +322,10 @@ export function registerPurchaseRequestRoutes(app) {
   }, 201));
 
   // FIN-04: the initiator encumbers one approved same-school budget line while
-  // the FIN-13 action is still submitted. The database locks the line and checks
-  // the remaining amount, so concurrent links cannot overspend.
-  // shortcut: budget link optional in slice 1, require it before PO issuance in slice 2
+  // the FIN-13 action is submitted or, for a request approved before db/323,
+  // approved with no purchase order yet. The database locks the line and checks
+  // the remaining amount, so concurrent links cannot overspend. Slice 2 requires
+  // this link before a school purchase order can be issued.
   app.post(`${base}/:id/budget-line`, requireSession, limiter, requireCsrf, run(async (c, req) => {
     if (!validId(req.params.id)) throw new HttpError(400, "invalid_purchase_request_id");
     const b = req.body || {};

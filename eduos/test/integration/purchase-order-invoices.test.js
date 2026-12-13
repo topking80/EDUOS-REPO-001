@@ -8,7 +8,7 @@ import { PG_URL, ID, startIdp, baseEnv, run, createDatabase, seed, startServer, 
 
 const skip = PG_URL ? false : "set EDUOS_TEST_PG_URL to a PostgreSQL 15+ superuser URL to run";
 describe("FIN-05 vendor invoices against purchase orders", { skip }, () => {
-  let db, idp, server, admin, runtime, env, s = {}, vendor;
+  let db, idp, server, admin, runtime, env, s = {}, vendor, budgetLine;
   const P1 = "a0000000-0000-4000-8000-000000000003";
   const as = name => client(server.base, s[name]);
   const ok = (r, status = 200) => { assert.equal(r.status, status, JSON.stringify(r.body)); return r.body.data; };
@@ -31,10 +31,14 @@ describe("FIN-05 vendor invoices against purchase orders", { skip }, () => {
     const request = ok(await as("p1")("POST", R, { schoolId: ID.s1, title: `Invoice fixture ${tag}`,
       vendorId: vendor.id, justification: "Approved consumable purchase for invoice testing.",
       amountCents, currency: "USD", idempotencyKey: `fin05-${tag}-request-key-001` }), 201);
-    ok(await as("p1")("POST", `${R}/${request.id}/quote`,
+    // FIN-04 slice 2: a school purchase order needs its budget line first.
+    ok(await as("p1")("POST", `${R}/${request.id}/budget-line`, { budgetLineId: budgetLine.id }), 201);
+    ok(await as("vp1")("POST", `${R}/${request.id}/quote`,
       { lineItems: [{ description: "Purchased goods", quantity: 1, unitPriceCents: amountCents }] }), 201);
     ok(await as("supt1")("POST", `${F}/${request.financialControlId}/decision`, { approve: true }));
-    const order = ok(await as("p1")("POST", `${R}/${request.id}/purchase-order`,
+    // The suite is close to the per-account purchasing rate limit, so the vice
+    // principal captures the quote and issues the order rather than the initiator.
+    const order = ok(await as("vp1")("POST", `${R}/${request.id}/purchase-order`,
       { idempotencyKey: `fin05-${tag}-order-key-0001` }), 201);
     return { requestId: request.id, order };
   };
@@ -53,6 +57,13 @@ describe("FIN-05 vendor invoices against purchase orders", { skip }, () => {
       s[who] = await login(server.base, idp, who);
     }
     vendor = ok(await as("p1")("POST", V, { name: "FIN-05 Invoice Vendor" }), 201);
+    // FIN-04 slice 2: every school purchase order in this suite needs a budget line.
+    const budget = ok(await as("p1")("POST", "/api/finance/school-budgets",
+      { schoolId: ID.s1, fiscalYear: "2025-26" }), 201);
+    budgetLine = ok(await as("p1")("POST", `/api/finance/school-budgets/${budget.id}/lines`,
+      { lineNo: 1, category: "instruction", description: "FIN-05 invoice orders", amountCents: 10000000 }), 201);
+    ok(await as("p1")("POST", `/api/finance/school-budgets/${budget.id}/submit`, {}));
+    ok(await as("supt1")("POST", `/api/finance/school-budgets/${budget.id}/decision`, { approve: true }));
   });
   after(async () => {
     await server?.stop(); await runtime?.end(); await admin?.end(); await idp?.close(); await db?.drop();
