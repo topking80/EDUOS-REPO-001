@@ -814,7 +814,12 @@ async function renderPsCard(id) {
       !draft ? h("button", { class: "btn small", type: "button", onclick: () => window.print() }, "Print") : null));
 }
 const PS_LINE = { tuition: "Tuition", fee: "Fee", aid: "Aid", discount: "Discount", credit: "Credit" };
-Object.assign(PS_ERRORS, { aid_needs_approval: "A school admin has to approve the aid and discounts first.", approve_someone_elses_line: "Someone else has to approve aid you added.",
+Object.assign(PS_ERRORS, { aid_needs_verification: "A third person in finance or a school admin has to verify the aid and discounts first.",
+  provider_not_verified: "That provider still needs verification.", verify_your_own_approval: "A third person must verify this.",
+  invalid_verification_reference: "Enter a document or ticket reference, such as DOC-123 or TKT-456.",
+  legacy_line_approval_missing_timestamp: "This approval has no timestamp. Void this draft invoice and create a new draft for approval and verification.",
+  legacy_provider_approval_missing_timestamp: "This approval has no timestamp. Create a replacement provider and have it approved and verified.",
+  aid_needs_approval: "A school admin has to approve the aid and discounts first.", approve_someone_elses_line: "Someone else has to approve aid you added.",
   approve_someone_elses_proposal: "Someone else has to approve a provider you proposed.", decide_someone_elses_request: "Someone else has to decide a refund you requested.",
   sign_off_someone_elses_reconciliation: "Someone else has to sign off a reconciliation you prepared.", more_than_the_balance: "That's more than the balance.", more_than_the_payment: "That's more than the payment.",
   refund_payments_first: "Refund the payments before voiding.", payer_must_be_a_guardian: "The payer has to be a guardian at the school.", totals_changed_since_prepared: "The totals changed. Prepare it again.",
@@ -846,26 +851,34 @@ async function psBilling(r, members, post) {
       amt = h("input", { "aria-label": "Amount", type: "number", min: "0.01", step: "0.01", required: true });
     return h("form", { class: "row wrap", onsubmit: e => { e.preventDefault(); const c = toCents(amt.value); post(`/api/private-school/billing/invoices/${i.id}/lines`, { kind: k.value, description: dsc.value.trim(),
       amountCents: ["tuition", "fee"].includes(k.value) ? c : -c }, "Line added."); } }, k, dsc, amt, h("button", { class: "btn small", type: "submit" }, "Add line")); };
+  const verifyButton = path => h("span", {}, h("button", { class: "btn small", type: "button",
+    onclick: e => reasonForm(e.currentTarget.parentNode, "Document or ticket reference (DOC-123 or TKT-456)", reference => post(`/api/private-school/billing/${path}/verify`, { reference }, "Verified."), 16, e.currentTarget) }, "Verify"));
   const payForm = i => { const amt = h("input", { "aria-label": "Amount paid", type: "number", min: "0.01", step: "0.01", required: true, value: (i.balanceCents / 100).toFixed(2) }),
-      m = h("select", { "aria-label": "Method" }, [["check", "Check"], ["ach", "ACH"], ["cash", "Cash"], ...providers.filter(p => p.status === "approved").map(p => [`p:${p.id}`, p.label]), ["other", "Other"]].map(([v, t]) => h("option", { value: v }, t))),
+      m = h("select", { "aria-label": "Method" }, [["check", "Check"], ["ach", "ACH"], ["cash", "Cash"], ...providers.filter(p => p.status === "approved" && p.verified).map(p => [`p:${p.id}`, p.label]), ["other", "Other"]].map(([v, t]) => h("option", { value: v }, t))),
       ref = h("input", { "aria-label": "Reference", maxlength: 120 }), on = h("input", { "aria-label": "Received on", type: "date", value: day, max: day, required: true });
     return h("form", { class: "row wrap", onsubmit: e => { e.preventDefault(); const pv = m.value.startsWith("p:") ? m.value.slice(2) : null;
       post(`/api/private-school/billing/invoices/${i.id}/payments`, { amountCents: toCents(amt.value), method: pv ? "provider" : m.value, providerId: pv || undefined, reference: ref.value.trim() || undefined, receivedOn: on.value }, "Payment recorded."); } },
       amt, m, ref, on, h("button", { class: "btn small", type: "submit" }, "Record payment")); };
-  const invoiceItem = i => h("li", {}, h("div", { class: "row wrap" }, h("span", { class: "grow" }, h("b", {}, i.number || "Draft"), ` · ${i.account} · ${i.title}`,
-      h("span", { class: "small muted" }, ` · ${i.status} · ${money(i.totalCents)}${i.status === "issued" ? ` · ${money(i.balanceCents)} due` : ""}`)),
-      i.status === "draft" ? h("button", { class: "btn small primary", type: "button", onclick: () => post(`/api/private-school/billing/invoices/${i.id}/issue`, {}, "Issued. The family can see it now.") }, "Issue") : null,
-      i.status !== "void" ? h("span", {}, h("button", { class: "link", type: "button", onclick: e => reasonForm(e.target.parentNode, "Why void this invoice?", reason => post(`/api/private-school/billing/invoices/${i.id}/void`, { reason }, "Voided.")) }, "Void")) : null),
-    h("ul", { class: "list small" }, i.lines.map(l => h("li", { class: "row" }, h("span", { class: "grow" }, `${PS_LINE[l.kind]}: ${l.description}${l.learner ? ` (${l.learner})` : ""} · ${money(l.amountCents)}${l.needsApproval ? " · needs approval" : ""}`),
-        admin && l.needsApproval ? h("button", { class: "btn small", type: "button", onclick: () => post(`/api/private-school/billing/invoice-lines/${l.id}/approve`, {}, "Approved.") }, "Approve") : null,
-        i.status === "draft" ? h("button", { class: "link", type: "button", onclick: () => api.del(`/api/private-school/billing/invoices/${i.id}/lines/${l.id}`).then(() => { toast("Removed."); renderPrivateSchool(); }).catch(e => psErr(e, "Couldn't remove it.")) }, "Remove") : null)),
-      i.payments.map(p => h("li", { class: "row" }, h("span", { class: "grow" }, `Paid ${money(p.amountCents)} · ${p.method}${p.reference ? ` · ${p.reference}` : ""} · ${p.receivedOn} · ${p.receiptNumber}`),
-        h("span", {}, h("button", { class: "link", type: "button", onclick: e => reasonForm(e.target.parentNode, `Why refund ${p.receiptNumber}? (full amount)`,
-          reason => post(`/api/private-school/billing/payments/${p.id}/refunds`, { amountCents: p.amountCents - i.refunds.filter(x => x.paymentId === p.id && x.status !== "rejected").reduce((n, x) => n + x.amountCents, 0), reason }, "Refund requested.")) }, "Refund")))),
-      i.refunds.map(x => h("li", { class: "row" }, h("span", { class: "grow" }, `Refund ${money(x.amountCents)} · ${x.status} · ${x.reason}`),
-        admin && x.status === "requested" ? [h("button", { class: "btn small", type: "button", onclick: () => post(`/api/private-school/billing/refunds/${x.id}/decide`, { approve: true }, "Refund approved.") }, "Approve"),
-          h("button", { class: "btn small", type: "button", onclick: () => post(`/api/private-school/billing/refunds/${x.id}/decide`, { approve: false }, "Refund rejected.") }, "Reject")] : null))),
-    i.status === "draft" ? lineForm(i) : null, i.status === "issued" && i.balanceCents > 0 ? payForm(i) : null);
+  const invoiceItem = i => {
+    const issueBlocked = i.lines.some(l => l.needsApproval) ? "Approve aid and discounts before issuing."
+      : i.lines.some(l => l.needsVerification) ? "Verify aid and discounts before issuing." : null;
+    return h("li", {}, h("div", { class: "row wrap" }, h("span", { class: "grow" }, h("b", {}, i.number || "Draft"), ` · ${i.account} · ${i.title}`,
+        h("span", { class: "small muted" }, ` · ${i.status} · ${money(i.totalCents)}${i.status === "issued" ? ` · ${money(i.balanceCents)} due` : ""}`)),
+        i.status === "draft" ? h("button", { class: "btn small primary", type: "button", disabled: !!issueBlocked, onclick: () => post(`/api/private-school/billing/invoices/${i.id}/issue`, {}, "Issued. The family can see it now.") }, "Issue") : null,
+        i.status !== "void" ? h("span", {}, h("button", { class: "link", type: "button", onclick: e => reasonForm(e.target.parentNode, "Why void this invoice?", reason => post(`/api/private-school/billing/invoices/${i.id}/void`, { reason }, "Voided.")) }, "Void")) : null),
+      i.status === "draft" && issueBlocked ? h("p", { class: "small muted" }, issueBlocked) : null,
+      h("ul", { class: "list small" }, i.lines.map(l => h("li", { class: "row" }, h("span", { class: "grow" }, `${PS_LINE[l.kind]}: ${l.description}${l.learner ? ` (${l.learner})` : ""} · ${money(l.amountCents)}${i.status === "draft" ? (l.needsApproval ? " · needs approval" : l.needsVerification ? " · needs verification" : "") : ""}`),
+          i.status === "draft" && admin && l.needsApproval ? h("button", { class: "btn small", type: "button", onclick: () => post(`/api/private-school/billing/invoice-lines/${l.id}/approve`, {}, "Approved.") }, "Approve") : null,
+          i.status === "draft" && l.approved && l.needsVerification ? verifyButton(`invoice-lines/${l.id}`) : null,
+          i.status === "draft" && !l.approved ? h("button", { class: "link", type: "button", onclick: () => api.del(`/api/private-school/billing/invoices/${i.id}/lines/${l.id}`).then(() => { toast("Removed."); renderPrivateSchool(); }).catch(e => psErr(e, "Couldn't remove it.")) }, "Remove") : null)),
+        i.payments.map(p => h("li", { class: "row" }, h("span", { class: "grow" }, `Paid ${money(p.amountCents)} · ${p.method}${p.reference ? ` · ${p.reference}` : ""} · ${p.receivedOn} · ${p.receiptNumber}`),
+          h("span", {}, h("button", { class: "link", type: "button", onclick: e => reasonForm(e.target.parentNode, `Why refund ${p.receiptNumber}? (full amount)`,
+            reason => post(`/api/private-school/billing/payments/${p.id}/refunds`, { amountCents: p.amountCents - i.refunds.filter(x => x.paymentId === p.id && x.status !== "rejected").reduce((n, x) => n + x.amountCents, 0), reason }, "Refund requested.")) }, "Refund")))),
+        i.refunds.map(x => h("li", { class: "row" }, h("span", { class: "grow" }, `Refund ${money(x.amountCents)} · ${x.status} · ${x.reason}`),
+          admin && x.status === "requested" ? [h("button", { class: "btn small", type: "button", onclick: () => post(`/api/private-school/billing/refunds/${x.id}/decide`, { approve: true }, "Refund approved.") }, "Approve"),
+            h("button", { class: "btn small", type: "button", onclick: () => post(`/api/private-school/billing/refunds/${x.id}/decide`, { approve: false }, "Refund rejected.") }, "Reject")] : null))),
+      i.status === "draft" ? lineForm(i) : null, i.status === "issued" && i.balanceCents > 0 ? payForm(i) : null);
+  };
   return h("section", { class: "card", "aria-label": "Billing" }, h("h3", {}, "Billing"),
     h("h4", {}, "Accounts"), accounts.length ? h("ul", { class: "list small" }, accounts.map(a => h("li", {}, `${a.name} · payer ${a.payer} · balance ${money(a.balanceCents)}`))) : h("p", { class: "muted" }, "No billing accounts yet."),
     guardians.length ? h("form", { class: "stack", onsubmit: e => { e.preventDefault(); post("/api/private-school/billing/accounts", { name: af.name.value.trim(), payerMembershipId: af.payer.value, learnerIds: af.picks.filter(x => x.checked).map(x => x.value) }, "Account added."); } },
@@ -877,10 +890,11 @@ async function psBilling(r, members, post) {
         lines: [{ kind: "tuition", description: nf.title.value.trim(), amountCents: toCents(nf.amount.value) }] }, "Draft invoice added."); } },
       h("div", {}, h("label", { for: "pb-i-acc" }, "Account"), nf.account), h("div", { class: "grow" }, h("label", { for: "pb-i-title" }, "Title"), nf.title),
       h("div", {}, h("label", { for: "pb-i-amt" }, "Tuition ($)"), nf.amount), h("div", {}, h("label", { for: "pb-i-due" }, "Due"), nf.due), h("button", { class: "btn", type: "submit" }, "Draft invoice")) : null,
-    h("h4", {}, "Payment providers"), providers.length ? h("ul", { class: "list small" }, providers.map(p => h("li", { class: "row" }, h("span", { class: "grow" }, `${p.label} · ${p.provider} · ${p.status}`),
+    h("h4", {}, "Payment providers"), providers.length ? h("ul", { class: "list small" }, providers.map(p => h("li", { class: "row" }, h("span", { class: "grow" }, `${p.label} · ${p.provider} · ${p.status === "approved" ? (p.verified ? "verified" : "needs verification") : p.status}`),
+      p.status === "approved" && !p.verified ? verifyButton(`providers/${p.id}`) : null,
       admin && p.status === "proposed" ? h("button", { class: "btn small", type: "button", onclick: () => post(`/api/private-school/billing/providers/${p.id}/approve`, {}, "Approved.") }, "Approve") : null,
       admin && p.status !== "disabled" ? h("button", { class: "link", type: "button", onclick: () => post(`/api/private-school/billing/providers/${p.id}/disable`, {}, "Disabled.") }, "Disable") : null))) : h("p", { class: "muted" }, "No providers. Payments can still be recorded by check, ACH or cash."),
-    h("form", { class: "row wrap", onsubmit: e => { e.preventDefault(); post("/api/private-school/billing/providers", { provider: pf.provider.value, label: pf.label.value.trim(), accountReference: pf.ref.value.trim() || undefined }, "Proposed. Another school admin approves it."); } },
+    h("form", { class: "row wrap", onsubmit: e => { e.preventDefault(); post("/api/private-school/billing/providers", { provider: pf.provider.value, label: pf.label.value.trim(), accountReference: pf.ref.value.trim() || undefined }, "Proposed. A school admin must approve it before a third person verifies it."); } },
       h("div", {}, h("label", { for: "pb-p-kind" }, "Provider"), pf.provider), h("div", { class: "grow" }, h("label", { for: "pb-p-label" }, "Label"), pf.label), h("div", {}, h("label", { for: "pb-p-ref" }, "Account reference"), pf.ref),
       h("button", { class: "btn", type: "submit" }, "Propose")),
     h("h4", {}, "Reconciliation"), recons.length ? h("ul", { class: "list small" }, recons.map(x => h("li", { class: "row" }, h("span", { class: "grow" }, `${x.from}–${x.to} · received ${money(x.totals.receivedCents)}, refunded ${money(x.totals.refundedCents)}, net ${money(x.totals.netCents)} · prepared by ${x.preparedBy}${x.signedOffBy ? ` · signed off by ${x.signedOffBy}` : ""}`),
@@ -2543,11 +2557,11 @@ function eligibilityPanel(activity) {
 }
 
 // A short inline "why" form (no browser dialogs): replaces `slot` until submitted or cancelled.
-function reasonForm(slot, label, onReason) {
-  const input = h("input", { "aria-label": label, required: true, minlength: 3, maxlength: 500, placeholder: label });
+function reasonForm(slot, label, onReason, maxLength = 500, returnFocus) {
+  const input = h("input", { "aria-label": label, required: true, minlength: 3, maxlength: maxLength, placeholder: label });
   const back = slot.cloneNode(false); back.replaceChildren(...slot.childNodes);
   slot.replaceChildren(h("form", { class: "row wrap", onsubmit: async e => { e.preventDefault(); if (input.value.trim().length >= 3) await onReason(input.value.trim()); } },
-    input, h("button", { class: "btn small", type: "submit" }, "Confirm"), h("button", { class: "link", type: "button", onclick: () => slot.replaceChildren(...back.childNodes) }, "Cancel")));
+    input, h("button", { class: "btn small", type: "submit" }, "Confirm"), h("button", { class: "link", type: "button", onclick: () => { slot.replaceChildren(...back.childNodes); returnFocus?.focus(); } }, "Cancel")));
   input.focus();
 }
 // SPORT-05: the athletic director certifies the team to the state athletic

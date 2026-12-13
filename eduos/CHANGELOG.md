@@ -9,6 +9,7 @@ and Flutter app versions remain 37.7.4 and 37.7.4+370704 respectively.
 
 ### Added
 - FIN-13c slice 1 (`db/318`). A third authorized person confirms private-school refund payouts on the existing refund record. Refund decisions and payout confirmations can each be recorded once.
+- FIN-13c slice 2 (`db/319`). Private-school aid, discounts, and payment providers require an independent third person to verify before invoice issue or provider payment recording.
 - LRN-12 slice 1 (`db/316`). District superintendents curate a fixed-code workforce credential catalog. Authorized staff record and void factual student attainments. Web and Flutter screens remain.
 - LRN-13 slice 1 (`db/317`). District managers curate a fixed-code catalog and confirm or void factual staff continuing-education records. Staff can read their own records and school-year credit totals. Web and Flutter screens remain.
 - LRN-11 slice 1 (`db/315`). District superintendents configure readiness milestones from approved codes. Authorized staff record and void factual student completions. Web and Flutter screens and family reads remain.
