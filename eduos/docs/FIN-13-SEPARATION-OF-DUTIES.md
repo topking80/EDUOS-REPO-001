@@ -116,6 +116,8 @@ Remove or weaken each actor-distinctness rule, tenant predicate, transition guar
 3. **FIN-13c:** adapt existing financial workflows where the shared control applies; prove HSP-05 compatibility and avoid duplicate ledgers.
 4. **OPS-07:** purchasing request/approval workflow, dependent on FIN-13b being merged and its acceptance suite passing. Add web and Flutter surfaces in their own bounded slice.
 
+FIN-13c slice 1 adds payout confirmation to existing HSP-05 refund rows (db/318). A third active finance member or school administrator records a short provider or cheque reference. Bank and card details are excluded. The decision and confirmation routes lock the acting membership before the refund and use database transaction time for the evidence. Families can see whether a payout was confirmed. Only school finance and administration can read the confirmer and payout reference. Existing approvals retain their status and receive no invented actors. Period totals and reconciliation sign-off retain their existing semantics. Other finance workflows remain.
+
 Each implementation PR must name exact callers, routes, tables, migrations, grants and client surfaces. Do not mark FIN-13 Verified until the required tests pass in CI on main. Do not start OPS-07 merely because FIN-13a is merged.
 
 ## Rollout and containment

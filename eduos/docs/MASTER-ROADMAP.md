@@ -906,4 +906,5 @@ these PRs. The repository open-PR listing was empty at this refresh.
 
 | Slice | Delivered | Remaining |
 |---|---|---|
+| FIN-13c slice 1 | Migration 318 and the private-school billing API require a third person to confirm an approved refund payout on the existing HSP-05 row. | Other finance workflows. |
 | LRN-13 slice 1 | Migration 317 and the staff API support a fixed-code district continuing-education catalog and manager-confirmed staff completions with school-year credit totals. | Web and Flutter screens. |
