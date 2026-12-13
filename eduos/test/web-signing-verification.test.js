@@ -16,6 +16,15 @@ it("permission slips, eligibility attestations and wellbeing opt-ins go through 
   }
 });
 
+it("a family's yes to the athletic association and to MaxPreps or Hudl carries the proof; a no doesn't wait on one", () => {
+  const assoc = app.slice(app.indexOf('withSigning("association_consent"'), app.indexOf('withSigning("association_consent"') + 300);
+  assert.match(assoc, /share, verificationId/);
+  const sharing = app.slice(app.indexOf('withSigning("athlete_sharing"'), app.indexOf('withSigning("athlete_sharing"') + 300);
+  assert.match(sharing, /verifications: \{ \[sv\]: id \}/);
+  assert.match(app, /api\.put\(url, \{ agreementId: a\.id, share \}\)/);
+  assert.match(app, /api\.put\(url, \{ \[sv\]: false \}\)/);
+});
+
 it("the signing helper asks for a verification that returns to the app", () => {
   assert.match(app, /api\.post\("\/api\/signing\/verifications", \{ kind, subject, next: "\/app\/" \}\)/);
 });

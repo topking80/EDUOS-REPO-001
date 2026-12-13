@@ -9168,9 +9168,12 @@ async function familyAssociationCard() {
     h("ul", { class: "list" }, d.students.filter(k => k.teams.length).map(k => h("li", {}, h("b", {}, k.name), h("span", { class: "small muted" }, ` · ${k.teams.join(", ")}`),
       h("div", { class: "btns" }, d.agreements.map(a => h("label", { class: "check" },
         h("input", { type: "checkbox", checked: Boolean(k.consents[a.id]), onchange: async e => {
-          try { await api.put(`/api/family/association-consents/${k.studentId}`, { agreementId: a.id, share: e.target.checked });
-            toast(e.target.checked ? `The school can confirm ${first(k.name)}'s eligibility to ${a.associationName}.` : `${first(k.name)} won't be included for ${a.associationName}.`); }
-          catch { e.target.checked = !e.target.checked; toast("Couldn't save it."); } } }), ` Share eligibility with ${a.associationName}`)))))));
+          const url = `/api/family/association-consents/${k.studentId}`, share = e.target.checked;
+          // Agreeing is a signing (SIGN-01); saying no never waits on a sign-in.
+          try { await (share ? withSigning("association_consent", { studentId: k.studentId, agreementId: a.id }, "activities", verificationId => api.put(url, { agreementId: a.id, share, verificationId }))
+              : api.put(url, { agreementId: a.id, share }));
+            toast(share ? `The school can confirm ${first(k.name)}'s eligibility to ${a.associationName}.` : `${first(k.name)} won't be included for ${a.associationName}.`); }
+          catch (err) { e.target.checked = !share; toast(ACT_ERRORS[err?.body?.error] || "Couldn't save it."); } } }), ` Share eligibility with ${a.associationName}`)))))));
 }
 async function familySharingCard() {
   const kids = (await safe(api.get("/api/family/sports-sharing")))?.data || [];
@@ -9180,8 +9183,12 @@ async function familySharingCard() {
     h("ul", { class: "list" }, kids.filter(k => k.teams.length).map(k => h("li", {}, h("b", {}, k.name), h("span", { class: "small muted" }, ` · ${k.teams.join(", ")}`),
       h("div", { class: "btns" }, SPORT_SERVICES.map(([sv, name]) => h("label", { class: "check" },
         h("input", { type: "checkbox", checked: Boolean(k[sv]), onchange: async e => {
-          try { await api.put(`/api/family/sports-sharing/${k.studentId}`, { [sv]: e.target.checked }); toast(e.target.checked ? `${first(k.name)} can be on ${name} rosters.` : `${first(k.name)} won't be on ${name} rosters.`); }
-          catch { e.target.checked = !e.target.checked; toast("Couldn't save it."); } } }), ` Share with ${name}`)))))));
+          const url = `/api/family/sports-sharing/${k.studentId}`, on = e.target.checked;
+          // Saying yes is a signing, one per service (SIGN-01); saying no never waits on a sign-in.
+          try { await (on ? withSigning("athlete_sharing", { studentId: k.studentId, service: sv }, "activities", id => api.put(url, { [sv]: true, verifications: { [sv]: id } }))
+              : api.put(url, { [sv]: false }));
+            toast(on ? `${first(k.name)} can be on ${name} rosters.` : `${first(k.name)} won't be on ${name} rosters.`); }
+          catch (err) { e.target.checked = !on; toast(ACT_ERRORS[err?.body?.error] || "Couldn't save it."); } } }), ` Share with ${name}`)))))));
 }
 // ---- SPORTS-02: MaxPreps / Hudl connectors with the school's own account ----
 const CONN_STATUS = { pending: ["expected", "Waiting for district IT", "pending"], approved: ["present", "On", "approved"], rejected: ["absent", "Not approved", "not-approved"], paused: ["expected", "Paused", "on-hold"] };
