@@ -186,8 +186,13 @@ export function registerPrivateSchoolFinanceRoutes(app) {
     const f = await invoiceFull(c, req.params.id), l = req.body || {};
     if (f.i.status !== "draft") throw new HttpError(409, "invoice_not_draft");
     if (!lineOk(l)) throw new HttpError(400, "invalid_line");
-    await c.query("INSERT INTO ps_invoice_lines(school_id, invoice_id, kind, description, learner_id, amount_cents, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7)",
-      [req.actor.privateSchoolId, f.i.id, l.kind, l.description.trim(), l.learnerId ?? null, l.amountCents, req.actor.userId]);
+    try {
+      await c.query("INSERT INTO ps_invoice_lines(school_id, invoice_id, kind, description, learner_id, amount_cents, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7)",
+        [req.actor.privateSchoolId, f.i.id, l.kind, l.description.trim(), l.learnerId ?? null, l.amountCents, req.actor.userId]);
+    } catch (e) {
+      if (e?.code === "23514" && e.message === "invoice is not draft") throw new HttpError(409, "invoice_not_draft");
+      throw e;
+    }
     await psAudit(c, req, "add_line", "ps_invoice", f.i.id, l.kind);
     return invoiceOut(await invoiceFull(c, f.i.id));
   }, 201));

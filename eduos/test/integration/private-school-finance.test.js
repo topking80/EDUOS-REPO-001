@@ -1087,6 +1087,25 @@ describe("HSP-05 private school tuition and finance", { skip }, () => {
     } finally { await owner.end(); }
   });
 
+  it("returns 409 when a line is added while its draft invoice is being issued", async () => {
+    const draft = ok(await as("supt1")("POST", `${B}/invoices`, { accountId: ids.account, title: "Add-line race",
+      lines: [{ kind: "tuition", description: "Tuition", amountCents: 1000 }] }), 201);
+    let pending;
+    await admin.query("BEGIN");
+    try {
+      await admin.query("SELECT id FROM ps_invoices WHERE id=$1 FOR UPDATE", [draft.id]);
+      pending = as("supt1")("POST", `${B}/invoices/${draft.id}/lines`, { kind: "fee", description: "Late fee", amountCents: 100 });
+      await waitForLocks("INSERT INTO ps_invoice_lines", 1);
+      await admin.query("UPDATE ps_invoices SET status='issued', number='INV-ADDRACE', issued_by=$2 WHERE id=$1", [draft.id, USERS.supt1[0]]);
+    } finally {
+      await admin.query("COMMIT");
+    }
+    error(await pending, 409, "invoice_not_draft");
+    const { rows: [invoice] } = await admin.query("SELECT status, number FROM ps_invoices WHERE id=$1", [draft.id]);
+    assert.deepEqual(invoice, { status: "issued", number: "INV-ADDRACE" });
+    assert.equal((await admin.query("SELECT id FROM ps_invoice_lines WHERE invoice_id=$1 AND description='Late fee'", [draft.id])).rowCount, 0);
+  });
+
   it("rejects a runtime SQL payment waiting behind a concurrent invoice void", async () => {
     const draft = ok(await as("supt1")("POST", `${B}/invoices`, { accountId: ids.account, title: "Void race",
       lines: [{ kind: "tuition", description: "Tuition", amountCents: 1000 }] }), 201);
