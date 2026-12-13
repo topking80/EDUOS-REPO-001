@@ -11,6 +11,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
+import 'operations_screens_test.dart' show meRole;
+
 final server = Uri.parse('https://eduos.example.test');
 const course = 'ffffffff-0000-4000-8000-000000000001';
 const attempt = 'ffffffff-0000-4000-8000-000000000002';
@@ -35,7 +37,7 @@ class FakeServer {
         requests.add(r);
         final key = '${r.method} ${r.url.path}';
         final common = <String, Handler>{
-          'GET /api/me': (_) => {'userId': 'u-t', 'displayName': 'Ms. Rivera', 'role': role, 'districtId': 'd1', 'schoolId': role == 'superintendent' ? null : 's1'},
+          'GET /api/me': (_) => {'userId': 'u-t', 'displayName': 'Ms. Rivera', ...meRole(role), 'districtId': 'd1', 'schoolId': role == 'superintendent' ? null : 's1'},
           'GET /api/branding/current': (_) => {'data': {'school': {'name': 'Maple Elementary'}, 'branding': {}}},
           'GET /api/safety/status': (_) => {'data': {'incidents': [], 'canInitiate': false, 'canLead': false}},
           'GET /api/notifications': (_) => {'data': {'unread': 0, 'items': []}},

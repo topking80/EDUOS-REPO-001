@@ -151,16 +151,24 @@ void main() {
     expect(find.text('Approve'), findsNothing);
   });
 
-  for (final role in ['teacher', 'vice_principal']) {
-    testWidgets('a $role who is not the athletic director gets no way in', (tester) async {
-      final fake = FakeServer(server(director: false), role: role);
-      await launch(tester, fake);
-      await tester.drag(find.byType(Scrollable).first, const Offset(0, -20000));
-      await tester.pumpAndSettle();
-      expect(fake.sent('GET', '/api/sports/my-roles'), isNotEmpty);
-      expect(find.text('Association memberships'), findsNothing);
-      expect(find.byType(AssociationMembershipsEntry), findsOneWidget);
-      expect(fake.sent('GET', path), isEmpty);
-    });
-  }
+  testWidgets('a vice principal who is not the athletic director reads, as a principal does', (tester) async {
+    final fake = FakeServer(server(director: false), role: 'vice_principal');
+    await launch(tester, fake);
+    await openMemberships(tester);
+    expect(find.text('University Interscholastic League'), findsOneWidget);
+    expect(find.text('Approve'), findsNothing);
+    expect(find.text('Withdraw'), findsNothing);
+    expect(find.text('Ask for a membership'), findsNothing);
+  });
+
+  testWidgets('a teacher who is not the athletic director gets no way in', (tester) async {
+    final fake = FakeServer(server(director: false), role: 'teacher');
+    await launch(tester, fake);
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, -20000));
+    await tester.pumpAndSettle();
+    expect(fake.sent('GET', '/api/sports/my-roles'), isNotEmpty);
+    expect(find.text('Association memberships'), findsNothing);
+    expect(find.byType(AssociationMembershipsEntry), findsOneWidget);
+    expect(fake.sent('GET', path), isEmpty);
+  });
 }
