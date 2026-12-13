@@ -80,18 +80,28 @@ $$;
 
 CREATE FUNCTION eduos_continuing_education_target(p_staff uuid, p_require_active boolean DEFAULT true) RETURNS boolean
 LANGUAGE sql STABLE SET search_path = public, pg_temp AS $$
-  SELECT (NOT p_require_active OR EXISTS (
-    SELECT 1 FROM memberships m JOIN users u ON u.id = m.user_id
-    WHERE m.district_id = eduos_ctx_district() AND m.user_id = p_staff
-      AND m.status = 'active' AND u.status = 'active'
-      AND m.role NOT IN ('parent', 'pupil', 'coach', 'volunteer', 'chief_of_staff')
-      AND (eduos_is_table_owner() OR (SELECT rolsuper FROM pg_roles WHERE rolname = current_user)
-        OR eduos_access_reviewer(m))
-  )) AND (eduos_ctx_role() <> 'it_admin' OR NOT EXISTS (
-    SELECT 1 FROM memberships m
-    WHERE m.district_id = eduos_ctx_district() AND m.user_id = p_staff
-      AND m.role IN ('superintendent', 'it_admin')
-  ))
+  SELECT (eduos_is_table_owner() OR (SELECT rolsuper FROM pg_roles WHERE rolname = current_user)
+      OR eduos_continuing_education_manager())
+    AND CASE p_require_active
+      WHEN true THEN EXISTS (
+        SELECT 1 FROM memberships m JOIN users u ON u.id = m.user_id
+        WHERE m.district_id = eduos_ctx_district() AND m.user_id = p_staff
+          AND m.status = 'active' AND u.status = 'active'
+          AND m.role NOT IN ('parent', 'pupil', 'coach', 'volunteer', 'chief_of_staff')
+          AND (eduos_is_table_owner() OR (SELECT rolsuper FROM pg_roles WHERE rolname = current_user)
+            OR eduos_access_reviewer(m))
+      )
+      WHEN false THEN EXISTS (
+        SELECT 1 FROM staff_continuing_education_completions c
+        WHERE c.district_id = eduos_ctx_district() AND c.staff_user_id = p_staff
+      )
+      ELSE false
+    END
+    AND (eduos_ctx_role() <> 'it_admin' OR NOT EXISTS (
+      SELECT 1 FROM memberships m
+      WHERE m.district_id = eduos_ctx_district() AND m.user_id = p_staff
+        AND m.role IN ('superintendent', 'it_admin')
+    ))
 $$;
 
 DO $$
@@ -141,10 +151,12 @@ DECLARE privileged boolean := eduos_is_table_owner() OR (SELECT rolsuper FROM pg
 DECLARE requester uuid := CASE WHEN NOT privileged THEN p_actor END;
 BEGIN
   IF NOT privileged AND (p_district IS DISTINCT FROM eduos_ctx_district()
-      OR p_actor IS DISTINCT FROM eduos_ctx_user() OR NOT eduos_continuing_education_manager()) THEN
+      OR p_actor IS DISTINCT FROM eduos_ctx_user() OR eduos_continuing_education_manager() IS NOT TRUE) THEN
     RAISE EXCEPTION 'Continuing education write is outside the caller scope' USING ERRCODE = '42501';
   END IF;
-  IF p_staff IS NOT NULL AND NOT eduos_continuing_education_target(p_staff, p_require_active) THEN
+  IF (p_staff IS NOT NULL OR p_require_active IS DISTINCT FROM true)
+    AND (p_district IS DISTINCT FROM eduos_ctx_district()
+      OR eduos_continuing_education_target(p_staff, p_require_active) IS NOT TRUE) THEN
     IF p_require_active THEN
       RAISE EXCEPTION 'Completion requires active staff in scope' USING ERRCODE = '23503';
     END IF;
@@ -155,11 +167,15 @@ BEGIN
       m.user_id = requester AND m.role = eduos_ctx_membership_role()
       AND m.school_id IS NOT DISTINCT FROM eduos_ctx_school()))
     ORDER BY m.id FOR SHARE OF m;
-  PERFORM 1 FROM users u WHERE u.id IN (requester, p_staff) ORDER BY u.id FOR SHARE OF u;
-  IF NOT privileged AND NOT eduos_continuing_education_manager() THEN
+  -- A membership can disappear while the membership locks are being acquired.
+  PERFORM 1 FROM users u
+    WHERE u.id = requester OR (u.id = p_staff AND eduos_continuing_education_target(p_staff, p_require_active))
+    ORDER BY u.id FOR SHARE OF u;
+  IF NOT privileged AND eduos_continuing_education_manager() IS NOT TRUE THEN
     RAISE EXCEPTION 'Continuing education requester is no longer authorized' USING ERRCODE = '42501';
   END IF;
-  IF p_staff IS NOT NULL AND NOT eduos_continuing_education_target(p_staff, p_require_active) THEN
+  IF (p_staff IS NOT NULL OR p_require_active IS DISTINCT FROM true)
+    AND eduos_continuing_education_target(p_staff, p_require_active) IS NOT TRUE THEN
     IF p_require_active THEN
       RAISE EXCEPTION 'Completion requires active staff in scope' USING ERRCODE = '23503';
     END IF;
@@ -235,13 +251,13 @@ DECLARE privileged boolean := eduos_is_table_owner() OR (SELECT rolsuper FROM pg
 BEGIN
   IF NOT privileged AND (
       NEW.district_id IS DISTINCT FROM eduos_ctx_district() OR NEW.recorded_by IS DISTINCT FROM eduos_ctx_user()
-      OR NOT eduos_continuing_education_manager()) THEN
+      OR eduos_continuing_education_manager() IS NOT TRUE) THEN
     RAISE EXCEPTION 'Completion is outside the caller scope' USING ERRCODE = '42501';
   END IF;
   IF NEW.recorded_by = NEW.staff_user_id THEN
     RAISE EXCEPTION 'Staff cannot record their own completions' USING ERRCODE = '23514';
   END IF;
-  IF NOT eduos_continuing_education_target(NEW.staff_user_id) THEN
+  IF eduos_continuing_education_target(NEW.staff_user_id) IS NOT TRUE THEN
     RAISE EXCEPTION 'Completion requires active staff in scope' USING ERRCODE = '23503';
   END IF;
   SELECT * INTO activity FROM continuing_education_activities

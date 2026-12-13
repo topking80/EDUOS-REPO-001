@@ -561,6 +561,27 @@ describe("LRN-13 continuing education", { skip: !PG_URL && "set EDUOS_TEST_PG_UR
     }
   });
 
+  it("rejects out-of-scope lock helper calls before waiting on staff accounts", async () => {
+    const lockStaff = "SELECT eduos_continuing_education_lock_staff($1,$2,$3,$4)";
+    await admin.query("BEGIN");
+    try {
+      const locked = await admin.query("SELECT id FROM users WHERE id = ANY($1::uuid[]) FOR UPDATE",
+        [[user("supt2"), user("control")]]);
+      assert.equal(locked.rowCount, 2);
+      await runtime.query("SET lock_timeout = '250ms'");
+      await assert.rejects(sql("supt1", lockStaff, [ID.d1, user("supt1"), user("supt2"), false]), { code: "42501" });
+      await assert.rejects(sql("supt1", lockStaff, [ID.d1, user("supt1"), user("supt2"), true]), { code: "23503" });
+      await assert.rejects(sql("supt1", lockStaff, [ID.d2, user("supt1"), user("supt2"), true]), { code: "42501" });
+      await assert.rejects(sql("t1", lockStaff, [ID.d1, user("t1"), user("control"), true]), { code: "42501" });
+      await assert.rejects(sql("supt1", lockStaff, [ID.d1, user("supt1b"), user("control"), true]), { code: "42501" });
+      await assert.rejects(sql("supt1", lockStaff, [ID.d1, user("supt1"), user("control"), false]), { code: "42501" });
+      await assert.rejects(sql("supt1", lockStaff, [ID.d1, user("supt1"), user("control"), null]), { code: "42501" });
+    } finally {
+      await runtime.query("RESET lock_timeout");
+      await admin.query("ROLLBACK");
+    }
+  });
+
   it("protects leadership accounts with an additional staff membership from IT writes", async () => {
     const id = await makeActivity();
     for (const [name, role] of [["supt1", null], ["control", "it_admin"]]) {
