@@ -219,7 +219,7 @@ Every money movement keeps initiate, approve and reconcile with different people
 |---|---|---|---|
 | 9.1 | FIN-13 | Separation of duties | Agent |
 | 9.2 | FIN-01 | District financial administration completion | Agent |
-| 9.3 | FIN-02 | School budgets | Agent |
+| 9.3 | FIN-02 | School budgets (API/DB slice 1) | Agent |
 | 9.4 | FIN-03 | Vendor management completion | Agent |
 | 9.5 | FIN-04 | Purchase orders and approvals | Agent |
 | 9.6 | FIN-05 | Accounts payable and receivable | Agent |
