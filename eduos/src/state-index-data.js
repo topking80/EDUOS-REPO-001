@@ -56,10 +56,10 @@ const STATE_AGENCY_DATA = {
     url: "https://www.maine.gov/doe/index.php/dashboard",
     description: "Maine's ESSA dashboard and public school report cards.",
     source: "https://www.maine.gov/doe/node/4059", checked: "2026-12-12" },
-  WV: { category: "agency", title: "West Virginia Department of Education: Accountability data",
-    url: "https://wvde.us/data-school-improvement/accountability/data-dashboard",
-    description: "West Virginia's public school and county accountability dashboard, including Balanced Scorecard indicators.",
-    source: "https://wvde.us/data-school-improvement/accountability/west-virginia-accountability-system", checked: "2026-12-12" }
+  WV: { category: "agency", title: "West Virginia Department of Education: School report cards and data",
+    url: "https://wvde.us/data-school-improvement/education-data",
+    description: "Links to each public school's annual Balanced Scorecard and the ZoomWV data dashboard.",
+    source: "https://wvde.us/data-school-improvement/education-data", checked: "2026-12-13" }
 };
 const ATHLETICS = {
   AL: ["Alabama High School Athletic Association", "https://www.ahsaa.com/"],

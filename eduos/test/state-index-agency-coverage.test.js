@@ -12,7 +12,7 @@ test("every state and DC has a curated education agency entry", () => {
 test("Maine and West Virginia link to state-published school data", () => {
   for (const [code, domain, path] of [
     ["ME", "www.maine.gov", "/doe/index.php/dashboard"],
-    ["WV", "wvde.us", "/data-school-improvement/accountability/data-dashboard"]
+    ["WV", "wvde.us", "/data-school-improvement/education-data"]
   ]) {
     const [entry] = curatedFor(code).filter(item => item.category === "agency");
     assert.ok(entry, `${code} must have an agency entry`);
