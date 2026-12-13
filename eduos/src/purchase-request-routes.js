@@ -251,4 +251,22 @@ export function registerPurchaseRequestRoutes(app) {
       issuedAt: created.issued_at };
   }, 201));
 
+  // FIN-04: the initiator encumbers one approved same-school budget line while
+  // the FIN-13 action is still submitted. The database locks the line and checks
+  // the remaining amount, so concurrent links cannot overspend.
+  // shortcut: budget link optional in slice 1, require it before PO issuance in slice 2
+  app.post(`${base}/:id/budget-line`, requireSession, limiter, requireCsrf, run(async (c, req) => {
+    if (!validId(req.params.id)) throw new HttpError(400, "invalid_purchase_request_id");
+    const b = req.body || {};
+    if (!keysOnly(b, ["budgetLineId"]) || !validId(b.budgetLineId)) {
+      throw new HttpError(400, "invalid_purchase_budget_link");
+    }
+    const link = await one(c, "SELECT * FROM eduos_purchase_budget_link($1,$2)",
+      [req.params.id, b.budgetLineId]);
+    await audit(c, req, "link_budget_line", "purchase_request", link.request_id,
+      `budget_line_id=${link.budget_line_id}`);
+    return { requestId: link.request_id, budgetLineId: link.budget_line_id,
+      linkedBy: link.linked_by, linkedAt: link.linked_at };
+  }, 201));
+
 }

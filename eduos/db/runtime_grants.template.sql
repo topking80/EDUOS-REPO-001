@@ -1686,6 +1686,14 @@ GRANT SELECT, INSERT ON purchase_orders TO eduos_app;
 REVOKE UPDATE, DELETE, TRUNCATE ON purchase_orders FROM eduos_app;
 REVOKE ALL ON FUNCTION eduos_purchase_order_guard() FROM eduos_app;
 
+-- FIN-04 slice 1: links are read under forced RLS; the only write path is the
+-- guarded function that locks the approved budget line and checks who is asking.
+GRANT SELECT ON purchase_request_budget_lines TO eduos_app;
+REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON purchase_request_budget_lines FROM eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_purchase_budget_committed(uuid),
+  eduos_purchase_budget_link(uuid, uuid) TO eduos_app;
+REVOKE ALL ON FUNCTION eduos_purchase_budget_line_guard() FROM eduos_app;
+
 -- ATH-03: requests and lifecycle actions keep the membership history.
 GRANT SELECT ON school_association_memberships TO eduos_app;
 GRANT INSERT (district_id, school_id, association_ref, association_name, activity_scope, membership_class,

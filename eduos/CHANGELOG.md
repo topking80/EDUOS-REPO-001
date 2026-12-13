@@ -8,6 +8,7 @@ and Flutter app versions remain 37.7.4 and 37.7.4+370704 respectively.
 ## Unreleased
 
 ### Added
+- FIN-04 slice 1 (`db/321`). A purchase request's initiator links it to one approved same-school budget line while the FIN-13 action is submitted. The database locks the line and refuses a purchase larger than the remaining amount, so concurrent links cannot overspend; rejected and cancelled requests free their amount. Purchase-order issuance and FIN-13 approval already exist (OPS-07e); web and Flutter screens remain.
 - FIN-02 slice 1 (`db/320`). School principals and vice principals draft, revise and submit per-school fiscal-year budgets and lines. District finance approves or returns them, never the preparer or submitter, and approved budgets are locked. Web and Flutter screens remain.
 - FIN-13c slice 1 (`db/318`). A third authorized person confirms private-school refund payouts on the existing refund record. Refund decisions and payout confirmations can each be recorded once.
 - FIN-13c slice 2 (`db/319`). Private-school aid, discounts, and payment providers require an independent third person to verify before invoice issue or provider payment recording.
