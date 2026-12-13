@@ -92,7 +92,7 @@ export function registerSchoolBudgetRoutes(app) {
 
   app.get(`${base}/:id`, requireSession, limiter, run(200, async (client, req) => budgetDetail(client, req.params.id)));
 
-  // FIN-04: committed and remaining cents on one approved-budget line, for the
+  // FIN-04: committed and remaining cents on any visible budget line, for the
   // same readers who can see the budget. Rejected and cancelled purchases free
   // their amount; FIN-13 stays the approval lifecycle.
   app.get(`${base}/:id/lines/:lineId/availability`, requireSession, limiter, run(200, async (client, req) => {

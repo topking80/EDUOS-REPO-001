@@ -48,6 +48,7 @@ describe("FIN-04 purchase budget lines", { skip }, () => {
     line.two = await addLine(2, 50000);
     line.three = await addLine(3, 100000);
     line.four = await addLine(4, 100000);
+    line.five = await addLine(5, 100000);
     line.six = await addLine(6, 100000);
     ok(await as("p1")("POST", `${B}/${budget.id}/submit`, {}));
     ok(await as("supt1")("POST", `${B}/${budget.id}/decision`, { approve: true }));
@@ -93,6 +94,32 @@ describe("FIN-04 purchase budget lines", { skip }, () => {
       `one 60000 link wins the 100000 line and the other is refused: ${JSON.stringify(results.map(r => [r.status, r.body]))}`);
     assert.deepEqual(await availability(line.three.id),
       { budgetLineId: line.three.id, amountCents: 100000, committedCents: 60000, remainingCents: 40000 });
+  });
+
+  it("keeps an approved purchase against its line and still refuses an over-remaining link", async () => {
+    const encumbered = await newRequest(40000, "fin04-approved-committed-001");
+    ok(await link("p1", encumbered.id, line.five.id), 201);
+    assert.equal((await availability(line.five.id)).committedCents, 40000);
+
+    ok(await as("supt1")("POST", `${F}/${encumbered.financialControlId}/decision`, { approve: true }));
+    assert.deepEqual(await availability(line.five.id),
+      { budgetLineId: line.five.id, amountCents: 100000, committedCents: 40000, remainingCents: 60000 },
+      "an approved purchase still counts against the line");
+
+    const tooBig = await newRequest(70000, "fin04-approved-committed-002");
+    assert.equal((await link("p1", tooBig.id, line.five.id)).status, 409,
+      "70000 exceeds the 60000 remaining after approval");
+    assert.equal((await availability(line.five.id)).remainingCents, 60000);
+  });
+
+  it("refuses a raw insert into budget links from the runtime role", async () => {
+    const request = await newRequest(10000, "fin04-raw-insert-000001");
+    await runtimeAs(ID.d1, "a0000000-0000-4000-8000-000000000003", "principal", ID.s1, async () => {
+      await assert.rejects(runtime.query(
+        "INSERT INTO purchase_request_budget_lines (district_id, request_id, budget_line_id, linked_by) VALUES ($1,$2,$3,$4)",
+        [ID.d1, request.id, line.five.id, "a0000000-0000-4000-8000-000000000003"]),
+      e => e.code === "42501", "the runtime role cannot insert a link directly");
+    });
   });
 
   it("refuses non-initiators, another school, another district, parents and pupils", async () => {
