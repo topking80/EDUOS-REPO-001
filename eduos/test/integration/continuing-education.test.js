@@ -600,6 +600,8 @@ describe("LRN-13 continuing education", { skip: !PG_URL && "set EDUOS_TEST_PG_UR
           await admin.query("SELECT id FROM memberships WHERE user_id=$1 AND district_id=$2 FOR UPDATE", [user(name), ID.d1]);
           await runtime.query("SET lock_timeout = '250ms'");
           assert.equal((await sql("it", voidSql, [entry.id, user("it"), reason.reason_code])).rowCount, 0);
+          await assert.rejects(sql("it", "SELECT eduos_continuing_education_lock_staff($1,$2,$3,false)",
+            [ID.d1, user("it"), target.staff_user_id]), { code: "42501" });
         } finally {
           await runtime.query("RESET lock_timeout");
           await admin.query("ROLLBACK");

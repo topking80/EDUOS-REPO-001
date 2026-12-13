@@ -144,8 +144,11 @@ BEGIN
       OR p_actor IS DISTINCT FROM eduos_ctx_user() OR NOT eduos_continuing_education_manager()) THEN
     RAISE EXCEPTION 'Continuing education write is outside the caller scope' USING ERRCODE = '42501';
   END IF;
-  IF p_staff IS NOT NULL AND p_require_active AND NOT eduos_continuing_education_target(p_staff) THEN
-    RAISE EXCEPTION 'Completion requires active staff in scope' USING ERRCODE = '23503';
+  IF p_staff IS NOT NULL AND NOT eduos_continuing_education_target(p_staff, p_require_active) THEN
+    IF p_require_active THEN
+      RAISE EXCEPTION 'Completion requires active staff in scope' USING ERRCODE = '23503';
+    END IF;
+    RAISE EXCEPTION 'Completion void is outside the caller scope' USING ERRCODE = '42501';
   END IF;
   PERFORM 1 FROM memberships m
     WHERE m.district_id = p_district AND (m.user_id = p_staff OR (
