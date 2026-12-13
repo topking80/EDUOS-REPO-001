@@ -426,7 +426,7 @@ class TransportScreen extends StatelessWidget {
               Text('${objs(r['stops']).length} stops${run != null ? ' · started ${fmtTime(date(run['started_at']))}' : ''}', style: Theme.of(context).textTheme.bodySmall),
             ]);
           }(),
-        const Notice('Counts come from driver check-ins at stops. No GPS or location data is collected.'),
+        const Notice('Counts come from driver check-ins at stops. During a run, the driver\'s phone may share the bus\'s latest location; it is never kept per student and is removed when the run ends.'),
       ]),
     );
   }
