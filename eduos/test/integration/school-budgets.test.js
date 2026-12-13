@@ -85,6 +85,19 @@ describe("FIN-02 school budgets", { skip }, () => {
     assert.equal((await as("p1")("DELETE", `${B}/${budget.id}/lines/${first.id}`)).status, 409);
   });
 
+  it("lets a vice principal prepare and submit but not approve", async () => {
+    const budget = await create("vp1", "2032-33");
+    assert.equal(budget.preparedBy, USERS.vp1[0]);
+    const l = ok(await add("vp1", budget.id, line(1200, 1)), 201);
+    assert.equal(l.createdBy, USERS.vp1[0]);
+    const submitted = ok(await submit("vp1", budget.id));
+    assert.equal(submitted.status, "submitted");
+    assert.equal(submitted.submittedBy, USERS.vp1[0]);
+    assert.equal((await as("vp1")("POST", `${B}/${budget.id}/decision`, { approve: true })).status, 403,
+      "a vice principal cannot approve a budget");
+    assert.equal((await as("vp1")("GET", `${B}/${budget.id}`)).body.data.status, "submitted");
+  });
+
   it("refuses other-school, parent, pupil and other-district callers", async () => {
     const budget = await create("p1", "2026-27");
     await add("p1", budget.id, line(1000, 1));
@@ -224,8 +237,11 @@ describe("FIN-02 school budgets", { skip }, () => {
     assert.equal((await as("p1")("POST", `${B}/${budget.id}/decision`, { approve: "yes" })).status, 403,
       "a principal cannot reach the decision route");
 
-    const again = await create("p1", "2030-31");
+    const again = ok(await as("p1")("POST", B, { schoolId: ID.s1, fiscalYear: "2030-31" }), 200);
     assert.equal(again.id, budget.id, "create is idempotent per school and fiscal year");
     assert.equal(again.status, "draft");
+    const creates = await admin.query(
+      "SELECT count(*)::int AS n FROM audit_events WHERE action='school_budget_create' AND resource_id=$1", [budget.id]);
+    assert.equal(creates.rows[0].n, 1, "a repeated create writes no second create audit");
   });
 });

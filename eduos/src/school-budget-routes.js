@@ -62,9 +62,10 @@ export function registerSchoolBudgetRoutes(app) {
     try {
       gate(req);
       if (Object.values(req.params).some(id => !validId(id))) throw new HttpError(400, "invalid_id");
-      const data = await withTenantTransaction(req.actor, client => fn(client, req));
+      const data = await withTenantTransaction(req.actor, client => fn(client, req, res));
       res.setHeader("Cache-Control", "no-store");
-      res.status(status).json({ data });
+      if (status != null) res.status(status);
+      res.json({ data });
     } catch (e) {
       if (e instanceof HttpError) return res.status(e.status).json({ error: e.code, ...e.extra });
       if (e?.code === "42501") return res.status(403).json({ error: "school_budget_forbidden" });
@@ -91,14 +92,15 @@ export function registerSchoolBudgetRoutes(app) {
 
   app.get(`${base}/:id`, requireSession, limiter, run(200, async (client, req) => budgetDetail(client, req.params.id)));
 
-  app.post(base, requireSession, limiter, requireCsrf, run(201, async (client, req) => {
+  app.post(base, requireSession, limiter, requireCsrf, run(null, async (client, req, res) => {
     const body = req.body || {};
     if (!keysOnly(body, ["schoolId", "fiscalYear"]) || !validId(body.schoolId) || !validFiscalYear(body.fiscalYear)) {
       throw new HttpError(400, "invalid_school_budget");
     }
-    const b = await one(client, "SELECT * FROM eduos_school_budget_create($1, $2)", [body.schoolId, body.fiscalYear]);
-    await audit(client, req, "school_budget_create", "school_budget", b.id);
-    return budgetDetail(client, b.id);
+    const r = await one(client, "SELECT (r.budget).*, r.created FROM eduos_school_budget_create($1, $2) r", [body.schoolId, body.fiscalYear]);
+    if (r.created) await audit(client, req, "school_budget_create", "school_budget", r.id);
+    res.status(r.created ? 201 : 200);
+    return budgetDetail(client, r.id);
   }));
 
   app.post(`${base}/:id/lines`, requireSession, limiter, requireCsrf, run(201, async (client, req) => {

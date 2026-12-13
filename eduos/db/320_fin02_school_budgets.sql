@@ -100,8 +100,9 @@ END $$;
 
 -- Create is idempotent per school and fiscal year, so a retry returns the same
 -- budget instead of failing on the unique key.
-CREATE FUNCTION eduos_school_budget_create(p_school uuid, p_fiscal_year text)
-RETURNS school_budgets LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+CREATE FUNCTION eduos_school_budget_create(p_school uuid, p_fiscal_year text,
+  OUT budget school_budgets, OUT created boolean)
+RETURNS record LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = public, pg_temp AS $$
 DECLARE d uuid := eduos_ctx_district(); u uuid := eduos_ctx_user(); b school_budgets;
 BEGIN
   IF d IS NULL OR u IS NULL OR p_school IS NULL OR NOT eduos_school_budget_scope(d, p_school)
@@ -116,11 +117,12 @@ BEGIN
   VALUES (d, p_school, p_fiscal_year, u)
   ON CONFLICT (district_id, school_id, fiscal_year) DO NOTHING
   RETURNING * INTO b;
-  IF b.id IS NULL THEN
+  created := b.id IS NOT NULL;
+  IF NOT created THEN
     SELECT * INTO b FROM school_budgets
      WHERE district_id = d AND school_id = p_school AND fiscal_year = p_fiscal_year FOR UPDATE;
   END IF;
-  RETURN b;
+  budget := b;
 END $$;
 
 CREATE FUNCTION eduos_school_budget_add_line(p_budget uuid, p_line_no integer, p_category text,
