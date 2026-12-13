@@ -1683,9 +1683,15 @@ VIEWS.reunification = async () => {
   const detail = selectedId ? (await safe(api.get(`/api/reunification/events/${selectedId}`)))?.data : null;
   let controls = [];
   if (detail?.status === "active") {
-    const students = (await safe(api.get(`/api/students?schoolId=${encodeURIComponent(detail.school_id)}&limit=100`)))?.data || [];
-    const studentSelect = h("select", { required: true, "aria-label": "Student" }, h("option", { value: "" }, "Choose a student"),
-      ...students.map(s => h("option", { value: s.id }, `${s.display_name} · ${s.grade_level || "Student"}`)));
+    const studentsAt = q => `/api/students?schoolId=${encodeURIComponent(detail.school_id)}&limit=100${q ? `&q=${encodeURIComponent(q)}` : ""}`;
+    const studentOptions = list => [h("option", { value: "" }, list.length ? "Choose a student" : "No match"),
+      ...list.map(s => h("option", { value: s.id }, `${s.display_name} · ${s.grade_level || "Student"}`))];
+    const students = (await safe(api.get(studentsAt(""))))?.data || [];
+    const studentSelect = h("select", { required: true, "aria-label": "Student" }, ...studentOptions(students));
+    // The list shows the first 100 by name; search reaches every student at the school.
+    const studentFind = h("input", { "aria-label": "Student name or number", maxlength: 100, placeholder: "Name or student number" });
+    const findStudent = async () => { const r = (await safe(api.get(studentsAt(studentFind.value.trim()))))?.data || []; studentSelect.replaceChildren(...studentOptions(r)); studentSelect.focus(); };
+    studentFind.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); findStudent(); } });
     const records = detail.records || [];
     const recordRows = await Promise.all(records.map(async record => {
       let actions = [];
@@ -1731,7 +1737,9 @@ VIEWS.reunification = async () => {
         h("div", { class: "stack" }, ...actions));
     }));
     const openRecords = records.some(r => ["accounted", "guardian_verified"].includes(r.status));
-    controls = [h("section", { class: "card" }, h("h2", {}, "Account a student"), h("label", {}, h("span", {}, "Student"), studentSelect),
+    controls = [h("section", { class: "card" }, h("h2", {}, "Account a student"),
+      h("div", { class: "row wrap" }, studentFind, h("button", { class: "btn small", type: "button", onclick: findStudent }, "Find")),
+      h("label", {}, h("span", {}, "Student"), studentSelect),
       h("button", { class: "btn", type: "button", onclick: () => studentSelect.value && send(`/api/reunification/events/${selectedId}/records`, { studentId: studentSelect.value }, "Student accounted.") }, "Account student")),
       h("section", { class: "card" }, h("h2", {}, "Student records"),
         h("div", { class: "stats" }, ...Object.entries(detail.counts || {}).map(([key, value]) => stat(value, key.replaceAll("_", " ")))),
@@ -2532,10 +2540,22 @@ const ACT_ERRORS = {
   active_student_link_required: "Your account isn't linked to a learner at this school.", permission_slip_closed: "This slip is closed.",
   permission_slip_text_changed: "The slip changed. Reload and read it again.", invalid_signature: "Type your full name and tick the box.",
   invalid_permission_slip: "Add a title, the details (10+ characters) and a due date.", due_date_in_past: "The due date has passed.",
-  activity_assignment_required: "Only this activity's staff can do that.", athletic_director_must_be_school_staff: "Choose a staff member of this school.",
+  activity_assignment_required: "Only this activity's staff can do that.", signing_verification_required: "Your sign-in check didn't match this answer. Press the button again to sign in again.", athletic_director_must_be_school_staff: "Choose a staff member of this school.",
   already_athletic_director: "Already an athletic director."
 };
 const actErr = (e, fallback) => toast(ACT_ERRORS[e?.body?.error] || fallback);
+// SIGN-01: a signing carries a fresh sign-in made for these exact terms. The first
+// press sends the person to the district's sign-in; it returns to /app/?verification=…
+// (boot keeps the proof in memory and reopens `view`), and the next press signs.
+// sessionStorage keeps only the view name across that page change.
+async function withSigning(kind, subject, view, send) {
+  const proof = state.signProof; state.signProof = null;
+  if (proof) return send(proof);
+  const r = (await api.post("/api/signing/verifications", { kind, subject, next: "/app/" })).data;
+  try { sessionStorage.setItem("eduos-sign", view); } catch {}
+  location.assign(r.authorizeUrl);
+  return new Promise(() => {});
+}
 const actList = v => Array.isArray(v) ? v : [];
 const ELIG_LABEL = { eligible: "Eligible", not_eligible: "Not eligible", not_enough_records: "Not enough records" };
 function slipDecision(d) { return { granted: "✅ Permission given", declined: "❌ Declined", pending: "⏳ Waiting for a guardian" }[d] || d; }
@@ -2578,12 +2598,13 @@ function attestationPanel(activity, box) {
       ...actList(d.agreements).map(a => h("div", { class: "row wrap" }, h("span", { class: "grow small" }, h("b", {}, a.associationName), ` · ${a.consented} of ${a.rosterSize} on the roster agreed`),
         h("button", { class: "btn small", type: "button", disabled: !d.signingConfigured, onclick: async () => {
           try {
-            const res = await fetch(`/api/activities/${activity.id}/attestations`, { method: "POST", credentials: "same-origin", headers: { "content-type": "application/json", "x-csrf-token": api.csrf || "" }, body: JSON.stringify({ agreementId: a.id }) });
-            if (!res.ok) { const j = await res.json().catch(() => ({})); return toast(ATT_ERRORS[j.error] || "Couldn't certify the team."); }
-            const href = URL.createObjectURL(await res.blob()); const link = h("a", { href, download: `eligibility-${activity.title.replace(/[^A-Za-z0-9]+/g, "-")}.json` });
+            const validDays = 14; // the server's default; the signing covers it
+            const signed = await withSigning("eligibility_attestation", { activityId: activity.id, agreementId: a.id, validDays }, "activities",
+              verificationId => api.post(`/api/activities/${activity.id}/attestations`, { agreementId: a.id, validDays, verificationId }));
+            const href = URL.createObjectURL(new Blob([JSON.stringify(signed, null, 2)], { type: "application/json" })); const link = h("a", { href, download: `eligibility-${activity.title.replace(/[^A-Za-z0-9]+/g, "-")}.json` });
             document.body.append(link); link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(href), 10_000);
             toast("Certified and signed. The association can read it now."); load();
-          } catch { toast("Couldn't certify the team."); } } }, "Certify eligibility"))),
+          } catch (e) { toast(ATT_ERRORS[e?.body?.error] || ACT_ERRORS[e?.body?.error] || "Couldn't certify the team."); } } }, "Certify eligibility"))),
       actList(d.attestations).length ? h("ul", { class: "list small" }, d.attestations.slice(0, 5).map(x => h("li", { class: "row wrap" },
         h("span", { class: "grow" }, `${nameOf(x.agreementId)} · ${fmtDay(x.asOf)} · ${x.athletes} athletes, ${x.withheld} not shared · ${x.withdrawnAt ? `withdrawn (${x.withdrawReason})` : `until ${fmtDay(x.expiresOn)}`}`),
         x.withdrawnAt ? null : h("span", {}, h("button", { class: "link", type: "button", onclick: e => reasonForm(e.target.parentNode, "Why withdraw this certification?", async reason => {
@@ -2696,7 +2717,12 @@ function familySlipsCard(slips, canSign) {
     const name = h("input", { maxlength: 120, autocomplete: "name", placeholder: "Your full name" });
     const ok = h("input", { type: "checkbox" });
     const sign = async decision => {
-      try { await api.post(`/api/permission-slips/${s.id}/sign`, { studentId: s.studentId, decision, signedName: name.value, consent: ok.checked, bodySha256: s.bodySha256 }); toast(decision === "granted" ? "Permission given." : "Declined."); go("activities", { push: false }); }
+      if (name.value.trim().length < 2 || !ok.checked) return toast(ACT_ERRORS.invalid_signature);
+      try {
+        await withSigning("permission_slip", { slipId: s.id, studentId: s.studentId, decision }, "activities",
+          verificationId => api.post(`/api/permission-slips/${s.id}/sign`, { studentId: s.studentId, decision, signedName: name.value, consent: ok.checked, bodySha256: s.bodySha256, verificationId }));
+        toast(decision === "granted" ? "Permission given." : "Declined."); go("activities", { push: false });
+      }
       catch (e) { actErr(e, "Could not save your answer."); }
     };
     return h("li", { class: "stack" },
@@ -5153,11 +5179,15 @@ async function roomStatusCard(i, compact = false) {
   const card = h(compact ? "details" : "section", { class: "card", "aria-label": "My room" });
   if (!d) return null;
   let status = d.last?.status || null, need = d.last?.need || "medical";
-  const draw = () => {
-    const room = h("select", { id: "rs-room" }, d.rooms.map(r => h("option", { value: r.id, selected: r.id === d.suggestedRoomId }, r.building ? `${r.name} (${r.building})` : r.name)),
-      h("option", { value: "", selected: !d.suggestedRoomId }, "Somewhere else"));
-    const place = h("input", { id: "rs-place", maxlength: 80, placeholder: "e.g. Gym, hallway B, bus loop", value: d.last?.place || "" });
-    const placeRow = h("div", { hidden: Boolean(d.suggestedRoomId) || undefined }, h("label", { for: "rs-place" }, "Where are you?"), place);
+  // A status tap redraws the card: keep what the person already chose and typed, and their focus.
+  const draw = (keep = true) => {
+    const was = id => keep ? card.querySelector(`#${id}`)?.value : undefined;
+    const roomWas = was("rs-room"), pickedRoom = roomWas !== undefined ? roomWas : (d.suggestedRoomId || "");
+    const focusStatus = keep && document.activeElement?.closest?.("#rs-status") ? status : null;
+    const room = h("select", { id: "rs-room" }, d.rooms.map(r => h("option", { value: r.id, selected: r.id === pickedRoom }, r.building ? `${r.name} (${r.building})` : r.name)),
+      h("option", { value: "", selected: !pickedRoom }, "Somewhere else"));
+    const place = h("input", { id: "rs-place", maxlength: 80, placeholder: "e.g. Gym, hallway B, bus loop", value: was("rs-place") ?? (d.last?.place || "") });
+    const placeRow = h("div", { hidden: Boolean(pickedRoom) || undefined }, h("label", { for: "rs-place" }, "Where are you?"), place);
     const shelterFor = id => (d.rooms.find(r => r.id === id)?.shelter) || (id ? null : d.defaultArea);
     const shelterNote = h("p", { class: "notice", "aria-live": "polite" });
     const showShelter = () => { const a = d.hazard ? shelterFor(room.value) : null;
@@ -5165,16 +5195,16 @@ async function roomStatusCard(i, compact = false) {
     room.onchange = () => { placeRow.hidden = Boolean(room.value); showShelter(); };
     showShelter();
     const needSel = h("select", { id: "rs-need", onchange: e => { need = e.target.value; } }, Object.entries(ROOM_NEED_TEXT).map(([k, t]) => h("option", { value: k, selected: k === need }, t)));
-    const num = (id, label, max) => h("div", {}, h("label", { for: id }, label), h("input", { id, type: "number", inputmode: "numeric", min: 0, max, style: "width:6em" }));
+    const num = (id, label, max) => h("div", {}, h("label", { for: id }, label), h("input", { id, type: "number", inputmode: "numeric", min: 0, max, style: "width:6em", value: was(id) ?? "" }));
     const body = [h(compact ? "summary" : "h2", {}, "My room"),
       d.last ? h("p", { class: "small" }, chip(ROOM_CHIP[d.last.status], ROOM_STATUS_TEXT[d.last.status]), ` Sent ${fmtTime(d.last.at)}. Send again whenever it changes.`)
         : h("p", { class: "small muted" }, "Tell the office how your room stands. Send again whenever it changes."),
       shelterNote, h("label", { for: "rs-room" }, "Room"), room, placeRow,
-      h("div", { class: "seg", role: "group", "aria-label": "Room status" }, Object.entries(ROOM_STATUS_TEXT).map(([k, t]) =>
-        h("button", { type: "button", class: k === "secured" ? "present" : k === "moved" ? "" : "missing", "aria-pressed": String(status === k), onclick: () => { status = k; draw(); } }, t))),
+      h("div", { class: "seg", id: "rs-status", role: "group", "aria-label": "Room status" }, Object.entries(ROOM_STATUS_TEXT).map(([k, t]) =>
+        h("button", { type: "button", "data-status": k, class: k === "secured" ? "present" : k === "moved" ? "" : "missing", "aria-pressed": String(status === k), onclick: () => { status = k; draw(); } }, t))),
       status === "needs_help" ? h("div", {}, h("label", { for: "rs-need" }, "What help?"), needSel) : null,
       h("div", { class: "row wrap" }, num("rs-st", "Students with me", 500), num("rs-ad", "Adults", 50)),
-      h("label", { for: "rs-note" }, "Note (optional, no student names)"), h("input", { id: "rs-note", maxlength: 200 }),
+      h("label", { for: "rs-note" }, "Note (optional, no student names)"), h("input", { id: "rs-note", maxlength: 200, value: was("rs-note") ?? "" }),
       h("button", { class: "btn primary block big", type: "button", onclick: async () => {
         if (!status) return toast("Choose how your room stands.");
         const n = id => { const v = document.getElementById(id).value; return v === "" ? null : Number(v); };
@@ -5185,10 +5215,11 @@ async function roomStatusCard(i, compact = false) {
           const sent = await api.post(`/api/safety/incidents/${i.id}/room-status`, body);
           if (sent.queued) { toast("Saved on this phone. It sends as soon as you're back online."); return; }
           d.last = { status, need: body.need, at: new Date().toISOString(), place: body.place || null }; d.suggestedRoomId = body.roomId || null;
-          toast(status === "needs_help" || status === "not_secured" ? "Sent. The office and the SRO were alerted." : "Sent."); draw();
+          toast(status === "needs_help" || status === "not_secured" ? "Sent. The office and the SRO were alerted." : "Sent."); draw(false);
         } catch { toast("Couldn't send. Try again."); }
       } }, icon("check"), "Send room status")];
     card.replaceChildren(...body.filter(Boolean));
+    if (focusStatus) card.querySelector(`#rs-status [data-status="${focusStatus}"]`)?.focus();
   };
   draw();
   return card;
@@ -7745,8 +7776,11 @@ VIEWS.checkin = async () => {
 VIEWS.wbconsent = async () => {
   const c = (await api.get("/api/wellbeing/consent")).data;
   const decide = (kid, decision) => h("button", { class: decision === "opted_in" ? "btn primary" : "btn", type: "button", onclick: async () => {
-    try { await api.post("/api/wellbeing/consent", { studentId: kid.id, decision, noticeVersion: c.noticeVersion }); toast("Saved"); go("wbconsent", { push: false }); }
-    catch (e) { toast(e.body?.error === "notice_changed_please_reread" ? "The notice changed. Please read it again." : "Couldn't save."); } } }, decision === "opted_in" ? "Opt in" : "Opt out");
+    const body = { studentId: kid.id, decision, noticeVersion: c.noticeVersion };
+    // Opting in is a signing (SIGN-01); opting out never waits on a sign-in.
+    try { await (decision === "opted_in" ? withSigning("wellbeing_consent", { studentId: kid.id, noticeVersion: c.noticeVersion }, "wbconsent", verificationId => api.post("/api/wellbeing/consent", { ...body, verificationId }))
+        : api.post("/api/wellbeing/consent", body)); toast("Saved"); go("wbconsent", { push: false }); }
+    catch (e) { toast({ notice_changed_please_reread: "The notice changed. Please read it again.", signing_verification_required: ACT_ERRORS.signing_verification_required }[e.body?.error] || "Couldn't save."); } } }, decision === "opted_in" ? "Opt in" : "Opt out");
   return [back("children", "Back"), h("h2", {}, "Well-being check-ins"),
     c.enabled ? null : h("p", { class: "notice" }, "Your district hasn't turned check-ins on. Your choice is saved for when it does."),
     h("section", { class: "card", "aria-label": "Notice" }, h("h2", {}, "Notice to families"), h("p", {}, c.notice), h("p", { class: "small muted" }, `Notice ${c.noticeVersion} · kept ${c.retentionDays} days`)),
@@ -9161,9 +9195,12 @@ async function familyAssociationCard() {
     h("ul", { class: "list" }, d.students.filter(k => k.teams.length).map(k => h("li", {}, h("b", {}, k.name), h("span", { class: "small muted" }, ` · ${k.teams.join(", ")}`),
       h("div", { class: "btns" }, d.agreements.map(a => h("label", { class: "check" },
         h("input", { type: "checkbox", checked: Boolean(k.consents[a.id]), onchange: async e => {
-          try { await api.put(`/api/family/association-consents/${k.studentId}`, { agreementId: a.id, share: e.target.checked });
-            toast(e.target.checked ? `The school can confirm ${first(k.name)}'s eligibility to ${a.associationName}.` : `${first(k.name)} won't be included for ${a.associationName}.`); }
-          catch { e.target.checked = !e.target.checked; toast("Couldn't save it."); } } }), ` Share eligibility with ${a.associationName}`)))))));
+          const url = `/api/family/association-consents/${k.studentId}`, share = e.target.checked;
+          // Agreeing is a signing (SIGN-01); saying no never waits on a sign-in.
+          try { await (share ? withSigning("association_consent", { studentId: k.studentId, agreementId: a.id }, "activities", verificationId => api.put(url, { agreementId: a.id, share, verificationId }))
+              : api.put(url, { agreementId: a.id, share }));
+            toast(share ? `The school can confirm ${first(k.name)}'s eligibility to ${a.associationName}.` : `${first(k.name)} won't be included for ${a.associationName}.`); }
+          catch (err) { e.target.checked = !share; toast(ACT_ERRORS[err?.body?.error] || "Couldn't save it."); } } }), ` Share eligibility with ${a.associationName}`)))))));
 }
 async function familySharingCard() {
   const kids = (await safe(api.get("/api/family/sports-sharing")))?.data || [];
@@ -9173,8 +9210,12 @@ async function familySharingCard() {
     h("ul", { class: "list" }, kids.filter(k => k.teams.length).map(k => h("li", {}, h("b", {}, k.name), h("span", { class: "small muted" }, ` · ${k.teams.join(", ")}`),
       h("div", { class: "btns" }, SPORT_SERVICES.map(([sv, name]) => h("label", { class: "check" },
         h("input", { type: "checkbox", checked: Boolean(k[sv]), onchange: async e => {
-          try { await api.put(`/api/family/sports-sharing/${k.studentId}`, { [sv]: e.target.checked }); toast(e.target.checked ? `${first(k.name)} can be on ${name} rosters.` : `${first(k.name)} won't be on ${name} rosters.`); }
-          catch { e.target.checked = !e.target.checked; toast("Couldn't save it."); } } }), ` Share with ${name}`)))))));
+          const url = `/api/family/sports-sharing/${k.studentId}`, on = e.target.checked;
+          // Saying yes is a signing, one per service (SIGN-01); saying no never waits on a sign-in.
+          try { await (on ? withSigning("athlete_sharing", { studentId: k.studentId, service: sv }, "activities", id => api.put(url, { [sv]: true, verifications: { [sv]: id } }))
+              : api.put(url, { [sv]: false }));
+            toast(on ? `${first(k.name)} can be on ${name} rosters.` : `${first(k.name)} won't be on ${name} rosters.`); }
+          catch (err) { e.target.checked = !on; toast(ACT_ERRORS[err?.body?.error] || "Couldn't save it."); } } }), ` Share with ${name}`)))))));
 }
 // ---- SPORTS-02: MaxPreps / Hudl connectors with the school's own account ----
 const CONN_STATUS = { pending: ["expected", "Waiting for district IT", "pending"], approved: ["present", "On", "approved"], rejected: ["absent", "Not approved", "not-approved"], paused: ["expected", "Paused", "on-hold"] };
@@ -10712,6 +10753,17 @@ async function boot() {
   const qs = new URLSearchParams(location.search), ret = qs.get("commerce_return");
   if (ret && /^[0-9a-f-]{36}$/i.test(ret)) state.cmReturn = { id: ret, cancelled: qs.get("commerce_cancel") === "1" };
   if (ret) history.replaceState(history.state, "", location.pathname + location.hash);
+  // Back from the sign-in for a signing (SIGN-01): keep the proof in memory and reopen the screen.
+  const proof = qs.get("verification");
+  let signView = null; try { signView = sessionStorage.getItem("eduos-sign"); sessionStorage.removeItem("eduos-sign"); } catch {}
+  if (proof) {
+    history.replaceState(history.state, "", location.pathname + location.hash);
+    if (/^[0-9a-f-]{36}$/i.test(proof) && signView && VIEWS[signView]) {
+      state.signProof = proof;
+      toast("You've signed in again. Press the same button once more to finish signing.");
+      if (!liveIncidents().length) return go(signView, { push: false });
+    }
+  }
   if (liveIncidents().length) return go("safety", { push: false }); // opening the app during an alert always shows it first
   go(tabsFor().some(t => t[0] === want) || ["me", "more", "sos", "safety", "pickup", "drills", "plans", ...SUBVIEWS].includes(want) ? want : tabsFor()[0][0], { push: false });
 }
