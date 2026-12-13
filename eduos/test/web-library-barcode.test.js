@@ -1,12 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { runInThisContext } from "node:vm";
 
 // Audit 12 December 2026, WEBB-12 and the web half of FLT-10: barcodes were looked up only in the
 // first 2,000 titles of the inventory list, and check-in returned the first loan of a title with two copies out.
 const app = readFileSync(new URL("../public/app/app.js", import.meta.url), "utf8");
 const fn = name => { const start = app.indexOf(`async function ${name}(`); return app.slice(start, app.indexOf("\n}\n", start) + 2); };
-const load = (deps) => new Function(...Object.keys(deps), `${fn("libraryItemByBarcode")}${fn("libraryLoanToReturn")}return { libraryItemByBarcode, libraryLoanToReturn };`)(...Object.values(deps));
+const load = (deps) => runInThisContext(`(function (${Object.keys(deps)}) {${fn("libraryItemByBarcode")}${fn("libraryLoanToReturn")}return { libraryItemByBarcode, libraryLoanToReturn }; })`)(...Object.values(deps));
 const safe = async p => { try { return await p; } catch { return null; } };
 
 test("no barcode is looked up in the client's inventory copy any more", () => {
