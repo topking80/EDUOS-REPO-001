@@ -1993,7 +1993,7 @@ VIEWS.interventions = async () => {
       });
     };
     return h("li", { class: "item", "data-status": item.status },
-      h("strong", {}, `${item.category.replaceAll("_", " ")} · ${item.urgency}`),
+      h("strong", {}, `${item.studentName || "Student"} · ${item.category.replaceAll("_", " ")} · ${item.urgency}`),
       h("p", {}, item.description),
       h("p", { class: "small muted" }, `Status: ${item.status}`),
       nextStatuses.length ? h("label", { for: status.id }, "Next status") : null,
@@ -2095,7 +2095,7 @@ VIEWS.interventions = async () => {
       nextStatus.replaceAll("_", " ")
     )));
     return h("li", { class: "item" },
-      h("strong", {}, `Tier ${item.tier} plan · ${item.status}`),
+      h("strong", {}, `${item.studentName || "Student"} · Tier ${item.tier} plan · ${item.status}`),
       h("p", {}, item.goals),
       h("p", { class: "small" }, `Review ${item.reviewDate}`),
       actions,
