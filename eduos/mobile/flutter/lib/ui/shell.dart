@@ -66,7 +66,9 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
   static const maxAliveTabs = 4;
   final Map<String, Widget> _alive = {};
   final Map<String, int> _visits = {};
-  String? _aliveRole;
+  /// Who the kept tabs were built for: role, person and school. A profile or
+  /// school switch with the same role still starts the tabs over.
+  String? _aliveFor;
   String? _shown;
 
   @override
@@ -160,13 +162,17 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
   }
 
   Widget _tabs(RoleTab current, String role) {
-    if (_aliveRole != role) {
+    final app = AppScope.of(context);
+    final me = app.me;
+    final aliveFor = [role, me?.userId, app.currentContextKey, me?.districtId, me?.schoolId].join('|');
+    if (_aliveFor != aliveFor) {
       _alive.clear();
       _visits.clear();
-      _aliveRole = role;
+      _aliveFor = aliveFor;
       _shown = null;
     }
-    final key = '$role/${current.id}';
+    // The key names the session too, so a switch builds new screens (new State) instead of reusing the old ones.
+    final key = '$aliveFor/${current.id}';
     final screen = _alive.remove(key) ?? _screen(current, role);
     if (_shown != null && _shown != key && _visits.containsKey(key)) _visits[key] = _visits[key]! + 1;
     _visits.putIfAbsent(key, () => 0);
