@@ -236,7 +236,8 @@ export function registerPrivateSchoolFinanceRoutes(app) {
     needFinance(req);
     const b = req.body || {};
     if (!Number.isInteger(b.amountCents) || b.amountCents <= 0 || b.amountCents > 100000000 || !METHODS.includes(b.method) || !DAY(b.receivedOn) || b.receivedOn > req.today
-      || (b.reference != null && !cleanText(b.reference, 120)) || (b.method === "provider") !== validId(b.providerId))
+      || (b.reference != null && !cleanText(b.reference, 120))
+      || (b.method === "provider" ? !validId(b.providerId) : b.providerId != null))
       throw new HttpError(400, "invalid_payment", { hint: "amountCents, method (check, ach, cash, provider with providerId, other), reference, receivedOn (not in the future)" });
     if (!validId(req.params.id)) throw new HttpError(400, "invalid_id");
     await lockMembership(c, req);

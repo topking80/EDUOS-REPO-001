@@ -41,6 +41,11 @@ BEGIN
         OR eduos_ctx_role() = 'chief_of_staff' OR eduos_ps_lock_refund_membership() IS NULL) THEN
     RAISE EXCEPTION 'line outside finance scope' USING ERRCODE = '42501';
   END IF;
+  IF TG_OP = 'INSERT' AND NEW.learner_id IS NOT NULL AND NOT EXISTS (
+      SELECT 1 FROM private_school_learners WHERE school_id = NEW.school_id AND id = NEW.learner_id) THEN
+    RAISE EXCEPTION 'learner is not in the invoice line school' USING ERRCODE = '23503',
+      CONSTRAINT = 'ps_invoice_lines_school_id_learner_id_fkey';
+  END IF;
   IF TG_OP = 'INSERT' AND NOT owner_write THEN
     PERFORM eduos_ps_begin_draft_edit(NEW.invoice_id);
   END IF;

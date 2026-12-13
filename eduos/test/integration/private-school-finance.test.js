@@ -251,7 +251,7 @@ describe("HSP-05 private school tuition and finance", { skip }, () => {
 
   it("payments get receipts and can't exceed the balance; the family sees the invoice, payments and balance", async () => {
     assert.equal((await as("supt1")("POST", `${B}/invoices/${ids.invoice}/payments`, { amountCents: 2000000, method: "check", reference: "1001", receivedOn: today() })).body.error, "more_than_the_balance");
-    const p1 = ok(await as("supt1")("POST", `${B}/invoices/${ids.invoice}/payments`, { amountCents: 500000, method: "check", reference: "Check 1001", receivedOn: today() }), 201);
+    const p1 = ok(await as("supt1")("POST", `${B}/invoices/${ids.invoice}/payments`, { amountCents: 500000, method: "check", providerId: null, reference: "Check 1001", receivedOn: today() }), 201);
     assert.equal(p1.receiptNumber, `RCT-${YEAR}-0001`); assert.equal(p1.balanceCents, 655000);
     const pay = () => as("supt1")("POST", `${B}/invoices/${ids.invoice}/payments`,
       { amountCents: 100000, method: "provider", providerId: ids.provider, reference: "sq_txn_88", receivedOn: today() });
@@ -267,7 +267,6 @@ describe("HSP-05 private school tuition and finance", { skip }, () => {
     assert.equal(ok(await as("supt2")("GET", `${B}/providers`)).find(x => x.id === ids.provider).verified, true);
     const p2 = ok(await pay(), 201);
     ids.payment = p2.id;
-    assert.equal((await as("supt1")("POST", `${B}/invoices/${ids.invoice}/payments`, { amountCents: 100, method: "provider", receivedOn: today() })).status, 400, "a provider payment names its provider");
     const mine = ok(await as("pb")("GET", `${B}/mine`));
     assert.equal(mine[0].balanceCents, 555000);
     const account = ok(await as("pb")("GET", `${B}/accounts/${ids.account}`));
@@ -285,6 +284,18 @@ describe("HSP-05 private school tuition and finance", { skip }, () => {
     const { rows } = await admin.query("SELECT column_name FROM information_schema.columns WHERE table_name IN ('ps_payments','ps_payment_providers') AND column_name ~ '(card|pan|cvv|routing|account_number|secret)'");
     assert.deepEqual(rows, [], "no card or bank columns exist");
     await assert.rejects(admin.query("UPDATE ps_payments SET amount_cents=1"), /append-only/);
+  });
+
+  it("validates provider IDs against the payment method", async () => {
+    for (const body of [
+      { method: "cash", providerId: "bad" },
+      { method: "cash", providerId: ids.provider },
+      { method: "provider", providerId: "bad" },
+      { method: "provider" },
+    ]) {
+      error(await as("supt1")("POST", `${B}/invoices/${ids.invoice}/payments`,
+        { amountCents: 100, receivedOn: today(), ...body }), 400, "invalid_payment");
+    }
   });
 
   it("refunds: requested by finance, decided by a school admin; reconciliation prepared by one and signed off by another", async () => {
@@ -312,6 +323,10 @@ describe("HSP-05 private school tuition and finance", { skip }, () => {
     const r = ok(await as("supt1b")("POST", "/api/private-school/schools", { legalName: "Other Prep LLC", displayName: "Other Prep", campusName: "Campus" }), 201);
     await switchTo("supt1b", r.membershipId);
     ids.other = r.schoolId; ids.otherAdmin = r.membershipId;
+    const { rows: [learner] } = await admin.query(`INSERT INTO private_school_learners
+      (school_id,campus_id,display_name,enrolled_on,created_by)
+      VALUES ($1,$2,'Other Learner',current_date,$3) RETURNING id`, [r.schoolId, r.campusId, USERS.supt1b[0]]);
+    ids.otherLearner = learner.id;
     assert.deepEqual(ok(await as("supt1b")("GET", `${B}/invoices`)), []);
     assert.equal((await as("supt1b")("GET", `${B}/invoices/${ids.invoice}`)).status, 404);
     assert.equal((await as("supt1b")("GET", `${B}/payments/${ids.payment}/receipt`)).status, 404);
@@ -1300,6 +1315,28 @@ describe("HSP-05 private school tuition and finance", { skip }, () => {
           { code: "23514", message: "invoice is not draft" });
       } finally { await owner.end(); }
     } finally { await admin.query("ROLLBACK"); await app.end(); }
+  });
+
+  it("rejects a foreign-school learner before waiting on a locked local draft", async () => {
+    const draft = ok(await as("supt1")("POST", `${B}/invoices`, {
+      accountId: ids.account, title: "Foreign learner race",
+      lines: [{ kind: "tuition", description: "Tuition", amountCents: 1000 }],
+    }), 201);
+    const app = new pg.Client(db.appUrl);
+    await app.connect();
+    await admin.query("BEGIN");
+    try {
+      await admin.query("SELECT id FROM ps_invoices WHERE id=$1 FOR UPDATE", [draft.id]);
+      await useFinance(app);
+      await app.query("SET LOCAL lock_timeout = '2s'");
+      await assert.rejects(app.query(`INSERT INTO ps_invoice_lines(school_id,invoice_id,kind,description,amount_cents,created_by,learner_id)
+        VALUES ($1,$2,'tuition','Probe',100,$3,$4)`, [ids.school, draft.id, USERS.supt1[0], ids.otherLearner]),
+      { code: "23503", constraint: "ps_invoice_lines_school_id_learner_id_fkey" });
+    } finally {
+      await app.query("ROLLBACK");
+      await admin.query("ROLLBACK");
+      await app.end();
+    }
   });
 
   it("serializes runtime payments against the same balance at both isolation levels", async () => {
