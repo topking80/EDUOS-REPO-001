@@ -86,7 +86,10 @@ const $main = () => document.getElementById("main");
 const put = (...nodes) => $main().replaceChildren(...nodes.flat(Infinity).filter(n => n !== null && n !== undefined && n !== false));
 function toast(msg) { const t = document.getElementById("toast"); t.textContent = msg; t.classList.add("show"); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove("show"), 2600); }
 const fmtTime = (iso) => iso ? new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "";
-const fmtDay = (iso) => iso ? new Date(iso).toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" }) : "";
+// A date-only "YYYY-MM-DD" (a DATE column) is read at local noon: new Date("2026-12-14") is UTC midnight, the day before west of UTC.
+const fmtDay = (iso) => iso ? new Date(/^\d{4}-\d{2}-\d{2}$/.test(iso) ? `${iso}T12:00:00` : iso).toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" }) : "";
+// Today (or n days from today) as the person's own calendar day, "YYYY-MM-DD"; toISOString() would give the UTC day.
+const localDay = (n = 0) => { const d = new Date(); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
 const ago = (iso) => { const m = Math.round((Date.now() - new Date(iso)) / 60000); return m < 1 ? "just now" : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : fmtDay(iso); };
 // First name for greetings: skips a leading title ("Dr. Maya Chen" -> "Maya").
 const first = (name) => { const w = String(name || "").trim().split(/\s+/); return (w.length > 1 && /^(dr|mr|mrs|ms|mx|miss|prof|rev)\.?$/i.test(w[0]) ? w[1] : w[0]) || ""; };
@@ -297,7 +300,7 @@ const HS_EXPORT = { progress_report: "Progress report", transcript: "Transcript"
 Object.assign(HS_ERRORS, { export_needs_full_authority: "Only someone with full authority for this learner can export records.", invalid_attendance: "Check the date (not in the future) and minutes.",
   invalid_work: "Check the title, date and score (a score needs its maximum).", invalid_course: "Check the title and school year (like 2026-2027)." });
 const schoolYearNow = () => { const d = new Date(), y = d.getMonth() >= 6 ? d.getFullYear() : d.getFullYear() - 1; return `${y}-${y + 1}`; };
-const hsDay = (n = 0) => new Date(Date.now() - n * 86400_000).toISOString().slice(0, 10);
+const hsDay = (n = 0) => localDay(-n);
 function hsRecordView(doc) {
   const rows = [];
   if (doc.kind === "transcript") for (const y of doc.years) rows.push(h("h4", {}, y.school_year), h("ul", { class: "list small" }, y.courses.map(c => h("li", {}, `${c.title}${c.subject ? ` (${c.subject})` : ""} · ${c.final_grade || "no grade"} · ${c.credits ?? 0} credits`))));
@@ -1514,7 +1517,7 @@ async function staffCredentialPanel() {
         `${p.display_name || "Staff member"} · ${String(p.role || "staff").replaceAll("_", " ")}${staffDistrict() && p.school_id ? ` · ${staffSchools.list.find(x => x.id === p.school_id)?.name || ""}` : ""}`)));
     const kindSelect = h("select", { required: true, "aria-label": "Credential type" },
       ...credentialKinds.map(([value, label]) => h("option", { value }, label)));
-    const expiry = staffField("Expiry date", "date", { required: true, value: new Date().toISOString().slice(0,10) });
+    const expiry = staffField("Expiry date", "date", { required: true, value: localDay() });
     const addForm = h("form", { class: "stack", onsubmit: async e => {
       e.preventDefault();
       if (!staffSelect.value || !expiry.input.value) return toast("Choose a staff member and expiry date.");
@@ -1571,7 +1574,7 @@ VIEWS.staffing = async () => {
   const response = await api.get("/api/staff-management");
   const d = response.data || { absences: [], shifts: [], coverage: [], staffing: [] };
   const pendingAbsences = d.absences.filter(x => x.status === "pending");
-  const date = new Date().toISOString().slice(0, 10);
+  const date = localDay();
   const subCoverage = await substituteCoverageView(date);
   const checklistPanel = await staffChecklistPanel();
   const credentialPanel = await staffCredentialPanel();
@@ -3818,7 +3821,7 @@ async function donationSettingsCard() {
 // ---- TC-10: gift accounts for the superintendent and named finance reviewers ----
 async function donationAccountsCard() {
   if (!(await safe(api.get("/api/donations/finance/access")))?.data?.finance) return null;
-  const today = new Date().toISOString().slice(0, 10), from = `${today.slice(0, 7)}-01`;
+  const today = localDay(), from = `${today.slice(0, 7)}-01`;
   const [rep, list, recs, people, sch] = await Promise.all([safe(api.get(`/api/donations/reconciliation?from=${from}&to=${today}`)), safe(api.get("/api/donations")),
     safe(api.get("/api/donations/reconciliations")), state.me.role === "superintendent" ? safe(api.get("/api/donations/finance/reviewers")) : null,
     safe(api.get("/api/donations/schedules"))]);
@@ -4053,7 +4056,7 @@ VIEWS.capsules = async () => {
     const title = h("input", { type: "text", maxlength: 180, required: true, placeholder: "For Alice at 18" });
     const message = h("textarea", { maxlength: 12000, rows: 3, placeholder: "A message for when it opens (optional)" });
     const kind = h("select", {}, h("option", { value: "scheduled" }, "On a date"), h("option", { value: "milestone" }, "At a milestone"));
-    const date = h("input", { type: "date", required: true, min: new Date(Date.now() + 86400000).toISOString().slice(0, 10) });
+    const date = h("input", { type: "date", required: true, min: localDay(1) });
     const milestone = h("select", {}, ...Object.entries(MILESTONE_TEXT).map(([v, t]) => h("option", { value: v }, t)));
     const dateRow = h("label", {}, h("span", {}, "Open on"), date), msRow = h("label", { hidden: true }, h("span", {}, "Milestone"), milestone);
     kind.addEventListener("change", () => { const ms = kind.value === "milestone"; msRow.hidden = !ms; dateRow.hidden = ms; date.required = !ms; });
@@ -7901,7 +7904,7 @@ async function libraryHoldCards(canCirculate, inventory, refresh) {
 const RL_GRADE = g => g === null || g === undefined ? "Grade level not set" : g === 0 ? "Kindergarten" : `Grade ${g}`;
 const RL_ERRORS = { invalid_finished_on: "Pick a day in the last year, not in the future.", invalid_reading_record: "Add the book's title and the day it was finished.",
   library_item_not_found: "That book isn't in this school's library.", reading_record_already_voided: "That book was already removed.", invalid_reading_grade: "Pick a grade level." };
-const rlToday = () => new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+const rlToday = () => localDay();
 const rlGradeSelect = (label, none) => h("select", { class: "field", "aria-label": label }, h("option", { value: "" }, none), ...Array.from({ length: 13 }, (_, g) => h("option", { value: String(g) }, RL_GRADE(g))));
 async function readingLogCard(student, { title, canRecord = false, canRemove = () => false, inventory = [] }) {
   const box = h("section", { class: "card", "aria-label": title });
@@ -7995,8 +7998,8 @@ VIEWS.library = async () => {
       checkoutBarcode=h("input",{id:"library-checkout-barcode",class:"field",type:"text",placeholder:"Scan book barcode…",autocomplete:"off","aria-label":"Book barcode for checkout"}),
       borrower=h("input",{class:"field",type:"text",placeholder:"Scan student ID card or enter account UUID","aria-label":"Borrower account ID"}),
       due=h("input",{class:"field",type:"date","aria-label":"Due date"}),
-      h("button",{class:"btn",type:"button",onclick:async()=>{try{const code=checkoutBarcode.value.trim(),item=inventory.find(x=>x.barcode===code);if(!item)return feedback("Book barcode not found.",false);let borrowerUserId=borrower.value.trim();if(!/^[0-9a-f-]{36}$/i.test(borrowerUserId)){const found=await api.post("/api/library/borrower-cards/lookup",{barcode:borrowerUserId});borrowerUserId=found.data?.borrowerUserId;if(!borrowerUserId)return feedback("Student card was not recognized.",false);}const dueAt=new Date(`${due.value||new Date(Date.now()+14*86400000).toISOString().slice(0,10)}T23:59:00`).toISOString();await api.post("/api/library/loans/checkout",{itemId:item.id,borrowerUserId,dueAt});feedback(`Checked out: ${item.title}`);checkoutBarcode.value="";borrower.value="";refresh();}catch(e){feedback(e.body?.error||"Checkout could not be completed.",false);}}},"Check out")));
-    due.value=new Date(Date.now()+14*86400000).toISOString().slice(0,10);
+      h("button",{class:"btn",type:"button",onclick:async()=>{try{const code=checkoutBarcode.value.trim(),item=inventory.find(x=>x.barcode===code);if(!item)return feedback("Book barcode not found.",false);let borrowerUserId=borrower.value.trim();if(!/^[0-9a-f-]{36}$/i.test(borrowerUserId)){const found=await api.post("/api/library/borrower-cards/lookup",{barcode:borrowerUserId});borrowerUserId=found.data?.borrowerUserId;if(!borrowerUserId)return feedback("Student card was not recognized.",false);}const dueAt=new Date(`${due.value||localDay(14)}T23:59:00`).toISOString();await api.post("/api/library/loans/checkout",{itemId:item.id,borrowerUserId,dueAt});feedback(`Checked out: ${item.title}`);checkoutBarcode.value="";borrower.value="";refresh();}catch(e){feedback(e.body?.error||"Checkout could not be completed.",false);}}},"Check out")));
+    due.value=localDay(14);
   }
   out.push(h("section",{class:"card"},h("h3",{},"Active loans"),activeLoans.length?h("ul",{class:"list"},activeLoans.slice(0,100).map(l=>h("li",{class:"row"},h("span",{class:"grow"},h("b",{},l.title),h("br"),h("span",{class:"muted small"},`${l.barcode||l.isbn||"No barcode"} · Due ${fmtDay(l.due_at)}`)),chip(l.overdue?"absent":"expected",l.overdue?"Overdue":"Checked out")))):empty("No active loans.")));
   out.push(...await libraryHoldCards(canCirculate, inventory, refresh), ...await libraryReadingCards(inventory));
@@ -8122,7 +8125,7 @@ async function classTimesCard(courseId) {
     const days = [1, 2, 3, 4, 5, 6, 7].map(n => h("input", { type: "checkbox", id: `ct-${courseId}-${n}`, value: String(n), checked: n <= 5 && n % 2 === 1 }));
     const starts = h("input", { class: "field", type: "time", "aria-label": "Starts", value: "09:00", required: true }), ends = h("input", { class: "field", type: "time", "aria-label": "Ends", value: "09:50", required: true });
     const period = h("input", { class: "field", "aria-label": "Period name (optional, matches the bell schedule)", placeholder: "Period name (optional)" }), room = roomSel(null);
-    const fromIn = h("input", { class: "field", type: "date", "aria-label": "Starting", required: true, value: new Date().toISOString().slice(0, 10) });
+    const fromIn = h("input", { class: "field", type: "date", "aria-label": "Starting", required: true, value: localDay() });
     const cDay = h("input", { class: "field", type: "date", "aria-label": "Day of the change", required: true });
     const cKind = h("select", { class: "field", "aria-label": "Change" }, h("option", { value: "cancelled" }, "Cancelled"), h("option", { value: "moved" }, "Different room"), h("option", { value: "retimed" }, "Different time"));
     const cRoom = roomSel(null), cStart = h("input", { class: "field", type: "time", "aria-label": "New start" }), cEnd = h("input", { class: "field", type: "time", "aria-label": "New end" });
@@ -9898,7 +9901,7 @@ async function addStateEntry(d, sec) {
     return { fields: [h("p", { class: "small muted" }, "Use the official page (the state, its agency or its association). Everyone in the district sees it."),
       inp("se-t", "Title", { required: true, maxlength: 160 }), inp("se-u", "Link (https://…)", { required: true, type: "url", maxlength: 500 }),
       inp("se-d", "What it's for (optional)", { maxlength: 1000 }), inp("se-s", "Where you confirmed it (optional link)", { type: "url", maxlength: 500 }),
-      inp("se-c", "Checked on", { type: "date", required: true, value: new Date().toISOString().slice(0, 10), max: new Date().toISOString().slice(0, 10) })],
+      inp("se-c", "Checked on", { type: "date", required: true, value: localDay(), max: localDay() })],
       value: () => { const g = id => document.getElementById(id).value.trim(); return { category: sec.key, title: g("se-t"), url: g("se-u"), description: g("se-d") || null, sourceUrl: g("se-s") || null, verifiedOn: g("se-c") }; } };
   }, "Add");
   if (!v) return;
