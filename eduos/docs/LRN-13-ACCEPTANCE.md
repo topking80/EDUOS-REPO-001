@@ -30,12 +30,13 @@ Active eligible district staff read the catalog and their own completions.
 District managers are superintendents and IT administrators, as determined
 by the staff credentials helper for district-wide access. The account reviewer
 helper also applies when recording a completion, preserving IT administrators'
-target restrictions. An IT administrator cannot record a completion for an
-account with a superintendent or IT administrator membership in the district,
+target restrictions. An IT administrator cannot record or void a completion for
+an account with a superintendent or IT administrator membership in the district,
 even if the account also holds an eligible staff role. Principals retain
 school-specific authority in OPS-04.
 Parent, pupil, coach, volunteer and chief of staff sessions have no access.
-Managers can list and void retained records after a staff member leaves.
+Managers can list retained records after a staff member leaves and can void them
+subject to the same leadership restriction.
 Writes require CSRF. Both reads and writes have per-account limits. Successful
 writes audit the action and identifiers without recording the payload.
 

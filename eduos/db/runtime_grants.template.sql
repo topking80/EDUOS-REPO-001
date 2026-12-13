@@ -1846,6 +1846,7 @@ GRANT INSERT (district_id, staff_user_id, activity_id, completed_on, verificatio
   ON staff_continuing_education_completions TO eduos_app;
 GRANT UPDATE (voided_by, void_reason_code) ON staff_continuing_education_completions TO eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_continuing_education_staff(), eduos_continuing_education_manager(),
-  eduos_continuing_education_target(uuid), eduos_continuing_education_lock_staff(uuid, uuid, uuid),
+  eduos_continuing_education_target(uuid, boolean),
+  eduos_continuing_education_lock_staff(uuid, uuid, uuid, boolean),
   eduos_continuing_education_activity_guard(),
   eduos_continuing_education_completion_guard(), eduos_continuing_education_completion_targets() TO eduos_app;

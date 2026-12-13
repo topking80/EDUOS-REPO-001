@@ -19,6 +19,7 @@ const extras = {
   it: [randomUUID(), null, "it_admin"],
   limited: [randomUUID(), "s1", "teacher"],
   control: [randomUUID(), "s1", "teacher"],
+  voidTarget: [randomUUID(), "s1", "teacher"],
   validator: [randomUUID(), null, "superintendent"],
   writeLimited: [randomUUID(), null, "superintendent"],
   writeControl: [randomUUID(), null, "superintendent"],
@@ -583,24 +584,64 @@ describe("LRN-13 continuing education", { skip: !PG_URL && "set EDUOS_TEST_PG_UR
     }
   });
 
+  it("denies IT voids for leadership accounts with an additional staff membership", async () => {
+    const activity = await makeActivity();
+    for (const [name, school, role, status] of [
+      ["supt1", ID.s1, "teacher", "active"],
+      ["voidTarget", null, "it_admin", "disabled"],
+    ]) {
+      const { rows: [membership] } = await admin.query(`INSERT INTO memberships (user_id,district_id,school_id,role,status)
+        VALUES ($1,$2,$3,$4,$5) RETURNING id`, [user(name), ID.d1, school, role, status]);
+      try {
+        const target = { ...completion, staff_user_id: user(name) };
+        const entry = await api("supt1b", "POST", records(activity), 201, target);
+        await assert.rejects(sql("it", voidSql, [entry.id, user("it"), reason.reason_code]), { code: "42501" });
+        await api("it", "POST", voidRecord(entry.id), 403, reason);
+        await api("supt1b", "POST", voidRecord(entry.id), 200, reason);
+      } finally {
+        await admin.query("DELETE FROM memberships WHERE id=$1", [membership.id]);
+      }
+    }
+  });
+
+  it("allows IT to void an ordinary staff completion after offboarding", async () => {
+    const activity = await makeActivity();
+    const target = { ...completion, staff_user_id: user("voidTarget") };
+    const entry = await api("supt1b", "POST", records(activity), 201, target);
+    const status = "UPDATE users SET status=$2 WHERE id=$1";
+    try {
+      await admin.query(status, [user("voidTarget"), "disabled"]);
+      const closed = await api("it", "POST", voidRecord(entry.id), 200, reason);
+      assert.equal(closed.voided_by, user("it"));
+    } finally {
+      await admin.query(status, [user("voidTarget"), "active"]);
+    }
+  });
+
   it("rechecks the IT administrator's target authority after a membership change", async () => {
     const id = await makeActivity();
-    const target = { ...completion, staff_user_id: user("control") };
-    const params = [user("control"), ID.d1, ID.s1];
-    await admin.query("BEGIN");
-    let pending;
-    try {
-      await admin.query(`UPDATE memberships SET role='superintendent', school_id=NULL
-        WHERE user_id=$1 AND district_id=$2 AND school_id=$3`, params);
-      pending = sql("it", insert, recordArgs(id, "it", target)).catch(error => error);
-      await waitForRuntimeLock("INSERT INTO staff_continuing_education_completions%");
-      await admin.query("COMMIT");
-      assert.equal((await pending).code, "23503");
-    } finally {
-      await admin.query("ROLLBACK");
-      await pending;
-      await admin.query(`UPDATE memberships SET role='teacher', school_id=$3
-        WHERE user_id=$1 AND district_id=$2 AND role='superintendent'`, params);
+    const target = { ...completion, staff_user_id: user("voidTarget") };
+    const entry = await api("supt1b", "POST", records(await makeActivity()), 201, target);
+    const params = [user("voidTarget"), ID.d1, ID.s1];
+    for (const [statement, args, pattern, code] of [
+      [insert, recordArgs(id, "it", target), "INSERT INTO staff_continuing_education_completions%", "23503"],
+      [voidSql, [entry.id, user("it"), reason.reason_code], "UPDATE staff_continuing_education_completions%", "42501"],
+    ]) {
+      await admin.query("BEGIN");
+      let pending;
+      try {
+        await admin.query(`UPDATE memberships SET role='superintendent', school_id=NULL
+          WHERE user_id=$1 AND district_id=$2 AND school_id=$3`, params);
+        pending = sql("it", statement, args).catch(error => error);
+        await waitForRuntimeLock(pattern);
+        await admin.query("COMMIT");
+        assert.equal((await pending).code, code);
+      } finally {
+        await admin.query("ROLLBACK");
+        await pending;
+        await admin.query(`UPDATE memberships SET role='teacher', school_id=$3
+          WHERE user_id=$1 AND district_id=$2 AND role='superintendent'`, params);
+      }
     }
   });
 

@@ -78,16 +78,16 @@ LANGUAGE sql STABLE SET search_path = public, pg_temp AS $$
   SELECT eduos_checklist_lead(NULL) AND eduos_continuing_education_staff()
 $$;
 
-CREATE FUNCTION eduos_continuing_education_target(p_staff uuid) RETURNS boolean
+CREATE FUNCTION eduos_continuing_education_target(p_staff uuid, p_require_active boolean DEFAULT true) RETURNS boolean
 LANGUAGE sql STABLE SET search_path = public, pg_temp AS $$
-  SELECT EXISTS (
+  SELECT (NOT p_require_active OR EXISTS (
     SELECT 1 FROM memberships m JOIN users u ON u.id = m.user_id
     WHERE m.district_id = eduos_ctx_district() AND m.user_id = p_staff
       AND m.status = 'active' AND u.status = 'active'
       AND m.role NOT IN ('parent', 'pupil', 'coach', 'volunteer', 'chief_of_staff')
       AND (eduos_is_table_owner() OR (SELECT rolsuper FROM pg_roles WHERE rolname = current_user)
         OR eduos_access_reviewer(m))
-  ) AND (eduos_ctx_role() <> 'it_admin' OR NOT EXISTS (
+  )) AND (eduos_ctx_role() <> 'it_admin' OR NOT EXISTS (
     SELECT 1 FROM memberships m
     WHERE m.district_id = eduos_ctx_district() AND m.user_id = p_staff
       AND m.role IN ('superintendent', 'it_admin')
@@ -133,7 +133,8 @@ CREATE POLICY scope_update ON staff_continuing_education_completions AS RESTRICT
 -- Take the activity or existing completion lock first, then memberships by ID
 -- and users by ID. EDEN purge takes the same membership and user order.
 -- Separate statements in this volatile function refresh authorization after lock waits.
-CREATE FUNCTION eduos_continuing_education_lock_staff(p_district uuid, p_actor uuid, p_staff uuid) RETURNS void
+CREATE FUNCTION eduos_continuing_education_lock_staff(p_district uuid, p_actor uuid, p_staff uuid,
+  p_require_active boolean DEFAULT true) RETURNS void
 LANGUAGE plpgsql SET search_path = public, pg_temp AS $$
 DECLARE privileged boolean := eduos_is_table_owner() OR (SELECT rolsuper FROM pg_roles WHERE rolname = current_user);
 DECLARE requester uuid := CASE WHEN NOT privileged THEN p_actor END;
@@ -142,7 +143,7 @@ BEGIN
       OR p_actor IS DISTINCT FROM eduos_ctx_user() OR NOT eduos_continuing_education_manager()) THEN
     RAISE EXCEPTION 'Continuing education write is outside the caller scope' USING ERRCODE = '42501';
   END IF;
-  IF p_staff IS NOT NULL AND NOT eduos_continuing_education_target(p_staff) THEN
+  IF p_staff IS NOT NULL AND p_require_active AND NOT eduos_continuing_education_target(p_staff) THEN
     RAISE EXCEPTION 'Completion requires active staff in scope' USING ERRCODE = '23503';
   END IF;
   PERFORM 1 FROM memberships m
@@ -154,8 +155,11 @@ BEGIN
   IF NOT privileged AND NOT eduos_continuing_education_manager() THEN
     RAISE EXCEPTION 'Continuing education requester is no longer authorized' USING ERRCODE = '42501';
   END IF;
-  IF p_staff IS NOT NULL AND NOT eduos_continuing_education_target(p_staff) THEN
-    RAISE EXCEPTION 'Completion requires active staff in scope' USING ERRCODE = '23503';
+  IF p_staff IS NOT NULL AND NOT eduos_continuing_education_target(p_staff, p_require_active) THEN
+    IF p_require_active THEN
+      RAISE EXCEPTION 'Completion requires active staff in scope' USING ERRCODE = '23503';
+    END IF;
+    RAISE EXCEPTION 'Completion void is outside the caller scope' USING ERRCODE = '42501';
   END IF;
 END $$;
 
@@ -213,7 +217,7 @@ BEGIN
     IF OLD.voided_at IS NOT NULL OR NEW.voided_by IS NULL OR NEW.void_reason_code IS NULL THEN
       RAISE EXCEPTION 'A completion may be voided once with a correction code' USING ERRCODE = '23514';
     END IF;
-    PERFORM eduos_continuing_education_lock_staff(NEW.district_id, NEW.voided_by, NULL);
+    PERFORM eduos_continuing_education_lock_staff(NEW.district_id, NEW.voided_by, NEW.staff_user_id, false);
     NEW.voided_at := clock_timestamp();
   END IF;
   RETURN NEW;
@@ -252,7 +256,8 @@ BEGIN
 END $$;
 
 REVOKE ALL ON FUNCTION eduos_continuing_education_staff(), eduos_continuing_education_manager(),
-  eduos_continuing_education_target(uuid), eduos_continuing_education_lock_staff(uuid, uuid, uuid),
+  eduos_continuing_education_target(uuid, boolean),
+  eduos_continuing_education_lock_staff(uuid, uuid, uuid, boolean),
   eduos_continuing_education_activity_guard(),
   eduos_continuing_education_completion_guard(), eduos_continuing_education_completion_targets() FROM PUBLIC;
 
