@@ -126,7 +126,8 @@ CREATE POLICY scope_insert ON staff_continuing_education_completions AS RESTRICT
     (SELECT eduos_continuing_education_manager()) AND recorded_by = eduos_ctx_user()
     AND eduos_continuing_education_target(staff_user_id)));
 CREATE POLICY scope_update ON staff_continuing_education_completions AS RESTRICTIVE FOR UPDATE
-  USING (eduos_is_table_owner() OR (SELECT eduos_continuing_education_manager()))
+  USING (eduos_is_table_owner() OR ((SELECT eduos_continuing_education_manager())
+    AND eduos_continuing_education_target(staff_user_id, false)))
   WITH CHECK (eduos_is_table_owner() OR (
     (SELECT eduos_continuing_education_manager()) AND voided_by = eduos_ctx_user()));
 

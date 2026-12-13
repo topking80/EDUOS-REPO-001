@@ -176,12 +176,18 @@ export function registerContinuingEducationRoutes(app) {
 
   app.post(`${path}/completions/:id/void`, requireSession, requireCsrf, writeLimiter, wrap(async (client, req, body) => {
     const { id } = req.params;
+    const checkVoidScope = async () => {
+      const existing = await one(client, `SELECT voided_at, eduos_continuing_education_target(staff_user_id, false) AS target
+        FROM staff_continuing_education_completions WHERE id = $1`, [id]);
+      if (!existing) throw new HttpError(404, "continuing_education_completion_not_found");
+      if (existing.voided_at) throw new HttpError(409, "continuing_education_conflict");
+      if (!existing.target) throw new HttpError(403, "forbidden");
+    };
+    await checkVoidScope();
     const completion = await one(client, `UPDATE staff_continuing_education_completions
       SET voided_by = $2, void_reason_code = $3 WHERE id = $1 AND voided_at IS NULL RETURNING *`, [id, req.actor.userId, body.reason_code]);
     if (completion) return completion;
-    if (!await one(client, "SELECT 1 FROM staff_continuing_education_completions WHERE id = $1", [id])) {
-      throw new HttpError(404, "continuing_education_completion_not_found");
-    }
+    await checkVoidScope();
     throw new HttpError(409, "continuing_education_conflict");
   }, { record: true, action: "continuing_education_completion_void" }));
 

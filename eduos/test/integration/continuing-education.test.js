@@ -595,7 +595,15 @@ describe("LRN-13 continuing education", { skip: !PG_URL && "set EDUOS_TEST_PG_UR
       try {
         const target = { ...completion, staff_user_id: user(name) };
         const entry = await api("supt1b", "POST", records(activity), 201, target);
-        await assert.rejects(sql("it", voidSql, [entry.id, user("it"), reason.reason_code]), { code: "42501" });
+        await admin.query("BEGIN");
+        try {
+          await admin.query("SELECT id FROM memberships WHERE user_id=$1 AND district_id=$2 FOR UPDATE", [user(name), ID.d1]);
+          await runtime.query("SET lock_timeout = '250ms'");
+          assert.equal((await sql("it", voidSql, [entry.id, user("it"), reason.reason_code])).rowCount, 0);
+        } finally {
+          await runtime.query("RESET lock_timeout");
+          await admin.query("ROLLBACK");
+        }
         await api("it", "POST", voidRecord(entry.id), 403, reason);
         await api("supt1b", "POST", voidRecord(entry.id), 200, reason);
       } finally {
