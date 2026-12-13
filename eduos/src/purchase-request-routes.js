@@ -254,6 +254,7 @@ export function registerPurchaseRequestRoutes(app) {
   // FIN-04: the initiator encumbers one approved same-school budget line while
   // the FIN-13 action is still submitted. The database locks the line and checks
   // the remaining amount, so concurrent links cannot overspend.
+  // shortcut: budget link optional in slice 1, require it before PO issuance in slice 2
   app.post(`${base}/:id/budget-line`, requireSession, limiter, requireCsrf, run(async (c, req) => {
     if (!validId(req.params.id)) throw new HttpError(400, "invalid_purchase_request_id");
     const b = req.body || {};
@@ -266,6 +267,6 @@ export function registerPurchaseRequestRoutes(app) {
       `budget_line_id=${link.budget_line_id}`);
     return { requestId: link.request_id, budgetLineId: link.budget_line_id,
       linkedBy: link.linked_by, linkedAt: link.linked_at };
-  }));
+  }, 201));
 
 }

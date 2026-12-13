@@ -58,7 +58,7 @@ describe("FIN-04 purchase budget lines", { skip }, () => {
 
   it("links a submitted request to an approved same-school line within the remaining amount", async () => {
     const big = await newRequest(60000, "fin04-link-within-000001");
-    const linked = ok(await link("p1", big.id, line.one.id));
+    const linked = ok(await link("p1", big.id, line.one.id), 201);
     assert.equal(linked.requestId, big.id);
     assert.equal(linked.budgetLineId, line.one.id);
     assert.equal(linked.linkedBy, "a0000000-0000-4000-8000-000000000003");
@@ -68,7 +68,7 @@ describe("FIN-04 purchase budget lines", { skip }, () => {
     assert.equal((await link("p1", big.id, line.two.id)).status, 409, "a request links to one budget line only");
 
     const rest = await newRequest(40000, "fin04-link-within-000002");
-    ok(await link("p1", rest.id, line.one.id));
+    ok(await link("p1", rest.id, line.one.id), 201);
     assert.deepEqual(await availability(line.one.id),
       { budgetLineId: line.one.id, amountCents: 100000, committedCents: 100000, remainingCents: 0 });
   });
@@ -89,7 +89,7 @@ describe("FIN-04 purchase budget lines", { skip }, () => {
     const a = await newRequest(60000, "fin04-concurrent-link-0001");
     const b = await newRequest(60000, "fin04-concurrent-link-0002");
     const results = await Promise.all([link("p1", a.id, line.three.id), link("p1", b.id, line.three.id)]);
-    assert.deepEqual(results.map(r => r.status).sort(), [200, 409],
+    assert.deepEqual(results.map(r => r.status).sort(), [201, 409],
       `one 60000 link wins the 100000 line and the other is refused: ${JSON.stringify(results.map(r => [r.status, r.body]))}`);
     assert.deepEqual(await availability(line.three.id),
       { budgetLineId: line.three.id, amountCents: 100000, committedCents: 60000, remainingCents: 40000 });
@@ -108,7 +108,9 @@ describe("FIN-04 purchase budget lines", { skip }, () => {
     for (const [userId, role, school, district] of [
       ["a0000000-0000-4000-8000-000000000001", "superintendent", "", ID.d1],
       ["a0000000-0000-4000-8000-000000000004", "principal", ID.s2, ID.d1],
-      ["a0000000-0000-4000-8000-000000000008", "superintendent", "", ID.d2]
+      ["a0000000-0000-4000-8000-000000000008", "superintendent", "", ID.d2],
+      ["a0000000-0000-4000-8000-000000000006", "parent", ID.s1, ID.d1],
+      ["a0000000-0000-4000-8000-000000000007", "pupil", ID.s1, ID.d1]
     ]) {
       await runtimeAs(district, userId, role, school, async () => {
         await assert.rejects(runtime.query("SELECT eduos_purchase_budget_link($1,$2)", [request.id, line.four.id]),
@@ -131,6 +133,13 @@ describe("FIN-04 purchase budget lines", { skip }, () => {
     assert.equal((await link("supt1", districtWide.id, line.four.id)).status, 403, "a district-level request is refused");
   });
 
+  it("refuses line availability to a same-school teacher and parent and to another school's principal", async () => {
+    const url = `${B}/${budget.id}/lines/${line.four.id}/availability`;
+    assert.equal((await as("t1")("GET", url)).status, 403, "a same-school teacher is not a budget reader");
+    assert.equal((await as("pa")("GET", url)).status, 403, "a same-school parent is not a budget reader");
+    assert.equal((await as("p2")("GET", url)).status, 404, "another school's principal cannot see the line");
+  });
+
   it("refuses a line on an unapproved budget and a request whose action is no longer submitted", async () => {
     const draft = ok(await as("p1")("POST", B, { schoolId: ID.s1, fiscalYear: "2030-31" }), 201);
     const draftLine = ok(await as("p1")("POST", `${B}/${draft.id}/lines`,
@@ -145,7 +154,7 @@ describe("FIN-04 purchase budget lines", { skip }, () => {
 
   it("frees a rejected purchase's amount and keeps every link immutable", async () => {
     const rejected = await newRequest(60000, "fin04-reject-frees-000001");
-    ok(await link("p1", rejected.id, line.six.id));
+    ok(await link("p1", rejected.id, line.six.id), 201);
     assert.equal((await availability(line.six.id)).committedCents, 60000);
 
     ok(await as("supt1")("POST", `${F}/${rejected.financialControlId}/decision`,
@@ -153,7 +162,7 @@ describe("FIN-04 purchase budget lines", { skip }, () => {
     assert.equal((await availability(line.six.id)).committedCents, 0, "a rejected request frees its amount");
 
     const replacement = await newRequest(90000, "fin04-reject-frees-000002");
-    ok(await link("p1", replacement.id, line.six.id));
+    ok(await link("p1", replacement.id, line.six.id), 201);
     assert.equal((await availability(line.six.id)).remainingCents, 10000);
 
     const rls = (await admin.query(
