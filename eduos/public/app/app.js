@@ -10227,9 +10227,29 @@ const CM_ERR = { paid_ticketing_not_configured: "Paid tickets aren't turned on f
   provider_auth_failed: "The processor rejected these credentials.", provider_unreachable: "Couldn't reach the processor. Try again.", provider_http_error: "The processor returned an error.",
   provider_host_not_allowed: "That processor address isn't allowed.", provider_amount_mismatch: "The processor's amount didn't match. Nothing was issued; contact the district.",
   provider_bad_response: "The processor sent an unexpected reply.", provider_refund_failed: "The processor didn't accept the refund.", currency_not_supported: "Only US dollars are supported.",
-  order_not_awaiting_payment: "This order isn't waiting for payment any more.", purchase_not_awaiting_payment: "This purchase isn't waiting for payment any more." };
+  order_not_awaiting_payment: "This order isn't waiting for payment any more.", payment_not_confirmable: "This payment was already settled.", purchase_not_awaiting_payment: "This purchase isn't waiting for payment any more." };
 const cmErr = (e, fallback = "Couldn't do that.") => toast(CM_ERR[e?.body?.error] || fallback);
 const cmKey = () => [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, "0")).join("");
+// A paid ticket order's key, kept for this tab by payment id: replaying it is the only way back to codes
+// that were made while the family was away (the processor's webhook settled first) or whose reply was lost.
+const tkOrders = () => { try { return JSON.parse(sessionStorage.getItem("eduos-tickets") || "{}"); } catch { return {}; } };
+function tkSave(paymentId, order) { try { sessionStorage.setItem("eduos-tickets", JSON.stringify({ ...tkOrders(), [paymentId]: order })); } catch {} }
+async function tkCodes(out, o) {
+  try {
+    const r = (await api.post(`/api/events/${o.eventId}/tickets`, { ticketTypeId: o.ticketTypeId, quantity: o.quantity, idempotencyKey: o.key })).data;
+    const codes = (r.tickets || []).filter(t => t.code);
+    out.replaceChildren(codes.length ? issuedTickets(codes) : h("p", { class: "muted" }, "There are no unused tickets on this order to show."));
+  } catch (e) { cmErr(e, "Couldn't get your codes."); }
+}
+// A confirm that finds the payment already settled: paid tickets get a way back to their codes.
+function cmSettled(out, paymentId, e) {
+  if (e?.body?.error !== "payment_not_confirmable" || e.body.status !== "succeeded") return false;
+  const o = tkOrders()[paymentId];
+  out.replaceChildren(h("p", {}, "This payment already went through."),
+    o ? h("p", { class: "small muted" }, "Showing the codes makes new ones; any you saved before stop working.") : h("p", { class: "small muted" }, "If you can't see your ticket codes, ask the school office."),
+    o ? h("button", { class: "btn primary", type: "button", onclick: () => tkCodes(out, o) }, "Show my codes") : null);
+  return true;
+}
 const pct = bps => `${(bps / 100).toFixed(bps % 100 ? 2 : 0)}%`;
 const PROC_LABEL = { sandbox: "Sandbox", paypal: "PayPal", square: "Square", btcpay: "BTCPay Server" };
 function cmBanner(st) {
@@ -10273,7 +10293,7 @@ function cmResume(onDone) {
   const out = h("div", { class: "stack", role: "status" }, h("p", { class: "muted" }, ret.cancelled ? "" : "Checking your payment…"));
   const check = async () => {
     try { cmShowResult(out, (await api.post(`/api/commerce/payments/${ret.id}/confirm`, {})).data, null, onDone, check); }
-    catch (e) { out.replaceChildren(h("p", { class: "muted" }, CM_ERR[e?.body?.error] || "Couldn't check the payment.")); }
+    catch (e) { if (!cmSettled(out, ret.id, e)) out.replaceChildren(h("p", { class: "muted" }, CM_ERR[e?.body?.error] || "Couldn't check the payment.")); }
   };
   if (ret.cancelled) out.replaceChildren(h("p", { class: "muted" }, "You left the payment page. Nothing was charged; held seats are released when the hold ends."),
     h("button", { class: "btn", type: "button", onclick: check }, "I did pay: check again"));
@@ -10289,7 +10309,7 @@ function payPanel(pay, { onDone } = {}) {
   const out = h("div", { class: "stack" });
   const confirmPay = async outcome => {
     try { cmShowResult(out, (await api.post(`/api/commerce/payments/${pay.id}/confirm`, outcome ? { testOutcome: outcome } : {})).data, pay, onDone, () => confirmPay()); }
-    catch (e) { cmErr(e, "Couldn't confirm the payment."); }
+    catch (e) { if (!cmSettled(out, pay.id, e)) cmErr(e, "Couldn't confirm the payment."); }
   };
   const head = [h("h3", {}, `Pay ${money(pay.amountCents, pay.currency)}`),
     pay.holdExpiresAt ? h("p", { class: "small muted" }, `Seats are held until ${fmtTime(pay.holdExpiresAt)}.`) : null];
@@ -10319,8 +10339,10 @@ VIEWS.tickets = async () => {
   if (resumed) area.append(resumed);
   const buy = async (ev, t, qty) => {
     try {
-      const r = (await api.post(`/api/events/${ev.id}/tickets`, { ticketTypeId: t.id, quantity: qty, idempotencyKey: cmKey(),
+      const key = cmKey();
+      const r = (await api.post(`/api/events/${ev.id}/tickets`, { ticketTypeId: t.id, quantity: qty, idempotencyKey: key,
         paymentMethod: t.priceCents > 0 ? pickedMethod(pick, s) : undefined })).data;
+      if (r.payment) tkSave(r.payment.id, { eventId: ev.id, ticketTypeId: t.id, quantity: qty, key });
       area.replaceChildren(r.payment ? payPanel(r.payment) : issuedTickets(r.tickets, "Your free tickets"));
       area.scrollIntoView?.({ behavior: "smooth" });
     } catch (e) { cmErr(e, "Couldn't get tickets."); }
