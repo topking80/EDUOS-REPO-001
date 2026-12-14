@@ -1736,7 +1736,7 @@ VIEWS.reunification = async () => {
           }}, `Record ${action}`));
         }
       }
-      return h("li", { class: "item" }, h("div", { class: "row" }, h("strong", { class: "grow" }, record.student_id), chip(record.status)),
+      return h("li", { class: "item" }, h("div", { class: "row" }, h("strong", { class: "grow" }, record.display_name || "Student"), chip(record.status)),
         h("div", { class: "stack" }, ...actions));
     }));
     const openRecords = records.some(r => ["accounted", "guardian_verified"].includes(r.status));
@@ -1780,7 +1780,7 @@ VIEWS.reunification = async () => {
     }, "Return to school");
     return h("li", { class: "item" },
       h("div", { class: "row" },
-        h("strong", { class: "grow" }, `Student ${handoff.student_id}`), chip(handoff.status)),
+        h("strong", { class: "grow" }, handoff.display_name || "Student"), chip(handoff.status)),
       handoff.status === "boarded"
         ? h("div", { class: "stack" }, note.node, returnButton)
         : null);
@@ -1842,7 +1842,7 @@ VIEWS.handoffs = async () => {
       const releaseForm = h("div", { class: "stack" }, h("label", {}, h("span", {}, "Authorized adult"), select),
         h("label", {}, h("span", {}, "Verification method"), method), h("label", {}, checked, h("span", {}, "ID checked")),
         adults.custodyOrderOnFile ? h("label", {}, custody, h("span", {}, "Custody order acknowledged")) : null, releaseButton);
-      handoffCards.push(h("section", { class: "card" }, h("h3", {}, `Student ${handoff.student_id}`), chip(handoff.status),
+      handoffCards.push(h("section", { class: "card" }, h("h3", {}, handoff.display_name || "Student"), chip(handoff.status),
         handoff.status === "boarded" ? releaseForm : null));
   }
   return [h("section", { class: "card hero" }, h("h2", {}, "Bus handoffs"), h("p", { class: "muted" }, "Release only to an eligible authorized adult.")),
