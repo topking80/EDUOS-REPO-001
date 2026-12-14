@@ -3351,7 +3351,12 @@ VIEWS.present = async () => {
   const move = n => { state.presentAt = Math.min(Math.max(i + n, 0), blocks.length - 1); clearInterval(state.presentTimer); go("present", { push: false }); };
   const exit = () => { clearInterval(state.presentTimer); document.body.classList.remove("presenting"); document.removeEventListener("keydown", state.presentKeys); go("plan", { push: false }); };
   document.removeEventListener("keydown", state.presentKeys);
-  state.presentKeys = e => { if (state.tab !== "present") return; if (["ArrowRight", "PageDown", " "].includes(e.key)) { e.preventDefault(); move(1); } else if (["ArrowLeft", "PageUp"].includes(e.key)) { e.preventDefault(); move(-1); } else if (e.key === "Escape") exit(); };
+  state.presentKeys = e => { if (state.tab !== "present") return;
+    // Keys belong to the focused control: Space presses a button or link, and fields keep every key but Escape.
+    const t = e.target instanceof Element ? e.target : null;
+    if (e.key !== "Escape" && t?.closest("input, textarea, select, [contenteditable]")) return;
+    if (e.key === " " && t?.closest("button, a[href], summary")) return;
+    if (["ArrowRight", "PageDown", " "].includes(e.key)) { e.preventDefault(); move(1); } else if (["ArrowLeft", "PageUp"].includes(e.key)) { e.preventDefault(); move(-1); } else if (e.key === "Escape") exit(); };
   document.addEventListener("keydown", state.presentKeys);
   let slide;
   if (b.kind === "warmup") slide = [h("p", { class: "kicker" }, "Warm-up"), h("h1", {}, b.prompt)];
