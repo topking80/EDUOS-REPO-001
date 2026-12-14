@@ -163,10 +163,10 @@ async function agingReport(client, asOf) {
       paymentStatus: r.payment_status };
   });
   return { asOf, totals,
-    vendors: [...vendors.values()].sort((a, b) => (a.vendorName || "").localeCompare(b.vendorName || "")
-      || a.vendorId.localeCompare(b.vendorId)),
-    schools: [...schools.values()].sort((a, b) => (a.schoolName || "").localeCompare(b.schoolName || "")
-      || String(a.schoolId || "").localeCompare(String(b.schoolId || ""))),
+    vendors: [...vendors.values()].sort((a, b) => (a.vendorName || "").localeCompare(b.vendorName || "", "en")
+      || a.vendorId.localeCompare(b.vendorId, "en")),
+    schools: [...schools.values()].sort((a, b) => (a.schoolName || "").localeCompare(b.schoolName || "", "en")
+      || String(a.schoolId || "").localeCompare(String(b.schoolId || ""), "en")),
     invoices };
 }
 
@@ -279,7 +279,8 @@ export function registerSchoolBudgetRoutes(app) {
     const report = await agingReport(client, asOf);
     await audit(client, req, "read", "accounts_payable_aging", null,
       `as_of=${asOf};invoice_count=${report.invoices.length};totals=${totalsText(report.totals)}`);
-    return { ...report, invoices: report.invoices.slice(0, INVOICE_LIST_LIMIT) };
+    return { ...report, invoices: report.invoices.slice(0, INVOICE_LIST_LIMIT),
+      invoicesTruncated: report.invoices.length > INVOICE_LIST_LIMIT };
   }));
   app.get("/api/finance/accounts-payable/aging.csv", requireSession, limiter, runCsv(async (client, req) => {
     const asOf = await agingAsOf(client, req, req.query.asOf);

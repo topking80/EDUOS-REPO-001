@@ -144,7 +144,9 @@ describe("FIN-05 accounts-payable aging", { skip }, () => {
       assert.equal(byNumber.get(number)?.bucket, bucket, number);
     }
     const today = ok(await as("supt1")("GET", A));
-    assert.match(today.asOf, /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/, "asOf defaults to the district's today");
+    const expectedAsOf = (await admin.query(
+      "SELECT to_char(eduos_district_today($1), 'YYYY-MM-DD') AS today", [ID.d1])).rows[0].today;
+    assert.equal(today.asOf, expectedAsOf, "asOf defaults to the district's today");
   });
 
   it("keeps submitted and approved invoices open and drops the settled, rejected and cancelled ones", async () => {
@@ -195,7 +197,8 @@ describe("FIN-05 accounts-payable aging", { skip }, () => {
       assert.equal(r.status, 403, `${who}: ${JSON.stringify(r.body)}`);
     }
     const other = ok(await as("supt2")("GET", `${A}?asOf=${AS_OF}`));
-    assert.deepEqual(other, { asOf: AS_OF, totals: {}, vendors: [], schools: [], invoices: [] });
+    assert.deepEqual(other, { asOf: AS_OF, totals: {}, vendors: [], schools: [], invoices: [],
+      invoicesTruncated: false });
     for (const query of ["?asOf=2026-13-01", "?asOf=2026-02-30", "?asOf=not-a-date", "?asOf=", `?asOf=${AS_OF}&asOf=${AS_OF}`]) {
       const r = await as("supt1")("GET", `${A}${query}`);
       assert.equal(r.status, 400, `${query}: ${JSON.stringify(r.body)}`);
@@ -325,5 +328,60 @@ describe("FIN-05 accounts-payable aging", { skip }, () => {
       days61To90Cents: 2000, over90Cents: 1000, totalCents: 9600, invoiceCount: 10 },
       EUR: { currentCents: 50000, days31To60Cents: 0, days61To90Cents: 0, over90Cents: 0,
         totalCents: 50000, invoiceCount: 1 } });
+  });
+
+  it("caps the JSON invoice list at 200 but exports every open invoice to CSV", async () => {
+    // A dedicated superintendent reads the inflated list, so this fixture never
+    // leans on another test's rate-limit budget. Seed 201 more open invoices on
+    // the already-issued S1 order in one bulk statement each for the action and
+    // its invoice. The guard stays on: the admin session sets the same
+    // district/user context the API sets, and each invoice matches its submitted
+    // vendor_payment action. Seeded last so earlier exact counts are unaffected.
+    const bulkId = "a0000000-0000-4000-8000-00000000002f";
+    await admin.query("INSERT INTO users(id,oidc_issuer,oidc_subject,display_name,email) VALUES ($1,$2,'bulk','Bulk Supt','bulk@d1.test')",
+      [bulkId, idp.issuer]);
+    await admin.query("INSERT INTO memberships(user_id,district_id,school_id,role,is_default) VALUES ($1,$2,NULL,'superintendent',true)",
+      [bulkId, ID.d1]);
+    s.bulk = await login(server.base, idp, "bulk", { email: "bulk@d1.test", email_verified: true });
+
+    const BULK = 201;
+    await admin.query("BEGIN");
+    try {
+      await admin.query("SELECT set_config('app.district_id',$1,true), set_config('app.user_id',$2,true)",
+        [ID.d1, bulkId]);
+      await admin.query(`WITH ids AS (SELECT g, gen_random_uuid() AS id FROM generate_series(1,$3) g)
+        INSERT INTO financial_control_actions
+          (id, district_id, school_id, action_type, resource_type, resource_id, amount_cents,
+           currency, terms, idempotency_key, initiated_by)
+        SELECT i.id, $1, $2, 'vendor_payment', 'purchase_order_invoice', i.id, 100, 'USD',
+          jsonb_build_object('invoiceNumber', 'BULK-' || lpad(i.g::text, 4, '0'),
+            'purchaseOrderId', $4::text),
+          'fin05-bulk-invoice-' || lpad(i.g::text, 4, '0'), $5
+        FROM ids i`, [ID.d1, ID.s1, BULK, orderA.order.id, bulkId]);
+      await admin.query(`INSERT INTO purchase_order_invoices
+          (id, district_id, purchase_order_id, invoice_number, amount_cents, currency,
+           received_by, received_at, financial_control_id)
+        SELECT a.resource_id, a.district_id, $2, a.terms->>'invoiceNumber', a.amount_cents,
+          a.currency, a.initiated_by, clock_timestamp(), a.id
+        FROM financial_control_actions a
+        WHERE a.district_id = $1 AND a.idempotency_key LIKE 'fin05-bulk-invoice-%'`,
+        [ID.d1, orderA.order.id]);
+      await admin.query("COMMIT");
+    } catch (e) {
+      await admin.query("ROLLBACK");
+      throw e;
+    }
+
+    const report = ok(await as("bulk")("GET", `${A}?asOf=${AS_OF}`));
+    const fullCount = Object.values(report.totals).reduce((n, t) => n + t.invoiceCount, 0);
+    assert.ok(fullCount > 200, `full open-invoice count is ${fullCount}`);
+    assert.ok(report.totals.USD.invoiceCount > 200, "per-currency count covers every invoice");
+    assert.equal(report.invoices.length, 200, "the JSON invoice list is capped at 200");
+    assert.equal(report.invoicesTruncated, true, "the JSON tells clients the list was capped");
+
+    const res = await as("bulk")("GET", `${A}.csv?asOf=${AS_OF}`);
+    assert.equal(res.status, 200);
+    assert.equal(res.body.trimEnd().split("\r\n").length - 1, fullCount,
+      "the CSV carries every open invoice, not only the capped 200");
   });
 });
