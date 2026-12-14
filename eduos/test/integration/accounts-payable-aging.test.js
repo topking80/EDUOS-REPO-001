@@ -10,7 +10,7 @@ import { PG_URL, ID, startIdp, baseEnv, run, createDatabase, seed, startServer, 
 
 const skip = PG_URL ? false : "set EDUOS_TEST_PG_URL to a PostgreSQL 15+ superuser URL to run";
 describe("FIN-05 accounts-payable aging", { skip }, () => {
-  let db, idp, server, admin, env, s = {}, vendorA, vendorB, orderA, orderB;
+  let db, idp, server, admin, env, s = {}, vendorA, vendorB, orderA, orderB, lineA;
   const AS_OF = "2026-12-31";
   const R = "/api/purchasing/requests", F = "/api/finance/controls", V = "/api/purchasing/vendors",
     B = "/api/finance/school-budgets", A = "/api/finance/accounts-payable/aging";
@@ -25,10 +25,27 @@ describe("FIN-05 accounts-payable aging", { skip }, () => {
   const record = (who, requestId, invoiceNumber, amountCents, tag) =>
     as(who)("POST", `${R}/${requestId}/invoices`, { invoiceNumber, amountCents, idempotencyKey: key(tag) });
 
-  const newOrder = async (who, schoolId, budgetLineId, vendorId, amountCents, tag) => {
+  // The invoice guard stamps received_at on insert and refuses updates, so the
+  // fixture rows move to fixed dates under the admin connection with the trigger
+  // firing off and the report sees exact ages instead of today.
+  const pinReceived = async entries => {
+    await admin.query("BEGIN");
+    try {
+      await admin.query("SET LOCAL session_replication_role = replica");
+      for (const [id, receivedAt] of entries) {
+        await admin.query("UPDATE purchase_order_invoices SET received_at=$2 WHERE id=$1", [id, receivedAt]);
+      }
+      await admin.query("COMMIT");
+    } catch (e) {
+      await admin.query("ROLLBACK");
+      throw e;
+    }
+  };
+
+  const newOrder = async (who, schoolId, budgetLineId, vendorId, amountCents, tag, currency = "USD") => {
     const request = ok(await as(who)("POST", R, { schoolId, title: `FIN-05 aging ${tag}`,
       vendorId, justification: "Approved consumables for the accounts-payable aging fixture.",
-      amountCents, currency: "USD", idempotencyKey: key(`${tag}-request`) }), 201);
+      amountCents, currency, idempotencyKey: key(`${tag}-request`) }), 201);
     ok(await as(who)("POST", `${R}/${request.id}/budget-line`, { budgetLineId }), 201);
     ok(await as(who)("POST", `${R}/${request.id}/quote`,
       { lineItems: [{ description: "Goods", quantity: 1, unitPriceCents: amountCents }] }), 201);
@@ -61,7 +78,7 @@ describe("FIN-05 accounts-payable aging", { skip }, () => {
     vendorB = ok(await as("p1")("POST", V, { name: 'Aging, "Quoted" Vendor B' }), 201);
 
     const b1 = ok(await as("p1")("POST", B, { schoolId: ID.s1, fiscalYear: "2025-26" }), 201);
-    const l1 = ok(await as("p1")("POST", `${B}/${b1.id}/lines`,
+    lineA = ok(await as("p1")("POST", `${B}/${b1.id}/lines`,
       { lineNo: 1, category: "instruction", description: "FIN-05 aging S1", amountCents: 1000000 }), 201);
     ok(await as("p1")("POST", `${B}/${b1.id}/submit`, {}));
     ok(await as("supt1")("POST", `${B}/${b1.id}/decision`, { approve: true }));
@@ -71,7 +88,7 @@ describe("FIN-05 accounts-payable aging", { skip }, () => {
     ok(await as("p2")("POST", `${B}/${b2.id}/submit`, {}));
     ok(await as("supt1")("POST", `${B}/${b2.id}/decision`, { approve: true }));
 
-    orderA = await newOrder("p1", ID.s1, l1.id, vendorA.id, 100000, "s1");
+    orderA = await newOrder("p1", ID.s1, lineA.id, vendorA.id, 100000, "s1");
     orderB = await newOrder("p2", ID.s2, l2.id, vendorB.id, 100000, "s2");
 
     // Six open invoices on the four bucket boundaries.
@@ -109,20 +126,9 @@ describe("FIN-05 accounts-payable aging", { skip }, () => {
     const other = ok(await record("p2", orderB.requestId, "S2-OPEN", 2000, "s2-invoice"), 201);
     at.set(other.id, day(15));
 
-    // The invoice guard stamps received_at on insert and refuses updates. Move
-    // the fixture rows to fixed dates under the admin connection with trigger
-    // firing off, so the report sees exact ages instead of today.
-    await admin.query("BEGIN");
-    try {
-      await admin.query("SET LOCAL session_replication_role = replica");
-      for (const [id, receivedAt] of at) {
-        await admin.query("UPDATE purchase_order_invoices SET received_at=$2 WHERE id=$1", [id, receivedAt]);
-      }
-      await admin.query("COMMIT");
-    } catch (e) {
-      await admin.query("ROLLBACK");
-      throw e;
-    }
+    // The invoice guard stamps received_at on insert and refuses updates; move
+    // the fixture rows to fixed dates so the report sees exact ages.
+    await pinReceived(at);
   });
   after(async () => {
     await server?.stop(); await admin?.end(); await idp?.close(); await db?.drop();
@@ -152,25 +158,23 @@ describe("FIN-05 accounts-payable aging", { skip }, () => {
     assert.equal(report.invoices.find(i => i.invoiceNumber === "STATUS-APPROVED").paymentStatus, "approved");
   });
 
-  it("totals each bucket per vendor, per school and across the district", async () => {
+  it("totals each bucket per currency, per vendor, per school and across the district", async () => {
     const report = ok(await as("supt1")("GET", `${A}?asOf=${AS_OF}`));
-    assert.deepEqual(report.totals, { currentCents: 4200, days31To60Cents: 2000,
-      days61To90Cents: 2000, over90Cents: 1000, totalCents: 9200, invoiceCount: 9 });
+    assert.deepEqual(report.totals, { USD: { currentCents: 4200, days31To60Cents: 2000,
+      days61To90Cents: 2000, over90Cents: 1000, totalCents: 9200, invoiceCount: 9 } });
     assert.deepEqual(report.vendors.map(v => ({ vendorId: v.vendorId, vendorName: v.vendorName,
-      currentCents: v.currentCents, days31To60Cents: v.days31To60Cents, days61To90Cents: v.days61To90Cents,
-      over90Cents: v.over90Cents, totalCents: v.totalCents, invoiceCount: v.invoiceCount })), [
-      { vendorId: vendorA.id, vendorName: "Aging Vendor A", currentCents: 2200, days31To60Cents: 2000,
-        days61To90Cents: 2000, over90Cents: 1000, totalCents: 7200, invoiceCount: 8 },
-      { vendorId: vendorB.id, vendorName: 'Aging, "Quoted" Vendor B', currentCents: 2000, days31To60Cents: 0,
-        days61To90Cents: 0, over90Cents: 0, totalCents: 2000, invoiceCount: 1 }
+      totals: v.totals })), [
+      { vendorId: vendorA.id, vendorName: "Aging Vendor A", totals: { USD: { currentCents: 2200,
+        days31To60Cents: 2000, days61To90Cents: 2000, over90Cents: 1000, totalCents: 7200, invoiceCount: 8 } } },
+      { vendorId: vendorB.id, vendorName: 'Aging, "Quoted" Vendor B', totals: { USD: { currentCents: 2000,
+        days31To60Cents: 0, days61To90Cents: 0, over90Cents: 0, totalCents: 2000, invoiceCount: 1 } } }
     ]);
-    assert.deepEqual(report.schools.map(s => ({ schoolId: s.schoolId, schoolName: s.schoolName,
-      currentCents: s.currentCents, days31To60Cents: s.days31To60Cents, days61To90Cents: s.days61To90Cents,
-      over90Cents: s.over90Cents, totalCents: s.totalCents, invoiceCount: s.invoiceCount })), [
-      { schoolId: ID.s1, schoolName: "S1", currentCents: 2200, days31To60Cents: 2000,
-        days61To90Cents: 2000, over90Cents: 1000, totalCents: 7200, invoiceCount: 8 },
-      { schoolId: ID.s2, schoolName: "S2", currentCents: 2000, days31To60Cents: 0,
-        days61To90Cents: 0, over90Cents: 0, totalCents: 2000, invoiceCount: 1 }
+    assert.deepEqual(report.schools.map(sc => ({ schoolId: sc.schoolId, schoolName: sc.schoolName,
+      totals: sc.totals })), [
+      { schoolId: ID.s1, schoolName: "S1", totals: { USD: { currentCents: 2200,
+        days31To60Cents: 2000, days61To90Cents: 2000, over90Cents: 1000, totalCents: 7200, invoiceCount: 8 } } },
+      { schoolId: ID.s2, schoolName: "S2", totals: { USD: { currentCents: 2000,
+        days31To60Cents: 0, days61To90Cents: 0, over90Cents: 0, totalCents: 2000, invoiceCount: 1 } } }
     ]);
   });
 
@@ -178,10 +182,10 @@ describe("FIN-05 accounts-payable aging", { skip }, () => {
     const p1Report = ok(await as("p1")("GET", `${A}?asOf=${AS_OF}`));
     assert.deepEqual(p1Report.schools.map(s => s.schoolName), ["S1"]);
     assert.equal(p1Report.invoices.some(i => i.schoolName === "S2"), false);
-    assert.equal(p1Report.totals.totalCents, 7200);
+    assert.equal(p1Report.totals.USD.totalCents, 7200);
     const p2Report = ok(await as("p2")("GET", `${A}?asOf=${AS_OF}`));
     assert.deepEqual(p2Report.schools.map(s => s.schoolName), ["S2"]);
-    assert.equal(p2Report.totals.totalCents, 2000);
+    assert.equal(p2Report.totals.USD.totalCents, 2000);
     assert.deepEqual(ok(await as("supt1")("GET", `${A}?asOf=${AS_OF}`)).schools.map(s => s.schoolName), ["S1", "S2"]);
   });
 
@@ -191,8 +195,7 @@ describe("FIN-05 accounts-payable aging", { skip }, () => {
       assert.equal(r.status, 403, `${who}: ${JSON.stringify(r.body)}`);
     }
     const other = ok(await as("supt2")("GET", `${A}?asOf=${AS_OF}`));
-    assert.deepEqual(other, { asOf: AS_OF, totals: { currentCents: 0, days31To60Cents: 0, days61To90Cents: 0,
-      over90Cents: 0, totalCents: 0, invoiceCount: 0 }, vendors: [], schools: [], invoices: [] });
+    assert.deepEqual(other, { asOf: AS_OF, totals: {}, vendors: [], schools: [], invoices: [] });
     for (const query of ["?asOf=2026-13-01", "?asOf=2026-02-30", "?asOf=not-a-date", "?asOf=", `?asOf=${AS_OF}&asOf=${AS_OF}`]) {
       const r = await as("supt1")("GET", `${A}${query}`);
       assert.equal(r.status, 400, `${query}: ${JSON.stringify(r.body)}`);
@@ -215,5 +218,112 @@ describe("FIN-05 accounts-payable aging", { skip }, () => {
     const audit = await admin.query("SELECT action, detail FROM audit_events WHERE resource_type='accounts_payable_aging'");
     assert.ok(audit.rows.some(r => r.action === "read" && r.detail.includes(`as_of=${AS_OF}`)));
     assert.ok(audit.rows.some(r => r.action === "export" && r.detail.includes(`as_of=${AS_OF}`)));
+  });
+
+  it("keeps totals, vendor rows and school rows separate for each currency", async () => {
+    // db/322 and db/294 let a request carry any [A-Z]{3} currency, so one
+    // district can hold USD and EUR invoices at the same time.
+    const eur = await newOrder("p1", ID.s1, lineA.id, vendorA.id, 50000, "eur", "EUR");
+    const invoice = ok(await record("p1", eur.requestId, "EUR-OPEN", 50000, "eur-invoice"), 201);
+    assert.equal(invoice.currency, "EUR");
+    await pinReceived(new Map([[invoice.id, day(5)]]));
+
+    const usd = { currentCents: 4200, days31To60Cents: 2000, days61To90Cents: 2000,
+      over90Cents: 1000, totalCents: 9200, invoiceCount: 9 };
+    const eurTotals = { currentCents: 50000, days31To60Cents: 0, days61To90Cents: 0,
+      over90Cents: 0, totalCents: 50000, invoiceCount: 1 };
+    const report = ok(await as("supt1")("GET", `${A}?asOf=${AS_OF}`));
+    assert.deepEqual(report.totals, { USD: usd, EUR: eurTotals });
+    assert.deepEqual(report.vendors.find(v => v.vendorId === vendorA.id).totals,
+      { USD: { currentCents: 2200, days31To60Cents: 2000, days61To90Cents: 2000,
+        over90Cents: 1000, totalCents: 7200, invoiceCount: 8 }, EUR: eurTotals });
+    assert.deepEqual(report.schools.find(sc => sc.schoolId === ID.s1).totals,
+      { USD: { currentCents: 2200, days31To60Cents: 2000, days61To90Cents: 2000,
+        over90Cents: 1000, totalCents: 7200, invoiceCount: 8 }, EUR: eurTotals });
+    assert.deepEqual(report.vendors.find(v => v.vendorId === vendorB.id).totals,
+      { USD: { currentCents: 2000, days31To60Cents: 0, days61To90Cents: 0, over90Cents: 0,
+        totalCents: 2000, invoiceCount: 1 } });
+  });
+
+  it("ages a received invoice on the district's day, not on UTC", async () => {
+    const invoice = ok(await record("p1", orderA.requestId, "TZ-BOUNDARY", 400, "tz-invoice"), 201);
+    // 02:00Z on 2026-12-01 is 2026-11-30 21:00 in New York: a day older there.
+    await pinReceived(new Map([[invoice.id, "2026-12-01T02:00:00Z"]]));
+    await admin.query(`INSERT INTO district_place(district_id,location,time_zone)
+      VALUES ($1,'Zone Test, US','America/New_York') ON CONFLICT (district_id) DO UPDATE SET time_zone=EXCLUDED.time_zone`,
+    [ID.d1]);
+    try {
+      const zoned = ok(await as("supt1")("GET", `${A}?asOf=${AS_OF}`))
+        .invoices.find(i => i.invoiceNumber === "TZ-BOUNDARY");
+      assert.deepEqual({ ageDays: zoned.ageDays, bucket: zoned.bucket },
+        { ageDays: 31, bucket: "days31To60" }, "the district's own day puts it in the next bucket");
+      await admin.query("UPDATE district_place SET time_zone='UTC' WHERE district_id=$1", [ID.d1]);
+      const utc = ok(await as("supt1")("GET", `${A}?asOf=${AS_OF}`))
+        .invoices.find(i => i.invoiceNumber === "TZ-BOUNDARY");
+      assert.deepEqual({ ageDays: utc.ageDays, bucket: utc.bucket },
+        { ageDays: 30, bucket: "current" }, "the same instant read as UTC is a day younger");
+    } finally {
+      await admin.query("DELETE FROM district_place WHERE district_id=$1", [ID.d1]);
+    }
+  });
+
+  it("leaves out every invoice received after a historical asOf", async () => {
+    const report = ok(await as("supt1")("GET", `${A}?asOf=2026-10-15`));
+    assert.deepEqual(report.invoices.map(i => i.invoiceNumber).sort(), ["BUCKET-90", "BUCKET-91"]);
+    assert.equal(report.invoices.some(i => i.invoiceNumber === "BUCKET-60"), false,
+      "BUCKET-60 arrived on 2026-11-01, after the asOf, so it is not aged backwards");
+    assert.ok(report.invoices.every(i => i.ageDays >= 0), "no invoice is older than the asOf allows");
+    assert.deepEqual(report.totals, { USD: { currentCents: 2000, days31To60Cents: 0,
+      days61To90Cents: 0, over90Cents: 0, totalCents: 2000, invoiceCount: 2 } });
+  });
+
+  it("exports only a principal's own school and refuses a teacher's CSV", async () => {
+    const json = ok(await as("p1")("GET", `${A}?asOf=${AS_OF}`));
+    assert.ok(json.invoices.length > 0, "the principal has invoices of their own");
+    assert.ok(json.invoices.every(i => i.schoolName === "S1"));
+    const res = await as("p1")("GET", `${A}.csv?asOf=${AS_OF}`);
+    assert.equal(res.status, 200);
+    const lines = res.body.trimEnd().split("\r\n");
+    assert.equal(lines.length, json.invoices.length + 1, "one row per open invoice of that school");
+    assert.equal(res.body.includes("S2-OPEN"), false, "another school's invoice is not exported");
+    assert.equal((await as("t1")("GET", `${A}.csv?asOf=${AS_OF}`)).status, 403);
+  });
+
+  it("keeps a second district's invoice out of the first district's report", async () => {
+    // A principal in D2, added the way the suite adds its extra actors.
+    const p2dId = "a0000000-0000-4000-8000-00000000002e";
+    await admin.query("INSERT INTO users(id,oidc_issuer,oidc_subject,display_name,email) VALUES ($1,$2,'p2d','Principal D2','p2d@d2.test')",
+      [p2dId, idp.issuer]);
+    await admin.query("INSERT INTO memberships(user_id,district_id,school_id,role,is_default) VALUES ($1,$2,$3,'principal',true)",
+      [p2dId, ID.d2, ID.sd2]);
+    s.p2d = await login(server.base, idp, "p2d", { email: "p2d@d2.test", email_verified: true });
+
+    const vendorD2 = ok(await as("p2d")("POST", V, { name: "Aging Vendor D2" }), 201);
+    const budget = ok(await as("p2d")("POST", B, { schoolId: ID.sd2, fiscalYear: "2025-26" }), 201);
+    const line = ok(await as("p2d")("POST", `${B}/${budget.id}/lines`,
+      { lineNo: 1, category: "instruction", description: "FIN-05 aging D2", amountCents: 1000000 }), 201);
+    ok(await as("p2d")("POST", `${B}/${budget.id}/submit`, {}));
+    ok(await as("supt2")("POST", `${B}/${budget.id}/decision`, { approve: true }));
+    const request = ok(await as("p2d")("POST", R, { schoolId: ID.sd2, title: "FIN-05 aging d2",
+      vendorId: vendorD2.id, justification: "Approved consumables for the cross-district aging fixture.",
+      amountCents: 30000, currency: "USD", idempotencyKey: key("d2-request") }), 201);
+    ok(await as("p2d")("POST", `${R}/${request.id}/budget-line`, { budgetLineId: line.id }), 201);
+    ok(await as("p2d")("POST", `${R}/${request.id}/quote`,
+      { lineItems: [{ description: "Goods", quantity: 1, unitPriceCents: 30000 }] }), 201);
+    ok(await as("supt2")("POST", `${F}/${request.financialControlId}/decision`, { approve: true }));
+    ok(await as("p2d")("POST", `${R}/${request.id}/purchase-order`, { idempotencyKey: key("d2-order") }), 201);
+    const invoice = ok(await record("p2d", request.id, "D2-OPEN", 30000, "d2-invoice"), 201);
+    await pinReceived(new Map([[invoice.id, day(12)]]));
+
+    const d2 = ok(await as("supt2")("GET", `${A}?asOf=${AS_OF}`));
+    assert.deepEqual(d2.invoices.map(i => i.invoiceNumber), ["D2-OPEN"]);
+    assert.deepEqual(d2.totals, { USD: { currentCents: 30000, days31To60Cents: 0,
+      days61To90Cents: 0, over90Cents: 0, totalCents: 30000, invoiceCount: 1 } });
+    const d1 = ok(await as("supt1")("GET", `${A}?asOf=${AS_OF}`));
+    assert.equal(d1.invoices.some(i => i.invoiceNumber === "D2-OPEN"), false);
+    assert.deepEqual(d1.totals, { USD: { currentCents: 4600, days31To60Cents: 2000,
+      days61To90Cents: 2000, over90Cents: 1000, totalCents: 9600, invoiceCount: 10 },
+      EUR: { currentCents: 50000, days31To60Cents: 0, days61To90Cents: 0, over90Cents: 0,
+        totalCents: 50000, invoiceCount: 1 } });
   });
 });

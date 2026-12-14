@@ -98,22 +98,40 @@ const agingBucket = ageDays => ageDays <= 30 ? "current" : ageDays <= 60 ? "days
   : ageDays <= 90 ? "days61To90" : "over90";
 const emptyAging = () => ({ currentCents: 0, days31To60Cents: 0, days61To90Cents: 0, over90Cents: 0,
   totalCents: 0, invoiceCount: 0 });
-const addAging = (target, bucket, amountCents) => {
+// db/322 and db/294 allow any [A-Z]{3} currency that travels with the request,
+// so cents of different currencies never add up: every aggregate is a map of
+// currency to its own aging totals.
+const addAging = (totals, bucket, amountCents, currency) => {
+  const target = totals[currency] || (totals[currency] = emptyAging());
   target[`${bucket}Cents`] += amountCents;
   target.totalCents += amountCents;
   target.invoiceCount += 1;
 };
+const totalsText = totals => Object.entries(totals)
+  .map(([currency, t]) => `${currency}:${t.totalCents}`).join("+") || "none";
+// shortcut: the JSON invoice list stops at 200 rows, the bound the other
+// finance list routes use; totals, vendors, schools and the CSV export still
+// cover every open invoice. Upgrade to paging when a screen must walk past 200
+// rows (owner keeps screens and paging).
+const INVOICE_LIST_LIMIT = 200;
+// The received date is the district's own day, from the same zone lookup
+// eduos_district_today uses (db/213_district_place.sql): the district's place
+// row, UTC until the district sets one. An invoice whose district-local day is
+// after asOf is not in the report, so a historical asOf shows no negative age.
 const AGING_SELECT = `SELECT i.id AS invoice_id, i.invoice_number, i.amount_cents, i.currency,
     i.received_at, o.id AS purchase_order_id, o.order_number, o.vendor_id, v.name AS vendor_name,
     p.school_id, s.name AS school_name, a.status AS payment_status,
-    ($1::date - (i.received_at AT TIME ZONE 'UTC')::date) AS age_days
+    ($1::date - (i.received_at AT TIME ZONE z.time_zone)::date) AS age_days
   FROM purchase_order_invoices i
   JOIN financial_control_actions a ON a.district_id = i.district_id AND a.id = i.financial_control_id
   JOIN purchase_orders o ON o.district_id = i.district_id AND o.id = i.purchase_order_id
   JOIN purchase_requests p ON p.district_id = o.district_id AND p.id = o.request_id
   LEFT JOIN procurement_vendors v ON v.district_id = o.district_id AND v.id = o.vendor_id
   LEFT JOIN schools s ON s.district_id = p.district_id AND s.id = p.school_id
+  CROSS JOIN (SELECT coalesce((SELECT dp.time_zone FROM district_place dp
+      WHERE dp.district_id = eduos_ctx_district()), 'UTC') AS time_zone) z
   WHERE a.status IN ('submitted', 'approved')
+    AND (i.received_at AT TIME ZONE z.time_zone)::date <= $1::date
   ORDER BY i.received_at, i.id`;
 
 async function agingAsOf(client, req, value) {
@@ -126,17 +144,17 @@ async function agingAsOf(client, req, value) {
 }
 
 async function agingReport(client, asOf) {
-  const totals = emptyAging(), vendors = new Map(), schools = new Map();
+  const totals = {}, vendors = new Map(), schools = new Map();
   const invoices = (await rows(client, AGING_SELECT, [asOf])).map(r => {
     const amountCents = Number(r.amount_cents), ageDays = Number(r.age_days);
     const bucket = agingBucket(ageDays);
-    addAging(totals, bucket, amountCents);
+    addAging(totals, bucket, amountCents, r.currency);
     const vendor = vendors.get(r.vendor_id)
-      || { vendorId: r.vendor_id, ...(r.vendor_name ? { vendorName: r.vendor_name } : {}), ...emptyAging() };
-    addAging(vendor, bucket, amountCents); vendors.set(r.vendor_id, vendor);
+      || { vendorId: r.vendor_id, ...(r.vendor_name ? { vendorName: r.vendor_name } : {}), totals: {} };
+    addAging(vendor.totals, bucket, amountCents, r.currency); vendors.set(r.vendor_id, vendor);
     const schoolKey = r.school_id || "district", school = schools.get(schoolKey)
-      || { schoolId: r.school_id, ...(r.school_name ? { schoolName: r.school_name } : {}), ...emptyAging() };
-    addAging(school, bucket, amountCents); schools.set(schoolKey, school);
+      || { schoolId: r.school_id, ...(r.school_name ? { schoolName: r.school_name } : {}), totals: {} };
+    addAging(school.totals, bucket, amountCents, r.currency); schools.set(schoolKey, school);
     return { invoiceId: r.invoice_id, invoiceNumber: r.invoice_number,
       purchaseOrderId: r.purchase_order_id, purchaseOrderNumber: r.order_number,
       vendorId: r.vendor_id, ...(r.vendor_name ? { vendorName: r.vendor_name } : {}),
@@ -260,14 +278,14 @@ export function registerSchoolBudgetRoutes(app) {
     const asOf = await agingAsOf(client, req, req.query.asOf);
     const report = await agingReport(client, asOf);
     await audit(client, req, "read", "accounts_payable_aging", null,
-      `as_of=${asOf};invoice_count=${report.invoices.length};total_cents=${report.totals.totalCents}`);
-    return report;
+      `as_of=${asOf};invoice_count=${report.invoices.length};totals=${totalsText(report.totals)}`);
+    return { ...report, invoices: report.invoices.slice(0, INVOICE_LIST_LIMIT) };
   }));
   app.get("/api/finance/accounts-payable/aging.csv", requireSession, limiter, runCsv(async (client, req) => {
     const asOf = await agingAsOf(client, req, req.query.asOf);
     const report = await agingReport(client, asOf);
     await audit(client, req, "export", "accounts_payable_aging", null,
-      `as_of=${asOf};invoice_count=${report.invoices.length};total_cents=${report.totals.totalCents}`);
+      `as_of=${asOf};invoice_count=${report.invoices.length};totals=${totalsText(report.totals)}`);
     const body = csv(["invoiceId", "invoiceNumber", "purchaseOrderNumber", "vendorName", "schoolName",
       "amountCents", "currency", "receivedAt", "ageDays", "bucket", "paymentStatus"],
     report.invoices.map(i => [i.invoiceId, i.invoiceNumber, i.purchaseOrderNumber, i.vendorName ?? "",
