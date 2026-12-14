@@ -203,6 +203,26 @@ it("a failed availability answer is not cached, so a later render retries", asyn
   assert.equal(second.availability.get("l1").remainingCents, 600);
 });
 
+it("a failed schools request is not cached, so the next render retries and names the school", async () => {
+  let fail = true, schoolGets = 0;
+  const api = { get: async path => {
+    if (path === "/api/finance/school-budgets") return { data: [{ id: "b1", schoolId: "s1", fiscalYear: "2026-27", status: "draft", lineCount: 0, totalCents: 0 }] };
+    if (path === "/api/schools") { schoolGets++; if (fail) throw Object.assign(new Error("down"), { status: 503 }); return { data: [{ id: "s1", name: "Maple", status: "active" }] }; }
+    throw new Error(`unexpected ${path}`);
+  } };
+  // safe() returns null on a non-401 failure, like the real helper.
+  const safe = async (p, fallback = null) => { try { return await p; } catch (e) { if (e.status === 401) throw e; return fallback; } };
+  const ctx = runInNewContext(`${helperSrc}\n;({ loadBudgetsData, budgetCache })`, { api, safe, encodeURIComponent, money });
+  const open = () => ctx.loadBudgetsData({ role: "superintendent", schoolId: null, fiscalYear: "", budgetId: null });
+  const first = await open();
+  assert.equal(first.schools, null, "a failed read is not cached as an empty list");
+  assert.equal(ctx.budgetCache.schools, null);
+  fail = false;
+  const second = await open();
+  assert.equal(schoolGets, 2, "the failed request is retried on the next render");
+  assert.equal(second.schools.find(s => s.id === "s1")?.name, "Maple");
+});
+
 it("availability requests are issued in parallel within the cap", async () => {
   let active = 0, maxActive = 0;
   const fakeApi = { get: async () => { active++; maxActive = Math.max(maxActive, active); await new Promise(r => setTimeout(r, 5)); active--; return { data: {} }; } };
@@ -437,4 +457,67 @@ it("availability failure renders distinct text, not an em dash", () => {
   // must not render the old bare em dash for the failed case on those cells
   // (the "—" remains only as the no-data case)
   assert.match(viewSrc, /avFailed \? "Couldn't load" : av \? budgetMoney\(av\.committedCents\) : "—"/);
+});
+
+it("a saved-line refresh that lands after the user leaves Budgets does not replace the new screen", async () => {
+  const toasts = [];
+  const lines = [{ id: "l1", lineNo: 1, category: "Supplies", description: "Paper", amountCents: 1000, createdBy: "u1", createdAt: "2026-01-01" }];
+  const detail = { id: "b1", schoolId: "s1", fiscalYear: "2026-27", status: "draft", lineCount: 1, totalCents: 1000, lines, preparedBy: "u1", submittedBy: null };
+  let leaving = false, replaceCalls = 0;
+  const api = {
+    get: async path => {
+      if (path === "/api/finance/school-budgets") return { data: [{ id: "b1", schoolId: "s1", fiscalYear: "2026-27", status: "draft", lineCount: 1, totalCents: 1000 }] };
+      if (path === "/api/finance/school-budgets/b1") return { data: JSON.parse(JSON.stringify(detail)) };
+      if (/\/availability$/.test(path)) {
+        // The refetch is in flight when the user opens Payables.
+        if (leaving) state.tab = "payables";
+        return { data: { budgetLineId: "l1", amountCents: 1000, committedCents: 0, remainingCents: 1000 } };
+      }
+      throw new Error(`unexpected ${path}`);
+    },
+    patch: async () => ({ data: { ...lines[0], description: "Paper plus", amountCents: 2000 } }),
+    post: async () => ({ data: {} }), del: async () => ({})
+  };
+  const state = { me: { role: "principal", schoolId: "s1", userId: "u1" }, budgetsYear: "", budgetId: "b1", prevTab: "budgets", tab: "budgets" };
+  const nodesById = new Map();
+  const h = (tag, attrs = {}, ...kids) => {
+    const node = { tag, attrs, kids: kids.flat(Infinity), className: attrs.class || "", hidden: !!attrs.hidden,
+      value: attrs.value ?? "", textContent: attrs.text ?? "",
+      replaceChildren(...ns){ this.kids = ns.flat(Infinity); }, querySelector(sel){ return walkFind(this, n => sel === "input" ? n.tag === "input" : false); },
+      focus(){ node.focused = true; } };
+    if (attrs.id) nodesById.set(attrs.id, node);
+    if (typeof attrs.onclick === "function") node.onclick = attrs.onclick;
+    if (typeof attrs.onsubmit === "function") node.onsubmit = attrs.onsubmit;
+    return node;
+  };
+  const walkFind = (n, pred) => { if (!n || typeof n !== "object") return null; if (pred(n)) return n; for (const k of (n.kids||[])) { const r = walkFind(k, pred); if (r) return r; } return null; };
+  const walkAll = (n, pred, out=[]) => { if (!n || typeof n !== "object") return out; if (pred(n)) out.push(n); for (const k of (n.kids||[])) walkAll(k, pred, out); return out; };
+  const main = { children: [], replaceChildren(...ns){ replaceCalls++; this.children = ns.flat(Infinity).filter(Boolean); }, querySelector(){ return null; }, setAttribute(){}, removeAttribute(){}, focus(){} };
+  const document = { getElementById: id => id === "main" ? main : (nodesById.get(id) || null), title: "" };
+  const $main = () => document.getElementById("main");
+  const familyBar = () => ({ tag: "familyBar" });
+  const districtAlertBanner = () => ({ tag: "districtAlertBanner" });
+  const window = { scrollTo(){} };
+  const chip = (tone, label) => ({ tag: "chip", tone, label });
+  const stat = (v, label) => ({ tag: "stat", v, label });
+  const empty = t => ({ tag: "empty", t });
+  const ctx = runInNewContext(`(state, api, h, toast, go, ask, reasonForm, tabsFor, VIEWS, money, encodeURIComponent, safe, MutationObserver, document, $main, familyBar, districtAlertBanner, window, chip, stat, empty) => { ${helperSrc}\n${viewSrc}\nreturn { VIEWS, budgetCache }; }`,
+    { MutationObserver: class { constructor(fn){ this.fn=fn; } observe(){} }, document, $main, familyBar, districtAlertBanner, window });
+  const env = ctx(state, api, h, msg => toasts.push(msg), async () => {}, async () => true, () => {}, () => [["budgets"]], {}, c => String(c), encodeURIComponent, async p => { try { return await p; } catch { return null; } }, class { constructor(fn){ this.fn=fn; } observe(){} }, document, $main, familyBar, districtAlertBanner, window, chip, stat, empty);
+  const view = await env.VIEWS.budgets();
+  const editBtn = walkFind({ kids: view }, n => n.tag === "button" && n.attrs && n.attrs.onclick && (n.kids||[]).includes("Edit"));
+  assert.ok(editBtn, "edit button rendered");
+  editBtn.onclick();
+  const form = walkFind({ kids: view }, n => n.tag === "form" && typeof n.onsubmit === "function" && walkFind(n, m => m.tag === "button" && (m.kids||[]).includes("Save line")));
+  assert.ok(form, "edit form mounted");
+  for (const inp of walkAll(form, n => n.tag === "input")) {
+    if (inp.attrs.id?.startsWith("bl-cat-")) inp.value = "Supplies";
+    if (inp.attrs.id?.startsWith("bl-desc-")) inp.value = "Paper plus";
+    if (inp.attrs.id?.startsWith("bl-amt-")) inp.value = "20.00";
+  }
+  leaving = true;
+  await form.onsubmit({ preventDefault(){} });
+  assert.equal(state.tab, "payables", "the save landed after the user switched tabs");
+  assert.equal(replaceCalls, 0, "the late refresh must not replace the Payables screen");
+  assert.ok(!toasts.includes("Line saved."), `the saved toast must stay on Budgets: ${JSON.stringify(toasts)}`);
 });

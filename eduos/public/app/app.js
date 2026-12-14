@@ -4435,8 +4435,12 @@ const loadBudgetsData = async ({ role, schoolId, fiscalYear, budgetId }) => {
     budgetCache.list = (await api.get(`/api/finance/school-budgets${q}`)).data || [];
     budgetCache.listKey = listKey;
   }
-  if (role === "superintendent" && !schoolId && !budgetCache.schools)
-    budgetCache.schools = ((await safe(api.get("/api/schools")))?.data || []);
+  if (role === "superintendent" && !schoolId && !budgetCache.schools) {
+    // Cache only a real payload; a failed read must retry next render instead
+    // of pinning "School not shown" for the session.
+    const r = await safe(api.get("/api/schools"));
+    if (Array.isArray(r?.data)) budgetCache.schools = r.data;
+  }
   let detail = null, availability = new Map(), availabilityFailed = false;
   if (budgetId) {
     if (!budgetCache.detail.has(budgetId))
@@ -4509,6 +4513,9 @@ VIEWS.budgets = async () => {
   const refreshBudgets = async okMsg => {
     try {
       const node = await render();
+      // go() guards a late view the same way: if the user left Budgets while
+      // this render was in flight, its node must not replace the new screen.
+      if (state.tab !== "budgets") return;
       const main = $main();
       main.replaceChildren(...[familyBar(), districtAlertBanner(), node].flat(Infinity).filter(Boolean));
       // WCAG 2.4.2: the same title, region name and focus go() gives a screen.
