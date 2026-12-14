@@ -2782,7 +2782,7 @@ test("OPS-16: operations counts open for school and district leaders only, as th
 
 test("FIN-02: budget detail names the school and shows the right actions by role", { skip: !CHROME && !required && "Chrome not installed" }, async t => {
   const { server, state, port } = await startServer();
-  t.after(() => { server.closeAllConnections?.(); server.close(); withSchools = false; });
+  t.after(() => { server.closeAllConnections?.(); server.close(); withSchools = false; mockSchool = "s1"; });
   const chrome = await startChrome(t);
   withSchools = true;
   const until = async (page, js, n = 60) => {
