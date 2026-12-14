@@ -41,7 +41,7 @@ String firstName(String name) => name.trim().split(RegExp(r'\s+')).first;
 String isoDate(DateTime d) =>
     '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
 
-/// Cents as "$1,234.56" (or "EUR 1234.56"); keeps a negative sign in front.
+/// Cents as "$1234.56" (or "EUR 1234.56"); keeps a negative sign in front.
 String money(Object? cents, [String currency = 'USD']) {
   final c = integer(cents), a = c.abs();
   final s = '${a ~/ 100}.${(a % 100).toString().padLeft(2, '0')}';

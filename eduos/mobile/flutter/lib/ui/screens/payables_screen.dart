@@ -76,64 +76,61 @@ class _PayablesScreenState extends State<PayablesScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('Payables')),
-        body: Loader<Json>(
-          key: ValueKey(_asOf),
-          load: _load,
-          builder: (context, report, _) {
-            if (boolean(report['forbidden'])) {
-              return ListView(padding: const EdgeInsets.all(16), children: const [
-                SectionCard(children: [Text("You don't have access to school money records.")]),
-              ]);
-            }
-            final currencies = [for (final c in obj(report['totals']).keys) c]..sort();
-            final vendors = objs(report['vendors']), schools = objs(report['schools']), invoices = objs(report['invoices']);
-            return ListView(padding: const EdgeInsets.all(16), children: [
-              SectionCard(title: 'Report date', children: [
-                TextField(
-                  controller: _date,
-                  keyboardType: TextInputType.datetime,
-                  textInputAction: TextInputAction.done,
-                  onSubmitted: (_) => _apply(),
-                  decoration: InputDecoration(
-                    labelText: 'As of date',
-                    hintText: 'YYYY-MM-DD',
-                    helperText: 'Leave it blank for today.',
-                    errorText: _error,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                FilledButton(onPressed: _apply, child: const Text('View report')),
-              ]),
-              Notice('Open vendor invoices as of ${str(report['asOf'])}. Each currency is totaled on its own; '
-                  'different currencies are never added together.'),
-              if (currencies.isEmpty) const EmptyState('No open vendor invoices as of this date.'),
-              for (final currency in currencies) _currencyCard(report, currency),
-              if (vendors.isNotEmpty)
-                SectionCard(title: 'By vendor', children: [
-                  for (final v in vendors) _partyRow(str(v['vendorName'], 'No name on file'), v['totals'], currencies),
-                ]),
-              if (schools.isNotEmpty)
-                SectionCard(title: 'By school', children: [
-                  for (final s in schools)
-                    _partyRow(str(s['schoolName']).isEmpty ? 'District office' : str(s['schoolName']), s['totals'], currencies),
-                ]),
-              SectionCard(title: 'Open invoices', children: [
-                if (boolean(report['invoicesTruncated'])) const Notice(_truncatedNote),
-                if (invoices.isEmpty)
-                  const EmptyState('No open vendor invoices as of this date.')
-                else
-                  for (var n = 0; n < invoices.length; n++) ...[
-                    if (n > 0) const Divider(),
-                    _invoiceRow(invoices[n]),
-                  ],
-                // shortcut: no export/share pattern in the app yet; send people to the web app, upgrade when a share sheet lands.
-                const Notice('CSV download is on the web app.'),
-              ]),
+  Widget build(BuildContext context) => Loader<Json>(
+        key: ValueKey(_asOf),
+        load: _load,
+        builder: (context, report, _) {
+          if (boolean(report['forbidden'])) {
+            return ListView(padding: const EdgeInsets.all(16), children: const [
+              SectionCard(children: [Text("You don't have access to school money records.")]),
             ]);
-          },
-        ),
+          }
+          final currencies = [for (final c in obj(report['totals']).keys) c]..sort();
+          final vendors = objs(report['vendors']), schools = objs(report['schools']), invoices = objs(report['invoices']);
+          return ListView(padding: const EdgeInsets.all(16), children: [
+            SectionCard(title: 'Report date', children: [
+              TextField(
+                controller: _date,
+                keyboardType: TextInputType.datetime,
+                textInputAction: TextInputAction.done,
+                onSubmitted: (_) => _apply(),
+                decoration: InputDecoration(
+                  labelText: 'As of date',
+                  hintText: 'YYYY-MM-DD',
+                  helperText: 'Leave it blank for today.',
+                  errorText: _error,
+                ),
+              ),
+              const SizedBox(height: 8),
+              FilledButton(onPressed: _apply, child: const Text('View report')),
+            ]),
+            Notice('Open vendor invoices as of ${str(report['asOf'])}. Each currency is totaled on its own; '
+                'different currencies are never added together.'),
+            if (currencies.isEmpty) const EmptyState('No open vendor invoices as of this date.'),
+            for (final currency in currencies) _currencyCard(report, currency),
+            if (vendors.isNotEmpty)
+              SectionCard(title: 'By vendor', children: [
+                for (final v in vendors) _partyRow(str(v['vendorName'], 'No name on file'), v['totals'], currencies),
+              ]),
+            if (schools.isNotEmpty)
+              SectionCard(title: 'By school', children: [
+                for (final s in schools)
+                  _partyRow(str(s['schoolName']).isEmpty ? 'District office' : str(s['schoolName']), s['totals'], currencies),
+              ]),
+            SectionCard(title: 'Open invoices', children: [
+              if (boolean(report['invoicesTruncated'])) const Notice(_truncatedNote),
+              if (invoices.isEmpty)
+                const EmptyState('No open vendor invoices as of this date.')
+              else
+                for (var n = 0; n < invoices.length; n++) ...[
+                  if (n > 0) const Divider(),
+                  _invoiceRow(invoices[n]),
+                ],
+              // shortcut: no export/share pattern in the app yet; send people to the web app, upgrade when a share sheet lands.
+              const Notice('CSV download is on the web app.'),
+            ]),
+          ]);
+        },
       );
 
   Widget _currencyCard(Json report, String currency) {
@@ -170,7 +167,8 @@ class _PayablesScreenState extends State<PayablesScreen> {
           ]),
           Text('${str(i['vendorName'], 'No name on file')} · ${str(i['schoolName'], 'District office')}'),
           Text('Received ${fmtDay(date(i['receivedAt']))} · ${integer(i['ageDays'])} days · '
-              '${_paymentText[str(i['paymentStatus'])] ?? str(i['paymentStatus'])}'),
+              '${_paymentText[str(i['paymentStatus'])] ?? str(i['paymentStatus'])}'
+              '${str(i['purchaseOrderNumber']).isEmpty ? '' : ' · PO ${str(i['purchaseOrderNumber'])}'}'),
         ]),
       );
 }

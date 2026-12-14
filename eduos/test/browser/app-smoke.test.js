@@ -112,7 +112,7 @@ const roleTabs = (() => {
   for (const m of block.matchAll(/^\s*(\w+):\s*\[(.*)\],?\s*$/gm)) out[m[1]] = [...m[2].matchAll(/\["(\w+)", "/g)].map(x => x[1]);
   // A vice principal sees the principal screens (db/121); those run under
   // "principal" already, so here: their own queue and two principal screens.
-  out.vice_principal = [...out.vice_principal, "overview", "history", "schoolnotices"];
+  out.vice_principal = [...out.vice_principal, "overview", "history", "schoolnotices", "payables"];
   return out;
 })();
 
@@ -1203,6 +1203,9 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
         const incidentExpect = ["principal/transport", "superintendent/transport"].includes(`${role}/${tab}`)
           ? ["Bus incident reports", "Breakdown · Bus 12 · North", "Flat tyre on the way in", "14 on board", "Follow up", "Follow-up: Families told", "Close", "Send report"] : [];
         if (!problem) for (const want of incidentExpect) if (!text.includes(want)) failures.push(`${role} #/${tab}: "${want}" is missing`);
+        const payablesExpect = { "principal/payables": ["Download CSV", "USD totals"],
+          "superintendent/payables": ["Download CSV", "USD totals"] }[`${role}/${tab}`];
+        if (!problem) for (const want of payablesExpect || []) if (!text.includes(want)) failures.push(`${role} #/${tab}: "${want}" is missing`);
         if (!problem && role === "superintendent" && tab === "transport" && text.includes("Add to crew")) failures.push("superintendent #/transport: only the principal names the crew");
         if (!problem && role === "vice_principal" && tab === "staffing" && text.includes("Employee onboarding and offboarding"))
           failures.push("vice principal #/staffing: employee checklist workspace must be hidden");

@@ -4416,7 +4416,7 @@ VIEWS.payables = async () => {
     currencies.length ? currencies.map(c => h("section", { class: "card", "aria-label": `Aging totals in ${c.currency}` }, h("h3", {}, `${c.currency} totals`),
       h("div", { class: "tablewrap", role: "region", "aria-label": `Accounts payable aging in ${c.currency}`, tabindex: 0 },
         h("table", {}, h("caption", { class: "sr" }, `Open vendor invoices by age as of ${fmtDay(d.asOf)}, in ${c.currency}`),
-          h("thead", {}, h("tr", {}, h("th", { scope: "col" }, "Age"), h("th", { scope: "col" }, "Open"))),
+          h("thead", {}, h("tr", {}, h("th", { scope: "col" }, "Age"), h("th", { scope: "col" }, "Amount"))),
           h("tbody", {}, c.buckets.map(b => h("tr", {}, h("th", { scope: "row" }, b.label), h("td", {}, money(b.cents, c.currency)))),
             h("tr", {}, h("th", { scope: "row" }, `Total (${c.invoiceCount} invoice${c.invoiceCount === 1 ? "" : "s"})`), h("td", {}, money(c.totalCents, c.currency))))))))
       : h("section", { class: "card" }, empty("No open vendor invoices as of this date.")),

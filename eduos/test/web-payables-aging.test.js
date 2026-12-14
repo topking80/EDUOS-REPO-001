@@ -9,16 +9,24 @@ import { runInNewContext } from "node:vm";
 const app = fs.readFileSync("public/app/app.js", "utf8");
 const roleBlock = app.slice(app.indexOf("const ROLE_TABS"), app.indexOf("};", app.indexOf("const ROLE_TABS")));
 const tabLine = role => roleBlock.split("\n").find(l => l.trimStart().startsWith(`${role}: [`));
+const tabsSrc = app.slice(app.indexOf("const ROLE_TABS"), app.indexOf("};", app.indexOf("const ROLE_TABS")) + 2);
+const tabsForSrc = app.slice(app.indexOf("const isVP ="), app.indexOf("const roleName ="));
+const { tabsFor, ROLE_TABS } = runInNewContext(
+  `${tabsSrc}\nconst state={me:{role:'principal',membershipRole:'vice_principal'}};\n${tabsForSrc}\n;({tabsFor,ROLE_TABS})`, {});
 const helperSrc = app.slice(app.indexOf("const PAYABLES_BUCKETS"), app.indexOf("VIEWS.payables ="));
 const { payablesCurrencies, validPayablesAsOf, PAYABLES_TRUNCATED_NOTE } = runInNewContext(
   `${helperSrc}\n;({ payablesCurrencies, validPayablesAsOf, PAYABLES_TRUNCATED_NOTE })`, {});
 const viewSrc = app.slice(app.indexOf("VIEWS.payables ="), app.indexOf("VIEWS.transport ="));
 
-it("principal and superintendent get the Payables tab; other roles do not", () => {
+it("principal, vice principal and superintendent get the Payables tab; other roles do not", () => {
   for (const role of ["principal", "superintendent"]) {
     assert.ok(tabLine(role), `${role} has a tab list`);
     assert.match(tabLine(role), /\["payables", "Payables", "ledger"\]/, role);
   }
+  const vp = tabsFor();
+  assert.deepEqual(vp.slice(0, ROLE_TABS.vice_principal.length), ROLE_TABS.vice_principal);
+  assert.deepEqual(vp.slice(ROLE_TABS.vice_principal.length), ROLE_TABS.principal);
+  assert.ok(vp.some(t => t[0] === "payables"), "vice principal sees principal payables tab");
   for (const role of ["teacher", "pupil", "parent", "nurse", "it_admin"]) {
     assert.doesNotMatch(tabLine(role) || "", /"payables"/, `${role} must not get the tab`);
   }

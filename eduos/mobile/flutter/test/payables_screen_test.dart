@@ -55,6 +55,7 @@ void main() {
     expect(find.text('By school'), findsOneWidget);
     expect(find.text('Invoice INV-1001'), findsOneWidget);
     expect(find.textContaining('Submitted for payment'), findsOneWidget);
+    expect(find.textContaining('· PO PO-1001'), findsOneWidget);
     expect(find.text('CSV download is on the web app.'), findsOneWidget);
     expect(find.text('Showing the first 200; download the CSV for all'), findsNothing);
     expect(fake.sent('GET', agingPath).single.url.queryParameters, isEmpty);
