@@ -4346,8 +4346,6 @@ VIEWS.overview = async () => {
     h("section", { class: "card", "aria-label": "Announcements" }, h("h2", {}, "Announcements"), announcementsCard(news?.data, { limit: 3 }))
   ];
 };
-// FIN-05 slice 3: accounts-payable aging for school and district leaders. The
-// server scopes the rows and keeps each currency separate; this only lays them out.
 // FIN-02: school budgets for a fiscal year. The API owns scope, separation of duties
 // and the approved-line lock; this screen only shows what the API allows.
 const BUDGET_STATUS = { draft: ["expected", "Draft"], submitted: ["pending", "Submitted for approval"], approved: ["present", "Approved"], returned: ["absent", "Returned for changes"] };
@@ -4372,19 +4370,55 @@ const budgetMoney = cents => money(Number(cents || 0), "USD");
 const budgetState = (status, action) => {
   if (status === "approved") return "Approved budgets and their lines can't be changed.";
   if (status === "submitted") return action === "decide" ? "Review this budget, then approve it or return it for changes." : "This budget is waiting for a district decision.";
-  if (status === "returned") return "This budget was returned. Make changes, then submit it again.";
-  return "Add lines, then submit this budget for approval.";
+  if (status === "returned") return action === "decide" ? "The school hasn't sent this returned budget back for a decision yet." : "This budget was returned. Make changes, then submit it again.";
+  return action === "decide" ? "This budget is still a draft. The school hasn't sent it for a decision yet." : "Add lines, then submit this budget for approval.";
 };
 const omitNulls = obj => Object.fromEntries(Object.entries(obj).filter(([, v]) => v !== null && v !== undefined));
+// Availability is one request per line, so the screen caps it and remembers each
+// answer across renders: a long draft must not spend the route's rate limit.
+const BUDGET_AVAILABILITY_LIMIT = 20;
+const budgetCache = { list: null, listKey: null, detail: new Map(), availability: new Map(), schools: null };
+const budgetForgetList = () => { budgetCache.list = null; budgetCache.listKey = null; };
+const budgetForgetDetail = budgetId => { budgetCache.detail.delete(budgetId); budgetForgetList(); };
+const budgetCacheReset = () => { budgetCache.detail.clear(); budgetCache.availability.clear(); budgetCache.schools = null; budgetForgetList(); };
+const budgetForgetLine = (budgetId, lineId) => { budgetCache.availability.delete(`${budgetId}:${lineId}`); budgetForgetDetail(budgetId); };
+const budgetListKey = (schoolId, fiscalYear) => `${schoolId || ""}|${fiscalYear || ""}`;
 const budgetAvailability = async (budgetId, lines) => {
   const out = new Map();
-  for (const line of lines.slice(0, 60)) {
+  for (const line of lines.slice(0, BUDGET_AVAILABILITY_LIMIT)) {
     try {
       const r = await api.get(`/api/finance/school-budgets/${encodeURIComponent(budgetId)}/lines/${encodeURIComponent(line.id)}/availability`);
       out.set(line.id, r.data);
     } catch { out.set(line.id, null); }
   }
   return out;
+};
+const budgetAvailabilityCached = async (budgetId, lines) => {
+  const shown = lines.slice(0, BUDGET_AVAILABILITY_LIMIT);
+  const missing = shown.filter(line => !budgetCache.availability.has(`${budgetId}:${line.id}`));
+  if (missing.length) for (const [id, value] of await budgetAvailability(budgetId, missing))
+    budgetCache.availability.set(`${budgetId}:${id}`, value);
+  return new Map(shown.map(line => [line.id, budgetCache.availability.get(`${budgetId}:${line.id}`)]));
+};
+const budgetAvailabilityNote = lines => lines.length > BUDGET_AVAILABILITY_LIMIT
+  ? `Availability shown for the first ${BUDGET_AVAILABILITY_LIMIT} lines.` : null;
+const loadBudgetsData = async ({ role, schoolId, fiscalYear, budgetId }) => {
+  const listKey = budgetListKey(schoolId, fiscalYear);
+  if (budgetCache.listKey !== listKey || !budgetCache.list) {
+    const q = fiscalYear ? `?fiscalYear=${encodeURIComponent(fiscalYear)}` : "";
+    budgetCache.list = (await api.get(`/api/finance/school-budgets${q}`)).data || [];
+    budgetCache.listKey = listKey;
+  }
+  if (role === "superintendent" && !schoolId && !budgetCache.schools)
+    budgetCache.schools = ((await safe(api.get("/api/schools")))?.data || []).filter(x => x.status !== "inactive");
+  let detail = null, availability = new Map();
+  if (budgetId) {
+    if (!budgetCache.detail.has(budgetId))
+      budgetCache.detail.set(budgetId, (await api.get(`/api/finance/school-budgets/${encodeURIComponent(budgetId)}`)).data);
+    detail = budgetCache.detail.get(budgetId);
+    availability = await budgetAvailabilityCached(budgetId, detail.lines || []);
+  }
+  return { list: budgetCache.list, detail, availability, schools: budgetCache.schools };
 };
 const budgetLineForm = (budget, line, onDone) => {
   const editing = Boolean(line);
@@ -4415,6 +4449,7 @@ const budgetLineForm = (budget, line, onDone) => {
     try {
       if (editing) await api.patch(`/api/finance/school-budgets/${encodeURIComponent(budget.id)}/lines/${encodeURIComponent(line.id)}`, body);
       else await api.post(`/api/finance/school-budgets/${encodeURIComponent(budget.id)}/lines`, { lineNo, category, description, amountCents: cents });
+      if (editing) budgetForgetLine(budget.id, line.id); else budgetForgetDetail(budget.id);
       toast(editing ? "Line saved." : "Line added.");
       onDone();
     } catch (ex) { err.hidden = false; err.textContent = budgetErr(ex, "Couldn't save this line."); }
@@ -4437,32 +4472,25 @@ VIEWS.budgets = async () => {
   const canDecide = isSupt && !schoolId;
   const statusChip = s => { const [tone, label] = BUDGET_STATUS[s] || ["expected", s]; return chip(tone, label); };
 
-  const loadList = async () => {
-    const q = state.budgetsYear ? `?fiscalYear=${encodeURIComponent(state.budgetsYear)}` : "";
-    return (await api.get(`/api/finance/school-budgets${q}`)).data || [];
-  };
-
-  const loadDetail = async id => {
-    const detail = (await api.get(`/api/finance/school-budgets/${encodeURIComponent(id)}`)).data;
-    const availability = await budgetAvailability(id, detail.lines || []);
-    return { detail, availability };
-  };
+  const load = budgetId => loadBudgetsData({ role, schoolId, fiscalYear: state.budgetsYear, budgetId });
 
   const render = async () => {
-    let list = [];
-    let detail = null;
-    let availability = new Map();
+    let list = [], detail = null, availability = new Map(), schools = null;
     try {
-      list = await loadList();
-      if (state.budgetId) {
-        const loaded = await loadDetail(state.budgetId);
-        detail = loaded.detail;
-        availability = loaded.availability;
-      }
+      ({ list, schools } = await load(null));
     } catch (e) {
       if (e.status === 403) return [h("h2", {}, "Budgets"), h("p", { class: "notice" }, "You don't have access to school budgets.")];
-      return [h("h2", {}, "Budgets"), h("p", { class: "notice", role: "alert" }, budgetErr(e, "Couldn't load budgets."))];
+      throw e;
     }
+    if (state.budgetId) {
+      try { ({ detail, availability } = await load(state.budgetId)); }
+      catch (e) {
+        if (e.status === 404) detail = null;
+        else if (e.status === 403) return [h("h2", {}, "Budgets"), h("p", { class: "notice" }, "You don't have access to school budgets.")];
+        else throw e;
+      }
+    }
+    const schoolName = id => (schools || []).find(x => x.id === id)?.name;
 
     const yearInput = h("input", { id: "budget-year", value: state.budgetsYear, placeholder: "2026-27", inputmode: "numeric", "aria-describedby": "budget-year-help" });
     const yearErr = h("p", { class: "notice", role: "alert", hidden: true });
@@ -4494,6 +4522,7 @@ VIEWS.budgets = async () => {
             const r = await api.post("/api/finance/school-budgets", omitNulls({ schoolId, fiscalYear }));
             state.budgetsYear = fiscalYear;
             state.budgetId = r.data.id;
+            budgetForgetList();
             toast("Budget ready.");
             go("budgets", { push: false });
           } catch (ex) { err.hidden = false; err.textContent = budgetErr(ex, "Couldn't create the budget."); }
@@ -4503,12 +4532,14 @@ VIEWS.budgets = async () => {
           err));
     };
 
+    const showSchool = Boolean(schools);
     const listCard = h("section", { class: "card", "aria-label": "Budget list" }, h("h3", {}, "Budgets"),
       list.length ? h("div", { class: "tablewrap", role: "region", "aria-label": "School budgets", tabindex: 0 },
         h("table", {}, h("caption", { class: "sr" }, "School budgets by fiscal year and status"),
-          h("thead", {}, h("tr", {}, ["Fiscal year", "Status", "Lines", "Total", "Action"].map(x => h("th", { scope: "col" }, x)))),
+          h("thead", {}, h("tr", {}, ["Fiscal year", ...(showSchool ? ["School"] : []), "Status", "Lines", "Total", "Action"].map(x => h("th", { scope: "col" }, x)))),
           h("tbody", {}, list.map(b => h("tr", {},
             h("th", { scope: "row" }, b.fiscalYear),
+            showSchool ? h("td", {}, schoolName(b.schoolId) || "School not shown") : null,
             h("td", {}, statusChip(b.status)),
             h("td", {}, String(b.lineCount ?? 0)),
             h("td", {}, budgetMoney(b.totalCents)),
@@ -4543,7 +4574,7 @@ VIEWS.budgets = async () => {
         } }, "Edit"),
         h("button", { class: "btn small danger", type: "button", onclick: async () => {
           if (!await ask({ title: "Remove line?", text: `Remove line ${line.lineNo} (${line.category}) from this budget?`, confirm: "Remove line", danger: true })) return;
-          try { await api.del(`/api/finance/school-budgets/${encodeURIComponent(detail.id)}/lines/${encodeURIComponent(line.id)}`); toast("Line removed."); go("budgets", { push: false }); }
+          try { await api.del(`/api/finance/school-budgets/${encodeURIComponent(detail.id)}/lines/${encodeURIComponent(line.id)}`); budgetForgetLine(detail.id, line.id); toast("Line removed."); go("budgets", { push: false }); }
           catch (ex) { toast(budgetErr(ex, "Couldn't remove this line.")); }
         } }, "Remove")) : h("span", { class: "muted small" }, "No changes");
       return h("tbody", {}, h("tr", {},
@@ -4557,12 +4588,14 @@ VIEWS.budgets = async () => {
         editable ? h("tr", {}, h("td", { colspan: "7" }, h("div", { id: `line-edit-${line.id}`, hidden: true }))) : null);
     });
 
+    const avNote = budgetAvailabilityNote(detail.lines || []);
     const linesCard = h("section", { class: "card", "aria-label": "Budget lines" }, h("h3", {}, "Budget lines"),
       (detail.lines || []).length ? h("div", { class: "tablewrap", role: "region", "aria-label": "Budget lines", tabindex: 0 },
         h("table", {}, h("caption", { class: "sr" }, `Budget lines for ${detail.fiscalYear}`),
           h("thead", {}, h("tr", {}, ["Line", "Category", "Description", "Amount", "Committed", "Remaining", "Action"].map(x => h("th", { scope: "col" }, x)))),
           ...lineRows))
         : empty("No lines yet."),
+      avNote ? h("p", { class: "muted small" }, avNote) : null,
       editable ? h("div", { class: "stack" }, h("h4", {}, "Add a line"), budgetLineForm(detail, null, () => go("budgets", { push: false }))) : null);
 
     const submitCard = () => {
@@ -4575,6 +4608,7 @@ VIEWS.budgets = async () => {
           err.hidden = true;
           try {
             await api.post(`/api/finance/school-budgets/${encodeURIComponent(detail.id)}/submit`, {});
+            budgetForgetDetail(detail.id);
             toast("Budget submitted for approval.");
             go("budgets", { push: false });
           } catch (ex) { err.hidden = false; err.textContent = budgetErr(ex, "Couldn't submit this budget."); }
@@ -4583,6 +4617,7 @@ VIEWS.budgets = async () => {
 
     const decisionCard = () => {
       if (!canDecide || detail.status !== "submitted") return null;
+      if ([detail.preparedBy, detail.submittedBy].includes(state.me?.userId)) return null;
       const reason = h("textarea", { id: "budget-decision-reason", rows: "3", maxlength: 500, "aria-describedby": "budget-decision-help" });
       const err = h("p", { class: "notice", role: "alert", hidden: true });
       const decide = async approve => {
@@ -4590,6 +4625,7 @@ VIEWS.budgets = async () => {
         const body = omitNulls({ approve, reason: reason.value.trim() || null });
         try {
           await api.post(`/api/finance/school-budgets/${encodeURIComponent(detail.id)}/decision`, body);
+          budgetForgetDetail(detail.id);
           toast(approve ? "Budget approved." : "Budget returned for changes.");
           go("budgets", { push: false });
         } catch (ex) { err.hidden = false; err.textContent = budgetErr(ex, "Couldn't save the decision."); }
@@ -4605,8 +4641,9 @@ VIEWS.budgets = async () => {
           h("button", { class: "btn", type: "button", onclick: () => reasonForm(reason.parentNode, "Reason for returning this budget", async why => { reason.value = why; await decide(false); }, 500, reason) }, "Return for changes")));
     };
 
+    const detailSchool = showSchool ? ` · ${schoolName(detail.schoolId) || "School not shown"}` : "";
     nodes.push(
-      h("section", { class: "card", "aria-label": "Budget detail" }, h("h3", {}, `Budget ${detail.fiscalYear}`),
+      h("section", { class: "card", "aria-label": "Budget detail" }, h("h3", {}, `Budget ${detail.fiscalYear}${detailSchool}`),
         h("div", { class: "stats" },
           stat(String(detail.lineCount ?? (detail.lines || []).length), "lines"),
           stat(budgetMoney(detail.totalCents), "total")),
@@ -4623,6 +4660,8 @@ VIEWS.budgets = async () => {
   return render();
 };
 
+// FIN-05 slice 3: accounts-payable aging for school and district leaders. The
+// server scopes the rows and keeps each currency separate; this only lays them out.
 const PAYABLES_BUCKETS = [["currentCents", "Current (0–30 days)"], ["days31To60Cents", "31–60 days"],
   ["days61To90Cents", "61–90 days"], ["over90Cents", "Over 90 days"]];
 const PAYABLES_TRUNCATED_NOTE = "Showing the first 200; download the CSV for all";
@@ -11235,6 +11274,7 @@ async function boot() {
   try {
     state.me = await api.get("/api/me");
   } catch (e) { if (e.status === 401) { await OQ.clear().catch(() => {}); return renderSignIn(); } put(empty(navigator.onLine ? "EduOS is unavailable right now." : "You're offline.")); return; }
+  budgetCacheReset();
   // HSP-01: a homeschool family session has its own workspace and no district data.
   if (state.me.tenantKind === "homeschool_family") return renderHomeschool();
   if (state.me.tenantKind === "private_school") return renderPrivateSchool();
