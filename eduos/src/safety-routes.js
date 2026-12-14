@@ -443,9 +443,11 @@ export function registerSafetyRoutes(app) {
               (SELECT count(DISTINCT r.student_id)::int FROM teacher_student_rosters r WHERE r.teacher_user_id=u.id AND r.school_id=$2) AS roster,
               (SELECT max(e.recorded_at) FROM safety_rollcall_entries e WHERE e.incident_id=$1 AND e.recorded_by=u.id) AS submitted_at
             FROM memberships m JOIN users u ON u.id=m.user_id WHERE m.school_id=$2 AND m.role='teacher' AND m.status='active' ORDER BY u.display_name`, [i.id, i.school_id]);
-        const reported = new Set(latest.map(l => l.student_id));
-        const unaccounted = (await rows(client, `SELECT id,display_name,grade_level FROM students WHERE school_id=$1 ORDER BY display_name LIMIT 500`, [i.school_id]))
-          .filter(s => !reported.has(s.id)).slice(0, 50).map(s => ({ studentId: s.id, name: s.display_name, grade: s.grade_level }));
+        // Leave out reported learners before the limit, so a large school still lists who is left.
+        const unaccounted = (await rows(client, `SELECT s.id,s.display_name,s.grade_level FROM students s WHERE s.school_id=$1
+            AND NOT EXISTS (SELECT 1 FROM safety_rollcall_entries e WHERE e.incident_id=$2 AND e.student_id=s.id)
+          ORDER BY s.display_name LIMIT 50`, [i.school_id, i.id]))
+          .map(s => ({ studentId: s.id, name: s.display_name, grade: s.grade_level }));
         const released = (await one(client, `SELECT count(DISTINCT student_id)::int AS n FROM pickup_events WHERE incident_id=$1 AND event='released'`, [i.id])).n;
         const events = await rows(client, `SELECT e.event,e.detail,e.at,e.actor_role,u.display_name AS actor_name FROM safety_events e JOIN users u ON u.id=e.actor_user_id
             WHERE e.incident_id=$1 ORDER BY e.at,e.id`, [i.id]);
