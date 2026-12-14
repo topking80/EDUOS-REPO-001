@@ -37,9 +37,26 @@ describe("STATE-01 state index and licenses against real PostgreSQL", { skip }, 
     const tx = ok(await as("t1")("GET", "/api/states/tx"));
     assert.equal(tx.name, "Texas");
     const agency = tx.sections.find(x => x.key === "agency").entries;
+    assert.ok(agency.length > 0, "Texas has an education agency entry");
     assert.ok(agency.every(e => e.url.startsWith("https://") && e.source && e.checked), "every curated link has a source and a date");
     assert.ok(tx.sections.find(x => x.key === "athletics").entries.some(e => e.from === "national"));
     assert.equal((await as("t1")("GET", "/api/states/zz")).status, 404);
+  });
+
+  it("serves the Maine and West Virginia school-data links to a signed-in parent", async () => {
+    for (const [code, url, source] of [
+      ["ME", "https://www.maine.gov/doe/index.php/dashboard", "https://www.maine.gov/doe/node/4059"],
+      ["WV", "https://wvde.us/data-school-improvement/education-data", "https://wvde.us/data-school-improvement/education-data"]
+    ]) {
+      const index = ok(await as("pa")("GET", `/api/states/${code}`));
+      assert.equal(index.code, code);
+      const agency = index.sections.find(section => section.key === "agency");
+      const link = agency?.entries.find(entry => entry.url === url);
+      assert.ok(link, `${code} exposes its school-data link under Education agency`);
+      assert.equal(link.source, source);
+      assert.equal(link.from, "eduos");
+      assert.match(link.checked, /^\d{4}-\d{2}-\d{2}$/);
+    }
   });
 
   it("the superintendent sets the state and adds sourced entries; others cannot", async () => {
