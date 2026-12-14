@@ -107,7 +107,8 @@ class _SafetyBoardCardsState extends State<SafetyBoardCards> {
           if (b.unaccounted.isNotEmpty)
             SectionCard(title: 'Not reported yet', children: [
               ...names(b.unaccounted.take(12).toList(), ''),
-              if (b.unaccounted.length > 12) Text('and ${b.unaccounted.length - 12} more', style: Theme.of(context).textTheme.bodySmall),
+              // The list stops at 50; the count covers everyone not reported yet.
+              if ((b.totals['unaccounted'] ?? 0) > 12) Text('and ${b.totals['unaccounted']! - 12} more', style: Theme.of(context).textTheme.bodySmall),
             ]),
           SectionCard(title: 'Actions', children: [
             Wrap(spacing: 8, runSpacing: 8, children: [

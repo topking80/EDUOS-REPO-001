@@ -214,6 +214,19 @@ void main() {
       expect(find.byType(NavigationBar), findsOneWidget);
     });
 
+    // Audit FLT-15: the list stops at 50 names, so "and N more" counts from the total not reported yet.
+    testWidgets('the not-reported list counts the rest from the total, not from the shortened list', (tester) async {
+      final fake = FakeServer({
+        'GET /api/safety/incidents/$incident/board': (_) => {'data': {
+          'totals': {'enrolled': 900, 'accounted': 600, 'present': 600, 'unaccounted': 300},
+          'missing': [], 'injured': [], 'teachers': [], 'events': [],
+          'unaccounted': [for (var n = 0; n < 50; n++) {'name': 'Learner $n', 'grade': '3'}]}},
+      }, incidents: [live()]);
+      await launch(tester, fake);
+      await tester.scrollUntilVisible(find.text('and 288 more'), 300, scrollable: find.byType(Scrollable).first);
+      expect(find.text('and 288 more'), findsOneWidget);
+    });
+
     testWidgets('leaders see what the alert reached, with queued and failed channels kept apart from confirmed ones', (tester) async {
       final fake = FakeServer({
         'GET /api/safety/incidents/$incident/board': (_) => {'data': {

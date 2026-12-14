@@ -84,7 +84,16 @@ const safe = async (p, fallback = null) => { try { return await p; } catch (e) {
 
 const $main = () => document.getElementById("main");
 const put = (...nodes) => $main().replaceChildren(...nodes.flat(Infinity).filter(n => n !== null && n !== undefined && n !== false));
-function toast(msg) { const t = document.getElementById("toast"); t.textContent = msg; t.classList.add("show"); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove("show"), 2600); }
+function toast(msg) {
+  // An open modal dialog makes the page behind it inert and covers it, so the message goes inside the dialog.
+  const dlg = [...document.querySelectorAll("dialog[open]")].pop();
+  if (dlg) {
+    dlg.querySelector(".dialog-msg")?.remove();
+    const form = dlg.querySelector("form") || dlg;
+    form.insertBefore(h("p", { class: "notice dialog-msg", role: "alert" }, msg), form.querySelector(":scope > .btns"));
+    return;
+  }
+  const t = document.getElementById("toast"); t.textContent = msg; t.classList.add("show"); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove("show"), 2600); }
 const fmtTime = (iso) => iso ? new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "";
 // A date-only "YYYY-MM-DD" (a DATE column) is read at local noon: new Date("2026-12-14") is UTC midnight, the day before west of UTC.
 const fmtDay = (iso) => iso ? new Date(/^\d{4}-\d{2}-\d{2}$/.test(iso) ? `${iso}T12:00:00` : iso).toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" }) : "";
@@ -1502,9 +1511,11 @@ const credentialLeadRoles = ["principal", "superintendent", "it_admin"];
 async function staffCredentialPanel() {
   const role = state.me?.role;
   const canManage = credentialLeadRoles.includes(role);
+  // A vice principal may renew and end credentials but can't read the access review that lists staff to add.
+  const canAdd = canManage && state.me?.membershipRole !== "vice_principal";
   try {
     const requests = [api.get("/api/staff-credentials")];
-    if (canManage) requests.push(api.get("/api/access-reviews"));
+    if (canAdd) requests.push(api.get("/api/access-reviews"));
     const [listed, review] = await Promise.all(requests);
     const credentials = listed.data || [];
     const people = (review?.data?.staff || []).filter(p => p.membership_status === "active");
@@ -1558,7 +1569,8 @@ async function staffCredentialPanel() {
       h("p", { class: "small muted" }, canManage
         ? "Record, renew and end staff credentials. Expiry status uses the school's local date. Licence numbers and documents are not stored."
         : "View your own credential records and expiry status. Contact your school principal if a record needs updating."),
-      canManage ? h("div", { class: "stack" }, h("h3", {}, "Add credential"), addForm) : null,
+      canAdd ? h("div", { class: "stack" }, h("h3", {}, "Add credential"), addForm)
+        : canManage ? h("p", { class: "small muted" }, "Your principal adds new credential records.") : null,
       h("h3", {}, canManage ? "Staff credentials" : "My credentials"),
       cards.length ? h("ul", { class: "list" }, cards) : empty("No credential records to display."));
   } catch {
@@ -5397,7 +5409,7 @@ async function boardCards(i) {
     h("section", { class: "card", "aria-label": "Missing and injured" }, h("h2", {}, "Missing"), names(b.missing, "No one reported missing."), h("h2", {}, "Injured"), names(b.injured, "No injuries reported.")),
     h("section", { class: "card", "aria-label": "Roll call by class" }, h("h2", {}, `Roll call by class (${done}/${b.teachers.length})`),
       h("ul", { class: "list" }, b.teachers.map(x => h("li", { class: "row" }, h("span", { class: "grow" }, `${x.name} · ${x.roster} learners`), x.submittedAt ? chip("present", `Sent ${fmtTime(x.submittedAt)}`) : chip("expected", "Waiting"))))),
-    b.unaccounted.length ? h("section", { class: "card", "aria-label": "Not reported yet" }, h("h2", {}, "Not reported yet"), names(b.unaccounted.slice(0, 12), ""), b.unaccounted.length > 12 ? h("p", { class: "small muted" }, `and ${b.unaccounted.length - 12} more`) : null) : null,
+    b.unaccounted.length ? h("section", { class: "card", "aria-label": "Not reported yet" }, h("h2", {}, "Not reported yet"), names(b.unaccounted.slice(0, 12), ""), t.unaccounted > 12 ? h("p", { class: "small muted" }, `and ${t.unaccounted - 12} more`) : null) : null,
     h("section", { class: "card", "aria-label": "Actions" }, h("h2", {}, "Actions"), h("div", { class: "btns" },
       h("button", { class: "btn", type: "button", onclick: async () => { const d = await ask({ title: "Log first responders", label: "What happened? (e.g. police on scene)", confirm: "Log it", value: "First responders on scene" }); if (d) { try { await api.post(`/api/safety/incidents/${i.id}/events`, { event: "responders", detail: d }); toast("Logged"); go("safety", { push: false }); } catch { toast("Couldn't log it. Try again."); } } } }, "First responders"),
       h("button", { class: "btn", type: "button", onclick: async () => { const d = await ask({ title: "Add to the incident log", label: "Note (no student details)", confirm: "Add note" }); if (d) { try { await api.post(`/api/safety/incidents/${i.id}/events`, { event: "note", detail: d }); toast("Added"); go("safety", { push: false }); } catch { toast("Couldn't add the note. Try again."); } } } }, "Log a note"),

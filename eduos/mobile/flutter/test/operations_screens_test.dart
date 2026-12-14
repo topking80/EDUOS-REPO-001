@@ -258,6 +258,26 @@ void main() {
     expect(fake.sent('GET', '/api/facilities/assets'), hasLength(1));
   });
 
+  testWidgets('vice principal can renew credentials without the principal-only staff list', (tester) async {
+    // Audit 12 December 2026: the screen asked a vice principal's session for the
+    // principal-only access review, got a 403 and showed nothing.
+    final fake = FakeServer({
+      'GET /api/staff-credentials': (_) => {'data': [
+        {'id': 'cred-1', 'userId': 'u-teacher', 'name': 'Taylor Teacher', 'kind': 'first_aid_cpr', 'expiresOn': today(), 'daysLeft': 0, 'status': 'expiring'}
+      ]},
+    }, role: 'vice_principal');
+    await launch(tester, fake);
+    await openTab(tester, 'Staffing');
+    final before = fake.sent('GET', '/api/access-reviews').length;
+    await tester.tap(find.text('Open staff credentials'));
+    await tester.pumpAndSettle();
+    expect(fake.sent('GET', '/api/access-reviews'), hasLength(before));
+    expect(find.text('First aid / CPR'), findsOneWidget);
+    expect(find.text('Renew'), findsOneWidget);
+    expect(find.text('Add credential'), findsNothing);
+    expect(find.text('Your principal adds new credential records.'), findsOneWidget);
+  });
+
   testWidgets('teacher can view own credentials but cannot manage them', (tester) async {
     final fake = FakeServer({
       'GET /api/staff-credentials': (_) => {'data': [
