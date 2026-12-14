@@ -568,6 +568,14 @@ function mockApi(role, pathname, failWebhookLoads = false) {
       { schoolId: "s1", schoolName: "Maple", domain: "meal_service", open: 0, inProgress: 0, completedLast30Days: 1, highPriorityOpen: 0 },
       { schoolId: "s1", schoolName: "Maple", domain: "supply_requests", open: 5, inProgress: 2, completedLast30Days: 0, oldestOpenDays: 3 },
       ...(role === "superintendent" ? [{ schoolId: "s2", schoolName: "Oak", domain: "facilities", open: 1, inProgress: 0, completedLast30Days: 0, highPriorityOpen: 0, oldestOpenDays: 1 }] : [])] } : null;
+    // FIN-05: open vendor invoices by age; only school leaders and the superintendent are answered.
+    case "/api/finance/accounts-payable/aging": return ["principal", "superintendent"].includes(role) ? { data: {
+      asOf: today(), totals: { USD: { currentCents: 4200, days31To60Cents: 2000, days61To90Cents: 2000, over90Cents: 1000, totalCents: 9200, invoiceCount: 2 } },
+      vendors: [{ vendorId: "v1", vendorName: "Maple Supplies", totals: { USD: { currentCents: 4200, days31To60Cents: 2000, days61To90Cents: 2000, over90Cents: 1000, totalCents: 9200, invoiceCount: 2 } } }],
+      schools: [{ schoolId: "s1", schoolName: "Maple", totals: { USD: { currentCents: 4200, days31To60Cents: 2000, days61To90Cents: 2000, over90Cents: 1000, totalCents: 9200, invoiceCount: 2 } } }],
+      invoices: [{ invoiceId: "i1", invoiceNumber: "INV-1001", purchaseOrderId: "po1", purchaseOrderNumber: "PO-1001", vendorId: "v1", vendorName: "Maple Supplies",
+        schoolId: "s1", schoolName: "Maple", amountCents: 4200, currency: "USD", receivedAt: now, ageDays: 12, bucket: "current", paymentStatus: "submitted" }],
+      invoicesTruncated: false } } : null;
     // TEACH-05: the portable teacher profile.
     case "/api/portfolio/preview": return { data: { items: [{ id: "u1", kind: "unit", title: "Fractions", approval: { by: "Principal S1", at: "2026-10-01", district: "Riverside" }, rights: null, schoolKeepsCopy: true },
       { id: "cp1", kind: "coaching_plan", title: "Tuesday practice", approval: null, rights: { type: "copyright" }, schoolKeepsCopy: false }], licenses: 1, excluded: [{ kind: "unit", title: "Class stories", reason: "may_mention_students" }] } };

@@ -182,8 +182,8 @@ const ROLE_TABS = {
   lunch_staff: [["meals", "Meal service", "utensils"], ["staffing", "Staffing", "people"], ["messages", "Messages", "chat"], ["schoolnotices", "School notices", "calendar"]],
   // TC-13: gift accounts once the superintendent designates them (db/140).
   school_secretary: [["gifts", "Gift accounts", "check"], ["staffing", "Staffing", "people"], ["crew", "Dismissal", "car"], ["messages", "Messages", "chat"], ["schoolnotices", "School notices", "calendar"]],
-  principal: [["overview", "School", "grid"], ["apps", "Apps", "apps"], ["capsules", "Time Capsules", "spark"], ["history", "Student history", "book"], ["staffing", "Staffing", "people"], ["library", "Library", "book"], ["pickup", "Pick-up", "car"], ["transport", "Transport", "bus"], ["activities", "Clubs & Sports", "trophy"], ["messages", "Messages", "chat"], ["network", "Colleagues", "people"], ["devices", "Rooms & devices", "server"], ["alerts", "Alerts", "bell"], ["schoolnotices", "School notices", "calendar"]],
-  superintendent: [["overview", "District", "grid"], ["apps", "Apps", "apps"], ["capsules", "Time Capsules", "spark"], ["history", "Student history", "book"], ["staffing", "Staffing", "people"], ["library", "Library", "book"], ["alerts", "Alerts", "bell"], ["transport", "Transport", "bus"], ["nodes", "Nodes", "server"], ["integrations", "Data links", "link"], ["followups", "Follow-ups", "check"], ["schoolnotices", "School notices", "calendar"]],
+  principal: [["overview", "School", "grid"], ["apps", "Apps", "apps"], ["capsules", "Time Capsules", "spark"], ["history", "Student history", "book"], ["staffing", "Staffing", "people"], ["library", "Library", "book"], ["pickup", "Pick-up", "car"], ["transport", "Transport", "bus"], ["activities", "Clubs & Sports", "trophy"], ["payables", "Payables", "ledger"], ["messages", "Messages", "chat"], ["network", "Colleagues", "people"], ["devices", "Rooms & devices", "server"], ["alerts", "Alerts", "bell"], ["schoolnotices", "School notices", "calendar"]],
+  superintendent: [["overview", "District", "grid"], ["apps", "Apps", "apps"], ["capsules", "Time Capsules", "spark"], ["history", "Student history", "book"], ["staffing", "Staffing", "people"], ["library", "Library", "book"], ["alerts", "Alerts", "bell"], ["transport", "Transport", "bus"], ["payables", "Payables", "ledger"], ["nodes", "Nodes", "server"], ["integrations", "Data links", "link"], ["followups", "Follow-ups", "check"], ["schoolnotices", "School notices", "calendar"]],
   driver: [["route", "Route", "bus"], ["handoffs", "Handoffs", "people"], ["messages", "Messages", "chat"], ["alerts", "Alerts", "bell"], ["schoolnotices", "School notices", "calendar"]],
   sro: [["safety", "Safety", "shield"], ["reunification", "Handoffs", "people"], ["crew", "Dismissal", "car"], ["alerts", "Alerts", "bell"], ["schoolnotices", "School notices", "calendar"]],
   coach: [["teams", "My teams", "trophy"], ["alerts", "Alerts", "bell"], ["schoolnotices", "School notices", "calendar"]],
@@ -192,7 +192,7 @@ const ROLE_TABS = {
   it_admin: [["apps", "Apps", "apps"], ["devices", "Classroom devices", "server"], ["nodes", "Nodes", "server"], ["integrations", "Data links", "link"], ["staffing", "Staffing", "people"], ["library", "Library", "book"]]
 };
 const APP_NAME = { chief_of_staff: "Chief of Staff", coach: "Coach", pupil: "Student", teacher: "Teacher", parent: "Family", principal: "School leader", superintendent: "District leader", driver: "Driver", sro: "School Resource Officer", librarian: "Librarian", vice_principal: "Vice Principal", counselor: "Guidance Counselor", nurse: "School Nurse", maintenance: "Maintenance", lunch_staff: "Lunch Staff", school_secretary: "School Secretary", it_admin: "District IT" };
-const state = { me: null, brand: null, tab: null, unread: 0, home: null, safety: [], safetySig: "" };
+const state = { me: null, brand: null, tab: null, unread: 0, home: null, safety: [], safetySig: "", payablesAsOf: "" };
 let interventionsWriteBusy = false;
 const STAFF_ROLES = ["teacher", "principal", "vice_principal", "superintendent"];
 // db/227: roles a principal can name to the dismissal and transport crew. Named, they release at pick-up.
@@ -4344,6 +4344,98 @@ VIEWS.overview = async () => {
     ["principal", "vice_principal"].includes(role) && state.me.schoolId ? await schoolCalendarCard() : null,
         role === "principal" && !hosted?.hosted ? h("section", { class: "card", "aria-label": "School announcement" }, h("h2", {}, "Announce to the school"), announceForm("school")) : null,
     h("section", { class: "card", "aria-label": "Announcements" }, h("h2", {}, "Announcements"), announcementsCard(news?.data, { limit: 3 }))
+  ];
+};
+// FIN-05 slice 3: accounts-payable aging for school and district leaders. The
+// server scopes the rows and keeps each currency separate; this only lays them out.
+const PAYABLES_BUCKETS = [["currentCents", "Current (0–30 days)"], ["days31To60Cents", "31–60 days"],
+  ["days61To90Cents", "61–90 days"], ["over90Cents", "Over 90 days"]];
+const PAYABLES_TRUNCATED_NOTE = "Showing the first 200; download the CSV for all";
+const PAYABLES_STATUS = { submitted: "Submitted for payment", approved: "Approved for payment" };
+const validPayablesAsOf = value => {
+  if (value === "") return true;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const day = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(day.getTime()) && day.toISOString().startsWith(value);
+};
+const payablesCurrencies = totals => Object.entries(totals || {}).map(([currency, t]) => ({
+  currency,
+  buckets: PAYABLES_BUCKETS.map(([key, label]) => ({ key, label, cents: Number(t?.[key] || 0) })),
+  totalCents: Number(t?.totalCents || 0),
+  invoiceCount: Number(t?.invoiceCount || 0)
+})).sort((a, b) => a.currency.localeCompare(b.currency, "en"));
+VIEWS.payables = async () => {
+  if (!["principal", "superintendent"].includes(state.me?.role)) return (VIEWS[tabsFor()[0]?.[0]] || VIEWS.me)();
+  let d;
+  try {
+    d = (await api.get(`/api/finance/accounts-payable/aging${state.payablesAsOf ? `?asOf=${encodeURIComponent(state.payablesAsOf)}` : ""}`)).data;
+  } catch (e) {
+    if (e.status === 403) return [h("h2", {}, "Payables"), h("p", { class: "notice" }, "You don't have access to school money records.")];
+    throw e;
+  }
+  const currencies = payablesCurrencies(d.totals);
+  const currencyHeads = () => currencies.map(c => h("th", { scope: "col" }, c.currency));
+  const totalCell = (totals, currency) => {
+    const t = totals?.[currency];
+    return h("td", {}, t ? `${money(t.totalCents, currency)} (${t.invoiceCount})` : "—");
+  };
+  const summary = (title, rows, name, fallback = "No name on file") => h("section", { class: "card", "aria-label": title }, h("h3", {}, title),
+    rows.length ? h("div", { class: "tablewrap", role: "region", "aria-label": title, tabindex: 0 },
+      h("table", {}, h("caption", { class: "sr" }, `${title} as of ${fmtDay(d.asOf)}`),
+        h("thead", {}, h("tr", {}, h("th", { scope: "col" }, "Name"), ...currencyHeads())),
+        h("tbody", {}, rows.map(r => h("tr", {}, h("th", { scope: "row" }, r[name] || fallback),
+          currencies.map(c => totalCell(r.totals, c.currency)))))))
+      : empty("None as of this date."));
+  const error = h("p", { class: "notice", role: "alert", hidden: true });
+  const input = h("input", { id: "payables-asof", type: "date", value: state.payablesAsOf, "aria-describedby": "payables-asof-help" });
+  const form = h("form", { class: "stack", onsubmit: e => {
+    e.preventDefault();
+    const value = input.value.trim();
+    if (!validPayablesAsOf(value)) {
+      error.hidden = false;
+      error.textContent = "Enter a date like 2026-12-31, or leave it blank for today.";
+      input.focus();
+      return;
+    }
+    state.payablesAsOf = value;
+    go("payables", { push: false });
+  } },
+    h("label", { for: "payables-asof" }, "As of date"), input,
+    h("span", { id: "payables-asof-help", class: "muted small" }, "Leave it blank for today."),
+    h("button", { class: "btn", type: "submit" }, "View report"), error);
+  const download = h("button", { class: "btn", type: "button", onclick: async () => {
+    try {
+      await downloadFile(`/api/finance/accounts-payable/aging.csv?asOf=${encodeURIComponent(d.asOf)}`, `accounts-payable-aging-${d.asOf}.csv`);
+    } catch { toast("Couldn't download the file."); }
+  } }, "Download CSV");
+  return [
+    h("h2", {}, "Payables"),
+    h("p", { class: "muted" }, `Open vendor invoices as of ${fmtDay(d.asOf)}. Each currency is totaled on its own; different currencies are never added together.`),
+    h("section", { class: "card", "aria-label": "Report date" }, form),
+    h("div", { class: "btns" }, download),
+    currencies.length ? currencies.map(c => h("section", { class: "card", "aria-label": `Aging totals in ${c.currency}` }, h("h3", {}, `${c.currency} totals`),
+      h("div", { class: "tablewrap", role: "region", "aria-label": `Accounts payable aging in ${c.currency}`, tabindex: 0 },
+        h("table", {}, h("caption", { class: "sr" }, `Open vendor invoices by age as of ${fmtDay(d.asOf)}, in ${c.currency}`),
+          h("thead", {}, h("tr", {}, h("th", { scope: "col" }, "Age"), h("th", { scope: "col" }, "Open"))),
+          h("tbody", {}, c.buckets.map(b => h("tr", {}, h("th", { scope: "row" }, b.label), h("td", {}, money(b.cents, c.currency)))),
+            h("tr", {}, h("th", { scope: "row" }, `Total (${c.invoiceCount} invoice${c.invoiceCount === 1 ? "" : "s"})`), h("td", {}, money(c.totalCents, c.currency))))))))
+      : h("section", { class: "card" }, empty("No open vendor invoices as of this date.")),
+    summary("By vendor", d.vendors || [], "vendorName"),
+    summary("By school", d.schools || [], "schoolName", "District office"),
+    h("section", { class: "card", "aria-label": "Open invoices" }, h("h3", {}, "Open invoices"),
+      d.invoicesTruncated ? h("p", { class: "notice" }, PAYABLES_TRUNCATED_NOTE) : null,
+      d.invoices?.length ? h("div", { class: "tablewrap", role: "region", "aria-label": "Open vendor invoices", tabindex: 0 },
+        h("table", {}, h("caption", { class: "sr" }, `Open vendor invoices as of ${fmtDay(d.asOf)}`),
+          h("thead", {}, h("tr", {}, ["Invoice", "Vendor", "School", "Received", "Age", "Amount", "Payment"].map(x => h("th", { scope: "col" }, x)))),
+          h("tbody", {}, d.invoices.map(i => h("tr", {},
+            h("th", { scope: "row" }, i.invoiceNumber, i.purchaseOrderNumber ? [h("br"), h("span", { class: "muted small" }, `PO ${i.purchaseOrderNumber}`)] : null),
+            h("td", {}, i.vendorName || "No name on file"),
+            h("td", {}, i.schoolName || "District office"),
+            h("td", {}, fmtDay(i.receivedAt)),
+            h("td", {}, `${i.ageDays} day${i.ageDays === 1 ? "" : "s"}`),
+            h("td", {}, money(i.amountCents, i.currency)),
+            h("td", {}, PAYABLES_STATUS[i.paymentStatus] || i.paymentStatus))))))
+      : empty("No open vendor invoices as of this date."))
   ];
 };
 VIEWS.transport = async () => {
