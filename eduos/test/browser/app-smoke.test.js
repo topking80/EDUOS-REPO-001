@@ -112,7 +112,7 @@ const roleTabs = (() => {
   for (const m of block.matchAll(/^\s*(\w+):\s*\[(.*)\],?\s*$/gm)) out[m[1]] = [...m[2].matchAll(/\["(\w+)", "/g)].map(x => x[1]);
   // A vice principal sees the principal screens (db/121); those run under
   // "principal" already, so here: their own queue and two principal screens.
-  out.vice_principal = [...out.vice_principal, "overview", "history", "schoolnotices"];
+  out.vice_principal = [...out.vice_principal, "overview", "history", "schoolnotices", "payables"];
   return out;
 })();
 
@@ -568,6 +568,14 @@ function mockApi(role, pathname, failWebhookLoads = false) {
       { schoolId: "s1", schoolName: "Maple", domain: "meal_service", open: 0, inProgress: 0, completedLast30Days: 1, highPriorityOpen: 0 },
       { schoolId: "s1", schoolName: "Maple", domain: "supply_requests", open: 5, inProgress: 2, completedLast30Days: 0, oldestOpenDays: 3 },
       ...(role === "superintendent" ? [{ schoolId: "s2", schoolName: "Oak", domain: "facilities", open: 1, inProgress: 0, completedLast30Days: 0, highPriorityOpen: 0, oldestOpenDays: 1 }] : [])] } : null;
+    // FIN-05: open vendor invoices by age; only school leaders and the superintendent are answered.
+    case "/api/finance/accounts-payable/aging": return ["principal", "superintendent"].includes(role) ? { data: {
+      asOf: today(), totals: { USD: { currentCents: 4200, days31To60Cents: 2000, days61To90Cents: 2000, over90Cents: 1000, totalCents: 9200, invoiceCount: 2 } },
+      vendors: [{ vendorId: "v1", vendorName: "Maple Supplies", totals: { USD: { currentCents: 4200, days31To60Cents: 2000, days61To90Cents: 2000, over90Cents: 1000, totalCents: 9200, invoiceCount: 2 } } }],
+      schools: [{ schoolId: "s1", schoolName: "Maple", totals: { USD: { currentCents: 4200, days31To60Cents: 2000, days61To90Cents: 2000, over90Cents: 1000, totalCents: 9200, invoiceCount: 2 } } }],
+      invoices: [{ invoiceId: "i1", invoiceNumber: "INV-1001", purchaseOrderId: "po1", purchaseOrderNumber: "PO-1001", vendorId: "v1", vendorName: "Maple Supplies",
+        schoolId: "s1", schoolName: "Maple", amountCents: 4200, currency: "USD", receivedAt: now, ageDays: 12, bucket: "current", paymentStatus: "submitted" }],
+      invoicesTruncated: false } } : null;
     // TEACH-05: the portable teacher profile.
     case "/api/portfolio/preview": return { data: { items: [{ id: "u1", kind: "unit", title: "Fractions", approval: { by: "Principal S1", at: "2026-10-01", district: "Riverside" }, rights: null, schoolKeepsCopy: true },
       { id: "cp1", kind: "coaching_plan", title: "Tuesday practice", approval: null, rights: { type: "copyright" }, schoolKeepsCopy: false }], licenses: 1, excluded: [{ kind: "unit", title: "Class stories", reason: "may_mention_students" }] } };
@@ -1195,6 +1203,9 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
         const incidentExpect = ["principal/transport", "superintendent/transport"].includes(`${role}/${tab}`)
           ? ["Bus incident reports", "Breakdown · Bus 12 · North", "Flat tyre on the way in", "14 on board", "Follow up", "Follow-up: Families told", "Close", "Send report"] : [];
         if (!problem) for (const want of incidentExpect) if (!text.includes(want)) failures.push(`${role} #/${tab}: "${want}" is missing`);
+        const payablesExpect = { "principal/payables": ["Download CSV", "USD totals"],
+          "superintendent/payables": ["Download CSV", "USD totals"] }[`${role}/${tab}`];
+        if (!problem) for (const want of payablesExpect || []) if (!text.includes(want)) failures.push(`${role} #/${tab}: "${want}" is missing`);
         if (!problem && role === "superintendent" && tab === "transport" && text.includes("Add to crew")) failures.push("superintendent #/transport: only the principal names the crew");
         if (!problem && role === "vice_principal" && tab === "staffing" && text.includes("Employee onboarding and offboarding"))
           failures.push("vice principal #/staffing: employee checklist workspace must be hidden");
