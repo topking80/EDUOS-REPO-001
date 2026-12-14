@@ -45,6 +45,7 @@ const referralResult = row => ({
   id: row.id,
   schoolId: row.school_id,
   studentId: row.student_id,
+  ...(row.student_name ? { studentName: row.student_name } : {}),
   referredBy: row.referred_by,
   category: row.category,
   urgency: row.urgency,
@@ -64,6 +65,7 @@ const planResult = row => ({
   id: row.id,
   schoolId: row.school_id,
   studentId: row.student_id,
+  ...(row.student_name ? { studentName: row.student_name } : {}),
   ...(row.referral_id ? { referralId: row.referral_id } : {}),
   ...(row.team_id ? { teamId: row.team_id } : {}),
   leadUserId: row.lead_user_id,
@@ -338,13 +340,13 @@ export function registerCounselorInterventionsRoutes(app) {
     if (req.query.status && !REFERRAL_STATES.includes(req.query.status)) throw new HttpError(400, "invalid_status");
     if (req.query.studentId && !validId(req.query.studentId)) throw new HttpError(400, "invalid_student");
     const result = await rows(client, `
-      SELECT id, school_id, student_id, referred_by, category, urgency, description, status,
-        assigned_to, team_id, outcome_note, triaged_at, assigned_at, resolved_at, closed_at,
-        created_at, updated_at
-      FROM student_referrals
-      WHERE ($1::text IS NULL OR status = $1)
-        AND ($2::uuid IS NULL OR student_id = $2)
-      ORDER BY created_at DESC
+      SELECT r.id, r.school_id, r.student_id, s.display_name AS student_name, r.referred_by, r.category,
+        r.urgency, r.description, r.status, r.assigned_to, r.team_id, r.outcome_note, r.triaged_at,
+        r.assigned_at, r.resolved_at, r.closed_at, r.created_at, r.updated_at
+      FROM student_referrals r LEFT JOIN students s ON s.id = r.student_id
+      WHERE ($1::text IS NULL OR r.status = $1)
+        AND ($2::uuid IS NULL OR r.student_id = $2)
+      ORDER BY r.created_at DESC
     `, [req.query.status ?? null, req.query.studentId ?? null]);
     return result.map(referralResult);
   });
@@ -430,13 +432,13 @@ export function registerCounselorInterventionsRoutes(app) {
     if (req.query.status && !PLAN_STATES.includes(req.query.status)) throw new HttpError(400, "invalid_status");
     if (req.query.studentId && !validId(req.query.studentId)) throw new HttpError(400, "invalid_student");
     const plans = await rows(client, `
-      SELECT id, school_id, student_id, referral_id, team_id, lead_user_id, tier, focus_area,
-        goals, start_date, review_date, status, activated_at, completed_at, closed_at,
-        created_at, updated_at
-      FROM student_support_plans
-      WHERE ($1::text IS NULL OR status = $1)
-        AND ($2::uuid IS NULL OR student_id = $2)
-      ORDER BY created_at DESC
+      SELECT p.id, p.school_id, p.student_id, s.display_name AS student_name, p.referral_id, p.team_id,
+        p.lead_user_id, p.tier, p.focus_area, p.goals, p.start_date, p.review_date, p.status,
+        p.activated_at, p.completed_at, p.closed_at, p.created_at, p.updated_at
+      FROM student_support_plans p LEFT JOIN students s ON s.id = p.student_id
+      WHERE ($1::text IS NULL OR p.status = $1)
+        AND ($2::uuid IS NULL OR p.student_id = $2)
+      ORDER BY p.created_at DESC
     `, [req.query.status ?? null, req.query.studentId ?? null]);
     return plans.map(planResult);
   });
