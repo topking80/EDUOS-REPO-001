@@ -4915,6 +4915,8 @@ VIEWS.draft = async () => {
     }
     go("draft", { push: false });
   };
+  // Copying and publishing read the saved draft, so unsaved edits would be left out.
+  const unsaved = () => ed.dirty && (toast("Save your changes first. Copying and publishing use the saved draft."), true);
   // Pick up colleagues' saves while you aren't typing; while you are, a save merges.
   state.draftTimer = setInterval(async () => {
     const now = (await safe(api.get(`/api/drafts/${d.id}`)))?.data;
@@ -4934,9 +4936,10 @@ VIEWS.draft = async () => {
     h("form", { class: "card", "aria-label": "Edit the draft", onsubmit: e => { e.preventDefault(); save(); } }, editor, h("button", { class: "btn primary block", type: "submit" }, "Save")),
     h("section", { class: "card", "aria-label": "When it's ready" }, h("h3", {}, "When it's ready"),
       h("div", { class: "btns" }, COACH_KIND[d.kind]
-          ? h("button", { class: "btn", type: "button", onclick: async () => { try { const r = (await api.post(`/api/drafts/${d.id}/copy`, {})).data; toast("Copied into your plans."); openView("coachplan", { coachPlanId: r.id }); } catch (e) { toast(e.body?.error === "draft_incomplete" ? "Give it a title, a sport, and a title for every drill first." : "Couldn't copy it."); } } }, "Copy to my plans")
-          : h("button", { class: "btn", type: "button", onclick: () => copyMaterial({ id: d.id, kind: d.kind, title: d.title }, `/api/drafts/${d.id}/copy`) }, "Copy to my course"),
+          ? h("button", { class: "btn", type: "button", onclick: async () => { if (unsaved()) return; try { const r = (await api.post(`/api/drafts/${d.id}/copy`, {})).data; toast("Copied into your plans."); openView("coachplan", { coachPlanId: r.id }); } catch (e) { toast(e.body?.error === "draft_incomplete" ? "Give it a title, a sport, and a title for every drill first." : "Couldn't copy it."); } } }, "Copy to my plans")
+          : h("button", { class: "btn", type: "button", onclick: () => unsaved() || copyMaterial({ id: d.id, kind: d.kind, title: d.title }, `/api/drafts/${d.id}/copy`) }, "Copy to my course"),
         h("button", { class: "btn", type: "button", onclick: async () => {
+          if (unsaved()) return;
           const post = confirmNotStudents => api.post(`/api/drafts/${d.id}/publish`, { confirmNotStudents });
           try { await post(false); toast("In the library for every school."); }
           catch (e) {
