@@ -84,7 +84,16 @@ const safe = async (p, fallback = null) => { try { return await p; } catch (e) {
 
 const $main = () => document.getElementById("main");
 const put = (...nodes) => $main().replaceChildren(...nodes.flat(Infinity).filter(n => n !== null && n !== undefined && n !== false));
-function toast(msg) { const t = document.getElementById("toast"); t.textContent = msg; t.classList.add("show"); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove("show"), 2600); }
+function toast(msg) {
+  // An open modal dialog makes the page behind it inert and covers it, so the message goes inside the dialog.
+  const dlg = [...document.querySelectorAll("dialog[open]")].pop();
+  if (dlg) {
+    dlg.querySelector(".dialog-msg")?.remove();
+    const form = dlg.querySelector("form") || dlg;
+    form.insertBefore(h("p", { class: "notice dialog-msg", role: "alert" }, msg), form.querySelector(":scope > .btns"));
+    return;
+  }
+  const t = document.getElementById("toast"); t.textContent = msg; t.classList.add("show"); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove("show"), 2600); }
 const fmtTime = (iso) => iso ? new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "";
 // A date-only "YYYY-MM-DD" (a DATE column) is read at local noon: new Date("2026-12-14") is UTC midnight, the day before west of UTC.
 const fmtDay = (iso) => iso ? new Date(/^\d{4}-\d{2}-\d{2}$/.test(iso) ? `${iso}T12:00:00` : iso).toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" }) : "";
