@@ -1511,9 +1511,11 @@ const credentialLeadRoles = ["principal", "superintendent", "it_admin"];
 async function staffCredentialPanel() {
   const role = state.me?.role;
   const canManage = credentialLeadRoles.includes(role);
+  // A vice principal may renew and end credentials but can't read the access review that lists staff to add.
+  const canAdd = canManage && state.me?.membershipRole !== "vice_principal";
   try {
     const requests = [api.get("/api/staff-credentials")];
-    if (canManage) requests.push(api.get("/api/access-reviews"));
+    if (canAdd) requests.push(api.get("/api/access-reviews"));
     const [listed, review] = await Promise.all(requests);
     const credentials = listed.data || [];
     const people = (review?.data?.staff || []).filter(p => p.membership_status === "active");
@@ -1567,7 +1569,8 @@ async function staffCredentialPanel() {
       h("p", { class: "small muted" }, canManage
         ? "Record, renew and end staff credentials. Expiry status uses the school's local date. Licence numbers and documents are not stored."
         : "View your own credential records and expiry status. Contact your school principal if a record needs updating."),
-      canManage ? h("div", { class: "stack" }, h("h3", {}, "Add credential"), addForm) : null,
+      canAdd ? h("div", { class: "stack" }, h("h3", {}, "Add credential"), addForm)
+        : canManage ? h("p", { class: "small muted" }, "Your principal adds new credential records.") : null,
       h("h3", {}, canManage ? "Staff credentials" : "My credentials"),
       cards.length ? h("ul", { class: "list" }, cards) : empty("No credential records to display."));
   } catch {
