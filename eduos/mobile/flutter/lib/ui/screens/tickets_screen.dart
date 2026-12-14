@@ -54,12 +54,6 @@ class TicketsData {
 
 const processorLabels = {'sandbox': 'Sandbox', 'paypal': 'PayPal', 'square': 'Square', 'btcpay': 'BTCPay Server'};
 
-String money(Object? cents, [String currency = 'USD']) {
-  final c = integer(cents), a = c.abs();
-  final s = '${a ~/ 100}.${(a % 100).toString().padLeft(2, '0')}';
-  return '${c < 0 ? '-' : ''}${currency == 'USD' ? '\$' : '$currency '}$s';
-}
-
 String ticketError(ApiException e) => switch (e.error) {
       'paid_ticketing_not_configured' => 'Paid tickets aren\'t turned on for your district.',
       'guardian_payment_required' => 'A parent or guardian has to pay for tickets.',

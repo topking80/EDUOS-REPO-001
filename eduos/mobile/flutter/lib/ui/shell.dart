@@ -29,6 +29,7 @@ import 'screens/library_desk_screen.dart';
 import 'screens/nodes_screen.dart';
 import 'screens/operations_screen.dart';
 import 'screens/overview_screen.dart';
+import 'screens/payables_screen.dart';
 import 'screens/safety_board.dart';
 import 'screens/school_notices_screen.dart';
 import 'screens/staff_pickup_screen.dart';
@@ -143,6 +144,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
       'guidance' || 'healthoffice' || 'facilities' || 'meals' => OperationsScreen(key: ValueKey(tab.id), domain: opsTabDomains[tab.id]),
       'attendance' => const AttendanceTodayScreen(),
       'transport' => const TransportScreen(),
+      'payables' => const PayablesScreen(),
       'library' => const LibraryDeskScreen(),
       'nodes' => const NodesScreen(),
       'apps' when role == 'it_admin' => const ItAppsScreen(),

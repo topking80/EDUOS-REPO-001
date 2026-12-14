@@ -112,7 +112,7 @@ const roleTabs = (() => {
   for (const m of block.matchAll(/^\s*(\w+):\s*\[(.*)\],?\s*$/gm)) out[m[1]] = [...m[2].matchAll(/\["(\w+)", "/g)].map(x => x[1]);
   // A vice principal sees the principal screens (db/121); those run under
   // "principal" already, so here: their own queue and two principal screens.
-  out.vice_principal = [...out.vice_principal, "overview", "history", "schoolnotices"];
+  out.vice_principal = [...out.vice_principal, "overview", "history", "schoolnotices", "payables", "budgets"];
   return out;
 })();
 
@@ -123,6 +123,8 @@ const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(
 let withCourse = false;
 // ATH-03: when set, the teacher is the athletic director and the school has two association memberships.
 let ath03 = false, membershipSent = [];
+// FIN-02: the district budget screen reads the school list; most screens don't ask for it.
+let withSchools = false;
 // UI-02: the school theme the app receives; the light pass switches its appearance.
 let appearance = "dark";
 const BRAND = (role) => ({ data: { school: { id: "s1", name: "Maple" }, districtName: "Riverside", mascot: null, publicKey: null,
@@ -165,6 +167,11 @@ function mockApi(role, pathname, failWebhookLoads = false) {
       { id: "am2", schoolId: "s1", associationRef: "us-tx-tapps", associationName: "Texas Private Schools Association", activityScope: ["a1"], effectiveFrom: "2025-08-01", effectiveTo: "2026-06-30",
         status: "active", requestedBy: "u9", requestedAt: now, approvedBy: "u8", approvedAt: now, approvalEvidence: "Board minutes 42" }] };
   }
+  if (withSchools) switch (pathname) {
+    case "/api/schools": return { data: [{ id: "s1", name: "Maple", school_level: "elementary", status: "active" }] };
+  }
+  const budgetAvail = /^\/api\/finance\/school-budgets\/[^/]+\/lines\/[^/]+\/availability$/.exec(pathname);
+  if (budgetAvail) return { data: { budgetLineId: pathname.split("/").slice(-2, -1)[0], amountCents: 100000, committedCents: 40000, remainingCents: 60000 } };
   switch (pathname) {
     case "/api/branding/current": return BRAND(role);
     // UI-01: the Apps view for leaders.
@@ -568,6 +575,26 @@ function mockApi(role, pathname, failWebhookLoads = false) {
       { schoolId: "s1", schoolName: "Maple", domain: "meal_service", open: 0, inProgress: 0, completedLast30Days: 1, highPriorityOpen: 0 },
       { schoolId: "s1", schoolName: "Maple", domain: "supply_requests", open: 5, inProgress: 2, completedLast30Days: 0, oldestOpenDays: 3 },
       ...(role === "superintendent" ? [{ schoolId: "s2", schoolName: "Oak", domain: "facilities", open: 1, inProgress: 0, completedLast30Days: 0, highPriorityOpen: 0, oldestOpenDays: 1 }] : [])] } : null;
+    // FIN-05: open vendor invoices by age; only school leaders and the superintendent are answered.
+    case "/api/finance/accounts-payable/aging": return ["principal", "superintendent"].includes(role) ? { data: {
+      asOf: today(), totals: { USD: { currentCents: 4200, days31To60Cents: 2000, days61To90Cents: 2000, over90Cents: 1000, totalCents: 9200, invoiceCount: 2 } },
+      vendors: [{ vendorId: "v1", vendorName: "Maple Supplies", totals: { USD: { currentCents: 4200, days31To60Cents: 2000, days61To90Cents: 2000, over90Cents: 1000, totalCents: 9200, invoiceCount: 2 } } }],
+      schools: [{ schoolId: "s1", schoolName: "Maple", totals: { USD: { currentCents: 4200, days31To60Cents: 2000, days61To90Cents: 2000, over90Cents: 1000, totalCents: 9200, invoiceCount: 2 } } }],
+      invoices: [{ invoiceId: "i1", invoiceNumber: "INV-1001", purchaseOrderId: "po1", purchaseOrderNumber: "PO-1001", vendorId: "v1", vendorName: "Maple Supplies",
+        schoolId: "s1", schoolName: "Maple", amountCents: 4200, currency: "USD", receivedAt: now, ageDays: 12, bucket: "current", paymentStatus: "submitted" }],
+      invoicesTruncated: false } } : null;
+    // FIN-02: school budgets. The detail is submitted for the superintendent, so
+    // the decision card is exercised; the principal sees it as an editable draft.
+    case "/api/finance/school-budgets": return ["principal", "superintendent"].includes(role) ? { data: [
+      { id: "sb1", schoolId: "s1", fiscalYear: "2026-27", status: role === "superintendent" ? "submitted" : "draft", totalCents: 125000, lineCount: 2 },
+      { id: "sb2", schoolId: "s1", fiscalYear: "2026-27", status: "draft", totalCents: 50000, lineCount: 1 }
+    ] } : null;
+    case "/api/finance/school-budgets/sb1": return ["principal", "superintendent"].includes(role) ? { data: {
+      id: "sb1", schoolId: "s1", fiscalYear: "2026-27", status: role === "superintendent" ? "submitted" : "draft",
+      totalCents: 125000, lineCount: 2, preparedBy: "u3", preparedAt: now,
+      ...(role === "superintendent" ? { submittedBy: "u3", submittedAt: now } : {}),
+      lines: [{ id: "bl1", lineNo: 1, category: "Supplies", description: "Paper and pencils", amountCents: 100000 },
+        { id: "bl2", lineNo: 2, category: "Library", description: "New books", amountCents: 25000 }] } } : null;
     // TEACH-05: the portable teacher profile.
     case "/api/portfolio/preview": return { data: { items: [{ id: "u1", kind: "unit", title: "Fractions", approval: { by: "Principal S1", at: "2026-10-01", district: "Riverside" }, rights: null, schoolKeepsCopy: true },
       { id: "cp1", kind: "coaching_plan", title: "Tuesday practice", approval: null, rights: { type: "copyright" }, schoolKeepsCopy: false }], licenses: 1, excluded: [{ kind: "unit", title: "Class stories", reason: "may_mention_students" }] } };
@@ -1195,6 +1222,13 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
         const incidentExpect = ["principal/transport", "superintendent/transport"].includes(`${role}/${tab}`)
           ? ["Bus incident reports", "Breakdown · Bus 12 · North", "Flat tyre on the way in", "14 on board", "Follow up", "Follow-up: Families told", "Close", "Send report"] : [];
         if (!problem) for (const want of incidentExpect) if (!text.includes(want)) failures.push(`${role} #/${tab}: "${want}" is missing`);
+        const payablesExpect = { "principal/payables": ["Download CSV", "USD totals"],
+          "superintendent/payables": ["Download CSV", "USD totals"] }[`${role}/${tab}`];
+        if (!problem) for (const want of payablesExpect || []) if (!text.includes(want)) failures.push(`${role} #/${tab}: "${want}" is missing`);
+        const budgetsExpect = { "principal/budgets": ["Budgets", "Fiscal year", "2026-27", "Draft", "Create a budget"],
+          "superintendent/budgets": ["Budgets", "Fiscal year", "2026-27", "Draft"] }[`${role}/${tab}`];
+        if (!problem) for (const want of budgetsExpect || []) if (!text.includes(want)) failures.push(`${role} #/${tab}: "${want}" is missing`);
+        if (!problem && role === "superintendent" && tab === "budgets" && text.includes("Create a budget")) failures.push("superintendent #/budgets: only a school leader can create a budget");
         if (!problem && role === "superintendent" && tab === "transport" && text.includes("Add to crew")) failures.push("superintendent #/transport: only the principal names the crew");
         if (!problem && role === "vice_principal" && tab === "staffing" && text.includes("Employee onboarding and offboarding"))
           failures.push("vice principal #/staffing: employee checklist workspace must be hidden");
@@ -2744,4 +2778,52 @@ test("OPS-16: operations counts open for school and district leaders only, as th
     assert.equal(await asked(page), false, role);
   }
   assert.deepEqual(a11y.map(v => `${v.screen}: ${v.id} (${v.impact}) ${v.help} :: ${v.nodes.join(" | ")}`), []);
+});
+
+test("FIN-02: budget detail names the school and shows the right actions by role", { skip: !CHROME && !required && "Chrome not installed" }, async t => {
+  const { server, state, port } = await startServer();
+  t.after(() => { server.closeAllConnections?.(); server.close(); withSchools = false; mockSchool = "s1"; });
+  const chrome = await startChrome(t);
+  withSchools = true;
+  const until = async (page, js, n = 60) => {
+    for (let i = 0; i < n; i++) { if (await page.eval(js)) return true; await new Promise(r => setTimeout(r, 100)); }
+    return false;
+  };
+  const open = async role => {
+    state.role = role;
+    mockSchool = role === "superintendent" ? null : "s1";
+    const page = await Page.open(chrome.port);
+    t.after(() => page.close());
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/budgets` });
+    assert.ok(await until(page, `document.getElementById("main").innerText.includes("2026-27")`), `${role}: the budget list did not load`);
+    await page.eval(`[...document.querySelectorAll("#main button")].find(b => b.textContent === "View").click()`);
+    assert.ok(await until(page, `document.getElementById("main").innerText.includes("Budget lines")`), `${role}: the budget detail did not load`);
+    return { page, text: () => page.eval(`document.getElementById("main").innerText`) };
+  };
+  const a11y = [];
+
+  const principal = await open("principal");
+  assert.deepEqual(principal.page.errors, []);
+  let text = await principal.text();
+  assert.match(text, /Budget 2026-27/);
+  assert.doesNotMatch(text, /Budget 2026-27 ·/, "a school leader sees no district school label");
+  assert.match(text, /Supplies.*Paper and pencils.*\$1000\.00.*\$400\.00.*\$600\.00/s, "line, committed and remaining amounts");
+  assert.match(text, /Add a line/);
+  assert.doesNotMatch(text, /Approve budget|Return for changes/, "only the district approver decides");
+  assert.equal(await principal.page.eval(`[...document.querySelectorAll("#main button")].some(b => b.textContent === "Edit")`), true);
+  await principal.page.eval(`[...document.querySelectorAll("#main button")].find(b => b.textContent === "Edit").click()`);
+  assert.ok(await until(principal.page, `document.getElementById("main").innerText.includes("Save line")`), "the principal can edit a line in a draft");
+  await axeScan(principal.page, "principal budget detail", a11y);
+
+  const supt = await open("superintendent");
+  assert.deepEqual(supt.page.errors, []);
+  text = await supt.text();
+  assert.match(text, /Budget 2026-27 · Maple/, "the district view names the school");
+  assert.match(text, /Supplies.*Paper and pencils.*\$1000\.00/s);
+  assert.match(text, /Approve budget/);
+  assert.match(text, /Return for changes/);
+  assert.doesNotMatch(text, /Add a line|Submit budget|Save line/, "the district approver does not build or submit the school's budget");
+  await axeScan(supt.page, "superintendent budget detail", a11y);
+
+  assert.deepEqual(a11y.map(v => `${v.screen}: ${v.id} (${v.impact}) ${v.help} :: ${v.nodes.join(" | ")}`), [], "accessibility violations on the budget detail");
 });
