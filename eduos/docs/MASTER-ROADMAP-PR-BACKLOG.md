@@ -222,7 +222,7 @@ Every money movement keeps initiate, approve and reconcile with different people
 | 9.3 | FIN-02 | School budgets (API/DB slice 1) | Agent |
 | 9.4 | FIN-03 | Vendor management completion | Agent |
 | 9.5 | FIN-04 | Purchase orders and approvals (API/DB slice 2: approved budget line required before a school purchase order) | Agent. Slice 2 in this PR: `db/323` and the API 409 make the budget-line link mandatory for school purchase orders; district-level requests stay exempt. Web and Flutter screens remain. |
-| 9.6 | FIN-05 | Accounts payable and receivable (API/DB slice 1: vendor invoices against issued purchase orders) | Agent. Accounts payable invoice recording in this PR; accounts receivable already exists in commerce. Web and Flutter screens remain. |
+| 9.6 | FIN-05 | Accounts payable and receivable (API/DB slices 1-2: vendor invoices against issued purchase orders; open-invoice aging report and CSV) | Agent. Slice 1 records vendor invoices; slice 2 adds the open-invoice aging report and CSV export. Accounts receivable already exists in commerce. Web and Flutter screens remain. |
 | 9.7 | FIN-06 | Tuition and payment processing completion | Owner (payment vendor) |
 | 9.8 | FIN-07 | School store completion | Agent |
 | 9.9 | FIN-08 | Event tickets | Agent |

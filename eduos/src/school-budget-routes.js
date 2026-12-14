@@ -5,6 +5,7 @@ import rateLimit from "express-rate-limit";
 import { requireCsrf, requireSession } from "./auth.js";
 import { withTenantTransaction } from "./db.js";
 import { audit, HttpError, keysOnly, one, rows, validId } from "./role-app-util.js";
+import { csv } from "./sports-sharing.js";
 
 const FINANCE_ROLES = new Set(["superintendent", "principal", "vice_principal"]);
 const actorRole = req => req.actor?.membershipRole || req.actor?.role;
@@ -85,6 +86,72 @@ const DISTRICT_REPORT_SELECT = `SELECT s.id AS school_id, s.name AS school_name,
   WHERE s.district_id = $2
   ORDER BY s.name, s.id`;
 
+// FIN-05 slice 2: open accounts-payable invoices age from received_at to asOf.
+// An invoice is open while its FIN-13 vendor_payment action is submitted or
+// approved; executed, reconciled, rejected and cancelled actions are not open.
+// Buckets are current 0-30 days, 31-60, 61-90, and over 90. Forced RLS already
+// limits every row to the caller's district and finance role (and to their own
+// school for a principal or vice principal), so this read needs no migration.
+const validAsOf = value => typeof value === "string" && /^(?!0000)[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(value)
+  && !Number.isNaN(Date.parse(`${value}T00:00:00Z`)) && new Date(`${value}T00:00:00Z`).toISOString().startsWith(value);
+const agingBucket = ageDays => ageDays <= 30 ? "current" : ageDays <= 60 ? "days31To60"
+  : ageDays <= 90 ? "days61To90" : "over90";
+const emptyAging = () => ({ currentCents: 0, days31To60Cents: 0, days61To90Cents: 0, over90Cents: 0,
+  totalCents: 0, invoiceCount: 0 });
+const addAging = (target, bucket, amountCents) => {
+  target[`${bucket}Cents`] += amountCents;
+  target.totalCents += amountCents;
+  target.invoiceCount += 1;
+};
+const AGING_SELECT = `SELECT i.id AS invoice_id, i.invoice_number, i.amount_cents, i.currency,
+    i.received_at, o.id AS purchase_order_id, o.order_number, o.vendor_id, v.name AS vendor_name,
+    p.school_id, s.name AS school_name, a.status AS payment_status,
+    ($1::date - (i.received_at AT TIME ZONE 'UTC')::date) AS age_days
+  FROM purchase_order_invoices i
+  JOIN financial_control_actions a ON a.district_id = i.district_id AND a.id = i.financial_control_id
+  JOIN purchase_orders o ON o.district_id = i.district_id AND o.id = i.purchase_order_id
+  JOIN purchase_requests p ON p.district_id = o.district_id AND p.id = o.request_id
+  LEFT JOIN procurement_vendors v ON v.district_id = o.district_id AND v.id = o.vendor_id
+  LEFT JOIN schools s ON s.district_id = p.district_id AND s.id = p.school_id
+  WHERE a.status IN ('submitted', 'approved')
+  ORDER BY i.received_at, i.id`;
+
+async function agingAsOf(client, req, value) {
+  if (value !== undefined) {
+    if (!validAsOf(value)) throw new HttpError(400, "invalid_accounts_payable_aging_query");
+    return value;
+  }
+  return (await one(client, "SELECT to_char(eduos_district_today($1), 'YYYY-MM-DD') AS today",
+    [req.actor.districtId])).today;
+}
+
+async function agingReport(client, asOf) {
+  const totals = emptyAging(), vendors = new Map(), schools = new Map();
+  const invoices = (await rows(client, AGING_SELECT, [asOf])).map(r => {
+    const amountCents = Number(r.amount_cents), ageDays = Number(r.age_days);
+    const bucket = agingBucket(ageDays);
+    addAging(totals, bucket, amountCents);
+    const vendor = vendors.get(r.vendor_id)
+      || { vendorId: r.vendor_id, ...(r.vendor_name ? { vendorName: r.vendor_name } : {}), ...emptyAging() };
+    addAging(vendor, bucket, amountCents); vendors.set(r.vendor_id, vendor);
+    const schoolKey = r.school_id || "district", school = schools.get(schoolKey)
+      || { schoolId: r.school_id, ...(r.school_name ? { schoolName: r.school_name } : {}), ...emptyAging() };
+    addAging(school, bucket, amountCents); schools.set(schoolKey, school);
+    return { invoiceId: r.invoice_id, invoiceNumber: r.invoice_number,
+      purchaseOrderId: r.purchase_order_id, purchaseOrderNumber: r.order_number,
+      vendorId: r.vendor_id, ...(r.vendor_name ? { vendorName: r.vendor_name } : {}),
+      schoolId: r.school_id, ...(r.school_name ? { schoolName: r.school_name } : {}),
+      amountCents, currency: r.currency, receivedAt: r.received_at, ageDays, bucket,
+      paymentStatus: r.payment_status };
+  });
+  return { asOf, totals,
+    vendors: [...vendors.values()].sort((a, b) => (a.vendorName || "").localeCompare(b.vendorName || "")
+      || a.vendorId.localeCompare(b.vendorId)),
+    schools: [...schools.values()].sort((a, b) => (a.schoolName || "").localeCompare(b.schoolName || "")
+      || String(a.schoolId || "").localeCompare(String(b.schoolId || ""))),
+    invoices };
+}
+
 async function budgetDetail(client, id) {
   const b = await one(client, `${BUDGET_SELECT}
     WHERE b.id = $1 AND b.district_id = eduos_ctx_district() GROUP BY b.id`, [id]);
@@ -106,6 +173,14 @@ function lineInput(body, withLineNo) {
 export function registerSchoolBudgetRoutes(app) {
   const limiter = rateLimit({ windowMs: 60_000, limit: 60, standardHeaders: true, legacyHeaders: false,
     keyGenerator: req => `school-budget:${req.actor?.userId}` });
+  const handleError = (res, next, e) => {
+    if (e instanceof HttpError) return res.status(e.status).json({ error: e.code, ...e.extra });
+    if (e?.code === "42501") return res.status(403).json({ error: "school_budget_forbidden" });
+    if (e?.code === "22023") return res.status(400).json({ error: "invalid_school_budget_request" });
+    if (e?.code === "23503") return res.status(404).json({ error: "school_budget_not_found" });
+    if (e?.code === "23505" || e?.code === "23514") return res.status(409).json({ error: "school_budget_conflict" });
+    return next(e);
+  };
   const run = (status, fn, gate = needFinance) => async (req, res, next) => {
     try {
       gate(req);
@@ -114,14 +189,18 @@ export function registerSchoolBudgetRoutes(app) {
       res.setHeader("Cache-Control", "no-store");
       if (status != null) res.status(status);
       res.json({ data });
-    } catch (e) {
-      if (e instanceof HttpError) return res.status(e.status).json({ error: e.code, ...e.extra });
-      if (e?.code === "42501") return res.status(403).json({ error: "school_budget_forbidden" });
-      if (e?.code === "22023") return res.status(400).json({ error: "invalid_school_budget_request" });
-      if (e?.code === "23503") return res.status(404).json({ error: "school_budget_not_found" });
-      if (e?.code === "23505" || e?.code === "23514") return res.status(409).json({ error: "school_budget_conflict" });
-      return next(e);
-    }
+    } catch (e) { return handleError(res, next, e); }
+  };
+  const runCsv = (fn, gate = needFinance) => async (req, res, next) => {
+    try {
+      gate(req);
+      if (Object.values(req.params).some(id => !validId(id))) throw new HttpError(400, "invalid_id");
+      const out = await withTenantTransaction(req.actor, client => fn(client, req));
+      res.setHeader("Cache-Control", "no-store");
+      res.setHeader("Content-Type", "text/csv; charset=utf-8");
+      res.setHeader("Content-Disposition", `attachment; filename="ap-aging-${out.asOf}.csv"`);
+      res.send(out.body);
+    } catch (e) { return handleError(res, next, e); }
   };
   const base = "/api/finance/school-budgets";
 
@@ -173,6 +252,30 @@ export function registerSchoolBudgetRoutes(app) {
       invoicedCents: sum("invoicedCents"),
       remainingCents: sum("budgetedCents") - sum("committedCents") } };
   }, needDistrictReport));
+
+  // FIN-05 slice 2: the open-invoice aging report and its CSV download. Money
+  // and vendor/school labels only; no learner or recorder data. The role gate
+  // runs before the transaction, so a non-finance caller never reaches the data.
+  app.get("/api/finance/accounts-payable/aging", requireSession, limiter, run(200, async (client, req) => {
+    const asOf = await agingAsOf(client, req, req.query.asOf);
+    const report = await agingReport(client, asOf);
+    await audit(client, req, "read", "accounts_payable_aging", null,
+      `as_of=${asOf};invoice_count=${report.invoices.length};total_cents=${report.totals.totalCents}`);
+    return report;
+  }));
+  app.get("/api/finance/accounts-payable/aging.csv", requireSession, limiter, runCsv(async (client, req) => {
+    const asOf = await agingAsOf(client, req, req.query.asOf);
+    const report = await agingReport(client, asOf);
+    await audit(client, req, "export", "accounts_payable_aging", null,
+      `as_of=${asOf};invoice_count=${report.invoices.length};total_cents=${report.totals.totalCents}`);
+    const body = csv(["invoiceId", "invoiceNumber", "purchaseOrderNumber", "vendorName", "schoolName",
+      "amountCents", "currency", "receivedAt", "ageDays", "bucket", "paymentStatus"],
+    report.invoices.map(i => [i.invoiceId, i.invoiceNumber, i.purchaseOrderNumber, i.vendorName ?? "",
+      i.schoolName ?? "", i.amountCents, i.currency,
+      i.receivedAt instanceof Date ? i.receivedAt.toISOString() : i.receivedAt,
+      i.ageDays, i.bucket, i.paymentStatus]));
+    return { asOf, body };
+  }));
 
   app.post(base, requireSession, limiter, requireCsrf, run(null, async (client, req, res) => {
     const body = req.body || {};
