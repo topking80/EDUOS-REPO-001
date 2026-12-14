@@ -146,7 +146,9 @@ Migration `316_lrn12_workforce_credentials.sql` enforces catalog lifecycle, stud
 Migration `317_lrn13_continuing_education.sql` enforces district staff scope, catalog lifecycle and retained void history.
 
 `school-budget-routes.js` handles per-school fiscal-year budgets, their lines, submission and district
-approval, plus OPS-15's read-only district budget report for one fiscal year (district superintendent only).
+approval, plus OPS-15's read-only district budget report for one fiscal year (district superintendent only)
+and FIN-05's read-only accounts-payable aging report and CSV export (open vendor invoices by age, scoped by
+forced RLS to the caller's district and school).
 Migration `320_fin02_school_budgets.sql` keeps budgets school-scoped, refuses self-approval and locks approved lines.
 `purchase-request-routes.js` handles FIN-13-backed purchasing requests and, with migration
 `321_fin04_purchase_budget_lines.sql`, links each request to one approved same-school budget line under a
