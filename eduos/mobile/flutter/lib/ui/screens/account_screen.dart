@@ -26,7 +26,7 @@ class AccountScreen extends StatelessWidget {
         builder: (context, memberships, _) => ListView(padding: const EdgeInsets.all(16), children: [
           SectionCard(children: [
             Text(me?.displayName ?? '', style: Theme.of(context).textTheme.titleLarge),
-            Text('${roleNames[me?.role] ?? me?.role ?? ''} · ${app.brand?.placeName ?? ''}'),
+            Text('${roleNames[me?.viewRole] ?? me?.viewRole ?? ''} · ${app.brand?.placeName ?? ''}'),
             const SizedBox(height: 4),
             Text(app.server?.host ?? '', style: Theme.of(context).textTheme.bodySmall),
           ]),

@@ -239,7 +239,16 @@ html:not([data-eduos-mode="demo"]) #eduos-api-data.api-signed-out{min-height:cal
 html[data-eduos-theme="high_contrast"] #eduos-api-data.api-signed-out{background:#fff;--ink:#000;--ink-soft:#000}
 html[data-eduos-theme="high_contrast"] #eduos-api-data.api-signed-out .api-welcome-go button{background:#000;color:#fff;border-color:#000}
 @media(prefers-contrast:more){#eduos-api-data.api-signed-out{background:#fff;--ink:#000;--ink-soft:#000}#eduos-api-data.api-signed-out .api-welcome-go button{background:#000;color:#fff;border-color:#000}}
-@media(forced-colors:active){#eduos-api-data.api-signed-out .api-welcome-go button{border-color:ButtonText}}`;
+@media(forced-colors:active){#eduos-api-data.api-signed-out .api-welcome-go button{border-color:ButtonText}}
+dialog.api-ask{max-width:min(34rem,92vw);border:1px solid #27425f;border-radius:10px;padding:18px;font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#10243a}
+dialog.api-ask::backdrop{background:#0008}
+dialog.api-ask h2{margin:0 0 8px;font-size:18px}
+dialog.api-ask label{display:block;margin:10px 0 4px;font-weight:600}
+dialog.api-ask textarea,dialog.api-ask input,dialog.api-ask select{width:100%;box-sizing:border-box;font:inherit;padding:8px;min-height:44px}
+dialog.api-ask .api-ask-btns{display:flex;gap:8px;justify-content:flex-end;margin-top:14px;flex-wrap:wrap}
+dialog.api-ask button{min-height:44px;padding:0 16px;font:inherit;border-radius:8px;border:1px solid #27425f;background:#fff;color:#10243a}
+dialog.api-ask button.primary{background:#10243a;color:#fff}
+dialog.api-ask button.danger{background:#9b1c1c;border-color:#9b1c1c;color:#fff}`;
     document.head.appendChild(css);
     const bar=document.createElement("div");bar.id="eduos-api-bridge";bar.innerHTML=`
 <div class="api-left"><b>EduOS Connected Services</b><span id="eduos-api-state" class="api-pill">Checking session…</span><span id="eduos-api-actor">Local demonstration workspace</span></div>
@@ -279,6 +288,30 @@ html[data-eduos-theme="high_contrast"] #eduos-api-data.api-signed-out .api-welco
     bootstrap();
   }
   function state(s,live=false){el("eduos-api-state").textContent=s;el("eduos-api-state").classList.toggle("live",live)}
+  // In-page dialog instead of prompt/confirm/alert (AGENTS.md): labelled, keyboard-friendly, never suppressed by the browser.
+  // fields: [{name,label,type:"textarea"|"text"|"select",options:[[value,text]],required,minlength,maxlength}]. Resolves to {name:value} or true, or null on Cancel.
+  function ask({title,text="",fields=[],confirm="OK",cancel="Cancel",danger=false}){
+    return new Promise(resolve=>{
+      const id="api-ask-"+Math.random().toString(36).slice(2,8),dlg=document.createElement("dialog");
+      dlg.className="api-ask";dlg.setAttribute("aria-labelledby",id+"-t");if(text)dlg.setAttribute("aria-describedby",id+"-d");
+      const form=document.createElement("form"),h2=document.createElement("h2");h2.id=id+"-t";h2.textContent=title;form.append(h2);
+      if(text){const p=document.createElement("p");p.id=id+"-d";p.style.whiteSpace="pre-line";p.textContent=text;form.append(p);}
+      const inputs=fields.map((f,i)=>{
+        const lab=document.createElement("label"),inp=document.createElement(f.type==="select"?"select":f.type==="text"?"input":"textarea");
+        inp.id=`${id}-${i}`;inp.name=f.name;lab.htmlFor=inp.id;lab.textContent=f.label;
+        if(f.type==="select")for(const [v,t] of f.options){const o=document.createElement("option");o.value=v;o.textContent=t;inp.append(o);}
+        else{if(f.type!=="text")inp.rows=f.rows||3;if(f.maxlength)inp.maxLength=f.maxlength;if(f.minlength)inp.minLength=f.minlength;}
+        if(f.required)inp.required=true;form.append(lab,inp);return inp;});
+      const btns=document.createElement("div");btns.className="api-ask-btns";
+      const ok=document.createElement("button");ok.type="submit";ok.className=danger?"danger":"primary";ok.textContent=confirm;
+      const no=document.createElement("button");no.type="button";no.textContent=cancel;btns.append(ok,no);form.append(btns);dlg.append(form);
+      const done=v=>{dlg.close();dlg.remove();resolve(v);};
+      form.addEventListener("submit",e=>{e.preventDefault();const bad=inputs.find(x=>!x.checkValidity()||(x.required&&!x.value.trim()));if(bad){bad.reportValidity();bad.focus();return;}
+        done(fields.length?Object.fromEntries(inputs.map(x=>[x.name,x.value.trim()])):true);});
+      no.addEventListener("click",()=>done(null));dlg.addEventListener("cancel",e=>{e.preventDefault();done(null);});
+      document.body.append(dlg);dlg.showModal();(inputs[0]||ok).focus();
+    });
+  }
   function notify(message){document.querySelectorAll("[data-eduos-toast]").forEach(x=>x.remove());const n=document.createElement("div");n.dataset.eduosToast="";n.setAttribute("role","status");n.textContent=message;n.style.cssText="position:fixed;right:16px;bottom:16px;z-index:10001;background:#10243a;color:white;padding:12px 16px;border-radius:8px;max-width:90vw";document.body.appendChild(n);setTimeout(()=>n.remove(),3500)}
   async function bootstrap(){try{const a=await API.loadSession();el("eduos-api-actor").textContent=`${a.displayName} · ${window.EduOSMesh.roleName(a.role)}`;el("eduos-api-actor").title=`District ${a.districtId}`;el("eduos-api-connect").hidden=true;el("eduos-api-logout").hidden=false;el("eduos-api-refresh").disabled=false;state("Authenticated",true);loadMemberships();
     // 32.3.0: the selected school's published branding (header, homes, tiles, favicon).
@@ -505,12 +538,12 @@ html[data-eduos-theme="high_contrast"] #eduos-api-data.api-signed-out .api-welco
       if(await actionExt(b))return;
       if(b.dataset.action==="approve-access"||b.dataset.action==="deny-access"){
         const decision=b.dataset.action==="approve-access"?"approved":"denied";
-        const note=prompt("Optional decision note:")||"";
+        const r=await ask({title:decision==="approved"?"Approve this access request?":"Deny this access request?",fields:[{name:"note",label:"Decision note (optional)",maxlength:1000}],confirm:decision==="approved"?"Approve":"Deny"});if(!r)return;const note=r.note;
         await API.request(`/api/access-requests/${id}/decision`,{method:"POST",body:JSON.stringify({decision,note})});
         notify(`Access request ${decision}.`);await loadAll();render("access_requests");
       }
       if(b.dataset.action==="revoke-access"){
-        const note=prompt("Reason for revoking this grant:")||"";
+        const r=await ask({title:"Revoke this permission grant?",fields:[{name:"note",label:"Reason for revoking",maxlength:1000}],confirm:"Revoke",danger:true});if(!r)return;const note=r.note;
         await API.request(`/api/access-requests/${id}/revoke`,{method:"POST",body:JSON.stringify({note})});
         notify("Permission grant revoked.");await loadAll();render("access_requests");
       }
@@ -524,7 +557,7 @@ html[data-eduos-theme="high_contrast"] #eduos-api-data.api-signed-out .api-welco
       }
       if((b.dataset.action==="profile"||b.dataset.action==="case-open")&&el("api-profile"))el("api-profile").scrollIntoView({block:"start"});
       if(b.dataset.action==="close-profile"){const profile=el("api-profile");if(profile)profile.remove();}
-      if(b.dataset.action==="case-note"){const note=prompt("Add a staff case note:");if(note===null||!note.trim())return;await API.request(`/api/cases/${id}/notes`,{method:"POST",body:JSON.stringify({note,familyVisible:false})});notify("Append-only case note saved.");await loadAll();render("cases");}
+      if(b.dataset.action==="case-note"){const r=await ask({title:"Add a staff case note",text:"Case notes are append-only and staff-only.",fields:[{name:"note",label:"Note",required:true,rows:5,maxlength:4000}],confirm:"Save note"});if(!r)return;const note=r.note;await API.request(`/api/cases/${id}/notes`,{method:"POST",body:JSON.stringify({note,familyVisible:false})});notify("Append-only case note saved.");await loadAll();render("cases");}
       if(b.dataset.action==="case-progress"){await API.request(`/api/cases/${id}`,{method:"PATCH",body:JSON.stringify({status:"in_progress"})});notify("Case status updated.");await loadAll();render("cases");}
       if(b.dataset.action==="export-audit"){
         const response=await fetch("/api/audit/export",{method:"POST",credentials:"same-origin",headers:{"X-CSRF-Token":API.csrf}});
@@ -534,7 +567,7 @@ html[data-eduos-theme="high_contrast"] #eduos-api-data.api-signed-out .api-welco
         notify("Server audit CSV exported.");
       }
       if(b.dataset.action==="acknowledge"){await API.request(`/api/attendance/${id}/acknowledge`,{method:"POST",body:JSON.stringify({})});notify("Attendance acknowledged.");await loadAll();render("attendance");}
-      if(b.dataset.action==="submit"){if(!data.students.length)throw new Error("No linked learner record available.");const studentId=data.students.length===1?data.students[0].id:prompt("Enter one of your linked student IDs:\n"+data.students.map(s=>`${s.display_name}: ${s.id}`).join("\n"));if(!studentId)return;if(!data.students.some(s=>s.id===studentId))throw new Error("Select a learner linked to your account.");const responseText=prompt("Enter assignment response:");if(responseText===null)return;await API.request(`/api/assignments/${id}/submit`,{method:"POST",body:JSON.stringify({studentId,responseText})});notify("Submission saved on server.");await loadAll();render("assignments");}
+      if(b.dataset.action==="submit"){if(!data.students.length)throw new Error("No linked learner record available.");const r=await ask({title:"Submit work",fields:[...(data.students.length>1?[{name:"studentId",label:"Learner",type:"select",options:data.students.map(s=>[s.id,s.display_name])}]:[]),{name:"responseText",label:"Your response",rows:8,maxlength:20000}],confirm:"Submit"});if(!r)return;const studentId=r.studentId||data.students[0].id;if(!data.students.some(s=>s.id===studentId))throw new Error("Select a learner linked to your account.");const responseText=r.responseText;await API.request(`/api/assignments/${id}/submit`,{method:"POST",body:JSON.stringify({studentId,responseText})});notify("Submission saved on server.");await loadAll();render("assignments");}
       if(b.dataset.action==="submissions"){const r=await API.request(`/api/assignments/${id}/submissions`);const box=el("api-submissions");box.innerHTML=`<div class="api-card" style="margin-top:10px"><b>Submissions</b>${r.data.map(s=>`<form data-form="grade" data-assignment="${esc(id)}" data-submission="${esc(s.id)}"><p><b>${esc(s.display_name)}</b> · ${esc(s.submitted_at)}</p><p>${esc(s.response_text)}</p><label>Score (0–100)</label><input name="score" type="number" min="0" max="100" step="0.01" value="${esc(s.score??"")}" required><label>Feedback</label><textarea name="feedback">${esc(s.feedback||"")}</textarea><button class="primary">Save grade</button></form><hr>`).join("")||"<p>No submissions yet.</p>"}</div>`;}
     }catch(e){notify(e.message)}
   }
@@ -772,17 +805,17 @@ html[data-eduos-theme="high_contrast"] #eduos-api-data.api-signed-out .api-welco
       notify("Notification status updated.");await openTab("notifications");return true;
     }
     if(a==="exception-ack"){await post(`/api/arrival/exceptions/${encodeURIComponent(id)}/${encodeURIComponent(b.dataset.kind)}/acknowledge`,{});notify("Exception acknowledged.");await openTab("arrival-exceptions");return true;}
-    if(a==="exception-resolve"){const note=prompt("Describe the corrective action taken (required):");if(note===null)return true;await post(`/api/arrival/exceptions/${encodeURIComponent(id)}/${encodeURIComponent(b.dataset.kind)}/resolve`,{note});notify("Exception resolution saved.");await openTab("arrival-exceptions");return true;}
-    if(a==="exception-history"){const r=await API.request(`/api/arrival/exceptions/${encodeURIComponent(id)}/history`);const lines=(r.data||[]).map(x=>`${fmtDate(x.occurred_at)} · ${x.event} · ${x.actor_user_id}`).join("\\n");alert(lines||"No resolution history recorded.");return true;}
+    if(a==="exception-resolve"){const r=await ask({title:"Resolve this exception",fields:[{name:"note",label:"Corrective action taken",required:true,maxlength:1000}],confirm:"Save resolution"});if(!r)return true;const note=r.note;await post(`/api/arrival/exceptions/${encodeURIComponent(id)}/${encodeURIComponent(b.dataset.kind)}/resolve`,{note});notify("Exception resolution saved.");await openTab("arrival-exceptions");return true;}
+    if(a==="exception-history"){const r=await API.request(`/api/arrival/exceptions/${encodeURIComponent(id)}/history`);const lines=(r.data||[]).map(x=>`${fmtDate(x.occurred_at)} · ${x.event} · ${x.actor_user_id}`).join("\n");await ask({title:"Resolution history",text:lines||"No resolution history recorded.",confirm:"Close",cancel:"Back"});return true;}
     if(a==="arrival-receive"){await post(`/api/arrival/handoffs/${encodeURIComponent(id)}/receive`,{});notify("Independent staff receipt recorded.");await openTab("arrival");return true;}
     if(a==="arrival-attendance"||a==="arrival-tardy"){
       const body={status:a==="arrival-tardy"?"tardy":"present"};
-      if(b.dataset.override){const reason=prompt("You didn't receive this student. Why are you recording first attendance for the receiving staff member? (required, logged)");if(reason===null)return true;body.overrideReason=reason;}
+      if(b.dataset.override){const r=await ask({title:"Record first attendance for someone else?",text:"You didn't receive this student. The reason is logged.",fields:[{name:"reason",label:"Why are you recording it for the receiving staff member?",required:true,minlength:3,maxlength:300}],confirm:"Record with reason"});if(!r)return true;body.overrideReason=r.reason;}
       await post(`/api/arrival/handoffs/${encodeURIComponent(id)}/first-attendance`,body);notify(body.overrideReason?"First attendance saved as a logged override.":"First attendance saved.");await openTab("arrival");return true;}
     if(a==="copy"){const t=el(b.dataset.target);if(t){t.select();try{await navigator.clipboard.writeText(t.value);notify("Copied.");}catch{document.execCommand("copy");}}return true;}
     if(a==="school-status"){await post(`/api/schools/${id}`,{status:b.dataset.status},"PATCH");notify("School updated.");await loadAll();await openTab("admin");return true;}
     if(a==="membership-status"){await post(`/api/memberships/${id}`,{status:b.dataset.status},"PATCH");notify(b.dataset.status==="active"?"Role enabled.":"Role disabled; it stops working immediately.");await openTab("admin");return true;}
-    if(a==="user-status"){if(b.dataset.status==="disabled"&&!confirm("Disable this account? The person is signed out of EduOS immediately."))return true;await post(`/api/users/${id}`,{status:b.dataset.status},"PATCH");notify("Account updated.");await openTab("admin");return true;}
+    if(a==="user-status"){if(b.dataset.status==="disabled"&&!(await ask({title:"Disable this account?",text:"The person is signed out of EduOS immediately.",confirm:"Disable account",danger:true})))return true;await post(`/api/users/${id}`,{status:b.dataset.status},"PATCH");notify("Account updated.");await openTab("admin");return true;}
     if(a==="roster-remove"){await API.request(`/api/rosters/${b.dataset.teacher}/${id}`,{method:"DELETE"});notify("Removed from roster.");await openTab("rosters");return true;}
     if(a==="invite-revoke"){await post(`/api/guardian-invitations/${id}/revoke`,{});notify("Invitation revoked.");await openTab("guardians");return true;}
     if(a==="webhook-test"){const r=await post(`/api/webhooks/${id}/test`,{});notify(`Test delivery: ${r.outcome}${r.statusCode?` (HTTP ${r.statusCode})`:""}.`);await openTab("webhooks");return true;}
@@ -799,7 +832,7 @@ html[data-eduos-theme="high_contrast"] #eduos-api-data.api-signed-out .api-welco
       if(ext.deliveries===history&&activeTab==="webhooks"&&API.actor===actor)render("webhooks");
       return true;
     }
-    if(a==="webhook-disable"){if(!confirm("Disable this webhook?"))return true;await API.request(`/api/webhooks/${id}`,{method:"DELETE"});ext.webhookSecret=null;notify("Webhook disabled.");await openTab("webhooks");return true;}
+    if(a==="webhook-disable"){if(!(await ask({title:"Disable this webhook?",confirm:"Disable webhook",danger:true})))return true;await API.request(`/api/webhooks/${id}`,{method:"DELETE"});ext.webhookSecret=null;notify("Webhook disabled.");await openTab("webhooks");return true;}
     if(a==="assignment-status"){await post(`/api/assignments/${id}`,{status:b.dataset.status},"PATCH");notify(`Assignment ${b.dataset.status}.`);await loadAll();render("assignments");return true;}
     if(a==="records-export"){
       const r=await post(`/api/students/${id}/records-export`,{});
@@ -808,8 +841,9 @@ html[data-eduos-theme="high_contrast"] #eduos-api-data.api-signed-out .api-welco
       notify("Education record exported (audited).");return true;
     }
     if(a==="records-delete"){
-      const number=prompt(`Permanently delete this student's education record?\nType the local student number (${b.dataset.number}) to confirm:`);if(number===null)return true;
-      const reason=prompt("Reason for deletion (20–1,000 characters, recorded in the audit log):");if(reason===null)return true;
+      const f=await ask({title:"Permanently delete this student's education record?",text:"This can't be undone. The reason is recorded in the audit log.",danger:true,confirm:"Delete permanently",
+        fields:[{name:"number",label:`Type the local student number (${b.dataset.number}) to confirm`,type:"text",required:true,maxlength:64},{name:"reason",label:"Reason for deletion (20 to 1,000 characters)",required:true,minlength:20,maxlength:1000}]});if(!f)return true;
+      const number=f.number,reason=f.reason;
       const r=await post(`/api/students/${id}/records-delete`,{confirmLocalStudentNumber:number,reason});
       notify(`Record deleted (${Object.values(r.counts||{}).reduce((s,n)=>s+Number(n||0),0)} rows).`);const p=el("api-profile");if(p)p.remove();await loadAll();return true;
     }

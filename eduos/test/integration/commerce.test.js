@@ -106,7 +106,14 @@ describe("37.7.0 commerce (sandbox) against real PostgreSQL", { skip }, () => {
     assert.equal(entryHash({ ...e, seq: Number(e.seq) }), e.entry_hash, "the EDAL entry hash recomputes");
     const prev = (await admin.query("SELECT entry_hash FROM edal_entries WHERE district_id=$1 AND seq=$2", [ID.d1, Number(e.seq) - 1])).rows[0];
     assert.equal(e.prev_hash, prev ? prev.entry_hash : "0".repeat(64));
-    assert.equal((await as("pa")("POST", `/api/commerce/payments/${firstPayment}/confirm`, {})).status, 409, "only once");
+    const twice = await as("pa")("POST", `/api/commerce/payments/${firstPayment}/confirm`, {});
+    assert.equal(twice.status, 409, "only once"); assert.equal(twice.body.status, "succeeded", "the web app reads this as already paid");
+    // Audit WEBB-27: the order's key brings the codes back (new ones, with QR); the old ones stop working.
+    const back = await as("pa")("POST", `/api/events/${eventId}/tickets`, { ticketTypeId: adultId, quantity: 2, idempotencyKey: key("pa1") });
+    assert.equal(back.status, 201, JSON.stringify(back.body)); assert.equal(back.body.data.replayed, true);
+    assert.ok(back.body.data.tickets.every(t => t.code.length >= 32 && Array.isArray(t.qr) && t.qr.length > 20 && !firstCodes.includes(t.code)));
+    assert.equal((await as("p1")("POST", `/api/events/${eventId}/check-in`, { ticketCode: firstCodes[1] })).status, 404, "a replaced code doesn't scan");
+    firstCodes = back.body.data.tickets.map(t => t.code);
   });
 
   it("holds respect capacity; a decline or an expired hold releases the seats", async () => {

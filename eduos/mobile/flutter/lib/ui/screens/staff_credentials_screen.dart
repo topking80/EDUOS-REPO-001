@@ -37,6 +37,8 @@ class _StaffCredentialsScreenState extends State<StaffCredentialsScreen> {
   bool _busy = false;
 
   bool get _canManage => _credentialLeads.contains(AppScope.read(context).me?.role);
+  // A vice principal may renew and end credentials but can't read the access review that lists staff to add.
+  bool get _canAdd => _canManage && AppScope.read(context).me?.isVicePrincipal != true;
 
   Future<void> _refresh() async {
     if (mounted) setState(() => _key = UniqueKey());
@@ -100,14 +102,15 @@ class _StaffCredentialsScreenState extends State<StaffCredentialsScreen> {
   Widget build(BuildContext context) {
     final app = AppScope.of(context);
     final lead = _canManage;
+    final canAdd = _canAdd;
     return Scaffold(
       appBar: AppBar(title: const Text('Staff credentials')),
       body: Loader<(List<Json>, List<Json>)>(
         key: _key,
         load: () async {
           final credentials = objs((await app.api.get('/api/staff-credentials'))['data']);
-          final review = lead ? obj((await app.api.get('/api/access-reviews'))['data']) : <String, dynamic>{};
-          final people = lead ? objs(review['staff']) : <Json>[];
+          final review = canAdd ? obj((await app.api.get('/api/access-reviews'))['data']) : <String, dynamic>{};
+          final people = canAdd ? objs(review['staff']) : <Json>[];
           return (credentials, people.where((p) => p['membership_status'] == 'active').toList());
         },
         builder: (context, loaded, _) {
@@ -123,7 +126,9 @@ class _StaffCredentialsScreenState extends State<StaffCredentialsScreen> {
                     ? 'Record and maintain staff credentials. Expiry status uses the school’s local date. Licence numbers and documents are not stored.'
                     : 'View your own credential records and expiry status. Contact your school principal if a record needs updating.'),
               ]),
-              if (lead)
+              if (lead && !canAdd)
+                const SectionCard(children: [Text('Your principal adds new credential records.')]),
+              if (canAdd)
                 SectionCard(title: 'Add credential', children: [
                   DropdownButtonFormField<String>(
                     value: activePeople.any((p) => p['user_id'] == _staffId) ? _staffId : null,

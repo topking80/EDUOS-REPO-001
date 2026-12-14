@@ -189,7 +189,8 @@ class _StaffingScreenState extends State<StaffingScreen> {
                   ),
               ]),
             ]),
-          if (const {'principal', 'superintendent', 'it_admin'}.contains(app.me?.role))
+          // The web app leaves the checklists to the principal, not a vice principal.
+          if (const {'principal', 'superintendent', 'it_admin'}.contains(app.me?.role) && app.me?.isVicePrincipal != true)
             SectionCard(title: 'Employee onboarding and offboarding', children: [
               const Text('Track staff account setup and departure steps. Account access is managed separately.'),
               FilledButton.tonalIcon(

@@ -15,7 +15,8 @@ List<Json> objs(Object? v) => v is List ? v.whereType<Map>().map((m) => Map<Stri
 
 class Me {
   const Me({required this.userId, required this.displayName, required this.role, required this.districtId, this.schoolId,
-      this.tenantKind = 'district', this.familyRole, this.privateSchoolRole});
+      this.tenantKind = 'district', this.familyRole, this.privateSchoolRole, String? membershipRole})
+      : membershipRole = membershipRole ?? role;
   factory Me.fromJson(Json j) => Me(
         userId: str(j['userId']),
         displayName: str(j['displayName'], 'EduOS user'),
@@ -25,6 +26,7 @@ class Me {
         tenantKind: str(j['tenantKind'], 'district'),
         familyRole: strOrNull(j['familyRole']),
         privateSchoolRole: strOrNull(j['privateSchoolRole']),
+        membershipRole: strOrNull(j['membershipRole']),
       );
   final String userId, displayName, role, districtId;
   final String? schoolId;
@@ -34,6 +36,14 @@ class Me {
   final String tenantKind;
   final String? familyRole, privateSchoolRole;
   bool get inDistrict => tenantKind == 'district';
+
+  /// The person's own membership. A vice principal's session acts with
+  /// [role] 'principal' (src/auth.js authorityRole), so tabs and VP-only
+  /// screens read this instead; access checks keep using [role].
+  final String membershipRole;
+  bool get isVicePrincipal => membershipRole == 'vice_principal';
+  /// The role whose tabs, titles and name the app shows.
+  String get viewRole => isVicePrincipal ? 'vice_principal' : role;
 }
 
 /// PARENT-08: one education environment the person can switch to

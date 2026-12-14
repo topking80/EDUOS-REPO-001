@@ -159,7 +159,7 @@ class _ReunificationScreenState extends State<ReunificationScreen> {
     final status = str(record['status']);
     final note = _recordNotes.putIfAbsent(id, TextEditingController.new);
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      ListTile(title: Text('Student ${str(record['student_id'])}'), subtitle: Text(status)),
+      ListTile(title: Text(str(record['display_name'], 'Student')), subtitle: Text(status)),
       if (status == 'accounted') _adultChoices(api, str(record['student_id']), id, false),
       if (status == 'guardian_verified') _releaseControl(api, str(record['student_id']), id),
       if (status == 'accounted' || status == 'guardian_verified') ...[
@@ -224,7 +224,7 @@ class _ReunificationScreenState extends State<ReunificationScreen> {
                 final handoffs = objs(snapshot.data?['data']);
                 return Column(children: [
                   for (final handoff in handoffs.where((row) => row['status'] == 'boarded'))
-                    ListTile(title: Text('Student ${str(handoff['student_id'])}'), subtitle: const Text('Boarded'),
+                    ListTile(title: Text(str(handoff['display_name'], 'Student')), subtitle: const Text('Boarded'),
                       trailing: TextButton(onPressed: _busy ? null : () => _post(
                         '/api/transport/handoffs/${str(handoff['id'])}/return',
                         {'note': _returnNote.text.trim()}, 'Student returned to school.'), child: const Text('Return'))),
@@ -369,7 +369,7 @@ class _ReunificationScreenState extends State<ReunificationScreen> {
           SectionCard(title: 'Bus handoffs', children: [
             if (handoffs.isEmpty) const EmptyState('No handoffs on active runs.'),
             for (final handoff in handoffs) Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              ListTile(title: Text('Student ${str(handoff['student_id'])}'), subtitle: Text(str(handoff['status']))),
+              ListTile(title: Text(str(handoff['display_name'], 'Student')), subtitle: Text(str(handoff['status']))),
               if (handoff['status'] == 'boarded') _adultChoices(api, str(handoff['student_id']), str(handoff['id']), true),
             ]),
           ]),

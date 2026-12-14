@@ -79,7 +79,7 @@ The [master roadmap](MASTER-ROADMAP.md) says *what* EduOS must do and how far ea
 | 2.10 | OPS-13 | Discipline and behaviour records (never scoring or prediction) | ENG-04 | integration test | **#442 requirements brief merged**; open questions remain; no implementation. Resolve ENG-04 scope before code |
 | 2.11 | OPS-11 | Before/after-school programs and field trips | — | integration tests for programs, trips, fees, roll, missing-child alerts, movements and volunteers | **#437, #439, #450–#453, #455–#457 merged:** enrollment, trips/permission, fees/waivers (records only), daily roll, missing-child escalation, drop-off/pick-up, volunteer role/roster/roll/drop-offs. Remaining: fee collection via commerce, volunteer eligibility from grades/age, volunteer pickup, club-only movement controls and web/Flutter screens |
 | 2.12 | OPS-12 | School events and activities | — | integration test | **#435 merged**: API, DB, web and Flutter audit; two event-route bugs fixed. Production rollout evidence remains |
-| 2.13 | OPS-15 | District budgets and financial reporting | FIN-02 | integration test | Agent (API), Owner (screens) |
+| 2.13 | OPS-15 | District budgets and financial reporting | FIN-02 | `district-budget-report.test.js` | Agent (API: slice 1 — read-only district budget report for one fiscal year, district-wide superintendent only; web and Flutter screens remain), Owner (screens) |
 | 2.14 | OPS-16 | School operational analytics (aggregates only, no individual profiling) | — | `operations-analytics.test.js` | Agent (API: facilities and meal-service counts **#483**, supply-request counts **#526**, school-set minimum **#535**; web and Flutter screens for principals, vice principals and the superintendent in review; more queues and sources next) |
 
 ## Cross-cutting signing security: SIGN-01
@@ -219,10 +219,10 @@ Every money movement keeps initiate, approve and reconcile with different people
 |---|---|---|---|
 | 9.1 | FIN-13 | Separation of duties | Agent |
 | 9.2 | FIN-01 | District financial administration completion | Agent |
-| 9.3 | FIN-02 | School budgets | Agent |
+| 9.3 | FIN-02 | School budgets (API/DB slice 1) | Agent |
 | 9.4 | FIN-03 | Vendor management completion | Agent |
-| 9.5 | FIN-04 | Purchase orders and approvals | Agent |
-| 9.6 | FIN-05 | Accounts payable and receivable | Agent |
+| 9.5 | FIN-04 | Purchase orders and approvals (API/DB slice 2: approved budget line required before a school purchase order) | Agent. Slice 2 in this PR: `db/323` and the API 409 make the budget-line link mandatory for school purchase orders; district-level requests stay exempt. Web and Flutter screens remain. |
+| 9.6 | FIN-05 | Accounts payable and receivable (API/DB slices 1-2: vendor invoices against issued purchase orders; open-invoice aging report and CSV) | Agent. Slice 1 records vendor invoices; slice 2 adds the open-invoice aging report and CSV export. Accounts receivable already exists in commerce. Web and Flutter screens remain. |
 | 9.7 | FIN-06 | Tuition and payment processing completion | Owner (payment vendor) |
 | 9.8 | FIN-07 | School store completion | Agent |
 | 9.9 | FIN-08 | Event tickets | Agent |

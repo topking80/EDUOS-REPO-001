@@ -1625,6 +1625,20 @@ GRANT EXECUTE ON FUNCTION eduos_financial_control_actor_scope(uuid,uuid),
   eduos_financial_control_reconcile(uuid,jsonb,text),
   eduos_financial_control_cancel(uuid,text) TO eduos_app;
 
+-- FIN-02: school budgets are read under forced tenant/school RLS; every write
+-- is a guarded SECURITY DEFINER transition, so the runtime role cannot edit
+-- lines on an approved budget or forge the submitter/approver.
+GRANT SELECT ON school_budgets, school_budget_lines TO eduos_app;
+REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON school_budgets, school_budget_lines FROM eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_school_budget_scope(uuid,uuid),
+  eduos_school_budget_is_district_finance(uuid),
+  eduos_school_budget_create(uuid,text),
+  eduos_school_budget_add_line(uuid,integer,text,text,bigint),
+  eduos_school_budget_update_line(uuid,uuid,text,text,bigint),
+  eduos_school_budget_delete_line(uuid,uuid),
+  eduos_school_budget_submit(uuid),
+  eduos_school_budget_decide(uuid,boolean,text) TO eduos_app;
+
 -- OPS-07a: immutable purchase requests reference a FIN-13 purchasing action.
 GRANT SELECT ON purchase_requests TO eduos_app;
 GRANT INSERT (id, district_id, school_id, requested_by, title, vendor_name, justification, amount_cents, currency, financial_control_id)
@@ -1671,6 +1685,23 @@ REVOKE DELETE, TRUNCATE ON user_language_preferences FROM eduos_app;
 GRANT SELECT, INSERT ON purchase_orders TO eduos_app;
 REVOKE UPDATE, DELETE, TRUNCATE ON purchase_orders FROM eduos_app;
 REVOKE ALL ON FUNCTION eduos_purchase_order_guard() FROM eduos_app;
+
+-- FIN-04 slice 1: links are read under forced RLS; the only write path is the
+-- guarded function that locks the approved budget line and checks who is asking.
+GRANT SELECT ON purchase_request_budget_lines TO eduos_app;
+REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON purchase_request_budget_lines FROM eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_purchase_budget_committed(uuid),
+  eduos_purchase_budget_link(uuid, uuid) TO eduos_app;
+REVOKE ALL ON FUNCTION eduos_purchase_budget_line_guard() FROM eduos_app;
+
+-- FIN-05 slice 1: invoices against issued purchase orders are read under forced
+-- RLS; the only write path is the guarded function that locks the order and
+-- creates the matching FIN-13 vendor_payment action.
+GRANT SELECT ON purchase_order_invoices TO eduos_app;
+REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON purchase_order_invoices FROM eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_purchase_order_invoiced(uuid),
+  eduos_purchase_order_invoice_record(uuid, text, bigint, text) TO eduos_app;
+REVOKE ALL ON FUNCTION eduos_purchase_order_invoice_guard() FROM eduos_app;
 
 -- ATH-03: requests and lifecycle actions keep the membership history.
 GRANT SELECT ON school_association_memberships TO eduos_app;
