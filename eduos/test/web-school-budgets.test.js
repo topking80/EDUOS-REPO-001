@@ -135,6 +135,23 @@ it("opening and re-rendering a 60-line budget stays within the request cap and c
   ].sort());
 });
 
+it("load failures other than 403/404 reach go() instead of being swallowed", async () => {
+  const makeView = status => {
+    const state = { me: { role: "principal", schoolId: "s1", userId: "u1" }, budgetsYear: "", budgetId: null };
+    const api = { get: async () => { throw Object.assign(new Error("load failed"), { status }); } };
+    return runInNewContext(`${helperSrc}\n${viewSrc}\nVIEWS.budgets`, {
+      state, api, safe: async p => p, encodeURIComponent, money: c => String(c),
+      h: () => ({}), chip: () => ({}), stat: () => ({}), empty: () => ({}),
+      toast: () => {}, go: () => {}, ask: async () => true, reasonForm: () => {}, tabsFor: () => [["me"]], VIEWS: {}
+    });
+  };
+  // go() turns 401 into sign-in and shows retry/offline for the rest; the view must not hide them.
+  await assert.rejects(makeView(401)(), e => e.status === 401);
+  await assert.rejects(makeView(500)(), e => e.status === 500);
+  // 403 is the one refusal the screen explains itself.
+  assert.ok(Array.isArray(await makeView(403)()));
+});
+
 it("view uses idempotent-safe API calls and no browser dialogs/storage/camera", () => {
   assert.match(viewSrc, /\/api\/finance\/school-budgets/);
   assert.match(helperSrc, /\/availability/);
