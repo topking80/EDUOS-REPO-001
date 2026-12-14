@@ -192,7 +192,7 @@ const ROLE_TABS = {
   it_admin: [["apps", "Apps", "apps"], ["devices", "Classroom devices", "server"], ["nodes", "Nodes", "server"], ["integrations", "Data links", "link"], ["staffing", "Staffing", "people"], ["library", "Library", "book"]]
 };
 const APP_NAME = { chief_of_staff: "Chief of Staff", coach: "Coach", pupil: "Student", teacher: "Teacher", parent: "Family", principal: "School leader", superintendent: "District leader", driver: "Driver", sro: "School Resource Officer", librarian: "Librarian", vice_principal: "Vice Principal", counselor: "Guidance Counselor", nurse: "School Nurse", maintenance: "Maintenance", lunch_staff: "Lunch Staff", school_secretary: "School Secretary", it_admin: "District IT" };
-const state = { me: null, brand: null, tab: null, unread: 0, home: null, safety: [], safetySig: "", payablesAsOf: "", budgetsYear: "", budgetId: null };
+const state = { me: null, brand: null, tab: null, prevTab: null, unread: 0, home: null, safety: [], safetySig: "", payablesAsOf: "", budgetsYear: "", budgetId: null };
 let interventionsWriteBusy = false;
 const STAFF_ROLES = ["teacher", "principal", "vice_principal", "superintendent"];
 // db/227: roles a principal can name to the dismissal and transport crew. Named, they release at pick-up.
@@ -1152,6 +1152,7 @@ async function go(tab, { push = true } = {}) {
   document.body.classList.toggle("sos-mode", liveIncidents().length > 0);
   clearInterval(state.quizTimer); clearInterval(state.draftTimer); clearInterval(state.roomTimer);
   if (tab !== "present") { clearInterval(state.presentTimer); document.body.classList.remove("presenting"); }
+  state.prevTab = state.tab;
   state.tab = tab;
   if (push && location.hash !== `#/${tab}`) history.pushState(null, "", `#/${tab}`);
   renderTabs();
@@ -4374,9 +4375,10 @@ const budgetState = (status, action) => {
   return action === "decide" ? "This budget is still a draft. The school hasn't sent it for a decision yet." : "Add lines, then submit this budget for approval.";
 };
 const omitNulls = obj => Object.fromEntries(Object.entries(obj).filter(([, v]) => v !== null && v !== undefined));
-// Availability is one request per line, so the screen caps it and remembers each
-// answer across renders: a long draft must not spend the route's rate limit.
-const BUDGET_AVAILABILITY_LIMIT = 20;
+// Availability is one request per line and the route shares one 60/min bucket,
+// so the screen fetches only the first few lines (in parallel) and remembers
+// each answer across renders: a long draft must not spend the route's limit.
+const BUDGET_AVAILABILITY_LIMIT = 5;
 const budgetCache = { list: null, listKey: null, detail: new Map(), availability: new Map(), schools: null };
 const budgetForgetList = () => { budgetCache.list = null; budgetCache.listKey = null; };
 const budgetForgetDetail = budgetId => { budgetCache.detail.delete(budgetId); budgetForgetList(); };
@@ -4399,24 +4401,28 @@ const budgetApplyLine = (budgetId, line, removed) => {
 };
 const budgetListKey = (schoolId, fiscalYear) => `${schoolId || ""}|${fiscalYear || ""}`;
 const budgetAvailability = async (budgetId, lines) => {
-  const out = new Map();
-  for (const line of lines.slice(0, BUDGET_AVAILABILITY_LIMIT)) {
+  const out = await Promise.all(lines.slice(0, BUDGET_AVAILABILITY_LIMIT).map(async line => {
     try {
       const r = await api.get(`/api/finance/school-budgets/${encodeURIComponent(budgetId)}/lines/${encodeURIComponent(line.id)}/availability`);
-      out.set(line.id, r.data);
-    } catch {
-      const prev = budgetCache.availability.get(`${budgetId}:${line.id}`);
-      out.set(line.id, prev && !prev.error ? prev : { error: true });
-    }
-  }
-  return out;
+      return [line.id, r.data];
+    } catch { return [line.id, { error: true }]; }
+  }));
+  return new Map(out);
 };
 const budgetAvailabilityCached = async (budgetId, lines) => {
   const shown = lines.slice(0, BUDGET_AVAILABILITY_LIMIT);
   const missing = shown.filter(line => !budgetCache.availability.has(`${budgetId}:${line.id}`));
-  if (missing.length) for (const [id, value] of await budgetAvailability(budgetId, missing))
-    budgetCache.availability.set(`${budgetId}:${id}`, value);
-  return new Map(shown.map(line => [line.id, budgetCache.availability.get(`${budgetId}:${line.id}`)]));
+  let fetched = new Map();
+  if (missing.length) {
+    fetched = await budgetAvailability(budgetId, missing);
+    // Only successful answers are cached, so a failed line retries on the next
+    // render instead of staying "Couldn't load" for the session.
+    for (const [id, value] of fetched) if (!value?.error) budgetCache.availability.set(`${budgetId}:${id}`, value);
+  }
+  return new Map(shown.map(line => {
+    const key = `${budgetId}:${line.id}`;
+    return [line.id, budgetCache.availability.get(key) ?? fetched.get(line.id)];
+  }));
 };
 const budgetAvailabilityNote = lines => lines.length > BUDGET_AVAILABILITY_LIMIT
   ? `Availability shown for the first ${BUDGET_AVAILABILITY_LIMIT} lines.` : null;
@@ -4430,7 +4436,7 @@ const loadBudgetsData = async ({ role, schoolId, fiscalYear, budgetId }) => {
     budgetCache.listKey = listKey;
   }
   if (role === "superintendent" && !schoolId && !budgetCache.schools)
-    budgetCache.schools = ((await safe(api.get("/api/schools")))?.data || []).filter(x => x.status !== "inactive");
+    budgetCache.schools = ((await safe(api.get("/api/schools")))?.data || []);
   let detail = null, availability = new Map(), availabilityFailed = false;
   if (budgetId) {
     if (!budgetCache.detail.has(budgetId))
@@ -4489,6 +4495,9 @@ VIEWS.budgets = async () => {
   const isPrincipal = role === "principal";
   const isSupt = role === "superintendent";
   if (!isPrincipal && !isSupt) return (VIEWS[tabsFor()[0]?.[0]] || VIEWS.me)();
+  // A genuine tab entry drops the list and detail cached before another session
+  // submitted or decided a budget; in-view re-renders keep them.
+  if (state.prevTab !== "budgets") { budgetForgetList(); budgetCache.detail.clear(); }
   const schoolId = state.me?.schoolId || null;
   const canEdit = isPrincipal;
   const canDecide = isSupt && !schoolId;
@@ -4655,17 +4664,18 @@ VIEWS.budgets = async () => {
     const submitCard = () => {
       if (!canEdit || !["draft", "returned"].includes(detail.status)) return null;
       const err = h("p", { class: "notice", role: "alert", hidden: true });
+      const hasLines = (detail.lines || []).length > 0;
       return h("section", { class: "card", "aria-label": "Submit budget" }, h("h3", {}, "Submit for approval"),
         h("p", { class: "muted small" }, "Submitting sends this budget to district finance for a decision."),
         err,
-        h("button", { class: "btn primary", type: "button", onclick: async () => {
+        h("button", { class: "btn primary", type: "button", disabled: !hasLines, onclick: async () => {
           err.hidden = true;
           try {
             const r = await api.post(`/api/finance/school-budgets/${encodeURIComponent(detail.id)}/submit`, {});
             if (r?.data?.id) budgetApplyDetail(r.data); else budgetForgetDetail(detail.id);
             await refreshBudgets("Budget submitted for approval.");
           } catch (ex) { err.hidden = false; err.textContent = budgetErr(ex, "Couldn't submit this budget."); }
-        } }, "Submit budget"));
+        } }, hasLines ? "Submit budget" : "Add a line first"));
     };
 
     const decisionCard = () => {
@@ -4680,7 +4690,12 @@ VIEWS.budgets = async () => {
           const r = await api.post(`/api/finance/school-budgets/${encodeURIComponent(detail.id)}/decision`, body);
           if (r?.data?.id) budgetApplyDetail(r.data); else budgetForgetDetail(detail.id);
           await refreshBudgets(approve ? "Budget approved." : "Budget returned for changes.");
-        } catch (ex) { err.hidden = false; err.textContent = budgetErr(ex, "Couldn't save the decision."); }
+        } catch (ex) {
+          const message = budgetErr(ex, "Couldn't save the decision.");
+          // reasonForm replaces this card, detaching err, so the toast is the
+          // only failure notice a returned decision gets.
+          err.hidden = false; err.textContent = message; toast(message);
+        }
       };
       return h("section", { class: "card", "aria-label": "Budget decision" }, h("h3", {}, "Decision"),
         h("p", { class: "muted small" }, "Approving locks the budget. Returning it lets the school make changes and submit again."),

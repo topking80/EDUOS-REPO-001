@@ -586,8 +586,8 @@ function mockApi(role, pathname, failWebhookLoads = false) {
     // FIN-02: school budgets. The detail is submitted for the superintendent, so
     // the decision card is exercised; the principal sees it as an editable draft.
     case "/api/finance/school-budgets": return ["principal", "superintendent"].includes(role) ? { data: [
-      { id: "sb1", schoolId: "s1", fiscalYear: "2026-27", status: "draft", totalCents: 125000, lineCount: 2 },
-      { id: "sb2", schoolId: "s1", fiscalYear: "2026-27", status: "submitted", totalCents: 50000, lineCount: 1 }
+      { id: "sb1", schoolId: "s1", fiscalYear: "2026-27", status: role === "superintendent" ? "submitted" : "draft", totalCents: 125000, lineCount: 2 },
+      { id: "sb2", schoolId: "s1", fiscalYear: "2026-27", status: "draft", totalCents: 50000, lineCount: 1 }
     ] } : null;
     case "/api/finance/school-budgets/sb1": return ["principal", "superintendent"].includes(role) ? { data: {
       id: "sb1", schoolId: "s1", fiscalYear: "2026-27", status: role === "superintendent" ? "submitted" : "draft",

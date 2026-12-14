@@ -17,6 +17,31 @@ const money = (c, cur = "USD") => `${c < 0 ? "-" : ""}${cur === "USD" ? "$" : cu
 const helpers = runInNewContext(`${helperSrc}\n;({ BUDGET_STATUS, BUDGET_ERR, budgetErr, validBudgetYear, budgetMoney, budgetState, omitNulls, budgetAvailability, BUDGET_AVAILABILITY_LIMIT })`, { encodeURIComponent, money });
 const viewSrc = app.slice(app.indexOf("VIEWS.budgets ="), app.indexOf("VIEWS.payables ="));
 
+// A minimal DOM for rendering the budgets view in more than one test.
+const budgetViewHarness = ({ state, api, reasonForm = () => {}, go = async () => {}, toasts = [] }) => {
+  const nodesById = new Map();
+  const h = (tag, attrs = {}, ...kids) => {
+    const node = { tag, attrs, kids: kids.flat(Infinity), className: attrs.class || "", hidden: !!attrs.hidden,
+      value: attrs.value ?? "", textContent: attrs.text ?? "",
+      replaceChildren(...ns){ this.kids = ns.flat(Infinity); }, querySelector(sel){ return walkFind(this, n => sel === "input" ? n.tag === "input" : false); },
+      focus(){ node.focused = true; } };
+    if (attrs.id) nodesById.set(attrs.id, node);
+    if (typeof attrs.onclick === "function") node.onclick = attrs.onclick;
+    if (typeof attrs.onsubmit === "function") node.onsubmit = attrs.onsubmit;
+    return node;
+  };
+  const walkFind = (n, pred) => { if (!n || typeof n !== "object") return null; if (pred(n)) return n; for (const k of (n.kids||[])) { const r = walkFind(k, pred); if (r) return r; } return null; };
+  const walkAll = (n, pred, out=[]) => { if (!n || typeof n !== "object") return out; if (pred(n)) out.push(n); for (const k of (n.kids||[])) walkAll(k, pred, out); return out; };
+  const document = { getElementById: id => nodesById.get(id) || null };
+  const chip = (tone, label) => ({ tag: "chip", tone, label });
+  const stat = (v, label) => ({ tag: "stat", v, label });
+  const empty = t => ({ tag: "empty", t });
+  const ctx = runInNewContext(`(state, api, h, toast, go, ask, reasonForm, tabsFor, VIEWS, money, encodeURIComponent, safe, MutationObserver, document, chip, stat, empty) => { ${helperSrc}\n${viewSrc}\nreturn { VIEWS, budgetCache, loadBudgetsData }; }`,
+    { MutationObserver: class { constructor(fn){ this.fn=fn; } observe(){} }, document });
+  const env = ctx(state, api, h, msg => toasts.push(msg), go, async () => true, reasonForm, () => [["budgets"]], {}, c => String(c), encodeURIComponent, async p => { try { return await p; } catch { return null; } }, class { constructor(fn){ this.fn=fn; } observe(){} }, document, chip, stat, empty);
+  return { env, toasts, h, walkFind, walkAll };
+};
+
 it("principal, vice principal and superintendent get the Budgets tab; other roles do not", () => {
   for (const role of ["principal", "superintendent"]) {
     assert.ok(tabLine(role), `${role} has a tab list`);
@@ -90,11 +115,11 @@ it("availability fetch is capped and per-line", async () => {
   const fn = runInNewContext(`(${helpers.budgetAvailability.toString()})`, { api: fakeApi, encodeURIComponent, BUDGET_AVAILABILITY_LIMIT: helpers.BUDGET_AVAILABILITY_LIMIT });
   const lines = Array.from({ length: 65 }, (_, i) => ({ id: `l${i}` }));
   const out = await fn("b1", lines);
-  assert.equal(helpers.BUDGET_AVAILABILITY_LIMIT, 20);
+  assert.equal(helpers.BUDGET_AVAILABILITY_LIMIT, 5);
   assert.equal(calls.length, helpers.BUDGET_AVAILABILITY_LIMIT);
   assert.equal(out.size, helpers.BUDGET_AVAILABILITY_LIMIT);
   assert.equal(out.get("l0").remainingCents, 60);
-  assert.equal(out.has("l20"), false);
+  assert.equal(out.has("l5"), false);
   assert.equal(out.has("l64"), false);
 });
 
@@ -113,12 +138,12 @@ it("opening and re-rendering a 60-line budget stays within the request cap and c
     { api: fakeApi, safe: async p => p, encodeURIComponent, money });
   const open = options => ctx.loadBudgetsData({ role: "superintendent", schoolId: null, fiscalYear: "", ...options });
   const data = await open({ budgetId: "b1" });
-  assert.ok(calls.length <= 25, `opening a 60-line budget made ${calls.length} requests`);
+  assert.ok(calls.length <= 10, `opening a 60-line budget made ${calls.length} requests`);
   assert.equal(calls.length, 1 + 1 + ctx.BUDGET_AVAILABILITY_LIMIT + 1);
   assert.equal(data.availability.size, ctx.BUDGET_AVAILABILITY_LIMIT);
-  assert.equal(data.availability.has("l20"), false);
-  assert.match(ctx.budgetAvailabilityNote(lines), /first 20 lines/);
-  assert.equal(ctx.budgetAvailabilityNote(lines.slice(0, 20)), null);
+  assert.equal(data.availability.has("l5"), false);
+  assert.match(ctx.budgetAvailabilityNote(lines), /first 5 lines/);
+  assert.equal(ctx.budgetAvailabilityNote(lines.slice(0, 5)), null);
 
   const afterOpen = calls.length;
   await open({ budgetId: "b1" });
@@ -132,6 +157,104 @@ it("opening and re-rendering a 60-line budget stays within the request cap and c
   assert.deepEqual(calls.slice(afterOpen), [
     "/api/finance/school-budgets/b1/lines/l3/availability"
   ]);
+});
+
+it("opening three distinct 20-line budgets stays under the shared 60/min bucket", async () => {
+  const calls = [];
+  const linesFor = id => Array.from({ length: 20 }, (_, i) => ({ id: `${id}l${i}`, lineNo: i + 1, category: "Supplies", description: "Item", amountCents: 10000 }));
+  const fakeApi = { get: async path => {
+    calls.push(path);
+    if (path === "/api/finance/school-budgets") return { data: ["b1", "b2", "b3"].map(id => ({ id, schoolId: "s1", fiscalYear: "2026-27", status: "draft", lineCount: 20, totalCents: 200000 })) };
+    const m = /^\/api\/finance\/school-budgets\/(b[123])$/.exec(path);
+    if (m) return { data: { id: m[1], schoolId: "s1", fiscalYear: "2026-27", status: "draft", lineCount: 20, totalCents: 200000, lines: linesFor(m[1]) } };
+    if (/\/availability$/.test(path)) return { data: { budgetLineId: path.split("/").slice(-2, -1)[0], amountCents: 10000, committedCents: 0, remainingCents: 10000 } };
+    if (path === "/api/schools") return { data: [{ id: "s1", name: "Maple", status: "active" }, { id: "s2", name: "Closed", status: "inactive" }] };
+    throw new Error(`unexpected ${path}`);
+  } };
+  const ctx = runInNewContext(`${helperSrc}\n;({ loadBudgetsData, budgetCache, BUDGET_AVAILABILITY_LIMIT })`,
+    { api: fakeApi, safe: async p => p, encodeURIComponent, money });
+  for (const budgetId of ["b1", "b2", "b3"]) {
+    const data = await ctx.loadBudgetsData({ role: "superintendent", schoolId: null, fiscalYear: "", budgetId });
+    assert.equal(data.availability.size, ctx.BUDGET_AVAILABILITY_LIMIT, budgetId);
+    assert.equal(data.availabilityFailed, false, budgetId);
+  }
+  assert.ok(calls.length < 60, `three 20-line budgets made ${calls.length} requests`);
+  // Inactive schools stay in the list only to name historical budgets.
+  assert.ok(await ctx.loadBudgetsData({ role: "superintendent", schoolId: null, fiscalYear: "" }).then(d => d.schools.some(s => s.id === "s2")), "inactive school kept for naming");
+});
+
+it("a failed availability answer is not cached, so a later render retries", async () => {
+  const line = { id: "l1", lineNo: 1, category: "Supplies", description: "Paper", amountCents: 1000 };
+  let fail = true;
+  const fakeApi = { get: async path => {
+    if (path === "/api/finance/school-budgets") return { data: [{ id: "b1", schoolId: "s1", fiscalYear: "2026-27", status: "draft", lineCount: 1, totalCents: 1000 }] };
+    if (path === "/api/finance/school-budgets/b1") return { data: { id: "b1", schoolId: "s1", fiscalYear: "2026-27", status: "draft", lineCount: 1, totalCents: 1000, lines: [line] } };
+    if (/\/availability$/.test(path)) { if (fail) throw new Error("429"); return { data: { budgetLineId: "l1", amountCents: 1000, committedCents: 400, remainingCents: 600 } }; }
+    throw new Error(`unexpected ${path}`);
+  } };
+  const ctx = runInNewContext(`${helperSrc}\n;({ loadBudgetsData, budgetCache })`, { api: fakeApi, safe: async p => p, encodeURIComponent, money });
+  const open = () => ctx.loadBudgetsData({ role: "principal", schoolId: "s1", fiscalYear: "", budgetId: "b1" });
+  const first = await open();
+  assert.equal(first.availabilityFailed, true);
+  assert.equal(ctx.budgetCache.availability.has("b1:l1"), false, "a failed answer is not cached");
+  fail = false;
+  const second = await open();
+  assert.equal(second.availabilityFailed, false, "the next render retries instead of showing the cached error");
+  assert.equal(second.availability.get("l1").remainingCents, 600);
+});
+
+it("availability requests are issued in parallel within the cap", async () => {
+  let active = 0, maxActive = 0;
+  const fakeApi = { get: async () => { active++; maxActive = Math.max(maxActive, active); await new Promise(r => setTimeout(r, 5)); active--; return { data: {} }; } };
+  const fn = runInNewContext(`(${helpers.budgetAvailability.toString()})`, { api: fakeApi, encodeURIComponent, BUDGET_AVAILABILITY_LIMIT: helpers.BUDGET_AVAILABILITY_LIMIT });
+  await fn("b1", Array.from({ length: 5 }, (_, i) => ({ id: `l${i}` })));
+  assert.equal(maxActive, 5);
+});
+
+it("entering Budgets from another view forgets the cached list and detail, but in-view re-renders keep them", async () => {
+  let lists = 0, details = 0;
+  const api = { get: async path => {
+    if (path === "/api/finance/school-budgets") { lists++; return { data: [{ id: "b1", schoolId: "s1", fiscalYear: "2026-27", status: "draft", lineCount: 1, totalCents: 1000 }] }; }
+    if (path === "/api/finance/school-budgets/b1") { details++; return { data: { id: "b1", schoolId: "s1", fiscalYear: "2026-27", status: "draft", lineCount: 0, totalCents: 0, lines: [] } }; }
+    if (/\/availability$/.test(path)) return { data: {} };
+    throw new Error(`unexpected ${path}`);
+  } };
+  const state = { me: { role: "principal", schoolId: "s1", userId: "u1" }, budgetsYear: "", budgetId: "b1", prevTab: "overview" };
+  const { env, walkFind } = budgetViewHarness({ state, api });
+  const view = await env.VIEWS.budgets();
+  assert.equal(lists, 1); assert.equal(details, 1);
+  assert.ok(walkFind({ kids: view }, n => n.tag === "button" && (n.kids || []).includes("Add a line first")), "an empty budget cannot be submitted");
+  assert.ok(!walkFind({ kids: view }, n => n.tag === "button" && (n.kids || []).includes("Submit budget")), "an empty budget shows no submit label");
+  await env.VIEWS.budgets();
+  assert.equal(lists, 2, "a genuine entry refetches the list");
+  assert.equal(details, 2, "a genuine entry refetches the detail");
+  state.prevTab = "budgets";
+  await env.VIEWS.budgets();
+  assert.equal(lists, 2, "an in-view re-render keeps the list");
+  assert.equal(details, 2, "an in-view re-render keeps the detail");
+});
+
+it("a failed Return for changes shows the failure in a toast after the card is replaced", async () => {
+  const detail = { id: "b1", schoolId: "s1", fiscalYear: "2026-27", status: "submitted", lineCount: 0, totalCents: 0, lines: [], preparedBy: "u3", submittedBy: "u3" };
+  const api = {
+    get: async path => {
+      if (path === "/api/finance/school-budgets") return { data: [{ id: "b1", schoolId: "s1", fiscalYear: "2026-27", status: "submitted", lineCount: 0, totalCents: 0 }] };
+      if (path === "/api/finance/school-budgets/b1") return { data: detail };
+      if (path === "/api/schools") return { data: [{ id: "s1", name: "Maple", status: "active" }] };
+      throw new Error(`unexpected ${path}`);
+    },
+    post: async () => { throw Object.assign(new Error("nope"), { body: { error: "school_budget_conflict" } }); }
+  };
+  const state = { me: { role: "superintendent", schoolId: null, userId: "u9" }, budgetsYear: "", budgetId: "b1", prevTab: "budgets" };
+  let reasonPromise;
+  const reasonForm = (slot, label, onReason) => { reasonPromise = onReason("Too high"); };
+  const { env, walkFind, toasts } = budgetViewHarness({ state, api, reasonForm });
+  const view = await env.VIEWS.budgets();
+  const returnBtn = walkFind({ kids: view }, n => n.tag === "button" && (n.kids || []).includes("Return for changes"));
+  assert.ok(returnBtn, "return button rendered");
+  returnBtn.onclick();
+  await reasonPromise;
+  assert.ok(toasts.some(t => t === "This budget changed or can't be changed in its current state."), `decision failure toast missing: ${JSON.stringify(toasts)}`);
 });
 
 it("load failures other than 403/404 reach go() instead of being swallowed", async () => {
