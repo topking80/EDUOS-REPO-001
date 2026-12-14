@@ -89,13 +89,39 @@ class _LibraryDeskScreenState extends State<LibraryDeskScreen> {
     }
 
     if (code.isEmpty) return problem('Scan a barcode first.');
-    final item = d.inventory.where((x) => x['barcode'] == code).firstOrNull;
-    if (item == null) return problem('No matching book barcode in this school\'s inventory.');
-    final loan = d.activeLoans.where((x) => x['item_id'] == item['id']).firstOrNull;
-    if (loan == null) return problem('No active loan for this book.');
+    final api = AppScope.read(context).api;
     setState(() => _busy = true);
     try {
-      await AppScope.read(context).api.post('/api/library/loans/${loan['id']}/return', {'disposition': 'returned'});
+      final item = await libraryItemByBarcode(api, code);
+      if (item == null) return problem('No matching book barcode in this school\'s inventory.');
+      final out = d.activeLoans.where((x) => x['item_id'] == item['id']).toList();
+      if (out.isEmpty) return problem('No active loan for this book.');
+      var loan = out.first;
+      // A barcode names the title, not the copy: with two or more copies out, the returning student's card picks the loan.
+      if (out.length > 1) {
+        if (!mounted) return;
+        final card = await promptText(context,
+            title: '${out.length} copies of ${str(item['title'])} are out',
+            text: 'Scan the card of the student returning it, or enter their account ID.',
+            label: 'Student card or account ID',
+            action: 'Return their copy',
+            maxLength: 80);
+        if (!mounted) return;
+        if (card == null) return problem('Check-in stopped.');
+        var who = card;
+        if (!_uuid.hasMatch(who)) {
+          try {
+            who = str(obj((await api.post('/api/library/borrower-cards/lookup', {'barcode': card})).data)['borrowerUserId']);
+          } on ApiException catch (e) {
+            if (e.isOffline) rethrow;
+            who = '';
+          }
+        }
+        final theirs = out.where((x) => x['borrower_user_id'] == who).firstOrNull;
+        if (theirs == null) return problem('Check-in stopped: no loan of this book for that student.');
+        loan = theirs;
+      }
+      await api.post('/api/library/loans/${loan['id']}/return', {'disposition': 'returned'});
       _checkIn.clear();
       _say('Returned: ${item['title']}');
       await reload();
@@ -110,12 +136,12 @@ class _LibraryDeskScreenState extends State<LibraryDeskScreen> {
   Future<void> _checkout(_Desk d, Future<void> Function() reload) async {
     if (_busy) return;
     final api = AppScope.read(context).api;
-    final item = d.inventory.where((x) => x['barcode'] == _book.text.trim()).firstOrNull;
-    if (item == null) return _say('Book barcode not found.', good: false);
     var borrower = _borrower.text.trim();
     if (borrower.isEmpty) return _say('Scan the borrower\'s card first.', good: false);
     setState(() => _busy = true);
     try {
+      final item = await libraryItemByBarcode(api, _book.text.trim());
+      if (item == null) return _say('Book barcode not found.', good: false);
       if (!_uuid.hasMatch(borrower)) {
         borrower = str(obj((await api.post('/api/library/borrower-cards/lookup', {'barcode': borrower})).data)['borrowerUserId']);
         if (borrower.isEmpty) return _say('Student card was not recognized.', good: false);
@@ -167,11 +193,11 @@ class _LibraryDeskScreenState extends State<LibraryDeskScreen> {
 
   Future<void> _placeHold(_Desk d, Future<void> Function() reload) async {
     final api = AppScope.read(context).api;
-    final item = d.inventory.where((x) => x['barcode'] == _holdBook.text.trim()).firstOrNull;
-    if (item == null) return toast(context, 'Book barcode not found.');
     var borrower = _holdWho.text.trim();
     if (borrower.isEmpty) return toast(context, 'Scan the student\'s card first.');
     await _write(() async {
+      final item = await libraryItemByBarcode(api, _holdBook.text.trim());
+      if (item == null) return 'Book barcode not found.';
       if (!_uuid.hasMatch(borrower)) borrower = str(obj((await api.post('/api/library/borrower-cards/lookup', {'barcode': borrower})).data)['borrowerUserId']);
       await api.post('/api/library/reservations', {'itemId': item['id'], 'borrowerUserId': borrower});
       _holdBook.clear();
@@ -208,10 +234,13 @@ class _LibraryDeskScreenState extends State<LibraryDeskScreen> {
   }
 
   Future<void> _setGrade(_Desk d) async {
-    final item = d.inventory.where((x) => x['barcode'] == _gradeBook.text.trim()).firstOrNull;
-    if (item == null) return toast(context, 'Book barcode not found.');
     final api = AppScope.read(context).api;
     try {
+      final item = await libraryItemByBarcode(api, _gradeBook.text.trim());
+      if (item == null) {
+        if (mounted) toast(context, 'Book barcode not found.');
+        return;
+      }
       await api.put('/api/library/items/${item['id']}/reading-grade', {'readingGrade': _bookGrade});
       _gradeBook.clear();
       if (mounted) toast(context, '${str(item['title'])}: ${readingGrade(_bookGrade)}.');

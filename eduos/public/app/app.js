@@ -7913,6 +7913,22 @@ for (const [view, roles, title, text, target] of [["home", ["pupil"], "Check in"
 const HOLD_ERRORS = { reservation_already_exists: "That student already has a hold on this book.", invalid_reservation_transition: "That hold had already changed. The list is up to date now.",
   borrower_not_active_in_district: "That student isn't active in the district.", student_card_not_found: "Student card was not recognized.", library_item_not_found: "Book barcode not found." };
 const NOTICE_NAME = { overdue_digest: "Overdue notice", due_soon: "Due-soon reminder" };
+// The inventory list stops at 2,000 titles, so a scanned barcode is looked up on the server.
+// shortcut: a district-wide account gets null when two schools share a barcode; add a school picker if district staff circulate books.
+async function libraryItemByBarcode(code) {
+  const hits = code ? ((await api.get(`/api/library/inventory?barcode=${encodeURIComponent(code)}`)).data || []).filter(x => x.barcode === code) : [];
+  return hits.length === 1 ? hits[0] : null;
+}
+// A barcode names the title, not the copy, so with two or more copies out the returning student's card picks the loan.
+// Returns undefined when no copy is out, and null when the check-in stops.
+async function libraryLoanToReturn(item, activeLoans) {
+  const out = activeLoans.filter(x => x.item_id === item.id);
+  if (out.length < 2) return out[0];
+  const card = await ask({ title: `${out.length} copies of ${item.title} are out`, text: "Scan the card of the student returning it, or enter their account ID.", label: "Student card or account ID", confirm: "Return their copy", maxlength: 80 });
+  if (!card) return null;
+  const who = /^[0-9a-f-]{36}$/i.test(card) ? card : (await safe(api.post("/api/library/borrower-cards/lookup", { barcode: card })))?.data?.borrowerUserId;
+  return out.find(x => x.borrower_user_id === who) || null;
+}
 async function libraryHoldCards(canCirculate, inventory, refresh) {
   const school = state.me?.schoolId;
   const open = s => safe(api.get(`/api/library/reservations?status=${s}`)).then(r => (r?.data || []).filter(x => x.status === s));
@@ -7929,7 +7945,7 @@ async function libraryHoldCards(canCirculate, inventory, refresh) {
   const book = h("input", { class: "field", type: "text", autocomplete: "off", "aria-label": "Book barcode for a hold", placeholder: "Scan book barcode…" });
   const who = h("input", { class: "field", type: "text", autocomplete: "off", "aria-label": "Borrower card or account ID for a hold", placeholder: "Scan student ID card or enter account UUID" });
   const place = h("form", { class: "stack", onsubmit: e => { e.preventDefault(); act(async () => {
-      const item = inventory.find(x => x.barcode === book.value.trim()); if (!item) throw { body: { error: "library_item_not_found" } };
+      const item = await libraryItemByBarcode(book.value.trim()); if (!item) throw { body: { error: "library_item_not_found" } };
       let borrowerUserId = who.value.trim();
       if (!/^[0-9a-f-]{36}$/i.test(borrowerUserId)) borrowerUserId = (await api.post("/api/library/borrower-cards/lookup", { barcode: borrowerUserId })).data?.borrowerUserId;
       await api.post("/api/library/reservations", { itemId: item.id, borrowerUserId }); }, "Hold placed."); } },
@@ -7969,9 +7985,10 @@ async function readingLogCard(student, { title, canRecord = false, canRemove = (
     const book = h("input", { class: "field", type: "text", required: true, maxlength: 300, "aria-label": inventory.length ? "Book barcode or title" : "Book title", placeholder: inventory.length ? "Scan a book or type its title" : "Book title" });
     const grade = rlGradeSelect("Book's grade level, if it isn't a library book", "Grade level not set");
     const day = h("input", { class: "field", type: "date", required: true, value: rlToday(), max: rlToday(), "aria-label": "Day finished" });
-    const add = h("form", { class: "stack", onsubmit: e => { e.preventDefault(); const item = inventory.find(x => x.barcode === book.value.trim());
-      act(() => api.post(`/api/library/reading/${student.id}`, item ? { itemId: item.id, finishedOn: day.value }
-        : { title: book.value.trim(), ...(grade.value ? { readingGrade: Number(grade.value) } : {}), finishedOn: day.value }), "Added to the reading log."); } },
+    const add = h("form", { class: "stack", onsubmit: e => { e.preventDefault();
+      act(async () => { const item = inventory.length ? await libraryItemByBarcode(book.value.trim()) : null;
+        return api.post(`/api/library/reading/${student.id}`, item ? { itemId: item.id, finishedOn: day.value }
+          : { title: book.value.trim(), ...(grade.value ? { readingGrade: Number(grade.value) } : {}), finishedOn: day.value }); }, "Added to the reading log."); } },
       book, h("div", { class: "row wrap" }, grade, day), h("button", { class: "btn", type: "submit" }, "Add a book"));
     const remove = r => h("button", { class: "btn small secondary", type: "button", "aria-label": `Remove ${r.title}`, onclick: async () => {
       if (await ask({ title: `Remove ${r.title}?`, text: "It comes off the reading log. The school's record keeps a note that it was removed.", confirm: "Remove" }))
@@ -8009,7 +8026,7 @@ async function libraryReadingCards(inventory) {
     const pick = rlGradeSelect("Grade level for this book", "Not set");
     out.push(h("section", { class: "card", "aria-label": "Book grade levels" }, h("h3", {}, "Book grade levels"),
       h("p", { class: "muted small" }, "A book's grade level goes on the reading log each time a student finishes it."),
-      h("form", { class: "row wrap", onsubmit: async e => { e.preventDefault(); const item = inventory.find(x => x.barcode === code.value.trim());
+      h("form", { class: "row wrap", onsubmit: async e => { e.preventDefault(); const item = await safe(libraryItemByBarcode(code.value.trim()));
         if (!item) return toast("Book barcode not found.");
         try { await api.put(`/api/library/items/${item.id}/reading-grade`, { readingGrade: pick.value === "" ? null : Number(pick.value) }); toast(`${item.title}: ${RL_GRADE(pick.value === "" ? null : Number(pick.value))}.`); code.value = ""; }
         catch (err) { toast(RL_ERRORS[err.body?.error] || "That didn't work."); } } }, code, pick, h("button", { class: "btn small", type: "submit" }, "Save"))));
@@ -8045,14 +8062,14 @@ VIEWS.library = async () => {
   const refresh = () => go("library",{push:false});
   out.push(h("section", { class: "card" }, h("h3", {}, "Check in a book"), h("p", { class: "muted small" }, "Scan the book barcode. The console finds its active loan and processes the return."),
     scanInput = h("input", { class: "field", type: "text", placeholder: "Scan book barcode…", autocomplete: "off", "aria-label": "Book barcode for check-in" }),
-    h("div", { class: "row wrap" }, h("button", { class: "btn", type: "button", onclick: async () => { const code=scanInput.value.trim(); if(!code)return feedback("Scan a barcode first.",false); try { const item=inventory.find(x=>x.barcode===code); if(!item)return feedback("No matching book barcode found in this school's inventory.",false); const loan=activeLoans.find(x=>x.item_id===item.id); if(!loan)return feedback("No active loan found for this book.",false); await api.post(`/api/library/loans/${loan.id}/return`,{disposition:"returned"}); feedback(`Returned: ${item.title}`); scanInput.value=""; refresh(); } catch(e){feedback(e.body?.error||"Return could not be completed.",false);} } }, "Check in"), h("button", { class: "btn secondary", type: "button", onclick:()=>{scanInput.value="";scanInput.focus();}}, "Clear")), status=h("p",{class:"notice","aria-live":"polite"},"Ready for scan.")));
+    h("div", { class: "row wrap" }, h("button", { class: "btn", type: "button", onclick: async () => { const code=scanInput.value.trim(); if(!code)return feedback("Scan a barcode first.",false); try { const item=await libraryItemByBarcode(code); if(!item)return feedback("No matching book barcode found in this school's inventory.",false); const loan=await libraryLoanToReturn(item,activeLoans); if(loan===undefined)return feedback("No active loan found for this book.",false); if(!loan)return feedback("Check-in stopped: no loan of this book for that student.",false); await api.post(`/api/library/loans/${loan.id}/return`,{disposition:"returned"}); feedback(`Returned: ${item.title}`); scanInput.value=""; refresh(); } catch(e){feedback(e.body?.error||"Return could not be completed.",false);} } }, "Check in"), h("button", { class: "btn secondary", type: "button", onclick:()=>{scanInput.value="";scanInput.focus();}}, "Clear")), status=h("p",{class:"notice","aria-live":"polite"},"Ready for scan.")));
   if (canCirculate) {
     let checkoutBarcode, borrower, due;
     out.push(h("section", { class: "card" }, h("h3", {}, "Check out a book"), h("p", { class: "muted small" }, "Scan the book, then enter the borrower's district account ID. Badge-to-account lookup can be connected to the district SIS barcode mapping."),
       checkoutBarcode=h("input",{id:"library-checkout-barcode",class:"field",type:"text",placeholder:"Scan book barcode…",autocomplete:"off","aria-label":"Book barcode for checkout"}),
       borrower=h("input",{class:"field",type:"text",placeholder:"Scan student ID card or enter account UUID","aria-label":"Borrower account ID"}),
       due=h("input",{class:"field",type:"date","aria-label":"Due date"}),
-      h("button",{class:"btn",type:"button",onclick:async()=>{try{const code=checkoutBarcode.value.trim(),item=inventory.find(x=>x.barcode===code);if(!item)return feedback("Book barcode not found.",false);let borrowerUserId=borrower.value.trim();if(!/^[0-9a-f-]{36}$/i.test(borrowerUserId)){const found=await api.post("/api/library/borrower-cards/lookup",{barcode:borrowerUserId});borrowerUserId=found.data?.borrowerUserId;if(!borrowerUserId)return feedback("Student card was not recognized.",false);}const dueAt=new Date(`${due.value||localDay(14)}T23:59:00`).toISOString();await api.post("/api/library/loans/checkout",{itemId:item.id,borrowerUserId,dueAt});feedback(`Checked out: ${item.title}`);checkoutBarcode.value="";borrower.value="";refresh();}catch(e){feedback(e.body?.error||"Checkout could not be completed.",false);}}},"Check out")));
+      h("button",{class:"btn",type:"button",onclick:async()=>{try{const code=checkoutBarcode.value.trim(),item=await libraryItemByBarcode(code);if(!item)return feedback("Book barcode not found.",false);let borrowerUserId=borrower.value.trim();if(!/^[0-9a-f-]{36}$/i.test(borrowerUserId)){const found=await api.post("/api/library/borrower-cards/lookup",{barcode:borrowerUserId});borrowerUserId=found.data?.borrowerUserId;if(!borrowerUserId)return feedback("Student card was not recognized.",false);}const dueAt=new Date(`${due.value||localDay(14)}T23:59:00`).toISOString();await api.post("/api/library/loans/checkout",{itemId:item.id,borrowerUserId,dueAt});feedback(`Checked out: ${item.title}`);checkoutBarcode.value="";borrower.value="";refresh();}catch(e){feedback(e.body?.error||"Checkout could not be completed.",false);}}},"Check out")));
     due.value=localDay(14);
   }
   out.push(h("section",{class:"card"},h("h3",{},"Active loans"),activeLoans.length?h("ul",{class:"list"},activeLoans.slice(0,100).map(l=>h("li",{class:"row"},h("span",{class:"grow"},h("b",{},l.title),h("br"),h("span",{class:"muted small"},`${l.barcode||l.isbn||"No barcode"} · Due ${fmtDay(l.due_at)}`)),chip(l.overdue?"absent":"expected",l.overdue?"Overdue":"Checked out")))):empty("No active loans.")));

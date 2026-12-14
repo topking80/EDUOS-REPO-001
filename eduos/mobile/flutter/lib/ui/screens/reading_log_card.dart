@@ -12,6 +12,15 @@ import '../widgets.dart';
 /// removed (voided), never edited.
 String readingGrade(Object? g) => g == null ? 'Grade level not set' : g == 0 ? 'Kindergarten' : 'Grade $g';
 
+/// The inventory list stops at 2,000 titles, so a scanned barcode is looked up
+/// on the server. Null when no title, or more than one school's title, has it.
+// shortcut: a district-wide account gets null when two schools share a barcode; add a school picker if district staff circulate books.
+Future<Json?> libraryItemByBarcode(ApiClient api, String code) async {
+  if (code.isEmpty) return null;
+  final hits = objs((await api.get('/api/library/inventory?barcode=${Uri.encodeQueryComponent(code)}'))['data']).where((x) => x['barcode'] == code).toList();
+  return hits.length == 1 ? hits.single : null;
+}
+
 const _errors = {
   'invalid_finished_on': 'Pick a day in the last year, not in the future.',
   'invalid_reading_record': 'Add the book\'s title and the day it was finished.',
@@ -75,9 +84,9 @@ class _ReadingLogCardState extends State<ReadingLogCard> {
   Future<void> _add() async {
     final text = _book.text.trim();
     if (text.isEmpty) return toast(context, 'Add the book\'s title first.');
-    final item = widget.inventory.where((x) => x['barcode'] == text).firstOrNull;
     final day = '${_day.year.toString().padLeft(4, '0')}-${_day.month.toString().padLeft(2, '0')}-${_day.day.toString().padLeft(2, '0')}';
     await _write((api) async {
+      final item = widget.inventory.isEmpty ? null : await libraryItemByBarcode(api, text);
       await api.post('/api/library/reading/${widget.studentId}',
           item != null ? {'itemId': item['id'], 'finishedOn': day} : {'title': text, if (_grade != null) 'readingGrade': _grade, 'finishedOn': day});
       _book.clear();
