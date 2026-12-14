@@ -349,6 +349,7 @@ describe("FIN-05 accounts-payable aging", { skip }, () => {
     s.bulk = await login(server.base, idp, "bulk", { email: "bulk@d1.test", email_verified: true });
 
     const BULK = 201;
+    let bulkRows = [];
     await admin.query("BEGIN");
     try {
       await admin.query("SELECT set_config('app.district_id',$1,true), set_config('app.user_id',$2,true)",
@@ -362,19 +363,23 @@ describe("FIN-05 accounts-payable aging", { skip }, () => {
             'purchaseOrderId', $4::text),
           'fin05-bulk-invoice-' || lpad(i.g::text, 4, '0'), $5
         FROM ids i`, [ID.d1, ID.s1, BULK, orderA.order.id, bulkId]);
-      await admin.query(`INSERT INTO purchase_order_invoices
+      bulkRows = (await admin.query(`INSERT INTO purchase_order_invoices
           (id, district_id, purchase_order_id, invoice_number, amount_cents, currency,
            received_by, received_at, financial_control_id)
         SELECT a.resource_id, a.district_id, $2, a.terms->>'invoiceNumber', a.amount_cents,
           a.currency, a.initiated_by, clock_timestamp(), a.id
         FROM financial_control_actions a
-        WHERE a.district_id = $1 AND a.idempotency_key LIKE 'fin05-bulk-invoice-%'`,
-        [ID.d1, orderA.order.id]);
+        WHERE a.district_id = $1 AND a.idempotency_key LIKE 'fin05-bulk-invoice-%'
+        RETURNING id`, [ID.d1, orderA.order.id])).rows;
       await admin.query("COMMIT");
     } catch (e) {
       await admin.query("ROLLBACK");
       throw e;
     }
+    // The guard stamps received_at at insert time, so these 201 rows would fall
+    // outside the hardcoded asOf once the wall clock passes it: pin them to a
+    // fixed day the way every other fixture row is pinned.
+    await pinReceived(bulkRows.map(r => [r.id, day(5)]));
 
     const report = ok(await as("bulk")("GET", `${A}?asOf=${AS_OF}`));
     const fullCount = Object.values(report.totals).reduce((n, t) => n + t.invoiceCount, 0);
