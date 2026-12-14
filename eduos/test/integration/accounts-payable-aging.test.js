@@ -185,6 +185,9 @@ describe("FIN-05 accounts-payable aging", { skip }, () => {
     assert.deepEqual(p1Report.schools.map(s => s.schoolName), ["S1"]);
     assert.equal(p1Report.invoices.some(i => i.schoolName === "S2"), false);
     assert.equal(p1Report.totals.USD.totalCents, 7200);
+    const vp1Report = ok(await as("vp1")("GET", `${A}?asOf=${AS_OF}`));
+    assert.deepEqual(vp1Report.schools.map(s => s.schoolName), ["S1"]);
+    assert.equal(vp1Report.totals.USD.totalCents, 7200);
     const p2Report = ok(await as("p2")("GET", `${A}?asOf=${AS_OF}`));
     assert.deepEqual(p2Report.schools.map(s => s.schoolName), ["S2"]);
     assert.equal(p2Report.totals.USD.totalCents, 2000);
@@ -211,8 +214,9 @@ describe("FIN-05 accounts-payable aging", { skip }, () => {
     assert.match(res.headers.get("content-type"), /^text\/csv; charset=utf-8$/);
     assert.equal(res.headers.get("content-disposition"), `attachment; filename="ap-aging-${AS_OF}.csv"`);
     const lines = res.body.trimEnd().split("\r\n");
-    assert.equal(lines[0], "invoiceId,invoiceNumber,purchaseOrderNumber,vendorName,schoolName,amountCents,currency,receivedAt,ageDays,bucket,paymentStatus");
+    assert.equal(lines[0], "invoiceId,invoiceNumber,purchaseOrderNumber,vendorName,schoolName,amountCents,currency,receivedAt,ageDays,bucket,paymentStatus,asOf");
     assert.equal(lines.length, 10, "header plus nine open invoices");
+    assert.ok(lines.slice(1).every(line => line.endsWith(`,${AS_OF}`)), "every data row carries the export asOf");
     const formula = lines.find(line => line.includes("=SUM(A1:A2)"));
     assert.match(formula, /'=SUM\(A1:A2\)/, "a leading = is neutralized");
     assert.equal(formula.includes(",=SUM"), false, "the invoice number is not a bare formula");

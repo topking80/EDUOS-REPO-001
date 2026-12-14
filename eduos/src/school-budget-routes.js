@@ -288,11 +288,11 @@ export function registerSchoolBudgetRoutes(app) {
     await audit(client, req, "export", "accounts_payable_aging", null,
       `as_of=${asOf};invoice_count=${report.invoices.length};totals=${totalsText(report.totals)}`);
     const body = csv(["invoiceId", "invoiceNumber", "purchaseOrderNumber", "vendorName", "schoolName",
-      "amountCents", "currency", "receivedAt", "ageDays", "bucket", "paymentStatus"],
+      "amountCents", "currency", "receivedAt", "ageDays", "bucket", "paymentStatus", "asOf"],
     report.invoices.map(i => [i.invoiceId, i.invoiceNumber, i.purchaseOrderNumber, i.vendorName ?? "",
       i.schoolName ?? "", i.amountCents, i.currency,
       i.receivedAt instanceof Date ? i.receivedAt.toISOString() : i.receivedAt,
-      i.ageDays, i.bucket, i.paymentStatus]));
+      i.ageDays, i.bucket, i.paymentStatus, asOf]));
     return { asOf, body };
   }));
 
