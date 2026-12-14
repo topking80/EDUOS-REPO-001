@@ -109,7 +109,7 @@ it("opening and re-rendering a 60-line budget stays within the request cap and c
     if (path === "/api/schools") return { data: [{ id: "s1", name: "Maple", status: "active" }] };
     throw new Error(`unexpected ${path}`);
   } };
-  const ctx = runInNewContext(`${helperSrc}\n;({ loadBudgetsData, budgetForgetLine, budgetAvailabilityNote, BUDGET_AVAILABILITY_LIMIT })`,
+  const ctx = runInNewContext(`${helperSrc}\n;({ loadBudgetsData, budgetApplyLine, budgetCache, budgetAvailabilityNote, BUDGET_AVAILABILITY_LIMIT })`,
     { api: fakeApi, safe: async p => p, encodeURIComponent, money });
   const open = options => ctx.loadBudgetsData({ role: "superintendent", schoolId: null, fiscalYear: "", ...options });
   const data = await open({ budgetId: "b1" });
@@ -124,15 +124,14 @@ it("opening and re-rendering a 60-line budget stays within the request cap and c
   await open({ budgetId: "b1" });
   assert.equal(calls.length, afterOpen, "a plain re-render reuses the cached list, detail and availability");
 
-  ctx.budgetForgetLine("b1", "l3");
+  ctx.budgetApplyLine("b1", { ...lines[3], amountCents: 12000 }, false);
+  ctx.budgetCache.availability.delete("b1:l3");
   await open({ budgetId: "b1" });
   const editCalls = calls.length - afterOpen;
-  assert.ok(editCalls <= 10, `save and re-render made ${editCalls} requests`);
-  assert.deepEqual(calls.slice(afterOpen).sort(), [
-    "/api/finance/school-budgets",
-    "/api/finance/school-budgets/b1",
+  assert.ok(editCalls <= 1, `save and re-render made ${editCalls} requests`);
+  assert.deepEqual(calls.slice(afterOpen), [
     "/api/finance/school-budgets/b1/lines/l3/availability"
-  ].sort());
+  ]);
 });
 
 it("load failures other than 403/404 reach go() instead of being swallowed", async () => {
@@ -160,4 +159,122 @@ it("view uses idempotent-safe API calls and no browser dialogs/storage/camera", 
   assert.match(viewSrc, /state\.budgetId/);
   assert.doesNotMatch(viewSrc, /\bprompt\(|\bconfirm\(|\balert\(|localStorage|getUserMedia/);
   assert.doesNotMatch(viewSrc, /innerHTML/);
+});
+
+it("a line save whose follow-up refresh fails with 429 keeps the saved view and shows a toast (no error page)", async () => {
+  const toasts = [];
+  const lines = [{ id: "l1", lineNo: 1, category: "Supplies", description: "Paper", amountCents: 1000, createdBy: "u1", createdAt: "2026-01-01" }];
+  const detail = { id: "b1", schoolId: "s1", fiscalYear: "2026-27", status: "draft", lineCount: 1, totalCents: 1000, lines, preparedBy: "u1", submittedBy: null };
+  let detailGets = 0;
+  const api = {
+    get: async path => {
+      if (path === "/api/finance/school-budgets") return { data: [{ id: "b1", schoolId: "s1", fiscalYear: "2026-27", status: "draft", lineCount: 1, totalCents: 1000 }] };
+      if (path === "/api/finance/school-budgets/b1") { detailGets++; if (detailGets > 1) throw Object.assign(new Error("rate"), { status: 429 }); return { data: JSON.parse(JSON.stringify(detail)) }; }
+      if (/\/availability$/.test(path)) return { data: { budgetLineId: path.split("/").slice(-2, -1)[0], amountCents: 1000, committedCents: 0, remainingCents: 1000 } };
+      throw new Error(`unexpected ${path}`);
+    },
+    patch: async () => ({ data: { id: "l1", lineNo: 1, category: "Supplies", description: "Paper plus", amountCents: 2000, createdBy: "u1", createdAt: "2026-01-01" } }),
+    post: async () => ({ data: {} }), del: async () => ({})
+  };
+  const state = { me: { role: "principal", schoolId: "s1", userId: "u1" }, budgetsYear: "", budgetId: "b1" };
+  const nodesById = new Map();
+  const h = (tag, attrs = {}, ...kids) => {
+    const node = { tag, attrs, kids: kids.flat(Infinity), className: attrs.class || "", hidden: !!attrs.hidden,
+      value: attrs.value ?? "", textContent: attrs.text ?? "",
+      replaceChildren(...ns){ this.kids = ns.flat(Infinity); }, querySelector(sel){ return walkFind(this, n => sel === "input" ? n.tag === "input" : false); },
+      focus(){ node.focused = true; } };
+    if (attrs.id) nodesById.set(attrs.id, node);
+    if (typeof attrs.onclick === "function") node.onclick = attrs.onclick;
+    if (typeof attrs.onsubmit === "function") node.onsubmit = attrs.onsubmit;
+    return node;
+  };
+  const walkFind = (n, pred) => { if (!n || typeof n !== "object") return null; if (pred(n)) return n; for (const k of (n.kids||[])) { const r = walkFind(k, pred); if (r) return r; } return null; };
+  const walkAll = (n, pred, out=[]) => { if (!n || typeof n !== "object") return out; if (pred(n)) out.push(n); for (const k of (n.kids||[])) walkAll(k, pred, out); return out; };
+  const document = { getElementById: id => nodesById.get(id) || null };
+  const chip = (tone, label) => ({ tag: "chip", tone, label });
+  const stat = (v, label) => ({ tag: "stat", v, label });
+  const empty = t => ({ tag: "empty", t });
+  const ctx = runInNewContext(`(state, api, h, toast, go, ask, reasonForm, tabsFor, VIEWS, money, encodeURIComponent, safe, MutationObserver, document, chip, stat, empty) => { ${helperSrc}\n${viewSrc}\nreturn { VIEWS, budgetCache, loadBudgetsData }; }`,
+    { MutationObserver: class { constructor(fn){ this.fn=fn; } observe(){} }, document });
+  const go = async () => { throw Object.assign(new Error("rate"), { status: 429 }); };
+  const env = ctx(state, api, h, msg => toasts.push(msg), go, async () => true, () => {}, () => [["budgets"]], {}, c => String(c), encodeURIComponent, async p => { try { return await p; } catch { return null; } }, class { constructor(fn){ this.fn=fn; } observe(){} }, document, chip, stat, empty);
+  const view = await env.VIEWS.budgets();
+  // find Edit button and click it to mount the form
+  const editBtn = walkFind({ kids: view }, n => n.tag === "button" && n.attrs && n.attrs.onclick && (n.kids||[]).includes("Edit"));
+  assert.ok(editBtn, "edit button rendered");
+  editBtn.onclick();
+  // find the mounted form and submit it
+  const form = walkFind({ kids: view }, n => n.tag === "form" && typeof n.onsubmit === "function" && walkFind(n, m => m.tag === "button" && (m.kids||[]).includes("Save line")));
+  assert.ok(form, "edit form mounted");
+  // set values on inputs inside the form
+  for (const inp of walkAll(form, n => n.tag === "input")) {
+    if (inp.attrs.id?.startsWith("bl-cat-")) inp.value = "Supplies";
+    if (inp.attrs.id?.startsWith("bl-desc-")) inp.value = "Paper plus";
+    if (inp.attrs.id?.startsWith("bl-amt-")) inp.value = "20.00";
+  }
+  await form.onsubmit({ preventDefault(){} });
+  assert.ok(toasts.some(t => /Line saved\.|Saved\. Couldn't refresh; try again in a minute\./.test(t)), `save/refresh toast missing: ${JSON.stringify(toasts)}`);
+  assert.ok(!toasts.some(t => /Something went wrong/i.test(t)), `error toast/page: ${JSON.stringify(toasts)}`);
+  const cached = env.budgetCache.detail.get("b1");
+  assert.ok(cached, "detail kept in cache");
+  const line = (cached.lines || []).find(l => l.id === "l1");
+  assert.ok(line, "saved line kept");
+  assert.equal(line.amountCents, 2000);
+});
+
+it("a submit whose follow-up refresh fails with 429 keeps the saved view and shows the toast (no error page)", async () => {
+  const toasts = [];
+  const detail = { id: "b1", schoolId: "s1", fiscalYear: "2026-27", status: "draft", lineCount: 1, totalCents: 1000, lines: [{ id:"l1", lineNo:1, category:"Supplies", description:"Paper", amountCents:1000, createdBy:"u1", createdAt:"2026-01-01"}], preparedBy: "u1", submittedBy: null };
+  const api = {
+    get: async path => {
+      if (path === "/api/finance/school-budgets") return { data: [{ id: "b1", schoolId: "s1", fiscalYear: "2026-27", status: "draft", lineCount: 1, totalCents: 1000 }] };
+      if (path === "/api/finance/school-budgets/b1") return { data: JSON.parse(JSON.stringify(detail)) };
+      if (/\/availability$/.test(path)) return { data: { budgetLineId: "l1", amountCents: 1000, committedCents: 0, remainingCents: 1000 } };
+      throw new Error(`unexpected ${path}`);
+    },
+    post: async (path) => {
+      if (path.endsWith("/submit")) return { data: { ...detail, status: "submitted", submittedBy: "u1", submittedAt: "2026-01-02" } };
+      return { data: {} };
+    },
+    patch: async () => ({ data: {} }), del: async () => ({})
+  };
+  const state = { me: { role: "principal", schoolId: "s1", userId: "u1" }, budgetsYear: "", budgetId: "b1" };
+  const nodesById = new Map();
+  const h = (tag, attrs = {}, ...kids) => {
+    const node = { tag, attrs, kids: kids.flat(Infinity), className: attrs.class || "", hidden: !!attrs.hidden,
+      value: attrs.value ?? "", textContent: attrs.text ?? "",
+      replaceChildren(...ns){ this.kids = ns.flat(Infinity); }, querySelector(){ return null; }, focus(){} };
+    if (attrs.id) nodesById.set(attrs.id, node);
+    if (typeof attrs.onclick === "function") node.onclick = attrs.onclick;
+    if (typeof attrs.onsubmit === "function") node.onsubmit = attrs.onsubmit;
+    return node;
+  };
+  const walkFind = (n, pred) => { if (!n || typeof n !== "object") return null; if (pred(n)) return n; for (const k of (n.kids||[])) { const r = walkFind(k, pred); if (r) return r; } return null; };
+  const hasText = (n, t) => { if (!n || typeof n !== "object") return false; if (typeof n === "string") return n.includes(t); if (n.textContent === t) return true; return (n.kids||[]).some(k => hasText(k, t)); };
+  const document = { getElementById: id => nodesById.get(id) || null };
+  const chip = (tone, label) => ({ tag: "chip", tone, label });
+  const stat = (v, label) => ({ tag: "stat", v, label });
+  const empty = t => ({ tag: "empty", t });
+  const ctx = runInNewContext(`(state, api, h, toast, go, ask, reasonForm, tabsFor, VIEWS, money, encodeURIComponent, safe, MutationObserver, document, chip, stat, empty) => { ${helperSrc}\n${viewSrc}\nreturn { VIEWS, budgetCache, loadBudgetsData }; }`,
+    { MutationObserver: class { constructor(fn){ this.fn=fn; } observe(){} }, document });
+  const go = async () => { throw Object.assign(new Error("rate"), { status: 429 }); };
+  const env = ctx(state, api, h, msg => toasts.push(msg), go, async () => true, () => {}, () => [["budgets"]], {}, c => String(c), encodeURIComponent, async p => { try { return await p; } catch { return null; } }, class { constructor(fn){ this.fn=fn; } observe(){} }, document, chip, stat, empty);
+  const view = await env.VIEWS.budgets();
+  const submitBtn = walkFind({ kids: view }, n => n.tag === "button" && (n.kids||[]).includes("Submit budget"));
+  assert.ok(submitBtn, "submit button rendered");
+  await submitBtn.onclick();
+  assert.ok(toasts.some(t => /Saved\. Couldn't refresh; try again in a minute\./.test(t)), `refresh toast missing: ${JSON.stringify(toasts)}`);
+  assert.ok(!hasText({ kids: view }, "Something went wrong"), "error page shown");
+  const cached = env.budgetCache.detail.get("b1");
+  assert.equal(cached.status, "submitted");
+});
+
+it("availability failure renders distinct text, not an em dash", () => {
+  assert.match(viewSrc, /Couldn't load/);
+  assert.match(helperSrc, /error:\s*true/);
+  // the render must use the distinct failure text for availability errors
+  assert.match(viewSrc, /avFailed\s*\?\s*"Couldn't load"/);
+  // must not render the old bare em dash for the failed case on those cells
+  // (the "—" remains only as the no-data case)
+  assert.match(viewSrc, /avFailed \? "Couldn't load" : av \? budgetMoney\(av\.committedCents\) : "—"/);
 });
