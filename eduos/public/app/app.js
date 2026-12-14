@@ -10575,7 +10575,18 @@ VIEWS.commerce = async () => {
       stSs = h("select", { id: "cm-st-ss" }, h("option", { value: "" }, "No season pass"), seasonList.map(x => h("option", { value: x.id }, `${x.title} (${x.school_year})`))),
       stLive = h("input", { id: "cm-st-live", type: "checkbox", class: "check", checked: false }),
       stMask = h("input", { id: "cm-st-mask", type: "checkbox", class: "check", checked: false }),
-      stSec = h("input", { id: "cm-st-sec", type: "password", autocomplete: "new-password", placeholder: "Optional write-only stream key" });
+      stSec = h("input", { id: "cm-st-sec", type: "password", autocomplete: "new-password", placeholder: "Optional write-only stream key" }),
+      stSave = h("button", { class: "btn primary", type: "submit" }, "Save livestream");
+    // Start from the event's saved settings, so saving one change doesn't switch the stream off or unmask minors.
+    const loadStream = async () => {
+      const eventId = ev3.value; stSave.disabled = true;
+      const cur = (await safe(api.get(`/api/events/${eventId}/stream`)))?.data;
+      if (ev3.value !== eventId) return;
+      stAud.value = cur?.audience || "ticket_holders"; stMode.value = cur?.accessMode || "paid_pass";
+      stSs.value = cur?.streamSeasonId || ""; stLive.checked = Boolean(cur?.liveEnabled); stMask.checked = Boolean(cur?.unconsentedMinorsMasked);
+      stSave.disabled = false;
+    };
+    ev3.addEventListener("change", loadStream); loadStream();
     out.push(h("section", { class: "card", "aria-label": "Livestream paywall" }, h("h2", {}, "Livestream paywall & consent"),
       h("form", { class: "stack", onsubmit: async e => {
         e.preventDefault();
@@ -10588,7 +10599,7 @@ VIEWS.commerce = async () => {
         h("label", { class: "row" }, stLive, h("span", {}, "Live stream enabled (kill switch, off by default)")),
         h("label", { class: "row" }, stMask, h("span", {}, "Unconsented minors excluded or blurred on stream")),
         h("label", { for: "cm-st-sec" }, "Stream secret (write-only)"), stSec,
-        h("button", { class: "btn primary", type: "submit" }, "Save livestream"))));
+        stSave)));
   }
 
   if (supt || state.me.role === "it_admin") {
