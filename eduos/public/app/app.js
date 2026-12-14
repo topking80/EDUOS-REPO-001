@@ -4497,7 +4497,7 @@ VIEWS.budgets = async () => {
   if (!isPrincipal && !isSupt) return (VIEWS[tabsFor()[0]?.[0]] || VIEWS.me)();
   // A genuine tab entry drops the list and detail cached before another session
   // submitted or decided a budget; in-view re-renders keep them.
-  if (state.prevTab !== "budgets") { budgetForgetList(); budgetCache.detail.clear(); }
+  if (state.prevTab !== "budgets") { budgetForgetList(); budgetCache.detail.clear(); budgetCache.availability.clear(); }
   const schoolId = state.me?.schoolId || null;
   const canEdit = isPrincipal;
   const canDecide = isSupt && !schoolId;
@@ -4539,7 +4539,7 @@ VIEWS.budgets = async () => {
     }
     const schoolName = id => (schools || []).find(x => x.id === id)?.name;
 
-    const yearInput = h("input", { id: "budget-year", value: state.budgetsYear, placeholder: "2026-27", inputmode: "numeric", "aria-describedby": "budget-year-help" });
+    const yearInput = h("input", { id: "budget-year", value: state.budgetsYear, placeholder: "2026-27", inputmode: "text", "aria-describedby": "budget-year-help" });
     const yearErr = h("p", { class: "notice", role: "alert", hidden: true });
     const yearForm = h("form", { class: "stack", onsubmit: e => {
       e.preventDefault();
@@ -4557,7 +4557,7 @@ VIEWS.budgets = async () => {
 
     const createCard = () => {
       if (!canEdit || !schoolId) return null;
-      const fy = h("input", { id: "budget-create-year", value: state.budgetsYear || "", placeholder: "2026-27", inputmode: "numeric", required: true });
+      const fy = h("input", { id: "budget-create-year", value: state.budgetsYear || "", placeholder: "2026-27", inputmode: "text", required: true });
       const err = h("p", { class: "notice", role: "alert", hidden: true });
       return h("section", { class: "card", "aria-label": "Create budget" }, h("h3", {}, "Create a budget"),
         h("p", { class: "muted small" }, "Create a draft budget for your school and fiscal year."),

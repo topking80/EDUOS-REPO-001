@@ -213,7 +213,7 @@ installs on a phone from `/app/`.
 - **Budgets (FIN-02):** `VIEWS.budgets` in the principal and superintendent tabs shows school fiscal-year
   budgets, lines, committed and remaining amounts and the submit, approve and return actions. A district-wide
   superintendent sees the school name in each row and the detail heading. Availability requests are capped at
-  20 lines per budget and cached across renders.
+  5 lines per budget and cached across renders.
 
 `public/index.html` and the `eduos-vision.*` files are the older landing and vision pages.
 
