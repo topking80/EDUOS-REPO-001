@@ -12,6 +12,11 @@ const needFinance = req => { if (!FINANCE_ROLES.has(actorRole(req))) throw new H
 const needApprover = req => {
   if (actorRole(req) !== "superintendent" || req.actor?.schoolId) throw new HttpError(403, "school_budget_approver_required");
 };
+// OPS-15: the district rollup is district-wide only. A superintendent scoped
+// to one school reads that school's budgets, not the district's money.
+const needDistrictReport = req => {
+  if (actorRole(req) !== "superintendent" || req.actor?.schoolId) throw new HttpError(403, "district_budget_report_role_required");
+};
 const validFiscalYear = value => {
   if (typeof value !== "string" || !/^[0-9]{4}-[0-9]{2}$/.test(value)) return false;
   return Number(value.slice(5)) === (Number(value.slice(0, 4)) + 1) % 100;
@@ -36,6 +41,49 @@ const lineView = l => ({
 });
 const BUDGET_SELECT = `SELECT b.*, coalesce(sum(l.amount_cents), 0) AS total_cents, count(l.id) AS line_count
   FROM school_budgets b LEFT JOIN school_budget_lines l ON l.budget_id = b.id AND l.district_id = b.district_id`;
+
+// OPS-15 slice 1: money and school-level totals for one fiscal year, read only.
+// Only APPROVED budgets count as budgeted; a commitment or an invoice counts
+// while its own FIN-13 action is neither rejected nor cancelled, the same rule
+// eduos_purchase_budget_committed and eduos_purchase_order_invoiced use.
+// Forced RLS already limits every row to the caller's district and to the roles
+// that may read it, so there is no migration and no SECURITY DEFINER function.
+const DISTRICT_REPORT_SELECT = `SELECT s.id AS school_id, s.name AS school_name,
+    coalesce((SELECT sum(l.amount_cents) FROM school_budgets b
+      JOIN school_budget_lines l ON l.district_id = b.district_id AND l.budget_id = b.id
+      WHERE b.district_id = s.district_id AND b.school_id = s.id
+        AND b.fiscal_year = $1 AND b.status = 'approved'), 0) AS budgeted_cents,
+    coalesce((SELECT sum(p.amount_cents) FROM purchase_request_budget_lines l
+      JOIN school_budget_lines bl ON bl.district_id = l.district_id AND bl.id = l.budget_line_id
+      JOIN school_budgets b ON b.district_id = bl.district_id AND b.id = bl.budget_id
+      JOIN purchase_requests p ON p.district_id = l.district_id AND p.id = l.request_id
+      JOIN financial_control_actions a ON a.district_id = p.district_id AND a.id = p.financial_control_id
+      WHERE l.district_id = s.district_id AND b.school_id = s.id
+        AND b.fiscal_year = $1 AND b.status = 'approved'
+        AND a.status NOT IN ('rejected', 'cancelled')), 0) AS committed_cents,
+    coalesce((SELECT sum(iv.amount_cents) FROM purchase_request_budget_lines l
+      JOIN school_budget_lines bl ON bl.district_id = l.district_id AND bl.id = l.budget_line_id
+      JOIN school_budgets b ON b.district_id = bl.district_id AND b.id = bl.budget_id
+      JOIN purchase_requests p ON p.district_id = l.district_id AND p.id = l.request_id
+      JOIN purchase_orders o ON o.district_id = p.district_id AND o.request_id = p.id
+      JOIN purchase_order_invoices iv ON iv.district_id = o.district_id AND iv.purchase_order_id = o.id
+      JOIN financial_control_actions a ON a.district_id = iv.district_id AND a.id = iv.financial_control_id
+      WHERE l.district_id = s.district_id AND b.school_id = s.id
+        AND b.fiscal_year = $1 AND b.status = 'approved'
+        AND a.status NOT IN ('rejected', 'cancelled')), 0) AS invoiced_cents,
+    coalesce(st.draft_count, 0) AS draft_count, coalesce(st.submitted_count, 0) AS submitted_count,
+    coalesce(st.approved_count, 0) AS approved_count, coalesce(st.returned_count, 0) AS returned_count
+  FROM schools s
+  LEFT JOIN LATERAL (
+    SELECT count(*) FILTER (WHERE b.status = 'draft') AS draft_count,
+           count(*) FILTER (WHERE b.status = 'submitted') AS submitted_count,
+           count(*) FILTER (WHERE b.status = 'approved') AS approved_count,
+           count(*) FILTER (WHERE b.status = 'returned') AS returned_count
+      FROM school_budgets b
+     WHERE b.district_id = s.district_id AND b.school_id = s.id AND b.fiscal_year = $1
+  ) st ON true
+  WHERE s.district_id = $2
+  ORDER BY s.name, s.id`;
 
 async function budgetDetail(client, id) {
   const b = await one(client, `${BUDGET_SELECT}
@@ -104,6 +152,27 @@ export function registerSchoolBudgetRoutes(app) {
     return { budgetLineId: l.id, amountCents: Number(l.amount_cents),
       committedCents, remainingCents: Number(l.amount_cents) - committedCents };
   }));
+
+  // OPS-15 slice 1: the district-wide financial rollup. Read only, money and
+  // school totals, no learner rows and no per-person counts.
+  app.get("/api/finance/district-budget-report", requireSession, limiter, run(200, async (client, req) => {
+    const { fiscalYear } = req.query;
+    if (!validFiscalYear(fiscalYear)) throw new HttpError(400, "invalid_district_budget_report_query");
+    const list = await rows(client, DISTRICT_REPORT_SELECT, [fiscalYear, req.actor.districtId]);
+    const schools = list.map(r => {
+      const budgetedCents = Number(r.budgeted_cents), committedCents = Number(r.committed_cents);
+      return { schoolId: r.school_id, schoolName: r.school_name, budgetedCents, committedCents,
+        invoicedCents: Number(r.invoiced_cents), remainingCents: budgetedCents - committedCents,
+        budgetStatusCounts: { draft: Number(r.draft_count), submitted: Number(r.submitted_count),
+          approved: Number(r.approved_count), returned: Number(r.returned_count) } };
+    });
+    const sum = key => schools.reduce((total, school) => total + school[key], 0);
+    await audit(client, req, "read", "district_budget_report", null, `fiscal_year=${fiscalYear}`);
+    return { fiscalYear, schools, districtTotal: {
+      budgetedCents: sum("budgetedCents"), committedCents: sum("committedCents"),
+      invoicedCents: sum("invoicedCents"),
+      remainingCents: sum("budgetedCents") - sum("committedCents") } };
+  }, needDistrictReport));
 
   app.post(base, requireSession, limiter, requireCsrf, run(null, async (client, req, res) => {
     const body = req.body || {};
