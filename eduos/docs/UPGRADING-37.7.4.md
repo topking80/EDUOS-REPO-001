@@ -18,9 +18,9 @@ DATABASE_URL=<owner url> npm run db:migrate
 The runner's historical fixed list ends at
 `050_restore_safe_generated_columns.sql`. It discovers every later numbered
 migration with `shippedMigrations()` and applies the discovered files in
-filename order. The checkout through FIN-05 slice 1
-contains **313 numbered migration files**, with the highest prefix at 322
-(`322_fin05_vendor_invoices.sql`). Prefixes 084 and 141–149 are
+filename order. The checkout through FIN-04 slice 2
+contains **314 numbered migration files**, with the highest prefix at 323
+(`323_fin04_require_budget_line.sql`). Prefixes 084 and 141–149 are
 intentionally unused. Prefixes 083 and 086 each have two historical files;
 do not rename, renumber, fill gaps, or edit an already-applied migration.
 
@@ -144,6 +144,7 @@ The post-37.7.4 migration additions on this checkout are:
 | `320_fin02_school_budgets.sql` | FIN-02 slice 1. Adds per-school fiscal-year budgets and their lines, with draft, submitted, approved and returned states. A school's principal or vice principal prepares and a district finance member approves, never the same person, and approved lines are locked. No backfill is needed. |
 | `321_fin04_purchase_budget_lines.sql` | FIN-04 slice 1. Links a purchase request to one approved same-school budget line. The initiator links while the FIN-13 action is submitted; the database locks the line and refuses a purchase larger than the remaining amount, so concurrent links cannot overspend. Links are immutable and rejected or cancelled requests free their amount. The table starts empty; no backfill is needed. |
 | `322_fin05_vendor_invoices.sql` | FIN-05 slice 1. Adds immutable vendor invoices against an issued purchase order. Recording an invoice creates its FIN-13 `vendor_payment` action; the database locks the order and refuses invoices whose live total exceeds the order total, so concurrent invoices cannot overspend. Rejected and cancelled actions free their amount; approved, executed and reconciled invoices still count. The table starts empty; no backfill is needed. |
+| `323_fin04_require_budget_line.sql` | FIN-04 slice 2. Refuses to issue a purchase order for a school-level purchase request that has no linked approved budget line; the API returns 409 `purchase_order_requires_budget_line` and `eduos_purchase_order_guard` raises 23514 on direct SQL. District-level requests stay exempt because they cannot link to a school budget line. The linker now also accepts an `approved` action while no purchase order exists, so a school request approved before this migration can still be linked. Orders already issued are untouched and no row needs a backfill. |
 
 These migration names describe schema changes, not proof that every associated
 client workflow or production integration is enabled. In particular, migrations

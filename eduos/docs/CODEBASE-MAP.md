@@ -150,6 +150,10 @@ Migration `320_fin02_school_budgets.sql` keeps budgets school-scoped, refuses se
 `purchase-request-routes.js` handles FIN-13-backed purchasing requests and, with migration
 `321_fin04_purchase_budget_lines.sql`, links each request to one approved same-school budget line under a
 database lock so purchases cannot exceed the line's remaining amount. Migration
+`323_fin04_require_budget_line.sql` refuses to issue a school purchase order without that link (the route
+returns 409 `purchase_order_requires_budget_line`; district-level requests have no school budget to link and
+stay exempt), and lets an already approved, still unlinked request be linked while it has no order.
+Migration
 `322_fin05_vendor_invoices.sql` and the same route file record accounts-payable vendor invoices against an
 issued purchase order, creating the matching FIN-13 `vendor_payment` action and refusing invoices whose
 live total exceeds the order total.
