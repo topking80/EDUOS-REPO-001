@@ -4340,7 +4340,7 @@ VIEWS.transport = async () => {
     ["principal", "superintendent"].includes(state.me.role) ? await driverPanels(new Map(routes.map(r => [r.school_id, r.school_name]))) : null,
     ["principal", "superintendent"].includes(state.me.role) ? await crewPanel() : null,
     ["principal", "superintendent"].includes(state.me.role) ? await incidentPanel(null, () => go("transport", { push: false })) : null,
-    h("p", { class: "notice" }, "Counts come from driver check-ins at stops. No GPS or location data is collected.")];
+    h("p", { class: "notice" }, "Counts come from driver check-ins at stops. During a run, the driver's phone may share the bus's latest location; it is never kept per student and is removed when the run ends.")];
 };
 
 // TRN-02 (0.6): who drives each route, and the weekly plans the principal proposes and the
@@ -4582,6 +4582,33 @@ VIEWS.crew = async () => {
 };
 
 // ---------------- driver ----------------
+// POST /api/transport/runs refusals (transport-routes.js).
+const RUN_START_ERRORS = {
+  pre_trip_inspection_required: "Record today's pre-trip inspection, then start the run.",
+  vehicle_out_of_service: "This bus is out of service. Contact dispatch or maintenance.",
+  route_not_assigned: "This route isn't assigned to you."
+};
+// The items src/transport-inspections.js requires, labelled as in the phone app. Inspections are online-only.
+const VEHICLE_CHECKS = [["brakes", "Brakes and parking brake"], ["tires", "Tires and wheels"],
+  ["lights", "Headlights, brake lights and signals"], ["mirrors", "Mirrors and visibility"], ["horn", "Horn"],
+  ["doors", "Doors and emergency exits"], ["lift", "Accessibility lift and restraints"],
+  ["emergency_equipment", "Fire extinguisher, first-aid kit and emergency equipment"], ["cleanliness", "Interior cleanliness and aisle clear"]];
+function vehicleInspection(title) {
+  return dialogForm(title, () => {
+    const sets = VEHICLE_CHECKS.map(([key, label]) => h("fieldset", { class: "choices" }, h("legend", {}, label),
+      ["pass", "fail"].map(v => h("label", { class: "choice", for: `vi-${key}-${v}` },
+        h("input", { type: "radio", name: `vi-${key}`, id: `vi-${key}-${v}`, value: v, required: true }), h("span", {}, v === "pass" ? "Pass" : "Fail")))));
+    const notes = h("textarea", { id: "vi-notes", maxlength: 500, rows: 2 });
+    const problem = h("p", { class: "notice", role: "alert", hidden: true });
+    return { fields: [h("p", { class: "small" }, "Check each item. Any failed safety item marks this bus out of service."), sets,
+      h("label", { for: notes.id }, "Notes (required if anything fails)"), notes, problem],
+    value: () => {
+      const checks = Object.fromEntries(VEHICLE_CHECKS.map(([key], i) => [key, sets[i].querySelector("input:checked")?.value === "pass"]));
+      if (Object.values(checks).includes(false) && !notes.value.trim()) { problem.textContent = "Describe what failed."; problem.hidden = false; notes.focus(); return undefined; }
+      return { checks, notes: notes.value.trim() || null };
+    } };
+  }, "Record inspection");
+}
 VIEWS.route = async () => {
   const routes = (await api.get("/api/transport/today")).data.routes || [];
   if (!routes.length) return [h("h2", {}, "My route"), empty("No routes are assigned to you.")];
@@ -4593,9 +4620,28 @@ VIEWS.route = async () => {
   out.push(h("section", { class: "card hero", "aria-label": r.name }, h("p", { class: "muted small" }, r.school_name), h("h2", {}, `${r.bus_label} · ${r.name}`),
     h("div", { class: "counter" }, stat(r.counts.onBoard, "ON BOARD"), stat(r.counts.expected, "expected"), stat(r.counts.alighted, "dropped off"))));
   if (!r.run) {
-    out.push(h("button", { class: "btn primary block big", type: "button", onclick: async () => { await api.post("/api/transport/runs", { routeId: r.id }); toast("Run started"); go("route", { push: false }); } }, "Start run"));
+    out.push(h("button", { class: "btn primary block big", type: "button", onclick: async () => {
+      const inspection = await vehicleInspection("Pre-trip vehicle inspection");
+      if (!inspection) return;
+      try {
+        const saved = (await api.post(`/api/transport/routes/${r.id}/inspections`, { inspectionType: "pre_trip", ...inspection })).data;
+        if (saved.result === "out_of_service") { toast("Bus marked out of service. Don't drive it; contact dispatch or maintenance."); return go("route", { push: false }); }
+        await api.post("/api/transport/runs", { routeId: r.id });
+        toast(saved.result === "needs_attention" ? "Inspection recorded with an item to fix. Run started." : "Inspection passed. Run started.");
+        go("route", { push: false });
+      } catch (e) { if (e.status === 401) throw e; toast(RUN_START_ERRORS[e.body?.error] || (navigator.onLine ? "Couldn't record the inspection or start the run. Try again." : "Inspections and starting a run need a connection.")); }
+    } }, "Pre-trip inspection and start run"));
   } else if (r.run.status === "completed") {
-    out.push(h("section", { class: "card" }, h("p", {}, `Run completed at ${fmtTime(r.run.completed_at)}.`)));
+    out.push(h("section", { class: "card" }, h("p", {}, `Run completed at ${fmtTime(r.run.completed_at)}.`),
+      h("button", { class: "btn", type: "button", onclick: async () => {
+        const inspection = await vehicleInspection("Post-trip vehicle inspection");
+        if (!inspection) return;
+        try {
+          const saved = (await api.post(`/api/transport/routes/${r.id}/inspections`, { inspectionType: "post_trip", runId: r.run.id, ...inspection })).data;
+          toast(saved.result === "out_of_service" ? "Defect recorded. The bus is out of service; tell dispatch or maintenance."
+            : saved.result === "needs_attention" ? "Post-trip inspection recorded with an item to fix." : "Post-trip inspection passed.");
+        } catch (e) { if (e.status === 401) throw e; toast(navigator.onLine ? "Couldn't record the inspection. Try again." : "Inspections need a connection."); }
+      } }, "Post-trip inspection")));
   }
   const live = r.run?.status === "in_progress";
   const checkin = async (rider, stop, event) => {

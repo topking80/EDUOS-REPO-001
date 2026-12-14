@@ -260,7 +260,7 @@ void main() {
     expect(find.text('Bus 7 · North loop'), findsOneWidget);
     expect(find.text('12'), findsOneWidget);
     expect(find.text('In progress'), findsOneWidget);
-    expect(find.textContaining('No GPS'), findsOneWidget);
+    expect(find.textContaining('never kept per student'), findsOneWidget);
   });
 
   testWidgets('school node: offline link, waiting updates, Sync now', (tester) async {
