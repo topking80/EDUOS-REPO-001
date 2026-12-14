@@ -528,7 +528,7 @@ State athletic associations retain appropriate independent governance and decisi
 | ID | Capability | Status | Evidence on `main` |
 |---|---|---|---|
 | FIN-01 | District financial administration | Partial | `src/commerce-routes.js` |
-| FIN-02 | School budgets | Partial (API/DB slice 1) | `db/320_fin02_school_budgets.sql`, `src/school-budget-routes.js`, `test/integration/school-budgets.test.js`. Web and Flutter screens remain. |
+| FIN-02 | School budgets | Partial (API/DB slice 1 and web screen) | `db/320_fin02_school_budgets.sql`, `src/school-budget-routes.js`, `public/app/app.js`, `test/integration/school-budgets.test.js`, `test/web-school-budgets.test.js`. Flutter school-budget screens remain. |
 | FIN-03 | Vendor management | Partial | `src/commerce-routes.js` |
 | FIN-04 | Purchase orders | Partial (API/DB slice 2: budget line required for school purchase orders) | `db/321_fin04_purchase_budget_lines.sql`, `db/323_fin04_require_budget_line.sql`, `src/purchase-request-routes.js`, `src/school-budget-routes.js`, `test/integration/purchase-budget-lines.test.js`. Purchase-order issuance and FIN-13 approval already exist (OPS-07e); slice 1 encumbers an approved budget line, slice 2 refuses to issue a school purchase order without one (district-level requests stay exempt). Web and Flutter screens remain. |
 | FIN-05 | Accounts payable and receivable | Partial (API/DB slices 1-2 and Payables screens) | `db/322_fin05_vendor_invoices.sql`, `src/purchase-request-routes.js`, `src/school-budget-routes.js`, `public/app/app.js`, `mobile/flutter/lib/ui/screens/payables_screen.dart`, `test/integration/purchase-order-invoices.test.js`, `test/integration/accounts-payable-aging.test.js`. Accounts receivable (family payments, receipts, refunds) already exist in `src/commerce-routes.js`; slice 1 records an immutable vendor invoice against an issued purchase order and its FIN-13 vendor_payment action; slice 2 reports open invoices by age per vendor and school, plus a CSV export; slice 3 adds the web and Flutter screens for principals, vice principals and the superintendent. Accounts receivable aging and receipt matching remain. |
@@ -915,6 +915,7 @@ these PRs. The repository open-PR listing was empty at this refresh.
 | Slice | Delivered | Remaining |
 |---|---|---|
 | FIN-02 slice 1 | Migration 320 and the school budget API add per-school fiscal-year budgets and lines with draft, submitted, approved and returned states. A school's principal or vice principal prepares; district finance approves; the preparer and submitter cannot approve; approved lines are locked. | Web and Flutter screens. |
+| FIN-02 slice 2 | The web Budgets tab lets principals and vice principals create draft budgets, add/edit/remove lines, and submit draft or returned budgets; a district-wide superintendent can approve or return a submitted budget with a reason. Actions follow API/state role gates; no API or DB change. | Flutter school-budget screens. |
 
 ### FIN-04 implementation log
 
