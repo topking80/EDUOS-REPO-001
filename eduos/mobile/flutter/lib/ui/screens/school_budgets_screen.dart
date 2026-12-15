@@ -425,7 +425,7 @@ class _BudgetsScreenState extends State<BudgetsScreen> {
       if (mounted && generation == _generation) toast(context, _errorText(e, fallback));
       return false;
     } finally {
-      if (mounted && generation == _generation) setState(() => _busy = false);
+      if (mounted) setState(() => _busy = false);
     }
   }
 
@@ -471,31 +471,29 @@ class _BudgetsScreenState extends State<BudgetsScreen> {
   }
 
   Future<bool> _saveLine(Json budget, Json? line, String category, String description, int amountCents, int lineNo) async {
-    final api = AppScope.read(context).api;
+    final app = AppScope.read(context);
     final budgetId = str(budget['id']);
     final editing = line != null;
-    var savedLineId = editing ? str(line['id']) : '';
+    final generation = _generation;
     final saved = await _write(
       send: () => editing
-          ? _dataOf(api.patch(
+          ? _dataOf(app.api.patch(
               '/api/finance/school-budgets/${Uri.encodeComponent(budgetId)}/lines/${Uri.encodeComponent(str(line['id']))}',
               {'category': category, 'description': description, 'amountCents': amountCents},
             ))
-          : _dataOfWrite(api.post(
+          : _dataOfWrite(app.api.post(
               '/api/finance/school-budgets/${Uri.encodeComponent(budgetId)}/lines',
               {'lineNo': lineNo, 'category': category, 'description': description, 'amountCents': amountCents},
             )),
       fallback: "Couldn't save this line.",
       success: editing ? 'Line saved.' : 'Line added.',
-      apply: (data) {
-        savedLineId = str(data['id']);
-        _applyLine(budgetId, data);
-      },
+      apply: (data) => _applyLine(budgetId, data),
     );
-    if (saved && mounted) {
-      await _refreshAvailability(budgetId, savedLineId);
-      if (mounted) setState(() {});
-    }
+    if (!saved || !mounted || generation != _generation) return saved;
+    final detail = _detailCache[budgetId];
+    if (detail == null) return saved;
+    await _loadAvailability(app, budgetId, detail, generation);
+    if (mounted && generation == _generation) setState(() {});
     return saved;
   }
 
@@ -510,7 +508,8 @@ class _BudgetsScreenState extends State<BudgetsScreen> {
       danger: true,
     );
     if (!yes || !mounted) return;
-    await _write(
+    final generation = _generation;
+    final removed = await _write(
       send: () => _dataOf(AppScope.read(context).api.delete(
         '/api/finance/school-budgets/${Uri.encodeComponent(budgetId)}/lines/${Uri.encodeComponent(lineId)}',
       )),
@@ -518,6 +517,11 @@ class _BudgetsScreenState extends State<BudgetsScreen> {
       success: 'Line removed.',
       apply: (data) => _applyLine(budgetId, {'id': str(data['id'])}, removed: true),
     );
+    if (!removed || !mounted || generation != _generation) return;
+    final detail = _detailCache[budgetId];
+    if (detail == null) return;
+    await _loadAvailability(AppScope.read(context), budgetId, detail, generation);
+    if (mounted && generation == _generation) setState(() {});
   }
 
   Future<void> _submit(Json detail) async {

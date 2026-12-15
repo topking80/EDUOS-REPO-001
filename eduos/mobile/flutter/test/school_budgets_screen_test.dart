@@ -446,4 +446,111 @@ void main() {
     expect(find.textContaining('Enter a line number (1-9999)'), findsOneWidget);
     expect(fake.sent('POST', '$budgetPath/b1/lines'), isEmpty);
   });
+
+  testWidgets('a generation bump during a line save does not stick busy state', (tester) async {
+    final patch = Completer<Object?>();
+    final fake = FakeServer({
+      'GET $budgetPath': (_) => {'data': [budgetRow()]},
+      'GET $detailPath': (_) => {'data': budgetDetail()},
+      'GET $availabilityPath': (_) => {'data': {'committedCents': 0, 'remainingCents': 1000}},
+      'PATCH $budgetPath/b1/lines/l1': (_) => patch.future,
+    }, role: 'principal');
+    await launch(tester, fake);
+    await openTab(tester, 'Budgets');
+    await tester.tap(find.widgetWithText(ListTile, '2026-27'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Edit'));
+    await tester.pumpAndSettle();
+
+    final editForm = find.byKey(const ValueKey('edit-l1'));
+    await tester.enterText(find.descendant(of: editForm, matching: find.widgetWithText(TextField, 'Amount (USD)')), '20.00');
+    await tester.tap(find.text('Save line'));
+    await tester.pump();
+    expect(tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Save line')).onPressed, isNull);
+
+    await tester.widget<RefreshIndicator>(find.byType(RefreshIndicator).first).onRefresh();
+    await tester.pumpAndSettle();
+
+    patch.complete({'data': budgetLine(amountCents: 2000)});
+    await tester.pumpAndSettle();
+
+    expect(tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Create draft budget')).onPressed, isNotNull);
+  });
+
+  testWidgets('saving a 6th line does not fetch its availability and follows the first-5 rule', (tester) async {
+    final calls = <String>[];
+    var saved = budgetDetail(lines: [
+      for (var n = 1; n <= 5; n++) budgetLine(id: 'l$n', lineNo: n),
+    ]);
+    final fake = FakeServer({
+      'GET $budgetPath': (_) => {'data': [budgetRow()]},
+      'GET $detailPath': (_) => {'data': saved},
+      'GET /api/finance/school-budgets/b1/lines/l1/availability': (r) { calls.add(r.url.path); return {'data': {'committedCents': 0, 'remainingCents': 1000}}; },
+      'GET /api/finance/school-budgets/b1/lines/l2/availability': (r) { calls.add(r.url.path); return {'data': {'committedCents': 0, 'remainingCents': 1000}}; },
+      'GET /api/finance/school-budgets/b1/lines/l3/availability': (r) { calls.add(r.url.path); return {'data': {'committedCents': 0, 'remainingCents': 1000}}; },
+      'GET /api/finance/school-budgets/b1/lines/l4/availability': (r) { calls.add(r.url.path); return {'data': {'committedCents': 0, 'remainingCents': 1000}}; },
+      'GET /api/finance/school-budgets/b1/lines/l5/availability': (r) { calls.add(r.url.path); return {'data': {'committedCents': 0, 'remainingCents': 1000}}; },
+      'GET /api/finance/school-budgets/b1/lines/l6/availability': (r) { calls.add(r.url.path); return {'data': {'committedCents': 9, 'remainingCents': 1}}; },
+      'POST $budgetPath/b1/lines': (r) {
+        final body = Map<String, Object?>.from(jsonDecode(r.body) as Map);
+        expect(body['lineNo'], 6);
+        saved = budgetDetail(lines: [
+          for (var n = 1; n <= 6; n++) budgetLine(id: 'l$n', lineNo: n),
+        ]);
+        return {'data': budgetLine(id: 'l6', lineNo: 6)};
+      },
+    }, role: 'principal');
+    await launch(tester, fake);
+    await openTab(tester, 'Budgets');
+    await tester.tap(find.widgetWithText(ListTile, '2026-27'));
+    await tester.pumpAndSettle();
+    expect(calls.where((p) => p.endsWith('/l6')).length, 0);
+
+    await tester.enterText(find.widgetWithText(TextField, 'Line number'), '6');
+    await tester.enterText(find.widgetWithText(TextField, 'Category'), 'Supplies');
+    await tester.enterText(find.widgetWithText(TextField, 'Description'), 'Paper');
+    await tester.enterText(find.widgetWithText(TextField, 'Amount (USD)'), '10.00');
+    await tester.ensureVisible(find.text('Add line'));
+    await tester.tap(find.text('Add line'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Availability shown for the first 5 lines.'), findsOneWidget);
+    expect(calls.where((p) => p.endsWith('/l6')).length, 0);
+  });
+
+  testWidgets('removing a line reloads availability so a promoted 5th line is fetched', (tester) async {
+    final calls = <String>[];
+    var saved = budgetDetail(lines: [
+      for (var n = 1; n <= 6; n++) budgetLine(id: 'l$n', lineNo: n),
+    ]);
+    final fake = FakeServer({
+      'GET $budgetPath': (_) => {'data': [budgetRow()]},
+      'GET $detailPath': (_) => {'data': saved},
+      'GET /api/finance/school-budgets/b1/lines/l1/availability': (r) { calls.add(r.url.path); return {'data': {'committedCents': 0, 'remainingCents': 1000}}; },
+      'GET /api/finance/school-budgets/b1/lines/l2/availability': (r) { calls.add(r.url.path); return {'data': {'committedCents': 0, 'remainingCents': 1000}}; },
+      'GET /api/finance/school-budgets/b1/lines/l3/availability': (r) { calls.add(r.url.path); return {'data': {'committedCents': 0, 'remainingCents': 1000}}; },
+      'GET /api/finance/school-budgets/b1/lines/l4/availability': (r) { calls.add(r.url.path); return {'data': {'committedCents': 0, 'remainingCents': 1000}}; },
+      'GET /api/finance/school-budgets/b1/lines/l5/availability': (r) { calls.add(r.url.path); return {'data': {'committedCents': 0, 'remainingCents': 1000}}; },
+      'GET /api/finance/school-budgets/b1/lines/l6/availability': (r) { calls.add(r.url.path); return {'data': {'committedCents': 600, 'remainingCents': 400}}; },
+      'DELETE $budgetPath/b1/lines/l1': (_) {
+        saved = budgetDetail(lines: [
+          for (var n = 2; n <= 6; n++) budgetLine(id: 'l$n', lineNo: n),
+        ]);
+        return {'data': {'id': 'l1'}};
+      },
+    }, role: 'principal');
+    await launch(tester, fake);
+    await openTab(tester, 'Budgets');
+    await tester.tap(find.widgetWithText(ListTile, '2026-27'));
+    await tester.pumpAndSettle();
+    expect(calls.where((p) => p.endsWith('/l6')).length, 0);
+
+    await tester.tap(find.widgetWithText(TextButton, 'Remove').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Remove line'));
+    await tester.pumpAndSettle();
+
+    expect(calls.where((p) => p.endsWith('/l6')).length, 1);
+    expect(find.text('Committed: \$6.00'), findsOneWidget);
+  });
 }
