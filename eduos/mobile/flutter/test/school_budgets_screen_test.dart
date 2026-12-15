@@ -166,7 +166,7 @@ void main() {
     expect(find.text('Committed: \$4.00'), findsOneWidget);
     expect(find.text('Remaining: \$6.00'), findsOneWidget);
     expect(calls, hasLength(5));
-    expect(calls.any((path) => path.endsWith('/l6')), isFalse);
+    expect(calls.any((path) => path.endsWith('/l6/availability')), isFalse);
   });
 
   testWidgets('principal creates, adds a line and submits with exact bodies', (tester) async {
@@ -504,7 +504,7 @@ void main() {
     await openTab(tester, 'Budgets');
     await tester.tap(find.widgetWithText(ListTile, '2026-27'));
     await tester.pumpAndSettle();
-    expect(calls.where((p) => p.endsWith('/l6')).length, 0);
+    expect(calls.where((p) => p.endsWith('/l6/availability')).length, 0);
 
     await tester.enterText(find.widgetWithText(TextField, 'Line number'), '6');
     await tester.enterText(find.widgetWithText(TextField, 'Category'), 'Supplies');
@@ -515,7 +515,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Availability shown for the first 5 lines.'), findsOneWidget);
-    expect(calls.where((p) => p.endsWith('/l6')).length, 0);
+    expect(calls.where((p) => p.endsWith('/l6/availability')).length, 0);
   });
 
   testWidgets('removing a line reloads availability so a promoted 5th line is fetched', (tester) async {
@@ -543,14 +543,14 @@ void main() {
     await openTab(tester, 'Budgets');
     await tester.tap(find.widgetWithText(ListTile, '2026-27'));
     await tester.pumpAndSettle();
-    expect(calls.where((p) => p.endsWith('/l6')).length, 0);
+    expect(calls.where((p) => p.endsWith('/l6/availability')).length, 0);
 
     await tester.tap(find.widgetWithText(OutlinedButton, 'Remove').first);
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(FilledButton, 'Remove line'));
     await tester.pumpAndSettle();
 
-    expect(calls.where((p) => p.endsWith('/l6')).length, 1);
+    expect(calls.where((p) => p.endsWith('/l6/availability')).length, 1);
     expect(find.text('Committed: \$6.00'), findsOneWidget);
   });
 }
