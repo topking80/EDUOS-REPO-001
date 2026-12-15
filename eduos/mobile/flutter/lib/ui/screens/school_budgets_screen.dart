@@ -383,27 +383,6 @@ class _BudgetsScreenState extends State<BudgetsScreen> {
     }
   }
 
-  Future<void> _refreshAvailability(String budgetId, String lineId) async {
-    if (lineId.isEmpty) return;
-    final generation = _generation;
-    try {
-      final response = await AppScope.read(context).api.get(
-        '/api/finance/school-budgets/${Uri.encodeComponent(budgetId)}/lines/${Uri.encodeComponent(lineId)}/availability',
-      );
-      if (!mounted || generation != _generation) return;
-      final value = _Availability(obj(response['data']));
-      setState(() {
-        _availability['$budgetId:$lineId'] = value;
-        _shownAvailability = {..._shownAvailability, lineId: value};
-      });
-    } catch (_) {
-      if (!mounted || generation != _generation) return;
-      setState(() {
-        _shownAvailability = {..._shownAvailability, lineId: const _Availability.failed()};
-      });
-    }
-  }
-
   Future<bool> _write({
     required Future<Json?> Function() send,
     required String fallback,
