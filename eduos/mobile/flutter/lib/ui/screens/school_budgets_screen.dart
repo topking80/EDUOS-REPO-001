@@ -696,7 +696,7 @@ class _BudgetsScreenState extends State<BudgetsScreen> {
     final status = str(budget['status']);
     final selected = id == _openId;
     final school = _budgetSchool(budget, show: showSchool);
-    final onTap = () => setState(() {
+    void onTap() => setState(() {
           _openId = id;
           _editingLineId = null;
           _shownAvailability = const {};

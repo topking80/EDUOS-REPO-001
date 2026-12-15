@@ -338,7 +338,7 @@ void main() {
     expect(detailGets, 1);
     expect(availabilityGets, 1);
 
-    await tester.widget<RefreshIndicator>(find.byType(RefreshIndicator).first).onRefresh!();
+    await tester.widget<RefreshIndicator>(find.byType(RefreshIndicator).first).onRefresh();
     await tester.pumpAndSettle();
 
     expect(listGets, 2);
@@ -416,7 +416,7 @@ void main() {
     await tester.pump();
     expect(createButton().onPressed, isNull);
 
-    app.me = Me(userId: 'u2', displayName: 'Other Principal', role: 'principal', districtId: 'd1', schoolId: 's2');
+    app.me = const Me(userId: 'u2', displayName: 'Other Principal', role: 'principal', districtId: 'd1', schoolId: 's2');
     app.notifyListeners();
     await tester.pumpAndSettle();
     expect(createButton().onPressed, isNotNull);
