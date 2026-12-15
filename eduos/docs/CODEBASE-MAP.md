@@ -210,10 +210,10 @@ installs on a phone from `/app/`.
 - **Payables (FIN-05):** `VIEWS.payables` in the principal and superintendent tabs shows the accounts-payable
   aging report with an as-of date, per-currency bucket totals and a CSV download. `payables_screen.dart` in
   Flutter shows the same report and points CSV download to the web app.
-- **Budgets (FIN-02):** `VIEWS.budgets` in the principal and superintendent tabs shows school fiscal-year
-  budgets, lines, committed and remaining amounts and the submit, approve and return actions. A district-wide
-  superintendent sees the school name in each row and the detail heading. Availability requests are capped at
-  5 lines per budget and cached across renders.
+- **Budgets (FIN-02):** `VIEWS.budgets` in the principal and superintendent tabs and `school_budgets_screen.dart`
+  in Flutter show school fiscal-year budgets, lines, committed and remaining amounts and the submit, approve and
+  return actions. A district-wide superintendent sees the school name in each row and the detail heading.
+  Availability requests are capped at 5 lines per budget and cached across renders.
 
 `public/index.html` and the `eduos-vision.*` files are the older landing and vision pages.
 

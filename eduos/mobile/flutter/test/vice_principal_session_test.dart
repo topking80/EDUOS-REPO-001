@@ -28,7 +28,7 @@ void main() {
       for (final t in roleTabs['principal']!) if (!roleTabs['vice_principal']!.any((v) => v.id == t.id)) t.id,
     ]);
     expect(ids.toSet().length, ids.length);
-    expect(ids, containsAll(['operations', 'attendance', 'safety', 'overview', 'pickup', 'transport', 'alerts']));
+    expect(ids, containsAll(['operations', 'attendance', 'safety', 'overview', 'pickup', 'transport', 'budgets', 'alerts']));
     expect([for (final t in tabsFor('vice_principal', tv: true)) t.id], isNot(contains('attendance')));
     expect(tabsFor('principal'), roleTabs['principal']);
   });
