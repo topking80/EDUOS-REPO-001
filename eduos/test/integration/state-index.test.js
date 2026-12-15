@@ -68,9 +68,15 @@ describe("STATE-01 state index and licenses against real PostgreSQL", { skip }, 
     assert.equal((await as("supt1")("POST", "/api/states/TX/entries", bad)).body.error, "invalid_state_entry", "https only");
     assert.equal((await as("supt1")("POST", "/api/states/TX/entries", { ...bad, url: "https://example.org/x", verifiedOn: inDays(3) })).status, 400, "not checked in the future");
     assert.equal((await as("t1")("POST", "/api/states/TX/entries", { ...bad, url: "https://example.org/x" })).status, 403);
-    const e = ok(await as("supt1")("POST", "/api/states/TX/entries", { ...bad, url: "https://example.org/lookup", sourceUrl: "https://example.org/", description: "Look up a certificate" }), 201);
+    for (const verifiedOn of ["2025-13-01", "2025-02-29"]) {
+      const rejected = await as("supt1")("POST", "/api/states/TX/entries", { ...bad, url: "https://example.org/lookup", verifiedOn });
+      assert.equal(rejected.status, 400, verifiedOn);
+      assert.equal(rejected.body.error, "invalid_state_entry");
+    }
+    const e = ok(await as("supt1")("POST", "/api/states/TX/entries", { ...bad, url: "https://example.org/lookup", sourceUrl: "https://example.org/", verifiedOn: "2024-02-29", description: "Look up a certificate" }), 201);
     const tx = ok(await as("t1")("GET", "/api/states/TX"));
     const lic = tx.sections.find(x => x.key === "licensing").entries;
+    assert.equal(lic[0]?.checked, "2024-02-29");
     assert.deepEqual(lic.map(x => [x.title, x.from, x.addedBy]), [["Certificate lookup", "district", "Supt One"]]);
     assert.equal(ok(await as("supt2")("GET", "/api/states/TX")).sections.find(x => x.key === "licensing").entries.length, 0, "another district does not see it");
     ok(await as("supt1")("POST", `/api/state-entries/${e.id}/retire`, {}));
@@ -81,7 +87,17 @@ describe("STATE-01 state index and licenses against real PostgreSQL", { skip }, 
   it("an educator records a license; the district verifies; an edit needs verifying again", async () => {
     assert.equal((await as("pa")("GET", "/api/licenses/mine")).status, 403);
     assert.equal((await as("t1")("POST", "/api/licenses", { stateCode: "TX", number: "123", type: "Standard", issuedOn: inDays(10), expiresOn: inDays(5) })).body.error, "invalid_license");
-    lic = ok(await as("t1")("POST", "/api/licenses", { stateCode: "TX", number: "TX-445566", type: "Standard Teaching", endorsements: "Math 7-12", issuedOn: "2022-07-01", expiresOn: inDays(40) }), 201);
+    const record = { stateCode: "TX", number: "TX-445566", type: "Standard Teaching", endorsements: "Math 7-12", issuedOn: "2024-02-29", expiresOn: inDays(40) };
+    for (const [key, value] of [["issuedOn", "2025-13-01"], ["expiresOn", "2025-01-32"]]) {
+      const rejected = await as("t1")("POST", "/api/licenses", { ...record, [key]: value });
+      assert.equal(rejected.status, 400, key);
+      assert.equal(rejected.body.error, "invalid_license");
+    }
+    lic = ok(await as("t1")("POST", "/api/licenses", record), 201);
+    assert.equal(lic.issuedOn, "2024-02-29");
+    const rejectedEdit = await as("t1")("PUT", `/api/licenses/${lic.id}`, { ...record, expiresOn: "2025-13-01" });
+    assert.equal(rejectedEdit.status, 400);
+    assert.equal(rejectedEdit.body.error, "invalid_license");
     assert.deepEqual([lic.status, lic.daysLeft, lic.state], ["self_reported", 40, "Texas"]);
     ok(await as("p2")("POST", "/api/licenses", { stateCode: "OH", number: "OH-1", type: "Principal", expiresOn: inDays(400) }), 201);
 
