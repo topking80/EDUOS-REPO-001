@@ -545,7 +545,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(calls.where((p) => p.endsWith('/l6')).length, 0);
 
-    await tester.tap(find.widgetWithText(TextButton, 'Remove').first);
+    await tester.tap(find.widgetWithText(OutlinedButton, 'Remove').first);
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(FilledButton, 'Remove line'));
     await tester.pumpAndSettle();
