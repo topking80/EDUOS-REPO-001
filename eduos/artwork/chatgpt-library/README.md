@@ -20,4 +20,4 @@ Sheet 122 adds the Texas Education Portal (The Lone Star State) screen.
 Sheets 123–126 add four more U.S. state education portal screens (Virginia, Washington, Vermont, and Utah).
 Sheets 127–131 add five more U.S. state and district education portal screens (New Mexico, Washington DC, West Virginia, Wisconsin, and Wyoming).
 
-Sheets 132–144 add thirteen 1200x630 preview-resolution images (lower resolution than the earlier sheets): five U.S. territory home screens (Puerto Rico, American Samoa, U.S. Virgin Islands, Guam, and Northern Mariana Islands), the Select Your State or Territory picker, and seven state Select a District screens (Arizona, Alabama, Arkansas, California, Alaska, Connecticut, and Georgia).
+Sheets 132–144 add thirteen 1200x630 preview-resolution images (the same size as sheets 45-131): five U.S. territory home screens (Puerto Rico, American Samoa, U.S. Virgin Islands, Guam, and Northern Mariana Islands), the Select Your State or Territory picker, and seven state Select a District screens (Arizona, Alabama, Arkansas, California, Alaska, Connecticut, and Georgia).
