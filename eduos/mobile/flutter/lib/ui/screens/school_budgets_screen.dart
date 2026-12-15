@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../app/app_controller.dart';
 import '../../app/app_scope.dart';
 import '../../core/api_client.dart';
 import '../../core/format.dart';
@@ -295,8 +296,10 @@ class _BudgetsScreenState extends State<BudgetsScreen> {
     final lineId = str(line['id']);
     final lines = objs(detail['lines']).where((item) => str(item['id']) != lineId).toList();
     if (!removed) lines.add(Map<String, Object?>.from(line));
-    lines.sort((a, b) => integer(a['lineNo']).compareTo(integer(b['lineNo']))
-        || str(a['id']).compareTo(str(b['id'])));
+    lines.sort((a, b) {
+      int cmp = integer(a['lineNo']).compareTo(integer(b['lineNo']));
+      return cmp != 0 ? cmp : str(a['id']).compareTo(str(b['id']));
+    });
     final total = lines.fold<int>(0, (sum, item) => sum + integer(item['amountCents']));
     _applyDetail({
       ...detail,
@@ -397,12 +400,12 @@ class _BudgetsScreenState extends State<BudgetsScreen> {
   }
 
   Future<Json?> _dataOf(Future<Map<String, Object?>> request) async {
-    final body = await request();
+    final body = await request;
     return obj(body['data']);
   }
 
   Future<Json?> _dataOfWrite(Future<WriteResult> request) async {
-    final result = await request();
+    final result = await request;
     return result.json == null ? null : obj(result.json!['data']);
   }
 
@@ -430,7 +433,7 @@ class _BudgetsScreenState extends State<BudgetsScreen> {
     if (saved && mounted) setState(() {});
   }
 
-  Future<void> _saveLine(Json budget, Json? line, String category, String description, int amountCents, int lineNo) async {
+  Future<bool> _saveLine(Json budget, Json? line, String category, String description, int amountCents, int lineNo) async {
     final api = AppScope.read(context).api;
     final budgetId = str(budget['id']);
     final editing = line != null;
@@ -456,6 +459,7 @@ class _BudgetsScreenState extends State<BudgetsScreen> {
       await _refreshAvailability(budgetId, savedLineId);
       if (mounted) setState(() {});
     }
+    return saved;
   }
 
   Future<void> _removeLine(Json budget, Json line) async {
