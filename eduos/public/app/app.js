@@ -1119,14 +1119,14 @@ VIEWS.more = () => {
       h("li", {}, h("a", { href: `#/${id}` }, icon(ic), h("span", {}, label), icon("chevron"))))));
 };
 // 32.6.0: screens opened from a tab keep that tab highlighted.
-const SUBVIEWS = ["staffing", "course", "lesson", "quiz", "attempt", "mastery", "gradebook", "progress", "proof", "review", "rubric", "approvals", "edal", "roster", "node", "history", "portfolio", "capsule", "draft", "plan", "present", "teams", "coachplan", "coachlib", "states", "stateinfo", "licenses", "room", "scan", "roll", "mywork", "portfolioreview", "rankings", "historyprivacy", "emergencyrecords", "historyimport"];
+const SUBVIEWS = ["staffing", "course", "lesson", "quiz", "attempt", "mastery", "gradebook", "progress", "proof", "review", "rubric", "approvals", "edal", "roster", "node", "history", "portfolio", "capsule", "draft", "plan", "present", "teams", "coachplan", "coachlib", "states", "stateinfo", "licenses", "room", "scan", "roll", "mywork", "portfolioreview", "rankings", "historyprivacy", "emergencyrecords", "historyimport", "statepicker", "territory", "districtpicker"];
 function parentTab(tab) {
   if (!SUBVIEWS.includes(tab) || tabsFor().some(t => t[0] === tab)) return tab;
   if (["review", "rubric"].includes(tab)) return "grading";
   if (tab === "history") return "history";
   if (tab === "capsule") return "capsules";
   if (tab === "draft") return "network";
-  if (["states", "stateinfo", "licenses", "mywork", "portfolioreview", "rankings", "emergencyrecords"].includes(tab)) return "me";
+  if (["states", "stateinfo", "licenses", "mywork", "portfolioreview", "rankings", "emergencyrecords", "statepicker", "territory", "districtpicker"].includes(tab)) return "me";
   if (tab === "historyprivacy" || tab === "historyimport") return "history";
   if (tab === "plan" || tab === "present" || tab === "room") return "classes";
   if (tab === "scan") return tabsFor()[0]?.[0];
@@ -6252,6 +6252,38 @@ async function pickupAdmin() {
 // family "Grades & progress", explainable mastery and the EDAL ledger.
 const LEVEL_TEXT = { mastered: "Mastered", developing: "Developing", emerging: "Emerging", not_started: "Not started" };
 const LEVEL_CHIP = { mastered: "mastered", developing: "alighted", emerging: "expected", not_started: "none" };
+
+// ---- ART-2: state/territory picker and district artwork screens ----
+const ART_SHEETS = '/app/artwork';
+const TERRITORIES = [
+  { id: 'pr', code: 'PR', name: 'Puerto Rico', sheet: '132-puerto-rico-home.webp', art: 'Puerto Rico home screen artwork' },
+  { id: 'as', code: 'AS', name: 'American Samoa', sheet: '133-american-samoa-home.webp', art: 'American Samoa home screen artwork' },
+  { id: 'vi', code: 'VI', name: 'U.S. Virgin Islands', sheet: '134-us-virgin-islands-home.webp', art: 'U.S. Virgin Islands home screen artwork' },
+  { id: 'gu', code: 'GU', name: 'Guam', sheet: '135-guam-home.webp', art: 'Guam home screen artwork' },
+  { id: 'mp', code: 'MP', name: 'Northern Mariana Islands', sheet: '136-northern-mariana-islands-home.webp', art: 'Northern Mariana Islands home screen artwork' },
+];
+const DISTRICT_PICK_STATES = [
+  { code: 'AL', name: 'Alabama', sheet: '139-alabama-select-a-district.webp', art: 'Alabama select a district artwork' },
+  { code: 'AK', name: 'Alaska', sheet: '142-alaska-select-a-district.webp', art: 'Alaska select a district artwork' },
+  { code: 'AZ', name: 'Arizona', sheet: '138-arizona-select-a-district.webp', art: 'Arizona select a district artwork' },
+  { code: 'AR', name: 'Arkansas', sheet: '140-arkansas-select-a-district.webp', art: 'Arkansas select a district artwork' },
+  { code: 'CA', name: 'California', sheet: '141-california-select-a-district.webp', art: 'California select a district artwork' },
+  { code: 'CT', name: 'Connecticut', sheet: '143-connecticut-select-a-district.webp', art: 'Connecticut select a district artwork' },
+  { code: 'GA', name: 'Georgia', sheet: '144-georgia-select-a-district.webp', art: 'Georgia select a district artwork' },
+];
+const TERRITORY_BY_ID = Object.fromEntries(TERRITORIES.map(t => [t.id, t]));
+const DISTRICT_PICK_BY_CODE = Object.fromEntries(DISTRICT_PICK_STATES.map(s => [s.code, s]));
+function artSheet(file, alt, label) {
+  return h('figure', { class: 'art-sheet' },
+    h('img', { class: 'art-sheet-img', src: `${ART_SHEETS}/${file}`, alt, loading: 'lazy' }),
+    label ? h('figcaption', { class: 'small muted' }, label) : null);
+}
+function artTile(label, file, alt, onclick) {
+  return h('li', {}, h('button', { class: 'art-tile', type: 'button', onclick, 'aria-label': label },
+    h('img', { class: 'art-tile-img', src: `${ART_SHEETS}/${file}`, alt: '', loading: 'lazy', 'aria-hidden': 'true', width: 160, height: 84 }),
+    h('span', { class: 'art-tile-label' }, label), icon('chevron')));
+}
+
 const levelChip = (level, extra = "") => chip(LEVEL_CHIP[level] || "not_started", `${LEVEL_TEXT[level] || level}${extra}`);
 const back = (tab, label = "Back") => h("button", { class: "btn back", type: "button", onclick: () => go(tab) }, `‹ ${label}`);
 const gradeText = g => (g?.percent == null ? "No graded work yet" : `${g.letter} · ${g.percent}%`);
@@ -10429,6 +10461,49 @@ async function editLicense(l) {
   try { await (l ? api.put(`/api/licenses/${l.id}`, v) : api.post("/api/licenses", v)); toast(l ? "Saved. The district will verify it again." : "Added."); go("me", { push: false }); }
   catch { toast("Check the dates and fields, then try again."); }
 }
+VIEWS.statepicker = async () => {
+  const territoryTiles = TERRITORIES.map(t => artTile(t.name, t.sheet, t.art, () => openView('territory', { territoryId: t.id })));
+  const stateTiles = DISTRICT_PICK_STATES.map(x => artTile(x.name, x.sheet, x.art, () => openView('districtpicker', { districtStateCode: x.code })));
+  return [back('states', 'State index'), h('h2', {}, 'Select your state or territory'),
+    h('p', { class: 'small muted' }, 'Choose a territory home screen or a state district picker. District names on artwork are not a live directory; links go to the closest real page.'),
+    artSheet('137-select-your-state-or-territory.webp', 'Select your state or territory picker artwork showing territories and states.', 'Artwork reference (sheet 137).'),
+    h('section', { class: 'card', 'aria-label': 'Territories' }, h('h3', {}, 'Territories'),
+      h('ul', { class: 'art-tiles', role: 'list' }, territoryTiles)),
+    h('section', { class: 'card', 'aria-label': 'State district pickers' }, h('h3', {}, 'States with district pickers'),
+      h('ul', { class: 'art-tiles', role: 'list' }, stateTiles)),
+    h('section', { class: 'card', 'aria-label': 'More' }, h('h3', {}, 'More'),
+      h('ul', { class: 'list' }, h('li', {}, h('button', { class: 'row linkrow', type: 'button', onclick: () => go('states') },
+        h('span', { class: 'grow' }, h('b', {}, 'All states and territories index')), icon('chevron')))))];
+};
+VIEWS.territory = async () => {
+  const t = TERRITORY_BY_ID[state.territoryId] || TERRITORIES[0];
+  const hasPicker = DISTRICT_PICK_STATES.some(s => s.code === t.code);
+  return [back('statepicker', 'State or territory picker'), h('h2', {}, `${t.name} home`),
+    artSheet(t.sheet, t.art, `Artwork reference (${t.sheet.replace(/\.webp$/, '')}).`),
+    h('section', { class: 'card', 'aria-label': 'Go to' }, h('h3', {}, 'Go to'),
+      h('p', { class: 'small muted' }, 'No live territory-specific data exists in the app. These links go to the closest real pages.'),
+      h('ul', { class: 'list' },
+        h('li', {}, h('button', { class: 'row linkrow', type: 'button', onclick: () => go('states') },
+          h('span', { class: 'grow' }, h('b', {}, 'States and territories index'), h('p', { class: 'small muted' }, 'Closest real index page (territory-specific index entry may not exist yet).')), icon('chevron'))),
+        hasPicker ? h('li', {}, h('button', { class: 'row linkrow', type: 'button', onclick: () => openView('districtpicker', { districtStateCode: t.code }) },
+          h('span', { class: 'grow' }, h('b', {}, 'Select a district')), icon('chevron'))) : null,
+        h('li', {}, h('button', { class: 'row linkrow', type: 'button', onclick: () => go('schoolnotices') },
+          h('span', { class: 'grow' }, h('b', {}, 'School notices and calendar')), icon('chevron'))),
+        h('li', {}, h('button', { class: 'row linkrow', type: 'button', onclick: () => go(tabsFor().some(x => x[0] === 'messages') ? 'messages' : 'help') },
+          h('span', { class: 'grow' }, h('b', {}, tabsFor().some(x => x[0] === 'messages') ? 'Messages' : 'Help')), icon('chevron')))))];
+};
+VIEWS.districtpicker = async () => {
+  const s = DISTRICT_PICK_BY_CODE[state.districtStateCode] || DISTRICT_PICK_STATES[0];
+  return [back('statepicker', 'State or territory picker'), h('h2', {}, `${s.name}: select a district`),
+    artSheet(s.sheet, s.art, `Artwork reference (${s.sheet.replace(/\.webp$/, '')}).`),
+    h('section', { class: 'card', 'aria-label': 'Districts' }, h('h3', {}, 'Districts'),
+      h('p', { class: 'small muted' }, 'District names shown in the artwork are not connected to a live district directory. Use the state index for real official links while district data is unavailable.'),
+      h('ul', { class: 'list' },
+        h('li', {}, h('button', { class: 'row linkrow', type: 'button', onclick: () => openView('stateinfo', { stateCode: s.code }) },
+          h('span', { class: 'grow' }, h('b', {}, `${s.name} state index`), h('p', { class: 'small muted' }, 'Closest real destination.')), icon('chevron'))),
+        h('li', {}, h('button', { class: 'row linkrow', type: 'button', onclick: () => go('states') },
+          h('span', { class: 'grow' }, h('b', {}, 'All states and territories index')), icon('chevron')))))];
+};
 VIEWS.states = async () => {
   const d = (await api.get("/api/states")).data;
   const tile = x => h("li", {}, h("button", { class: "row linkrow", type: "button", onclick: () => openView("stateinfo", { stateCode: x.code }) },
@@ -10441,7 +10516,10 @@ VIEWS.states = async () => {
       h("select", { id: "dist-st", onchange: async e => { try { await api.put("/api/district/state", { stateCode: e.target.value }); toast("Saved."); go("states", { push: false }); } catch { toast("Couldn't save it."); } } },
         h("option", { value: "", disabled: true, selected: !d.districtState }, "Choose…"), d.states.map(x => h("option", { value: x.code, selected: x.code === d.districtState }, x.name)))) : null,
     mine ? h("section", { class: "card", "aria-label": "Your district" }, h("ul", { class: "list" }, tile(mine))) : null,
-    h("section", { class: "card", "aria-label": "All states" }, h("ul", { class: "list" }, d.states.map(tile)))];
+    h("section", { class: "card", "aria-label": "All states" }, h("ul", { class: "list" }, d.states.map(tile))),
+    h("section", { class: "card", "aria-label": "State and territory artwork" }, h("h3", {}, "State and territory artwork"),
+      h("p", { class: "small muted" }, "Browse the territory home screens and state district pickers (artwork)."),
+      h("button", { class: "btn", type: "button", onclick: () => go("statepicker") }, "Open state and territory picker"))];
 };
 VIEWS.stateinfo = async () => {
   if (!state.stateCode) return VIEWS.states();

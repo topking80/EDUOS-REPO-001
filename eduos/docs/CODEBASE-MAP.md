@@ -20,7 +20,7 @@ apart.
 | --- | --- | --- |
 | API server | `eduos/src/` | Node 22 and Express 5. Signs people in, checks roles, reads and writes the database |
 | Database | `eduos/db/` | Numbered PostgreSQL migrations plus the grants template |
-| Web app | `eduos/public/app/` | Plain JavaScript, installable on a phone at `/app/` |
+| Web app | `eduos/public/app/` | Plain JavaScript, installable on a phone at `/app/`; includes artwork-backed state/territory picker, territory home and Select a District screens (sheets 132-144) routed to closest real pages |
 | Flutter app | `eduos/mobile/flutter/` | Native app for Android, iOS and Windows |
 | Roku channel | `eduos/clients/roku/` | Look-only TV app for Time Capsules |
 | School node (EDEN) | `eduos/src/eden/`, `eduos/deploy/school-node/` | A full EduOS for one school that keeps working offline |

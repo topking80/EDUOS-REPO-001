@@ -28,6 +28,7 @@ flutter:
   uses-material-design: true
   assets:
     - assets/branding/
+    - assets/artwork/
 
 # 37.8 (clients/04): Windows MSIX package (`dart run msix:create`, run by the
 # manual windows-msix workflow). These are the sideload defaults; a Microsoft
