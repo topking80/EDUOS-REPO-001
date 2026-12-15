@@ -20,7 +20,11 @@ import { CATEGORIES, JURISDICTIONS, STATE_NAME, ENTRIES, NATIONAL, curatedFor } 
 
 const EDUCATORS = ["teacher", "principal", "vice_principal", "superintendent", "coach", "librarian", "counselor"];
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
-const validDate = d => typeof d === "string" && DATE.test(d) && new Date(`${d}T00:00:00Z`).toISOString().startsWith(d);
+const validDate = d => {
+  if (typeof d !== "string" || !DATE.test(d)) return false;
+  const date = new Date(`${d}T00:00:00Z`);
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === d;
+};
 const https = u => { try { const x = new URL(u); return x.protocol === "https:" && !x.username && !x.password && u.length <= 500; } catch { return false; } };
 const daysLeft = d => d ? Math.round((Date.parse(`${(d instanceof Date ? d.toISOString() : d).slice(0, 10)}T00:00:00Z`) - Date.parse(`${new Date().toISOString().slice(0, 10)}T00:00:00Z`)) / 864e5) : null;
 const ymd = d => d instanceof Date ? d.toISOString().slice(0, 10) : d;
