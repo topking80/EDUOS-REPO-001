@@ -561,7 +561,6 @@ class _BudgetsScreenState extends State<BudgetsScreen> {
     final schoolId = app.me?.schoolId;
     final canEdit = role == 'principal';
     final canDecide = role == 'superintendent' && schoolId == null;
-    final showSchool = canDecide && _schools != null;
     final mySchool = app.brand?.placeName ?? 'your school';
     return Scaffold(
       appBar: AppBar(title: const Text('Budgets')),
@@ -574,6 +573,7 @@ class _BudgetsScreenState extends State<BudgetsScreen> {
               SectionCard(children: [Text("You don't have access to school budgets.")]),
             ]);
           }
+          final showSchool = canDecide && _schools != null;
           final list = _list ?? const <Json>[];
           final detail = _detail;
           final failed = _shownAvailability.values.any((value) => value.data == null);

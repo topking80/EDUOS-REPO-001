@@ -96,8 +96,8 @@ void main() {
     await openTab(tester, 'Budgets');
 
     expect(find.byType(BudgetsScreen), findsOneWidget);
-    expect(find.text('2026-27'), findsOneWidget);
-    expect(find.text('Draft'), findsOneWidget);
+    expect(find.descendant(of: find.byType(ListTile), matching: find.text('2026-27')), findsOneWidget);
+    expect(find.descendant(of: find.byType(ListTile), matching: find.textContaining('Draft')), findsOneWidget);
     expect(fake.sent('GET', budgetPath), hasLength(1));
 
     final filter = find.widgetWithText(TextField, 'Fiscal year').first;
@@ -111,9 +111,9 @@ void main() {
     await tester.tap(find.text('View budgets'));
     await tester.pumpAndSettle();
     expect(fake.sent('GET', budgetPath).last.url.queryParameters['fiscalYear'], '2027-28');
-    expect(find.text('2027-28'), findsOneWidget);
-    expect(find.text('2026-27'), findsNothing);
-    expect(find.text('Submitted for approval'), findsOneWidget);
+    expect(find.descendant(of: find.byType(ListTile), matching: find.text('2027-28')), findsOneWidget);
+    expect(find.descendant(of: find.byType(ListTile), matching: find.text('2026-27')), findsNothing);
+    expect(find.descendant(of: find.byType(ListTile), matching: find.textContaining('Submitted for approval')), findsOneWidget);
   });
 
   testWidgets('detail fetches five availability rows in parallel, notes the cap and marks failures', (tester) async {
@@ -151,9 +151,11 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Availability shown for the first 5 lines.'), findsOneWidget);
-    expect(find.text("Couldn't load"), findsOneWidget);
+    expect(find.text("Committed: Couldn't load"), findsOneWidget);
+    expect(find.text("Remaining: Couldn't load"), findsOneWidget);
     expect(find.textContaining("Some line availability couldn't load"), findsOneWidget);
-    expect(find.textContaining('Committed: \$6.00'), findsOneWidget);
+    expect(find.text('Committed: \$4.00'), findsOneWidget);
+    expect(find.text('Remaining: \$6.00'), findsOneWidget);
     expect(calls, hasLength(5));
     expect(calls.any((path) => path.endsWith('/l6')), isFalse);
   });
@@ -192,7 +194,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Add a line first'), findsOneWidget);
     await tester.tap(find.text('Add a line first'));
-    await tester.pump();
+    await tester.pumpAndSettle();
     expect(find.text('Add a line first.'), findsOneWidget);
     expect(fake.sent('POST', '$budgetPath/b1/submit'), isEmpty);
 
@@ -287,7 +289,9 @@ void main() {
     await tester.tap(find.text('Edit'));
     await tester.pumpAndSettle();
 
-    await tester.enterText(find.widgetWithText(TextField, 'Amount (USD)').first, '20.00');
+    final editForm = find.byKey(const ValueKey('edit-l1'));
+    await tester.enterText(find.descendant(of: editForm, matching: find.widgetWithText(TextField, 'Description')), 'Paper plus');
+    await tester.enterText(find.descendant(of: editForm, matching: find.widgetWithText(TextField, 'Amount (USD)')), '20.00');
     await tester.tap(find.text('Save line'));
     await tester.pumpAndSettle();
 
