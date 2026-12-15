@@ -44,6 +44,7 @@ int? _cents(String raw) {
   final whole = int.tryParse(parts.first);
   if (whole == null) return null;
   final fraction = parts.length == 2 ? '${parts.last}00'.substring(0, 2) : '00';
+  if (whole > _maxCents ~/ 100) return null;
   final value = whole * 100 + int.parse(fraction);
   return value <= _maxCents ? value : null;
 }
@@ -86,6 +87,7 @@ class BudgetsScreen extends StatefulWidget {
 
 class _BudgetsScreenState extends State<BudgetsScreen> {
   Key _loaderKey = UniqueKey();
+  bool _skipCacheClear = true;
   final _year = TextEditingController();
   final _createYear = TextEditingController();
   String _appliedYear = '';
@@ -147,6 +149,7 @@ class _BudgetsScreenState extends State<BudgetsScreen> {
   void _reset(String identity) {
     _generation++;
     _identity = identity;
+    _busy = false;
     _year.clear();
     _createYear.clear();
     _appliedYear = '';
@@ -155,7 +158,7 @@ class _BudgetsScreenState extends State<BudgetsScreen> {
     _yearError = null;
     _createError = null;
     _forgetSaved();
-    _loaderKey = UniqueKey();
+    _newLoader();
   }
 
   void _forgetSaved() {
@@ -168,6 +171,20 @@ class _BudgetsScreenState extends State<BudgetsScreen> {
     _shownAvailability = const {};
     _editingLineId = null;
     _schools = null;
+  }
+
+  void _newLoader() {
+    _skipCacheClear = true;
+    _loaderKey = UniqueKey();
+  }
+
+  Future<_BudgetData> _loadForLoader() {
+    if (_skipCacheClear) {
+      _skipCacheClear = false;
+    } else {
+      _forgetSaved();
+    }
+    return _load();
   }
 
   String _path() => _appliedYear.isEmpty
@@ -218,7 +235,6 @@ class _BudgetsScreenState extends State<BudgetsScreen> {
         } on ApiException catch (e) {
           if (e.status == 404) {
             detail = null;
-            _openId = null;
           } else if (e.status == 403) {
             return const _BudgetData(forbidden: true);
           } else {
@@ -228,45 +244,52 @@ class _BudgetsScreenState extends State<BudgetsScreen> {
       }
       if (generation != _generation) return const _BudgetData();
       _detail = detail;
-      final shown = <String, _Availability>{};
       if (detail != null) {
-        final lines = objs(detail['lines']).take(_availabilityLimit).toList();
-        final missing = <Json>[];
-        for (final line in lines) {
-          final id = str(line['id']);
-          final cached = _availability['$open:$id'];
-          if (cached == null) {
-            missing.add(line);
-          } else {
-            shown[id] = cached;
-          }
-        }
-        if (missing.isNotEmpty) {
-          final fetched = await Future.wait<MapEntry<String, _Availability>>(missing.map((line) async {
-            final id = str(line['id']);
-            try {
-              final response = await app.api.get(
-                '/api/finance/school-budgets/${Uri.encodeComponent(open)}/lines/${Uri.encodeComponent(id)}/availability',
-              );
-              return MapEntry(id, _Availability(obj(response['data'])));
-            } catch (_) {
-              return MapEntry(id, const _Availability.failed());
-            }
-          }));
-          if (generation != _generation) return const _BudgetData();
-          for (final entry in fetched) {
-            shown[entry.key] = entry.value;
-            if (entry.value.data != null) _availability['$open:${entry.key}'] = entry.value;
-          }
-        }
+        await _loadAvailability(app, open, detail, generation);
+      } else {
+        _shownAvailability = const {};
       }
       if (generation != _generation) return const _BudgetData();
-      _shownAvailability = shown;
       return const _BudgetData();
     } on ApiException catch (e) {
       if (e.status == 403) return const _BudgetData(forbidden: true);
       rethrow;
     }
+  }
+
+  Future<void> _loadAvailability(AppController app, String budgetId, Json detail, int generation) async {
+    final lines = objs(detail['lines']).take(_availabilityLimit).toList();
+    final shown = <String, _Availability>{};
+    final missing = <Json>[];
+    for (final line in lines) {
+      final id = str(line['id']);
+      final cached = _availability['$budgetId:$id'];
+      if (cached == null) {
+        missing.add(line);
+      } else {
+        shown[id] = cached;
+      }
+    }
+    if (missing.isNotEmpty) {
+      final fetched = await Future.wait<MapEntry<String, _Availability>>(missing.map((line) async {
+        final id = str(line['id']);
+        try {
+          final response = await app.api.get(
+            '/api/finance/school-budgets/${Uri.encodeComponent(budgetId)}/lines/${Uri.encodeComponent(id)}/availability',
+          );
+          return MapEntry(id, _Availability(obj(response['data'])));
+        } catch (_) {
+          return MapEntry(id, const _Availability.failed());
+        }
+      }));
+      if (generation != _generation) return;
+      for (final entry in fetched) {
+        shown[entry.key] = entry.value;
+        if (entry.value.data != null) _availability['$budgetId:${entry.key}'] = entry.value;
+      }
+    }
+    if (generation != _generation) return;
+    _shownAvailability = shown;
   }
 
   void _applyDetail(Json detail) {
@@ -329,9 +352,16 @@ class _BudgetsScreenState extends State<BudgetsScreen> {
       _editingLineId = null;
       _detail = null;
       _shownAvailability = const {};
-      _loaderKey = UniqueKey();
+      _newLoader();
     });
   }
+
+  void _backToList() => setState(() {
+        _openId = null;
+        _detail = null;
+        _shownAvailability = const {};
+        _newLoader();
+      });
 
   Future<void> _refreshAfterWrite(int generation, String success) async {
     if (!mounted || generation != _generation) return;
@@ -414,14 +444,18 @@ class _BudgetsScreenState extends State<BudgetsScreen> {
       setState(() => _createError = 'Enter a fiscal year like 2026-27.');
       return;
     }
+    final app = AppScope.read(context);
+    final generation = _generation;
+    Json? created;
     final saved = await _write(
-      send: () => _dataOfWrite(AppScope.read(context).api.post(
+      send: () => _dataOfWrite(app.api.post(
         '/api/finance/school-budgets',
         {'schoolId': schoolId, 'fiscalYear': fiscalYear},
       )),
       fallback: "Couldn't create the budget.",
       success: 'Budget ready.',
       apply: (data) {
+        created = data;
         _createYear.clear();
         _createError = null;
         _year.text = fiscalYear;
@@ -430,7 +464,10 @@ class _BudgetsScreenState extends State<BudgetsScreen> {
         _applyDetail(data);
       },
     );
-    if (saved && mounted) setState(() {});
+    if (saved && mounted && generation == _generation) {
+      if (created != null) await _loadAvailability(app, str(created!['id']), created!, generation);
+      if (mounted && generation == _generation) setState(() {});
+    }
   }
 
   Future<bool> _saveLine(Json budget, Json? line, String category, String description, int amountCents, int lineNo) async {
@@ -544,6 +581,7 @@ class _BudgetsScreenState extends State<BudgetsScreen> {
         button: true,
         enabled: onPressed != null,
         label: semantics,
+        onTap: onPressed,
         excludeSemantics: true,
         child: SizedBox(
           width: double.infinity,
@@ -562,92 +600,93 @@ class _BudgetsScreenState extends State<BudgetsScreen> {
     final canEdit = role == 'principal';
     final canDecide = role == 'superintendent' && schoolId == null;
     final mySchool = app.brand?.placeName ?? 'your school';
-    return Scaffold(
-      appBar: AppBar(title: const Text('Budgets')),
-      body: Loader<_BudgetData>(
-        key: _loaderKey,
-        load: _load,
-        builder: (context, data, _) {
-          if (data.forbidden) {
-            return ListView(padding: const EdgeInsets.all(16), children: const [
-              SectionCard(children: [Text("You don't have access to school budgets.")]),
-            ]);
-          }
-          final showSchool = canDecide && _schools != null;
-          final list = _list ?? const <Json>[];
-          final detail = _detail;
-          final failed = _shownAvailability.values.any((value) => value.data == null);
-          return ListView(padding: const EdgeInsets.all(16), children: [
-            SectionCard(title: 'Fiscal year', children: [
+    return Loader<_BudgetData>(
+      key: _loaderKey,
+      load: _loadForLoader,
+      builder: (context, data, _) {
+        if (data.forbidden) {
+          return ListView(padding: const EdgeInsets.all(16), children: const [
+            SectionCard(children: [Text("You don't have access to school budgets.")]),
+          ]);
+        }
+        final showSchool = canDecide && _schools != null;
+        final list = _list ?? const <Json>[];
+        final detail = _detail;
+        final failed = _shownAvailability.values.any((value) => value.data == null);
+        return ListView(padding: const EdgeInsets.all(16), children: [
+          SectionCard(title: 'Fiscal year', children: [
+            TextField(
+              controller: _year,
+              keyboardType: TextInputType.text,
+              textInputAction: TextInputAction.done,
+              onSubmitted: (_) => _applyYear(),
+              decoration: InputDecoration(
+                labelText: 'Fiscal year',
+                hintText: '2026-27',
+                helperText: 'Format: YYYY-YY. Leave blank to see recent years.',
+                errorText: _yearError,
+              ),
+            ),
+            const SizedBox(height: 8),
+            _button('View budgets', 'View budgets', _applyYear),
+          ]),
+          if (canEdit && schoolId != null)
+            SectionCard(title: 'Create a budget', children: [
+              const Text('Create a draft budget for your school and fiscal year.'),
+              const SizedBox(height: 8),
               TextField(
-                controller: _year,
+                controller: _createYear,
                 keyboardType: TextInputType.text,
-                textInputAction: TextInputAction.done,
-                onSubmitted: (_) => _applyYear(),
                 decoration: InputDecoration(
                   labelText: 'Fiscal year',
                   hintText: '2026-27',
-                  helperText: 'Format: YYYY-YY. Leave blank to see recent years.',
-                  errorText: _yearError,
+                  errorText: _createError,
                 ),
               ),
               const SizedBox(height: 8),
-              _button('View budgets', 'View budgets', _applyYear),
+              _button(
+                'Create draft budget',
+                'Create draft budget for ${_createYear.text.trim().isEmpty ? 'a fiscal year' : _createYear.text.trim()} at $mySchool',
+                _busy ? null : () => _create(_createYear.text.trim(), schoolId),
+                filled: true,
+              ),
             ]),
-            if (canEdit && schoolId != null)
-              SectionCard(title: 'Create a budget', children: [
-                const Text('Create a draft budget for your school and fiscal year.'),
-                const SizedBox(height: 8),
-                TextField(
-                  controller: _createYear,
-                  keyboardType: TextInputType.text,
-                  decoration: InputDecoration(
-                    labelText: 'Fiscal year',
-                    hintText: '2026-27',
-                    errorText: _createError,
-                  ),
-                ),
+          SectionCard(title: 'Budgets', children: [
+            if (list.isEmpty)
+              EmptyState(_appliedYear.isEmpty ? 'No budgets yet.' : 'No budgets for $_appliedYear.')
+            else
+              for (final budget in list) _budgetRow(budget, showSchool),
+          ]),
+          if (_openId != null && detail == null)
+            SectionCard(children: [
+              const Text("This budget couldn't be found."),
+              const SizedBox(height: 8),
+              _button('Back to budgets', 'Back to budgets', _backToList),
+            ]),
+          if (detail != null) ...[
+            _detailCard(detail, showSchool, canDecide),
+            _linesCard(detail, canEdit, failed),
+            if (canEdit && const {'draft', 'returned'}.contains(str(detail['status'])))
+              SectionCard(title: 'Submit for approval', children: [
+                const Text('Submitting sends this budget to district finance for a decision.'),
                 const SizedBox(height: 8),
                 _button(
-                  'Create draft budget',
-                  'Create draft budget for ${_createYear.text.trim().isEmpty ? 'a fiscal year' : _createYear.text.trim()} at $mySchool',
-                  _busy ? null : () => _create(_createYear.text.trim(), schoolId),
+                  const {'draft', 'returned'}.contains(str(detail['status'])) && objs(detail['lines']).isNotEmpty
+                      ? 'Submit budget'
+                      : 'Add a line first',
+                  'Submit ${str(detail['fiscalYear'])}${_budgetSchool(detail, show: showSchool)} budget for approval',
+                  _busy
+                      ? null
+                      : objs(detail['lines']).isEmpty
+                          ? () => toast(context, 'Add a line first.')
+                          : () => _submit(detail),
                   filled: true,
                 ),
               ]),
-            SectionCard(title: 'Budgets', children: [
-              if (list.isEmpty)
-                EmptyState(_appliedYear.isEmpty ? 'No budgets yet.' : 'No budgets for $_appliedYear.')
-              else
-                for (final budget in list) _budgetRow(budget, showSchool),
-            ]),
-            if (_openId != null && detail == null)
-              const SectionCard(children: [Text("This budget couldn't be found.")]),
-            if (detail != null) ...[
-              _detailCard(detail, showSchool, canDecide),
-              _linesCard(detail, canEdit, failed),
-              if (canEdit && const {'draft', 'returned'}.contains(str(detail['status'])))
-                SectionCard(title: 'Submit for approval', children: [
-                  const Text('Submitting sends this budget to district finance for a decision.'),
-                  const SizedBox(height: 8),
-                  _button(
-                    const {'draft', 'returned'}.contains(str(detail['status'])) && objs(detail['lines']).isNotEmpty
-                        ? 'Submit budget'
-                        : 'Add a line first',
-                    'Submit ${str(detail['fiscalYear'])}${_budgetSchool(detail, show: showSchool)} budget for approval',
-                    _busy
-                        ? null
-                        : objs(detail['lines']).isEmpty
-                            ? () => toast(context, 'Add a line first.')
-                            : () => _submit(detail),
-                    filled: true,
-                  ),
-                ]),
-              if (canDecide && str(detail['status']) == 'submitted') _decisionCard(detail, showSchool),
-            ],
-          ]);
-        },
-      ),
+            if (canDecide && str(detail['status']) == 'submitted') _decisionCard(detail, showSchool),
+          ],
+        ]);
+      },
     );
   }
 
@@ -657,10 +696,17 @@ class _BudgetsScreenState extends State<BudgetsScreen> {
     final status = str(budget['status']);
     final selected = id == _openId;
     final school = _budgetSchool(budget, show: showSchool);
+    final onTap = () => setState(() {
+          _openId = id;
+          _editingLineId = null;
+          _shownAvailability = const {};
+          _newLoader();
+        });
     return Semantics(
       button: true,
       label: '${selected ? 'Viewing' : 'View'} $fiscalYear budget$school, ${_statusLabel(status)}, '
           '${integer(budget['lineCount'])} lines, ${money(budget['totalCents'])}',
+      onTap: onTap,
       excludeSemantics: true,
       child: ListTile(
         contentPadding: EdgeInsets.zero,
@@ -668,12 +714,7 @@ class _BudgetsScreenState extends State<BudgetsScreen> {
         title: Text('${showSchool ? '${_schoolName(str(budget['schoolId']))} · ' : ''}$fiscalYear'),
         subtitle: Text('${_statusLabel(status)} · ${integer(budget['lineCount'])} lines · ${money(budget['totalCents'])}'),
         trailing: const Icon(Icons.chevron_right),
-        onTap: () => setState(() {
-          _openId = id;
-          _editingLineId = null;
-          _shownAvailability = const {};
-          _loaderKey = UniqueKey();
-        }),
+        onTap: onTap,
       ),
     );
   }

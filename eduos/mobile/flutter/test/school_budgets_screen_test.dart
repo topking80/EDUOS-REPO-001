@@ -1,5 +1,7 @@
+import 'dart:async';
 import 'dart:convert';
 
+import 'package:eduos_mobile_branding/core/models.dart';
 import 'package:eduos_mobile_branding/ui/screens/school_budgets_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -50,6 +52,10 @@ Map<String, Object?> budgetDetail({
 
 int integerFrom(Object? value) => value is int ? value : int.tryParse('$value') ?? 0;
 
+Finder semanticsWithAction(String label) => find.byWidgetPredicate(
+      (w) => w is Semantics && w.properties.label == label && w.properties.onTap != null,
+    );
+
 Map<String, Object?> districtMe() => {
       'userId': 'u9',
       'displayName': 'District Leader',
@@ -96,8 +102,11 @@ void main() {
     await openTab(tester, 'Budgets');
 
     expect(find.byType(BudgetsScreen), findsOneWidget);
+    expect(find.byType(AppBar), findsOneWidget);
     expect(find.descendant(of: find.byType(ListTile), matching: find.text('2026-27')), findsOneWidget);
     expect(find.descendant(of: find.byType(ListTile), matching: find.textContaining('Draft')), findsOneWidget);
+    expect(semanticsWithAction('View budgets'), findsOneWidget);
+    expect(semanticsWithAction('View 2026-27 budget, Draft, 1 lines, \$10.00'), findsOneWidget);
     expect(fake.sent('GET', budgetPath), hasLength(1));
 
     final filter = find.widgetWithText(TextField, 'Fiscal year').first;
@@ -300,5 +309,141 @@ void main() {
     expect(find.text('Line 1 · Supplies'), findsOneWidget);
     expect(find.text('Amount: \$20.00'), findsOneWidget);
     expect(find.text('Something went wrong'), findsNothing);
+  });
+
+  testWidgets('pull-to-refresh reloads list, detail and availability once', (tester) async {
+    var listGets = 0;
+    var detailGets = 0;
+    var availabilityGets = 0;
+    final fake = FakeServer({
+      'GET $budgetPath': (_) {
+        listGets++;
+        return {'data': [budgetRow()]};
+      },
+      'GET $detailPath': (_) {
+        detailGets++;
+        return {'data': budgetDetail()};
+      },
+      'GET $availabilityPath': (_) {
+        availabilityGets++;
+        return {'data': {'committedCents': 400, 'remainingCents': 600}};
+      },
+    }, role: 'principal');
+    await launch(tester, fake);
+    await openTab(tester, 'Budgets');
+    await tester.tap(find.widgetWithText(ListTile, '2026-27'));
+    await tester.pumpAndSettle();
+
+    expect(listGets, 1);
+    expect(detailGets, 1);
+    expect(availabilityGets, 1);
+
+    await tester.widget<RefreshIndicator>(find.byType(RefreshIndicator).first).onRefresh!();
+    await tester.pumpAndSettle();
+
+    expect(listGets, 2);
+    expect(detailGets, 2);
+    expect(availabilityGets, 2);
+    expect(find.text('Committed: \$4.00'), findsOneWidget);
+  });
+
+  testWidgets('a missing budget keeps its selection and offers a way back', (tester) async {
+    var detailGets = 0;
+    final fake = FakeServer({
+      'GET $budgetPath': (_) => {'data': [budgetRow()]},
+      'GET $detailPath': (_) {
+        detailGets++;
+        return http.Response('{"error":"school_budget_not_found"}', 404);
+      },
+    }, role: 'principal');
+    await launch(tester, fake);
+    await openTab(tester, 'Budgets');
+    await tester.tap(find.widgetWithText(ListTile, '2026-27'));
+    await tester.pumpAndSettle();
+
+    expect(find.text("This budget couldn't be found."), findsOneWidget);
+    expect(detailGets, 1);
+
+    await tester.tap(find.text('Back to budgets'));
+    await tester.pumpAndSettle();
+
+    expect(find.text("This budget couldn't be found."), findsNothing);
+    expect(find.descendant(of: find.byType(ListTile), matching: find.text('2026-27')), findsOneWidget);
+    expect(detailGets, 1);
+  });
+
+  testWidgets('an idempotent create loads availability and reuses it on reopen', (tester) async {
+    var listGets = 0;
+    var availabilityGets = 0;
+    final fake = FakeServer({
+      'GET $budgetPath': (_) {
+        listGets++;
+        return {'data': listGets == 1 ? <Map<String, Object?>>[] : [budgetRow()]};
+      },
+      'POST $budgetPath': (_) => {'data': budgetDetail()},
+      'GET $availabilityPath': (_) {
+        availabilityGets++;
+        return {'data': {'committedCents': 400, 'remainingCents': 600}};
+      },
+    }, role: 'principal');
+    await launch(tester, fake);
+    await openTab(tester, 'Budgets');
+    await tester.enterText(find.widgetWithText(TextField, 'Fiscal year').last, '2026-27');
+    await tester.tap(find.text('Create draft budget'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Committed: \$4.00'), findsOneWidget);
+    expect(availabilityGets, 1);
+
+    await tester.tap(find.widgetWithText(ListTile, '2026-27'));
+    await tester.pumpAndSettle();
+    expect(availabilityGets, 1);
+  });
+
+  testWidgets('a school switch during a write unlocks the new screen', (tester) async {
+    final post = Completer<Object?>();
+    final fake = FakeServer({
+      'GET $budgetPath': (_) => {'data': [budgetRow()]},
+      'GET $detailPath': (_) => {'data': budgetDetail(lines: const [])},
+      'POST $budgetPath': (_) => post.future,
+    }, role: 'principal');
+    final app = await launch(tester, fake);
+    await openTab(tester, 'Budgets');
+    FilledButton createButton() => tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Create draft budget'));
+
+    await tester.enterText(find.widgetWithText(TextField, 'Fiscal year').last, '2026-27');
+    await tester.tap(find.text('Create draft budget'));
+    await tester.pump();
+    expect(createButton().onPressed, isNull);
+
+    app.me = Me(userId: 'u2', displayName: 'Other Principal', role: 'principal', districtId: 'd1', schoolId: 's2');
+    app.notifyListeners();
+    await tester.pumpAndSettle();
+    expect(createButton().onPressed, isNotNull);
+
+    post.complete({'data': budgetDetail(lines: const [])});
+    await tester.pumpAndSettle();
+    expect(createButton().onPressed, isNotNull);
+  });
+
+  testWidgets('an oversized amount never reaches the save handler', (tester) async {
+    final fake = FakeServer({
+      'GET $budgetPath': (_) => {'data': [budgetRow()]},
+      'GET $detailPath': (_) => {'data': budgetDetail(lines: const [])},
+    }, role: 'principal');
+    await launch(tester, fake);
+    await openTab(tester, 'Budgets');
+    await tester.tap(find.widgetWithText(ListTile, '2026-27'));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.widgetWithText(TextField, 'Line number'), '1');
+    await tester.enterText(find.widgetWithText(TextField, 'Category'), 'Supplies');
+    await tester.enterText(find.widgetWithText(TextField, 'Description'), 'Paper');
+    await tester.enterText(find.widgetWithText(TextField, 'Amount (USD)'), '99999999999999999999999999.99');
+    await tester.tap(find.text('Add line'));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('Enter a line number (1-9999)'), findsOneWidget);
+    expect(fake.sent('POST', '$budgetPath/b1/lines'), isEmpty);
   });
 }
