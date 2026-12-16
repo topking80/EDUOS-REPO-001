@@ -19,5 +19,13 @@ self.addEventListener("fetch", e => {
   e.respondWith(fetch(e.request).then(res => {
     if (res.ok && ASSETS.includes(url.pathname)) { const copy = res.clone(); caches.open(SHELL).then(c => c.put(url.pathname, copy)); }
     return res;
-  }).catch(() => caches.match(url.pathname).then(hit => hit || caches.match("/app/index.html"))));
+  }).catch(async () => {
+    const hit = await caches.match(url.pathname);
+    if (hit) return hit;
+    // An uncached image, script or style is not an app navigation.
+    if (e.request.mode === "navigate") {
+      return (await caches.match("/app/index.html")) || Response.error();
+    }
+    return Response.error();
+  }));
 });
