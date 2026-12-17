@@ -59,6 +59,32 @@ describe("STATE-01 state index and licenses against real PostgreSQL", { skip }, 
     }
   });
 
+  it("serves the supplemental state school-data links alongside contacts to a signed-in parent", async () => {
+    const all = ok(await as("pa")("GET", "/api/states"));
+    for (const [code, url, source] of [
+      ["AK", "https://education.alaska.gov/DOE_Rolodex/SchoolCalendar", "https://education.alaska.gov/DOE_Rolodex/SchoolCalendar"],
+      ["AL", "https://www.alabamaachieves.org/al-ppsl/", "https://www.alabamaachieves.org/al-ppsl/"],
+      ["AR", "https://myschoolinfo.arkansas.gov/search", "https://myschoolinfo.arkansas.gov/search"],
+      ["AZ", "https://azreportcards.azed.gov/search", "https://www.azed.gov/data/public-data-sets"],
+      ["CA", "https://www.cde.ca.gov/SchoolDirectory/", "https://www.cde.ca.gov/SchoolDirectory/"],
+      ["CT", "https://portal.ct.gov/en/sde/performance/edsight", "https://portal.ct.gov/en/sde/performance/edsight"],
+      ["GA", "https://goews.georgia.gov/dashboards-data-report-card/georgia-school-grades-reports", "https://goews.georgia.gov/dashboards-data-report-card/georgia-school-grades-reports"],
+      ["IL", "https://irc.isbe.net/", "https://irc.isbe.net/Help"],
+      ["MA", "https://reportcards.doe.mass.edu/", "https://www.doe.mass.edu/accountability/report-cards/default.html"],
+      ["OH", "https://education.ohio.gov/Topics/Data/Report-Card-Resources/Local-Report-Cards", "https://education.ohio.gov/Topics/Data/Report-Card-Resources/Local-Report-Cards"]
+    ]) {
+      const index = ok(await as("pa")("GET", `/api/states/${code}`));
+      const agency = index.sections.find(section => section.key === "agency").entries;
+      const entry = agency.find(e => e.url === url);
+      assert.ok(entry, code);
+      assert.equal(entry.source, source);
+      assert.equal(entry.from, "eduos");
+      assert.match(entry.checked, /^\d{4}-\d{2}-\d{2}$/);
+      assert.ok(agency.some(e => e.url === `https://www.ed.gov/about/contact-us/state-contacts/${code.toLowerCase()}`), code);
+      assert.equal(all.states.find(s => s.code === code).counts.agency, agency.length);
+    }
+  });
+
   it("the superintendent sets the state and adds sourced entries; others cannot", async () => {
     assert.equal((await as("p1")("PUT", "/api/district/state", { stateCode: "TX" })).status, 403);
     assert.equal((await as("supt1")("PUT", "/api/district/state", { stateCode: "XX" })).body.error, "invalid_state");

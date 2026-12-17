@@ -23,3 +23,25 @@ test("Maine and West Virginia link to state-published school data", () => {
     assert.match(entry.checked, /^\d{4}-\d{2}-\d{2}$/);
   }
 });
+
+test("the additional school-data resources retain federal contacts and dated official sources", () => {
+  for (const [code, url, source] of [
+    ["AK", "https://education.alaska.gov/DOE_Rolodex/SchoolCalendar", "https://education.alaska.gov/DOE_Rolodex/SchoolCalendar"],
+    ["AL", "https://www.alabamaachieves.org/al-ppsl/", "https://www.alabamaachieves.org/al-ppsl/"],
+    ["AR", "https://myschoolinfo.arkansas.gov/search", "https://myschoolinfo.arkansas.gov/search"],
+    ["AZ", "https://azreportcards.azed.gov/search", "https://www.azed.gov/data/public-data-sets"],
+    ["CA", "https://www.cde.ca.gov/SchoolDirectory/", "https://www.cde.ca.gov/SchoolDirectory/"],
+    ["CT", "https://portal.ct.gov/en/sde/performance/edsight", "https://portal.ct.gov/en/sde/performance/edsight"],
+    ["GA", "https://goews.georgia.gov/dashboards-data-report-card/georgia-school-grades-reports", "https://goews.georgia.gov/dashboards-data-report-card/georgia-school-grades-reports"],
+    ["IL", "https://irc.isbe.net/", "https://irc.isbe.net/Help"],
+    ["MA", "https://reportcards.doe.mass.edu/", "https://www.doe.mass.edu/accountability/report-cards/default.html"],
+    ["OH", "https://education.ohio.gov/Topics/Data/Report-Card-Resources/Local-Report-Cards", "https://education.ohio.gov/Topics/Data/Report-Card-Resources/Local-Report-Cards"]
+  ]) {
+    const agency = curatedFor(code).filter(e => e.category === "agency" && e.scope === "state");
+    assert.ok(agency.some(e => e.url === `https://www.ed.gov/about/contact-us/state-contacts/${code.toLowerCase()}`), code);
+    const entry = agency.find(e => e.url === url);
+    assert.ok(entry, `${code} must expose its state school-data link`);
+    assert.equal(entry.source, source);
+    assert.match(entry.checked, /^\d{4}-\d{2}-\d{2}$/);
+  }
+});
