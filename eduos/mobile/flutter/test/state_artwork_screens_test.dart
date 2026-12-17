@@ -34,7 +34,7 @@ void main() {
     expect(find.text('States and territories index'), findsOneWidget);
     expect(find.text('School notices and calendar'), findsOneWidget);
     expect(find.text('Help'), findsOneWidget);
-    expect(find.bySemanticsLabel('Guam home screen artwork'), findsOneWidget);
+    expect(find.byWidgetPredicate((w) => w is Image && w.semanticLabel == 'Guam home screen artwork'), findsOneWidget);
   });
 
   testWidgets('DistrictPickerScreen shows artwork and state index action', (tester) async {
@@ -48,6 +48,6 @@ void main() {
     expect(find.text('California: select a district'), findsOneWidget);
     expect(find.text('California in state index'), findsOneWidget);
     expect(find.text('All states and territories index'), findsOneWidget);
-    expect(find.bySemanticsLabel('California select a district artwork'), findsOneWidget);
+    expect(find.byWidgetPredicate((w) => w is Image && w.semanticLabel == 'California select a district artwork'), findsOneWidget);
   });
 }
