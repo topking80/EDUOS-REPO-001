@@ -33,7 +33,7 @@ test("ART-2 web routes and data table are wired", () => {
     assert.match(appJs, new RegExp(`code: '${code}', name:`));
   }
   for (const sheet of sheets) {
-    assert.match(appJs, new RegExp(sheet.replace(/[.]/g, "\\.")));
+    assert.ok(appJs.includes(sheet), sheet);
   }
   assert.match(appJs, /ART_SHEETS\s*=\s*'\/app\/artwork'/);
   assert.match(appJs, /openView\('territory', \{ territoryId:/);
@@ -64,7 +64,7 @@ test("ART-2 ships real artwork assets (no symlinks)", () => {
     if (existsSync(u)) assert.equal(lstatSync(u).isSymbolicLink(), false, `${p} must not be a symlink`);
   }
   for (const sheet of sheets) {
-    assert.match(screenDart, new RegExp(sheet.replace(/[.]/g, "\\.")));
+    assert.ok(screenDart.includes(sheet), sheet);
   }
   assert.match(pubspec, /- assets\/artwork\//);
 });

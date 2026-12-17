@@ -149,7 +149,7 @@ class TerritoryHomeScreen extends StatelessWidget {
     return Scaffold(
       appBar: AppBar(title: Text('${t.name} home')),
       body: ListView(padding: const EdgeInsets.all(16), children: [
-        _ArtworkCard(asset: t.asset, alt: t.art, caption: 'Artwork reference (${t.sheet.replaceAll('.webp', '')}).'),
+        _ArtworkCard(asset: t.asset, alt: t.alt, caption: 'Artwork reference (${t.sheet.replaceAll('.webp', '')}).'),
         SectionCard(title: 'Go to', children: [
           Text('No live territory-specific data exists in the app. These links go to the closest real pages.',
               style: Theme.of(context).textTheme.bodySmall),
