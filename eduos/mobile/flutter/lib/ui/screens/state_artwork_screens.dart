@@ -51,21 +51,17 @@ class _ArtworkCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return SectionCard(children: [
-      Semantics(
-        label: alt,
-        image: true,
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(12),
-          child: Image.asset(
-            asset,
-            fit: BoxFit.fitWidth,
-            semanticLabel: alt,
-            errorBuilder: (context, error, stack) => Container(
-              height: 160,
-              alignment: Alignment.center,
-              color: Theme.of(context).colorScheme.surfaceContainerHighest,
-              child: Text(alt, textAlign: TextAlign.center),
-            ),
+      ClipRRect(
+        borderRadius: BorderRadius.circular(12),
+        child: Image.asset(
+          asset,
+          fit: BoxFit.fitWidth,
+          semanticLabel: alt,
+          errorBuilder: (context, error, stack) => Container(
+            height: 160,
+            alignment: Alignment.center,
+            color: Theme.of(context).colorScheme.surfaceContainerHighest,
+            child: Text(alt, textAlign: TextAlign.center),
           ),
         ),
       ),
