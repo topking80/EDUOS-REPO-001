@@ -568,7 +568,7 @@ or OPS-08 purchasing linkage as future work.
 | #574 | HD-06 | Merged | Dedicated Help Desk Agent specification | HD-06A owner/security/privacy approval before any provider data flow. |
 | #576 | OPS-07e | Merged | Immutable purchase-order issuance from approved FIN-13 request and captured quote | Owner-built web/Flutter purchasing workflows and role-level acceptance. |
 | #577 | OPS-08 slice 3 | Merged | Immutable manual supply-to-FIN-13 purchasing association | Owner-built supply/purchasing UI and full OPS-08 acceptance. |
-| ART-2 (this PR) | ART-2 | Open (this branch) | Link territory/state artwork sheets 132-144 into web/Flutter: state/territory picker, shared territory home, shared Select a District screen | Owner to wire real district-by-state data/API when available; gaps listed in the PR description |
+| #683 | ART-2 | Merged | Link territory/state artwork sheets 132-144 into web/Flutter: state/territory picker, shared territory home, shared Select a District screen | Owner to wire real district-by-state data/API when available; gaps listed in the PR description |
 
 ### Correct next-work sequence
 
