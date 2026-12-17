@@ -61,6 +61,49 @@ const STATE_AGENCY_DATA = {
     description: "Links to each public school's annual Balanced Scorecard and the ZoomWV data dashboard.",
     source: "https://wvde.us/data-school-improvement/education-data", checked: "2026-12-13" }
 };
+// Supplemental public school data and directory links, alongside federal contacts.
+const STATE_SCHOOL_DATA = {
+  AK: { category: "agency", title: "Alaska Department of Education & Early Development: Public Schools Database",
+    url: "https://education.alaska.gov/DOE_Rolodex/SchoolCalendar",
+    description: "Search for public schools by name, city or district; includes enrollment and contact details.",
+    source: "https://education.alaska.gov/DOE_Rolodex/SchoolCalendar", checked: "2026-12-17" },
+  AL: { category: "agency", title: "Alabama State Department of Education: School directory",
+    url: "https://www.alabamaachieves.org/al-ppsl/",
+    description: "Public and private school listings, including a downloadable public schools directory.",
+    source: "https://www.alabamaachieves.org/al-ppsl/", checked: "2026-12-17" },
+  AR: { category: "agency", title: "Arkansas Department of Education: My School Info",
+    url: "https://myschoolinfo.arkansas.gov/search",
+    description: "Search and compare Arkansas public school and district information.",
+    source: "https://myschoolinfo.arkansas.gov/search", checked: "2026-12-17" },
+  AZ: { category: "agency", title: "Arizona Department of Education: School Report Cards",
+    url: "https://azreportcards.azed.gov/search",
+    description: "Find school and district reports by name or location.",
+    source: "https://www.azed.gov/data/public-data-sets", checked: "2026-12-17" },
+  CA: { category: "agency", title: "California Department of Education: School Directory",
+    url: "https://www.cde.ca.gov/SchoolDirectory/",
+    description: "Search school, district and county office records by name, location or CDS code.",
+    source: "https://www.cde.ca.gov/SchoolDirectory/", checked: "2026-12-17" },
+  CT: { category: "agency", title: "Connecticut State Department of Education: EdSight",
+    url: "https://portal.ct.gov/en/sde/performance/edsight",
+    description: "Gateway to the state data portal and school and district performance reports.",
+    source: "https://portal.ct.gov/en/sde/performance/edsight", checked: "2026-12-17" },
+  GA: { category: "agency", title: "Georgia School Grades Reports",
+    url: "https://goews.georgia.gov/dashboards-data-report-card/georgia-school-grades-reports",
+    description: "State guide and links to public school performance reports and additional education data.",
+    source: "https://goews.georgia.gov/dashboards-data-report-card/georgia-school-grades-reports", checked: "2026-12-17" },
+  IL: { category: "agency", title: "Illinois State Board of Education: Illinois Report Card",
+    url: "https://irc.isbe.net/",
+    description: "Find public school and district performance data by name or location.",
+    source: "https://irc.isbe.net/Help", checked: "2026-12-17" },
+  MA: { category: "agency", title: "Massachusetts Department of Elementary and Secondary Education: School and District Report Cards",
+    url: "https://reportcards.doe.mass.edu/",
+    description: "Find an individual school or district report card by name.",
+    source: "https://www.doe.mass.edu/accountability/report-cards/default.html", checked: "2026-12-17" },
+  OH: { category: "agency", title: "Ohio Department of Education and Workforce: Traditional Report Cards",
+    url: "https://education.ohio.gov/Topics/Data/Report-Card-Resources/Local-Report-Cards",
+    description: "State information about public school and district performance reports.",
+    source: "https://education.ohio.gov/Topics/Data/Report-Card-Resources/Local-Report-Cards", checked: "2026-12-17" }
+};
 const ATHLETICS = {
   AL: ["Alabama High School Athletic Association", "https://www.ahsaa.com/"],
   AK: ["Alaska School Activities Association", "https://www.asaa.org/"],
@@ -123,6 +166,7 @@ const DC_ATHLETICS = { category: "athletics", title: "District of Columbia State
 
 export const ENTRIES = Object.fromEntries(JURISDICTIONS.map(([code]) => [code, [
   ...(STATE_AGENCY_DATA[code] ? [STATE_AGENCY_DATA[code]] : AGENCY_CHECKED[code] ? [ed(code, AGENCY_CHECKED[code])] : []),
+  ...(STATE_SCHOOL_DATA[code] ? [STATE_SCHOOL_DATA[code]] : []),
   ...(ATHLETICS[code] ? [assoc(...ATHLETICS[code])] : code === "DC" ? [DC_ATHLETICS] : [])]]));
 
 /** The curated index for one state: its own checked entries plus the national directories. */
