@@ -1600,6 +1600,11 @@ GRANT EXECUTE ON FUNCTION eduos_student_photo_begin(uuid, uuid, text, text, bigi
   eduos_student_photo_decide(uuid, text), eduos_student_photo_get(uuid), eduos_student_photo_status(uuid), eduos_student_photos_for(uuid[]) TO eduos_app;
 REVOKE ALL ON FUNCTION eduos_student_photo_reader(uuid, uuid), eduos_student_photo_approver(uuid) FROM eduos_app;
 
+-- PHOTO-01 slice 4 (db/325): district and school restrictions. Definer-only table; the stricter rule wins.
+REVOKE ALL ON student_photo_restrictions FROM eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_student_photo_restrictions(), eduos_student_photo_restrict(text, boolean, uuid) TO eduos_app;
+REVOKE ALL ON FUNCTION eduos_student_photo_place_open(uuid, text) FROM eduos_app;
+
 -- SAFE-06 slices 1-2: table access remains closed; callers use guarded functions only.
 REVOKE ALL ON district_safety_leads, district_safety_alerts, district_safety_alert_schools,
   school_safety_messages, school_safety_notices, school_safety_notice_schools,

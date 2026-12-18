@@ -120,7 +120,7 @@ describe("EduOS against real PostgreSQL", { skip }, () => {
       // SAFE-08 reminders (migration 286): the owner job alone reads and writes the dedupe ledger.
       "emergency_contact_check_reminders",
       // PHOTO-01 (migration 280): photo rows are read and written only through definer functions.
-      "student_profile_photos",
+      "student_profile_photos", "student_photo_restrictions",
       // SAFE-06 (migrations 282/296): safety communications stay behind guarded functions.
       "district_safety_leads", "district_safety_alerts", "district_safety_alert_schools", "school_safety_messages", "school_safety_notices",
       "school_safety_notice_schools", "district_notice_settings", "district_calendar_notices", "district_calendar_notice_schools"];

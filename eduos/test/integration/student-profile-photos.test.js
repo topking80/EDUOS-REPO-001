@@ -173,4 +173,33 @@ describe("PHOTO-01 student profile photos against real PostgreSQL", { skip }, ()
       }
     } finally { await runtime.end(); }
   });
+  it("district and school restrictions: the stricter rule wins, families are unaffected, and only the right leader sets them", async () => {
+    const approved = (await status("pa")).body.data.approved.assetId;
+    const put = (who, body) => as(who)("PUT", "/api/student-photos/restrictions", body);
+    assert.equal((await photo("photo-secretary", approved)).status, 302, "open before any restriction");
+    // the superintendent restricts the pick-up queue district-wide
+    assert.equal((await put("supt1", { place: "pickup", on: true })).status, 200);
+    assert.equal((await photo("photo-secretary", approved)).status, 404, "district restriction hides it from the crew");
+    assert.equal((await photo("pa", approved)).status, 302, "the family still sees their child");
+    // a school-level restriction as well: lifting the district one leaves the school's in force
+    assert.equal((await put("p1", { place: "pickup", on: true })).status, 200);
+    assert.equal((await put("supt1", { place: "pickup", on: false })).status, 200);
+    assert.equal((await photo("photo-secretary", approved)).status, 404, "the school's own restriction still applies");
+    assert.equal((await put("p1", { place: "pickup", on: false })).status, 200);
+    assert.equal((await photo("photo-secretary", approved)).status, 302, "open again once both are lifted");
+    // who may set what
+    assert.equal((await put("p2", { place: "pickup", on: true, schoolId: ID.s1 })).status, 403, "another school's principal");
+    assert.equal((await put("p1", { place: "pickup", on: true, schoolId: ID.s2 })).status, 403, "a principal sets only their own school");
+    assert.equal((await put("supt2", { place: "pickup", on: true, schoolId: ID.s1 })).status, 403, "another district's superintendent");
+    for (const who of ["t1", "pa", "pu"]) assert.equal((await put(who, { place: "pickup", on: true })).status, 403, who);
+    assert.equal((await put("supt1", { place: "faces", on: true })).status, 400, "unknown place");
+    assert.equal((await photo("photo-secretary", approved)).status, 302, "none of the refused calls changed anything");
+    // taking a new photo
+    assert.equal((await put("p1", { place: "capture", on: true })).status, 200);
+    assert.equal((await upload("p1", ID.alice, await png())).body.error, "photos_restricted");
+    assert.equal((await put("p1", { place: "capture", on: false })).status, 200);
+    // leaders read the list
+    assert.equal((await as("supt1")("GET", "/api/student-photos/restrictions")).status, 200);
+    assert.equal((await as("t1")("GET", "/api/student-photos/restrictions")).status, 403);
+  });
 });
