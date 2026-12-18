@@ -143,4 +143,34 @@ describe("PHOTO-01 student profile photos against real PostgreSQL", { skip }, ()
     assert.equal((await photo("photo-driver", approved)).status, 404, "after the run ends");
     assert.equal((await as("photo-driver")("GET", "/api/transport/today")).body.data.routes[0].stops[0].riders[0].photo, null);
   });
+
+  it("a named crew member sees the photo of a learner in today's pick-up queue, and only then", async () => {
+    const CREW = "a0000000-0000-4000-8000-0000000000c1", OTHER = "a0000000-0000-4000-8000-0000000000c2";
+    for (const [id, sub] of [[CREW, "photo-secretary"], [OTHER, "photo-secretary-unnamed"]]) {
+      await admin.query("INSERT INTO users(id, oidc_issuer, oidc_subject, display_name, email) VALUES($1,$2,$3,$3,$4)", [id, idp.issuer, sub, `${sub}@test.invalid`]);
+      await admin.query("INSERT INTO memberships(user_id, district_id, school_id, role, is_default) VALUES($1,$2,$3,'school_secretary',true)", [id, ID.d1, ID.s1]);
+      s[sub] = await login(server.base, idp, sub, { email_verified: true });
+    }
+    const approved = (await status("pa")).body.data.approved.assetId;
+    assert.equal((await as("p1")("POST", "/api/dismissal-crew", { userId: CREW, role: "school_secretary" })).status, 201);
+    assert.equal((await photo("photo-secretary", approved)).status, 404, "no pick-up event today yet");
+    await admin.query(`INSERT INTO pickup_events(district_id, school_id, student_id, event, recorded_by, service_date)
+        VALUES($1,$2,$3,'verified',$4,eduos_school_today($2))`, [ID.d1, ID.s1, ID.alice, CREW]);
+    assert.equal((await photo("photo-secretary", approved)).status, 302, "learner is in today's queue");
+    assert.equal((await photo("photo-secretary-unnamed", approved)).status, 404, "a secretary not named on the crew");
+    const queue = await as("photo-secretary")("GET", "/api/pickup/queue");
+    assert.equal(queue.body.data.waiting[0].photo.assetId, approved);
+
+    const runtime = new pg.Client(db.appUrl);
+    await runtime.connect();
+    try {
+      await runtime.query(`SELECT set_config('app.district_id',$1,false), set_config('app.school_id',$2,false),
+        set_config('app.role','school_secretary',false), set_config('app.membership_role','school_secretary',false)`, [ID.d1, ID.s1]);
+      for (const user of [CREW, OTHER]) {
+        await runtime.query("SELECT set_config('app.user_id',$1,false)", [user]);
+        const photos = await runtime.query("SELECT asset_id FROM eduos_student_photos_for(ARRAY[$1::uuid])", [ID.alice]);
+        assert.deepEqual(photos.rows, user === CREW ? [{ asset_id: approved }] : []);
+      }
+    } finally { await runtime.end(); }
+  });
 });
