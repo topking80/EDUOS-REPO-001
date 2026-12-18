@@ -347,6 +347,7 @@ jobs:
       - name: Check changed paths
         id: filter
         shell: bash
+        working-directory: .
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
           HEAD_SHA: ${{ github.sha }}
