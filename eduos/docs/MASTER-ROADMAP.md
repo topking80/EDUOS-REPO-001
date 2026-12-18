@@ -367,7 +367,7 @@ OPS titles use the owner specification. The older `ROADMAP-STATUS-2026-11-28.md`
 | OPS-12 | School event and activity management | Implemented (found in the 6 December source audit) — API + DB + web UI + Flutter UI: school events standalone or for a club or team (draft, published, cancelled), tickets and door check-in, event attendance and results, and livestreams with passes; school scope in RLS (`db/056`). The audit fixed a stored title of "true" on renaming an event and a 500 on an unreadable date. Remaining: production rollout evidence | `db/051_clubs_sports_multimedia.sql`, `db/154`, `db/156_event_tickets_paid_streams.sql`, `src/clubs-sports-routes.js`, `src/event-streaming-routes.js`, `src/activity-operations-routes.js`, `public/app/app.js`, `mobile/flutter/lib/ui/screens/clubs_sports_screen.dart`, `test/integration/event-tickets-paid-streams.test.js`, `test/integration/activity-operations.test.js` |
 | OPS-13 | Student discipline and behavior workflows | Planned / Missing (unverified) | — |
 | OPS-14 | Intervention and support team management | Implemented — API + DB + web UI + Flutter UI + chief-of-staff counts + generic referral-assignment notifications; remaining: production rollout evidence | `db/219_counselor_interventions.sql`, `db/220_counselor_digest.sql`, `src/counselor-interventions-routes.js`, `public/app/app.js`, `mobile/flutter/lib/ui/screens/student_support_screen.dart`, `test/integration/counselor-interventions.test.js` |
-| OPS-15 | District budgeting and financial reporting | Planned / Missing (unverified) | — |
+| OPS-15 | District budgeting and financial reporting | Partial — slice 1 (#OPS-15): a read-only district budget report for one fiscal year, district-wide superintendent only, with per-school budgeted/committed/invoiced cents and status counts (`GET /api/finance/district-budget-report`). Remaining: web and Flutter screens and any further reporting slices | `src/school-budget-routes.js`, `test/integration/district-budget-report.test.js` |
 | OPS-16 | School-level operational analytics | Partial (#483, #526, #535) | `src/operations-analytics-routes.js`, `src/school-supply-routes.js`, `db/278_school_supply_settings.sql`, `test/integration/operations-analytics.test.js`; counts of facilities and meal-service queues, plus supply requests after each school's configured minimum (5 by default, principal may raise to 50); more sources and screens remain; no health or counseling counts |
 
 ## Phase 3 — Complete the homeschool and private-school ecosystem
@@ -514,11 +514,11 @@ State athletic associations retain appropriate independent governance and decisi
 | LRN-06 | Differentiated instruction | Planned / Missing (unverified) | — |
 | LRN-07 | Special education and accommodation workflows | Partial | `src/learning-routes.js` |
 | LRN-08 | Intervention tracking | Partial (API/DB slice 1: progress monitoring) | [LRN-08 acceptance and API contract](LRN-08-ACCEPTANCE.md). Web and Flutter screens remain. |
-| LRN-09 | Reading proficiency programs | Partial | `src/library-routes.js` |
+| LRN-09 | Reading proficiency programs | Partial (API/DB slice 1) | [LRN-09 acceptance and API contract](LRN-09-ACCEPTANCE.md). Web and Flutter screens, family reads, improvement plans and notifications remain. |
 | LRN-10 | Career and technical education | Partial (API/DB slices 1 and 2) | [LRN-10 acceptance and API contract](LRN-10-ACCEPTANCE.md). Web and Flutter screens remain. |
-| LRN-11 | College and career readiness | Planned / Missing (unverified) | — |
-| LRN-12 | Workforce credentialing | Planned / Missing (unverified) | — |
-| LRN-13 | Continuing education | Planned / Missing (unverified) | — |
+| LRN-11 | College and career readiness | Partial (API/DB slice 1) | [LRN-11 acceptance and API contract](LRN-11-ACCEPTANCE.md). Web and Flutter screens and family reads remain. |
+| LRN-12 | Workforce credentialing | Partial (API/DB slice 1) | [LRN-12 acceptance and API contract](LRN-12-ACCEPTANCE.md). Web and Flutter screens remain. |
+| LRN-13 | Continuing education | Partial (API/DB slice 1) | [LRN-13 acceptance and API contract](LRN-13-ACCEPTANCE.md). Web and Flutter screens remain. |
 | LRN-14 | Approved AI teaching assistants | Planned / Missing (unverified) | — |
 | LRN-15 | Learning analytics with explainable evidence | Partial | `src/edal-routes.js`, `src/portfolio-routes.js`, `src/day-planner-routes.js` |
 | LRN-16 | Project NOMAD: offline learning-resource library | Planned / Missing (unverified) | `eduos/edge-platform/` (offline platform evidence only; item requires architecture approval and license review) |
@@ -528,10 +528,10 @@ State athletic associations retain appropriate independent governance and decisi
 | ID | Capability | Status | Evidence on `main` |
 |---|---|---|---|
 | FIN-01 | District financial administration | Partial | `src/commerce-routes.js` |
-| FIN-02 | School budgets | Planned / Missing (unverified) | — |
+| FIN-02 | School budgets | Partial (API/DB slice 1 and web/Flutter screens) | `db/320_fin02_school_budgets.sql`, `src/school-budget-routes.js`, `public/app/app.js`, `mobile/flutter/lib/ui/screens/school_budgets_screen.dart`, `test/integration/school-budgets.test.js`, `test/web-school-budgets.test.js`, `mobile/flutter/test/school_budgets_screen_test.dart`. |
 | FIN-03 | Vendor management | Partial | `src/commerce-routes.js` |
-| FIN-04 | Purchase orders | Planned / Missing (unverified) | — |
-| FIN-05 | Accounts payable and receivable | Partial | `src/commerce-routes.js` |
+| FIN-04 | Purchase orders | Partial (API/DB slice 2: budget line required for school purchase orders) | `db/321_fin04_purchase_budget_lines.sql`, `db/323_fin04_require_budget_line.sql`, `src/purchase-request-routes.js`, `src/school-budget-routes.js`, `test/integration/purchase-budget-lines.test.js`. Purchase-order issuance and FIN-13 approval already exist (OPS-07e); slice 1 encumbers an approved budget line, slice 2 refuses to issue a school purchase order without one (district-level requests stay exempt). Web and Flutter screens remain. |
+| FIN-05 | Accounts payable and receivable | Partial (API/DB slices 1-2 and Payables screens) | `db/322_fin05_vendor_invoices.sql`, `src/purchase-request-routes.js`, `src/school-budget-routes.js`, `public/app/app.js`, `mobile/flutter/lib/ui/screens/payables_screen.dart`, `test/integration/purchase-order-invoices.test.js`, `test/integration/accounts-payable-aging.test.js`. Accounts receivable (family payments, receipts, refunds) already exist in `src/commerce-routes.js`; slice 1 records an immutable vendor invoice against an issued purchase order and its FIN-13 vendor_payment action; slice 2 reports open invoices by age per vendor and school, plus a CSV export; slice 3 adds the web and Flutter screens for principals, vice principals and the superintendent. Accounts receivable aging and receipt matching remain. |
 | FIN-06 | Tuition and payment processing | Partial | `src/private-school-finance-routes.js` |
 | FIN-07 | School store | Partial | `src/marketplace-routes.js` |
 | FIN-08 | Event tickets | Planned / Missing (unverified) | — |
@@ -877,9 +877,64 @@ these PRs. The repository open-PR listing was empty at this refresh.
 |---|---|---|
 | LRN-08 slice 1 | Migration 310 and the intervention API add measurable goals, dated observations and target summaries to MTSS plans. | Web and Flutter screens. |
 
+### LRN-09 implementation log
+
+| Work | Delivered | Follow-up |
+|---|---|---|
+| LRN-09 slice 1 | Migration 314 and the learning API define district reading programs and benchmark bands and retain school-scoped screening results. | Web and Flutter screens, family reads, improvement plans and notifications. |
+
 ### LRN-10 implementation log
 
 | Item | Shipped in slice | Remaining work |
 |---|---|---|
 | LRN-10 slice 1 | Migration 311 and the learning API add district CTE programs with National Career Clusters, ordered course sequences and retained publication history. | Delivered in #625. |
 | LRN-10 slice 2 | Migration 312 and the learning API record and retain student participation and report concentrator status from posted final course grades. | Web and Flutter screens. |
+
+### LRN-11 implementation log
+
+| Slice | Delivered | Remaining |
+|---|---|---|
+| LRN-11 slice 1 | Migration 315 and the learning API support district milestones selected from approved codes and staff-confirmed student completions. | Web and Flutter screens and family reads. |
+
+### LRN-12 implementation log
+
+| Slice | Delivered | Remaining |
+|---|---|---|
+| LRN-12 slice 1 | Migration 316 and the learning API support district workforce credentials from approved codes and staff-confirmed student attainments. | Web and Flutter screens. |
+
+### LRN-13 implementation log
+
+| Slice | Delivered | Remaining |
+|---|---|---|
+| FIN-13c slice 1 | Migration 318 and the private-school billing API require a third person to confirm an approved refund payout on the existing HSP-05 row. | Other finance workflows. |
+| FIN-13c slice 2 | Migration 319 and the private-school billing API require independent verification of aid and discounts before invoice issue and of payment providers before payment recording. | Other finance workflows. |
+| LRN-13 slice 1 | Migration 317 and the staff API support a fixed-code district continuing-education catalog and manager-confirmed staff completions with school-year credit totals. | Web and Flutter screens. |
+
+### FIN-02 implementation log
+
+| Slice | Delivered | Remaining |
+|---|---|---|
+| FIN-02 slice 1 | Migration 320 and the school budget API add per-school fiscal-year budgets and lines with draft, submitted, approved and returned states. A school's principal or vice principal prepares; district finance approves; the preparer and submitter cannot approve; approved lines are locked. | Web and Flutter screens. |
+| FIN-02 slice 2 | The web Budgets tab lets principals and vice principals create draft budgets, add/edit/remove lines, and submit draft or returned budgets; a district-wide superintendent can approve or return a submitted budget with a reason. Actions follow API/state role gates; no API or DB change. | Flutter school-budget screens. |
+| FIN-02 slice 3 | The native Flutter Budgets tab mirrors the web flow: principals and vice principals create draft budgets, add/edit/remove lines and submit; a district-wide superintendent sees school names and can approve or return with a reason. Availability is read for the first 5 lines, cached across renders and refetched after line edits; the preparer or submitter never sees decision actions. No API or DB change. | — |
+
+### FIN-04 implementation log
+
+| Slice | Delivered | Remaining |
+|---|---|---|
+| FIN-04 slice 1 | Migration 321 links a purchase request to one approved same-school budget line. The initiator links while the FIN-13 action is submitted; the database locks the line and refuses a purchase larger than the remaining amount, so concurrent links cannot overspend. Rejected and cancelled requests free their amount. Approval guard: the immutable, lock-checked encumbrance is sufficient, because approved line amounts and request amounts cannot change afterwards. Budget link optional in slice 1; requiring it before approval/PO is a later slice. | Web and Flutter screens; quote/PO linkage remains from OPS-07. |
+| FIN-04 slice 2 | Migration 323 and the purchasing API now require that link before a purchase order is issued for a school-level request (`purchase_requests.school_id IS NOT NULL`): 409 `purchase_order_requires_budget_line` in the API, checked before the insert, and the replaced `eduos_purchase_order_guard` raises 23514 on a direct insert. District-level requests stay exempt because they cannot link to a school budget line at all, so requiring one would make every district order impossible. Orders already issued are untouched: the guard only runs on INSERT and orders are immutable. A school request approved before this migration but never linked is not stranded: `eduos_purchase_budget_link` is replaced to accept a `submitted` or `approved` action while no purchase order exists yet for that request, keeping the line-then-request/action lock order, the recheck under those locks, and a ceiling that still counts approved, executed and reconciled actions. | Web and Flutter screens; district-level purchase orders still carry no budget line. |
+
+### FIN-05 implementation log
+
+| Slice | Delivered | Remaining |
+|---|---|---|
+| FIN-05 slice 1 | Migration 322 adds immutable vendor invoices against an issued purchase order. Recording an invoice creates the matching FIN-13 `vendor_payment` action; the database locks the order and refuses invoices whose live total exceeds the order total, so concurrent invoices cannot overspend. Rejected and cancelled actions free their amount; approved, executed and reconciled invoices still count. The recorder cannot approve their own vendor payment. | Web and Flutter screens; receipt matching and reconciliation exports beyond the FIN-13 lifecycle remain. |
+| FIN-05 slice 2 | `GET /api/finance/accounts-payable/aging?asOf=YYYY-MM-DD` reports open vendor invoices, meaning their FIN-13 `vendor_payment` action is still submitted or approved. Ages run from `received_at` read in the district's own time zone (the same zone `eduos_district_today` uses) to `asOf` (default: the district's today) into current 0-30, 31-60, 61-90 and over-90 buckets; an invoice whose district-local received day is after `asOf` is left out, so a historical `asOf` never ages an invoice backwards. Totals, per-vendor and per-school rows are keyed by currency, and the JSON open-invoice list stops at 200 rows while the CSV exports them all. `GET /api/finance/accounts-payable/aging.csv` exports the same open invoices with a header row, quote escaping and formula neutralization. Read-only: no migration, no new grants; forced RLS limits a superintendent to the district and a principal or vice principal to their school, while non-finance callers are refused before any read. Both reads are audited with money and counts only. | Accounts receivable aging; receipt matching. |
+| FIN-05 slice 3 | The web Payables tab and the native Flutter `PayablesScreen` show the aging report to principals, vice principals and the superintendent. The as-of field starts blank and the server uses the district's today; a typed day must be a real `YYYY-MM-DD` date, and a bad day is refused on screen before any request. Each currency gets its own four bucket totals, and vendor and school rows stay keyed by currency, so different currencies are never added together. The open-invoice list shows the 200-row cap and can download the CSV for the date shown; the Flutter app says CSV download is on the web app because it has no export/share pattern yet. Read only: no API, migration or grant change. | Accounts receivable aging; receipt matching; paging beyond the 200-row list stays CSV-only. |
+
+### OPS-15 implementation log
+
+| Slice | Delivered | Remaining |
+|---|---|---|
+| OPS-15 slice 1 | `GET /api/finance/district-budget-report?fiscalYear=YYYY-YY` answers a district-wide superintendent with one row per school in their district: approved budgeted cents, committed cents, invoiced cents, remaining cents and draft/submitted/approved/returned budget counts, plus the district total. Committed and invoiced cents use the same rule as `eduos_purchase_budget_committed` and `eduos_purchase_order_invoiced`, so a rejected or cancelled FIN-13 action frees its amount. Read only: no migration, no new grants, no learner rows; forced RLS already limits every row to the caller's district and role, and every read is audited. | Web and Flutter screens; any further reporting slices (variance, trends, exports) remain. |

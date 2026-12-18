@@ -88,7 +88,6 @@ export const DELETE_OK = {
   course_seat_assignments: "a seat in a seating chart, moved by the course teacher or school lead",
   ps_class_meetings: "a private-school class meeting slot, removed from the timetable",
   ps_billing_account_learners: "a learner taken off a private-school billing account",
-  ps_invoice_lines: "a line removed from a draft private-school invoice",
   learning_resource_collection_items: "an item removed from a resource collection",
   assignment_co_teachers: "an assignment owner removes a co-teacher",
 };

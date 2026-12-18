@@ -5,6 +5,7 @@ import { withTenantTransaction } from "./db.js";
 import { audit, rows, one, validId, cleanText, HttpError, sendError } from "./role-app-util.js";
 import { startTicketCheckout, replayTicketCheckout } from "./commerce/service.js";
 import { runAfterCommit } from "./commerce/phases.js";
+import { qrRows } from "./pickup-routes.js";
 import { requiresGuardianForClub } from "./activity-operations.js";
 import { EVENT_KINDS, PASS_KINDS, canPublishEvents, eventSchoolAllowed } from "./event-streaming.js";
 const DISTRICT = role => ["superintendent","it_admin"].includes(role);
@@ -266,7 +267,7 @@ export function registerClubsSportsRoutes(app) {
      if(ticket.status==="issued"&&["complimentary","paid"].includes(prior.status)){
       const code=randomBytes(24).toString("base64url"),hash=createHash("sha256").update(code).digest("hex");
       await c.query("UPDATE event_tickets SET ticket_code_hash=$2 WHERE id=$1",[ticket.id,hash]);
-      replayTickets.push({id:ticket.id,status:ticket.status,code});
+      replayTickets.push({id:ticket.id,status:ticket.status,code,qr:qrRows(code)});
      }else replayTickets.push({id:ticket.id,status:ticket.status});
     }
     await audit(c,req,"rotate_codes","event_ticket_order",prior.id,"idempotent buyer recovery; previous unredeemed codes invalidated");

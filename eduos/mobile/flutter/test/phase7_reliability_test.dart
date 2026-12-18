@@ -34,8 +34,10 @@ import 'package:eduos_mobile_branding/ui/screens/nodes_screen.dart';
 import 'package:eduos_mobile_branding/ui/screens/operations_screen.dart';
 import 'package:eduos_mobile_branding/ui/screens/student_support_screen.dart';
 import 'package:eduos_mobile_branding/ui/screens/overview_screen.dart';
+import 'package:eduos_mobile_branding/ui/screens/payables_screen.dart';
 import 'package:eduos_mobile_branding/ui/screens/safety_board.dart';
 import 'package:eduos_mobile_branding/ui/screens/safety_screen.dart';
+import 'package:eduos_mobile_branding/ui/screens/school_budgets_screen.dart';
 import 'package:eduos_mobile_branding/ui/screens/school_notices_screen.dart';
 import 'package:eduos_mobile_branding/ui/screens/staff_pickup_screen.dart';
 import 'package:eduos_mobile_branding/ui/screens/staffing_screen.dart';
@@ -95,6 +97,8 @@ Type expectedScreen(String role, String tab) => switch (tab) {
       'operations' || 'guidance' || 'healthoffice' || 'facilities' || 'meals' => OperationsScreen,
       'attendance' => AttendanceTodayScreen,
       'transport' => TransportScreen,
+      'budgets' => BudgetsScreen,
+      'payables' => PayablesScreen,
       'nodes' => NodesScreen,
       'apps' when role == 'it_admin' => ItAppsScreen,
       'devices' when role == 'it_admin' => ClassroomDevicesScreen,
@@ -222,6 +226,32 @@ void main() {
       expect(checkInFocused(tester), isTrue);
     });
 
+    // Audit 12 December 2026, FLT-9 and FLT-10: the barcode is looked up on the server (the list stops at
+    // 2,000 titles), and a barcode names the title, so with two copies out the student's card picks the loan.
+    testWidgets('a scan is looked up on the server; with two copies out, the student\'s card picks the loan', (tester) async {
+      const ann = 'aaaaaaaa-0000-4000-8000-000000000001', ben = 'aaaaaaaa-0000-4000-8000-000000000002';
+      final fake = FakeServer({
+        ...desk(),
+        'GET /api/library/loans': (_) => {'data': [
+              {'id': 'l1', 'item_id': 'i1', 'title': 'Charlotte\'s Web', 'barcode': '3900001', 'borrower_user_id': ann, 'due_at': now, 'returned_at': null},
+              {'id': 'l3', 'item_id': 'i1', 'title': 'Charlotte\'s Web', 'barcode': '3900001', 'borrower_user_id': ben, 'due_at': now, 'returned_at': null},
+            ]},
+        'POST /api/library/loans/l3/return': (_) => {'data': {'ok': true}},
+      }, role: 'librarian');
+      await launch(tester, fake);
+      await tester.enterText(find.widgetWithText(TextField, 'Book barcode for check-in'), '3900001');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(fake.requests.where((r) => r.url.path == '/api/library/inventory' && r.url.queryParameters['barcode'] == '3900001'), hasLength(1));
+      expect(find.text('2 copies of Charlotte\'s Web are out'), findsOneWidget);
+      await tester.enterText(find.widgetWithText(TextField, 'Student card or account ID'), ben);
+      await tester.tap(find.text('Return their copy'));
+      await tester.pumpAndSettle();
+      expect(fake.sent('POST', '/api/library/loans/l3/return'), hasLength(1));
+      expect(fake.sent('POST', '/api/library/loans/l1/return'), isEmpty);
+      expect(find.text('Returned: Charlotte\'s Web'), findsOneWidget);
+    });
+
     testWidgets('a refused checkout says why and keeps the scans', (tester) async {
       final fake = FakeServer(desk(checkout: (_) => http.Response('{"error":"library_circulation_denied"}', 403)), role: 'librarian');
       await launch(tester, fake);
@@ -260,7 +290,7 @@ void main() {
     expect(find.text('Bus 7 · North loop'), findsOneWidget);
     expect(find.text('12'), findsOneWidget);
     expect(find.text('In progress'), findsOneWidget);
-    expect(find.textContaining('No GPS'), findsOneWidget);
+    expect(find.textContaining('never kept per student'), findsOneWidget);
   });
 
   testWidgets('school node: offline link, waiting updates, Sync now', (tester) async {

@@ -10,7 +10,7 @@ import net from "node:net";
 import pg from "pg";
 import sharp from "sharp";
 import { signS3 } from "../../src/s3-storage.js";
-import { PG_URL, ID, USERS, startIdp, baseEnv, run, createDatabase, seed, startServer, login, client } from "./harness.js";
+import { PG_URL, ID, startIdp, baseEnv, run, createDatabase, seed, startServer, login, client } from "./harness.js";
 
 const skip = PG_URL ? false : "set EDUOS_TEST_PG_URL to a PostgreSQL 15+ superuser URL to run";
 const S3 = { region: "us-east-1", accessKeyId: `TEST${crypto.randomBytes(6).toString("hex").toUpperCase()}`, secretAccessKey: crypto.randomBytes(24).toString("base64url"), bucket: "eduos-media" };
@@ -67,6 +67,7 @@ describe("PHOTO-01 student profile photos against real PostgreSQL", { skip }, ()
     assert.equal(migrated.code, 0, migrated.out);
     await seed(db.adminUrl, idp.issuer);
     admin = new pg.Client(db.adminUrl); await admin.connect();
+    await admin.query("SELECT set_config('app.district_id',$1,false)", [ID.d1]);
     server = await startServer({ ...env, DATABASE_URL: db.appUrl });
     for (const name of ["t1", "p1", "p2", "supt1", "supt2", "pa", "pb", "pu"]) s[name] = await login(server.base, idp, name, { email_verified: true });
   });
@@ -151,11 +152,25 @@ describe("PHOTO-01 student profile photos against real PostgreSQL", { skip }, ()
       s[sub] = await login(server.base, idp, sub, { email_verified: true });
     }
     const approved = (await status("pa")).body.data.approved.assetId;
-    await admin.query("INSERT INTO school_dismissal_crew(district_id, school_id, user_id, role, added_by) VALUES($1,$2,$3,'school_secretary',$4)", [ID.d1, ID.s1, CREW, USERS.p1[0]]);
+    assert.equal((await as("p1")("POST", "/api/dismissal-crew", { userId: CREW, role: "school_secretary" })).status, 201);
     assert.equal((await photo("photo-secretary", approved)).status, 404, "no pick-up event today yet");
     await admin.query(`INSERT INTO pickup_events(district_id, school_id, student_id, event, recorded_by, service_date)
         VALUES($1,$2,$3,'verified',$4,eduos_school_today($2))`, [ID.d1, ID.s1, ID.alice, CREW]);
     assert.equal((await photo("photo-secretary", approved)).status, 302, "learner is in today's queue");
     assert.equal((await photo("photo-secretary-unnamed", approved)).status, 404, "a secretary not named on the crew");
+    const queue = await as("photo-secretary")("GET", "/api/pickup/queue");
+    assert.equal(queue.body.data.waiting[0].photo.assetId, approved);
+
+    const runtime = new pg.Client(db.appUrl);
+    await runtime.connect();
+    try {
+      await runtime.query(`SELECT set_config('app.district_id',$1,false), set_config('app.school_id',$2,false),
+        set_config('app.role','school_secretary',false), set_config('app.membership_role','school_secretary',false)`, [ID.d1, ID.s1]);
+      for (const user of [CREW, OTHER]) {
+        await runtime.query("SELECT set_config('app.user_id',$1,false)", [user]);
+        const photos = await runtime.query("SELECT asset_id FROM eduos_student_photos_for(ARRAY[$1::uuid])", [ID.alice]);
+        assert.deepEqual(photos.rows, user === CREW ? [{ asset_id: approved }] : []);
+      }
+    } finally { await runtime.end(); }
   });
 });

@@ -84,9 +84,21 @@ const safe = async (p, fallback = null) => { try { return await p; } catch (e) {
 
 const $main = () => document.getElementById("main");
 const put = (...nodes) => $main().replaceChildren(...nodes.flat(Infinity).filter(n => n !== null && n !== undefined && n !== false));
-function toast(msg) { const t = document.getElementById("toast"); t.textContent = msg; t.classList.add("show"); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove("show"), 2600); }
+function toast(msg) {
+  // An open modal dialog makes the page behind it inert and covers it, so the message goes inside the dialog.
+  const dlg = [...document.querySelectorAll("dialog[open]")].pop();
+  if (dlg) {
+    dlg.querySelector(".dialog-msg")?.remove();
+    const form = dlg.querySelector("form") || dlg;
+    form.insertBefore(h("p", { class: "notice dialog-msg", role: "alert" }, msg), form.querySelector(":scope > .btns"));
+    return;
+  }
+  const t = document.getElementById("toast"); t.textContent = msg; t.classList.add("show"); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove("show"), 2600); }
 const fmtTime = (iso) => iso ? new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "";
-const fmtDay = (iso) => iso ? new Date(iso).toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" }) : "";
+// A date-only "YYYY-MM-DD" (a DATE column) is read at local noon: new Date("2026-12-14") is UTC midnight, the day before west of UTC.
+const fmtDay = (iso) => iso ? new Date(/^\d{4}-\d{2}-\d{2}$/.test(iso) ? `${iso}T12:00:00` : iso).toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" }) : "";
+// Today (or n days from today) as the person's own calendar day, "YYYY-MM-DD"; toISOString() would give the UTC day.
+const localDay = (n = 0) => { const d = new Date(); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
 const ago = (iso) => { const m = Math.round((Date.now() - new Date(iso)) / 60000); return m < 1 ? "just now" : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : fmtDay(iso); };
 // First name for greetings: skips a leading title ("Dr. Maya Chen" -> "Maya").
 const first = (name) => { const w = String(name || "").trim().split(/\s+/); return (w.length > 1 && /^(dr|mr|mrs|ms|mx|miss|prof|rev)\.?$/i.test(w[0]) ? w[1] : w[0]) || ""; };
@@ -170,8 +182,8 @@ const ROLE_TABS = {
   lunch_staff: [["meals", "Meal service", "utensils"], ["staffing", "Staffing", "people"], ["messages", "Messages", "chat"], ["schoolnotices", "School notices", "calendar"]],
   // TC-13: gift accounts once the superintendent designates them (db/140).
   school_secretary: [["gifts", "Gift accounts", "check"], ["staffing", "Staffing", "people"], ["crew", "Dismissal", "car"], ["messages", "Messages", "chat"], ["schoolnotices", "School notices", "calendar"]],
-  principal: [["overview", "School", "grid"], ["apps", "Apps", "apps"], ["capsules", "Time Capsules", "spark"], ["history", "Student history", "book"], ["staffing", "Staffing", "people"], ["library", "Library", "book"], ["pickup", "Pick-up", "car"], ["transport", "Transport", "bus"], ["activities", "Clubs & Sports", "trophy"], ["messages", "Messages", "chat"], ["network", "Colleagues", "people"], ["devices", "Rooms & devices", "server"], ["alerts", "Alerts", "bell"], ["schoolnotices", "School notices", "calendar"]],
-  superintendent: [["overview", "District", "grid"], ["apps", "Apps", "apps"], ["capsules", "Time Capsules", "spark"], ["history", "Student history", "book"], ["staffing", "Staffing", "people"], ["library", "Library", "book"], ["alerts", "Alerts", "bell"], ["transport", "Transport", "bus"], ["nodes", "Nodes", "server"], ["integrations", "Data links", "link"], ["followups", "Follow-ups", "check"], ["schoolnotices", "School notices", "calendar"]],
+  principal: [["overview", "School", "grid"], ["apps", "Apps", "apps"], ["capsules", "Time Capsules", "spark"], ["history", "Student history", "book"], ["staffing", "Staffing", "people"], ["library", "Library", "book"], ["pickup", "Pick-up", "car"], ["transport", "Transport", "bus"], ["activities", "Clubs & Sports", "trophy"], ["budgets", "Budgets", "ledger"], ["payables", "Payables", "ledger"], ["messages", "Messages", "chat"], ["network", "Colleagues", "people"], ["devices", "Rooms & devices", "server"], ["alerts", "Alerts", "bell"], ["schoolnotices", "School notices", "calendar"]],
+  superintendent: [["overview", "District", "grid"], ["apps", "Apps", "apps"], ["capsules", "Time Capsules", "spark"], ["history", "Student history", "book"], ["staffing", "Staffing", "people"], ["library", "Library", "book"], ["alerts", "Alerts", "bell"], ["transport", "Transport", "bus"], ["budgets", "Budgets", "ledger"], ["payables", "Payables", "ledger"], ["nodes", "Nodes", "server"], ["integrations", "Data links", "link"], ["followups", "Follow-ups", "check"], ["schoolnotices", "School notices", "calendar"]],
   driver: [["route", "Route", "bus"], ["handoffs", "Handoffs", "people"], ["messages", "Messages", "chat"], ["alerts", "Alerts", "bell"], ["schoolnotices", "School notices", "calendar"]],
   sro: [["safety", "Safety", "shield"], ["reunification", "Handoffs", "people"], ["crew", "Dismissal", "car"], ["alerts", "Alerts", "bell"], ["schoolnotices", "School notices", "calendar"]],
   coach: [["teams", "My teams", "trophy"], ["alerts", "Alerts", "bell"], ["schoolnotices", "School notices", "calendar"]],
@@ -180,7 +192,7 @@ const ROLE_TABS = {
   it_admin: [["apps", "Apps", "apps"], ["devices", "Classroom devices", "server"], ["nodes", "Nodes", "server"], ["integrations", "Data links", "link"], ["staffing", "Staffing", "people"], ["library", "Library", "book"]]
 };
 const APP_NAME = { chief_of_staff: "Chief of Staff", coach: "Coach", pupil: "Student", teacher: "Teacher", parent: "Family", principal: "School leader", superintendent: "District leader", driver: "Driver", sro: "School Resource Officer", librarian: "Librarian", vice_principal: "Vice Principal", counselor: "Guidance Counselor", nurse: "School Nurse", maintenance: "Maintenance", lunch_staff: "Lunch Staff", school_secretary: "School Secretary", it_admin: "District IT" };
-const state = { me: null, brand: null, tab: null, unread: 0, home: null, safety: [], safetySig: "" };
+const state = { me: null, brand: null, tab: null, prevTab: null, unread: 0, home: null, safety: [], safetySig: "", payablesAsOf: "", budgetsYear: "", budgetId: null };
 let interventionsWriteBusy = false;
 const STAFF_ROLES = ["teacher", "principal", "vice_principal", "superintendent"];
 // db/227: roles a principal can name to the dismissal and transport crew. Named, they release at pick-up.
@@ -222,7 +234,7 @@ const PHONE_TABS = {
   superintendent: ["overview", "apps", "alerts", "integrations"]
 };
 // Short names where the full one doesn't fit a phone tab (the full name stays the accessible name).
-const PHONE_LABEL = { schoolnotices: "Notices", devices: "Devices", history: "History", capsules: "Capsules", activities: "Clubs", contributions: "Items", integrations: "Data", library: "Library" };
+const PHONE_LABEL = { schoolnotices: "Notices", devices: "Devices", history: "History", capsules: "Capsules", activities: "Clubs", contributions: "Items", integrations: "Data", library: "Library", budgets: "Budgets", payables: "Payables" };
 function phoneSplit() {
   const all = tabsFor();
   if (all.length <= 5) return { main: all, extra: [] };
@@ -297,7 +309,7 @@ const HS_EXPORT = { progress_report: "Progress report", transcript: "Transcript"
 Object.assign(HS_ERRORS, { export_needs_full_authority: "Only someone with full authority for this learner can export records.", invalid_attendance: "Check the date (not in the future) and minutes.",
   invalid_work: "Check the title, date and score (a score needs its maximum).", invalid_course: "Check the title and school year (like 2026-2027)." });
 const schoolYearNow = () => { const d = new Date(), y = d.getMonth() >= 6 ? d.getFullYear() : d.getFullYear() - 1; return `${y}-${y + 1}`; };
-const hsDay = (n = 0) => new Date(Date.now() - n * 86400_000).toISOString().slice(0, 10);
+const hsDay = (n = 0) => localDay(-n);
 function hsRecordView(doc) {
   const rows = [];
   if (doc.kind === "transcript") for (const y of doc.years) rows.push(h("h4", {}, y.school_year), h("ul", { class: "list small" }, y.courses.map(c => h("li", {}, `${c.title}${c.subject ? ` (${c.subject})` : ""} · ${c.final_grade || "no grade"} · ${c.credits ?? 0} credits`))));
@@ -814,7 +826,12 @@ async function renderPsCard(id) {
       !draft ? h("button", { class: "btn small", type: "button", onclick: () => window.print() }, "Print") : null));
 }
 const PS_LINE = { tuition: "Tuition", fee: "Fee", aid: "Aid", discount: "Discount", credit: "Credit" };
-Object.assign(PS_ERRORS, { aid_needs_approval: "A school admin has to approve the aid and discounts first.", approve_someone_elses_line: "Someone else has to approve aid you added.",
+Object.assign(PS_ERRORS, { aid_needs_verification: "A third person in finance or a school admin has to verify the aid and discounts first.",
+  provider_not_verified: "That provider still needs verification.", verify_your_own_approval: "A third person must verify this.",
+  invalid_verification_reference: "Enter a document or ticket reference, such as DOC-123 or TKT-456.",
+  legacy_line_approval_missing_timestamp: "This approval has no timestamp. Void this draft invoice and create a new draft for approval and verification.",
+  legacy_provider_approval_missing_timestamp: "This approval has no timestamp. Create a replacement provider and have it approved and verified.",
+  aid_needs_approval: "A school admin has to approve the aid and discounts first.", approve_someone_elses_line: "Someone else has to approve aid you added.",
   approve_someone_elses_proposal: "Someone else has to approve a provider you proposed.", decide_someone_elses_request: "Someone else has to decide a refund you requested.",
   sign_off_someone_elses_reconciliation: "Someone else has to sign off a reconciliation you prepared.", more_than_the_balance: "That's more than the balance.", more_than_the_payment: "That's more than the payment.",
   refund_payments_first: "Refund the payments before voiding.", payer_must_be_a_guardian: "The payer has to be a guardian at the school.", totals_changed_since_prepared: "The totals changed. Prepare it again.",
@@ -846,26 +863,34 @@ async function psBilling(r, members, post) {
       amt = h("input", { "aria-label": "Amount", type: "number", min: "0.01", step: "0.01", required: true });
     return h("form", { class: "row wrap", onsubmit: e => { e.preventDefault(); const c = toCents(amt.value); post(`/api/private-school/billing/invoices/${i.id}/lines`, { kind: k.value, description: dsc.value.trim(),
       amountCents: ["tuition", "fee"].includes(k.value) ? c : -c }, "Line added."); } }, k, dsc, amt, h("button", { class: "btn small", type: "submit" }, "Add line")); };
+  const verifyButton = path => h("span", {}, h("button", { class: "btn small", type: "button",
+    onclick: e => reasonForm(e.currentTarget.parentNode, "Document or ticket reference (DOC-123 or TKT-456)", reference => post(`/api/private-school/billing/${path}/verify`, { reference }, "Verified."), 16, e.currentTarget) }, "Verify"));
   const payForm = i => { const amt = h("input", { "aria-label": "Amount paid", type: "number", min: "0.01", step: "0.01", required: true, value: (i.balanceCents / 100).toFixed(2) }),
-      m = h("select", { "aria-label": "Method" }, [["check", "Check"], ["ach", "ACH"], ["cash", "Cash"], ...providers.filter(p => p.status === "approved").map(p => [`p:${p.id}`, p.label]), ["other", "Other"]].map(([v, t]) => h("option", { value: v }, t))),
+      m = h("select", { "aria-label": "Method" }, [["check", "Check"], ["ach", "ACH"], ["cash", "Cash"], ...providers.filter(p => p.status === "approved" && p.verified).map(p => [`p:${p.id}`, p.label]), ["other", "Other"]].map(([v, t]) => h("option", { value: v }, t))),
       ref = h("input", { "aria-label": "Reference", maxlength: 120 }), on = h("input", { "aria-label": "Received on", type: "date", value: day, max: day, required: true });
     return h("form", { class: "row wrap", onsubmit: e => { e.preventDefault(); const pv = m.value.startsWith("p:") ? m.value.slice(2) : null;
       post(`/api/private-school/billing/invoices/${i.id}/payments`, { amountCents: toCents(amt.value), method: pv ? "provider" : m.value, providerId: pv || undefined, reference: ref.value.trim() || undefined, receivedOn: on.value }, "Payment recorded."); } },
       amt, m, ref, on, h("button", { class: "btn small", type: "submit" }, "Record payment")); };
-  const invoiceItem = i => h("li", {}, h("div", { class: "row wrap" }, h("span", { class: "grow" }, h("b", {}, i.number || "Draft"), ` · ${i.account} · ${i.title}`,
-      h("span", { class: "small muted" }, ` · ${i.status} · ${money(i.totalCents)}${i.status === "issued" ? ` · ${money(i.balanceCents)} due` : ""}`)),
-      i.status === "draft" ? h("button", { class: "btn small primary", type: "button", onclick: () => post(`/api/private-school/billing/invoices/${i.id}/issue`, {}, "Issued. The family can see it now.") }, "Issue") : null,
-      i.status !== "void" ? h("span", {}, h("button", { class: "link", type: "button", onclick: e => reasonForm(e.target.parentNode, "Why void this invoice?", reason => post(`/api/private-school/billing/invoices/${i.id}/void`, { reason }, "Voided.")) }, "Void")) : null),
-    h("ul", { class: "list small" }, i.lines.map(l => h("li", { class: "row" }, h("span", { class: "grow" }, `${PS_LINE[l.kind]}: ${l.description}${l.learner ? ` (${l.learner})` : ""} · ${money(l.amountCents)}${l.needsApproval ? " · needs approval" : ""}`),
-        admin && l.needsApproval ? h("button", { class: "btn small", type: "button", onclick: () => post(`/api/private-school/billing/invoice-lines/${l.id}/approve`, {}, "Approved.") }, "Approve") : null,
-        i.status === "draft" ? h("button", { class: "link", type: "button", onclick: () => api.del(`/api/private-school/billing/invoices/${i.id}/lines/${l.id}`).then(() => { toast("Removed."); renderPrivateSchool(); }).catch(e => psErr(e, "Couldn't remove it.")) }, "Remove") : null)),
-      i.payments.map(p => h("li", { class: "row" }, h("span", { class: "grow" }, `Paid ${money(p.amountCents)} · ${p.method}${p.reference ? ` · ${p.reference}` : ""} · ${p.receivedOn} · ${p.receiptNumber}`),
-        h("span", {}, h("button", { class: "link", type: "button", onclick: e => reasonForm(e.target.parentNode, `Why refund ${p.receiptNumber}? (full amount)`,
-          reason => post(`/api/private-school/billing/payments/${p.id}/refunds`, { amountCents: p.amountCents - i.refunds.filter(x => x.paymentId === p.id && x.status !== "rejected").reduce((n, x) => n + x.amountCents, 0), reason }, "Refund requested.")) }, "Refund")))),
-      i.refunds.map(x => h("li", { class: "row" }, h("span", { class: "grow" }, `Refund ${money(x.amountCents)} · ${x.status} · ${x.reason}`),
-        admin && x.status === "requested" ? [h("button", { class: "btn small", type: "button", onclick: () => post(`/api/private-school/billing/refunds/${x.id}/decide`, { approve: true }, "Refund approved.") }, "Approve"),
-          h("button", { class: "btn small", type: "button", onclick: () => post(`/api/private-school/billing/refunds/${x.id}/decide`, { approve: false }, "Refund rejected.") }, "Reject")] : null))),
-    i.status === "draft" ? lineForm(i) : null, i.status === "issued" && i.balanceCents > 0 ? payForm(i) : null);
+  const invoiceItem = i => {
+    const issueBlocked = i.lines.some(l => l.needsApproval) ? "Approve aid and discounts before issuing."
+      : i.lines.some(l => l.needsVerification) ? "Verify aid and discounts before issuing." : null;
+    return h("li", {}, h("div", { class: "row wrap" }, h("span", { class: "grow" }, h("b", {}, i.number || "Draft"), ` · ${i.account} · ${i.title}`,
+        h("span", { class: "small muted" }, ` · ${i.status} · ${money(i.totalCents)}${i.status === "issued" ? ` · ${money(i.balanceCents)} due` : ""}`)),
+        i.status === "draft" ? h("button", { class: "btn small primary", type: "button", disabled: !!issueBlocked, onclick: () => post(`/api/private-school/billing/invoices/${i.id}/issue`, {}, "Issued. The family can see it now.") }, "Issue") : null,
+        i.status !== "void" ? h("span", {}, h("button", { class: "link", type: "button", onclick: e => reasonForm(e.target.parentNode, "Why void this invoice?", reason => post(`/api/private-school/billing/invoices/${i.id}/void`, { reason }, "Voided.")) }, "Void")) : null),
+      i.status === "draft" && issueBlocked ? h("p", { class: "small muted" }, issueBlocked) : null,
+      h("ul", { class: "list small" }, i.lines.map(l => h("li", { class: "row" }, h("span", { class: "grow" }, `${PS_LINE[l.kind]}: ${l.description}${l.learner ? ` (${l.learner})` : ""} · ${money(l.amountCents)}${i.status === "draft" ? (l.needsApproval ? " · needs approval" : l.needsVerification ? " · needs verification" : "") : ""}`),
+          i.status === "draft" && admin && l.needsApproval ? h("button", { class: "btn small", type: "button", onclick: () => post(`/api/private-school/billing/invoice-lines/${l.id}/approve`, {}, "Approved.") }, "Approve") : null,
+          i.status === "draft" && l.approved && l.needsVerification ? verifyButton(`invoice-lines/${l.id}`) : null,
+          i.status === "draft" && !l.approved ? h("button", { class: "link", type: "button", onclick: () => api.del(`/api/private-school/billing/invoices/${i.id}/lines/${l.id}`).then(() => { toast("Removed."); renderPrivateSchool(); }).catch(e => psErr(e, "Couldn't remove it.")) }, "Remove") : null)),
+        i.payments.map(p => h("li", { class: "row" }, h("span", { class: "grow" }, `Paid ${money(p.amountCents)} · ${p.method}${p.reference ? ` · ${p.reference}` : ""} · ${p.receivedOn} · ${p.receiptNumber}`),
+          h("span", {}, h("button", { class: "link", type: "button", onclick: e => reasonForm(e.target.parentNode, `Why refund ${p.receiptNumber}? (full amount)`,
+            reason => post(`/api/private-school/billing/payments/${p.id}/refunds`, { amountCents: p.amountCents - i.refunds.filter(x => x.paymentId === p.id && x.status !== "rejected").reduce((n, x) => n + x.amountCents, 0), reason }, "Refund requested.")) }, "Refund")))),
+        i.refunds.map(x => h("li", { class: "row" }, h("span", { class: "grow" }, `Refund ${money(x.amountCents)} · ${x.status} · ${x.reason}`),
+          admin && x.status === "requested" ? [h("button", { class: "btn small", type: "button", onclick: () => post(`/api/private-school/billing/refunds/${x.id}/decide`, { approve: true }, "Refund approved.") }, "Approve"),
+            h("button", { class: "btn small", type: "button", onclick: () => post(`/api/private-school/billing/refunds/${x.id}/decide`, { approve: false }, "Refund rejected.") }, "Reject")] : null))),
+      i.status === "draft" ? lineForm(i) : null, i.status === "issued" && i.balanceCents > 0 ? payForm(i) : null);
+  };
   return h("section", { class: "card", "aria-label": "Billing" }, h("h3", {}, "Billing"),
     h("h4", {}, "Accounts"), accounts.length ? h("ul", { class: "list small" }, accounts.map(a => h("li", {}, `${a.name} · payer ${a.payer} · balance ${money(a.balanceCents)}`))) : h("p", { class: "muted" }, "No billing accounts yet."),
     guardians.length ? h("form", { class: "stack", onsubmit: e => { e.preventDefault(); post("/api/private-school/billing/accounts", { name: af.name.value.trim(), payerMembershipId: af.payer.value, learnerIds: af.picks.filter(x => x.checked).map(x => x.value) }, "Account added."); } },
@@ -877,10 +902,11 @@ async function psBilling(r, members, post) {
         lines: [{ kind: "tuition", description: nf.title.value.trim(), amountCents: toCents(nf.amount.value) }] }, "Draft invoice added."); } },
       h("div", {}, h("label", { for: "pb-i-acc" }, "Account"), nf.account), h("div", { class: "grow" }, h("label", { for: "pb-i-title" }, "Title"), nf.title),
       h("div", {}, h("label", { for: "pb-i-amt" }, "Tuition ($)"), nf.amount), h("div", {}, h("label", { for: "pb-i-due" }, "Due"), nf.due), h("button", { class: "btn", type: "submit" }, "Draft invoice")) : null,
-    h("h4", {}, "Payment providers"), providers.length ? h("ul", { class: "list small" }, providers.map(p => h("li", { class: "row" }, h("span", { class: "grow" }, `${p.label} · ${p.provider} · ${p.status}`),
+    h("h4", {}, "Payment providers"), providers.length ? h("ul", { class: "list small" }, providers.map(p => h("li", { class: "row" }, h("span", { class: "grow" }, `${p.label} · ${p.provider} · ${p.status === "approved" ? (p.verified ? "verified" : "needs verification") : p.status}`),
+      p.status === "approved" && !p.verified ? verifyButton(`providers/${p.id}`) : null,
       admin && p.status === "proposed" ? h("button", { class: "btn small", type: "button", onclick: () => post(`/api/private-school/billing/providers/${p.id}/approve`, {}, "Approved.") }, "Approve") : null,
       admin && p.status !== "disabled" ? h("button", { class: "link", type: "button", onclick: () => post(`/api/private-school/billing/providers/${p.id}/disable`, {}, "Disabled.") }, "Disable") : null))) : h("p", { class: "muted" }, "No providers. Payments can still be recorded by check, ACH or cash."),
-    h("form", { class: "row wrap", onsubmit: e => { e.preventDefault(); post("/api/private-school/billing/providers", { provider: pf.provider.value, label: pf.label.value.trim(), accountReference: pf.ref.value.trim() || undefined }, "Proposed. Another school admin approves it."); } },
+    h("form", { class: "row wrap", onsubmit: e => { e.preventDefault(); post("/api/private-school/billing/providers", { provider: pf.provider.value, label: pf.label.value.trim(), accountReference: pf.ref.value.trim() || undefined }, "Proposed. A school admin must approve it before a third person verifies it."); } },
       h("div", {}, h("label", { for: "pb-p-kind" }, "Provider"), pf.provider), h("div", { class: "grow" }, h("label", { for: "pb-p-label" }, "Label"), pf.label), h("div", {}, h("label", { for: "pb-p-ref" }, "Account reference"), pf.ref),
       h("button", { class: "btn", type: "submit" }, "Propose")),
     h("h4", {}, "Reconciliation"), recons.length ? h("ul", { class: "list small" }, recons.map(x => h("li", { class: "row" }, h("span", { class: "grow" }, `${x.from}–${x.to} · received ${money(x.totals.receivedCents)}, refunded ${money(x.totals.refundedCents)}, net ${money(x.totals.netCents)} · prepared by ${x.preparedBy}${x.signedOffBy ? ` · signed off by ${x.signedOffBy}` : ""}`),
@@ -1093,14 +1119,14 @@ VIEWS.more = () => {
       h("li", {}, h("a", { href: `#/${id}` }, icon(ic), h("span", {}, label), icon("chevron"))))));
 };
 // 32.6.0: screens opened from a tab keep that tab highlighted.
-const SUBVIEWS = ["staffing", "course", "lesson", "quiz", "attempt", "mastery", "gradebook", "progress", "proof", "review", "rubric", "approvals", "edal", "roster", "node", "history", "portfolio", "capsule", "draft", "plan", "present", "teams", "coachplan", "coachlib", "states", "stateinfo", "licenses", "room", "scan", "roll", "mywork", "portfolioreview", "rankings", "historyprivacy", "emergencyrecords", "historyimport"];
+const SUBVIEWS = ["staffing", "course", "lesson", "quiz", "attempt", "mastery", "gradebook", "progress", "proof", "review", "rubric", "approvals", "edal", "roster", "node", "history", "portfolio", "capsule", "draft", "plan", "present", "teams", "coachplan", "coachlib", "states", "stateinfo", "licenses", "room", "scan", "roll", "mywork", "portfolioreview", "rankings", "historyprivacy", "emergencyrecords", "historyimport", "statepicker", "territory", "districtpicker"];
 function parentTab(tab) {
   if (!SUBVIEWS.includes(tab) || tabsFor().some(t => t[0] === tab)) return tab;
   if (["review", "rubric"].includes(tab)) return "grading";
   if (tab === "history") return "history";
   if (tab === "capsule") return "capsules";
   if (tab === "draft") return "network";
-  if (["states", "stateinfo", "licenses", "mywork", "portfolioreview", "rankings", "emergencyrecords"].includes(tab)) return "me";
+  if (["states", "stateinfo", "licenses", "mywork", "portfolioreview", "rankings", "emergencyrecords", "statepicker", "territory", "districtpicker"].includes(tab)) return "me";
   if (tab === "historyprivacy" || tab === "historyimport") return "history";
   if (tab === "plan" || tab === "present" || tab === "room") return "classes";
   if (tab === "scan") return tabsFor()[0]?.[0];
@@ -1126,6 +1152,7 @@ async function go(tab, { push = true } = {}) {
   document.body.classList.toggle("sos-mode", liveIncidents().length > 0);
   clearInterval(state.quizTimer); clearInterval(state.draftTimer); clearInterval(state.roomTimer);
   if (tab !== "present") { clearInterval(state.presentTimer); document.body.classList.remove("presenting"); }
+  state.prevTab = state.tab;
   state.tab = tab;
   if (push && location.hash !== `#/${tab}`) history.pushState(null, "", `#/${tab}`);
   renderTabs();
@@ -1485,9 +1512,11 @@ const credentialLeadRoles = ["principal", "superintendent", "it_admin"];
 async function staffCredentialPanel() {
   const role = state.me?.role;
   const canManage = credentialLeadRoles.includes(role);
+  // A vice principal may renew and end credentials but can't read the access review that lists staff to add.
+  const canAdd = canManage && state.me?.membershipRole !== "vice_principal";
   try {
     const requests = [api.get("/api/staff-credentials")];
-    if (canManage) requests.push(api.get("/api/access-reviews"));
+    if (canAdd) requests.push(api.get("/api/access-reviews"));
     const [listed, review] = await Promise.all(requests);
     const credentials = listed.data || [];
     const people = (review?.data?.staff || []).filter(p => p.membership_status === "active");
@@ -1500,7 +1529,7 @@ async function staffCredentialPanel() {
         `${p.display_name || "Staff member"} · ${String(p.role || "staff").replaceAll("_", " ")}${staffDistrict() && p.school_id ? ` · ${staffSchools.list.find(x => x.id === p.school_id)?.name || ""}` : ""}`)));
     const kindSelect = h("select", { required: true, "aria-label": "Credential type" },
       ...credentialKinds.map(([value, label]) => h("option", { value }, label)));
-    const expiry = staffField("Expiry date", "date", { required: true, value: new Date().toISOString().slice(0,10) });
+    const expiry = staffField("Expiry date", "date", { required: true, value: localDay() });
     const addForm = h("form", { class: "stack", onsubmit: async e => {
       e.preventDefault();
       if (!staffSelect.value || !expiry.input.value) return toast("Choose a staff member and expiry date.");
@@ -1541,7 +1570,8 @@ async function staffCredentialPanel() {
       h("p", { class: "small muted" }, canManage
         ? "Record, renew and end staff credentials. Expiry status uses the school's local date. Licence numbers and documents are not stored."
         : "View your own credential records and expiry status. Contact your school principal if a record needs updating."),
-      canManage ? h("div", { class: "stack" }, h("h3", {}, "Add credential"), addForm) : null,
+      canAdd ? h("div", { class: "stack" }, h("h3", {}, "Add credential"), addForm)
+        : canManage ? h("p", { class: "small muted" }, "Your principal adds new credential records.") : null,
       h("h3", {}, canManage ? "Staff credentials" : "My credentials"),
       cards.length ? h("ul", { class: "list" }, cards) : empty("No credential records to display."));
   } catch {
@@ -1557,7 +1587,7 @@ VIEWS.staffing = async () => {
   const response = await api.get("/api/staff-management");
   const d = response.data || { absences: [], shifts: [], coverage: [], staffing: [] };
   const pendingAbsences = d.absences.filter(x => x.status === "pending");
-  const date = new Date().toISOString().slice(0, 10);
+  const date = localDay();
   const subCoverage = await substituteCoverageView(date);
   const checklistPanel = await staffChecklistPanel();
   const credentialPanel = await staffCredentialPanel();
@@ -1669,9 +1699,15 @@ VIEWS.reunification = async () => {
   const detail = selectedId ? (await safe(api.get(`/api/reunification/events/${selectedId}`)))?.data : null;
   let controls = [];
   if (detail?.status === "active") {
-    const students = (await safe(api.get(`/api/students?schoolId=${encodeURIComponent(detail.school_id)}&limit=100`)))?.data || [];
-    const studentSelect = h("select", { required: true, "aria-label": "Student" }, h("option", { value: "" }, "Choose a student"),
-      ...students.map(s => h("option", { value: s.id }, `${s.display_name} · ${s.grade_level || "Student"}`)));
+    const studentsAt = q => `/api/students?schoolId=${encodeURIComponent(detail.school_id)}&limit=100${q ? `&q=${encodeURIComponent(q)}` : ""}`;
+    const studentOptions = list => [h("option", { value: "" }, list.length ? "Choose a student" : "No match"),
+      ...list.map(s => h("option", { value: s.id }, `${s.display_name} · ${s.grade_level || "Student"}`))];
+    const students = (await safe(api.get(studentsAt(""))))?.data || [];
+    const studentSelect = h("select", { required: true, "aria-label": "Student" }, ...studentOptions(students));
+    // The list shows the first 100 by name; search reaches every student at the school.
+    const studentFind = h("input", { "aria-label": "Student name or number", maxlength: 100, placeholder: "Name or student number" });
+    const findStudent = async () => { const r = (await safe(api.get(studentsAt(studentFind.value.trim()))))?.data || []; studentSelect.replaceChildren(...studentOptions(r)); studentSelect.focus(); };
+    studentFind.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); findStudent(); } });
     const records = detail.records || [];
     const recordRows = await Promise.all(records.map(async record => {
       let actions = [];
@@ -1713,11 +1749,13 @@ VIEWS.reunification = async () => {
           }}, `Record ${action}`));
         }
       }
-      return h("li", { class: "item" }, h("div", { class: "row" }, h("strong", { class: "grow" }, record.student_id), chip(record.status)),
+      return h("li", { class: "item" }, h("div", { class: "row" }, h("strong", { class: "grow" }, record.display_name || "Student"), chip(record.status)),
         h("div", { class: "stack" }, ...actions));
     }));
     const openRecords = records.some(r => ["accounted", "guardian_verified"].includes(r.status));
-    controls = [h("section", { class: "card" }, h("h2", {}, "Account a student"), h("label", {}, h("span", {}, "Student"), studentSelect),
+    controls = [h("section", { class: "card" }, h("h2", {}, "Account a student"),
+      h("div", { class: "row wrap" }, studentFind, h("button", { class: "btn small", type: "button", onclick: findStudent }, "Find")),
+      h("label", {}, h("span", {}, "Student"), studentSelect),
       h("button", { class: "btn", type: "button", onclick: () => studentSelect.value && send(`/api/reunification/events/${selectedId}/records`, { studentId: studentSelect.value }, "Student accounted.") }, "Account student")),
       h("section", { class: "card" }, h("h2", {}, "Student records"),
         h("div", { class: "stats" }, ...Object.entries(detail.counts || {}).map(([key, value]) => stat(value, key.replaceAll("_", " ")))),
@@ -1755,7 +1793,7 @@ VIEWS.reunification = async () => {
     }, "Return to school");
     return h("li", { class: "item" },
       h("div", { class: "row" },
-        h("strong", { class: "grow" }, `Student ${handoff.student_id}`), chip(handoff.status)),
+        h("strong", { class: "grow" }, handoff.display_name || "Student"), chip(handoff.status)),
       handoff.status === "boarded"
         ? h("div", { class: "stack" }, note.node, returnButton)
         : null);
@@ -1817,7 +1855,7 @@ VIEWS.handoffs = async () => {
       const releaseForm = h("div", { class: "stack" }, h("label", {}, h("span", {}, "Authorized adult"), select),
         h("label", {}, h("span", {}, "Verification method"), method), h("label", {}, checked, h("span", {}, "ID checked")),
         adults.custodyOrderOnFile ? h("label", {}, custody, h("span", {}, "Custody order acknowledged")) : null, releaseButton);
-      handoffCards.push(h("section", { class: "card" }, h("h3", {}, `Student ${handoff.student_id}`), chip(handoff.status),
+      handoffCards.push(h("section", { class: "card" }, h("h3", {}, handoff.display_name || "Student"), chip(handoff.status),
         handoff.status === "boarded" ? releaseForm : null));
   }
   return [h("section", { class: "card hero" }, h("h2", {}, "Bus handoffs"), h("p", { class: "muted" }, "Release only to an eligible authorized adult.")),
@@ -1968,7 +2006,7 @@ VIEWS.interventions = async () => {
       });
     };
     return h("li", { class: "item", "data-status": item.status },
-      h("strong", {}, `${item.category.replaceAll("_", " ")} · ${item.urgency}`),
+      h("strong", {}, `${item.studentName || "Student"} · ${item.category.replaceAll("_", " ")} · ${item.urgency}`),
       h("p", {}, item.description),
       h("p", { class: "small muted" }, `Status: ${item.status}`),
       nextStatuses.length ? h("label", { for: status.id }, "Next status") : null,
@@ -2070,7 +2108,7 @@ VIEWS.interventions = async () => {
       nextStatus.replaceAll("_", " ")
     )));
     return h("li", { class: "item" },
-      h("strong", {}, `Tier ${item.tier} plan · ${item.status}`),
+      h("strong", {}, `${item.studentName || "Student"} · Tier ${item.tier} plan · ${item.status}`),
       h("p", {}, item.goals),
       h("p", { class: "small" }, `Review ${item.reviewDate}`),
       actions,
@@ -2518,10 +2556,22 @@ const ACT_ERRORS = {
   active_student_link_required: "Your account isn't linked to a learner at this school.", permission_slip_closed: "This slip is closed.",
   permission_slip_text_changed: "The slip changed. Reload and read it again.", invalid_signature: "Type your full name and tick the box.",
   invalid_permission_slip: "Add a title, the details (10+ characters) and a due date.", due_date_in_past: "The due date has passed.",
-  activity_assignment_required: "Only this activity's staff can do that.", athletic_director_must_be_school_staff: "Choose a staff member of this school.",
+  activity_assignment_required: "Only this activity's staff can do that.", signing_verification_required: "Your sign-in check didn't match this answer. Press the button again to sign in again.", athletic_director_must_be_school_staff: "Choose a staff member of this school.",
   already_athletic_director: "Already an athletic director."
 };
 const actErr = (e, fallback) => toast(ACT_ERRORS[e?.body?.error] || fallback);
+// SIGN-01: a signing carries a fresh sign-in made for these exact terms. The first
+// press sends the person to the district's sign-in; it returns to /app/?verification=…
+// (boot keeps the proof in memory and reopens `view`), and the next press signs.
+// sessionStorage keeps only the view name across that page change.
+async function withSigning(kind, subject, view, send) {
+  const proof = state.signProof; state.signProof = null;
+  if (proof) return send(proof);
+  const r = (await api.post("/api/signing/verifications", { kind, subject, next: "/app/" })).data;
+  try { sessionStorage.setItem("eduos-sign", view); } catch {}
+  location.assign(r.authorizeUrl);
+  return new Promise(() => {});
+}
 const actList = v => Array.isArray(v) ? v : [];
 const ELIG_LABEL = { eligible: "Eligible", not_eligible: "Not eligible", not_enough_records: "Not enough records" };
 function slipDecision(d) { return { granted: "✅ Permission given", declined: "❌ Declined", pending: "⏳ Waiting for a guardian" }[d] || d; }
@@ -2543,11 +2593,11 @@ function eligibilityPanel(activity) {
 }
 
 // A short inline "why" form (no browser dialogs): replaces `slot` until submitted or cancelled.
-function reasonForm(slot, label, onReason) {
-  const input = h("input", { "aria-label": label, required: true, minlength: 3, maxlength: 500, placeholder: label });
+function reasonForm(slot, label, onReason, maxLength = 500, returnFocus) {
+  const input = h("input", { "aria-label": label, required: true, minlength: 3, maxlength: maxLength, placeholder: label });
   const back = slot.cloneNode(false); back.replaceChildren(...slot.childNodes);
   slot.replaceChildren(h("form", { class: "row wrap", onsubmit: async e => { e.preventDefault(); if (input.value.trim().length >= 3) await onReason(input.value.trim()); } },
-    input, h("button", { class: "btn small", type: "submit" }, "Confirm"), h("button", { class: "link", type: "button", onclick: () => slot.replaceChildren(...back.childNodes) }, "Cancel")));
+    input, h("button", { class: "btn small", type: "submit" }, "Confirm"), h("button", { class: "link", type: "button", onclick: () => { slot.replaceChildren(...back.childNodes); returnFocus?.focus(); } }, "Cancel")));
   input.focus();
 }
 // SPORT-05: the athletic director certifies the team to the state athletic
@@ -2564,12 +2614,13 @@ function attestationPanel(activity, box) {
       ...actList(d.agreements).map(a => h("div", { class: "row wrap" }, h("span", { class: "grow small" }, h("b", {}, a.associationName), ` · ${a.consented} of ${a.rosterSize} on the roster agreed`),
         h("button", { class: "btn small", type: "button", disabled: !d.signingConfigured, onclick: async () => {
           try {
-            const res = await fetch(`/api/activities/${activity.id}/attestations`, { method: "POST", credentials: "same-origin", headers: { "content-type": "application/json", "x-csrf-token": api.csrf || "" }, body: JSON.stringify({ agreementId: a.id }) });
-            if (!res.ok) { const j = await res.json().catch(() => ({})); return toast(ATT_ERRORS[j.error] || "Couldn't certify the team."); }
-            const href = URL.createObjectURL(await res.blob()); const link = h("a", { href, download: `eligibility-${activity.title.replace(/[^A-Za-z0-9]+/g, "-")}.json` });
+            const validDays = 14; // the server's default; the signing covers it
+            const signed = await withSigning("eligibility_attestation", { activityId: activity.id, agreementId: a.id, validDays }, "activities",
+              verificationId => api.post(`/api/activities/${activity.id}/attestations`, { agreementId: a.id, validDays, verificationId }));
+            const href = URL.createObjectURL(new Blob([JSON.stringify(signed, null, 2)], { type: "application/json" })); const link = h("a", { href, download: `eligibility-${activity.title.replace(/[^A-Za-z0-9]+/g, "-")}.json` });
             document.body.append(link); link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(href), 10_000);
             toast("Certified and signed. The association can read it now."); load();
-          } catch { toast("Couldn't certify the team."); } } }, "Certify eligibility"))),
+          } catch (e) { toast(ATT_ERRORS[e?.body?.error] || ACT_ERRORS[e?.body?.error] || "Couldn't certify the team."); } } }, "Certify eligibility"))),
       actList(d.attestations).length ? h("ul", { class: "list small" }, d.attestations.slice(0, 5).map(x => h("li", { class: "row wrap" },
         h("span", { class: "grow" }, `${nameOf(x.agreementId)} · ${fmtDay(x.asOf)} · ${x.athletes} athletes, ${x.withheld} not shared · ${x.withdrawnAt ? `withdrawn (${x.withdrawReason})` : `until ${fmtDay(x.expiresOn)}`}`),
         x.withdrawnAt ? null : h("span", {}, h("button", { class: "link", type: "button", onclick: e => reasonForm(e.target.parentNode, "Why withdraw this certification?", async reason => {
@@ -2682,7 +2733,12 @@ function familySlipsCard(slips, canSign) {
     const name = h("input", { maxlength: 120, autocomplete: "name", placeholder: "Your full name" });
     const ok = h("input", { type: "checkbox" });
     const sign = async decision => {
-      try { await api.post(`/api/permission-slips/${s.id}/sign`, { studentId: s.studentId, decision, signedName: name.value, consent: ok.checked, bodySha256: s.bodySha256 }); toast(decision === "granted" ? "Permission given." : "Declined."); go("activities", { push: false }); }
+      if (name.value.trim().length < 2 || !ok.checked) return toast(ACT_ERRORS.invalid_signature);
+      try {
+        await withSigning("permission_slip", { slipId: s.id, studentId: s.studentId, decision }, "activities",
+          verificationId => api.post(`/api/permission-slips/${s.id}/sign`, { studentId: s.studentId, decision, signedName: name.value, consent: ok.checked, bodySha256: s.bodySha256, verificationId }));
+        toast(decision === "granted" ? "Permission given." : "Declined."); go("activities", { push: false });
+      }
       catch (e) { actErr(e, "Could not save your answer."); }
     };
     return h("li", { class: "stack" },
@@ -3308,7 +3364,12 @@ VIEWS.present = async () => {
   const move = n => { state.presentAt = Math.min(Math.max(i + n, 0), blocks.length - 1); clearInterval(state.presentTimer); go("present", { push: false }); };
   const exit = () => { clearInterval(state.presentTimer); document.body.classList.remove("presenting"); document.removeEventListener("keydown", state.presentKeys); go("plan", { push: false }); };
   document.removeEventListener("keydown", state.presentKeys);
-  state.presentKeys = e => { if (state.tab !== "present") return; if (["ArrowRight", "PageDown", " "].includes(e.key)) { e.preventDefault(); move(1); } else if (["ArrowLeft", "PageUp"].includes(e.key)) { e.preventDefault(); move(-1); } else if (e.key === "Escape") exit(); };
+  state.presentKeys = e => { if (state.tab !== "present") return;
+    // Keys belong to the focused control: Space presses a button or link, and fields keep every key but Escape.
+    const t = e.target instanceof Element ? e.target : null;
+    if (e.key !== "Escape" && t?.closest("input, textarea, select, [contenteditable]")) return;
+    if (e.key === " " && t?.closest("button, a[href], summary")) return;
+    if (["ArrowRight", "PageDown", " "].includes(e.key)) { e.preventDefault(); move(1); } else if (["ArrowLeft", "PageUp"].includes(e.key)) { e.preventDefault(); move(-1); } else if (e.key === "Escape") exit(); };
   document.addEventListener("keydown", state.presentKeys);
   let slide;
   if (b.kind === "warmup") slide = [h("p", { class: "kicker" }, "Warm-up"), h("h1", {}, b.prompt)];
@@ -3778,7 +3839,7 @@ async function donationSettingsCard() {
 // ---- TC-10: gift accounts for the superintendent and named finance reviewers ----
 async function donationAccountsCard() {
   if (!(await safe(api.get("/api/donations/finance/access")))?.data?.finance) return null;
-  const today = new Date().toISOString().slice(0, 10), from = `${today.slice(0, 7)}-01`;
+  const today = localDay(), from = `${today.slice(0, 7)}-01`;
   const [rep, list, recs, people, sch] = await Promise.all([safe(api.get(`/api/donations/reconciliation?from=${from}&to=${today}`)), safe(api.get("/api/donations")),
     safe(api.get("/api/donations/reconciliations")), state.me.role === "superintendent" ? safe(api.get("/api/donations/finance/reviewers")) : null,
     safe(api.get("/api/donations/schedules"))]);
@@ -4013,7 +4074,7 @@ VIEWS.capsules = async () => {
     const title = h("input", { type: "text", maxlength: 180, required: true, placeholder: "For Alice at 18" });
     const message = h("textarea", { maxlength: 12000, rows: 3, placeholder: "A message for when it opens (optional)" });
     const kind = h("select", {}, h("option", { value: "scheduled" }, "On a date"), h("option", { value: "milestone" }, "At a milestone"));
-    const date = h("input", { type: "date", required: true, min: new Date(Date.now() + 86400000).toISOString().slice(0, 10) });
+    const date = h("input", { type: "date", required: true, min: localDay(1) });
     const milestone = h("select", {}, ...Object.entries(MILESTONE_TEXT).map(([v, t]) => h("option", { value: v }, t)));
     const dateRow = h("label", {}, h("span", {}, "Open on"), date), msRow = h("label", { hidden: true }, h("span", {}, "Milestone"), milestone);
     kind.addEventListener("change", () => { const ms = kind.value === "milestone"; msRow.hidden = !ms; dateRow.hidden = ms; date.required = !ms; });
@@ -4286,6 +4347,485 @@ VIEWS.overview = async () => {
     h("section", { class: "card", "aria-label": "Announcements" }, h("h2", {}, "Announcements"), announcementsCard(news?.data, { limit: 3 }))
   ];
 };
+// FIN-02: school budgets for a fiscal year. The API owns scope, separation of duties
+// and the approved-line lock; this screen only shows what the API allows.
+const BUDGET_STATUS = { draft: ["expected", "Draft"], submitted: ["pending", "Submitted for approval"], approved: ["present", "Approved"], returned: ["absent", "Returned for changes"] };
+const BUDGET_ERR = {
+  school_budget_role_required: "You don't have access to school budgets.",
+  school_budget_approver_required: "Only a district budget approver can do that.",
+  invalid_school_budget_query: "Check the fiscal year (use YYYY-YY, like 2026-27).",
+  invalid_school_budget: "Check the school and fiscal year (use YYYY-YY, like 2026-27).",
+  invalid_school_budget_line: "Check the line number, category, description and amount.",
+  invalid_school_budget_submit: "Couldn't submit this budget.",
+  invalid_school_budget_decision: "Check the decision and reason.",
+  invalid_school_budget_request: "Check the budget details and try again.",
+  school_budget_not_found: "This budget couldn't be found.",
+  school_budget_line_not_found: "This budget line couldn't be found.",
+  school_budget_forbidden: "You can't do that for this budget.",
+  school_budget_conflict: "This budget changed or can't be changed in its current state.",
+  invalid_id: "This budget link isn't valid."
+};
+const budgetErr = (e, fallback) => BUDGET_ERR[e?.body?.error] || fallback;
+const validBudgetYear = v => /^[0-9]{4}-[0-9]{2}$/.test(v) && Number(v.slice(5)) === (Number(v.slice(0, 4)) + 1) % 100;
+const budgetMoney = cents => money(Number(cents || 0), "USD");
+const budgetState = (status, action) => {
+  if (status === "approved") return "Approved budgets and their lines can't be changed.";
+  if (status === "submitted") return action === "decide" ? "Review this budget, then approve it or return it for changes." : "This budget is waiting for a district decision.";
+  if (status === "returned") return action === "decide" ? "The school hasn't sent this returned budget back for a decision yet." : "This budget was returned. Make changes, then submit it again.";
+  return action === "decide" ? "This budget is still a draft. The school hasn't sent it for a decision yet." : "Add lines, then submit this budget for approval.";
+};
+const omitNulls = obj => Object.fromEntries(Object.entries(obj).filter(([, v]) => v !== null && v !== undefined));
+// Availability is one request per line and the route shares one 60/min bucket,
+// so the screen fetches only the first few lines (in parallel) and remembers
+// each answer across renders: a long draft must not spend the route's limit.
+const BUDGET_AVAILABILITY_LIMIT = 5;
+const budgetCache = { list: null, listKey: null, detail: new Map(), availability: new Map(), schools: null };
+const budgetForgetList = () => { budgetCache.list = null; budgetCache.listKey = null; };
+const budgetForgetDetail = budgetId => { budgetCache.detail.delete(budgetId); budgetForgetList(); };
+const budgetCacheReset = () => { budgetCache.detail.clear(); budgetCache.availability.clear(); budgetCache.schools = null; budgetForgetList(); };
+const budgetUpsertList = b => {
+  if (!budgetCache.list) return;
+  const row = { id: b.id, schoolId: b.schoolId, fiscalYear: b.fiscalYear, status: b.status, lineCount: b.lineCount ?? (b.lines || []).length, totalCents: b.totalCents ?? 0 };
+  const i = budgetCache.list.findIndex(x => x.id === b.id);
+  if (i >= 0) budgetCache.list[i] = { ...budgetCache.list[i], ...row }; else budgetCache.list.unshift(row);
+};
+const budgetApplyDetail = detail => { budgetCache.detail.set(detail.id, detail); budgetUpsertList(detail); };
+const budgetApplyLine = (budgetId, line, removed) => {
+  const detail = budgetCache.detail.get(budgetId);
+  if (!detail) return;
+  const lines = (detail.lines || []).filter(l => l.id !== line.id);
+  if (!removed) lines.push({ id: line.id, lineNo: line.lineNo, category: line.category, description: line.description, amountCents: line.amountCents, createdBy: line.createdBy, createdAt: line.createdAt });
+  lines.sort((a, b) => a.lineNo - b.lineNo || a.id.localeCompare(b.id));
+  const totalCents = lines.reduce((n, l) => n + Number(l.amountCents || 0), 0);
+  budgetApplyDetail({ ...detail, lines, lineCount: lines.length, totalCents });
+};
+const budgetListKey = (schoolId, fiscalYear) => `${schoolId || ""}|${fiscalYear || ""}`;
+const budgetAvailability = async (budgetId, lines) => {
+  const out = await Promise.all(lines.slice(0, BUDGET_AVAILABILITY_LIMIT).map(async line => {
+    try {
+      const r = await api.get(`/api/finance/school-budgets/${encodeURIComponent(budgetId)}/lines/${encodeURIComponent(line.id)}/availability`);
+      return [line.id, r.data];
+    } catch { return [line.id, { error: true }]; }
+  }));
+  return new Map(out);
+};
+const budgetAvailabilityCached = async (budgetId, lines) => {
+  const shown = lines.slice(0, BUDGET_AVAILABILITY_LIMIT);
+  const missing = shown.filter(line => !budgetCache.availability.has(`${budgetId}:${line.id}`));
+  let fetched = new Map();
+  if (missing.length) {
+    fetched = await budgetAvailability(budgetId, missing);
+    // Only successful answers are cached, so a failed line retries on the next
+    // render instead of staying "Couldn't load" for the session.
+    for (const [id, value] of fetched) if (!value?.error) budgetCache.availability.set(`${budgetId}:${id}`, value);
+  }
+  return new Map(shown.map(line => {
+    const key = `${budgetId}:${line.id}`;
+    return [line.id, budgetCache.availability.get(key) ?? fetched.get(line.id)];
+  }));
+};
+const budgetAvailabilityNote = lines => lines.length > BUDGET_AVAILABILITY_LIMIT
+  ? `Availability shown for the first ${BUDGET_AVAILABILITY_LIMIT} lines.` : null;
+// A failed refresh must not fall back to a list cached for another school or
+// year, so the read errors propagate: refreshBudgets() keeps the saved view.
+const loadBudgetsData = async ({ role, schoolId, fiscalYear, budgetId }) => {
+  const listKey = budgetListKey(schoolId, fiscalYear);
+  if (budgetCache.listKey !== listKey || !budgetCache.list) {
+    const q = fiscalYear ? `?fiscalYear=${encodeURIComponent(fiscalYear)}` : "";
+    budgetCache.list = (await api.get(`/api/finance/school-budgets${q}`)).data || [];
+    budgetCache.listKey = listKey;
+  }
+  if (role === "superintendent" && !schoolId && !budgetCache.schools) {
+    // Cache only a real payload; a failed read must retry next render instead
+    // of pinning "School not shown" for the session.
+    const r = await safe(api.get("/api/schools"));
+    if (Array.isArray(r?.data)) budgetCache.schools = r.data;
+  }
+  let detail = null, availability = new Map(), availabilityFailed = false;
+  if (budgetId) {
+    if (!budgetCache.detail.has(budgetId))
+      budgetCache.detail.set(budgetId, (await api.get(`/api/finance/school-budgets/${encodeURIComponent(budgetId)}`)).data);
+    detail = budgetCache.detail.get(budgetId);
+    availability = await budgetAvailabilityCached(budgetId, detail.lines || []);
+    availabilityFailed = [...availability.values()].some(v => v && v.error);
+  }
+  return { list: budgetCache.list, detail, availability, schools: budgetCache.schools, availabilityFailed };
+};
+const budgetLineForm = (budget, line, onDone) => {
+  const editing = Boolean(line);
+  const f = {
+    lineNo: h("input", { id: `bl-no-${line?.id || "new"}`, type: "number", min: "1", max: "9999", step: "1", required: true, value: line?.lineNo ?? "", inputmode: "numeric" }),
+    category: h("input", { id: `bl-cat-${line?.id || "new"}`, required: true, maxlength: 80, value: line?.category || "", autocomplete: "off" }),
+    description: h("input", { id: `bl-desc-${line?.id || "new"}`, required: true, maxlength: 500, value: line?.description || "" }),
+    amount: h("input", { id: `bl-amt-${line?.id || "new"}`, required: true, inputmode: "decimal", value: line ? (Number(line.amountCents) / 100).toFixed(2) : "", placeholder: "0.00" })
+  };
+  const err = h("p", { class: "notice", role: "alert", hidden: true });
+  const amountCents = () => {
+    const raw = f.amount.value.trim();
+    if (!/^\d+(\.\d{1,2})?$/.test(raw)) return null;
+    const [d, c = ""] = raw.split(".");
+    return Number(d) * 100 + Number((c + "00").slice(0, 2));
+  };
+  return h("form", { class: "stack", onsubmit: async e => {
+    e.preventDefault();
+    const cents = amountCents();
+    const lineNo = Number(f.lineNo.value);
+    const category = f.category.value.trim();
+    const description = f.description.value.trim();
+    if (!Number.isInteger(lineNo) || lineNo < 1 || lineNo > 9999 || !category || !description || cents === null || cents < 0) {
+      err.hidden = false; err.textContent = "Enter a line number (1-9999), category, description and amount (like 1250.00)."; return;
+    }
+    const body = omitNulls({ category, description, amountCents: cents, lineNo: editing ? null : lineNo });
+    if (editing) delete body.lineNo;
+    try {
+      const r = editing
+        ? await api.patch(`/api/finance/school-budgets/${encodeURIComponent(budget.id)}/lines/${encodeURIComponent(line.id)}`, body)
+        : await api.post(`/api/finance/school-budgets/${encodeURIComponent(budget.id)}/lines`, { lineNo, category, description, amountCents: cents });
+      if (editing) budgetCache.availability.delete(`${budget.id}:${line.id}`);
+      budgetApplyLine(budget.id, r.data || { ...line, ...body, lineNo: editing ? line.lineNo : lineNo }, false);
+      await onDone();
+    } catch (ex) { err.hidden = false; err.textContent = budgetErr(ex, "Couldn't save this line."); }
+  } },
+    editing ? null : [h("label", { for: f.lineNo.id }, "Line number"), f.lineNo],
+    h("label", { for: f.category.id }, "Category"), f.category,
+    h("label", { for: f.description.id }, "Description"), f.description,
+    h("label", { for: f.amount.id }, "Amount (USD)"), f.amount,
+    h("button", { class: "btn", type: "submit" }, editing ? "Save line" : "Add line"),
+    err);
+};
+
+VIEWS.budgets = async () => {
+  const role = state.me?.role;
+  const isPrincipal = role === "principal";
+  const isSupt = role === "superintendent";
+  if (!isPrincipal && !isSupt) return (VIEWS[tabsFor()[0]?.[0]] || VIEWS.me)();
+  // A genuine tab entry drops the list and detail cached before another session
+  // submitted or decided a budget; in-view re-renders keep them.
+  if (state.prevTab !== "budgets") { budgetForgetList(); budgetCache.detail.clear(); budgetCache.availability.clear(); }
+  const schoolId = state.me?.schoolId || null;
+  const canEdit = isPrincipal;
+  const canDecide = isSupt && !schoolId;
+  const statusChip = s => { const [tone, label] = BUDGET_STATUS[s] || ["expected", s]; return chip(tone, label); };
+
+  const load = budgetId => loadBudgetsData({ role, schoolId, fiscalYear: state.budgetsYear, budgetId });
+  // go() shows an error page when a read fails; after a save the screen must
+  // keep what was written, so the failure is only a toast.
+  const refreshBudgets = async okMsg => {
+    try {
+      const node = await render();
+      // go() guards a late view the same way: if the user left Budgets while
+      // this render was in flight, its node must not replace the new screen.
+      if (state.tab !== "budgets") return;
+      const main = $main();
+      main.replaceChildren(...[familyBar(), districtAlertBanner(), node].flat(Infinity).filter(Boolean));
+      // WCAG 2.4.2: the same title, region name and focus go() gives a screen.
+      const heading = main.querySelector("h2")?.textContent?.trim();
+      document.title = heading ? `${heading} · EduOS` : "EduOS";
+      if (heading) main.setAttribute("aria-label", heading); else main.removeAttribute("aria-label");
+      main.focus({ preventScroll: true });
+      window.scrollTo(0, 0);
+      toast(okMsg);
+    } catch { toast("Saved. Couldn't refresh; try again in a minute."); }
+  };
+
+  const render = async () => {
+    let list = [], detail = null, availability = new Map(), schools = null, availabilityFailed = false;
+    try {
+      ({ list, schools } = await load(null));
+    } catch (e) {
+      if (e.status === 403) return [h("h2", {}, "Budgets"), h("p", { class: "notice" }, "You don't have access to school budgets.")];
+      throw e;
+    }
+    if (state.budgetId) {
+      try { ({ detail, availability, availabilityFailed = false } = await load(state.budgetId)); }
+      catch (e) {
+        if (e.status === 404) detail = null;
+        else if (e.status === 403) return [h("h2", {}, "Budgets"), h("p", { class: "notice" }, "You don't have access to school budgets.")];
+        else throw e;
+      }
+    }
+    const schoolName = id => (schools || []).find(x => x.id === id)?.name;
+
+    const yearInput = h("input", { id: "budget-year", value: state.budgetsYear, placeholder: "2026-27", inputmode: "text", "aria-describedby": "budget-year-help" });
+    const yearErr = h("p", { class: "notice", role: "alert", hidden: true });
+    const yearForm = h("form", { class: "stack", onsubmit: e => {
+      e.preventDefault();
+      const v = yearInput.value.trim();
+      if (v && !validBudgetYear(v)) { yearErr.hidden = false; yearErr.textContent = "Enter a fiscal year like 2026-27, or leave it blank."; yearInput.focus(); return; }
+      state.budgetsYear = v;
+      state.budgetId = null;
+      go("budgets", { push: false });
+    } },
+      h("label", { for: "budget-year" }, "Fiscal year"),
+      yearInput,
+      h("span", { id: "budget-year-help", class: "muted small" }, "Format: YYYY-YY (for example 2026-27). Leave blank to see recent years."),
+      h("button", { class: "btn", type: "submit" }, "View budgets"),
+      yearErr);
+
+    const createCard = () => {
+      if (!canEdit || !schoolId) return null;
+      const fy = h("input", { id: "budget-create-year", value: state.budgetsYear || "", placeholder: "2026-27", inputmode: "text", required: true });
+      const err = h("p", { class: "notice", role: "alert", hidden: true });
+      return h("section", { class: "card", "aria-label": "Create budget" }, h("h3", {}, "Create a budget"),
+        h("p", { class: "muted small" }, "Create a draft budget for your school and fiscal year."),
+        h("form", { class: "stack", onsubmit: async e => {
+          e.preventDefault();
+          const fiscalYear = fy.value.trim();
+          if (!validBudgetYear(fiscalYear)) { err.hidden = false; err.textContent = "Enter a fiscal year like 2026-27."; fy.focus(); return; }
+          try {
+            const r = await api.post("/api/finance/school-budgets", omitNulls({ schoolId, fiscalYear }));
+            state.budgetsYear = fiscalYear;
+            state.budgetId = r.data.id;
+            if (r?.data?.id) budgetApplyDetail(r.data); else budgetForgetList();
+            await refreshBudgets("Budget ready.");
+          } catch (ex) { err.hidden = false; err.textContent = budgetErr(ex, "Couldn't create the budget."); }
+        } },
+          h("label", { for: "budget-create-year" }, "Fiscal year"), fy,
+          h("button", { class: "btn", type: "submit" }, "Create draft budget"),
+          err));
+    };
+
+    const showSchool = Boolean(schools);
+    const listCard = h("section", { class: "card", "aria-label": "Budget list" }, h("h3", {}, "Budgets"),
+      list.length ? h("div", { class: "tablewrap", role: "region", "aria-label": "School budgets", tabindex: 0 },
+        h("table", {}, h("caption", { class: "sr" }, "School budgets by fiscal year and status"),
+          h("thead", {}, h("tr", {}, ["Fiscal year", ...(showSchool ? ["School"] : []), "Status", "Lines", "Total", "Action"].map(x => h("th", { scope: "col" }, x)))),
+          h("tbody", {}, list.map(b => h("tr", {},
+            h("th", { scope: "row" }, b.fiscalYear),
+            showSchool ? h("td", {}, schoolName(b.schoolId) || "School not shown") : null,
+            h("td", {}, statusChip(b.status)),
+            h("td", {}, String(b.lineCount ?? 0)),
+            h("td", {}, budgetMoney(b.totalCents)),
+            h("td", {}, (() => {
+              const label = schoolName(b.schoolId);
+              const name = showSchool ? ` for ${label || "this school"}` : "";
+              return h("button", { class: "btn small", type: "button", "aria-label": `${state.budgetId === b.id ? "Viewing" : "View"} ${b.fiscalYear} budget${name}`, "aria-current": state.budgetId === b.id ? "true" : undefined, onclick: () => { state.budgetId = b.id; go("budgets", { push: false }); } }, state.budgetId === b.id ? "Viewing" : "View");
+            })()))))))
+        : empty(state.budgetsYear ? `No budgets for ${state.budgetsYear}.` : "No budgets yet."));
+
+    const nodes = [
+      h("h2", {}, "Budgets"),
+      h("p", { class: "muted" }, "School budgets by fiscal year. Amounts are shown in USD."),
+      h("section", { class: "card", "aria-label": "Fiscal year filter" }, yearForm),
+      createCard(),
+      listCard
+    ];
+
+    if (state.budgetId && !detail) {
+      nodes.push(h("section", { class: "card" }, h("p", { class: "notice" }, "This budget couldn't be found.")));
+      return nodes;
+    }
+    if (!detail) return nodes;
+
+
+    const editable = canEdit && ["draft", "returned"].includes(detail.status);
+    const lineRows = (detail.lines || []).map(line => {
+      const av = availability.get(line.id);
+      const avFailed = av && av.error;
+      const actions = editable ? h("div", { class: "btns" },
+        h("button", { class: "btn small", type: "button", onclick: () => {
+          const slot = document.getElementById(`line-edit-${line.id}`);
+          const row = document.getElementById(`line-edit-row-${line.id}`);
+          if (!slot) return;
+          slot.hidden = false;
+          if (row) row.hidden = false;
+          slot.replaceChildren(h("h4", {}, `Edit line ${line.lineNo}`), budgetLineForm(detail, line, async () => { await refreshBudgets("Line saved."); }));
+          slot.querySelector("input")?.focus();
+        } }, "Edit"),
+        h("button", { class: "btn small danger", type: "button", onclick: async () => {
+          if (!await ask({ title: "Remove line?", text: `Remove line ${line.lineNo} (${line.category}) from this budget?`, confirm: "Remove line", danger: true })) return;
+          try {
+            await api.del(`/api/finance/school-budgets/${encodeURIComponent(detail.id)}/lines/${encodeURIComponent(line.id)}`);
+            budgetCache.availability.delete(`${detail.id}:${line.id}`);
+            budgetApplyLine(detail.id, line, true);
+            await refreshBudgets("Line removed.");
+          } catch (ex) { toast(budgetErr(ex, "Couldn't remove this line.")); }
+        } }, "Remove")) : h("span", { class: "muted small" }, "No changes");
+      return h("tbody", {}, h("tr", {},
+        h("th", { scope: "row" }, String(line.lineNo)),
+        h("td", {}, line.category),
+        h("td", {}, line.description),
+        h("td", {}, budgetMoney(line.amountCents)),
+        h("td", {}, avFailed ? "Couldn't load" : av ? budgetMoney(av.committedCents) : "—"),
+        h("td", {}, avFailed ? "Couldn't load" : av ? budgetMoney(av.remainingCents) : "—"),
+        h("td", {}, actions)),
+        ...(() => {
+          if (!editable) return [];
+          const slot = h("div", { id: `line-edit-${line.id}`, hidden: true });
+          const row = h("tr", { id: `line-edit-row-${line.id}`, hidden: true }, h("td", { colspan: "7" }, slot));
+          return [row];
+        })());
+    });
+
+    const avNote = budgetAvailabilityNote(detail.lines || []);
+    const linesCard = h("section", { class: "card", "aria-label": "Budget lines" }, h("h3", {}, "Budget lines"),
+      (detail.lines || []).length ? h("div", { class: "tablewrap", role: "region", "aria-label": "Budget lines", tabindex: 0 },
+        h("table", {}, h("caption", { class: "sr" }, `Budget lines for ${detail.fiscalYear}`),
+          h("thead", {}, h("tr", {}, ["Line", "Category", "Description", "Amount", "Committed", "Remaining", "Action"].map(x => h("th", { scope: "col" }, x)))),
+          ...lineRows))
+        : empty("No lines yet."),
+      avNote ? h("p", { class: "muted small" }, avNote) : null,
+      availabilityFailed ? h("p", { class: "notice", role: "status" }, "Some line availability couldn't load. Try again in a minute.") : null,
+      editable ? h("div", { class: "stack" }, h("h4", {}, "Add a line"), budgetLineForm(detail, null, async () => { await refreshBudgets("Line added."); })) : null);
+
+    const submitCard = () => {
+      if (!canEdit || !["draft", "returned"].includes(detail.status)) return null;
+      const err = h("p", { class: "notice", role: "alert", hidden: true });
+      const hasLines = (detail.lines || []).length > 0;
+      return h("section", { class: "card", "aria-label": "Submit budget" }, h("h3", {}, "Submit for approval"),
+        h("p", { class: "muted small" }, "Submitting sends this budget to district finance for a decision."),
+        err,
+        h("button", { class: "btn primary", type: "button", disabled: !hasLines, onclick: async () => {
+          err.hidden = true;
+          try {
+            const r = await api.post(`/api/finance/school-budgets/${encodeURIComponent(detail.id)}/submit`, {});
+            if (r?.data?.id) budgetApplyDetail(r.data); else budgetForgetDetail(detail.id);
+            await refreshBudgets("Budget submitted for approval.");
+          } catch (ex) { err.hidden = false; err.textContent = budgetErr(ex, "Couldn't submit this budget."); }
+        } }, hasLines ? "Submit budget" : "Add a line first"));
+    };
+
+    const decisionCard = () => {
+      if (!canDecide || detail.status !== "submitted") return null;
+      if ([detail.preparedBy, detail.submittedBy].includes(state.me?.userId)) return null;
+      const reason = h("textarea", { id: "budget-decision-reason", rows: "3", maxlength: 500, "aria-describedby": "budget-decision-help" });
+      const err = h("p", { class: "notice", role: "alert", hidden: true });
+      const decide = async approve => {
+        err.hidden = true;
+        const body = omitNulls({ approve, reason: reason.value.trim() || null });
+        try {
+          const r = await api.post(`/api/finance/school-budgets/${encodeURIComponent(detail.id)}/decision`, body);
+          if (r?.data?.id) budgetApplyDetail(r.data); else budgetForgetDetail(detail.id);
+          await refreshBudgets(approve ? "Budget approved." : "Budget returned for changes.");
+        } catch (ex) {
+          const message = budgetErr(ex, "Couldn't save the decision.");
+          // reasonForm replaces this card, detaching err, so the toast is the
+          // only failure notice a returned decision gets.
+          err.hidden = false; err.textContent = message; toast(message);
+        }
+      };
+      return h("section", { class: "card", "aria-label": "Budget decision" }, h("h3", {}, "Decision"),
+        h("p", { class: "muted small" }, "Approving locks the budget. Returning it lets the school make changes and submit again."),
+        h("label", { for: "budget-decision-reason" }, "Reason (optional for approval, helpful when returning)"),
+        reason,
+        h("span", { id: "budget-decision-help", class: "muted small" }, "The reason is shown to the school."),
+        err,
+        h("div", { class: "btns" },
+          h("button", { class: "btn primary", type: "button", onclick: () => decide(true) }, "Approve budget"),
+          h("button", { class: "btn", type: "button", onclick: () => reasonForm(reason.parentNode, "Reason for returning this budget", async why => { reason.value = why; await decide(false); }, 500, reason) }, "Return for changes")));
+    };
+
+    const detailSchool = showSchool ? ` · ${schoolName(detail.schoolId) || "School not shown"}` : "";
+    nodes.push(
+      h("section", { class: "card", "aria-label": "Budget detail" }, h("h3", {}, `Budget ${detail.fiscalYear}${detailSchool}`),
+        h("div", { class: "stats" },
+          stat(String(detail.lineCount ?? (detail.lines || []).length), "lines"),
+          stat(budgetMoney(detail.totalCents), "total")),
+        h("p", {}, statusChip(detail.status)),
+        h("p", { class: "muted small" }, budgetState(detail.status, canDecide ? "decide" : "view")),
+        detail.decisionReason ? h("p", {}, h("b", {}, "Reason: "), detail.decisionReason) : null),
+      linesCard,
+      submitCard(),
+      decisionCard()
+    );
+    return nodes;
+  };
+
+  return render();
+};
+
+// FIN-05 slice 3: accounts-payable aging for school and district leaders. The
+// server scopes the rows and keeps each currency separate; this only lays them out.
+const PAYABLES_BUCKETS = [["currentCents", "Current (0–30 days)"], ["days31To60Cents", "31–60 days"],
+  ["days61To90Cents", "61–90 days"], ["over90Cents", "Over 90 days"]];
+const PAYABLES_TRUNCATED_NOTE = "Showing the first 200; download the CSV for all";
+const PAYABLES_STATUS = { submitted: "Submitted for payment", approved: "Approved for payment" };
+const validPayablesAsOf = value => {
+  if (value === "") return true;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const day = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(day.getTime()) && day.toISOString().startsWith(value);
+};
+const payablesCurrencies = totals => Object.entries(totals || {}).map(([currency, t]) => ({
+  currency,
+  buckets: PAYABLES_BUCKETS.map(([key, label]) => ({ key, label, cents: Number(t?.[key] || 0) })),
+  totalCents: Number(t?.totalCents || 0),
+  invoiceCount: Number(t?.invoiceCount || 0)
+})).sort((a, b) => a.currency.localeCompare(b.currency, "en"));
+VIEWS.payables = async () => {
+  if (!["principal", "superintendent"].includes(state.me?.role)) return (VIEWS[tabsFor()[0]?.[0]] || VIEWS.me)();
+  let d;
+  try {
+    d = (await api.get(`/api/finance/accounts-payable/aging${state.payablesAsOf ? `?asOf=${encodeURIComponent(state.payablesAsOf)}` : ""}`)).data;
+  } catch (e) {
+    if (e.status === 403) return [h("h2", {}, "Payables"), h("p", { class: "notice" }, "You don't have access to school money records.")];
+    throw e;
+  }
+  const currencies = payablesCurrencies(d.totals);
+  const currencyHeads = () => currencies.map(c => h("th", { scope: "col" }, c.currency));
+  const totalCell = (totals, currency) => {
+    const t = totals?.[currency];
+    return h("td", {}, t ? `${money(t.totalCents, currency)} (${t.invoiceCount})` : "—");
+  };
+  const summary = (title, rows, name, fallback = "No name on file") => h("section", { class: "card", "aria-label": title }, h("h3", {}, title),
+    rows.length ? h("div", { class: "tablewrap", role: "region", "aria-label": title, tabindex: 0 },
+      h("table", {}, h("caption", { class: "sr" }, `${title} as of ${fmtDay(d.asOf)}`),
+        h("thead", {}, h("tr", {}, h("th", { scope: "col" }, "Name"), ...currencyHeads())),
+        h("tbody", {}, rows.map(r => h("tr", {}, h("th", { scope: "row" }, r[name] || fallback),
+          currencies.map(c => totalCell(r.totals, c.currency)))))))
+      : empty("None as of this date."));
+  const error = h("p", { class: "notice", role: "alert", hidden: true });
+  const input = h("input", { id: "payables-asof", type: "date", value: state.payablesAsOf, "aria-describedby": "payables-asof-help" });
+  const form = h("form", { class: "stack", onsubmit: e => {
+    e.preventDefault();
+    const value = input.value.trim();
+    if (!validPayablesAsOf(value)) {
+      error.hidden = false;
+      error.textContent = "Enter a date like 2026-12-31, or leave it blank for today.";
+      input.focus();
+      return;
+    }
+    state.payablesAsOf = value;
+    go("payables", { push: false });
+  } },
+    h("label", { for: "payables-asof" }, "As of date"), input,
+    h("span", { id: "payables-asof-help", class: "muted small" }, "Leave it blank for today."),
+    h("button", { class: "btn", type: "submit" }, "View report"), error);
+  const download = h("button", { class: "btn", type: "button", onclick: async () => {
+    try {
+      await downloadFile(`/api/finance/accounts-payable/aging.csv?asOf=${encodeURIComponent(d.asOf)}`, `accounts-payable-aging-${d.asOf}.csv`);
+    } catch { toast("Couldn't download the file."); }
+  } }, "Download CSV");
+  return [
+    h("h2", {}, "Payables"),
+    h("p", { class: "muted" }, `Open vendor invoices as of ${fmtDay(d.asOf)}. Each currency is totaled on its own; different currencies are never added together.`),
+    h("section", { class: "card", "aria-label": "Report date" }, form),
+    h("div", { class: "btns" }, download),
+    currencies.length ? currencies.map(c => h("section", { class: "card", "aria-label": `Aging totals in ${c.currency}` }, h("h3", {}, `${c.currency} totals`),
+      h("div", { class: "tablewrap", role: "region", "aria-label": `Accounts payable aging in ${c.currency}`, tabindex: 0 },
+        h("table", {}, h("caption", { class: "sr" }, `Open vendor invoices by age as of ${fmtDay(d.asOf)}, in ${c.currency}`),
+          h("thead", {}, h("tr", {}, h("th", { scope: "col" }, "Age"), h("th", { scope: "col" }, "Amount"))),
+          h("tbody", {}, c.buckets.map(b => h("tr", {}, h("th", { scope: "row" }, b.label), h("td", {}, money(b.cents, c.currency)))),
+            h("tr", {}, h("th", { scope: "row" }, `Total (${c.invoiceCount} invoice${c.invoiceCount === 1 ? "" : "s"})`), h("td", {}, money(c.totalCents, c.currency))))))))
+      : h("section", { class: "card" }, empty("No open vendor invoices as of this date.")),
+    summary("By vendor", d.vendors || [], "vendorName"),
+    summary("By school", d.schools || [], "schoolName", "District office"),
+    h("section", { class: "card", "aria-label": "Open invoices" }, h("h3", {}, "Open invoices"),
+      d.invoicesTruncated ? h("p", { class: "notice" }, PAYABLES_TRUNCATED_NOTE) : null,
+      d.invoices?.length ? h("div", { class: "tablewrap", role: "region", "aria-label": "Open vendor invoices", tabindex: 0 },
+        h("table", {}, h("caption", { class: "sr" }, `Open vendor invoices as of ${fmtDay(d.asOf)}`),
+          h("thead", {}, h("tr", {}, ["Invoice", "Vendor", "School", "Received", "Age", "Amount", "Payment"].map(x => h("th", { scope: "col" }, x)))),
+          h("tbody", {}, d.invoices.map(i => h("tr", {},
+            h("th", { scope: "row" }, i.invoiceNumber, i.purchaseOrderNumber ? [h("br"), h("span", { class: "muted small" }, `PO ${i.purchaseOrderNumber}`)] : null),
+            h("td", {}, i.vendorName || "No name on file"),
+            h("td", {}, i.schoolName || "District office"),
+            h("td", {}, fmtDay(i.receivedAt)),
+            h("td", {}, `${i.ageDays} day${i.ageDays === 1 ? "" : "s"}`),
+            h("td", {}, money(i.amountCents, i.currency)),
+            h("td", {}, PAYABLES_STATUS[i.paymentStatus] || i.paymentStatus))))))
+      : empty("No open vendor invoices as of this date."))
+  ];
+};
 VIEWS.transport = async () => {
   const routes = (await api.get("/api/transport/today")).data.routes || [];
   return [h("h2", {}, "Transport status"),
@@ -4297,7 +4837,7 @@ VIEWS.transport = async () => {
     ["principal", "superintendent"].includes(state.me.role) ? await driverPanels(new Map(routes.map(r => [r.school_id, r.school_name]))) : null,
     ["principal", "superintendent"].includes(state.me.role) ? await crewPanel() : null,
     ["principal", "superintendent"].includes(state.me.role) ? await incidentPanel(null, () => go("transport", { push: false })) : null,
-    h("p", { class: "notice" }, "Counts come from driver check-ins at stops. No GPS or location data is collected.")];
+    h("p", { class: "notice" }, "Counts come from driver check-ins at stops. During a run, the driver's phone may share the bus's latest location; it is never kept per student and is removed when the run ends.")];
 };
 
 // TRN-02 (0.6): who drives each route, and the weekly plans the principal proposes and the
@@ -4539,6 +5079,33 @@ VIEWS.crew = async () => {
 };
 
 // ---------------- driver ----------------
+// POST /api/transport/runs refusals (transport-routes.js).
+const RUN_START_ERRORS = {
+  pre_trip_inspection_required: "Record today's pre-trip inspection, then start the run.",
+  vehicle_out_of_service: "This bus is out of service. Contact dispatch or maintenance.",
+  route_not_assigned: "This route isn't assigned to you."
+};
+// The items src/transport-inspections.js requires, labelled as in the phone app. Inspections are online-only.
+const VEHICLE_CHECKS = [["brakes", "Brakes and parking brake"], ["tires", "Tires and wheels"],
+  ["lights", "Headlights, brake lights and signals"], ["mirrors", "Mirrors and visibility"], ["horn", "Horn"],
+  ["doors", "Doors and emergency exits"], ["lift", "Accessibility lift and restraints"],
+  ["emergency_equipment", "Fire extinguisher, first-aid kit and emergency equipment"], ["cleanliness", "Interior cleanliness and aisle clear"]];
+function vehicleInspection(title) {
+  return dialogForm(title, () => {
+    const sets = VEHICLE_CHECKS.map(([key, label]) => h("fieldset", { class: "choices" }, h("legend", {}, label),
+      ["pass", "fail"].map(v => h("label", { class: "choice", for: `vi-${key}-${v}` },
+        h("input", { type: "radio", name: `vi-${key}`, id: `vi-${key}-${v}`, value: v, required: true }), h("span", {}, v === "pass" ? "Pass" : "Fail")))));
+    const notes = h("textarea", { id: "vi-notes", maxlength: 500, rows: 2 });
+    const problem = h("p", { class: "notice", role: "alert", hidden: true });
+    return { fields: [h("p", { class: "small" }, "Check each item. Any failed safety item marks this bus out of service."), sets,
+      h("label", { for: notes.id }, "Notes (required if anything fails)"), notes, problem],
+    value: () => {
+      const checks = Object.fromEntries(VEHICLE_CHECKS.map(([key], i) => [key, sets[i].querySelector("input:checked")?.value === "pass"]));
+      if (Object.values(checks).includes(false) && !notes.value.trim()) { problem.textContent = "Describe what failed."; problem.hidden = false; notes.focus(); return undefined; }
+      return { checks, notes: notes.value.trim() || null };
+    } };
+  }, "Record inspection");
+}
 VIEWS.route = async () => {
   const routes = (await api.get("/api/transport/today")).data.routes || [];
   if (!routes.length) return [h("h2", {}, "My route"), empty("No routes are assigned to you.")];
@@ -4550,9 +5117,28 @@ VIEWS.route = async () => {
   out.push(h("section", { class: "card hero", "aria-label": r.name }, h("p", { class: "muted small" }, r.school_name), h("h2", {}, `${r.bus_label} · ${r.name}`),
     h("div", { class: "counter" }, stat(r.counts.onBoard, "ON BOARD"), stat(r.counts.expected, "expected"), stat(r.counts.alighted, "dropped off"))));
   if (!r.run) {
-    out.push(h("button", { class: "btn primary block big", type: "button", onclick: async () => { await api.post("/api/transport/runs", { routeId: r.id }); toast("Run started"); go("route", { push: false }); } }, "Start run"));
+    out.push(h("button", { class: "btn primary block big", type: "button", onclick: async () => {
+      const inspection = await vehicleInspection("Pre-trip vehicle inspection");
+      if (!inspection) return;
+      try {
+        const saved = (await api.post(`/api/transport/routes/${r.id}/inspections`, { inspectionType: "pre_trip", ...inspection })).data;
+        if (saved.result === "out_of_service") { toast("Bus marked out of service. Don't drive it; contact dispatch or maintenance."); return go("route", { push: false }); }
+        await api.post("/api/transport/runs", { routeId: r.id });
+        toast(saved.result === "needs_attention" ? "Inspection recorded with an item to fix. Run started." : "Inspection passed. Run started.");
+        go("route", { push: false });
+      } catch (e) { if (e.status === 401) throw e; toast(RUN_START_ERRORS[e.body?.error] || (navigator.onLine ? "Couldn't record the inspection or start the run. Try again." : "Inspections and starting a run need a connection.")); }
+    } }, "Pre-trip inspection and start run"));
   } else if (r.run.status === "completed") {
-    out.push(h("section", { class: "card" }, h("p", {}, `Run completed at ${fmtTime(r.run.completed_at)}.`)));
+    out.push(h("section", { class: "card" }, h("p", {}, `Run completed at ${fmtTime(r.run.completed_at)}.`),
+      h("button", { class: "btn", type: "button", onclick: async () => {
+        const inspection = await vehicleInspection("Post-trip vehicle inspection");
+        if (!inspection) return;
+        try {
+          const saved = (await api.post(`/api/transport/routes/${r.id}/inspections`, { inspectionType: "post_trip", runId: r.run.id, ...inspection })).data;
+          toast(saved.result === "out_of_service" ? "Defect recorded. The bus is out of service; tell dispatch or maintenance."
+            : saved.result === "needs_attention" ? "Post-trip inspection recorded with an item to fix." : "Post-trip inspection passed.");
+        } catch (e) { if (e.status === 401) throw e; toast(navigator.onLine ? "Couldn't record the inspection. Try again." : "Inspections need a connection."); }
+      } }, "Post-trip inspection")));
   }
   const live = r.run?.status === "in_progress";
   const checkin = async (rider, stop, event) => {
@@ -4821,6 +5407,8 @@ VIEWS.draft = async () => {
     }
     go("draft", { push: false });
   };
+  // Copying and publishing read the saved draft, so unsaved edits would be left out.
+  const unsaved = () => ed.dirty && (toast("Save your changes first. Copying and publishing use the saved draft."), true);
   // Pick up colleagues' saves while you aren't typing; while you are, a save merges.
   state.draftTimer = setInterval(async () => {
     const now = (await safe(api.get(`/api/drafts/${d.id}`)))?.data;
@@ -4840,9 +5428,10 @@ VIEWS.draft = async () => {
     h("form", { class: "card", "aria-label": "Edit the draft", onsubmit: e => { e.preventDefault(); save(); } }, editor, h("button", { class: "btn primary block", type: "submit" }, "Save")),
     h("section", { class: "card", "aria-label": "When it's ready" }, h("h3", {}, "When it's ready"),
       h("div", { class: "btns" }, COACH_KIND[d.kind]
-          ? h("button", { class: "btn", type: "button", onclick: async () => { try { const r = (await api.post(`/api/drafts/${d.id}/copy`, {})).data; toast("Copied into your plans."); openView("coachplan", { coachPlanId: r.id }); } catch (e) { toast(e.body?.error === "draft_incomplete" ? "Give it a title, a sport, and a title for every drill first." : "Couldn't copy it."); } } }, "Copy to my plans")
-          : h("button", { class: "btn", type: "button", onclick: () => copyMaterial({ id: d.id, kind: d.kind, title: d.title }, `/api/drafts/${d.id}/copy`) }, "Copy to my course"),
+          ? h("button", { class: "btn", type: "button", onclick: async () => { if (unsaved()) return; try { const r = (await api.post(`/api/drafts/${d.id}/copy`, {})).data; toast("Copied into your plans."); openView("coachplan", { coachPlanId: r.id }); } catch (e) { toast(e.body?.error === "draft_incomplete" ? "Give it a title, a sport, and a title for every drill first." : "Couldn't copy it."); } } }, "Copy to my plans")
+          : h("button", { class: "btn", type: "button", onclick: () => unsaved() || copyMaterial({ id: d.id, kind: d.kind, title: d.title }, `/api/drafts/${d.id}/copy`) }, "Copy to my course"),
         h("button", { class: "btn", type: "button", onclick: async () => {
+          if (unsaved()) return;
           const post = confirmNotStudents => api.post(`/api/drafts/${d.id}/publish`, { confirmNotStudents });
           try { await post(false); toast("In the library for every school."); }
           catch (e) {
@@ -5097,22 +5686,32 @@ async function sroCoordinationCard(i) {
 async function rollCallCard(i) {
   const d = (await api.get(`/api/safety/incidents/${i.id}/rollcall`)).data;
   const marks = new Map([...d.learners, ...d.extras].filter(l => l.status).map(l => [l.studentId, l.status]));
-  const extras = [...d.extras];
+  const extras = [...d.extras], added = new Set(); // added: extras not sent yet, so they can still be taken off
+  let matches = [];
   const card = h("section", { class: "card", "aria-label": "Roll call" });
+  const addExtra = f => { extras.push({ ...f, status: "extra" }); added.add(f.studentId); marks.set(f.studentId, "extra"); matches = []; draw(); };
   const draw = () => {
     const opts = [["present", "Present"], ["missing", "Missing"], ["injured", "Injured"]];
     card.replaceChildren(h("h2", {}, "Roll call · my class"),
       h("p", { class: "small muted" }, d.submittedAt ? `Last sent ${fmtTime(d.submittedAt)}. You can update it any time.` : "Mark everyone, then send. The office sees it right away."),
       d.learners.length ? h("ul", { class: "list" }, d.learners.map(l => h("li", {}, h("h3", {}, l.name),
-        h("div", { class: "seg", role: "group", "aria-label": `${l.name}: status` }, opts.map(([v, t]) => h("button", { type: "button", "aria-pressed": String(marks.get(l.studentId) === v), class: v,
-          onclick: () => { marks.set(l.studentId, v); draw(); } }, t)))))) : empty("No learners on your roster."),
-      extras.length ? h("div", {}, h("h3", {}, "Also in my room"), h("ul", { class: "list" }, extras.map(x => h("li", { class: "row" }, h("span", { class: "grow" }, x.name), chip("current", "Extra"))))) : null,
+        h("div", { class: "seg", role: "group", "aria-label": `${l.name}: status`, "data-sid": l.studentId }, opts.map(([v, t]) => h("button", { type: "button", "aria-pressed": String(marks.get(l.studentId) === v), class: v, "data-v": v,
+          // Keep keyboard and screen-reader focus on the pressed button after the redraw.
+          onclick: () => { marks.set(l.studentId, v); draw(); card.querySelector(`[data-sid="${l.studentId}"] [data-v="${v}"]`)?.focus(); } }, t)))))) : empty("No learners on your roster."),
+      extras.length ? h("div", {}, h("h3", {}, "Also in my room"), h("ul", { class: "list" }, extras.map(x => h("li", { class: "row" }, h("span", { class: "grow" }, x.name), chip("current", "Extra"),
+        added.has(x.studentId) ? h("button", { class: "btn small", type: "button", "aria-label": `Take ${x.name} off`, onclick: () => {
+          extras.splice(extras.indexOf(x), 1); added.delete(x.studentId); marks.delete(x.studentId); draw(); card.querySelector("#extra-q")?.focus(); } }, "Take off") : null)))) : null,
+      matches.length ? h("div", { role: "group", "aria-label": "Pick the learner who is with you" }, h("p", { class: "small" }, "Which learner is with you?"),
+        h("ul", { class: "list" }, matches.map(f => h("li", {}, h("button", { class: "btn small", type: "button", onclick: () => addExtra(f) }, f.grade ? `${f.name} · grade ${f.grade}` : f.name))))) : null,
       h("form", { class: "row", onsubmit: async (e) => {
         e.preventDefault();
         const q = e.target.querySelector("input").value.trim(); if (q.length < 2) return;
-        const found = (await api.get(`/api/safety/incidents/${i.id}/students?q=${encodeURIComponent(q)}`)).data.filter(f => !d.learners.some(l => l.studentId === f.studentId) && !extras.some(x => x.studentId === f.studentId));
+        let found;
+        try { found = (await api.get(`/api/safety/incidents/${i.id}/students?q=${encodeURIComponent(q)}`)).data.filter(f => !d.learners.some(l => l.studentId === f.studentId) && !extras.some(x => x.studentId === f.studentId)); }
+        catch { return toast("Couldn't search. Try again."); }
         if (!found.length) return toast("No learner found at this school.");
-        const f = found[0]; extras.push({ ...f, status: "extra" }); marks.set(f.studentId, "extra"); draw();
+        // Never guess between two learners with the same name: the teacher picks.
+        matches = found; draw(); card.querySelector('[aria-label="Pick the learner who is with you"] button')?.focus();
       } }, h("label", { for: "extra-q", class: "sr" }, "Add a learner from another class who is with you"),
         h("input", { id: "extra-q", placeholder: "Add a learner who is with you", autocomplete: "off", maxlength: 60 }), h("button", { class: "btn", type: "submit" }, "Add")),
       h("button", { class: "btn primary block big", type: "button", onclick: async () => {
@@ -5121,6 +5720,7 @@ async function rollCallCard(i) {
         if (!entries.length) return toast("Mark at least one learner.");
         if (unmarked && !(await ask({ title: "Send roll call?", text: `${unmarked} learner${unmarked > 1 ? "s are" : " is"} not marked yet. You can send now and update later.`, confirm: "Send now" }))) return;
         try { const sent = await api.post(`/api/safety/incidents/${i.id}/rollcall`, { entries }); d.submittedAt = new Date().toISOString();
+          added.clear();
           if (sent.queued) { toast("Roll call saved on this phone. It sends as soon as you're back online."); return draw(); }
           const r = sent.data; toast(`Roll call sent: ${r.counts.present} present, ${r.counts.missing} missing, ${r.counts.injured} injured`); draw(); }
         catch { toast("Couldn't send. Try again."); }
@@ -5139,11 +5739,15 @@ async function roomStatusCard(i, compact = false) {
   const card = h(compact ? "details" : "section", { class: "card", "aria-label": "My room" });
   if (!d) return null;
   let status = d.last?.status || null, need = d.last?.need || "medical";
-  const draw = () => {
-    const room = h("select", { id: "rs-room" }, d.rooms.map(r => h("option", { value: r.id, selected: r.id === d.suggestedRoomId }, r.building ? `${r.name} (${r.building})` : r.name)),
-      h("option", { value: "", selected: !d.suggestedRoomId }, "Somewhere else"));
-    const place = h("input", { id: "rs-place", maxlength: 80, placeholder: "e.g. Gym, hallway B, bus loop", value: d.last?.place || "" });
-    const placeRow = h("div", { hidden: Boolean(d.suggestedRoomId) || undefined }, h("label", { for: "rs-place" }, "Where are you?"), place);
+  // A status tap redraws the card: keep what the person already chose and typed, and their focus.
+  const draw = (keep = true) => {
+    const was = id => keep ? card.querySelector(`#${id}`)?.value : undefined;
+    const roomWas = was("rs-room"), pickedRoom = roomWas !== undefined ? roomWas : (d.suggestedRoomId || "");
+    const focusStatus = keep && document.activeElement?.closest?.("#rs-status") ? status : null;
+    const room = h("select", { id: "rs-room" }, d.rooms.map(r => h("option", { value: r.id, selected: r.id === pickedRoom }, r.building ? `${r.name} (${r.building})` : r.name)),
+      h("option", { value: "", selected: !pickedRoom }, "Somewhere else"));
+    const place = h("input", { id: "rs-place", maxlength: 80, placeholder: "e.g. Gym, hallway B, bus loop", value: was("rs-place") ?? (d.last?.place || "") });
+    const placeRow = h("div", { hidden: Boolean(pickedRoom) || undefined }, h("label", { for: "rs-place" }, "Where are you?"), place);
     const shelterFor = id => (d.rooms.find(r => r.id === id)?.shelter) || (id ? null : d.defaultArea);
     const shelterNote = h("p", { class: "notice", "aria-live": "polite" });
     const showShelter = () => { const a = d.hazard ? shelterFor(room.value) : null;
@@ -5151,16 +5755,16 @@ async function roomStatusCard(i, compact = false) {
     room.onchange = () => { placeRow.hidden = Boolean(room.value); showShelter(); };
     showShelter();
     const needSel = h("select", { id: "rs-need", onchange: e => { need = e.target.value; } }, Object.entries(ROOM_NEED_TEXT).map(([k, t]) => h("option", { value: k, selected: k === need }, t)));
-    const num = (id, label, max) => h("div", {}, h("label", { for: id }, label), h("input", { id, type: "number", inputmode: "numeric", min: 0, max, style: "width:6em" }));
+    const num = (id, label, max) => h("div", {}, h("label", { for: id }, label), h("input", { id, type: "number", inputmode: "numeric", min: 0, max, style: "width:6em", value: was(id) ?? "" }));
     const body = [h(compact ? "summary" : "h2", {}, "My room"),
       d.last ? h("p", { class: "small" }, chip(ROOM_CHIP[d.last.status], ROOM_STATUS_TEXT[d.last.status]), ` Sent ${fmtTime(d.last.at)}. Send again whenever it changes.`)
         : h("p", { class: "small muted" }, "Tell the office how your room stands. Send again whenever it changes."),
       shelterNote, h("label", { for: "rs-room" }, "Room"), room, placeRow,
-      h("div", { class: "seg", role: "group", "aria-label": "Room status" }, Object.entries(ROOM_STATUS_TEXT).map(([k, t]) =>
-        h("button", { type: "button", class: k === "secured" ? "present" : k === "moved" ? "" : "missing", "aria-pressed": String(status === k), onclick: () => { status = k; draw(); } }, t))),
+      h("div", { class: "seg", id: "rs-status", role: "group", "aria-label": "Room status" }, Object.entries(ROOM_STATUS_TEXT).map(([k, t]) =>
+        h("button", { type: "button", "data-status": k, class: k === "secured" ? "present" : k === "moved" ? "" : "missing", "aria-pressed": String(status === k), onclick: () => { status = k; draw(); } }, t))),
       status === "needs_help" ? h("div", {}, h("label", { for: "rs-need" }, "What help?"), needSel) : null,
       h("div", { class: "row wrap" }, num("rs-st", "Students with me", 500), num("rs-ad", "Adults", 50)),
-      h("label", { for: "rs-note" }, "Note (optional, no student names)"), h("input", { id: "rs-note", maxlength: 200 }),
+      h("label", { for: "rs-note" }, "Note (optional, no student names)"), h("input", { id: "rs-note", maxlength: 200, value: was("rs-note") ?? "" }),
       h("button", { class: "btn primary block big", type: "button", onclick: async () => {
         if (!status) return toast("Choose how your room stands.");
         const n = id => { const v = document.getElementById(id).value; return v === "" ? null : Number(v); };
@@ -5171,10 +5775,11 @@ async function roomStatusCard(i, compact = false) {
           const sent = await api.post(`/api/safety/incidents/${i.id}/room-status`, body);
           if (sent.queued) { toast("Saved on this phone. It sends as soon as you're back online."); return; }
           d.last = { status, need: body.need, at: new Date().toISOString(), place: body.place || null }; d.suggestedRoomId = body.roomId || null;
-          toast(status === "needs_help" || status === "not_secured" ? "Sent. The office and the SRO were alerted." : "Sent."); draw();
+          toast(status === "needs_help" || status === "not_secured" ? "Sent. The office and the SRO were alerted." : "Sent."); draw(false);
         } catch { toast("Couldn't send. Try again."); }
       } }, icon("check"), "Send room status")];
     card.replaceChildren(...body.filter(Boolean));
+    if (focusStatus) card.querySelector(`#rs-status [data-status="${focusStatus}"]`)?.focus();
   };
   draw();
   return card;
@@ -5250,7 +5855,10 @@ async function weatherSettingsCard() {
       return h("li", {}, h("b", {}, sc.name), h("div", { class: "row wrap" },
         h("div", {}, h("label", { for: `wx-lat-${sc.id}` }, "Latitude"), lat), h("div", {}, h("label", { for: `wx-lon-${sc.id}` }, "Longitude"), lon),
         h("button", { class: "btn small", type: "button", "aria-label": `Save location: ${sc.name}`, onclick: async () => {
-          try { await api.put("/api/safety/weather/points", { schoolId: sc.id, lat: Number(lat.value), lon: Number(lon.value) }); toast("Saved."); } catch { toast("Enter a latitude and longitude, e.g. 39.7392 and -104.9903."); } } }, "Save")),
+          // Number("") is 0: an empty box must never save the school at 0 degrees.
+          const la = lat.value.trim(), lo = lon.value.trim();
+          if (!la || !lo || !Number.isFinite(Number(la)) || !Number.isFinite(Number(lo))) return toast("Enter a latitude and longitude, e.g. 39.7392 and -104.9903.");
+          try { await api.put("/api/safety/weather/points", { schoolId: sc.id, lat: Number(la), lon: Number(lo) }); toast("Saved."); } catch { toast("Enter a latitude and longitude, e.g. 39.7392 and -104.9903."); } } }, "Save")),
         d.canPassOn ? h("label", { class: "check" }, h("input", { type: "checkbox", checked: sc.passOn, onchange: async e => {
           try { await api.put("/api/safety/weather/share", { schoolId: sc.id, passOn: e.target.checked }); toast(e.target.checked ? "Teachers will see active weather advisories." : "Teachers will not see weather advisories."); go(state.tab, { push: false }); }
           catch { toast("Couldn't change it."); } } }), " Pass active weather advisories on to teachers")
@@ -5281,13 +5889,16 @@ async function boardCards(i) {
     h("section", { class: "card", "aria-label": "Missing and injured" }, h("h2", {}, "Missing"), names(b.missing, "No one reported missing."), h("h2", {}, "Injured"), names(b.injured, "No injuries reported.")),
     h("section", { class: "card", "aria-label": "Roll call by class" }, h("h2", {}, `Roll call by class (${done}/${b.teachers.length})`),
       h("ul", { class: "list" }, b.teachers.map(x => h("li", { class: "row" }, h("span", { class: "grow" }, `${x.name} · ${x.roster} learners`), x.submittedAt ? chip("present", `Sent ${fmtTime(x.submittedAt)}`) : chip("expected", "Waiting"))))),
-    b.unaccounted.length ? h("section", { class: "card", "aria-label": "Not reported yet" }, h("h2", {}, "Not reported yet"), names(b.unaccounted.slice(0, 12), ""), b.unaccounted.length > 12 ? h("p", { class: "small muted" }, `and ${b.unaccounted.length - 12} more`) : null) : null,
+    b.unaccounted.length ? h("section", { class: "card", "aria-label": "Not reported yet" }, h("h2", {}, "Not reported yet"), names(b.unaccounted.slice(0, 12), ""), t.unaccounted > 12 ? h("p", { class: "small muted" }, `and ${t.unaccounted - 12} more`) : null) : null,
     h("section", { class: "card", "aria-label": "Actions" }, h("h2", {}, "Actions"), h("div", { class: "btns" },
-      h("button", { class: "btn", type: "button", onclick: async () => { const d = await ask({ title: "Log first responders", label: "What happened? (e.g. police on scene)", confirm: "Log it", value: "First responders on scene" }); if (d) { await api.post(`/api/safety/incidents/${i.id}/events`, { event: "responders", detail: d }); toast("Logged"); go("safety", { push: false }); } } }, "First responders"),
-      h("button", { class: "btn", type: "button", onclick: async () => { const d = await ask({ title: "Add to the incident log", label: "Note (no student details)", confirm: "Add note" }); if (d) { await api.post(`/api/safety/incidents/${i.id}/events`, { event: "note", detail: d }); go("safety", { push: false }); } } }, "Log a note"),
+      h("button", { class: "btn", type: "button", onclick: async () => { const d = await ask({ title: "Log first responders", label: "What happened? (e.g. police on scene)", confirm: "Log it", value: "First responders on scene" }); if (d) { try { await api.post(`/api/safety/incidents/${i.id}/events`, { event: "responders", detail: d }); toast("Logged"); go("safety", { push: false }); } catch { toast("Couldn't log it. Try again."); } } } }, "First responders"),
+      h("button", { class: "btn", type: "button", onclick: async () => { const d = await ask({ title: "Add to the incident log", label: "Note (no student details)", confirm: "Add note" }); if (d) { try { await api.post(`/api/safety/incidents/${i.id}/events`, { event: "note", detail: d }); toast("Added"); go("safety", { push: false }); } catch { toast("Couldn't add the note. Try again."); } } } }, "Log a note"),
       i.status === "active" ? h("button", { class: "btn school", type: "button", onclick: async () => {
-        const point = await ask({ title: "Start reunification", text: "Families are told where to go and to bring photo ID and their pick-up pass. Students are released only through pick-up verification.", label: "Reunification point", confirm: "Start reunification" });
-        if (point) { await api.post(`/api/safety/incidents/${i.id}/reunification`, { point }); await checkSafety(); }
+        const point = await ask({ title: "Start reunification", text: "Families are told where to go and to bring photo ID and their pick-up pass. Students are released only through pick-up verification.", label: "Reunification point", confirm: "Start reunification", maxlength: 200 });
+        if (point) {
+          try { await api.post(`/api/safety/incidents/${i.id}/reunification`, { point }); await checkSafety(); }
+          catch { toast("Reunification didn't start, so families weren't told. Try again."); }
+        }
       } }, "Start reunification") : h("button", { class: "btn school", type: "button", onclick: () => go("pickup") }, icon("car"), "Release at pick-up"),
       h("button", { class: "btn primary", type: "button", onclick: async () => {
         if (!(await ask({ title: `All clear: end the ${i.isDrill ? "drill" : KIND_TEXT[i.kind].toLowerCase()}?`, text: "Everyone at the school, its drivers and families are told that normal operations resume.", confirm: "Yes, all clear", danger: true }))) return;
@@ -5337,7 +5948,7 @@ VIEWS.sos = async () => {
     const past = (await safe(api.get("/api/safety/incidents")))?.data || [];
     out.push(h("section", { class: "card", "aria-label": "Recent incidents" }, h("h2", {}, "Recent incidents and drills"), past.length ? h("ul", { class: "list" }, past.slice(0, 8).map(x => h("li", {},
       h("div", { class: "row" }, h("div", { class: "grow" }, h("h3", {}, `${x.label}${x.isDrill ? " (drill)" : ""}`), h("p", { class: "small muted" }, `${x.schoolName} · ${fmtDay(x.startedAt)} ${fmtTime(x.startedAt)} · ${x.status}`)),
-        x.status === "closed" && !x.debrief ? h("button", { class: "btn small", type: "button", onclick: async () => { const t = await ask({ title: "Debrief", text: "What went well and what to fix. No student names.", label: "Debrief notes", confirm: "Save debrief", maxlength: 4000 }); if (t) { await api.post(`/api/safety/incidents/${x.id}/debrief`, { text: t }); toast("Debrief saved"); go("sos", { push: false }); } } }, "Debrief") : x.debrief ? chip("present", "Debriefed") : null)))) : empty("No incidents yet.")));
+        x.status === "closed" && !x.debrief ? h("button", { class: "btn small", type: "button", onclick: async () => { const t = await ask({ title: "Debrief", text: "What went well and what to fix. No student names.", label: "Debrief notes", confirm: "Save debrief", maxlength: 4000 }); if (t) { try { await api.post(`/api/safety/incidents/${x.id}/debrief`, { text: t }); toast("Debrief saved"); go("sos", { push: false }); } catch { toast("Couldn't save the debrief. Try again."); } } } }, "Debrief") : x.debrief ? chip("present", "Debriefed") : null)))) : empty("No incidents yet.")));
   }
   out.push(h("p", { class: "notice" }, "A person starts every alert. EduOS has no cameras, location tracking, facial recognition or threat scoring."));
   if (["principal", "superintendent"].includes(state.me.role) && caps.canLead) out.push(await weatherSettingsCard());
@@ -5641,6 +6252,38 @@ async function pickupAdmin() {
 // family "Grades & progress", explainable mastery and the EDAL ledger.
 const LEVEL_TEXT = { mastered: "Mastered", developing: "Developing", emerging: "Emerging", not_started: "Not started" };
 const LEVEL_CHIP = { mastered: "mastered", developing: "alighted", emerging: "expected", not_started: "none" };
+
+// ---- ART-2: state/territory picker and district artwork screens ----
+const ART_SHEETS = '/app/artwork';
+const TERRITORIES = [
+  { id: 'pr', code: 'PR', name: 'Puerto Rico', sheet: '132-puerto-rico-home.webp', art: 'Puerto Rico home screen artwork' },
+  { id: 'as', code: 'AS', name: 'American Samoa', sheet: '133-american-samoa-home.webp', art: 'American Samoa home screen artwork' },
+  { id: 'vi', code: 'VI', name: 'U.S. Virgin Islands', sheet: '134-us-virgin-islands-home.webp', art: 'U.S. Virgin Islands home screen artwork' },
+  { id: 'gu', code: 'GU', name: 'Guam', sheet: '135-guam-home.webp', art: 'Guam home screen artwork' },
+  { id: 'mp', code: 'MP', name: 'Northern Mariana Islands', sheet: '136-northern-mariana-islands-home.webp', art: 'Northern Mariana Islands home screen artwork' },
+];
+const DISTRICT_PICK_STATES = [
+  { code: 'AL', name: 'Alabama', sheet: '139-alabama-select-a-district.webp', art: 'Alabama select a district artwork' },
+  { code: 'AK', name: 'Alaska', sheet: '142-alaska-select-a-district.webp', art: 'Alaska select a district artwork' },
+  { code: 'AZ', name: 'Arizona', sheet: '138-arizona-select-a-district.webp', art: 'Arizona select a district artwork' },
+  { code: 'AR', name: 'Arkansas', sheet: '140-arkansas-select-a-district.webp', art: 'Arkansas select a district artwork' },
+  { code: 'CA', name: 'California', sheet: '141-california-select-a-district.webp', art: 'California select a district artwork' },
+  { code: 'CT', name: 'Connecticut', sheet: '143-connecticut-select-a-district.webp', art: 'Connecticut select a district artwork' },
+  { code: 'GA', name: 'Georgia', sheet: '144-georgia-select-a-district.webp', art: 'Georgia select a district artwork' },
+];
+const TERRITORY_BY_ID = Object.fromEntries(TERRITORIES.map(t => [t.id, t]));
+const DISTRICT_PICK_BY_CODE = Object.fromEntries(DISTRICT_PICK_STATES.map(s => [s.code, s]));
+function artSheet(file, alt, label) {
+  return h('figure', { class: 'art-sheet' },
+    h('img', { class: 'art-sheet-img', src: `${ART_SHEETS}/${file}`, alt, loading: 'lazy' }),
+    label ? h('figcaption', { class: 'small muted' }, label) : null);
+}
+function artTile(label, file, alt, onclick) {
+  return h('li', {}, h('button', { class: 'art-tile', type: 'button', onclick, 'aria-label': label },
+    h('img', { class: 'art-tile-img', src: `${ART_SHEETS}/${file}`, alt: '', loading: 'lazy', 'aria-hidden': 'true', width: 160, height: 84 }),
+    h('span', { class: 'art-tile-label' }, label), icon('chevron')));
+}
+
 const levelChip = (level, extra = "") => chip(LEVEL_CHIP[level] || "not_started", `${LEVEL_TEXT[level] || level}${extra}`);
 const back = (tab, label = "Back") => h("button", { class: "btn back", type: "button", onclick: () => go(tab) }, `‹ ${label}`);
 const gradeText = g => (g?.percent == null ? "No graded work yet" : `${g.letter} · ${g.percent}%`);
@@ -6899,6 +7542,8 @@ async function exchangeCard() {
         const f = file.files?.[0]; if (!f) return toast("Choose the terms file first.");
         let terms; try { terms = JSON.parse(await f.text()); } catch { return toast(XR_ERRORS.not_exchange_terms); }
         try {
+          // A reload keeps the session but not the token; fetch it first, as the other raw uploads do.
+          if (!api.csrf) api.csrf = (await api.req("GET", "/api/csrf")).csrfToken;
           const r = await fetch("/api/district/exchange/reports", { method: "POST", credentials: "same-origin", headers: { "content-type": "application/json", "x-csrf-token": api.csrf || "" }, body: JSON.stringify({ terms }) });
           if (!r.ok) { const j = await r.json().catch(() => ({})); return toast(XR_ERRORS[j.error] || "Couldn't build the report."); }
           const name = /filename="([^"]+)"/.exec(r.headers.get("content-disposition") || "")?.[1] || "exchange-report.json";
@@ -7731,8 +8376,11 @@ VIEWS.checkin = async () => {
 VIEWS.wbconsent = async () => {
   const c = (await api.get("/api/wellbeing/consent")).data;
   const decide = (kid, decision) => h("button", { class: decision === "opted_in" ? "btn primary" : "btn", type: "button", onclick: async () => {
-    try { await api.post("/api/wellbeing/consent", { studentId: kid.id, decision, noticeVersion: c.noticeVersion }); toast("Saved"); go("wbconsent", { push: false }); }
-    catch (e) { toast(e.body?.error === "notice_changed_please_reread" ? "The notice changed. Please read it again." : "Couldn't save."); } } }, decision === "opted_in" ? "Opt in" : "Opt out");
+    const body = { studentId: kid.id, decision, noticeVersion: c.noticeVersion };
+    // Opting in is a signing (SIGN-01); opting out never waits on a sign-in.
+    try { await (decision === "opted_in" ? withSigning("wellbeing_consent", { studentId: kid.id, noticeVersion: c.noticeVersion }, "wbconsent", verificationId => api.post("/api/wellbeing/consent", { ...body, verificationId }))
+        : api.post("/api/wellbeing/consent", body)); toast("Saved"); go("wbconsent", { push: false }); }
+    catch (e) { toast({ notice_changed_please_reread: "The notice changed. Please read it again.", signing_verification_required: ACT_ERRORS.signing_verification_required }[e.body?.error] || "Couldn't save."); } } }, decision === "opted_in" ? "Opt in" : "Opt out");
   return [back("children", "Back"), h("h2", {}, "Well-being check-ins"),
     c.enabled ? null : h("p", { class: "notice" }, "Your district hasn't turned check-ins on. Your choice is saved for when it does."),
     h("section", { class: "card", "aria-label": "Notice" }, h("h2", {}, "Notice to families"), h("p", {}, c.notice), h("p", { class: "small muted" }, `Notice ${c.noticeVersion} · kept ${c.retentionDays} days`)),
@@ -7742,14 +8390,19 @@ VIEWS.wbconsent = async () => {
 };
 VIEWS.wbqueue = async () => {
   const q = (await api.get("/api/wellbeing/queue")).data;
-  const act = (c, action, label) => h("button", { class: "btn small", type: "button", onclick: async () => { await api.post(`/api/wellbeing/checkins/${c.id}/actions`, { action }); go("wbqueue", { push: false }); } }, label);
+  const act = (c, action, label) => h("button", { class: "btn small", type: "button", onclick: async () => {
+    try { await api.post(`/api/wellbeing/checkins/${c.id}/actions`, { action }); go("wbqueue", { push: false }); } catch { toast("Couldn't save that. Try again."); } } }, label);
   const item = c => h("li", {}, h("div", { class: "row" }, h("b", { class: "grow" }, `${c.student.name} · grade ${c.student.grade}`), c.crisis ? chip("absent", "Crisis words") : null, chip("expected", c.status)),
     h("p", { class: "small" }, `${WB_MOOD[c.mood]}${c.needs.length ? ` · ${c.needs.map(n => WB_NEED[n] || n).join(", ")}` : ""} · ${ago(c.createdAt)}`),
     c.note ? h("p", {}, c.note) : null,
     h("div", { class: "row wrap" }, act(c, "seen", "Seen"), act(c, "assigned", "I'll take it"), act(c, "met_with_student", "Met"), act(c, "contacted_family", "Called family"), c.status === "closed" ? act(c, "reopened", "Reopen") : act(c, "closed", "Close")));
   return [back("guidance", "Back"), h("h2", {}, "Well-being"),
     ...q.alerts.map(a => h("section", { class: "card hero", role: "alert" }, h("h2", {}, `Crisis words: ${a.student.name}`), h("p", {}, `${a.source === "christie" ? "In a Christie chat" : "In a check-in"} · ${ago(a.at)}. Find the student now.`),
-      h("button", { class: "btn primary", type: "button", onclick: async () => { await api.post(`/api/wellbeing/alerts/${a.id}/ack`); toast("Acknowledged"); go("wbqueue", { push: false }); } }, "I'm on it"))),
+      h("button", { class: "btn primary", type: "button", onclick: async () => {
+        // A 404 means a colleague already took it; either way reload so the card shows who has it.
+        try { await api.post(`/api/wellbeing/alerts/${a.id}/ack`); toast("Acknowledged"); }
+        catch (e) { toast(e?.status === 404 ? "Another counselor already took this one." : "Couldn't record it. Try again, and find the student now."); }
+        go("wbqueue", { push: false }); } }, "I'm on it"))),
     h("section", { class: "card" }, h("h2", {}, "Needs a person now"), q.now.length ? h("ul", { class: "list" }, q.now.map(item)) : empty("No one right now.")),
     h("section", { class: "card" }, h("h2", {}, "Today"), q.today.length ? h("ul", { class: "list" }, q.today.map(item)) : empty("Nothing waiting.")),
     h("p", { class: "small muted" }, q.rule)];
@@ -7784,6 +8437,22 @@ for (const [view, roles, title, text, target] of [["home", ["pupil"], "Check in"
 const HOLD_ERRORS = { reservation_already_exists: "That student already has a hold on this book.", invalid_reservation_transition: "That hold had already changed. The list is up to date now.",
   borrower_not_active_in_district: "That student isn't active in the district.", student_card_not_found: "Student card was not recognized.", library_item_not_found: "Book barcode not found." };
 const NOTICE_NAME = { overdue_digest: "Overdue notice", due_soon: "Due-soon reminder" };
+// The inventory list stops at 2,000 titles, so a scanned barcode is looked up on the server.
+// shortcut: a district-wide account gets null when two schools share a barcode; add a school picker if district staff circulate books.
+async function libraryItemByBarcode(code) {
+  const hits = code ? ((await api.get(`/api/library/inventory?barcode=${encodeURIComponent(code)}`)).data || []).filter(x => x.barcode === code) : [];
+  return hits.length === 1 ? hits[0] : null;
+}
+// A barcode names the title, not the copy, so with two or more copies out the returning student's card picks the loan.
+// Returns undefined when no copy is out, and null when the check-in stops.
+async function libraryLoanToReturn(item, activeLoans) {
+  const out = activeLoans.filter(x => x.item_id === item.id);
+  if (out.length < 2) return out[0];
+  const card = await ask({ title: `${out.length} copies of ${item.title} are out`, text: "Scan the card of the student returning it, or enter their account ID.", label: "Student card or account ID", confirm: "Return their copy", maxlength: 80 });
+  if (!card) return null;
+  const who = /^[0-9a-f-]{36}$/i.test(card) ? card : (await safe(api.post("/api/library/borrower-cards/lookup", { barcode: card })))?.data?.borrowerUserId;
+  return out.find(x => x.borrower_user_id === who) || null;
+}
 async function libraryHoldCards(canCirculate, inventory, refresh) {
   const school = state.me?.schoolId;
   const open = s => safe(api.get(`/api/library/reservations?status=${s}`)).then(r => (r?.data || []).filter(x => x.status === s));
@@ -7800,7 +8469,7 @@ async function libraryHoldCards(canCirculate, inventory, refresh) {
   const book = h("input", { class: "field", type: "text", autocomplete: "off", "aria-label": "Book barcode for a hold", placeholder: "Scan book barcode…" });
   const who = h("input", { class: "field", type: "text", autocomplete: "off", "aria-label": "Borrower card or account ID for a hold", placeholder: "Scan student ID card or enter account UUID" });
   const place = h("form", { class: "stack", onsubmit: e => { e.preventDefault(); act(async () => {
-      const item = inventory.find(x => x.barcode === book.value.trim()); if (!item) throw { body: { error: "library_item_not_found" } };
+      const item = await libraryItemByBarcode(book.value.trim()); if (!item) throw { body: { error: "library_item_not_found" } };
       let borrowerUserId = who.value.trim();
       if (!/^[0-9a-f-]{36}$/i.test(borrowerUserId)) borrowerUserId = (await api.post("/api/library/borrower-cards/lookup", { barcode: borrowerUserId })).data?.borrowerUserId;
       await api.post("/api/library/reservations", { itemId: item.id, borrowerUserId }); }, "Hold placed."); } },
@@ -7829,7 +8498,7 @@ async function libraryHoldCards(canCirculate, inventory, refresh) {
 const RL_GRADE = g => g === null || g === undefined ? "Grade level not set" : g === 0 ? "Kindergarten" : `Grade ${g}`;
 const RL_ERRORS = { invalid_finished_on: "Pick a day in the last year, not in the future.", invalid_reading_record: "Add the book's title and the day it was finished.",
   library_item_not_found: "That book isn't in this school's library.", reading_record_already_voided: "That book was already removed.", invalid_reading_grade: "Pick a grade level." };
-const rlToday = () => new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+const rlToday = () => localDay();
 const rlGradeSelect = (label, none) => h("select", { class: "field", "aria-label": label }, h("option", { value: "" }, none), ...Array.from({ length: 13 }, (_, g) => h("option", { value: String(g) }, RL_GRADE(g))));
 async function readingLogCard(student, { title, canRecord = false, canRemove = () => false, inventory = [] }) {
   const box = h("section", { class: "card", "aria-label": title });
@@ -7840,9 +8509,10 @@ async function readingLogCard(student, { title, canRecord = false, canRemove = (
     const book = h("input", { class: "field", type: "text", required: true, maxlength: 300, "aria-label": inventory.length ? "Book barcode or title" : "Book title", placeholder: inventory.length ? "Scan a book or type its title" : "Book title" });
     const grade = rlGradeSelect("Book's grade level, if it isn't a library book", "Grade level not set");
     const day = h("input", { class: "field", type: "date", required: true, value: rlToday(), max: rlToday(), "aria-label": "Day finished" });
-    const add = h("form", { class: "stack", onsubmit: e => { e.preventDefault(); const item = inventory.find(x => x.barcode === book.value.trim());
-      act(() => api.post(`/api/library/reading/${student.id}`, item ? { itemId: item.id, finishedOn: day.value }
-        : { title: book.value.trim(), ...(grade.value ? { readingGrade: Number(grade.value) } : {}), finishedOn: day.value }), "Added to the reading log."); } },
+    const add = h("form", { class: "stack", onsubmit: e => { e.preventDefault();
+      act(async () => { const item = inventory.length ? await libraryItemByBarcode(book.value.trim()) : null;
+        return api.post(`/api/library/reading/${student.id}`, item ? { itemId: item.id, finishedOn: day.value }
+          : { title: book.value.trim(), ...(grade.value ? { readingGrade: Number(grade.value) } : {}), finishedOn: day.value }); }, "Added to the reading log."); } },
       book, h("div", { class: "row wrap" }, grade, day), h("button", { class: "btn", type: "submit" }, "Add a book"));
     const remove = r => h("button", { class: "btn small secondary", type: "button", "aria-label": `Remove ${r.title}`, onclick: async () => {
       if (await ask({ title: `Remove ${r.title}?`, text: "It comes off the reading log. The school's record keeps a note that it was removed.", confirm: "Remove" }))
@@ -7880,7 +8550,7 @@ async function libraryReadingCards(inventory) {
     const pick = rlGradeSelect("Grade level for this book", "Not set");
     out.push(h("section", { class: "card", "aria-label": "Book grade levels" }, h("h3", {}, "Book grade levels"),
       h("p", { class: "muted small" }, "A book's grade level goes on the reading log each time a student finishes it."),
-      h("form", { class: "row wrap", onsubmit: async e => { e.preventDefault(); const item = inventory.find(x => x.barcode === code.value.trim());
+      h("form", { class: "row wrap", onsubmit: async e => { e.preventDefault(); const item = await safe(libraryItemByBarcode(code.value.trim()));
         if (!item) return toast("Book barcode not found.");
         try { await api.put(`/api/library/items/${item.id}/reading-grade`, { readingGrade: pick.value === "" ? null : Number(pick.value) }); toast(`${item.title}: ${RL_GRADE(pick.value === "" ? null : Number(pick.value))}.`); code.value = ""; }
         catch (err) { toast(RL_ERRORS[err.body?.error] || "That didn't work."); } } }, code, pick, h("button", { class: "btn small", type: "submit" }, "Save"))));
@@ -7916,15 +8586,15 @@ VIEWS.library = async () => {
   const refresh = () => go("library",{push:false});
   out.push(h("section", { class: "card" }, h("h3", {}, "Check in a book"), h("p", { class: "muted small" }, "Scan the book barcode. The console finds its active loan and processes the return."),
     scanInput = h("input", { class: "field", type: "text", placeholder: "Scan book barcode…", autocomplete: "off", "aria-label": "Book barcode for check-in" }),
-    h("div", { class: "row wrap" }, h("button", { class: "btn", type: "button", onclick: async () => { const code=scanInput.value.trim(); if(!code)return feedback("Scan a barcode first.",false); try { const item=inventory.find(x=>x.barcode===code); if(!item)return feedback("No matching book barcode found in this school's inventory.",false); const loan=activeLoans.find(x=>x.item_id===item.id); if(!loan)return feedback("No active loan found for this book.",false); await api.post(`/api/library/loans/${loan.id}/return`,{disposition:"returned"}); feedback(`Returned: ${item.title}`); scanInput.value=""; refresh(); } catch(e){feedback(e.body?.error||"Return could not be completed.",false);} } }, "Check in"), h("button", { class: "btn secondary", type: "button", onclick:()=>{scanInput.value="";scanInput.focus();}}, "Clear")), status=h("p",{class:"notice","aria-live":"polite"},"Ready for scan.")));
+    h("div", { class: "row wrap" }, h("button", { class: "btn", type: "button", onclick: async () => { const code=scanInput.value.trim(); if(!code)return feedback("Scan a barcode first.",false); try { const item=await libraryItemByBarcode(code); if(!item)return feedback("No matching book barcode found in this school's inventory.",false); const loan=await libraryLoanToReturn(item,activeLoans); if(loan===undefined)return feedback("No active loan found for this book.",false); if(!loan)return feedback("Check-in stopped: no loan of this book for that student.",false); await api.post(`/api/library/loans/${loan.id}/return`,{disposition:"returned"}); feedback(`Returned: ${item.title}`); scanInput.value=""; refresh(); } catch(e){feedback(e.body?.error||"Return could not be completed.",false);} } }, "Check in"), h("button", { class: "btn secondary", type: "button", onclick:()=>{scanInput.value="";scanInput.focus();}}, "Clear")), status=h("p",{class:"notice","aria-live":"polite"},"Ready for scan.")));
   if (canCirculate) {
     let checkoutBarcode, borrower, due;
     out.push(h("section", { class: "card" }, h("h3", {}, "Check out a book"), h("p", { class: "muted small" }, "Scan the book, then enter the borrower's district account ID. Badge-to-account lookup can be connected to the district SIS barcode mapping."),
       checkoutBarcode=h("input",{id:"library-checkout-barcode",class:"field",type:"text",placeholder:"Scan book barcode…",autocomplete:"off","aria-label":"Book barcode for checkout"}),
       borrower=h("input",{class:"field",type:"text",placeholder:"Scan student ID card or enter account UUID","aria-label":"Borrower account ID"}),
       due=h("input",{class:"field",type:"date","aria-label":"Due date"}),
-      h("button",{class:"btn",type:"button",onclick:async()=>{try{const code=checkoutBarcode.value.trim(),item=inventory.find(x=>x.barcode===code);if(!item)return feedback("Book barcode not found.",false);let borrowerUserId=borrower.value.trim();if(!/^[0-9a-f-]{36}$/i.test(borrowerUserId)){const found=await api.post("/api/library/borrower-cards/lookup",{barcode:borrowerUserId});borrowerUserId=found.data?.borrowerUserId;if(!borrowerUserId)return feedback("Student card was not recognized.",false);}const dueAt=new Date(`${due.value||new Date(Date.now()+14*86400000).toISOString().slice(0,10)}T23:59:00`).toISOString();await api.post("/api/library/loans/checkout",{itemId:item.id,borrowerUserId,dueAt});feedback(`Checked out: ${item.title}`);checkoutBarcode.value="";borrower.value="";refresh();}catch(e){feedback(e.body?.error||"Checkout could not be completed.",false);}}},"Check out")));
-    due.value=new Date(Date.now()+14*86400000).toISOString().slice(0,10);
+      h("button",{class:"btn",type:"button",onclick:async()=>{try{const code=checkoutBarcode.value.trim(),item=await libraryItemByBarcode(code);if(!item)return feedback("Book barcode not found.",false);let borrowerUserId=borrower.value.trim();if(!/^[0-9a-f-]{36}$/i.test(borrowerUserId)){const found=await api.post("/api/library/borrower-cards/lookup",{barcode:borrowerUserId});borrowerUserId=found.data?.borrowerUserId;if(!borrowerUserId)return feedback("Student card was not recognized.",false);}const dueAt=new Date(`${due.value||localDay(14)}T23:59:00`).toISOString();await api.post("/api/library/loans/checkout",{itemId:item.id,borrowerUserId,dueAt});feedback(`Checked out: ${item.title}`);checkoutBarcode.value="";borrower.value="";refresh();}catch(e){feedback(e.body?.error||"Checkout could not be completed.",false);}}},"Check out")));
+    due.value=localDay(14);
   }
   out.push(h("section",{class:"card"},h("h3",{},"Active loans"),activeLoans.length?h("ul",{class:"list"},activeLoans.slice(0,100).map(l=>h("li",{class:"row"},h("span",{class:"grow"},h("b",{},l.title),h("br"),h("span",{class:"muted small"},`${l.barcode||l.isbn||"No barcode"} · Due ${fmtDay(l.due_at)}`)),chip(l.overdue?"absent":"expected",l.overdue?"Overdue":"Checked out")))):empty("No active loans.")));
   out.push(...await libraryHoldCards(canCirculate, inventory, refresh), ...await libraryReadingCards(inventory));
@@ -8050,7 +8720,7 @@ async function classTimesCard(courseId) {
     const days = [1, 2, 3, 4, 5, 6, 7].map(n => h("input", { type: "checkbox", id: `ct-${courseId}-${n}`, value: String(n), checked: n <= 5 && n % 2 === 1 }));
     const starts = h("input", { class: "field", type: "time", "aria-label": "Starts", value: "09:00", required: true }), ends = h("input", { class: "field", type: "time", "aria-label": "Ends", value: "09:50", required: true });
     const period = h("input", { class: "field", "aria-label": "Period name (optional, matches the bell schedule)", placeholder: "Period name (optional)" }), room = roomSel(null);
-    const fromIn = h("input", { class: "field", type: "date", "aria-label": "Starting", required: true, value: new Date().toISOString().slice(0, 10) });
+    const fromIn = h("input", { class: "field", type: "date", "aria-label": "Starting", required: true, value: localDay() });
     const cDay = h("input", { class: "field", type: "date", "aria-label": "Day of the change", required: true });
     const cKind = h("select", { class: "field", "aria-label": "Change" }, h("option", { value: "cancelled" }, "Cancelled"), h("option", { value: "moved" }, "Different room"), h("option", { value: "retimed" }, "Different time"));
     const cRoom = roomSel(null), cStart = h("input", { class: "field", type: "time", "aria-label": "New start" }), cEnd = h("input", { class: "field", type: "time", "aria-label": "New end" });
@@ -9147,9 +9817,12 @@ async function familyAssociationCard() {
     h("ul", { class: "list" }, d.students.filter(k => k.teams.length).map(k => h("li", {}, h("b", {}, k.name), h("span", { class: "small muted" }, ` · ${k.teams.join(", ")}`),
       h("div", { class: "btns" }, d.agreements.map(a => h("label", { class: "check" },
         h("input", { type: "checkbox", checked: Boolean(k.consents[a.id]), onchange: async e => {
-          try { await api.put(`/api/family/association-consents/${k.studentId}`, { agreementId: a.id, share: e.target.checked });
-            toast(e.target.checked ? `The school can confirm ${first(k.name)}'s eligibility to ${a.associationName}.` : `${first(k.name)} won't be included for ${a.associationName}.`); }
-          catch { e.target.checked = !e.target.checked; toast("Couldn't save it."); } } }), ` Share eligibility with ${a.associationName}`)))))));
+          const url = `/api/family/association-consents/${k.studentId}`, share = e.target.checked;
+          // Agreeing is a signing (SIGN-01); saying no never waits on a sign-in.
+          try { await (share ? withSigning("association_consent", { studentId: k.studentId, agreementId: a.id }, "activities", verificationId => api.put(url, { agreementId: a.id, share, verificationId }))
+              : api.put(url, { agreementId: a.id, share }));
+            toast(share ? `The school can confirm ${first(k.name)}'s eligibility to ${a.associationName}.` : `${first(k.name)} won't be included for ${a.associationName}.`); }
+          catch (err) { e.target.checked = !share; toast(ACT_ERRORS[err?.body?.error] || "Couldn't save it."); } } }), ` Share eligibility with ${a.associationName}`)))))));
 }
 async function familySharingCard() {
   const kids = (await safe(api.get("/api/family/sports-sharing")))?.data || [];
@@ -9159,8 +9832,12 @@ async function familySharingCard() {
     h("ul", { class: "list" }, kids.filter(k => k.teams.length).map(k => h("li", {}, h("b", {}, k.name), h("span", { class: "small muted" }, ` · ${k.teams.join(", ")}`),
       h("div", { class: "btns" }, SPORT_SERVICES.map(([sv, name]) => h("label", { class: "check" },
         h("input", { type: "checkbox", checked: Boolean(k[sv]), onchange: async e => {
-          try { await api.put(`/api/family/sports-sharing/${k.studentId}`, { [sv]: e.target.checked }); toast(e.target.checked ? `${first(k.name)} can be on ${name} rosters.` : `${first(k.name)} won't be on ${name} rosters.`); }
-          catch { e.target.checked = !e.target.checked; toast("Couldn't save it."); } } }), ` Share with ${name}`)))))));
+          const url = `/api/family/sports-sharing/${k.studentId}`, on = e.target.checked;
+          // Saying yes is a signing, one per service (SIGN-01); saying no never waits on a sign-in.
+          try { await (on ? withSigning("athlete_sharing", { studentId: k.studentId, service: sv }, "activities", id => api.put(url, { [sv]: true, verifications: { [sv]: id } }))
+              : api.put(url, { [sv]: false }));
+            toast(on ? `${first(k.name)} can be on ${name} rosters.` : `${first(k.name)} won't be on ${name} rosters.`); }
+          catch (err) { e.target.checked = !on; toast(ACT_ERRORS[err?.body?.error] || "Couldn't save it."); } } }), ` Share with ${name}`)))))));
 }
 // ---- SPORTS-02: MaxPreps / Hudl connectors with the school's own account ----
 const CONN_STATUS = { pending: ["expected", "Waiting for district IT", "pending"], approved: ["present", "On", "approved"], rejected: ["absent", "Not approved", "not-approved"], paused: ["expected", "Paused", "on-hold"] };
@@ -9784,6 +10461,49 @@ async function editLicense(l) {
   try { await (l ? api.put(`/api/licenses/${l.id}`, v) : api.post("/api/licenses", v)); toast(l ? "Saved. The district will verify it again." : "Added."); go("me", { push: false }); }
   catch { toast("Check the dates and fields, then try again."); }
 }
+VIEWS.statepicker = async () => {
+  const territoryTiles = TERRITORIES.map(t => artTile(t.name, t.sheet, t.art, () => openView('territory', { territoryId: t.id })));
+  const stateTiles = DISTRICT_PICK_STATES.map(x => artTile(x.name, x.sheet, x.art, () => openView('districtpicker', { districtStateCode: x.code })));
+  return [back('states', 'State index'), h('h2', {}, 'Select your state or territory'),
+    h('p', { class: 'small muted' }, 'Choose a territory home screen or a state district picker. District names on artwork are not a live directory; links go to the closest real page.'),
+    artSheet('137-select-your-state-or-territory.webp', 'Select your state or territory picker artwork showing territories and states.', 'Artwork reference (sheet 137).'),
+    h('section', { class: 'card', 'aria-label': 'Territories' }, h('h3', {}, 'Territories'),
+      h('ul', { class: 'art-tiles', role: 'list' }, territoryTiles)),
+    h('section', { class: 'card', 'aria-label': 'State district pickers' }, h('h3', {}, 'States with district pickers'),
+      h('ul', { class: 'art-tiles', role: 'list' }, stateTiles)),
+    h('section', { class: 'card', 'aria-label': 'More' }, h('h3', {}, 'More'),
+      h('ul', { class: 'list' }, h('li', {}, h('button', { class: 'row linkrow', type: 'button', onclick: () => go('states') },
+        h('span', { class: 'grow' }, h('b', {}, 'All states and territories index')), icon('chevron')))))];
+};
+VIEWS.territory = async () => {
+  const t = TERRITORY_BY_ID[state.territoryId] || TERRITORIES[0];
+  const hasPicker = DISTRICT_PICK_STATES.some(s => s.code === t.code);
+  return [back('statepicker', 'State or territory picker'), h('h2', {}, `${t.name} home`),
+    artSheet(t.sheet, t.art, `Artwork reference (${t.sheet.replace(/\.webp$/, '')}).`),
+    h('section', { class: 'card', 'aria-label': 'Go to' }, h('h3', {}, 'Go to'),
+      h('p', { class: 'small muted' }, 'No live territory-specific data exists in the app. These links go to the closest real pages.'),
+      h('ul', { class: 'list' },
+        h('li', {}, h('button', { class: 'row linkrow', type: 'button', onclick: () => go('states') },
+          h('span', { class: 'grow' }, h('b', {}, 'States and territories index'), h('p', { class: 'small muted' }, 'Closest real index page (territory-specific index entry may not exist yet).')), icon('chevron'))),
+        hasPicker ? h('li', {}, h('button', { class: 'row linkrow', type: 'button', onclick: () => openView('districtpicker', { districtStateCode: t.code }) },
+          h('span', { class: 'grow' }, h('b', {}, 'Select a district')), icon('chevron'))) : null,
+        h('li', {}, h('button', { class: 'row linkrow', type: 'button', onclick: () => go('schoolnotices') },
+          h('span', { class: 'grow' }, h('b', {}, 'School notices and calendar')), icon('chevron'))),
+        h('li', {}, h('button', { class: 'row linkrow', type: 'button', onclick: () => go(tabsFor().some(x => x[0] === 'messages') ? 'messages' : 'help') },
+          h('span', { class: 'grow' }, h('b', {}, tabsFor().some(x => x[0] === 'messages') ? 'Messages' : 'Help')), icon('chevron')))))];
+};
+VIEWS.districtpicker = async () => {
+  const s = DISTRICT_PICK_BY_CODE[state.districtStateCode] || DISTRICT_PICK_STATES[0];
+  return [back('statepicker', 'State or territory picker'), h('h2', {}, `${s.name}: select a district`),
+    artSheet(s.sheet, s.art, `Artwork reference (${s.sheet.replace(/\.webp$/, '')}).`),
+    h('section', { class: 'card', 'aria-label': 'Districts' }, h('h3', {}, 'Districts'),
+      h('p', { class: 'small muted' }, 'District names shown in the artwork are not connected to a live district directory. Use the state index for real official links while district data is unavailable.'),
+      h('ul', { class: 'list' },
+        h('li', {}, h('button', { class: 'row linkrow', type: 'button', onclick: () => openView('stateinfo', { stateCode: s.code }) },
+          h('span', { class: 'grow' }, h('b', {}, `${s.name} state index`), h('p', { class: 'small muted' }, 'Closest real destination.')), icon('chevron'))),
+        h('li', {}, h('button', { class: 'row linkrow', type: 'button', onclick: () => go('states') },
+          h('span', { class: 'grow' }, h('b', {}, 'All states and territories index')), icon('chevron')))))];
+};
 VIEWS.states = async () => {
   const d = (await api.get("/api/states")).data;
   const tile = x => h("li", {}, h("button", { class: "row linkrow", type: "button", onclick: () => openView("stateinfo", { stateCode: x.code }) },
@@ -9796,7 +10516,10 @@ VIEWS.states = async () => {
       h("select", { id: "dist-st", onchange: async e => { try { await api.put("/api/district/state", { stateCode: e.target.value }); toast("Saved."); go("states", { push: false }); } catch { toast("Couldn't save it."); } } },
         h("option", { value: "", disabled: true, selected: !d.districtState }, "Choose…"), d.states.map(x => h("option", { value: x.code, selected: x.code === d.districtState }, x.name)))) : null,
     mine ? h("section", { class: "card", "aria-label": "Your district" }, h("ul", { class: "list" }, tile(mine))) : null,
-    h("section", { class: "card", "aria-label": "All states" }, h("ul", { class: "list" }, d.states.map(tile)))];
+    h("section", { class: "card", "aria-label": "All states" }, h("ul", { class: "list" }, d.states.map(tile))),
+    h("section", { class: "card", "aria-label": "State and territory artwork" }, h("h3", {}, "State and territory artwork"),
+      h("p", { class: "small muted" }, "Browse the territory home screens and state district pickers (artwork)."),
+      h("button", { class: "btn", type: "button", onclick: () => go("statepicker") }, "Open state and territory picker"))];
 };
 VIEWS.stateinfo = async () => {
   if (!state.stateCode) return VIEWS.states();
@@ -9819,7 +10542,7 @@ async function addStateEntry(d, sec) {
     return { fields: [h("p", { class: "small muted" }, "Use the official page (the state, its agency or its association). Everyone in the district sees it."),
       inp("se-t", "Title", { required: true, maxlength: 160 }), inp("se-u", "Link (https://…)", { required: true, type: "url", maxlength: 500 }),
       inp("se-d", "What it's for (optional)", { maxlength: 1000 }), inp("se-s", "Where you confirmed it (optional link)", { type: "url", maxlength: 500 }),
-      inp("se-c", "Checked on", { type: "date", required: true, value: new Date().toISOString().slice(0, 10), max: new Date().toISOString().slice(0, 10) })],
+      inp("se-c", "Checked on", { type: "date", required: true, value: localDay(), max: localDay() })],
       value: () => { const g = id => document.getElementById(id).value.trim(); return { category: sec.key, title: g("se-t"), url: g("se-u"), description: g("se-d") || null, sourceUrl: g("se-s") || null, verifiedOn: g("se-c") }; } };
   }, "Add");
   if (!v) return;
@@ -10172,9 +10895,29 @@ const CM_ERR = { paid_ticketing_not_configured: "Paid tickets aren't turned on f
   provider_auth_failed: "The processor rejected these credentials.", provider_unreachable: "Couldn't reach the processor. Try again.", provider_http_error: "The processor returned an error.",
   provider_host_not_allowed: "That processor address isn't allowed.", provider_amount_mismatch: "The processor's amount didn't match. Nothing was issued; contact the district.",
   provider_bad_response: "The processor sent an unexpected reply.", provider_refund_failed: "The processor didn't accept the refund.", currency_not_supported: "Only US dollars are supported.",
-  order_not_awaiting_payment: "This order isn't waiting for payment any more.", purchase_not_awaiting_payment: "This purchase isn't waiting for payment any more." };
+  order_not_awaiting_payment: "This order isn't waiting for payment any more.", payment_not_confirmable: "This payment was already settled.", purchase_not_awaiting_payment: "This purchase isn't waiting for payment any more." };
 const cmErr = (e, fallback = "Couldn't do that.") => toast(CM_ERR[e?.body?.error] || fallback);
 const cmKey = () => [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, "0")).join("");
+// A paid ticket order's key, kept for this tab by payment id: replaying it is the only way back to codes
+// that were made while the family was away (the processor's webhook settled first) or whose reply was lost.
+const tkOrders = () => { try { return JSON.parse(sessionStorage.getItem("eduos-tickets") || "{}"); } catch { return {}; } };
+function tkSave(paymentId, order) { try { sessionStorage.setItem("eduos-tickets", JSON.stringify({ ...tkOrders(), [paymentId]: order })); } catch {} }
+async function tkCodes(out, o) {
+  try {
+    const r = (await api.post(`/api/events/${o.eventId}/tickets`, { ticketTypeId: o.ticketTypeId, quantity: o.quantity, idempotencyKey: o.key })).data;
+    const codes = (r.tickets || []).filter(t => t.code);
+    out.replaceChildren(codes.length ? issuedTickets(codes) : h("p", { class: "muted" }, "There are no unused tickets on this order to show."));
+  } catch (e) { cmErr(e, "Couldn't get your codes."); }
+}
+// A confirm that finds the payment already settled: paid tickets get a way back to their codes.
+function cmSettled(out, paymentId, e) {
+  if (e?.body?.error !== "payment_not_confirmable" || e.body.status !== "succeeded") return false;
+  const o = tkOrders()[paymentId];
+  out.replaceChildren(h("p", {}, "This payment already went through."),
+    o ? h("p", { class: "small muted" }, "Showing the codes makes new ones; any you saved before stop working.") : h("p", { class: "small muted" }, "If you can't see your ticket codes, ask the school office."),
+    o ? h("button", { class: "btn primary", type: "button", onclick: () => tkCodes(out, o) }, "Show my codes") : null);
+  return true;
+}
 const pct = bps => `${(bps / 100).toFixed(bps % 100 ? 2 : 0)}%`;
 const PROC_LABEL = { sandbox: "Sandbox", paypal: "PayPal", square: "Square", btcpay: "BTCPay Server" };
 function cmBanner(st) {
@@ -10218,7 +10961,7 @@ function cmResume(onDone) {
   const out = h("div", { class: "stack", role: "status" }, h("p", { class: "muted" }, ret.cancelled ? "" : "Checking your payment…"));
   const check = async () => {
     try { cmShowResult(out, (await api.post(`/api/commerce/payments/${ret.id}/confirm`, {})).data, null, onDone, check); }
-    catch (e) { out.replaceChildren(h("p", { class: "muted" }, CM_ERR[e?.body?.error] || "Couldn't check the payment.")); }
+    catch (e) { if (!cmSettled(out, ret.id, e)) out.replaceChildren(h("p", { class: "muted" }, CM_ERR[e?.body?.error] || "Couldn't check the payment.")); }
   };
   if (ret.cancelled) out.replaceChildren(h("p", { class: "muted" }, "You left the payment page. Nothing was charged; held seats are released when the hold ends."),
     h("button", { class: "btn", type: "button", onclick: check }, "I did pay: check again"));
@@ -10234,7 +10977,7 @@ function payPanel(pay, { onDone } = {}) {
   const out = h("div", { class: "stack" });
   const confirmPay = async outcome => {
     try { cmShowResult(out, (await api.post(`/api/commerce/payments/${pay.id}/confirm`, outcome ? { testOutcome: outcome } : {})).data, pay, onDone, () => confirmPay()); }
-    catch (e) { cmErr(e, "Couldn't confirm the payment."); }
+    catch (e) { if (!cmSettled(out, pay.id, e)) cmErr(e, "Couldn't confirm the payment."); }
   };
   const head = [h("h3", {}, `Pay ${money(pay.amountCents, pay.currency)}`),
     pay.holdExpiresAt ? h("p", { class: "small muted" }, `Seats are held until ${fmtTime(pay.holdExpiresAt)}.`) : null];
@@ -10264,8 +11007,10 @@ VIEWS.tickets = async () => {
   if (resumed) area.append(resumed);
   const buy = async (ev, t, qty) => {
     try {
-      const r = (await api.post(`/api/events/${ev.id}/tickets`, { ticketTypeId: t.id, quantity: qty, idempotencyKey: cmKey(),
+      const key = cmKey();
+      const r = (await api.post(`/api/events/${ev.id}/tickets`, { ticketTypeId: t.id, quantity: qty, idempotencyKey: key,
         paymentMethod: t.priceCents > 0 ? pickedMethod(pick, s) : undefined })).data;
+      if (r.payment) tkSave(r.payment.id, { eventId: ev.id, ticketTypeId: t.id, quantity: qty, key });
       area.replaceChildren(r.payment ? payPanel(r.payment) : issuedTickets(r.tickets, "Your free tickets"));
       area.scrollIntoView?.({ behavior: "smooth" });
     } catch (e) { cmErr(e, "Couldn't get tickets."); }
@@ -10425,7 +11170,18 @@ VIEWS.commerce = async () => {
       stSs = h("select", { id: "cm-st-ss" }, h("option", { value: "" }, "No season pass"), seasonList.map(x => h("option", { value: x.id }, `${x.title} (${x.school_year})`))),
       stLive = h("input", { id: "cm-st-live", type: "checkbox", class: "check", checked: false }),
       stMask = h("input", { id: "cm-st-mask", type: "checkbox", class: "check", checked: false }),
-      stSec = h("input", { id: "cm-st-sec", type: "password", autocomplete: "new-password", placeholder: "Optional write-only stream key" });
+      stSec = h("input", { id: "cm-st-sec", type: "password", autocomplete: "new-password", placeholder: "Optional write-only stream key" }),
+      stSave = h("button", { class: "btn primary", type: "submit" }, "Save livestream");
+    // Start from the event's saved settings, so saving one change doesn't switch the stream off or unmask minors.
+    const loadStream = async () => {
+      const eventId = ev3.value; stSave.disabled = true;
+      const cur = (await safe(api.get(`/api/events/${eventId}/stream`)))?.data;
+      if (ev3.value !== eventId) return;
+      stAud.value = cur?.audience || "ticket_holders"; stMode.value = cur?.accessMode || "paid_pass";
+      stSs.value = cur?.streamSeasonId || ""; stLive.checked = Boolean(cur?.liveEnabled); stMask.checked = Boolean(cur?.unconsentedMinorsMasked);
+      stSave.disabled = false;
+    };
+    ev3.addEventListener("change", loadStream); loadStream();
     out.push(h("section", { class: "card", "aria-label": "Livestream paywall" }, h("h2", {}, "Livestream paywall & consent"),
       h("form", { class: "stack", onsubmit: async e => {
         e.preventDefault();
@@ -10438,7 +11194,7 @@ VIEWS.commerce = async () => {
         h("label", { class: "row" }, stLive, h("span", {}, "Live stream enabled (kill switch, off by default)")),
         h("label", { class: "row" }, stMask, h("span", {}, "Unconsented minors excluded or blurred on stream")),
         h("label", { for: "cm-st-sec" }, "Stream secret (write-only)"), stSec,
-        h("button", { class: "btn primary", type: "submit" }, "Save livestream"))));
+        stSave)));
   }
 
   if (supt || state.me.role === "it_admin") {
@@ -10670,6 +11426,7 @@ async function boot() {
   try {
     state.me = await api.get("/api/me");
   } catch (e) { if (e.status === 401) { await OQ.clear().catch(() => {}); return renderSignIn(); } put(empty(navigator.onLine ? "EduOS is unavailable right now." : "You're offline.")); return; }
+  budgetCacheReset();
   // HSP-01: a homeschool family session has its own workspace and no district data.
   if (state.me.tenantKind === "homeschool_family") return renderHomeschool();
   if (state.me.tenantKind === "private_school") return renderPrivateSchool();
@@ -10698,6 +11455,17 @@ async function boot() {
   const qs = new URLSearchParams(location.search), ret = qs.get("commerce_return");
   if (ret && /^[0-9a-f-]{36}$/i.test(ret)) state.cmReturn = { id: ret, cancelled: qs.get("commerce_cancel") === "1" };
   if (ret) history.replaceState(history.state, "", location.pathname + location.hash);
+  // Back from the sign-in for a signing (SIGN-01): keep the proof in memory and reopen the screen.
+  const proof = qs.get("verification");
+  let signView = null; try { signView = sessionStorage.getItem("eduos-sign"); sessionStorage.removeItem("eduos-sign"); } catch {}
+  if (proof) {
+    history.replaceState(history.state, "", location.pathname + location.hash);
+    if (/^[0-9a-f-]{36}$/i.test(proof) && signView && VIEWS[signView]) {
+      state.signProof = proof;
+      toast("You've signed in again. Press the same button once more to finish signing.");
+      if (!liveIncidents().length) return go(signView, { push: false });
+    }
+  }
   if (liveIncidents().length) return go("safety", { push: false }); // opening the app during an alert always shows it first
   go(tabsFor().some(t => t[0] === want) || ["me", "more", "sos", "safety", "pickup", "drills", "plans", ...SUBVIEWS].includes(want) ? want : tabsFor()[0][0], { push: false });
 }

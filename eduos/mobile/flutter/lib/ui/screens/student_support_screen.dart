@@ -428,7 +428,7 @@ class _StudentSupportScreenState extends State<StudentSupportScreen> {
               for (final referral in referrals) ...[
                 ListTile(
                   title: Text(
-                      '${str(referral['category'])} · ${str(referral['urgency'])}'),
+                      '${str(referral['studentName'], 'Student')} · ${str(referral['category'])} · ${str(referral['urgency'])}'),
                   subtitle: Text(
                       '${str(referral['description'])}\n${str(referral['status'])}'),
                 ),
@@ -594,8 +594,8 @@ class _StudentSupportScreenState extends State<StudentSupportScreen> {
               if (plans.isEmpty) const EmptyState('No support plans.'),
               for (final plan in plans) ...[
                 ListTile(
-                    title:
-                        Text('Tier ${plan['tier']} · ${str(plan['status'])}'),
+                    title: Text(
+                        '${str(plan['studentName'], 'Student')} · Tier ${plan['tier']} · ${str(plan['status'])}'),
                     subtitle: Text(str(plan['goals']))),
                 for (final session in sessions[str(plan['id'])] ?? [])
                   ListTile(

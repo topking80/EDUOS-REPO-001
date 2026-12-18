@@ -20,7 +20,7 @@ apart.
 | --- | --- | --- |
 | API server | `eduos/src/` | Node 22 and Express 5. Signs people in, checks roles, reads and writes the database |
 | Database | `eduos/db/` | Numbered PostgreSQL migrations plus the grants template |
-| Web app | `eduos/public/app/` | Plain JavaScript, installable on a phone at `/app/` |
+| Web app | `eduos/public/app/` | Plain JavaScript, installable on a phone at `/app/`; includes artwork-backed state/territory picker, territory home and Select a District screens (sheets 132-144) routed to closest real pages |
 | Flutter app | `eduos/mobile/flutter/` | Native app for Android, iOS and Windows |
 | Roku channel | `eduos/clients/roku/` | Look-only TV app for Time Capsules |
 | School node (EDEN) | `eduos/src/eden/`, `eduos/deploy/school-node/` | A full EduOS for one school that keeps working offline |
@@ -136,6 +136,31 @@ Migration `310_lrn08_intervention_progress_monitoring.sql` links measurable goal
 Migration `311_lrn10_cte_programs_of_study.sql` links programs to existing courses and preserves publication and retirement history.
 Migration `312_lrn10_cte_student_participation.sql` retains school-scoped participation and counts sequenced courses with posted final grades.
 
+`reading-proficiency-routes.js` handles district reading screeners, benchmark bands and school-scoped screening results.
+Migration `314_lrn09_reading_proficiency_programs.sql` derives the band from the recorded score and retains voided results.
+`readiness-routes.js` handles district readiness milestones and school-scoped factual completion records.
+Migration `315_lrn11_college_career_readiness.sql` enforces milestone lifecycle, grade eligibility and void-once history.
+`workforce-credential-routes.js` handles the district workforce credential catalog and school-scoped student attainments.
+Migration `316_lrn12_workforce_credentials.sql` enforces catalog lifecycle, student scope and void-once history.
+`continuing-education-routes.js` handles the district staff continuing-education catalog, completion records and credit totals.
+Migration `317_lrn13_continuing_education.sql` enforces district staff scope, catalog lifecycle and retained void history.
+
+`school-budget-routes.js` handles per-school fiscal-year budgets, their lines, submission and district
+approval, plus OPS-15's read-only district budget report for one fiscal year (district superintendent only)
+and FIN-05's read-only accounts-payable aging report and CSV export (open vendor invoices by age, scoped by
+forced RLS to the caller's district and school).
+Migration `320_fin02_school_budgets.sql` keeps budgets school-scoped, refuses self-approval and locks approved lines.
+`purchase-request-routes.js` handles FIN-13-backed purchasing requests and, with migration
+`321_fin04_purchase_budget_lines.sql`, links each request to one approved same-school budget line under a
+database lock so purchases cannot exceed the line's remaining amount. Migration
+`323_fin04_require_budget_line.sql` refuses to issue a school purchase order without that link (the route
+returns 409 `purchase_order_requires_budget_line`; district-level requests have no school budget to link and
+stay exempt), and lets an already approved, still unlinked request be linked while it has no order.
+Migration
+`322_fin05_vendor_invoices.sql` and the same route file record accounts-payable vendor invoices against an
+issued purchase order, creating the matching FIN-13 `vendor_payment` action and refusing invoices whose
+live total exceeds the order total.
+
 Some work runs as jobs, not routes, started by `package.json` scripts: database migrations, retention,
 webhook delivery, SIS sync, donation charges, arrival escalations and history preservation.
 
@@ -182,6 +207,13 @@ installs on a phone from `/app/`.
 - **Operations counts (OPS-16):** `VIEWS.opsanalytics`, opened from the School and District overview, and
   `operations_analytics_screen.dart` in Flutter show principals, vice principals and the superintendent the
   counts `GET /api/operations-analytics` returns, and nothing more.
+- **Payables (FIN-05):** `VIEWS.payables` in the principal and superintendent tabs shows the accounts-payable
+  aging report with an as-of date, per-currency bucket totals and a CSV download. `payables_screen.dart` in
+  Flutter shows the same report and points CSV download to the web app.
+- **Budgets (FIN-02):** `VIEWS.budgets` in the principal and superintendent tabs and `school_budgets_screen.dart`
+  in Flutter show school fiscal-year budgets, lines, committed and remaining amounts and the submit, approve and
+  return actions. A district-wide superintendent sees the school name in each row and the detail heading.
+  Availability requests are capped at 5 lines per budget and cached across renders.
 
 `public/index.html` and the `eduos-vision.*` files are the older landing and vision pages.
 

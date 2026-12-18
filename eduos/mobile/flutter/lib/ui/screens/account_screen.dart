@@ -9,6 +9,7 @@ import 'custody_scope_screen.dart';
 import 'device_approval_screen.dart';
 import 'district_place_screen.dart';
 import 'privacy_screen.dart';
+import 'state_artwork_screens.dart';
 import 'web_fallback_screen.dart';
 
 /// Account: who's signed in, switch profile, send saved changes, sign out.
@@ -26,7 +27,7 @@ class AccountScreen extends StatelessWidget {
         builder: (context, memberships, _) => ListView(padding: const EdgeInsets.all(16), children: [
           SectionCard(children: [
             Text(me?.displayName ?? '', style: Theme.of(context).textTheme.titleLarge),
-            Text('${roleNames[me?.role] ?? me?.role ?? ''} · ${app.brand?.placeName ?? ''}'),
+            Text('${roleNames[me?.viewRole] ?? me?.viewRole ?? ''} · ${app.brand?.placeName ?? ''}'),
             const SizedBox(height: 4),
             Text(app.server?.host ?? '', style: Theme.of(context).textTheme.bodySmall),
           ]),
@@ -72,6 +73,16 @@ class AccountScreen extends StatelessWidget {
                 onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const DistrictPlaceScreen())),
               ),
             ]),
+
+          SectionCard(title: 'State and territory artwork', children: [
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.map_outlined),
+              title: const Text('Select your state or territory'),
+              subtitle: const Text('Territory home screens and district pickers (artwork)'),
+              onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const StatePickerScreen())),
+            ),
+          ]),
           if (memberships.length > 1)
             SectionCard(title: 'Switch profile', children: [
               ProfileList(profiles: memberships, onSwitched: () { if (context.mounted) Navigator.of(context).pop(); }),

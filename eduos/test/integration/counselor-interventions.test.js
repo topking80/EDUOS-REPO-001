@@ -282,6 +282,8 @@ describe("APP-08 / OPS-14 counselor interventions", {
     }
     const visibleToAuthor = await api("t1")("GET", "/api/interventions/referrals");
     assert.ok(visibleToAuthor.body.data.some(row => row.id === objects.referralId));
+    const aliceName = (await admin.query("SELECT display_name FROM students WHERE id=$1", [ID.alice])).rows[0].display_name;
+    assert.equal(visibleToAuthor.body.data.find(row => row.id === objects.referralId).studentName, aliceName);
     const hiddenFromTeacher = await api("t2")("GET", "/api/interventions/referrals");
     assert.equal(hiddenFromTeacher.status, 200);
     assert.equal(hiddenFromTeacher.body.data.some(row => row.id === objects.referralId), false);
@@ -580,6 +582,10 @@ describe("APP-08 / OPS-14 counselor interventions", {
     }));
     assert.equal(active.status, 201, JSON.stringify(active.body));
     objects.activePlanId = active.body.data.id;
+    const planList = await api("p1")("GET", "/api/interventions/plans");
+    assert.equal(planList.body.data.find(plan => plan.id === objects.activePlanId).studentName,
+      (await admin.query("SELECT s.display_name FROM students s JOIN student_support_plans p ON p.student_id=s.id WHERE p.id=$1",
+        [objects.activePlanId])).rows[0].display_name);
     const start = new Date().toISOString();
     const valid = await api("t2")("POST", `/api/interventions/plans/${objects.activePlanId}/sessions`, {
       sessionKind: "check_in", startedAt: start, summary: "Reviewed assignment routine."

@@ -71,15 +71,17 @@ export function registerReunificationHandoffRoutes(app) {
   app.get("/api/reunification/events/:id", requireSession, limiter, wrap(async (client, req) => {
     const eventId = id(req.params.id), event = await one(client, "SELECT * FROM reunification_events WHERE id=$1", [eventId]);
     if (!event) throw new HttpError(404, "not_found");
-    const records = await rows(client, `SELECT id,student_id,status,accounted_at,verified_at,released_at
-      FROM reunification_records WHERE event_id=$1 ORDER BY accounted_at`, [eventId]);
+    const records = await rows(client, `SELECT r.id,r.student_id,s.display_name,r.status,r.accounted_at,r.verified_at,r.released_at
+      FROM reunification_records r LEFT JOIN students s ON s.id=r.student_id WHERE r.event_id=$1 ORDER BY r.accounted_at`, [eventId]);
     return { ...event, records, counts: Object.fromEntries(["accounted", "guardian_verified", "released", "exception", "transferred"].map(s => [s, records.filter(r => r.status === s).length])) };
   }));
   app.get("/api/reunification/events/:id/records", requireSession, limiter, wrap(async (client, req) => {
     if (!STAFF.includes(req.actor.role)) throw new HttpError(403, "forbidden");
     const eventId = id(req.params.id);
     if (!await one(client, "SELECT id FROM reunification_events WHERE id=$1", [eventId])) throw new HttpError(404, "not_found");
-    return rows(client, "SELECT id,student_id,status,accounted_at,verified_at,released_at FROM reunification_records WHERE event_id=$1 ORDER BY accounted_at", [eventId]);
+    // The name comes through the caller's own student row policies (null where they can't read it).
+    return rows(client, `SELECT r.id,r.student_id,s.display_name,r.status,r.accounted_at,r.verified_at,r.released_at
+      FROM reunification_records r LEFT JOIN students s ON s.id=r.student_id WHERE r.event_id=$1 ORDER BY r.accounted_at`, [eventId]);
   }));
   app.get("/api/reunification/events/:id/adults", requireSession, limiter, wrap(async (client, req) => {
     const eventId = id(req.params.id), studentId = id(req.query.studentId), event = await one(client, "SELECT school_id FROM reunification_events WHERE id=$1", [eventId]);
@@ -150,7 +152,8 @@ export function registerReunificationHandoffRoutes(app) {
   app.get("/api/transport/handoffs", requireSession, limiter, wrap(async (client, req) => {
     if (![...STAFF, "driver"].includes(req.actor.role)) throw new HttpError(403, "forbidden");
     if (!req.query.runId) throw new HttpError(400, "run_id_required");
-    return rows(client, "SELECT id,run_id,student_id,status,boarded_at,released_at,returned_at FROM transport_handoffs WHERE run_id=$1 ORDER BY boarded_at", [id(req.query.runId)]);
+    return rows(client, `SELECT h.id,h.run_id,h.student_id,s.display_name,h.status,h.boarded_at,h.released_at,h.returned_at
+      FROM transport_handoffs h LEFT JOIN students s ON s.id=h.student_id WHERE h.run_id=$1 ORDER BY h.boarded_at`, [id(req.query.runId)]);
   }));
   app.get("/api/transport/handoffs/:id/adults", requireSession, limiter, wrap(async (client, req) => {
     if (req.actor.role !== "driver") throw new HttpError(403, "forbidden");

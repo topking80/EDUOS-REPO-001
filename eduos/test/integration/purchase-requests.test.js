@@ -7,6 +7,7 @@ const skip = PG_URL ? false : "set EDUOS_TEST_PG_URL to a PostgreSQL 15+ superus
 
 describe("OPS-07a purchasing request foundation", { skip }, () => {
   let db, idp, server, admin, runtime, env, s = {}, request, linkedRequest, suspendedVendorId, quoteId, purchaseOrderId;
+  let budgetLine;
   const as = name => client(server.base, s[name]);
   const ok = (r, status = 200) => { assert.equal(r.status, status, JSON.stringify(r.body)); return r.body.data; };
   const B = "/api/purchasing/requests", F = "/api/finance/controls", V = "/api/purchasing/vendors";
@@ -21,6 +22,14 @@ describe("OPS-07a purchasing request foundation", { skip }, () => {
     runtime = new pg.Client(db.appUrl); await runtime.connect();
     server = await startServer({ ...env, DATABASE_URL: db.appUrl });
     for (const who of ["supt1","supt1b","p1","vp1","t1","supt2"]) s[who] = await login(server.base, idp, who);
+
+    // FIN-04 slice 2: a school purchase order needs an encumbered budget line.
+    const budget = ok(await as("p1")("POST", "/api/finance/school-budgets",
+      { schoolId: ID.s1, fiscalYear: "2025-26" }), 201);
+    budgetLine = ok(await as("p1")("POST", `/api/finance/school-budgets/${budget.id}/lines`,
+      { lineNo: 1, category: "instruction", description: "OPS-07 purchase orders", amountCents: 1000000 }), 201);
+    ok(await as("p1")("POST", `/api/finance/school-budgets/${budget.id}/submit`, {}));
+    ok(await as("supt1")("POST", `/api/finance/school-budgets/${budget.id}/decision`, { approve: true }));
   });
   after(async () => { await server?.stop(); await runtime?.end(); await admin?.end(); await idp?.close(); await db?.drop(); });
   const payload = () => ({ schoolId: ID.s1, title: "Classroom science supplies", vendorName: "Northstar Education",
@@ -127,6 +136,8 @@ describe("OPS-07a purchasing request foundation", { skip }, () => {
 
   it("uses three independent FIN-13 actors for approval, execution and reconciliation", async () => {
     const detail = ok(await as("p1")("GET", `${B}/${linkedRequest}`));
+    // FIN-04 slice 2: a school purchase order needs its budget line first.
+    ok(await as("p1")("POST", `${B}/${linkedRequest}/budget-line`, { budgetLineId: budgetLine.id }), 201);
     const approved = ok(await as("supt1")("POST", `${F}/${detail.financialControlId}/decision`, { approve: true }));
     assert.equal(approved.status, "approved"); assert.equal(approved.initiatedBy, "a0000000-0000-4000-8000-000000000003");
     const orderPayload = { idempotencyKey: "y".repeat(24) };

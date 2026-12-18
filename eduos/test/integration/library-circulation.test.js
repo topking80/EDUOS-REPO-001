@@ -103,6 +103,24 @@ describe("APP-09 library circulation", { skip: !PG_URL && "EDUOS_TEST_PG_URL not
     await server?.stop(); await runtime?.end(); await owner?.end(); await admin?.end(); await idp?.close(); await db?.drop?.();
   });
 
+  it("a librarian reads their own school's inventory and summary only; a driver reads neither", async () => {
+    const inv = expect(await api("lib1")("GET", "/api/library/inventory"), 200);
+    assert.deepEqual(inv.map(i => i.id), [item1]);
+    const sum = expect(await api("lib1")("GET", "/api/library/summary"), 200);
+    assert.equal(sum.totals.titles, 1);
+    assert.deepEqual(sum.schools.map(s => s.id), [ID.s1]);
+    assert.deepEqual(expect(await api("lib2")("GET", "/api/library/inventory"), 200).map(i => i.id), [item2]);
+    for (const path of ["/api/library/inventory", "/api/library/summary"]) expect(await api("drv")("GET", path), 403, "library_access_forbidden");
+    expect(await api("pu")("GET", "/api/library/inventory"), 403, "library_access_forbidden");
+  });
+
+  it("a scanned barcode is matched exactly, at the caller's own school only", async () => {
+    const find = code => api("lib1")("GET", `/api/library/inventory?barcode=${encodeURIComponent(code)}`);
+    assert.deepEqual(expect(await find("S1-0001"), 200).map(i => i.id), [item1]);
+    for (const code of ["S1-000", "S1-%", "S2-0001"]) assert.deepEqual(expect(await find(code), 200), [], code);
+    expect(await api("lib1")("GET", "/api/library/inventory?barcode=%20"), 400, "invalid_barcode");
+  });
+
   it("checkout, renewal, return and overdue notices at the librarian's own school", async () => {
     const loan = expect(await checkout("lib1", item1), 201);
     assert.equal((await admin.query("SELECT available_count FROM library_items WHERE id=$1", [item1])).rows[0].available_count, 1);

@@ -104,6 +104,8 @@ const roleTabs = <String, List<RoleTab>>{
     RoleTab('library', 'Library', Icons.menu_book, native: true),
     RoleTab('pickup', 'Pick-up', Icons.directions_car, native: true),
     RoleTab('transport', 'Transport', Icons.directions_bus, native: true),
+    RoleTab('budgets', 'Budgets', Icons.balance_outlined, native: true),
+    RoleTab('payables', 'Payables', Icons.receipt_long_outlined, native: true),
     RoleTab('messages', 'Messages', Icons.chat_bubble_outline, native: true),
     RoleTab('alerts', 'Alerts', Icons.notifications_none, native: true),
     RoleTab('capsules', 'Time Capsules', Icons.hourglass_bottom, native: true),
@@ -115,6 +117,8 @@ const roleTabs = <String, List<RoleTab>>{
     RoleTab('library', 'Library', Icons.menu_book, native: true),
     RoleTab('alerts', 'Alerts', Icons.notifications_none, native: true),
     RoleTab('transport', 'Transport', Icons.directions_bus, native: true),
+    RoleTab('budgets', 'Budgets', Icons.balance_outlined, native: true),
+    RoleTab('payables', 'Payables', Icons.receipt_long_outlined, native: true),
     RoleTab('nodes', 'Nodes', Icons.dns_outlined, native: true),
     RoleTab('capsules', 'Time Capsules', Icons.hourglass_bottom, native: true),
     _schoolNotices,
@@ -158,8 +162,13 @@ const roleNames = {
 /// session is read-only on the server anyway.
 const tvHiddenTabs = {'route', 'handoffs', 'reunification', 'pickup', 'grading', 'copilot', 'christie', 'attendance', 'guidance', 'healthoffice', 'facilities', 'meals', 'nodes'};
 
-/// The role's tabs; on a TV, without [tvHiddenTabs].
+/// The role's tabs; on a TV, without [tvHiddenTabs]. A vice principal acts
+/// with the principal's authority, so gets their own tabs and then the
+/// principal's (as in the web app), each once.
 List<RoleTab> tabsFor(String role, {bool tv = false}) {
-  final all = roleTabs[role] ?? const <RoleTab>[];
+  final ids = <String>{};
+  final all = role == 'vice_principal'
+      ? [for (final t in [...roleTabs['vice_principal']!, ...roleTabs['principal']!]) if (ids.add(t.id)) t]
+      : roleTabs[role] ?? const <RoleTab>[];
   return tv ? [for (final t in all) if (!tvHiddenTabs.contains(t.id)) t] : all;
 }

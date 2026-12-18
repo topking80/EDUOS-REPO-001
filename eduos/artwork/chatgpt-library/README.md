@@ -11,3 +11,13 @@ Images 17, 19, and 28 have no banner title. Their names describe the picture.
 Sheets 45–53 add nine boards covering navigation, assessment, operations, desktop themes, and district leadership. Their matching packs under `icons/` contain reference cuts with native pixels and transparent square padding. The two icon indexes record each cut’s source sheet and crop box, and `icons/index-with-sections.csv` also records its section.
 
 Sheets 54–70 add seventeen Education Destination Portal screens covering state, district and school selection, the destination dashboard, and the Tennessee and California state portals.
+
+Sheets 71–85 add fifteen U.S. state education portal screens (Colorado, Arizona, Arkansas, Alabama, Alaska, Connecticut, Hawaii, Florida, Georgia, Delaware, Iowa, Illinois, Indiana, Idaho, and Kansas).
+Sheets 86–95 add ten more U.S. state education portal screens (Maryland, Massachusetts, Maine, Kentucky, Louisiana, and the Maryland and Montana cover screens), including alternate Maine, Massachusetts, and Kentucky designs.
+Sheets 96–111 add sixteen more U.S. state education portal screens (Michigan, Montana, Mississippi, Minnesota, Missouri, Nebraska, Nevada, New Hampshire, New Jersey, and two five-state overview boards), including alternate designs.
+Sheets 112–121 add ten more U.S. state education portal screens (North Dakota, Oklahoma, New York, Ohio, North Carolina, Oregon, South Dakota, Pennsylvania, Rhode Island, and South Carolina).
+Sheet 122 adds the Texas Education Portal (The Lone Star State) screen.
+Sheets 123–126 add four more U.S. state education portal screens (Virginia, Washington, Vermont, and Utah).
+Sheets 127–131 add five more U.S. state and district education portal screens (New Mexico, Washington DC, West Virginia, Wisconsin, and Wyoming).
+
+Sheets 132–144 add thirteen 1200x630 preview-resolution images (the same size as sheets 45-131): five U.S. territory home screens (Puerto Rico, American Samoa, U.S. Virgin Islands, Guam, and Northern Mariana Islands), the Select Your State or Territory picker, and seven state Select a District screens (Arizona, Alabama, Arkansas, California, Alaska, Connecticut, and Georgia).

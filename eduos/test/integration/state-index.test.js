@@ -37,9 +37,52 @@ describe("STATE-01 state index and licenses against real PostgreSQL", { skip }, 
     const tx = ok(await as("t1")("GET", "/api/states/tx"));
     assert.equal(tx.name, "Texas");
     const agency = tx.sections.find(x => x.key === "agency").entries;
+    assert.ok(agency.length > 0, "Texas has an education agency entry");
     assert.ok(agency.every(e => e.url.startsWith("https://") && e.source && e.checked), "every curated link has a source and a date");
     assert.ok(tx.sections.find(x => x.key === "athletics").entries.some(e => e.from === "national"));
     assert.equal((await as("t1")("GET", "/api/states/zz")).status, 404);
+  });
+
+  it("serves the Maine and West Virginia school-data links to a signed-in parent", async () => {
+    for (const [code, url, source] of [
+      ["ME", "https://www.maine.gov/doe/index.php/dashboard", "https://www.maine.gov/doe/node/4059"],
+      ["WV", "https://wvde.us/data-school-improvement/education-data", "https://wvde.us/data-school-improvement/education-data"]
+    ]) {
+      const index = ok(await as("pa")("GET", `/api/states/${code}`));
+      assert.equal(index.code, code);
+      const agency = index.sections.find(section => section.key === "agency");
+      const link = agency?.entries.find(entry => entry.url === url);
+      assert.ok(link, `${code} exposes its school-data link under Education agency`);
+      assert.equal(link.source, source);
+      assert.equal(link.from, "eduos");
+      assert.match(link.checked, /^\d{4}-\d{2}-\d{2}$/);
+    }
+  });
+
+  it("serves the supplemental state school-data links alongside contacts to a signed-in parent", async () => {
+    const all = ok(await as("pa")("GET", "/api/states"));
+    for (const [code, url, source] of [
+      ["AK", "https://education.alaska.gov/DOE_Rolodex/SchoolCalendar", "https://education.alaska.gov/DOE_Rolodex/SchoolCalendar"],
+      ["AL", "https://www.alabamaachieves.org/al-ppsl/", "https://www.alabamaachieves.org/al-ppsl/"],
+      ["AR", "https://myschoolinfo.arkansas.gov/search", "https://myschoolinfo.arkansas.gov/search"],
+      ["AZ", "https://azreportcards.azed.gov/search", "https://www.azed.gov/data/public-data-sets"],
+      ["CA", "https://www.cde.ca.gov/SchoolDirectory/", "https://www.cde.ca.gov/SchoolDirectory/"],
+      ["CT", "https://portal.ct.gov/en/sde/performance/edsight", "https://portal.ct.gov/en/sde/performance/edsight"],
+      ["GA", "https://goews.georgia.gov/dashboards-data-report-card/georgia-school-grades-reports", "https://goews.georgia.gov/dashboards-data-report-card/georgia-school-grades-reports"],
+      ["IL", "https://irc.isbe.net/", "https://irc.isbe.net/Help"],
+      ["MA", "https://reportcards.doe.mass.edu/", "https://www.doe.mass.edu/accountability/report-cards/default.html"],
+      ["OH", "https://education.ohio.gov/Topics/Data/Report-Card-Resources/Local-Report-Cards", "https://education.ohio.gov/Topics/Data/Report-Card-Resources/Local-Report-Cards"]
+    ]) {
+      const index = ok(await as("pa")("GET", `/api/states/${code}`));
+      const agency = index.sections.find(section => section.key === "agency").entries;
+      const entry = agency.find(e => e.url === url);
+      assert.ok(entry, code);
+      assert.equal(entry.source, source);
+      assert.equal(entry.from, "eduos");
+      assert.match(entry.checked, /^\d{4}-\d{2}-\d{2}$/);
+      assert.ok(agency.some(e => e.url === `https://www.ed.gov/about/contact-us/state-contacts/${code.toLowerCase()}`), code);
+      assert.equal(all.states.find(s => s.code === code).counts.agency, agency.length);
+    }
   });
 
   it("the superintendent sets the state and adds sourced entries; others cannot", async () => {
@@ -51,9 +94,15 @@ describe("STATE-01 state index and licenses against real PostgreSQL", { skip }, 
     assert.equal((await as("supt1")("POST", "/api/states/TX/entries", bad)).body.error, "invalid_state_entry", "https only");
     assert.equal((await as("supt1")("POST", "/api/states/TX/entries", { ...bad, url: "https://example.org/x", verifiedOn: inDays(3) })).status, 400, "not checked in the future");
     assert.equal((await as("t1")("POST", "/api/states/TX/entries", { ...bad, url: "https://example.org/x" })).status, 403);
-    const e = ok(await as("supt1")("POST", "/api/states/TX/entries", { ...bad, url: "https://example.org/lookup", sourceUrl: "https://example.org/", description: "Look up a certificate" }), 201);
+    for (const verifiedOn of ["2025-13-01", "2025-02-29"]) {
+      const rejected = await as("supt1")("POST", "/api/states/TX/entries", { ...bad, url: "https://example.org/lookup", verifiedOn });
+      assert.equal(rejected.status, 400, verifiedOn);
+      assert.equal(rejected.body.error, "invalid_state_entry");
+    }
+    const e = ok(await as("supt1")("POST", "/api/states/TX/entries", { ...bad, url: "https://example.org/lookup", sourceUrl: "https://example.org/", verifiedOn: "2024-02-29", description: "Look up a certificate" }), 201);
     const tx = ok(await as("t1")("GET", "/api/states/TX"));
     const lic = tx.sections.find(x => x.key === "licensing").entries;
+    assert.equal(lic[0]?.checked, "2024-02-29");
     assert.deepEqual(lic.map(x => [x.title, x.from, x.addedBy]), [["Certificate lookup", "district", "Supt One"]]);
     assert.equal(ok(await as("supt2")("GET", "/api/states/TX")).sections.find(x => x.key === "licensing").entries.length, 0, "another district does not see it");
     ok(await as("supt1")("POST", `/api/state-entries/${e.id}/retire`, {}));
@@ -64,7 +113,17 @@ describe("STATE-01 state index and licenses against real PostgreSQL", { skip }, 
   it("an educator records a license; the district verifies; an edit needs verifying again", async () => {
     assert.equal((await as("pa")("GET", "/api/licenses/mine")).status, 403);
     assert.equal((await as("t1")("POST", "/api/licenses", { stateCode: "TX", number: "123", type: "Standard", issuedOn: inDays(10), expiresOn: inDays(5) })).body.error, "invalid_license");
-    lic = ok(await as("t1")("POST", "/api/licenses", { stateCode: "TX", number: "TX-445566", type: "Standard Teaching", endorsements: "Math 7-12", issuedOn: "2022-07-01", expiresOn: inDays(40) }), 201);
+    const record = { stateCode: "TX", number: "TX-445566", type: "Standard Teaching", endorsements: "Math 7-12", issuedOn: "2024-02-29", expiresOn: inDays(40) };
+    for (const [key, value] of [["issuedOn", "2025-13-01"], ["expiresOn", "2025-01-32"]]) {
+      const rejected = await as("t1")("POST", "/api/licenses", { ...record, [key]: value });
+      assert.equal(rejected.status, 400, key);
+      assert.equal(rejected.body.error, "invalid_license");
+    }
+    lic = ok(await as("t1")("POST", "/api/licenses", record), 201);
+    assert.equal(lic.issuedOn, "2024-02-29");
+    const rejectedEdit = await as("t1")("PUT", `/api/licenses/${lic.id}`, { ...record, expiresOn: "2025-13-01" });
+    assert.equal(rejectedEdit.status, 400);
+    assert.equal(rejectedEdit.body.error, "invalid_license");
     assert.deepEqual([lic.status, lic.daysLeft, lic.state], ["self_reported", 40, "Texas"]);
     ok(await as("p2")("POST", "/api/licenses", { stateCode: "OH", number: "OH-1", type: "Principal", expiresOn: inDays(400) }), 201);
 

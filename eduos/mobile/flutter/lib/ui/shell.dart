@@ -29,7 +29,9 @@ import 'screens/library_desk_screen.dart';
 import 'screens/nodes_screen.dart';
 import 'screens/operations_screen.dart';
 import 'screens/overview_screen.dart';
+import 'screens/payables_screen.dart';
 import 'screens/safety_board.dart';
+import 'screens/school_budgets_screen.dart';
 import 'screens/school_notices_screen.dart';
 import 'screens/staff_pickup_screen.dart';
 import 'screens/staffing_screen.dart';
@@ -143,6 +145,8 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
       'guidance' || 'healthoffice' || 'facilities' || 'meals' => OperationsScreen(key: ValueKey(tab.id), domain: opsTabDomains[tab.id]),
       'attendance' => const AttendanceTodayScreen(),
       'transport' => const TransportScreen(),
+      'budgets' => const BudgetsScreen(),
+      'payables' => const PayablesScreen(),
       'library' => const LibraryDeskScreen(),
       'nodes' => const NodesScreen(),
       'apps' when role == 'it_admin' => const ItAppsScreen(),
@@ -194,7 +198,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     final app = AppScope.of(context);
     final role = app.me?.role ?? '';
-    final tabs = tabsFor(role, tv: app.isTv);
+    final tabs = tabsFor(app.me?.viewRole ?? '', tv: app.isTv);
     final live = app.liveIncidents;
     // SafetyOS: while an incident is live, families see the safety screen;
     // they may open pick-up once reunification starts (as in the web app).

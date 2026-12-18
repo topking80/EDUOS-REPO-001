@@ -63,7 +63,7 @@ export async function lookup(client, code) {
 }
 export const liveIncident = (client, schoolId) => one(client, `SELECT id,status,kind,is_drill FROM safety_incidents WHERE school_id=$1 AND status IN ('active','reunification')`, [schoolId]);
 
-// PHOTO-01: the approved photo of each learner, only where this reader may see it (db/314). Display only.
+// PHOTO-01: the approved photo of each learner, only where this reader may see it (db/324). Display only.
 const photosOf = async (client, ids) => new Map(ids.length ? (await rows(client, `SELECT student_id,asset_id,alt_text FROM eduos_student_photos_for($1::uuid[])`,
   [[...new Set(ids)]])).map(p => [p.student_id, { assetId: p.asset_id, alt: p.alt_text }]) : []);
 

@@ -1066,19 +1066,26 @@ REVOKE UPDATE ON ps_application_events FROM eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_ps_teaches(uuid), eduos_ps_runs_campus(uuid), eduos_ps_class_campus(uuid), eduos_ps_learner_campus(uuid), eduos_ps_sees_class(uuid) TO eduos_app;
 
 -- 164 (HSP-05): private school billing. Payments are append-only; numbers come from eduos_ps_next_number().
-GRANT SELECT, INSERT ON ps_payment_providers, ps_billing_accounts, ps_billing_account_learners, ps_invoices, ps_invoice_lines, ps_payments, ps_refunds, ps_reconciliations TO eduos_app;
-GRANT UPDATE (status, approved_by, approved_at) ON ps_payment_providers TO eduos_app;
+GRANT SELECT, INSERT ON ps_billing_accounts, ps_billing_account_learners, ps_reconciliations TO eduos_app;
+GRANT SELECT (id, provider, label, account_reference, status, proposed_at, verified_at) ON ps_payment_providers TO eduos_app;
+GRANT SELECT ON ps_invoices, ps_payments TO eduos_app;
+GRANT INSERT (school_id, provider, label, account_reference, proposed_by) ON ps_payment_providers TO eduos_app;
+GRANT INSERT (school_id, account_id, title, due_on, created_by) ON ps_invoices TO eduos_app;
+GRANT INSERT (school_id, invoice_id, amount_cents, method, provider_id, reference, received_on, recorded_by) ON ps_payments TO eduos_app;
+GRANT INSERT (school_id, invoice_id, kind, description, learner_id, amount_cents, created_by) ON ps_invoice_lines TO eduos_app;
+GRANT SELECT (id, school_id, invoice_id, kind, description, learner_id, amount_cents, created_by, approved_by, approved_at, verified_at) ON ps_invoice_lines TO eduos_app;
+GRANT INSERT ON ps_refunds TO eduos_app;
+GRANT SELECT (id, school_id, payment_id, amount_cents, reason, status, requested_by, requested_at, decided_by, decided_at, reconciled_at) ON ps_refunds TO eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_ps_lock_refund_membership(), eduos_ps_refund_payout(uuid) TO eduos_app;
 GRANT UPDATE (name, status) ON ps_billing_accounts TO eduos_app;
 GRANT DELETE ON ps_billing_account_learners TO eduos_app;
-GRANT UPDATE (title, due_on, status, number, issued_by, issued_at, total_cents, voided_by, voided_at, void_reason) ON ps_invoices TO eduos_app;
-GRANT UPDATE (approved_by, approved_at) ON ps_invoice_lines TO eduos_app;
-GRANT DELETE ON ps_invoice_lines TO eduos_app;
-GRANT UPDATE (status, decided_by, decided_at) ON ps_refunds TO eduos_app;
+GRANT UPDATE (status, decided_by, decided_at, reconciled_by, reconciled_at, payout_reference) ON ps_refunds TO eduos_app;
 GRANT UPDATE (signed_off_by, signed_off_at) ON ps_reconciliations TO eduos_app;
 REVOKE ALL ON ps_invoice_counters, ps_receipt_counters FROM eduos_app;
-REVOKE DELETE, TRUNCATE ON ps_payment_providers, ps_billing_accounts, ps_invoices, ps_payments, ps_refunds, ps_reconciliations FROM eduos_app;
+REVOKE DELETE, TRUNCATE ON ps_payment_providers, ps_billing_accounts, ps_invoices, ps_invoice_lines, ps_payments, ps_refunds, ps_reconciliations FROM eduos_app;
 REVOKE UPDATE ON ps_payments FROM eduos_app;
-GRANT EXECUTE ON FUNCTION eduos_ps_finance(), eduos_ps_pays(uuid), eduos_ps_invoice_account(uuid), eduos_ps_payment_invoice(uuid), eduos_ps_billing_learners(), eduos_ps_next_number(text) TO eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_ps_finance(), eduos_ps_pays(uuid), eduos_ps_invoice_account(uuid), eduos_ps_payment_invoice(uuid), eduos_ps_billing_learners() TO eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_ps_invoice_transition(uuid,text,text), eduos_ps_line_transition(uuid,text,text), eduos_ps_remove_invoice_line(uuid,uuid), eduos_ps_provider_transition(uuid,text,text) TO eduos_app;
 
 -- 165 (HSP-06): learner transfers. Read-only for the runtime role; every change goes through the eduos_transfer_* functions.
 GRANT SELECT (id, source_kind, source_tenant, source_learner, source_label, purpose, note, sections, snapshot, sha256, status, prepared_by, prepared_at, released_by, released_at, expires_at,
@@ -1618,6 +1625,20 @@ GRANT EXECUTE ON FUNCTION eduos_financial_control_actor_scope(uuid,uuid),
   eduos_financial_control_reconcile(uuid,jsonb,text),
   eduos_financial_control_cancel(uuid,text) TO eduos_app;
 
+-- FIN-02: school budgets are read under forced tenant/school RLS; every write
+-- is a guarded SECURITY DEFINER transition, so the runtime role cannot edit
+-- lines on an approved budget or forge the submitter/approver.
+GRANT SELECT ON school_budgets, school_budget_lines TO eduos_app;
+REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON school_budgets, school_budget_lines FROM eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_school_budget_scope(uuid,uuid),
+  eduos_school_budget_is_district_finance(uuid),
+  eduos_school_budget_create(uuid,text),
+  eduos_school_budget_add_line(uuid,integer,text,text,bigint),
+  eduos_school_budget_update_line(uuid,uuid,text,text,bigint),
+  eduos_school_budget_delete_line(uuid,uuid),
+  eduos_school_budget_submit(uuid),
+  eduos_school_budget_decide(uuid,boolean,text) TO eduos_app;
+
 -- OPS-07a: immutable purchase requests reference a FIN-13 purchasing action.
 GRANT SELECT ON purchase_requests TO eduos_app;
 GRANT INSERT (id, district_id, school_id, requested_by, title, vendor_name, justification, amount_cents, currency, financial_control_id)
@@ -1664,6 +1685,23 @@ REVOKE DELETE, TRUNCATE ON user_language_preferences FROM eduos_app;
 GRANT SELECT, INSERT ON purchase_orders TO eduos_app;
 REVOKE UPDATE, DELETE, TRUNCATE ON purchase_orders FROM eduos_app;
 REVOKE ALL ON FUNCTION eduos_purchase_order_guard() FROM eduos_app;
+
+-- FIN-04 slice 1: links are read under forced RLS; the only write path is the
+-- guarded function that locks the approved budget line and checks who is asking.
+GRANT SELECT ON purchase_request_budget_lines TO eduos_app;
+REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON purchase_request_budget_lines FROM eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_purchase_budget_committed(uuid),
+  eduos_purchase_budget_link(uuid, uuid) TO eduos_app;
+REVOKE ALL ON FUNCTION eduos_purchase_budget_line_guard() FROM eduos_app;
+
+-- FIN-05 slice 1: invoices against issued purchase orders are read under forced
+-- RLS; the only write path is the guarded function that locks the order and
+-- creates the matching FIN-13 vendor_payment action.
+GRANT SELECT ON purchase_order_invoices TO eduos_app;
+REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON purchase_order_invoices FROM eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_purchase_order_invoiced(uuid),
+  eduos_purchase_order_invoice_record(uuid, text, bigint, text) TO eduos_app;
+REVOKE ALL ON FUNCTION eduos_purchase_order_invoice_guard() FROM eduos_app;
 
 -- ATH-03: requests and lifecycle actions keep the membership history.
 GRANT SELECT ON school_association_memberships TO eduos_app;
@@ -1805,3 +1843,46 @@ GRANT INSERT (district_id, school_id, student_id, program_id, started_on, starte
 GRANT UPDATE (status, ended_by, end_reason) ON cte_program_participants TO eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_cte_participant_guard(), eduos_cte_participant_targets(),
   eduos_cte_courses_completed(uuid) TO eduos_app;
+
+-- LRN-09 reading proficiency (db/314)
+GRANT SELECT ON reading_proficiency_programs, reading_proficiency_bands, reading_screening_results TO eduos_app;
+GRANT INSERT (district_id, name, screener_name, grade_min, grade_max, created_by) ON reading_proficiency_programs TO eduos_app;
+GRANT UPDATE (status, published_by, retired_by) ON reading_proficiency_programs TO eduos_app;
+GRANT INSERT (district_id, program_id, label, min_score, max_score, sort_order) ON reading_proficiency_bands TO eduos_app;
+GRANT INSERT (district_id, school_id, student_id, program_id, score, screening_window, school_year, administered_on, recorded_by)
+  ON reading_screening_results TO eduos_app;
+GRANT UPDATE (voided_by, void_reason) ON reading_screening_results TO eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_school_year(date), eduos_reading_program_guard(), eduos_reading_band_guard(),
+  eduos_reading_result_guard(), eduos_reading_result_targets(), eduos_clear_draft_reading_bands(uuid) TO eduos_app;
+
+-- LRN-11 milestone catalog and factual completion records (db/315).
+GRANT SELECT ON readiness_milestones, student_readiness_records TO eduos_app;
+GRANT INSERT (district_id, code, grade_min, grade_max, created_by) ON readiness_milestones TO eduos_app;
+GRANT UPDATE (status, published_by, retired_by) ON readiness_milestones TO eduos_app;
+GRANT INSERT (district_id, school_id, student_id, milestone_id, completed_on, recorded_by)
+  ON student_readiness_records TO eduos_app;
+GRANT UPDATE (voided_by, void_reason) ON student_readiness_records TO eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_readiness_milestone_guard(), eduos_readiness_record_guard(),
+  eduos_readiness_record_targets() TO eduos_app;
+
+-- LRN-12 workforce credential catalog and factual attainments (db/316).
+GRANT SELECT ON workforce_credentials, student_credential_attainments TO eduos_app;
+GRANT INSERT (district_id, credential_code, created_by) ON workforce_credentials TO eduos_app;
+GRANT UPDATE (status, published_by, retired_by) ON workforce_credentials TO eduos_app;
+GRANT INSERT (district_id, school_id, student_id, credential_id, earned_on, expires_on, verification_code, recorded_by)
+  ON student_credential_attainments TO eduos_app;
+GRANT UPDATE (voided_by, void_reason_code) ON student_credential_attainments TO eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_workforce_credential_guard(), eduos_workforce_credential_attainment_guard(),
+  eduos_workforce_credential_attainment_targets() TO eduos_app;
+
+-- LRN-13 district continuing education catalog and staff completion records (db/317).
+GRANT SELECT ON continuing_education_activities, staff_continuing_education_completions TO eduos_app;
+GRANT INSERT (district_id, topic_code, credit_type, credit_amount, delivery_code, provider_code, created_by)
+  ON continuing_education_activities TO eduos_app;
+GRANT UPDATE (status, published_by, retired_by) ON continuing_education_activities TO eduos_app;
+GRANT INSERT (district_id, staff_user_id, activity_id, completed_on, verification_code, recorded_by)
+  ON staff_continuing_education_completions TO eduos_app;
+GRANT UPDATE (voided_by, void_reason_code) ON staff_continuing_education_completions TO eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_continuing_education_staff(), eduos_continuing_education_manager(),
+  eduos_continuing_education_target(uuid, boolean),
+  eduos_continuing_education_lock_staff(uuid, uuid, uuid, boolean) TO eduos_app;

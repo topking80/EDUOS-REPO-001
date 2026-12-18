@@ -79,7 +79,7 @@ The [master roadmap](MASTER-ROADMAP.md) says *what* EduOS must do and how far ea
 | 2.10 | OPS-13 | Discipline and behaviour records (never scoring or prediction) | ENG-04 | integration test | **#442 requirements brief merged**; open questions remain; no implementation. Resolve ENG-04 scope before code |
 | 2.11 | OPS-11 | Before/after-school programs and field trips | — | integration tests for programs, trips, fees, roll, missing-child alerts, movements and volunteers | **#437, #439, #450–#453, #455–#457 merged:** enrollment, trips/permission, fees/waivers (records only), daily roll, missing-child escalation, drop-off/pick-up, volunteer role/roster/roll/drop-offs. Remaining: fee collection via commerce, volunteer eligibility from grades/age, volunteer pickup, club-only movement controls and web/Flutter screens |
 | 2.12 | OPS-12 | School events and activities | — | integration test | **#435 merged**: API, DB, web and Flutter audit; two event-route bugs fixed. Production rollout evidence remains |
-| 2.13 | OPS-15 | District budgets and financial reporting | FIN-02 | integration test | Agent (API), Owner (screens) |
+| 2.13 | OPS-15 | District budgets and financial reporting | FIN-02 | `district-budget-report.test.js` | Agent (API: slice 1 — read-only district budget report for one fiscal year, district-wide superintendent only; web and Flutter screens remain), Owner (screens) |
 | 2.14 | OPS-16 | School operational analytics (aggregates only, no individual profiling) | — | `operations-analytics.test.js` | Agent (API: facilities and meal-service counts **#483**, supply-request counts **#526**, school-set minimum **#535**; web and Flutter screens for principals, vice principals and the superintendent in review; more queues and sources next) |
 
 ## Cross-cutting signing security: SIGN-01
@@ -202,11 +202,11 @@ AI assistants never make consequential decisions about learners.
 | 8.6 | LRN-06 | Differentiated instruction | ENG-04 first |
 | 8.7 | LRN-07 | Special education and accommodations completion | ENG-04 first |
 | 8.8 | LRN-08 | Intervention tracking | Agent. API/DB slice 1 (progress monitoring) in this PR; web and Flutter screens remain. |
-| 8.9 | LRN-09 | Reading proficiency programs | Agent |
+| 8.9 | LRN-09 | Reading proficiency programs | Agent. API/DB slice 1 (programs, benchmark bands, screening results) in this PR; web and Flutter screens remain. |
 | 8.10 | LRN-10 | Career and technical education | Agent. API/DB slices 1 (programs of study, #625) and 2 (student participation) done; web and Flutter screens remain. |
-| 8.11 | LRN-11 | College and career readiness | Agent |
-| 8.12 | LRN-12 | Workforce credentialing | Agent |
-| 8.13 | LRN-13 | Continuing education | Agent |
+| 8.11 | LRN-11 | College and career readiness | Agent. API/DB slice 1 (readiness milestones and student completion records, no scoring or profiling) in this PR; web and Flutter screens remain. |
+| 8.12 | LRN-12 | Workforce credentialing | Agent. API/DB slice 1 (approved workforce credential catalog and staff-confirmed student attainments, fixed codes only, no scoring or profiling) in this PR; web and Flutter screens remain. |
+| 8.13 | LRN-13 | Continuing education | Agent. API/DB slice 1 (approved staff continuing-education catalog and manager-confirmed completion records with credit totals, fixed codes only, no scoring) in this PR; web and Flutter screens remain. |
 | 8.14 | LRN-14 | District-approved AI teaching assistants | ENG-04 first |
 | 8.15 | LRN-15 | Explainable learning analytics (no individual prediction) | ENG-04 first |
 | 8.16 | LRN-16 | Project NOMAD offline library (architecture and licence review) | Owner |
@@ -219,10 +219,10 @@ Every money movement keeps initiate, approve and reconcile with different people
 |---|---|---|---|
 | 9.1 | FIN-13 | Separation of duties | Agent |
 | 9.2 | FIN-01 | District financial administration completion | Agent |
-| 9.3 | FIN-02 | School budgets | Agent |
+| 9.3 | FIN-02 | School budgets (web and Flutter screens) | Agent. API/DB slice 1 done; slice 2 added the web Budgets tab and slice 3 adds the native Flutter Budgets tab for principals, vice principals and the superintendent (list/detail, create, lines, submit, approve/return, first-5 line availability). |
 | 9.4 | FIN-03 | Vendor management completion | Agent |
-| 9.5 | FIN-04 | Purchase orders and approvals | Agent |
-| 9.6 | FIN-05 | Accounts payable and receivable | Agent |
+| 9.5 | FIN-04 | Purchase orders and approvals (API/DB slice 2: approved budget line required before a school purchase order) | Agent. Slice 2 in this PR: `db/323` and the API 409 make the budget-line link mandatory for school purchase orders; district-level requests stay exempt. Web and Flutter screens remain. |
+| 9.6 | FIN-05 | Accounts payable and receivable (API/DB slices 1-2 and web/Flutter screens) | Agent. Slice 1 records vendor invoices; slice 2 adds the open-invoice aging report and CSV export; slice 3 adds the web and Flutter Payables screens. Accounts receivable already exists in commerce; accounts receivable aging and receipt matching remain. |
 | 9.7 | FIN-06 | Tuition and payment processing completion | Owner (payment vendor) |
 | 9.8 | FIN-07 | School store completion | Agent |
 | 9.9 | FIN-08 | Event tickets | Agent |
@@ -448,7 +448,7 @@ claimed, and no production rollout evidence is inferred from merges.
 |---|---|---|---|---|
 | FIN-13a | Shared financial-control contract, three-actor lifecycle, threat boundaries and acceptance specification | — | `docs/FIN-13-SEPARATION-OF-DUTIES.md` | Included in PR #560; pending review and merge |
 | FIN-13b | District database model (`db/287`), forced tenant RLS, immutable actor/state guards, authenticated transition API and runtime-role PostgreSQL tests | FIN-13a | `test/integration/financial-separation-of-duties.test.js`; API and direct-SQL positive/negative tests | Implemented on PR #560 branch; CI must pass on final head |
-| FIN-13c | Adapt applicable existing finance workflows without weakening or duplicating domain controls | FIN-13b | HSP-05 compatibility tests plus domain-specific finance tests | Planned |
+| FIN-13c | Adapt applicable existing finance workflows without weakening or duplicating domain controls | FIN-13b | HSP-05 compatibility tests plus domain-specific finance tests | Slice 1 (HSP-05 refunds payout confirmation, db/318) merged #641; slice 2 (aid/discount lines and payment providers third-person verification, db/319) in this PR; other finance workflows remain |
 | OPS-07 | Purchasing requests and approvals; web and Flutter screens in bounded slices | FIN-13b merged and acceptance suite passing | Purchasing integration tests prove initiator, approver and reconciler are distinct; browser + Flutter tests | Blocked on FIN-13b merge and verification |
 
 FIN-13 is not complete when its design document merges. OPS-07 must not start against a documentation-only FIN-13a contract. PR #560 contains FIN-13a and the district FIN-13b foundation together; it remains unmerged and unverified until the final-head CI and PostgreSQL acceptance suite pass.
@@ -568,6 +568,7 @@ or OPS-08 purchasing linkage as future work.
 | #574 | HD-06 | Merged | Dedicated Help Desk Agent specification | HD-06A owner/security/privacy approval before any provider data flow. |
 | #576 | OPS-07e | Merged | Immutable purchase-order issuance from approved FIN-13 request and captured quote | Owner-built web/Flutter purchasing workflows and role-level acceptance. |
 | #577 | OPS-08 slice 3 | Merged | Immutable manual supply-to-FIN-13 purchasing association | Owner-built supply/purchasing UI and full OPS-08 acceptance. |
+| #683 | ART-2 | Merged | Link territory/state artwork sheets 132-144 into web/Flutter: state/territory picker, shared territory home, shared Select a District screen | Owner to wire real district-by-state data/API when available; gaps listed in the PR description |
 
 ### Correct next-work sequence
 

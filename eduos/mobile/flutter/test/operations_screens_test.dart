@@ -21,6 +21,11 @@ String today() => DateTime.now().toIso8601String().substring(0, 10);
 
 typedef Handler = Object? Function(http.Request r);
 
+/// The role fields of /api/me as the server sends them: a vice principal's
+/// session acts as 'principal' and keeps the membership in membershipRole
+/// (src/auth.js authorityRole).
+Map<String, Object?> meRole(String role) => {'role': role == 'vice_principal' ? 'principal' : role, 'membershipRole': role};
+
 class FakeServer {
   FakeServer(this.routes, {required this.role, this.incidents = const [], this.canLead = false});
   final Map<String, Handler> routes;
@@ -35,7 +40,7 @@ class FakeServer {
         requests.add(r);
         final key = '${r.method} ${r.url.path}';
         final common = <String, Handler>{
-          'GET /api/me': (_) => {'userId': 'u1', 'displayName': 'Staff Member', 'role': role, 'districtId': 'd1', 'schoolId': 's1'},
+          'GET /api/me': (_) => {'userId': 'u1', 'displayName': 'Staff Member', ...meRole(role), 'districtId': 'd1', 'schoolId': 's1'},
           'GET /api/branding/current': (_) => {'data': {'school': {'name': 'Maple Elementary'}, 'branding': {}}},
           'GET /api/safety/status': (_) => {'data': {'incidents': incidents, 'canInitiate': false, 'canLead': canLead}},
           'GET /api/district-calendar-notices': (_) => {'data': {'notices': []}},
@@ -251,6 +256,26 @@ void main() {
     expect(find.byType(SchoolAssetsScreen), findsOneWidget);
     expect(find.text('Add an asset'), findsOneWidget);
     expect(fake.sent('GET', '/api/facilities/assets'), hasLength(1));
+  });
+
+  testWidgets('vice principal can renew credentials without the principal-only staff list', (tester) async {
+    // Audit 12 December 2026: the screen asked a vice principal's session for the
+    // principal-only access review, got a 403 and showed nothing.
+    final fake = FakeServer({
+      'GET /api/staff-credentials': (_) => {'data': [
+        {'id': 'cred-1', 'userId': 'u-teacher', 'name': 'Taylor Teacher', 'kind': 'first_aid_cpr', 'expiresOn': today(), 'daysLeft': 0, 'status': 'expiring'}
+      ]},
+    }, role: 'vice_principal');
+    await launch(tester, fake);
+    await openTab(tester, 'Staffing');
+    final before = fake.sent('GET', '/api/access-reviews').length;
+    await tester.tap(find.text('Open staff credentials'));
+    await tester.pumpAndSettle();
+    expect(fake.sent('GET', '/api/access-reviews'), hasLength(before));
+    expect(find.text('First aid / CPR'), findsOneWidget);
+    expect(find.text('Renew'), findsOneWidget);
+    expect(find.text('Add credential'), findsNothing);
+    expect(find.text('Your principal adds new credential records.'), findsOneWidget);
   });
 
   testWidgets('teacher can view own credentials but cannot manage them', (tester) async {

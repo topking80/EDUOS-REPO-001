@@ -18,9 +18,9 @@ DATABASE_URL=<owner url> npm run db:migrate
 The runner's historical fixed list ends at
 `050_restore_safe_generated_columns.sql`. It discovers every later numbered
 migration with `shippedMigrations()` and applies the discovered files in
-filename order. The checkout through LRN-10 slice 1
-contains **305 numbered migration files**, with the highest prefix at 314
-(`314_student_photo_pickup_crew.sql`). Prefixes 084 and 141–149 are
+filename order. The checkout through PHOTO-01 slice 3
+contains **315 numbered migration files**, with the highest prefix at 324
+(`324_student_photo_pickup_crew.sql`). Prefixes 084 and 141–149 are
 intentionally unused. Prefixes 083 and 086 each have two historical files;
 do not rename, renumber, fill gaps, or edit an already-applied migration.
 
@@ -135,7 +135,17 @@ The post-37.7.4 migration additions on this checkout are:
 | `311_lrn10_cte_programs_of_study.sql` | LRN-10 slice 1. Adds district CTE programs of study and course sequences. Existing courses need no backfill. |
 | `312_lrn10_cte_student_participation.sql` | LRN-10 slice 2. Adds retained student participation in published programs. Counts use existing final course grades. No backfill is needed. |
 | `313_student_photo_driver_run.sql` | PHOTO-01 slice 2. The assigned bus driver may see a rider's approved profile photo only while that route's run is in progress today. Display only; replaces one function, no new table, no backfill. |
-| `314_student_photo_pickup_crew.sql` | PHOTO-01 slice 3. The school's named dismissal crew may see the approved photo of a learner with a pick-up event today at their school. Display only; replaces one function, no new table, no backfill. |
+| `314_lrn09_reading_proficiency_programs.sql` | LRN-09 slice 1. Adds district reading programs, draft benchmark bands and school-scoped screening results. No backfill is needed. |
+| `315_lrn11_college_career_readiness.sql` | LRN-11 slice 1. Adds district readiness milestones and school-scoped completion records. No backfill is needed. |
+| `316_lrn12_workforce_credentials.sql` | LRN-12 slice 1. Adds the fixed-code district workforce credential catalog and school-scoped student attainments. No backfill is needed. |
+| `317_lrn13_continuing_education.sql` | LRN-13 slice 1. Adds the fixed-code district continuing-education catalog and staff completion records with credit totals. No backfill is needed. |
+| `318_fin13c_private_school_refund_reconciliation.sql` | FIN-13c slice 1. Adds independent payout confirmation to private-school refunds and guards decision and confirmation history. Existing approved refunds retain their status without a backfill. |
+| `319_fin13c_private_school_aid_provider_verification.sql` | FIN-13c slice 2. Requires independent verification before issuing an invoice with aid or discounts or recording payments through a provider. Existing approvals and issued invoices stay intact. A third active finance member or school administrator must verify legacy approved providers before new payments and legacy approved draft aid or discounts before issue. For approvals with missing or nonfinite timestamps, void and recreate the draft invoice or propose a replacement provider. Repeat approval and verification for the new record. |
+| `320_fin02_school_budgets.sql` | FIN-02 slice 1. Adds per-school fiscal-year budgets and their lines, with draft, submitted, approved and returned states. A school's principal or vice principal prepares and a district finance member approves, never the same person, and approved lines are locked. No backfill is needed. |
+| `321_fin04_purchase_budget_lines.sql` | FIN-04 slice 1. Links a purchase request to one approved same-school budget line. The initiator links while the FIN-13 action is submitted; the database locks the line and refuses a purchase larger than the remaining amount, so concurrent links cannot overspend. Links are immutable and rejected or cancelled requests free their amount. The table starts empty; no backfill is needed. |
+| `322_fin05_vendor_invoices.sql` | FIN-05 slice 1. Adds immutable vendor invoices against an issued purchase order. Recording an invoice creates its FIN-13 `vendor_payment` action; the database locks the order and refuses invoices whose live total exceeds the order total, so concurrent invoices cannot overspend. Rejected and cancelled actions free their amount; approved, executed and reconciled invoices still count. The table starts empty; no backfill is needed. |
+| `323_fin04_require_budget_line.sql` | FIN-04 slice 2. Refuses to issue a purchase order for a school-level purchase request that has no linked approved budget line; the API returns 409 `purchase_order_requires_budget_line` and `eduos_purchase_order_guard` raises 23514 on direct SQL. District-level requests stay exempt because they cannot link to a school budget line. The linker now also accepts an `approved` action while no purchase order exists, so a school request approved before this migration can still be linked. Orders already issued are untouched and no row needs a backfill. |
+| `324_student_photo_pickup_crew.sql` | PHOTO-01 slice 3. The school's named dismissal crew may see the approved photo of a learner with a pick-up event today at their school. Display only; replaces one function, no new table, no backfill. |
 
 These migration names describe schema changes, not proof that every associated
 client workflow or production integration is enabled. In particular, migrations
