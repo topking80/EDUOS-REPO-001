@@ -2,6 +2,7 @@
 //
 //   GET  /api/student-photos/settings             whether the district has turned photos on
 //   PUT  /api/student-photos/settings             superintendent: on/off
+//   GET/PUT /api/student-photos/restrictions     where a photo is not shown or taken; the stricter of district and school wins
 //   GET  /api/students/:id/profile-photo          the approved photo, and the pending one for those who may see it
 //   POST /api/students/:id/profile-photo/decision a linked guardian approves or rejects the pending photo
 //   (upload: POST /api/students/:id/profile-photo, in history-media-routes.js, through the same scan and re-encode;
@@ -11,9 +12,10 @@
 import rateLimit from "express-rate-limit";
 import { requireSession, requireCsrf } from "./auth.js";
 import { withTenantTransaction } from "./db.js";
-import { audit, one, validId, HttpError, sendError } from "./role-app-util.js";
+import { audit, one, rows, validId, keysOnly, HttpError, sendError } from "./role-app-util.js";
 import { historyMedia } from "./history-media-routes.js";
 
+const RESTRICTION_PLACES = ["roll", "run", "pickup", "capture"];
 const DECISION_ERRORS = { not_found: 404, no_pending_photo: 409, invalid_decision: 400 };
 
 export function registerStudentPhotoRoutes(app, providers = historyMedia()) {
@@ -42,6 +44,33 @@ export function registerStudentPhotoRoutes(app, providers = historyMedia()) {
         await audit(c, req, "set", "student_photo_settings", req.actor.districtId, req.body.enabled ? "on" : "off");
       });
       res.json({ data: { enabled: req.body.enabled } });
+    } catch (e) { sendError(res, next, e); }
+  });
+
+  // Restrictions: where a learner's photo is not shown or not taken. The stricter of district and school wins (db/325).
+  app.get("/api/student-photos/restrictions", requireSession, limiter, async (req, res, next) => {
+    if (!["superintendent", "principal"].includes(req.actor.role)) return res.status(403).json({ error: "leaders_only" });
+    try {
+      const list = await withTenantTransaction(req.actor, c => rows(c, `SELECT * FROM eduos_student_photo_restrictions()`));
+      res.setHeader("Cache-Control", "no-store");
+      res.json({ data: { places: RESTRICTION_PLACES, restrictions: list.map(r => ({ schoolId: r.school_id, place: r.place, setAt: r.set_at })) } });
+    } catch (e) { sendError(res, next, e); }
+  });
+
+  app.put("/api/student-photos/restrictions", requireSession, limiter, requireCsrf, async (req, res, next) => {
+    if (!["superintendent", "principal"].includes(req.actor.role)) return res.status(403).json({ error: "leaders_only" });
+    const { place, on } = req.body || {};
+    const schoolId = req.body?.schoolId ?? (req.actor.role === "principal" ? req.actor.schoolId : null);
+    if (!keysOnly(req.body, ["place", "on", "schoolId"]) || !RESTRICTION_PLACES.includes(place) || typeof on !== "boolean" || (schoolId !== null && !validId(schoolId)))
+      return res.status(400).json({ error: "invalid_photo_restriction" });
+    try {
+      const ok = await withTenantTransaction(req.actor, async c => {
+        const done = (await one(c, `SELECT eduos_student_photo_restrict($1,$2,$3) AS ok`, [place, on, schoolId])).ok;
+        if (done) await audit(c, req, on ? "restrict" : "lift", "student_photo_restriction", schoolId, place);
+        return done;
+      });
+      if (!ok) return res.status(403).json({ error: "not_allowed_for_this_school" });
+      res.json({ data: { place, on, schoolId } });
     } catch (e) { sendError(res, next, e); }
   });
 

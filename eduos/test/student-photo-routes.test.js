@@ -31,6 +31,7 @@ test("rate limiter runs after requireSession on every photo route", () => {
   }
   assert.match(routes, /app\.post\("\/api\/students\/:id\/profile-photo\/decision"[^\n]*requireCsrf/);
   assert.match(routes, /app\.put\("\/api\/student-photos\/settings"[^\n]*requireCsrf/);
+  assert.match(routes, /app\.put\("\/api\/student-photos\/restrictions"[^\n]*requireCsrf/);
 });
 
 test("web portrait is decorative-safe: initials hidden from assistive tech, photo has a description", () => {
