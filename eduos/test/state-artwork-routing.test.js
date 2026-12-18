@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, existsSync, lstatSync } from "node:fs";
+import { runInNewContext } from "node:vm";
 
 const appJs = readFileSync(new URL("../public/app/app.js", import.meta.url), "utf8");
 const css = readFileSync(new URL("../public/app/app.css", import.meta.url), "utf8");
@@ -77,7 +78,8 @@ function routerFixture() {
   const goEnd = appJs.indexOf("const liveIncidents =", goAt);
   const artwork = appJs.slice(appJs.indexOf("const ART_SHEETS ="), appJs.indexOf("const levelChip ="));
   const router = appJs.slice(helpersAt < 0 ? goAt : helpersAt, goEnd);
-  return new Function(`const state = { me: { role: "parent" }, safety: [] };
+  return runInNewContext(`(() => {
+    const state = { me: { role: "parent" }, safety: [] };
     const location = { hash: "#/statepicker" }, history = { pushState: (_, __, url) => { location.hash = url; } };
     const classList = { toggle() {}, remove() {} };
     const document = { body: { classList } }, window = { scrollTo() {} };
@@ -90,7 +92,7 @@ function routerFixture() {
     ${router}
     const parse = typeof viewFromHash === "function" ? viewFromHash : hash => hash.replace(/^#\\//, "");
     return { go, parse, location, state };
-  `)();
+  })()`, {});
 }
 
 test("ART-2 selections are serialized into their history destinations", async () => {

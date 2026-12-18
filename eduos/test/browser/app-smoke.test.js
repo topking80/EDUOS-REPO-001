@@ -2542,7 +2542,9 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       const heading = async (want, fresh = false) => {
         let got;
         for (let i = 0; i < 100; i++) {
-          try { got = await page.eval(fresh ? "window.__art2BeforeReload ? null : document.querySelector('main h2')?.textContent" : "document.querySelector('main h2')?.textContent"); } catch {}
+          // The district alert has its own nested h2. The screen title is a
+          // direct child of main; keep the weather banner active in this test.
+          try { got = await page.eval(fresh ? "window.__art2BeforeReload ? null : document.querySelector('main > h2')?.textContent" : "document.querySelector('main > h2')?.textContent"); } catch {}
           if (got === want) return true;
           await new Promise(r => setTimeout(r, 100));
         }
