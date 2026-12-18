@@ -80,6 +80,7 @@ import { registerPrivateSchoolAcademicsRoutes } from "./private-school-academics
 import { registerPrivateSchoolFinanceRoutes } from "./private-school-finance-routes.js";
 import { registerFinancialControlRoutes } from "./financial-control-routes.js";
 import { registerSchoolBudgetRoutes } from "./school-budget-routes.js";
+import { registerGrantRoutes } from "./grants-routes.js";
 import { registerPurchaseRequestRoutes } from "./purchase-request-routes.js";
 import { registerProcurementVendorRoutes } from "./procurement-vendor-routes.js";
 import { registerLearnerTransferRoutes } from "./learner-transfer-routes.js";
@@ -2313,6 +2314,7 @@ registerPrivateSchoolAcademicsRoutes(app);
 registerPrivateSchoolFinanceRoutes(app);
 registerFinancialControlRoutes(app);
 registerSchoolBudgetRoutes(app);
+registerGrantRoutes(app);
 registerPurchaseRequestRoutes(app);
 registerProcurementVendorRoutes(app);
 registerLearnerTransferRoutes(app);

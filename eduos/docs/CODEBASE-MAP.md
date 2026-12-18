@@ -160,6 +160,8 @@ Migration
 `322_fin05_vendor_invoices.sql` and the same route file record accounts-payable vendor invoices against an
 issued purchase order, creating the matching FIN-13 `vendor_payment` action and refusing invoices whose
 live total exceeds the order total.
+`grants-routes.js` and `326_fin11_grants_administration.sql` handle district and school grants,
+independent approval, expenditure limits and closure.
 
 Some work runs as jobs, not routes, started by `package.json` scripts: database migrations, retention,
 webhook delivery, SIS sync, donation charges, arrival escalations and history preservation.
