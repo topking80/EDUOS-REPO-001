@@ -68,3 +68,75 @@ test("ART-2 ships real artwork assets (no symlinks)", () => {
   }
   assert.match(pubspec, /- assets\/artwork\//);
 });
+
+// Execute the actual router with synthetic browser/rendering boundaries. The
+// browser smoke test separately verifies real navigation and the final heading.
+function routerFixture() {
+  const helpersAt = appJs.indexOf("function locationKey(");
+  const goAt = appJs.indexOf("async function go(");
+  const goEnd = appJs.indexOf("const liveIncidents =", goAt);
+  const artwork = appJs.slice(appJs.indexOf("const ART_SHEETS ="), appJs.indexOf("const levelChip ="));
+  const router = appJs.slice(helpersAt < 0 ? goAt : helpersAt, goEnd);
+  return new Function(`const state = { me: { role: "parent" }, safety: [] };
+    const location = { hash: "#/statepicker" }, history = { pushState: (_, __, url) => { location.hash = url; } };
+    const classList = { toggle() {}, remove() {} };
+    const document = { body: { classList } }, window = { scrollTo() {} };
+    const main = { replaceChildren() {}, querySelector() { return null; }, removeAttribute() {}, focus() {} };
+    const VIEWS = { territory: () => [], districtpicker: () => [], stateinfo: () => [], statepicker: () => [], safety: () => [] };
+    const STAFF_ROLES = [], DISMISSAL_CREW_ROLES = [], liveIncidents = () => state.safety;
+    const renderTabs = () => {}, refreshUnread = () => {}, $main = () => main, familyBar = () => null, districtAlertBanner = () => null;
+    const h = () => null, clearInterval = () => {};
+    ${artwork}
+    ${router}
+    const parse = typeof viewFromHash === "function" ? viewFromHash : hash => hash.replace(/^#\\//, "");
+    return { go, parse, location, state };
+  `)();
+}
+
+test("ART-2 selections are serialized into their history destinations", async () => {
+  const { go, location, state } = routerFixture();
+  state.territoryId = "gu";
+  await go("territory");
+  assert.equal(location.hash, "#/territory/gu");
+  state.territoryId = "mp";
+  await go("territory");
+  assert.equal(location.hash, "#/territory/mp");
+  state.districtStateCode = "CA";
+  await go("districtpicker");
+  assert.equal(location.hash, "#/districtpicker/CA");
+  state.stateCode = "CA";
+  await go("stateinfo");
+  assert.equal(location.hash, "#/stateinfo/CA");
+});
+
+test("ART-2 deep links restore the selected code; missing or unknown artwork ids return to picker", () => {
+  const { parse, state } = routerFixture();
+  assert.equal(parse("#/territory/gu"), "territory");
+  assert.equal(state.territoryId, "gu");
+  assert.equal(parse("#/territory/mp"), "territory");
+  assert.equal(state.territoryId, "mp");
+  assert.equal(parse("#/territory/unknown"), "statepicker");
+  assert.equal(state.territoryId, undefined);
+  assert.equal(parse("#/territory"), "statepicker");
+  assert.equal(parse("#/districtpicker/CA"), "districtpicker");
+  assert.equal(state.districtStateCode, "CA");
+  assert.equal(parse("#/districtpicker/ZZ"), "statepicker");
+  assert.equal(parse("#/stateinfo/CA"), "stateinfo");
+  assert.equal(state.stateCode, "CA");
+  assert.equal(parse("#/stateinfo"), "states");
+  assert.equal(state.stateCode, undefined);
+  assert.equal(parse("#/scan?code=fixture"), "scan?code=fixture");
+});
+
+test("ART-2 navigation still yields to a live incident", async () => {
+  const { go, state, location } = routerFixture();
+  state.safety = [{ status: "active" }];
+  state.territoryId = "gu";
+  await go("territory");
+  assert.equal(location.hash, "#/safety");
+});
+
+test("ART-2 Flutter state index shortcut carries the selected state code", () => {
+  assert.ok(screenDart.includes("path: '/app/#/stateinfo/${s.code}'"));
+});
+

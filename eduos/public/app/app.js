@@ -1137,6 +1137,34 @@ function parentTab(tab) {
   if (tab === "staffing") return "staffing";
   return role === "parent" ? "children" : ["principal", "superintendent"].includes(role) ? "overview" : "courses";
 }
+// ART-2: keep the selected destination in the URL so a refresh or history
+// navigation does not silently open another state or territory.
+function locationKey(tab) {
+  return tab === "territory" ? "territoryId" : tab === "districtpicker" ? "districtStateCode" : tab === "stateinfo" ? "stateCode" : null;
+}
+function validLocation(tab, id) {
+  if (typeof id !== "string") return false;
+  if (tab === "territory") return Object.hasOwn(TERRITORY_BY_ID, id);
+  if (tab === "districtpicker") return Object.hasOwn(DISTRICT_PICK_BY_CODE, id);
+  return tab === "stateinfo" && /^[A-Z]{2}$/.test(id);
+}
+function viewHash(tab) {
+  const key = locationKey(tab);
+  const id = key ? state[key] : null;
+  return `#/${tab}${validLocation(tab, id) ? "/" + id : ""}`;
+}
+function viewFromHash(hash) {
+  const raw = hash.replace(/^#\//, "");
+  const [tab, id, ...extra] = raw.split("/");
+  const key = locationKey(tab);
+  if (!key) return raw;
+  if (extra.length || !validLocation(tab, id)) {
+    delete state[key];
+    return tab === "stateinfo" ? "states" : "statepicker";
+  }
+  state[key] = id;
+  return tab;
+}
 async function go(tab, { push = true } = {}) {
   // SafetyOS: while an incident is live at my school, the app shows the
   // full-screen safety state. Staff can still open pick-up (reunification)
@@ -1154,7 +1182,8 @@ async function go(tab, { push = true } = {}) {
   if (tab !== "present") { clearInterval(state.presentTimer); document.body.classList.remove("presenting"); }
   state.prevTab = state.tab;
   state.tab = tab;
-  if (push && location.hash !== `#/${tab}`) history.pushState(null, "", `#/${tab}`);
+  const route = viewHash(tab);
+  if (push && location.hash !== route) history.pushState(null, "", route);
   renderTabs();
   const main = $main();
   main.replaceChildren(h("p", { class: "empty" }, "Loading…"));
@@ -1164,9 +1193,11 @@ async function go(tab, { push = true } = {}) {
     const node = await view();
     // A late calendar response must not replace an emergency or another profile.
     if (tab === "schoolnotices" && (state.tab !== tab || state.me !== profile)) return;
+    if (locationKey(tab) && (state.tab !== tab || state.me !== profile || viewHash(tab) !== route)) return;
     main.replaceChildren(...[familyBar(), tab === "safety" ? null : districtAlertBanner(), node].flat(Infinity).filter(Boolean));
   } catch (e) {
     if (tab === "schoolnotices" && (state.tab !== tab || state.me !== profile)) return;
+    if (locationKey(tab) && (state.tab !== tab || state.me !== profile || viewHash(tab) !== route)) return;
     if (e.status === 401) return renderSignIn();
     main.replaceChildren(h("div", { class: "card" }, h("h2", {}, "Something went wrong"), h("p", { class: "muted" }, navigator.onLine ? "Please try again." : "You're offline. EduOS needs a connection to show school data."),
       h("button", { class: "btn", type: "button", onclick: () => go(tab, { push: false }) }, "Retry")));
@@ -10476,7 +10507,8 @@ VIEWS.statepicker = async () => {
         h('span', { class: 'grow' }, h('b', {}, 'All states and territories index')), icon('chevron')))))];
 };
 VIEWS.territory = async () => {
-  const t = TERRITORY_BY_ID[state.territoryId] || TERRITORIES[0];
+  if (!validLocation("territory", state.territoryId)) return VIEWS.statepicker();
+  const t = TERRITORY_BY_ID[state.territoryId];
   const hasPicker = DISTRICT_PICK_STATES.some(s => s.code === t.code);
   return [back('statepicker', 'State or territory picker'), h('h2', {}, `${t.name} home`),
     artSheet(t.sheet, t.art, `Artwork reference (${t.sheet.replace(/\.webp$/, '')}).`),
@@ -10493,7 +10525,8 @@ VIEWS.territory = async () => {
           h('span', { class: 'grow' }, h('b', {}, tabsFor().some(x => x[0] === 'messages') ? 'Messages' : 'Help')), icon('chevron')))))];
 };
 VIEWS.districtpicker = async () => {
-  const s = DISTRICT_PICK_BY_CODE[state.districtStateCode] || DISTRICT_PICK_STATES[0];
+  if (!validLocation("districtpicker", state.districtStateCode)) return VIEWS.statepicker();
+  const s = DISTRICT_PICK_BY_CODE[state.districtStateCode];
   return [back('statepicker', 'State or territory picker'), h('h2', {}, `${s.name}: select a district`),
     artSheet(s.sheet, s.art, `Artwork reference (${s.sheet.replace(/\.webp$/, '')}).`),
     h('section', { class: 'card', 'aria-label': 'Districts' }, h('h3', {}, 'Districts'),
@@ -11450,7 +11483,7 @@ async function boot() {
   renderTop();
   clearInterval(state.safetyTimer);
   state.safetyTimer = setInterval(() => { if (document.visibilityState === "visible") checkSafety(); }, 15000);
-  const want = location.hash.replace(/^#\//, "");
+  const want = viewFromHash(location.hash);
   // Back from a processor's checkout page: remember the payment, tidy the URL.
   const qs = new URLSearchParams(location.search), ret = qs.get("commerce_return");
   if (ret && /^[0-9a-f-]{36}$/i.test(ret)) state.cmReturn = { id: ret, cancelled: qs.get("commerce_cancel") === "1" };
@@ -11470,8 +11503,18 @@ async function boot() {
   go(tabsFor().some(t => t[0] === want) || ["me", "more", "sos", "safety", "pickup", "drills", "plans", ...SUBVIEWS].includes(want) ? want : tabsFor()[0][0], { push: false });
 }
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") checkSafety(); });
-window.addEventListener("popstate", () => { const t = location.hash.replace(/^#\//, ""); if (state.me && t) go(t, { push: false }); });
-window.addEventListener("hashchange", () => { if (takeScanLink() && state.me) return go("scan", { push: false }); const t = location.hash.replace(/^#\//, ""); if (state.me && t && t !== state.tab) go(t, { push: false }); });
+window.addEventListener("popstate", () => {
+  if (!state.me) return;
+  const t = viewFromHash(location.hash);
+  if (t) go(t, { push: false });
+});
+window.addEventListener("hashchange", () => {
+  if (takeScanLink() && state.me) return go("scan", { push: false });
+  if (!state.me) return;
+  const previous = viewHash(state.tab);
+  const t = viewFromHash(location.hash);
+  if (t && (t !== state.tab || viewHash(t) !== previous)) go(t, { push: false });
+});
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("/app/sw.js", { scope: "/app/" }).catch(() => {});
 boot();
 // HO-02: a learner sees their own action card on Help, when the district allows it.

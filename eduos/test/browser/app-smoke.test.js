@@ -618,6 +618,8 @@ function mockApi(role, pathname, failWebhookLoads = false) {
       { key: "licensing", label: "Educator licensing", entries: [{ id: "se1", category: "licensing", title: "Certificate lookup", url: "https://example.org/lookup", description: "Look up a certificate", source: "https://example.org/", checked: "2026-11-20", from: "district", addedBy: "Supt One" }] },
       { key: "athletics", label: "Athletics", entries: [{ category: "athletics", title: "NFHS", url: "https://nfhs.org/about", source: "https://nfhs.org/about", checked: "2026-11-22", from: "national" }] },
       { key: "agency", label: "Education agency & school data", entries: [] }, { key: "records", label: "Student records rules", entries: [] }] } };
+    case "/api/states/CA": return { data: { code: "CA", name: "California", sections: [
+      { key: "agency", label: "Education agency & school data", entries: [{ category: "agency", title: "California School Directory", url: "https://example.org/directory", source: "https://example.org/", checked: "2026-12-17", from: "eduos" }] }] } };
     case "/api/licenses/mine": return { data: [{ id: "l1", stateCode: "TX", state: "Texas", number: "TX-1", type: "Standard Teaching", endorsements: "Math 7-12", issuedOn: "2022-07-01", expiresOn: "2027-01-01", daysLeft: 40, status: "verified", verifiedBy: "Supt One", note: "Checked" }] };
     case "/api/licenses": return { data: [{ id: "l1", userId: "u1", name: "Teacher S1", stateCode: "TX", state: "Texas", number: "TX-1", type: "Standard Teaching", endorsements: null, issuedOn: null, expiresOn: "2027-01-01", daysLeft: 40, status: "self_reported" }] };
     case "/api/events": return { data: [{ id: "e1", activity_id: "a1", school_id: "s1", title: "Friday Night Football", starts_at: new Date(Date.now() + 864e5).toISOString(),
@@ -2528,6 +2530,52 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       if (!info.includes("Certificate lookup") || !info.includes("Added by Supt One")) failures.push(`state info: ${info.slice(0, 160)}`);
       await axeScan(page, "superintendent: state info", a11y);
       if (page.errors.length) failures.push(`state index: ${page.errors[0].split("\n")[0]}`);
+    } finally { page.close(); }
+  }
+  // ART-2: selecting a location, refreshing and returning through browser
+  // history must retain the destination; Flutter uses the same stateinfo URL.
+  {
+    state.role = "parent";
+    const page = await Page.open(chrome.port);
+    try {
+      const visit = hash => page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/${hash}` });
+      const heading = async (want, fresh = false) => {
+        let got;
+        for (let i = 0; i < 100; i++) {
+          try { got = await page.eval(fresh ? "window.__art2BeforeReload ? null : document.querySelector('main h2')?.textContent" : "document.querySelector('main h2')?.textContent"); } catch {}
+          if (got === want) return true;
+          await new Promise(r => setTimeout(r, 100));
+        }
+        failures.push(`ART-2 wanted ${want}, got ${got}`);
+        return false;
+      };
+      await visit("statepicker");
+      if (await heading("Select your state or territory")) {
+        await page.eval("document.querySelector('button[aria-label=Guam]').click()");
+        await heading("Guam home");
+        if (await page.eval("location.hash") !== "#/territory/gu") failures.push("ART-2 Guam hash lost its code");
+        await page.eval("window.__art2BeforeReload = true");
+        await page.send("Page.reload");
+        await heading("Guam home", true);
+        await visit("territory/mp");
+        await heading("Northern Mariana Islands home");
+        await page.eval("history.back()");
+        await heading("Guam home");
+        await page.eval("history.forward()");
+        await heading("Northern Mariana Islands home");
+      }
+      await visit("districtpicker/CA");
+      if (await heading("California: select a district")) {
+        await page.eval("[...document.querySelectorAll('main button')].find(b => b.textContent.includes('California state index')).click()");
+        await heading("California");
+        if (await page.eval("location.hash") !== "#/stateinfo/CA") failures.push("ART-2 state detail hash lost its code");
+        await page.eval("window.__art2BeforeReload = true");
+        await page.send("Page.reload");
+        await heading("California", true);
+      }
+      await visit("territory/invalid");
+      await heading("Select your state or territory");
+      if (page.errors.length) failures.push(`ART-2 navigation: ${page.errors[0].split("\n")[0]}`);
     } finally { page.close(); }
   }
   // UI-05: any profile can be chosen from the header; the dialog passes axe.

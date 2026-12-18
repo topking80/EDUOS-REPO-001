@@ -199,7 +199,7 @@ class DistrictPickerScreen extends StatelessWidget {
             title: '${s.name} in state index',
             subtitle: 'Closest real destination (opens web)',
             icon: Icons.open_in_new,
-            onTap: () => openWebApp(context, path: '/app/#/states'),
+            onTap: () => openWebApp(context, path: '/app/#/stateinfo/${s.code}'),
           ),
           _NavTile(
             title: 'All states and territories index',
