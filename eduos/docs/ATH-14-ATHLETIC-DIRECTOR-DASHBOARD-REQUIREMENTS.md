@@ -146,3 +146,13 @@ Part A: browser smoke with axe and Flutter tests for each panel, and a negative
 test that a non-director teacher and a parent get no dashboard. Part B: runtime
 role integration tests in two districts for every rule in section 5, plus the
 migration grant and RLS coverage checks.
+
+## Owner decision (19 December 2026): private schools in competitions
+
+When a private school takes part in a competition with district schools, it acts like a school in that district for the competition (schedules, registration, results, eligibility flag), but it keeps control of its own records and decisions. The only limits on it are the rules its state sets (for example state athletic association rules). The district does not gain access to the private school's data or authority beyond what the competition needs.
+
+What this means for a build (not built yet):
+- A private school joins a district's competition by an explicit link, never by becoming part of the district. It has no district-only permissions and sees no other school's data.
+- Across the link only what ATH-14 already allows is shared: an athlete's name and a yes-or-no eligibility flag, and the contest and its result.
+- State rules (association membership and eligibility) apply to it as they apply to a district school; the district does not override them or the private school's own.
+- Open: which state rule set a private school follows when its state differs from the district's, and who in the private school (administrator or athletic lead) accepts a challenge.
