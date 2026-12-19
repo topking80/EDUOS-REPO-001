@@ -95,6 +95,12 @@ async function motionScan(page, label, out) {
   if (moving?.length) out.push({ screen: label, id: "reduced-motion", impact: "serious", help: "Something still moves when reduced motion is asked for (WCAG 2.3.3)", nodes: moving });
   await page.send("Emulation.setEmulatedMedia", { features: [] });
 }
+// A value written into code that runs in the page: JSON, with the characters that could end a script or a line escaped.
+const UNSAFE = { "<": "\\u003C", ">": "\\u003E", "/": "\\u002F", "\u2028": "\\u2028", "\u2029": "\\u2029" };
+const jsLiteral = v => JSON.stringify(v).replace(/[<>/\u2028\u2029]/g, c => UNSAFE[c]);
+// Fill the inline reason form whose input has this label, then submit it.
+const confirmJs = (label, text) => `(() => { const i = document.querySelector(${jsLiteral(`input[aria-label="${label}"]`)}); i.value = ${jsLiteral(text)}; i.form.querySelector("button[type=submit]").click(); })()`;
+
 async function axeScan(page, label, out) {
   if (!AXE_SOURCE) return;
   if (!(await page.eval("Boolean(window.axe)"))) await page.send("Runtime.evaluate", { expression: AXE_SOURCE });
@@ -1922,7 +1928,7 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
     const waitFor = async js => { for (let i = 0; i < 100; i++) { if (await page.eval(js)) return true; await new Promise(r => setTimeout(r, 100)); } return false; };
     const sentCount = async n => { for (let i = 0; i < 50 && placementSent.length < n; i++) await new Promise(r => setTimeout(r, 100)); };
     const card = `document.querySelector('main section[aria-label="Conferences and leagues"]')`;
-    const confirm = (label, text) => `(() => { const i = document.querySelector('input[aria-label="${label}"]'); i.value = ${JSON.stringify(text)}; i.form.querySelector("button[type=submit]").click(); })()`;
+    const confirm = confirmJs;
     ath03 = true; ath04 = true; placementSent = [];
     try {
       state.role = "teacher"; page = await Page.open(chrome.port);
