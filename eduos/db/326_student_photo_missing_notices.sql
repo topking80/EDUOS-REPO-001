@@ -28,32 +28,51 @@ END $$;
 -- pending photo, an active leader to tell, and no notice yet this week.
 CREATE FUNCTION eduos_photo_missing_due(p_limit integer DEFAULT 200)
 RETURNS TABLE(district_id uuid, school_id uuid)
-LANGUAGE sql SECURITY DEFINER SET search_path = public, pg_temp AS $$
-  SELECT sc.district_id, sc.id
-    FROM public.schools sc
-    JOIN public.district_student_photo_settings st ON st.district_id = sc.district_id AND st.enabled
-   WHERE EXISTS (SELECT 1 FROM public.students s WHERE s.school_id = sc.id AND s.district_id = sc.district_id
-           AND NOT EXISTS (SELECT 1 FROM public.student_profile_photos p WHERE p.student_id = s.id AND p.status IN ('approved', 'pending')))
-     AND EXISTS (SELECT 1 FROM public.memberships m WHERE m.district_id = sc.district_id AND m.school_id = sc.id
-           AND m.role IN ('principal', 'vice_principal') AND m.status = 'active')
-     AND NOT EXISTS (SELECT 1 FROM public.student_photo_missing_notices n WHERE n.school_id = sc.id AND n.week_start = date_trunc('week', now())::date)
-   ORDER BY sc.district_id, sc.id
-   LIMIT greatest(1, least(p_limit, 1000))
-$$;
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE d uuid; prior text := current_setting('app.district_id', true); prior_role text := current_setting('app.role', true);
+  n integer := 0; lim integer := greatest(1, least(p_limit, 1000)); r record;
+BEGIN
+  -- Forced RLS applies to the owner too, so read one district at a time under that district's context.
+  PERFORM set_config('app.role', 'superintendent', true);
+  FOR d IN SELECT x.id FROM public.districts x JOIN public.district_student_photo_settings st ON st.district_id = x.id AND st.enabled ORDER BY x.id LOOP
+    PERFORM set_config('app.district_id', d::text, true);
+    FOR r IN
+      SELECT sc.id AS sid FROM public.schools sc
+       WHERE sc.district_id = d
+         AND EXISTS (SELECT 1 FROM public.students s WHERE s.school_id = sc.id AND s.district_id = d
+               AND NOT EXISTS (SELECT 1 FROM public.student_profile_photos p WHERE p.student_id = s.id AND p.status IN ('approved', 'pending')))
+         AND EXISTS (SELECT 1 FROM public.memberships m WHERE m.district_id = d AND m.school_id = sc.id
+               AND m.role IN ('principal', 'vice_principal') AND m.status = 'active')
+         AND NOT EXISTS (SELECT 1 FROM public.student_photo_missing_notices n WHERE n.school_id = sc.id AND n.week_start = date_trunc('week', now())::date)
+       ORDER BY sc.id
+    LOOP
+      EXIT WHEN n >= lim;
+      n := n + 1; district_id := d; school_id := r.sid; RETURN NEXT;
+    END LOOP;
+    EXIT WHEN n >= lim;
+  END LOOP;
+  PERFORM set_config('app.district_id', coalesce(prior, ''), true);
+  PERFORM set_config('app.role', coalesce(prior_role, ''), true);
+END $$;
 
 -- Stamp the week and return the leaders to tell; no rows if the school is no longer due (already stamped,
 -- photos off, nobody missing a photo, or no active leader), so a repeat call sends nothing.
 CREATE FUNCTION eduos_photo_missing_stage(p_district uuid, p_school uuid)
 RETURNS TABLE(user_id uuid)
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
-DECLARE got date;
+DECLARE got date; prior text := current_setting('app.district_id', true); prior_role text := current_setting('app.role', true);
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM public.eduos_photo_missing_due(1000) d WHERE d.district_id = p_district AND d.school_id = p_school) THEN RETURN; END IF;
+  PERFORM set_config('app.role', 'superintendent', true);
+  PERFORM set_config('app.district_id', p_district::text, true);
   INSERT INTO public.student_photo_missing_notices(district_id, school_id, week_start)
     VALUES (p_district, p_school, date_trunc('week', now())::date) ON CONFLICT DO NOTHING RETURNING week_start INTO got;
-  IF got IS NULL THEN RETURN; END IF;
-  RETURN QUERY SELECT m.user_id FROM public.memberships m WHERE m.district_id = p_district AND m.school_id = p_school
-    AND m.role IN ('principal', 'vice_principal') AND m.status = 'active';
+  IF got IS NOT NULL THEN
+    RETURN QUERY SELECT m.user_id FROM public.memberships m WHERE m.district_id = p_district AND m.school_id = p_school
+      AND m.role IN ('principal', 'vice_principal') AND m.status = 'active';
+  END IF;
+  PERFORM set_config('app.district_id', coalesce(prior, ''), true);
+  PERFORM set_config('app.role', coalesce(prior_role, ''), true);
 END $$;
 REVOKE ALL ON FUNCTION eduos_photo_missing_due(integer) FROM PUBLIC;
 REVOKE ALL ON FUNCTION eduos_photo_missing_stage(uuid, uuid) FROM PUBLIC;
