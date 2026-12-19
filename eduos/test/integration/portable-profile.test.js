@@ -88,6 +88,7 @@ describe("TEACH-05 portable teacher profile against real PostgreSQL", { skip }, 
     const waiting = ok(await as("supt2")("GET", "/api/portfolio/imports"));
     assert.deepEqual(waiting[0].items.map(i => [i.title, i.approval?.district ?? null, i.rights?.type ?? null]), [["Fractions", "D1", "copyright"], ["Tuesday practice", null, null]]);
     assert.equal((await as("supt2")("POST", `/api/portfolio/imports/${imp.id}/review`, { decisions: [{ index: 0, decision: "approved" }] })).body.error, "decide_every_item");
+    assert.equal((await as("supt2")("POST", `/api/portfolio/imports/${imp.id}/review`, { decisions: [{ index: -1, decision: "approved" }, { index: 1, decision: "rejected" }] })).body.error, "invalid_review", "negative item index is refused");
     ok(await as("supt2")("POST", `/api/portfolio/imports/${imp.id}/review`, { decisions: [{ index: 0, decision: "approved" }, { index: 1, decision: "rejected" }], note: "Plan not needed here" }));
     assert.equal((await as("supt2")("POST", `/api/portfolio/imports/${imp.id}/review`, { decisions: [{ index: 0, decision: "approved" }, { index: 1, decision: "approved" }] })).status, 404, "reviewed once");
   });

@@ -27,7 +27,7 @@ export class ImageRejected extends Error {
 }
 
 export function detectType(buf) {
-  if (!Buffer.isBuffer(buf) || buf.length < 12) return null;
+  if (!Buffer.isBuffer(buf) || buf.byteLength < 12) return null;
   if (buf.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return "png";
   if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return "jpeg";
   if (buf.subarray(0, 4).toString("latin1") === "RIFF" && buf.subarray(8, 12).toString("latin1") === "WEBP") return "webp";
@@ -55,12 +55,12 @@ async function crops(pipelineFactory, fit) {
  * width, height, bytes}], removed } where removed lists sanitizer removals.
  */
 export async function processMascot(buf, { maxBytes = 2 * 1024 * 1024 } = {}) {
-  if (!Buffer.isBuffer(buf) || buf.length === 0) throw new ImageRejected("empty");
-  if (buf.length > maxBytes) throw new ImageRejected("too_large");
+  if (!Buffer.isBuffer(buf) || buf.byteLength === 0) throw new ImageRejected("empty");
+  if (buf.byteLength > maxBytes) throw new ImageRejected("too_large");
   const type = detectType(buf);
   if (!type) throw new ImageRejected("unsupported_type");
   if (type === "svg") {
-    if (buf.length > SVG_MAX_BYTES) throw new ImageRejected("too_large");
+    if (buf.byteLength > SVG_MAX_BYTES) throw new ImageRejected("too_large");
     let clean;
     try { clean = sanitizeSvg(buf.toString("utf8")); } catch (e) { if (e instanceof SvgRejected) throw new ImageRejected(e.reason); throw e; }
     const svgBuf = Buffer.from(clean.svg, "utf8");

@@ -28,7 +28,7 @@ import { parseArgs } from "node:util";
 import readline from "node:readline/promises";
 import { checkClock, describeClock, DEFAULT_TIME_SERVER, DEFAULT_MAX_OFFSET_MS } from "./clock-check.js";
 
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const EMAIL_RE = /^[^\s@]+@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+$/u;
 const SUBJECT_RE = /^[A-Za-z0-9._:@|-]{1,255}$/;
 
 const validZone = tz => { try { return typeof tz === "string" && tz.length <= 64 && Boolean(new Intl.DateTimeFormat("en-US", { timeZone: tz })); } catch { return false; } };

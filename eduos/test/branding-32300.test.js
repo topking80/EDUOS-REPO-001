@@ -69,6 +69,15 @@ test("SVG sanitizer refuses DOCTYPE/ENTITY (XXE, billion laughs), CDATA, PIs and
   assert.throws(() => sanitizeSvg("<svg>" + " ".repeat(300 * 1024) + "</svg>"), e => e.reason === "too_large");
 });
 
+test("SVG sanitizer strips re-formed comments to a fixed point and refuses unterminated ones", () => {
+  const rect = '<rect width="1" height="1"/>';
+  assert.doesNotMatch(sanitizeSvg(`<svg><!-- gone -->${rect}</svg>`).svg, /gone|<!--/);
+  const nested = sanitizeSvg(`<svg><!<!-- a -->--><!<!-- b -->-->${rect}</svg>`).svg;
+  assert.doesNotMatch(nested, /<!--|-->|\ba\b|\bb\b/);
+  assert.match(nested, /<rect width="1" height="1"\/>/);
+  assert.throws(() => sanitizeSvg(`<svg><!<!-- a -->-->${rect}</svg>`), e => e.reason === "unterminated_comment");
+});
+
 test("contrast math matches WCAG 2.1 reference values and suggestions pass", () => {
   assert.equal(ratio("#000000", "#ffffff"), 21);
   assert.equal(ratio("#ffffff", "#ffffff"), 1);

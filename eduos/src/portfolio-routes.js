@@ -186,11 +186,14 @@ export function registerPortfolioRoutes(app) {
     const imp = await one(c, `SELECT * FROM portfolio_imports WHERE id=$1 AND status='pending' FOR UPDATE`, [req.params.id]);
     if (!imp || imp.owner_user_id === req.actor.userId) throw new HttpError(404, "import_not_found");
     const items = imp.items;
-    for (const d of decisions) if (!Number.isInteger(d?.index) || !items[d.index] || !["approved", "rejected"].includes(d.decision)) throw new HttpError(400, "invalid_review");
+    if (!Array.isArray(items)) throw new HttpError(400, "invalid_review");
+    for (const d of decisions) if (!Number.isInteger(d?.index) || d.index < 0 || d.index >= items.length || !["approved", "rejected"].includes(d.decision)) throw new HttpError(400, "invalid_review");
     if (decisions.length !== items.length || new Set(decisions.map(d => d.index)).size !== items.length) throw new HttpError(400, "decide_every_item");
     let approved = 0;
     for (const d of decisions) {
-      const it = items[d.index]; it.decision = d.decision;
+      const idx = Number(d.index);
+      if (!Object.hasOwn(items, idx)) throw new HttpError(400, "invalid_review");
+      const it = items[idx]; it.decision = d.decision;
       if (d.decision !== "approved") continue;
       await c.query(`INSERT INTO teacher_library_items(district_id,owner_user_id,import_id,kind,title,body,origin,prior_approval,rights,approved_by)
           VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`, [imp.district_id, imp.owner_user_id, imp.id, it.kind, it.title.slice(0, 160), it.body, imp.from_district, it.approval, it.rights, req.actor.userId]);
