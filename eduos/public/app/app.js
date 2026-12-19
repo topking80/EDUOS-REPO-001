@@ -11075,11 +11075,16 @@ VIEWS.territory = async () => {
 VIEWS.districtpicker = async () => {
   if (!validLocation("districtpicker", state.districtStateCode)) return VIEWS.statepicker();
   const s = DISTRICT_PICK_BY_CODE[state.districtStateCode];
+  // DIST-LINKS: the reader's own district first, when it's in this state.
+  const mine = (await safe(api.get("/api/district/pages")))?.data?.district;
+  const own = mine && mine.stateCode === s.code ? mine : null;
   return [back('statepicker', 'State or territory picker'), h('h2', {}, `${s.name}: select a district`),
     artSheet(s.sheet, s.art, `Artwork reference (${s.sheet.replace(/\.webp$/, '')}).`),
     h('section', { class: 'card', 'aria-label': 'Districts' }, h('h3', {}, 'Districts'),
       h('p', { class: 'small muted' }, 'District names shown in the artwork are not connected to a live district directory. Use the state index for real official links while district data is unavailable.'),
       h('ul', { class: 'list' },
+        own ? h('li', {}, h('button', { class: 'row linkrow', type: 'button', onclick: () => go('districtpages') },
+          h('span', { class: 'grow' }, h('b', {}, `Your district: ${own.name || 'your district'}`), h('p', { class: 'small muted' }, own.links.length ? `${own.links.length} official page${own.links.length > 1 ? 's' : ''}: home page, calendar, athletics and more` : 'Its official pages')), icon('chevron'))) : null,
         h('li', {}, h('button', { class: 'row linkrow', type: 'button', onclick: () => openView('stateinfo', { stateCode: s.code }) },
           h('span', { class: 'grow' }, h('b', {}, `${s.name} state index`), h('p', { class: 'small muted' }, 'Closest real destination.')), icon('chevron'))),
         h('li', {}, h('button', { class: 'row linkrow', type: 'button', onclick: () => go('states') },
@@ -11092,31 +11097,46 @@ const pageHost = u => { try { return new URL(u).hostname; } catch { return ""; }
 VIEWS.districtpages = async () => {
   const d = (await api.get("/api/district/pages")).data;
   const anyEdit = d.district.canEdit || d.schools.some(x => x.canEdit);
-  const card = (label, scope, schoolId) => h("section", { class: "card", "aria-label": label }, h("h3", {}, label),
-    scope.links.length ? h("ul", { class: "list" }, scope.links.map(l => h("li", { class: "row wrap" },
-      h("div", { class: "grow" }, h("a", { href: l.url, target: "_blank", rel: "noopener noreferrer" }, l.title), h("p", { class: "small muted" }, pageHost(l.url))),
-      scope.canEdit ? h("button", { class: "btn small", type: "button", "aria-label": `Remove link: ${l.title}`, onclick: async () => {
-        if (!(await ask({ title: `Remove ${l.title}?`, text: "It leaves EduOS. The page itself isn't changed.", confirm: "Remove" }))) return;
-        try { await api.post(`/api/district/pages/${l.id}/retire`, {}); toast("Removed."); go("districtpages", { push: false }); } catch { toast("Couldn't remove it."); } } }, "Remove") : null)))
-      : h("p", { class: "small muted" }, "No pages added yet."),
-    scope.canEdit ? h("button", { class: "btn small", type: "button", "aria-label": `Add a page: ${label}`, onclick: () => addDistrictPage(d.kinds, label, schoolId) }, "Add a page") : null);
+  const STANDARD = Object.keys(d.kinds).filter(k => k !== "other");
+  const card = (label, scope, schoolId) => {
+    const missing = scope.canEdit ? STANDARD.filter(k => !scope.links.some(l => l.kind === k)) : [];
+    return h("section", { class: "card", "aria-label": label }, h("h3", {}, label),
+      scope.links.length ? h("ul", { class: "list" }, scope.links.map(l => h("li", { class: "row wrap" },
+        h("div", { class: "grow" }, h("a", { href: l.url, target: "_blank", rel: "noopener noreferrer" }, l.title), h("p", { class: "small muted" }, `${l.title === d.kinds[l.kind] ? "" : `${d.kinds[l.kind]} · `}${pageHost(l.url)}`)),
+        scope.canEdit && l.kind !== "other" ? h("button", { class: "btn small", type: "button", "aria-label": `Replace link: ${l.title}`, onclick: () => addDistrictPage(d.kinds, label, schoolId, l.kind) }, "Replace") : null,
+        scope.canEdit ? h("button", { class: "btn small", type: "button", "aria-label": `Remove link: ${l.title}`, onclick: async () => {
+          if (!(await ask({ title: `Remove ${l.title}?`, text: "It leaves EduOS. The page itself isn't changed.", confirm: "Remove" }))) return;
+          try { await api.post(`/api/district/pages/${l.id}/retire`, {}); toast("Removed."); go("districtpages", { push: false }); } catch { toast("Couldn't remove it."); } } }, "Remove") : null)))
+        : h("p", { class: "small muted" }, "No pages added yet."),
+      // Staff see what's still to add, one button per missing page.
+      missing.length ? h("div", {}, h("p", { class: "small" }, `Still to add (${missing.length} of ${STANDARD.length}):`),
+        h("div", { class: "btns" }, missing.map(k => h("button", { class: "btn small", type: "button", "aria-label": `Add ${d.kinds[k]}: ${label}`, onclick: () => addDistrictPage(d.kinds, label, schoolId, k) }, `Add ${d.kinds[k]}`)))) : null,
+      scope.canEdit ? h("button", { class: "btn small", type: "button", "aria-label": `Add another page: ${label}`, onclick: () => addDistrictPage(d.kinds, label, schoolId, "other") }, "Add another page") : null);
+  };
+  const st = d.district.stateCode;
+  const stateName = st ? (DISTRICT_PICK_BY_CODE[st]?.name || st) : null;
+  const row = (label, sub, onclick) => h("li", {}, h("button", { class: "row linkrow", type: "button", onclick }, h("span", { class: "grow" }, h("b", {}, label), sub ? h("p", { class: "small muted" }, sub) : null), icon("chevron")));
   return [back("me", "Account"), h("h2", {}, "District and school pages"),
     h("p", { class: "small muted" }, anyEdit ? "Your district's and schools' own websites. Everyone in the district sees these links. Use the official address, starting with https://."
       : "Your district's and schools' own websites. Links open the school's site in a new tab."),
     card(d.district.name || "Your district", d.district, null),
+    st ? h("section", { class: "card", "aria-label": "Your state" }, h("h3", {}, "Your state"), h("ul", { class: "list" },
+        row(`${stateName} state index`, "Report cards, athletics association, licensing and records rules", () => openView("stateinfo", { stateCode: st })),
+        DISTRICT_PICK_BY_CODE[st] ? row(`${stateName}: select a district`, null, () => openView("districtpicker", { districtStateCode: st })) : null))
+      : d.district.canEdit ? h("p", { class: "small muted" }, "Set your district's state in the State index so your pages show on the state's Select a District screen.") : null,
     d.schools.filter(x => x.links.length || x.canEdit).map(x => card(x.name, x, x.id))];
 };
-async function addDistrictPage(kinds, label, schoolId) {
-  const v = await dialogForm(`${label}: add a page`, () => {
-    const kind = h("select", { id: "dl-k", required: true }, Object.entries(kinds).map(([k, t]) => h("option", { value: k }, t)));
+async function addDistrictPage(kinds, label, schoolId, preset = null) {
+  const v = await dialogForm(`${label}: ${preset && preset !== "other" ? kinds[preset] : "add a page"}`, () => {
+    const kind = h("select", { id: "dl-k", required: true }, Object.entries(kinds).map(([k, t]) => h("option", { value: k, selected: k === preset }, t)));
     const title = h("input", { id: "dl-t", maxlength: 120 });
     const url = h("input", { id: "dl-u", type: "url", required: true, maxlength: 500, placeholder: "https://" });
     return { fields: [h("p", { class: "small muted" }, "Use the official page on the district's or school's own website. A new page of the same kind replaces the old one."),
       h("label", { for: kind.id }, "Kind of page"), kind, h("label", { for: title.id }, "Name (needed for Other page)"), title, h("label", { for: url.id }, "Link (https://…)"), url],
       value: () => ({ schoolId, kind: kind.value, title: title.value.trim() || null, url: url.value.trim() }) };
-  }, "Add");
+  }, "Save");
   if (!v) return;
-  try { await api.post("/api/district/pages", v); toast("Added."); go("districtpages", { push: false }); }
+  try { const r = (await api.post("/api/district/pages", v)).data; toast(r?.replaced ? "Replaced." : "Added."); go("districtpages", { push: false }); }
   catch { toast("Use an https address on the official site. Other page needs a name."); }
 }
 VIEWS.states = async () => {

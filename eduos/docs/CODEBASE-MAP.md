@@ -168,7 +168,8 @@ independent approval, expenditure limits and closure.
 `district-page-routes.js` and `333_district_page_links.sql` keep the district's and each school's own official
 web pages (home page, calendar, athletics, board meetings, enrollment, report card). Everyone in the district
 reads them; the superintendent sets the district's and any school's, a principal only their own school's. Only
-https addresses that staff type are kept; replacing or removing a link retires it.
+https addresses that staff type are kept; replacing or removing a link retires it. The reader's own district is
+listed first on its state's Select a District screen and opens these pages; staff see which pages are still missing.
 
 Some work runs as jobs, not routes, started by `package.json` scripts: database migrations, retention,
 webhook delivery, SIS sync, donation charges, arrival escalations and history preservation.

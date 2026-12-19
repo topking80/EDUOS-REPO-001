@@ -658,6 +658,10 @@ function mockApi(role, pathname, failWebhookLoads = false) {
     case "/api/rooms/rm1/roll": return { data: { id: "rm1", name: "Room 101", kind: "classroom", date: now.slice(0, 10), unscheduled: [], periods: [{ id: "tt1", starts: "08:00", ends: "09:00", class: "Math 3", course: "Math 3", courseId: "k1", teacher: "Smoke Test", now: true,
       roster: [{ studentId: "c1", name: "Alice A", checkedInAt: now, method: "display_qr", attendance: null }, { studentId: "c2", name: "Bob B", checkedInAt: now, method: "door_qr", attendance: null },
         { studentId: "c3", name: "Cara C", checkedInAt: null, method: null, attendance: "absent" }], others: [{ name: "Ms Aide", kind: "staff", at: now, method: "display_qr" }] }] } };
+    // DIST-LINKS: the district's and schools' own official pages.
+    case "/api/district/pages": return { data: { kinds: { home: "Home page", calendar: "Calendar", athletics: "Athletics", board: "Board meetings", enrollment: "Enrollment", report_card: "Report card", other: "Other page" },
+      district: { name: "Maple ISD", stateCode: "TX", canEdit: role === "superintendent", links: [{ id: "dl1", kind: "home", title: "Home page", url: "https://www.maple.example/", schoolId: null, addedBy: "Supt One", addedAt: "2026-12-01T12:00:00Z" }] },
+      schools: [{ id: "s1", name: "Maple", mine: role !== "superintendent", canEdit: role === "superintendent", links: [] }] } };
     // STATE-01: the state index and licenses.
     case "/api/states": return { data: { districtState: "TX", categories: {}, states: [["TX", "Texas"], ["OH", "Ohio"]].map(([code, name]) => ({ code, name, counts: { licensing: 0, athletics: 1, agency: 1, records: 0 }, complete: false })) } };
     case "/api/states/TX": return { data: { code: "TX", name: "Texas", districtToday: "2026-11-25", sections: [
@@ -2952,6 +2956,13 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       const checkedDate = await page.eval('(() => { const e = document.getElementById("se-c"); return [e?.value, e?.max]; })()');
       if (JSON.stringify(checkedDate) !== '["2026-11-25","2026-11-25"]') failures.push(`state index district date: ${JSON.stringify(checkedDate)}`);
       await page.eval('[...document.querySelectorAll("dialog[open] button")].find(b => b.textContent === "Cancel").click()');
+      // DIST-LINKS: the superintendent sees which official pages are still missing and can add one.
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/districtpages` });
+      await page.mainText();
+      if (!(await waitFor(`(document.querySelector("main")?.textContent || "").includes("Still to add (5 of 6)")`))) failures.push("district pages: no missing-pages checklist");
+      if (!(await page.eval(`!!document.querySelector('button[aria-label="Add Calendar: Maple ISD"]')`))) failures.push("district pages: no Add Calendar button");
+      if (!(await page.eval(`(document.querySelector("main")?.textContent || "").includes("Texas: select a district")`))) failures.push("district pages: no link to the state's district picker");
+      await axeScan(page, "superintendent: district pages", a11y);
 
       if (page.errors.length) failures.push(`state index: ${page.errors[0].split("\n")[0]}`);
     } finally { page.close(); }
@@ -2998,6 +3009,13 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
         await page.eval("window.__art2BeforeReload = true");
         await page.send("Page.reload");
         await heading("California", true);
+      }
+      await visit("districtpicker/TX");
+      if (await heading("Texas: select a district")) {
+        // DIST-LINKS: the reader's own district comes first and opens its pages.
+        for (let i = 0; i < 100 && !(await page.eval("[...document.querySelectorAll('main button')].some(b => b.textContent.includes('Your district: Maple ISD'))")); i++) await new Promise(r => setTimeout(r, 100));
+        await page.eval("[...document.querySelectorAll('main button')].find(b => b.textContent.includes('Your district: Maple ISD'))?.click()");
+        await heading("District and school pages");
       }
       await visit("territory/invalid");
       await heading("Select your state or territory");

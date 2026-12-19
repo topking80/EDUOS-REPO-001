@@ -1,4 +1,5 @@
 import 'package:eduos_mobile_branding/ui/screens/district_pages_screen.dart';
+import 'package:eduos_mobile_branding/ui/screens/state_artwork_screens.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -11,10 +12,10 @@ const _path = '/api/district/pages';
 Map<String, Object?> link(String title, String url, {String kind = 'home', String? schoolId}) =>
     {'id': title, 'kind': kind, 'title': title, 'url': url, 'schoolId': schoolId, 'addedBy': 'Pat Lee', 'addedAt': '2026-12-01T12:00:00Z'};
 
-Map<String, Object?> pages({String? district = 'Maple District', bool districtCanEdit = false, List<Map<String, Object?>> districtLinks = const [], List<Map<String, Object?>> schools = const []}) => {
+Map<String, Object?> pages({String? district = 'Maple District', String? stateCode, bool districtCanEdit = false, List<Map<String, Object?>> districtLinks = const [], List<Map<String, Object?>> schools = const []}) => {
       'data': {
         'kinds': {'home': 'Home page', 'calendar': 'Calendar'},
-        'district': {'name': district, 'canEdit': districtCanEdit, 'links': districtLinks},
+        'district': {'name': district, 'stateCode': stateCode, 'canEdit': districtCanEdit, 'links': districtLinks},
         'schools': schools,
       },
     };
@@ -53,6 +54,7 @@ void main() {
     expect(find.text('School calendar'), findsOneWidget);
     expect(find.text('maple-elem.example'), findsOneWidget);
     expect(find.textContaining('Add or change pages'), findsNothing);
+    expect(find.text('Your state'), findsNothing); // no stateCode
     expect(fake.sent('GET', _path), hasLength(1));
 
     await tester.tap(find.text('School calendar'));
@@ -96,6 +98,72 @@ void main() {
 
     expect(find.text('No pages added yet.'), findsOneWidget);
     expect(find.textContaining('Add or change pages'), findsNothing);
+  });
+
+  testWidgets('a district in Tennessee links to the Tennessee picker, which links back to the district', (tester) async {
+    final fake = FakeServer({
+      'GET /api/memberships': (_) => {'data': []},
+      'GET $_path': (_) => pages(stateCode: 'TN'),
+    }, role: 'parent');
+    await launch(tester, fake);
+    await openPages(tester);
+
+    expect(find.text('Your state'), findsOneWidget);
+    await tester.ensureVisible(find.text('Tennessee: select a district'));
+    await tester.tap(find.text('Tennessee: select a district'));
+    await tester.pumpAndSettle();
+
+    expect(find.byWidgetPredicate((w) => w is Image && w.semanticLabel == 'Tennessee select a district artwork'), findsOneWidget);
+    expect(find.text('Tennessee in state index'), findsOneWidget);
+    expect(find.text('Your district: Maple District'), findsOneWidget);
+    expect(fake.sent('GET', _path), hasLength(2));
+
+    await tester.ensureVisible(find.text('Your district: Maple District'));
+    await tester.tap(find.text('Your district: Maple District'));
+    await tester.pumpAndSettle();
+    expect(find.text('District and school pages'), findsOneWidget);
+    expect(find.text('Maple District'), findsOneWidget);
+  });
+
+  testWidgets('another state\'s picker does not offer the district', (tester) async {
+    final fake = FakeServer({
+      'GET /api/memberships': (_) => {'data': []},
+      'GET $_path': (_) => pages(stateCode: 'TN'),
+    }, role: 'parent');
+    await launch(tester, fake);
+    await openPages(tester);
+
+    // push's future completes on pop, so it is not awaited.
+    Navigator.of(tester.element(find.text('Your state'))).push(MaterialPageRoute<void>(builder: (_) => const DistrictPickerScreen(stateCode: 'CA')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('California: select a district'), findsOneWidget);
+    expect(fake.sent('GET', _path), hasLength(2));
+    expect(find.textContaining('Your district'), findsNothing);
+  });
+
+  testWidgets('the picker stays as it was when the district pages can\'t load', (tester) async {
+    final fake = FakeServer({'GET /api/memberships': (_) => {'data': []}}, role: 'parent'); // no pages route: 404
+    await launch(tester, fake);
+
+    Navigator.of(tester.element(find.byTooltip('Account'))).push(MaterialPageRoute<void>(builder: (_) => const DistrictPickerScreen(stateCode: 'TN')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Tennessee in state index'), findsOneWidget);
+    expect(fake.sent('GET', _path), hasLength(1));
+    expect(find.textContaining('Your district'), findsNothing);
+    expect(find.text('Something went wrong'), findsNothing);
+  });
+
+  testWidgets('a state code with no picker shows no state card', (tester) async {
+    await launch(tester, FakeServer({
+      'GET /api/memberships': (_) => {'data': []},
+      'GET $_path': (_) => pages(stateCode: 'ZZ'),
+    }, role: 'parent'));
+    await openPages(tester);
+
+    expect(find.text('Maple District'), findsOneWidget);
+    expect(find.text('Your state'), findsNothing);
   });
 
   test('only https addresses with a host pass the check', () {

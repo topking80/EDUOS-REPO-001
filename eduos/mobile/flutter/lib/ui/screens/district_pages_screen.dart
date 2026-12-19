@@ -4,6 +4,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../app/app_scope.dart';
 import '../../core/models.dart';
 import '../widgets.dart';
+import 'state_artwork_screens.dart';
 
 /// DIST-LINKS (db/333): the district's and each school's official web pages,
 /// read-only. Staff add and change them on the website. GET /api/district/pages.
@@ -30,12 +31,23 @@ class DistrictPagesScreen extends StatelessWidget {
           final district = obj(d['district']);
           final schools = objs(d['schools']);
           final canEdit = district['canEdit'] == true || schools.any((s) => s['canEdit'] == true);
+          final stateCode = str(district['stateCode']);
+          final hasState = districtPickStates.any((s) => s.code == stateCode);
           return ListView(padding: const EdgeInsets.all(16), children: [
             Text('Official websites of your district and schools. They open in your browser. '
                 'EduOS keeps the links only and sends these sites no student information.',
                 style: Theme.of(context).textTheme.bodySmall),
             const SizedBox(height: 12),
             _PagesCard(title: str(district['name'], 'Your district'), links: objs(district['links'])),
+            if (hasState)
+              SectionCard(title: 'Your state', children: [
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text('${districtPickByCode(stateCode).name}: select a district'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => DistrictPickerScreen(stateCode: stateCode))),
+                ),
+              ]),
             for (final s in schools.where((s) => s['mine'] == true || objs(s['links']).isNotEmpty)) _PagesCard(title: str(s['name'], 'Your school'), links: objs(s['links'])),
             if (canEdit) const Notice('Add or change pages on the EduOS website (Account, District and school pages).'),
           ]);
