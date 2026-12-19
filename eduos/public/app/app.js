@@ -1978,6 +1978,81 @@ const interventionBody = values => Object.fromEntries(
   Object.entries(values).filter(([, value]) => value !== null && value !== undefined && value !== "")
 );
 
+// LRN-08: progress measures on an MTSS support plan. The plan's lead, its active
+// team members and the school's or district's managers (the server decides; a
+// refused read hides this) add a measure with a baseline and target, record
+// dated values and retire a measure with a reason. Observed values only: no
+// predictions, trend lines or labels about the child.
+const PM_ERRORS = { duplicate: "That date already has a value for this measure.", measure_limit_reached: "A plan holds up to five active measures. Retire one first.",
+  plan_not_active: "Measures and values can be added only on active plans.", measure_not_active: "That measure is retired.",
+  invalid_observation_date: "The date must fall between the plan's start and today.",
+  invalid_measure: "Check the measure. The target must be above the baseline to increase, or below it to decrease.",
+  invalid_point: "Check the date, value and note.", invalid_retire_reason: "Add a reason of up to 500 characters." };
+function planMeasuresPanel(plan, initial) {
+  const base = `/api/interventions/plans/${plan.id}/measures`;
+  const open = plan.status === "active";
+  const box = h("div", { class: "stack", "data-plan-measures": plan.id });
+  let busy = false;
+  const act = async (fn, okMsg) => {
+    if (busy) return;
+    busy = true;
+    try { await fn(); toast(okMsg); const list = (await safe(api.get(base)))?.data; if (list) render(list); }
+    catch (e) { toast(PM_ERRORS[e.body?.error] || "Could not save the progress measure."); }
+    finally { busy = false; }
+  };
+  const measureRow = m => {
+    const name = `${m.name} (${m.unit})`;
+    const aim = m.direction === "increase" ? "higher is the goal" : "lower is the goal";
+    const btns = h("span", { class: "row wrap" });
+    if (m.status === "active") btns.append(h("button", { class: "btn small secondary", type: "button", "aria-label": `Retire ${name}`,
+      onclick: e => reasonForm(btns, `Why retire ${name}?`, reason => act(() => api.post(`${base}/${m.id}/retire`, { retire_reason: reason }), "Retired. Its values stay in the plan's history."), 500, e.currentTarget) }, "Retire"));
+    let add = null;
+    if (open && m.status === "active") {
+      const day = h("input", { id: `pm-day-${m.id}`, type: "date", "aria-label": `Date observed for ${name}`, required: true, min: String(plan.startDate).slice(0, 10), max: localDay(), value: localDay() });
+      const value = h("input", { id: `pm-value-${m.id}`, type: "number", "aria-label": `Value for ${name}`, required: true, step: "any", min: -1e9, max: 1e9 });
+      const note = h("input", { id: `pm-note-${m.id}`, "aria-label": `Note for ${name} (optional)`, maxlength: 500 });
+      add = h("form", { class: "row wrap", onsubmit: e => { e.preventDefault();
+          const v = Number(value.value);
+          if (value.value.trim() === "" || !Number.isFinite(v)) return toast("Enter the value you observed.");
+          act(() => api.post(`${base}/${m.id}/points`, { observed_on: day.value, value: v, ...(note.value.trim() ? { note: note.value.trim() } : {}) }), "Recorded."); } },
+        day, value, note, h("button", { class: "btn small", type: "submit", "aria-label": `Record value for ${name}` }, "Record value"));
+    }
+    const s = m.summary || {};
+    return h("li", { class: "stack" },
+      h("div", { class: "row wrap" }, h("span", { class: "grow" }, h("b", {}, name), h("br"),
+        h("span", { class: "small muted" }, `Baseline ${m.baseline} · target ${m.target} · ${aim} · ${s.points_count || 0} recorded${s.latest_value !== undefined ? ` · latest ${s.latest_value}` : ""}`)),
+        m.status === "retired" ? chip("absent", "Retired") : s.met_target ? chip("present", "Target reached") : null, btns),
+      m.status === "retired" ? h("p", { class: "small muted" }, `Retired ${fmtDay(m.retired_at)}: ${m.retire_reason}`) : null,
+      m.points.length ? h("table", {}, h("caption", { class: "sr" }, `Values recorded for ${name}, baseline ${m.baseline}, target ${m.target}`),
+        h("thead", {}, h("tr", {}, ["Date", `Value (${m.unit})`, "Note"].map(x => h("th", { scope: "col" }, x)))),
+        h("tbody", {}, m.points.map(p => h("tr", {}, h("td", {}, fmtDay(p.observed_on)), h("td", {}, String(p.value)), h("td", {}, p.note || "")))))
+        : empty("No values recorded yet."),
+      add);
+  };
+  const render = list => {
+    let form = null;
+    if (open && list.filter(m => m.status === "active").length < 5) {
+      const f = { name: h("input", { id: `pm-name-${plan.id}`, "aria-label": "Measure name", required: true, maxlength: 120 }),
+        unit: h("input", { id: `pm-unit-${plan.id}`, "aria-label": "Unit", required: true, maxlength: 40, placeholder: "words per minute" }),
+        baseline: h("input", { id: `pm-baseline-${plan.id}`, type: "number", "aria-label": "Baseline", required: true, step: "any", min: -1e9, max: 1e9 }),
+        target: h("input", { id: `pm-target-${plan.id}`, type: "number", "aria-label": "Target", required: true, step: "any", min: -1e9, max: 1e9 }),
+        direction: h("select", { id: `pm-direction-${plan.id}`, "aria-label": "Goal direction" }, h("option", { value: "increase" }, "Increase to the target"), h("option", { value: "decrease" }, "Decrease to the target")) };
+      form = h("form", { class: "row wrap", onsubmit: e => { e.preventDefault();
+          const baseline = Number(f.baseline.value), target = Number(f.target.value), direction = f.direction.value;
+          if (!f.name.value.trim() || !f.unit.value.trim()) return toast("Add a name and a unit.");
+          if (f.baseline.value.trim() === "" || f.target.value.trim() === "" || !Number.isFinite(baseline) || !Number.isFinite(target)) return toast("Enter a baseline and a target.");
+          if (direction === "increase" ? target <= baseline : target >= baseline) return toast(PM_ERRORS.invalid_measure);
+          act(() => api.post(base, { name: f.name.value.trim(), unit: f.unit.value.trim(), baseline, target, direction }), "Measure added."); } },
+        f.name, f.unit, f.baseline, f.target, f.direction, h("button", { class: "btn small", type: "submit" }, "Add measure"));
+    }
+    box.replaceChildren(h("h4", {}, "Progress measures"),
+      h("p", { class: "small muted" }, "Observed values against a baseline and target. Keep notes short and leave out diagnoses."),
+      list.length ? h("ul", { class: "list" }, list.map(measureRow)) : empty("No progress measures yet."),
+      form ? h("details", {}, h("summary", {}, "Add a measure"), form) : null);
+  };
+  render(initial);
+  return box;
+}
 // LRN-11: college and career readiness. The superintendent keeps the district's
 // milestone catalog (fixed codes); the superintendent and the school's principals,
 // vice principals and counselors record that a student completed one, and void a
@@ -2351,6 +2426,8 @@ VIEWS.interventions = async () => {
     const result = await safe(api.get(`/api/interventions/plans/${item.id}/sessions`));
     return [item.id, result?.data || []];
   })));
+  const planMeasures = new Map(await Promise.all(plans.map(async item =>
+    [item.id, (await safe(api.get(`/api/interventions/plans/${item.id}/measures`)))?.data ?? null])));
   const planItems = plans.map(item => {
     const sessionStart = field("Session start", "datetime-local", `session-start-${item.id}`, { required: true });
     const sessionEnd = field("Session end", "datetime-local", `session-end-${item.id}`, { required: true });
@@ -2402,7 +2479,8 @@ VIEWS.interventions = async () => {
       planSessions.get(item.id)?.length
         ? h("ul", { class: "list" }, planSessions.get(item.id).map(session => h("li", {}, `${session.sessionKind.replaceAll("_", " ")} · ${fmtDay(session.startedAt)}`)))
         : empty("No plan sessions."),
-      logSession);
+      logSession,
+      planMeasures.get(item.id) ? planMeasuresPanel(item, planMeasures.get(item.id)) : null);
   });
   const teamCards = teams.map(team => {
     const rename = field("Team name", "text", `team-name-${team.id}`, {
