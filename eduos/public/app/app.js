@@ -9086,6 +9086,24 @@ async function remindersCard() {
     h("p", { class: "small muted" }, `When a class is cancelled, moved or retimed, or there's a no-school or changed day, in the next week. Nothing goes to your phone between ${r.quietStart} and ${r.quietEnd}; you'll see it in Alerts.`));
 }
 // db/188: the superintendent offers schedule reminders to students and sets quiet hours.
+// I18N-01 slice 2: the person's own language. Only languages the district has had reviewed are listed, so with one
+// language on offer the card stays out of the way. Safety text uses a language only once it is marked complete.
+async function languageCard() {
+  const [langs, mine] = await Promise.all([safe(api.get("/api/languages")), safe(api.get("/api/me/language"))]);
+  const list = langs?.data?.languages;
+  if (!Array.isArray(list) || list.length < 2 || !mine?.data) return null;
+  const radios = list.map(l => h("input", { type: "radio", name: "lang-pick", id: `lang-${l.tag}`, value: l.tag, checked: (mine.data.language || langs.data.base) === l.tag }));
+  return h("section", { class: "card", "aria-label": "Language" }, h("h3", {}, "Language"),
+    h("form", { class: "stack", onsubmit: async e => {
+      e.preventDefault();
+      const tag = radios.find(x => x.checked)?.value;
+      try { await api.req("PUT", "/api/me/language", { language: tag }); toast("Saved."); }
+      catch { toast("Couldn't save your language."); }
+    } },
+      h("fieldset", {}, h("legend", {}, "Show EduOS in"), h("div", { class: "stack" }, list.map((l, i) => h("label", { class: "inline", for: radios[i].id, lang: l.tag }, radios[i], ` ${l.nativeName} (${l.name})${l.status === "complete" ? "" : ", some text still in English"}`)))),
+      h("p", { class: "small muted" }, "Safety and emergency messages use your language only when it has been fully reviewed. Otherwise they appear in English."),
+      h("button", { class: "btn primary", type: "submit" }, "Save")));
+}
 async function reminderSettingsCard() {
   if (state.me.role !== "superintendent") return null;
   const r = (await safe(api.get("/api/schedule-reminders/settings")))?.data;
@@ -9396,6 +9414,7 @@ VIEWS.me = async () => {
   return [h("h2", {}, "Account"), h("section", { class: "card" }, h("h3", {}, state.me.displayName), h("p", { class: "muted" }, `${roleName()} · ${state.brand?.school?.name || state.brand?.districtName || ""}`)),
     memberships.length > 1 ? h("section", { class: "card", "aria-label": "Switch profile" }, h("h3", {}, "Switch profile"), profileList(switchProfile)) : null,
     await districtPlaceCard(),
+    await languageCard(),
     await reminderSettingsCard(),
     await cosMineCard(),
     await classShareSettingsCard(),

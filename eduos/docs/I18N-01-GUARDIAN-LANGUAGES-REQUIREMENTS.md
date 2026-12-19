@@ -147,3 +147,5 @@ The owner asked for the five most spoken languages in the USA and all Native Ame
 - **Wired in:** district alert wording moved into the catalogue and follows the reader's language (`GET /api/district-alerts`).
 - **Spanish:** shipped as a **draft** that I wrote, so nobody sees it until a Spanish speaker reviews it and the file's status and reviewers are changed.
 - **Not built:** screens and the language picker, Flutter, the school translator, audio, Simplified Chinese, Tagalog, Vietnamese and Native American catalogues (each needs a reviewer), a school or district default.
+
+**Slice 2 (picker), built 19 December:** the web Account page has a Language card for every role, including guardians. It lists only the languages the district offers and stays hidden while English is the only one (Spanish is a draft until a speaker reviews it, so nothing shows yet). Not built: the Flutter picker, the school translator and audio.

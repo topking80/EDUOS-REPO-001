@@ -766,6 +766,8 @@ function mockApi(role, pathname, failWebhookLoads = false) {
       holds: [{ id: "lh1", reason: "Records request in litigation", matterRef: "Case 26-CV-0142", placedBy: "Principal S1", placedAt: now, releasedAt: null }] } };
     // db/188 schedule reminders.
     case "/api/schedule-reminders/me": return { data: { offered: true, on: false, quietStart: "20:00", quietEnd: "07:00" } };
+    case "/api/languages": return { data: { base: "en", languages: [{ tag: "en", name: "English", nativeName: "English", status: "complete", dir: "ltr", safetyText: true }, { tag: "es", name: "Spanish", nativeName: "Español", status: "partial", dir: "ltr", safetyText: false }] } };
+    case "/api/me/language": return { data: { language: "en", using: "en", safetyUses: "en" } };
     case "/api/schedule-reminders/settings": return { data: { enabled: true, quietStart: "20:00", quietEnd: "07:00" } };
     // Student app Phase D: the learner's own attendance.
     case "/api/learning/attendance": return { data: { studentId: "c1", name: "Alice A", today: now.slice(0, 10), days: 30, todayStatus: "present",
@@ -2597,6 +2599,7 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       // HO-03: the family sees who opened emergency access, when and why.
       "Emergency health access", "Teacher S1 (Teacher): Trouble breathing in class · reviewed"]],
     ["superintendent", "me", "Health office", ["Keep health office visits for (days)", "Tell families", "never say why", "A guardian approves before staff see a health action card"]],
+    ["parent", "me", "Language", ["Show EduOS in", "Español (Spanish), some text still in English", "Safety and emergency messages use your language only when it has been fully reviewed"]],
     ["pupil", "help", "My health card", ["My health card", "Severe peanut allergy"]]]) {
     state.role = role;
     const page = await Page.open(chrome.port);
