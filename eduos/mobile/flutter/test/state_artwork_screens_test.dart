@@ -21,10 +21,10 @@ void main() {
     expect(find.text('Select your state or territory'), findsOneWidget);
     expect(find.text('Puerto Rico'), findsOneWidget);
     expect(find.text('California'), findsOneWidget);
-    await tester.scrollUntilVisible(find.text('All states and territories index'), -200);
+    await tester.scrollUntilVisible(find.text('All states and territories index'), 300);
     await tester.pumpAndSettle();
     expect(find.text('All states and territories index'), findsOneWidget);
-    await tester.scrollUntilVisible(find.text('Puerto Rico'), 200);
+    await tester.scrollUntilVisible(find.text('Puerto Rico'), -300);
     await tester.pumpAndSettle();
 
     await tester.tap(find.text('Puerto Rico'));
