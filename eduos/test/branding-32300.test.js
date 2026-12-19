@@ -114,6 +114,9 @@ test("SVG sanitizer tag scan is linear-time on hostile input and keeps tag parsi
   assert.throws(() => sanitizeSvg(`<svg><rect foo=bar /></svg>`), e => e.reason === "malformed_markup"); // unquoted attr still rejected
   assert.throws(() => sanitizeSvg(`<svg><rect width="1"`), e => e.reason === "malformed_markup"); // unterminated tag
   assert.throws(() => sanitizeSvg(`<svg><rect width="1"></svg>`), e => e.reason === "mismatched_tag");
+  for (const s of ['<svg ="x"></svg>', "<svg\t='y'>", '<svg a="1" ="2"/>']) {
+    assert.throws(() => sanitizeSvg(s), e => e instanceof SvgRejected && e.reason === "malformed_markup", s);
+  }
 });
 
 test("contrast math matches WCAG 2.1 reference values and suggestions pass", () => {

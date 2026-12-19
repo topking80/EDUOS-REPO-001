@@ -101,9 +101,11 @@ export function sanitizeSvg(input) {
       let j = p;
       let sawWs = false;
       while (j < s.length && /\s/.test(s[j])) { sawWs = true; j++; }
+      if (j >= s.length || s[j] === "/" || s[j] === ">") { break; }
       if (!sawWs) { p = j; break; }
-      if (j >= s.length || s[j] === "/" || s[j] === ">") { p = j; break; }
+      const attrNameStart = j;
       while (j < s.length && !/[\s=\/>]/.test(s[j])) j++;
+      if (j === attrNameStart) return null;
       let k = j;
       while (k < s.length && /\s/.test(s[k])) k++;
       if (k < s.length && s[k] === "=") {

@@ -43,6 +43,26 @@ test("legacy web views escape stored numeric/string fields before HTML interpola
     assert.match(s, /removeBuildRoom\('\$\{esc\(sc\.id\)\}'/, `${p}: removeBuildRoom id escaped`);
     assert.doesNotMatch(s, /exportBuildSpec\('\$\{sc\.id\}'\)/, `${p}: raw exportBuildSpec id`);
     assert.doesNotMatch(s, /removeBuildRoom\('\$\{sc\.id\}'/, `${p}: raw removeBuildRoom id`);
+
+    // Remaining stored fields interpolated into legacy HTML must be escaped.
+    assert.match(s, /kpi\("Region",esc\(x\.region\)/, `${p}: school KPI region escaped`);
+    assert.match(s, /<td>\$\{esc\(x\.region\)\}<\/td>/, `${p}: school table region escaped`);
+    assert.doesNotMatch(s, /<td>\$\{x\.region\}<\/td>/, `${p}: raw school table region`);
+    assert.match(s, /kpi\("Attendance",esc\(x\.attendance\)\+"/, `${p}: school KPI attendance escaped`);
+    assert.match(s, /kpi\("Attendance",esc\(student\.attendance\)\+"/, `${p}: family KPI attendance escaped`);
+    assert.match(s, /kpi\("Attendance",esc\(st\.attendance\)\+"/, `${p}: seed profile KPI attendance escaped`);
+    assert.match(s, /kpi\("Attendance",esc\(school\.attendance\)\+"/, `${p}: default school KPI attendance escaped`);
+    assert.doesNotMatch(s, /kpi\("Attendance",(?:x|student|st|school)\.attendance\+"/, `${p}: raw KPI attendance`);
+    assert.match(s, /data-record-id="\$\{esc\(a\.id\)\}"/, `${p}: assignment record id escaped`);
+    assert.match(s, /id="submission-\$\{esc\(a\.id\)\}"/, `${p}: submission id escaped`);
+    assert.doesNotMatch(s, /data-record-id="\$\{a\.id\}"/, `${p}: raw assignment record id`);
+    assert.doesNotMatch(s, /id="submission-\$\{a\.id\}"/, `${p}: raw submission id`);
+    assert.match(s, /data-record-open="\$\{esc\(r\.type\)\}"/, `${p}: record type escaped`);
+    assert.doesNotMatch(s, /data-record-open="\$\{r\.type\}"/, `${p}: raw record type`);
+    assert.match(s, /\$\{esc\(x\.years\)\}-year total cost of ownership/, `${p}: budget term escaped`);
+    assert.doesNotMatch(s, /\$\{x\.years\}-year total cost of ownership/, `${p}: raw budget term`);
+    assert.match(s, /value="\$\{esc\(value\)\}"/, `${p}: budget input value escaped`);
+    assert.doesNotMatch(s, /value="\$\{value\}"/, `${p}: raw budget input value`);
   }
 });
 
