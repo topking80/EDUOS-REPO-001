@@ -15,6 +15,7 @@ import 'continuing_education_screen.dart';
 import 'facility_inspections_screen.dart';
 import 'facility_parts_screen.dart';
 import 'school_assets_screen.dart';
+import 'workforce_credentials_screen.dart';
 
 const _reasons = {'personal': 'Personal', 'professional_development': 'Professional development', 'other': 'Other'};
 const _departments = ['instruction', 'transport', 'facilities', 'health_office', 'counseling', 'meal_service', 'library', 'administration', 'other'];
@@ -153,6 +154,7 @@ class _StaffingScreenState extends State<StaffingScreen> {
             ),
           ]),
           const ReadingProgramsEntry(),
+          const WorkforceCredentialsEntry(),
           SectionCard(title: 'Staff credentials and certifications', children: [
             const Text('Review credential expiry dates and maintain certification records. Staff members can view their own records.'),
             FilledButton.tonalIcon(
