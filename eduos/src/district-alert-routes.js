@@ -202,6 +202,13 @@ export function registerDistrictAlertRoutes(app) {
       const id = await withTenantTransaction(req.actor, async c => {
         const id = (await one(c, "SELECT eduos_district_calendar_notice_create($1,$2::date,$3::date,$4::uuid[]) AS id", [kind, startDate, endDate, schoolIds])).id;
         await audit(c, req, "create", "district_calendar_notice", id, `schools=${schoolIds?.length || 0}`);
+        // Generic words only: the date and kind stay in EduOS. The audience groups were set by the superintendent.
+        const who = await rows(c, "SELECT school_id, user_id FROM eduos_district_calendar_notice_recipients($1)", [id]);
+        const bySchool = new Map();
+        for (const r of who) bySchool.set(r.school_id, [...(bySchool.get(r.school_id) || []), r.user_id]);
+        for (const [schoolId, recipients] of bySchool)
+          await enqueueNotifications(c, { districtId: req.actor.districtId, schoolId, recipients: [...new Set(recipients)], kind: "message", title: "Please check EduOS",
+            body: "Open EduOS to see a calendar update.", refType: "district_calendar_notice", refId: id });
         return id;
       });
       res.status(201).json({ data: { id } });
