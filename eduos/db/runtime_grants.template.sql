@@ -1628,6 +1628,7 @@ GRANT EXECUTE ON FUNCTION eduos_district_alert_sender(), eduos_district_safety_l
   eduos_district_notice_settings_set(text,text[]), eduos_district_calendar_notice_create(text,date,date,uuid[]),
   eduos_district_calendar_notice_cancel(uuid), eduos_district_calendar_notices_for_me(date,date) TO eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_district_alert_recipients(uuid) TO eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_district_calendar_notice_recipients(uuid) TO eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_safe06_school_notice_sender(uuid) TO eduos_app;
 
 
