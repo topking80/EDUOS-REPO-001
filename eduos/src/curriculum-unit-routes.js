@@ -27,6 +27,10 @@ async function access(client, write) {
   return (await one(client, "SELECT eduos_state_standards_access($1) AS allowed", [write])).allowed;
 }
 
+async function schoolReviewer(client, unit) {
+  return (await one(client, "SELECT eduos_curriculum_school_reviewer($1) AS allowed", [unit.course_id])).allowed;
+}
+
 async function lockUnit(client, id) {
   const unit = await one(client, "SELECT * FROM curriculum_units WHERE id = $1 FOR UPDATE", [id]);
   if (!unit) throw new HttpError(404, "curriculum_unit_not_found");
@@ -100,10 +104,10 @@ export function registerCurriculumUnitRoutes(app) {
     await check(client, req, unit);
     return one(client, sql, [unit.id, ...args(body, req)]);
   }, action);
-  const lead = async (client, req, unit, from) => {
+  // The district curriculum lead has the final say; the school's principal may only review.
+  const lead = async (client, req, unit, from, school = false) => {
     if (!from.includes(unit.status)) throw new HttpError(409, "invalid_curriculum_unit_transition");
-    const { allowed } = await one(client, "SELECT eduos_curriculum_publisher($1) AS allowed", [unit.course_id]);
-    if (!allowed) throw new HttpError(403, "forbidden");
+    if (!await access(client, true) && !(school && await schoolReviewer(client, unit))) throw new HttpError(403, "forbidden");
   };
 
   app.post(`${unitPath}/submit`, ...write, step("submit", async (_client, req, unit) => {
@@ -112,10 +116,17 @@ export function registerCurriculumUnitRoutes(app) {
   }, "UPDATE curriculum_units SET status = 'submitted' WHERE id = $1 RETURNING *"));
 
   app.post(`${unitPath}/return`, ...write, step("return", async (client, req, unit) => {
-    await lead(client, req, unit, ["submitted"]);
+    await lead(client, req, unit, ["submitted"], true);
     if (unit.authored_by === req.actor.userId) throw new HttpError(403, "independent_reviewer_required");
   }, `UPDATE curriculum_units SET status = 'draft', returned_by = $2, return_reason = $3 WHERE id = $1 RETURNING *`,
   (body, req) => [req.actor.userId, body.return_reason.trim()]));
+
+  app.post(`${unitPath}/school-review`, ...write, step("school_review", async (client, req, unit) => {
+    if (unit.status !== "submitted") throw new HttpError(409, "invalid_curriculum_unit_transition");
+    if (!await schoolReviewer(client, unit)) throw new HttpError(403, "forbidden");
+    if (unit.authored_by === req.actor.userId) throw new HttpError(403, "independent_reviewer_required");
+    if (unit.school_reviewed_by) throw new HttpError(409, "already_school_reviewed");
+  }, "UPDATE curriculum_units SET school_reviewed_by = $2 WHERE id = $1 RETURNING *", (_body, req) => [req.actor.userId]));
 
   app.post(`${unitPath}/publish`, ...write, wrap(async (client, req) => {
     const unit = await lockUnit(client, req.params.id);

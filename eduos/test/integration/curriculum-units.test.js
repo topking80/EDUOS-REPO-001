@@ -147,22 +147,36 @@ describe("LRN-04 curriculum units", { skip: !PG_URL && "set EDUOS_TEST_PG_URL" }
     await api("supt1", "POST", unit(randomUUID(), "publish"), 404, {});
   });
 
-  it("lets the school's principal publish, but not their own unit or another school's", async () => {
+  it("lets the school's principal review, while only the district publishes or retires", async () => {
     const created = await api("t1", "POST", units(course), 201, draft);
     await api("t1", "POST", unit(created.id, "submit"), 200, {});
-    await api("p2", "POST", unit(created.id, "publish"), 404, {});
-    // Principals only: a vice principal can read the course but cannot publish.
-    const vp = await client(server.base, sessions.vp1)("POST", unit(created.id, "publish"), {});
-    assert.ok([403, 404].includes(vp.status), `vp1 publish: ${vp.status}`);
+    await api("p2", "POST", unit(created.id, "school-review"), 404, {});
+    await api("t1", "POST", unit(created.id, "school-review"), 403, {});
+    // Principals only: a vice principal can read the course but cannot review.
+    const vp = await client(server.base, sessions.vp1)("POST", unit(created.id, "school-review"), {});
+    assert.ok([403, 404].includes(vp.status), `vp1 school review: ${vp.status}`);
+    // An author can't forge a review or a send-back in someone else's name.
+    await assert.rejects(sql("t1", "UPDATE curriculum_units SET school_reviewed_by = $2 WHERE id = $1", [created.id, uid("p1")]), { code: "23514" });
+    await assert.rejects(sql("t1", `UPDATE curriculum_units SET status = 'draft', returned_by = $2, return_reason = 'x' WHERE id = $1`,
+      [created.id, uid("p1")]), { code: "23514" });
     await api("p1", "POST", unit(created.id, "return"), 200, { return_reason: "Add the rubric" });
     await api("t1", "POST", unit(created.id, "submit"), 200, {});
-    const published = await api("p1", "POST", unit(created.id, "publish"), 200, {});
-    assert.equal(published.published_by, uid("p1"));
+    const reviewed = await api("p1", "POST", unit(created.id, "school-review"), 200, {});
+    assert.equal(reviewed.school_reviewed_by, uid("p1"));
+    assert.ok(reviewed.school_reviewed_at);
+    await api("p1", "POST", unit(created.id, "school-review"), 409, {}, "already_school_reviewed");
+    await api("p1", "POST", unit(created.id, "publish"), 403, {});
+    await api("p1", "POST", unit(created.id, "retire"), 403, { retire_reason: "Not the school's call" });
+    await assert.rejects(sql("p1", `UPDATE curriculum_units SET status = 'published', published_by = $2 WHERE id = $1`,
+      [created.id, uid("p1")]), { code: "42501" });
+    const published = await api("supt1", "POST", unit(created.id, "publish"), 200, {});
+    assert.equal(published.published_by, uid("supt1"));
+    assert.equal(published.school_reviewed_by, uid("p1"));
     const own = await api("p1", "POST", units(course), 201, { ...draft, title: "Principal's unit" });
     await api("p1", "POST", unit(own.id, "submit"), 200, {});
-    await api("p1", "POST", unit(own.id, "publish"), 403, {}, "independent_publisher_required");
-    await api("p2", "POST", unit(own.id, "retire"), 404, { retire_reason: "Not mine" });
-    assert.equal((await api("p1", "POST", unit(own.id, "retire"), 200, { retire_reason: "Draft dropped" })).status, "retired");
+    await api("p1", "POST", unit(own.id, "school-review"), 403, {}, "independent_reviewer_required");
+    // The district can publish without a school review.
+    assert.equal((await api("supt1", "POST", unit(own.id, "publish"), 200, {})).status, "published");
   });
 
   it("keeps units inside their course managers, curriculum leads and district", async () => {

@@ -126,7 +126,7 @@ Migration `306_lrn01_resource_standard_alignments.sql` links catalog resources f
 `course-curriculum-alignment-routes.js` handles course targets and reports state standard coverage from published lessons and published or closed assignments.
 Migration `307_lrn03_course_curriculum_alignments.sql` links courses to state standards sets and preserves independent approval and retirement history.
 
-`curriculum-unit-routes.js` handles course curriculum units: course managers write drafts, a district curriculum lead or the school's principal returns or publishes them, and publishing a new version retires the old one.
+`curriculum-unit-routes.js` handles course curriculum units: course managers write drafts, the school's principal can review or send them back, and the district curriculum lead has the final say: only they publish or retire, and publishing a new version retires the old one.
 Migrations `332_lrn04_curriculum_units.sql` and `333_lrn04_principal_curriculum_publishing.sql` keep every version, block deletes and edits after submission, and require a publisher other than the author.
 
 `assessment-bank-routes.js` handles district assessment item review and copying approved items into managed quizzes.
