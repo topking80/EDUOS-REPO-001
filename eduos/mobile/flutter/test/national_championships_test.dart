@@ -4,7 +4,6 @@
 // entry; nobody gets a Withdraw, because national entries can't be withdrawn.
 import 'dart:convert';
 
-import 'package:eduos_mobile_branding/ui/screens/championships_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 

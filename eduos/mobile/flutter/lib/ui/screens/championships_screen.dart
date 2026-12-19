@@ -135,7 +135,7 @@ class _ChampionshipsScreenState extends State<ChampionshipsScreen> {
 
   String get _kind => widget.national ? 'national' : 'state';
   String get _path => widget.national ? '/api/athletics/national-championships' : '/api/athletics/championships';
-  String _entry(Json x, String action) => '${widget.national ? '/api/athletics/national-championship-entries' : '/api/athletics/championship-entries'}/${str(x['id'])}/$action';
+  String _entryPath(Json x, String action) => '${widget.national ? '/api/athletics/national-championship-entries' : '/api/athletics/championship-entries'}/${str(x['id'])}/$action';
 
   Future<_Data> _load() async {
     final app = AppScope.read(context);
@@ -200,7 +200,7 @@ class _ChampionshipsScreenState extends State<ChampionshipsScreen> {
       toast(context, 'Write a whole number from 1 to 512.');
       return;
     }
-    await _post(_entry(entry, 'placement'), {'finalPlacement': rank}, 'Placing recorded.', 'Couldn\'t record the placing.');
+    await _post(_entryPath(entry, 'placement'), {'finalPlacement': rank}, 'Placing recorded.', 'Couldn\'t record the placing.');
   }
 
   Widget _entry(Json x, Json ch, _Data d, bool supt, String me) {
@@ -226,13 +226,13 @@ class _ChampionshipsScreenState extends State<ChampionshipsScreen> {
             FilledButton(
               onPressed: _busy
                   ? null
-                  : () => _withText('Confirm $label?', 'Confirmation evidence', 'confirmationEvidence', _entry(x, 'confirm'), 'Confirmed.', 'Couldn\'t confirm it.'),
+                  : () => _withText('Confirm $label?', 'Confirmation evidence', 'confirmationEvidence', _entryPath(x, 'confirm'), 'Confirmed.', 'Couldn\'t confirm it.'),
               child: Text('Confirm', semanticsLabel: 'Confirm: $label'),
             ),
           if (canPlace) FilledButton(onPressed: _busy ? null : () => _placing(x, label), child: Text('Record placing', semanticsLabel: 'Record placing: $label')),
           if (canWithdraw)
             OutlinedButton(
-              onPressed: _busy ? null : () => _withText('Withdraw $label?', 'Reason', 'reason', _entry(x, 'withdraw'), 'Withdrawn.', 'Couldn\'t withdraw it.'),
+              onPressed: _busy ? null : () => _withText('Withdraw $label?', 'Reason', 'reason', _entryPath(x, 'withdraw'), 'Withdrawn.', 'Couldn\'t withdraw it.'),
               child: Text('Withdraw', semanticsLabel: 'Withdraw: $label'),
             ),
         ]),
