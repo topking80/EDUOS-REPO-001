@@ -53,7 +53,7 @@ class _CurriculumScreenState extends State<CurriculumScreen> {
         'Couldn\'t save the draft.');
   }
 
-  Future<void> _step(Json unit, String action, String done, String fallback, {String? reasonKey, String? prompt}) async {
+  Future<void> _step(String path, String done, String fallback, {String? reasonKey, String? prompt}) async {
     String? reason;
     if (reasonKey != null) {
       reason = await promptText(context, title: prompt!, label: 'Reason', action: 'Confirm');
@@ -61,7 +61,7 @@ class _CurriculumScreenState extends State<CurriculumScreen> {
     }
     if (!mounted) return;
     final api = AppScope.read(context).api;
-    await _write(() => api.post('/api/learning/curriculum-units/${unit['id']}/$action', {if (reasonKey != null) reasonKey: reason!.trim()}), done, fallback);
+    await _write(() => api.post(path, {if (reasonKey != null) reasonKey: reason!.trim()}), done, fallback);
   }
 
   Widget _card(BuildContext context, Json u, String me, String role) {
@@ -83,22 +83,22 @@ class _CurriculumScreenState extends State<CurriculumScreen> {
       Wrap(spacing: 8, runSpacing: 8, children: [
         if (status == 'draft' && mine) ...[
           OutlinedButton(onPressed: () => _edit(u), child: const Text('Edit')),
-          FilledButton(onPressed: () => _step(u, 'submit', 'Sent for review.', 'Couldn\'t send it for review.'), child: const Text('Send for review')),
+          FilledButton(onPressed: () => _step('/api/learning/curriculum-units/${u['id']}/submit', 'Sent for review.', 'Couldn\'t send it for review.'), child: const Text('Send for review')),
         ],
         if (status == 'submitted' && !mine && principal && !schoolReviewed)
-          FilledButton(onPressed: () => _step(u, 'school-review', 'Approved and sent to the district.', 'Couldn\'t approve it.'), child: const Text('Approve for district')),
+          FilledButton(onPressed: () => _step('/api/learning/curriculum-units/${u['id']}/school-review', 'Approved and sent to the district.', 'Couldn\'t approve it.'), child: const Text('Approve for district')),
         if (status == 'submitted' && !mine && district)
-          FilledButton(onPressed: () => _step(u, 'publish', 'Published.', 'Couldn\'t publish it.'), child: const Text('Publish')),
+          FilledButton(onPressed: () => _step('/api/learning/curriculum-units/${u['id']}/publish', 'Published.', 'Couldn\'t publish it.'), child: const Text('Publish')),
         if (status == 'submitted' && !mine && (district || (principal && !schoolReviewed))) ...[
           OutlinedButton(
-              onPressed: () => _step(u, 'return', 'Sent back to the author.', 'Couldn\'t send it back.', reasonKey: 'return_reason', prompt: 'What needs to change?'),
+              onPressed: () => _step('/api/learning/curriculum-units/${u['id']}/return', 'Sent back to the author.', 'Couldn\'t send it back.', reasonKey: 'return_reason', prompt: 'What needs to change?'),
               child: const Text('Send back')),
         ],
         if (status == 'published')
-          OutlinedButton(onPressed: () => _step(u, 'versions', 'New draft started from this version.', 'Couldn\'t start a new version.'), child: const Text('Start new version')),
+          OutlinedButton(onPressed: () => _step('/api/learning/curriculum-units/${u['id']}/versions', 'New draft started from this version.', 'Couldn\'t start a new version.'), child: const Text('Start new version')),
         if (status != 'retired' && district)
           TextButton(
-              onPressed: () => _step(u, 'retire', 'Retired. It stays in the history.', 'Couldn\'t retire it.', reasonKey: 'retire_reason', prompt: 'Why retire this unit?'),
+              onPressed: () => _step('/api/learning/curriculum-units/${u['id']}/retire', 'Retired. It stays in the history.', 'Couldn\'t retire it.', reasonKey: 'retire_reason', prompt: 'Why retire this unit?'),
               child: const Text('Retire')),
       ]),
     ]);
