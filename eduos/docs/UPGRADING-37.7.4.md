@@ -18,9 +18,9 @@ DATABASE_URL=<owner url> npm run db:migrate
 The runner's historical fixed list ends at
 `050_restore_safe_generated_columns.sql`. It discovers every later numbered
 migration with `shippedMigrations()` and applies the discovered files in
-filename order. The checkout through PHOTO-01 slice 3
-contains **320 numbered migration files**, with the highest prefix at 329
-(`329_hsp10_employee_records.sql`). Prefixes 084 and 141–149 are
+filename order. The checkout through FIN-11 slice 1
+contains **321 numbered migration files**, with the highest prefix at 330
+(`330_fin11_grants_administration.sql`). Prefixes 084 and 141–149 are
 intentionally unused. Prefixes 083 and 086 each have two historical files;
 do not rename, renumber, fill gaps, or edit an already-applied migration.
 
@@ -151,6 +151,7 @@ The post-37.7.4 migration additions on this checkout are:
 | `327_student_photo_withdrawal.sql` | PHOTO-01 slice 6. A linked guardian can withdraw or restore a child's profile photo. Withdrawal hides it from staff places (teacher roll, bus run, pick-up queue) but not from the family or the school's leaders. While a live, non-drill district alert covers the school, staff still see the photo and place restrictions on roll, run and pickup are lifted; taking a new photo stays restricted. One definer-only table and four functions. No backfill. |
 | `328_district_alert_recipients.sql` | SAFE-06 slice 3. One function, `eduos_district_alert_recipients`, that lists whom to notify for a live district alert: active staff at each included school and, for a live alert only, guardians linked to a child there (custody rules apply). Callable only by the district's alert senders. No new table, no backfill. |
 | `329_hsp10_employee_records.sql` | HSP-10 slice 1. Private-school employee records: an `hr_representative` flag on office memberships (registrar, finance, staff), and three append-only tables for credentials (fixed kinds, expiry dates, submitted then approved by someone else), contracts and an onboarding and offboarding checklist, under forced RLS (a manager reads all, anyone else reads only their own). Two functions for the manager check and the staff list. No backfill, no document upload, no deletion. |
+| `330_fin11_grants_administration.sql` | FIN-11 slice 1. Adds grant awards and expenditures. Apply the runtime grants template with the migration. |
 
 These migration names describe schema changes, not proof that every associated
 client workflow or production integration is enabled. In particular, migrations
