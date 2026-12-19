@@ -2995,6 +2995,7 @@ async function activitiesLiveView() {
     (role === "principal" || my.athleticDirector) && state.me.schoolId ? schoolAssociationMembershipsCard(state.me.schoolId, Boolean(my.athleticDirector), activities.filter(a => a.kind === "sport")) : null,
     (role === "principal" || my.athleticDirector) && state.me.schoolId ? schoolCompetitionPlacementsCard(state.me.schoolId, Boolean(my.athleticDirector), activities.filter(a => a.kind === "sport")) : null,
     (role === "principal" || my.athleticDirector) && state.me.schoolId ? rulebooksCard(activities.filter(a => a.kind === "sport").map(a => ({ id: a.id, label: a.title })), { director: Boolean(my.athleticDirector) }) : null,
+    (role === "principal" || my.athleticDirector) && state.me.schoolId ? await schoolGameOfficialsCard(Boolean(my.athleticDirector)) : null,
     adCard
   ];
 }
@@ -7963,6 +7964,108 @@ async function districtRulebooksCard() {
   const names = new Map(actList(schools?.data).map(s => [s.id, s.name]));
   return rulebooksCard(actList(acts?.data).filter(a => a.kind === "sport").map(a => ({ id: a.id, label: `${a.title} (${names.get(a.schoolId) || "another school"})` })), { district: true });
 }
+// ATH-08: the district's registered sports officials and who officiates each
+// game. The superintendent records and retires an official's credential; the
+// school's athletic director asks for an official on a home game; the
+// superintendent approves (never their own request); either withdraws.
+// Principals read.
+const OFFICIAL_ROLES = { referee: "Referee", umpire: "Umpire", judge: "Judge", line: "Line judge", other: "Other" };
+const ASSIGN_STATUS = { requested: ["expected", "Waiting for approval"], approved: ["present", "Approved"], withdrawn: ["absent", "Withdrawn"] };
+const OFFICIAL_ERRORS = { official_not_found: "That official wasn't found. Reload to see the current list.", official_contest_not_found: "That game wasn't found.",
+  official_assignment_not_found: "That assignment wasn't found. Reload to see it.", official_activity_scope: "Pick each team once.", official_retired: "That official is retired.",
+  official_activity_uncertified: "That official isn't certified for this sport.", official_certification_outside_period: "The official's certification doesn't cover the game's date.",
+  official_contest_past: "That game has already been played.", official_staff_conflict: "That official works at this school, so they can't officiate its game.",
+  official_assignment_overlap: "That official already has a game at that time.", invalid_official_transition: "It was already retired. Reload to see it.",
+  invalid_official_assignment_transition: "It was already changed. Reload to see it.",
+  invalid_official: "Check the fields: an id like us-tx-uil, the registration number, the name, at least one team, the dates and the evidence.",
+  athletic_director_only: "Only the school's athletic director can ask for an official.", district_superintendent_only: "Only the superintendent can record or retire an official.",
+  official_assignment_action_forbidden: "You can't change this assignment." };
+const offErr = (e, fallback) => toast(OFFICIAL_ERRORS[e?.body?.error] || fallback);
+const gameLabel = e => `${e.title} · ${new Date(e.starts_at).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}${e.school_name ? ` · ${e.school_name}` : ""}`;
+function officialAssignmentsPanel(box, game, officials, { director = false } = {}) {
+  const supt = state.me.role === "superintendent", path = "/api/athletics/official-assignments";
+  const byId = new Map(officials.map(o => [o.id, o]));
+  const post = async (url, body, done, failed) => { try { await api.post(url, body); toast(done); load(); } catch (err) { offErr(err, failed); } };
+  const requestForm = () => {
+    const fit = officials.filter(o => o.status === "active" && o.activityScope.includes(game.activity_id));
+    if (!fit.length) return h("p", { class: "small muted" }, "No active official is certified for this team. The superintendent records officials.");
+    const f = { official: h("select", { id: "oa-official" }, fit.map(o => h("option", { value: o.id }, `${o.displayName} (${o.registrationRef})`))),
+      role: h("select", { id: "oa-role" }, Object.entries(OFFICIAL_ROLES).map(([v, t]) => h("option", { value: v }, t))) };
+    return h("form", { class: "stack", onsubmit: e => { e.preventDefault();
+        post(path, { contestId: game.id, officialId: f.official.value, role: f.role.value }, "Sent to the superintendent for approval.", "Couldn't send the request."); } },
+      h("h4", {}, "Ask for an official"), h("label", { for: "oa-official" }, "Official"), f.official, h("label", { for: "oa-role" }, "Role"), f.role,
+      h("button", { class: "btn", type: "submit" }, "Ask for approval"));
+  };
+  const load = async () => {
+    const r = await safe(api.get(`${path}?contestId=${encodeURIComponent(game.id)}`));
+    if (!r || !Array.isArray(r.data)) return box.replaceChildren(h("p", { class: "muted small" }, "Couldn't load this game's officials."));
+    const item = a => { const o = byId.get(a.officialId), name = o?.displayName || "An official", label = `${name} as ${OFFICIAL_ROLES[a.role] || a.role}`;
+      return h("li", {}, h("div", { class: "row wrap" }, h("b", { class: "grow" }, label), chip(...(ASSIGN_STATUS[a.status] || ["expected", a.status]))),
+        o ? h("p", { class: "small muted" }, `Registration ${o.registrationRef} · ${o.associationRef}`) : null,
+        a.approvedAt ? h("p", { class: "small muted" }, `Approved ${fullDay(a.approvedAt)}`) : null,
+        a.withdrawnAt ? h("p", { class: "small muted" }, `Withdrawn ${fullDay(a.withdrawnAt)}: ${a.withdrawReason}`) : null,
+        h("div", { class: "btns" },
+          supt && a.status === "requested" && a.requestedBy !== state.me.userId ? h("span", {}, h("button", { class: "btn small", type: "button", "aria-label": `Approve: ${label}`,
+            onclick: () => post(`${path}/${a.id}/approve`, {}, "Approved. The official is on this game.", "Couldn't approve it.") }, "Approve")) : null,
+          (supt || director) && a.status !== "withdrawn" ? h("span", {}, h("button", { class: "btn small", type: "button", "aria-label": `Withdraw: ${label}`,
+            onclick: e => reasonForm(e.target.parentNode, "Why withdraw this official?", reason => post(`${path}/${a.id}/withdraw`, { reason }, "Withdrawn.", "Couldn't withdraw it.")) }, "Withdraw")) : null)); };
+    box.replaceChildren(r.data.length ? h("ul", { class: "list" }, r.data.map(item)) : empty("No official is on this game yet."), director ? requestForm() : null);
+  };
+  load();
+  return box;
+}
+async function gameOfficialsSection(director) {
+  const [games, offs] = await Promise.all([safe(api.get("/api/events?kind=sport"), { data: [] }), safe(api.get("/api/athletics/officials"))]);
+  if (!offs || !Array.isArray(offs.data)) return null;
+  const upcoming = actList(games?.data).filter(e => e.activity_id && new Date(e.starts_at) >= new Date()).slice(0, 50);
+  if (!upcoming.length) return [h("h3", {}, "Game officials"), h("p", { class: "small muted" }, "No upcoming games.")];
+  const box = h("div", { class: "stack", "aria-live": "polite" });
+  const show = id => officialAssignmentsPanel(box, upcoming.find(g => g.id === id), offs.data, { director });
+  const pick = h("select", { id: "oa-game", onchange: e => show(e.target.value) }, upcoming.map(g => h("option", { value: g.id }, gameLabel(g))));
+  show(upcoming[0].id);
+  return [h("h3", {}, "Game officials"), h("label", { for: "oa-game" }, "Game"), pick, box];
+}
+async function schoolGameOfficialsCard(director) {
+  const section = await gameOfficialsSection(director);
+  if (!section) return null;
+  return h("section", { class: "card", "aria-label": "Sports officials" }, h("h3", {}, "Sports officials"),
+    h("p", { class: "small muted" }, director ? "Who officiates each home game. You ask for a registered official; the superintendent approves. You can withdraw one."
+      : "Who officiates each home game. The athletic director asks and the superintendent approves."), ...section.slice(1));
+}
+async function districtOfficialsCard() {
+  const [schools, acts, offs] = await Promise.all([safe(api.get("/api/schools"), { data: [] }), safe(api.get("/api/activities"), { data: [] }), safe(api.get("/api/athletics/officials"))]);
+  if (!offs || !Array.isArray(offs.data)) return null;
+  const names = new Map(actList(schools?.data).map(s => [s.id, s.name]));
+  const sports = actList(acts?.data).filter(a => a.kind === "sport"), teamName = new Map(sports.map(s => [s.id, `${s.title} (${names.get(s.schoolId) || "another school"})`]));
+  const path = "/api/athletics/officials";
+  const item = o => h("li", {}, h("div", { class: "row wrap" }, h("b", { class: "grow" }, `${o.displayName} (${o.registrationRef})`), chip(...(o.status === "active" ? ["present", "Active"] : ["absent", "Retired"]))),
+    h("p", { class: "small muted" }, [o.associationRef, `Certified ${fullDay(o.certifiedFrom)} to ${fullDay(o.certifiedTo)}`, o.activityScope.map(id => teamName.get(id) || "a team").join(", ")].join(" · ")),
+    h("p", { class: "small muted" }, `Evidence: ${o.certificationEvidence}`),
+    o.retiredAt ? h("p", { class: "small muted" }, `Retired ${fullDay(o.retiredAt)}: ${o.retireReason}`) : null,
+    o.status === "active" ? h("div", { class: "btns" }, h("span", {}, h("button", { class: "btn small", type: "button", "aria-label": `Retire: ${o.displayName}`,
+      onclick: e => reasonForm(e.target.parentNode, "Why retire this official?", async reason => {
+        try { await api.post(`${path}/${o.id}/retire`, { reason }); toast("Retired. They can't be put on new games."); go(state.tab, { push: false }); } catch (err) { offErr(err, "Couldn't retire it."); } }) }, "Retire"))) : null);
+  const f = { ref: h("input", { id: "of-ref", required: true, placeholder: "e.g. us-tx-uil", pattern: "[a-z0-9][a-z0-9-]{1,79}" }), reg: h("input", { id: "of-reg", required: true, maxlength: 100 }),
+    name: h("input", { id: "of-name", required: true, maxlength: 200 }), from: h("input", { id: "of-from", type: "date", required: true }), to: h("input", { id: "of-to", type: "date", required: true }),
+    evidence: h("input", { id: "of-evidence", required: true, minlength: 3, maxlength: 500 }), picks: sports.map(s => h("input", { type: "checkbox", value: s.id })) };
+  const form = h("form", { class: "stack", onsubmit: async e => { e.preventDefault();
+      const activityScope = f.picks.filter(p => p.checked).map(p => p.value);
+      if (!activityScope.length) return toast("Pick at least one team.");
+      if (f.to.value < f.from.value) return toast("The end date can't be before the start date.");
+      try { await api.post(path, { associationRef: f.ref.value.trim(), registrationRef: f.reg.value.trim(), displayName: f.name.value.trim(), activityScope,
+          certifiedFrom: f.from.value, certifiedTo: f.to.value, certificationEvidence: f.evidence.value.trim() });
+        toast("Recorded. Athletic directors can ask for this official."); go(state.tab, { push: false }); }
+      catch (err) { offErr(err, "Couldn't record the official."); } } },
+    h("h4", {}, "Record an official"), h("label", { for: "of-ref" }, "Association id"), f.ref, h("label", { for: "of-reg" }, "Registration number"), f.reg,
+    h("label", { for: "of-name" }, "Name"), f.name, h("label", { for: "of-from" }, "Certified from"), f.from, h("label", { for: "of-to" }, "Certified until"), f.to,
+    h("label", { for: "of-evidence" }, "Evidence (the association's registry entry or card)"), f.evidence,
+    sports.length ? h("fieldset", {}, h("legend", {}, "Teams they may officiate"), sports.map((s, i) => h("label", { class: "check" }, f.picks[i], ` ${teamName.get(s.id)}`))) : h("p", { class: "small muted" }, "Add a sports team at a school first."),
+    h("button", { class: "btn", type: "submit", disabled: !sports.length }, "Record official"));
+  const games = await gameOfficialsSection(false);
+  return h("section", { class: "card", "aria-label": "Sports officials" }, h("h2", {}, "Sports officials"),
+    h("p", { class: "small muted" }, "Record each registered official with the association's evidence, and retire one with a reason. Approve or withdraw the officials athletic directors ask for on a game. Every change is audited."),
+    offs.data.length ? h("ul", { class: "list" }, offs.data.map(item)) : empty("No officials are recorded yet."), form, ...(games || []));
+}
 async function masterControlPoliciesCard() {
   const d = (await safe(api.get("/api/district/policy-bundles")))?.data;
   if (!d || !Array.isArray(d.bundles)) return null;
@@ -8002,7 +8105,8 @@ VIEWS.integrations = async () => {
     state.me.role === "superintendent" ? await associationAgreementsCard() : null,
     state.me.role === "superintendent" ? await districtAssociationMembershipsCard() : null,
     state.me.role === "superintendent" ? await districtCompetitionGroupingsCard() : null,
-    state.me.role === "superintendent" ? await districtRulebooksCard() : null];
+    state.me.role === "superintendent" ? await districtRulebooksCard() : null,
+    state.me.role === "superintendent" ? await districtOfficialsCard() : null];
   if (!enabled) return [...out, h("p", { class: "notice" }, "Data links are off on this server. District IT turns them on by setting INTEGRATIONS_KEY.")];
   const results = new Map(); // connector id -> last preview/apply result (this page view)
   const resultCard = (c, res) => {
