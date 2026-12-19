@@ -120,6 +120,9 @@ own review before it could be chosen.
 | 7 | Signed exchange or a shared table, depending on state guidelines. | The district setup records which one the state uses. The signed exchange is built first. The shared table is a new boundary across districts and needs its own security review before it is built. |
 | 8 | The state and the district set the retention holds. | Retention for closed and expired challenges is a district setup value, bounded by the state rule, and existing legal holds apply. No hard-coded period. |
 
+Decided (Mathew, 19 December 2026): build the signed exchange first; the shared
+table waits for its own security review.
+
 Still open: how a state association is represented in EduOS for playoff
 officials and for state-overseen games (EduOS has no state-association account
 today), and the security review the shared table needs.
