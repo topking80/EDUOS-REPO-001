@@ -5,6 +5,7 @@ import '../../core/api_client.dart';
 import '../../core/models.dart';
 import '../widgets.dart';
 import 'association_memberships_screen.dart';
+import 'championships_screen.dart';
 import 'competition_placements_screen.dart';
 import 'contests_screen.dart';
 import 'messages_screen.dart';
@@ -113,6 +114,7 @@ class _OverviewScreenState extends State<OverviewScreen> {
           const OfficialsEntry(),
           const TeamRegistrationsEntry(),
           const ContestsEntry(),
+          const ChampionshipsEntry(),
         ]);
       },
     );
