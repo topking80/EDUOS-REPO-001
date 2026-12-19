@@ -114,6 +114,27 @@ describe("FED-03 Master Control against real PostgreSQL", { skip }, () => {
     assert.equal((await as("op")("POST", "/nodes", { parentId: "platform", kind: "state_education_authority", name: "x", approvalReference: "y" }, { csrf: false })).status, 403);
   });
 
+  it("national directory is authenticated, read-only and release-scoped", async () => {
+    const anonymous = await fetch(mc.base + "/mc/api/directory/districts");
+    assert.equal(anonymous.status, 401);
+    const release = (await admin.query("INSERT INTO master_control.district_directory_releases(reporting_year,source_url,source_sha256) VALUES ($1,$2,$3) RETURNING id",["2024-2025","https://nces.ed.gov/fixture.zip","a".repeat(64)])).rows[0].id;
+    await admin.query("INSERT INTO master_control.district_directory_agencies(release_id,nces_lea_id,jurisdiction,name) VALUES ($1,'0100001','AL','Fixture Alpha'),($1,'0100002','AL','Fixture Beta'),($1,'6600002','GU','Fixture Guam')",[release]);
+    const first=ok(await as("op")("GET","/directory/districts?jurisdiction=AL&limit=1"));
+    assert.equal(first.records[0].nces_lea_id,"0100001");
+    assert.equal(first.nextCursor,"0100001");
+    const second=ok(await as("op")("GET","/directory/districts?jurisdiction=AL&limit=1&after="+first.nextCursor+"&releaseId="+release));
+    assert.equal(second.records[0].nces_lea_id,"0100002");
+    assert.equal(second.nextCursor,null);
+    const lookup=ok(await as("op")("GET","/directory/districts/6600002?releaseId="+release));
+    assert.equal(lookup.record.jurisdiction,"GU");
+    assert.equal((await as("op")("GET","/directory/districts?limit=101")).status,400);
+    const c=new pg.Client(mcUrl);await c.connect();
+    try {
+      assert.equal((await c.query("SELECT * FROM master_control.district_directory_agencies")).rowCount,0);
+      await assert.rejects(c.query("DELETE FROM master_control.district_directory_agencies"),/permission denied/);
+    } finally {await c.end();}
+  });
+
   it("the platform enrols state authorities, districts and schools; the model check refuses bad shapes", async () => {
     ids.tx = ok(await as("op")("POST", "/nodes", { parentId: "platform", kind: "state_education_authority", name: "Texas Education Agency", jurisdictionId: "US-TX", approvalReference: "mou-tx-1" }), 201).id;
     ids.d1 = ok(await as("op")("POST", "/nodes", { parentId: ids.tx, kind: "district", name: "Lakeside ISD", jurisdictionId: "US-TX", tenantRef: "tenant-lakeside", approvalReference: "enrol-1" }), 201).id;

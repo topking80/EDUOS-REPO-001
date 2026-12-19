@@ -83,6 +83,42 @@ test("SVG sanitizer strips re-formed comments to a fixed point and refuses unter
   assert.throws(() => sanitizeSvg(`<svg><!<!-- a -->-->${rect}</svg>`), e => e.reason === "unterminated_comment");
 });
 
+test("SVG sanitizer tag scan is linear-time on hostile input and keeps tag parsing equivalent", () => {
+  const hostile = "<svg>" + "<" + "\t".repeat(120000);
+  const t0 = Date.now();
+  assert.throws(() => sanitizeSvg(hostile), e => e instanceof SvgRejected && e.reason === "malformed_markup");
+  const ms = Date.now() - t0;
+  assert.ok(ms < 1000, `hostile tab input took ${ms}ms`);
+
+  const hostile2 = "<svg>" + "<A\t".repeat(30000);
+  const t1 = Date.now();
+  assert.throws(() => sanitizeSvg(hostile2), e => e instanceof SvgRejected && e.reason === "malformed_markup");
+  const ms2 = Date.now() - t1;
+  assert.ok(ms2 < 1000, `repeated <A\\t input took ${ms2}ms`);
+
+  // Equivalence: whitespace variants and valid/invalid attribute forms.
+  const ok = [
+    `<svg   xmlns="http://www.w3.org/2000/svg"   ><rect   width = "1"   height='2'  /  ></svg>`,
+    `<svg><g  ><  /  g  ></svg>`,
+    `<svg><text  x="1"  y="2"  >Hi</text  ></svg>`,
+    `<svg><rect width="1" height="1" /></svg>`
+  ];
+  for (const s of ok) {
+    const out = sanitizeSvg(s).svg;
+    assert.match(out, /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg"/);
+    assert.doesNotMatch(out, /<script|onerror|onload/i);
+  }
+  const spaced = sanitizeSvg(`<svg xmlns="http://www.w3.org/2000/svg"><rect width="1" height="1"/></svg>`).svg;
+  assert.match(sanitizeSvg(`<svg  xmlns="http://www.w3.org/2000/svg"  >  <rect   width="1"   height="1"  />  </svg>`).svg, /<rect width="1" height="1"\/>/);
+
+  assert.throws(() => sanitizeSvg(`<svg><rect foo=bar /></svg>`), e => e.reason === "malformed_markup"); // unquoted attr still rejected
+  assert.throws(() => sanitizeSvg(`<svg><rect width="1"`), e => e.reason === "malformed_markup"); // unterminated tag
+  assert.throws(() => sanitizeSvg(`<svg><rect width="1"></svg>`), e => e.reason === "mismatched_tag");
+  for (const s of ['<svg ="x"></svg>', "<svg\t='y'>", '<svg a="1" ="2"/>']) {
+    assert.throws(() => sanitizeSvg(s), e => e instanceof SvgRejected && e.reason === "malformed_markup", s);
+  }
+});
+
 test("contrast math matches WCAG 2.1 reference values and suggestions pass", () => {
   assert.equal(ratio("#000000", "#ffffff"), 21);
   assert.equal(ratio("#ffffff", "#ffffff"), 1);

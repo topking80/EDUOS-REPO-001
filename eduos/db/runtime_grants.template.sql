@@ -718,6 +718,10 @@ GRANT UPDATE (state_code, license_number, license_type, endorsements, issued_on,
 REVOKE DELETE, TRUNCATE ON district_state_settings, district_state_entries, educator_licenses FROM eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_works_at_my_school(uuid) TO eduos_app;
 
+-- DIST-LINKS (db/333): the district's and schools' official web pages; retire only, never delete.
+GRANT SELECT, INSERT (district_id, school_id, kind, title, url, added_by) ON district_page_links TO eduos_app;
+GRANT UPDATE (retired_at, retired_by) ON district_page_links TO eduos_app;
+
 -- DEV-01 (db/108): classroom rooms and the device registry. Archived/retired, never deleted.
 GRANT SELECT, INSERT ON classroom_rooms, classroom_devices, classroom_device_events TO eduos_app;
 GRANT USAGE ON SEQUENCE classroom_device_events_id_seq TO eduos_app;
@@ -1839,7 +1843,8 @@ GRANT INSERT (district_id, course_id, lineage_id, version, supersedes_id, title,
   ON curriculum_units TO eduos_app;
 GRANT UPDATE (title, summary, body, status, returned_by, return_reason, published_by, retired_by, retire_reason)
   ON curriculum_units TO eduos_app;
-GRANT EXECUTE ON FUNCTION eduos_curriculum_unit_guard() TO eduos_app;
+GRANT UPDATE (school_reviewed_by) ON curriculum_units TO eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_curriculum_unit_guard(), eduos_curriculum_school_reviewer(uuid) TO eduos_app;
 
 -- LRN-05 (309): district assessment item bank.
 GRANT SELECT, INSERT ON assessment_bank_items TO eduos_app;

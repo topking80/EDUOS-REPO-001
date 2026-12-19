@@ -1119,14 +1119,14 @@ VIEWS.more = () => {
       h("li", {}, h("a", { href: `#/${id}` }, icon(ic), h("span", {}, label), icon("chevron"))))));
 };
 // 32.6.0: screens opened from a tab keep that tab highlighted.
-const SUBVIEWS = ["staffing", "course", "lesson", "quiz", "attempt", "mastery", "gradebook", "progress", "proof", "review", "rubric", "approvals", "edal", "roster", "node", "history", "portfolio", "capsule", "draft", "plan", "present", "teams", "coachplan", "coachlib", "states", "stateinfo", "licenses", "room", "scan", "roll", "mywork", "portfolioreview", "rankings", "historyprivacy", "emergencyrecords", "historyimport", "statepicker", "territory", "districtpicker"];
+const SUBVIEWS = ["staffing", "course", "lesson", "quiz", "attempt", "mastery", "gradebook", "progress", "proof", "review", "rubric", "approvals", "edal", "roster", "node", "history", "portfolio", "capsule", "draft", "plan", "present", "teams", "coachplan", "coachlib", "states", "stateinfo", "licenses", "room", "scan", "roll", "mywork", "portfolioreview", "rankings", "historyprivacy", "emergencyrecords", "historyimport", "statepicker", "territory", "districtpicker", "districtpages"];
 function parentTab(tab) {
   if (!SUBVIEWS.includes(tab) || tabsFor().some(t => t[0] === tab)) return tab;
   if (["review", "rubric"].includes(tab)) return "grading";
   if (tab === "history") return "history";
   if (tab === "capsule") return "capsules";
   if (tab === "draft") return "network";
-  if (["states", "stateinfo", "licenses", "mywork", "portfolioreview", "rankings", "emergencyrecords", "statepicker", "territory", "districtpicker"].includes(tab)) return "me";
+  if (["states", "stateinfo", "licenses", "mywork", "portfolioreview", "rankings", "emergencyrecords", "statepicker", "territory", "districtpicker", "districtpages"].includes(tab)) return "me";
   if (tab === "historyprivacy" || tab === "historyimport") return "history";
   if (tab === "plan" || tab === "present" || tab === "room") return "classes";
   if (tab === "scan") return tabsFor()[0]?.[0];
@@ -2997,6 +2997,7 @@ async function activitiesLiveView() {
     (role === "principal" || my.athleticDirector) && state.me.schoolId ? rulebooksCard(activities.filter(a => a.kind === "sport").map(a => ({ id: a.id, label: a.title })), { director: Boolean(my.athleticDirector) }) : null,
     (role === "principal" || my.athleticDirector) && state.me.schoolId ? await schoolGameOfficialsCard(Boolean(my.athleticDirector)) : null,
     (role === "principal" || my.athleticDirector) && state.me.schoolId ? schoolTeamRegistrationsCard(state.me.schoolId, activities.filter(a => a.kind === "sport")) : null,
+    (role === "principal" || my.athleticDirector) && state.me.schoolId ? schoolContestsCard(activities.filter(a => a.kind === "sport")) : null,
     (role === "principal" || my.athleticDirector) && state.me.schoolId ? crossDistrictGamesCard(Boolean(my.athleticDirector), activities.filter(a => a.kind === "sport")) : null,
     adCard
   ];
@@ -8149,6 +8150,112 @@ async function districtTeamRegistrationsCard() {
     h("p", { class: "small muted" }, "Each school registers its teams with an athletic association for a season. Approve one with the association's confirmation, or withdraw one with a reason. Every change is audited."),
     teamRegistrationsPanel(h("div", { class: "stack", "aria-live": "polite" }), { teams }));
 }
+// ATH-10: games between registered teams and their results. The school's
+// principal or athletic director schedules a game on a sports event, reports
+// the score once it has ended and corrects it with a reason; the
+// superintendent verifies a result with evidence (never one they reported);
+// either cancels an unverified game.
+const CONTEST_KINDS = { conference: "Conference", non_conference: "Non-conference", tournament: "Tournament", scrimmage: "Scrimmage" };
+const CONTEST_OUTCOMES = { final: "Final", forfeit_by_host: "Forfeit by the host team", forfeit_by_opponent: "Forfeit by the opponent", no_contest: "No contest" };
+const RESULT_STATUS = { reported: ["expected", "Reported"], verified: ["present", "Verified"], superseded: ["absent", "Corrected"] };
+const CONTEST_ERRORS = { contest_not_found: "That game wasn't found. Reload to see the current list.", contest_event_not_found: "That event wasn't found or isn't a sports event.",
+  contest_registration_not_found: "That team registration wasn't found.", contest_event_cancelled: "That event was cancelled.",
+  contest_host_ineligible: "The team's registration must be approved and cover the game's date.", contest_opponent_ineligible: "The opponent's registration must be approved and cover the game's date.",
+  athletic_contest_event_current: "That event already has a game.", athletic_contest_result_current: "This game already has a current result. Correct it instead.",
+  contest_not_scheduled: "That game was cancelled.", contest_verified: "Its result is verified, so it can't be cancelled.",
+  contest_event_not_ended: "Report the score once the game has ended.", contest_result_not_reported: "It was already verified or corrected. Reload to see it.",
+  contest_result_not_current: "That result was already corrected. Reload to see it.", contest_self_verification: "Someone other than the person who reported it verifies a result.",
+  invalid_contest: "Check the fields: the event, your team, the opponent and the kind of game.", invalid_contest_result: "Scores are whole numbers from 0 to 999.",
+  contest_action_forbidden: "You can't change this game." };
+const conErr = (e, fallback) => toast(CONTEST_ERRORS[e?.body?.error] || fallback);
+function contestsPanel(box, { teams = new Map(), writer = false } = {}) {
+  const supt = state.me.role === "superintendent", path = "/api/athletics/contests", results = "/api/athletics/contest-results";
+  const post = async (url, body, done, failed) => { try { await api.post(url, body); toast(done); load(); } catch (err) { conErr(err, failed); } };
+  const scoreForm = (id, label, onSend, withReason) => {
+    const f = { home: h("input", { id: `${id}-home`, type: "number", min: 0, max: 999, required: true }), away: h("input", { id: `${id}-away`, type: "number", min: 0, max: 999, required: true }),
+      outcome: h("select", { id: `${id}-outcome` }, Object.entries(CONTEST_OUTCOMES).map(([v, t]) => h("option", { value: v }, t))),
+      reason: withReason ? h("input", { id: `${id}-reason`, required: true, minlength: 3, maxlength: 500 }) : null };
+    return h("form", { class: "stack", onsubmit: e => { e.preventDefault();
+        const homeScore = Number(f.home.value), awayScore = Number(f.away.value);
+        if (![homeScore, awayScore].every(n => Number.isInteger(n) && n >= 0 && n <= 999)) return toast("Scores are whole numbers from 0 to 999.");
+        onSend({ homeScore, awayScore, outcome: f.outcome.value, ...(withReason ? { reason: f.reason.value.trim() } : {}) }); } },
+      h("h4", {}, label), h("label", { for: `${id}-home` }, "Host team's score"), f.home, h("label", { for: `${id}-away` }, "Opponent's score"), f.away,
+      h("label", { for: `${id}-outcome` }, "Outcome"), f.outcome, withReason ? [h("label", { for: `${id}-reason` }, "Why correct it"), f.reason] : null,
+      h("button", { class: "btn small", type: "submit" }, label));
+  };
+  const scheduleForm = (events, regs) => {
+    const games = events.filter(e => e.activity_id && new Date(e.starts_at) >= new Date());
+    const approved = regs.filter(r => r.status === "approved");
+    if (!games.length || !approved.length) return h("p", { class: "small muted" }, "Schedule a game once a team has an approved registration and an upcoming sports event.");
+    const f = { event: h("select", { id: "ct-event" }, games.map(g => h("option", { value: g.id }, gameLabel(g)))),
+      host: h("select", { id: "ct-host" }, approved.map(r => h("option", { value: r.id }, `${teams.get(r.activityId) || "A team"}, ${TEAM_LEVELS[r.level] || r.level}`))),
+      opponent: h("input", { id: "ct-opponent", required: true, maxlength: 120 }), kind: h("select", { id: "ct-kind" }, Object.entries(CONTEST_KINDS).map(([v, t]) => h("option", { value: v }, t))) };
+    return h("form", { class: "stack", onsubmit: e => { e.preventDefault();
+        post(path, { eventId: f.event.value, hostRegistrationId: f.host.value, opponentName: f.opponent.value.trim(), contestKind: f.kind.value }, "Scheduled.", "Couldn't schedule the game."); } },
+      h("h4", {}, "Schedule a game"), h("label", { for: "ct-event" }, "Event"), f.event, h("label", { for: "ct-host" }, "Our team"), f.host,
+      h("label", { for: "ct-opponent" }, "Opponent"), f.opponent, h("label", { for: "ct-kind" }, "Kind of game"), f.kind, h("button", { class: "btn", type: "submit" }, "Schedule game"));
+  };
+  const load = async () => {
+    const [r, ev, rg] = await Promise.all([safe(api.get(path)), safe(api.get("/api/events?kind=sport"), { data: [] }), safe(api.get("/api/athletics/team-registrations"), { data: [] })]);
+    if (!r || !Array.isArray(r.data)) return box.replaceChildren(h("p", { class: "muted small" }, "Couldn't load games and results."));
+    const events = actList(ev?.data), regs = actList(rg?.data), eventById = new Map(events.map(e => [e.id, e])), regById = new Map(regs.map(x => [x.id, x]));
+    const item = g => { const ev = eventById.get(g.eventId), host = teams.get(regById.get(g.hostRegistrationId)?.activityId) || "The host team";
+      const opponent = g.opponentName || "A registered team", title = `${host} vs ${opponent}`, current = g.results.find(x => x.status !== "superseded");
+      const sid = `cr-${g.id}`;
+      return h("li", {}, h("div", { class: "row wrap" }, h("b", { class: "grow" }, title), chip(...(g.status === "scheduled" ? ["present", "Scheduled"] : ["absent", "Cancelled"]))),
+        h("p", { class: "small muted" }, [ev ? gameLabel(ev) : null, CONTEST_KINDS[g.contestKind] || g.contestKind].filter(Boolean).join(" · ")),
+        g.cancelledAt ? h("p", { class: "small muted" }, `Cancelled ${fullDay(g.cancelledAt)}: ${g.cancelReason}`) : null,
+        g.results.length ? h("ul", { class: "list small" }, g.results.map(x => h("li", { class: "row wrap" },
+          h("span", { class: "grow" }, `${x.homeScore}–${x.awayScore} · ${CONTEST_OUTCOMES[x.outcome] || x.outcome}${x.correctionReason ? ` · corrected: ${x.correctionReason}` : ""}${x.verifiedAt ? ` · ${x.verificationEvidence}` : ""}`),
+          chip(...(RESULT_STATUS[x.status] || ["expected", x.status])),
+          supt && g.status === "scheduled" && x.status === "reported" && x.reportedBy !== state.me.userId ? h("span", {}, h("button", { class: "btn small", type: "button", "aria-label": `Verify: ${title}`,
+            onclick: e => reasonForm(e.target.parentNode, "Verification evidence (official scorebook or report)", text => post(`${results}/${x.id}/verify`, { verificationEvidence: text }, "Verified.", "Couldn't verify it.")) }, "Verify")) : null))) : null,
+        g.status === "scheduled" && (supt || writer) && current?.status !== "verified" ? h("div", { class: "btns" }, h("span", {}, h("button", { class: "btn small", type: "button", "aria-label": `Cancel game: ${title}`,
+          onclick: e => reasonForm(e.target.parentNode, "Why cancel this game?", reason => post(`${path}/${g.id}/cancel`, { reason }, "Cancelled.", "Couldn't cancel it.")) }, "Cancel game"))) : null,
+        g.status === "scheduled" && writer ? (current ? scoreForm(sid, "Correct the score", v => post(`${results}/${current.id}/correct`, v, "Corrected.", "Couldn't correct it."), true)
+          : ev && new Date(ev.ends_at) <= new Date() ? scoreForm(sid, "Report the score", v => post(`${path}/${g.id}/results`, v, "Reported. The superintendent verifies it.", "Couldn't report it."), false) : null) : null); };
+    box.replaceChildren(r.data.length ? h("ul", { class: "list" }, r.data.map(item)) : empty("No games scheduled yet."), writer ? scheduleForm(events, regs) : null);
+  };
+  load();
+  return box;
+}
+function schoolContestsCard(sports) {
+  return h("section", { class: "card", "aria-label": "Games and results" }, h("h3", {}, "Games and results"),
+    h("p", { class: "small muted" }, "Schedule games for registered teams and report each score once the game has ended. The superintendent verifies results."),
+    contestsPanel(h("div", { class: "stack", "aria-live": "polite" }), { teams: new Map(sports.map(s => [s.id, s.title])), writer: true }));
+}
+async function districtContestsCard() {
+  const [schools, acts] = await Promise.all([safe(api.get("/api/schools"), { data: [] }), safe(api.get("/api/activities"), { data: [] })]);
+  const names = new Map(actList(schools?.data).map(s => [s.id, s.name]));
+  const teams = new Map(actList(acts?.data).filter(a => a.kind === "sport").map(a => [a.id, `${a.title} (${names.get(a.schoolId) || "another school"})`]));
+  return h("section", { class: "card", "aria-label": "Games and results" }, h("h2", {}, "Games and results"),
+    h("p", { class: "small muted" }, "Verify each reported score with evidence, or cancel a game that hasn't been verified, with a reason. Every change is audited."),
+    contestsPanel(h("div", { class: "stack", "aria-live": "polite" }), { teams }));
+}
+async function masterControlPoliciesCard() {
+  const d = (await safe(api.get("/api/district/policy-bundles")))?.data;
+  if (!d || !Array.isArray(d.bundles)) return null;
+  const file = h("input", { id: "pb-file", type: "file", accept: ".json,application/json" });
+  const latest = d.latest;
+  return h("section", { class: "card", "aria-label": "Policies from Master Control" }, h("h2", {}, "Policies from Master Control"),
+    h("p", { class: "small muted" }, "Signed policy bundles issued for this district, kept as received. EduOS follows the jurisdiction rules in the newest one in effect (below); nothing else in the district's settings changes."),
+    d.configured ? h("p", { class: "small" }, (d.fingerprints || [d.fingerprint]).length > 1 ? "Trusted signing key fingerprints (a rotation is under way) " : "Trusted signing key fingerprint ",
+        (d.fingerprints || [d.fingerprint]).map((f, i) => [i ? ", " : "", h("code", {}, f)]), ". Check they match what Master Control shows.",
+        d.revokedFingerprints?.length ? [" Revoked: ", d.revokedFingerprints.map((f, i) => [i ? ", " : "", h("code", {}, f)]), "."] : null)
+      : h("p", { class: "notice" }, PB_ERRORS.policy_key_not_configured),
+    latest ? h("div", {}, h("h3", {}, `Version ${latest.version}${latest.kind === "rollback" ? " (rollback)" : ""}`),
+      latest.keyRevoked ? h("p", { class: "notice" }, "This version was signed with a revoked key, so EduOS doesn't follow it. Ask Master Control to issue it again.") : null,
+      h("p", { class: "small muted" }, `From ${latest.issuer || "Master Control"} · issued ${fmtDay(latest.issuedAt)} · in effect from ${fmtDay(latest.effectiveFrom)} · received by ${latest.receivedBy}`),
+      latest.policies.length ? h("ul", { class: "list small" }, latest.policies.map(p => h("li", { class: "row" }, h("code", { class: "grow" }, p.id),
+        h("span", {}, JSON.stringify(p.value)), p.locked_by ? chip("expected", "Locked") : null))) : h("p", { class: "small muted" }, "No policies in this version.")) : h("p", { class: "muted" }, "No bundles received yet."),
+    d.bundles.length > 1 ? h("p", { class: "small muted" }, `Earlier versions received: ${d.bundles.slice(1).map(b => b.version).join(", ")}`) : null,
+    d.configured && state.me.role === "superintendent" ? h("form", { class: "row wrap", onsubmit: async e => { e.preventDefault();
+        const f = file.files?.[0]; if (!f) return toast("Choose the file first.");
+        let pkg; try { pkg = JSON.parse(await f.text()); } catch { return toast(PB_ERRORS.not_a_policy_bundle); }
+        try { const r = (await api.post("/api/district/policy-bundles", pkg)).data; toast(r.existing ? "Already received." : r.gap ? "Received. Some earlier versions weren't uploaded here." : "Signature checked and received."); go(state.tab, { push: false }); }
+        catch (err) { toast(PB_ERRORS[err.body?.error] || "Couldn't read that file."); } } },
+      h("div", { class: "grow" }, h("label", { for: "pb-file" }, "Bundle file from Master Control"), file), h("button", { class: "btn", type: "submit" }, "Check and keep")) : null);
+}
 // ATH-14 part B slice 1: games with schools in other EduOS districts on this
 // server (db/333). The superintendent turns it on in a setup step; the
 // athletic director posts open challenges, accepts another district's, and
@@ -8320,30 +8427,6 @@ async function districtCrossDistrictGamesCard() {
     d.signingReady ? null : h("p", { class: "notice" }, XD_ERRORS.exchange_signing_not_configured), form,
     crossDistrictGamesPanel(h("div", { class: "stack", "aria-live": "polite" })));
 }
-async function masterControlPoliciesCard() {
-  const d = (await safe(api.get("/api/district/policy-bundles")))?.data;
-  if (!d || !Array.isArray(d.bundles)) return null;
-  const file = h("input", { id: "pb-file", type: "file", accept: ".json,application/json" });
-  const latest = d.latest;
-  return h("section", { class: "card", "aria-label": "Policies from Master Control" }, h("h2", {}, "Policies from Master Control"),
-    h("p", { class: "small muted" }, "Signed policy bundles issued for this district, kept as received. EduOS follows the jurisdiction rules in the newest one in effect (below); nothing else in the district's settings changes."),
-    d.configured ? h("p", { class: "small" }, (d.fingerprints || [d.fingerprint]).length > 1 ? "Trusted signing key fingerprints (a rotation is under way) " : "Trusted signing key fingerprint ",
-        (d.fingerprints || [d.fingerprint]).map((f, i) => [i ? ", " : "", h("code", {}, f)]), ". Check they match what Master Control shows.",
-        d.revokedFingerprints?.length ? [" Revoked: ", d.revokedFingerprints.map((f, i) => [i ? ", " : "", h("code", {}, f)]), "."] : null)
-      : h("p", { class: "notice" }, PB_ERRORS.policy_key_not_configured),
-    latest ? h("div", {}, h("h3", {}, `Version ${latest.version}${latest.kind === "rollback" ? " (rollback)" : ""}`),
-      latest.keyRevoked ? h("p", { class: "notice" }, "This version was signed with a revoked key, so EduOS doesn't follow it. Ask Master Control to issue it again.") : null,
-      h("p", { class: "small muted" }, `From ${latest.issuer || "Master Control"} · issued ${fmtDay(latest.issuedAt)} · in effect from ${fmtDay(latest.effectiveFrom)} · received by ${latest.receivedBy}`),
-      latest.policies.length ? h("ul", { class: "list small" }, latest.policies.map(p => h("li", { class: "row" }, h("code", { class: "grow" }, p.id),
-        h("span", {}, JSON.stringify(p.value)), p.locked_by ? chip("expected", "Locked") : null))) : h("p", { class: "small muted" }, "No policies in this version.")) : h("p", { class: "muted" }, "No bundles received yet."),
-    d.bundles.length > 1 ? h("p", { class: "small muted" }, `Earlier versions received: ${d.bundles.slice(1).map(b => b.version).join(", ")}`) : null,
-    d.configured && state.me.role === "superintendent" ? h("form", { class: "row wrap", onsubmit: async e => { e.preventDefault();
-        const f = file.files?.[0]; if (!f) return toast("Choose the file first.");
-        let pkg; try { pkg = JSON.parse(await f.text()); } catch { return toast(PB_ERRORS.not_a_policy_bundle); }
-        try { const r = (await api.post("/api/district/policy-bundles", pkg)).data; toast(r.existing ? "Already received." : r.gap ? "Received. Some earlier versions weren't uploaded here." : "Signature checked and received."); go(state.tab, { push: false }); }
-        catch (err) { toast(PB_ERRORS[err.body?.error] || "Couldn't read that file."); } } },
-      h("div", { class: "grow" }, h("label", { for: "pb-file" }, "Bundle file from Master Control"), file), h("button", { class: "btn", type: "submit" }, "Check and keep")) : null);
-}
 VIEWS.integrations = async () => {
   const r = await api.get("/api/integrations/connectors");
   const { enabled, connectors = [], schools = [], teachers = [] } = r.data;
@@ -8362,6 +8445,7 @@ VIEWS.integrations = async () => {
     state.me.role === "superintendent" ? await districtRulebooksCard() : null,
     state.me.role === "superintendent" ? await districtOfficialsCard() : null,
     state.me.role === "superintendent" ? await districtTeamRegistrationsCard() : null,
+    state.me.role === "superintendent" ? await districtContestsCard() : null,
     state.me.role === "superintendent" ? await districtCrossDistrictGamesCard() : null];
   if (!enabled) return [...out, h("p", { class: "notice" }, "Data links are off on this server. District IT turns them on by setting INTEGRATIONS_KEY.")];
   const results = new Map(); // connector id -> last preview/apply result (this page view)
@@ -9787,6 +9871,7 @@ VIEWS.me = async () => {
     ["principal", "superintendent"].includes(state.me.role) ? h("button", { class: "btn block", type: "button", onclick: () => go("portfolioreview") }, icon("check"), "Teachers' work: rights and transfers") : null,
     ["principal", "vice_principal", "superintendent"].includes(state.me.role) ? h("button", { class: "btn block", type: "button", onclick: () => openView("rankings", { rankSchool: null }) }, icon("grid"), "U.S. News indicators") : null,
     ["counselor", "nurse", "sro"].includes(state.me.role) ? h("button", { class: "btn block", type: "button", onclick: () => go("emergencyrecords") }, icon("shield"), "Emergency access to a student's records") : null,
+    h("button", { class: "btn block", type: "button", onclick: () => go("districtpages") }, icon("book"), "District and school pages"),
     h("button", { class: "btn block", type: "button", onclick: () => go("states") }, icon("book"), "State index"),
     ["superintendent", "principal"].includes(state.me.role) ? h("button", { class: "btn block", type: "button", onclick: () => go("licenses") }, icon("people"), "Staff licenses") : null,
     h("a", { class: "btn block", href: "/" }, "Open the full EduOS site"),
@@ -11163,16 +11248,70 @@ VIEWS.territory = async () => {
 VIEWS.districtpicker = async () => {
   if (!validLocation("districtpicker", state.districtStateCode)) return VIEWS.statepicker();
   const s = DISTRICT_PICK_BY_CODE[state.districtStateCode];
+  // DIST-LINKS: the reader's own district first, when it's in this state.
+  const mine = (await safe(api.get("/api/district/pages")))?.data?.district;
+  const own = mine && mine.stateCode === s.code ? mine : null;
   return [back('statepicker', 'State or territory picker'), h('h2', {}, `${s.name}: select a district`),
     artSheet(s.sheet, s.art, `Artwork reference (${s.sheet.replace(/\.webp$/, '')}).`),
     h('section', { class: 'card', 'aria-label': 'Districts' }, h('h3', {}, 'Districts'),
       h('p', { class: 'small muted' }, 'District names shown in the artwork are not connected to a live district directory. Use the state index for real official links while district data is unavailable.'),
       h('ul', { class: 'list' },
+        own ? h('li', {}, h('button', { class: 'row linkrow', type: 'button', onclick: () => go('districtpages') },
+          h('span', { class: 'grow' }, h('b', {}, `Your district: ${own.name || 'your district'}`), h('p', { class: 'small muted' }, own.links.length ? `${own.links.length} official page${own.links.length > 1 ? 's' : ''}: home page, calendar, athletics and more` : 'Its official pages')), icon('chevron'))) : null,
         h('li', {}, h('button', { class: 'row linkrow', type: 'button', onclick: () => openView('stateinfo', { stateCode: s.code }) },
           h('span', { class: 'grow' }, h('b', {}, `${s.name} state index`), h('p', { class: 'small muted' }, 'Closest real destination.')), icon('chevron'))),
         h('li', {}, h('button', { class: 'row linkrow', type: 'button', onclick: () => go('states') },
           h('span', { class: 'grow' }, h('b', {}, 'All states and territories index')), icon('chevron')))))];
 };
+// DIST-LINKS (db/333): the district's and each school's own official web pages.
+// Everyone reads them; the superintendent sets the district's and any school's,
+// a principal their own school's. Staff type every address (https only).
+const pageHost = u => { try { return new URL(u).hostname; } catch { return ""; } };
+VIEWS.districtpages = async () => {
+  const d = (await api.get("/api/district/pages")).data;
+  const anyEdit = d.district.canEdit || d.schools.some(x => x.canEdit);
+  const STANDARD = Object.keys(d.kinds).filter(k => k !== "other");
+  const card = (label, scope, schoolId) => {
+    const missing = scope.canEdit ? STANDARD.filter(k => !scope.links.some(l => l.kind === k)) : [];
+    return h("section", { class: "card", "aria-label": label }, h("h3", {}, label),
+      scope.links.length ? h("ul", { class: "list" }, scope.links.map(l => h("li", { class: "row wrap" },
+        h("div", { class: "grow" }, h("a", { href: l.url, target: "_blank", rel: "noopener noreferrer" }, l.title), h("p", { class: "small muted" }, `${l.title === d.kinds[l.kind] ? "" : `${d.kinds[l.kind]} · `}${pageHost(l.url)}`)),
+        scope.canEdit && l.kind !== "other" ? h("button", { class: "btn small", type: "button", "aria-label": `Replace link: ${l.title}`, onclick: () => addDistrictPage(d.kinds, label, schoolId, l.kind) }, "Replace") : null,
+        scope.canEdit ? h("button", { class: "btn small", type: "button", "aria-label": `Remove link: ${l.title}`, onclick: async () => {
+          if (!(await ask({ title: `Remove ${l.title}?`, text: "It leaves EduOS. The page itself isn't changed.", confirm: "Remove" }))) return;
+          try { await api.post(`/api/district/pages/${l.id}/retire`, {}); toast("Removed."); go("districtpages", { push: false }); } catch { toast("Couldn't remove it."); } } }, "Remove") : null)))
+        : h("p", { class: "small muted" }, "No pages added yet."),
+      // Staff see what's still to add, one button per missing page.
+      missing.length ? h("div", {}, h("p", { class: "small" }, `Still to add (${missing.length} of ${STANDARD.length}):`),
+        h("div", { class: "btns" }, missing.map(k => h("button", { class: "btn small", type: "button", "aria-label": `Add ${d.kinds[k]}: ${label}`, onclick: () => addDistrictPage(d.kinds, label, schoolId, k) }, `Add ${d.kinds[k]}`)))) : null,
+      scope.canEdit ? h("button", { class: "btn small", type: "button", "aria-label": `Add another page: ${label}`, onclick: () => addDistrictPage(d.kinds, label, schoolId, "other") }, "Add another page") : null);
+  };
+  const st = d.district.stateCode;
+  const stateName = st ? (DISTRICT_PICK_BY_CODE[st]?.name || st) : null;
+  const row = (label, sub, onclick) => h("li", {}, h("button", { class: "row linkrow", type: "button", onclick }, h("span", { class: "grow" }, h("b", {}, label), sub ? h("p", { class: "small muted" }, sub) : null), icon("chevron")));
+  return [back("me", "Account"), h("h2", {}, "District and school pages"),
+    h("p", { class: "small muted" }, anyEdit ? "Your district's and schools' own websites. Everyone in the district sees these links. Use the official address, starting with https://."
+      : "Your district's and schools' own websites. Links open the school's site in a new tab."),
+    card(d.district.name || "Your district", d.district, null),
+    st ? h("section", { class: "card", "aria-label": "Your state" }, h("h3", {}, "Your state"), h("ul", { class: "list" },
+        row(`${stateName} state index`, "Report cards, athletics association, licensing and records rules", () => openView("stateinfo", { stateCode: st })),
+        DISTRICT_PICK_BY_CODE[st] ? row(`${stateName}: select a district`, null, () => openView("districtpicker", { districtStateCode: st })) : null))
+      : d.district.canEdit ? h("p", { class: "small muted" }, "Set your district's state in the State index so your pages show on the state's Select a District screen.") : null,
+    d.schools.filter(x => x.links.length || x.canEdit).map(x => card(x.name, x, x.id))];
+};
+async function addDistrictPage(kinds, label, schoolId, preset = null) {
+  const v = await dialogForm(`${label}: ${preset && preset !== "other" ? kinds[preset] : "add a page"}`, () => {
+    const kind = h("select", { id: "dl-k", required: true }, Object.entries(kinds).map(([k, t]) => h("option", { value: k, selected: k === preset }, t)));
+    const title = h("input", { id: "dl-t", maxlength: 120 });
+    const url = h("input", { id: "dl-u", type: "url", required: true, maxlength: 500, placeholder: "https://" });
+    return { fields: [h("p", { class: "small muted" }, "Use the official page on the district's or school's own website. A new page of the same kind replaces the old one."),
+      h("label", { for: kind.id }, "Kind of page"), kind, h("label", { for: title.id }, "Name (needed for Other page)"), title, h("label", { for: url.id }, "Link (https://…)"), url],
+      value: () => ({ schoolId, kind: kind.value, title: title.value.trim() || null, url: url.value.trim() }) };
+  }, "Save");
+  if (!v) return;
+  try { const r = (await api.post("/api/district/pages", v)).data; toast(r?.replaced ? "Replaced." : "Added."); go("districtpages", { push: false }); }
+  catch { toast("Use an https address on the official site. Other page needs a name."); }
+}
 VIEWS.states = async () => {
   const d = (await api.get("/api/states")).data;
   const tile = x => h("li", {}, h("button", { class: "row linkrow", type: "button", onclick: () => openView("stateinfo", { stateCode: x.code }) },

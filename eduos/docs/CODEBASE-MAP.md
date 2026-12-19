@@ -126,8 +126,8 @@ Migration `306_lrn01_resource_standard_alignments.sql` links catalog resources f
 `course-curriculum-alignment-routes.js` handles course targets and reports state standard coverage from published lessons and published or closed assignments.
 Migration `307_lrn03_course_curriculum_alignments.sql` links courses to state standards sets and preserves independent approval and retirement history.
 
-`curriculum-unit-routes.js` handles course curriculum units: course managers write drafts, a district curriculum lead returns or publishes them, and publishing a new version retires the old one.
-Migration `332_lrn04_curriculum_units.sql` keeps every version, blocks deletes and edits after submission, and requires a publisher other than the author.
+`curriculum-unit-routes.js` handles course curriculum units: course managers write drafts, the school's principal can review or send them back, and the district curriculum lead has the final say: only they publish or retire, and publishing a new version retires the old one.
+Migrations `332_lrn04_curriculum_units.sql` and `334_lrn04_principal_curriculum_publishing.sql` keep every version, block deletes and edits after submission, and require a publisher other than the author.
 
 `assessment-bank-routes.js` handles district assessment item review and copying approved items into managed quizzes.
 Migration `309_lrn05_assessment_item_bank.sql` retains item history and links quiz copies to their source.
@@ -165,6 +165,11 @@ issued purchase order, creating the matching FIN-13 `vendor_payment` action and 
 live total exceeds the order total.
 `grants-routes.js` and `330_fin11_grants_administration.sql` handle district and school grants,
 independent approval, expenditure limits and closure.
+`district-page-routes.js` and `333_district_page_links.sql` keep the district's and each school's own official
+web pages (home page, calendar, athletics, board meetings, enrollment, report card). Everyone in the district
+reads them; the superintendent sets the district's and any school's, a principal only their own school's. Only
+https addresses that staff type are kept; replacing or removing a link retires it. The reader's own district is
+listed first on its state's Select a District screen and opens these pages; staff see which pages are still missing.
 
 Some work runs as jobs, not routes, started by `package.json` scripts: database migrations, retention,
 webhook delivery, SIS sync, donation charges, arrival escalations and history preservation.
@@ -246,6 +251,10 @@ as the web app.
 - **Team registrations (ATH-09):** `team_registrations_screen.dart`, reached from the same places. The school's
   principal or athletic director registers a team for a season under an active association membership; the
   superintendent approves with evidence. On the web it's a Team registrations card on Clubs & Sports and on the
+  superintendent's Data links.
+- **Games and results (ATH-10):** `contests_screen.dart`, reached from the same places. The school's principal or
+  athletic director reports and corrects scores on the phone and schedules games on the web; the superintendent
+  verifies scores and cancels games. On the web it's a Games and results card on Clubs & Sports and on the
   superintendent's Data links.
 - **Screens:** `lib/ui/screens/`, such as `safety_screen.dart`, `library_desk_screen.dart` and
   `facility_parts_screen.dart`. District IT's Apps, Classroom devices and Data links tabs are in
