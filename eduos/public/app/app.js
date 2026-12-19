@@ -6883,6 +6883,7 @@ VIEWS.course = async () => {
     const glass = await emergencyAccessCard(c);
     if (glass) out.push(glass);
   }
+  if (c.canManage && !["parent", "pupil"].includes(state.me.role)) out.push(await courseStandardsCard(c));
   out.push(h("section", { class: "card", "aria-label": "Assignments and quizzes" }, h("h2", {}, "Assignments & quizzes"),
     c.assignments.length ? h("ul", { class: "list" }, c.assignments.map(a => h("li", {}, h("div", { class: "row" }, h("div", { class: "grow" }, h("h3", {}, a.title),
       h("p", { class: "small muted" }, `${kindText[a.kind]} · ${a.points} pts${a.due_at ? ` · due ${fmtDay(a.due_at)}` : ""}${a.time_limit_minutes ? ` · ${a.time_limit_minutes} min` : ""}`)),
@@ -9517,6 +9518,46 @@ async function stateStandardFinder() {
     } catch (e) { out.replaceChildren(empty(ALIGN_ERRORS[e.body?.error] || "That didn't work.")); }
   };
   return h("details", {}, h("summary", {}, "Find resources by state standard"), h("div", { class: "row wrap" }, setPick, stdPick), out);
+}
+// LRN-03: which state standard sets a course follows, and which of their
+// standards its published lessons and assignments cover. The superintendent
+// proposes a set and a second leader approves it; course staff read coverage.
+const CA_ERRORS = { live_alignment_exists: "This course already follows that set, or a proposal is waiting.", independent_approver_required: "Another district leader approves a set you proposed.",
+  state_standard_set_not_published: "That set isn't published.", alignment_not_proposed: "Only proposed sets can be approved.", alignment_already_retired: "That set was already retired.",
+  curriculum_alignment_conflict: "That change isn't allowed in its current state.", invalid_curriculum_alignment_input: "Check the note." };
+async function courseStandardsCard(c) {
+  const box = h("section", { class: "card", "aria-label": "State standards for this course" }), supt = state.me.role === "superintendent";
+  const act = async (fn, okMsg) => { try { await fn(); toast(okMsg); load(); } catch (e) { toast(CA_ERRORS[e.body?.error] || "That didn't work."); } };
+  async function load() {
+    const base = `/api/learning/courses/${c.id}`;
+    const [sets, list, cov] = await Promise.all([safe(api.get("/api/learning/state-standard-sets")), safe(api.get(`${base}/curriculum-alignments`)), safe(api.get(`${base}/curriculum-coverage`))]);
+    const setName = Object.fromEntries((sets?.data || []).map(x => [x.id, `${x.title} (${x.state_code} ${x.subject}, ${x.version})`]));
+    const name = id => setName[id] || "A state standard set";
+    const coverage = (cov?.data?.sets || []).map(x => h("div", { class: "stack" }, h("h3", {}, name(x.state_standard_set_id)),
+      h("p", { class: "small" }, `${x.totals.covered} of ${x.totals.standards} standards covered · ${x.totals.gaps} not covered yet`),
+      h("ul", { class: "list" }, x.standards.map(st => h("li", { class: "row wrap" }, h("span", { class: "grow" }, h("b", {}, st.code), ` · grade ${st.grade_level} · ${st.description}`,
+        st.covered ? h("span", { class: "muted small" }, h("br"), `${st.lesson_count} lesson${st.lesson_count === 1 ? "" : "s"}, ${st.assignment_count} assignment${st.assignment_count === 1 ? "" : "s"}`) : null),
+        chip(st.covered ? "present" : "expected", st.covered ? "Covered" : "Not covered"))))));
+    const history = (list?.data || []).map(a => { const btns = h("span", { class: "row wrap" }), [tone, label] = ALIGN_STATUS[a.status] || ["expected", a.status], n = name(a.state_standard_set_id);
+      if (supt && a.status === "proposed" && a.proposed_by !== state.me.userId) btns.append(h("button", { class: "btn small", type: "button", "aria-label": `Approve ${n} for ${c.title}`, onclick: () => act(() => api.post(`/api/learning/curriculum-alignments/${a.id}/approve`, {}), "Approved. Coverage counts it now.") }, "Approve"));
+      if (supt && a.status !== "retired") btns.append(h("button", { class: "btn small secondary", type: "button", "aria-label": `Retire ${n} for ${c.title}`, onclick: () => reasonForm(btns, `Why ${c.title} stops following ${n}`, retire_reason => act(() => api.post(`/api/learning/curriculum-alignments/${a.id}/retire`, { retire_reason }), "Retired."), 500) }, "Retire"));
+      return h("li", { class: "row wrap" }, h("span", { class: "grow" }, n, a.note ? h("span", { class: "muted small" }, h("br"), a.note) : null, a.retire_reason ? h("span", { class: "muted small" }, h("br"), `Retired: ${a.retire_reason}`) : null), chip(tone, label), btns); });
+    let add = null;
+    if (supt) {
+      const live = new Set((list?.data || []).filter(a => a.status !== "retired").map(a => a.state_standard_set_id));
+      const open = (sets?.data || []).filter(x => x.status === "published" && !live.has(x.id));
+      const pick = h("select", { class: "field", "aria-label": `State standard set for ${c.title}`, required: true }, h("option", { value: "" }, "Choose a published set…"), open.map(x => h("option", { value: x.id }, setName[x.id])));
+      const note = h("input", { class: "field", "aria-label": `Why ${c.title} follows it (optional)`, placeholder: "Why the course follows it (optional)", maxlength: 500 });
+      add = open.length ? h("form", { class: "row wrap", onsubmit: e => { e.preventDefault(); const t = note.value.trim();
+          act(() => api.post(`${base}/curriculum-alignments`, { state_standard_set_id: pick.value, ...(t ? { note: t } : {}) }), "Proposed. Another district leader approves it."); } },
+        pick, note, h("button", { class: "btn small", type: "submit" }, "Propose")) : null;
+    }
+    box.replaceChildren(...[h("h2", {}, "State standards"),
+      coverage.length ? coverage : empty("This course doesn't follow an approved state standard set yet."),
+      history.length ? [h("h3", {}, "Sets for this course"), h("ul", { class: "list" }, history)] : null, add].flat().filter(Boolean));
+  }
+  await load();
+  return box;
 }
 async function digitalResourcesCard() {
   const role = state.me.role, box = h("section", { class: "card", "aria-label": "Digital resources" });
