@@ -79,13 +79,15 @@ table that two districts both read.
 - Accepting creates a proposed contest on each side; neither school's
   schedule changes until its own athletic director or principal confirms.
 - Withdrawing or declining is recorded with a reason code and audited.
+- Another district sees each athlete only as `name` and `eligible`; the
+  response has no other field (tested in two districts).
 - Negative tests: a second district can't read the first district's
   unpublished challenges; a revoked district key stops new acceptances;
   nothing crosses for a district without opt-in.
 
 ## 6. Governance check
 
-No student data crosses districts. No vendor access. No automatic transfers.
+No student data crosses districts beyond an athlete's name and a yes-or-no eligibility flag, which the owner allowed for other districts' athletic directors and districts. No vendor access. No automatic transfers.
 Row-level security stays as it is under options 1 and 3; option 2 needs its
 own review before it could be chosen.
 
@@ -119,6 +121,17 @@ own review before it could be chosen.
 | 6 | The host school handles officials, except playoffs, where the state association does. | ATH-08 host assignment stays. Playoff officials come from the state association's records (ATH-11 and ATH-12). |
 | 7 | Signed exchange or a shared table, depending on state guidelines. | The district setup records which one the state uses. The signed exchange is built first. The shared table is a new boundary across districts and needs its own security review before it is built. |
 | 8 | The state and the district set the retention holds. | Retention for closed and expired challenges is a district setup value, bounded by the state rule, and existing legal holds apply. No hard-coded period. |
+
+Rule (Mathew, 19 December 2026): where a state has athletic conferences and
+regions, they are built in by name, using the ATH-04 groupings (conference,
+league, division and region names). When another district's athletic director
+or district views an athlete, it sees only the athlete's name and whether they
+are eligible (yes or no). It sees no grades, attendance, reasons for
+ineligibility, grade level, jersey, identifiers or any other record. A
+cross-district response carries exactly two fields per athlete, `name` and
+`eligible`, and an integration test in two districts proves that the other
+district receives those two fields and nothing else, and that the home
+district's own view is unchanged.
 
 Decided (Mathew, 19 December 2026): build the signed exchange first; the shared
 table waits for its own security review.
