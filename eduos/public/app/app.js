@@ -183,7 +183,7 @@ const ROLE_TABS = {
   // TC-13: gift accounts once the superintendent designates them (db/140).
   school_secretary: [["gifts", "Gift accounts", "check"], ["staffing", "Staffing", "people"], ["crew", "Dismissal", "car"], ["messages", "Messages", "chat"], ["schoolnotices", "School notices", "calendar"]],
   principal: [["overview", "School", "grid"], ["apps", "Apps", "apps"], ["capsules", "Time Capsules", "spark"], ["history", "Student history", "book"], ["staffing", "Staffing", "people"], ["library", "Library", "book"], ["pickup", "Pick-up", "car"], ["transport", "Transport", "bus"], ["activities", "Clubs & Sports", "trophy"], ["budgets", "Budgets", "ledger"], ["payables", "Payables", "ledger"], ["messages", "Messages", "chat"], ["network", "Colleagues", "people"], ["devices", "Rooms & devices", "server"], ["alerts", "Alerts", "bell"], ["schoolnotices", "School notices", "calendar"]],
-  superintendent: [["overview", "District", "grid"], ["apps", "Apps", "apps"], ["capsules", "Time Capsules", "spark"], ["history", "Student history", "book"], ["staffing", "Staffing", "people"], ["library", "Library", "book"], ["alerts", "Alerts", "bell"], ["transport", "Transport", "bus"], ["budgets", "Budgets", "ledger"], ["payables", "Payables", "ledger"], ["nodes", "Nodes", "server"], ["integrations", "Data links", "link"], ["followups", "Follow-ups", "check"], ["schoolnotices", "School notices", "calendar"]],
+  superintendent: [["overview", "District", "grid"], ["apps", "Apps", "apps"], ["capsules", "Time Capsules", "spark"], ["history", "Student history", "book"], ["staffing", "Staffing", "people"], ["library", "Library", "book"], ["alerts", "Alerts", "bell"], ["transport", "Transport", "bus"], ["budgets", "Budgets", "ledger"], ["payables", "Payables", "ledger"], ["curriculum", "Curriculum", "book"], ["nodes", "Nodes", "server"], ["integrations", "Data links", "link"], ["followups", "Follow-ups", "check"], ["schoolnotices", "School notices", "calendar"]],
   driver: [["route", "Route", "bus"], ["handoffs", "Handoffs", "people"], ["messages", "Messages", "chat"], ["alerts", "Alerts", "bell"], ["schoolnotices", "School notices", "calendar"]],
   sro: [["safety", "Safety", "shield"], ["reunification", "Handoffs", "people"], ["crew", "Dismissal", "car"], ["alerts", "Alerts", "bell"], ["schoolnotices", "School notices", "calendar"]],
   coach: [["teams", "My teams", "trophy"], ["alerts", "Alerts", "bell"], ["schoolnotices", "School notices", "calendar"]],
@@ -8414,6 +8414,112 @@ function participationReportCard({ district = false } = {}) {
     h("form", { class: "row wrap", onsubmit: e => { e.preventDefault(); show(); } }, h("label", { for: "pr-year" }, "School year"), year,
       h("label", { for: "pr-sport" }, "Sport (exact team title, optional)"), sport, h("button", { class: "btn small", type: "submit" }, "Show")), box);
 }
+// LRN-02: the district's crosswalk from its own learning standards to a
+// state's standards. A district superintendent adds a state standard set,
+// fills it while it's a draft, publishes or retires it, proposes how a
+// district standard maps to a state standard and approves another leader's
+// proposal (never their own). Coverage shows which state standards an
+// approved mapping covers. Catalog data only: no student records.
+const STATE_SET_STATUS = { draft: ["expected", "Draft"], published: ["present", "Published"], retired: ["absent", "Retired"] };
+const MAPPING_RELATIONS = { exact: "Exact match", partial: "Partly matches", broader: "Ours is broader", narrower: "Ours is narrower" };
+const STATE_STD_ERRORS = { invalid_state_standards_input: "Check the fields: a two-letter state code, the subject, title, version, adoption date and an https link if you add one.",
+  future_adopted_on: "The adoption date can't be in the future.", state_standard_set_not_draft: "Only a draft set can take new standards or be published.",
+  empty_state_standard_set: "Add at least one standard before publishing.", state_standard_set_not_published: "Publish the set before mapping to it.",
+  independent_approver_required: "Another district leader approves a mapping you proposed.", state_standards_duplicate: "That already exists.",
+  state_standards_conflict: "That change isn't allowed in the record's current state.", state_standards_record_not_found: "That record wasn't found. Reload to see it." };
+const stdErr = (e, fallback) => toast(STATE_STD_ERRORS[e?.body?.error] || fallback);
+// One standard per line: code | grade | description.
+function parseStandardLines(text) {
+  const lines = text.split("\n").map(l => l.trim()).filter(Boolean), out = [];
+  for (const [i, line] of lines.entries()) {
+    const [code, grade, ...rest] = line.split("|").map(x => x.trim());
+    const description = rest.join("|").trim();
+    if (!/^[A-Za-z0-9._-]{1,60}$/.test(code || "") || !grade || grade.length > 4 || !description || description.length > 500) return { error: `Line ${i + 1} needs a code, a grade of up to 4 characters and a description, split by |.` };
+    out.push({ code, grade_level: grade, description });
+  }
+  if (!out.length) return { error: "Add at least one line." };
+  if (out.length > 500) return { error: "Add up to 500 standards at a time." };
+  if (new Set(out.map(s => s.code)).size !== out.length) return { error: "Each code can appear once." };
+  return { standards: out };
+}
+async function stateStandardsCard() {
+  const box = h("div", { class: "stack", "aria-live": "polite" }), base = "/api/learning";
+  const supt = state.me.role === "superintendent" && !state.me.schoolId;
+  let picked = null;
+  const post = async (url, body, done, failed) => { try { await api.post(url, body); toast(done); load(); } catch (err) { stdErr(err, failed); } };
+  const createForm = () => {
+    const f = { code: h("input", { id: "ss-state", required: true, maxlength: 2, placeholder: "e.g. TX" }), subject: h("input", { id: "ss-subject", required: true, maxlength: 40 }),
+      title: h("input", { id: "ss-title", required: true, maxlength: 120 }), version: h("input", { id: "ss-version", required: true, maxlength: 40 }),
+      adopted: h("input", { id: "ss-adopted", type: "date", required: true, max: localDay() }), url: h("input", { id: "ss-url", type: "url", placeholder: "https://" }) };
+    return h("form", { class: "stack", onsubmit: e => { e.preventDefault();
+        const url = f.url.value.trim();
+        if (url && !url.startsWith("https://")) return toast("The source link must start with https://.");
+        post(`${base}/state-standard-sets`, { state_code: f.code.value.trim().toUpperCase(), subject: f.subject.value.trim(), title: f.title.value.trim(), version: f.version.value.trim(),
+          adopted_on: f.adopted.value, ...(url ? { source_url: url } : {}) }, "Added as a draft. Add its standards, then publish it.", "Couldn't add the set."); } },
+      h("h3", {}, "Add a state standard set"), h("label", { for: "ss-state" }, "State code"), f.code, h("label", { for: "ss-subject" }, "Subject"), f.subject,
+      h("label", { for: "ss-title" }, "Title"), f.title, h("label", { for: "ss-version" }, "Version"), f.version, h("label", { for: "ss-adopted" }, "Adopted on"), f.adopted,
+      h("label", { for: "ss-url" }, "Source link (optional)"), f.url, h("button", { class: "btn", type: "submit" }, "Add set"));
+  };
+  const load = async () => {
+    const r = await safe(api.get(`${base}/state-standard-sets`));
+    if (!r || !Array.isArray(r.data)) return box.replaceChildren(h("p", { class: "muted small" }, "Couldn't load state standard sets."));
+    if (!r.data.length) return box.replaceChildren(empty("No state standard sets yet."), supt ? createForm() : null);
+    const set = r.data.find(s => s.id === picked) || r.data[0]; picked = set.id;
+    const [detail, cov, ours, maps] = await Promise.all([safe(api.get(`${base}/state-standard-sets/${set.id}`)), set.status === "published" ? safe(api.get(`${base}/state-standard-sets/${set.id}/coverage`)) : null,
+      safe(api.get(`${base}/standards`), { data: [] }), safe(api.get(`${base}/state-standard-sets/${set.id}/mappings`), { data: [] })]);
+    const standards = actList(detail?.data?.standards), district = actList(ours?.data), districtById = new Map(district.map(s => [s.id, s]));
+    const live = actList(maps?.data).filter(m => m.status !== "retired"), mapsBy = id => live.filter(m => m.state_standard_id === id);
+    const label = s => `${s.title} (${s.state_code} ${s.subject}, ${s.version})`;
+    const pick = h("select", { id: "ss-pick", onchange: e => { picked = e.target.value; load(); } }, r.data.map(s => h("option", { value: s.id, selected: s.id === set.id }, label(s))));
+    const addForm = () => { const lines = h("textarea", { id: "ss-lines", rows: 5, required: true, placeholder: "MATH.3.1 | 3 | Multiply within 100" });
+      return h("form", { class: "stack", onsubmit: e => { e.preventDefault(); const p = parseStandardLines(lines.value);
+          if (p.error) return toast(p.error);
+          post(`${base}/state-standard-sets/${set.id}/standards`, { standards: p.standards }, `Added ${p.standards.length} standard${p.standards.length === 1 ? "" : "s"}.`, "Couldn't add the standards."); } },
+        h("h4", {}, "Add standards"), h("label", { for: "ss-lines" }, "One per line: code | grade | description"), lines, h("button", { class: "btn small", type: "submit" }, "Add standards")); };
+    const mapForm = () => {
+      const f = { theirs: h("select", { id: "sm-state" }, standards.map(st => h("option", { value: st.id }, `${st.code}: ${st.description}`))),
+        ours: h("select", { id: "sm-ours" }, district.map(d => h("option", { value: d.id }, `${d.code}: ${d.description}`))),
+        rel: h("select", { id: "sm-rel" }, Object.entries(MAPPING_RELATIONS).map(([v, t]) => h("option", { value: v }, t))), note: h("input", { id: "sm-note", maxlength: 500 }) };
+      return h("form", { class: "stack", onsubmit: e => { e.preventDefault();
+          post(`${base}/standard-mappings`, { learning_standard_id: f.ours.value, state_standard_id: f.theirs.value, relation: f.rel.value, ...(f.note.value.trim() ? { note: f.note.value.trim() } : {}) },
+            "Proposed. Another district leader approves it.", "Couldn't propose the mapping."); } },
+        h("h4", {}, "Propose a mapping"), h("label", { for: "sm-state" }, "State standard"), f.theirs, h("label", { for: "sm-ours" }, "District standard"), f.ours,
+        h("label", { for: "sm-rel" }, "How the district standard relates"), f.rel, h("label", { for: "sm-note" }, "Note (optional)"), f.note,
+        h("button", { class: "btn small", type: "submit" }, "Propose mapping"));
+    };
+    const item = st => { const maps = mapsBy(st.id);
+      return h("li", {}, h("div", { class: "row wrap" }, h("b", { class: "grow" }, `${st.code} · grade ${st.grade_level}`), set.status === "published" ? chip(...(maps.some(m => m.status === "approved") ? ["present", "Covered"] : ["expected", "Not covered"])) : null),
+        h("p", { class: "small" }, st.description),
+        maps.length ? h("ul", { class: "list small" }, maps.map(m => { const ds = districtById.get(m.learning_standard_id);
+          const name = `${ds ? ds.code : "district standard"} to ${st.code}`;
+          return h("li", { class: "row wrap" }, h("span", { class: "grow" }, `${ds ? ds.code : "A district standard"} · ${MAPPING_RELATIONS[m.relation] || m.relation}${m.note ? ` · ${m.note}` : ""}`),
+            chip(...(m.status === "approved" ? ["present", "Approved"] : ["expected", "Waiting for approval"])),
+            supt && m.status === "proposed" && m.proposed_by !== state.me.userId && set.status === "published" ? h("span", {}, h("button", { class: "btn small", type: "button", "aria-label": `Approve mapping: ${name}`,
+              onclick: () => post(`${base}/standard-mappings/${m.id}/approve`, {}, "Approved. It counts toward coverage now.", "Couldn't approve it.") }, "Approve")) : null,
+            supt ? h("span", {}, h("button", { class: "btn small", type: "button", "aria-label": `Retire mapping: ${name}`,
+              onclick: e => reasonForm(e.target.parentNode, "Why retire this mapping?", reason => post(`${base}/standard-mappings/${m.id}/retire`, { retire_reason: reason }, "Retired.", "Couldn't retire it."), 500) }, "Retire")) : null); })) : null,
+        null); };
+    box.replaceChildren(h("label", { for: "ss-pick" }, "State standard set"), pick,
+      h("div", { class: "row wrap" }, h("span", { class: "grow small muted" }, [`Adopted ${fullDay(set.adopted_on)}`, set.source_url ? "Source linked below" : null].filter(Boolean).join(" · ")), chip(...(STATE_SET_STATUS[set.status] || ["expected", set.status]))),
+      set.source_url ? h("p", { class: "small" }, h("a", { href: set.source_url, target: "_blank", rel: "noopener noreferrer" }, "The state's published standards")) : null,
+      set.retire_reason ? h("p", { class: "small muted" }, `Retired: ${set.retire_reason}`) : null,
+      cov?.data ? h("p", {}, `${cov.data.covered} of ${cov.data.covered + cov.data.uncovered} state standards covered by an approved mapping.`) : null,
+      supt && set.status !== "retired" ? h("div", { class: "btns" },
+        set.status === "draft" ? h("span", {}, h("button", { class: "btn small", type: "button", onclick: () => post(`${base}/state-standard-sets/${set.id}/publish`, {}, "Published. You can map to it now.", "Couldn't publish it.") }, "Publish set")) : null,
+        h("span", {}, h("button", { class: "btn small", type: "button", "aria-label": `Retire: ${label(set)}`,
+          onclick: e => reasonForm(e.target.parentNode, "Why retire this set?", reason => post(`${base}/state-standard-sets/${set.id}/retire`, { retire_reason: reason }, "Retired.", "Couldn't retire it.")) }, "Retire set"))) : null,
+      standards.length ? h("ul", { class: "list" }, standards.map(item)) : empty("No standards in this set yet."),
+      supt && set.status === "draft" ? addForm() : null,
+      supt && set.status === "published" && district.length && standards.length ? mapForm() : null,
+      supt && set.status === "published" && !district.length ? h("p", { class: "small muted" }, "Add district learning standards before mapping to this set.") : null,
+      supt ? createForm() : null);
+  };
+  load();
+  return h("section", { class: "card", "aria-label": "State standards crosswalk" }, h("h2", {}, "State standards crosswalk"),
+    h("p", { class: "small muted" }, supt ? "Load a state's standards, publish them, and map the district's learning standards to them. A mapping counts once another district leader approves it. Every change is audited."
+      : "How the district's learning standards map to the state's. District leaders keep the crosswalk."), box);
+}
+VIEWS.curriculum = async () => [h("h2", {}, "Curriculum"), h("p", { class: "muted" }, "The district's standards and how they line up with the state's."), await stateStandardsCard()];
 async function masterControlPoliciesCard() {
   const d = (await safe(api.get("/api/district/policy-bundles")))?.data;
   if (!d || !Array.isArray(d.bundles)) return null;
