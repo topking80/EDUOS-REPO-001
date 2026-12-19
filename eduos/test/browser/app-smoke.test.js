@@ -2298,8 +2298,8 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       await page.eval(confirm("Verification evidence (official scorebook or report)", "Official scorebook"));
       await sentCount(3);
       if (JSON.stringify(contestSent[2]) !== JSON.stringify({ path: "/api/athletics/contest-results/r1/verify", verificationEvidence: "Official scorebook" })) failures.push(`superintendent verify: ${JSON.stringify(contestSent[2])}`);
-      await waitFor(`!!document.querySelector('button[aria-label="Cancel: Falcons Soccer (Maple) vs Hawks"]')`);
-      await page.eval(`document.querySelector('button[aria-label="Cancel: Falcons Soccer (Maple) vs Hawks"]').click()`);
+      await waitFor(`!!document.querySelector('button[aria-label="Cancel game: Falcons Soccer (Maple) vs Hawks"]')`);
+      await page.eval(`document.querySelector('button[aria-label="Cancel game: Falcons Soccer (Maple) vs Hawks"]').click()`);
       await waitFor(`!!document.querySelector('input[aria-label="Why cancel this game?"]')`);
       await page.eval(confirm("Why cancel this game?", "Field flooded"));
       await sentCount(4);

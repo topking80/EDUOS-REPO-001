@@ -8201,7 +8201,7 @@ function contestsPanel(box, { teams = new Map(), writer = false } = {}) {
           chip(...(RESULT_STATUS[x.status] || ["expected", x.status])),
           supt && g.status === "scheduled" && x.status === "reported" && x.reportedBy !== state.me.userId ? h("span", {}, h("button", { class: "btn small", type: "button", "aria-label": `Verify: ${title}`,
             onclick: e => reasonForm(e.target.parentNode, "Verification evidence (official scorebook or report)", text => post(`${results}/${x.id}/verify`, { verificationEvidence: text }, "Verified.", "Couldn't verify it.")) }, "Verify")) : null))) : null,
-        g.status === "scheduled" && (supt || writer) && current?.status !== "verified" ? h("div", { class: "btns" }, h("span", {}, h("button", { class: "btn small", type: "button", "aria-label": `Cancel: ${title}`,
+        g.status === "scheduled" && (supt || writer) && current?.status !== "verified" ? h("div", { class: "btns" }, h("span", {}, h("button", { class: "btn small", type: "button", "aria-label": `Cancel game: ${title}`,
           onclick: e => reasonForm(e.target.parentNode, "Why cancel this game?", reason => post(`${path}/${g.id}/cancel`, { reason }, "Cancelled.", "Couldn't cancel it.")) }, "Cancel game"))) : null,
         g.status === "scheduled" && writer ? (current ? scoreForm(sid, "Correct the score", v => post(`${results}/${current.id}/correct`, v, "Corrected.", "Couldn't correct it."), true)
           : ev && new Date(ev.ends_at) <= new Date() ? scoreForm(sid, "Report the score", v => post(`${path}/${g.id}/results`, v, "Reported. The superintendent verifies it.", "Couldn't report it."), false) : null) : null); };
