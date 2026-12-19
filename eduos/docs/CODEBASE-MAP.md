@@ -251,6 +251,10 @@ as the web app.
   principal or athletic director registers a team for a season under an active association membership; the
   superintendent approves with evidence. On the web it's a Team registrations card on Clubs & Sports and on the
   superintendent's Data links.
+- **Games and results (ATH-10):** `contests_screen.dart`, reached from the same places. The school's principal or
+  athletic director reports and corrects scores on the phone and schedules games on the web; the superintendent
+  verifies scores and cancels games. On the web it's a Games and results card on Clubs & Sports and on the
+  superintendent's Data links.
 - **Screens:** `lib/ui/screens/`, such as `safety_screen.dart`, `library_desk_screen.dart` and
   `facility_parts_screen.dart`. District IT's Apps, Classroom devices and Data links tabs are in
   `it_admin_screens.dart`: they approve what's waiting and turn a data link off, and link to the web for setup.

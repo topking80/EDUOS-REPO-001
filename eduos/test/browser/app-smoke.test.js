@@ -137,6 +137,8 @@ let ath05 = false, rulebookSent = [];
 let ath08 = false, officialSent = [];
 // ATH-09: when set (with ath03 and ath04), the school has one team registration waiting for approval.
 let ath09 = false, teamRegSent = [];
+// ATH-10: when set (with ath03), the school has an approved registration and one game with a reported score.
+let ath10 = false, contestSent = [];
 // FIN-02: the district budget screen reads the school list; most screens don't ask for it.
 let withSchools = false;
 // UI-02: the school theme the app receives; the light pass switches its appearance.
@@ -171,6 +173,12 @@ function mockApi(role, pathname, failWebhookLoads = false) {
     case "/api/my/apps": return { data: [{ id: "app1", name: "Practice Tool", integrationType: "lti13", deepLinking: true }] };
     case "/api/lti/course-sharing": return { data: { canManage: role === "teacher", shared: [{ appId: "app1", appName: "Practice Tool", enabledBy: "Teacher S1", enabledAt: now }],
       candidates: role === "teacher" ? [{ appId: "app1", appName: "Practice Tool" }] : [] } };
+  }
+  if (ath10) switch (pathname) {
+    case "/api/athletics/team-registrations": return { data: [{ id: "tr1", schoolId: "s1", activityId: "a1", associationRef: "us-tx-uil", membershipId: "am1", level: "varsity",
+      effectiveFrom: "2026-08-01", effectiveTo: "2099-06-30", status: "approved", requestedBy: "u9", requestedAt: now, approvedBy: "u8", approvedAt: now, approvalEvidence: "UIL 55" }] };
+    case "/api/athletics/contests": return { data: [{ id: "c1", schoolId: "s1", eventId: "e1", hostRegistrationId: "tr1", opponentName: "Hawks", contestKind: "conference", status: "scheduled",
+      scheduledBy: "u9", scheduledAt: now, results: [{ id: "r1", contestId: "c1", homeScore: 3, awayScore: 1, outcome: "final", status: "reported", reportedBy: "u9", reportedAt: now }] }] };
   }
   if (ath09) switch (pathname) {
     case "/api/athletics/team-registrations": return { data: [{ id: "tr1", schoolId: "s1", activityId: "a1", associationRef: "us-tx-uil", membershipId: "am1", level: "varsity",
@@ -965,6 +973,11 @@ function startServer() {
         let raw = ""; req.on("data", c => { raw += c; });
         return req.on("end", () => { readingSent.push({ path: pathname, ...JSON.parse(raw || "{}") });
           res.writeHead(201, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify({ data: { id: "rr3" } })); });
+      }
+      if (/^\/api\/athletics\/contest/.test(pathname) && req.method === "POST") {
+        let raw = ""; req.on("data", c => { raw += c; });
+        return req.on("end", () => { contestSent.push({ path: pathname, ...JSON.parse(raw || "{}") });
+          res.writeHead(201, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify({ data: { id: "x5" } })); });
       }
       if (pathname.startsWith("/api/athletics/team-registrations") && req.method === "POST") {
         let raw = ""; req.on("data", c => { raw += c; });
@@ -2245,6 +2258,64 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
         page.close();
       }
     } finally { page?.close(); ath03 = false; ath04 = false; ath09 = false; }
+  }
+  // ATH-10: the athletic director schedules a game and corrects a score; the superintendent verifies a reported score and
+  // cancels a game; a parent and a teacher who isn't the director see nothing. All pass axe.
+  {
+    let page;
+    const waitFor = async js => { for (let i = 0; i < 100; i++) { if (await page.eval(js)) return true; await new Promise(r => setTimeout(r, 100)); } return false; };
+    const sentCount = async n => { for (let i = 0; i < 50 && contestSent.length < n; i++) await new Promise(r => setTimeout(r, 100)); };
+    const card = `document.querySelector('main section[aria-label="Games and results"]')`;
+    const confirm = confirmJs;
+    ath03 = true; ath10 = true; contestSent = [];
+    try {
+      state.role = "teacher"; page = await Page.open(chrome.port);
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/activities` });
+      await page.mainText();
+      if (!(await waitFor(`(${card}?.innerText || "").includes("Falcons Soccer vs Hawks")`))) failures.push("athletic director: no games card");
+      const t = await page.eval(`${card}?.innerText || ""`);
+      for (const w of ["3–1 · Final", "Reported", "Conference", "Correct the score", "Schedule a game"]) if (!t.includes(w)) failures.push(`athletic director games: "${w}" is missing`);
+      if (await page.eval(`!!${card}?.querySelector('button[aria-label^="Verify"]')`)) failures.push("athletic director: sees Verify");
+      await axeScan(page, "athletic director: games and results", a11y);
+      await page.eval(`(() => { document.getElementById("ct-opponent").value = "Owls"; document.getElementById("ct-kind").value = "scrimmage"; document.getElementById("ct-opponent").form.querySelector("button[type=submit]").click(); })()`);
+      await sentCount(1);
+      if (JSON.stringify(contestSent[0]) !== JSON.stringify({ path: "/api/athletics/contests", eventId: "e1", hostRegistrationId: "tr1", opponentName: "Owls", contestKind: "scrimmage" })) failures.push(`athletic director schedule: ${JSON.stringify(contestSent[0])}`);
+      await waitFor(`!!document.getElementById("cr-c1-home")`);
+      await page.eval(`(() => { for (const [id, v] of [["cr-c1-home", "4"], ["cr-c1-away", "1"], ["cr-c1-reason", "Late goal missed"]]) document.getElementById(id).value = v; document.getElementById("cr-c1-home").form.querySelector("button[type=submit]").click(); })()`);
+      await sentCount(2);
+      if (JSON.stringify(contestSent[1]) !== JSON.stringify({ path: "/api/athletics/contest-results/r1/correct", homeScore: 4, awayScore: 1, outcome: "final", reason: "Late goal missed" })) failures.push(`athletic director correct: ${JSON.stringify(contestSent[1])}`);
+      if (page.errors.length) failures.push(`athletic director games: ${page.errors[0].split("\n")[0]}`);
+      page.close();
+
+      state.role = "superintendent"; page = await Page.open(chrome.port);
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/integrations` });
+      await page.mainText();
+      if (!(await waitFor(`(${card}?.innerText || "").includes("Falcons Soccer (Maple) vs Hawks")`))) failures.push("superintendent: no games card");
+      if (await page.eval(`!!${card}?.querySelector("#ct-event, #cr-c1-home")`)) failures.push("superintendent: sees a school's game forms");
+      await axeScan(page, "superintendent: games and results", a11y);
+      await page.eval(`document.querySelector('button[aria-label="Verify: Falcons Soccer (Maple) vs Hawks"]').click()`);
+      await waitFor(`!!document.querySelector('input[aria-label="Verification evidence (official scorebook or report)"]')`);
+      await page.eval(confirm("Verification evidence (official scorebook or report)", "Official scorebook"));
+      await sentCount(3);
+      if (JSON.stringify(contestSent[2]) !== JSON.stringify({ path: "/api/athletics/contest-results/r1/verify", verificationEvidence: "Official scorebook" })) failures.push(`superintendent verify: ${JSON.stringify(contestSent[2])}`);
+      await waitFor(`!!document.querySelector('button[aria-label="Cancel game: Falcons Soccer (Maple) vs Hawks"]')`);
+      await page.eval(`document.querySelector('button[aria-label="Cancel game: Falcons Soccer (Maple) vs Hawks"]').click()`);
+      await waitFor(`!!document.querySelector('input[aria-label="Why cancel this game?"]')`);
+      await page.eval(confirm("Why cancel this game?", "Field flooded"));
+      await sentCount(4);
+      if (JSON.stringify(contestSent[3]) !== JSON.stringify({ path: "/api/athletics/contests/c1/cancel", reason: "Field flooded" })) failures.push(`superintendent cancel: ${JSON.stringify(contestSent[3])}`);
+      if (page.errors.length) failures.push(`superintendent games: ${page.errors[0].split("\n")[0]}`);
+      page.close();
+
+      for (const [role, director] of [["parent", true], ["teacher", false]]) {
+        ath03 = director; state.role = role; page = await Page.open(chrome.port);
+        await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/activities` });
+        await page.mainText();
+        await new Promise(r => setTimeout(r, 500));
+        if (await page.eval(`!!${card}`)) failures.push(`${role}${director ? "" : " (not the director)"}: sees games and results`);
+        page.close();
+      }
+    } finally { page?.close(); ath03 = false; ath10 = false; }
   }
   // RANK-01: the superintendent sees every school's coverage, opens one, and can verify; the principal enters figures. Pass axe.
   {
