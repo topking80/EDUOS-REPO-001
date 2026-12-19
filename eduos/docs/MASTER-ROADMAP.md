@@ -487,7 +487,7 @@ The owner-spec titles are authoritative; older architecture document titles may 
 | ATH-01 | National athletics governing body | Partial | `db/159_athletic_association_attestations.sql`, `src/association-attestation-routes.js` |
 | ATH-02 | Autonomous state athletic associations | Partial | `docs/architecture/federation/sport-02-governance-lifecycle.md`, `sport-03-rules-eligibility-classification.md`, `sport-04-competition-structure.md`, `sport-05-eligibility-attestations.md` |
 | ATH-03 | District and school membership | Partial (slice 1, API and database, **#595**) | Districts can record school association membership. Web and Flutter screens remain. |
-| ATH-04 | Conference, league, region and division structures | Partial (slice 1, API and database, **#596**) | District competition groupings and time-bound school placements. Web and Flutter screens remain. |
+| ATH-04 | Conference, league, region and division structures | Partial (slice 1, API and database, **#596**; web and Flutter screens in review) | District competition groupings and time-bound school placements, with web and Flutter screens (`competition_placements_screen.dart`). |
 | ATH-05 | Sport-specific rulebooks | Partial (slice 1, API and database) | District rulebook editions and local modification approvals. Web and Flutter screens remain. |
 | ATH-06 | Eligibility and transfer verification | Partial | `src/sports-eligibility-routes.js` |
 | ATH-07 | Physical and medical clearance workflows | Planned / Missing (unverified) | — |

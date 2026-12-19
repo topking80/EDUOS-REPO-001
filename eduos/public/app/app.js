@@ -2993,6 +2993,7 @@ async function activitiesLiveView() {
       family ? h("button", { class: "btn block", type: "button", onclick: () => go("tickets") }, "Tickets & receipts") : null,
       ["principal", "superintendent", "vice_principal", "teacher"].includes(role) || my.athleticDirector ? h("button", { class: "btn block", type: "button", onclick: () => go("commerce") }, "Ticketing & revenue") : null),
     (role === "principal" || my.athleticDirector) && state.me.schoolId ? schoolAssociationMembershipsCard(state.me.schoolId, Boolean(my.athleticDirector), activities.filter(a => a.kind === "sport")) : null,
+    (role === "principal" || my.athleticDirector) && state.me.schoolId ? schoolCompetitionPlacementsCard(state.me.schoolId, Boolean(my.athleticDirector), activities.filter(a => a.kind === "sport")) : null,
     adCard
   ];
 }
@@ -7750,6 +7751,130 @@ async function districtAssociationMembershipsCard() {
     h("p", { class: "small muted" }, "Each school's athletic director asks for a membership for its teams. Approve it with evidence (board minutes, a letter or a rule), or withdraw one with a reason. Every change is audited."),
     h("label", { for: "am-school" }, "School"), pick, box);
 }
+// ATH-04: an association's conferences, leagues and other groupings, and each
+// team's placement in one. The superintendent records and retires groupings;
+// the school's athletic director asks to place a team; the superintendent
+// approves (never their own request); either withdraws. Principals read.
+const GROUPING_TYPES = { conference: "Conference", league: "League", region: "Region", district: "District", section: "Section", division: "Division", subdivision: "Subdivision" };
+const PLACEMENT_BASIS = { alignment: "Association alignment", classification: "Classification", conference_vote: "Conference vote", appeal: "Appeal" };
+const GROUPING_ERRORS = { competition_grouping_scope: "Pick each team once.", competition_grouping_parent: "The parent must be in the same association and cover every team you picked.",
+  competition_grouping_not_found: "That grouping wasn't found. Reload to see the current list.", competition_grouping_retired: "That grouping is retired.",
+  placement_outside_grouping_period: "The placement's dates must fall inside the grouping's dates.", invalid_placement_activity: "Pick a team at this school that the grouping covers.",
+  placement_expired: "Its end date has passed, so it can't be approved.",
+  placement_membership_required: "The school needs an active membership in this association for that team, covering these dates.",
+  competition_placement_overlap: "The team already has an active placement of this kind in this association on those dates.",
+  invalid_competition_grouping: "Check the fields: an id like us-tx-uil, a name, at least one team, the dates and the evidence.",
+  invalid_competition_placement: "Check the fields: the grouping, the team, the dates and the evidence.",
+  invalid_competition_grouping_transition: "It was already retired. Reload to see it.", invalid_competition_placement_transition: "It was already changed. Reload to see it.",
+  athletic_director_only: "Only the school's athletic director can ask for a placement.", district_superintendent_only: "Only the superintendent can change groupings.",
+  competition_placement_action_forbidden: "You can't change this placement." };
+const grpErr = (e, fallback) => toast(GROUPING_ERRORS[e?.body?.error] || fallback);
+const groupingTitle = g => g ? `${g.name} (${GROUPING_TYPES[g.groupingType] || g.groupingType})` : "A grouping no longer listed";
+const groupingsFor = async refs => (await Promise.all(refs.map(ref => safe(api.get(`/api/athletics/competition-groupings?associationRef=${encodeURIComponent(ref)}`))))).flatMap(r => actList(r?.data));
+function competitionPlacementsPanel(box, schoolId, { director = false, sports = [] } = {}) {
+  const supt = state.me.role === "superintendent", teams = new Map(sports.map(s => [s.id, s.title]));
+  const path = "/api/athletics/competition-placements";
+  const send = async (p, kind, body) => {
+    try { await api.post(`${path}/${p.id}/${kind}`, body); toast(kind === "approve" ? "Approved. The placement is active." : "Withdrawn."); load(); }
+    catch (err) { grpErr(err, kind === "approve" ? "Couldn't approve it." : "Couldn't withdraw it."); } };
+  const requestForm = (groups, assocs) => {
+    const today = localDay();
+    const open = groups.filter(g => g.status === "active" && g.effectiveTo >= today && assocs.has(g.associationRef) && g.activityScope.some(id => teams.has(id)));
+    if (!open.length) return h("p", { class: "small muted" }, "No conference or league covers this school's teams yet. The superintendent records them once the school has an active association membership.");
+    const team = h("select", { id: "cp-team", required: true });
+    const fill = id => { const g = open.find(x => x.id === id); team.replaceChildren(...g.activityScope.filter(a => teams.has(a)).map(a => h("option", { value: a }, teams.get(a)))); };
+    const f = { grouping: h("select", { id: "cp-grouping", required: true, onchange: e => fill(e.target.value) }, open.map(g => h("option", { value: g.id }, `${groupingTitle(g)} · ${assocs.get(g.associationRef)}`))),
+      from: h("input", { id: "cp-from", type: "date", required: true }), to: h("input", { id: "cp-to", type: "date", required: true }),
+      basis: h("select", { id: "cp-basis" }, Object.entries(PLACEMENT_BASIS).map(([v, t]) => h("option", { value: v }, t))),
+      evidence: h("input", { id: "cp-evidence", required: true, minlength: 3, maxlength: 500 }) };
+    fill(open[0].id);
+    return h("form", { class: "stack", onsubmit: async e => { e.preventDefault();
+        if (f.to.value < f.from.value) return toast("The end date can't be before the start date.");
+        try { await api.post(path, { schoolId, groupingId: f.grouping.value, activityId: team.value, effectiveFrom: f.from.value, effectiveTo: f.to.value, basis: f.basis.value, basisEvidence: f.evidence.value.trim() });
+          toast("Sent to the superintendent for approval."); load(); }
+        catch (err) { grpErr(err, "Couldn't send the request."); } } },
+      h("h4", {}, "Place a team"), h("label", { for: "cp-grouping" }, "Conference, league or other grouping"), f.grouping, h("label", { for: "cp-team" }, "Team"), team,
+      h("label", { for: "cp-from" }, "Starts on"), f.from, h("label", { for: "cp-to" }, "Ends on"), f.to, h("label", { for: "cp-basis" }, "Why the team is placed here"), f.basis,
+      h("label", { for: "cp-evidence" }, "Evidence (association letter, alignment list or vote)"), f.evidence, h("button", { class: "btn", type: "submit" }, "Ask for approval"));
+  };
+  const load = async () => {
+    const [mem, pl] = await Promise.all([safe(api.get(`/api/athletics/association-memberships?schoolId=${encodeURIComponent(schoolId)}`)), safe(api.get(`${path}?schoolId=${encodeURIComponent(schoolId)}`))]);
+    if (!pl || !Array.isArray(pl.data)) return box.replaceChildren(h("p", { class: "muted small" }, "Couldn't load this school's conferences and leagues."));
+    const memberships = actList(mem?.data), names = new Map(memberships.map(m => [m.associationRef, m.associationName]));
+    const groups = await groupingsFor([...names.keys()]), byId = new Map(groups.map(g => [g.id, g]));
+    const active = new Map(memberships.filter(m => m.status === "active").map(m => [m.associationRef, m.associationName]));
+    const item = p => { const g = byId.get(p.groupingId), team = teams.get(p.activityId) || "A team", label = `${team} in ${g?.name || "a grouping"}`;
+      return h("li", {}, h("div", { class: "row wrap" }, h("b", { class: "grow" }, `${team} · ${groupingTitle(g)}`), chip(...(MEMBERSHIP_STATUS[p.status] || ["expected", p.status]))),
+        h("p", { class: "small muted" }, [g ? names.get(g.associationRef) || g.associationRef : null, `${fullDay(p.effectiveFrom)} to ${fullDay(p.effectiveTo)}`, `${PLACEMENT_BASIS[p.basis] || p.basis}: ${p.basisEvidence}`].filter(Boolean).join(" · ")),
+        p.approvedAt ? h("p", { class: "small muted" }, `Approved ${fullDay(p.approvedAt)}`) : null,
+        p.withdrawnAt ? h("p", { class: "small muted" }, `Withdrawn ${fullDay(p.withdrawnAt)}: ${p.withdrawReason}`) : null,
+        h("div", { class: "btns" },
+          supt && p.status === "requested" && p.requestedBy !== state.me.userId ? h("span", {}, h("button", { class: "btn small", type: "button", "aria-label": `Approve: ${label}`, onclick: () => send(p, "approve", {}) }, "Approve")) : null,
+          (supt || director) && p.status !== "withdrawn" ? h("span", {}, h("button", { class: "btn small", type: "button", "aria-label": `Withdraw: ${label}`,
+            onclick: e => reasonForm(e.target.parentNode, "Why withdraw this placement?", reason => send(p, "withdraw", { reason })) }, "Withdraw")) : null)); };
+    box.replaceChildren(pl.data.length ? h("ul", { class: "list" }, pl.data.map(item)) : empty("No team is placed in a conference or league yet."), director ? requestForm(groups, active) : null);
+  };
+  load();
+  return box;
+}
+function schoolCompetitionPlacementsCard(schoolId, director, sports) {
+  return h("section", { class: "card", "aria-label": "Conferences and leagues" }, h("h3", {}, "Conferences and leagues"),
+    h("p", { class: "small muted" }, director ? "Which conference, league or division each team plays in. You ask; the superintendent approves. You can withdraw a placement."
+      : "Which conference, league or division each team plays in. The athletic director asks and the superintendent approves."),
+    competitionPlacementsPanel(h("div", { class: "stack", "aria-live": "polite" }), schoolId, { director, sports }));
+}
+async function districtCompetitionGroupingsCard() {
+  const [schools, acts] = await Promise.all([safe(api.get("/api/schools"), { data: [] }), safe(api.get("/api/activities"), { data: [] })]);
+  const list = actList(schools?.data);
+  if (!list.length) return null;
+  const schoolName = new Map(list.map(s => [s.id, s.name]));
+  const sports = actList(acts?.data).filter(a => a.kind === "sport"), teamName = new Map(sports.map(s => [s.id, `${s.title} (${schoolName.get(s.schoolId) || "another school"})`]));
+  const path = "/api/athletics/competition-groupings";
+  const groupsBox = h("div", { class: "stack", "aria-live": "polite" }), ref = h("input", { id: "cg-ref", placeholder: "e.g. us-tx-uil", pattern: "[a-z0-9][a-z0-9-]{1,79}" });
+  const showGroups = async () => {
+    const assoc = ref.value.trim();
+    if (!/^[a-z0-9][a-z0-9-]{1,79}$/.test(assoc)) return groupsBox.replaceChildren(h("p", { class: "small muted" }, "Type an association id, like us-tx-uil, to see and record its groupings."));
+    const r = await safe(api.get(`${path}?associationRef=${encodeURIComponent(assoc)}`));
+    if (!r || !Array.isArray(r.data)) return groupsBox.replaceChildren(h("p", { class: "muted small" }, "Couldn't load this association's groupings."));
+    const byId = new Map(r.data.map(g => [g.id, g]));
+    const item = g => h("li", {}, h("div", { class: "row wrap" }, h("b", { class: "grow" }, groupingTitle(g)), chip(...(g.status === "active" ? ["present", "Active"] : ["absent", "Retired"]))),
+      h("p", { class: "small muted" }, [g.parentGroupingId ? `Inside ${byId.get(g.parentGroupingId)?.name || "another grouping"}` : null, `${fullDay(g.effectiveFrom)} to ${fullDay(g.effectiveTo)}`,
+        g.activityScope.map(id => teamName.get(id) || "a team").join(", "), g.exclusive ? "A team can be in only one of these at a time" : null].filter(Boolean).join(" · ")),
+      h("p", { class: "small muted" }, `Evidence: ${g.recognitionEvidence}`),
+      g.retiredAt ? h("p", { class: "small muted" }, `Retired ${fullDay(g.retiredAt)}: ${g.retireReason}`) : null,
+      g.status === "active" ? h("div", { class: "btns" }, h("span", {}, h("button", { class: "btn small", type: "button", "aria-label": `Retire: ${g.name}`,
+        onclick: e => reasonForm(e.target.parentNode, "Why retire this grouping?", async reason => {
+          try { await api.post(`${path}/${g.id}/retire`, { reason }); toast("Retired. Teams can't be placed in it any more."); showGroups(); } catch (err) { grpErr(err, "Couldn't retire it."); } }) }, "Retire"))) : null);
+    const active = r.data.filter(g => g.status === "active");
+    const f = { type: h("select", { id: "cg-type" }, Object.entries(GROUPING_TYPES).map(([v, t]) => h("option", { value: v }, t))), name: h("input", { id: "cg-name", required: true, maxlength: 200 }),
+      parent: h("select", { id: "cg-parent" }, h("option", { value: "" }, "None"), active.map(g => h("option", { value: g.id }, groupingTitle(g)))),
+      exclusive: h("input", { id: "cg-exclusive", type: "checkbox", checked: true }), from: h("input", { id: "cg-from", type: "date", required: true }), to: h("input", { id: "cg-to", type: "date", required: true }),
+      evidence: h("input", { id: "cg-evidence", required: true, minlength: 3, maxlength: 500 }), picks: sports.map(s => h("input", { type: "checkbox", value: s.id })) };
+    const form = h("form", { class: "stack", onsubmit: async e => { e.preventDefault();
+        const activityScope = f.picks.filter(p => p.checked).map(p => p.value);
+        if (!activityScope.length) return toast("Pick at least one team.");
+        if (f.to.value < f.from.value) return toast("The end date can't be before the start date.");
+        try { await api.post(path, { associationRef: assoc, groupingType: f.type.value, name: f.name.value.trim(), ...(f.parent.value ? { parentGroupingId: f.parent.value } : {}),
+            activityScope, exclusive: f.exclusive.checked, effectiveFrom: f.from.value, effectiveTo: f.to.value, recognitionEvidence: f.evidence.value.trim() });
+          toast("Recorded. Athletic directors can place teams in it."); showGroups(); }
+        catch (err) { grpErr(err, "Couldn't record it."); } } },
+      h("h4", {}, "Record a grouping"), h("label", { for: "cg-type" }, "Kind"), f.type, h("label", { for: "cg-name" }, "Name"), f.name, h("label", { for: "cg-parent" }, "Inside (optional)"), f.parent,
+      h("label", { class: "check" }, f.exclusive, " A team can be in only one of these at a time"), h("label", { for: "cg-from" }, "Starts on"), f.from, h("label", { for: "cg-to" }, "Ends on"), f.to,
+      h("label", { for: "cg-evidence" }, "Evidence (the association's alignment list or letter)"), f.evidence,
+      sports.length ? h("fieldset", {}, h("legend", {}, "Teams it covers"), sports.map((s, i) => h("label", { class: "check" }, f.picks[i], ` ${teamName.get(s.id)}`))) : h("p", { class: "small muted" }, "Add a sports team at a school first."),
+      h("button", { class: "btn", type: "submit", disabled: !sports.length }, "Record grouping"));
+    groupsBox.replaceChildren(r.data.length ? h("ul", { class: "list" }, r.data.map(item)) : empty("This association has no groupings recorded yet."), form);
+  };
+  showGroups();
+  const placeBox = h("div", { class: "stack", "aria-live": "polite" });
+  const showSchool = id => competitionPlacementsPanel(placeBox, id, { sports: sports.filter(s => s.schoolId === id) });
+  const pick = h("select", { id: "cp-school", onchange: e => showSchool(e.target.value) }, list.map(s => h("option", { value: s.id }, s.name)));
+  showSchool(list[0].id);
+  return h("section", { class: "card", "aria-label": "Conferences and leagues" }, h("h2", {}, "Conferences and leagues"),
+    h("p", { class: "small muted" }, "Record an association's conferences, leagues and divisions, with the evidence for each, and retire one with a reason. Each school's athletic director asks to place a team; approve or withdraw it below. Every change is audited."),
+    h("div", { class: "row wrap" }, h("label", { for: "cg-ref" }, "Association id"), ref, h("button", { class: "btn small", type: "button", onclick: showGroups }, "Show groupings")), groupsBox,
+    h("h3", {}, "Team placements"), h("label", { for: "cp-school" }, "School"), pick, placeBox);
+}
 async function masterControlPoliciesCard() {
   const d = (await safe(api.get("/api/district/policy-bundles")))?.data;
   if (!d || !Array.isArray(d.bundles)) return null;
@@ -7787,7 +7912,8 @@ VIEWS.integrations = async () => {
     ["superintendent", "it_admin"].includes(state.me.role) ? await jurisdictionRulesCard() : null,
     state.me.role === "superintendent" ? await exchangeCard() : null,
     state.me.role === "superintendent" ? await associationAgreementsCard() : null,
-    state.me.role === "superintendent" ? await districtAssociationMembershipsCard() : null];
+    state.me.role === "superintendent" ? await districtAssociationMembershipsCard() : null,
+    state.me.role === "superintendent" ? await districtCompetitionGroupingsCard() : null];
   if (!enabled) return [...out, h("p", { class: "notice" }, "Data links are off on this server. District IT turns them on by setting INTEGRATIONS_KEY.")];
   const results = new Map(); // connector id -> last preview/apply result (this page view)
   const resultCard = (c, res) => {

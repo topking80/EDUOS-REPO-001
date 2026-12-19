@@ -123,6 +123,8 @@ const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(
 let withCourse = false;
 // ATH-03: when set, the teacher is the athletic director and the school has two association memberships.
 let ath03 = false, membershipSent = [];
+// ATH-04: when set (with ath03), the school has a conference grouping and two team placements.
+let ath04 = false, placementSent = [];
 // FIN-02: the district budget screen reads the school list; most screens don't ask for it.
 let withSchools = false;
 // UI-02: the school theme the app receives; the light pass switches its appearance.
@@ -157,6 +159,15 @@ function mockApi(role, pathname, failWebhookLoads = false) {
     case "/api/my/apps": return { data: [{ id: "app1", name: "Practice Tool", integrationType: "lti13", deepLinking: true }] };
     case "/api/lti/course-sharing": return { data: { canManage: role === "teacher", shared: [{ appId: "app1", appName: "Practice Tool", enabledBy: "Teacher S1", enabledAt: now }],
       candidates: role === "teacher" ? [{ appId: "app1", appName: "Practice Tool" }] : [] } };
+  }
+  if (ath04) switch (pathname) {
+    case "/api/athletics/association-memberships": return { data: [{ id: "am1", schoolId: "s1", associationRef: "us-tx-uil", associationName: "University Interscholastic League", activityScope: ["a1"],
+      effectiveFrom: "2026-08-01", effectiveTo: "2099-06-30", status: "active", requestedBy: "u9", requestedAt: now, approvedBy: "u8", approvedAt: now, approvalEvidence: "Board minutes 42" }] };
+    case "/api/athletics/competition-groupings": return { data: [{ id: "g1", associationRef: "us-tx-uil", groupingType: "district", name: "District 12-4A", activityScope: ["a1"], exclusive: true,
+      effectiveFrom: "2026-08-01", effectiveTo: "2099-06-30", recognitionEvidence: "UIL alignment 2026", status: "active", recordedBy: "u8", recordedAt: now }] };
+    case "/api/athletics/competition-placements": return { data: [
+      { id: "p1", schoolId: "s1", groupingId: "g1", activityId: "a1", effectiveFrom: "2026-08-01", effectiveTo: "2027-06-30", basis: "alignment", basisEvidence: "UIL letter 7", status: "requested", requestedBy: "u9", requestedAt: now },
+      { id: "p2", schoolId: "s1", groupingId: "g1", activityId: "a1", effectiveFrom: "2025-08-01", effectiveTo: "2026-06-30", basis: "conference_vote", basisEvidence: "Vote of 3 May", status: "active", requestedBy: "u9", requestedAt: now, approvedBy: "u8", approvedAt: now }] };
   }
   if (ath03) switch (pathname) {
     case "/api/sports/my-roles": return { data: { athleticDirector: role === "teacher", coachOf: [] } };
@@ -925,6 +936,11 @@ function startServer() {
         let raw = ""; req.on("data", c => { raw += c; });
         return req.on("end", () => { readingSent.push({ path: pathname, ...JSON.parse(raw || "{}") });
           res.writeHead(201, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify({ data: { id: "rr3" } })); });
+      }
+      if (pathname.startsWith("/api/athletics/competition-") && req.method === "POST") {
+        let raw = ""; req.on("data", c => { raw += c; });
+        return req.on("end", () => { placementSent.push({ path: pathname, ...JSON.parse(raw || "{}") });
+          res.writeHead(201, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify({ data: { id: "x1", status: "requested" } })); });
       }
       if (pathname.startsWith("/api/athletics/association-memberships") && req.method === "POST") {
         let raw = ""; req.on("data", c => { raw += c; });
@@ -1898,6 +1914,87 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
         page.close();
       }
     } finally { page?.close(); ath03 = false; }
+  }
+  // ATH-04: the athletic director places a team and withdraws a placement; the superintendent records a grouping,
+  // retires one and approves a placement; the principal only reads; a parent and a teacher who isn't the director see nothing. All pass axe.
+  {
+    let page;
+    const waitFor = async js => { for (let i = 0; i < 100; i++) { if (await page.eval(js)) return true; await new Promise(r => setTimeout(r, 100)); } return false; };
+    const sentCount = async n => { for (let i = 0; i < 50 && placementSent.length < n; i++) await new Promise(r => setTimeout(r, 100)); };
+    const card = `document.querySelector('main section[aria-label="Conferences and leagues"]')`;
+    const confirm = (label, text) => `(() => { const i = document.querySelector('input[aria-label="${label}"]'); i.value = ${JSON.stringify(text)}; i.form.querySelector("button[type=submit]").click(); })()`;
+    ath03 = true; ath04 = true; placementSent = [];
+    try {
+      state.role = "teacher"; page = await Page.open(chrome.port);
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/activities` });
+      await page.mainText();
+      if (!(await waitFor(`(${card}?.innerText || "").includes("Vote of 3 May")`))) failures.push("athletic director: no conferences and leagues card");
+      const t = await page.eval(`${card}?.innerText || ""`);
+      for (const w of ["Falcons Soccer · District 12-4A (District)", "Waiting for approval", "University Interscholastic League", "Association alignment: UIL letter 7", "Active", "Place a team", "Ask for approval"])
+        if (!t.includes(w)) failures.push(`athletic director placements: "${w}" is missing`);
+      if (await page.eval(`!!${card}?.querySelector('button[aria-label^="Approve"]')`)) failures.push("athletic director: sees Approve on a placement");
+      await axeScan(page, "athletic director: conferences and leagues", a11y);
+      await page.eval(`(() => { for (const [id, v] of [["cp-from", "2026-08-01"], ["cp-to", "2027-06-30"], ["cp-evidence", "UIL alignment 2026"]]) document.getElementById(id).value = v;
+        document.getElementById("cp-evidence").form.querySelector("button[type=submit]").click(); })()`);
+      await sentCount(1);
+      if (JSON.stringify(placementSent[0]) !== JSON.stringify({ path: "/api/athletics/competition-placements", schoolId: "s1", groupingId: "g1", activityId: "a1",
+        effectiveFrom: "2026-08-01", effectiveTo: "2027-06-30", basis: "alignment", basisEvidence: "UIL alignment 2026" })) failures.push(`athletic director placement: ${JSON.stringify(placementSent[0])}`);
+      await waitFor(`!!${card}?.querySelectorAll('button[aria-label="Withdraw: Falcons Soccer in District 12-4A"]')[1]`);
+      await page.eval(`${card}.querySelectorAll('button[aria-label="Withdraw: Falcons Soccer in District 12-4A"]')[1].click()`);
+      await waitFor(`!!document.querySelector('input[aria-label="Why withdraw this placement?"]')`);
+      await page.eval(confirm("Why withdraw this placement?", "Moved up a division"));
+      await sentCount(2);
+      if (JSON.stringify(placementSent[1]) !== JSON.stringify({ path: "/api/athletics/competition-placements/p2/withdraw", reason: "Moved up a division" })) failures.push(`athletic director placement withdraw: ${JSON.stringify(placementSent[1])}`);
+      if (page.errors.length) failures.push(`athletic director placements: ${page.errors[0].split("\n")[0]}`);
+      page.close();
+
+      state.role = "superintendent"; page = await Page.open(chrome.port);
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/integrations` });
+      await page.mainText();
+      if (!(await waitFor(`(${card}?.innerText || "").includes("Vote of 3 May")`))) failures.push("superintendent: no conferences and leagues card");
+      await page.eval(`(() => { const i = document.getElementById("cg-ref"); i.value = "us-tx-uil"; i.parentNode.querySelector("button").click(); })()`);
+      if (!(await waitFor(`(${card}?.innerText || "").includes("UIL alignment 2026")`))) failures.push("superintendent: groupings don't load");
+      const d = await page.eval(`${card}?.innerText || ""`);
+      for (const w of ["District 12-4A (District)", "Falcons Soccer (Maple)", "A team can be in only one of these at a time", "Record a grouping", "Team placements", "Waiting for approval"])
+        if (!d.includes(w)) failures.push(`superintendent groupings: "${w}" is missing`);
+      if (await page.eval(`!!${card}?.querySelector("#cp-evidence")`)) failures.push("superintendent: sees the placement request form");
+      await axeScan(page, "superintendent: conferences and leagues", a11y);
+      await page.eval(`(() => { for (const [id, v] of [["cg-name", "District 13-4A"], ["cg-from", "2026-08-01"], ["cg-to", "2027-06-30"], ["cg-evidence", "UIL alignment 2026"]]) document.getElementById(id).value = v;
+        document.getElementById("cg-type").value = "district"; ${card}.querySelector("fieldset input[type=checkbox]").checked = true; document.getElementById("cg-name").form.querySelector("button[type=submit]").click(); })()`);
+      await sentCount(3);
+      if (JSON.stringify(placementSent[2]) !== JSON.stringify({ path: "/api/athletics/competition-groupings", associationRef: "us-tx-uil", groupingType: "district", name: "District 13-4A",
+        activityScope: ["a1"], exclusive: true, effectiveFrom: "2026-08-01", effectiveTo: "2027-06-30", recognitionEvidence: "UIL alignment 2026" })) failures.push(`superintendent grouping: ${JSON.stringify(placementSent[2])}`);
+      await waitFor(`!!document.querySelector('button[aria-label="Retire: District 12-4A"]')`);
+      await page.eval(`document.querySelector('button[aria-label="Retire: District 12-4A"]').click()`);
+      await waitFor(`!!document.querySelector('input[aria-label="Why retire this grouping?"]')`);
+      await page.eval(confirm("Why retire this grouping?", "Realigned for 2027"));
+      await sentCount(4);
+      if (JSON.stringify(placementSent[3]) !== JSON.stringify({ path: "/api/athletics/competition-groupings/g1/retire", reason: "Realigned for 2027" })) failures.push(`superintendent retire: ${JSON.stringify(placementSent[3])}`);
+      await waitFor(`!!document.querySelector('button[aria-label="Approve: Falcons Soccer in District 12-4A"]')`);
+      await page.eval(`document.querySelector('button[aria-label="Approve: Falcons Soccer in District 12-4A"]').click()`);
+      await sentCount(5);
+      if (JSON.stringify(placementSent[4]) !== JSON.stringify({ path: "/api/athletics/competition-placements/p1/approve" })) failures.push(`superintendent approve: ${JSON.stringify(placementSent[4])}`);
+      if (page.errors.length) failures.push(`superintendent placements: ${page.errors[0].split("\n")[0]}`);
+      page.close();
+
+      state.role = "principal"; page = await Page.open(chrome.port);
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/activities` });
+      await page.mainText();
+      if (!(await waitFor(`(${card}?.innerText || "").includes("Vote of 3 May")`))) failures.push("principal: no conferences and leagues card");
+      if (await page.eval(`!!${card}?.querySelector("button, form")`)) failures.push("principal: can change placements");
+      await axeScan(page, "principal: conferences and leagues", a11y);
+      page.close();
+
+      // Refused by the API, so no card: a parent, and a teacher who isn't the athletic director.
+      for (const [role, director] of [["parent", true], ["teacher", false]]) {
+        ath03 = director; state.role = role; page = await Page.open(chrome.port);
+        await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/activities` });
+        await page.mainText();
+        await new Promise(r => setTimeout(r, 500));
+        if (await page.eval(`!!${card}`)) failures.push(`${role}${director ? "" : " (not the director)"}: sees conferences and leagues`);
+        page.close();
+      }
+    } finally { page?.close(); ath03 = false; ath04 = false; }
   }
   // RANK-01: the superintendent sees every school's coverage, opens one, and can verify; the principal enters figures. Pass axe.
   {
