@@ -42,9 +42,9 @@ class _CurriculumScreenState extends State<CurriculumScreen> {
   }
 
   Future<void> _edit([Json? unit]) async {
-    final body = await Navigator.of(context).push<Json>(MaterialPageRoute(builder: (_) => _UnitEditor(unit: unit)));
-    if (body == null) return;
     final api = AppScope.read(context).api;
+    final body = await Navigator.of(context).push<Json>(MaterialPageRoute(builder: (_) => _UnitEditor(unit: unit)));
+    if (body == null || !mounted) return;
     await _write(
         () => unit == null
             ? api.post('/api/learning/courses/${widget.courseId}/curriculum-units', body)
