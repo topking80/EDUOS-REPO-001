@@ -1603,6 +1603,8 @@ REVOKE ALL ON FUNCTION eduos_student_photo_reader(uuid, uuid), eduos_student_pho
 -- PHOTO-01 slice 4 (db/325): district and school restrictions. Definer-only table; the stricter rule wins.
 REVOKE ALL ON student_photo_restrictions FROM eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_student_photo_restrictions(), eduos_student_photo_restrict(text, boolean, uuid) TO eduos_app;
+REVOKE ALL ON student_photo_withdrawals FROM eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_student_photo_withdraw(uuid, boolean), eduos_student_photo_withdrawn(uuid) TO eduos_app;
 REVOKE ALL ON FUNCTION eduos_student_photo_place_open(uuid, text) FROM eduos_app;
 
 -- PHOTO-01 slice 5 (db/326): the weekly missing-photo notice. Owner job; the ledger table has no direct grant.

@@ -5,6 +5,7 @@
 //   GET/PUT /api/student-photos/restrictions     where a photo is not shown or taken; the stricter of district and school wins
 //   GET  /api/students/:id/profile-photo          the approved photo, and the pending one for those who may see it
 //   POST /api/students/:id/profile-photo/decision a linked guardian approves or rejects the pending photo
+//   GET/PUT /api/students/:id/profile-photo/withdrawal a linked guardian withdraws or restores the photo (takes effect when no emergency is active)
 //   (upload: POST /api/students/:id/profile-photo, in history-media-routes.js, through the same scan and re-encode;
 //    show:   GET /api/history/photos/:assetId)
 //
@@ -81,6 +82,30 @@ export function registerStudentPhotoRoutes(app, providers = historyMedia()) {
       res.setHeader("Cache-Control", "no-store");
       if (!out?.out) return res.status(404).json({ error: "not_found" });
       res.json({ data: out.out });
+    } catch (e) { sendError(res, next, e); }
+  });
+
+  app.get("/api/students/:id/profile-photo/withdrawal", requireSession, limiter, async (req, res, next) => {
+    if (!validId(req.params.id)) return res.status(400).json({ error: "invalid_student_id" });
+    try {
+      const out = await withTenantTransaction(req.actor, c => one(c, `SELECT eduos_student_photo_withdrawn($1) AS w`, [req.params.id]));
+      res.setHeader("Cache-Control", "no-store");
+      if (out?.w === null || out?.w === undefined) return res.status(404).json({ error: "not_found" });
+      res.json({ data: { withdrawn: out.w } });
+    } catch (e) { sendError(res, next, e); }
+  });
+
+  app.put("/api/students/:id/profile-photo/withdrawal", requireSession, limiter, requireCsrf, async (req, res, next) => {
+    if (!validId(req.params.id)) return res.status(400).json({ error: "invalid_student_id" });
+    if (!keysOnly(req.body, ["withdrawn"]) || typeof req.body?.withdrawn !== "boolean") return res.status(400).json({ error: "invalid_withdrawal" });
+    try {
+      const ok = await withTenantTransaction(req.actor, async c => {
+        const done = (await one(c, `SELECT eduos_student_photo_withdraw($1,$2) AS ok`, [req.params.id, req.body.withdrawn])).ok;
+        if (done) await audit(c, req, req.body.withdrawn ? "withdraw" : "restore", "student_profile_photo", req.params.id, null);
+        return done;
+      });
+      if (!ok) return res.status(404).json({ error: "not_found" });
+      res.json({ data: { withdrawn: req.body.withdrawn } });
     } catch (e) { sendError(res, next, e); }
   });
 

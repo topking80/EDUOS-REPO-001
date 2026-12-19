@@ -19,8 +19,8 @@ The runner's historical fixed list ends at
 `050_restore_safe_generated_columns.sql`. It discovers every later numbered
 migration with `shippedMigrations()` and applies the discovered files in
 filename order. The checkout through PHOTO-01 slice 3
-contains **317 numbered migration files**, with the highest prefix at 326
-(`326_student_photo_missing_notices.sql`). Prefixes 084 and 141–149 are
+contains **318 numbered migration files**, with the highest prefix at 327
+(`327_student_photo_withdrawal.sql`). Prefixes 084 and 141–149 are
 intentionally unused. Prefixes 083 and 086 each have two historical files;
 do not rename, renumber, fill gaps, or edit an already-applied migration.
 
@@ -148,6 +148,7 @@ The post-37.7.4 migration additions on this checkout are:
 | `324_student_photo_pickup_crew.sql` | PHOTO-01 slice 3. The school's named dismissal crew may see the approved photo of a learner with a pick-up event today at their school. Display only; replaces one function, no new table, no backfill. |
 | `325_student_photo_restrictions.sql` | PHOTO-01 slice 4. A district or school can restrict where a learner's photo shows (teacher roll, bus run, pick-up queue) or is taken; the stricter rule wins. Adds one definer-only table and three functions, and replaces the photo reader and upload-start functions. No backfill; nothing is restricted until a leader sets it. |
 | `326_student_photo_missing_notices.sql` | PHOTO-01 slice 5. A weekly neutral in-app notice to a school's active principals and vice principals when a student has no approved or pending photo, for districts that turned photos on. One ledger table (no direct grant) and two functions; the owner job runs every 6 hours (`PHOTO_MISSING_NOTICE_INTERVAL_SECONDS`, 0 turns it off). No backfill. |
+| `327_student_photo_withdrawal.sql` | PHOTO-01 slice 6. A linked guardian can withdraw or restore a child's profile photo. Withdrawal hides it from staff places (teacher roll, bus run, pick-up queue) but not from the family or the school's leaders. While a live, non-drill district alert covers the school, staff still see the photo and place restrictions on roll, run and pickup are lifted; taking a new photo stays restricted. One definer-only table and four functions. No backfill. |
 
 These migration names describe schema changes, not proof that every associated
 client workflow or production integration is enabled. In particular, migrations
