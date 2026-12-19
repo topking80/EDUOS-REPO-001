@@ -22,6 +22,7 @@ Map<String, Object?> pages({String? district = 'Maple District', bool districtCa
 Future<void> openPages(WidgetTester tester) async {
   await tester.tap(find.byTooltip('Account'));
   await tester.pumpAndSettle();
+  await tester.scrollUntilVisible(find.text('District and school pages'), 200, scrollable: find.byType(Scrollable).last);
   await tester.tap(find.text('District and school pages'));
   await tester.pumpAndSettle();
 }
