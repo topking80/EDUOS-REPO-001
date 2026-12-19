@@ -1119,14 +1119,14 @@ VIEWS.more = () => {
       h("li", {}, h("a", { href: `#/${id}` }, icon(ic), h("span", {}, label), icon("chevron"))))));
 };
 // 32.6.0: screens opened from a tab keep that tab highlighted.
-const SUBVIEWS = ["staffing", "course", "lesson", "quiz", "attempt", "mastery", "gradebook", "progress", "proof", "review", "rubric", "approvals", "edal", "roster", "node", "history", "portfolio", "capsule", "draft", "plan", "present", "teams", "coachplan", "coachlib", "states", "stateinfo", "licenses", "room", "scan", "roll", "mywork", "portfolioreview", "rankings", "historyprivacy", "emergencyrecords", "historyimport", "statepicker", "territory", "districtpicker"];
+const SUBVIEWS = ["staffing", "course", "lesson", "quiz", "attempt", "mastery", "gradebook", "progress", "proof", "review", "rubric", "approvals", "edal", "roster", "node", "history", "portfolio", "capsule", "draft", "plan", "present", "teams", "coachplan", "coachlib", "states", "stateinfo", "licenses", "room", "scan", "roll", "mywork", "portfolioreview", "rankings", "historyprivacy", "emergencyrecords", "historyimport", "statepicker", "territory", "districtpicker", "districtpages"];
 function parentTab(tab) {
   if (!SUBVIEWS.includes(tab) || tabsFor().some(t => t[0] === tab)) return tab;
   if (["review", "rubric"].includes(tab)) return "grading";
   if (tab === "history") return "history";
   if (tab === "capsule") return "capsules";
   if (tab === "draft") return "network";
-  if (["states", "stateinfo", "licenses", "mywork", "portfolioreview", "rankings", "emergencyrecords", "statepicker", "territory", "districtpicker"].includes(tab)) return "me";
+  if (["states", "stateinfo", "licenses", "mywork", "portfolioreview", "rankings", "emergencyrecords", "statepicker", "territory", "districtpicker", "districtpages"].includes(tab)) return "me";
   if (tab === "historyprivacy" || tab === "historyimport") return "history";
   if (tab === "plan" || tab === "present" || tab === "room") return "classes";
   if (tab === "scan") return tabsFor()[0]?.[0];
@@ -9531,6 +9531,7 @@ VIEWS.me = async () => {
     ["principal", "superintendent"].includes(state.me.role) ? h("button", { class: "btn block", type: "button", onclick: () => go("portfolioreview") }, icon("check"), "Teachers' work: rights and transfers") : null,
     ["principal", "vice_principal", "superintendent"].includes(state.me.role) ? h("button", { class: "btn block", type: "button", onclick: () => openView("rankings", { rankSchool: null }) }, icon("grid"), "U.S. News indicators") : null,
     ["counselor", "nurse", "sro"].includes(state.me.role) ? h("button", { class: "btn block", type: "button", onclick: () => go("emergencyrecords") }, icon("shield"), "Emergency access to a student's records") : null,
+    h("button", { class: "btn block", type: "button", onclick: () => go("districtpages") }, icon("book"), "District and school pages"),
     h("button", { class: "btn block", type: "button", onclick: () => go("states") }, icon("book"), "State index"),
     ["superintendent", "principal"].includes(state.me.role) ? h("button", { class: "btn block", type: "button", onclick: () => go("licenses") }, icon("people"), "Staff licenses") : null,
     h("a", { class: "btn block", href: "/" }, "Open the full EduOS site"),
@@ -10917,6 +10918,40 @@ VIEWS.districtpicker = async () => {
         h('li', {}, h('button', { class: 'row linkrow', type: 'button', onclick: () => go('states') },
           h('span', { class: 'grow' }, h('b', {}, 'All states and territories index')), icon('chevron')))))];
 };
+// DIST-LINKS (db/332): the district's and each school's own official web pages.
+// Everyone reads them; the superintendent sets the district's and any school's,
+// a principal their own school's. Staff type every address (https only).
+const pageHost = u => { try { return new URL(u).hostname; } catch { return ""; } };
+VIEWS.districtpages = async () => {
+  const d = (await api.get("/api/district/pages")).data;
+  const anyEdit = d.district.canEdit || d.schools.some(x => x.canEdit);
+  const card = (label, scope, schoolId) => h("section", { class: "card", "aria-label": label }, h("h3", {}, label),
+    scope.links.length ? h("ul", { class: "list" }, scope.links.map(l => h("li", { class: "row wrap" },
+      h("div", { class: "grow" }, h("a", { href: l.url, target: "_blank", rel: "noopener noreferrer" }, l.title), h("p", { class: "small muted" }, pageHost(l.url))),
+      scope.canEdit ? h("button", { class: "btn small", type: "button", "aria-label": `Remove link: ${l.title}`, onclick: async () => {
+        if (!(await ask({ title: `Remove ${l.title}?`, text: "It leaves EduOS. The page itself isn't changed.", confirm: "Remove" }))) return;
+        try { await api.post(`/api/district/pages/${l.id}/retire`, {}); toast("Removed."); go("districtpages", { push: false }); } catch { toast("Couldn't remove it."); } } }, "Remove") : null)))
+      : h("p", { class: "small muted" }, "No pages added yet."),
+    scope.canEdit ? h("button", { class: "btn small", type: "button", "aria-label": `Add a page: ${label}`, onclick: () => addDistrictPage(d.kinds, label, schoolId) }, "Add a page") : null);
+  return [back("me", "Account"), h("h2", {}, "District and school pages"),
+    h("p", { class: "small muted" }, anyEdit ? "Your district's and schools' own websites. Everyone in the district sees these links. Use the official address, starting with https://."
+      : "Your district's and schools' own websites. Links open the school's site in a new tab."),
+    card(d.district.name || "Your district", d.district, null),
+    d.schools.filter(x => x.links.length || x.canEdit).map(x => card(x.name, x, x.id))];
+};
+async function addDistrictPage(kinds, label, schoolId) {
+  const v = await dialogForm(`${label}: add a page`, () => {
+    const kind = h("select", { id: "dl-k", required: true }, Object.entries(kinds).map(([k, t]) => h("option", { value: k }, t)));
+    const title = h("input", { id: "dl-t", maxlength: 120 });
+    const url = h("input", { id: "dl-u", type: "url", required: true, maxlength: 500, placeholder: "https://" });
+    return { fields: [h("p", { class: "small muted" }, "Use the official page on the district's or school's own website. A new page of the same kind replaces the old one."),
+      h("label", { for: kind.id }, "Kind of page"), kind, h("label", { for: title.id }, "Name (needed for Other page)"), title, h("label", { for: url.id }, "Link (https://…)"), url],
+      value: () => ({ schoolId, kind: kind.value, title: title.value.trim() || null, url: url.value.trim() }) };
+  }, "Add");
+  if (!v) return;
+  try { await api.post("/api/district/pages", v); toast("Added."); go("districtpages", { push: false }); }
+  catch { toast("Use an https address on the official site. Other page needs a name."); }
+}
 VIEWS.states = async () => {
   const d = (await api.get("/api/states")).data;
   const tile = x => h("li", {}, h("button", { class: "row linkrow", type: "button", onclick: () => openView("stateinfo", { stateCode: x.code }) },

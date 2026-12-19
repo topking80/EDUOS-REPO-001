@@ -7,6 +7,7 @@ import '../profile_switcher.dart';
 import '../widgets.dart';
 import 'custody_scope_screen.dart';
 import 'device_approval_screen.dart';
+import 'district_pages_screen.dart';
 import 'district_place_screen.dart';
 import 'privacy_screen.dart';
 import 'state_artwork_screens.dart';
@@ -73,7 +74,16 @@ class AccountScreen extends StatelessWidget {
                 onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const DistrictPlaceScreen())),
               ),
             ]),
-
+          // DIST-LINKS (db/332): every role reads the official pages; staff edit them on the website.
+          SectionCard(title: 'Your district and schools', children: [
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.public),
+              title: const Text('District and school pages'),
+              subtitle: const Text('Official websites: calendars, athletics, board meetings and more'),
+              onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const DistrictPagesScreen())),
+            ),
+          ]),
           SectionCard(title: 'State and territory artwork', children: [
             ListTile(
               contentPadding: EdgeInsets.zero,
