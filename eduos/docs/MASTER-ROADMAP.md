@@ -870,7 +870,7 @@ these PRs. The repository open-PR listing was empty at this refresh.
 | Item | Shipped in slice | Remaining work |
 |---|---|---|
 | LRN-05 slice 1 | Migration 309 and the assessment bank API add district item review and copying into authorized quizzes. | Web and Flutter screens. |
-| LRN-05 slice 2 | Web question bank on the teacher Courses tab and the superintendent Curriculum tab, an "Add a question from the bank" picker on each quiz, and Flutter `question_bank_screen.dart`. | Principals can write questions in the API but have no web tab for the bank yet. |
+| LRN-05 slice 2 | Web question bank on the teacher and principal Courses tab (principals gain that tab) and the superintendent Curriculum tab, an "Add a question from the bank" picker on each quiz, and Flutter `question_bank_screen.dart`. | None for the screens. |
 
 ### LRN-08 implementation log
 

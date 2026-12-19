@@ -2,7 +2,8 @@
 
 Slice 1 adds the district assessment item bank in migration
 `309_lrn05_assessment_item_bank.sql`. Slice 2 adds the screens: a Question bank
-card on the web teacher Courses tab and superintendent Curriculum tab (write,
+card on the web Courses tab for teachers and principals (principals gain that
+tab) and the superintendent Curriculum tab (write,
 approve, retire), an "Add a question from the bank" picker on each quiz on the
 course page, and Flutter `question_bank_screen.dart` to read, approve and retire.
 

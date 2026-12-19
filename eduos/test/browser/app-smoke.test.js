@@ -2767,6 +2767,15 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
         await axeScan(page, "teacher: quiz with the question bank", a11y);
       }
       if (page.errors.length) failures.push(`teacher question bank: ${page.errors[0].split("\n")[0]}`);
+      page.close();
+
+      // A principal has a Courses tab with the whole bank too (Mathew, Dec 19).
+      state.role = "principal"; page = await Page.open(chrome.port);
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/courses` });
+      await page.mainText();
+      if (!(await waitFor(`(${card}?.innerText || "").includes("Write a question")`))) failures.push("principal: no question bank on Courses");
+      else if (await page.eval(`!!${card}.querySelector('button[aria-label^="Approve question"]')`)) failures.push("principal question bank: Approve shows");
+      if (page.errors.length) failures.push(`principal question bank: ${page.errors[0].split("\n")[0]}`);
     } finally { page?.close(); lrn05 = false; lrn02 = false; withCourse = false; }
   }
   // RANK-01: the superintendent sees every school's coverage, opens one, and can verify; the principal enters figures. Pass axe.

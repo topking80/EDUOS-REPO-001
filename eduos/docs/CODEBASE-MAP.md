@@ -265,7 +265,7 @@ as the web app.
   same card, where the superintendent also proposes, approves and retires the sets a course follows.
 - **Question bank (LRN-05):** `question_bank_screen.dart`, reached from the teacher dashboard and the overview, lists
   the district's shared quiz questions; the superintendent approves and retires them there. On the web the bank is on
-  the teacher Courses tab and the superintendent Curriculum tab, where questions are written, and each quiz on the
+  the Courses tab for teachers and principals and the superintendent Curriculum tab, where questions are written, and each quiz on the
   course page has a picker that copies an approved question into it.
 - **Resources by standard (LRN-01):** `standard_resources_screen.dart`, reached from the teacher dashboard and the
   overview, lists catalog resources approved for a state standard. On the web the same finder is on the Library and
