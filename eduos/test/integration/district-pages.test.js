@@ -114,6 +114,13 @@ describe("DIST-LINKS district and school pages", { skip, concurrency: false }, (
     expect(await add("supt1", { schoolId: ID.sd2, kind: "home", url: "https://www.d2.example.org/" }), 404, "school_not_found");
   });
 
+  it("carries the district's state so the state screens can point to these pages", async () => {
+    assert.equal((await pages("pa")).district.stateCode, null);
+    expect(await as("supt1")("PUT", "/api/district/state", { stateCode: "TN" }), 200);
+    assert.equal((await pages("pa")).district.stateCode, "TN");
+    assert.equal((await pages("supt2")).district.stateCode, null, "another district's state isn't shown");
+  });
+
   it("another district sees none of these links", async () => {
     const other = await pages("supt2");
     assert.deepEqual(other.district.links, []);

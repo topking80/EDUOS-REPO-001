@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 
+import '../../app/app_scope.dart';
+import '../../core/models.dart';
 import '../widgets.dart';
+import 'district_pages_screen.dart';
 import 'web_fallback_screen.dart';
 
 class TerritoryArt {
@@ -231,18 +234,49 @@ class TerritoryHomeScreen extends StatelessWidget {
   }
 }
 
-class DistrictPickerScreen extends StatelessWidget {
+class DistrictPickerScreen extends StatefulWidget {
   const DistrictPickerScreen({super.key, required this.stateCode});
   final String stateCode;
 
   @override
+  State<DistrictPickerScreen> createState() => _DistrictPickerScreenState();
+}
+
+class _DistrictPickerScreenState extends State<DistrictPickerScreen> {
+  late final Future<Json?> _mine = _loadMine();
+
+  /// The signed-in district (GET /api/district/pages) when it is in this state.
+  /// It only adds a shortcut, so any failure (offline, signed out) leaves the screen as it was.
+  Future<Json?> _loadMine() async {
+    if (context.getElementForInheritedWidgetOfExactType<AppScope>() == null) return null;
+    try {
+      final d = obj(obj((await AppScope.read(context).api.get('/api/district/pages'))['data'])['district']);
+      return d['stateCode'] == widget.stateCode ? d : null;
+    } on Object {
+      return null;
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final s = districtPickByCode(stateCode);
+    final s = districtPickByCode(widget.stateCode);
     return Scaffold(
       appBar: AppBar(title: Text('${s.name}: select a district')),
       body: ListView(padding: const EdgeInsets.all(16), children: [
         _ArtworkCard(asset: s.asset, alt: s.alt, caption: 'Artwork reference (${s.sheet.replaceAll('.webp', '')}).'),
         SectionCard(title: 'Districts', children: [
+          FutureBuilder<Json?>(
+            future: _mine,
+            builder: (context, snap) {
+              final d = snap.data;
+              if (d == null) return const SizedBox.shrink();
+              return _NavTile(
+                title: 'Your district: ${str(d['name'], 'Your district')}',
+                subtitle: 'Its home page, calendar, athletics and more',
+                onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const DistrictPagesScreen())),
+              );
+            },
+          ),
           Text('District names shown in the artwork are not connected to a live district directory. Use the state index for real official links while district data is unavailable.',
               style: Theme.of(context).textTheme.bodySmall),
           const SizedBox(height: 8),

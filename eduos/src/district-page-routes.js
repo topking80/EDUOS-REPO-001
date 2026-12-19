@@ -1,6 +1,7 @@
 // DIST-LINKS slice 1: the district's and each school's own official web pages (db/333).
 //
-//   GET  /api/district/pages                   everyone in the district: the district's links and each school's
+//   GET  /api/district/pages                   everyone in the district: the district's links and each school's,
+//                                              and the district's state (STATE-01) so the state screens can point here
 //   POST /api/district/pages                   set one link: superintendent (district or any school), principal (own school)
 //   POST /api/district/pages/:id/retire        take one down (same people)
 //
@@ -40,7 +41,7 @@ export function registerDistrictPageRoutes(app) {
   app.get("/api/district/pages", requireSession, run(async (c, req) => {
     const links = await rows(c, `SELECT l.id,l.kind,l.title,l.url,l.school_id,l.created_at,u.display_name AS added_by_name FROM district_page_links l
         JOIN users u ON u.id=l.added_by WHERE l.retired_at IS NULL ORDER BY l.school_id NULLS FIRST, array_position($1::text[], l.kind), l.title NULLS FIRST, l.created_at`, [Object.keys(PAGE_KINDS)]);
-    const district = await one(c, `SELECT name FROM districts WHERE id=$1`, [req.actor.districtId]);
+    const district = await one(c, `SELECT d.name,s.state_code FROM districts d LEFT JOIN district_state_settings s ON s.district_id=d.id WHERE d.id=$1`, [req.actor.districtId]);
     const supt = req.actor.role === "superintendent";
     const schoolIds = [...new Set(links.filter(l => l.school_id).map(l => l.school_id).concat(supt ? [] : [req.actor.schoolId].filter(Boolean)))];
     const schools = await rows(c, `SELECT id,name FROM schools WHERE ${supt ? "status='active'" : "id = ANY($1::uuid[])"} ORDER BY name`, supt ? [] : [schoolIds]);
@@ -48,7 +49,7 @@ export function registerDistrictPageRoutes(app) {
     schools.sort((a, b) => (b.id === mine) - (a.id === mine));
     return {
       kinds: PAGE_KINDS,
-      district: { name: district?.name || null, links: links.filter(l => !l.school_id).map(linkOut), canEdit: supt },
+      district: { name: district?.name || null, stateCode: district?.state_code || null, links: links.filter(l => !l.school_id).map(linkOut), canEdit: supt },
       schools: schools.map(s => ({ id: s.id, name: s.name, mine: s.id === mine, links: links.filter(l => l.school_id === s.id).map(linkOut), canEdit: mayEdit(req.actor, s.id) }))
     };
   }));
