@@ -21,6 +21,7 @@ it("validates curriculum unit request bodies", () => {
     ["edit", { summary: "Short" }, [{}, { title: "" }, { version: 2 }]],
     ["submit", {}, [{ status: "submitted" }]],
     ["publish", {}, [{ published_by: "x" }]],
+    ["school_review", {}, [{ school_reviewed_by: "x" }]],
     ["return", { return_reason: "Add a rubric" }, [{}, { return_reason: " " }, { return_reason: "x".repeat(501) }]],
     ["retire", { retire_reason: "Course dropped" }, [{}, { retire_reason: null }, { retire_reason: "ok", retired_at: "x" }]]
   ]) {
@@ -39,6 +40,7 @@ it("registers curriculum unit routes with session-first account limiting and wri
     "PATCH /api/learning/curriculum-units/:id",
     "POST /api/learning/curriculum-units/:id/submit",
     "POST /api/learning/curriculum-units/:id/return",
+    "POST /api/learning/curriculum-units/:id/school-review",
     "POST /api/learning/curriculum-units/:id/publish",
     "POST /api/learning/curriculum-units/:id/retire",
     "GET /api/learning/courses/:id/curriculum-units",
