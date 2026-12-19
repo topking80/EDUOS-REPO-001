@@ -1,6 +1,6 @@
 # WATCH-01: school event streams for viewers outside the district (ENG-04 brief)
 
-Status: **owner answered all seven questions on 19 December 2026 (section 10). Slices 1 to 5 are ready; recordings (slice 7) wait on the blur follow-up in section 11.** No code has been written. The owner asked for this on 19 December 2026: "Create a app that let's people purchase live event or recorded show to watch like sports, musicals and other events that the school decides to stream this app should not be restricted to people with kids in the system since it could be grandparents or former students".
+Status: **owner answered all questions on 19 December 2026 (sections 10 and 11). Ready for implementation, slice by slice.** No code has been written. The owner asked for this on 19 December 2026: "Create a app that let's people purchase live event or recorded show to watch like sports, musicals and other events that the school decides to stream this app should not be restricted to people with kids in the system since it could be grandparents or former students".
 
 WATCH-01 is a proposed roadmap ID. It builds on OPS-12 (events, tickets and stream passes, `db/051`, `db/156`) and FIN-08 (event tickets).
 
@@ -99,7 +99,7 @@ WATCH-01 is a proposed roadmap ID. It builds on OPS-12 (events, tickets and stre
 4. **Viewer access:** the access gate for viewers.
 5. **Web screens** for viewers and the public-stream setting; then **Flutter**.
 6. **Streaming service connection** (answer 3), so video plays for everyone, families included.
-7. **Recorded shows**, after the service connection and the blur follow-up (section 11).
+7. **Recorded shows**, after the service connection, with the crew blur flag (section 11).
 8. **Star ratings and the New and Popular lists** (section 8).
 9. **Refund delegates and the district and school breakdown record** (answers 5 and 6).
 
@@ -112,7 +112,7 @@ Each slice is one pull request, merged on green.
 
 ## 9. Questions
 
-All seven were answered on 19 December 2026 (section 10). One follow-up is open (section 11).
+All were answered on 19 December 2026 (sections 10 and 11).
 
 ## 10. Owner decisions (19 December 2026)
 
@@ -124,6 +124,6 @@ All seven were answered on 19 December 2026 (section 10). One follow-up is open 
 6. **Refunds:** "They can be handled by the school principal or delegate." A principal can name staff at their school to handle refunds.
 7. **How long recordings stay up:** "as long as the school allows since this could be a new revenue source."
 
-## 11. Open follow-up
+## 11. Follow-up decision (19 December 2026)
 
-- **Student blur:** blurring one named student automatically would need the software to recognise that student's face, which is facial recognition, a blocked capability in EduOS. The proposal: the school sets a per-student "blur or keep off camera" flag on a streamed event, the streaming crew sees the flagged students before and during the event, and blurs them or keeps them out of shot by hand in their streaming software. EduOS stores the flag and shows it to the crew; it never processes faces. Waiting on the owner.
+- **Student blur:** blurring one named student automatically would need the software to recognise that student's face, which is facial recognition, a blocked capability in EduOS. The proposal: the school sets a per-student "blur or keep off camera" flag on a streamed event, the streaming crew sees the flagged students before and during the event, and blurs them or keeps them out of shot by hand in their streaming software. EduOS stores the flag and shows it to the crew; it never processes faces. Owner: "Yes, a flag for the crew".
