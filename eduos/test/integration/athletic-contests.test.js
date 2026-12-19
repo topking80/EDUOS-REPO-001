@@ -248,6 +248,70 @@ describe("ATH-10 sanctioned contests", { skip: !PG_URL && "set EDUOS_TEST_PG_URL
     await assert.rejects(insertContest(eventId, foreignOpponent), { constraint: "contest_registration_not_found" });
   });
 
+  it("rejects cross-sport opponents and withdrawn memberships (ATH-2/ATH-3)", async () => {
+    const memberships = "/api/athletics/association-memberships";
+    const registrations = "/api/athletics/team-registrations";
+    const activity = async (name, title) => (await ok(post(name, "/api/activities", { kind: "sport", title }), 201)).id;
+    const membership = async (name, schoolId, associationRef, activityScope) => {
+      const m = await ok(post(name, memberships, {
+        schoolId, associationRef, associationName: "Test association", activityScope,
+        effectiveFrom: "2000-01-01", effectiveTo: "2099-12-31",
+      }), 201);
+      await ok(post("supt1", `${memberships}/${m.id}/approve`, approval), 200);
+      return m;
+    };
+    const register = async (name, m, activityId, changes = {}) => {
+      const r = await ok(post(name, registrations, {
+        activityId, membershipId: m.id, associationRef: m.associationRef, level: "varsity",
+        effectiveFrom: "2020-01-01", effectiveTo: "2099-12-31", ...changes,
+      }), 201);
+      await ok(post("supt1", `${registrations}/${r.id}/approve`, approval), 200);
+      return r.id;
+    };
+
+    const baseball = await activity("p1", "Baseball");
+    const awayBaseball = await activity("p2", "Baseball");
+    const awayBasketball = await activity("p2", "Basketball");
+    const assoc = "ath23-assoc-" + Date.now();
+    const homeM = await membership("vp1", ID.s1, assoc, [baseball]);
+    const awayM = await membership("p2", ID.s2, assoc, [awayBaseball, awayBasketball]);
+    const homeReg = await register("p1", homeM, baseball);
+    const wrongSportOpponent = await register("p2", awayM, awayBasketball);
+    const rightSportOpponent = await register("p2", awayM, awayBaseball, { level: "junior_varsity" });
+
+    const wrongSportEvent = await event({ activity: baseball });
+    await ok(create(wrongSportEvent, { hostRegistrationId: homeReg, opponentName: null, opponentRegistrationId: wrongSportOpponent }), 400);
+    await assert.rejects(insertContest(wrongSportEvent, { hostRegistrationId: homeReg, opponentName: null, opponentRegistrationId: wrongSportOpponent }),
+      { code: "23514", constraint: "contest_opponent_ineligible" });
+
+    // same sport but different level was already covered; now same level+sport works as control
+    const sameLevelOpponent = await register("p2", awayM, awayBaseball, { effectiveTo: "2098-06-01" });
+    await ok(create(wrongSportEvent, { hostRegistrationId: homeReg, opponentName: null, opponentRegistrationId: sameLevelOpponent }), 201);
+
+    // ATH-3: withdrawn host membership blocks scheduling.
+    const hostM2 = await membership("vp1", ID.s1, assoc + "-h2", [baseball]);
+    const awayM2 = await membership("p2", ID.s2, assoc + "-h2", [awayBaseball]);
+    const hostReg2 = await register("p1", hostM2, baseball, { level: "junior_varsity" });
+    const awayReg2 = await register("p2", awayM2, awayBaseball, { level: "junior_varsity" });
+    await ok(post("supt1", `${memberships}/${hostM2.id}/withdraw`, reason), 200);
+    await ok(create(await event({ activity: baseball }), { hostRegistrationId: hostReg2, opponentName: null, opponentRegistrationId: awayReg2 }), 400);
+    await assert.rejects(insertContest(await event({ activity: baseball }), { hostRegistrationId: hostReg2, opponentName: null, opponentRegistrationId: awayReg2 }),
+      { code: "23514", constraint: "contest_host_ineligible" });
+
+    // ATH-3: withdrawn opponent membership blocks scheduling.
+    const hostM3 = await membership("vp1", ID.s1, assoc + "-h3", [baseball]);
+    const awayM3 = await membership("p2", ID.s2, assoc + "-h3", [awayBaseball]);
+    const hostReg3 = await register("p1", hostM3, baseball, { level: "freshman" });
+    const awayReg3 = await register("p2", awayM3, awayBaseball, { level: "freshman" });
+    await ok(post("supt1", `${memberships}/${awayM3.id}/withdraw`, reason), 200);
+    await ok(create(await event({ activity: baseball }), { hostRegistrationId: hostReg3, opponentName: null, opponentRegistrationId: awayReg3 }), 400);
+    await assert.rejects(insertContest(await event({ activity: baseball }), { hostRegistrationId: hostReg3, opponentName: null, opponentRegistrationId: awayReg3 }),
+      { code: "23514", constraint: "contest_opponent_ineligible" });
+
+    // Runtime RLS unchanged: p1 (eduos_app) cannot read s2 school_activities directly.
+    assert.equal((await sql("p1", "SELECT id FROM school_activities WHERE school_id=$1", [ID.s2])).rowCount, 0);
+  });
+
   it("rejects early reports and locks active event times, activity, kind and cancellation", async () => {
     const eventId = await event({ start: "2098-06-01T12:00Z", finish: "2098-06-01T14:00Z" });
     let contest;

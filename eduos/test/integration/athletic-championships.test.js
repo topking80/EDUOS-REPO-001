@@ -271,6 +271,34 @@ describe("ATH-11 state championships", { skip: !PG_URL && "set EDUOS_TEST_PG_URL
     await assert.rejects(enterSql(past.id, host), { code: "23514", constraint: "championship_entry_closed" });
   });
 
+  it("rejects at-large/automatic-bid entry when membership is withdrawn (ATH-3)", async () => {
+    const memberships = "/api/athletics/association-memberships";
+    const registrations = "/api/athletics/team-registrations";
+    const activity = (await ok(post("p1", "/api/activities", { kind: "sport", title: "Wrestling" }), 201)).id;
+    const m = await ok(post("vp1", memberships, {
+      schoolId: ID.s1, associationRef: "ath3-champ-assoc", associationName: "Test association",
+      activityScope: [activity], effectiveFrom: "2000-01-01", effectiveTo: "2099-12-31",
+    }), 201);
+    await ok(post("supt1", `${memberships}/${m.id}/approve`, approval), 200);
+    const r = await ok(post("p1", registrations, {
+      activityId: activity, membershipId: m.id, associationRef: "ath3-champ-assoc", level: "varsity",
+      effectiveFrom: "2020-01-01", effectiveTo: "2099-12-31",
+    }), 201);
+    await ok(post("supt1", `${registrations}/${r.id}/approve`, approval), 200);
+
+    // control: active membership can enter
+    const ch = await ok(record({ associationRef: "ath3-champ-assoc", activityTitle: "Wrestling", name: "State wrestling" }, "supt1"), 201);
+    await ok(post("supt1", `${memberships}/${m.id}/withdraw`, reason), 200);
+    await ok(enter(ch.id, r.id, { qualificationBasis: "automatic_bid" }, "p1"), 400);
+    await assert.rejects(enterSql(ch.id, r.id, { actor: "p1", basis: "automatic_bid" }),
+      { code: "23514", constraint: "championship_registration_ineligible" });
+
+    // at_large also blocked
+    await ok(enter(ch.id, r.id, { qualificationBasis: "at_large", qualificationEvidence: "State appeal 1" }, "p1"), 400);
+    await assert.rejects(enterSql(ch.id, r.id, { actor: "p1", basis: "at_large", qualificationEvidence: "State appeal 1" }),
+      { code: "23514", constraint: "championship_registration_ineligible" });
+  });
+
   it("requires an approved placement from the team's activity and association", async () => {
     const ch = await ok(record({}, "supt1b"), 201);
     const groups = "/api/athletics/competition-groupings";
@@ -384,7 +412,7 @@ describe("ATH-11 state championships", { skip: !PG_URL && "set EDUOS_TEST_PG_URL
     await ok(post("vp1", `/api/athletics/association-memberships/${homeMembership.id}/withdraw`, reason), 200);
     await ok(enter(ch.id, host, body, "vp1"), 400);
     await assert.rejects(enterSql(ch.id, host, { actor: "vp1", basis: body.qualificationBasis, placementId: body.placementId }),
-      { code: "23514", constraint: "championship_grouping_placement" });
+      { code: "23514", constraint: "championship_registration_ineligible" });
     // Restore the membership only to isolate the grouping-status guard.
     await updateFixture(async () => {
       await admin.query(`UPDATE school_association_memberships SET status='active',withdrawn_by=NULL,withdrawn_at=NULL,
