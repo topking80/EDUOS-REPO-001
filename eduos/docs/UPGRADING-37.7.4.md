@@ -19,8 +19,8 @@ The runner's historical fixed list ends at
 `050_restore_safe_generated_columns.sql`. It discovers every later numbered
 migration with `shippedMigrations()` and applies the discovered files in
 filename order. The checkout through FIN-11 slice 1
-contains **323 numbered migration files**, with the highest prefix at 332
-(`332_lrn04_curriculum_units.sql`). Prefixes 084 and 141–149 are
+contains **324 numbered migration files**, with the highest prefix at 333
+(`333_lrn04_principal_curriculum_publishing.sql`). Prefixes 084 and 141–149 are
 intentionally unused. Prefixes 083 and 086 each have two historical files;
 do not rename, renumber, fill gaps, or edit an already-applied migration.
 
@@ -154,6 +154,7 @@ The post-37.7.4 migration additions on this checkout are:
 | `330_fin11_grants_administration.sql` | FIN-11 slice 1. Adds grant awards and expenditures. Apply the runtime grants template with the migration. |
 | `331_calendar_notice_recipients.sql` | SAFE-06 slice 4. One function, `eduos_district_calendar_notice_recipients`, that lists whom to notify for a snow-day or in-service notice: the audience groups the superintendent set (staff, families, students) at the chosen schools, families only where custody is not blocked. District senders only. No table, no backfill. |
 | `332_lrn04_curriculum_units.sql` | LRN-04 slice 1. Adds curriculum units with drafts, independent publishing and kept versions. New table only, no backfill. Apply the runtime grants template with the migration. |
+| `333_lrn04_principal_curriculum_publishing.sql` | LRN-04. Lets a principal return, publish and retire curriculum units for their own school. One function and a replaced policy, no table change. Apply the runtime grants template with the migration. |
 
 These migration names describe schema changes, not proof that every associated
 client workflow or production integration is enabled. In particular, migrations

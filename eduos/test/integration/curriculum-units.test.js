@@ -44,7 +44,7 @@ describe("LRN-04 curriculum units", { skip: !PG_URL && "set EDUOS_TEST_PG_URL" }
         VALUES ($1,$2,$3,$4,true,'active')`, [user, ID[district], ID[school] ?? null, role]);
     }
     server = await startServer({ ...env, DATABASE_URL: db.appUrl });
-    for (const actor of ["supt1", "supt1b", "supt2", "t1", "tp", "p2", "pa", "pu", "chief", "volunteer"]) {
+    for (const actor of ["supt1", "supt1b", "supt2", "t1", "tp", "p1", "p2", "vp1", "pa", "pu", "chief", "volunteer"]) {
       sessions[actor] = await login(server.base, idp, actor, { email_verified: true, email: USERS[actor]?.[2] ?? `${actor}@d1.test` });
       assert.equal(sessions[actor].status, 303);
     }
@@ -145,6 +145,24 @@ describe("LRN-04 curriculum units", { skip: !PG_URL && "set EDUOS_TEST_PG_URL" }
     const retired = await api("supt1", "POST", unit(v2.id, "retire"), 200, { retire_reason: "Course redesigned" });
     assert.equal(retired.retired_by, uid("supt1"));
     await api("supt1", "POST", unit(randomUUID(), "publish"), 404, {});
+  });
+
+  it("lets the school's principal publish, but not their own unit or another school's", async () => {
+    const created = await api("t1", "POST", units(course), 201, draft);
+    await api("t1", "POST", unit(created.id, "submit"), 200, {});
+    await api("p2", "POST", unit(created.id, "publish"), 404, {});
+    // Principals only: a vice principal can read the course but cannot publish.
+    const vp = await client(server.base, sessions.vp1)("POST", unit(created.id, "publish"), {});
+    assert.ok([403, 404].includes(vp.status), `vp1 publish: ${vp.status}`);
+    await api("p1", "POST", unit(created.id, "return"), 200, { return_reason: "Add the rubric" });
+    await api("t1", "POST", unit(created.id, "submit"), 200, {});
+    const published = await api("p1", "POST", unit(created.id, "publish"), 200, {});
+    assert.equal(published.published_by, uid("p1"));
+    const own = await api("p1", "POST", units(course), 201, { ...draft, title: "Principal's unit" });
+    await api("p1", "POST", unit(own.id, "submit"), 200, {});
+    await api("p1", "POST", unit(own.id, "publish"), 403, {}, "independent_publisher_required");
+    await api("p2", "POST", unit(own.id, "retire"), 404, { retire_reason: "Not mine" });
+    assert.equal((await api("p1", "POST", unit(own.id, "retire"), 200, { retire_reason: "Draft dropped" })).status, "retired");
   });
 
   it("keeps units inside their course managers, curriculum leads and district", async () => {

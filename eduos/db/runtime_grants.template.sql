@@ -1839,7 +1839,7 @@ GRANT INSERT (district_id, course_id, lineage_id, version, supersedes_id, title,
   ON curriculum_units TO eduos_app;
 GRANT UPDATE (title, summary, body, status, returned_by, return_reason, published_by, retired_by, retire_reason)
   ON curriculum_units TO eduos_app;
-GRANT EXECUTE ON FUNCTION eduos_curriculum_unit_guard() TO eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_curriculum_unit_guard(), eduos_curriculum_publisher(uuid) TO eduos_app;
 
 -- LRN-05 (309): district assessment item bank.
 GRANT SELECT, INSERT ON assessment_bank_items TO eduos_app;

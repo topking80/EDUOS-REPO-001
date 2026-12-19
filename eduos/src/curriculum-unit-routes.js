@@ -102,7 +102,8 @@ export function registerCurriculumUnitRoutes(app) {
   }, action);
   const lead = async (client, req, unit, from) => {
     if (!from.includes(unit.status)) throw new HttpError(409, "invalid_curriculum_unit_transition");
-    if (!await access(client, true)) throw new HttpError(403, "forbidden");
+    const { allowed } = await one(client, "SELECT eduos_curriculum_publisher($1) AS allowed", [unit.course_id]);
+    if (!allowed) throw new HttpError(403, "forbidden");
   };
 
   app.post(`${unitPath}/submit`, ...write, step("submit", async (_client, req, unit) => {
