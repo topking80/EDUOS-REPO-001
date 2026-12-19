@@ -130,9 +130,15 @@ describe("PHOTO-01 student profile photos against real PostgreSQL", { skip }, ()
         VALUES($1,$2,'Photo route','Bus 4','am',$3,$3) RETURNING id`, [ID.d1, ID.s1, D1])).rows[0].id;
     const stop = (await admin.query(`INSERT INTO transport_stops(district_id, school_id, route_id, seq, name, is_school) VALUES($1,$2,$3,1,'Corner',false) RETURNING id`, [ID.d1, ID.s1, route])).rows[0].id;
     await admin.query(`INSERT INTO transport_rider_assignments(district_id, school_id, route_id, stop_id, student_id, created_by) VALUES($1,$2,$3,$4,$5,$6)`, [ID.d1, ID.s1, route, stop, ID.alice, D1]);
+    const otherRoute = (await admin.query(`INSERT INTO transport_routes(district_id, school_id, name, bus_label, direction, driver_user_id, created_by)
+        VALUES($1,$2,'Other route','Bus 9','am',$3,$3) RETURNING id`, [ID.d1, ID.s1, D2])).rows[0].id;
+    await admin.query(`INSERT INTO transport_stops(district_id, school_id, route_id, seq, name, is_school) VALUES($1,$2,$3,1,'Elsewhere',false)`, [ID.d1, ID.s1, otherRoute]);
+    await admin.query(`INSERT INTO transport_runs(district_id, school_id, route_id, service_date, driver_user_id, status)
+        VALUES($1,$2,$3,eduos_school_today($2),$4,'in_progress')`, [ID.d1, ID.s1, otherRoute, D2]);
     const approved = (await status("pa")).body.data.approved.assetId;
     // no run yet: nothing is shown to the driver
     assert.equal((await photo("photo-driver", approved)).status, 404, "before the run starts");
+    assert.equal((await photo("other-driver", approved)).status, 404, "a driver of another in-progress route");
     const runId = (await admin.query(`INSERT INTO transport_runs(district_id, school_id, route_id, service_date, driver_user_id, status)
         VALUES($1,$2,$3,eduos_school_today($2),$4,'in_progress') RETURNING id`, [ID.d1, ID.s1, route, D1])).rows[0].id;
     assert.equal((await photo("photo-driver", approved)).status, 302, "during the run");
