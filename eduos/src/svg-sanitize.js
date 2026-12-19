@@ -86,7 +86,45 @@ export function sanitizeSvg(input) {
   const out = [];
   const stack = []; // { name, keep }
   let skipDepth = 0, elements = 0, sawRoot = false, rootClosed = false;
-  const tagRe = /<\s*(\/)?\s*([A-Za-z][\w:.-]*)((?:\s+[^\s=\/>]+(?:\s*=\s*(?:"[^"]*"|'[^']*'))?)*)\s*(\/)?\s*>/y;
+  // Linear-time tag scanner (replaces a sticky regex that backtracked on hostile input).
+  function scanTag(s, lt) {
+    let p = lt + 1;
+    while (p < s.length && /\s/.test(s[p])) p++;
+    let closing = "";
+    if (s[p] === "/") { closing = "/"; p++; while (p < s.length && /\s/.test(s[p])) p++; }
+    if (p >= s.length || !/[A-Za-z]/.test(s[p])) return null;
+    const nameStart = p++;
+    while (p < s.length && /[\w:.\-]/.test(s[p])) p++;
+    const name = s.slice(nameStart, p);
+    const attrsStart = p;
+    for (;;) {
+      let j = p;
+      let sawWs = false;
+      while (j < s.length && /\s/.test(s[j])) { sawWs = true; j++; }
+      if (j >= s.length || s[j] === "/" || s[j] === ">") { break; }
+      if (!sawWs) { p = j; break; }
+      const attrNameStart = j;
+      while (j < s.length && !/[\s=\/>]/.test(s[j])) j++;
+      if (j === attrNameStart) return null;
+      let k = j;
+      while (k < s.length && /\s/.test(s[k])) k++;
+      if (k < s.length && s[k] === "=") {
+        k++; while (k < s.length && /\s/.test(s[k])) k++;
+        if (k >= s.length || (s[k] !== '"' && s[k] !== "'")) return null;
+        const q = s[k++]; while (k < s.length && s[k] !== q) k++;
+        if (k >= s.length) return null;
+        p = k + 1;
+      } else {
+        p = j;
+      }
+    }
+    const attrs = s.slice(attrsStart, p);
+    while (p < s.length && /\s/.test(s[p])) p++;
+    let selfClosing = "";
+    if (s[p] === "/") { selfClosing = "/"; p++; while (p < s.length && /\s/.test(s[p])) p++; }
+    if (p >= s.length || s[p] !== ">") return null;
+    return { closing, name, attrs, selfClosing, end: p + 1 };
+  }
   const attrRe = /([^\s=\/>]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'))?/g;
   let i = 0;
   while (i < src.length) {
@@ -100,11 +138,10 @@ export function sanitizeSvg(input) {
       } else if (textChunk.trim() && !stack.length) throw new SvgRejected("text_outside_root");
     }
     if (lt === -1) break;
-    tagRe.lastIndex = lt;
-    const m = tagRe.exec(src);
+    const m = scanTag(src, lt);
     if (!m) throw new SvgRejected("malformed_markup");
-    i = tagRe.lastIndex;
-    const [, closing, rawName, rawAttrs, selfClosing] = m;
+    i = m.end;
+    const { closing, name: rawName, attrs: rawAttrs, selfClosing } = m;
     const name = rawName.toLowerCase();
     if (closing) {
       const top = stack.pop();
