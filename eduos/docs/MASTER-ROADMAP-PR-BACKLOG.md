@@ -44,7 +44,7 @@ The [master roadmap](MASTER-ROADMAP.md) says *what* EduOS must do and how far ea
 | 0.6 | TRN-02 | Web and Flutter assignment screens | 0.1, 0.5 | browser smoke + `operations_screens_test.dart` | Agent (owner review) | **#581** (merged): route driver, weekly plans and coverage screens on the Transport tab (web) and Manage bus drivers (Flutter); no API, database or permission change |
 | 0.7 | TRN-GPS | Driver-controlled active-run sharing in the Flutter driver app, under TRN-GOV | TRN-GOV | Dart test: shares only during the driver's in-progress run | Owner (separate review) | Planned |
 | 0.8 | TRN-ETA | Guardian arrival-notice screens and preset control; #441 corrected an arrival exception note but did not deliver the screens | 0.7 | browser + Dart tests | Owner | Planned |
-| 0.9 | TRN-08 | Dismissal and transport crew screens (web, Flutter) | `db/227` | browser smoke + `dismissal_crew_screen_test.dart` | Agent (owner review) | **#582** (merged): principal names and removes crew members and the superintendent views a school's crew (Transport tab, web and Flutter); SROs, counselors and secretaries get a Dismissal tab with student lookup and the crew's screens; no API, database or permission change. **#583** (merged): once reunification starts, a named crew member opens the pick-up line from the Safety screen, as a teacher does. **In review:** the Flutter app had no tabs for school secretaries, so they now get Staffing, Dismissal and Messages there, and the pick-up line when named to the crew; gift accounts stay on the web |
+| 0.9 | TRN-08 | Dismissal and transport crew screens (web, Flutter) | `db/227` | browser smoke + `dismissal_crew_screen_test.dart` | Agent (owner review) | **#582** (merged): principal names and removes crew members and the superintendent views a school's crew (Transport tab, web and Flutter); SROs, counselors and secretaries get a Dismissal tab with student lookup and the crew's screens; no API, database or permission change. **#583** (merged): once reunification starts, a named crew member opens the pick-up line from the Safety screen, as a teacher does. **#589 (merged):** the Flutter app had no tabs for school secretaries, so they now get Staffing, Dismissal and Messages there, and the pick-up line when named to the crew; gift accounts stay on the web |
 
 ## Wave 1: complete the role applications
 
@@ -52,15 +52,15 @@ The [master roadmap](MASTER-ROADMAP.md) says *what* EduOS must do and how far ea
 |---|---|---|---|---|---|
 | 1.1 | APP-09 | Library integration tests on real PostgreSQL (catalog, circulation, school scope) | — | `library-circulation.test.js` (integration) | Agent (**#424**) |
 | 1.2 | APP-09 | Reservations, overdue notices, reading programs | 1.1 | integration test with family and cross-school negatives | Agent (API: 1.2a hold queue **#425**; 1.2b family notices **#426**; 1.2c reading log **#428**); screens: holds and overdue notices on the library desk (web and Flutter) **#584**; reading log (web and Flutter: the learner's own, each family's read-only view, the principal's and superintendent's student search, book grade levels for library managers) **#585**; librarian student search for the reading log (owner decision, 11 December: their own school, name and grade only) **#586** |
-| 1.3 | APP-13 | Facilities inspections and preventive-maintenance schedules | OPS-05 | integration test | Agent (API: schedules exist in `db/029`; 1.3a inspections **#430**); screens (web and Flutter: principals and maintenance record inspections, needs work opens a work order; principals keep facilities schedules and create due work orders after a question; district roles read both) in review |
-| 1.4 | APP-13 | Maintenance parts inventory and work-order assignment | 1.3 | integration test | Agent (API: assignment exists; parts inventory **#431**); screens (web and Flutter: principals and maintenance keep parts as received, used on a work order or counted; principals assign open facilities work to maintenance at their school; district roles read both) in review |
+| 1.3 | APP-13 | Facilities inspections and preventive-maintenance schedules | OPS-05 | integration test | Agent (API: schedules exist in `db/029`; 1.3a inspections **#430**); screens (web and Flutter: principals and maintenance record inspections, needs work opens a work order; principals keep facilities schedules and create due work orders after a question; district roles read both) merged in **#587** |
+| 1.4 | APP-13 | Maintenance parts inventory and work-order assignment | 1.3 | integration test | Agent (API: assignment exists; parts inventory **#431**); screens (web and Flutter: principals and maintenance keep parts as received, used on a work order or counted; principals assign open facilities work to maintenance at their school; district roles read both) merged in **#588** |
 | 1.5 | APP-04 | Principal discipline management | ENG-04, 2.10 | integration test | ENG-04 first |
 | 1.6 | APP-05 | Vice principal delegated discipline | 1.5 | integration test | ENG-04 first |
 | 1.7 | APP-07 | Medication administration record and authorization | ENG-04 | integration test with read log | ENG-04 first |
 | 1.8 | APP-03 | Teacher intervention and reporting views | OPS-14 | integration test | Agent (API), Owner (screens) |
 | 1.9 | APP-01 | Learner-facing accommodations view | LRN-07 | integration test | ENG-04 first |
 | 1.10 | APP-02 | Multi-child family finance and Flutter activities parity | — | Dart test | Owner |
-| 1.11 | APP-14 | IT access reviews (API) **#429** and Flutter device/integration screens | — | integration + Dart tests | Agent (API), Owner (screens). In review: Flutter Apps, Classroom devices and Data links tabs for district IT (`it_admin_screens.dart`, `it_admin_screens_test.dart`); approvals and turning a data link off on the phone, setup on the web |
+| 1.11 | APP-14 | IT access reviews (API) **#429** and Flutter device/integration screens | — | integration + Dart tests | Agent (API), Owner (screens). **#616 (merged):** Flutter Apps, Classroom devices and Data links tabs for district IT (`it_admin_screens.dart`, `it_admin_screens_test.dart`); approvals and turning a data link off on the phone, setup on the web |
 | 1.12 | APP-15 | Substitute shift submission, lead confirmation and handoff PII screening | OPS-02 | integration test | **#443 merged**; production rollout evidence remains |
 
 ## Wave 2: school and district operations
@@ -80,7 +80,7 @@ The [master roadmap](MASTER-ROADMAP.md) says *what* EduOS must do and how far ea
 | 2.11 | OPS-11 | Before/after-school programs and field trips | — | integration tests for programs, trips, fees, roll, missing-child alerts, movements and volunteers | **#437, #439, #450–#453, #455–#457 merged:** enrollment, trips/permission, fees/waivers (records only), daily roll, missing-child escalation, drop-off/pick-up, volunteer role/roster/roll/drop-offs. Remaining: fee collection via commerce, volunteer eligibility from grades/age, volunteer pickup, club-only movement controls and web/Flutter screens |
 | 2.12 | OPS-12 | School events and activities | — | integration test | **#435 merged**: API, DB, web and Flutter audit; two event-route bugs fixed. Production rollout evidence remains |
 | 2.13 | OPS-15 | District budgets and financial reporting | FIN-02 | `district-budget-report.test.js` | Agent (API: slice 1 — read-only district budget report for one fiscal year, district-wide superintendent only; web and Flutter screens remain), Owner (screens) |
-| 2.14 | OPS-16 | School operational analytics (aggregates only, no individual profiling) | — | `operations-analytics.test.js` | Agent (API: facilities and meal-service counts **#483**, supply-request counts **#526**, school-set minimum **#535**; web and Flutter screens for principals, vice principals and the superintendent in review; more queues and sources next) |
+| 2.14 | OPS-16 | School operational analytics (aggregates only, no individual profiling) | — | `operations-analytics.test.js` | Agent (API: facilities and meal-service counts **#483**, supply-request counts **#526**, school-set minimum **#535**; web and Flutter screens for principals, vice principals and the superintendent merged in **#624**; more queues and sources next) |
 | 2.15 | WATCH-01 | School event streams and recorded shows for viewers outside the district (grandparents, former students): viewer accounts, a public stream audience the school chooses, passes, playback, recordings | 2.12, FIN-08 | integration tests | ENG-04 brief: `docs/WATCH-01-COMMUNITY-STREAM-VIEWERS-REQUIREMENTS.md` (owner asked and answered 19 Dec 2026). Slice 1 (viewer accounts) next |
 
 ## Cross-cutting signing security: SIGN-01
@@ -117,7 +117,7 @@ HSP-00 and HSP-02–HSP-07 are **Verified** (#414) and are not rebuilt.
 | 3.3 | HSP-08 | Approved tutors (screening and authorization) | 3.2 | integration test | ENG-04 first |
 | 3.4 | HSP-09 | Family storage quotas | 3.1 | integration test | Agent (API) |
 | 3.5 | HSP-09 | Storage usage and billing visibility | 3.4 | integration test | Agent (API), Owner (screens) |
-| 3.6 | HSP-10 | Private-school employee credentials and contracts | 2.2 | integration test | Agent (API), Owner (screens) |
+| 3.6 | HSP-10 | Private-school employee credentials and contracts | 2.2 | integration test | Agent (API), Owner (screens) Slice 1 API/DB merged in **#696** (`db/329`): credentials, contracts, onboarding/offboarding checklist; screens remain. |
 
 ## Wave 4: transportation and safety
 
@@ -125,15 +125,15 @@ HSP-00 and HSP-02–HSP-07 are **Verified** (#414) and are not rebuilt.
 |---|---|---|---|---|---|
 | 4.1 | TRN-01 | Route editing and retirement API (stops, times), with history | — | `transport-route-editing.test.js`, `transport-coverage-audit.test.js`, `transport-stop-editing.test.js` | **#464, #525 and #557 API/DB merged** (`db/265`, `db/277`, `db/285`): route/stop edits and history; coverage audit and outline guard; stop add, retirement and reorder. Web/Flutter screens remain |
 | 4.2 | TRN-04 | Substitute driver handoff for a route and run | 0.1, 0.5 | integration test | Agent (API) |
-| 4.3 | TRN-05 | Transportation incident reports and follow-up | — | `transport-incident-reports.test.js` | **#479 API/DB merged** (`db/268`): operational incident report, follow-up and close. In review: web and Flutter screens (drivers report from Route; principals and superintendents follow up and close from Transport). Neutral notices remain; student behaviour/injury reporting requires separate owner scope |
+| 4.3 | TRN-05 | Transportation incident reports and follow-up | — | `transport-incident-reports.test.js` | **#479 API/DB merged** (`db/268`): operational incident report, follow-up and close. **#617 (merged):** web and Flutter screens (drivers report from Route; principals and superintendents follow up and close from Transport). Neutral notices remain; student behaviour/injury reporting requires separate owner scope |
 | 4.4 | TRN-06 | Transportation eligibility and authorization | 0.3 | integration test | ENG-04 first |
-| 4.5 | TRN-09 | Per-run rider accountability in an emergency | SAFE-01 | `transport-accountability.test.js` | **#478 API merged:** counts-only per-run view during live/reunification incidents; no names, stops, times or location. **Screens in review:** web and Flutter "Bus runs in progress" card on the safety-lead incident screen (counts only). Owner decision on reunification names remains |
+| 4.5 | TRN-09 | Per-run rider accountability in an emergency | SAFE-01 | `transport-accountability.test.js` | **#478 API merged:** counts-only per-run view during live/reunification incidents; no names, stops, times or location. **Screens merged (#623):** web and Flutter "Bus runs in progress" card on the safety-lead incident screen (counts only). Owner decision on reunification names remains |
 | 4.6 | TRN-10 | Accessible transportation accommodations | LRN-07 | integration test | ENG-04 first |
 | 4.7 | SAFE-01–05 | Name the existing tests against each acceptance criterion | — | existing safety integration tests | Agent (docs + tests) (`docs/SAFETY-ACCEPTANCE.md`) |
-| 4.8 | SAFE-06 | District-wide and cross-school emergency communication | — | `district-safety-alerts.test.js`, `district-communication.test.js` | **#532 requirements brief and #552 slice 1 merged** (`db/282`); slice 2 (school messages, weather expiry, school-to-school notices, snow-day/in-service notices, db/296) **#593** |
-| 4.9 | SAFE-08 | Emergency contact verification (who verified, when; family confirms) | — | `emergency-contact-checks.test.js`, `emergency-contact-check-lapse.test.js`, `emergency-contact-check-reminders.test.js` | **#473 API/DB, #524/#541 school-date lapse handling, and #559 reminders merged** (`db/267`, `db/276`, `db/279`, `db/286`); one neutral in-app reminder per lapsed staff verification to active school leaders; **web and Flutter screens in review**: leaders find a student and record a verification (web Student history, Flutter Pick-up > Approvals), families confirm on each child's card, both see what has lapsed; times only, never the contacts |
+| 4.8 | SAFE-06 | District-wide and cross-school emergency communication | — | `district-safety-alerts.test.js`, `district-communication.test.js` | **#532 requirements brief and #552 slice 1 merged** (`db/282`); slice 2 (school messages, weather expiry, school-to-school notices, snow-day/in-service notices, db/296) **#593**. Slice 3 (neutral notices to staff and linked guardians when a district alert starts, db/328) **#693**; school notice screens **#607**, district alert screens **#632**. |
+| 4.9 | SAFE-08 | Emergency contact verification (who verified, when; family confirms) | — | `emergency-contact-checks.test.js`, `emergency-contact-check-lapse.test.js`, `emergency-contact-check-reminders.test.js` | **#473 API/DB, #524/#541 school-date lapse handling, and #559 reminders merged** (`db/267`, `db/276`, `db/279`, `db/286`); one neutral in-app reminder per lapsed staff verification to active school leaders; **web and Flutter screens merged (#618)**: leaders find a student and record a verification (web Student history, Flutter Pick-up > Approvals), families confirm on each child's card, both see what has lapsed; times only, never the contacts |
 | 4.10 | SAFE-09 | General incident documentation and follow-up | — | integration test | ENG-04 first |
-| 4.11 | SAFE-10 | Drill scheduling, compliance evidence, school plans | — | `safety-drill-schedule.test.js`, `safety-school-plans.test.js` | **#470, #480 and #519 API/DB merged** (`db/266`, `db/269`, `db/274`): drill scheduling/completion, versioned plans and independent leader approval; **web and Flutter screens in review** (drill schedule, complete/cancel, counts report; school plans with publish and second-leader approval); counts report is not compliance certification |
+| 4.11 | SAFE-10 | Drill scheduling, compliance evidence, school plans | — | `safety-drill-schedule.test.js`, `safety-school-plans.test.js` | **#470, #480 and #519 API/DB merged** (`db/266`, `db/269`, `db/274`): drill scheduling/completion, versioned plans and independent leader approval; **web and Flutter screens merged (#619)** (drill schedule, complete/cancel, counts report; school plans with publish and second-leader approval); counts report is not compliance certification |
 
 ## Wave 5: teacher capabilities (proposed IDs, register first)
 
@@ -166,7 +166,7 @@ Most FED rows are **completion and verification** PRs for code already on `main`
 | 6.6 | FED-06 | Interoperability gateway authorization and exchange tests | Agent (`docs/FED-06-ACCEPTANCE.md`) |
 | 6.7 | FED-07 | Jurisdiction and residency verification | Agent (`docs/FED-07-ACCEPTANCE.md`) |
 | 6.8 | FED-08 | Security operations and incident coordination | ENG-04 first |
-| 6.9 | FED-09 | Service catalog, entitlements and cost allocation tests | Agent. API/DB slice 1 merged (#605); Master Control console screen (platform node card) in review. |
+| 6.9 | FED-09 | Service catalog, entitlements and cost allocation tests | Agent. API/DB slice 1 merged (#605); Master Control console screen (platform node card) merged (#622). |
 | 6.10 | FED-10 | Disconnected operation and recovery | Owner |
 
 ## Wave 7: athletics federation
@@ -175,12 +175,12 @@ National administration never takes over a state association's eligibility or sa
 
 | # | ID | PR scope | Who |
 |---|---|---|---|
-| 7.1 | ATH-03 | District and school association membership | Agent. API/DB slice 1 in PR **#595**; web and Flutter screens in review (request, approve, withdraw, read by role). |
-| 7.2 | ATH-04 | Conferences, leagues, regions, divisions | Agent. API/DB slice 1 in PR **#596**; web and Flutter screens in review (superintendent records and retires groupings and approves placements; the athletic director places a team and withdraws one; principals read). |
-| 7.3 | ATH-05 | Sport-specific rulebooks | Agent. API/DB slice 1 merged; web and Flutter screens in review (superintendent records and retires editions and approves local changes; the athletic director proposes and withdraws changes; principals read). |
+| 7.1 | ATH-03 | District and school association membership | Agent. API/DB slice 1 merged (**#595**); web and Flutter screens merged (#620) (request, approve, withdraw, read by role). |
+| 7.2 | ATH-04 | Conferences, leagues, regions, divisions | Agent. API/DB slice 1 in PR **#596**; web and Flutter screens merged (#691) (superintendent records and retires groupings and approves placements; the athletic director places a team and withdraws one; principals read). |
+| 7.3 | ATH-05 | Sport-specific rulebooks | Agent. API/DB slice 1 merged; web and Flutter screens merged (#697) (superintendent records and retires editions and approves local changes; the athletic director proposes and withdraws changes; principals read). |
 | 7.4 | ATH-06 | Eligibility and transfer verification completion | ENG-04 first |
 | 7.5 | ATH-07 | Physical and medical clearance | ENG-04 first |
-| 7.6 | ATH-08 | Officials registration and assignment | Agent. API/DB slice 1 merged; web and Flutter screens in review (superintendent records and retires officials and approves game assignments; the athletic director asks for and withdraws an official; principals read). Linking an official to a staff account stays API-only. |
+| 7.6 | ATH-08 | Officials registration and assignment | Agent. API/DB slice 1 merged; web and Flutter screens merged (#698) (superintendent records and retires officials and approves game assignments; the athletic director asks for and withdraws an official; principals read). Linking an official to a staff account stays API-only. |
 | 7.7 | ATH-09 | Team registration completion | Agent. API/DB slice 1 merged; web and Flutter screens in review (the principal or athletic director registers and withdraws; the superintendent approves with evidence). Naming the head coach stays API-only. |
 | 7.8 | ATH-10 | Schedules and results completion | Agent. API/DB slice 1 in this PR; web and Flutter screens remain. |
 | 7.9 | ATH-11 | State championships | Agent. API/DB slice 1 in this PR; web and Flutter screens remain. |
@@ -229,7 +229,7 @@ Every money movement keeps initiate, approve and reconcile with different people
 | 9.9 | FIN-08 | Event tickets | Agent |
 | 9.10 | FIN-09 | Fundraising accounting | Agent |
 | 9.11 | FIN-10 | Athletics commerce | Agent |
-| 9.12 | FIN-11 | Grants administration | Agent. Slice 1 adds the API and database for awards, independent approval, expenditures and closure. Web and Flutter screens remain. |
+| 9.12 | FIN-11 | Grants administration | Agent. Slice 1 API/DB merged in **#699** (`db/330`): awards, independent approval, expenditures and closure. Web and Flutter screens remain. |
 | 9.13 | FIN-12 | Financial audit trails | Agent |
 | 9.14 | FIN-14 | Reconciliation and exports | Agent |
 
@@ -584,3 +584,23 @@ the owner work above. Do not invent an additional financial or student-data
 workflow just to create another PR. The next agent action, when authorized, is
 a source-and-test audit for a narrowly scoped OPS-16 aggregate source; otherwise
 the project is correctly waiting on the owner decisions and UI work listed here.
+
+## Current-main refresh — 19 December 2026 (#700)
+
+**Current main:** `144e6c30e471e7818e0ee6e7652340afcc13ffc0` (merge #700). This section supersedes older rows above that still describe merged screens as "in review", #560 as unmerged, or #515 as open. Open PR at this refresh: #701 (ATH-14 requirements, plan only; not merged).
+
+| PR | Roadmap ID | Live status | Delivered slice | Still outstanding |
+|---|---|---|---|---|
+| #700 | Safety | Merged | Incident status changes serialized (concurrency fix). | No roadmap status change. |
+| #699 | FIN-11 | Merged | Grants API/DB (`db/330`). | Web and Flutter screens. |
+| #698 / #697 / #691 | ATH-08 / ATH-05 / ATH-04 | Merged | Web and Flutter screens. | — |
+| #696 | HSP-10 | Merged | Private-school employee records (`db/329`). | Screens and HSP-10 requirements-brief items. |
+| #695 | I18N-01 | Merged | Language card on Account page (web). | Translated end-to-end guardian flows. |
+| #694 | SEC | Merged | CodeQL fixes across API, legacy web and tests. | — |
+| #693 | SAFE-06 | Merged | Neutral notices when a district alert starts (`db/328`). | Broader owner-approved scope. |
+| #692 / #690 / #685 / #635 / #633 | PHOTO-01 | Merged | Slices 6 / 5 / 4 / 3 / 2. | Wider all-person profile and display scope. |
+| #689 / #686 / #683 / #680 | ART-2 | Merged | State and territory artwork sheets and linking. | — |
+| #688 | WATCH-01 | Merged | Requirements; no code. | Implementation. |
+| #641 / #644 / #560 | FIN-13c / FIN-13a/b | Merged | FIN-13c slices and FIN-13a/b foundation. | Earlier "not merged" statements obsolete. |
+| #620, #616-#619, #622-#624, #587-#589 | ATH-03, APP-14, TRN-05, SAFE-08, SAFE-10, FED-09, TRN-09, OPS-16, APP-13, TRN-08 | Merged | Screens older rows called "in review". | — |
+| #515 | Reporting UI | Merged | Print-layout fix. | Earlier "open" statements obsolete. |
