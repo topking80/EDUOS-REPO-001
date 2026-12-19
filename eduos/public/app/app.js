@@ -6346,7 +6346,15 @@ const DISTRICT_PICK_STATES = [
   { code: 'WA', name: 'Washington', sheet: '188-washington-select-a-district.webp', art: 'Washington select a district artwork' },
   { code: 'WV', name: 'West Virginia', sheet: '190-west-virginia-select-a-district.webp', art: 'West Virginia select a district artwork' },
   { code: 'WI', name: 'Wisconsin', sheet: '191-wisconsin-select-a-district.webp', art: 'Wisconsin select a district artwork' },
+  { code: 'WY', name: 'Wyoming', sheet: '198-wyoming-select-a-district.webp', art: 'Wyoming select a district artwork' },
+  { code: 'AS', name: 'American Samoa', sheet: '194-american-samoa-select-a-district.webp', art: 'American Samoa select a district artwork' },
+  { code: 'GU', name: 'Guam', sheet: '195-guam-select-a-district.webp', art: 'Guam select a district artwork' },
+  { code: 'MP', name: 'Northern Mariana Islands', sheet: '193-northern-mariana-islands-select-a-district.webp', art: 'Northern Mariana Islands select a district artwork' },
+  { code: 'PR', name: 'Puerto Rico', sheet: '197-puerto-rico-select-a-district.webp', art: 'Puerto Rico select a district artwork' },
+  { code: 'VI', name: 'U.S. Virgin Islands', sheet: '196-us-virgin-islands-select-a-district.webp', art: 'U.S. Virgin Islands select a district artwork' },
 ];
+const TERRITORY_PICK_CODES = new Set(['AS', 'GU', 'MP', 'PR', 'VI']);
+const DISTRICT_PICK_STATES_ONLY = DISTRICT_PICK_STATES.filter(s => !TERRITORY_PICK_CODES.has(s.code));
 const TERRITORY_BY_ID = Object.fromEntries(TERRITORIES.map(t => [t.id, t]));
 const DISTRICT_PICK_BY_CODE = Object.fromEntries(DISTRICT_PICK_STATES.map(s => [s.code, s]));
 function artSheet(file, alt, label) {
@@ -10874,7 +10882,7 @@ async function editLicense(l) {
 }
 VIEWS.statepicker = async () => {
   const territoryTiles = TERRITORIES.map(t => artTile(t.name, t.sheet, t.art, () => openView('territory', { territoryId: t.id })));
-  const stateTiles = DISTRICT_PICK_STATES.map(x => artTile(x.name, x.sheet, x.art, () => openView('districtpicker', { districtStateCode: x.code })));
+  const stateTiles = DISTRICT_PICK_STATES_ONLY.map(x => artTile(x.name, x.sheet, x.art, () => openView('districtpicker', { districtStateCode: x.code })));
   return [back('states', 'State index'), h('h2', {}, 'Select your state or territory'),
     h('p', { class: 'small muted' }, 'Choose a territory home screen or a state district picker. District names on artwork are not a live directory; links go to the closest real page.'),
     artSheet('137-select-your-state-or-territory.webp', 'Select your state or territory picker artwork showing territories and states.', 'Artwork reference (sheet 137).'),
