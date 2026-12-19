@@ -32,3 +32,6 @@ GRANT UPDATE (status, retired_at, retire_reason) ON master_control.service_catal
 GRANT UPDATE (revoked_by, revoke_reason) ON master_control.service_entitlements TO mc_app;
 GRANT UPDATE (status, approved_by, voided_by, void_reason) ON master_control.cost_allocations TO mc_app;
 GRANT EXECUTE ON FUNCTION master_control.service_platform_operator() TO mc_app;
+
+-- DIR-03C: directory read access is additionally constrained by RLS.
+GRANT SELECT ON master_control.district_directory_releases, master_control.district_directory_agencies TO mc_app;
