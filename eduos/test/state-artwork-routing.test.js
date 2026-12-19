@@ -64,10 +64,17 @@ const sheets = [
   "190-west-virginia-select-a-district.webp",
   "191-wisconsin-select-a-district.webp",
   "192-virginia-select-a-district.webp",
+  "193-northern-mariana-islands-select-a-district.webp",
+  "194-american-samoa-select-a-district.webp",
+  "195-guam-select-a-district.webp",
+  "196-us-virgin-islands-select-a-district.webp",
+  "197-puerto-rico-select-a-district.webp",
+  "198-wyoming-select-a-district.webp",
 ];
 const stateCodes = [
-  "AL", "AK", "AZ", "AR", "CA", "CO", "CT", "DE", "FL", "GA", "HI", "ID", "IL", "IN", "IA", "KS", "KY", "LA", "ME", "MD", "MA", "MI", "MN", "MS", "MO", "MT", "NE", "NV", "NH", "NJ", "NM", "NY", "NC", "ND", "OH", "OK", "OR", "PA", "RI", "SC", "SD", "TN", "TX", "UT", "VT", "VA", "WA", "WV", "WI",
+  "AL", "AK", "AZ", "AR", "CA", "CO", "CT", "DE", "FL", "GA", "HI", "ID", "IL", "IN", "IA", "KS", "KY", "LA", "ME", "MD", "MA", "MI", "MN", "MS", "MO", "MT", "NE", "NV", "NH", "NJ", "NM", "NY", "NC", "ND", "OH", "OK", "OR", "PA", "RI", "SC", "SD", "TN", "TX", "UT", "VT", "VA", "WA", "WV", "WI", "WY",
 ];
+const territoryCodes = ["AS", "GU", "MP", "PR", "VI"];
 
 test("ART-2 web routes and data table are wired", () => {
   for (const name of ["VIEWS.statepicker", "VIEWS.territory", "VIEWS.districtpicker"]) {
@@ -75,8 +82,11 @@ test("ART-2 web routes and data table are wired", () => {
   }
   assert.match(appJs, /"statepicker", "territory", "districtpicker"/);
   for (const id of ["pr", "as", "vi", "gu", "mp"]) assert.match(appJs, new RegExp(`id: '${id}'`));
-  assert.equal(stateCodes.length, 49);
+  assert.equal(stateCodes.length, 50);
   for (const code of stateCodes) {
+    assert.match(appJs, new RegExp(`code: '${code}', name:`));
+  }
+  for (const code of territoryCodes) {
     assert.match(appJs, new RegExp(`code: '${code}', name:`));
   }
   for (const sheet of sheets) {
@@ -86,6 +96,10 @@ test("ART-2 web routes and data table are wired", () => {
   assert.match(appJs, /openView\('territory', \{ territoryId:/);
   assert.match(appJs, /openView\('districtpicker', \{ districtStateCode:/);
   assert.match(appJs, /go\("statepicker"\)/);
+  // Territory pickers are registered for deep links but not listed as state tiles.
+  assert.match(appJs, /DISTRICT_PICK_STATES_ONLY/);
+  assert.match(appJs, /TERRITORY_PICK_CODES/);
+  assert.match(appJs, /const stateTiles = DISTRICT_PICK_STATES_ONLY\.map/);
 });
 
 test("ART-2 artwork tiles have accessible labels and focusable controls", () => {
@@ -152,7 +166,7 @@ test("ART-2 selections are serialized into their history destinations", async ()
   state.districtStateCode = "CA";
   await go("districtpicker");
   assert.equal(location.hash, "#/districtpicker/CA");
-  for (const code of ["CO", "TX"]) {
+  for (const code of ["CO", "TX", "WY", "GU"]) {
     state.districtStateCode = code;
     await go("districtpicker");
     assert.equal(location.hash, `#/districtpicker/${code}`);
@@ -173,7 +187,11 @@ test("ART-2 deep links restore the selected code; missing or unknown artwork ids
   assert.equal(parse("#/territory"), "statepicker");
   assert.equal(parse("#/districtpicker/CA"), "districtpicker");
   assert.equal(state.districtStateCode, "CA");
-  for (const code of ["CO", "TX"]) {
+  for (const code of ["CO", "TX", "WY"]) {
+    assert.equal(parse(`#/districtpicker/${code}`), "districtpicker");
+    assert.equal(state.districtStateCode, code);
+  }
+  for (const code of ["AS", "GU", "MP", "PR", "VI"]) {
     assert.equal(parse(`#/districtpicker/${code}`), "districtpicker");
     assert.equal(state.districtStateCode, code);
   }

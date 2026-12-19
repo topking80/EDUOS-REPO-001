@@ -2996,6 +2996,7 @@ async function activitiesLiveView() {
     (role === "principal" || my.athleticDirector) && state.me.schoolId ? schoolCompetitionPlacementsCard(state.me.schoolId, Boolean(my.athleticDirector), activities.filter(a => a.kind === "sport")) : null,
     (role === "principal" || my.athleticDirector) && state.me.schoolId ? rulebooksCard(activities.filter(a => a.kind === "sport").map(a => ({ id: a.id, label: a.title })), { director: Boolean(my.athleticDirector) }) : null,
     (role === "principal" || my.athleticDirector) && state.me.schoolId ? await schoolGameOfficialsCard(Boolean(my.athleticDirector)) : null,
+    (role === "principal" || my.athleticDirector) && state.me.schoolId ? schoolTeamRegistrationsCard(state.me.schoolId, activities.filter(a => a.kind === "sport")) : null,
     adCard
   ];
 }
@@ -6346,7 +6347,15 @@ const DISTRICT_PICK_STATES = [
   { code: 'WA', name: 'Washington', sheet: '188-washington-select-a-district.webp', art: 'Washington select a district artwork' },
   { code: 'WV', name: 'West Virginia', sheet: '190-west-virginia-select-a-district.webp', art: 'West Virginia select a district artwork' },
   { code: 'WI', name: 'Wisconsin', sheet: '191-wisconsin-select-a-district.webp', art: 'Wisconsin select a district artwork' },
+  { code: 'WY', name: 'Wyoming', sheet: '198-wyoming-select-a-district.webp', art: 'Wyoming select a district artwork' },
+  { code: 'AS', name: 'American Samoa', sheet: '194-american-samoa-select-a-district.webp', art: 'American Samoa select a district artwork' },
+  { code: 'GU', name: 'Guam', sheet: '195-guam-select-a-district.webp', art: 'Guam select a district artwork' },
+  { code: 'MP', name: 'Northern Mariana Islands', sheet: '193-northern-mariana-islands-select-a-district.webp', art: 'Northern Mariana Islands select a district artwork' },
+  { code: 'PR', name: 'Puerto Rico', sheet: '197-puerto-rico-select-a-district.webp', art: 'Puerto Rico select a district artwork' },
+  { code: 'VI', name: 'U.S. Virgin Islands', sheet: '196-us-virgin-islands-select-a-district.webp', art: 'U.S. Virgin Islands select a district artwork' },
 ];
+const TERRITORY_PICK_CODES = new Set(['AS', 'GU', 'MP', 'PR', 'VI']);
+const DISTRICT_PICK_STATES_ONLY = DISTRICT_PICK_STATES.filter(s => !TERRITORY_PICK_CODES.has(s.code));
 const TERRITORY_BY_ID = Object.fromEntries(TERRITORIES.map(t => [t.id, t]));
 const DISTRICT_PICK_BY_CODE = Object.fromEntries(DISTRICT_PICK_STATES.map(s => [s.code, s]));
 function artSheet(file, alt, label) {
@@ -8066,6 +8075,79 @@ async function districtOfficialsCard() {
     h("p", { class: "small muted" }, "Record each registered official with the association's evidence, and retire one with a reason. Approve or withdraw the officials athletic directors ask for on a game. Every change is audited."),
     offs.data.length ? h("ul", { class: "list" }, offs.data.map(item)) : empty("No officials are recorded yet."), form, ...(games || []));
 }
+// ATH-09: each team's seasonal registration with an athletic association. The
+// school's principal or athletic director registers a team under an active
+// association membership; the superintendent approves it with evidence (never
+// their own request); any of them withdraws one.
+const TEAM_LEVELS = { varsity: "Varsity", junior_varsity: "Junior varsity", freshman: "Freshman", middle_school: "Middle school" };
+const TEAM_REG_ERRORS = { team_registration_activity_not_found: "That team wasn't found at this school.", team_registration_membership_not_found: "That membership wasn't found.",
+  team_registration_placement_not_found: "That conference placement doesn't fit this team and association.", team_registration_coach_not_found: "That coach isn't on this team.",
+  team_registration_membership_required: "The school needs an active membership in this association that covers this team on these dates.",
+  team_registration_expired: "Its end date has passed, so it can't be approved.", team_registration_overlap: "This team already has a registration at this level with this association on those dates.",
+  invalid_team_registration: "Check the fields: the team, the membership, the level and the dates.", invalid_team_registration_transition: "It was already changed. Reload to see it.",
+  team_registration_action_forbidden: "You can't change this registration.", team_registration_request_forbidden: "Only the principal or the athletic director can register a team." };
+const regErr = (e, fallback) => toast(TEAM_REG_ERRORS[e?.body?.error] || fallback);
+function teamRegistrationsPanel(box, { schoolId = null, teams = [], writer = false } = {}) {
+  const supt = state.me.role === "superintendent", path = "/api/athletics/team-registrations", teamName = new Map(teams.map(t => [t.id, t.label]));
+  const post = async (url, body, done, failed) => { try { await api.post(url, body); toast(done); load(); } catch (err) { regErr(err, failed); } };
+  const requestForm = (memberships, placements) => {
+    const active = memberships.filter(m => m.status === "active");
+    if (!active.length || !teams.length) return h("p", { class: "small muted" }, "Register a team once the school has an active athletic association membership for it.");
+    const f = { team: h("select", { id: "tr-team" }, teams.map(t => h("option", { value: t.id }, t.label))),
+      membership: h("select", { id: "tr-membership" }, active.map(m => h("option", { value: m.id }, `${m.associationName} (${fullDay(m.effectiveFrom)} to ${fullDay(m.effectiveTo)})`))),
+      placement: h("select", { id: "tr-placement" }), level: h("select", { id: "tr-level" }, Object.entries(TEAM_LEVELS).map(([v, t]) => h("option", { value: v }, t))),
+      from: h("input", { id: "tr-from", type: "date", required: true }), to: h("input", { id: "tr-to", type: "date", required: true }) };
+    const fillPlacements = () => f.placement.replaceChildren(h("option", { value: "" }, "None"),
+      ...placements.filter(p => p.status === "active" && p.activityId === f.team.value).map(p => h("option", { value: p.id }, `${p.groupingName} (${fullDay(p.effectiveFrom)} to ${fullDay(p.effectiveTo)})`)));
+    f.team.addEventListener("change", fillPlacements); fillPlacements();
+    return h("form", { class: "stack", onsubmit: e => { e.preventDefault();
+        if (f.to.value < f.from.value) return toast("The end date can't be before the start date.");
+        const m = active.find(x => x.id === f.membership.value);
+        post(path, { activityId: f.team.value, associationRef: m.associationRef, membershipId: m.id, ...(f.placement.value ? { placementId: f.placement.value } : {}),
+          level: f.level.value, effectiveFrom: f.from.value, effectiveTo: f.to.value }, "Sent to the superintendent for approval.", "Couldn't send the registration."); } },
+      h("h4", {}, "Register a team"), h("label", { for: "tr-team" }, "Team"), f.team, h("label", { for: "tr-membership" }, "Association membership"), f.membership,
+      h("label", { for: "tr-placement" }, "Conference or league placement (optional)"), f.placement, h("label", { for: "tr-level" }, "Level"), f.level,
+      h("label", { for: "tr-from" }, "Season starts on"), f.from, h("label", { for: "tr-to" }, "Season ends on"), f.to, h("button", { class: "btn", type: "submit" }, "Ask for approval"));
+  };
+  const load = async () => {
+    const r = await safe(api.get(path));
+    if (!r || !Array.isArray(r.data)) return box.replaceChildren(h("p", { class: "muted small" }, "Couldn't load team registrations."));
+    let memberships = [], placements = [];
+    if (writer && schoolId) {
+      const q = `?schoolId=${encodeURIComponent(schoolId)}`;
+      const [mem, pl] = await Promise.all([safe(api.get(`/api/athletics/association-memberships${q}`)), safe(api.get(`/api/athletics/competition-placements${q}`))]);
+      memberships = actList(mem?.data);
+      const groups = new Map((await groupingsFor([...new Set(memberships.map(m => m.associationRef))])).map(g => [g.id, g.name]));
+      placements = actList(pl?.data).map(p => ({ ...p, groupingName: groups.get(p.groupingId) || "A grouping" }));
+    }
+    const item = x => { const team = teamName.get(x.activityId) || "A team", label = `${team}, ${TEAM_LEVELS[x.level] || x.level}`;
+      return h("li", {}, h("div", { class: "row wrap" }, h("b", { class: "grow" }, label), chip(...(ASSIGN_STATUS[x.status] || ["expected", x.status]))),
+        h("p", { class: "small muted" }, [x.associationRef, `${fullDay(x.effectiveFrom)} to ${fullDay(x.effectiveTo)}`].join(" · ")),
+        x.approvedAt ? h("p", { class: "small muted" }, `Approved ${fullDay(x.approvedAt)}: ${x.approvalEvidence}`) : null,
+        x.withdrawnAt ? h("p", { class: "small muted" }, `Withdrawn ${fullDay(x.withdrawnAt)}: ${x.withdrawReason}`) : null,
+        h("div", { class: "btns" },
+          supt && x.status === "requested" && x.requestedBy !== state.me.userId ? h("span", {}, h("button", { class: "btn small", type: "button", "aria-label": `Approve: ${label}`,
+            onclick: e => reasonForm(e.target.parentNode, "Approval evidence (association confirmation)", text => post(`${path}/${x.id}/approve`, { approvalEvidence: text }, "Approved. The team is registered.", "Couldn't approve it.")) }, "Approve")) : null,
+          (supt || writer) && x.status !== "withdrawn" ? h("span", {}, h("button", { class: "btn small", type: "button", "aria-label": `Withdraw: ${label}`,
+            onclick: e => reasonForm(e.target.parentNode, "Why withdraw this registration?", reason => post(`${path}/${x.id}/withdraw`, { reason }, "Withdrawn.", "Couldn't withdraw it.")) }, "Withdraw")) : null)); };
+    box.replaceChildren(r.data.length ? h("ul", { class: "list" }, r.data.map(item)) : empty("No team registrations yet."), writer ? requestForm(memberships, placements) : null);
+  };
+  load();
+  return box;
+}
+function schoolTeamRegistrationsCard(schoolId, sports) {
+  return h("section", { class: "card", "aria-label": "Team registrations" }, h("h3", {}, "Team registrations"),
+    h("p", { class: "small muted" }, "Register each team with its athletic association for a season. The superintendent approves with the association's confirmation. You can withdraw a registration."),
+    teamRegistrationsPanel(h("div", { class: "stack", "aria-live": "polite" }), { schoolId, teams: sports.map(s => ({ id: s.id, label: s.title })), writer: true }));
+}
+async function districtTeamRegistrationsCard() {
+  const [schools, acts] = await Promise.all([safe(api.get("/api/schools"), { data: [] }), safe(api.get("/api/activities"), { data: [] })]);
+  const names = new Map(actList(schools?.data).map(s => [s.id, s.name]));
+  const teams = actList(acts?.data).filter(a => a.kind === "sport").map(a => ({ id: a.id, label: `${a.title} (${names.get(a.schoolId) || "another school"})` }));
+  return h("section", { class: "card", "aria-label": "Team registrations" }, h("h2", {}, "Team registrations"),
+    h("p", { class: "small muted" }, "Each school registers its teams with an athletic association for a season. Approve one with the association's confirmation, or withdraw one with a reason. Every change is audited."),
+    teamRegistrationsPanel(h("div", { class: "stack", "aria-live": "polite" }), { teams }));
+}
 async function masterControlPoliciesCard() {
   const d = (await safe(api.get("/api/district/policy-bundles")))?.data;
   if (!d || !Array.isArray(d.bundles)) return null;
@@ -8106,7 +8188,8 @@ VIEWS.integrations = async () => {
     state.me.role === "superintendent" ? await districtAssociationMembershipsCard() : null,
     state.me.role === "superintendent" ? await districtCompetitionGroupingsCard() : null,
     state.me.role === "superintendent" ? await districtRulebooksCard() : null,
-    state.me.role === "superintendent" ? await districtOfficialsCard() : null];
+    state.me.role === "superintendent" ? await districtOfficialsCard() : null,
+    state.me.role === "superintendent" ? await districtTeamRegistrationsCard() : null];
   if (!enabled) return [...out, h("p", { class: "notice" }, "Data links are off on this server. District IT turns them on by setting INTEGRATIONS_KEY.")];
   const results = new Map(); // connector id -> last preview/apply result (this page view)
   const resultCard = (c, res) => {
@@ -10875,7 +10958,7 @@ async function editLicense(l) {
 }
 VIEWS.statepicker = async () => {
   const territoryTiles = TERRITORIES.map(t => artTile(t.name, t.sheet, t.art, () => openView('territory', { territoryId: t.id })));
-  const stateTiles = DISTRICT_PICK_STATES.map(x => artTile(x.name, x.sheet, x.art, () => openView('districtpicker', { districtStateCode: x.code })));
+  const stateTiles = DISTRICT_PICK_STATES_ONLY.map(x => artTile(x.name, x.sheet, x.art, () => openView('districtpicker', { districtStateCode: x.code })));
   return [back('states', 'State index'), h('h2', {}, 'Select your state or territory'),
     h('p', { class: 'small muted' }, 'Choose a territory home screen or a state district picker. District names on artwork are not a live directory; links go to the closest real page.'),
     artSheet('137-select-your-state-or-territory.webp', 'Select your state or territory picker artwork showing territories and states.', 'Artwork reference (sheet 137).'),
@@ -10918,7 +11001,7 @@ VIEWS.districtpicker = async () => {
         h('li', {}, h('button', { class: 'row linkrow', type: 'button', onclick: () => go('states') },
           h('span', { class: 'grow' }, h('b', {}, 'All states and territories index')), icon('chevron')))))];
 };
-// DIST-LINKS (db/332): the district's and each school's own official web pages.
+// DIST-LINKS (db/333): the district's and each school's own official web pages.
 // Everyone reads them; the superintendent sets the district's and any school's,
 // a principal their own school's. Staff type every address (https only).
 const pageHost = u => { try { return new URL(u).hostname; } catch { return ""; } };

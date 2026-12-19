@@ -1,4 +1,4 @@
-// DIST-LINKS slice 1 (db/332): the district's and each school's own official web
+// DIST-LINKS slice 1 (db/333): the district's and each school's own official web
 // pages, against real PostgreSQL as the runtime role. Everyone in the district
 // reads them; the superintendent sets the district's and any school's; a
 // principal or vice principal sets only their own school's; nobody else writes;

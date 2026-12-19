@@ -80,7 +80,16 @@ const districtPickStates = <DistrictPickStateArt>[
   DistrictPickStateArt(code: 'WA', name: 'Washington', sheet: '188-washington-select-a-district.webp', alt: 'Washington select a district artwork'),
   DistrictPickStateArt(code: 'WV', name: 'West Virginia', sheet: '190-west-virginia-select-a-district.webp', alt: 'West Virginia select a district artwork'),
   DistrictPickStateArt(code: 'WI', name: 'Wisconsin', sheet: '191-wisconsin-select-a-district.webp', alt: 'Wisconsin select a district artwork'),
+  DistrictPickStateArt(code: 'WY', name: 'Wyoming', sheet: '198-wyoming-select-a-district.webp', alt: 'Wyoming select a district artwork'),
+  DistrictPickStateArt(code: 'AS', name: 'American Samoa', sheet: '194-american-samoa-select-a-district.webp', alt: 'American Samoa select a district artwork'),
+  DistrictPickStateArt(code: 'GU', name: 'Guam', sheet: '195-guam-select-a-district.webp', alt: 'Guam select a district artwork'),
+  DistrictPickStateArt(code: 'MP', name: 'Northern Mariana Islands', sheet: '193-northern-mariana-islands-select-a-district.webp', alt: 'Northern Mariana Islands select a district artwork'),
+  DistrictPickStateArt(code: 'PR', name: 'Puerto Rico', sheet: '197-puerto-rico-select-a-district.webp', alt: 'Puerto Rico select a district artwork'),
+  DistrictPickStateArt(code: 'VI', name: 'U.S. Virgin Islands', sheet: '196-us-virgin-islands-select-a-district.webp', alt: 'U.S. Virgin Islands select a district artwork'),
 ];
+
+const territoryPickCodes = {'AS', 'GU', 'MP', 'PR', 'VI'};
+List<DistrictPickStateArt> get districtPickStatesOnly => districtPickStates.where((s) => !territoryPickCodes.contains(s.code)).toList();
 
 TerritoryArt territoryById(String id) => territories.firstWhere((t) => t.id == id, orElse: () => territories.first);
 DistrictPickStateArt districtPickByCode(String code) => districtPickStates.firstWhere((s) => s.code == code, orElse: () => districtPickStates.first);
@@ -156,7 +165,7 @@ class StatePickerScreen extends StatelessWidget {
             ),
         ]),
         SectionCard(title: 'States with district pickers', children: [
-          for (final s in districtPickStates)
+          for (final s in districtPickStatesOnly)
             _NavTile(
               title: s.name,
               subtitle: 'Open Select a District',

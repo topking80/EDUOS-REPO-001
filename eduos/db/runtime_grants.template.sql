@@ -718,7 +718,7 @@ GRANT UPDATE (state_code, license_number, license_type, endorsements, issued_on,
 REVOKE DELETE, TRUNCATE ON district_state_settings, district_state_entries, educator_licenses FROM eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_works_at_my_school(uuid) TO eduos_app;
 
--- DIST-LINKS (db/332): the district's and schools' official web pages; retire only, never delete.
+-- DIST-LINKS (db/333): the district's and schools' official web pages; retire only, never delete.
 GRANT SELECT, INSERT (district_id, school_id, kind, title, url, added_by) ON district_page_links TO eduos_app;
 GRANT UPDATE (retired_at, retired_by) ON district_page_links TO eduos_app;
 
@@ -1632,6 +1632,7 @@ GRANT EXECUTE ON FUNCTION eduos_district_alert_sender(), eduos_district_safety_l
   eduos_district_notice_settings_set(text,text[]), eduos_district_calendar_notice_create(text,date,date,uuid[]),
   eduos_district_calendar_notice_cancel(uuid), eduos_district_calendar_notices_for_me(date,date) TO eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_district_alert_recipients(uuid) TO eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_district_calendar_notice_recipients(uuid) TO eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_safe06_school_notice_sender(uuid) TO eduos_app;
 
 
@@ -1835,6 +1836,14 @@ GRANT EXECUTE ON FUNCTION eduos_resource_alignment_guard() TO eduos_app;
 GRANT SELECT, INSERT ON course_curriculum_alignments TO eduos_app;
 GRANT UPDATE (status, approved_by, retired_by, retire_reason) ON course_curriculum_alignments TO eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_course_curriculum_alignment_guard() TO eduos_app;
+
+-- LRN-04 (332): curriculum units, authoring and publishing.
+GRANT SELECT ON curriculum_units TO eduos_app;
+GRANT INSERT (district_id, course_id, lineage_id, version, supersedes_id, title, summary, body, authored_by)
+  ON curriculum_units TO eduos_app;
+GRANT UPDATE (title, summary, body, status, returned_by, return_reason, published_by, retired_by, retire_reason)
+  ON curriculum_units TO eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_curriculum_unit_guard() TO eduos_app;
 
 -- LRN-05 (309): district assessment item bank.
 GRANT SELECT, INSERT ON assessment_bank_items TO eduos_app;

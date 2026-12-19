@@ -19,6 +19,7 @@ import 'staff_pickup_screen.dart';
 import 'staffing_screen.dart';
 import 'teacher_connections_screen.dart';
 import 'teacher_screens.dart';
+import 'team_registrations_screen.dart';
 import 'time_capsule/teacher_history_screen.dart';
 
 Future<void> _open(BuildContext context, String title, Widget screen) =>
@@ -628,6 +629,7 @@ class TeacherDashboardScreen extends StatelessWidget {
               const CompetitionPlacementsEntry(),
               const RulebooksEntry(),
               const OfficialsEntry(),
+              const TeamRegistrationsEntry(),
             ],
           );
         },

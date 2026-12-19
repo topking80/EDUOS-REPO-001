@@ -104,3 +104,7 @@ What these decisions change in the proposal above:
 - **D. Submitted credentials:** an employee submits their own; the school's administrators and HR see it and approve or reject. A manager's own record is approved at once.
 - **Built:** the records, the manager and own-record reads, an audit event when a manager reads another person's record, the expiry list.
 - **Not built:** document upload (needs the media rules), the 5-year retention rule and deletion, the reminder to the person and the place, district oversight, web and Flutter screens.
+
+## Owner decision (19 December 2026): district oversight of a private school
+
+A private school keeps control of its own records. Where it takes part in a district's competitions it acts like a school in that district for that purpose only, and the only outside limits are those its state sets. This answers the "district oversight" part of question B in the narrow case of competitions; it does not give a district access to a private school's employee records. Whether a district has any other oversight of employee records is still open, and nothing is built for it.

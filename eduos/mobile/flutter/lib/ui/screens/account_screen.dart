@@ -74,7 +74,7 @@ class AccountScreen extends StatelessWidget {
                 onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const DistrictPlaceScreen())),
               ),
             ]),
-          // DIST-LINKS (db/332): every role reads the official pages; staff edit them on the website.
+          // DIST-LINKS (db/333): every role reads the official pages; staff edit them on the website.
           SectionCard(title: 'Your district and schools', children: [
             ListTile(
               contentPadding: EdgeInsets.zero,

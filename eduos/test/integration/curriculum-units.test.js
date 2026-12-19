@@ -1,0 +1,186 @@
+import { describe, it, before, after } from "node:test";
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import pg from "pg";
+import { PG_URL, ID, USERS, startIdp, baseEnv, run, createDatabase, seed, startServer, login, client } from "./harness.js";
+
+const learning = "/api/learning";
+const units = id => `${learning}/courses/${id}/curriculum-units`;
+const unit = (id, action) => `${learning}/curriculum-units/${id}${action ? `/${action}` : ""}`;
+const draft = { title: "Fractions", summary: "Parts of a whole", body: "Week 1: halves and quarters." };
+const insert = `INSERT INTO curriculum_units (district_id, course_id, lineage_id, version, title, body, authored_by)
+  VALUES ($1,$2,$3,1,'Unit','Body',$4)`;
+const guard = "eduos_curriculum_unit_guard()";
+
+describe("LRN-04 curriculum units", { skip: !PG_URL && "set EDUOS_TEST_PG_URL" }, () => {
+  let db, idp, server, admin, runtime, course, foreignCourse, publicExecuteBeforeGrants;
+  const sessions = {};
+  const extra = {
+    chief: [randomUUID(), "d1", null, "chief_of_staff"],
+    volunteer: [randomUUID(), "d1", "s1", "volunteer"]
+  };
+  const uid = actor => extra[actor]?.[0] ?? USERS[actor][0];
+
+  before(async () => {
+    db = await createDatabase();
+    idp = await startIdp();
+    const env = baseEnv({ OIDC_ISSUER: idp.issuer, EDUOS_APP_ROLE: db.names.app });
+    const migrationEnv = { ...env, DATABASE_URL: db.ownerUrl };
+    const migration = await run(["src/migrate.js"], { ...migrationEnv, MIGRATE_APPLY_GRANTS: "false" });
+    assert.equal(migration.code, 0, migration.out);
+    admin = new pg.Client(db.adminUrl);
+    await admin.connect();
+    const privilege = await admin.query("SELECT has_function_privilege('public', $1, 'EXECUTE') AS allowed", [guard]);
+    publicExecuteBeforeGrants = privilege.rows[0].allowed;
+    const grants = await run(["src/migrate.js"], { ...migrationEnv, MIGRATE_APPLY_GRANTS: "true" });
+    assert.equal(grants.code, 0, grants.out);
+    await seed(db.adminUrl, idp.issuer);
+    runtime = new pg.Client(db.appUrl);
+    await runtime.connect();
+    for (const [name, [user, district, school, role]] of Object.entries(extra)) {
+      await admin.query(`INSERT INTO users(id,oidc_issuer,oidc_subject,display_name,email)
+        VALUES ($1,$2,$3,$3,$4)`, [user, idp.issuer, name, `${name}@d1.test`]);
+      await admin.query(`INSERT INTO memberships(user_id,district_id,school_id,role,is_default,status)
+        VALUES ($1,$2,$3,$4,true,'active')`, [user, ID[district], ID[school] ?? null, role]);
+    }
+    server = await startServer({ ...env, DATABASE_URL: db.appUrl });
+    for (const actor of ["supt1", "supt1b", "supt2", "t1", "tp", "p2", "pa", "pu", "chief", "volunteer"]) {
+      sessions[actor] = await login(server.base, idp, actor, { email_verified: true, email: USERS[actor]?.[2] ?? `${actor}@d1.test` });
+      assert.equal(sessions[actor].status, 303);
+    }
+    course = await makeCourse(ID.d1, ID.s1, uid("t1"));
+    foreignCourse = await makeCourse(ID.d2, ID.sd2, uid("supt2"));
+  });
+
+  after(async () => {
+    await runtime?.end();
+    await admin?.end();
+    await server?.stop();
+    await idp?.close();
+    await db?.drop();
+  });
+
+  async function makeCourse(district, school, teacher) {
+    const { rows: [row] } = await admin.query(`INSERT INTO courses(district_id,school_id,teacher_user_id,title,subject,grade_level)
+      VALUES ($1,$2,$3,'Course','Math','3') RETURNING id`, [district, school, teacher]);
+    return row.id;
+  }
+
+  async function api(actor, method, path, status, body, error) {
+    const reply = await client(server.base, sessions[actor])(method, path, body);
+    assert.equal(reply.status, status, `${actor} ${method} ${path}: ${JSON.stringify(reply.body)}`);
+    if (error) assert.equal(reply.body.error, error);
+    return reply.body.data;
+  }
+
+  async function sql(actor, statement, params = []) {
+    const [district, school, role] = extra[actor]?.slice(1) ?? USERS[actor][3][0];
+    await runtime.query("BEGIN");
+    try {
+      await runtime.query(`SELECT set_config('app.district_id',$1,true), set_config('app.user_id',$2,true),
+        set_config('app.role',$3,true), set_config('app.school_id',$4,true)`,
+      [ID[district], uid(actor), role, ID[school] ?? ""]);
+      return await runtime.query(statement, params);
+    } finally {
+      await runtime.query("ROLLBACK");
+    }
+  }
+
+  const visible = async (actor, id) => (await sql(actor, "SELECT id FROM curriculum_units WHERE id = $1", [id])).rowCount;
+
+  it("revokes PUBLIC execution of the guard before and after runtime grants", async () => {
+    assert.equal(publicExecuteBeforeGrants, false);
+    const { rows: [after] } = await admin.query("SELECT has_function_privilege('public', $1, 'EXECUTE') AS allowed", [guard]);
+    assert.equal(after.allowed, false);
+  });
+
+  it("authors, returns, publishes independently and supersedes the published version", async () => {
+    const created = await api("t1", "POST", units(course), 201, draft);
+    assert.equal(created.status, "draft");
+    assert.equal(created.version, 1);
+    assert.equal(created.authored_by, uid("t1"));
+    const edited = await api("t1", "PATCH", unit(created.id), 200, { title: "Fractions and decimals" });
+    assert.equal(edited.title, "Fractions and decimals");
+
+    // Only the author edits a draft, in the API and under the runtime role.
+    await api("supt1b", "PATCH", unit(created.id), 403, { title: "Taken over" });
+    await assert.rejects(sql("supt1b", "UPDATE curriculum_units SET title = 'Taken over' WHERE id = $1", [created.id]), { code: "23514" });
+
+    assert.equal((await api("t1", "POST", unit(created.id, "submit"), 200, {})).status, "submitted");
+    await api("t1", "PATCH", unit(created.id), 409, { body: "Changed after submit" });
+    await assert.rejects(sql("t1", "UPDATE curriculum_units SET body = 'Changed' WHERE id = $1", [created.id]), { code: "23514" });
+    await assert.rejects(sql("supt1b", "UPDATE curriculum_units SET body = 'Changed' WHERE id = $1", [created.id]), { code: "23514" });
+
+    const returned = await api("supt1b", "POST", unit(created.id, "return"), 200, { return_reason: "Add an assessment" });
+    assert.equal(returned.status, "draft");
+    assert.equal(returned.return_reason, "Add an assessment");
+    await api("t1", "PATCH", unit(created.id), 200, { body: "Week 1: halves. Week 2: quiz." });
+    const resubmitted = await api("t1", "POST", unit(created.id, "submit"), 200, {});
+    assert.equal(resubmitted.return_reason ?? null, null);
+
+    await api("t1", "POST", unit(created.id, "publish"), 403);
+    const v1 = await api("supt1b", "POST", unit(created.id, "publish"), 200, {});
+    assert.equal(v1.status, "published");
+    assert.equal(v1.published_by, uid("supt1b"));
+    assert.equal(v1.body, "Week 1: halves. Week 2: quiz.");
+    await assert.rejects(sql("supt1b", "UPDATE curriculum_units SET title = 'Live edit' WHERE id = $1", [v1.id]), { code: "23514" });
+
+    const v2 = await api("supt1", "POST", unit(v1.id, "versions"), 201, {});
+    assert.deepEqual([v2.version, v2.supersedes_id, v2.status, v2.title, v2.authored_by],
+      [2, v1.id, "draft", v1.title, uid("supt1")]);
+    await api("supt1", "POST", unit(v1.id, "versions"), 409, {}, "open_version_exists");
+    await api("supt1", "POST", unit(v2.id, "submit"), 200, {});
+    await api("supt1", "POST", unit(v2.id, "publish"), 403, {}, "independent_publisher_required");
+    await assert.rejects(sql("supt1", `UPDATE curriculum_units SET status = 'published', published_by = $2
+      WHERE id = $1`, [v2.id, uid("supt1")]), { code: "23514" });
+    assert.equal((await api("supt1b", "POST", unit(v2.id, "publish"), 200, {})).status, "published");
+
+    const old = await api("t1", "GET", unit(v1.id), 200);
+    assert.deepEqual([old.status, old.retire_reason, old.retired_by], ["retired", "Superseded by version 2", uid("supt1b")]);
+    assert.equal(old.published_by, uid("supt1b"));
+    const listed = await api("t1", "GET", units(course), 200);
+    assert.deepEqual(listed.map(u => [u.id, u.status]).sort(), [[v1.id, "retired"], [v2.id, "published"]].sort());
+
+    await api("supt1", "POST", unit(v2.id, "retire"), 400, {});
+    const retired = await api("supt1", "POST", unit(v2.id, "retire"), 200, { retire_reason: "Course redesigned" });
+    assert.equal(retired.retired_by, uid("supt1"));
+    await api("supt1", "POST", unit(randomUUID(), "publish"), 404, {});
+  });
+
+  it("keeps units inside their course managers, curriculum leads and district", async () => {
+    const created = await api("t1", "POST", units(course), 201, draft);
+    const foreign = await api("supt2", "POST", units(foreignCourse), 201, draft);
+    for (const actor of ["pa", "pu", "chief", "volunteer"]) {
+      await api(actor, "GET", units(course), 403);
+      await api(actor, "GET", unit(created.id), 403);
+      await api(actor, "POST", units(course), 403, draft);
+      assert.equal(await visible(actor, created.id), 0);
+    }
+    for (const actor of ["tp", "p2", "supt2"]) {
+      await api(actor, "GET", units(course), 404);
+      await api(actor, "GET", unit(created.id), 404);
+      await api(actor, "POST", units(course), 404, draft);
+      assert.equal(await visible(actor, created.id), 0);
+      assert.equal((await sql(actor, "UPDATE curriculum_units SET title = 'x' WHERE id = $1", [created.id])).rowCount, 0);
+    }
+    await assert.rejects(sql("tp", insert, [ID.d1, course, randomUUID(), uid("tp")]), { code: "42501" });
+    await api("supt1", "POST", units(foreignCourse), 404, draft);
+    await api("supt1", "GET", unit(foreign.id), 404);
+    assert.equal(await visible("supt1", foreign.id), 0);
+    await assert.rejects(sql("supt1", insert, [ID.d2, foreignCourse, randomUUID(), uid("supt1")]), { code: "42501" });
+    // A forged author is refused even for a course the caller manages.
+    await assert.rejects(sql("t1", insert, [ID.d1, course, randomUUID(), uid("supt1")]), { code: "42501" });
+    assert.deepEqual((await api("supt1", "GET", units(course), 200)).map(u => u.id).includes(created.id), true);
+  });
+
+  it("retains units, needs CSRF and validates ids", async () => {
+    const created = await api("t1", "POST", units(course), 201, draft);
+    await assert.rejects(sql("supt1", "DELETE FROM curriculum_units WHERE id = $1", [created.id]), { code: "42501" });
+    await assert.rejects(admin.query("DELETE FROM curriculum_units WHERE id = $1", [created.id]), { code: "23514" });
+    await assert.rejects(sql("t1", "UPDATE curriculum_units SET course_id = $2 WHERE id = $1", [created.id, course]), { code: "42501" });
+    const csrf = await client(server.base, { ...sessions.t1, csrf: "" })("POST", units(course), draft);
+    assert.equal(csrf.status, 403);
+    assert.equal((await fetch(`${server.base}${units(course)}`)).status, 401);
+    await api("t1", "GET", unit("bad"), 400);
+  });
+});

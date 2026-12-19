@@ -4,14 +4,20 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:eduos_mobile_branding/ui/screens/state_artwork_screens.dart';
 
 void main() {
-  test('districtPickStates covers 49 states with unique codes and sheets', () {
-    expect(districtPickStates.length, 49);
-    expect(districtPickStates.map((s) => s.code).toSet().length, 49);
-    expect(districtPickStates.map((s) => s.sheet).toSet().length, 49);
+  test('districtPickStates covers 50 states plus 5 territories with unique codes and sheets', () {
+    expect(districtPickStatesOnly.length, 50);
+    expect(districtPickStates.length, 55);
+    expect(districtPickStates.map((s) => s.code).toSet().length, 55);
+    expect(districtPickStates.map((s) => s.sheet).toSet().length, 55);
+    expect(districtPickStatesOnly.any((s) => s.code == 'WY'), isTrue);
+    for (final code in const ['AS', 'GU', 'MP', 'PR', 'VI']) {
+      expect(districtPickStates.any((s) => s.code == code), isTrue);
+      expect(districtPickStatesOnly.any((s) => s.code == code), isFalse);
+    }
   });
 
   testWidgets('StatePickerScreen shows territories and states and navigates', (tester) async {
-    tester.view.physicalSize = const Size(800, 2600);
+    tester.view.physicalSize = const Size(800, 3600);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
 
@@ -21,6 +27,9 @@ void main() {
     expect(find.text('Select your state or territory'), findsOneWidget);
     expect(find.text('Puerto Rico'), findsOneWidget);
     expect(find.text('California'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Wyoming'), 300);
+    await tester.pumpAndSettle();
+    expect(find.text('Wyoming'), findsOneWidget);
     await tester.scrollUntilVisible(find.text('All states and territories index'), 300);
     await tester.pumpAndSettle();
     expect(find.text('All states and territories index'), findsOneWidget);
@@ -42,6 +51,7 @@ void main() {
 
     expect(find.text('Guam home'), findsOneWidget);
     expect(find.text('States and territories index'), findsOneWidget);
+    expect(find.text('Select a district'), findsOneWidget);
     expect(find.text('School notices and calendar'), findsOneWidget);
     expect(find.text('Help'), findsOneWidget);
     expect(find.byWidgetPredicate((w) => w is Image && w.semanticLabel == 'Guam home screen artwork'), findsOneWidget);
@@ -73,5 +83,31 @@ void main() {
     expect(find.text('Texas in state index'), findsOneWidget);
     expect(find.text('All states and territories index'), findsOneWidget);
     expect(find.byWidgetPredicate((w) => w is Image && w.semanticLabel == 'Texas select a district artwork'), findsOneWidget);
+  });
+
+  testWidgets('DistrictPickerScreen renders Wyoming', (tester) async {
+    tester.view.physicalSize = const Size(800, 2600);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(const MaterialApp(home: DistrictPickerScreen(stateCode: 'WY')));
+    await tester.pump();
+
+    expect(find.text('Wyoming: select a district'), findsOneWidget);
+    expect(find.text('Wyoming in state index'), findsOneWidget);
+    expect(find.byWidgetPredicate((w) => w is Image && w.semanticLabel == 'Wyoming select a district artwork'), findsOneWidget);
+  });
+
+  testWidgets('DistrictPickerScreen renders a territory district picker', (tester) async {
+    tester.view.physicalSize = const Size(800, 2600);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(const MaterialApp(home: DistrictPickerScreen(stateCode: 'PR')));
+    await tester.pump();
+
+    expect(find.text('Puerto Rico: select a district'), findsOneWidget);
+    expect(find.text('Puerto Rico in state index'), findsOneWidget);
+    expect(find.byWidgetPredicate((w) => w is Image && w.semanticLabel == 'Puerto Rico select a district artwork'), findsOneWidget);
   });
 }

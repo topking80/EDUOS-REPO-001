@@ -1,4 +1,4 @@
-// DIST-LINKS slice 1: the district's and each school's own official web pages (db/332).
+// DIST-LINKS slice 1: the district's and each school's own official web pages (db/333).
 //
 //   GET  /api/district/pages                   everyone in the district: the district's links and each school's
 //   POST /api/district/pages                   set one link: superintendent (district or any school), principal (own school)

@@ -5,7 +5,7 @@ import '../../app/app_scope.dart';
 import '../../core/models.dart';
 import '../widgets.dart';
 
-/// DIST-LINKS (db/332): the district's and each school's official web pages,
+/// DIST-LINKS (db/333): the district's and each school's official web pages,
 /// read-only. Staff add and change them on the website. GET /api/district/pages.
 /// Nothing here is kept on the phone.
 class DistrictPagesScreen extends StatelessWidget {

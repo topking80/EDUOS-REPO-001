@@ -492,7 +492,7 @@ The owner-spec titles are authoritative; older architecture document titles may 
 | ATH-06 | Eligibility and transfer verification | Partial | `src/sports-eligibility-routes.js` |
 | ATH-07 | Physical and medical clearance workflows | Planned / Missing (unverified) | — |
 | ATH-08 | Officials registration and assignment | Partial (slice 1, API and database; web and Flutter screens merged (#698)) | District credentials and school contest assignments, with web and Flutter screens (`officials_screen.dart`). |
-| ATH-09 | Team registration | Partial (slice 1, API and database) | Seasonal school team registration with ATH-03 membership validation and district approval. Web and Flutter screens remain. |
+| ATH-09 | Team registration | Partial (slice 1, API and database; web and Flutter screens in review) | Seasonal school team registration with ATH-03 membership validation and district approval, with web and Flutter screens (`team_registrations_screen.dart`). |
 | ATH-10 | Competition schedules and results | Partial (slice 1, API and database) | `db/302_ath10_contest_results.sql`, `src/athletic-contest-routes.js` and PostgreSQL integration tests |
 | ATH-11 | State championships | Partial (slice 1, API and database) | Migration 303 and runtime-role tests cover qualified school entries, district confirmation, championship contests and final placements. |
 | ATH-12 | National championships | Partial (slice 1, API and database) | Migration 304 and runtime-role tests cover state qualification, district confirmation and national placements. |

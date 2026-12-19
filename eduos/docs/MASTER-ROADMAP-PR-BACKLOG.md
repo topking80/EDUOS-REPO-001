@@ -181,7 +181,7 @@ National administration never takes over a state association's eligibility or sa
 | 7.4 | ATH-06 | Eligibility and transfer verification completion | ENG-04 first |
 | 7.5 | ATH-07 | Physical and medical clearance | ENG-04 first |
 | 7.6 | ATH-08 | Officials registration and assignment | Agent. API/DB slice 1 merged; web and Flutter screens merged (#698) (superintendent records and retires officials and approves game assignments; the athletic director asks for and withdraws an official; principals read). Linking an official to a staff account stays API-only. |
-| 7.7 | ATH-09 | Team registration completion | Agent. API/DB slice 1 in this PR; web and Flutter screens remain. |
+| 7.7 | ATH-09 | Team registration completion | Agent. API/DB slice 1 merged; web and Flutter screens in review (the principal or athletic director registers and withdraws; the superintendent approves with evidence). Naming the head coach stays API-only. |
 | 7.8 | ATH-10 | Schedules and results completion | Agent. API/DB slice 1 in this PR; web and Flutter screens remain. |
 | 7.9 | ATH-11 | State championships | Agent. API/DB slice 1 in this PR; web and Flutter screens remain. |
 | 7.10 | ATH-12 | National championships | Agent. API/DB slice 1 in this PR; web and Flutter screens remain. |
@@ -198,7 +198,7 @@ AI assistants never make consequential decisions about learners.
 | 8.1 | LRN-01 | Resource catalog completion | Agent. API/DB slice 1 (standards alignment) in this PR; web and Flutter screens remain. |
 | 8.2 | LRN-02 | State standards mapping | Agent. API/DB slice 1 in this PR; web and Flutter screens remain. |
 | 8.3 | LRN-03 | Curriculum alignment | Agent. API/DB slice 1 (course alignment and coverage) in this PR; web and Flutter screens remain. |
-| 8.4 | LRN-04 | Curriculum authoring and publishing | Agent (API), Owner (screens) |
+| 8.4 | LRN-04 | Curriculum authoring and publishing | Agent. API/DB slice 1 (course curriculum units: drafts, independent publishing, versions) in this PR; standards tags, web and Flutter screens remain. |
 | 8.5 | LRN-05 | Lesson and assessment libraries completion | Agent. API/DB slice 1 (assessment item bank) in this PR; web and Flutter screens remain. |
 | 8.6 | LRN-06 | Differentiated instruction | ENG-04 first |
 | 8.7 | LRN-07 | Special education and accommodations completion | ENG-04 first |
