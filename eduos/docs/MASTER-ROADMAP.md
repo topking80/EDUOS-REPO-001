@@ -516,7 +516,7 @@ State athletic associations retain appropriate independent governance and decisi
 | LRN-08 | Intervention tracking | Partial (API/DB slice 1: progress monitoring) | [LRN-08 acceptance and API contract](LRN-08-ACCEPTANCE.md). Web and Flutter screens remain. |
 | LRN-09 | Reading proficiency programs | Partial (API/DB slice 1; slice 2 screens in review) | [LRN-09 acceptance and API contract](LRN-09-ACCEPTANCE.md). Web Curriculum tab and Student support, Flutter `reading_programs_screen.dart`. Family reads, improvement plans and notifications remain. |
 | LRN-10 | Career and technical education | Partial (API/DB slices 1 and 2) | [LRN-10 acceptance and API contract](LRN-10-ACCEPTANCE.md). Web and Flutter screens remain. |
-| LRN-11 | College and career readiness | Partial (API/DB slice 1) | [LRN-11 acceptance and API contract](LRN-11-ACCEPTANCE.md). Web and Flutter screens and family reads remain. |
+| LRN-11 | College and career readiness | Partial (API/DB slice 1; slice 2 screens in review) | [LRN-11 acceptance and API contract](LRN-11-ACCEPTANCE.md). Web Student support view and Flutter `readiness_screen.dart`. Family reads remain. |
 | LRN-12 | Workforce credentialing | Partial (API/DB slice 1) | [LRN-12 acceptance and API contract](LRN-12-ACCEPTANCE.md). Web and Flutter screens remain. |
 | LRN-13 | Continuing education | Partial (API/DB slice 1; slice 2 screens in review) | [LRN-13 acceptance and API contract](LRN-13-ACCEPTANCE.md). Web Staffing tab and Flutter `continuing_education_screen.dart`. |
 | LRN-14 | Approved AI teaching assistants | Planned / Missing (unverified) | — |
@@ -897,6 +897,7 @@ these PRs. The repository open-PR listing was empty at this refresh.
 | Slice | Delivered | Remaining |
 |---|---|---|
 | LRN-11 slice 1 | Migration 315 and the learning API support district milestones selected from approved codes and staff-confirmed student completions. | Web and Flutter screens and family reads. |
+| LRN-11 slice 2 | Web Student support view: the superintendent keeps the milestone catalog; the superintendent, principals, vice principals and counselors record, list (by school and school year) and void completions. Flutter `readiness_screen.dart` reads the catalog and a milestone's records and voids one. | Recording on the phone; family reads. |
 
 ### LRN-12 implementation log
 
