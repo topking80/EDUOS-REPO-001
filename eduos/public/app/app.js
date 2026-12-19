@@ -3059,6 +3059,7 @@ async function activitiesLiveView() {
   return [
     h("div", { class: "row" }, h("div", { class: "grow" }, h("h2", {}, "Clubs & Sports"), h("p", { class: "muted small" }, "Clubs, teams and school events."))),
     my.athleticDirector ? h("p", { class: "notice" }, "You're this school's athletic director.") : null,
+    (role === "principal" || my.athleticDirector) && state.me.schoolId ? await athleticDashboardCard(activities.filter(a => a.kind === "sport"), Boolean(my.athleticDirector)) : null,
     role === "teacher" && coachOf.size ? h("button", { class: "btn primary block", type: "button", onclick: () => go("teams") }, icon("trophy"), "My teams") : null,
     family ? familySlipsCard(actList(slips?.data), role === "parent") : null,
     family ? familyClubApprovalsCard(actList(clubApprovals?.data), role === "parent") : null,
@@ -7831,6 +7832,51 @@ function associationMembershipsPanel(box, schoolId, { director = false, sports =
     box.replaceChildren(r.data.length ? h("ul", { class: "list" }, r.data.map(item)) : empty("No association memberships yet."), director ? requestForm() : null);
   };
   load();
+  return box;
+}
+// ATH-14 part A: the athletic director's dashboard, from merged APIs only:
+// every sport, the game schedule with each game's officials, each team's
+// eligibility (computed now, on request) and a form to add a game or event.
+const ELIG_STATUS = { eligible: ["present", "Eligible"], not_eligible: ["absent", "Not eligible"], not_enough_records: ["expected", "Not enough records"] };
+async function athleticDashboardCard(sports, director) {
+  const box = h("section", { class: "card", "aria-label": "Athletic director dashboard" });
+  const games = actList((await safe(api.get("/api/events?kind=sport"), { data: [] }))?.data).filter(e => e.activity_id && new Date(e.ends_at || e.starts_at) >= new Date());
+  const officials = Object.fromEntries(await Promise.all(games.slice(0, 8).map(async g => [g.id, (await safe(api.get(`/api/athletics/official-assignments?contestId=${g.id}`)))?.data]))); // shortcut: officials for the next 8 games only (30 reads a minute), page later if ADs ask
+  const offText = g => { const list = officials[g.id]; if (!Array.isArray(list)) return null;
+    const ok = list.filter(a => a.status === "approved").length, wait = list.filter(a => a.status === "requested").length;
+    return ok ? chip("present", `${ok} official${ok === 1 ? "" : "s"} approved${wait ? `, ${wait} waiting` : ""}`) : wait ? chip("expected", `${wait} official${wait === 1 ? "" : "s"} waiting for approval`) : chip("absent", "No officials yet"); };
+  const sportName = id => sports.find(a => a.id === id)?.title || "Team";
+  const eligibility = async (slot, a) => {
+    const d = (await safe(api.get(`/api/activities/${a.id}/eligibility`)))?.data;
+    if (!d) return slot.replaceChildren(empty("You can't see this team's eligibility."));
+    const counts = d.students.reduce((m, st) => (m[st.status] = (m[st.status] || 0) + 1, m), {});
+    slot.replaceChildren(h("p", { class: "small" }, `${counts.eligible || 0} eligible · ${counts.not_eligible || 0} not eligible · ${counts.not_enough_records || 0} not enough records`),
+      d.students.length ? h("ul", { class: "list" }, d.students.map(st => { const [tone, label] = ELIG_STATUS[st.status] || ["expected", st.status];
+        return h("li", { class: "row wrap" }, h("span", { class: "grow" }, st.name, st.reasons?.length ? h("span", { class: "muted small" }, h("br"), st.reasons.map(r => r.text).join(" · ")) : null), chip(tone, label)); })) : empty("No athletes on the roster."),
+      h("p", { class: "small muted" }, d.note || "Computed now from district rules."));
+  };
+  const addForm = a => {
+    const f = { title: h("input", { id: `ad-title-${a.id}`, required: true, maxlength: 180, minlength: 2 }), start: h("input", { id: `ad-start-${a.id}`, type: "datetime-local", required: true }),
+      end: h("input", { id: `ad-end-${a.id}`, type: "datetime-local", required: true }), venue: h("input", { id: `ad-venue-${a.id}`, maxlength: 300 }) };
+    const lab = (k, t) => h("label", { for: f[k].id, class: "stack small" }, t, f[k]);
+    return h("form", { class: "stack", onsubmit: async e => { e.preventDefault();
+        if (new Date(f.end.value) <= new Date(f.start.value)) return toast("The end has to be after the start.");
+        try { await api.post(`/api/activities/${a.id}/events`, { title: f.title.value.trim(), startsAt: new Date(f.start.value).toISOString(), endsAt: new Date(f.end.value).toISOString(), venue: f.venue.value.trim(), eventKind: "sport" });
+          toast("Added as a draft. Your principal publishes it."); }
+        catch (err) { toast(err.body?.error === "principal_approval_required" ? "Your principal publishes this team first." : "Couldn't add it."); } } },
+      h("div", { class: "row wrap" }, lab("title", "Name, e.g. vs. Oak Middle"), lab("venue", "Where (optional)")), h("div", { class: "row wrap" }, lab("start", "Starts"), lab("end", "Ends")),
+      h("button", { class: "btn small", type: "submit" }, "Add game or event"));
+  };
+  const sportRow = a => { const slot = h("div", { class: "stack", "aria-live": "polite" }), next = games.filter(g => g.activity_id === a.id);
+    return h("li", { class: "stack" }, h("div", { class: "row wrap" }, h("span", { class: "grow" }, h("b", {}, a.title), h("br"),
+        h("span", { class: "muted small" }, `${a.member_count ?? 0} on the roster · ${next.length} upcoming${next[0] ? ` · next ${gameLabel(next[0])}` : ""}`)),
+      h("button", { class: "btn small secondary", type: "button", "aria-label": `Eligibility for ${a.title}`, onclick: () => eligibility(slot, a) }, "Eligibility"),
+      director ? h("button", { class: "btn small secondary", type: "button", "aria-label": `Add a game or event for ${a.title}`, onclick: () => slot.replaceChildren(addForm(a)) }, "Add game") : null), slot); };
+  box.append(h("h2", {}, "Athletic director dashboard"),
+    h("h3", {}, "Sports"), sports.length ? h("ul", { class: "list" }, sports.map(sportRow)) : empty("No sports at this school yet."),
+    h("h3", {}, "Schedule"), games.length ? h("ul", { class: "list" }, games.slice(0, 20).map(g => h("li", { class: "row wrap" }, h("span", { class: "grow" }, h("b", {}, gameLabel(g)), h("br"),
+      h("span", { class: "muted small" }, `${sportName(g.activity_id)}${g.venue ? ` · ${g.venue}` : ""}${g.status !== "published" ? " · draft" : ""}`)), offText(g)))) : empty("No upcoming games."),
+    h("p", { class: "small muted" }, "Games, results, officials and championships are below. Games against other districts come later."));
   return box;
 }
 function schoolAssociationMembershipsCard(schoolId, director, sports) {

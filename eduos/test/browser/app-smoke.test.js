@@ -155,6 +155,8 @@ let lrn03 = false, courseAlignSent = [];
 let lrn05 = false, bankSent = [];
 // LRN-13: when set, the district has a draft and a published continuing education activity, and the teacher has credits.
 let lrn13 = false, ceSent = [];
+// ATH-14: when set (with ath03), the dashboard's officials and eligibility reads answer.
+let ath14 = false, dashSent = [];
 // FIN-02: the district budget screen reads the school list; most screens don't ask for it.
 let withSchools = false;
 // UI-02: the school theme the app receives; the light pass switches its appearance.
@@ -179,6 +181,12 @@ function mockApi(role, pathname, failWebhookLoads = false) {
       { kind: "timer", label: "Pair work", minutes: 2, note: null },
       { kind: "link", label: "Fraction game", url: "https://example.org/fractions", minutes: 8, note: null }] },
     choices: { lessons: [{ id: "ls1", title: "Fraction strips", unit_seq: 1, seq: 1 }], assignments: [] } } };
+  if (ath14) switch (pathname) {
+    case "/api/athletics/official-assignments": return { data: [{ id: "oa1", contestId: "e1", officialId: "o1", role: "referee", status: "approved" }, { id: "oa2", contestId: "e1", officialId: "o2", role: "line", status: "requested" }] };
+    case "/api/activities/a1/eligibility": return { data: { policy: { minCoursePercent: 70, minAttendancePercent: 90, windowDays: 30 }, note: "Computed now from district rules. Not stored, not a score.", students: [
+      { studentId: "st1", name: "Alice A", grade: "8", status: "eligible", reasons: [] },
+      { studentId: "st2", name: "Ben B", grade: "8", status: "not_eligible", reasons: [{ rule: "attendance", text: "Attendance below the district minimum in the last 30 days" }] }] } };
+  }
   if (lrn13) switch (pathname) {
     case "/api/staff/continuing-education/me": return { data: { totals: [{ school_year: "2026-2027", credit_type: "contact_hours", credit_type_label: "Contact hours", credit_amount: "3" }], completions: [
       { id: "cc0", staff_user_id: "u1", completed_on: "2026-09-12", credit_type: "contact_hours", credit_type_label: "Contact hours", credit_amount: "3", verification_code: "attendance_roster_verified", verification_label: "Attendance roster verified" },
@@ -1060,6 +1068,11 @@ function startServer() {
         let raw = ""; req.on("data", c => { raw += c; });
         return req.on("end", () => { contestSent.push({ path: pathname, ...JSON.parse(raw || "{}") });
           res.writeHead(201, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify({ data: { id: "x5" } })); });
+      }
+      if (ath14 && pathname === "/api/activities/a1/events" && req.method === "POST") {
+        let raw = ""; req.on("data", c => { raw += c; });
+        return req.on("end", () => { dashSent.push({ path: pathname, ...JSON.parse(raw || "{}") });
+          res.writeHead(201, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify({ data: { id: "x12" } })); });
       }
       if (pathname.startsWith("/api/staff/continuing-education/") && req.method === "POST") {
         let raw = ""; req.on("data", c => { raw += c; });
@@ -2855,6 +2868,46 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       }
       if (page.errors.length) failures.push(`superintendent continuing education: ${page.errors[0].split("\n")[0]}`);
     } finally { page?.close(); lrn13 = false; mockSchool = "s1"; }
+  }
+  // ATH-14 part A: the athletic director's dashboard shows each sport, the schedule with officials, a team's eligibility
+  // on request, and adds a game; a principal reads it with no Add game; a parent has none. Passes axe.
+  {
+    let page;
+    const waitFor = async js => { for (let i = 0; i < 100; i++) { if (await page.eval(js)) return true; await new Promise(r => setTimeout(r, 100)); } return false; };
+    const sentCount = async n => { for (let i = 0; i < 50 && dashSent.length < n; i++) await new Promise(r => setTimeout(r, 100)); };
+    const card = `document.querySelector('main section[aria-label="Athletic director dashboard"]')`;
+    const open = async role => { state.role = role; page = await Page.open(chrome.port);
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/activities` }); await page.mainText(); };
+    ath03 = true; ath14 = true; dashSent = [];
+    try {
+      await open("teacher");
+      if (!(await waitFor(`(${card}?.innerText || "").includes("1 official approved, 1 waiting")`))) failures.push("athletic director: no dashboard with officials status");
+      else {
+        const t = await page.eval(`${card}.innerText`);
+        for (const w of ["Falcons Soccer", "2 on the roster · 1 upcoming", "Friday Night Football", "Main field"]) if (!t.includes(w)) failures.push(`athletic director dashboard: "${w}" is missing`);
+        await page.eval(`document.querySelector('button[aria-label="Eligibility for Falcons Soccer"]').click()`);
+        if (!(await waitFor(`(${card}.innerText || "").includes("1 eligible · 1 not eligible · 0 not enough records")`))) failures.push("athletic director: eligibility didn't load");
+        else if (!(await page.eval(`${card}.innerText.includes("Attendance below the district minimum")`))) failures.push("athletic director eligibility: the reason is missing");
+        await axeScan(page, "athletic director: dashboard", a11y);
+        await page.eval(`document.querySelector('button[aria-label="Add a game or event for Falcons Soccer"]').click()`);
+        await waitFor(`!!document.getElementById("ad-title-a1")`);
+        await page.eval(`(() => { for (const [id, v] of [["ad-title-a1", "vs. Oak Middle"], ["ad-start-a1", "2027-03-05T16:00"], ["ad-end-a1", "2027-03-05T18:00"], ["ad-venue-a1", "Main field"]])
+          document.getElementById(id).value = v; document.getElementById("ad-title-a1").form.querySelector("button[type=submit]").click(); })()`);
+        await sentCount(1);
+        const want = { path: "/api/activities/a1/events", title: "vs. Oak Middle", startsAt: new Date("2027-03-05T16:00").toISOString(), endsAt: new Date("2027-03-05T18:00").toISOString(), venue: "Main field", eventKind: "sport" };
+        if (JSON.stringify(dashSent[0]) !== JSON.stringify(want)) failures.push(`athletic director add game: ${JSON.stringify(dashSent[0])}`);
+      }
+      if (page.errors.length) failures.push(`athletic director dashboard: ${page.errors[0].split("\n")[0]}`);
+      page.close();
+
+      await open("principal");
+      if (!(await waitFor(`!!${card}`))) failures.push("principal: no athletic director dashboard");
+      else if (await page.eval(`!!${card}.querySelector('button[aria-label^="Add a game"]')`)) failures.push("principal dashboard: Add game shows");
+      page.close();
+
+      await open("parent");
+      if (await page.eval(`!!${card}`)) failures.push("parent: sees the athletic director dashboard");
+    } finally { page?.close(); ath03 = false; ath14 = false; }
   }
   // RANK-01: the superintendent sees every school's coverage, opens one, and can verify; the principal enters figures. Pass axe.
   {
