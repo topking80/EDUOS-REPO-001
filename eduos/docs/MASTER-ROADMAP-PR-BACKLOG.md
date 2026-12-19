@@ -186,7 +186,7 @@ National administration never takes over a state association's eligibility or sa
 | 7.10 | ATH-12 | National championships | Agent. API/DB slice 1 merged; web and Flutter screens in review (the superintendent records, cancels, confirms entries and records placings; the principal or athletic director enters a state finisher). |
 | 7.11 | ATH-13 | Sanctions and appeals | ENG-04 first |
 | 7.12 | ATH-14 | Athletic director dashboards | Owner |
-| 7.13 | ATH-15 | Participation and safety reporting (aggregates) | Agent. API slice 1 in this PR; web and Flutter screens remain. |
+| 7.13 | ATH-15 | Participation and safety reporting (aggregates) | Agent. API slice 1 merged; web and Flutter screens in review (counts by school and district for a school year, hidden under 10). |
 
 ## Wave 8: learning and curriculum
 

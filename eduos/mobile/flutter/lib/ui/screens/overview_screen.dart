@@ -11,6 +11,7 @@ import 'contests_screen.dart';
 import 'messages_screen.dart';
 import 'officials_screen.dart';
 import 'operations_analytics_screen.dart';
+import 'participation_report_screen.dart';
 import 'rulebooks_screen.dart';
 import 'team_registrations_screen.dart';
 import 'web_fallback_screen.dart';
@@ -115,6 +116,7 @@ class _OverviewScreenState extends State<OverviewScreen> {
           const TeamRegistrationsEntry(),
           const ContestsEntry(),
           const ChampionshipsEntry(),
+          const ParticipationReportEntry(),
         ]);
       },
     );

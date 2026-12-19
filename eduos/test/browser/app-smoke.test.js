@@ -143,6 +143,8 @@ let ath10 = false, contestSent = [];
 let ath11 = false, champSent = [];
 // ATH-12: when set (with ath03, ath10 and ath11), the district has an upcoming national championship with one entry.
 let ath12 = false;
+// ATH-15: when set (with ath03), the participation report has one school with a hidden participant count.
+let ath15 = false;
 // FIN-02: the district budget screen reads the school list; most screens don't ask for it.
 let withSchools = false;
 // UI-02: the school theme the app receives; the light pass switches its appearance.
@@ -177,6 +179,11 @@ function mockApi(role, pathname, failWebhookLoads = false) {
     case "/api/my/apps": return { data: [{ id: "app1", name: "Practice Tool", integrationType: "lti13", deepLinking: true }] };
     case "/api/lti/course-sharing": return { data: { canManage: role === "teacher", shared: [{ appId: "app1", appName: "Practice Tool", enabledBy: "Teacher S1", enabledAt: now }],
       candidates: role === "teacher" ? [{ appId: "app1", appName: "Practice Tool" }] : [] } };
+  }
+  if (ath15 && pathname === "/api/athletics/participation-report") {
+    const c = n => ({ participants: { count: n, suppressed: n === null }, approvedTeamRegistrations: 3, contestsScheduled: 12, contestsVerified: 9, forfeits: 1, contestsCancelled: 2,
+      contestsWithApprovedOfficials: 10, stateEntriesConfirmed: 1, statePlacements: 1, nationalEntriesConfirmed: 0, nationalPlacements: 0 });
+    return { data: { districtId: "d1", schools: [{ schoolId: "s1", ...c(role === "superintendent" ? null : 41) }], ...(role === "superintendent" ? { districtTotal: c(null) } : {}) } };
   }
   if (ath12) switch (pathname) {
     case "/api/athletics/national-championships": return { data: [{ id: "nc1", associationRef: "us-nfhs", activityTitle: "Soccer", level: "varsity", name: "National Soccer Finals", format: "single_elimination",
@@ -2447,6 +2454,44 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       if (await page.eval(`!!${card}`)) failures.push("parent: sees national championships");
       page.close();
     } finally { page?.close(); ath03 = false; ath10 = false; ath11 = false; ath12 = false; }
+  }
+  // ATH-15: the athletic director and the superintendent read participation counts for a school year; a hidden count reads
+  // "Fewer than 10"; a parent and a teacher who isn't the director see nothing. All pass axe.
+  {
+    let page;
+    const waitFor = async js => { for (let i = 0; i < 100; i++) { if (await page.eval(js)) return true; await new Promise(r => setTimeout(r, 100)); } return false; };
+    const card = `document.querySelector('main section[aria-label="Athletic participation report"]')`;
+    ath03 = true; ath15 = true;
+    try {
+      state.role = "teacher"; page = await Page.open(chrome.port);
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/activities` });
+      await page.mainText();
+      if (!(await waitFor(`(${card}?.innerText || "").includes("Games scheduled")`))) failures.push("athletic director: no participation report");
+      const t = await page.eval(`${card}?.innerText || ""`);
+      for (const w of ["Students on active rosters", "41", "12", "This school"]) if (!t.includes(w)) failures.push(`athletic director participation: "${w}" is missing`);
+      if (t.includes("District total")) failures.push("athletic director: sees a district total");
+      await axeScan(page, "athletic director: participation report", a11y);
+      page.close();
+
+      state.role = "superintendent"; page = await Page.open(chrome.port);
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/integrations` });
+      await page.mainText();
+      if (!(await waitFor(`(${card}?.innerText || "").includes("District total")`))) failures.push("superintendent: no participation report");
+      const d = await page.eval(`${card}?.innerText || ""`);
+      for (const w of ["Maple", "Fewer than 10", "State championship entries"]) if (!d.includes(w)) failures.push(`superintendent participation: "${w}" is missing`);
+      await axeScan(page, "superintendent: participation report", a11y);
+      if (page.errors.length) failures.push(`superintendent participation: ${page.errors[0].split("\n")[0]}`);
+      page.close();
+
+      for (const [role, director] of [["parent", true], ["teacher", false]]) {
+        ath03 = director; state.role = role; page = await Page.open(chrome.port);
+        await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/activities` });
+        await page.mainText();
+        await new Promise(r => setTimeout(r, 500));
+        if (await page.eval(`!!${card}`)) failures.push(`${role}${director ? "" : " (not the director)"}: sees the participation report`);
+        page.close();
+      }
+    } finally { page?.close(); ath03 = false; ath15 = false; }
   }
   // RANK-01: the superintendent sees every school's coverage, opens one, and can verify; the principal enters figures. Pass axe.
   {
