@@ -182,7 +182,7 @@ National administration never takes over a state association's eligibility or sa
 | 7.6 | ATH-08 | Officials registration and assignment | Agent. API/DB slice 1 merged; web and Flutter screens in review (superintendent records and retires officials and approves game assignments; the athletic director asks for and withdraws an official; principals read). Linking an official to a staff account stays API-only. |
 | 7.7 | ATH-09 | Team registration completion | Agent. API/DB slice 1 merged; web and Flutter screens in review (the principal or athletic director registers and withdraws; the superintendent approves with evidence). Naming the head coach stays API-only. |
 | 7.8 | ATH-10 | Schedules and results completion | Agent. API/DB slice 1 merged; web and Flutter screens in review (the principal or athletic director schedules games, reports and corrects scores; the superintendent verifies and cancels). Naming a registered opponent and championship games stay API-only. |
-| 7.9 | ATH-11 | State championships | Agent. API/DB slice 1 in this PR; web and Flutter screens remain. |
+| 7.9 | ATH-11 | State championships | Agent. API/DB slice 1 merged; web and Flutter screens in review (the superintendent records, cancels, confirms entries and records placings; the principal or athletic director enters and withdraws teams). Scheduling championship games stays API-only. |
 | 7.10 | ATH-12 | National championships | Agent. API/DB slice 1 in this PR; web and Flutter screens remain. |
 | 7.11 | ATH-13 | Sanctions and appeals | ENG-04 first |
 | 7.12 | ATH-14 | Athletic director dashboards | Owner |
