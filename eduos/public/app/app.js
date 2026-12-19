@@ -7871,7 +7871,7 @@ async function athleticDashboardCard(sports, director) {
     return h("li", { class: "stack" }, h("div", { class: "row wrap" }, h("span", { class: "grow" }, h("b", {}, a.title), h("br"),
         h("span", { class: "muted small" }, `${a.member_count ?? 0} on the roster · ${next.length} upcoming${next[0] ? ` · next ${gameLabel(next[0])}` : ""}`)),
       h("button", { class: "btn small secondary", type: "button", "aria-label": `Eligibility for ${a.title}`, onclick: () => eligibility(slot, a) }, "Eligibility"),
-      director ? h("button", { class: "btn small secondary", type: "button", "aria-label": `Add a game or event for ${a.title}`, onclick: () => slot.replaceChildren(addForm(a)) }, "Add game") : null), slot); };
+      director ? h("button", { class: "btn small secondary", type: "button", "aria-label": `Add a game or event for ${a.title}`, onclick: () => slot.replaceChildren(addForm(a)) }, "Add a game") : null), slot); };
   box.append(h("h2", {}, "Athletic director dashboard"),
     h("h3", {}, "Sports"), sports.length ? h("ul", { class: "list" }, sports.map(sportRow)) : empty("No sports at this school yet."),
     h("h3", {}, "Schedule"), games.length ? h("ul", { class: "list" }, games.slice(0, 20).map(g => h("li", { class: "row wrap" }, h("span", { class: "grow" }, h("b", {}, gameLabel(g)), h("br"),
