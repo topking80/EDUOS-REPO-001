@@ -1,8 +1,8 @@
 # ATH-14 athletic director dashboard: requirements (ENG-04)
 
 Status: plan for review. No code in this PR. Part A can be built from merged
-APIs. Part B (open challenges and games against other districts) needs the
-owner's answers to the open questions at the end before any code.
+APIs. Part B (open challenges and games against other districts) has the
+owner's answers in section 7a; two items there are still open.
 
 ## 1. Problem
 
@@ -106,6 +106,23 @@ own review before it could be chosen.
 7. Which option in section 4 should be built: the signed exchange (recommended),
    a shared regional table, or in-district only for now?
 8. How long are closed or expired challenges kept before deletion?
+
+## 7a. Owner's answers (Mathew, 19 December 2026)
+
+| # | Answer | What it means for the build |
+|---|---|---|
+| 1 | The athletic director sets the schedule. Games and contests get both districts' approval when they aren't under state oversight. | A challenge is visible to the districts taking part. A game between districts needs approval from each district (its superintendent) unless the state association oversees it. |
+| 2 | Districts set it up by answering setup questions. | A district setup step (the superintendent) turns cross-district play on and records the choices in rows 7 and 8. Nothing is on by default. |
+| 3 | Posting and accepting is delegated to the athletic director. | The athletic director posts and accepts; the principal doesn't approve first. |
+| 4 | All contact details that are available. | The athletic director chooses which of their work email, work phone and EduOS messages the other school sees. No personal contact detail is shared unless they choose it. |
+| 5 | The host school confirms scores, with district oversight. | The host school reports and confirms the score; its district superintendent verifies it, as ATH-10 does today. The visiting district reads the confirmed score. |
+| 6 | The host school handles officials, except playoffs, where the state association does. | ATH-08 host assignment stays. Playoff officials come from the state association's records (ATH-11 and ATH-12). |
+| 7 | Signed exchange or a shared table, depending on state guidelines. | The district setup records which one the state uses. The signed exchange is built first. The shared table is a new boundary across districts and needs its own security review before it is built. |
+| 8 | The state and the district set the retention holds. | Retention for closed and expired challenges is a district setup value, bounded by the state rule, and existing legal holds apply. No hard-coded period. |
+
+Still open: how a state association is represented in EduOS for playoff
+officials and for state-overseen games (EduOS has no state-association account
+today), and the security review the shared table needs.
 
 ## 8. Verification plan
 
