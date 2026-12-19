@@ -55,7 +55,7 @@ export function registerDistrictPageRoutes(app) {
 
   app.post("/api/district/pages", requireSession, limiter, requireCsrf, editors, run(async (c, req) => {
     const b = req.body || {};
-    const schoolId = b.schoolId == null || b.schoolId === "" ? null : b.schoolId;
+    const schoolId = b.schoolId == null || b.schoolId === "" ? null : String(b.schoolId).toLowerCase();
     const url = officialUrl(b.url);
     const title = b.title == null || b.title === "" ? null : trimmedText(b.title, 120);
     if ((schoolId !== null && !validId(schoolId)) || !PAGE_KINDS[b.kind] || !url || (b.title != null && b.title !== "" && !title) || (b.kind === "other" && !title))
