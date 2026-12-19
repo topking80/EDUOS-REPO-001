@@ -5,6 +5,7 @@ import '../../core/api_client.dart';
 import '../../core/models.dart';
 import '../widgets.dart';
 import 'association_memberships_screen.dart';
+import 'competition_placements_screen.dart';
 import 'messages_screen.dart';
 import 'operations_analytics_screen.dart';
 import 'web_fallback_screen.dart';
@@ -103,6 +104,7 @@ class _OverviewScreenState extends State<OverviewScreen> {
           if (principal) SectionCard(title: 'Announce to the school', children: [_AnnounceForm(onPosted: () => setState(() => _key = UniqueKey()))]),
           SectionCard(title: 'Announcements', children: [AnnouncementList(o.announcements.take(3).toList(), onChanged: reload)]),
           const AssociationMembershipsEntry(),
+          const CompetitionPlacementsEntry(),
         ]);
       },
     );

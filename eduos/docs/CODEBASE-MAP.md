@@ -227,6 +227,10 @@ as the web app.
 - **Athletic association memberships (ATH-03):** `association_memberships_screen.dart`, reached from the
   School and District overviews and, for the school's athletic director, the Dashboard or Operations tab. On
   the web they're cards on Clubs & Sports and the superintendent's Data links.
+- **Conferences and leagues (ATH-04):** `competition_placements_screen.dart`, reached from the same places as
+  the association memberships. The athletic director places a team; the superintendent approves, withdraws and
+  retires groupings there, and records new groupings on the web. On the web they're a Conferences and leagues
+  card on Clubs & Sports and on the superintendent's Data links.
 - **Screens:** `lib/ui/screens/`, such as `safety_screen.dart`, `library_desk_screen.dart` and
   `facility_parts_screen.dart`. District IT's Apps, Classroom devices and Data links tabs are in
   `it_admin_screens.dart`: they approve what's waiting and turn a data link off, and link to the web for setup.
