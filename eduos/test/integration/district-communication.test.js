@@ -130,8 +130,29 @@ describe("SAFE-06 slice 2 against PostgreSQL runtime role", { skip }, () => {
     for (const who of ["p1", "p2", "t1", "pa", "pu"]) assert.equal((await as(who)("POST", `/api/district-calendar-notices/${made.body.data.id}/cancel`)).status, 403, who);
   });
 
+  it("a snow-day or in-service notice sends one neutral notice to the configured audience at the chosen schools only", async () => {
+    const owner = new pg.Client(db.adminUrl); await owner.connect();
+    try {
+      const heard = async ref => (await owner.query("SELECT DISTINCT recipient_user_id AS u FROM notification_outbox WHERE ref_type='district_calendar_notice' AND ref_id=$1 AND channel='in_app'", [ref])).rows.map(r => r.u);
+      assert.equal((await as("supt1")("PUT", "/api/district-calendar-notice-settings", { kind: "in_service", groups: ["staff"] })).status, 200);
+      const staffOnly = (await as("supt1")("POST", "/api/district-calendar-notices", { kind: "in_service", startDate: isoDate(3), schoolIds: [ID.s1] })).body.data.id;
+      const a = await heard(staffOnly);
+      for (const who of ["p1", "t1"]) assert.ok(a.includes(USERS[who][0]), `${who} is told`);
+      for (const who of ["pa", "pu", "p2", "supt2"]) assert.ok(!a.includes(USERS[who][0]), `${who} is not told`);
+      assert.equal((await as("supt1")("PUT", "/api/district-calendar-notice-settings", { kind: "snow_day", groups: ["families", "students", "staff"] })).status, 200);
+      const snow = (await as("supt1")("POST", "/api/district-calendar-notices", { kind: "snow_day", startDate: isoDate(3), schoolIds: [ID.s1] })).body.data.id;
+      const b = await heard(snow);
+      for (const who of ["p1", "t1", "pa", "pu"]) assert.ok(b.includes(USERS[who][0]), `${who} is told of a snow day`);
+      for (const who of ["p2", "supt2"]) assert.ok(!b.includes(USERS[who][0]), `${who} is not told`);
+      const n = (await owner.query("SELECT title, body FROM notification_outbox WHERE ref_type='district_calendar_notice' AND ref_id=$1 AND channel='in_app' LIMIT 1", [snow])).rows[0];
+      assert.deepEqual(n, { title: "Please check EduOS", body: "Open EduOS to see a calendar update." });
+      assert.doesNotMatch(`${n.title} ${n.body}`, /snow|weather|closed|closure|service|student|child|school/i);
+    } finally { await owner.end(); }
+  });
+
   it("role and target checks fail through direct runtime SQL", async () => {
     await runtime("t1", async c => {
+      await rejects(c, "SELECT * FROM eduos_district_calendar_notice_recipients(gen_random_uuid())");
       await rejects(c, "SELECT eduos_school_message_add('test_message','Generic notice')");
       await rejects(c, "SELECT eduos_school_notice_send('weather',ARRAY[$1]::uuid[])", [ID.s2]);
       await rejects(c, "SELECT eduos_district_notice_settings_set('in_service',ARRAY['staff'])");
