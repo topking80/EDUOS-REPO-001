@@ -510,7 +510,7 @@ State athletic associations retain appropriate independent governance and decisi
 | LRN-02 | State standards mapping | Partial (API/DB slice 1; slice 2 screens in review) | [Acceptance and API contract](LRN-02-ACCEPTANCE.md). Web Curriculum tab and Flutter `state_standards_screen.dart`. |
 | LRN-03 | Curriculum alignment | Partial (API/DB slice 1: course alignment and coverage; slice 2 screens in review) | [LRN-03 acceptance and API contract](LRN-03-ACCEPTANCE.md). Web course page card and Flutter `course_coverage_card.dart`. |
 | LRN-04 | Curriculum authoring and publishing | Planned / Missing (unverified) | — |
-| LRN-05 | Lesson and assessment libraries | Partial (API/DB slice 1: assessment item bank) | [LRN-05 acceptance and API contract](LRN-05-ACCEPTANCE.md). Web and Flutter screens remain. |
+| LRN-05 | Lesson and assessment libraries | Partial (API/DB slice 1: assessment item bank; slice 2 screens in review) | [LRN-05 acceptance and API contract](LRN-05-ACCEPTANCE.md). Web question bank on Courses and Curriculum, and Flutter `question_bank_screen.dart`. |
 | LRN-06 | Differentiated instruction | Planned / Missing (unverified) | — |
 | LRN-07 | Special education and accommodation workflows | Partial | `src/learning-routes.js` |
 | LRN-08 | Intervention tracking | Partial (API/DB slice 1: progress monitoring) | [LRN-08 acceptance and API contract](LRN-08-ACCEPTANCE.md). Web and Flutter screens remain. |
@@ -870,6 +870,7 @@ these PRs. The repository open-PR listing was empty at this refresh.
 | Item | Shipped in slice | Remaining work |
 |---|---|---|
 | LRN-05 slice 1 | Migration 309 and the assessment bank API add district item review and copying into authorized quizzes. | Web and Flutter screens. |
+| LRN-05 slice 2 | Web question bank on the teacher Courses tab and the superintendent Curriculum tab, an "Add a question from the bank" picker on each quiz, and Flutter `question_bank_screen.dart`. | Principals can write questions in the API but have no web tab for the bank yet. |
 
 ### LRN-08 implementation log
 

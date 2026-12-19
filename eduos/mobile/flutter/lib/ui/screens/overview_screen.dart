@@ -12,6 +12,7 @@ import 'messages_screen.dart';
 import 'officials_screen.dart';
 import 'operations_analytics_screen.dart';
 import 'participation_report_screen.dart';
+import 'question_bank_screen.dart';
 import 'rulebooks_screen.dart';
 import 'standard_resources_screen.dart';
 import 'state_standards_screen.dart';
@@ -121,6 +122,7 @@ class _OverviewScreenState extends State<OverviewScreen> {
           const ParticipationReportEntry(),
           const StateStandardsEntry(),
           const StandardResourcesEntry(),
+          const QuestionBankEntry(),
         ]);
       },
     );
