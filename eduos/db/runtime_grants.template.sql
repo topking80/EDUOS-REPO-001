@@ -1605,6 +1605,10 @@ REVOKE ALL ON student_photo_restrictions FROM eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_student_photo_restrictions(), eduos_student_photo_restrict(text, boolean, uuid) TO eduos_app;
 REVOKE ALL ON FUNCTION eduos_student_photo_place_open(uuid, text) FROM eduos_app;
 
+-- PHOTO-01 slice 5 (db/326): the weekly missing-photo notice. Owner job; the ledger table has no direct grant.
+REVOKE ALL ON student_photo_missing_notices FROM eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_photo_missing_due(integer), eduos_photo_missing_stage(uuid, uuid) TO eduos_app;
+
 -- SAFE-06 slices 1-2: table access remains closed; callers use guarded functions only.
 REVOKE ALL ON district_safety_leads, district_safety_alerts, district_safety_alert_schools,
   school_safety_messages, school_safety_notices, school_safety_notice_schools,
