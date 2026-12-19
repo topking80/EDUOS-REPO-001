@@ -2,7 +2,7 @@
 
 Slice 1 adds district programs of study and ordered course sequences through
 `311_lrn10_cte_programs_of_study.sql` and the learning API. Slice 2 adds student participation and concentrator counts
-through migration 312. Web and Flutter screens remain.
+through migration 312. The screens for both slices are in review (see Screens below).
 Industry credentials belong to LRN-12.
 
 ## Source audit
@@ -143,3 +143,19 @@ per-account limits of 60 reads and 30 writes per minute.
 Apply migration 312 and runtime grants before deploying the API. Existing
 programs and enrollments require no backfill. Rolling back the API leaves
 participation history in place.
+
+## Screens
+
+Slice 1 screens: on the web Curriculum tab the district superintendent adds a
+program (title, career cluster, optional CIP code and description), adds and
+removes courses in a draft's sequence by position and role, publishes it, and
+retires it with a reason. Slice 2 screens: on the web Student support view
+principals, counselors and the superintendent pick a published or retired
+program, filter its participants by status (and school, for the
+superintendent), see each student's completed sequence courses and whether
+they are a concentrator, start participation for a student they manage with a
+start date no later than today, complete it, and withdraw it with a reason.
+Vice principals get no participation card because the participation routes
+refuse their role. The Flutter `cte_programs_screen.dart`, from the Staffing
+tab, reads the same programs, sequences and participants for the same roles.
+The screens show counts only: no predictions, rankings or career suggestions.
