@@ -96,3 +96,11 @@ What these decisions change in the proposal above:
 - B. What does "district oversight" mean for a private school with no district: a district that chartered it or a district the school chooses to follow? What can that district see and approve, and what happens when there is none?
 - C. The fixed credential list itself, and whether each kind has a default validity period.
 - D. May a submitted document be seen by the employee's school before approval, and who can reject it?
+
+**Slice 1, built 19 December (owner questions A to D still open, so these are assumptions to confirm):**
+- **A. HR representative:** a flag on a registrar, finance or staff membership, set by the school administrator (`PUT /api/private-school/employees/:id/hr`). Not a new role.
+- **B. District oversight:** not built. A private school has no district of its own; which district oversees it needs your answer first.
+- **C. Fixed lists:** credentials teaching license, first aid, CPR, background check on file, child safety training; contracts employment, fixed term, contractor, volunteer; onboarding contract signed, credentials on file, background check on file, handbook acknowledged, equipment issued; offboarding access removed, equipment returned, exit conversation held. No default validity period.
+- **D. Submitted credentials:** an employee submits their own; the school's administrators and HR see it and approve or reject. A manager's own record is approved at once.
+- **Built:** the records, the manager and own-record reads, an audit event when a manager reads another person's record, the expiry list.
+- **Not built:** document upload (needs the media rules), the 5-year retention rule and deletion, the reminder to the person and the place, district oversight, web and Flutter screens.

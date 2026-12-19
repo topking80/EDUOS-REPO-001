@@ -1035,7 +1035,7 @@ GRANT UPDATE (display_name, time_zone, jurisdiction_ref, website_domain, brandin
 GRANT SELECT, INSERT ON private_school_campuses TO eduos_app;
 GRANT UPDATE (name, city, status) ON private_school_campuses TO eduos_app;
 GRANT SELECT ON private_school_memberships TO eduos_app;
-GRANT UPDATE (role, campus_id, status, revoked_by, revoked_at, revoke_reason) ON private_school_memberships TO eduos_app;
+GRANT UPDATE (role, campus_id, status, revoked_by, revoked_at, revoke_reason, hr_representative) ON private_school_memberships TO eduos_app;
 GRANT SELECT, INSERT ON private_school_invitations TO eduos_app;
 GRANT UPDATE (revoked_at) ON private_school_invitations TO eduos_app;
 GRANT SELECT, INSERT ON private_school_learners TO eduos_app;
@@ -1124,6 +1124,11 @@ GRANT UPDATE (status, closed_by, closed_at) ON ps_message_threads TO eduos_app;
 GRANT UPDATE (last_read_at) ON ps_message_participants TO eduos_app;
 GRANT UPDATE (hidden_by, hidden_at, hide_reason) ON ps_messages TO eduos_app;
 REVOKE DELETE, TRUNCATE ON ps_message_threads, ps_message_participants, ps_messages FROM eduos_app;
+-- HSP-10: employee records. Append-only except a manager's decision on a submitted credential.
+GRANT SELECT, INSERT ON ps_employee_credentials, ps_employee_contracts, ps_employee_steps TO eduos_app;
+GRANT UPDATE (status, decided_by, decided_at) ON ps_employee_credentials TO eduos_app;
+REVOKE DELETE, TRUNCATE ON ps_employee_credentials, ps_employee_contracts, ps_employee_steps FROM eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_ps_employee_manager(), eduos_ps_employees() TO eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_ps_contacts(uuid), eduos_ps_in_thread(uuid), eduos_ps_thread_open(uuid), eduos_ps_thread_opener(uuid), eduos_ps_thread_people(uuid) TO eduos_app;
 
 -- 168 (HSP-06 part 2): compliance profiles. Templates are published only by the platform (src/compliance-template.js).
