@@ -1,0 +1,86 @@
+// ATH-14 part B slice 1: the signed challenge messages and the route input checks.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { exchangeKeys } from "../src/federation/exchange.js";
+import { CHALLENGE_FORMAT, KINDS, signChallengeMessage, verifyChallengeMessage } from "../src/federation/challenge.js";
+
+process.env.DATABASE_URL ||= "postgresql://u@127.0.0.1:1/db";
+process.env.PUBLIC_ORIGIN ||= "http://localhost";
+process.env.OIDC_ISSUER ||= "https://idp.example.test";
+process.env.OIDC_CLIENT_ID ||= "eduos-test";
+process.env.OIDC_CLIENT_SECRET ||= "test-secret";
+process.env.OIDC_REDIRECT_URI ||= "http://localhost/auth/callback";
+const { parseSettings, parseChallenge, parseAcceptance, parseReason, parseSchedule, WITHDRAW_REASONS, BOARD_FIELDS }
+  = await import("../src/athletic-challenge-routes.js");
+
+const keys = exchangeKeys("unit-test-exchange-secret-0123456789abcdef");
+const other = exchangeKeys("another-deployment-secret-0123456789abcdef");
+const id = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
+const route = { format: CHALLENGE_FORMAT, gameRef: id, challengeRef: id, fromDistrictId: id, toDistrictId: id, sentAt: "2026-12-19T12:00:00.000Z" };
+const acceptance = { ...route, kind: "acceptance", fromSchoolName: "North High", startsAt: "2027-01-09T19:00:00Z", senderHosts: false,
+  contact: { email: "ad@north.test" } };
+const bad = fn => assert.throws(fn, { status: 400 });
+
+test("a signed message verifies, and a tampered one is refused", () => {
+  const signed = signChallengeMessage(acceptance, keys);
+  const v = verifyChallengeMessage(signed, keys.public, "acceptance");
+  assert.equal(v.ok, true);
+  assert.equal(v.sha256, signed.signature.sha256);
+  assert.equal(v.fingerprint, keys.fingerprint);
+  assert.equal(verifyChallengeMessage({ ...signed, startsAt: "2027-01-10T19:00:00Z" }, keys.public).reason, "altered");
+  assert.equal(verifyChallengeMessage({ ...signed, signature: { ...signed.signature, value: signChallengeMessage({ ...acceptance, startsAt: "2027-01-10T19:00:00Z" }, keys).signature.value } },
+    keys.public).reason, "bad_signature");
+  assert.equal(verifyChallengeMessage(signed, other.public).reason, "wrong_key");
+  assert.equal(verifyChallengeMessage({ ...signed, signature: undefined }, keys.public).reason, "malformed");
+});
+
+test("a key outside the kind's allow-list is refused, signing or checking", () => {
+  for (const extra of [{ studentName: "Alice A" }, { roster: [] }, { eligible: true }, { score: 3 }]) {
+    assert.throws(() => signChallengeMessage({ ...acceptance, ...extra }, keys), /field_not_allowed|malformed/);
+    const signed = signChallengeMessage(acceptance, keys);
+    assert.equal(verifyChallengeMessage({ ...signed, ...extra }, keys.public).reason, "field_not_allowed");
+  }
+  assert.throws(() => signChallengeMessage({ ...acceptance, contact: { email: "a@b.test", home: "1 Main St" } }, keys), /field_not_allowed/);
+  assert.throws(() => signChallengeMessage({ ...acceptance, contact: undefined }, keys), /missing_field/);
+});
+
+test("a message of the wrong kind or format is refused", () => {
+  const signed = signChallengeMessage(acceptance, keys);
+  assert.equal(verifyChallengeMessage(signed, keys.public, "decision").reason, "wrong_kind");
+  assert.equal(verifyChallengeMessage({ ...signed, kind: "score" }, keys.public).reason, "wrong_kind");
+  assert.equal(verifyChallengeMessage({ ...signed, format: "eduos-exchange-1" }, keys.public).reason, "not_a_challenge_message");
+  assert.throws(() => signChallengeMessage({ ...route, kind: "decision", decision: "maybe" }, keys), /malformed/);
+  assert.equal(verifyChallengeMessage(signChallengeMessage({ ...route, kind: "decision", decision: "decline", reasonCode: "other" }, keys), keys.public, "decision").ok, true);
+  assert.equal(verifyChallengeMessage(signChallengeMessage({ ...route, kind: "district_approval" }, keys), keys.public, "district_approval").ok, true);
+  for (const [required] of Object.values(KINDS)) assert.ok(!required.some(k => /student|athlete|roster|eligib|result|score/i.test(k)));
+});
+
+test("setup takes a state model and a retention, and only the signed exchange can be turned on", () => {
+  assert.deepEqual(parseSettings({ enabled: true, stateModel: "signed_exchange", closedRetentionDays: 365, stateRuleReference: " UIL 1206 " }),
+    { enabled: true, stateModel: "signed_exchange", closedRetentionDays: 365, stateRuleReference: "UIL 1206" });
+  assert.equal(parseSettings({ enabled: false, stateModel: "shared_table", closedRetentionDays: 30 }).stateRuleReference, null);
+  assert.throws(() => parseSettings({ enabled: true, stateModel: "shared_table", closedRetentionDays: 30 }), { status: 400, code: "shared_table_not_built" });
+  for (const b of [{ enabled: true, stateModel: "signed_exchange" }, { enabled: true, stateModel: "signed_exchange", closedRetentionDays: 0 },
+    { enabled: true, stateModel: "signed_exchange", closedRetentionDays: 1.5 }, { enabled: "yes", stateModel: "signed_exchange", closedRetentionDays: 9 },
+    { enabled: true, stateModel: "state_portal", closedRetentionDays: 9 }, { enabled: true, stateModel: "signed_exchange", closedRetentionDays: 9, extra: 1 }]) bad(() => parseSettings(b));
+});
+
+test("a challenge needs a team, a window, home or away and a chosen contact", () => {
+  const ok = { registrationId: id, genderDivision: "girls", windowFrom: "2027-01-04", windowTo: "2027-01-31", homeAway: "either", shareEmail: false, phone: "+1 (512) 555-0100" };
+  assert.deepEqual(parseChallenge(ok), { ...ok, note: null });
+  assert.throws(() => parseChallenge({ ...ok, phone: undefined }), { code: "contact_required" });
+  for (const changes of [{ registrationId: "x" }, { genderDivision: "mixed" }, { windowFrom: "2027-02-30" }, { windowTo: "2027-01-01" },
+    { windowTo: "2028-02-01" }, { homeAway: "neutral" }, { note: "x".repeat(501) }, { phone: "call me" }, { shareEmail: "yes" }, { roster: [] }]) bad(() => parseChallenge({ ...ok, ...changes }));
+});
+
+test("an acceptance is rounded to the minute; reasons and schedules are strict", () => {
+  const a = parseAcceptance({ registrationId: id, startsAt: "2027-01-09T13:00:45.123-06:00", shareEmail: true });
+  assert.equal(a.startsAt, "2027-01-09T19:00:00Z");
+  for (const s of ["tomorrow", "2027-01-09", "2027-01-09T19:00"]) bad(() => parseAcceptance({ registrationId: id, startsAt: s, shareEmail: true }));
+  bad(() => parseAcceptance({ registrationId: id, startsAt: "2027-01-09T19:00Z", shareEmail: true, weHost: "yes" }));
+  assert.equal(parseReason(WITHDRAW_REASONS)({ reasonCode: "posted_in_error" }), "posted_in_error");
+  for (const b of [{}, { reasonCode: "because" }, { reason: "Filled" }]) bad(() => parseReason(WITHDRAW_REASONS)(b));
+  assert.deepEqual(parseSchedule({ eventId: id, contestKind: "non_conference" }), { eventId: id, contestKind: "non_conference" });
+  for (const b of [{ eventId: id, contestKind: "championship" }, { eventId: id }, { eventId: id, contestKind: "scrimmage", opponentName: "X" }]) bad(() => parseSchedule(b));
+  assert.ok(!BOARD_FIELDS.some(k => /student|athlete|roster|eligib|result|score|registration/i.test(k)));
+});

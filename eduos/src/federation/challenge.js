@@ -1,0 +1,69 @@
+// ATH-14 part B slice 1: the signed messages between two districts on this
+// EduOS deployment about an open challenge and the game it becomes. PURE: no I/O.
+//
+// Every message is signed with this deployment's exchange key (FED-06,
+// EXCHANGE_SIGNING_SECRET) and carries only the keys allowed for its kind.
+// None carries student data: no names, rosters, eligibility or results.
+import crypto from "node:crypto";
+import { canonical, sha256, parsePublicKey } from "./policy-bundle.js";
+
+export const CHALLENGE_FORMAT = "eduos-athletic-challenge-1";
+
+const ROUTE = ["format", "kind", "gameRef", "challengeRef", "fromDistrictId", "toDistrictId", "sentAt"];
+/** [required keys, optional keys] for each kind. */
+export const KINDS = {
+  challenge: [["format", "kind", "challengeId", "districtId", "districtName", "schoolName", "sport", "level", "associationRef",
+    "genderDivision", "windowFrom", "windowTo", "homeAway", "contact", "postedAt"], ["groupingName", "note"]],
+  acceptance: [[...ROUTE, "fromSchoolName", "startsAt", "senderHosts", "contact"], []],
+  decision: [[...ROUTE, "decision"], ["reasonCode"]],
+  district_approval: [[...ROUTE], []],
+};
+const CONTACT_KEYS = ["email", "phone"];
+
+/** Null when the body has exactly the keys its kind allows, else the reason. */
+export function shapeError(body, kind) {
+  if (!body || typeof body !== "object" || Array.isArray(body) || body.format !== CHALLENGE_FORMAT) return "not_a_challenge_message";
+  if (!Object.hasOwn(KINDS, body.kind) || (kind && body.kind !== kind)) return "wrong_kind";
+  const [required, optional] = KINDS[body.kind];
+  if (Object.keys(body).some(k => !required.includes(k) && !optional.includes(k))) return "field_not_allowed";
+  if (required.some(k => body[k] === undefined || body[k] === null)) return "missing_field";
+  if (Object.hasOwn(body, "contact")) {
+    const c = body.contact;
+    if (!c || typeof c !== "object" || Array.isArray(c) || Object.keys(c).some(k => !CONTACT_KEYS.includes(k))
+        || Object.values(c).some(v => typeof v !== "string")) return "field_not_allowed";
+  }
+  for (const [k, v] of Object.entries(body)) if (k !== "contact" && v !== null && typeof v === "object") return "malformed";
+  if (body.kind === "decision" && !["confirm", "decline"].includes(body.decision)) return "malformed";
+  return null;
+}
+
+/** Sign a message with the exchange keys ({private, fingerprint}). */
+export function signChallengeMessage(body, keys) {
+  const bad = shapeError(body);
+  if (bad) throw new TypeError(bad);
+  if (!keys) throw new Error("exchange_signing_not_configured");
+  const text = canonical(body);
+  return { ...body, signature: { alg: "Ed25519", keyFingerprint: keys.fingerprint, sha256: sha256(text),
+    value: crypto.sign(null, Buffer.from(text), keys.private).toString("base64") } };
+}
+
+/**
+ * Check a message against a public key (base64 SPKI or PEM) and, when given,
+ * the kind it must be. Returns {ok, body, sha256, fingerprint} or {ok:false, reason}:
+ * not_a_challenge_message, wrong_kind, field_not_allowed, missing_field,
+ * malformed, altered, wrong_key, bad_signature.
+ */
+export function verifyChallengeMessage(pkg, publicKey, kind) {
+  if (!pkg || typeof pkg !== "object" || Array.isArray(pkg)) return { ok: false, reason: "not_a_challenge_message" };
+  const { signature, ...body } = pkg;
+  const bad = shapeError(body, kind);
+  if (bad) return { ok: false, reason: bad };
+  if (!signature || signature.alg !== "Ed25519" || typeof signature.value !== "string") return { ok: false, reason: "malformed" };
+  let text; try { text = canonical(body); } catch { return { ok: false, reason: "malformed" }; }
+  if (sha256(text) !== signature.sha256) return { ok: false, reason: "altered" };
+  const key = parsePublicKey(publicKey || "");
+  if (!key || signature.keyFingerprint !== key.fingerprint) return { ok: false, reason: "wrong_key" };
+  let good = false; try { good = crypto.verify(null, Buffer.from(text), key.key, Buffer.from(signature.value, "base64")); } catch { good = false; }
+  if (!good) return { ok: false, reason: "bad_signature" };
+  return { ok: true, body, sha256: signature.sha256, fingerprint: key.fingerprint };
+}

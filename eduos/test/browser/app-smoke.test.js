@@ -137,6 +137,8 @@ let ath05 = false, rulebookSent = [];
 let ath08 = false, officialSent = [];
 // ATH-09: when set (with ath03 and ath04), the school has one team registration waiting for approval.
 let ath09 = false, teamRegSent = [];
+// ATH-14: when set (with ath03), the school has an open challenge, another district has one on the board, and one game is agreed.
+let ath14 = false, xdSent = [];
 // FIN-02: the district budget screen reads the school list; most screens don't ask for it.
 let withSchools = false;
 // UI-02: the school theme the app receives; the light pass switches its appearance.
@@ -171,6 +173,22 @@ function mockApi(role, pathname, failWebhookLoads = false) {
     case "/api/my/apps": return { data: [{ id: "app1", name: "Practice Tool", integrationType: "lti13", deepLinking: true }] };
     case "/api/lti/course-sharing": return { data: { canManage: role === "teacher", shared: [{ appId: "app1", appName: "Practice Tool", enabledBy: "Teacher S1", enabledAt: now }],
       candidates: role === "teacher" ? [{ appId: "app1", appName: "Practice Tool" }] : [] } };
+  }
+  if (ath14) switch (pathname) {
+    case "/api/athletics/team-registrations": return { data: [{ id: "tr2", schoolId: "s1", activityId: "a1", associationRef: "us-tx-uil", membershipId: "am1", level: "varsity",
+      effectiveFrom: "2026-08-01", effectiveTo: "2099-06-30", status: "approved", requestedBy: "u9", requestedAt: now, approvedBy: "u8", approvedAt: now, approvalEvidence: "UIL 55" }] };
+    case "/api/athletics/challenges": return { data: { enabled: true, signingReady: true, director: role === "teacher", challenges: [{ id: "ch1", schoolId: "s1", schoolName: "Maple", activityId: "a1",
+      sport: "Falcons Soccer", registrationId: "tr2", level: "varsity", associationRef: "us-tx-uil", genderDivision: "girls", groupingName: "District 12-4A", windowFrom: "2099-01-04", windowTo: "2099-01-31",
+      homeAway: "home", note: "Saturdays preferred", contact: { email: "ad@maple.test" }, status: "open", reasonCode: null, postedAt: now, closedAt: null, sha256: "a".repeat(64) }] } };
+    case "/api/athletics/challenge-board": return { data: { enabled: true, challenges: [{ id: "cb1", districtId: "d9", districtName: "Lakeside", schoolName: "Lakeside High", sport: "Soccer",
+      level: "varsity", associationRef: "us-tx-uil", genderDivision: "girls", groupingName: null, windowFrom: "2099-02-01", windowTo: "2099-02-28", homeAway: "either", note: null,
+      contact: { phone: "555-0100" }, postedAt: now }] } };
+    case "/api/athletics/cross-district-games": return { data: [{ id: "xg1", schoolId: "s1", schoolName: "Maple", sport: "Falcons Soccer", activityId: "a1", registrationId: "tr2", level: "varsity",
+      posted: true, otherDistrictName: "Lakeside", otherSchoolName: "Lakeside High", otherContact: { email: "ad@lake.test" }, ownContact: { email: "ad@maple.test" }, isHost: true,
+      proposedStartsAt: new Date(Date.now() + 864e5).toISOString(), status: "proposed", reasonCode: null, confirmedAt: now, otherConfirmedAt: now,
+      approvedAt: role === "superintendent" ? null : now, otherApprovedAt: now, contestId: null, createdAt: now }] };
+    case "/api/district/athletic-exchange": return { data: { configured: false, enabled: false, stateModel: null, closedRetentionDays: null, stateRuleReference: null, changedAt: null,
+      signingReady: true, keyFingerprint: "0123456789abcdef0123456789abcdef", stateModels: ["signed_exchange", "shared_table"] } };
   }
   if (ath09) switch (pathname) {
     case "/api/athletics/team-registrations": return { data: [{ id: "tr1", schoolId: "s1", activityId: "a1", associationRef: "us-tx-uil", membershipId: "am1", level: "varsity",
@@ -965,6 +983,11 @@ function startServer() {
         let raw = ""; req.on("data", c => { raw += c; });
         return req.on("end", () => { readingSent.push({ path: pathname, ...JSON.parse(raw || "{}") });
           res.writeHead(201, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify({ data: { id: "rr3" } })); });
+      }
+      if ((/^\/api\/athletics\/(challenge|cross-district-games)/.test(pathname) && req.method === "POST") || (pathname === "/api/district/athletic-exchange" && req.method === "PUT")) {
+        let raw = ""; req.on("data", c => { raw += c; });
+        return req.on("end", () => { xdSent.push({ path: pathname, ...JSON.parse(raw || "{}") });
+          res.writeHead(201, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify({ data: { id: "x5" } })); });
       }
       if (pathname.startsWith("/api/athletics/team-registrations") && req.method === "POST") {
         let raw = ""; req.on("data", c => { raw += c; });
@@ -2245,6 +2268,93 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
         page.close();
       }
     } finally { page?.close(); ath03 = false; ath04 = false; ath09 = false; }
+  }
+  // ATH-14 part B: the athletic director posts a challenge (with only the contact they chose), withdraws one with a reason code,
+  // accepts another district's challenge with a date and schedules an agreed game; the superintendent turns the exchange on and
+  // approves a game; the principal only reads; a coach (a teacher who isn't the director) and a parent see nothing. All pass axe.
+  {
+    let page;
+    const waitFor = async js => { for (let i = 0; i < 100; i++) { if (await page.eval(js)) return true; await new Promise(r => setTimeout(r, 100)); } return false; };
+    const sentCount = async n => { for (let i = 0; i < 50 && xdSent.length < n; i++) await new Promise(r => setTimeout(r, 100)); };
+    const card = `document.querySelector('main section[aria-label="Games with other districts"]')`;
+    const pickCode = (label, value) => `(() => { const s = document.querySelector(${jsLiteral(`select[aria-label="${label}"]`)}); s.value = ${jsLiteral(value)}; s.form.querySelector("button[type=submit]").click(); })()`;
+    ath03 = true; ath14 = true; xdSent = [];
+    try {
+      state.role = "teacher"; page = await Page.open(chrome.port);
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/activities` });
+      await page.mainText();
+      if (!(await waitFor(`(${card}?.innerText || "").includes("Lakeside High (Lakeside), Soccer")`))) failures.push("athletic director: no games with other districts card");
+      const t = await page.eval(`${card}?.innerText || ""`);
+      for (const w of ["Our open challenges", "Falcons Soccer, Varsity, Girls", "ad@maple.test", "Post an open challenge", "Challenges from other districts", "555-0100",
+        "Falcons Soccer with Lakeside High (Lakeside)", "ad@lake.test", "Share my work email"]) if (!t.includes(w)) failures.push(`athletic director games with other districts: "${w}" is missing`);
+      if (await page.eval(`!!${card}?.querySelector('button[aria-label^="Approve"]')`)) failures.push("athletic director: sees Approve on a game");
+      await axeScan(page, "athletic director: games with other districts", a11y);
+      await page.eval(`(() => { for (const [id, v] of [["xd-from", "2099-03-01"], ["xd-to", "2099-03-31"], ["xd-home", "away"], ["xd-gender", "boys"], ["xd-phone", "512-555-0101"]]) document.getElementById(id).value = v;
+        document.getElementById("xd-email").checked = false; document.getElementById("xd-from").form.querySelector("button[type=submit]").click(); })()`);
+      await sentCount(1);
+      if (JSON.stringify(xdSent[0]) !== JSON.stringify({ path: "/api/athletics/challenges", registrationId: "tr2", genderDivision: "boys", windowFrom: "2099-03-01", windowTo: "2099-03-31",
+        homeAway: "away", shareEmail: false, phone: "512-555-0101" })) failures.push(`athletic director post challenge: ${JSON.stringify(xdSent[0])}`);
+      await waitFor(`!!document.querySelector('button[aria-label="Withdraw: Falcons Soccer, Varsity, Girls"]')`);
+      await page.eval(`document.querySelector('button[aria-label="Withdraw: Falcons Soccer, Varsity, Girls"]').click()`);
+      await waitFor(`!!document.querySelector('select[aria-label="Why withdraw this challenge?"]')`);
+      await axeScan(page, "athletic director: withdraw a challenge", a11y);
+      await page.eval(pickCode("Why withdraw this challenge?", "posted_in_error"));
+      await sentCount(2);
+      if (JSON.stringify(xdSent[1]) !== JSON.stringify({ path: "/api/athletics/challenges/ch1/withdraw", reasonCode: "posted_in_error" })) failures.push(`athletic director withdraw: ${JSON.stringify(xdSent[1])}`);
+      await waitFor(`!!document.querySelector('button[aria-label="Accept: Lakeside High (Lakeside), Soccer"]')`);
+      await page.eval(`document.querySelector('button[aria-label="Accept: Lakeside High (Lakeside), Soccer"]').click()`);
+      await waitFor(`!!document.getElementById("xa-cb1-at")`);
+      await axeScan(page, "athletic director: accept a challenge", a11y);
+      await page.eval(`(() => { document.getElementById("xa-cb1-at").value = "2099-02-06T17:30"; document.getElementById("xa-cb1-host").value = "them";
+        document.getElementById("xa-cb1-at").form.querySelector("button[type=submit]").click(); })()`);
+      await sentCount(3);
+      const expectedAt = await page.eval(`new Date("2099-02-06T17:30").toISOString()`);
+      if (JSON.stringify(xdSent[2]) !== JSON.stringify({ path: "/api/athletics/challenge-board/cb1/accept", registrationId: "tr2", startsAt: expectedAt, weHost: false, shareEmail: true }))
+        failures.push(`athletic director accept: ${JSON.stringify(xdSent[2])}`);
+      await waitFor(`!!document.querySelector('button[aria-label="Schedule: Falcons Soccer with Lakeside High (Lakeside)"]')`);
+      await page.eval(`document.querySelector('button[aria-label="Schedule: Falcons Soccer with Lakeside High (Lakeside)"]').click()`);
+      await waitFor(`!!document.getElementById("xs-xg1-event")`);
+      await page.eval(`document.getElementById("xs-xg1-event").form.querySelector("button[type=submit]").click()`);
+      await sentCount(4);
+      if (JSON.stringify(xdSent[3]) !== JSON.stringify({ path: "/api/athletics/cross-district-games/xg1/schedule", eventId: "e1", contestKind: "non_conference" }))
+        failures.push(`athletic director schedule: ${JSON.stringify(xdSent[3])}`);
+      if (page.errors.length) failures.push(`athletic director games with other districts: ${page.errors[0].split("\n")[0]}`);
+      page.close();
+
+      state.role = "principal"; ath03 = false; page = await Page.open(chrome.port);
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/activities` });
+      await page.mainText();
+      if (!(await waitFor(`(${card}?.innerText || "").includes("Falcons Soccer with Lakeside High")`))) failures.push("principal: no games with other districts card");
+      if (await page.eval(`!!${card}?.querySelector("button, #xd-reg")`)) failures.push("principal: can act on games with other districts");
+      await axeScan(page, "principal: games with other districts", a11y);
+      page.close();
+
+      state.role = "superintendent"; page = await Page.open(chrome.port);
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/integrations` });
+      await page.mainText();
+      if (!(await waitFor(`!!${card}?.querySelector("#xd-days")`))) failures.push("superintendent: no games with other districts setup");
+      await axeScan(page, "superintendent: games with other districts", a11y);
+      await page.eval(`(() => { document.getElementById("xd-days").value = "365"; document.getElementById("xd-rule").value = "UIL 1206"; document.getElementById("xd-on").checked = true;
+        document.getElementById("xd-days").form.querySelector("button[type=submit]").click(); })()`);
+      await sentCount(5);
+      if (JSON.stringify(xdSent[4]) !== JSON.stringify({ path: "/api/district/athletic-exchange", enabled: true, stateModel: "signed_exchange", closedRetentionDays: 365, stateRuleReference: "UIL 1206" }))
+        failures.push(`superintendent setup: ${JSON.stringify(xdSent[4])}`);
+      await waitFor(`!!document.querySelector('button[aria-label="Approve: Falcons Soccer with Lakeside High (Lakeside)"]')`);
+      await page.eval(`document.querySelector('button[aria-label="Approve: Falcons Soccer with Lakeside High (Lakeside)"]').click()`);
+      await sentCount(6);
+      if (JSON.stringify(xdSent[5]) !== JSON.stringify({ path: "/api/athletics/cross-district-games/xg1/approve" })) failures.push(`superintendent approve: ${JSON.stringify(xdSent[5])}`);
+      if (page.errors.length) failures.push(`superintendent games with other districts: ${page.errors[0].split("\n")[0]}`);
+      page.close();
+
+      for (const [role, director] of [["parent", true], ["teacher", false]]) {
+        ath03 = director; state.role = role; page = await Page.open(chrome.port);
+        await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/activities` });
+        await page.mainText();
+        await new Promise(r => setTimeout(r, 500));
+        if (await page.eval(`!!${card}`)) failures.push(`${role}${director ? "" : " (a coach, not the director)"}: sees games with other districts`);
+        page.close();
+      }
+    } finally { page?.close(); ath03 = false; ath14 = false; }
   }
   // RANK-01: the superintendent sees every school's coverage, opens one, and can verify; the principal enters figures. Pass axe.
   {
