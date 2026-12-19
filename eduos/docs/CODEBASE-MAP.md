@@ -165,6 +165,10 @@ issued purchase order, creating the matching FIN-13 `vendor_payment` action and 
 live total exceeds the order total.
 `grants-routes.js` and `330_fin11_grants_administration.sql` handle district and school grants,
 independent approval, expenditure limits and closure.
+`district-page-routes.js` and `333_district_page_links.sql` keep the district's and each school's own official
+web pages (home page, calendar, athletics, board meetings, enrollment, report card). Everyone in the district
+reads them; the superintendent sets the district's and any school's, a principal only their own school's. Only
+https addresses that staff type are kept; replacing or removing a link retires it.
 
 Some work runs as jobs, not routes, started by `package.json` scripts: database migrations, retention,
 webhook delivery, SIS sync, donation charges, arrival escalations and history preservation.
