@@ -2323,6 +2323,8 @@ VIEWS.interventions = async () => {
       "aria-label": "Confidential counselor case notes"
     }, h("h3", {}, "Confidential counselor case notes"), empty("No students to display.")));
   }
+  const readingResults = await readingResultsCard(people.students);
+  if (readingResults) sections.push(readingResults);
   return sections;
 
   function teamCreateForm() {
@@ -8659,7 +8661,125 @@ async function stateStandardsCard() {
     h("p", { class: "small muted" }, supt ? "Load a state's standards, publish them, and map the district's learning standards to them. A mapping counts once another district leader approves it. Every change is audited."
       : "How the district's learning standards map to the state's. District leaders keep the crosswalk."), box);
 }
-VIEWS.curriculum = async () => [h("h2", {}, "Curriculum"), h("p", { class: "muted" }, "The district's standards and how they line up with the state's."), await stateStandardsCard(), await questionBankCard()];
+// LRN-09: reading screeners. The superintendent defines district programs and
+// their score bands; principals, vice principals and counselors (their school)
+// and the superintendent (the district) record and void dated results. A result
+// shows the district's band label only: no predictions, rankings or risk labels.
+const RP_GRADES = [["pre_k", "Pre-K"], ["K", "K"], ...Array.from({ length: 12 }, (_, i) => [String(i + 1), String(i + 1)])];
+const RP_WINDOWS = { fall: "Fall", winter: "Winter", spring: "Spring" };
+const RP_STATUS = { draft: ["expected", "Draft"], published: ["present", "Published"], retired: ["absent", "Retired"] };
+const RP_ERRORS = { invalid_reading_input: "Check the details.", invalid_reading_date_or_school_year: "The date can't be in the future.",
+  reading_program_requires_bands: "Add at least one band first.", reading_program_not_published: "That program isn't open for new results.",
+  reading_proficiency_conflict: "That's already recorded, the bands overlap, or the score is outside every band or the student's grade is outside the program.",
+  reading_program_conflict: "That change isn't allowed in its current state.", reading_result_conflict: "That result is already voided.",
+  student_not_found: "That student wasn't found.", reading_target_not_found: "That wasn't found." };
+const rpErr = (e, fallback) => toast(RP_ERRORS[e?.body?.error] || fallback);
+const rpGrade = g => RP_GRADES.find(x => x[0] === g)?.[1] || g;
+const rpYear = (day = localDay()) => { const [y, m] = day.split("-").map(Number); return m >= 7 ? `${y}-${y + 1}` : `${y - 1}-${y}`; };
+const rpName = p => `${p.name} · ${p.screener_name} · grades ${rpGrade(p.grade_min)} to ${rpGrade(p.grade_max)}`;
+const rpBands = bands => (bands || []).length ? h("ul", { class: "list small" }, bands.map(b => h("li", {}, `${b.label}: from ${b.min_score} up to ${b.max_score}`))) : empty("No bands yet.");
+async function readingProgramsCard() {
+  if (state.me?.role !== "superintendent" || state.me?.schoolId) return null;
+  const box = h("section", { class: "card", "aria-label": "Reading screening programs", "aria-live": "polite" }), base = "/api/learning/reading-programs";
+  const act = async (fn, okMsg) => { try { await fn(); toast(okMsg); await load(); } catch (e) { rpErr(e, "That didn't work."); } };
+  const bandEditor = p => {
+    const list = h("div", { class: "stack" });
+    const addRow = (b = {}) => { const n = list.children.length + 1;
+      const label = h("input", { "aria-label": `Band ${n} label`, required: true, maxlength: 100, value: b.label || "" });
+      const min = h("input", { "aria-label": `Band ${n} lowest score`, type: "number", step: "any", required: true, value: b.min_score ?? "" });
+      const max = h("input", { "aria-label": `Band ${n} score it stops below`, type: "number", step: "any", required: true, value: b.max_score ?? "" });
+      const row = h("div", { class: "row wrap" }, label, min, max, h("button", { class: "link", type: "button", "aria-label": `Remove band ${n}`, onclick: () => row.remove() }, "Remove"));
+      list.append(row); };
+    (p.bands || []).forEach(addRow); if (!list.children.length) addRow();
+    return h("form", { class: "stack", onsubmit: e => { e.preventDefault();
+        const bands = [...list.children].map(r => { const [l, a, b] = r.querySelectorAll("input"); return { label: l.value.trim(), min_score: Number(a.value), max_score: Number(b.value) }; });
+        if (bands.some(b => !b.label || !(b.min_score < b.max_score))) return toast("Each band needs a label and a lowest score below the score it stops at.");
+        act(() => api.put(`${base}/${p.id}/bands`, { bands }), "Bands saved. Publish to record results."); } },
+      h("p", { class: "small muted" }, "List bands in display order. A score belongs to a band from its lowest score up to, but not including, the score it stops below."),
+      list, h("div", { class: "row wrap" }, h("button", { class: "btn small secondary", type: "button", onclick: () => addRow() }, "Add a band"), h("button", { class: "btn small", type: "submit" }, "Save bands")));
+  };
+  const row = p => {
+    const [tone, label] = RP_STATUS[p.status] || ["expected", p.status], btns = h("span", { class: "row wrap" }), slot = h("div", { class: "stack" }), name = rpName(p);
+    if (p.status === "draft") btns.append(h("button", { class: "btn small primary", type: "button", "aria-label": `Publish ${p.name}`, onclick: () => act(() => api.post(`${base}/${p.id}/publish`, {}), "Published. Bands are fixed now and results can be recorded.") }, "Publish"));
+    if (p.status === "published") btns.append(h("button", { class: "btn small secondary", type: "button", "aria-label": `Retire ${p.name}`, onclick: () => act(() => api.post(`${base}/${p.id}/retire`, {}), "Retired. Its results stay.") }, "Retire"));
+    btns.append(h("button", { class: "btn small secondary", type: "button", "aria-expanded": "false", "aria-label": `Bands for ${p.name}`, onclick: async e => {
+      const b = e.currentTarget, open = b.getAttribute("aria-expanded") === "true"; b.setAttribute("aria-expanded", String(!open));
+      if (open) return slot.replaceChildren();
+      const d = (await safe(api.get(`${base}/${p.id}`)))?.data;
+      slot.replaceChildren(!d ? empty("Couldn't load the bands.") : d.status === "draft" ? bandEditor(d) : rpBands(d.bands)); } }, "Bands"));
+    return h("li", { class: "stack" }, h("div", { class: "row wrap" }, h("span", { class: "grow" }, name), chip(tone, label), btns), slot);
+  };
+  async function load() {
+    const list = (await safe(api.get(base)))?.data;
+    const f = { name: h("input", { id: "rp-name", required: true, maxlength: 200 }), screener: h("input", { id: "rp-screener", required: true, maxlength: 200 }),
+      min: h("select", { id: "rp-min" }, RP_GRADES.map(([v, t]) => h("option", { value: v }, t))), max: h("select", { id: "rp-max" }, RP_GRADES.map(([v, t]) => h("option", { value: v, selected: v === "3" }, t))) };
+    const form = h("form", { class: "stack", onsubmit: e => { e.preventDefault();
+        if (RP_GRADES.findIndex(x => x[0] === f.min.value) > RP_GRADES.findIndex(x => x[0] === f.max.value)) return toast("The lowest grade must come before the highest grade.");
+        act(() => api.post(base, { name: f.name.value.trim(), screener_name: f.screener.value.trim(), grade_min: f.min.value, grade_max: f.max.value }), "Added as a draft. Set its bands, then publish it."); } },
+      h("label", { for: "rp-name" }, "Program name"), f.name, h("label", { for: "rp-screener" }, "Screener"), f.screener,
+      h("label", { for: "rp-min" }, "Lowest grade"), f.min, h("label", { for: "rp-max" }, "Highest grade"), f.max, h("button", { class: "btn small", type: "submit" }, "Add program"));
+    box.replaceChildren(h("h2", {}, "Reading screening programs"),
+      h("p", { class: "small muted" }, "The district's reading screeners and the band labels a score falls in. Schools record dated results against published programs."),
+      !list ? empty("Reading programs are unavailable right now.") : list.length ? h("ul", { class: "list" }, list.map(row)) : empty("No reading programs yet."),
+      h("details", {}, h("summary", {}, "Add a program"), form));
+  }
+  await load();
+  return box;
+}
+// people: Student support's own list (name and grade), since counselors can't search the student directory.
+async function readingResultsCard(people) {
+  const role = state.me?.role;
+  if (!["superintendent", "principal", "counselor"].includes(role)) return null;
+  const district = role === "superintendent" && !state.me?.schoolId, base = "/api/learning/reading-programs";
+  const programs = ((await safe(api.get(base)))?.data || []).filter(p => p.status !== "draft");
+  const box = h("section", { class: "card", "aria-label": "Reading screening results" });
+  const intro = h("p", { class: "small muted" }, "Dated screening scores and the district's band label for each. Voided results stay in the history.");
+  if (!programs.length) { box.append(h("h2", {}, "Reading screening results"), intro, empty("No published reading programs yet.")); return box; }
+  const schools = district ? ((await safe(api.get("/api/schools")))?.data || []).filter(s => s.status !== "inactive") : [];
+  const nameOf = id => people.find(s => s.id === id)?.displayName || "A student";
+  const pick = h("select", { id: "rr-program", "aria-label": "Reading program" }, programs.map(p => h("option", { value: p.id }, `${p.name}${p.status === "retired" ? " (retired)" : ""}`)));
+  const year = h("select", { id: "rr-year", "aria-label": "School year" }, h("option", { value: "" }, "All years"), [0, 1, 2].map(n => { const y = rpYear(localDay(-365 * n)); return h("option", { value: y, selected: n === 0 }, y); }));
+  const win = h("select", { id: "rr-window", "aria-label": "Screening window" }, h("option", { value: "" }, "All windows"), Object.entries(RP_WINDOWS).map(([v, t]) => h("option", { value: v }, t)));
+  const school = district ? h("select", { id: "rr-school", "aria-label": "School" }, h("option", { value: "" }, "All schools"), schools.map(s => h("option", { value: s.id }, s.name))) : null;
+  const slot = h("div", { class: "stack", "aria-live": "polite" });
+  const act = async (fn, okMsg) => { try { await fn(); toast(okMsg); await show(); } catch (e) { rpErr(e, "That didn't work."); } };
+  const recordForm = (p, bandOf) => {
+    const find = h("input", { id: "rr-find", "aria-label": "Student name", maxlength: 100, placeholder: "Student name" });
+    const who = h("select", { id: "rr-student", "aria-label": "Student", required: true }, h("option", { value: "" }, "Find the student first"));
+    const score = h("input", { id: "rr-score", type: "number", step: "any", "aria-label": "Score", required: true });
+    const when = h("select", { id: "rr-when", "aria-label": "Screening window for the new result" }, Object.entries(RP_WINDOWS).map(([v, t]) => h("option", { value: v }, t)));
+    const day = h("input", { id: "rr-day", type: "date", "aria-label": "Administered on", required: true, max: localDay(), value: localDay() });
+    const finder = () => { const q = find.value.trim().toLowerCase(), r = q ? people.filter(s => s.displayName?.toLowerCase().includes(q)).slice(0, 20) : [];
+      who.replaceChildren(...(r.length ? r.map(s => h("option", { value: s.id }, `${s.displayName}${s.grade ? ` · grade ${s.grade}` : ""}`)) : [h("option", { value: "" }, "No match")])); };
+    return h("form", { class: "stack", onsubmit: e => { e.preventDefault();
+        if (!who.value) return toast("Find and choose the student first.");
+        act(() => api.post(`${base}/${p.id}/results`, { student_id: who.value, score: Number(score.value), screening_window: when.value, administered_on: day.value }),
+          "Recorded. Its band comes from the district's bands."); } },
+      h("h3", {}, "Record a result"), h("div", { class: "row wrap" }, find, h("button", { class: "btn small secondary", type: "button", onclick: finder }, "Find")), who,
+      h("div", { class: "row wrap" }, score, when, day, h("button", { class: "btn small", type: "submit" }, "Record result")),
+      h("p", { class: "small muted" }, `Bands: ${bandOf.size ? [...bandOf.values()].join(", ") : "none"}.`));
+  };
+  async function show() {
+    const p = programs.find(x => x.id === pick.value);
+    const detail = (await safe(api.get(`${base}/${p.id}`)))?.data;
+    const bandOf = new Map((detail?.bands || []).map(b => [b.id, b.label]));
+    const q = new URLSearchParams(Object.entries({ school_id: school?.value, school_year: year.value, window: win.value }).filter(([, v]) => v));
+    const qs = String(q), list = (await safe(api.get(`${base}/${p.id}/results${qs ? `?${qs}` : ""}`)))?.data;
+    const row = r => { const who = nameOf(r.student_id), btns = h("span", { class: "row wrap" });
+      if (!r.voided_at) btns.append(h("button", { class: "btn small secondary", type: "button", "aria-label": `Void ${who}'s ${RP_WINDOWS[r.screening_window]} result`, onclick: () =>
+        reasonForm(btns, `Why void ${who}'s result`, reason => act(() => api.post(`/api/learning/reading-results/${r.id}/void`, { reason }), "Voided. The record stays in history."), 500) }, "Void"));
+      return h("li", { class: "row wrap" }, h("span", { class: "grow" }, `${who} · ${r.score} · ${bandOf.get(r.band_id) || "Band"}`, h("br"),
+        h("span", { class: "muted small" }, `${RP_WINDOWS[r.screening_window]} ${r.school_year} · ${fmtDay(r.administered_on)}${r.void_reason ? ` · voided: ${r.void_reason}` : ""}`)),
+      r.voided_at ? chip("absent", "Voided") : chip("present", "Recorded"), btns); };
+    slot.replaceChildren(...[!list ? empty("Results are unavailable right now.") : list.length ? h("ul", { class: "list" }, list.map(row)) : empty("No results for these filters."),
+      p.status === "published" ? recordForm(p, bandOf) : h("p", { class: "small muted" }, "This program is retired. Its results stay; no new ones can be recorded.")].filter(Boolean));
+  }
+  [pick, year, win, school].filter(Boolean).forEach(el => el.addEventListener("change", show));
+  box.append(h("h2", {}, "Reading screening results"), intro, h("div", { class: "row wrap" }, pick, school, year, win), slot);
+  await show();
+  return box;
+}
+VIEWS.curriculum = async () => [h("h2", {}, "Curriculum"), h("p", { class: "muted" }, "The district's standards and how they line up with the state's."), await stateStandardsCard(), await questionBankCard(), await readingProgramsCard()].filter(Boolean);
 async function masterControlPoliciesCard() {
   const d = (await safe(api.get("/api/district/policy-bundles")))?.data;
   if (!d || !Array.isArray(d.bundles)) return null;

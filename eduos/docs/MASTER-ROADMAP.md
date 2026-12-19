@@ -514,7 +514,7 @@ State athletic associations retain appropriate independent governance and decisi
 | LRN-06 | Differentiated instruction | Planned / Missing (unverified) | — |
 | LRN-07 | Special education and accommodation workflows | Partial | `src/learning-routes.js` |
 | LRN-08 | Intervention tracking | Partial (API/DB slice 1: progress monitoring) | [LRN-08 acceptance and API contract](LRN-08-ACCEPTANCE.md). Web and Flutter screens remain. |
-| LRN-09 | Reading proficiency programs | Partial (API/DB slice 1) | [LRN-09 acceptance and API contract](LRN-09-ACCEPTANCE.md). Web and Flutter screens, family reads, improvement plans and notifications remain. |
+| LRN-09 | Reading proficiency programs | Partial (API/DB slice 1; slice 2 screens in review) | [LRN-09 acceptance and API contract](LRN-09-ACCEPTANCE.md). Web Curriculum tab and Student support, Flutter `reading_programs_screen.dart`. Family reads, improvement plans and notifications remain. |
 | LRN-10 | Career and technical education | Partial (API/DB slices 1 and 2) | [LRN-10 acceptance and API contract](LRN-10-ACCEPTANCE.md). Web and Flutter screens remain. |
 | LRN-11 | College and career readiness | Partial (API/DB slice 1) | [LRN-11 acceptance and API contract](LRN-11-ACCEPTANCE.md). Web and Flutter screens and family reads remain. |
 | LRN-12 | Workforce credentialing | Partial (API/DB slice 1) | [LRN-12 acceptance and API contract](LRN-12-ACCEPTANCE.md). Web and Flutter screens remain. |
@@ -883,6 +883,7 @@ these PRs. The repository open-PR listing was empty at this refresh.
 | Work | Delivered | Follow-up |
 |---|---|---|
 | LRN-09 slice 1 | Migration 314 and the learning API define district reading programs and benchmark bands and retain school-scoped screening results. | Web and Flutter screens, family reads, improvement plans and notifications. |
+| LRN-09 slice 2 | Web Curriculum tab: the superintendent adds programs, sets draft bands, publishes and retires. Web Student support: principals, vice principals, counselors and the superintendent list a program's results with the band label, record and void them. Flutter `reading_programs_screen.dart`, from the Staffing tab, lists programs with bands and a program's results with void. | Results are recorded on the web only. Family reads, improvement plans and notifications. |
 
 ### LRN-10 implementation log
 

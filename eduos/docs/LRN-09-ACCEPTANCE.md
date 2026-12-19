@@ -6,6 +6,13 @@ labels come from the district. This slice adds no predictions, student ranking
 or profiling. Web and Flutter screens, family reads, reading improvement plans
 and notifications remain for later slices.
 
+Slice 2 adds screens for the merged API with no server change. The superintendent adds
+programs, sets draft bands, publishes and retires them on the web Curriculum tab.
+Principals, vice principals, counselors and the superintendent list, record and void
+results in web Student support, and read programs, bands and results (with void) from
+the phone's Staffing tab. A result shows only its score, date, window and the
+district's band label.
+
 ## Access and lifecycle
 
 District superintendents define programs, replace draft bands, publish and

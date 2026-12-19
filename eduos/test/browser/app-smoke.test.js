@@ -155,6 +155,8 @@ let lrn03 = false, courseAlignSent = [];
 let lrn05 = false, bankSent = [];
 // LRN-13: when set, the district has a draft and a published continuing education activity, and the teacher has credits.
 let lrn13 = false, ceSent = [];
+// LRN-09: when set, the district has a published and a draft reading program, and the published one has two results.
+let lrn09 = false, readingProgramSent = [];
 // ATH-14: when set (with ath03), the dashboard's officials and eligibility reads answer.
 let ath14 = false, dashSent = [];
 // FIN-02: the district budget screen reads the school list; most screens don't ask for it.
@@ -186,6 +188,19 @@ function mockApi(role, pathname, failWebhookLoads = false) {
     case "/api/activities/a1/eligibility": return { data: { policy: { minCoursePercent: 70, minAttendancePercent: 90, windowDays: 30 }, note: "Computed now from district rules. Not stored, not a score.", students: [
       { studentId: "st1", name: "Alice A", grade: "8", status: "eligible", reasons: [] },
       { studentId: "st2", name: "Ben B", grade: "8", status: "not_eligible", reasons: [{ rule: "attendance", text: "Attendance below the district minimum in the last 30 days" }] }] } };
+  }
+  if (lrn09) switch (pathname) {
+    case "/api/learning/reading-programs": return { data: [
+      { id: "rp1", name: "Phonics Check", screener_name: "Letter Sounds", grade_min: "K", grade_max: "3", status: "published" },
+      { id: "rp2", name: "Fluency Screen", screener_name: "Oral Reading", grade_min: "1", grade_max: "5", status: "draft" }] };
+    case "/api/learning/reading-programs/rp1": return { data: { id: "rp1", name: "Phonics Check", screener_name: "Letter Sounds", grade_min: "K", grade_max: "3", status: "published", bands: [
+      { id: "b1", label: "Needs support", min_score: "0", max_score: "40" }, { id: "b2", label: "On benchmark", min_score: "40", max_score: "100" }] } };
+    case "/api/learning/reading-programs/rp2": return { data: { id: "rp2", name: "Fluency Screen", screener_name: "Oral Reading", grade_min: "1", grade_max: "5", status: "draft", bands: [] } };
+    case "/api/learning/reading-programs/rp1/results": return { data: [
+      { id: "rr1", student_id: "st1", program_id: "rp1", band_id: "b2", score: "52", screening_window: "fall", school_year: "2026-2027", administered_on: "2026-09-15" },
+      { id: "rr2", student_id: "st2", program_id: "rp1", band_id: "b1", score: "31", screening_window: "fall", school_year: "2026-2027", administered_on: "2026-09-14",
+        voided_at: now, void_reason: "Wrong student" }] };
+    case "/api/interventions/people": return { data: { students: [{ id: "st1", displayName: "Alice A", schoolId: "s1", grade: "2" }, { id: "st2", displayName: "Ben B", schoolId: "s1", grade: "3" }], staff: [] } };
   }
   if (lrn13) switch (pathname) {
     case "/api/staff/continuing-education/me": return { data: { totals: [{ school_year: "2026-2027", credit_type: "contact_hours", credit_type_label: "Contact hours", credit_amount: "3" }], completions: [
@@ -1073,6 +1088,11 @@ function startServer() {
         let raw = ""; req.on("data", c => { raw += c; });
         return req.on("end", () => { dashSent.push({ path: pathname, ...JSON.parse(raw || "{}") });
           res.writeHead(201, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify({ data: { id: "x12" } })); });
+      }
+      if (lrn09 && /^\/api\/learning\/reading-(programs|results)/.test(pathname) && ["POST", "PUT"].includes(req.method)) {
+        let raw = ""; req.on("data", c => { raw += c; });
+        return req.on("end", () => { readingProgramSent.push({ method: req.method, path: pathname, ...JSON.parse(raw || "{}") });
+          res.writeHead(201, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify({ data: { id: "x13" } })); });
       }
       if (pathname.startsWith("/api/staff/continuing-education/") && req.method === "POST") {
         let raw = ""; req.on("data", c => { raw += c; });
@@ -2908,6 +2928,81 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       await open("parent");
       if (await page.eval(`!!${card}`)) failures.push("parent: sees the athletic director dashboard");
     } finally { page?.close(); ath03 = false; ath14 = false; }
+  }
+  // LRN-09: the superintendent sets a draft program's bands, publishes it and adds one; a principal reads results with
+  // the district's band label, voids one with a reason and records one; a teacher sees no results. Both pass axe.
+  {
+    let page;
+    const waitFor = async js => { for (let i = 0; i < 100; i++) { if (await page.eval(js)) return true; await new Promise(r => setTimeout(r, 100)); } return false; };
+    const sentCount = async n => { for (let i = 0; i < 50 && readingProgramSent.length < n; i++) await new Promise(r => setTimeout(r, 100)); };
+    const programs = `document.querySelector('main section[aria-label="Reading screening programs"]')`, results = `document.querySelector('main section[aria-label="Reading screening results"]')`;
+    const confirm = confirmJs;
+    lrn09 = true; readingProgramSent = [];
+    try {
+      state.role = "superintendent"; mockSchool = null; page = await Page.open(chrome.port);
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/curriculum` });
+      await page.mainText();
+      if (!(await waitFor(`!!document.querySelector('button[aria-label="Bands for Fluency Screen"]')`))) failures.push("superintendent: no reading programs");
+      else {
+        const t = await page.eval(`${programs}.innerText`);
+        for (const w of ["Phonics Check · Letter Sounds · grades K to 3", "Published", "Draft"]) if (!t.includes(w)) failures.push(`reading programs: "${w}" is missing`);
+        await page.eval(`document.querySelector('button[aria-label="Bands for Fluency Screen"]').click()`);
+        if (!(await waitFor(`!!document.querySelector('input[aria-label="Band 1 label"]')`))) failures.push("superintendent: the band editor didn't open");
+        else {
+          await axeScan(page, "superintendent: reading program bands", a11y);
+          await page.eval(`(() => { const set = (l, v) => { document.querySelector('input[aria-label="' + l + '"]').value = v; };
+            set("Band 1 label", "Below benchmark"); set("Band 1 lowest score", "0"); set("Band 1 score it stops below", "60");
+            document.querySelector('input[aria-label="Band 1 label"]').form.querySelector("button[type=submit]").click(); })()`);
+          await sentCount(1);
+          if (JSON.stringify(readingProgramSent[0]) !== JSON.stringify({ method: "PUT", path: "/api/learning/reading-programs/rp2/bands", bands: [{ label: "Below benchmark", min_score: 0, max_score: 60 }] }))
+            failures.push(`superintendent save bands: ${JSON.stringify(readingProgramSent[0])}`);
+        }
+        await waitFor(`!!document.querySelector('button[aria-label="Publish Fluency Screen"]')`);
+        await page.eval(`document.querySelector('button[aria-label="Publish Fluency Screen"]').click()`);
+        await sentCount(2);
+        if (JSON.stringify(readingProgramSent[1]) !== JSON.stringify({ method: "POST", path: "/api/learning/reading-programs/rp2/publish" })) failures.push(`superintendent publish program: ${JSON.stringify(readingProgramSent[1])}`);
+        await waitFor(`!!document.getElementById("rp-name")`);
+        await page.eval(`(() => { for (const [id, v] of [["rp-name", "Spring Words"], ["rp-screener", "Word Reading"], ["rp-min", "1"], ["rp-max", "4"]])
+          document.getElementById(id).value = v; document.getElementById("rp-name").form.querySelector("button[type=submit]").click(); })()`);
+        await sentCount(3);
+        if (JSON.stringify(readingProgramSent[2]) !== JSON.stringify({ method: "POST", path: "/api/learning/reading-programs", name: "Spring Words", screener_name: "Word Reading", grade_min: "1", grade_max: "4" }))
+          failures.push(`superintendent add program: ${JSON.stringify(readingProgramSent[2])}`);
+      }
+      if (page.errors.length) failures.push(`superintendent reading programs: ${page.errors[0].split("\n")[0]}`);
+      page.close(); mockSchool = "s1"; readingProgramSent = [];
+
+      state.role = "principal"; page = await Page.open(chrome.port);
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/interventions` });
+      await page.mainText();
+      if (!(await waitFor(`(${results}?.innerText || "").includes("Alice A · 52 · On benchmark")`))) failures.push("principal: no reading results with the band label");
+      else {
+        const t = await page.eval(`${results}.innerText`);
+        for (const w of ["Ben B · 31 · Needs support", "voided: Wrong student", "Voided", "Recorded"]) if (!t.includes(w)) failures.push(`principal reading results: "${w}" is missing`);
+        for (const w of ["risk", "rank", "predict"]) if (t.toLowerCase().includes(w)) failures.push(`principal reading results: shows "${w}"`);
+        if (await page.eval(`!!${programs}`)) failures.push("principal: sees the reading program manager");
+        await axeScan(page, "principal: reading results", a11y);
+        await page.eval(`document.querySelector('button[aria-label="Void Alice A\\'s Fall result"]').click()`);
+        await page.eval(confirm("Why void Alice A's result", "Scored the wrong form"));
+        await sentCount(1);
+        if (JSON.stringify(readingProgramSent[0]) !== JSON.stringify({ method: "POST", path: "/api/learning/reading-results/rr1/void", reason: "Scored the wrong form" }))
+          failures.push(`principal void result: ${JSON.stringify(readingProgramSent[0])}`);
+        await waitFor(`!!document.getElementById("rr-find")`);
+        await page.eval(`(() => { document.getElementById("rr-find").value = "ali"; document.getElementById("rr-find").nextElementSibling.click(); })()`);
+        await waitFor(`document.getElementById("rr-student").value === "st1"`);
+        await page.eval(`(() => { document.getElementById("rr-score").value = "47.5"; document.getElementById("rr-when").value = "winter"; document.getElementById("rr-day").value = "2026-12-01";
+          document.getElementById("rr-score").form.querySelector("button[type=submit]").click(); })()`);
+        await sentCount(2);
+        if (JSON.stringify(readingProgramSent[1]) !== JSON.stringify({ method: "POST", path: "/api/learning/reading-programs/rp1/results", student_id: "st1", score: 47.5, screening_window: "winter", administered_on: "2026-12-01" }))
+          failures.push(`principal record result: ${JSON.stringify(readingProgramSent[1])}`);
+      }
+      if (page.errors.length) failures.push(`principal reading results: ${page.errors[0].split("\n")[0]}`);
+      page.close();
+
+      state.role = "teacher"; page = await Page.open(chrome.port);
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/interventions` });
+      await page.mainText(); await new Promise(r => setTimeout(r, 500));
+      if (await page.eval(`!!${results}`)) failures.push("teacher: sees reading screening results");
+    } finally { page?.close(); lrn09 = false; mockSchool = "s1"; }
   }
   // RANK-01: the superintendent sees every school's coverage, opens one, and can verify; the principal enters figures. Pass axe.
   {

@@ -7,6 +7,7 @@ import '../../core/models.dart';
 import '../widgets.dart';
 import 'substitute_coverage_screen.dart';
 import 'student_support_screen.dart';
+import 'reading_programs_screen.dart';
 import 'reunification_screen.dart';
 import 'employee_checklists_screen.dart';
 import 'staff_credentials_screen.dart';
@@ -151,6 +152,7 @@ class _StaffingScreenState extends State<StaffingScreen> {
               label: const Text('Open student support'),
             ),
           ]),
+          const ReadingProgramsEntry(),
           SectionCard(title: 'Staff credentials and certifications', children: [
             const Text('Review credential expiry dates and maintain certification records. Staff members can view their own records.'),
             FilledButton.tonalIcon(
