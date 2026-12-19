@@ -76,12 +76,11 @@ export function sanitizeSvg(input) {
   if (/<!DOCTYPE|<!ENTITY|<!\[CDATA\[/i.test(src)) throw new SvgRejected("doctype_entity_or_cdata");
   src = src.replace(/^\s*<\?xml[^?]*\?>/, "");
   if (/<\?/.test(src)) throw new SvgRejected("processing_instruction");
-  let before;
-  do {
-    before = src;
-    src = src.replace(/<!--[\s\S]*?-->/g, "");
-  } while (src !== before);
-  if (/<!--/.test(src)) throw new SvgRejected("unterminated_comment");
+  for (let i = src.indexOf('<!--'); i !== -1; i = src.indexOf('<!--', Math.max(0, i - 3))) {
+    const end = src.indexOf('-->', i + 4);
+    if (end === -1) throw new SvgRejected("unterminated_comment");
+    src = src.slice(0, i) + src.slice(end + 3);
+  }
 
   const removed = new Set();
   const out = [];
