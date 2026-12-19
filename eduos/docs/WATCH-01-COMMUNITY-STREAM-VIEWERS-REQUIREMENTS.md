@@ -1,6 +1,6 @@
 # WATCH-01: school event streams for viewers outside the district (ENG-04 brief)
 
-Status: **open questions for the owner (section 9). Not ready for implementation.** No code has been written. The owner asked for this on 19 December 2026: "Create a app that let's people purchase live event or recorded show to watch like sports, musicals and other events that the school decides to stream this app should not be restricted to people with kids in the system since it could be grandparents or former students".
+Status: **owner answered question 1 on 19 December 2026 (section 10); questions 2 to 7 are open (section 9). Not ready for implementation.** No code has been written. The owner asked for this on 19 December 2026: "Create a app that let's people purchase live event or recorded show to watch like sports, musicals and other events that the school decides to stream this app should not be restricted to people with kids in the system since it could be grandparents or former students".
 
 WATCH-01 is a proposed roadmap ID. It builds on OPS-12 (events, tickets and stream passes, `db/051`, `db/156`) and FIN-08 (event tickets).
 
@@ -45,7 +45,7 @@ WATCH-01 is a proposed roadmap ID. It builds on OPS-12 (events, tickets and stre
 
 | Action | Who | Boundary |
 |---|---|---|
-| Open a viewer account | Per question 1 | The viewer's own account only |
+| Open a viewer account | Anyone with a verified email (answer 1) | The viewer's own account only |
 | Mark a stream or season public | Principal or superintendent (same as stream setup today, `db/196`) | Own school (principal), own district (superintendent) |
 | Set pass prices | The staff who set ticket types today (`EVENT_PUBLISH_ROLES`) | Own school |
 | Publish a recording | Principal or superintendent, only once the consent rule is met | Own school |
@@ -103,17 +103,20 @@ Each slice is one pull request, merged on green.
 
 ## 8. Defaults until the owner answers
 
-- Question 1: anyone with a verified email can sign up, and a school chooses which streams are public.
 - Question 2: no default; slice 1 waits for the answer.
 - Questions 5 and 6: the existing payment, refund and money-split rules.
 - Question 4: a recording is published only when every student tagged for the event has media consent.
 
 ## 9. Open questions for the owner
 
-1. **Who can open a viewer account:** anyone with an email, or only people a school sends a sign-up link to?
+1. **Who can open a viewer account:** answered (section 10).
 2. **How viewers sign in:** EduOS signs in only through the district's identity provider today. Viewers could sign in with an existing Google, Apple or Microsoft account, or with a one-time link emailed to them (new code that EduOS would own).
 3. **Streaming service:** EduOS stores the district's choice (Mux, Cloudflare Stream, Vimeo or YouTube unlisted) but never connects to it, so no video plays today, for families either. Which service should it connect to first? The district opens and pays for that account.
 4. **Students on camera:** for a public stream or a recording sold to people outside the school, should the event need media consent for every student taking part, or is the principal's decision per event enough?
 5. **Prices and money:** schools set pass prices as they do for tickets today, and the existing split (85% school, 10% district, 5% state, after the 3% network fee) applies. Is that right for viewer sales?
 6. **Refunds:** keep the existing rule (principal or superintendent refunds)? Should a recording that is withdrawn refund its buyers?
 7. **How long recordings stay up:** until the school withdraws them, or a fixed time such as the end of the school year?
+
+## 10. Owner decisions (19 December 2026)
+
+1. **Who can open a viewer account:** "Anyone with an email". The email is verified before the account can buy. A school still chooses which streams are public.
