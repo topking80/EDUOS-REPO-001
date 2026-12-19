@@ -22,6 +22,51 @@ const sheets = [
   "142-alaska-select-a-district.webp",
   "143-connecticut-select-a-district.webp",
   "144-georgia-select-a-district.webp",
+  "145-colorado-select-a-district.webp",
+  "147-florida-select-a-district.webp",
+  "149-delaware-select-a-district.webp",
+  "150-hawaii-select-a-district.webp",
+  "151-iowa-select-a-district.webp",
+  "152-indiana-select-a-district.webp",
+  "153-illinois-select-a-district.webp",
+  "154-idaho-select-a-district.webp",
+  "155-maryland-select-a-district.webp",
+  "156-maine-select-a-district.webp",
+  "157-kansas-select-a-district.webp",
+  "158-kentucky-select-a-district.webp",
+  "159-louisiana-select-a-district.webp",
+  "160-michigan-select-a-district.webp",
+  "161-massachusetts-select-a-district.webp",
+  "162-montana-select-a-district.webp",
+  "163-missouri-select-a-district.webp",
+  "164-minnesota-select-a-district.webp",
+  "165-mississippi-select-a-district.webp",
+  "166-nebraska-select-a-district.webp",
+  "167-new-york-select-a-district.webp",
+  "168-new-hampshire-select-a-district.webp",
+  "169-new-jersey-select-a-district.webp",
+  "170-nevada-select-a-district.webp",
+  "171-new-mexico-select-a-district.webp",
+  "172-north-dakota-select-a-district.webp",
+  "173-ohio-select-a-district.webp",
+  "174-oklahoma-select-a-district.webp",
+  "175-oregon-select-a-district.webp",
+  "176-north-carolina-select-a-district.webp",
+  "177-pennsylvania-select-a-district.webp",
+  "178-rhode-island-select-a-district.webp",
+  "179-south-dakota-select-a-district.webp",
+  "180-texas-select-a-district.webp",
+  "181-tennessee-select-a-district.webp",
+  "182-south-carolina-select-a-district.webp",
+  "183-utah-select-a-district.webp",
+  "188-washington-select-a-district.webp",
+  "189-vermont-select-a-district.webp",
+  "190-west-virginia-select-a-district.webp",
+  "191-wisconsin-select-a-district.webp",
+  "192-virginia-select-a-district.webp",
+];
+const stateCodes = [
+  "AL", "AK", "AZ", "AR", "CA", "CO", "CT", "DE", "FL", "GA", "HI", "ID", "IL", "IN", "IA", "KS", "KY", "LA", "ME", "MD", "MA", "MI", "MN", "MS", "MO", "MT", "NE", "NV", "NH", "NJ", "NM", "NY", "NC", "ND", "OH", "OK", "OR", "PA", "RI", "SC", "SD", "TN", "TX", "UT", "VT", "VA", "WA", "WV", "WI",
 ];
 
 test("ART-2 web routes and data table are wired", () => {
@@ -30,7 +75,8 @@ test("ART-2 web routes and data table are wired", () => {
   }
   assert.match(appJs, /"statepicker", "territory", "districtpicker"/);
   for (const id of ["pr", "as", "vi", "gu", "mp"]) assert.match(appJs, new RegExp(`id: '${id}'`));
-  for (const code of ["AL", "AK", "AZ", "AR", "CA", "CT", "GA"]) {
+  assert.equal(stateCodes.length, 49);
+  for (const code of stateCodes) {
     assert.match(appJs, new RegExp(`code: '${code}', name:`));
   }
   for (const sheet of sheets) {
@@ -106,6 +152,11 @@ test("ART-2 selections are serialized into their history destinations", async ()
   state.districtStateCode = "CA";
   await go("districtpicker");
   assert.equal(location.hash, "#/districtpicker/CA");
+  for (const code of ["CO", "TX"]) {
+    state.districtStateCode = code;
+    await go("districtpicker");
+    assert.equal(location.hash, `#/districtpicker/${code}`);
+  }
   state.stateCode = "CA";
   await go("stateinfo");
   assert.equal(location.hash, "#/stateinfo/CA");
@@ -122,6 +173,10 @@ test("ART-2 deep links restore the selected code; missing or unknown artwork ids
   assert.equal(parse("#/territory"), "statepicker");
   assert.equal(parse("#/districtpicker/CA"), "districtpicker");
   assert.equal(state.districtStateCode, "CA");
+  for (const code of ["CO", "TX"]) {
+    assert.equal(parse(`#/districtpicker/${code}`), "districtpicker");
+    assert.equal(state.districtStateCode, code);
+  }
   assert.equal(parse("#/districtpicker/ZZ"), "statepicker");
   assert.equal(parse("#/stateinfo/CA"), "stateinfo");
   assert.equal(state.stateCode, "CA");
