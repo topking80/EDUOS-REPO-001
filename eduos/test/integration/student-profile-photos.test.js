@@ -202,4 +202,39 @@ describe("PHOTO-01 student profile photos against real PostgreSQL", { skip }, ()
     assert.equal((await as("supt1")("GET", "/api/student-photos/restrictions")).status, 200);
     assert.equal((await as("t1")("GET", "/api/student-photos/restrictions")).status, 403);
   });
+  it("a family can withdraw the photo; staff stop seeing it, except while an emergency is active", async () => {
+    const approved = (await status("pa")).body.data.approved.assetId;
+    const wd = (who, withdrawn) => as(who)("PUT", `/api/students/${ID.alice}/profile-photo/withdrawal`, { withdrawn });
+    assert.equal((await photo("photo-secretary", approved)).status, 302, "visible before withdrawal");
+    assert.equal((await as("pa")("GET", `/api/students/${ID.alice}/profile-photo/withdrawal`)).body.data.withdrawn, false);
+    // only a linked guardian withdraws
+    for (const who of ["pb", "pu", "t1", "p1", "supt1"]) assert.equal((await wd(who, true)).status, 404, `${who} cannot withdraw`);
+    assert.equal((await wd("pa", "yes")).status, 400, "withdrawn must be a boolean");
+    assert.equal((await photo("photo-secretary", approved)).status, 302, "refused calls changed nothing");
+    assert.equal((await wd("pa", true)).status, 200);
+    assert.equal((await as("pa")("GET", `/api/students/${ID.alice}/profile-photo/withdrawal`)).body.data.withdrawn, true);
+    assert.equal((await as("p1")("GET", `/api/students/${ID.alice}/profile-photo/withdrawal`)).body.data.withdrawn, true, "the school's leader can see it");
+    assert.equal((await as("pb")("GET", `/api/students/${ID.alice}/profile-photo/withdrawal`)).status, 404, "an unrelated family cannot ask");
+    assert.equal((await photo("photo-secretary", approved)).status, 404, "staff no longer see it");
+    assert.equal((await photo("pa", approved)).status, 302, "the family still sees their child");
+    // a drill is not an emergency; a live alert is
+    const drill = (await as("supt1")("POST", "/api/district-alerts", { code: "intruder", isDrill: true })).body.data.id;
+    assert.equal((await photo("photo-secretary", approved)).status, 404, "a drill does not lift the withdrawal");
+    const live = (await as("supt1")("POST", "/api/district-alerts", { code: "intruder", isDrill: false })).body.data.id;
+    assert.equal((await photo("photo-secretary", approved)).status, 302, "an active emergency keeps the photo visible to staff");
+    // the same alert lifts a place restriction for identification, but a new photo is still not taken
+    assert.equal((await as("supt1")("PUT", "/api/student-photos/restrictions", { place: "pickup", on: true })).status, 200);
+    assert.equal((await photo("photo-secretary", approved)).status, 302, "restricted place still shows it during an emergency");
+    assert.equal((await as("supt1")("PUT", "/api/student-photos/restrictions", { place: "capture", on: true })).status, 200);
+    assert.equal((await upload("p1", ID.alice, await png())).body.error, "photos_restricted", "capture stays restricted");
+    assert.equal((await as("supt1")("PUT", "/api/student-photos/restrictions", { place: "capture", on: false })).status, 200);
+    // the alert ends: the withdrawal and the restriction take effect again
+    assert.equal((await as("supt1")("POST", `/api/district-alerts/${live}/clear`, {})).status, 200);
+    assert.equal((await photo("photo-secretary", approved)).status, 404, "withdrawal takes effect when the alert ends");
+    assert.equal((await as("supt1")("PUT", "/api/student-photos/restrictions", { place: "pickup", on: false })).status, 200);
+    assert.equal((await photo("photo-secretary", approved)).status, 404, "still withdrawn after the restriction is lifted");
+    assert.equal((await as("supt1")("POST", `/api/district-alerts/${drill}/clear`, {})).status, 200);
+    assert.equal((await wd("pa", false)).status, 200);
+    assert.equal((await photo("photo-secretary", approved)).status, 302, "restored");
+  });
 });

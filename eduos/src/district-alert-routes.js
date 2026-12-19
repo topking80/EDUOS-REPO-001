@@ -60,7 +60,16 @@ export function registerDistrictAlertRoutes(app) {
     try {
       const out = await withTenantTransaction(req.actor, async c => {
         const id = (await one(c, "SELECT eduos_district_alert_start($1,$2,$3::uuid[],$4::timestamptz) AS id", [code, isDrill, schoolIds, expiresAt ?? null])).id;
-        if (id) await audit(c, req, "start", "district_safety_alert", id, null);
+        if (id) {
+          await audit(c, req, "start", "district_safety_alert", id, null);
+          // Generic words only: no hazard name, no school, no child. The details stay in EduOS.
+          const who = await rows(c, "SELECT school_id, user_id FROM eduos_district_alert_recipients($1)", [id]);
+          const bySchool = new Map();
+          for (const r of who) bySchool.set(r.school_id, [...(bySchool.get(r.school_id) || []), r.user_id]);
+          for (const [schoolId, recipients] of bySchool)
+            await enqueueNotifications(c, { districtId: req.actor.districtId, schoolId, recipients, kind: "safety", title: "Please check EduOS",
+              body: "Open EduOS for an important update.", refType: "district_safety_alert", refId: id });
+        }
         return id;
       });
       if (!out) return res.status(409).json({ error: "alert_already_active" });
