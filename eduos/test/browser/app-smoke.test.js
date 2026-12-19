@@ -2309,8 +2309,8 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       await page.eval(confirm("Verification evidence (official scorebook or report)", "Official scorebook"));
       await sentCount(3);
       if (JSON.stringify(contestSent[2]) !== JSON.stringify({ path: "/api/athletics/contest-results/r1/verify", verificationEvidence: "Official scorebook" })) failures.push(`superintendent verify: ${JSON.stringify(contestSent[2])}`);
-      await waitFor(`!!document.querySelector('button[aria-label="Cancel: Falcons Soccer (Maple) vs Hawks"]')`);
-      await page.eval(`document.querySelector('button[aria-label="Cancel: Falcons Soccer (Maple) vs Hawks"]').click()`);
+      await waitFor(`!!document.querySelector('button[aria-label="Cancel game: Falcons Soccer (Maple) vs Hawks"]')`);
+      await page.eval(`document.querySelector('button[aria-label="Cancel game: Falcons Soccer (Maple) vs Hawks"]').click()`);
       await waitFor(`!!document.querySelector('input[aria-label="Why cancel this game?"]')`);
       await page.eval(confirm("Why cancel this game?", "Field flooded"));
       await sentCount(4);
@@ -2371,8 +2371,8 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       await page.eval(confirm("Confirmation evidence (the association\\'s entry list)", "UIL entry list"));
       await sentCount(3);
       if (JSON.stringify(champSent[2]) !== JSON.stringify({ path: "/api/athletics/championship-entries/ce1/confirm", confirmationEvidence: "UIL entry list" })) failures.push(`superintendent championship confirm: ${JSON.stringify(champSent[2])}`);
-      await waitFor(`!!document.querySelector('button[aria-label="Cancel: UIL State Soccer"]')`);
-      await page.eval(`document.querySelector('button[aria-label="Cancel: UIL State Soccer"]').click()`);
+      await waitFor(`!!document.querySelector('button[aria-label="Cancel championship: UIL State Soccer"]')`);
+      await page.eval(`document.querySelector('button[aria-label="Cancel championship: UIL State Soccer"]').click()`);
       await waitFor(`!!document.querySelector('input[aria-label="Why cancel this championship?"]')`);
       await page.eval(confirm("Why cancel this championship?", "Weather"));
       await sentCount(4);
