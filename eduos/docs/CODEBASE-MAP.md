@@ -234,6 +234,10 @@ as the web app.
 - **Sport rulebooks (ATH-05):** `rulebooks_screen.dart`, reached from the same places. The superintendent retires an
   edition and approves local changes there, and records new editions on the web; the athletic director proposes and
   withdraws changes. On the web it's a Sport rulebooks card on Clubs & Sports and on the superintendent's Data links.
+- **Sports officials (ATH-08):** `officials_screen.dart`, reached from the same places. The athletic director asks for
+  a registered official on an upcoming game; the superintendent approves, withdraws and retires officials there, and
+  records new officials on the web. On the web it's a Sports officials card on Clubs & Sports and on the
+  superintendent's Data links.
 - **Screens:** `lib/ui/screens/`, such as `safety_screen.dart`, `library_desk_screen.dart` and
   `facility_parts_screen.dart`. District IT's Apps, Classroom devices and Data links tabs are in
   `it_admin_screens.dart`: they approve what's waiting and turn a data link off, and link to the web for setup.

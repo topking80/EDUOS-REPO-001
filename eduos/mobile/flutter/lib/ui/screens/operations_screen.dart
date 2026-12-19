@@ -6,14 +6,15 @@ import '../../core/format.dart';
 import '../../core/models.dart';
 import '../widgets.dart';
 import 'association_memberships_screen.dart';
-import 'competition_placements_screen.dart';
-import 'rulebooks_screen.dart';
 import 'bus_incident_screens.dart';
+import 'competition_placements_screen.dart';
 import 'dismissal_crew_screen.dart';
 import 'driver_assignments_screen.dart';
 import 'facility_inspections_screen.dart';
 import 'facility_parts_screen.dart';
+import 'officials_screen.dart';
 import 'operations_analytics_screen.dart';
+import 'rulebooks_screen.dart';
 import 'school_assets_screen.dart';
 
 /// Tab id -> work-queue domain. Operations (vice principal) covers every domain.
@@ -269,6 +270,7 @@ class _OperationsScreenState extends State<OperationsScreen> {
           if (d == null && app.me?.isVicePrincipal == true) const AssociationMembershipsEntry(),
           if (d == null && app.me?.isVicePrincipal == true) const CompetitionPlacementsEntry(),
           if (d == null && app.me?.isVicePrincipal == true) const RulebooksEntry(),
+          if (d == null && app.me?.isVicePrincipal == true) const OfficialsEntry(),
         ]);
       },
     );

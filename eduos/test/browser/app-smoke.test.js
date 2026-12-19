@@ -133,6 +133,8 @@ let ath03 = false, membershipSent = [];
 let ath04 = false, placementSent = [];
 // ATH-05: when set (with ath03), the team has a rulebook edition with one proposed local change.
 let ath05 = false, rulebookSent = [];
+// ATH-08: when set (with ath03), the district has one official, asked for on tomorrow's game.
+let ath08 = false, officialSent = [];
 // FIN-02: the district budget screen reads the school list; most screens don't ask for it.
 let withSchools = false;
 // UI-02: the school theme the app receives; the light pass switches its appearance.
@@ -167,6 +169,11 @@ function mockApi(role, pathname, failWebhookLoads = false) {
     case "/api/my/apps": return { data: [{ id: "app1", name: "Practice Tool", integrationType: "lti13", deepLinking: true }] };
     case "/api/lti/course-sharing": return { data: { canManage: role === "teacher", shared: [{ appId: "app1", appName: "Practice Tool", enabledBy: "Teacher S1", enabledAt: now }],
       candidates: role === "teacher" ? [{ appId: "app1", appName: "Practice Tool" }] : [] } };
+  }
+  if (ath08) switch (pathname) {
+    case "/api/athletics/officials": return { data: [{ id: "o1", associationRef: "us-tx-uil", registrationRef: "R-100", displayName: "Pat Official", activityScope: ["a1"],
+      certifiedFrom: "2026-01-01", certifiedTo: "2099-12-31", certificationEvidence: "UIL registry", recordedBy: "u8", recordedAt: now, status: "active" }] };
+    case "/api/athletics/official-assignments": return { data: [{ id: "oa1", schoolId: "s1", contestId: "e1", officialId: "o1", role: "referee", status: "requested", requestedBy: "u9", requestedAt: now }] };
   }
   if (ath05) switch (pathname) {
     case "/api/athletics/rulebooks": return { data: [{ id: "rb1", activityId: "a1", associationRef: "us-tx-uil", seasonLabel: "2026-27", effectiveFrom: "2026-08-01", effectiveTo: "2099-06-30",
@@ -950,6 +957,11 @@ function startServer() {
         let raw = ""; req.on("data", c => { raw += c; });
         return req.on("end", () => { readingSent.push({ path: pathname, ...JSON.parse(raw || "{}") });
           res.writeHead(201, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify({ data: { id: "rr3" } })); });
+      }
+      if (pathname.startsWith("/api/athletics/official") && req.method === "POST") {
+        let raw = ""; req.on("data", c => { raw += c; });
+        return req.on("end", () => { officialSent.push({ path: pathname, ...JSON.parse(raw || "{}") });
+          res.writeHead(201, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify({ data: { id: "x3" } })); });
       }
       if (/^\/api\/athletics\/rule(books|-modifications)/.test(pathname) && req.method === "POST") {
         let raw = ""; req.on("data", c => { raw += c; });
@@ -2090,6 +2102,80 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
         page.close();
       }
     } finally { page?.close(); ath03 = false; ath05 = false; }
+  }
+  // ATH-08: the athletic director asks for an official on a game and withdraws one; the superintendent records an official,
+  // retires one and approves a request; the principal only reads; a parent and a teacher who isn't the director see nothing. All pass axe.
+  {
+    let page;
+    const waitFor = async js => { for (let i = 0; i < 100; i++) { if (await page.eval(js)) return true; await new Promise(r => setTimeout(r, 100)); } return false; };
+    const sentCount = async n => { for (let i = 0; i < 50 && officialSent.length < n; i++) await new Promise(r => setTimeout(r, 100)); };
+    const card = `document.querySelector('main section[aria-label="Sports officials"]')`;
+    const confirm = confirmJs;
+    ath03 = true; ath08 = true; officialSent = [];
+    try {
+      state.role = "teacher"; page = await Page.open(chrome.port);
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/activities` });
+      await page.mainText();
+      if (!(await waitFor(`(${card}?.innerText || "").includes("Pat Official as Referee")`))) failures.push("athletic director: no officials card");
+      const t = await page.eval(`${card}?.innerText || ""`);
+      for (const w of ["Friday Night Football", "Waiting for approval", "Registration R-100", "Ask for an official", "Ask for approval"]) if (!t.includes(w)) failures.push(`athletic director officials: "${w}" is missing`);
+      if (await page.eval(`!!${card}?.querySelector('button[aria-label^="Approve"], button[aria-label^="Retire"], #of-ref')`)) failures.push("athletic director: sees a superintendent control on officials");
+      await axeScan(page, "athletic director: sports officials", a11y);
+      await page.eval(`document.getElementById("oa-role").value = "umpire"; document.getElementById("oa-role").form.querySelector("button[type=submit]").click()`);
+      await sentCount(1);
+      if (JSON.stringify(officialSent[0]) !== JSON.stringify({ path: "/api/athletics/official-assignments", contestId: "e1", officialId: "o1", role: "umpire" })) failures.push(`athletic director official request: ${JSON.stringify(officialSent[0])}`);
+      await waitFor(`!!document.querySelector('button[aria-label="Withdraw: Pat Official as Referee"]')`);
+      await page.eval(`document.querySelector('button[aria-label="Withdraw: Pat Official as Referee"]').click()`);
+      await waitFor(`!!document.querySelector('input[aria-label="Why withdraw this official?"]')`);
+      await page.eval(confirm("Why withdraw this official?", "Game moved"));
+      await sentCount(2);
+      if (JSON.stringify(officialSent[1]) !== JSON.stringify({ path: "/api/athletics/official-assignments/oa1/withdraw", reason: "Game moved" })) failures.push(`athletic director official withdraw: ${JSON.stringify(officialSent[1])}`);
+      if (page.errors.length) failures.push(`athletic director officials: ${page.errors[0].split("\n")[0]}`);
+      page.close();
+
+      state.role = "superintendent"; page = await Page.open(chrome.port);
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/integrations` });
+      await page.mainText();
+      if (!(await waitFor(`(${card}?.innerText || "").includes("Pat Official as Referee")`))) failures.push("superintendent: no officials card");
+      const d = await page.eval(`${card}?.innerText || ""`);
+      for (const w of ["Pat Official (R-100)", "Evidence: UIL registry", "Falcons Soccer (Maple)", "Record an official", "Game officials"]) if (!d.includes(w)) failures.push(`superintendent officials: "${w}" is missing`);
+      if (await page.eval(`!!${card}?.querySelector("#oa-official")`)) failures.push("superintendent: sees the official request form");
+      await axeScan(page, "superintendent: sports officials", a11y);
+      await page.eval(`(() => { for (const [id, v] of [["of-ref", "us-tx-uil"], ["of-reg", "R-200"], ["of-name", "Sam Official"], ["of-from", "2026-01-01"], ["of-to", "2027-12-31"], ["of-evidence", "UIL registry"]])
+        document.getElementById(id).value = v; ${card}.querySelector("fieldset input[type=checkbox]").checked = true; document.getElementById("of-ref").form.querySelector("button[type=submit]").click(); })()`);
+      await sentCount(3);
+      if (JSON.stringify(officialSent[2]) !== JSON.stringify({ path: "/api/athletics/officials", associationRef: "us-tx-uil", registrationRef: "R-200", displayName: "Sam Official", activityScope: ["a1"],
+        certifiedFrom: "2026-01-01", certifiedTo: "2027-12-31", certificationEvidence: "UIL registry" })) failures.push(`superintendent official: ${JSON.stringify(officialSent[2])}`);
+      await waitFor(`!!document.querySelector('button[aria-label="Approve: Pat Official as Referee"]')`);
+      await page.eval(`document.querySelector('button[aria-label="Approve: Pat Official as Referee"]').click()`);
+      await sentCount(4);
+      if (JSON.stringify(officialSent[3]) !== JSON.stringify({ path: "/api/athletics/official-assignments/oa1/approve" })) failures.push(`superintendent official approve: ${JSON.stringify(officialSent[3])}`);
+      await waitFor(`!!document.querySelector('button[aria-label="Retire: Pat Official"]')`);
+      await page.eval(`document.querySelector('button[aria-label="Retire: Pat Official"]').click()`);
+      await waitFor(`!!document.querySelector('input[aria-label="Why retire this official?"]')`);
+      await page.eval(confirm("Why retire this official?", "Certification lapsed"));
+      await sentCount(5);
+      if (JSON.stringify(officialSent[4]) !== JSON.stringify({ path: "/api/athletics/officials/o1/retire", reason: "Certification lapsed" })) failures.push(`superintendent official retire: ${JSON.stringify(officialSent[4])}`);
+      if (page.errors.length) failures.push(`superintendent officials: ${page.errors[0].split("\n")[0]}`);
+      page.close();
+
+      state.role = "principal"; page = await Page.open(chrome.port);
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/activities` });
+      await page.mainText();
+      if (!(await waitFor(`(${card}?.innerText || "").includes("Pat Official as Referee")`))) failures.push("principal: no officials card");
+      if (await page.eval(`!!${card}?.querySelector("button, form")`)) failures.push("principal: can change officials");
+      await axeScan(page, "principal: sports officials", a11y);
+      page.close();
+
+      for (const [role, director] of [["parent", true], ["teacher", false]]) {
+        ath03 = director; state.role = role; page = await Page.open(chrome.port);
+        await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/activities` });
+        await page.mainText();
+        await new Promise(r => setTimeout(r, 500));
+        if (await page.eval(`!!${card}`)) failures.push(`${role}${director ? "" : " (not the director)"}: sees sports officials`);
+        page.close();
+      }
+    } finally { page?.close(); ath03 = false; ath08 = false; }
   }
   // RANK-01: the superintendent sees every school's coverage, opens one, and can verify; the principal enters figures. Pass axe.
   {

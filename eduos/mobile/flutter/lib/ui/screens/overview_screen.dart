@@ -6,9 +6,10 @@ import '../../core/models.dart';
 import '../widgets.dart';
 import 'association_memberships_screen.dart';
 import 'competition_placements_screen.dart';
-import 'rulebooks_screen.dart';
 import 'messages_screen.dart';
+import 'officials_screen.dart';
 import 'operations_analytics_screen.dart';
+import 'rulebooks_screen.dart';
 import 'web_fallback_screen.dart';
 
 class _Overview {
@@ -107,6 +108,7 @@ class _OverviewScreenState extends State<OverviewScreen> {
           const AssociationMembershipsEntry(),
           const CompetitionPlacementsEntry(),
           const RulebooksEntry(),
+          const OfficialsEntry(),
         ]);
       },
     );

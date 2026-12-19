@@ -180,7 +180,7 @@ National administration never takes over a state association's eligibility or sa
 | 7.3 | ATH-05 | Sport-specific rulebooks | Agent. API/DB slice 1 merged; web and Flutter screens in review (superintendent records and retires editions and approves local changes; the athletic director proposes and withdraws changes; principals read). |
 | 7.4 | ATH-06 | Eligibility and transfer verification completion | ENG-04 first |
 | 7.5 | ATH-07 | Physical and medical clearance | ENG-04 first |
-| 7.6 | ATH-08 | Officials registration and assignment | Agent. API/DB slice 1 in this PR; web and Flutter screens remain. |
+| 7.6 | ATH-08 | Officials registration and assignment | Agent. API/DB slice 1 merged; web and Flutter screens in review (superintendent records and retires officials and approves game assignments; the athletic director asks for and withdraws an official; principals read). Linking an official to a staff account stays API-only. |
 | 7.7 | ATH-09 | Team registration completion | Agent. API/DB slice 1 in this PR; web and Flutter screens remain. |
 | 7.8 | ATH-10 | Schedules and results completion | Agent. API/DB slice 1 in this PR; web and Flutter screens remain. |
 | 7.9 | ATH-11 | State championships | Agent. API/DB slice 1 in this PR; web and Flutter screens remain. |
