@@ -22,3 +22,5 @@ Sheets 127–131 add five more U.S. state and district education portal screens 
 
 Sheets 132–144 add thirteen 1200x630 preview-resolution images (the same size as sheets 45-131): five U.S. territory home screens (Puerto Rico, American Samoa, U.S. Virgin Islands, Guam, and Northern Mariana Islands), the Select Your State or Territory picker, and seven state Select a District screens (Arizona, Alabama, Arkansas, California, Alaska, Connecticut, and Georgia).
 Sheets 145–192 add forty-eight more 1200x630 preview-resolution images: forty-two newly covered state Select a District screens and six alternate designs for Connecticut, Georgia, Texas, and Utah.
+
+Sheets 193–198 add six more 1200x630 preview-resolution Select a District screens: Northern Mariana Islands, American Samoa, Guam, U.S. Virgin Islands, Puerto Rico, and Wyoming.
