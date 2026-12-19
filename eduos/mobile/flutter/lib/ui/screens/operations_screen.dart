@@ -9,6 +9,7 @@ import 'association_memberships_screen.dart';
 import 'bus_incident_screens.dart';
 import 'competition_placements_screen.dart';
 import 'contests_screen.dart';
+import 'cross_district_games_screen.dart';
 import 'dismissal_crew_screen.dart';
 import 'driver_assignments_screen.dart';
 import 'facility_inspections_screen.dart';
@@ -275,6 +276,7 @@ class _OperationsScreenState extends State<OperationsScreen> {
           if (d == null && app.me?.isVicePrincipal == true) const OfficialsEntry(),
           if (d == null && app.me?.isVicePrincipal == true) const TeamRegistrationsEntry(),
           if (d == null && app.me?.isVicePrincipal == true) const ContestsEntry(),
+          if (d == null && app.me?.isVicePrincipal == true) const CrossDistrictGamesEntry(),
         ]);
       },
     );

@@ -12,6 +12,7 @@ import 'coach_teams_screen.dart';
 import 'competition_placements_screen.dart';
 import 'contests_screen.dart';
 import 'course_seating_screen.dart';
+import 'cross_district_games_screen.dart';
 import 'messages_screen.dart';
 import 'officials_screen.dart';
 import 'rulebooks_screen.dart';
@@ -632,6 +633,7 @@ class TeacherDashboardScreen extends StatelessWidget {
               const OfficialsEntry(),
               const TeamRegistrationsEntry(),
               const ContestsEntry(),
+              const CrossDistrictGamesEntry(),
             ],
           );
         },

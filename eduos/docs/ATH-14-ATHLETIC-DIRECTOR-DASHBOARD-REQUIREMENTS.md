@@ -1,8 +1,9 @@
 # ATH-14 athletic director dashboard: requirements (ENG-04)
 
-Status: plan for review. No code in this PR. Part A can be built from merged
-APIs. Part B (open challenges and games against other districts) has the
-owner's answers in section 7a; two items there are still open.
+Status: Part B slice 1 is built and in review (section 7b); the rest is a
+plan. Part A can be built from merged APIs. Part B (open challenges and games
+against other districts) has the owner's answers in section 7a; two items
+there are still open.
 
 ## 1. Problem
 
@@ -139,6 +140,48 @@ table waits for its own security review.
 Still open: how a state association is represented in EduOS for playoff
 officials and for state-overseen games (EduOS has no state-association account
 today), and the security review the shared table needs.
+
+## 7b. Part B slice 1 (built)
+
+Open challenges and games between districts on the same EduOS deployment, as a
+signed exchange (`src/athletic-challenge-routes.js`, `src/federation/challenge.js`,
+migration `335_ath14b_cross_district_challenges.sql`).
+
+- **Setup.** The superintendent answers the setup questions on the web: on or
+  off, the state's model (signed exchange or shared table), how many days to
+  keep closed and expired challenges, and an optional state rule reference.
+  Only the signed exchange can be turned on. Nothing is on by default.
+- **Challenges.** The school's athletic director posts an open challenge for an
+  approved team registration, withdraws it with a reason code, and accepts
+  another district's challenge with a date and time. Accepting proposes a game
+  on both sides; it schedules nothing.
+- **Games.** Each athletic director confirms or declines (with a reason code)
+  the game, and each district's superintendent approves it. Each side
+  schedules its own ATH-10 game only after both confirmations and both
+  approvals.
+- **Contact.** The athletic director chooses what the other school sees: their
+  work email, a typed work phone, or both. EduOS messages are not offered,
+  because no messaging between districts exists.
+- **Who sees what.** The board shows open challenges from every other district
+  that has turned the exchange on. No student data crosses: a challenge and a
+  game carry the school, sport, level, dates, hosting and the chosen contact.
+  Every change that reaches the other district is a signed message, delivered
+  only while both districts are opted in, and audited.
+- **Where.** On the web, a Games with other districts card on Clubs & Sports
+  and on the superintendent's Data links. On the phone, the athletic director
+  withdraws, accepts, confirms, declines and schedules, and the principal
+  reads; posting a challenge and the superintendent's setup and approval stay
+  on the web.
+
+Left for later slices:
+
+- Slice 2: the score message to the other district, and the retention purge of
+  closed and expired challenges.
+- Slice 3: the cross-district roster of `name` and `eligible`, which needs the
+  owner's consent decision first.
+- Slice 4: districts on other EduOS deployments.
+- The shared table (needs its own security review), state-association
+  accounts, and private-school links.
 
 ## 8. Verification plan
 

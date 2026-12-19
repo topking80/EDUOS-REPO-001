@@ -497,7 +497,7 @@ The owner-spec titles are authoritative; older architecture document titles may 
 | ATH-11 | State championships | Partial (slice 1, API and database) | Migration 303 and runtime-role tests cover qualified school entries, district confirmation, championship contests and final placements. |
 | ATH-12 | National championships | Partial (slice 1, API and database) | Migration 304 and runtime-role tests cover state qualification, district confirmation and national placements. |
 | ATH-13 | Sanctions and appeals | Planned / Missing (unverified) | — |
-| ATH-14 | Athletic director dashboards | Planned (requirements in review) | [ATH-14 requirements](ATH-14-ATHLETIC-DIRECTOR-DASHBOARD-REQUIREMENTS.md) |
+| ATH-14 | Athletic director dashboards | Part B slice 1 in review (open challenges and games between districts on one deployment, signed exchange; web and Flutter); later slices planned | [ATH-14 requirements](ATH-14-ATHLETIC-DIRECTOR-DASHBOARD-REQUIREMENTS.md) |
 | ATH-15 | Participation and safety reporting | Partial (API slice 1) | `src/athletic-participation-report-routes.js`, `test/integration/athletic-participation-reports.test.js`. Web and Flutter screens remain. |
 
 State athletic associations retain appropriate independent governance and decision-making authority.
