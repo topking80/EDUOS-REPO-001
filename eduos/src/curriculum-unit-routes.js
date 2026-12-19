@@ -1,0 +1,149 @@
+import { rateLimit } from "express-rate-limit";
+import { validText } from "./association-membership-routes.js";
+import { requireCsrf, requireSession } from "./auth.js";
+import { withTenantTransaction } from "./db.js";
+import { audit, HttpError, keysOnly, one, rows, sendError, validId } from "./role-app-util.js";
+
+const view = row => Object.fromEntries(Object.entries(row).filter(([, value]) => value !== null));
+const content = ["title", "summary", "body"];
+const validContent = (body, required) => content.every(key => body[key] === undefined
+  ? !(required && key !== "summary") : validText(body[key], { title: 200, summary: 2000, body: 50000 }[key]));
+
+export function parseCurriculumUnitInput(action, body = {}) {
+  const valid = action === "create"
+    ? keysOnly(body, content) && validContent(body, true)
+    : action === "edit"
+      ? keysOnly(body, content) && Object.keys(body).length > 0 && validContent(body, false)
+      : action === "return"
+        ? keysOnly(body, ["return_reason"]) && validText(body.return_reason, 500)
+        : action === "retire"
+          ? keysOnly(body, ["retire_reason"]) && validText(body.retire_reason, 500)
+          : keysOnly(body, []);
+  if (!valid) throw new HttpError(400, "invalid_curriculum_unit_input");
+  return body;
+}
+
+async function access(client, write) {
+  return (await one(client, "SELECT eduos_state_standards_access($1) AS allowed", [write])).allowed;
+}
+
+async function lockUnit(client, id) {
+  const unit = await one(client, "SELECT * FROM curriculum_units WHERE id = $1 FOR UPDATE", [id]);
+  if (!unit) throw new HttpError(404, "curriculum_unit_not_found");
+  return unit;
+}
+
+export function registerCurriculumUnitRoutes(app) {
+  const readLimiter = rateLimit({ windowMs: 60_000, limit: 60, standardHeaders: true, legacyHeaders: false,
+    keyGenerator: req => req.actor.userId });
+  const writeLimiter = rateLimit({ windowMs: 60_000, limit: 30, standardHeaders: true, legacyHeaders: false,
+    keyGenerator: req => req.actor.userId });
+  const read = [requireSession, readLimiter];
+  const write = [requireSession, requireCsrf, writeLimiter];
+
+  const wrap = (handler, action, status = 200) => async (req, res, next) => {
+    try {
+      if (!req.actor.districtId) throw new HttpError(403, "forbidden");
+      if (!validId(req.params.id)) throw new HttpError(400, "invalid_id");
+      const body = action ? parseCurriculumUnitInput(action, req.body) : undefined;
+      const data = await withTenantTransaction(req.actor, async client => {
+        if (!await access(client, false)) throw new HttpError(403, "forbidden");
+        const result = await handler(client, req, body);
+        if (!action) return result;
+        await audit(client, req, `curriculum_unit_${action}`, "curriculum_unit", result.id);
+        return view(result);
+      });
+      res.status(status).json({ data });
+    } catch (error) {
+      if (error.code === "23505") return res.status(409).json({ error: "open_version_exists" });
+      if (error.code === "23514") return res.status(409).json({ error: "curriculum_unit_conflict" });
+      if (error.code === "23503") return res.status(404).json({ error: "curriculum_unit_target_not_found" });
+      sendError(res, next, error);
+    }
+  };
+
+  const coursePath = "/api/learning/courses/:id/curriculum-units";
+  const unitPath = "/api/learning/curriculum-units/:id";
+
+  app.post(coursePath, ...write, wrap(async (client, req, body) => {
+    const course = await one(client, `SELECT id FROM courses WHERE id = $1
+      AND (eduos_can_manage_course(id) OR (SELECT eduos_state_standards_access(true)))`, [req.params.id]);
+    if (!course) throw new HttpError(404, "course_not_found");
+    return one(client, `INSERT INTO curriculum_units
+      (district_id, course_id, version, title, summary, body, authored_by)
+      VALUES ($1,$2,1,$3,$4,$5,$6) RETURNING *`,
+    [req.actor.districtId, course.id, body.title.trim(), body.summary?.trim() ?? null, body.body, req.actor.userId]);
+  }, "create", 201));
+
+  app.post(`${unitPath}/versions`, ...write, wrap(async (client, req) => {
+    const prior = await one(client, "SELECT * FROM curriculum_units WHERE id = $1", [req.params.id]);
+    if (!prior) throw new HttpError(404, "curriculum_unit_not_found");
+    if (prior.status !== "published") throw new HttpError(409, "curriculum_unit_not_published");
+    return one(client, `INSERT INTO curriculum_units
+      (district_id, course_id, lineage_id, version, supersedes_id, title, summary, body, authored_by)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
+    [prior.district_id, prior.course_id, prior.lineage_id, prior.version + 1, prior.id,
+      prior.title, prior.summary, prior.body, req.actor.userId]);
+  }, "version", 201));
+
+  app.patch(unitPath, ...write, wrap(async (client, req, body) => {
+    const unit = await lockUnit(client, req.params.id);
+    if (unit.authored_by !== req.actor.userId) throw new HttpError(403, "author_only");
+    if (unit.status !== "draft") throw new HttpError(409, "curriculum_unit_not_draft");
+    const next = Object.fromEntries(content.map(key => [key, body[key] === undefined ? unit[key] : body[key].trim()]));
+    return one(client, `UPDATE curriculum_units SET title = $2, summary = $3, body = $4 WHERE id = $1 RETURNING *`,
+      [unit.id, next.title, next.summary, next.body]);
+  }, "edit"));
+
+  const step = (action, check, sql, args = () => []) => wrap(async (client, req, body) => {
+    const unit = await lockUnit(client, req.params.id);
+    await check(client, req, unit);
+    return one(client, sql, [unit.id, ...args(body, req)]);
+  }, action);
+  const lead = async (client, req, unit, from) => {
+    if (!from.includes(unit.status)) throw new HttpError(409, "invalid_curriculum_unit_transition");
+    if (!await access(client, true)) throw new HttpError(403, "forbidden");
+  };
+
+  app.post(`${unitPath}/submit`, ...write, step("submit", async (_client, req, unit) => {
+    if (unit.authored_by !== req.actor.userId) throw new HttpError(403, "author_only");
+    if (unit.status !== "draft") throw new HttpError(409, "curriculum_unit_not_draft");
+  }, "UPDATE curriculum_units SET status = 'submitted' WHERE id = $1 RETURNING *"));
+
+  app.post(`${unitPath}/return`, ...write, step("return", async (client, req, unit) => {
+    await lead(client, req, unit, ["submitted"]);
+    if (unit.authored_by === req.actor.userId) throw new HttpError(403, "independent_reviewer_required");
+  }, `UPDATE curriculum_units SET status = 'draft', returned_by = $2, return_reason = $3 WHERE id = $1 RETURNING *`,
+  (body, req) => [req.actor.userId, body.return_reason.trim()]));
+
+  app.post(`${unitPath}/publish`, ...write, wrap(async (client, req) => {
+    const unit = await lockUnit(client, req.params.id);
+    await lead(client, req, unit, ["submitted"]);
+    if (unit.authored_by === req.actor.userId) throw new HttpError(403, "independent_publisher_required");
+    // Retire the live version first: the published-version index allows one per unit.
+    await client.query(`UPDATE curriculum_units SET status = 'retired', retired_by = $3, retire_reason = $4
+      WHERE district_id = $1 AND lineage_id = $2 AND status = 'published'`,
+    [unit.district_id, unit.lineage_id, req.actor.userId, `Superseded by version ${unit.version}`]);
+    return one(client, "UPDATE curriculum_units SET status = 'published', published_by = $2 WHERE id = $1 RETURNING *",
+      [unit.id, req.actor.userId]);
+  }, "publish"));
+
+  app.post(`${unitPath}/retire`, ...write, step("retire", (client, req, unit) =>
+    lead(client, req, unit, ["draft", "submitted", "published"]),
+  "UPDATE curriculum_units SET status = 'retired', retired_by = $2, retire_reason = $3 WHERE id = $1 RETURNING *",
+  (body, req) => [req.actor.userId, body.retire_reason.trim()]));
+
+  app.get(coursePath, ...read, wrap(async (client, req) => {
+    const course = await one(client, `SELECT id FROM courses WHERE id = $1
+      AND (eduos_can_manage_course(id) OR (SELECT eduos_state_standards_access(true)))`, [req.params.id]);
+    if (!course) throw new HttpError(404, "course_not_found");
+    return (await rows(client, `SELECT * FROM curriculum_units WHERE district_id = $1 AND course_id = $2
+      ORDER BY lineage_id, version`, [req.actor.districtId, course.id])).map(view);
+  }));
+
+  app.get(unitPath, ...read, wrap(async (client, req) => {
+    const unit = await one(client, "SELECT * FROM curriculum_units WHERE id = $1", [req.params.id]);
+    if (!unit) throw new HttpError(404, "curriculum_unit_not_found");
+    return view(unit);
+  }));
+}
