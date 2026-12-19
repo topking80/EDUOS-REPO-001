@@ -1,6 +1,6 @@
 # WATCH-01: school event streams for viewers outside the district (ENG-04 brief)
 
-Status: **owner answered question 1 on 19 December 2026 (section 10); questions 2 to 7 are open (section 9). Not ready for implementation.** No code has been written. The owner asked for this on 19 December 2026: "Create a app that let's people purchase live event or recorded show to watch like sports, musicals and other events that the school decides to stream this app should not be restricted to people with kids in the system since it could be grandparents or former students".
+Status: **owner answered all seven questions on 19 December 2026 (section 10). Slices 1 to 5 are ready; recordings (slice 7) wait on the blur follow-up in section 11.** No code has been written. The owner asked for this on 19 December 2026: "Create a app that let's people purchase live event or recorded show to watch like sports, musicals and other events that the school decides to stream this app should not be restricted to people with kids in the system since it could be grandparents or former students".
 
 WATCH-01 is a proposed roadmap ID. It builds on OPS-12 (events, tickets and stream passes, `db/051`, `db/156`) and FIN-08 (event tickets).
 
@@ -17,7 +17,7 @@ WATCH-01 is a proposed roadmap ID. It builds on OPS-12 (events, tickets and stre
   - **Media consent:** the gate counts students tagged on uploaded media for the event who lack consent (`db/181`). "Masked" is a flag a lead sets; nothing blurs or removes anyone.
   - **Recordings:** `recording_allowed` is always false (`src/event-streaming-routes.js:218`). There is no replay, on-demand or archive feature.
   - **Payments:** the district's own processor (sandbox, PayPal, Square or BTCPay), off until the district turns commerce on, USD only, with refunds by the principal or superintendent (`db/065`, `db/066`, `src/commerce/`).
-- **Desired outcome:** anyone the owner's answer to question 1 allows can make a viewer account, browse the events a school has chosen to stream publicly, buy a pass for a live event or a recorded show, and watch it in the web app or the phone app. A viewer never sees anything about students, staff or the school beyond the event listing.
+- **Desired outcome:** anyone with an email can make a viewer account, browse the events a school has chosen to stream publicly, buy a pass for a live event or a recorded show, and watch it in the web app or the phone app. A viewer never sees anything about students, staff or the school beyond the event listing.
 
 ## 2. Scope
 
@@ -26,8 +26,8 @@ WATCH-01 is a proposed roadmap ID. It builds on OPS-12 (events, tickets and stre
 - **A public audience for a stream:** a principal or superintendent marks an event's stream (or a season) as open to viewer accounts. The default stays school only, so nothing becomes public unless the school chooses it.
 - **Event catalog for viewers:** published events whose stream is public: event title, kind (sport, play, concert and so on), school name, date and time, pass prices. Nothing else.
 - **Buying a pass:** per-event and season passes through the district's existing payment processor and checkout, with the existing order, refund and money-split rules.
-- **Watching:** the existing access gate, extended to viewer accounts, issues the playback token. Playing video needs a streaming service connected (question 3).
-- **Recorded shows:** a school can offer the recording of an event after it ends, for a pass, only when the consent rule in question 4 is met.
+- **Watching:** the existing access gate, extended to viewer accounts, issues the playback token. Playing video needs the streaming service the district chooses (answer 3).
+- **Recorded shows:** a school can offer the recording of an event after it ends, for a pass, only when the school's consent handling (answer 4) and the blur flags (section 11) are in place.
 - **Screens:** web first (a viewer sign-up, catalog, purchase and watch page), then Flutter.
 - **Audit** for account creation, purchases, refunds, access granted or refused, and recording publication.
 
@@ -39,7 +39,7 @@ WATCH-01 is a proposed roadmap ID. It builds on OPS-12 (events, tickets and stre
 - Facial recognition, automatic blurring by face, or any other blocked capability.
 - Other currencies than USD until commerce supports them.
 
-**Dependencies:** OPS-12 and `db/156` stream passes; commerce (`db/065`, `db/066`) turned on by the district with a live processor; a connected streaming service (question 3); the sign-in method in question 2.
+**Dependencies:** OPS-12 and `db/156` stream passes; commerce (`db/065`, `db/066`) turned on by the district with a live processor; the streaming service the district chooses (answer 3); public OIDC sign-in and passkeys (answer 2).
 
 ## 3. Authority
 
@@ -49,8 +49,10 @@ WATCH-01 is a proposed roadmap ID. It builds on OPS-12 (events, tickets and stre
 | Mark a stream or season public | Principal or superintendent (same as stream setup today, `db/196`) | Own school (principal), own district (superintendent) |
 | Set pass prices | The staff who set ticket types today (`EVENT_PUBLISH_ROLES`) | Own school |
 | Publish a recording | Principal or superintendent, only once the consent rule is met | Own school |
-| Refund a viewer | Principal (own school) or superintendent, as today | Audited |
+| Refund a viewer | Principal, staff the principal names (answer 6), or superintendent | Own school; audited |
 | Buy and watch | A viewer account, a parent or a pupil | Only events marked public, for a viewer |
+| Rate a show | A viewer, parent or pupil who holds a pass for it | One rating each, changeable |
+| Choose the streaming service and paywall rules | District (answer 3) | Own district |
 | See who bought passes | Staff who can see orders today | Own school; a viewer sees only their own |
 | Students, staff, families | Unchanged | A viewer account gets 403 on every district route |
 
@@ -62,7 +64,7 @@ WATCH-01 is a proposed roadmap ID. It builds on OPS-12 (events, tickets and stre
 4. A viewer buys a per-event pass in the sandbox processor, and the access gate then issues a token for that event only. A season pass covers each event in its season.
 5. A viewer without a pass, with a refunded pass, or for a school-only stream is refused. A token issued to one viewer is refused for another.
 6. The kill switch and the consent gate apply to viewers exactly as to parents.
-7. A recording can be published only when the consent rule in question 4 is met; otherwise the publish request is refused. A viewer can watch a published recording with a pass until it is withdrawn or its availability ends.
+7. A recording can be published only once the school has handled consent for the event (answer 4); otherwise the publish request is refused. A viewer can watch a published recording with a pass until it is withdrawn or its availability ends.
 8. A refund ends the viewer's access to that event or season.
 9. Nothing a viewer receives (responses, receipts, emails, notifications) names a student.
 10. A double click doesn't buy twice (the existing idempotency key).
@@ -73,7 +75,7 @@ WATCH-01 is a proposed roadmap ID. It builds on OPS-12 (events, tickets and stre
 - New tables get ENABLE and FORCE ROW LEVEL SECURITY, a `tenant_isolation` policy and `eduos_close_to_chief_of_staff` and `eduos_close_to_volunteer` where they apply. Grants go only in `db/runtime_grants.template.sql`.
 - A viewer session sets no district context, so no district RLS policy matches it. The catalog and the viewer's own purchases are read through definer functions that return only the listed fields.
 - Nothing widens an existing district policy. Negative tests prove a viewer reads no student, staff, roster, media or order data apart from their own orders.
-- Streaming children to strangers raises the stakes of media consent. The current gate counts tagged uploads and does not see who is actually on camera, and nothing blurs anyone. Question 4 asks the owner how strict the rule for public streams and recordings must be.
+- Streaming children to strangers raises the stakes of media consent. The school handles consent and parents get notice (answer 4). The current gate counts tagged uploads and does not see who is actually on camera. Blur is a flag the crew follows by hand; EduOS never processes faces (section 11).
 - The streaming service receives video and a playback token, never student data. Choosing and paying for a service is the district's decision.
 - No vendor gets student-data access, and no compliance claim is made.
 
@@ -91,32 +93,37 @@ WATCH-01 is a proposed roadmap ID. It builds on OPS-12 (events, tickets and stre
 
 ## 7. Proposed slices (ENG-05)
 
-1. **Viewer accounts:** the session kind, sign-up and sign-in (question 2), and the path allowlist. Negative tests first.
+1. **Viewer accounts:** the session kind, sign-up and sign-in with Google, Apple and Microsoft (answer 2), and the path allowlist. Negative tests first. Passkeys follow as their own slice (1b).
 2. **Public audience and catalog:** the `public` stream audience set by a principal or superintendent, and the viewer catalog definer and route.
 3. **Viewer purchase:** checkout and passes for a viewer buyer, refunds ending access.
 4. **Viewer access:** the access gate for viewers.
 5. **Web screens** for viewers and the public-stream setting; then **Flutter**.
-6. **Streaming service connection** (question 3), so video plays for everyone, families included.
-7. **Recorded shows** (question 4), after the service connection.
+6. **Streaming service connection** (answer 3), so video plays for everyone, families included.
+7. **Recorded shows**, after the service connection and the blur follow-up (section 11).
+8. **Star ratings and the New and Popular lists** (section 8).
+9. **Refund delegates and the district and school breakdown record** (answers 5 and 6).
 
 Each slice is one pull request, merged on green.
 
-## 8. Defaults until the owner answers
+## 8. Owner additions (19 December 2026)
 
-- Question 2: no default; slice 1 waits for the answer.
-- Questions 5 and 6: the existing payment, refund and money-split rules.
-- Question 4: a recording is published only when every student tagged for the event has media consent.
+- **Star ratings:** a viewer who bought a pass can rate a show from 1 to 5 stars, once, and change the rating. The catalog shows the average and the count. No written reviews, so nothing anyone writes about a student can appear.
+- **New and popular:** the catalog has a "New" list (most recently published) and a "Popular" list (most passes sold in the last 30 days, counted per show, never per person).
 
-## 9. Open questions for the owner
+## 9. Questions
 
-1. **Who can open a viewer account:** answered (section 10).
-2. **How viewers sign in:** EduOS signs in only through the district's identity provider today. Viewers could sign in with an existing Google, Apple or Microsoft account, or with a one-time link emailed to them (new code that EduOS would own).
-3. **Streaming service:** EduOS stores the district's choice (Mux, Cloudflare Stream, Vimeo or YouTube unlisted) but never connects to it, so no video plays today, for families either. Which service should it connect to first? The district opens and pays for that account.
-4. **Students on camera:** for a public stream or a recording sold to people outside the school, should the event need media consent for every student taking part, or is the principal's decision per event enough?
-5. **Prices and money:** schools set pass prices as they do for tickets today, and the existing split (85% school, 10% district, 5% state, after the 3% network fee) applies. Is that right for viewer sales?
-6. **Refunds:** keep the existing rule (principal or superintendent refunds)? Should a recording that is withdrawn refund its buyers?
-7. **How long recordings stay up:** until the school withdraws them, or a fixed time such as the end of the school year?
+All seven were answered on 19 December 2026 (section 10). One follow-up is open (section 11).
 
 ## 10. Owner decisions (19 December 2026)
 
-1. **Who can open a viewer account:** "Anyone with an email". The email is verified before the account can buy. A school still chooses which streams are public.
+1. **Who can open a viewer account:** "Anyone with an email". Later the same day: "Anyone should be able to access but only information the school says will be available." The catalog shows only what the school publishes for each event.
+2. **Sign-in:** "Yes all three and the ability to use passkeys": Google, Apple and Microsoft accounts, and passkeys.
+3. **Streaming service and paywall:** "the district will need to choose how or with whom the will be streamed and the paywall restrictions." The district picks the service and sets the paywall rules; the school marks streams public within them.
+4. **Students on camera:** "Students need permission/ or notice to parents when signing up and that consent is handled by the school because it should not need unanimous consent to proceed with this function but allow for student blur options." Parents get notice, or are asked for permission, when their child signs up for a streamed activity; the school handles consent; a stream goes ahead without every student's consent, and a student can be blurred (section 11).
+5. **Prices and money split:** "that is the current pricing procedure always give the district and school a breakdown record." The existing split applies, and every viewer sale gives the district and the school a breakdown record.
+6. **Refunds:** "They can be handled by the school principal or delegate." A principal can name staff at their school to handle refunds.
+7. **How long recordings stay up:** "as long as the school allows since this could be a new revenue source."
+
+## 11. Open follow-up
+
+- **Student blur:** blurring one named student automatically would need the software to recognise that student's face, which is facial recognition, a blocked capability in EduOS. The proposal: the school sets a per-student "blur or keep off camera" flag on a streamed event, the streaming crew sees the flagged students before and during the event, and blurs them or keeps them out of shot by hand in their streaming software. EduOS stores the flag and shows it to the crew; it never processes faces. Waiting on the owner.
