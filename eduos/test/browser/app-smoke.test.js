@@ -153,6 +153,8 @@ let lrn01 = false, alignSent = [];
 let lrn03 = false, courseAlignSent = [];
 // LRN-05: when set (with withCourse), the bank has a draft and an approved question, and Math 3 has a quiz.
 let lrn05 = false, bankSent = [];
+// LRN-13: when set, the district has a draft and a published continuing education activity, and the teacher has credits.
+let lrn13 = false, ceSent = [];
 // FIN-02: the district budget screen reads the school list; most screens don't ask for it.
 let withSchools = false;
 // UI-02: the school theme the app receives; the light pass switches its appearance.
@@ -177,6 +179,17 @@ function mockApi(role, pathname, failWebhookLoads = false) {
       { kind: "timer", label: "Pair work", minutes: 2, note: null },
       { kind: "link", label: "Fraction game", url: "https://example.org/fractions", minutes: 8, note: null }] },
     choices: { lessons: [{ id: "ls1", title: "Fraction strips", unit_seq: 1, seq: 1 }], assignments: [] } } };
+  if (lrn13) switch (pathname) {
+    case "/api/staff/continuing-education/me": return { data: { totals: [{ school_year: "2026-2027", credit_type: "contact_hours", credit_type_label: "Contact hours", credit_amount: "3" }], completions: [
+      { id: "cc0", staff_user_id: "u1", completed_on: "2026-09-12", credit_type: "contact_hours", credit_type_label: "Contact hours", credit_amount: "3", verification_code: "attendance_roster_verified", verification_label: "Attendance roster verified" },
+      { id: "cc9", staff_user_id: "u1", completed_on: "2026-08-20", credit_type: "contact_hours", credit_type_label: "Contact hours", credit_amount: "1", verification_code: "certificate_viewed", verification_label: "Certificate viewed",
+        voided_at: now, void_reason_code: "duplicate_record", void_reason_label: "Duplicate record" }] } };
+    case "/api/staff/continuing-education/activities": return { data: [
+      { id: "ce1", topic_code: "literacy_instruction", topic_label: "Literacy instruction", credit_type: "contact_hours", credit_type_label: "Contact hours", credit_amount: "3", delivery_code: "in_person", delivery_label: "In person", provider_code: "district", provider_label: "District", status: "published" },
+      { id: "ce2", topic_code: "mandated_reporter_training", topic_label: "Mandated reporter training", credit_type: "contact_hours", credit_type_label: "Contact hours", credit_amount: "2", delivery_code: "online_self_paced", delivery_label: "Self-paced online", provider_code: "state_education_agency", provider_label: "State education agency", status: "draft" }] };
+    case "/api/staff/continuing-education/activities/ce1/completions": return { data: [
+      { id: "cc1", staff_user_id: "u-teacher", activity_id: "ce1", completed_on: "2026-09-12", credit_type: "contact_hours", credit_amount: "3", verification_code: "attendance_roster_verified", verification_label: "Attendance roster verified" }] };
+  }
   if (lrn05) switch (pathname) {
     case "/api/assessment-bank/items": return { data: [
       { id: "q1", subject: "Math", grade_level: "3", kind: "numeric", prompt: "What is 6 × 7?", points: 1, answer_key: { value: 42 }, status: "draft", authored_by: "u9", authored_at: now },
@@ -1045,6 +1058,11 @@ function startServer() {
         let raw = ""; req.on("data", c => { raw += c; });
         return req.on("end", () => { contestSent.push({ path: pathname, ...JSON.parse(raw || "{}") });
           res.writeHead(201, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify({ data: { id: "x5" } })); });
+      }
+      if (pathname.startsWith("/api/staff/continuing-education/") && req.method === "POST") {
+        let raw = ""; req.on("data", c => { raw += c; });
+        return req.on("end", () => { ceSent.push({ path: pathname, ...JSON.parse(raw || "{}") });
+          res.writeHead(201, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify({ data: { id: "x11" } })); });
       }
       if ((pathname.startsWith("/api/assessment-bank/") || pathname.endsWith("/quiz-items/from-bank")) && req.method === "POST") {
         let raw = ""; req.on("data", c => { raw += c; });
@@ -2777,6 +2795,64 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       else if (await page.eval(`!!${card}.querySelector('button[aria-label^="Approve question"]')`)) failures.push("principal question bank: Approve shows");
       if (page.errors.length) failures.push(`principal question bank: ${page.errors[0].split("\n")[0]}`);
     } finally { page?.close(); lrn05 = false; lrn02 = false; withCourse = false; }
+  }
+  // LRN-13: a teacher reads their own verified credits; the superintendent publishes an activity, records a completion,
+  // voids one and adds an activity. Both pass axe.
+  {
+    let page;
+    const waitFor = async js => { for (let i = 0; i < 100; i++) { if (await page.eval(js)) return true; await new Promise(r => setTimeout(r, 100)); } return false; };
+    const sentCount = async n => { for (let i = 0; i < 50 && ceSent.length < n; i++) await new Promise(r => setTimeout(r, 100)); };
+    const mineCard = `document.querySelector('main section[aria-label="My continuing education"]')`, card = `document.querySelector('main section[aria-label="Continuing education activities"]')`;
+    lrn13 = true; ceSent = [];
+    try {
+      state.role = "teacher"; page = await Page.open(chrome.port);
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/staffing` });
+      await page.mainText();
+      if (!(await waitFor(`(${mineCard}?.innerText || "").includes("2026-2027: 3 contact hours")`))) failures.push("teacher: no continuing education credits");
+      else {
+        const t = await page.eval(`${mineCard}.innerText`);
+        for (const w of ["Attendance roster verified", "Verified", "Voided"]) if (!t.includes(w)) failures.push(`teacher continuing education: "${w}" is missing`);
+        if (await page.eval(`!!${card}`)) failures.push("teacher: sees the continuing education activities");
+        await axeScan(page, "teacher: my continuing education", a11y);
+      }
+      if (page.errors.length) failures.push(`teacher continuing education: ${page.errors[0].split("\n")[0]}`);
+      page.close();
+
+      state.role = "superintendent"; mockSchool = null; page = await Page.open(chrome.port);
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/staffing` });
+      await page.mainText();
+      const draft = "Mandated reporter training · 2 contact hours · Self-paced online · State education agency";
+      const live = "Literacy instruction · 3 contact hours · In person · District";
+      if (!(await waitFor(`!!document.querySelector('button[aria-label="Publish ${draft}"]')`))) failures.push("superintendent: no continuing education activities");
+      else {
+        await page.eval(`document.querySelector('button[aria-label="Publish ${draft}"]').click()`);
+        await sentCount(1);
+        if (JSON.stringify(ceSent[0]) !== JSON.stringify({ path: "/api/staff/continuing-education/activities/ce2/publish" })) failures.push(`superintendent publish activity: ${JSON.stringify(ceSent[0])}`);
+        await waitFor(`!!document.querySelector('button[aria-label="Completions for ${live}"]')`);
+        await page.eval(`document.querySelector('button[aria-label="Completions for ${live}"]').click()`);
+        if (!(await waitFor(`!!document.querySelector('select[aria-label="Why void Teacher S1\\'s completion"]')`))) failures.push("superintendent: completions didn't open");
+        else {
+          await axeScan(page, "superintendent: continuing education completions", a11y);
+          await page.eval(`(() => { document.querySelector('select[aria-label="Why void Teacher S1\\'s completion"]').value = "duplicate_record";
+            document.querySelector('button[aria-label="Void Teacher S1\\'s completion"]').click(); })()`);
+          await sentCount(2);
+          if (JSON.stringify(ceSent[1]) !== JSON.stringify({ path: "/api/staff/continuing-education/completions/cc1/void", reason_code: "duplicate_record" }))
+            failures.push(`superintendent void completion: ${JSON.stringify(ceSent[1])}`);
+          await waitFor(`!!document.getElementById("ce-who-ce1")`);
+          await page.eval(`(() => { document.getElementById("ce-who-ce1").value = "u-teacher"; document.getElementById("ce-day-ce1").value = "2026-10-01";
+            document.getElementById("ce-how-ce1").value = "certificate_viewed"; document.getElementById("ce-who-ce1").form.querySelector("button[type=submit]").click(); })()`);
+          await sentCount(3);
+          if (JSON.stringify(ceSent[2]) !== JSON.stringify({ path: "/api/staff/continuing-education/activities/ce1/completions", staff_user_id: "u-teacher", completed_on: "2026-10-01", verification_code: "certificate_viewed" }))
+            failures.push(`superintendent record completion: ${JSON.stringify(ceSent[2])}`);
+        }
+        await page.eval(`(() => { for (const [id, v] of [["ce-topic", "special_education"], ["ce-type", "ceu"], ["ce-amount", "1.5"], ["ce-delivery", "blended"], ["ce-provider", "accredited_university"]])
+          document.getElementById(id).value = v; document.getElementById("ce-topic").form.querySelector("button[type=submit]").click(); })()`);
+        await sentCount(4);
+        if (JSON.stringify(ceSent[3]) !== JSON.stringify({ path: "/api/staff/continuing-education/activities", topic_code: "special_education", credit_type: "ceu", credit_amount: 1.5, delivery_code: "blended", provider_code: "accredited_university" }))
+          failures.push(`superintendent add activity: ${JSON.stringify(ceSent[3])}`);
+      }
+      if (page.errors.length) failures.push(`superintendent continuing education: ${page.errors[0].split("\n")[0]}`);
+    } finally { page?.close(); lrn13 = false; mockSchool = "s1"; }
   }
   // RANK-01: the superintendent sees every school's coverage, opens one, and can verify; the principal enters figures. Pass axe.
   {

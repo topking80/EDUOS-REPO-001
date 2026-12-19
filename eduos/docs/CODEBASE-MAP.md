@@ -263,6 +263,9 @@ as the web app.
 - **Course coverage (LRN-03):** `course_coverage_card.dart` on the course screen shows, read only, which standards of
   the course's approved state sets its published lessons and assignments cover. On the web the course page has the
   same card, where the superintendent also proposes, approves and retires the sets a course follows.
+- **Continuing education (LRN-13):** `continuing_education_screen.dart`, from the Staffing tab, shows a staff member's
+  own verified credits by school year. On the web Staffing tab district managers also keep the activity catalog and
+  record and void completions.
 - **Question bank (LRN-05):** `question_bank_screen.dart`, reached from the teacher dashboard and the overview, lists
   the district's shared quiz questions; the superintendent approves and retires them there. On the web the bank is on
   the Courses tab for teachers and principals and the superintendent Curriculum tab, where questions are written, and each quiz on the

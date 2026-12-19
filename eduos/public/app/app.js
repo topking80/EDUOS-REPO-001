@@ -1540,6 +1540,86 @@ const credentialKinds = [
   ["mandated_reporter_training", "Mandated reporter training"], ["safety_training", "Safety training"]
 ];
 const credentialLeadRoles = ["principal", "superintendent", "it_admin"];
+// LRN-13: continuing education. Staff see their own verified credits; the
+// superintendent and district IT describe activities with fixed codes and
+// record and void completions. No ratings, notes or certificate numbers.
+const CE_CODES = {
+  topic_code: { literacy_instruction: "Literacy instruction", mathematics_instruction: "Mathematics instruction", science_instruction: "Science instruction", special_education: "Special education",
+    english_learner_support: "English learner support", instructional_technology: "Instructional technology", classroom_management: "Classroom management", assessment_literacy: "Assessment literacy",
+    student_safety_and_wellbeing: "Student safety and wellbeing", mandated_reporter_training: "Mandated reporter training", family_engagement: "Family engagement", school_leadership: "School leadership", content_knowledge: "Content knowledge" },
+  credit_type: { contact_hours: "Contact hours", ceu: "Continuing education units", graduate_credit: "Graduate credit" },
+  delivery_code: { in_person: "In person", online_live: "Live online", online_self_paced: "Self-paced online", blended: "Blended" },
+  provider_code: { district: "District", state_education_agency: "State education agency", accredited_university: "Accredited university", approved_provider: "Approved provider" },
+  verification_code: { certificate_viewed: "Certificate viewed", provider_report_received: "Provider report received", attendance_roster_verified: "Attendance roster verified" },
+  reason_code: { entered_in_error: "Entered in error", wrong_staff_member: "Wrong staff member", wrong_activity: "Wrong activity", duplicate_record: "Duplicate record", provider_revoked: "Provider revoked" }
+};
+const CE_STATUS = { draft: ["expected", "Draft"], published: ["present", "Published"], retired: ["absent", "Retired"] };
+const CE_ERRORS = { continuing_education_conflict: "That's already recorded, or the activity isn't open for it.", invalid_continuing_education_input: "Check the details.",
+  continuing_education_target_not_found: "That staff member or activity wasn't found.", continuing_education_staff_not_found: "That staff member can't have a completion recorded.",
+  continuing_education_self_record: "Someone else records your own completions.", invalid_continuing_education_date: "The date can't be in the future.",
+  continuing_education_activity_not_published: "Publish the activity first." };
+const ceActivityName = a => `${a.topic_label || a.topic_code} · ${a.credit_amount} ${(a.credit_type_label || a.credit_type).toLowerCase()} · ${a.delivery_label || a.delivery_code} · ${a.provider_label || a.provider_code}`;
+const ceTotals = totals => totals.length ? h("ul", { class: "list" }, totals.map(t => h("li", {}, `${t.school_year}: ${t.credit_amount} ${(t.credit_type_label || t.credit_type).toLowerCase()}`))) : null;
+async function continuingEducationPanels() {
+  const role = state.me?.role;
+  if (["parent", "pupil", "coach", "volunteer", "chief_of_staff"].includes(role)) return [];
+  const manager = ["superintendent", "it_admin"].includes(role) && !state.me?.schoolId;
+  const base = "/api/staff/continuing-education";
+  const mine = (await safe(api.get(`${base}/me`)))?.data;
+  if (!mine) return [];
+  const own = h("section", { class: "card", "aria-label": "My continuing education" }, h("h2", {}, "My continuing education"),
+    ceTotals(mine.totals || []) || empty("No verified credits yet."),
+    (mine.completions || []).length ? h("ul", { class: "list" }, mine.completions.map(c => h("li", { class: "row wrap" }, h("span", { class: "grow" }, `${fmtDay(c.completed_on)} · ${c.credit_amount} ${(c.credit_type_label || "").toLowerCase()}`, h("br"),
+      h("span", { class: "muted small" }, c.verification_label || c.verification_code)), c.voided_at ? chip("absent", "Voided") : chip("present", "Verified")))) : null);
+  if (!manager) return [own];
+  const box = h("section", { class: "card", "aria-label": "Continuing education activities" });
+  const act = async (fn, okMsg, after = load) => { try { await fn(); toast(okMsg); after(); } catch (e) { toast(CE_ERRORS[e.body?.error] || "That didn't work."); } };
+  const people = [...new Map(((await safe(api.get("/api/access-reviews")))?.data?.staff || []).filter(p => p.membership_status === "active" && p.user_id !== state.me.userId
+    && !["parent", "pupil", "coach", "volunteer", "chief_of_staff"].includes(p.role)).map(p => [p.user_id, p])).values()];
+  const nameOf = id => people.find(p => p.user_id === id)?.display_name || "A staff member";
+  const select = (id, label, opts) => h("select", { id, "aria-label": label, required: true }, Object.entries(opts).map(([v, t]) => h("option", { value: v }, t)));
+  const completionsPanel = async (slot, a) => {
+    const show = async () => {
+      const list = (await safe(api.get(`${base}/activities/${a.id}/completions`)))?.data || [];
+      const row = c => { const btns = h("span", { class: "row wrap" });
+        if (!c.voided_at) { const why = select(`ce-void-${c.id}`, `Why void ${nameOf(c.staff_user_id)}'s completion`, CE_CODES.reason_code);
+          btns.append(why, h("button", { class: "btn small secondary", type: "button", "aria-label": `Void ${nameOf(c.staff_user_id)}'s completion`, onclick: () => act(() => api.post(`${base}/completions/${c.id}/void`, { reason_code: why.value }), "Voided. The record stays in history.", show) }, "Void")); }
+        return h("li", { class: "row wrap" }, h("span", { class: "grow" }, `${nameOf(c.staff_user_id)} · ${fmtDay(c.completed_on)}`, h("br"), h("span", { class: "muted small" },
+          `${c.verification_label || c.verification_code}${c.void_reason_label ? ` · voided: ${c.void_reason_label}` : ""}`)), c.voided_at ? chip("absent", "Voided") : chip("present", "Verified"), btns); };
+      let add = null;
+      if (a.status === "published") {
+        const who = h("select", { id: `ce-who-${a.id}`, "aria-label": "Staff member who completed it", required: true }, h("option", { value: "" }, "Choose a staff member"),
+          people.map(p => h("option", { value: p.user_id }, `${p.display_name || "Staff member"} · ${String(p.role || "staff").replaceAll("_", " ")}`)));
+        const day = h("input", { id: `ce-day-${a.id}`, type: "date", "aria-label": "Completed on", required: true, max: localDay(), value: localDay() });
+        const how = select(`ce-how-${a.id}`, "How you verified it", CE_CODES.verification_code);
+        add = h("form", { class: "row wrap", onsubmit: e => { e.preventDefault(); if (!who.value) return toast("Choose a staff member.");
+            act(() => api.post(`${base}/activities/${a.id}/completions`, { staff_user_id: who.value, completed_on: day.value, verification_code: how.value }), "Recorded.", show); } },
+          who, day, how, h("button", { class: "btn small", type: "submit" }, "Record completion"));
+      }
+      slot.replaceChildren(...[list.length ? h("ul", { class: "list" }, list.map(row)) : empty("No completions recorded yet."), add].filter(Boolean));
+    };
+    await show();
+  };
+  async function load() {
+    const list = (await safe(api.get(`${base}/activities`)))?.data || [];
+    const row = a => { const [tone, label] = CE_STATUS[a.status] || ["expected", a.status], btns = h("span", { class: "row wrap" }), slot = h("div", { class: "stack", "aria-live": "polite" }), name = ceActivityName(a);
+      if (a.status === "draft") btns.append(h("button", { class: "btn small primary", type: "button", "aria-label": `Publish ${name}`, onclick: () => act(() => api.post(`${base}/activities/${a.id}/publish`, {}), "Published. Completions can be recorded now.") }, "Publish"));
+      if (a.status === "published") btns.append(h("button", { class: "btn small secondary", type: "button", "aria-label": `Retire ${name}`, onclick: () => act(() => api.post(`${base}/activities/${a.id}/retire`, {}), "Retired. Its completions stay.") }, "Retire"));
+      if (a.status !== "draft") btns.append(h("button", { class: "btn small secondary", type: "button", "aria-expanded": "false", "aria-label": `Completions for ${name}`, onclick: async e => {
+        const b = e.currentTarget, open = b.getAttribute("aria-expanded") === "true"; b.setAttribute("aria-expanded", String(!open)); if (open) slot.replaceChildren(); else await completionsPanel(slot, a); } }, "Completions"));
+      return h("li", { class: "stack" }, h("div", { class: "row wrap" }, h("span", { class: "grow" }, name), chip(tone, label), btns), slot); };
+    const f = { topic: select("ce-topic", "Topic", CE_CODES.topic_code), type: select("ce-type", "Credit type", CE_CODES.credit_type),
+      amount: h("input", { id: "ce-amount", type: "number", "aria-label": "Credits", min: 0.01, max: 60, step: 0.01, required: true, value: 1 }),
+      delivery: select("ce-delivery", "Delivery", CE_CODES.delivery_code), provider: select("ce-provider", "Provider", CE_CODES.provider_code) };
+    const form = h("form", { class: "row wrap", onsubmit: e => { e.preventDefault();
+        act(() => api.post(`${base}/activities`, { topic_code: f.topic.value, credit_type: f.type.value, credit_amount: Number(f.amount.value), delivery_code: f.delivery.value, provider_code: f.provider.value }), "Added as a draft. Publish it to record completions."); } },
+      f.topic, f.type, f.amount, f.delivery, f.provider, h("button", { class: "btn small", type: "submit" }, "Add activity"));
+    box.replaceChildren(h("h2", {}, "Continuing education activities"), h("p", { class: "small muted" }, "Approved activities and who completed them. Credits only; no ratings or notes."),
+      list.length ? h("ul", { class: "list" }, list.map(row)) : empty("No activities yet."), h("details", {}, h("summary", {}, "Add an activity"), form));
+  }
+  await load();
+  return [own, box];
+}
 async function staffCredentialPanel() {
   const role = state.me?.role;
   const canManage = credentialLeadRoles.includes(role);
@@ -1622,6 +1702,7 @@ VIEWS.staffing = async () => {
   const subCoverage = await substituteCoverageView(date);
   const checklistPanel = await staffChecklistPanel();
   const credentialPanel = await staffCredentialPanel();
+  const cePanels = await continuingEducationPanels();
   const facilityPanels = ["principal", "superintendent", "it_admin"].includes(state.me?.role) ? [...await facilityPlanningPanels(), ...await facilityPartsPanels()] : [];
   const start = staffField("First day", "date", { required: true, value: date });
   const end = staffField("Last day", "date", { required: true, value: date });
@@ -1661,6 +1742,7 @@ VIEWS.staffing = async () => {
       shiftItems.length ? h("ul",{class:"list"},shiftItems) : empty("No shifts scheduled in the next 30 days.")),
     checklistPanel,
     credentialPanel,
+    ...cePanels,
     ...facilityPanels,
     ...(["counselor", "teacher", "aide", "nurse", "driver", "bus_driver", "sro", "librarian", "maintenance", "lunch_staff", "coach", "school_secretary", "principal", "superintendent"].includes(state.me?.role) ? [
       h("section", { class: "card" },
