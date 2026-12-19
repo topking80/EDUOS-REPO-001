@@ -90,3 +90,9 @@ Status: **owner answered 9 December 2026 and again later the same day (section 9
 4. **Guardian approval follows the custody rules** (db/205). A guardian whose custody is restricted cannot approve; the same check as pickup authorization.
 5. **Existing people:** a profile with no photo creates a **missing-photo notification** to the person (or guardian) and to the school administrator. The notice carries no sensitive words and no name of a child.
 6. **Where it shows: roll, active run, and pickup and dismissal.** At pickup the staff member sees the photo of the child and of the authorized pickup person. It stays a picture for a person to look at: nothing compares a photo with the person at the door.
+
+**Slice 6 (withdrawal and emergency), built 19 December:**
+- A linked guardian (custody rules apply) can withdraw or restore the photo. Withdrawal hides it from the teacher roll, the bus run and the pick-up queue; the family and the school's leaders still see it.
+- Owner decision, no withdrawal during an active emergency: the photo stays visible to staff, and the withdrawal takes effect when the alert ends.
+- Assumed: "emergency" means a live, non-drill district alert that includes the learner's school. A drill does not count. A school's own incident is not read yet.
+- Assumed: the same alert also lifts a roll, run or pickup restriction so children can be identified; taking a new photo stays restricted. This is a reading of "required for emergency but can be restricted". Needs a yes.
