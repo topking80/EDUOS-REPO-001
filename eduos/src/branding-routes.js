@@ -305,7 +305,7 @@ export function registerBrandingRoutes(app, { emitServerFlow }) {
           [uploadId, req.actor.districtId, scope.schoolId, v.variant, v.mime, v.width, v.height, v.bytes]);
       const d = await ensureDraft(req, client, scope);
       await client.query("UPDATE branding_profiles SET mascot_upload_id=$1, updated_by=$2, updated_at=now() WHERE id=$3", [uploadId, req.actor.userId, d.id]);
-      await audit(client, req, "mascot.upload", uploadId, { type: out.type, bytes: buf.length, removed: out.removed }, scope.schoolId);
+      await audit(client, req, "mascot.upload", uploadId, { type: out.type, bytes: buf.byteLength, removed: out.removed }, scope.schoolId);
       return { status: 201, data: { uploadId, type: out.type, removed: out.removed, urls: mascotUrls(uploadId), view: await view(client, scope) } };
     }));
 

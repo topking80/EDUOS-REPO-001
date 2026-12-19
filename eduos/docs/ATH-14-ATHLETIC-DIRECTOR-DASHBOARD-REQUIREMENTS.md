@@ -1,0 +1,135 @@
+# ATH-14 athletic director dashboard: requirements (ENG-04)
+
+Status: plan for review. No code in this PR. Part A can be built from merged
+APIs. Part B (open challenges and games against other districts) has the
+owner's answers in section 7a; two items there are still open.
+
+## 1. Problem
+
+A school's athletic director has no single place to see and run the school's
+athletics. Today the pieces are spread over Clubs & Sports cards: activities,
+events, eligibility, officials (ATH-08), team registrations (ATH-09) and
+contests (ATH-10). There is no way to post an open challenge ("we want a
+varsity basketball game on these dates") or to schedule a game with a school
+in another EduOS district.
+
+The owner asked (19 December 2026) for: all sports, event dates, schedules,
+athletes' eligibility status, the official or referee status for each event,
+the ability to create events or contests, the ability to post open
+challenges, and competitions across districts and states.
+
+## 2. Scope
+
+### Part A: the dashboard (merged APIs only)
+
+| Panel | Source on `main` |
+|---|---|
+| All sports at the school | `GET /api/activities` (kind sport) |
+| Event dates and schedule | `GET /api/events?kind=sport`; create with `POST /api/activities/:id/events` |
+| Eligibility status per team | `GET /api/activities/:id/eligibility` (computed now from district rules, audited, not stored, not a score) |
+| Officials status per event | `GET /api/athletics/official-assignments` (ATH-08) |
+| Contests and results | `/api/athletics/contests` (ATH-10); opponents are a same-district registration or an outside school by name |
+
+Who: the school's athletic director (`eduos_is_athletic_director`) and the
+principal; the superintendent sees every school. A coach sees only their own
+teams, as today. No new route, table, grant or policy. Eligibility shows each
+athlete's status only where `eduos_can_see_eligibility` already allows it.
+
+### Part B: open challenges and games between districts (new)
+
+- An athletic director posts an open challenge: sport, level, gender division,
+  a date window, home or away, and an optional note. No student data.
+- Another school's athletic director sees it and accepts it, proposing a date.
+- Once both schools agree, each school has the game on its own schedule as an
+  ATH-10 contest, with the other school as its opponent.
+- The same flow works for a school in another EduOS district, including one in
+  another state.
+
+### Out of scope
+
+Ticketing and money, transport booking, live streams, officials' pay,
+recruiting or rating athletes, any athlete ranking or profile, and schools that
+don't use EduOS (they stay "outside school by name", as ATH-10 allows now).
+
+## 3. Why Part B is new
+
+Every EduOS table holds one district's data under forced row-level security,
+and the runtime role reads only the signed-in district. An open challenge that
+another district can read, or a game both districts write to, is the first
+athletics record that crosses that boundary. EduOS already moves records
+between districts in one way: signed packages that the receiving district
+reviews and accepts (the learner history transfers, HSP-06). It has no shared
+table that two districts both read.
+
+## 4. Options for Part B
+
+| Option | How it works | Trade-off |
+|---|---|---|
+| 1. Signed exchange (recommended) | Each district keeps its own challenges. A district that opts in publishes its open challenges to a directory signed with its district key; an accepting district sends a signed acceptance, and each side writes its own contest. | Keeps row-level security as it is. Needs a small directory service and key handling, like the history transfers. |
+| 2. Shared regional table | A new table outside one district (for example per state association) that athletic directors in member districts read and write. | Simplest to build, but it is a new tenancy level and weakens the one-district rule. Needs separate security review. |
+| 3. In-district only for now | Open challenges are visible only inside the district; other-district games stay "outside school by name". | No new boundary. Doesn't give cross-district or cross-state play. |
+
+## 5. Acceptance criteria (Part B, once the questions are answered)
+
+- An athletic director posts, edits and withdraws a challenge for their own
+  school only. A coach, teacher, parent, pupil or volunteer can't post or see
+  challenges.
+- A challenge holds no student names, rosters, eligibility or results.
+- A district that hasn't opted in publishes nothing and receives nothing.
+- Accepting creates a proposed contest on each side; neither school's
+  schedule changes until its own athletic director or principal confirms.
+- Withdrawing or declining is recorded with a reason code and audited.
+- Negative tests: a second district can't read the first district's
+  unpublished challenges; a revoked district key stops new acceptances;
+  nothing crosses for a district without opt-in.
+
+## 6. Governance check
+
+No student data crosses districts. No vendor access. No automatic transfers.
+Row-level security stays as it is under options 1 and 3; option 2 needs its
+own review before it could be chosen.
+
+## 7. Open questions for the owner
+
+1. Who can see an open challenge: only the same district, districts in the
+   same state association, any EduOS district, or the public?
+2. Does a district have to opt in before its schools can post or see
+   challenges from other districts, and who turns it on (the superintendent)?
+3. Who can post and accept: the athletic director alone, or does the principal
+   approve first?
+4. What contact detail is shared with the other school: the athletic
+   director's work email, a phone number, or messages inside EduOS only?
+5. For a game between districts, who verifies the result: each district's
+   superintendent for its own record, or the host district only?
+6. Who assigns officials for a game between districts: the host school, as
+   ATH-08 does for home games?
+7. Which option in section 4 should be built: the signed exchange (recommended),
+   a shared regional table, or in-district only for now?
+8. How long are closed or expired challenges kept before deletion?
+
+## 7a. Owner's answers (Mathew, 19 December 2026)
+
+| # | Answer | What it means for the build |
+|---|---|---|
+| 1 | The athletic director sets the schedule. Games and contests get both districts' approval when they aren't under state oversight. | A challenge is visible to the districts taking part. A game between districts needs approval from each district (its superintendent) unless the state association oversees it. |
+| 2 | Districts set it up by answering setup questions. | A district setup step (the superintendent) turns cross-district play on and records the choices in rows 7 and 8. Nothing is on by default. |
+| 3 | Posting and accepting is delegated to the athletic director. | The athletic director posts and accepts; the principal doesn't approve first. |
+| 4 | All contact details that are available. | The athletic director chooses which of their work email, work phone and EduOS messages the other school sees. No personal contact detail is shared unless they choose it. |
+| 5 | The host school confirms scores, with district oversight. | The host school reports and confirms the score; its district superintendent verifies it, as ATH-10 does today. The visiting district reads the confirmed score. |
+| 6 | The host school handles officials, except playoffs, where the state association does. | ATH-08 host assignment stays. Playoff officials come from the state association's records (ATH-11 and ATH-12). |
+| 7 | Signed exchange or a shared table, depending on state guidelines. | The district setup records which one the state uses. The signed exchange is built first. The shared table is a new boundary across districts and needs its own security review before it is built. |
+| 8 | The state and the district set the retention holds. | Retention for closed and expired challenges is a district setup value, bounded by the state rule, and existing legal holds apply. No hard-coded period. |
+
+Decided (Mathew, 19 December 2026): build the signed exchange first; the shared
+table waits for its own security review.
+
+Still open: how a state association is represented in EduOS for playoff
+officials and for state-overseen games (EduOS has no state-association account
+today), and the security review the shared table needs.
+
+## 8. Verification plan
+
+Part A: browser smoke with axe and Flutter tests for each panel, and a negative
+test that a non-director teacher and a parent get no dashboard. Part B: runtime
+role integration tests in two districts for every rule in section 5, plus the
+migration grant and RLS coverage checks.

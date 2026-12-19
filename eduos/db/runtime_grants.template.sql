@@ -1035,7 +1035,7 @@ GRANT UPDATE (display_name, time_zone, jurisdiction_ref, website_domain, brandin
 GRANT SELECT, INSERT ON private_school_campuses TO eduos_app;
 GRANT UPDATE (name, city, status) ON private_school_campuses TO eduos_app;
 GRANT SELECT ON private_school_memberships TO eduos_app;
-GRANT UPDATE (role, campus_id, status, revoked_by, revoked_at, revoke_reason) ON private_school_memberships TO eduos_app;
+GRANT UPDATE (role, campus_id, status, revoked_by, revoked_at, revoke_reason, hr_representative) ON private_school_memberships TO eduos_app;
 GRANT SELECT, INSERT ON private_school_invitations TO eduos_app;
 GRANT UPDATE (revoked_at) ON private_school_invitations TO eduos_app;
 GRANT SELECT, INSERT ON private_school_learners TO eduos_app;
@@ -1124,6 +1124,11 @@ GRANT UPDATE (status, closed_by, closed_at) ON ps_message_threads TO eduos_app;
 GRANT UPDATE (last_read_at) ON ps_message_participants TO eduos_app;
 GRANT UPDATE (hidden_by, hidden_at, hide_reason) ON ps_messages TO eduos_app;
 REVOKE DELETE, TRUNCATE ON ps_message_threads, ps_message_participants, ps_messages FROM eduos_app;
+-- HSP-10: employee records. Append-only except a manager's decision on a submitted credential.
+GRANT SELECT, INSERT ON ps_employee_credentials, ps_employee_contracts, ps_employee_steps TO eduos_app;
+GRANT UPDATE (status, decided_by, decided_at) ON ps_employee_credentials TO eduos_app;
+REVOKE DELETE, TRUNCATE ON ps_employee_credentials, ps_employee_contracts, ps_employee_steps FROM eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_ps_employee_manager(), eduos_ps_employees() TO eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_ps_contacts(uuid), eduos_ps_in_thread(uuid), eduos_ps_thread_open(uuid), eduos_ps_thread_opener(uuid), eduos_ps_thread_people(uuid) TO eduos_app;
 
 -- 168 (HSP-06 part 2): compliance profiles. Templates are published only by the platform (src/compliance-template.js).
@@ -1603,7 +1608,13 @@ REVOKE ALL ON FUNCTION eduos_student_photo_reader(uuid, uuid), eduos_student_pho
 -- PHOTO-01 slice 4 (db/325): district and school restrictions. Definer-only table; the stricter rule wins.
 REVOKE ALL ON student_photo_restrictions FROM eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_student_photo_restrictions(), eduos_student_photo_restrict(text, boolean, uuid) TO eduos_app;
+REVOKE ALL ON student_photo_withdrawals FROM eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_student_photo_withdraw(uuid, boolean), eduos_student_photo_withdrawn(uuid) TO eduos_app;
 REVOKE ALL ON FUNCTION eduos_student_photo_place_open(uuid, text) FROM eduos_app;
+
+-- PHOTO-01 slice 5 (db/326): the weekly missing-photo notice. Owner job; the ledger table has no direct grant.
+REVOKE ALL ON student_photo_missing_notices FROM eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_photo_missing_due(integer), eduos_photo_missing_stage(uuid, uuid) TO eduos_app;
 
 -- SAFE-06 slices 1-2: table access remains closed; callers use guarded functions only.
 REVOKE ALL ON district_safety_leads, district_safety_alerts, district_safety_alert_schools,
@@ -1616,6 +1627,7 @@ GRANT EXECUTE ON FUNCTION eduos_district_alert_sender(), eduos_district_safety_l
   eduos_school_notice_clear(uuid), eduos_school_notices_for_me(), eduos_district_notice_settings_get(),
   eduos_district_notice_settings_set(text,text[]), eduos_district_calendar_notice_create(text,date,date,uuid[]),
   eduos_district_calendar_notice_cancel(uuid), eduos_district_calendar_notices_for_me(date,date) TO eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_district_alert_recipients(uuid) TO eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_safe06_school_notice_sender(uuid) TO eduos_app;
 
 

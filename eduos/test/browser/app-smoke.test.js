@@ -864,6 +864,8 @@ function mockApi(role, pathname, failWebhookLoads = false) {
       holds: [{ id: "lh1", reason: "Records request in litigation", matterRef: "Case 26-CV-0142", placedBy: "Principal S1", placedAt: now, releasedAt: null }] } };
     // db/188 schedule reminders.
     case "/api/schedule-reminders/me": return { data: { offered: true, on: false, quietStart: "20:00", quietEnd: "07:00" } };
+    case "/api/languages": return { data: { base: "en", languages: [{ tag: "en", name: "English", nativeName: "English", status: "complete", dir: "ltr", safetyText: true }, { tag: "es", name: "Spanish", nativeName: "Español", status: "partial", dir: "ltr", safetyText: false }] } };
+    case "/api/me/language": return { data: { language: "en", using: "en", safetyUses: "en" } };
     case "/api/schedule-reminders/settings": return { data: { enabled: true, quietStart: "20:00", quietEnd: "07:00" } };
     // Student app Phase D: the learner's own attendance.
     case "/api/learning/attendance": return { data: { studentId: "c1", name: "Alice A", today: now.slice(0, 10), days: 30, todayStatus: "present",
@@ -1771,7 +1773,7 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
   {
     let page;
     const waitFor = async js => { for (let i = 0; i < 100; i++) { if (await page.eval(js)) return true; await new Promise(r => setTimeout(r, 100)); } return false; };
-    const clickText = (t, scope = "main") => page.eval(`(() => { const b = [...document.querySelectorAll("${scope} button")].find(b => b.textContent === ${JSON.stringify(t)}); if (!b) return false; b.click(); return true; })()`);
+    const clickText = (t, scope = "main") => page.callFunction(`function (t, scope) { const b = [...document.querySelector(scope).querySelectorAll("button")].find(b => b.textContent === t); if (!b) return false; b.click(); return true; }`, t, scope);
     try {
       state.role = "teacher"; page = await Page.open(chrome.port);
       await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/classes` });
@@ -1820,7 +1822,7 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
     pairedRoom = true; commandsSent = [];
     let page;
     const waitFor = async js => { for (let i = 0; i < 100; i++) { if (await page.eval(js)) return true; await new Promise(r => setTimeout(r, 100)); } return false; };
-    const clickLabel = l => page.eval(`(() => { const b = document.querySelector('main button[aria-label=${JSON.stringify(l)}]'); if (!b) return false; b.click(); return true; })()`);
+    const clickLabel = l => page.callFunction(`function (l) { const b = [...document.querySelectorAll("main button")].find(b => b.getAttribute("aria-label") === l); if (!b) return false; b.click(); return true; }`, l);
     try {
       state.role = "teacher"; page = await Page.open(chrome.port);
       await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/classes` });
@@ -1847,7 +1849,7 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
     checkins = []; attendanceSent = [];
     let page;
     const waitFor = async js => { for (let i = 0; i < 100; i++) { if (await page.eval(js)) return true; await new Promise(r => setTimeout(r, 100)); } return false; };
-    const clickLabel = l => page.eval(`(() => { const b = document.querySelector('main button[aria-label=${JSON.stringify(l)}], dialog[open] button[aria-label=${JSON.stringify(l)}]'); if (!b) return false; b.click(); return true; })()`);
+    const clickLabel = l => page.callFunction(`function (l) { const b = [...document.querySelectorAll("main button, dialog[open] button")].find(b => b.getAttribute("aria-label") === l); if (!b) return false; b.click(); return true; }`, l);
     try {
       state.role = "pupil"; page = await Page.open(chrome.port);
       const code = "Abcdefghijklmnopqrstuv";
@@ -2016,7 +2018,7 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
     const waitFor = async js => { for (let i = 0; i < 100; i++) { if (await page.eval(js)) return true; await new Promise(r => setTimeout(r, 100)); } return false; };
     const sentCount = async n => { for (let i = 0; i < 50 && membershipSent.length < n; i++) await new Promise(r => setTimeout(r, 100)); };
     const card = `document.querySelector('main section[aria-label="Athletic association memberships"]')`;
-    const confirm = (label, text) => `(() => { const i = document.querySelector('input[aria-label="${label}"]'); i.value = ${JSON.stringify(text)}; i.form.querySelector("button[type=submit]").click(); })()`;
+    const confirm = (label, text) => page.callFunction(`function (label, text) { const i = [...document.querySelectorAll("input")].find(el => el.getAttribute("aria-label") === label); i.value = text; i.form.querySelector("button[type=submit]").click(); }`, label, text);
     ath03 = true; membershipSent = [];
     try {
       state.role = "teacher"; page = await Page.open(chrome.port);
@@ -2036,7 +2038,7 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       await waitFor(`!!document.querySelector('button[aria-label="Withdraw: Texas Private Schools Association"]')`);
       await page.eval(`document.querySelector('button[aria-label="Withdraw: Texas Private Schools Association"]').click()`);
       await waitFor(`!!document.querySelector('input[aria-label="Why withdraw this membership?"]')`);
-      await page.eval(confirm("Why withdraw this membership?", "School left the association"));
+      await confirm("Why withdraw this membership?", "School left the association");
       await sentCount(2);
       if (JSON.stringify(membershipSent[1]) !== JSON.stringify({ path: "/api/athletics/association-memberships/am2/withdraw", reason: "School left the association" })) failures.push(`athletic director withdraw: ${JSON.stringify(membershipSent[1])}`);
       if (page.errors.length) failures.push(`athletic director memberships: ${page.errors[0].split("\n")[0]}`);
@@ -2054,7 +2056,7 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       await axeScan(page, "superintendent: school association memberships", a11y);
       await page.eval(`document.querySelector('button[aria-label="Approve: University Interscholastic League"]').click()`);
       await waitFor(`!!document.querySelector('input[aria-label="Approval evidence (board minutes, letter or rule)"]')`);
-      await page.eval(confirm("Approval evidence (board minutes, letter or rule)", "Board minutes 43"));
+      await confirm("Approval evidence (board minutes, letter or rule)", "Board minutes 43");
       await sentCount(3);
       if (JSON.stringify(membershipSent[2]) !== JSON.stringify({ path: "/api/athletics/association-memberships/am1/approve", approvalEvidence: "Board minutes 43" })) failures.push(`superintendent approve: ${JSON.stringify(membershipSent[2])}`);
       if (page.errors.length) failures.push(`superintendent memberships: ${page.errors[0].split("\n")[0]}`);
@@ -3360,6 +3362,7 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       // HO-03: the family sees who opened emergency access, when and why.
       "Emergency health access", "Teacher S1 (Teacher): Trouble breathing in class · reviewed"]],
     ["superintendent", "me", "Health office", ["Keep health office visits for (days)", "Tell families", "never say why", "A guardian approves before staff see a health action card"]],
+    ["parent", "me", "Language", ["Show EduOS in", "Español (Spanish), some text still in English", "Safety and emergency messages use your language only when it has been fully reviewed"]],
     ["pupil", "help", "My health card", ["My health card", "Severe peanut allergy"]]]) {
     state.role = role;
     const page = await Page.open(chrome.port);

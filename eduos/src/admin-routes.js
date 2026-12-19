@@ -28,7 +28,7 @@ import { clockState, describeClock } from "./clock-check.js";
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const validId = v => typeof v === "string" && UUID_RE.test(v);
 const text = (v, max) => typeof v === "string" && v.trim().length > 0 && v.trim().length <= max;
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const EMAIL_RE = /^[^\s@]+@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+$/u;
 const SUBJECT_RE = /^[\x21-\x7e]{1,255}$/;
 export const ROLES = ["superintendent", "it_admin", "chief_of_staff", "principal", "teacher", "parent", "pupil", "driver", "sro", "librarian", "vice_principal", "counselor", "nurse", "maintenance", "lunch_staff", "school_secretary", "volunteer"];
 const SCHOOL_LEVELS = ["elementary", "middle", "high", "k8", "k12", "other"];

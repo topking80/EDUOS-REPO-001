@@ -86,6 +86,7 @@ import { registerLearnerTransferRoutes } from "./learner-transfer-routes.js";
 import { registerHomeschoolCoopRoutes } from "./homeschool-coop-routes.js";
 import { registerHomeschoolReadingRoutes } from "./homeschool-reading-routes.js";
 import { registerPrivateSchoolMessageRoutes } from "./private-school-messages-routes.js";
+import { registerPrivateSchoolEmployeeRoutes } from "./private-school-employee-routes.js";
 import { registerComplianceRoutes } from "./compliance-routes.js";
 import { registerLearningResourceRoutes } from "./learning-resource-routes.js";
 import { registerDayPlannerRoutes } from "./day-planner-routes.js";
@@ -113,6 +114,7 @@ import { startDonationScheduleSweep } from "./donation-schedules.js";
 import { startMissingChildSweep } from "./missing-child.js";
 import { startCredentialReminders } from "./credential-reminders.js";
 import { startEmergencyContactCheckReminders } from "./emergency-contact-check-reminders.js";
+import { startStudentPhotoMissingNotices } from "./student-photo-missing-notices.js";
 import { registerHistoryTransferRoutes } from "./history-transfer-routes.js";
 import { registerHistoryImportRoutes, HISTORY_IMPORT_PATHS } from "./history-import-routes.js";
 import { registerPolicyBundleRoutes } from "./policy-bundle-routes.js";
@@ -692,7 +694,7 @@ async function importSisBatch(batch,req,res,next){
 // account. Acceptance requires the email the IdP verified at sign-in (see
 // OIDC_EMAIL_VERIFICATION); this workflow never trusts a client-supplied
 // identity claim or upgrades an existing staff membership.
-export const GUARDIAN_EMAIL_RE=/^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+export const GUARDIAN_EMAIL_RE=/^[^\s@]+@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+$/u;
 app.get("/api/guardian-invitations",requireSession,async(req,res,next)=>{
   const pgn=pageOf(req);
   if(!["principal","superintendent"].includes(req.actor.role))return res.status(403).json({error:"staff_only"});
@@ -2319,6 +2321,7 @@ registerLearnerTransferRoutes(app);
 registerHomeschoolCoopRoutes(app);
 registerHomeschoolReadingRoutes(app);
 registerPrivateSchoolMessageRoutes(app);
+registerPrivateSchoolEmployeeRoutes(app);
 registerComplianceRoutes(app);
 registerLearningResourceRoutes(app);
 registerDayPlannerRoutes(app);
@@ -2502,6 +2505,7 @@ if(process.argv[1]&&fileURLToPath(import.meta.url)===path.resolve(process.argv[1
     startMissingChildSweep();
     startCredentialReminders();
     startEmergencyContactCheckReminders();
+    startStudentPhotoMissingNotices();
     if(config.nodeTier==="school"&&process.env.EDEN_AGENT!=="off")startAgent();
   });
   // Outlast proxy and client idle timeouts to avoid closing sockets as they are reused.

@@ -81,6 +81,7 @@ The [master roadmap](MASTER-ROADMAP.md) says *what* EduOS must do and how far ea
 | 2.12 | OPS-12 | School events and activities | — | integration test | **#435 merged**: API, DB, web and Flutter audit; two event-route bugs fixed. Production rollout evidence remains |
 | 2.13 | OPS-15 | District budgets and financial reporting | FIN-02 | `district-budget-report.test.js` | Agent (API: slice 1 — read-only district budget report for one fiscal year, district-wide superintendent only; web and Flutter screens remain), Owner (screens) |
 | 2.14 | OPS-16 | School operational analytics (aggregates only, no individual profiling) | — | `operations-analytics.test.js` | Agent (API: facilities and meal-service counts **#483**, supply-request counts **#526**, school-set minimum **#535**; web and Flutter screens for principals, vice principals and the superintendent in review; more queues and sources next) |
+| 2.15 | WATCH-01 | School event streams and recorded shows for viewers outside the district (grandparents, former students): viewer accounts, a public stream audience the school chooses, passes, playback, recordings | 2.12, FIN-08 | integration tests | ENG-04 brief: `docs/WATCH-01-COMMUNITY-STREAM-VIEWERS-REQUIREMENTS.md` (owner asked and answered 19 Dec 2026). Slice 1 (viewer accounts) next |
 
 ## Cross-cutting signing security: SIGN-01
 
@@ -185,7 +186,7 @@ National administration never takes over a state association's eligibility or sa
 | 7.9 | ATH-11 | State championships | Agent. API/DB slice 1 merged; web and Flutter screens in review (the superintendent records, cancels, confirms entries and records placings; the principal or athletic director enters and withdraws teams). Scheduling championship games stays API-only. |
 | 7.10 | ATH-12 | National championships | Agent. API/DB slice 1 merged; web and Flutter screens in review (the superintendent records, cancels, confirms entries and records placings; the principal or athletic director enters a state finisher). |
 | 7.11 | ATH-13 | Sanctions and appeals | ENG-04 first |
-| 7.12 | ATH-14 | Athletic director dashboards | Owner |
+| 7.12 | ATH-14 | Athletic director dashboards | Agent. Requirements in [ATH-14 requirements](ATH-14-ATHLETIC-DIRECTOR-DASHBOARD-REQUIREMENTS.md): part A (dashboard from merged APIs) in review; part B (open challenges and games between districts, signed exchange first) next. |
 | 7.13 | ATH-15 | Participation and safety reporting (aggregates) | Agent. API slice 1 merged; web and Flutter screens in review (counts by school and district for a school year, hidden under 10). |
 
 ## Wave 8: learning and curriculum
