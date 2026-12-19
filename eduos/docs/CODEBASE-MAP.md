@@ -127,7 +127,7 @@ Migration `306_lrn01_resource_standard_alignments.sql` links catalog resources f
 Migration `307_lrn03_course_curriculum_alignments.sql` links courses to state standards sets and preserves independent approval and retirement history.
 
 `curriculum-unit-routes.js` handles course curriculum units: course managers write drafts, the school's principal can review or send them back, and the district curriculum lead has the final say: only they publish or retire, and publishing a new version retires the old one.
-Migrations `332_lrn04_curriculum_units.sql` and `333_lrn04_principal_curriculum_publishing.sql` keep every version, block deletes and edits after submission, and require a publisher other than the author.
+Migrations `332_lrn04_curriculum_units.sql` and `334_lrn04_principal_curriculum_publishing.sql` keep every version, block deletes and edits after submission, and require a publisher other than the author.
 
 `assessment-bank-routes.js` handles district assessment item review and copying approved items into managed quizzes.
 Migration `309_lrn05_assessment_item_bank.sql` retains item history and links quiz copies to their source.
@@ -165,6 +165,10 @@ issued purchase order, creating the matching FIN-13 `vendor_payment` action and 
 live total exceeds the order total.
 `grants-routes.js` and `330_fin11_grants_administration.sql` handle district and school grants,
 independent approval, expenditure limits and closure.
+`district-page-routes.js` and `333_district_page_links.sql` keep the district's and each school's own official
+web pages (home page, calendar, athletics, board meetings, enrollment, report card). Everyone in the district
+reads them; the superintendent sets the district's and any school's, a principal only their own school's. Only
+https addresses that staff type are kept; replacing or removing a link retires it.
 
 Some work runs as jobs, not routes, started by `package.json` scripts: database migrations, retention,
 webhook delivery, SIS sync, donation charges, arrival escalations and history preservation.

@@ -718,6 +718,10 @@ GRANT UPDATE (state_code, license_number, license_type, endorsements, issued_on,
 REVOKE DELETE, TRUNCATE ON district_state_settings, district_state_entries, educator_licenses FROM eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_works_at_my_school(uuid) TO eduos_app;
 
+-- DIST-LINKS (db/333): the district's and schools' official web pages; retire only, never delete.
+GRANT SELECT, INSERT (district_id, school_id, kind, title, url, added_by) ON district_page_links TO eduos_app;
+GRANT UPDATE (retired_at, retired_by) ON district_page_links TO eduos_app;
+
 -- DEV-01 (db/108): classroom rooms and the device registry. Archived/retired, never deleted.
 GRANT SELECT, INSERT ON classroom_rooms, classroom_devices, classroom_device_events TO eduos_app;
 GRANT USAGE ON SEQUENCE classroom_device_events_id_seq TO eduos_app;
