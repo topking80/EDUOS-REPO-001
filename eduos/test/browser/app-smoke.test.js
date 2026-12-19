@@ -135,6 +135,8 @@ let ath04 = false, placementSent = [];
 let ath05 = false, rulebookSent = [];
 // ATH-08: when set (with ath03), the district has one official, asked for on tomorrow's game.
 let ath08 = false, officialSent = [];
+// ATH-09: when set (with ath03 and ath04), the school has one team registration waiting for approval.
+let ath09 = false, teamRegSent = [];
 // FIN-02: the district budget screen reads the school list; most screens don't ask for it.
 let withSchools = false;
 // UI-02: the school theme the app receives; the light pass switches its appearance.
@@ -169,6 +171,10 @@ function mockApi(role, pathname, failWebhookLoads = false) {
     case "/api/my/apps": return { data: [{ id: "app1", name: "Practice Tool", integrationType: "lti13", deepLinking: true }] };
     case "/api/lti/course-sharing": return { data: { canManage: role === "teacher", shared: [{ appId: "app1", appName: "Practice Tool", enabledBy: "Teacher S1", enabledAt: now }],
       candidates: role === "teacher" ? [{ appId: "app1", appName: "Practice Tool" }] : [] } };
+  }
+  if (ath09) switch (pathname) {
+    case "/api/athletics/team-registrations": return { data: [{ id: "tr1", schoolId: "s1", activityId: "a1", associationRef: "us-tx-uil", membershipId: "am1", level: "varsity",
+      effectiveFrom: "2026-08-01", effectiveTo: "2027-06-30", status: "requested", requestedBy: "u9", requestedAt: now }] };
   }
   if (ath08) switch (pathname) {
     case "/api/athletics/officials": return { data: [{ id: "o1", associationRef: "us-tx-uil", registrationRef: "R-100", displayName: "Pat Official", activityScope: ["a1"],
@@ -959,6 +965,11 @@ function startServer() {
         let raw = ""; req.on("data", c => { raw += c; });
         return req.on("end", () => { readingSent.push({ path: pathname, ...JSON.parse(raw || "{}") });
           res.writeHead(201, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify({ data: { id: "rr3" } })); });
+      }
+      if (pathname.startsWith("/api/athletics/team-registrations") && req.method === "POST") {
+        let raw = ""; req.on("data", c => { raw += c; });
+        return req.on("end", () => { teamRegSent.push({ path: pathname, ...JSON.parse(raw || "{}") });
+          res.writeHead(201, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify({ data: { id: "x4" } })); });
       }
       if (pathname.startsWith("/api/athletics/official") && req.method === "POST") {
         let raw = ""; req.on("data", c => { raw += c; });
@@ -2178,6 +2189,62 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
         page.close();
       }
     } finally { page?.close(); ath03 = false; ath08 = false; }
+  }
+  // ATH-09: the principal registers a team (with its conference placement) and withdraws a registration; the superintendent
+  // approves one with evidence; a parent and a teacher who isn't the director see nothing. All pass axe.
+  {
+    let page;
+    const waitFor = async js => { for (let i = 0; i < 100; i++) { if (await page.eval(js)) return true; await new Promise(r => setTimeout(r, 100)); } return false; };
+    const sentCount = async n => { for (let i = 0; i < 50 && teamRegSent.length < n; i++) await new Promise(r => setTimeout(r, 100)); };
+    const card = `document.querySelector('main section[aria-label="Team registrations"]')`;
+    const confirm = confirmJs;
+    ath03 = true; ath04 = true; ath09 = true; teamRegSent = [];
+    try {
+      state.role = "principal"; page = await Page.open(chrome.port);
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/activities` });
+      await page.mainText();
+      if (!(await waitFor(`!!document.querySelector("#tr-placement option[value=p2]")`))) failures.push("principal: no team registration form with the team's placement");
+      const t = await page.eval(`${card}?.innerText || ""`);
+      for (const w of ["Falcons Soccer, Varsity", "Waiting for approval", "us-tx-uil", "Register a team", "Ask for approval"]) if (!t.includes(w)) failures.push(`principal team registrations: "${w}" is missing`);
+      if (await page.eval(`!!${card}?.querySelector('button[aria-label^="Approve"]')`)) failures.push("principal: sees Approve on a team registration");
+      await axeScan(page, "principal: team registrations", a11y);
+      await page.eval(`(() => { for (const [id, v] of [["tr-from", "2026-08-01"], ["tr-to", "2027-06-30"], ["tr-placement", "p2"], ["tr-level", "junior_varsity"]]) document.getElementById(id).value = v;
+        document.getElementById("tr-from").form.querySelector("button[type=submit]").click(); })()`);
+      await sentCount(1);
+      if (JSON.stringify(teamRegSent[0]) !== JSON.stringify({ path: "/api/athletics/team-registrations", activityId: "a1", associationRef: "us-tx-uil", membershipId: "am1", placementId: "p2",
+        level: "junior_varsity", effectiveFrom: "2026-08-01", effectiveTo: "2027-06-30" })) failures.push(`principal team registration: ${JSON.stringify(teamRegSent[0])}`);
+      await waitFor(`!!document.querySelector('button[aria-label="Withdraw: Falcons Soccer, Varsity"]')`);
+      await page.eval(`document.querySelector('button[aria-label="Withdraw: Falcons Soccer, Varsity"]').click()`);
+      await waitFor(`!!document.querySelector('input[aria-label="Why withdraw this registration?"]')`);
+      await page.eval(confirm("Why withdraw this registration?", "Team folded"));
+      await sentCount(2);
+      if (JSON.stringify(teamRegSent[1]) !== JSON.stringify({ path: "/api/athletics/team-registrations/tr1/withdraw", reason: "Team folded" })) failures.push(`principal team registration withdraw: ${JSON.stringify(teamRegSent[1])}`);
+      if (page.errors.length) failures.push(`principal team registrations: ${page.errors[0].split("\n")[0]}`);
+      page.close();
+
+      state.role = "superintendent"; page = await Page.open(chrome.port);
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/integrations` });
+      await page.mainText();
+      if (!(await waitFor(`(${card}?.innerText || "").includes("Falcons Soccer (Maple), Varsity")`))) failures.push("superintendent: no team registrations card");
+      if (await page.eval(`!!${card}?.querySelector("#tr-team")`)) failures.push("superintendent: sees the team registration form");
+      await axeScan(page, "superintendent: team registrations", a11y);
+      await page.eval(`document.querySelector('button[aria-label="Approve: Falcons Soccer (Maple), Varsity"]').click()`);
+      await waitFor(`!!document.querySelector('input[aria-label="Approval evidence (association confirmation)"]')`);
+      await page.eval(confirm("Approval evidence (association confirmation)", "UIL confirmation 55"));
+      await sentCount(3);
+      if (JSON.stringify(teamRegSent[2]) !== JSON.stringify({ path: "/api/athletics/team-registrations/tr1/approve", approvalEvidence: "UIL confirmation 55" })) failures.push(`superintendent team registration approve: ${JSON.stringify(teamRegSent[2])}`);
+      if (page.errors.length) failures.push(`superintendent team registrations: ${page.errors[0].split("\n")[0]}`);
+      page.close();
+
+      for (const [role, director] of [["parent", true], ["teacher", false]]) {
+        ath03 = director; state.role = role; page = await Page.open(chrome.port);
+        await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/activities` });
+        await page.mainText();
+        await new Promise(r => setTimeout(r, 500));
+        if (await page.eval(`!!${card}`)) failures.push(`${role}${director ? "" : " (not the director)"}: sees team registrations`);
+        page.close();
+      }
+    } finally { page?.close(); ath03 = false; ath04 = false; ath09 = false; }
   }
   // RANK-01: the superintendent sees every school's coverage, opens one, and can verify; the principal enters figures. Pass axe.
   {

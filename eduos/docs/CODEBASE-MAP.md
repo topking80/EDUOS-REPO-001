@@ -240,6 +240,10 @@ as the web app.
   a registered official on an upcoming game; the superintendent approves, withdraws and retires officials there, and
   records new officials on the web. On the web it's a Sports officials card on Clubs & Sports and on the
   superintendent's Data links.
+- **Team registrations (ATH-09):** `team_registrations_screen.dart`, reached from the same places. The school's
+  principal or athletic director registers a team for a season under an active association membership; the
+  superintendent approves with evidence. On the web it's a Team registrations card on Clubs & Sports and on the
+  superintendent's Data links.
 - **Screens:** `lib/ui/screens/`, such as `safety_screen.dart`, `library_desk_screen.dart` and
   `facility_parts_screen.dart`. District IT's Apps, Classroom devices and Data links tabs are in
   `it_admin_screens.dart`: they approve what's waiting and turn a data link off, and link to the web for setup.
