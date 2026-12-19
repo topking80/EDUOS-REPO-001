@@ -9475,7 +9475,7 @@ const ALIGN_ERRORS = { live_alignment_exists: "That standard is already aligned 
 const ALIGN_STATUS = { proposed: ["expected", "Waiting for approval"], approved: ["present", "Approved"], retired: ["absent", "Retired"] };
 let alignStandards = null;
 async function resourceAlignmentsPanel(slot, r) {
-  const supt = state.me.role === "superintendent";
+  const manager = ["superintendent", "it_admin"].includes(state.me.role);
   const act = async (fn, okMsg) => { try { await fn(); toast(okMsg); show(); } catch (e) { toast(ALIGN_ERRORS[e.body?.error] || "That didn't work."); } };
   async function show() {
     const list = (await safe(api.get(`/api/resources/${r.id}/alignments`)))?.data || [];
@@ -9484,7 +9484,7 @@ async function resourceAlignmentsPanel(slot, r) {
       if (a.status !== "retired") btns.append(h("button", { class: "btn small secondary", type: "button", onclick: () => reasonForm(btns, `Why retire ${a.standard_code} for ${r.title}`, retire_reason => act(() => api.post(`/api/resource-alignments/${a.id}/retire`, { retire_reason }), "Retired."), 500) }, `Retire ${a.standard_code}`));
       return h("li", { class: "row wrap" }, h("span", { class: "grow" }, h("b", {}, a.standard_code), " ", a.standard_description || "", a.note ? h("span", { class: "muted small" }, h("br"), a.note) : null), chip(tone, label), btns); };
     let add = null;
-    if (supt && r.status !== "retired") {
+    if (manager && r.status !== "retired") {
       if (!alignStandards) alignStandards = (await safe(api.get("/api/learning/standards")))?.data || [];
       const live = new Set(list.filter(a => a.status !== "retired").map(a => a.learning_standard_id));
       const pick = h("select", { class: "field", "aria-label": `District standard for ${r.title}`, required: true }, h("option", { value: "" }, "Choose a district standard…"),

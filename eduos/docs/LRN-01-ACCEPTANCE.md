@@ -2,9 +2,9 @@
 
 Slice 1 adds structured alignment to the LRH-01 catalog in migration
 `306_lrn01_resource_standard_alignments.sql`. Slice 2 adds the screens: on the web
-Library tab, district managers open a resource's standards to propose, approve and
-retire alignments (the superintendent proposes, since only that role reads the
-district standards list), and staff find resources by state standard on the
+Library tab, district managers (the superintendent and district IT) open a
+resource's standards to propose, approve and retire alignments. District IT now
+reads `GET /api/learning/standards` for this, and no other learning route. Staff find resources by state standard on the
 Library and Courses tabs and in Flutter `standard_resources_screen.dart`.
 
 | Criterion | Evidence |
