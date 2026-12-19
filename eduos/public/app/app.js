@@ -2997,6 +2997,7 @@ async function activitiesLiveView() {
     (role === "principal" || my.athleticDirector) && state.me.schoolId ? rulebooksCard(activities.filter(a => a.kind === "sport").map(a => ({ id: a.id, label: a.title })), { director: Boolean(my.athleticDirector) }) : null,
     (role === "principal" || my.athleticDirector) && state.me.schoolId ? await schoolGameOfficialsCard(Boolean(my.athleticDirector)) : null,
     (role === "principal" || my.athleticDirector) && state.me.schoolId ? schoolTeamRegistrationsCard(state.me.schoolId, activities.filter(a => a.kind === "sport")) : null,
+    (role === "principal" || my.athleticDirector) && state.me.schoolId ? schoolContestsCard(activities.filter(a => a.kind === "sport")) : null,
     adCard
   ];
 }
@@ -8140,6 +8141,88 @@ async function districtTeamRegistrationsCard() {
     h("p", { class: "small muted" }, "Each school registers its teams with an athletic association for a season. Approve one with the association's confirmation, or withdraw one with a reason. Every change is audited."),
     teamRegistrationsPanel(h("div", { class: "stack", "aria-live": "polite" }), { teams }));
 }
+// ATH-10: games between registered teams and their results. The school's
+// principal or athletic director schedules a game on a sports event, reports
+// the score once it has ended and corrects it with a reason; the
+// superintendent verifies a result with evidence (never one they reported);
+// either cancels an unverified game.
+const CONTEST_KINDS = { conference: "Conference", non_conference: "Non-conference", tournament: "Tournament", scrimmage: "Scrimmage" };
+const CONTEST_OUTCOMES = { final: "Final", forfeit_by_host: "Forfeit by the host team", forfeit_by_opponent: "Forfeit by the opponent", no_contest: "No contest" };
+const RESULT_STATUS = { reported: ["expected", "Reported"], verified: ["present", "Verified"], superseded: ["absent", "Corrected"] };
+const CONTEST_ERRORS = { contest_not_found: "That game wasn't found. Reload to see the current list.", contest_event_not_found: "That event wasn't found or isn't a sports event.",
+  contest_registration_not_found: "That team registration wasn't found.", contest_event_cancelled: "That event was cancelled.",
+  contest_host_ineligible: "The team's registration must be approved and cover the game's date.", contest_opponent_ineligible: "The opponent's registration must be approved and cover the game's date.",
+  athletic_contest_event_current: "That event already has a game.", athletic_contest_result_current: "This game already has a current result. Correct it instead.",
+  contest_not_scheduled: "That game was cancelled.", contest_verified: "Its result is verified, so it can't be cancelled.",
+  contest_event_not_ended: "Report the score once the game has ended.", contest_result_not_reported: "It was already verified or corrected. Reload to see it.",
+  contest_result_not_current: "That result was already corrected. Reload to see it.", contest_self_verification: "Someone other than the person who reported it verifies a result.",
+  invalid_contest: "Check the fields: the event, your team, the opponent and the kind of game.", invalid_contest_result: "Scores are whole numbers from 0 to 999.",
+  contest_action_forbidden: "You can't change this game." };
+const conErr = (e, fallback) => toast(CONTEST_ERRORS[e?.body?.error] || fallback);
+function contestsPanel(box, { teams = new Map(), writer = false } = {}) {
+  const supt = state.me.role === "superintendent", path = "/api/athletics/contests", results = "/api/athletics/contest-results";
+  const post = async (url, body, done, failed) => { try { await api.post(url, body); toast(done); load(); } catch (err) { conErr(err, failed); } };
+  const scoreForm = (id, label, onSend, withReason) => {
+    const f = { home: h("input", { id: `${id}-home`, type: "number", min: 0, max: 999, required: true }), away: h("input", { id: `${id}-away`, type: "number", min: 0, max: 999, required: true }),
+      outcome: h("select", { id: `${id}-outcome` }, Object.entries(CONTEST_OUTCOMES).map(([v, t]) => h("option", { value: v }, t))),
+      reason: withReason ? h("input", { id: `${id}-reason`, required: true, minlength: 3, maxlength: 500 }) : null };
+    return h("form", { class: "stack", onsubmit: e => { e.preventDefault();
+        const homeScore = Number(f.home.value), awayScore = Number(f.away.value);
+        if (![homeScore, awayScore].every(n => Number.isInteger(n) && n >= 0 && n <= 999)) return toast("Scores are whole numbers from 0 to 999.");
+        onSend({ homeScore, awayScore, outcome: f.outcome.value, ...(withReason ? { reason: f.reason.value.trim() } : {}) }); } },
+      h("h4", {}, label), h("label", { for: `${id}-home` }, "Host team's score"), f.home, h("label", { for: `${id}-away` }, "Opponent's score"), f.away,
+      h("label", { for: `${id}-outcome` }, "Outcome"), f.outcome, withReason ? [h("label", { for: `${id}-reason` }, "Why correct it"), f.reason] : null,
+      h("button", { class: "btn small", type: "submit" }, label));
+  };
+  const scheduleForm = (events, regs) => {
+    const games = events.filter(e => e.activity_id && new Date(e.starts_at) >= new Date());
+    const approved = regs.filter(r => r.status === "approved");
+    if (!games.length || !approved.length) return h("p", { class: "small muted" }, "Schedule a game once a team has an approved registration and an upcoming sports event.");
+    const f = { event: h("select", { id: "ct-event" }, games.map(g => h("option", { value: g.id }, gameLabel(g)))),
+      host: h("select", { id: "ct-host" }, approved.map(r => h("option", { value: r.id }, `${teams.get(r.activityId) || "A team"}, ${TEAM_LEVELS[r.level] || r.level}`))),
+      opponent: h("input", { id: "ct-opponent", required: true, maxlength: 120 }), kind: h("select", { id: "ct-kind" }, Object.entries(CONTEST_KINDS).map(([v, t]) => h("option", { value: v }, t))) };
+    return h("form", { class: "stack", onsubmit: e => { e.preventDefault();
+        post(path, { eventId: f.event.value, hostRegistrationId: f.host.value, opponentName: f.opponent.value.trim(), contestKind: f.kind.value }, "Scheduled.", "Couldn't schedule the game."); } },
+      h("h4", {}, "Schedule a game"), h("label", { for: "ct-event" }, "Event"), f.event, h("label", { for: "ct-host" }, "Our team"), f.host,
+      h("label", { for: "ct-opponent" }, "Opponent"), f.opponent, h("label", { for: "ct-kind" }, "Kind of game"), f.kind, h("button", { class: "btn", type: "submit" }, "Schedule game"));
+  };
+  const load = async () => {
+    const [r, ev, rg] = await Promise.all([safe(api.get(path)), safe(api.get("/api/events?kind=sport"), { data: [] }), safe(api.get("/api/athletics/team-registrations"), { data: [] })]);
+    if (!r || !Array.isArray(r.data)) return box.replaceChildren(h("p", { class: "muted small" }, "Couldn't load games and results."));
+    const events = actList(ev?.data), regs = actList(rg?.data), eventById = new Map(events.map(e => [e.id, e])), regById = new Map(regs.map(x => [x.id, x]));
+    const item = g => { const ev = eventById.get(g.eventId), host = teams.get(regById.get(g.hostRegistrationId)?.activityId) || "The host team";
+      const opponent = g.opponentName || "A registered team", title = `${host} vs ${opponent}`, current = g.results.find(x => x.status !== "superseded");
+      const sid = `cr-${g.id}`;
+      return h("li", {}, h("div", { class: "row wrap" }, h("b", { class: "grow" }, title), chip(...(g.status === "scheduled" ? ["present", "Scheduled"] : ["absent", "Cancelled"]))),
+        h("p", { class: "small muted" }, [ev ? gameLabel(ev) : null, CONTEST_KINDS[g.contestKind] || g.contestKind].filter(Boolean).join(" · ")),
+        g.cancelledAt ? h("p", { class: "small muted" }, `Cancelled ${fullDay(g.cancelledAt)}: ${g.cancelReason}`) : null,
+        g.results.length ? h("ul", { class: "list small" }, g.results.map(x => h("li", { class: "row wrap" },
+          h("span", { class: "grow" }, `${x.homeScore}–${x.awayScore} · ${CONTEST_OUTCOMES[x.outcome] || x.outcome}${x.correctionReason ? ` · corrected: ${x.correctionReason}` : ""}${x.verifiedAt ? ` · ${x.verificationEvidence}` : ""}`),
+          chip(...(RESULT_STATUS[x.status] || ["expected", x.status])),
+          supt && g.status === "scheduled" && x.status === "reported" && x.reportedBy !== state.me.userId ? h("span", {}, h("button", { class: "btn small", type: "button", "aria-label": `Verify: ${title}`,
+            onclick: e => reasonForm(e.target.parentNode, "Verification evidence (official scorebook or report)", text => post(`${results}/${x.id}/verify`, { verificationEvidence: text }, "Verified.", "Couldn't verify it.")) }, "Verify")) : null))) : null,
+        g.status === "scheduled" && (supt || writer) && current?.status !== "verified" ? h("div", { class: "btns" }, h("span", {}, h("button", { class: "btn small", type: "button", "aria-label": `Cancel: ${title}`,
+          onclick: e => reasonForm(e.target.parentNode, "Why cancel this game?", reason => post(`${path}/${g.id}/cancel`, { reason }, "Cancelled.", "Couldn't cancel it.")) }, "Cancel game"))) : null,
+        g.status === "scheduled" && writer ? (current ? scoreForm(sid, "Correct the score", v => post(`${results}/${current.id}/correct`, v, "Corrected.", "Couldn't correct it."), true)
+          : ev && new Date(ev.ends_at) <= new Date() ? scoreForm(sid, "Report the score", v => post(`${path}/${g.id}/results`, v, "Reported. The superintendent verifies it.", "Couldn't report it."), false) : null) : null); };
+    box.replaceChildren(r.data.length ? h("ul", { class: "list" }, r.data.map(item)) : empty("No games scheduled yet."), writer ? scheduleForm(events, regs) : null);
+  };
+  load();
+  return box;
+}
+function schoolContestsCard(sports) {
+  return h("section", { class: "card", "aria-label": "Games and results" }, h("h3", {}, "Games and results"),
+    h("p", { class: "small muted" }, "Schedule games for registered teams and report each score once the game has ended. The superintendent verifies results."),
+    contestsPanel(h("div", { class: "stack", "aria-live": "polite" }), { teams: new Map(sports.map(s => [s.id, s.title])), writer: true }));
+}
+async function districtContestsCard() {
+  const [schools, acts] = await Promise.all([safe(api.get("/api/schools"), { data: [] }), safe(api.get("/api/activities"), { data: [] })]);
+  const names = new Map(actList(schools?.data).map(s => [s.id, s.name]));
+  const teams = new Map(actList(acts?.data).filter(a => a.kind === "sport").map(a => [a.id, `${a.title} (${names.get(a.schoolId) || "another school"})`]));
+  return h("section", { class: "card", "aria-label": "Games and results" }, h("h2", {}, "Games and results"),
+    h("p", { class: "small muted" }, "Verify each reported score with evidence, or cancel a game that hasn't been verified, with a reason. Every change is audited."),
+    contestsPanel(h("div", { class: "stack", "aria-live": "polite" }), { teams }));
+}
 async function masterControlPoliciesCard() {
   const d = (await safe(api.get("/api/district/policy-bundles")))?.data;
   if (!d || !Array.isArray(d.bundles)) return null;
@@ -8181,7 +8264,8 @@ VIEWS.integrations = async () => {
     state.me.role === "superintendent" ? await districtCompetitionGroupingsCard() : null,
     state.me.role === "superintendent" ? await districtRulebooksCard() : null,
     state.me.role === "superintendent" ? await districtOfficialsCard() : null,
-    state.me.role === "superintendent" ? await districtTeamRegistrationsCard() : null];
+    state.me.role === "superintendent" ? await districtTeamRegistrationsCard() : null,
+    state.me.role === "superintendent" ? await districtContestsCard() : null];
   if (!enabled) return [...out, h("p", { class: "notice" }, "Data links are off on this server. District IT turns them on by setting INTEGRATIONS_KEY.")];
   const results = new Map(); // connector id -> last preview/apply result (this page view)
   const resultCard = (c, res) => {
