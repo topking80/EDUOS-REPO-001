@@ -7,6 +7,7 @@ import '../widgets.dart';
 import 'alerts_screen.dart';
 import 'association_memberships_screen.dart';
 import 'competition_placements_screen.dart';
+import 'rulebooks_screen.dart';
 import 'class_planner_screen.dart';
 import 'class_register_screen.dart';
 import 'coach_teams_screen.dart';
@@ -624,6 +625,7 @@ class TeacherDashboardScreen extends StatelessWidget {
               ]),
               const AssociationMembershipsEntry(),
               const CompetitionPlacementsEntry(),
+              const RulebooksEntry(),
             ],
           );
         },

@@ -2994,6 +2994,7 @@ async function activitiesLiveView() {
       ["principal", "superintendent", "vice_principal", "teacher"].includes(role) || my.athleticDirector ? h("button", { class: "btn block", type: "button", onclick: () => go("commerce") }, "Ticketing & revenue") : null),
     (role === "principal" || my.athleticDirector) && state.me.schoolId ? schoolAssociationMembershipsCard(state.me.schoolId, Boolean(my.athleticDirector), activities.filter(a => a.kind === "sport")) : null,
     (role === "principal" || my.athleticDirector) && state.me.schoolId ? schoolCompetitionPlacementsCard(state.me.schoolId, Boolean(my.athleticDirector), activities.filter(a => a.kind === "sport")) : null,
+    (role === "principal" || my.athleticDirector) && state.me.schoolId ? rulebooksCard(activities.filter(a => a.kind === "sport").map(a => ({ id: a.id, label: a.title })), { director: Boolean(my.athleticDirector) }) : null,
     adCard
   ];
 }
@@ -7875,6 +7876,93 @@ async function districtCompetitionGroupingsCard() {
     h("div", { class: "row wrap" }, h("label", { for: "cg-ref" }, "Association id"), ref, h("button", { class: "btn small", type: "button", onclick: showGroups }, "Show groupings")), groupsBox,
     h("h3", {}, "Team placements"), h("label", { for: "cp-school" }, "School"), pick, placeBox);
 }
+// ATH-05: each team's sport rulebook editions and the district's local
+// changes to them. The superintendent records and retires an edition; the
+// superintendent or the team's school athletic director proposes a local
+// change; the superintendent approves it (never their own); either withdraws.
+// Principals read.
+const RULE_STATUS = { proposed: ["expected", "Waiting for approval"], approved: ["present", "Approved"], withdrawn: ["absent", "Withdrawn"] };
+const RULEBOOK_ERRORS = { rulebook_not_found: "That rulebook wasn't found. Reload to see the current list.", rulebook_activity_not_found: "That team wasn't found.",
+  rule_modification_not_found: "That change wasn't found. Reload to see it.", rulebook_retired: "That rulebook is retired.", rulebook_expired: "That rulebook's season has ended.",
+  rulebook_overlap: "This team already has an active rulebook from this association on some of those dates.",
+  invalid_rulebook_transition: "It was already retired. Reload to see it.", invalid_rule_modification_transition: "It was already changed. Reload to see it.",
+  invalid_rulebook: "Check the fields: an id like us-tx-uil, the season, title, edition, dates and an https link if you add one.",
+  invalid_rule_modification: "Check the fields: the section, what changes and why.",
+  district_superintendent_only: "Only the superintendent can record or retire a rulebook.", rule_modification_action_forbidden: "You can't change this." };
+const ruleErr = (e, fallback) => toast(RULEBOOK_ERRORS[e?.body?.error] || fallback);
+function rulebooksPanel(box, team, { director = false } = {}) {
+  const supt = state.me.role === "superintendent";
+  const books = "/api/athletics/rulebooks", mods = "/api/athletics/rule-modifications";
+  const post = async (url, body, done, failed) => { try { await api.post(url, body); toast(done); load(); } catch (err) { ruleErr(err, failed); } };
+  const withReason = (label, url, done, failed) => e => reasonForm(e.target.parentNode, label, reason => post(url, { reason }, done, failed));
+  const modItem = (m, bookTitle) => h("li", {}, h("div", { class: "row wrap" }, h("b", { class: "grow" }, `${m.sectionRef}: ${m.summary}`), chip(...(RULE_STATUS[m.status] || ["expected", m.status]))),
+    h("p", { class: "small muted" }, `Why: ${m.rationale}`),
+    m.approvedAt ? h("p", { class: "small muted" }, `Approved ${fullDay(m.approvedAt)}`) : null,
+    m.withdrawnAt ? h("p", { class: "small muted" }, `Withdrawn ${fullDay(m.withdrawnAt)}: ${m.withdrawReason}`) : null,
+    h("div", { class: "btns" },
+      supt && m.status === "proposed" && m.proposedBy !== state.me.userId ? h("span", {}, h("button", { class: "btn small", type: "button", "aria-label": `Approve: ${m.sectionRef} in ${bookTitle}`,
+        onclick: () => post(`${mods}/${m.id}/approve`, {}, "Approved. The change applies to this team.", "Couldn't approve it.") }, "Approve")) : null,
+      (supt || director) && m.status !== "withdrawn" ? h("span", {}, h("button", { class: "btn small", type: "button", "aria-label": `Withdraw: ${m.sectionRef} in ${bookTitle}`,
+        onclick: withReason("Why withdraw this change?", `${mods}/${m.id}/withdraw`, "Withdrawn.", "Couldn't withdraw it.") }, "Withdraw")) : null));
+  const proposeForm = b => {
+    const id = `rm-${b.id}`, f = { section: h("input", { id: `${id}-section`, required: true, maxlength: 100, placeholder: "e.g. Rule 4-2" }),
+      summary: h("input", { id: `${id}-summary`, required: true, maxlength: 500 }), why: h("input", { id: `${id}-why`, required: true, maxlength: 500 }) };
+    return h("form", { class: "stack", onsubmit: e => { e.preventDefault();
+        post(mods, { rulebookId: b.id, sectionRef: f.section.value.trim(), summary: f.summary.value.trim(), rationale: f.why.value.trim() },
+          supt ? "Proposed. Another district leader approves it." : "Sent to the superintendent for approval.", "Couldn't propose it."); } },
+      h("h4", {}, "Propose a local change"), h("label", { for: `${id}-section` }, "Rule or section"), f.section, h("label", { for: `${id}-summary` }, "What changes"), f.summary,
+      h("label", { for: `${id}-why` }, "Why"), f.why, h("button", { class: "btn small", type: "submit" }, "Propose change"));
+  };
+  const recordForm = () => {
+    const f = { ref: h("input", { id: "rb-ref", required: true, placeholder: "e.g. us-tx-uil", pattern: "[a-z0-9][a-z0-9-]{1,79}" }), season: h("input", { id: "rb-season", required: true, maxlength: 100, placeholder: "e.g. 2026-27" }),
+      title: h("input", { id: "rb-title", required: true, maxlength: 200 }), edition: h("input", { id: "rb-edition", required: true, maxlength: 100 }),
+      from: h("input", { id: "rb-from", type: "date", required: true }), to: h("input", { id: "rb-to", type: "date", required: true }), url: h("input", { id: "rb-url", type: "url", placeholder: "https://" }) };
+    return h("form", { class: "stack", onsubmit: e => { e.preventDefault();
+        if (f.to.value < f.from.value) return toast("The end date can't be before the start date.");
+        const url = f.url.value.trim();
+        if (url && !url.startsWith("https://")) return toast("The publisher link must start with https://.");
+        post(books, { activityId: team.id, associationRef: f.ref.value.trim(), seasonLabel: f.season.value.trim(), effectiveFrom: f.from.value, effectiveTo: f.to.value,
+          title: f.title.value.trim(), editionLabel: f.edition.value.trim(), ...(url ? { publisherUrl: url } : {}) }, "Recorded. The team plays under this edition.", "Couldn't record it."); } },
+      h("h4", {}, "Record a rulebook edition"), h("label", { for: "rb-ref" }, "Association id"), f.ref, h("label", { for: "rb-season" }, "Season"), f.season,
+      h("label", { for: "rb-title" }, "Title"), f.title, h("label", { for: "rb-edition" }, "Edition"), f.edition, h("label", { for: "rb-from" }, "Starts on"), f.from,
+      h("label", { for: "rb-to" }, "Ends on"), f.to, h("label", { for: "rb-url" }, "Publisher link (optional)"), f.url, h("button", { class: "btn", type: "submit" }, "Record rulebook"));
+  };
+  const load = async () => {
+    const r = await safe(api.get(`${books}?activityId=${encodeURIComponent(team.id)}`));
+    if (!r || !Array.isArray(r.data)) return box.replaceChildren(h("p", { class: "muted small" }, "Couldn't load this team's rulebooks."));
+    const changes = await Promise.all(r.data.map(b => safe(api.get(`${mods}?rulebookId=${encodeURIComponent(b.id)}`))));
+    const today = localDay();
+    const item = (b, i) => { const title = `${b.title} (${b.editionLabel})`, list = actList(changes[i]?.data);
+      return h("li", {}, h("div", { class: "row wrap" }, h("b", { class: "grow" }, title), chip(...(b.status === "active" ? ["present", "Active"] : ["absent", "Retired"]))),
+        h("p", { class: "small muted" }, [b.associationRef, b.seasonLabel, `${fullDay(b.effectiveFrom)} to ${fullDay(b.effectiveTo)}`].join(" · ")),
+        b.publisherUrl ? h("p", { class: "small" }, h("a", { href: b.publisherUrl, target: "_blank", rel: "noopener noreferrer" }, "Publisher's copy")) : null,
+        b.retiredAt ? h("p", { class: "small muted" }, `Retired ${fullDay(b.retiredAt)}: ${b.retireReason}`) : null,
+        supt && b.status === "active" ? h("div", { class: "btns" }, h("span", {}, h("button", { class: "btn small", type: "button", "aria-label": `Retire: ${title}`,
+          onclick: withReason("Why retire this rulebook?", `${books}/${b.id}/retire`, "Retired.", "Couldn't retire it.") }, "Retire"))) : null,
+        h("h4", {}, "Local changes"), list.length ? h("ul", { class: "list" }, list.map(m => modItem(m, title))) : h("p", { class: "small muted" }, "No local changes."),
+        (supt || director) && b.status === "active" && b.effectiveTo >= today ? proposeForm(b) : null); };
+    box.replaceChildren(r.data.length ? h("ul", { class: "list" }, r.data.map(item)) : empty("No rulebook is recorded for this team yet."), supt ? recordForm() : null);
+  };
+  load();
+  return box;
+}
+function rulebooksCard(teams, { director = false, district = false } = {}) {
+  if (!teams.length) return null;
+  const box = h("div", { class: "stack", "aria-live": "polite" });
+  const show = id => rulebooksPanel(box, teams.find(t => t.id === id), { director });
+  const pick = h("select", { id: "rb-team", onchange: e => show(e.target.value) }, teams.map(t => h("option", { value: t.id }, t.label)));
+  show(teams[0].id);
+  return h("section", { class: "card", "aria-label": "Sport rulebooks" }, h(district ? "h2" : "h3", {}, "Sport rulebooks"),
+    h("p", { class: "small muted" }, district ? "Record which rulebook edition each team plays under, and retire one with a reason. Approve or withdraw local changes to a rulebook. Every change is audited."
+      : director ? "Which rulebook edition each team plays under, and the district's local changes. You can propose a change; the superintendent approves it."
+        : "Which rulebook edition each team plays under, and the district's local changes."),
+    h("label", { for: "rb-team" }, "Team"), pick, box);
+}
+async function districtRulebooksCard() {
+  const [schools, acts] = await Promise.all([safe(api.get("/api/schools"), { data: [] }), safe(api.get("/api/activities"), { data: [] })]);
+  const names = new Map(actList(schools?.data).map(s => [s.id, s.name]));
+  return rulebooksCard(actList(acts?.data).filter(a => a.kind === "sport").map(a => ({ id: a.id, label: `${a.title} (${names.get(a.schoolId) || "another school"})` })), { district: true });
+}
 async function masterControlPoliciesCard() {
   const d = (await safe(api.get("/api/district/policy-bundles")))?.data;
   if (!d || !Array.isArray(d.bundles)) return null;
@@ -7913,7 +8001,8 @@ VIEWS.integrations = async () => {
     state.me.role === "superintendent" ? await exchangeCard() : null,
     state.me.role === "superintendent" ? await associationAgreementsCard() : null,
     state.me.role === "superintendent" ? await districtAssociationMembershipsCard() : null,
-    state.me.role === "superintendent" ? await districtCompetitionGroupingsCard() : null];
+    state.me.role === "superintendent" ? await districtCompetitionGroupingsCard() : null,
+    state.me.role === "superintendent" ? await districtRulebooksCard() : null];
   if (!enabled) return [...out, h("p", { class: "notice" }, "Data links are off on this server. District IT turns them on by setting INTEGRATIONS_KEY.")];
   const results = new Map(); // connector id -> last preview/apply result (this page view)
   const resultCard = (c, res) => {
