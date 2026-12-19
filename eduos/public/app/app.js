@@ -2999,6 +2999,7 @@ async function activitiesLiveView() {
     (role === "principal" || my.athleticDirector) && state.me.schoolId ? schoolTeamRegistrationsCard(state.me.schoolId, activities.filter(a => a.kind === "sport")) : null,
     (role === "principal" || my.athleticDirector) && state.me.schoolId ? schoolContestsCard(activities.filter(a => a.kind === "sport")) : null,
     (role === "principal" || my.athleticDirector) && state.me.schoolId ? schoolChampionshipsCard(activities.filter(a => a.kind === "sport")) : null,
+    (role === "principal" || my.athleticDirector) && state.me.schoolId ? schoolNationalChampionshipsCard(activities.filter(a => a.kind === "sport")) : null,
     adCard
   ];
 }
@@ -8250,34 +8251,56 @@ const CHAMP_ERRORS = { championship_not_found: "That championship wasn't found. 
   championship_entry_has_contests: "The team has championship games, so the entry can't be withdrawn.", championship_entry_transition: "It was already changed. Reload to see it.",
   championship_entry_final_placement: "It already has a final placing.", invalid_championship: "Check the fields: an id like us-tx-uil, the sport, level, name, format, dates, entry limit and evidence.",
   invalid_championship_entry: "Check the fields: the team, how it qualified and, for an at-large pick or appeal, the evidence.", championship_action_forbidden: "You can't change this championship." };
-const champErr = (e, fallback) => toast(CHAMP_ERRORS[e?.body?.error] || fallback);
-function championshipsPanel(box, { teams = new Map(), writer = false } = {}) {
-  const supt = state.me.role === "superintendent", path = "/api/athletics/championships", entries = "/api/athletics/championship-entries";
+const NATIONAL_BASES = { state_finish: "State championship finish", at_large: "At-large pick", appeal_decision: "Appeal decision" };
+Object.assign(CHAMP_ERRORS, { championship_state_entry_not_found: "That state championship entry wasn't found.",
+  championship_state_entry_ineligible: "The state entry must be confirmed, with a final placing, in a state championship of the same sport and level." });
+// ATH-12 codes are ATH-11's with a "national_" prefix.
+const champErr = (e, fallback) => toast(CHAMP_ERRORS[String(e?.body?.error || "").replace(/^national_/, "")] || fallback);
+function championshipsPanel(box, { teams = new Map(), writer = false, national = false } = {}) {
+  const supt = state.me.role === "superintendent", kind = national ? "national" : "state";
+  const path = national ? "/api/athletics/national-championships" : "/api/athletics/championships";
+  const entries = national ? "/api/athletics/national-championship-entries" : "/api/athletics/championship-entries", bases = national ? NATIONAL_BASES : CHAMP_BASES;
+  const q = id => national ? `n${id}` : id; // both panels can share a page
   let picked = null;
   const post = async (url, body, done, failed) => { try { await api.post(url, body); toast(done); load(); } catch (err) { champErr(err, failed); } };
   const recordForm = () => {
-    const f = { ref: h("input", { id: "ch-ref", required: true, placeholder: "e.g. us-tx-uil", pattern: "[a-z0-9][a-z0-9-]{1,79}" }), sport: h("input", { id: "ch-sport", required: true, minlength: 2, maxlength: 160 }),
-      level: h("select", { id: "ch-level" }, Object.entries(TEAM_LEVELS).map(([v, t]) => h("option", { value: v }, t))), cls: h("input", { id: "ch-class", maxlength: 100 }),
-      name: h("input", { id: "ch-name", required: true, maxlength: 200 }), format: h("select", { id: "ch-format" }, Object.entries(CHAMP_FORMATS).map(([v, t]) => h("option", { value: v }, t))),
-      from: h("input", { id: "ch-from", type: "date", required: true }), to: h("input", { id: "ch-to", type: "date", required: true }),
-      limit: h("input", { id: "ch-limit", type: "number", min: 1, max: 512, required: true }), evidence: h("input", { id: "ch-evidence", required: true, minlength: 3, maxlength: 500 }) };
+    const f = { ref: h("input", { id: q("ch-ref"), required: true, placeholder: "e.g. us-tx-uil", pattern: "[a-z0-9][a-z0-9-]{1,79}" }), sport: h("input", { id: q("ch-sport"), required: true, minlength: 2, maxlength: 160 }),
+      level: h("select", { id: q("ch-level") }, Object.entries(TEAM_LEVELS).map(([v, t]) => h("option", { value: v }, t))), cls: h("input", { id: q("ch-class"), maxlength: 100 }),
+      name: h("input", { id: q("ch-name"), required: true, maxlength: 200 }), format: h("select", { id: q("ch-format") }, Object.entries(CHAMP_FORMATS).map(([v, t]) => h("option", { value: v }, t))),
+      from: h("input", { id: q("ch-from"), type: "date", required: true }), to: h("input", { id: q("ch-to"), type: "date", required: true }),
+      limit: h("input", { id: q("ch-limit"), type: "number", min: 1, max: 512, required: true }), evidence: h("input", { id: q("ch-evidence"), required: true, minlength: 3, maxlength: 500 }) };
     return h("form", { class: "stack", onsubmit: e => { e.preventDefault();
         if (f.to.value < f.from.value) return toast("The end date can't be before the start date.");
         const entryLimit = Number(f.limit.value);
         if (!Number.isInteger(entryLimit) || entryLimit < 1 || entryLimit > 512) return toast("The entry limit is a whole number from 1 to 512.");
         post(path, { associationRef: f.ref.value.trim(), activityTitle: f.sport.value.trim(), level: f.level.value, ...(f.cls.value.trim() ? { classification: f.cls.value.trim() } : {}),
           name: f.name.value.trim(), format: f.format.value, startsOn: f.from.value, endsOn: f.to.value, entryLimit, sourceEvidence: f.evidence.value.trim() }, "Recorded. Schools can enter teams.", "Couldn't record it."); } },
-      h("h4", {}, "Record a state championship"), h("label", { for: "ch-ref" }, "Association id"), f.ref, h("label", { for: "ch-sport" }, "Sport"), f.sport, h("label", { for: "ch-level" }, "Level"), f.level,
-      h("label", { for: "ch-class" }, "Classification (optional)"), f.cls, h("label", { for: "ch-name" }, "Name"), f.name, h("label", { for: "ch-format" }, "Format"), f.format,
-      h("label", { for: "ch-from" }, "Starts on"), f.from, h("label", { for: "ch-to" }, "Ends on"), f.to, h("label", { for: "ch-limit" }, "Entry limit"), f.limit,
-      h("label", { for: "ch-evidence" }, "Evidence (the association's published bracket or notice)"), f.evidence, h("button", { class: "btn", type: "submit" }, "Record championship"));
+      h("h4", {}, `Record a ${kind} championship`), h("label", { for: q("ch-ref") }, "Association id"), f.ref, h("label", { for: q("ch-sport") }, "Sport"), f.sport, h("label", { for: q("ch-level") }, "Level"), f.level,
+      h("label", { for: q("ch-class") }, "Classification (optional)"), f.cls, h("label", { for: q("ch-name") }, "Name"), f.name, h("label", { for: q("ch-format") }, "Format"), f.format,
+      h("label", { for: q("ch-from") }, "Starts on"), f.from, h("label", { for: q("ch-to") }, "Ends on"), f.to, h("label", { for: q("ch-limit") }, "Entry limit"), f.limit,
+      h("label", { for: q("ch-evidence") }, "Evidence (the association's published bracket or notice)"), f.evidence, h("button", { class: "btn", type: "submit" }, "Record championship"));
+  };
+  const nationalEnterForm = (ch, stateEntries) => {
+    const fit = stateEntries.filter(x => x.status === "confirmed" && x.level === ch.level);
+    if (!fit.length) return h("p", { class: "small muted" }, "Enter a team once it has a confirmed state championship entry at this level.");
+    const f = { entry: h("select", { id: q("ce-reg") }, fit.map(x => h("option", { value: x.id }, `${x.team} · ${x.championshipName}${x.finalPlacement ? `, placed ${x.finalPlacement}` : ""}`))),
+      basis: h("select", { id: q("ce-basis") }, Object.entries(NATIONAL_BASES).map(([v, t]) => h("option", { value: v }, t))),
+      evidence: h("input", { id: q("ce-evidence"), maxlength: 500 }), seed: h("input", { id: q("ce-seed"), type: "number", min: 1, max: 512 }) };
+    return h("form", { class: "stack", onsubmit: e => { e.preventDefault();
+        const basis = f.basis.value, evidence = f.evidence.value.trim(), seed = f.seed.value ? Number(f.seed.value) : null;
+        if (basis !== "state_finish" && evidence.length < 3) return toast("Add the evidence for an at-large pick or appeal.");
+        post(`${path}/${ch.id}/entries`, { stateEntryId: f.entry.value, qualificationBasis: basis, ...(evidence ? { qualificationEvidence: evidence } : {}), ...(seed ? { seed } : {}) },
+          "Entered. The superintendent confirms it.", "Couldn't enter the team."); } },
+      h("h4", {}, "Enter a team"), h("label", { for: q("ce-reg") }, "State championship entry"), f.entry, h("label", { for: q("ce-basis") }, "How it qualified"), f.basis,
+      h("label", { for: q("ce-evidence") }, "Evidence (needed for an at-large pick or appeal)"), f.evidence, h("label", { for: q("ce-seed") }, "Seed (optional)"), f.seed,
+      h("button", { class: "btn", type: "submit" }, "Enter team"));
   };
   const enterForm = (ch, regs, placements) => {
     const fit = regs.filter(r => r.status === "approved" && r.associationRef === ch.associationRef && r.level === ch.level);
     if (!fit.length) return h("p", { class: "small muted" }, "Enter a team once it has an approved registration at this level with this association.");
-    const f = { reg: h("select", { id: "ce-reg" }, fit.map(r => h("option", { value: r.id }, teams.get(r.activityId) || "A team"))),
-      basis: h("select", { id: "ce-basis" }, Object.entries(CHAMP_BASES).map(([v, t]) => h("option", { value: v }, t))), placement: h("select", { id: "ce-placement" }),
-      evidence: h("input", { id: "ce-evidence", maxlength: 500 }), seed: h("input", { id: "ce-seed", type: "number", min: 1, max: 512 }) };
+    const f = { reg: h("select", { id: q("ce-reg") }, fit.map(r => h("option", { value: r.id }, teams.get(r.activityId) || "A team"))),
+      basis: h("select", { id: q("ce-basis") }, Object.entries(CHAMP_BASES).map(([v, t]) => h("option", { value: v }, t))), placement: h("select", { id: q("ce-placement") }),
+      evidence: h("input", { id: q("ce-evidence"), maxlength: 500 }), seed: h("input", { id: q("ce-seed"), type: "number", min: 1, max: 512 }) };
     const fill = () => { const reg = fit.find(r => r.id === f.reg.value);
       f.placement.replaceChildren(...placements.filter(p => p.status === "active" && p.activityId === reg?.activityId).map(p => h("option", { value: p.id }, `${p.groupingName} (${fullDay(p.effectiveFrom)} to ${fullDay(p.effectiveTo)})`))); };
     f.reg.addEventListener("change", fill); fill();
@@ -8287,50 +8310,56 @@ function championshipsPanel(box, { teams = new Map(), writer = false } = {}) {
         if (["at_large", "appeal_decision"].includes(basis) && evidence.length < 3) return toast("Add the evidence for an at-large pick or appeal.");
         post(`${path}/${ch.id}/entries`, { registrationId: f.reg.value, qualificationBasis: basis, ...(basis === "grouping_finish" ? { placementId: f.placement.value } : {}),
           ...(evidence ? { qualificationEvidence: evidence } : {}), ...(seed ? { seed } : {}) }, "Entered. The superintendent confirms it.", "Couldn't enter the team."); } },
-      h("h4", {}, "Enter a team"), h("label", { for: "ce-reg" }, "Team"), f.reg, h("label", { for: "ce-basis" }, "How it qualified"), f.basis,
-      h("label", { for: "ce-placement" }, "Conference or league placement (for a finish)"), f.placement, h("label", { for: "ce-evidence" }, "Evidence (needed for an at-large pick or appeal)"), f.evidence,
-      h("label", { for: "ce-seed" }, "Seed (optional)"), f.seed, h("button", { class: "btn", type: "submit" }, "Enter team"));
+      h("h4", {}, "Enter a team"), h("label", { for: q("ce-reg") }, "Team"), f.reg, h("label", { for: q("ce-basis") }, "How it qualified"), f.basis,
+      h("label", { for: q("ce-placement") }, "Conference or league placement (for a finish)"), f.placement, h("label", { for: q("ce-evidence") }, "Evidence (needed for an at-large pick or appeal)"), f.evidence,
+      h("label", { for: q("ce-seed") }, "Seed (optional)"), f.seed, h("button", { class: "btn", type: "submit" }, "Enter team"));
   };
   const load = async () => {
     const r = await safe(api.get(path));
-    if (!r || !Array.isArray(r.data)) return box.replaceChildren(h("p", { class: "muted small" }, "Couldn't load state championships."));
-    if (!r.data.length) return box.replaceChildren(empty("No state championships are recorded yet."), supt ? recordForm() : null);
+    if (!r || !Array.isArray(r.data)) return box.replaceChildren(h("p", { class: "muted small" }, `Couldn't load ${kind} championships.`));
+    if (!r.data.length) return box.replaceChildren(empty(`No ${kind} championships are recorded yet.`), supt ? recordForm() : null);
     const ch = r.data.find(x => x.id === picked) || r.data[0]; picked = ch.id;
     const [en, rg] = await Promise.all([safe(api.get(`${path}/${ch.id}/entries`)), safe(api.get("/api/athletics/team-registrations"), { data: [] })]);
     const regs = actList(rg?.data), regById = new Map(regs.map(x => [x.id, x]));
-    let placements = [];
-    if (writer && state.me.schoolId) {
+    let placements = [], stateEntries = [];
+    if (national) {
+      const states = actList((await safe(api.get("/api/athletics/championships")))?.data);
+      stateEntries = (await Promise.all(states.map(async sc => actList((await safe(api.get(`/api/athletics/championships/${sc.id}/entries`)))?.data)
+        .map(x => ({ ...x, level: sc.level, championshipName: sc.name, team: teams.get(regById.get(x.registrationId)?.activityId) || "A team" }))))).flat();
+    }
+    if (!national && writer && state.me.schoolId) {
       const pl = await safe(api.get(`/api/athletics/competition-placements?schoolId=${encodeURIComponent(state.me.schoolId)}`));
       const groups = new Map((await groupingsFor([ch.associationRef])).map(g => [g.id, g.name]));
       placements = actList(pl?.data).map(p => ({ ...p, groupingName: groups.get(p.groupingId) || "A grouping" }));
     }
     const today = localDay(), open = ch.status === "published" && ch.startsOn > today, ended = ch.endsOn < today;
-    const pick = h("select", { id: "ch-pick", onchange: e => { picked = e.target.value; load(); } },
+    const pick = h("select", { id: q("ch-pick"), onchange: e => { picked = e.target.value; load(); } },
       r.data.map(x => h("option", { value: x.id, selected: x.id === ch.id }, `${x.name} · ${x.activityTitle}, ${TEAM_LEVELS[x.level] || x.level}${x.status === "cancelled" ? " (cancelled)" : ""}`)));
     const placingForm = (x, label) => { const id = `cp-place-${x.id}`, n = h("input", { id, type: "number", min: 1, max: 512, required: true, "aria-label": `Final placing: ${label}` });
       return h("form", { class: "row wrap", onsubmit: e => { e.preventDefault(); const rank = Number(n.value);
           if (!Number.isInteger(rank) || rank < 1 || rank > 512) return toast("Write a whole number from 1 to 512.");
           post(`${entries}/${x.id}/placement`, { finalPlacement: rank }, "Placing recorded.", "Couldn't record the placing."); } },
         n, h("button", { class: "btn small", type: "submit" }, "Record placing")); };
-    const item = x => { const team = teams.get(regById.get(x.registrationId)?.activityId) || "A school's team", label = `${team} in ${ch.name}`;
+    const stateById = new Map(stateEntries.map(x => [x.id, x]));
+    const item = x => { const team = (national ? stateById.get(x.stateEntryId)?.team : teams.get(regById.get(x.registrationId)?.activityId)) || "A school's team", label = `${team} in ${ch.name}`;
       return h("li", {}, h("div", { class: "row wrap" }, h("b", { class: "grow" }, `${x.seed ? `#${x.seed} ` : ""}${team}`), chip(...(ENTRY_STATUS[x.status] || ["expected", x.status]))),
-        h("p", { class: "small muted" }, [CHAMP_BASES[x.qualificationBasis] || x.qualificationBasis, x.qualificationEvidence].filter(Boolean).join(": ")),
+        h("p", { class: "small muted" }, [bases[x.qualificationBasis] || x.qualificationBasis, x.qualificationEvidence].filter(Boolean).join(": ")),
         x.confirmedAt ? h("p", { class: "small muted" }, `Confirmed ${fullDay(x.confirmedAt)}: ${x.confirmationEvidence}`) : null,
         x.withdrawnAt ? h("p", { class: "small muted" }, `Withdrawn ${fullDay(x.withdrawnAt)}: ${x.withdrawReason}`) : null,
         x.finalPlacement ? h("p", { class: "small" }, `Final placing: ${x.finalPlacement}`) : null,
         h("div", { class: "btns" },
           supt && x.status === "entered" && x.enteredBy !== state.me.userId ? h("span", {}, h("button", { class: "btn small", type: "button", "aria-label": `Confirm: ${label}`,
             onclick: e => reasonForm(e.target.parentNode, "Confirmation evidence (the association's entry list)", text => post(`${entries}/${x.id}/confirm`, { confirmationEvidence: text }, "Confirmed.", "Couldn't confirm it.")) }, "Confirm")) : null,
-          (supt || writer) && x.status !== "withdrawn" && !x.finalPlacement ? h("span", {}, h("button", { class: "btn small", type: "button", "aria-label": `Withdraw: ${label}`,
+          !national && (supt || writer) && x.status !== "withdrawn" && !x.finalPlacement ? h("span", {}, h("button", { class: "btn small", type: "button", "aria-label": `Withdraw: ${label}`,
             onclick: e => reasonForm(e.target.parentNode, "Why withdraw this entry?", reason => post(`${entries}/${x.id}/withdraw`, { reason }, "Withdrawn.", "Couldn't withdraw it.")) }, "Withdraw")) : null,
           supt && x.status === "confirmed" && ended && !x.finalPlacement ? placingForm(x, label) : null)); };
-    box.replaceChildren(h("label", { for: "ch-pick" }, "Championship"), pick,
+    box.replaceChildren(h("label", { for: q("ch-pick") }, "Championship"), pick,
       h("p", { class: "small muted" }, [ch.associationRef, ch.classification, CHAMP_FORMATS[ch.format] || ch.format, `${fullDay(ch.startsOn)} to ${fullDay(ch.endsOn)}`, `up to ${ch.entryLimit} teams`].filter(Boolean).join(" · ")),
       h("p", { class: "small muted" }, `Evidence: ${ch.sourceEvidence}`), ch.cancelledAt ? h("p", { class: "small muted" }, `Cancelled ${fullDay(ch.cancelledAt)}: ${ch.cancelReason}`) : null,
       supt && ch.status === "published" ? h("div", { class: "btns" }, h("span", {}, h("button", { class: "btn small", type: "button", "aria-label": `Cancel championship: ${ch.name}`,
         onclick: e => reasonForm(e.target.parentNode, "Why cancel this championship?", reason => post(`${path}/${ch.id}/cancel`, { reason }, "Cancelled.", "Couldn't cancel it.")) }, "Cancel championship"))) : null,
       actList(en?.data).length ? h("ul", { class: "list" }, en.data.map(item)) : empty("No teams entered yet."),
-      writer && open ? enterForm(ch, regs, placements) : null, supt ? recordForm() : null);
+      writer && open ? (national ? nationalEnterForm(ch, stateEntries) : enterForm(ch, regs, placements)) : null, supt ? recordForm() : null);
   };
   load();
   return box;
@@ -8347,6 +8376,19 @@ async function districtChampionshipsCard() {
   return h("section", { class: "card", "aria-label": "State championships" }, h("h2", {}, "State championships"),
     h("p", { class: "small muted" }, "Record each state championship with the association's evidence, confirm school entries and record final placings once it ends. Every change is audited."),
     championshipsPanel(h("div", { class: "stack", "aria-live": "polite" }), { teams }));
+}
+function schoolNationalChampionshipsCard(sports) {
+  return h("section", { class: "card", "aria-label": "National championships" }, h("h3", {}, "National championships"),
+    h("p", { class: "small muted" }, "Enter a team that finished a state championship in a national championship before it starts. The superintendent confirms entries and records final placings."),
+    championshipsPanel(h("div", { class: "stack", "aria-live": "polite" }), { teams: new Map(sports.map(s => [s.id, s.title])), writer: true, national: true }));
+}
+async function districtNationalChampionshipsCard() {
+  const [schools, acts] = await Promise.all([safe(api.get("/api/schools"), { data: [] }), safe(api.get("/api/activities"), { data: [] })]);
+  const names = new Map(actList(schools?.data).map(s => [s.id, s.name]));
+  const teams = new Map(actList(acts?.data).filter(a => a.kind === "sport").map(a => [a.id, `${a.title} (${names.get(a.schoolId) || "another school"})`]));
+  return h("section", { class: "card", "aria-label": "National championships" }, h("h2", {}, "National championships"),
+    h("p", { class: "small muted" }, "Record each national championship with the governing body's evidence, confirm entries from state finishers and record final placings once it ends. Every change is audited."),
+    championshipsPanel(h("div", { class: "stack", "aria-live": "polite" }), { teams, national: true }));
 }
 async function masterControlPoliciesCard() {
   const d = (await safe(api.get("/api/district/policy-bundles")))?.data;
@@ -8391,7 +8433,8 @@ VIEWS.integrations = async () => {
     state.me.role === "superintendent" ? await districtOfficialsCard() : null,
     state.me.role === "superintendent" ? await districtTeamRegistrationsCard() : null,
     state.me.role === "superintendent" ? await districtContestsCard() : null,
-    state.me.role === "superintendent" ? await districtChampionshipsCard() : null];
+    state.me.role === "superintendent" ? await districtChampionshipsCard() : null,
+    state.me.role === "superintendent" ? await districtNationalChampionshipsCard() : null];
   if (!enabled) return [...out, h("p", { class: "notice" }, "Data links are off on this server. District IT turns them on by setting INTEGRATIONS_KEY.")];
   const results = new Map(); // connector id -> last preview/apply result (this page view)
   const resultCard = (c, res) => {

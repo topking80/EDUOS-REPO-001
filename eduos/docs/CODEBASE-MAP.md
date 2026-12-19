@@ -260,6 +260,9 @@ as the web app.
   or athletic director enters teams on the web and withdraws entries; the superintendent records and cancels
   championships on the web, and confirms entries and records final placings on either. On the web it's a State
   championships card on Clubs & Sports and on the superintendent's Data links.
+- **National championships (ATH-12):** the same `championships_screen.dart` in its national mode, from a second
+  button on the State championships entry. Entries come from a school's confirmed state entries and can't be
+  withdrawn. On the web it's a National championships card beside the state one.
 - **Screens:** `lib/ui/screens/`, such as `safety_screen.dart`, `library_desk_screen.dart` and
   `facility_parts_screen.dart`. District IT's Apps, Classroom devices and Data links tabs are in
   `it_admin_screens.dart`: they approve what's waiting and turn a data link off, and link to the web for setup.
