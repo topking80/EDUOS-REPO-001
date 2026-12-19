@@ -1903,3 +1903,10 @@ GRANT UPDATE (voided_by, void_reason_code) ON staff_continuing_education_complet
 GRANT EXECUTE ON FUNCTION eduos_continuing_education_staff(), eduos_continuing_education_manager(),
   eduos_continuing_education_target(uuid, boolean),
   eduos_continuing_education_lock_staff(uuid, uuid, uuid, boolean) TO eduos_app;
+
+-- FIN-11. Decision actors and balances are set by triggers.
+GRANT SELECT ON grant_awards, grant_expenditures TO eduos_app;
+GRANT INSERT (school_id, grant_code, title, grantor_name, fiscal_year, awarded_cents,
+  currency, starts_on, ends_on, reporting_due_on, notes), UPDATE (status) ON grant_awards TO eduos_app;
+GRANT INSERT (grant_id, amount_cents, purpose, category, financial_action_id) ON grant_expenditures TO eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_grant_decision(), eduos_grant_spend() TO eduos_app;
