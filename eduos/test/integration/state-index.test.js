@@ -6,7 +6,7 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import pg from "pg";
-import { PG_URL, USERS, startIdp, baseEnv, run, createDatabase, seed, startServer, login, client } from "./harness.js";
+import { PG_URL, ID, USERS, startIdp, baseEnv, run, createDatabase, seed, startServer, login, client } from "./harness.js";
 
 const skip = PG_URL ? false : "set EDUOS_TEST_PG_URL to a PostgreSQL 15+ superuser URL to run";
 
@@ -108,6 +108,27 @@ describe("STATE-01 state index and licenses against real PostgreSQL", { skip }, 
     ok(await as("supt1")("POST", `/api/state-entries/${e.id}/retire`, {}));
     assert.equal(ok(await as("t1")("GET", "/api/states/TX")).sections.find(x => x.key === "licensing").entries.length, 0);
     assert.equal((await admin.query(`SELECT count(*)::int AS n FROM district_state_entries WHERE retired_at IS NOT NULL`)).rows[0].n, 1, "kept, retired");
+  });
+
+  it("uses the district calendar for source verification, including opposite time zones", async () => {
+    const utc = (await admin.query("SELECT to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS day")).rows[0].day;
+    assert.equal(ok(await as("supt1")("GET", "/api/states/TX")).districtToday, utc, "unset district falls back to UTC");
+    for (const [name, districtId, zone] of [["supt1", ID.d1, "Pacific/Kiritimati"], ["supt2", ID.d2, "Etc/GMT+12"]]) {
+      await admin.query("INSERT INTO district_place(district_id,location,time_zone) VALUES($1,'Date fixture',$2)", [districtId, zone]);
+      try {
+        const expected = (await admin.query("SELECT to_char(now() AT TIME ZONE $1::text, 'YYYY-MM-DD') AS day", [zone])).rows[0].day;
+        const detail = ok(await as(name)("GET", "/api/states/TX"));
+        assert.equal(detail.districtToday, expected, zone);
+        const tomorrow = new Date(Date.parse(expected + "T00:00:00Z") + 864e5).toISOString().slice(0, 10);
+        const entry = { category: "agency", title: "Date fixture", url: "https://example.invalid/source", verifiedOn: expected };
+        assert.equal((await as(name)("POST", "/api/states/TX/entries", { ...entry, verifiedOn: tomorrow })).status, 400, zone);
+        const created = ok(await as(name)("POST", "/api/states/TX/entries", entry), 201);
+        assert.ok(ok(await as(name)("GET", "/api/states/TX")).sections.find(x => x.key === "agency").entries.some(e => e.id === created.id && e.checked === expected));
+        ok(await as(name)("POST", `/api/state-entries/${created.id}/retire`, {}));
+      } finally {
+        await admin.query("DELETE FROM district_place WHERE district_id=$1", [districtId]);
+      }
+    }
   });
 
   it("an educator records a license; the district verifies; an edit needs verifying again", async () => {

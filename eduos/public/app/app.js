@@ -10575,7 +10575,7 @@ async function addStateEntry(d, sec) {
     return { fields: [h("p", { class: "small muted" }, "Use the official page (the state, its agency or its association). Everyone in the district sees it."),
       inp("se-t", "Title", { required: true, maxlength: 160 }), inp("se-u", "Link (https://…)", { required: true, type: "url", maxlength: 500 }),
       inp("se-d", "What it's for (optional)", { maxlength: 1000 }), inp("se-s", "Where you confirmed it (optional link)", { type: "url", maxlength: 500 }),
-      inp("se-c", "Checked on", { type: "date", required: true, value: localDay(), max: localDay() })],
+      inp("se-c", "Checked on (district date)", { type: "date", required: true, value: d.districtToday, max: d.districtToday })],
       value: () => { const g = id => document.getElementById(id).value.trim(); return { category: sec.key, title: g("se-t"), url: g("se-u"), description: g("se-d") || null, sourceUrl: g("se-s") || null, verifiedOn: g("se-c") }; } };
   }, "Add");
   if (!v) return;

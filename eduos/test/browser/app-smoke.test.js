@@ -614,7 +614,7 @@ function mockApi(role, pathname, failWebhookLoads = false) {
         { studentId: "c3", name: "Cara C", checkedInAt: null, method: null, attendance: "absent" }], others: [{ name: "Ms Aide", kind: "staff", at: now, method: "display_qr" }] }] } };
     // STATE-01: the state index and licenses.
     case "/api/states": return { data: { districtState: "TX", categories: {}, states: [["TX", "Texas"], ["OH", "Ohio"]].map(([code, name]) => ({ code, name, counts: { licensing: 0, athletics: 1, agency: 1, records: 0 }, complete: false })) } };
-    case "/api/states/TX": return { data: { code: "TX", name: "Texas", sections: [
+    case "/api/states/TX": return { data: { code: "TX", name: "Texas", districtToday: "2026-11-25", sections: [
       { key: "licensing", label: "Educator licensing", entries: [{ id: "se1", category: "licensing", title: "Certificate lookup", url: "https://example.org/lookup", description: "Look up a certificate", source: "https://example.org/", checked: "2026-11-20", from: "district", addedBy: "Supt One" }] },
       { key: "athletics", label: "Athletics", entries: [{ category: "athletics", title: "NFHS", url: "https://nfhs.org/about", source: "https://nfhs.org/about", checked: "2026-11-22", from: "national" }] },
       { key: "agency", label: "Education agency & school data", entries: [] }, { key: "records", label: "Student records rules", entries: [] }] } };
@@ -2529,6 +2529,11 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       const info = await page.eval(`document.querySelector("main")?.textContent || ""`);
       if (!info.includes("Certificate lookup") || !info.includes("Added by Supt One")) failures.push(`state info: ${info.slice(0, 160)}`);
       await axeScan(page, "superintendent: state info", a11y);
+      await page.eval(`document.querySelector('button[aria-label="Add a link: Educator licensing"]').click()`);
+      const checkedDate = await page.eval('(() => { const e = document.getElementById("se-c"); return [e?.value, e?.max]; })()');
+      if (JSON.stringify(checkedDate) !== '["2026-11-25","2026-11-25"]') failures.push(`state index district date: ${JSON.stringify(checkedDate)}`);
+      await page.eval('[...document.querySelectorAll("dialog[open] button")].find(b => b.textContent === "Cancel").click()');
+
       if (page.errors.length) failures.push(`state index: ${page.errors[0].split("\n")[0]}`);
     } finally { page.close(); }
   }
