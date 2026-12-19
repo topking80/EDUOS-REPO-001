@@ -8506,7 +8506,7 @@ async function stateStandardsCard() {
       cov?.data ? h("p", {}, `${cov.data.covered} of ${cov.data.covered + cov.data.uncovered} state standards covered by an approved mapping.`) : null,
       supt && set.status !== "retired" ? h("div", { class: "btns" },
         set.status === "draft" ? h("span", {}, h("button", { class: "btn small", type: "button", onclick: () => post(`${base}/state-standard-sets/${set.id}/publish`, {}, "Published. You can map to it now.", "Couldn't publish it.") }, "Publish set")) : null,
-        h("span", {}, h("button", { class: "btn small", type: "button", "aria-label": `Retire: ${label(set)}`,
+        h("span", {}, h("button", { class: "btn small", type: "button", "aria-label": `Retire set: ${label(set)}`,
           onclick: e => reasonForm(e.target.parentNode, "Why retire this set?", reason => post(`${base}/state-standard-sets/${set.id}/retire`, { retire_reason: reason }, "Retired.", "Couldn't retire it.")) }, "Retire set"))) : null,
       standards.length ? h("ul", { class: "list" }, standards.map(item)) : empty("No standards in this set yet."),
       supt && set.status === "draft" ? addForm() : null,
