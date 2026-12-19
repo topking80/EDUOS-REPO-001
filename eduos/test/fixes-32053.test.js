@@ -33,6 +33,9 @@ test("guardian email regex accepts ordinary addresses and rejects malformed ones
     assert.ok(GUARDIAN_EMAIL_RE.test(ok), ok);
   for (const bad of ["", "parent", "parent@", "@example.org", "a b@example.org", "parent@example", "parent@@example.org"])
     assert.ok(!GUARDIAN_EMAIL_RE.test(bad), bad);
+  const started = Date.now();
+  assert.ok(!GUARDIAN_EMAIL_RE.test("a@" + "a.".repeat(5000) + "!"));
+  assert.ok(Date.now() - started < 1000, "email regex must reject long input in linear time");
 });
 
 // ---- Finding 17 + 14: JSON errors, app config ----

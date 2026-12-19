@@ -311,7 +311,7 @@ describe("EduOS 32.2.0 district resource mesh against real PostgreSQL", { skip }
     assert.doesNotMatch(page.headers.get("content-security-policy"), /script-src 'unsafe-inline'/);
     const html = await page.text();
     const token = /name="id_token" value="([^"]+)"/.exec(html)[1];
-    assert.match(page.headers.get("content-security-policy"), new RegExp(`form-action ${base.replace(/[.:/]/g, "\\$&")}`));
+    assert.match(page.headers.get("content-security-policy"), new RegExp(`form-action ${base.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`));
     const { payload, protectedHeader } = await jwtVerify(token, createRemoteJWKSet(new URL(`${server.base}/.well-known/jwks.json`)), { issuer: "http://localhost", audience: "tool-client" });
     assert.equal(protectedHeader.alg, "RS256"); assert.equal(payload.nonce, "n-1");
     const jwksResponse = await lfetch(`${server.base}/.well-known/jwks.json`);

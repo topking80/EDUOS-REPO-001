@@ -230,16 +230,16 @@ export function registerEnrollmentRoutes(app) {
       const kind = String(req.query.kind || "");
       need(M.DOC_KINDS.includes(kind), 400, "invalid_document_kind");
       const buf = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
-      need(buf.length > 0, 400, "empty_document");
+      need(buf.byteLength > 0, 400, "empty_document");
       const sniffed = M.sniffDocument(buf);
       const declared = String(req.headers["content-type"] || "").split(";")[0].trim().toLowerCase();
       need(sniffed && sniffed === declared, 415, "pdf_png_or_jpeg_only");
       const filename = M.safeFilename(String(req.query.filename || kind), sniffed);
       const sha = crypto.createHash("sha256").update(buf).digest("hex");
       const r = await one(client, `INSERT INTO enrollment_documents(district_id,school_id,application_id,kind,filename,mime,bytes,sha256,content,uploaded_by)
-          VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`, [req.actor.districtId, a.school_id, a.id, kind, filename, sniffed, buf.length, sha, buf, req.actor.userId]);
-      await audit(client, req, "upload", "enrollment_document", r.id, `${kind} ${buf.length}B`);
-      return created({ id: r.id, filename, mime: sniffed, bytes: buf.length, sha256: sha });
+          VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`, [req.actor.districtId, a.school_id, a.id, kind, filename, sniffed, buf.byteLength, sha, buf, req.actor.userId]);
+      await audit(client, req, "upload", "enrollment_document", r.id, `${kind} ${buf.byteLength}B`);
+      return created({ id: r.id, filename, mime: sniffed, bytes: buf.byteLength, sha256: sha });
     }));
   app.get("/api/enrollment/documents/:id", requireSession, familyOrLead, async (req, res, next) => {
     try {

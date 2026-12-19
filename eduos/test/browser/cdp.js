@@ -66,6 +66,12 @@ export class Page {
     const r = await this.send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true });
     return r.result?.result?.value;
   }
+  async callFunction(functionDeclaration, ...args) {
+    const target = await this.send("Runtime.evaluate", { expression: "window" });
+    const r = await this.send("Runtime.callFunctionOn", { objectId: target.result.result.objectId,
+      functionDeclaration, arguments: args.map(value => ({ value })), returnByValue: true, awaitPromise: true });
+    return r.result?.result?.value;
+  }
   async mainText({ timeout = 10000 } = {}) {
     const end = Date.now() + timeout;
     let text = "";

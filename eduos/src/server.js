@@ -694,7 +694,7 @@ async function importSisBatch(batch,req,res,next){
 // account. Acceptance requires the email the IdP verified at sign-in (see
 // OIDC_EMAIL_VERIFICATION); this workflow never trusts a client-supplied
 // identity claim or upgrades an existing staff membership.
-export const GUARDIAN_EMAIL_RE=/^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+export const GUARDIAN_EMAIL_RE=/^[^\s@]+@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+$/u;
 app.get("/api/guardian-invitations",requireSession,async(req,res,next)=>{
   const pgn=pageOf(req);
   if(!["principal","superintendent"].includes(req.actor.role))return res.status(403).json({error:"staff_only"});
