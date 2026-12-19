@@ -65,7 +65,12 @@ export function deliveryReport(rows) {
   return out;
 }
 
-const loadIncident = (client, id) => one(client, `SELECT ${INCIDENT_COLS} FROM safety_incidents i JOIN schools sc ON sc.id=i.school_id WHERE i.id=$1`, [id]);
+// Status changes lock the row so two taps (confirm + cancel, all clear + reunification) run one after the other.
+const loadIncident = (client, id, lock = false) => one(client, `SELECT ${INCIDENT_COLS} FROM safety_incidents i JOIN schools sc ON sc.id=i.school_id WHERE i.id=$1${lock ? " FOR UPDATE OF i" : ""}`, [id]);
+/** Runs a guarded status UPDATE; 0 rows means another request moved the incident first (rolls back, so no alerts go out). */
+async function move(client, sql, params) {
+  if (!(await client.query(sql, params)).rowCount) throw new HttpError(409, "incident_status_changed");
+}
 
 /** The view of an incident for one audience. Families never get instructions written by staff. */
 function present(i, role, userId) {
@@ -159,18 +164,18 @@ export function registerSafetyRoutes(app) {
     const a = req.actor;
     try {
       const out = await withTenantTransaction(a, async client => {
-        const i = await loadIncident(client, req.params.id);
+        const i = await loadIncident(client, req.params.id, true);
         if (!i) throw new HttpError(404, "incident_not_found");
         if (i.initiated_by !== a.userId && !["principal", "vice_principal", "superintendent"].includes(a.role)) throw new HttpError(403, "not_your_incident");
         if (i.status !== "pending") throw new HttpError(409, "incident_not_pending", { status: i.status });
         if (new Date(i.confirm_by) <= new Date()) {
-          await client.query(`UPDATE safety_incidents SET status='cancelled',closed_at=now(),closed_by=$2 WHERE id=$1`, [i.id, a.userId]);
+          await move(client, `UPDATE safety_incidents SET status='cancelled',closed_at=now(),closed_by=$2 WHERE id=$1 AND status='pending'`, [i.id, a.userId]);
           await logEvent(client, req, i, "expired", "not confirmed in time");
           return { expired: true };
         }
         if (!confirmMatches(i, req.body)) throw new HttpError(400, "confirmation_mismatch");
         try {
-          await client.query(`UPDATE safety_incidents SET status='active',confirmed_by=$2,confirmed_at=now() WHERE id=$1`, [i.id, a.userId]);
+          await move(client, `UPDATE safety_incidents SET status='active',confirmed_by=$2,confirmed_at=now() WHERE id=$1 AND status='pending'`, [i.id, a.userId]);
         } catch (e) { if (e?.code === "23505") throw new HttpError(409, "incident_already_live"); throw e; }
         await logEvent(client, req, i, "confirmed", i.is_drill ? "drill" : "real");
         const sent = await notifyIncident(client, req, i, "active");
@@ -186,10 +191,10 @@ export function registerSafetyRoutes(app) {
     if (!validId(req.params.id)) return res.status(400).json({ error: "invalid_incident_id" });
     try {
       const out = await withTenantTransaction(req.actor, async client => {
-        const i = await loadIncident(client, req.params.id);
+        const i = await loadIncident(client, req.params.id, true);
         if (!i) throw new HttpError(404, "incident_not_found");
         if (i.status !== "pending") throw new HttpError(409, "only_pending_can_be_cancelled");
-        await client.query(`UPDATE safety_incidents SET status='cancelled',closed_at=now(),closed_by=$2 WHERE id=$1`, [i.id, req.actor.userId]);
+        await move(client, `UPDATE safety_incidents SET status='cancelled',closed_at=now(),closed_by=$2 WHERE id=$1 AND status='pending'`, [i.id, req.actor.userId]);
         await logEvent(client, req, i, "cancelled");
         await audit(client, req, "cancel", "safety_incident", i.id);
         return { id: i.id, status: "cancelled" };
@@ -475,7 +480,7 @@ export function registerSafetyRoutes(app) {
     if (!validId(req.params.id)) return res.status(400).json({ error: "invalid_incident_id" });
     try {
       const out = await withTenantTransaction(req.actor, async client => {
-        const i = await loadIncident(client, req.params.id);
+        const i = await loadIncident(client, req.params.id, true);
         if (!i) throw new HttpError(404, "incident_not_found");
         return handler(client, req, i);
       });
@@ -499,7 +504,7 @@ export function registerSafetyRoutes(app) {
     const point = req.body?.point;
     if (!cleanText(point, 200)) throw new HttpError(400, "reunification_point_required");
     if (i.status !== "active") throw new HttpError(409, "incident_not_active");
-    await client.query(`UPDATE safety_incidents SET status='reunification',reunification_at=now(),reunification_point=$2 WHERE id=$1`, [i.id, point.trim()]);
+    await move(client, `UPDATE safety_incidents SET status='reunification',reunification_at=now(),reunification_point=$2 WHERE id=$1 AND status='active'`, [i.id, point.trim()]);
     await logEvent(client, req, i, "reunification", point.trim());
     const fresh = await loadIncident(client, i.id);
     const sent = await notifyIncident(client, req, fresh, "reunification");
@@ -511,7 +516,7 @@ export function registerSafetyRoutes(app) {
   transition("all-clear", async (client, req, i) => {
     if (!LIVE.includes(i.status)) throw new HttpError(409, "incident_not_live");
     if (req.body?.kind !== i.kind) throw new HttpError(400, "confirmation_mismatch");
-    await client.query(`UPDATE safety_incidents SET status='closed',closed_at=now(),closed_by=$2 WHERE id=$1`, [i.id, req.actor.userId]);
+    await move(client, `UPDATE safety_incidents SET status='closed',closed_at=now(),closed_by=$2 WHERE id=$1 AND status IN ('active','reunification')`, [i.id, req.actor.userId]);
     await logEvent(client, req, i, "all_clear");
     const sent = await notifyIncident(client, req, i, "closed");
     await audit(client, req, "all_clear", "safety_incident", i.id, `families=${sent.recipients.families};external_queued=${sent.externalQueued}`);
@@ -522,7 +527,7 @@ export function registerSafetyRoutes(app) {
     const text = req.body?.text;
     if (!cleanText(text, 4000)) throw new HttpError(400, "invalid_debrief");
     if (i.status !== "closed") throw new HttpError(409, "incident_not_closed");
-    await client.query(`UPDATE safety_incidents SET debrief=$2 WHERE id=$1`, [i.id, text.trim()]);
+    await move(client, `UPDATE safety_incidents SET debrief=$2 WHERE id=$1 AND status='closed'`, [i.id, text.trim()]);
     await logEvent(client, req, i, "debrief", `${text.trim().length} characters`);
     await audit(client, req, "debrief", "safety_incident", i.id);
     return { id: i.id, debrief: true };
