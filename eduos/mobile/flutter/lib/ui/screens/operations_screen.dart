@@ -16,6 +16,7 @@ import 'officials_screen.dart';
 import 'operations_analytics_screen.dart';
 import 'rulebooks_screen.dart';
 import 'school_assets_screen.dart';
+import 'team_registrations_screen.dart';
 
 /// Tab id -> work-queue domain. Operations (vice principal) covers every domain.
 const opsTabDomains = {'guidance': 'counseling', 'healthoffice': 'health_office', 'facilities': 'facilities', 'meals': 'meal_service'};
@@ -271,6 +272,7 @@ class _OperationsScreenState extends State<OperationsScreen> {
           if (d == null && app.me?.isVicePrincipal == true) const CompetitionPlacementsEntry(),
           if (d == null && app.me?.isVicePrincipal == true) const RulebooksEntry(),
           if (d == null && app.me?.isVicePrincipal == true) const OfficialsEntry(),
+          if (d == null && app.me?.isVicePrincipal == true) const TeamRegistrationsEntry(),
         ]);
       },
     );

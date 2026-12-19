@@ -10,6 +10,7 @@ import 'messages_screen.dart';
 import 'officials_screen.dart';
 import 'operations_analytics_screen.dart';
 import 'rulebooks_screen.dart';
+import 'team_registrations_screen.dart';
 import 'web_fallback_screen.dart';
 
 class _Overview {
@@ -109,6 +110,7 @@ class _OverviewScreenState extends State<OverviewScreen> {
           const CompetitionPlacementsEntry(),
           const RulebooksEntry(),
           const OfficialsEntry(),
+          const TeamRegistrationsEntry(),
         ]);
       },
     );
