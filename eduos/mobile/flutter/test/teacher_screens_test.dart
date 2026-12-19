@@ -406,6 +406,29 @@ void main() {
     expect(jsonDecode(fake.sent('POST', '/api/learning/courses/$course/final-grades').single.body), {'studentId': ada});
   });
 
+  testWidgets('courses: a teacher sends a curriculum unit for review and can\'t publish', (tester) async {
+    final fake = FakeServer({
+      'GET /api/learning/courses/$course/curriculum-units': (_) => {'data': [
+        {'id': 'cu1', 'title': 'Fractions', 'version': 1, 'status': 'draft', 'authored_by': 'u-t', 'body': 'Week 1: halves.'},
+        {'id': 'cu2', 'title': 'Decimals', 'version': 2, 'status': 'submitted', 'authored_by': 'u-other', 'body': 'Tenths.'},
+      ]},
+      'POST /api/learning/curriculum-units/cu1/submit': (_) => {'data': {'id': 'cu1', 'status': 'submitted'}},
+    });
+    await launch(tester, fake);
+    await openTab(tester, 'Courses');
+    await tester.tap(find.text('Curriculum'));
+    await tester.pumpAndSettle();
+    expect(find.text('Fractions · version 1'), findsOneWidget);
+    expect(find.text('Decimals · version 2'), findsOneWidget);
+    expect(find.text('Waiting for review'), findsOneWidget);
+    expect(find.text('Publish'), findsNothing);
+    expect(find.text('Approve for district'), findsNothing);
+    await tester.tap(find.text('Send for review'));
+    await tester.pumpAndSettle();
+    expect(fake.sent('POST', '/api/learning/curriculum-units/cu1/submit'), hasLength(1));
+    expect(find.text('Sent for review.'), findsOneWidget);
+  });
+
   testWidgets('Christie copilot: read a flagged conversation and mark it reviewed', (tester) async {
     final fake = FakeServer({
       'GET /api/christie/copilot': (_) => {'data': {'suggestions': ['Reteach like denominators to 3 learners.'], 'note': 'Suggestions come from practice data only.',

@@ -6418,7 +6418,8 @@ VIEWS.courses = async () => {
         h("h3", {}, c.title), h("p", { class: "small muted" }, `${c.term} · ${c.students} learners · ${c.lessons} lessons${role !== "teacher" ? ` · ${c.teacher_name}` : ""}`),
         h("div", { class: "btns" }, c.to_review ? chip("expected", `${c.to_review} quiz${c.to_review > 1 ? "zes" : ""} to review`) : null, c.to_grade ? chip("expected", `${c.to_grade} to grade`) : null),
         h("div", { class: "btns" }, h("button", { class: "btn primary", type: "button", onclick: () => openView("course", { courseId: c.id }) }, "Open course"),
-          h("button", { class: "btn", type: "button", onclick: () => openView("gradebook", { courseId: c.id }) }, "Gradebook")))) : h("section", { class: "card" }, empty("No courses yet."))];
+          h("button", { class: "btn", type: "button", onclick: () => openView("gradebook", { courseId: c.id }) }, "Gradebook"),
+          h("button", { class: "btn", type: "button", onclick: () => openView("curriculum", { courseId: c.id }) }, "Curriculum")))) : h("section", { class: "card" }, empty("No courses yet."))];
   }
   return [h("h2", {}, "My courses"),
     r.courses.length ? r.courses.map(c => h("section", { class: "card", "aria-label": c.title },
@@ -7172,6 +7173,76 @@ for (const view of ["path", "children"]) {
 }
 
 // ----- staff -----
+// LRN-04: curriculum units. Course managers write drafts; the school's principal can approve them for
+// the district or send them back; only the district publishes or retires. The server decides who may.
+SUBVIEWS.push("curriculum");
+const UNIT_STATUS = { draft: "Draft", submitted: "Waiting for review", published: "Published", retired: "Retired" };
+const UNIT_ERRORS = { independent_publisher_required: "Someone other than the author has to publish this unit.",
+  independent_reviewer_required: "Someone other than the author has to review this unit.", already_school_reviewed: "The school has already approved this unit.", open_version_exists: "This unit already has a draft in progress.",
+  author_only: "Only the author can change this draft.", forbidden: "You can't do that for this course." };
+const unitErr = (e, fallback) => toast(UNIT_ERRORS[e?.body?.error] || fallback);
+VIEWS.curriculum = async () => {
+  if (!state.courseId) return VIEWS.courses();
+  const courseId = state.courseId;
+  const list = h("div", { class: "stack" });
+  const reload = () => go("curriculum", { push: false });
+  const act = async (path, body, done, fallback) => {
+    try { await api.post(path, body); toast(done); reload(); } catch (e) { unitErr(e, fallback); }
+  };
+  const editor = (u, onSave, saveLabel) => {
+    const title = h("input", { id: `cu-title-${u?.id || "new"}`, required: true, maxlength: 200, value: u?.title || "" });
+    const summary = h("input", { id: `cu-summary-${u?.id || "new"}`, maxlength: 2000, value: u?.summary || "" });
+    const body = h("textarea", { id: `cu-body-${u?.id || "new"}`, required: true, maxlength: 50000, rows: 8 }, u?.body || "");
+    return h("form", { class: "stack", onsubmit: async e => {
+      e.preventDefault();
+      if (!title.value.trim() || !body.value.trim()) return toast("A unit needs a title and its content.");
+      await onSave({ title: title.value.trim(), ...(summary.value.trim() ? { summary: summary.value.trim() } : {}), body: body.value });
+    } },
+    h("div", {}, h("label", { for: title.id }, "Unit title"), title),
+    h("div", {}, h("label", { for: summary.id }, "Summary (optional)"), summary),
+    h("div", {}, h("label", { for: body.id }, "Unit plan"), body),
+    h("button", { class: "btn primary", type: "submit" }, saveLabel));
+  };
+  const card = u => {
+    const mine = u.authored_by === state.me.userId;
+    const slot = h("div", { class: "btns" });
+    const base = `/api/learning/curriculum-units/${u.id}`;
+    if (u.status === "draft" && mine) slot.append(
+      h("button", { class: "btn", type: "button", onclick: () => slot.replaceWith(editor(u, async body => {
+        try { await api.patch(base, body); toast("Draft saved."); reload(); } catch (e) { unitErr(e, "Couldn't save the draft."); } }, "Save draft")) }, "Edit"),
+      h("button", { class: "btn primary", type: "button", onclick: () => act(`${base}/submit`, {}, "Sent for review.", "Couldn't send it for review.") }, "Send for review"));
+    const district = state.me.role === "superintendent", principal = state.me.role === "principal";
+    if (u.status === "submitted" && !mine && principal && !u.school_reviewed_by) slot.append(
+      h("button", { class: "btn primary", type: "button", onclick: () => act(`${base}/school-review`, {}, "Approved and sent to the district.", "Couldn't approve it.") }, "Approve for district"));
+    if (u.status === "submitted" && !mine && district) slot.append(
+      h("button", { class: "btn primary", type: "button", onclick: () => act(`${base}/publish`, {}, "Published.", "Couldn't publish it.") }, "Publish"));
+    if (u.status === "submitted" && !mine && (district || (principal && !u.school_reviewed_by))) slot.append(
+      h("button", { class: "btn", type: "button", onclick: e => reasonForm(slot, "What needs to change?", reason =>
+        act(`${base}/return`, { return_reason: reason }, "Sent back to the author.", "Couldn't send it back."), 500, e.target) }, "Send back"));
+    if (u.status === "published") slot.append(
+      h("button", { class: "btn", type: "button", onclick: () => act(`${base}/versions`, {}, "New draft started from this version.", "Couldn't start a new version.") }, "Start new version"));
+    if (u.status !== "retired" && district) slot.append(
+      h("button", { class: "link", type: "button", onclick: e => reasonForm(slot, "Why retire this unit?", reason =>
+        act(`${base}/retire`, { retire_reason: reason }, "Retired. It stays in the history.", "Couldn't retire it."), 500, e.target) }, "Retire"));
+    return h("section", { class: "card", "aria-label": `${u.title}, version ${u.version}` },
+      h("h3", {}, `${u.title} · version ${u.version}`),
+      h("p", { class: "small muted" }, `${UNIT_STATUS[u.status] || u.status}${u.school_reviewed_at ? ` · approved by the school ${fmtDay(u.school_reviewed_at)}` : ""}${u.published_at ? ` · published ${fmtDay(u.published_at)}` : ""}${u.retire_reason ? ` · ${u.retire_reason}` : ""}`),
+      u.summary ? h("p", {}, u.summary) : null,
+      u.return_reason && u.status === "draft" ? h("p", { class: "small" }, h("b", {}, "Sent back: "), u.return_reason) : null,
+      h("details", {}, h("summary", {}, "Read the unit plan"), h("p", { class: "prewrap" }, u.body)),
+      slot);
+  };
+  try {
+    const units = (await api.get(`/api/learning/courses/${courseId}/curriculum-units`)).data || [];
+    list.replaceChildren(...(units.length ? [...units].reverse().map(card) : [h("section", { class: "card" }, empty("No curriculum units yet."))]));
+  } catch (e) {
+    list.replaceChildren(h("section", { class: "card" }, empty(e?.status === 403 || e?.status === 404 ? "You can't see curriculum for this course." : "Couldn't load the curriculum.")));
+  }
+  const add = h("section", { class: "card" }, h("h3", {}, "Write a new unit"), editor(null, async body => {
+    try { await api.post(`/api/learning/courses/${courseId}/curriculum-units`, body); toast("Draft saved."); reload(); } catch (e) { unitErr(e, "Couldn't save the draft."); } }, "Save draft"));
+  return [h("div", { class: "row" }, h("h2", { class: "grow" }, "Curriculum units"),
+    h("button", { class: "btn", type: "button", onclick: () => openView("course", { courseId }) }, "Back to course")), list, add];
+};
 VIEWS.gradebook = async () => {
   if (!state.courseId) return VIEWS.courses();
   const g = (await api.get(`/api/learning/courses/${state.courseId}/gradebook`)).data;

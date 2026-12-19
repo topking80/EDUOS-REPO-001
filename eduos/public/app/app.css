@@ -513,3 +513,4 @@ html { scrollbar-color: var(--line) var(--bg); }
 .art-tile:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 .art-tile-img { width: 132px; max-width: 38vw; height: auto; border-radius: 8px; border: 1px solid var(--line); flex: 0 0 auto; }
 .art-tile-label { flex: 1 1 auto; font-weight: 700; }
+.prewrap { white-space: pre-wrap; overflow-wrap: anywhere; }
