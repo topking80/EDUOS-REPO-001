@@ -1833,7 +1833,7 @@ GRANT SELECT, INSERT ON course_curriculum_alignments TO eduos_app;
 GRANT UPDATE (status, approved_by, retired_by, retire_reason) ON course_curriculum_alignments TO eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_course_curriculum_alignment_guard() TO eduos_app;
 
--- LRN-04 (331): curriculum units, authoring and publishing.
+-- LRN-04 (332): curriculum units, authoring and publishing.
 GRANT SELECT ON curriculum_units TO eduos_app;
 GRANT INSERT (district_id, course_id, lineage_id, version, supersedes_id, title, summary, body, authored_by)
   ON curriculum_units TO eduos_app;
