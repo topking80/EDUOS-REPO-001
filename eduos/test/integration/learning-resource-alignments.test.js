@@ -306,7 +306,8 @@ describe("LRN-01 catalog resource alignments", { skip: !PG_URL && "set EDUOS_TES
     assert.deepEqual(await api("t1", "GET", list(pending), 200), []);
     assert.deepEqual(await api("t1", "GET", list(retired), 200), []);
     await api("t1", "GET", list(draft), 404);
-    assert.deepEqual((await api("it", "GET", list(draft), 200)).map(a => a.id), [draftAlignment]);
+    assert.deepEqual((await api("it", "GET", list(draft), 200)).map(a => [a.id, a.standard_code, a.standard_description]),
+      [[draftAlignment, "coverage", "Explain a fraction."]]);
 
     const select = "SELECT id FROM learning_resource_alignments WHERE resource_id=$1";
     assert.equal((await sql("t1", select, [published])).rowCount, 2);
