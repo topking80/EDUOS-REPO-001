@@ -8,7 +8,13 @@ import '../widgets.dart';
 
 const _levels = {'varsity': 'Varsity', 'junior_varsity': 'Junior varsity', 'freshman': 'Freshman', 'middle_school': 'Middle school'};
 const _formats = {'single_elimination': 'Single elimination', 'double_elimination': 'Double elimination', 'round_robin': 'Round robin', 'meet': 'Meet'};
-const _bases = {'grouping_finish': 'Finish in a conference or league', 'automatic_bid': 'Automatic bid', 'at_large': 'At-large pick', 'appeal_decision': 'Appeal decision'};
+const _bases = {
+  'grouping_finish': 'Finish in a conference or league',
+  'automatic_bid': 'Automatic bid',
+  'state_finish': 'State championship finish',
+  'at_large': 'At-large pick',
+  'appeal_decision': 'Appeal decision',
+};
 const _entryStatus = {'entered': ('expected', 'Waiting for confirmation'), 'confirmed': ('present', 'Confirmed'), 'withdrawn': ('absent', 'Withdrawn')};
 
 const _errors = {
@@ -81,6 +87,12 @@ class _ChampionshipsEntryState extends State<ChampionshipsEntry> {
                   icon: const Icon(Icons.emoji_events_outlined),
                   label: const Text('Championship entries'),
                 ),
+                const SizedBox(height: 8),
+                OutlinedButton.icon(
+                  onPressed: () => ChampionshipsScreen.open(context, national: true),
+                  icon: const Icon(Icons.public_outlined),
+                  label: const Text('National championship entries'),
+                ),
               ]),
       );
 }
@@ -90,7 +102,7 @@ class _Data {
   final bool writer;
   final List<Json> championships, entries;
   final Json? picked;
-  final Map<String, String> teams; // registration id -> team name
+  final Map<String, String> teams; // registration id (state) or state entry id (national) -> team name
 }
 
 /// ATH-11: state championships and their entries
@@ -99,11 +111,17 @@ class _Data {
 /// records final placings once it has ended and cancels a championship; the
 /// school's principal or athletic director withdraws an entry. Championships
 /// are recorded and teams entered on the web. Every change is audited.
+///
+/// ATH-12: with [national], the same screen for national championships
+/// (/api/athletics/national-championships), whose entries come from the
+/// school's confirmed state entries and can't be withdrawn.
 class ChampionshipsScreen extends StatefulWidget {
-  const ChampionshipsScreen({super.key});
+  const ChampionshipsScreen({super.key, this.national = false});
+  final bool national;
 
-  static Future<void> open(BuildContext context) => Navigator.of(context).push(MaterialPageRoute<void>(
-        builder: (_) => Scaffold(appBar: AppBar(title: const Text('State championships')), body: const ChampionshipsScreen()),
+  static Future<void> open(BuildContext context, {bool national = false}) => Navigator.of(context).push(MaterialPageRoute<void>(
+        builder: (_) => Scaffold(
+            appBar: AppBar(title: Text(national ? 'National championships' : 'State championships')), body: ChampionshipsScreen(national: national)),
       ));
 
   @override
@@ -115,14 +133,18 @@ class _ChampionshipsScreenState extends State<ChampionshipsScreen> {
   String? _pick;
   bool _busy = false;
 
+  String get _kind => widget.national ? 'national' : 'state';
+  String get _path => widget.national ? '/api/athletics/national-championships' : '/api/athletics/championships';
+  String _entryPath(Json x, String action) => '${widget.national ? '/api/athletics/national-championship-entries' : '/api/athletics/championship-entries'}/${str(x['id'])}/$action';
+
   Future<_Data> _load() async {
     final app = AppScope.read(context);
     final supt = app.me?.role == 'superintendent';
     final writer = !supt && app.me?.schoolId != null &&
         (app.me?.role == 'principal' || obj((await app.api.get('/api/sports/my-roles'))['data'])['athleticDirector'] == true);
-    final championships = objs((await app.api.get('/api/athletics/championships'))['data']);
+    final championships = objs((await app.api.get(_path))['data']);
     final picked = championships.where((c) => str(c['id']) == _pick).firstOrNull ?? championships.firstOrNull;
-    final entries = picked == null ? const <Json>[] : objs((await app.api.get('/api/athletics/championships/${str(picked['id'])}/entries'))['data']);
+    final entries = picked == null ? const <Json>[] : objs((await app.api.get('$_path/${str(picked['id'])}/entries'))['data']);
     List<Json> activities;
     try {
       activities = objs((await app.api.get('/api/activities'))['data']);
@@ -132,12 +154,18 @@ class _ChampionshipsScreenState extends State<ChampionshipsScreen> {
     }
     final titles = {for (final a in activities) str(a['id']): str(a['title'])};
     final regs = objs((await app.api.get('/api/athletics/team-registrations'))['data']);
-    return _Data(
-        writer: writer,
-        championships: championships,
-        picked: picked,
-        entries: entries,
-        teams: {for (final r in regs) str(r['id']): titles[str(r['activityId'])] ?? 'A team'});
+    var teams = {for (final r in regs) str(r['id']): titles[str(r['activityId'])] ?? 'A team'};
+    if (widget.national) {
+      // A national entry names its state entry; the state entry names the registration.
+      final byState = <String, String>{};
+      for (final sc in objs((await app.api.get('/api/athletics/championships'))['data'])) {
+        for (final x in objs((await app.api.get('/api/athletics/championships/${str(sc['id'])}/entries'))['data'])) {
+          byState[str(x['id'])] = teams[str(x['registrationId'])] ?? 'A team';
+        }
+      }
+      teams = byState;
+    }
+    return _Data(writer: writer, championships: championships, picked: picked, entries: entries, teams: teams);
   }
 
   Future<void> _post(String path, Map<String, Object?> body, String done, String failed) async {
@@ -172,18 +200,18 @@ class _ChampionshipsScreenState extends State<ChampionshipsScreen> {
       toast(context, 'Write a whole number from 1 to 512.');
       return;
     }
-    await _post('/api/athletics/championship-entries/${str(entry['id'])}/placement', {'finalPlacement': rank}, 'Placing recorded.', 'Couldn\'t record the placing.');
+    await _post(_entryPath(entry, 'placement'), {'finalPlacement': rank}, 'Placing recorded.', 'Couldn\'t record the placing.');
   }
 
   Widget _entry(Json x, Json ch, _Data d, bool supt, String me) {
     final (chip, chipText) = _entryStatus[str(x['status'])] ?? ('expected', str(x['status']));
-    final team = d.teams[str(x['registrationId'])] ?? 'A school\'s team';
+    final team = d.teams[str(x[widget.national ? 'stateEntryId' : 'registrationId'])] ?? 'A school\'s team';
     final label = '$team in ${str(ch['name'])}';
     final status = str(x['status']);
     final placed = x['finalPlacement'] != null;
     final ended = str(ch['endsOn']).compareTo(_today()) < 0;
     final canConfirm = supt && status == 'entered' && str(x['enteredBy']) != me;
-    final canWithdraw = (supt || d.writer) && status != 'withdrawn' && !placed;
+    final canWithdraw = !widget.national && (supt || d.writer) && status != 'withdrawn' && !placed;
     final canPlace = supt && status == 'confirmed' && ended && !placed;
     return SectionCard(title: '${x['seed'] != null ? '#${x['seed']} ' : ''}$team', children: [
       Align(alignment: Alignment.centerLeft, child: StatusChip(chip, text: chipText)),
@@ -198,13 +226,13 @@ class _ChampionshipsScreenState extends State<ChampionshipsScreen> {
             FilledButton(
               onPressed: _busy
                   ? null
-                  : () => _withText('Confirm $label?', 'Confirmation evidence', 'confirmationEvidence', '/api/athletics/championship-entries/${str(x['id'])}/confirm', 'Confirmed.', 'Couldn\'t confirm it.'),
+                  : () => _withText('Confirm $label?', 'Confirmation evidence', 'confirmationEvidence', _entryPath(x, 'confirm'), 'Confirmed.', 'Couldn\'t confirm it.'),
               child: Text('Confirm', semanticsLabel: 'Confirm: $label'),
             ),
           if (canPlace) FilledButton(onPressed: _busy ? null : () => _placing(x, label), child: Text('Record placing', semanticsLabel: 'Record placing: $label')),
           if (canWithdraw)
             OutlinedButton(
-              onPressed: _busy ? null : () => _withText('Withdraw $label?', 'Reason', 'reason', '/api/athletics/championship-entries/${str(x['id'])}/withdraw', 'Withdrawn.', 'Couldn\'t withdraw it.'),
+              onPressed: _busy ? null : () => _withText('Withdraw $label?', 'Reason', 'reason', _entryPath(x, 'withdraw'), 'Withdrawn.', 'Couldn\'t withdraw it.'),
               child: Text('Withdraw', semanticsLabel: 'Withdraw: $label'),
             ),
         ]),
@@ -223,13 +251,15 @@ class _ChampionshipsScreenState extends State<ChampionshipsScreen> {
         final ch = d.picked;
         return ListView(padding: const EdgeInsets.all(16), children: [
           SectionCard(children: [
-            Semantics(header: true, child: Text('State championships', style: Theme.of(context).textTheme.titleLarge)),
+            Semantics(header: true, child: Text(widget.national ? 'National championships' : 'State championships', style: Theme.of(context).textTheme.titleLarge)),
             const SizedBox(height: 4),
             Text(supt
                 ? 'Confirm school entries with evidence and record final placings once a championship ends. Record championships on the web. Every change is audited.'
                 : d.writer
-                    ? 'Your teams\' state championship entries. Enter a team on the web; you can withdraw an entry here.'
-                    : 'Which teams are entered in each state championship, and how they placed.'),
+                    ? widget.national
+                        ? 'Your teams\' national championship entries. Enter a team on the web.'
+                        : 'Your teams\' state championship entries. Enter a team on the web; you can withdraw an entry here.'
+                    : 'Which teams are entered in each $_kind championship, and how they placed.'),
             if (d.championships.isNotEmpty) ...[
               const SizedBox(height: 12),
               DropdownButtonFormField<String>(
@@ -251,7 +281,7 @@ class _ChampionshipsScreenState extends State<ChampionshipsScreen> {
             ],
           ]),
           if (ch == null)
-            const SectionCard(children: [EmptyState('No state championships are recorded yet.')])
+            SectionCard(children: [EmptyState('No $_kind championships are recorded yet.')])
           else ...[
             SectionCard(title: str(ch['name']), children: [
               Text([
@@ -269,7 +299,7 @@ class _ChampionshipsScreenState extends State<ChampionshipsScreen> {
                   child: TextButton(
                     onPressed: _busy
                         ? null
-                        : () => _withText('Cancel ${str(ch['name'])}?', 'Reason', 'reason', '/api/athletics/championships/${str(ch['id'])}/cancel', 'Cancelled.', 'Couldn\'t cancel it.'),
+                        : () => _withText('Cancel ${str(ch['name'])}?', 'Reason', 'reason', '$_path/${str(ch['id'])}/cancel', 'Cancelled.', 'Couldn\'t cancel it.'),
                     child: Text('Cancel championship', semanticsLabel: 'Cancel: ${str(ch['name'])}'),
                   ),
                 ),
