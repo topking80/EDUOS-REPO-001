@@ -69,7 +69,7 @@ const resultOut = r => ({
   ...(r.supersedes_id === null ? {} : { supersedesId: r.supersedes_id, correctionReason: r.correction_reason }),
 });
 
-const errorStatus = {
+export const contestErrorStatus = {
   championship_not_found: 404, championship_not_published: 409, championship_contest_date: 400, championship_contest_entries: 400,
   contest_not_found: 404, contest_event_not_found: 404, contest_registration_not_found: 404,
   contest_event_cancelled: 400, contest_host_ineligible: 400, contest_opponent_ineligible: 400,
@@ -87,8 +87,8 @@ const run = (parse, handle, status = 200) => async (req, res, next) => {
     res.setHeader("Cache-Control", "no-store");
     res.status(status).json({ data });
   } catch (e) {
-    sendError(res, next, Object.hasOwn(errorStatus, e.constraint)
-      ? new HttpError(errorStatus[e.constraint], e.constraint) : e);
+    sendError(res, next, Object.hasOwn(contestErrorStatus, e.constraint)
+      ? new HttpError(contestErrorStatus[e.constraint], e.constraint) : e);
   }
 };
 
@@ -126,6 +126,30 @@ async function report(c, req, contest, value, supersedes = null) {
   return resultOut(r);
 }
 
+/**
+ * Schedule a contest for the caller's school with ATH-10's checks (and its
+ * triggers): the schedule path of POST /api/athletics/contests, also used for a
+ * game with another district (ATH-14 part B). `value` is parseContest output.
+ */
+export async function scheduleContest(c, req, value) {
+  const actor = req.actor;
+  if (!await schoolWriter(c, actor)) throw new HttpError(403, "contest_action_forbidden");
+  const scope = [actor.districtId, actor.schoolId, value.eventId, value.hostRegistrationId, value.opponentRegistrationId ?? null];
+  const { issue } = await one(c, "SELECT eduos_contest_schedule_error($1,$2,$3,$4,$5) AS issue", scope);
+  if (issue) throw new HttpError(contestErrorStatus[issue], issue);
+  if (value.championshipId) {
+    const { issue: championshipIssue } = await one(c, "SELECT eduos_championship_contest_error($1,$2,$3,$4) AS issue",
+      [value.championshipId, value.eventId, value.hostRegistrationId, value.opponentRegistrationId]);
+    if (championshipIssue) throw new HttpError(contestErrorStatus[championshipIssue], championshipIssue);
+  }
+  const contest = await one(c, `INSERT INTO athletic_contests
+    (district_id, school_id, event_id, host_registration_id, opponent_registration_id, opponent_name, contest_kind, scheduled_by, championship_id)
+    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
+  [...scope, value.opponentName ?? null, value.contestKind, actor.userId, value.championshipId ?? null]);
+  await audit(c, req, "schedule", "athletic_contest", contest.id);
+  return contestOut(contest);
+}
+
 export function registerAthleticContestRoutes(app) {
   const limiter = rateLimit({ windowMs: 60_000, limit: 30, standardHeaders: true, legacyHeaders: false,
     keyGenerator: req => req.actor.userId });
@@ -143,24 +167,8 @@ export function registerAthleticContestRoutes(app) {
     return contestsWithHistory.map(a => ({ ...contestOut(a), results: a.results.map(resultOut) }));
   }));
 
-  app.post(contests, requireSession, limiter, requireCsrf, run(req => parseContest(req.body), async (c, req, value) => {
-    const actor = req.actor;
-    if (!await schoolWriter(c, actor)) throw new HttpError(403, "contest_action_forbidden");
-    const scope = [actor.districtId, actor.schoolId, value.eventId, value.hostRegistrationId, value.opponentRegistrationId ?? null];
-    const { issue } = await one(c, "SELECT eduos_contest_schedule_error($1,$2,$3,$4,$5) AS issue", scope);
-    if (issue) throw new HttpError(errorStatus[issue], issue);
-    if (value.championshipId) {
-      const { issue: championshipIssue } = await one(c, "SELECT eduos_championship_contest_error($1,$2,$3,$4) AS issue",
-        [value.championshipId, value.eventId, value.hostRegistrationId, value.opponentRegistrationId]);
-      if (championshipIssue) throw new HttpError(errorStatus[championshipIssue], championshipIssue);
-    }
-    const contest = await one(c, `INSERT INTO athletic_contests
-      (district_id, school_id, event_id, host_registration_id, opponent_registration_id, opponent_name, contest_kind, scheduled_by, championship_id)
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
-    [...scope, value.opponentName ?? null, value.contestKind, actor.userId, value.championshipId ?? null]);
-    await audit(c, req, "schedule", "athletic_contest", contest.id);
-    return contestOut(contest);
-  }, 201));
+  app.post(contests, requireSession, limiter, requireCsrf, run(req => parseContest(req.body),
+    (c, req, value) => scheduleContest(c, req, value), 201));
 
   app.post(`${contests}/:id/cancel`, requireSession, limiter, requireCsrf, run(req => parseAction("reason")(req.body),
     async (c, req, reason) => {
