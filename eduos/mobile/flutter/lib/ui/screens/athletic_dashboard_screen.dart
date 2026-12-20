@@ -119,7 +119,7 @@ class _AthleticDashboardScreenState extends State<AthleticDashboardScreen> {
     final wait = list.where((a) => str(a['status']) == 'requested').length;
     if (ok > 0) return StatusChip('present', text: '$ok official${ok == 1 ? '' : 's'} approved${wait > 0 ? ', $wait waiting' : ''}');
     if (wait > 0) return StatusChip('expected', text: '$wait official${wait == 1 ? '' : 's'} waiting for approval');
-    return StatusChip('absent', text: 'No officials yet');
+    return const StatusChip('absent', text: 'No officials yet');
   }
 
   @override
