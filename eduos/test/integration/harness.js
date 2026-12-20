@@ -109,6 +109,13 @@ export async function createDatabase() {
   };
 }
 
+// Keep all-day slots and school-local dates away from midnight throughout the suite.
+export async function setDaytimeSchoolZone(admin) {
+  await admin.query(`UPDATE schools SET timezone = CASE
+    WHEN extract(hour FROM now() AT TIME ZONE 'UTC') BETWEEN 6 AND 17 THEN 'UTC'
+    ELSE 'Pacific/Tarawa' END WHERE id=$1`, [ID.s1]);
+}
+
 export async function seed(adminUrl, issuer) {
   const c = new pg.Client(adminUrl); await c.connect();
   const q = (sql, params) => c.query(sql, params);

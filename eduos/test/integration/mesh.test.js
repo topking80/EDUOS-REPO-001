@@ -560,6 +560,21 @@ describe("EduOS 32.2.0 district resource mesh against real PostgreSQL", { skip }
     } finally { await new Promise(r => dlTool.close(r)); }
   });
 
+  it("filters the IT catalog to pending LTI registrations and rejects invalid filters", async () => {
+    const get = query => as("it")("GET", `/api/apps?${query}`);
+    const pending = await get("integrationType=lti13&registrationStatus=pending");
+    assert.equal(pending.status, 200);
+    assert.deepEqual(pending.body.data.map(a => a.name), ["Practice Tool"]);
+    const lti = await get("integrationType=lti13");
+    assert.ok(lti.body.data.some(a => a.registrationStatus === "approved"));
+    assert.ok(lti.body.data.every(a => a.integrationType === "lti13"));
+    for (const [query, error] of [["integrationType=unknown", "invalid_integration_type"], ["registrationStatus=unknown", "invalid_registration_status"]]) {
+      const r = await get(query);
+      assert.equal(r.status, 400);
+      assert.deepEqual(r.body, { error });
+    }
+  });
+
   it("LTI-03 NRPS: a course's class list goes only to an approved tool a teacher chose, through a signed token", async () => {
     const { privateKey: toolPriv, publicKey: toolPub } = crypto.generateKeyPairSync("rsa", { modulusLength: 2048 });
     const { privateKey: otherPriv } = crypto.generateKeyPairSync("rsa", { modulusLength: 2048 });
