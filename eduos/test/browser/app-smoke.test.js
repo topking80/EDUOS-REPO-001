@@ -153,6 +153,8 @@ let lrn01 = false, alignSent = [];
 let lrn03 = false, courseAlignSent = [];
 // LRN-05: when set (with withCourse), the bank has a draft and an approved question, and Math 3 has a quiz.
 let lrn05 = false, bankSent = [];
+// LRN-12: when set, the district has a draft and a published workforce credential, and the published one has a live and a voided record.
+let lrn12 = false, wfcSent = [];
 // LRN-13: when set, the district has a draft and a published continuing education activity, and the teacher has credits.
 let lrn13 = false, ceSent = [];
 // LRN-09: when set, the district has a published and a draft reading program, and the published one has two results.
@@ -213,6 +215,15 @@ function mockApi(role, pathname, failWebhookLoads = false) {
     case "/api/learning/readiness-milestones/rm1/records": return { data: [
       { id: "rr1", student_id: "st1", school_id: "s1", milestone_id: "rm1", school_year: "2026-2027", completed_on: "2026-10-02" },
       { id: "rr0", student_id: "st2", school_id: "s1", milestone_id: "rm1", school_year: "2026-2027", completed_on: "2026-09-20", voided_at: now, void_reason: "duplicate" }] };
+  }
+  if (lrn12) switch (pathname) {
+    case "/api/interventions/people": return { data: { students: [{ id: "st1", displayName: "Alice A", schoolId: "s1" }, { id: "st2", displayName: "Ben B", schoolId: "s1" }], staff: [] } };
+    case "/api/learning/workforce-credentials": return { data: [
+      { id: "wc1", district_id: "d1", credential_code: "osha_10_general_industry", category: "safety", label: "OSHA 10-Hour General Industry", status: "published" },
+      { id: "wc2", district_id: "d1", credential_code: "comptia_a_plus", category: "information_technology", label: "CompTIA A+", status: "draft" }] };
+    case "/api/learning/workforce-credentials/wc1/attainments": return { data: [
+      { id: "sa1", school_id: "s1", student_id: "st1", credential_id: "wc1", school_year: "2026-2027", earned_on: "2026-10-01", verification_code: "certificate_viewed" },
+      { id: "sa0", school_id: "s1", student_id: "st2", credential_id: "wc1", school_year: "2026-2027", earned_on: "2026-09-01", verification_code: "issuer_report_received", voided_at: now, void_reason_code: "wrong_credential" }] };
   }
   if (lrn13) switch (pathname) {
     case "/api/staff/continuing-education/me": return { data: { totals: [{ school_year: "2026-2027", credit_type: "contact_hours", credit_type_label: "Contact hours", credit_amount: "3" }], completions: [
@@ -1121,6 +1132,11 @@ function startServer() {
       if (pathname.startsWith("/api/learning/readiness-") && req.method === "POST") {
         let raw = ""; req.on("data", c => { raw += c; });
         return req.on("end", () => { readinessSent.push({ path: pathname, ...JSON.parse(raw || "{}") });
+          res.writeHead(201, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify({ data: { id: "x13" } })); });
+      }
+      if (lrn12 && pathname.startsWith("/api/learning/workforce-credential") && req.method === "POST") {
+        let raw = ""; req.on("data", c => { raw += c; });
+        return req.on("end", () => { wfcSent.push({ path: pathname, ...JSON.parse(raw || "{}") });
           res.writeHead(201, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify({ data: { id: "x13" } })); });
       }
       if (pathname.startsWith("/api/staff/continuing-education/") && req.method === "POST") {
@@ -3130,6 +3146,69 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       await waitFor(`!!document.querySelector("main h2")`);
       if (await page.eval(`!!${card}`)) failures.push("teacher: sees the college and career milestones");
     } finally { page?.close(); lrn11 = false; mockSchool = "s1"; }
+  }
+  // LRN-12: a counselor voids a student's workforce credential and records one; the superintendent publishes a
+  // draft and adds a credential to the catalog; a teacher on Student support sees no card. Both pass axe.
+  {
+    let page;
+    const waitFor = async js => { for (let i = 0; i < 100; i++) { if (await page.eval(js)) return true; await new Promise(r => setTimeout(r, 100)); } return false; };
+    const sentCount = async n => { for (let i = 0; i < 50 && wfcSent.length < n; i++) await new Promise(r => setTimeout(r, 100)); };
+    const card = `document.querySelector('main section[aria-label="Workforce credentials"]')`, osha = "OSHA 10-Hour General Industry";
+    const open = async role => { state.role = role; page = await Page.open(chrome.port);
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/interventions` }); await page.mainText(); };
+    lrn12 = true; wfcSent = [];
+    try {
+      await open("counselor");
+      if (!(await waitFor(`!!document.querySelector('button[aria-label="Records for ${osha}"]')`))) failures.push("counselor: no workforce credentials");
+      else {
+        if (await page.eval(`!!${card}.querySelector('button[aria-label^="Publish"], button[aria-label^="Retire"], #wfc-code')`)) failures.push("counselor workforce credentials: catalog controls show");
+        await page.eval(`document.querySelector('button[aria-label="Records for ${osha}"]').click()`);
+        if (!(await waitFor(`!!document.querySelector('select[aria-label="Why void Alice A\\'s record"]')`))) failures.push("counselor: workforce credential records didn't open");
+        else {
+          const t = await page.eval(`${card}.innerText`);
+          for (const w of ["2026-2027 · Certificate viewed", "voided: Wrong credential", "Verified", "Voided"]) if (!t.includes(w)) failures.push(`counselor workforce credentials: "${w}" is missing`);
+          if (await page.eval(`!!document.querySelector('select[aria-label="Why void Ben B\\'s record"]')`)) failures.push("counselor workforce credentials: a voided record can be voided again");
+          await axeScan(page, "counselor: workforce credential records", a11y);
+          await page.eval(`(() => { document.querySelector('select[aria-label="Why void Alice A\\'s record"]').value = "wrong_student";
+            document.querySelector('button[aria-label="Void Alice A\\'s record"]').click(); })()`);
+          await sentCount(1);
+          if (JSON.stringify(wfcSent[0]) !== JSON.stringify({ path: "/api/learning/workforce-credential-attainments/sa1/void", reason_code: "wrong_student" }))
+            failures.push(`counselor void workforce credential: ${JSON.stringify(wfcSent[0])}`);
+          await waitFor(`!!document.getElementById("wfc-find-wc1")`);
+          await page.eval(`(() => { const f = document.getElementById("wfc-find-wc1"); f.value = "ben"; f.form.querySelector("button[type=submit]").click(); })()`);
+          if (!(await waitFor(`!!document.querySelector('#wfc-student-wc1 option[value="st2"]')`))) failures.push("counselor: student search found no one");
+          else if (await page.eval(`!!document.querySelector('#wfc-student-wc1 option[value="st1"]')`)) failures.push("counselor student search: shows a student who doesn't match");
+          await page.eval(`(() => { document.getElementById("wfc-student-wc1").value = "st2"; document.getElementById("wfc-earned-wc1").value = "2026-10-02";
+            document.getElementById("wfc-expires-wc1").value = "2028-10-02"; document.getElementById("wfc-how-wc1").value = "issuer_portal_verified";
+            document.getElementById("wfc-student-wc1").form.querySelector("button[type=submit]").click(); })()`);
+          await sentCount(2);
+          if (JSON.stringify(wfcSent[1]) !== JSON.stringify({ path: "/api/learning/workforce-credentials/wc1/attainments", student_id: "st2", earned_on: "2026-10-02", expires_on: "2028-10-02", verification_code: "issuer_portal_verified" }))
+            failures.push(`counselor record workforce credential: ${JSON.stringify(wfcSent[1])}`);
+        }
+      }
+      if (page.errors.length) failures.push(`counselor workforce credentials: ${page.errors[0].split("\n")[0]}`);
+      page.close();
+
+      mockSchool = null; await open("superintendent");
+      if (!(await waitFor(`!!document.querySelector('button[aria-label="Publish CompTIA A+"]')`))) failures.push("superintendent: no workforce credential catalog");
+      else {
+        await axeScan(page, "superintendent: workforce credential catalog", a11y);
+        if (await page.eval(`!!document.querySelector('#wfc-code option[value="osha_10_general_industry"]')`)) failures.push("superintendent workforce credentials: a published code can be added again");
+        await page.eval(`document.querySelector('button[aria-label="Publish CompTIA A+"]').click()`);
+        await sentCount(3);
+        if (JSON.stringify(wfcSent[2]) !== JSON.stringify({ path: "/api/learning/workforce-credentials/wc2/publish" })) failures.push(`superintendent publish workforce credential: ${JSON.stringify(wfcSent[2])}`);
+        await waitFor(`!!document.getElementById("wfc-code")`);
+        await page.eval(`(() => { const c = document.getElementById("wfc-code"); c.value = "nccer_core"; c.form.querySelector("button[type=submit]").click(); })()`);
+        await sentCount(4);
+        if (JSON.stringify(wfcSent[3]) !== JSON.stringify({ path: "/api/learning/workforce-credentials", credential_code: "nccer_core" })) failures.push(`superintendent add workforce credential: ${JSON.stringify(wfcSent[3])}`);
+      }
+      if (page.errors.length) failures.push(`superintendent workforce credentials: ${page.errors[0].split("\n")[0]}`);
+      page.close(); mockSchool = "s1";
+
+      await open("teacher");
+      await waitFor(`(document.querySelector("main")?.innerText || "").includes("Support teams")`);
+      if (await page.eval(`!!${card}`)) failures.push("teacher: sees workforce credentials");
+    } finally { page?.close(); lrn12 = false; mockSchool = "s1"; }
   }
   // RANK-01: the superintendent sees every school's coverage, opens one, and can verify; the principal enters figures. Pass axe.
   {
