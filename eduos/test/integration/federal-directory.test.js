@@ -58,7 +58,7 @@ describe("DIST-LINKS 03 federal district list", { skip, concurrency: false }, ()
     expect(await as("pa")("POST", PATH, file()), 403, "forbidden");
     expect(await as("pa")("GET", PATH), 403, "forbidden");
     expect(await as("supt1")("POST", PATH, file("2024-2025", undefined, records, rogue)), 400, "wrong_key");
-    const changed = file(); changed.records[0].website = "https://evil.example.org/";
+    const changed = structuredClone(file()); changed.records[0].website = "https://evil.example.org/";
     expect(await as("supt1")("POST", PATH, changed), 400, "altered");
     expect(await as("supt1")("POST", PATH, { format: "eduos-policy-bundle-1" }), 400, "not_a_district_directory");
   });

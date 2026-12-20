@@ -25,7 +25,7 @@ const releaseOut = r => r && ({ releaseId: r.release_id, reportingYear: r.report
 export function registerFederalDirectoryRoutes(app) {
   // The national file is a few MB; it is parsed only after the session, role and CSRF checks.
   const fileJson = express.json({ limit: "16mb", strict: true });
-  const upload = rateLimit({ windowMs: 60_000, limit: 5, standardHeaders: true, legacyHeaders: false, keyGenerator: req => `fed-dir-up:${req.actor.userId}` });
+  const upload = rateLimit({ windowMs: 60_000, limit: 20, standardHeaders: true, legacyHeaders: false, keyGenerator: req => `fed-dir-up:${req.actor.userId}` });
   const search = rateLimit({ windowMs: 60_000, limit: 60, standardHeaders: true, legacyHeaders: false, keyGenerator: req => `fed-dir:${req.actor.userId}` });
   const roles = list => (req, res, next) => list.includes(req.actor?.role) ? next() : res.status(403).json({ error: "forbidden" });
   const run = (fn, ok = 200) => async (req, res, next) => {
