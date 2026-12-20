@@ -199,8 +199,8 @@ const ROLE_TABS = {
   lunch_staff: [["meals", "Meal service", "utensils"], ["staffing", "Staffing", "people"], ["messages", "Messages", "chat"], ["schoolnotices", "School notices", "calendar"]],
   // TC-13: gift accounts once the superintendent designates them (db/140).
   school_secretary: [["gifts", "Gift accounts", "check"], ["staffing", "Staffing", "people"], ["crew", "Dismissal", "car"], ["messages", "Messages", "chat"], ["schoolnotices", "School notices", "calendar"]],
-  principal: [["overview", "School", "grid"], ["apps", "Apps", "apps"], ["capsules", "Time Capsules", "spark"], ["history", "Student history", "book"], ["staffing", "Staffing", "people"], ["library", "Library", "book"], ["courses", "Courses", "book"], ["pickup", "Pick-up", "car"], ["transport", "Transport", "bus"], ["activities", "Clubs & Sports", "trophy"], ["budgets", "Budgets", "ledger"], ["payables", "Payables", "ledger"], ["grants", "Grants", "ledger"], ["messages", "Messages", "chat"], ["network", "Colleagues", "people"], ["devices", "Rooms & devices", "server"], ["alerts", "Alerts", "bell"], ["schoolnotices", "School notices", "calendar"]],
-  superintendent: [["overview", "District", "grid"], ["apps", "Apps", "apps"], ["capsules", "Time Capsules", "spark"], ["history", "Student history", "book"], ["staffing", "Staffing", "people"], ["library", "Library", "book"], ["alerts", "Alerts", "bell"], ["transport", "Transport", "bus"], ["budgets", "Budgets", "ledger"], ["payables", "Payables", "ledger"], ["grants", "Grants", "ledger"], ["standards", "Curriculum", "book"], ["nodes", "Nodes", "server"], ["integrations", "Data links", "link"], ["followups", "Follow-ups", "check"], ["schoolnotices", "School notices", "calendar"]],
+  principal: [["overview", "School", "grid"], ["apps", "Apps", "apps"], ["capsules", "Time Capsules", "spark"], ["history", "Student history", "book"], ["staffing", "Staffing", "people"], ["library", "Library", "book"], ["courses", "Courses", "book"], ["pickup", "Pick-up", "car"], ["transport", "Transport", "bus"], ["activities", "Clubs & Sports", "trophy"], ["budgets", "Budgets", "ledger"], ["payables", "Payables", "ledger"], ["grants", "Grants", "ledger"], ["purchasing", "Purchasing", "ledger"], ["messages", "Messages", "chat"], ["network", "Colleagues", "people"], ["devices", "Rooms & devices", "server"], ["alerts", "Alerts", "bell"], ["schoolnotices", "School notices", "calendar"]],
+  superintendent: [["overview", "District", "grid"], ["apps", "Apps", "apps"], ["capsules", "Time Capsules", "spark"], ["history", "Student history", "book"], ["staffing", "Staffing", "people"], ["library", "Library", "book"], ["alerts", "Alerts", "bell"], ["transport", "Transport", "bus"], ["budgets", "Budgets", "ledger"], ["payables", "Payables", "ledger"], ["grants", "Grants", "ledger"], ["purchasing", "Purchasing", "ledger"], ["standards", "Curriculum", "book"], ["nodes", "Nodes", "server"], ["integrations", "Data links", "link"], ["followups", "Follow-ups", "check"], ["schoolnotices", "School notices", "calendar"]],
   driver: [["route", "Route", "bus"], ["handoffs", "Handoffs", "people"], ["messages", "Messages", "chat"], ["alerts", "Alerts", "bell"], ["schoolnotices", "School notices", "calendar"]],
   sro: [["safety", "Safety", "shield"], ["reunification", "Handoffs", "people"], ["crew", "Dismissal", "car"], ["alerts", "Alerts", "bell"], ["schoolnotices", "School notices", "calendar"]],
   coach: [["teams", "My teams", "trophy"], ["alerts", "Alerts", "bell"], ["schoolnotices", "School notices", "calendar"]],
@@ -210,8 +210,8 @@ const ROLE_TABS = {
   chief_of_staff: [["cos", "District", "grid"], ["followups", "Follow-ups", "check"], ["alerts", "Alerts", "bell"]],
   it_admin: [["apps", "Apps", "apps"], ["devices", "Classroom devices", "server"], ["nodes", "Nodes", "server"], ["integrations", "Data links", "link"], ["staffing", "Staffing", "people"], ["library", "Library", "book"]]
 };
-const APP_NAME = { chief_of_staff: "Chief of Staff", coach: "Coach", pupil: "Student", teacher: "Teacher", parent: "Family", principal: "School leader", superintendent: "District leader", driver: "Driver", sro: "School Resource Officer", librarian: "Librarian", vice_principal: "Vice Principal", counselor: "Guidance Counselor", nurse: "School Nurse", maintenance: "Maintenance", lunch_staff: "Lunch Staff", school_secretary: "School Secretary", athletic_trainer: "Athletic Trainer", it_admin: "District IT" };
-const state = { me: null, brand: null, tab: null, prevTab: null, unread: 0, home: null, safety: [], safetySig: "", payablesAsOf: "", budgetsYear: "", budgetId: null, grantsYear: "", grantsStatus: "", grantId: null };
+const APP_NAME = { chief_of_staff: "Chief of Staff", coach: "Coach", pupil: "Student", teacher: "Teacher", parent: "Family", principal: "School leader", superintendent: "District leader", driver: "Driver", sro: "School Resource Officer", librarian: "Librarian", vice_principal: "Vice Principal", counselor: "Guidance Counselor", nurse: "School Nurse", maintenance: "Maintenance", lunch_staff: "Lunch Staff", school_secretary: "School Secretary", it_admin: "District IT" };
+const state = { me: null, brand: null, tab: null, prevTab: null, unread: 0, home: null, safety: [], safetySig: "", payablesAsOf: "", budgetsYear: "", budgetId: null, grantsYear: "", grantsStatus: "", grantId: null, purchaseId: null };
 let interventionsWriteBusy = false;
 const STAFF_ROLES = ["teacher", "principal", "vice_principal", "superintendent"];
 // db/227: roles a principal can name to the dismissal and transport crew. Named, they release at pick-up.
@@ -253,7 +253,7 @@ const PHONE_TABS = {
   superintendent: ["overview", "apps", "alerts", "integrations"]
 };
 // Short names where the full one doesn't fit a phone tab (the full name stays the accessible name).
-const PHONE_LABEL = { schoolnotices: "Notices", devices: "Devices", history: "History", capsules: "Capsules", activities: "Clubs", contributions: "Items", integrations: "Data", library: "Library", budgets: "Budgets", payables: "Payables", grants: "Grants" };
+const PHONE_LABEL = { schoolnotices: "Notices", devices: "Devices", history: "History", capsules: "Capsules", activities: "Clubs", contributions: "Items", integrations: "Data", library: "Library", budgets: "Budgets", payables: "Payables", grants: "Grants", purchasing: "Purchases" };
 function phoneSplit() {
   const all = tabsFor();
   if (all.length <= 5) return { main: all, extra: [] };
@@ -5535,6 +5535,267 @@ VIEWS.transport = async () => {
     ["principal", "superintendent"].includes(state.me.role) ? await incidentPanel(null, () => go("transport", { push: false })) : null,
     h("p", { class: "notice" }, "Counts come from driver check-ins at stops. During a run, the driver's phone may share the bus's latest location; it is never kept per student and is removed when the run ends.")];
 };
+
+// OPS-07 / FIN-04: purchasing requests, quotes, purchase orders and vendor
+// invoices. These screens only record inside EduOS: nothing here pays a vendor
+// or calls a payment provider. FIN-13 owns the decision, and the database
+// refuses a requester who tries to approve their own request.
+const purchaseBase = "/api/purchasing/requests";
+const PURCHASE_STATUS = { submitted: ["pending", "Waiting for approval"], approved: ["present", "Approved"], rejected: ["absent", "Rejected"],
+  cancelled: ["none", "Cancelled"], executed: ["present", "Completed"], reconciled: ["present", "Reconciled"] };
+const PURCHASE_ERR = {
+  purchasing_role_required: "You don't have access to purchasing.",
+  purchasing_forbidden: "You can't do that for this request.",
+  financial_control_role_required: "You don't have access to purchasing.",
+  financial_control_forbidden: "You can't decide this request. The person who asked for it can't approve it, and only leaders at its school or the district can.",
+  financial_control_conflict: "This request has already been decided or changed. Reload to see where it stands.",
+  invalid_purchase_request: "Check the title, vendor, reason and amount.",
+  invalid_or_inactive_vendor: "That vendor isn't active in the district directory.",
+  idempotency_key_conflict: "This was already sent with different details. Reload and try again.",
+  purchase_request_vendor_required: "This request has no vendor from the district directory, so it can't take a quote.",
+  purchase_quote_window_closed: "A quote can only be added while the request waits for approval.",
+  purchase_quote_total_mismatch: "The quote lines must add up to the request amount.",
+  invalid_purchase_quote: "Add between 1 and 100 quote lines.",
+  invalid_purchase_quote_line: "Check each quote line: a description, a whole-number quantity and a unit price.",
+  invalid_purchase_quote_total: "Check the quote total.",
+  purchase_order_requires_approval: "The request must be approved before a purchase order can be issued.",
+  purchase_order_requires_budget_line: "This school request needs an approved budget line from the same school before a purchase order can be issued. The person who asked for it links the line.",
+  purchase_order_already_issued: "A purchase order was already issued for this request.",
+  purchase_request_or_quote_not_found: "Add a quote before issuing a purchase order.",
+  purchase_order_required: "Issue the purchase order first.",
+  invalid_purchase_order_invoice: "Check the invoice number and amount.",
+  invalid_purchase_budget_link: "Pick a budget line.",
+  invalid_cancellation: "Give a reason of at least 3 characters.",
+  purchasing_conflict: "This couldn't be saved as it stands. It may already be done, or the budget line or order may not have enough left."
+};
+const purchaseErr = (e, fallback) => PURCHASE_ERR[e?.body?.error] || fallback;
+const purchaseChip = s => { const [tone, label] = PURCHASE_STATUS[s] || ["expected", s]; return chip(tone, label); };
+// "12.50" -> 1250; anything else -> null.
+const purchaseCents = raw => /^\d+(\.\d{1,2})?$/.test(raw.trim()) ? Math.round(Number(raw.trim()) * 100) : null;
+const purchaseRead = path => api.get(path).then(r => r.data, e => { if (e.status === 404) return null; throw e; });
+
+VIEWS.purchasing = async () => {
+  const me = state.me, role = me.membershipRole || me.role;
+  if (!["principal", "vice_principal", "superintendent"].includes(role)) return (VIEWS[tabsFor()[0]?.[0]] || VIEWS.me)();
+  if (state.prevTab !== "purchasing") state.purchaseId = null;
+  let list;
+  try { list = (await api.get(purchaseBase)).data || []; }
+  catch (e) {
+    if (e.status === 403) return [h("h2", {}, "Purchasing"), h("p", { class: "notice" }, "You don't have access to purchasing.")];
+    throw e;
+  }
+  const refresh = async (msg, id = state.purchaseId) => {
+    state.purchaseId = id;
+    await go("purchasing", { push: false });
+    if (msg) toast(msg);
+    document.getElementById("purchase-detail")?.focus();
+  };
+  const whoAsked = r => r.requestedBy === me.userId ? "You" : "Another leader";
+
+  // A form whose error shows in place and whose button can't be pressed twice.
+  const form = (label, children, send, primary = true) => {
+    const err = h("p", { class: "notice", role: "alert", hidden: true });
+    const button = h("button", { class: `btn${primary ? " primary" : ""}`, type: "submit" }, label);
+    return h("form", { class: "stack", onsubmit: async e => {
+      e.preventDefault();
+      if (button.disabled) return;
+      err.hidden = true;
+      button.disabled = true;
+      try { await send(msg => { err.hidden = false; err.textContent = msg; }); }
+      finally { button.disabled = false; }
+    } }, children, err, button);
+  };
+
+  const vendors = (await safe(api.get("/api/purchasing/vendors"), { data: [] }))?.data?.filter(v => v.status === "active") || [];
+  const createCard = () => {
+    const title = h("input", { id: "pr-title", required: true, maxlength: 160 });
+    const vendor = h("select", { id: "pr-vendor" }, vendors.map(v => h("option", { value: v.id }, v.name)), h("option", { value: "" }, "Not in the district directory"));
+    const vendorName = h("input", { id: "pr-vendor-name", maxlength: 160 });
+    const nameWrap = h("div", { class: "stack", hidden: vendors.length > 0 }, h("label", { for: "pr-vendor-name" }, "Vendor name"), vendorName,
+      h("span", { class: "muted small" }, "A request without a directory vendor can't take a quote or a purchase order."));
+    vendor.addEventListener("change", () => { nameWrap.hidden = Boolean(vendor.value); });
+    const why = h("textarea", { id: "pr-why", required: true, maxlength: 1000, rows: 3 });
+    const amount = h("input", { id: "pr-amount", required: true, inputmode: "decimal", placeholder: "0.00" });
+    const key = cmKey();
+    return h("section", { class: "card", "aria-label": "New purchase request" }, h("h3", {}, "Ask to buy something"),
+      h("p", { class: "muted small" }, me.schoolId ? "The request is for your school. Someone other than you must approve it."
+        : "The request is district-level, so it needs no school budget line. Someone other than you must approve it."),
+      form("Send for approval", [
+        h("label", { for: "pr-title" }, "What to buy"), title,
+        h("label", { for: "pr-vendor" }, "Vendor"), vendor, nameWrap,
+        h("label", { for: "pr-why" }, "Why it's needed"), why,
+        h("label", { for: "pr-amount" }, "Amount (USD)"), amount
+      ], async fail => {
+        const cents = purchaseCents(amount.value);
+        if (!title.value.trim() || !why.value.trim() || !cents || (!vendor.value && !vendorName.value.trim()))
+          return fail("Enter what to buy, a vendor, why it's needed and an amount like 125.00.");
+        const body = { title: title.value.trim(), justification: why.value.trim(), amountCents: cents, idempotencyKey: key,
+          ...(vendor.value ? { vendorId: vendor.value } : { vendorName: vendorName.value.trim() }) };
+        try { const r = await api.post(purchaseBase, body); await refresh("Sent for approval.", r.data.id); }
+        catch (ex) { fail(purchaseErr(ex, "Couldn't send the request. Check the values.")); }
+      }));
+  };
+
+  const listCard = h("section", { class: "card", "aria-label": "Purchase requests" }, h("h3", {}, "Purchase requests"),
+    list.length ? h("div", { class: "tablewrap", role: "region", "aria-label": "Purchase request list", tabindex: 0 },
+      h("table", {}, h("caption", { class: "sr" }, "Purchase requests, newest first"),
+        h("thead", {}, h("tr", {}, ["Request", "Vendor", "Amount", "Status", "Asked by", "Action"].map(x => h("th", { scope: "col" }, x)))),
+        h("tbody", {}, list.map(r => h("tr", {},
+          h("th", { scope: "row" }, r.title),
+          h("td", {}, r.vendorName || "No vendor"),
+          h("td", {}, money(r.amountCents, r.currency)),
+          h("td", {}, purchaseChip(r.controlStatus)),
+          h("td", {}, whoAsked(r)),
+          h("td", {}, h("button", { class: "btn small", type: "button", "aria-label": `${state.purchaseId === r.id ? "Viewing" : "View"} ${r.title}`,
+            "aria-current": state.purchaseId === r.id ? "true" : undefined, onclick: () => refresh(null, r.id) }, state.purchaseId === r.id ? "Viewing" : "View")))))))
+      : empty("No purchase requests yet. Use the form below to ask for one."));
+
+  const id = state.purchaseId && list.some(r => r.id === state.purchaseId) ? state.purchaseId : null;
+  const nodes = [h("h2", {}, "Purchasing"),
+    h("p", { class: "muted" }, "Requests, quotes, purchase orders and vendor invoices are recorded here. EduOS doesn't pay vendors."),
+    h("p", { class: "notice" }, "The person who asks for a purchase can't approve it, and no one reconciles a payment they asked for or approved."),
+    listCard];
+  if (id) nodes.push(await purchaseDetail(id, { me, form, refresh, whoAsked }));
+  nodes.push(createCard());
+  return nodes;
+};
+
+async function purchaseDetail(id, { me, form, refresh, whoAsked }) {
+  const path = `${purchaseBase}/${encodeURIComponent(id)}`;
+  const [r, quote, order] = await Promise.all([purchaseRead(path), purchaseRead(`${path}/quote`), purchaseRead(`${path}/purchase-order`)]);
+  if (!r) return h("section", { class: "card", id: "purchase-detail", tabindex: -1 }, h("p", { class: "notice" }, "This request couldn't be found."));
+  const invoices = order ? await purchaseRead(`${path}/invoices`) : null;
+  const mine = r.requestedBy === me.userId, status = r.controlStatus;
+  const controlPath = `/api/finance/controls/${encodeURIComponent(r.financialControlId)}`;
+
+  const decisionSlot = h("div", { class: "btns" });
+  const decide = async (approve, reason) => {
+    try {
+      await api.post(`${controlPath}/decision`, reason ? { approve, reason } : { approve });
+      await refresh(approve ? "Request approved." : "Request rejected.");
+    } catch (ex) { toast(purchaseErr(ex, "Couldn't save the decision.")); }
+  };
+  const decision = () => {
+    if (status !== "submitted") return null;
+    if (mine) {
+      const cancelSlot = h("div", { class: "btns" }, h("button", { class: "btn", type: "button", onclick: e => reasonForm(cancelSlot, "Why cancel this request?", async why => {
+        try { await api.post(`${controlPath}/cancel`, { reason: why }); await refresh("Request cancelled."); }
+        catch (ex) { toast(purchaseErr(ex, "Couldn't cancel the request.")); }
+      }, 500, e.currentTarget) }, "Cancel request"));
+      return h("div", { class: "stack" }, h("p", {}, "You asked for this, so another school or district leader must approve it."), cancelSlot);
+    }
+    decisionSlot.replaceChildren(
+      h("button", { class: "btn primary", type: "button", onclick: async () => {
+        if (await ask({ title: "Approve this request?", text: `${r.title} · ${money(r.amountCents, r.currency)}. An approval can't be undone.`, confirm: "Approve request" })) await decide(true);
+      } }, "Approve request"),
+      h("button", { class: "btn", type: "button", onclick: e => reasonForm(decisionSlot, "Why reject this request?", why => decide(false, why), 500, e.currentTarget) }, "Reject request"));
+    return decisionSlot;
+  };
+
+  const quoteCard = () => {
+    if (quote) return h("section", { class: "card", "aria-label": "Quote" }, h("h4", {}, "Quote"),
+      h("ul", { class: "list" }, quote.lineItems.map(l => h("li", {}, `${l.description} · ${l.quantity} × ${money(l.unitPriceCents, quote.currency)} = ${money(l.lineTotalCents, quote.currency)}`))),
+      h("p", {}, h("b", {}, "Total: "), money(quote.totalCents, quote.currency)));
+    if (status !== "submitted") return h("section", { class: "card", "aria-label": "Quote" }, h("h4", {}, "Quote"), empty("No quote was added."));
+    if (!r.vendorId) return h("section", { class: "card", "aria-label": "Quote" }, h("h4", {}, "Quote"),
+      empty("This request has no vendor from the district directory, so it can't take a quote."));
+    const rows = h("div", { class: "stack" });
+    let n = 0;
+    const addRow = () => {
+      if (n >= 100) return;
+      n += 1;
+      const k = n;
+      rows.append(h("fieldset", { class: "stack" }, h("legend", {}, `Line ${k}`),
+        h("label", { for: `pq-desc-${k}` }, "Description"), h("input", { id: `pq-desc-${k}`, maxlength: 200, "data-q": "description" }),
+        h("label", { for: `pq-qty-${k}` }, "Quantity"), h("input", { id: `pq-qty-${k}`, inputmode: "numeric", "data-q": "quantity" }),
+        h("label", { for: `pq-price-${k}` }, `Unit price (${r.currency})`), h("input", { id: `pq-price-${k}`, inputmode: "decimal", placeholder: "0.00", "data-q": "price" })));
+    };
+    addRow();
+    return h("section", { class: "card", "aria-label": "Quote" }, h("h4", {}, "Add the vendor's quote"),
+      h("p", { class: "muted small" }, `The lines must add up to ${money(r.amountCents, r.currency)}. A quote can't be changed after it's saved.`),
+      form("Save quote", [rows, h("button", { class: "btn", type: "button", onclick: () => { addRow(); rows.lastElementChild?.querySelector("input")?.focus(); } }, "Add another line")], async fail => {
+        const lineItems = [];
+        for (const set of rows.children) {
+          const get = q => set.querySelector(`[data-q="${q}"]`).value.trim();
+          if (!get("description") && !get("quantity") && !get("price")) continue;
+          const quantity = /^\d+$/.test(get("quantity")) ? Number(get("quantity")) : 0, unitPriceCents = purchaseCents(get("price"));
+          if (!get("description") || quantity < 1 || !unitPriceCents) return fail("Each line needs a description, a whole-number quantity and a unit price like 12.50.");
+          lineItems.push({ description: get("description"), quantity, unitPriceCents });
+        }
+        if (!lineItems.length) return fail("Add at least one quote line.");
+        if (lineItems.reduce((t, l) => t + l.quantity * l.unitPriceCents, 0) !== r.amountCents) return fail(PURCHASE_ERR.purchase_quote_total_mismatch);
+        try { await api.post(`${path}/quote`, { lineItems }); await refresh("Quote saved."); }
+        catch (ex) { fail(purchaseErr(ex, "Couldn't save the quote.")); }
+      }));
+  };
+
+  // FIN-04: only the requester links a budget line, while no order exists yet.
+  const budgetCard = () => {
+    if (!mine || !r.schoolId || order || !["submitted", "approved"].includes(status)) return null;
+    const slot = h("div", { class: "stack" });
+    const open = async () => {
+      let lines = [];
+      try {
+        const budgets = ((await api.get("/api/finance/school-budgets")).data || []).filter(b => b.schoolId === r.schoolId && b.status === "approved").slice(0, 3);
+        for (const b of budgets) {
+          const d = (await api.get(`/api/finance/school-budgets/${encodeURIComponent(b.id)}`)).data;
+          for (const l of d.lines || []) lines.push({ id: l.id, text: `${b.fiscalYear} · line ${l.lineNo} · ${l.category} · ${money(l.amountCents, "USD")}` });
+        }
+      } catch { return slot.replaceChildren(h("p", { class: "notice", role: "alert" }, "Couldn't load the school's budgets. Try again in a minute.")); }
+      if (!lines.length) return slot.replaceChildren(empty("Your school has no approved budget lines yet."));
+      const pick = h("select", { id: "pb-line" }, lines.map(l => h("option", { value: l.id }, l.text)));
+      slot.replaceChildren(form("Link budget line", [h("label", { for: "pb-line" }, "Approved budget line"), pick], async fail => {
+        try { await api.post(`${path}/budget-line`, { budgetLineId: pick.value }); await refresh("Budget line linked."); }
+        catch (ex) { fail(purchaseErr(ex, "Couldn't link the budget line.")); }
+      }));
+      pick.focus();
+    };
+    slot.append(h("button", { class: "btn", type: "button", onclick: open }, "Choose a budget line"));
+    return h("section", { class: "card", "aria-label": "Budget line" }, h("h4", {}, "Budget line"),
+      h("p", { class: "muted small" }, "A school purchase order needs an approved budget line from the same school. Skip this if you've already linked one."), slot);
+  };
+
+  const orderCard = () => {
+    if (order) return h("section", { class: "card", "aria-label": "Purchase order" }, h("h4", {}, `Purchase order ${order.orderNumber}`),
+      h("p", {}, `${money(order.totalCents, order.currency)} · issued ${fmtDay(order.issuedAt)} by ${order.issuedBy === me.userId ? "you" : "another leader"}`));
+    if (status !== "approved" || !quote) return null;
+    const key = cmKey();
+    return h("section", { class: "card", "aria-label": "Purchase order" }, h("h4", {}, "Purchase order"),
+      h("p", { class: "muted small" }, "Issuing records the order in EduOS. It can't be changed, and EduOS doesn't send money."),
+      form("Issue purchase order", [], async fail => {
+        if (!await ask({ title: "Issue the purchase order?", text: `${r.vendorName || "Vendor"} · ${money(quote.totalCents, quote.currency)}. A purchase order can't be changed after it's issued.`, confirm: "Issue purchase order" })) return;
+        try { await api.post(`${path}/purchase-order`, { idempotencyKey: key }); await refresh("Purchase order issued."); }
+        catch (ex) { fail(purchaseErr(ex, "Couldn't issue the purchase order.")); }
+      }));
+  };
+
+  const invoiceCard = () => {
+    if (!invoices) return null;
+    const number = h("input", { id: "pi-number", maxlength: 160 }), amount = h("input", { id: "pi-amount", inputmode: "decimal", placeholder: "0.00" });
+    const key = cmKey();
+    return h("section", { class: "card", "aria-label": "Vendor invoices" }, h("h4", {}, "Vendor invoices"),
+      h("p", {}, `Invoiced ${money(invoices.invoicedCents, invoices.currency)} of ${money(invoices.totalCents, invoices.currency)} · ${money(invoices.remainingCents, invoices.currency)} left`),
+      invoices.invoices.length ? h("ul", { class: "list" }, invoices.invoices.map(i => h("li", { class: "row wrap" },
+        h("span", { class: "grow" }, `Invoice ${i.invoiceNumber} · ${money(i.amountCents, i.currency)} · received ${fmtDay(i.receivedAt)}`), purchaseChip(i.controlStatus))))
+        : empty("No invoices recorded yet."),
+      invoices.remainingCents > 0 ? form("Record invoice", [
+        h("p", { class: "muted small" }, "Recording an invoice asks for payment approval. The person who records it can't approve it."),
+        h("label", { for: "pi-number" }, "Invoice number"), number,
+        h("label", { for: "pi-amount" }, `Amount (${invoices.currency})`), amount
+      ], async fail => {
+        const cents = purchaseCents(amount.value);
+        if (!number.value.trim() || !cents) return fail("Enter the invoice number and an amount like 125.00.");
+        try { await api.post(`${path}/invoices`, { invoiceNumber: number.value.trim(), amountCents: cents, idempotencyKey: key }); await refresh("Invoice recorded."); }
+        catch (ex) { fail(purchaseErr(ex, "Couldn't record the invoice.")); }
+      }, false) : null);
+  };
+
+  return h("section", { class: "card stack", id: "purchase-detail", tabindex: -1, "aria-label": "Purchase request details" },
+    h("h3", {}, r.title), h("p", {}, purchaseChip(status)),
+    h("p", {}, `${r.vendorName || "No vendor"} · ${money(r.amountCents, r.currency)} · asked by ${whoAsked(r).toLowerCase()} on ${fmtDay(r.createdAt)}`),
+    h("p", {}, h("b", {}, "Why: "), r.justification),
+    decision(), quoteCard(), budgetCard(), orderCard(), invoiceCard());
+}
 
 // TRN-01 (4.1): a principal (a vice principal acts as one) or the superintendent creates a route, renames it,
 // retires it, and adds, edits, reorders and retires its stops, with the route's history (db/265, db/285).

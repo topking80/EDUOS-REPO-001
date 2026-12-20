@@ -66,8 +66,9 @@ function serverRoutes() {
           return (loops[v[1]] || bases).map(b => c.slice(0, v.index) + b + c.slice(v.index + v[0].length)); });
       cands.filter(c => !c.includes("${")).forEach(add);
     }
-    // Routes registered with a path constant, e.g. `app.get(base, …)` in src/integrations/routes.js.
-    for (const m of src.matchAll(/const (\w+) = "(\/(?:api|auth)[^"$]*)";/g))
+    // Routes registered with a path constant, e.g. `app.get(base, …)` in src/integrations/routes.js
+    // (or `const base="…"` written without spaces, as in src/procurement-vendor-routes.js).
+    for (const m of src.matchAll(/const (\w+)\s*=\s*"(\/(?:api|auth)[^"$]*)";/g))
       if (new RegExp(`\\b(?:app|router)\\.(?:get|post|put|patch|delete|all)\\(\\s*${m[1]}\\s*,`).test(src)) add(m[2]);
     // ...and template constants built from one, e.g. `const records = `${path}/:id/records`` in src/readiness-routes.js.
     const strs = Object.fromEntries([...src.matchAll(/const (\w+) = "(\/(?:api|auth)[^"$]*)";/g)].map(m => [m[1], m[2]]));

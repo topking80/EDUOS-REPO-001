@@ -36,6 +36,7 @@ import 'package:eduos_mobile_branding/ui/screens/student_support_screen.dart';
 import 'package:eduos_mobile_branding/ui/screens/overview_screen.dart';
 import 'package:eduos_mobile_branding/ui/screens/grants_screen.dart';
 import 'package:eduos_mobile_branding/ui/screens/payables_screen.dart';
+import 'package:eduos_mobile_branding/ui/screens/purchasing_screen.dart';
 import 'package:eduos_mobile_branding/ui/screens/safety_board.dart';
 import 'package:eduos_mobile_branding/ui/screens/safety_screen.dart';
 import 'package:eduos_mobile_branding/ui/screens/school_budgets_screen.dart';
@@ -103,6 +104,7 @@ Type expectedScreen(String role, String tab) => switch (tab) {
       'budgets' => BudgetsScreen,
       'payables' => PayablesScreen,
       'grants' => GrantsScreen,
+      'purchasing' => PurchasingScreen,
       'nodes' => NodesScreen,
       'apps' when role == 'it_admin' => ItAppsScreen,
       'devices' when role == 'it_admin' => ClassroomDevicesScreen,

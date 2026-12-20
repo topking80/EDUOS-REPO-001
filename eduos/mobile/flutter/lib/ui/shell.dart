@@ -31,6 +31,7 @@ import 'screens/operations_screen.dart';
 import 'screens/overview_screen.dart';
 import 'screens/grants_screen.dart';
 import 'screens/payables_screen.dart';
+import 'screens/purchasing_screen.dart';
 import 'screens/safety_board.dart';
 import 'screens/school_budgets_screen.dart';
 import 'screens/school_notices_screen.dart';
@@ -153,6 +154,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
       'budgets' => const BudgetsScreen(),
       'payables' => const PayablesScreen(),
       'grants' => const GrantsScreen(),
+      'purchasing' => const PurchasingScreen(),
       'library' => const LibraryDeskScreen(),
       'nodes' => const NodesScreen(),
       'apps' when role == 'it_admin' => const ItAppsScreen(),
