@@ -14,6 +14,7 @@ import { promisify } from "node:util";
 import pg from "pg";
 import { PG_URL, ROOT, startIdp, baseEnv, run, createDatabase, freePort } from "./harness.js";
 import { verifyBundle, parsePublicKey, bundleKeys } from "../../src/federation/policy-bundle.js";
+import { verifyDirectory } from "../../src/federation/district-directory.js";
 import { registerSigningKey } from "../../src/master-control/security.js";
 import { ENVELOPE_FORMAT, DATASETS, minimize, exchangeKeys, signEnvelope, verifyTerms } from "../../src/federation/exchange.js";
 
@@ -128,6 +129,14 @@ describe("FED-03 Master Control against real PostgreSQL", { skip }, () => {
     const lookup=ok(await as("op")("GET","/directory/districts/6600002?releaseId="+release));
     assert.equal(lookup.record.jurisdiction,"GU");
     assert.equal((await as("op")("GET","/directory/districts?limit=101")).status,400);
+    // DIST-LINKS 03: the release as the signed file a district's superintendent uploads. One request only:
+    // this suite runs close to Master Control's per-address limit (MC_RATE_LIMIT_PER_MINUTE).
+    const fileRes=await as("op")("GET","/directory/releases/"+release+"/file");
+    assert.equal(fileRes.status,200,JSON.stringify(fileRes.body));
+    const checked=verifyDirectory(fileRes.body,parsePublicKey(bundleKeys(env.MC_POLICY_SIGNING_SECRET).public));
+    assert.equal(checked.ok,true,checked.reason);
+    assert.deepEqual(checked.body.records.map(r=>[r.nces_lea_id,r.jurisdiction]),[["0100001","AL"],["0100002","AL"],["6600002","GU"]]);
+    assert.equal(checked.body.release.id,release);
     const c=new pg.Client(mcUrl);await c.connect();
     try {
       assert.equal((await c.query("SELECT * FROM master_control.district_directory_agencies")).rowCount,0);

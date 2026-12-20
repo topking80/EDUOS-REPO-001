@@ -174,6 +174,11 @@ web pages (home page, calendar, athletics, board meetings, enrollment, report ca
 reads them; the superintendent sets the district's and any school's, a principal only their own school's. Only
 https addresses that staff type are kept; replacing or removing a link retires it. The reader's own district is
 listed first on its state's Select a District screen and opens these pages; staff see which pages are still missing.
+`federal-directory-routes.js`, `src/federation/district-directory.js` and `338_federal_district_directory.sql` hold the
+federal (NCES) district list from a file Master Control signs (same key as policy bundles; a platform operator
+downloads it from `GET /mc/api/directory/releases/:id/file` in `src/master-control/directory.js`). The superintendent
+uploads it; every state's Select a District screen lists and searches that state's districts, linking only websites
+the list published as https.
 
 Some work runs as jobs, not routes, started by `package.json` scripts: database migrations, retention,
 webhook delivery, SIS sync, donation charges, arrival escalations and history preservation.
@@ -277,6 +282,9 @@ as the web app.
 - **Course coverage (LRN-03):** `course_coverage_card.dart` on the course screen shows, read only, which standards of
   the course's approved state sets its published lessons and assignments cover. On the web the course page has the
   same card, where the superintendent also proposes, approves and retires the sets a course follows.
+- **Continuing education (LRN-13):** `continuing_education_screen.dart`, from the Staffing tab, shows a staff member's
+  own verified credits by school year. On the web Staffing tab district managers also keep the activity catalog and
+  record and void completions.
 - **Question bank (LRN-05):** `question_bank_screen.dart`, reached from the teacher dashboard and the overview, lists
   the district's shared quiz questions; the superintendent approves and retires them there. On the web the bank is on
   the Courses tab for teachers and principals and the superintendent Curriculum tab, where questions are written, and each quiz on the

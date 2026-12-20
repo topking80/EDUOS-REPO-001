@@ -19,8 +19,9 @@ The runner's historical fixed list ends at
 `050_restore_safe_generated_columns.sql`. It discovers every later numbered
 migration with `shippedMigrations()` and applies the discovered files in
 filename order. The checkout through WATCH-01 public streams
-contains **330 numbered migration files**, with the highest prefix at 340
-(`340_watch01_public_streams.sql`). Prefixes 084 and 141–149 are
+contains **331 numbered migration files**, with the highest prefix at 340
+(`340_watch01_public_streams.sql`). Prefixes 335–340 are contiguous.
+Prefixes 084 and 141–149 are
 intentionally unused. Prefixes 083 and 086 each have two historical files;
 do not rename, renumber, fill gaps, or edit an already-applied migration.
 
@@ -159,6 +160,7 @@ The post-37.7.4 migration additions on this checkout are:
 | `335_lrn04_curriculum_unit_standards.sql` | LRN-04. Tags curriculum units with state standards from the course's approved standards sets, changed only on the author's draft. New table only, no backfill. Apply the runtime grants template with the migration. |
 | `336_watch01_viewer_accounts.sql` | WATCH-01 slice 1. Viewer accounts for people outside a district who sign in with Google, Apple or Microsoft: accounts, provider identities, sessions, one-time sign-in state and an audit log, each in its own table with forced row security, reached by the runtime role only through definer functions. `eduos_purge_sessions` also clears viewer sessions. New tables only, no backfill. Apply the runtime grants template with the migration. |
 | `337_watch01_viewer_passkeys.sql` | WATCH-01 slice 1b. Passkeys for viewer accounts: the public key, counter and name of each passkey, and one-time challenges, with forced row security and definer functions only. Adds `passkey` as a viewer sign-in and audit kind. New tables only, no backfill. Apply the runtime grants template with the migration. |
+| `338_federal_district_directory.sql` | DIST-LINKS 03. A district's read-only copy of the federal (NCES) district list from a file Master Control signs: two tables (the releases loaded, and one row per district with its https website or none) and `eduos_load_federal_directory`, the superintendent's only way to load a release after the route checks the signature. Older rows are replaced on a newer load. No backfill; nothing shows until a release is loaded. Apply the runtime grants template with the migration. |
 | `339_ath_audit_batch2_guards.sql` | ATH-2/ATH-3/ATH-11 audit batch 2. Tightens team-registration placement checks, contest opponent/membership checks, and championship entry membership checks. Function replacements only; no new tables or grants. |
 | `340_watch01_public_streams.sql` | WATCH-01 slice 2. A `public` stream audience; a district switch `district_stream_settings.public_streams_allowed` (default off) that must be on before a school marks a stream public; triggers that refuse a public stream, or a new title for one, when the event title names a student of the school; and the viewer catalog definer (listing fields only). Existing streams keep their audience. Apply the runtime grants template with the migration. |
 

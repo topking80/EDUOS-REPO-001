@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { parseArgs } from "node:util";
 import { pathToFileURL } from "node:url";
 import pg from "pg";
+import { verifyImportApproval } from "./nces-import-authorization.js";
 
 const digest=/^[a-f0-9]{64}$/;
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -82,8 +83,13 @@ export async function ingestStatistics({bytes,expectedSha256,directoryReleaseId,
 
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
   try{
-    const {values}=parseArgs({options:{input:{type:"string"},sha256:{type:"string"},release:{type:"string"},apply:{type:"boolean",default:false}}});
+    const {values}=parseArgs({options:{input:{type:"string"},sha256:{type:"string"},release:{type:"string"},apply:{type:"boolean",default:false}, approval:{type:"string"}}});
     if(!values.input||!values.sha256||!values.release)throw new Error("Use --input stats.json --sha256 verified-digest --release directory-uuid [--apply]");
+    if(values.apply){
+      if(!values.approval||!process.env.MC_NCES_APPROVAL_PUBLIC_KEY)throw Error("--approval and MC_NCES_APPROVAL_PUBLIC_KEY required for apply");
+      const proof=verifyImportApproval({approvalBytes:readFileSync(values.approval),publicKey:process.env.MC_NCES_APPROVAL_PUBLIC_KEY,databaseUrl:process.env.MC_MIGRATE_DATABASE_URL,operation:"statistics",inputSha256:values.sha256,directoryReleaseId:values.release});
+      console.error(JSON.stringify({event:"nces-import-approval-verified",...proof}));
+    }
     console.log(JSON.stringify(await ingestStatistics({bytes:readFileSync(values.input),expectedSha256:values.sha256,directoryReleaseId:values.release,databaseUrl:process.env.MC_MIGRATE_DATABASE_URL,apply:values.apply}),null,2));
   }catch(e){console.error(e.message);process.exitCode=1;}
 }
