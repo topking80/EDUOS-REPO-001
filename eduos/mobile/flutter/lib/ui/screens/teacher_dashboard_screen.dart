@@ -16,6 +16,7 @@ import 'course_seating_screen.dart';
 import 'messages_screen.dart';
 import 'officials_screen.dart';
 import 'participation_report_screen.dart';
+import 'question_bank_screen.dart';
 import 'rulebooks_screen.dart';
 import 'safety_board.dart';
 import 'standard_resources_screen.dart';
@@ -638,6 +639,7 @@ class TeacherDashboardScreen extends StatelessWidget {
               const ChampionshipsEntry(),
               const ParticipationReportEntry(),
               const StandardResourcesEntry(),
+              const QuestionBankEntry(),
             ],
           );
         },
