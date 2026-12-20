@@ -117,8 +117,8 @@ const roleTabs = (() => {
   const out = {};
   for (const m of block.matchAll(/^\s*(\w+):\s*\[(.*)\],?\s*$/gm)) out[m[1]] = [...m[2].matchAll(/\["(\w+)", "/g)].map(x => x[1]);
   // A vice principal sees the principal screens (db/121); those run under
-  // "principal" already, so here: their own queue and two principal screens.
-  out.vice_principal = [...out.vice_principal, "overview", "history", "schoolnotices", "payables", "budgets"];
+  // "principal" already, so here: their own queue and selected principal screens.
+  out.vice_principal = [...out.vice_principal, "overview", "history", "schoolnotices", "payables", "budgets", "grants"];
   return out;
 })();
 
@@ -153,8 +153,14 @@ let lrn01 = false, alignSent = [];
 let lrn03 = false, courseAlignSent = [];
 // LRN-05: when set (with withCourse), the bank has a draft and an approved question, and Math 3 has a quiz.
 let lrn05 = false, bankSent = [];
+// LRN-12: when set, the district has a draft and a published workforce credential, and the published one has a live and a voided record.
+let lrn12 = false, wfcSent = [];
 // LRN-13: when set, the district has a draft and a published continuing education activity, and the teacher has credits.
 let lrn13 = false, ceSent = [];
+// LRN-08: when set, Alice A has an active support plan with one active progress measure (two values) and one retired measure.
+let lrn08 = false, pmSent = [];
+// LRN-10: when set, the district has a published and a draft program of study; the published one has an active concentrator and a withdrawn participant.
+let lrn10 = false, cteSent = [], cteQueries = [];
 // LRN-09: when set, the district has a published and a draft reading program, and the published one has two results.
 let lrn09 = false, readingProgramSent = [];
 // LRN-11: when set, the district has a published and a draft readiness milestone; the published one has a record.
@@ -221,6 +227,40 @@ function mockApi(role, pathname, failWebhookLoads = false) {
     case "/api/learning/readiness-milestones/rm1/records": return { data: [
       { id: "rr1", student_id: "st1", school_id: "s1", milestone_id: "rm1", school_year: "2026-2027", completed_on: "2026-10-02" },
       { id: "rr0", student_id: "st2", school_id: "s1", milestone_id: "rm1", school_year: "2026-2027", completed_on: "2026-09-20", voided_at: now, void_reason: "duplicate" }] };
+  }
+  if (lrn12) switch (pathname) {
+    case "/api/interventions/people": return { data: { students: [{ id: "st1", displayName: "Alice A", schoolId: "s1" }, { id: "st2", displayName: "Ben B", schoolId: "s1" }], staff: [] } };
+    case "/api/learning/workforce-credentials": return { data: [
+      { id: "wc1", district_id: "d1", credential_code: "osha_10_general_industry", category: "safety", label: "OSHA 10-Hour General Industry", status: "published" },
+      { id: "wc2", district_id: "d1", credential_code: "comptia_a_plus", category: "information_technology", label: "CompTIA A+", status: "draft" }] };
+    case "/api/learning/workforce-credentials/wc1/attainments": return { data: [
+      { id: "sa1", school_id: "s1", student_id: "st1", credential_id: "wc1", school_year: "2026-2027", earned_on: "2026-10-01", verification_code: "certificate_viewed" },
+      { id: "sa0", school_id: "s1", student_id: "st2", credential_id: "wc1", school_year: "2026-2027", earned_on: "2026-09-01", verification_code: "issuer_report_received", voided_at: now, void_reason_code: "wrong_credential" }] };
+  }
+  if (lrn08) switch (pathname) {
+    case "/api/interventions/people": return { data: { students: [{ id: "st1", displayName: "Alice A", schoolId: "s1" }, { id: "st2", displayName: "Ben B", schoolId: "s1" }], staff: [] } };
+    case "/api/interventions/plans": return { data: [{ id: "p8", schoolId: "s1", studentId: "st1", studentName: "Alice A", leadUserId: "u-lead", tier: 2, focusArea: "academic",
+      goals: "Read grade-level passages aloud.", startDate: "2026-09-01", reviewDate: "2027-01-15", status: "active", createdAt: now, updatedAt: now }] };
+    // The server decides who reads progress: a teacher who isn't the plan's lead or on its team gets a 404.
+    case "/api/interventions/plans/p8/measures": return role === "teacher" ? null : { data: [
+      { id: "m1", plan_id: "p8", student_id: "st1", name: "Words read correctly", unit: "words per minute", baseline: 42, target: 70, direction: "increase", status: "active", created_at: now,
+        points: [{ id: "pt1", measure_id: "m1", observed_on: "2026-10-01", value: 48, recorded_at: now }, { id: "pt2", measure_id: "m1", observed_on: "2026-11-01", value: 55, note: "Read the passage twice", recorded_at: now }],
+        summary: { points_count: 2, latest_value: 55, met_target: false } },
+      { id: "m0", plan_id: "p8", student_id: "st1", name: "Reading errors", unit: "errors per passage", baseline: 9, target: 3, direction: "decrease", status: "retired", created_at: now,
+        retired_at: "2026-09-30T15:00:00Z", retired_by: "u1", retire_reason: "Duplicate of the reading measure", points: [], summary: { points_count: 0, met_target: false } }] };
+  }
+  if (lrn10) switch (pathname) {
+    case "/api/interventions/people": return { data: { students: [{ id: "st1", displayName: "Alice A", schoolId: "s1", grade: "11" }, { id: "st2", displayName: "Ben B", schoolId: "s1", grade: "12" }], staff: [] } };
+    case "/api/schools": return { data: [{ id: "s1", name: "Maple", status: "active" }, { id: "s2", name: "Oak", status: "active" }] };
+    case "/api/learning/courses": return { data: { courses: [{ id: "k1", title: "Metals I" }, { id: "k2", title: "Welding II" }] } };
+    case "/api/learning/cte-programs": return { data: [
+      { id: "cp1", district_id: "d1", title: "Health Science Pathway", career_cluster: "healthcare_human_services", cip_code: "51.0000", status: "published" },
+      { id: "cp2", district_id: "d1", title: "Welding Technology", career_cluster: "advanced_manufacturing", description: "Shop safety through certified welds.", status: "draft" }] };
+    case "/api/learning/cte-programs/cp2": return { data: { id: "cp2", title: "Welding Technology", career_cluster: "advanced_manufacturing", status: "draft",
+      courses: [{ program_id: "cp2", course_id: "k1", sequence_position: 1, course_role: "introductory" }] } };
+    case "/api/learning/cte-programs/cp1/participants": return { data: [
+      { id: "pp1", program_id: "cp1", school_id: "s1", student_id: "st1", status: "active", started_on: "2026-09-01", courses_completed: 2, is_concentrator: true },
+      { id: "pp0", program_id: "cp1", school_id: "s1", student_id: "st2", status: "withdrawn", started_on: "2026-08-20", end_reason: "Moved to another program", courses_completed: 0, is_concentrator: false }] };
   }
   if (lrn13) switch (pathname) {
     case "/api/staff/continuing-education/me": return { data: { totals: [{ school_year: "2026-2027", credit_type: "contact_hours", credit_type_label: "Contact hours", credit_amount: "3" }], completions: [
@@ -507,6 +547,7 @@ function mockApi(role, pathname, failWebhookLoads = false) {
         runs: [{ routeId: "rt1", routeName: "North", busLabel: "Bus 12", direction: "pm", counts: { riders: 4, boarded: 2, alighted: 1, notRiding: 0, onBoard: 2, expected: 1 } }] } } : null;
     case "/api/home": if (role === "parent") return { data: { children: [{ id: "c1", display_name: "Alice A", grade_level: "3", school_id: "s1", school_name: "Maple", absences_30d: 0, due_7d: 0, overdue: 0, to_acknowledge: 0 },
       { id: "c2", display_name: "Ben A", grade_level: "7", school_id: "s2", school_name: "Oak Middle", absences_30d: 1, due_7d: 2, overdue: 0, to_acknowledge: 0 }] } };
+      return { data: { school_name: "Maple", students: 4, absent_today: 1, open_cases: 0, overdue_follow_ups: 0, pending_invitations: 0, schools: 1, urgent_cases: 0, absences_7d: 1 } };
     // TEACH-01: the district teacher network.
     case "/api/network/colleagues": return { data: { schools: [{ id: "s1", name: "Maple" }, { id: "s2", name: "Oak Middle" }],
       colleagues: [{ user_id: "u7", name: "Teacher Two", roles: ["teacher"], schools: [{ id: "s2", name: "Oak Middle" }] }, { user_id: "u8", name: "Principal P", roles: ["principal"], schools: [{ id: "s1", name: "Maple" }] }] } };
@@ -530,7 +571,6 @@ function mockApi(role, pathname, failWebhookLoads = false) {
       { id: "00000000-0000-4000-8000-0000000a0002", role: "parent", district_id: "d1", district_name: "Riverside", school_id: "s2", school_name: "Oak Middle", current: role === "parent" && mockSchool === "s2" },
       // UI-05: a profile in another district.
       { id: "00000000-0000-4000-8000-0000000a0003", role: "teacher", district_id: "d2", district_name: "Hill County", school_id: "s9", school_name: "Hill Primary", current: false }] };
-      return { data: { school_name: "Maple", students: 4, absent_today: 1, open_cases: 0, overdue_follow_ups: 0, pending_invitations: 0, schools: 1, urgent_cases: 0, absences_7d: 1 } };
     case "/api/attendance": return { data: [{ id: "e1", event_date: today(), status: "absent", display_name: "Bob B" }] };
     case "/api/attendance/day": return { data: { date: today(), counts: { present: 3, absent: 1, tardy: 0, excused: 0 }, exceptions: [{ student_id: "s1", status: "absent", display_name: "Bob B" }] } };
     case "/api/school-operations/command-center": return { data: { summary: [], work: [{ id: "w1", domain: "facilities", kind: "repair", status: "open", priority: "high", summary: "Gym door", escalation_level: 0, created_at: now }] } };
@@ -795,6 +835,9 @@ function mockApi(role, pathname, failWebhookLoads = false) {
       invoices: [{ invoiceId: "i1", invoiceNumber: "INV-1001", purchaseOrderId: "po1", purchaseOrderNumber: "PO-1001", vendorId: "v1", vendorName: "Maple Supplies",
         schoolId: "s1", schoolName: "Maple", amountCents: 4200, currency: "USD", receivedAt: now, ageDays: 12, bucket: "current", paymentStatus: "submitted" }],
       invoicesTruncated: false } } : null;
+    case "/api/finance/grants": return { data: [{ id: "g1", grantCode: "ART-1", title: "Art supplies",
+      grantorName: "Arts fund", fiscalYear: "2026-27", status: "active", currency: "USD", awardedCents: 50000,
+      spentCents: 10000, remainingCents: 40000, startsOn: "2026-09-01", endsOn: "2027-06-30" }] };
     // FIN-02: school budgets. The detail is submitted for the superintendent, so
     // the decision card is exercised; the principal sees it as an editable draft.
     case "/api/finance/school-budgets": return ["principal", "superintendent"].includes(role) ? { data: [
@@ -1174,6 +1217,22 @@ function startServer() {
         return req.on("end", () => { readinessSent.push({ path: pathname, ...JSON.parse(raw || "{}") });
           res.writeHead(201, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify({ data: { id: "x13" } })); });
       }
+      if (lrn12 && pathname.startsWith("/api/learning/workforce-credential") && req.method === "POST") {
+        let raw = ""; req.on("data", c => { raw += c; });
+        return req.on("end", () => { wfcSent.push({ path: pathname, ...JSON.parse(raw || "{}") });
+          res.writeHead(201, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify({ data: { id: "x13" } })); });
+      }
+      if (lrn08 && pathname.startsWith("/api/interventions/plans/") && req.method === "POST") {
+        let raw = ""; req.on("data", c => { raw += c; });
+        return req.on("end", () => { pmSent.push({ path: pathname, ...JSON.parse(raw || "{}") });
+          res.writeHead(201, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify({ data: { id: "x08" } })); });
+      }
+      if (lrn10 && pathname.endsWith("/participants") && req.method === "GET") cteQueries.push(searchParams.toString());
+      if (lrn10 && /^\/api\/learning\/cte-(programs|participants)/.test(pathname) && ["POST", "DELETE"].includes(req.method)) {
+        let raw = ""; req.on("data", c => { raw += c; });
+        return req.on("end", () => { cteSent.push({ method: req.method, path: pathname, ...JSON.parse(raw || "{}") });
+          res.writeHead(201, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify({ data: { id: "x14" } })); });
+      }
       if (pathname.startsWith("/api/staff/continuing-education/") && req.method === "POST") {
         let raw = ""; req.on("data", c => { raw += c; });
         return req.on("end", () => { ceSent.push({ path: pathname, ...JSON.parse(raw || "{}") });
@@ -1505,6 +1564,7 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
     // The Account page ("me") is opened from the header, not a tab: visit it for every role too.
     for (const tab of [...roleTabList, ...(SUBVIEWS[role] || []), ...(roleTabList.includes("me") ? [] : ["me"])]) {
       state.role = role;
+      if (tab === "grants" && role === "superintendent") mockSchool = null;
       const page = await Page.open(chrome.port);
       try {
         await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/${tab}` });
@@ -1533,6 +1593,10 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
         const payablesExpect = { "principal/payables": ["Download CSV", "USD totals"],
           "superintendent/payables": ["Download CSV", "USD totals"] }[`${role}/${tab}`];
         if (!problem) for (const want of payablesExpect || []) if (!text.includes(want)) failures.push(`${role} #/${tab}: "${want}" is missing`);
+        if (!problem && tab === "grants") {
+          if (!text.includes("View ART-1") || !text.includes("Remaining $400.00")) failures.push(`${role}: missing grant balance`);
+          if (text.includes("Create draft") !== (role !== "vice_principal")) failures.push(`${role}: wrong grant creation access`);
+        }
         const budgetsExpect = { "principal/budgets": ["Budgets", "Fiscal year", "2026-27", "Draft", "Create a budget"],
           "superintendent/budgets": ["Budgets", "Fiscal year", "2026-27", "Draft"] }[`${role}/${tab}`];
         if (!problem) for (const want of budgetsExpect || []) if (!text.includes(want)) failures.push(`${role} #/${tab}: "${want}" is missing`);
@@ -1621,6 +1685,7 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
           "pupil/portfolio": ["Download a copy", "My history", "School year 2026-27", "School year 2025-26", "Volcano project", "From a teacher", "Family day", "All school years", "Show more"] }[`${role}/${tab}`];
         for (const want of expect || []) if (!text.includes(want)) failures.push(`${role} #/${tab}: "${want}" is missing`);
       } finally {
+        if (tab === "grants" && role === "superintendent") mockSchool = "s1";
         page.close();
       }
     }
@@ -1754,7 +1819,7 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       await page.mainText();
       await until(`[...document.querySelectorAll("#main button")].some(b => b.textContent.includes("My teams"))`);
       await page.eval(`[...document.querySelectorAll("#main button")].find(b => b.textContent.includes("My teams")).click()`);
-      await until(`document.getElementById("main").innerText.includes("Roster (2)")`);
+      await until(`document.getElementById("main")?.innerText?.includes("Roster (2)")`);
       const t = await page.eval(`document.getElementById("main").innerText`);
       for (const want of ["My teams", "Falcons Soccer", "you're the coach", "Home game", "Away trip", "1 signed, 1 waiting", "#9 Alice A", "Eligible", "Not enough records", "Slip signed", "Slip waiting", "Opener: vs Hawks 2–1", "Your teams at Hill Primary"])
         if (!t.includes(want)) failures.push(`my teams: missing "${want}"`);
@@ -1769,7 +1834,7 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       await page.eval(`[...document.querySelectorAll("#main button")].find(b => b.textContent.includes("My teams")).click()`);
       await until(`[...document.querySelectorAll("#main button")].some(b => b.textContent === "Coaching library")`);
       await page.eval(`[...document.querySelectorAll("#main button")].find(b => b.textContent === "Coaching library").click()`);
-      await until(`document.getElementById("main").innerText.includes("Set pieces")`);
+      await until(`document.getElementById("main")?.innerText?.includes("Set pieces")`);
       const lib = await page.eval(`document.getElementById("main").innerText`);
       for (const want of ["Coaching library", "Set pieces", "Playbook · Soccer · Var · Teacher Two, Oak Middle · copied 4×", "Copy to my plans"]) if (!lib.includes(want)) failures.push(`coaching library: missing "${want}"`);
       await axeScan(page, "teacher: coaching library", a11y);
@@ -1797,17 +1862,17 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
     try {
       await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/classes` });
       await page.mainText();
-      await until(`document.getElementById("main").innerText.includes("Today's classes")`);
+      await until(`document.getElementById("main")?.innerText?.includes("Today's classes")`);
       const home = await main();
       for (const want of ["Today's classes", "Ready · 4 steps · 35 min", "Not planned yet"]) if (!home.includes(want)) failures.push(`today card: missing "${want}"`);
       await page.eval(`document.querySelector('[aria-label="Present: Math 3"]').click()`);
-      await until(`document.body.classList.contains("presenting") && document.getElementById("main").innerText.includes("Warm-up")`);
+      await until(`document.body?.classList.contains("presenting") && document.getElementById("main")?.innerText?.includes("Warm-up")`);
       if (!(await main()).includes("Which is bigger, 1/2 or 3/8?")) failures.push("present: warm-up not shown");
       if ((await page.eval(`document.body.innerText`)).includes("SECRET-NOTE")) failures.push("present mode showed a private note");
       if (await page.eval(`getComputedStyle(document.getElementById("tabs")).display !== "none"`)) failures.push("present mode: tab bar still visible");
       await axeScan(page, "teacher: present warm-up", a11y);
       await page.eval(`document.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight" }))`);
-      await until(`document.getElementById("main").innerText.includes("Fraction strips")`);
+      await until(`document.getElementById("main")?.innerText?.includes("Fraction strips")`);
       await page.eval(`document.querySelector('[aria-label="Next step"]').click()`);
       await until(`!!document.querySelector(".present .clock")`);
       if ((await page.eval(`document.querySelector(".present .clock").textContent`)) !== "2:00") failures.push("timer doesn't start at 2:00");
@@ -1828,7 +1893,7 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       await until(`!!document.getElementById("pb-4-b")`);
       await page.eval(`const b = document.getElementById("pb-4-b"); b.value = "Tidy up."; b.dispatchEvent(new Event("input")); const m = document.getElementById("pb-4-m"); m.value = "5"; m.dispatchEvent(new Event("input"));
         [...document.querySelectorAll("button")].find(x => x.textContent === "Save as ready").click()`);
-      await until(`document.getElementById("main").innerText.includes("ready to present")`);
+      await until(`document.getElementById("main")?.innerText?.includes("ready to present")`);
       const sent = planSaves[0];
       if (!sent || sent.baseVersion !== 2 || sent.status !== "ready" || sent.blocks.length !== 5 || sent.blocks[4].body !== "Tidy up." || sent.blocks[4].minutes !== 5 || sent.blocks[1].lesson)
         failures.push(`plan save: ${JSON.stringify(sent)?.slice(0, 300)}`);
@@ -1844,7 +1909,7 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/network` });
       await page.mainText();
       await page.eval(`[...document.querySelectorAll(".seg button")].find(b => b.textContent === "Co-write").click()`);
-      await until(`document.getElementById("main").innerText.includes("Your drafts")`);
+      await until(`document.getElementById("main")?.innerText?.includes("Your drafts")`);
       const list = await page.eval(`document.getElementById("main").innerText`);
       for (const want of ["Fraction strips", "Lesson · Math · Grade 4 · with Teacher Two", "Start a draft"]) if (!list.includes(want)) failures.push(`co-write list: missing "${want}"`);
       await axeScan(page, "teacher #/network co-write", a11y);
@@ -1860,7 +1925,7 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       if (draftSaves[0]?.baseVersion !== 3) failures.push(`first save sent baseVersion ${draftSaves[0]?.baseVersion}`);
       await axeScan(page, "teacher: draft edit conflict", a11y);
       await page.eval(`document.querySelector('form[aria-label="Edit the draft"] button[type=submit]').click()`);
-      await until(`document.getElementById("main").innerText.includes("together with a colleague's changes")`);
+      await until(`document.getElementById("main")?.innerText?.includes("together with a colleague's changes")`);
       if (draftSaves[1]?.baseVersion !== 4) failures.push(`second save sent baseVersion ${draftSaves[1]?.baseVersion} (should build on theirs, 4)`);
       if (!(await page.eval(`document.getElementById("main").innerText.includes("version 5")`))) failures.push("draft didn't move to version 5 after the merged save");
       if (page.errors.length) failures.push(`co-write: ${page.errors[0].split("\n")[0]}`);
@@ -3232,7 +3297,7 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
             failures.push(`counselor record completion: ${JSON.stringify(readinessSent[1])}`);
           const year = await page.eval(`document.getElementById("rm-year-rm1").options[2].value`);
           readinessQueries = [];
-          await page.eval(`(() => { const y = document.getElementById("rm-year-rm1"); y.value = ${JSON.stringify(year)}; y.dispatchEvent(new Event("change")); })()`);
+          await page.eval(`(() => { const y = document.getElementById("rm-year-rm1"); y.value = ${jsLiteral(year)}; y.dispatchEvent(new Event("change")); })()`);
           for (let i = 0; i < 30 && !readinessQueries.length; i++) await new Promise(r => setTimeout(r, 100));
           if (readinessQueries[0] !== `school_year=${year}`) failures.push(`counselor school year filter: ${JSON.stringify(readinessQueries)}`);
           if (await page.eval(`!!document.getElementById("rm-school-rm1")`)) failures.push("counselor: offered a school filter");
@@ -3283,6 +3348,214 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       await waitFor(`!!document.querySelector("main h2")`);
       if (await page.eval(`!!${card}`)) failures.push("teacher: sees the college and career milestones");
     } finally { page?.close(); lrn11 = false; mockSchool = "s1"; }
+  }
+  // LRN-12: a counselor voids a student's workforce credential and records one; the superintendent publishes a
+  // draft and adds a credential to the catalog; a teacher on Student support sees no card. Both pass axe.
+  {
+    let page;
+    const waitFor = async js => { for (let i = 0; i < 100; i++) { if (await page.eval(js)) return true; await new Promise(r => setTimeout(r, 100)); } return false; };
+    const sentCount = async n => { for (let i = 0; i < 50 && wfcSent.length < n; i++) await new Promise(r => setTimeout(r, 100)); };
+    const card = `document.querySelector('main section[aria-label="Workforce credentials"]')`, osha = "OSHA 10-Hour General Industry";
+    const open = async role => { state.role = role; page = await Page.open(chrome.port);
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/interventions` }); await page.mainText(); };
+    lrn12 = true; wfcSent = [];
+    try {
+      await open("counselor");
+      if (!(await waitFor(`!!document.querySelector('button[aria-label="Records for ${osha}"]')`))) failures.push("counselor: no workforce credentials");
+      else {
+        if (await page.eval(`!!${card}.querySelector('button[aria-label^="Publish"], button[aria-label^="Retire"], #wfc-code')`)) failures.push("counselor workforce credentials: catalog controls show");
+        await page.eval(`document.querySelector('button[aria-label="Records for ${osha}"]').click()`);
+        if (!(await waitFor(`!!document.querySelector('select[aria-label="Why void Alice A\\'s record"]')`))) failures.push("counselor: workforce credential records didn't open");
+        else {
+          const t = await page.eval(`${card}.innerText`);
+          for (const w of ["2026-2027 · Certificate viewed", "voided: Wrong credential", "Verified", "Voided"]) if (!t.includes(w)) failures.push(`counselor workforce credentials: "${w}" is missing`);
+          if (await page.eval(`!!document.querySelector('select[aria-label="Why void Ben B\\'s record"]')`)) failures.push("counselor workforce credentials: a voided record can be voided again");
+          await axeScan(page, "counselor: workforce credential records", a11y);
+          await page.eval(`(() => { document.querySelector('select[aria-label="Why void Alice A\\'s record"]').value = "wrong_student";
+            document.querySelector('button[aria-label="Void Alice A\\'s record"]').click(); })()`);
+          await sentCount(1);
+          if (JSON.stringify(wfcSent[0]) !== JSON.stringify({ path: "/api/learning/workforce-credential-attainments/sa1/void", reason_code: "wrong_student" }))
+            failures.push(`counselor void workforce credential: ${JSON.stringify(wfcSent[0])}`);
+          await waitFor(`!!document.getElementById("wfc-find-wc1")`);
+          await page.eval(`(() => { const f = document.getElementById("wfc-find-wc1"); f.value = "ben"; f.form.querySelector("button[type=submit]").click(); })()`);
+          if (!(await waitFor(`!!document.querySelector('#wfc-student-wc1 option[value="st2"]')`))) failures.push("counselor: student search found no one");
+          else if (await page.eval(`!!document.querySelector('#wfc-student-wc1 option[value="st1"]')`)) failures.push("counselor student search: shows a student who doesn't match");
+          await page.eval(`(() => { document.getElementById("wfc-student-wc1").value = "st2"; document.getElementById("wfc-earned-wc1").value = "2026-10-02";
+            document.getElementById("wfc-expires-wc1").value = "2028-10-02"; document.getElementById("wfc-how-wc1").value = "issuer_portal_verified";
+            document.getElementById("wfc-student-wc1").form.querySelector("button[type=submit]").click(); })()`);
+          await sentCount(2);
+          if (JSON.stringify(wfcSent[1]) !== JSON.stringify({ path: "/api/learning/workforce-credentials/wc1/attainments", student_id: "st2", earned_on: "2026-10-02", expires_on: "2028-10-02", verification_code: "issuer_portal_verified" }))
+            failures.push(`counselor record workforce credential: ${JSON.stringify(wfcSent[1])}`);
+        }
+      }
+      if (page.errors.length) failures.push(`counselor workforce credentials: ${page.errors[0].split("\n")[0]}`);
+      page.close();
+
+      mockSchool = null; await open("superintendent");
+      if (!(await waitFor(`!!document.querySelector('button[aria-label="Publish CompTIA A+"]')`))) failures.push("superintendent: no workforce credential catalog");
+      else {
+        await axeScan(page, "superintendent: workforce credential catalog", a11y);
+        if (await page.eval(`!!document.querySelector('#wfc-code option[value="osha_10_general_industry"]')`)) failures.push("superintendent workforce credentials: a published code can be added again");
+        await page.eval(`document.querySelector('button[aria-label="Publish CompTIA A+"]').click()`);
+        await sentCount(3);
+        if (JSON.stringify(wfcSent[2]) !== JSON.stringify({ path: "/api/learning/workforce-credentials/wc2/publish" })) failures.push(`superintendent publish workforce credential: ${JSON.stringify(wfcSent[2])}`);
+        await waitFor(`!!document.getElementById("wfc-code")`);
+        await page.eval(`(() => { const c = document.getElementById("wfc-code"); c.value = "nccer_core"; c.form.querySelector("button[type=submit]").click(); })()`);
+        await sentCount(4);
+        if (JSON.stringify(wfcSent[3]) !== JSON.stringify({ path: "/api/learning/workforce-credentials", credential_code: "nccer_core" })) failures.push(`superintendent add workforce credential: ${JSON.stringify(wfcSent[3])}`);
+      }
+      if (page.errors.length) failures.push(`superintendent workforce credentials: ${page.errors[0].split("\n")[0]}`);
+      page.close(); mockSchool = "s1";
+
+      await open("teacher");
+      await waitFor(`(document.querySelector("main")?.innerText || "").includes("Support teams")`);
+      if (await page.eval(`!!${card}`)) failures.push("teacher: sees workforce credentials");
+    } finally { page?.close(); lrn12 = false; mockSchool = "s1"; }
+  }
+  // LRN-08: a counselor reads a support plan's progress measures (baseline, target and a text table of values),
+  // records a value, retires a measure with a reason and adds one; a teacher who isn't on the plan sees no measures.
+  // Observed values only: no predictions or labels about the child. Pass axe.
+  {
+    let page;
+    const confirm = confirmJs;
+    const waitFor = async js => { for (let i = 0; i < 100; i++) { if (await page.eval(js)) return true; await new Promise(r => setTimeout(r, 100)); } return false; };
+    const sentCount = async n => { for (let i = 0; i < 50 && pmSent.length < n; i++) await new Promise(r => setTimeout(r, 100)); };
+    const panel = `document.querySelector('[data-plan-measures="p8"]')`, name = "Words read correctly (words per minute)", base = "/api/interventions/plans/p8/measures";
+    lrn08 = true; pmSent = [];
+    try {
+      state.role = "counselor"; page = await Page.open(chrome.port);
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/interventions` });
+      await page.mainText();
+      if (!(await waitFor(`(${panel}?.innerText || "").includes("${name}")`))) failures.push("counselor: no progress measures on the support plan");
+      else {
+        const t = await page.eval(`${panel}.innerText`);
+        for (const w of ["Baseline 42 · target 70", "2 recorded · latest 55", "Read the passage twice", "Retired", "Duplicate of the reading measure", "No values recorded yet."])
+          if (!t.includes(w)) failures.push(`counselor progress measures: "${w}" is missing`);
+        for (const w of ["risk", "predict", "trend", "projected", "on track"]) if (t.toLowerCase().includes(w)) failures.push(`counselor progress measures: shows "${w}"`);
+        if (!(await page.eval(`${panel}.querySelectorAll("table tbody tr").length === 2 && !!${panel}.querySelector("table caption")`))) failures.push("counselor: the values aren't in a captioned table");
+        if (await page.eval(`!!document.querySelector('button[aria-label="Retire Reading errors (errors per passage)"], #pm-value-m0')`)) failures.push("counselor: a retired measure can still change");
+        await axeScan(page, "counselor: support plan progress measures", a11y);
+        const day = await page.eval(`document.getElementById("pm-day-m1").value`);
+        await page.eval(`(() => { document.getElementById("pm-value-m1").value = "58"; document.getElementById("pm-value-m1").form.querySelector("button[type=submit]").click(); })()`);
+        await sentCount(1);
+        if (JSON.stringify(pmSent[0]) !== JSON.stringify({ path: `${base}/m1/points`, observed_on: day, value: 58 })) failures.push(`counselor record value: ${JSON.stringify(pmSent[0])}`);
+        // Each write reloads the measures; wait for the fresh list before the next one.
+        await waitFor(`document.getElementById("pm-value-m1")?.value === ""`);
+        await page.eval(`document.querySelector('button[aria-label="Retire ${name}"]').click()`);
+        await page.eval(confirm(`Why retire ${name}?`, "Switched to a fluency probe"));
+        await sentCount(2);
+        if (JSON.stringify(pmSent[1]) !== JSON.stringify({ path: `${base}/m1/retire`, retire_reason: "Switched to a fluency probe" })) failures.push(`counselor retire measure: ${JSON.stringify(pmSent[1])}`);
+        await waitFor(`!document.querySelector('input[aria-label="Why retire ${name}?"]') && !!document.getElementById("pm-name-p8")`);
+        await page.eval(`(() => { for (const [id, v] of [["pm-name-p8", "Letter sounds"], ["pm-unit-p8", "sounds"], ["pm-baseline-p8", "20"], ["pm-target-p8", "40"], ["pm-direction-p8", "increase"]])
+          document.getElementById(id).value = v; document.getElementById("pm-name-p8").form.querySelector("button[type=submit]").click(); })()`);
+        await sentCount(3);
+        if (JSON.stringify(pmSent[2]) !== JSON.stringify({ path: base, name: "Letter sounds", unit: "sounds", baseline: 20, target: 40, direction: "increase" }))
+          failures.push(`counselor add measure: ${JSON.stringify(pmSent[2])}`);
+      }
+      if (page.errors.length) failures.push(`counselor progress measures: ${page.errors[0].split("\n")[0]}`);
+      page.close();
+
+      state.role = "teacher"; page = await Page.open(chrome.port);
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/interventions` });
+      await page.mainText();
+      if (!(await waitFor(`document.querySelector("main")?.innerText.includes("Tier 2 plan")`))) failures.push("teacher: the support plan isn't listed");
+      await new Promise(r => setTimeout(r, 500));
+      if (await page.eval(`!!${panel}`)) failures.push("teacher who isn't on the plan: sees its progress measures");
+      if (page.errors.length) failures.push(`teacher progress measures: ${page.errors[0].split("\n")[0]}`);
+    } finally { page?.close(); lrn08 = false; pmSent = []; }
+  }
+  // LRN-10: a counselor completes, withdraws and starts a student's participation in a program of study and filters
+  // by status; the superintendent edits a draft's course sequence, publishes, retires and adds a program on Curriculum;
+  // a teacher on Student support sees no participation card. Both pass axe.
+  {
+    let page;
+    const waitFor = async js => { for (let i = 0; i < 100; i++) { if (await page.eval(js)) return true; await new Promise(r => setTimeout(r, 100)); } return false; };
+    const sentCount = async n => { for (let i = 0; i < 50 && cteSent.length < n; i++) await new Promise(r => setTimeout(r, 100)); };
+    const same = (i, want, what) => { if (JSON.stringify(cteSent[i]) !== JSON.stringify(want)) failures.push(`${what}: ${JSON.stringify(cteSent[i])}`); };
+    const confirm = confirmJs;
+    const card = `document.querySelector('main section[aria-label="Career and technical education participation"]')`;
+    const catalog = `document.querySelector('main section[aria-label="Career and technical education programs"]')`;
+    const open = async (role, view) => { state.role = role; page = await Page.open(chrome.port);
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/${view}` }); await page.mainText(); };
+    lrn10 = true; cteSent = []; cteQueries = [];
+    try {
+      await open("counselor", "interventions");
+      if (!(await waitFor(`!!document.querySelector('button[aria-label="Complete Alice A\\'s participation"]')`))) failures.push("counselor: no CTE participation");
+      else {
+        const t = await page.eval(`${card}.innerText`);
+        for (const w of ["2 participants · 1 concentrator", "2 sequence courses completed", "0 sequence courses completed · reason: Moved to another program", "Concentrator", "Active", "Withdrawn"])
+          if (!t.includes(w)) failures.push(`counselor CTE participation: "${w}" is missing`);
+        if (await page.eval(`!!document.querySelector('button[aria-label="Complete Ben B\\'s participation"], button[aria-label="Withdraw Ben B"]')`)) failures.push("counselor CTE participation: an ended record can change");
+        if (await page.eval(`!!document.querySelector('#cte-program option[value="cp2"]')`)) failures.push("counselor CTE participation: a draft program is offered");
+        if (await page.eval(`!!${catalog} || !!${card}.querySelector('button[aria-label^="Publish"], button[aria-label^="Retire"]')`)) failures.push("counselor: CTE catalog controls show");
+        await axeScan(page, "counselor: CTE participation", a11y);
+        await page.eval(`document.querySelector('button[aria-label="Complete Alice A\\'s participation"]').click()`);
+        await sentCount(1);
+        same(0, { method: "POST", path: "/api/learning/cte-participants/pp1/complete" }, "counselor complete CTE participation");
+        await waitFor(`!!document.querySelector('button[aria-label="Withdraw Alice A"]')`);
+        await page.eval(`document.querySelector('button[aria-label="Withdraw Alice A"]').click()`);
+        await page.eval(confirm("Why Alice A is withdrawing", "Changed schedule"));
+        await sentCount(2);
+        same(1, { method: "POST", path: "/api/learning/cte-participants/pp1/withdraw", reason: "Changed schedule" }, "counselor withdraw CTE participation");
+        await waitFor(`!!document.getElementById("cte-status")`);
+        await page.eval(`(() => { const s = document.getElementById("cte-status"); s.value = "active"; s.dispatchEvent(new Event("change")); })()`);
+        for (let i = 0; i < 50 && cteQueries.at(-1) !== "status=active"; i++) await new Promise(r => setTimeout(r, 100));
+        if (cteQueries.at(-1) !== "status=active") failures.push(`counselor CTE status filter: ${cteQueries.at(-1)}`);
+        await new Promise(r => setTimeout(r, 300));
+        await waitFor(`!!document.getElementById("cte-find")`);
+        await page.eval(`(() => { document.getElementById("cte-find").value = "ben"; document.getElementById("cte-find").nextElementSibling.click(); })()`);
+        if (!(await waitFor(`!!document.querySelector('#cte-student option[value="st2"]')`))) failures.push("counselor CTE: student search found no one");
+        else if (await page.eval(`!!document.querySelector('#cte-student option[value="st1"]')`)) failures.push("counselor CTE student search: shows a student who doesn't match");
+        await page.eval(`(() => { document.getElementById("cte-student").value = "st2"; document.getElementById("cte-started").value = "2026-09-01";
+          document.getElementById("cte-student").form.querySelector("button[type=submit]").click(); })()`);
+        await sentCount(3);
+        same(2, { method: "POST", path: "/api/learning/cte-programs/cp1/participants", student_id: "st2", started_on: "2026-09-01" }, "counselor start CTE participation");
+      }
+      if (page.errors.length) failures.push(`counselor CTE participation: ${page.errors[0].split("\n")[0]}`);
+      page.close();
+
+      mockSchool = null; await open("superintendent", "standards");
+      if (!(await waitFor(`!!document.querySelector('button[aria-label="Publish Welding Technology"]')`))) failures.push("superintendent: no CTE program catalog");
+      else {
+        const t = await page.eval(`${catalog}.innerText`);
+        for (const w of ["Healthcare and human services · CIP 51.0000", "Advanced manufacturing", "Shop safety through certified welds."]) if (!t.includes(w)) failures.push(`superintendent CTE catalog: "${w}" is missing`);
+        if (await page.eval(`!!document.querySelector('button[aria-label="Publish Health Science Pathway"]')`)) failures.push("superintendent CTE catalog: a published program can be published again");
+        await page.eval(`document.querySelector('button[aria-label="Courses in Welding Technology"]').click()`);
+        if (!(await waitFor(`!!document.getElementById("cte-course-cp2")`))) failures.push("superintendent: CTE sequence didn't open");
+        else {
+          await axeScan(page, "superintendent: CTE program catalog", a11y);
+          if (await page.eval(`!!document.querySelector('#cte-course-cp2 option[value="k1"]')`)) failures.push("superintendent CTE sequence: a course already in it is offered again");
+          if (!(await page.eval(`document.querySelector('#cte-pos-cp2 option[value="1"]').disabled && document.getElementById("cte-pos-cp2").value === "2"`))) failures.push("superintendent CTE sequence: a taken position is offered");
+          await page.eval(`(() => { document.getElementById("cte-course-cp2").value = "k2"; document.getElementById("cte-role-cp2").value = "concentrator";
+            document.getElementById("cte-course-cp2").form.querySelector("button[type=submit]").click(); })()`);
+          await sentCount(4);
+          same(3, { method: "POST", path: "/api/learning/cte-programs/cp2/courses", course_id: "k2", sequence_position: 2, course_role: "concentrator" }, "superintendent add CTE course");
+          await waitFor(`!!document.querySelector('button[aria-label="Remove Metals I from Welding Technology"]')`);
+          await page.eval(`document.querySelector('button[aria-label="Remove Metals I from Welding Technology"]').click()`);
+          await sentCount(5);
+          same(4, { method: "DELETE", path: "/api/learning/cte-programs/cp2/courses/k1" }, "superintendent remove CTE course");
+        }
+        await page.eval(`document.querySelector('button[aria-label="Publish Welding Technology"]').click()`);
+        await sentCount(6);
+        same(5, { method: "POST", path: "/api/learning/cte-programs/cp2/publish" }, "superintendent publish CTE program");
+        await waitFor(`!!document.querySelector('button[aria-label="Retire Health Science Pathway"]')`);
+        await page.eval(`document.querySelector('button[aria-label="Retire Health Science Pathway"]').click()`);
+        await page.eval(confirm("Why retire Health Science Pathway", "Replaced by a new pathway"));
+        await sentCount(7);
+        same(6, { method: "POST", path: "/api/learning/cte-programs/cp1/retire", retire_reason: "Replaced by a new pathway" }, "superintendent retire CTE program");
+        await waitFor(`!!document.getElementById("cte-title")`);
+        await page.eval(`(() => { document.getElementById("cte-title").value = "Construction Trades"; document.getElementById("cte-cluster").value = "construction";
+          document.getElementById("cte-cip").value = "46.0000"; document.getElementById("cte-title").form.querySelector("button[type=submit]").click(); })()`);
+        await sentCount(8);
+        same(7, { method: "POST", path: "/api/learning/cte-programs", title: "Construction Trades", career_cluster: "construction", cip_code: "46.0000" }, "superintendent add CTE program");
+      }
+      if (page.errors.length) failures.push(`superintendent CTE catalog: ${page.errors[0].split("\n")[0]}`);
+      page.close(); mockSchool = "s1";
+
+      await open("teacher", "interventions");
+      await waitFor(`(document.querySelector("main")?.innerText || "").includes("Support teams")`);
+      if (await page.eval(`!!${card}`)) failures.push("teacher: sees CTE participation");
+    } finally { page?.close(); lrn10 = false; mockSchool = "s1"; }
   }
   // ATH-14 part C: the traveling school's nurse ticks only athletes with a signed district sports slip and a shared card and
   // sends their action cards; the host athletic director assigns the game's trainer, reads the cards and marks one treated;
@@ -4381,9 +4654,9 @@ test("FIN-02: budget detail names the school and shows the right actions by role
     const page = await Page.open(chrome.port);
     t.after(() => page.close());
     await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/budgets` });
-    assert.ok(await until(page, `document.getElementById("main").innerText.includes("2026-27")`), `${role}: the budget list did not load`);
+    assert.ok(await until(page, `document.getElementById("main")?.innerText?.includes("2026-27")`), `${role}: the budget list did not load`);
     await page.eval(`[...document.querySelectorAll("#main button")].find(b => b.textContent === "View").click()`);
-    assert.ok(await until(page, `document.getElementById("main").innerText.includes("Budget lines")`), `${role}: the budget detail did not load`);
+    assert.ok(await until(page, `document.getElementById("main")?.innerText?.includes("Budget lines")`), `${role}: the budget detail did not load`);
     return { page, text: () => page.eval(`document.getElementById("main").innerText`) };
   };
   const a11y = [];
@@ -4398,7 +4671,7 @@ test("FIN-02: budget detail names the school and shows the right actions by role
   assert.doesNotMatch(text, /Approve budget|Return for changes/, "only the district approver decides");
   assert.equal(await principal.page.eval(`[...document.querySelectorAll("#main button")].some(b => b.textContent === "Edit")`), true);
   await principal.page.eval(`[...document.querySelectorAll("#main button")].find(b => b.textContent === "Edit").click()`);
-  assert.ok(await until(principal.page, `document.getElementById("main").innerText.includes("Save line")`), "the principal can edit a line in a draft");
+  assert.ok(await until(principal.page, `document.getElementById("main")?.innerText?.includes("Save line")`), "the principal can edit a line in a draft");
   await axeScan(principal.page, "principal budget detail", a11y);
 
   const supt = await open("superintendent");

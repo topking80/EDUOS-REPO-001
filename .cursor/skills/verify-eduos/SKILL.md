@@ -13,7 +13,7 @@ From the repository root, with PostgreSQL 17 at the configured local test URL an
 node .cursor/skills/verify-eduos/control-eduos.mjs launch --pg-url 'postgres://postgres@127.0.0.1:55432/postgres'
 ```
 
-The helper creates a unique database and non-superuser owner/runtime roles, applies all migrations, seeds the synthetic Riverside demo district, then starts the real API and `dev/dev-idp.js` on free loopback ports. It records run IDs, ports, PIDs, URLs and DB/role names under `.cursor/skills/verify-eduos/run/`. Ready means `doctor` passes and an authenticated `/api/transport/routes` request returns seeded `Route 7 Morning`.
+The helper creates a unique database and non-superuser owner/runtime roles, applies all migrations, seeds the synthetic Riverside demo district, then starts the real API and `dev/dev-idp.js` on free loopback ports. It records run IDs, ports, PIDs, URLs and DB/role names under `.cursor/skills/verify-eduos/run/`. Ready means `doctor` passes and `/api/transport/routes` as a transport manager such as `principal` or `/api/transport/today` as `driver` returns seeded `Route 7 Morning`.
 
 Every invocation operates only on this helper's run state. Do not point it at a production database. It creates and drops only its uniquely named DB and roles. Do not run two commands that mutate one run concurrently.
 
@@ -31,8 +31,9 @@ Read [the feature index](./features/README.md), then use the helper's authentica
 
 ```sh
 node .cursor/skills/verify-eduos/control-eduos.mjs login --as driver
-node .cursor/skills/verify-eduos/control-eduos.mjs api GET /api/transport/driver/routes --as driver
-node .cursor/skills/verify-eduos/control-eduos.mjs api GET /api/transport/routes --as driver
+node .cursor/skills/verify-eduos/control-eduos.mjs api GET /api/transport/today --as driver
+node .cursor/skills/verify-eduos/control-eduos.mjs login --as principal
+node .cursor/skills/verify-eduos/control-eduos.mjs api GET /api/transport/routes --as principal
 ```
 
 Use actual methods and paths listed in feature files. Mutating requests include the stored CSRF token. `--data` takes JSON. The helper saves each response under the run's evidence directory; capture the action, status, response and a second read for writes. Never use internal setters or test-only routes as proof.

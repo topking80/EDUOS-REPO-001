@@ -152,10 +152,16 @@ describe("ATH-10 sanctioned contests", { skip: !PG_URL && "set EDUOS_TEST_PG_URL
     "UPDATE athletic_contests SET status='cancelled',cancelled_by=$2,cancel_reason=$3 WHERE id=$1",
     [id, uid(actor), why]);
 
-  it("schedules, reports, verifies, corrects and preserves verified history", async () => {
+  it("schedules, reports, corrects, verifies and preserves verified history", async () => {
     const eventId = await event();
     const contest = await ok(create(eventId, { opponentName: null, opponentRegistrationId: opponent }), 201);
     assert.equal(contest.status, "scheduled");
+    for (const [actor, id] of [["p1", host], ["p2", opponent]]) {
+      await ok(post(actor, `/api/athletics/team-registrations/${id}/withdraw`, reason), 409);
+      await assert.rejects(sql(actor, `UPDATE athletic_team_registrations SET status='withdrawn',
+        withdrawn_by=$2, withdraw_reason=$3 WHERE id=$1`, [id, uid(actor), reason.reason]),
+      { code: "23514", constraint: "team_registration_has_active_usage" });
+    }
     assert.equal(contest.opponentRegistrationId, opponent);
     assert.equal(Object.hasOwn(contest, "opponentName"), false);
     await ok(create(eventId), 409);
@@ -179,25 +185,31 @@ describe("ATH-10 sanctioned contests", { skip: !PG_URL && "set EDUOS_TEST_PG_URL
     assert.equal(selfVerification.body.error, "contest_self_verification");
     sessions.vp1 = await login(server.base, idp, "vp1", { email_verified: true });
     await assert.rejects(insertResult(contest.id), { code: "23505" });
-    assert.equal((await ok(verify(original.id), 200)).status, "verified");
-    await ok(cancel(contest.id), 409);
-    await assert.rejects(cancelSql(contest.id), { code: "23514", constraint: "contest_verified" });
     const fix = `${results}/${original.id}/correct`;
     await ok(post("vp1", fix, score), 400);
     await assert.rejects(insertResult(contest.id, "vp1", original.id), { code: "23514" });
+    assert.equal((await insertResult(contest.id, "p1", original.id, reason.reason)).rowCount, 1);
     const corrected = await ok(post("vp1", fix, { ...score, homeScore: 43, ...reason }), 201);
     assert.equal(corrected.supersedesId, original.id);
     assert.equal(corrected.status, "reported");
     await ok(post("vp1", fix, { ...score, ...reason }), 409);
     await assert.rejects(insertResult(contest.id, "vp1", original.id, reason.reason),
       { code: "23514", constraint: "contest_result_not_current" });
+    assert.equal((await ok(verify(corrected.id, "supt1b"), 200)).status, "verified");
     await ok(cancel(contest.id), 409);
+    await assert.rejects(cancelSql(contest.id), { code: "23514", constraint: "contest_verified" });
+    for (const actor of ["p1", "vp1"]) {
+      await ok(post(actor, `${results}/${corrected.id}/correct`, { ...score, ...reason }), 409);
+      await assert.rejects(insertResult(contest.id, actor, corrected.id, reason.reason),
+        { code: "23514", constraint: "contest_result_not_reported" });
+    }
     const [listed] = await ok(as("p2")("GET", `${path}?registrationId=${opponent}&status=scheduled`), 200);
     assert.equal(listed.id, contest.id);
     const history = Object.fromEntries(listed.results.map(r => [r.id, r]));
     assert.equal(history[original.id].status, "superseded");
     assert.equal(history[original.id].homeScore, 42);
-    assert.equal(history[original.id].verificationEvidence, evidence.verificationEvidence);
+    assert.equal(history[corrected.id].status, "verified");
+    assert.equal(history[corrected.id].verificationEvidence, evidence.verificationEvidence);
     assert.equal(history[corrected.id].homeScore, 43);
     await ok(report(contest.id, "p2"), 404);
     await ok(cancel(contest.id, "p2"), 404);
@@ -205,11 +217,10 @@ describe("ATH-10 sanctioned contests", { skip: !PG_URL && "set EDUOS_TEST_PG_URL
     await assert.rejects(sql("p2", `INSERT INTO athletic_contest_results
       (district_id,school_id,contest_id,home_score,away_score,outcome,reported_by)
       VALUES ($1,$2,$3,0,0,'final',$4)`, [ID.d1, ID.s2, contest.id, uid("p2")]), { constraint: "contest_not_found" });
-    assert.equal((await ok(verify(corrected.id, "supt1b"), 200)).status, "verified");
     assert.equal((await admin.query("SELECT 1 FROM activity_event_results WHERE event_id=$1", [eventId])).rowCount, 0);
     const audits = (await admin.query(`SELECT action,detail FROM audit_events
       WHERE resource_id=ANY($1::text[]) ORDER BY action`, [[contest.id, original.id, corrected.id]])).rows;
-    assert.deepEqual(audits, ["correct", "report", "schedule", "verify", "verify"].map(action => ({ action, detail: null })));
+    assert.deepEqual(audits, ["correct", "report", "schedule", "verify"].map(action => ({ action, detail: null })));
   });
 
   it("checks approved participants, registration scope, season and opponent exclusivity", async () => {

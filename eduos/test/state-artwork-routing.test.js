@@ -215,3 +215,29 @@ test("ART-2 Flutter state index shortcut carries the selected state code", () =>
   assert.ok(screenDart.includes("path: '/app/#/stateinfo/${s.code}'"));
 });
 
+
+test("territory shortcuts follow the role's available tabs", async () => {
+  const part = (start, end) => appJs.slice(appJs.indexOf(start), appJs.indexOf(end, appJs.indexOf(start)));
+  const state = { territoryId: "gu" };
+  const territory = runInNewContext(`
+    ${part("const ROLE_TABS =", "const APP_NAME =")}
+    ${part("const ART_SHEETS =", "const levelChip =")}
+    ${part("function validLocation(", "function viewHash(")}
+    const tabsFor = () => ROLE_TABS[state.me.role];
+    ${part("VIEWS.territory =", "VIEWS.districtpicker =")}
+    VIEWS.territory`, { state, VIEWS: {}, h: (_, attrs, ...kids) => kids, icon: () => null, back: () => null });
+  for (const role of ["it_admin", "chief_of_staff", "teacher", "pupil"]) {
+    state.me = { role };
+    const labels = (await territory()).flat(Infinity);
+    assert.equal(labels.includes("School notices and calendar"), ["teacher", "pupil"].includes(role), role);
+    assert.equal(labels.includes("Messages"), role === "teacher", role);
+    assert.equal(labels.includes("Help"), role === "pupil", role);
+  }
+});
+
+test("the state index distinguishes state links from national directories", () => {
+  assert.doesNotMatch(appJs, /states and territories index/i);
+  assert.equal(appJs.match(/State index \(50 states and D\.C\.\)/g)?.length, 3);
+  assert.match(appJs, /State links .*Object\.values\(x\.counts\)/);
+  assert.match(appJs, /Counts exclude national directories/);
+});

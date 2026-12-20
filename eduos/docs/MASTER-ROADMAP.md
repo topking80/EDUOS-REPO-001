@@ -513,11 +513,11 @@ State athletic associations retain appropriate independent governance and decisi
 | LRN-05 | Lesson and assessment libraries | Partial (API/DB slice 1: assessment item bank; slice 2 screens in review) | [LRN-05 acceptance and API contract](LRN-05-ACCEPTANCE.md). Web question bank on Courses and Curriculum, and Flutter `question_bank_screen.dart`. |
 | LRN-06 | Differentiated instruction | Planned / Missing (unverified) | — |
 | LRN-07 | Special education and accommodation workflows | Partial | `src/learning-routes.js` |
-| LRN-08 | Intervention tracking | Partial (API/DB slice 1: progress monitoring) | [LRN-08 acceptance and API contract](LRN-08-ACCEPTANCE.md). Web and Flutter screens remain. |
+| LRN-08 | Intervention tracking | Partial (API/DB slice 1: progress monitoring; slice 2 screens in review) | [LRN-08 acceptance and API contract](LRN-08-ACCEPTANCE.md). Web Student support plans and Flutter `support_plan_measures.dart` on the student support screen. |
 | LRN-09 | Reading proficiency programs | Partial (API/DB slice 1; slice 2 screens in review) | [LRN-09 acceptance and API contract](LRN-09-ACCEPTANCE.md). Web Curriculum tab and Student support, Flutter `reading_programs_screen.dart`. Family reads, improvement plans and notifications remain. |
-| LRN-10 | Career and technical education | Partial (API/DB slices 1 and 2) | [LRN-10 acceptance and API contract](LRN-10-ACCEPTANCE.md). Web and Flutter screens remain. |
+| LRN-10 | Career and technical education | Partial (API/DB slices 1 and 2; slice 1 and 2 screens in review) | [LRN-10 acceptance and API contract](LRN-10-ACCEPTANCE.md). Web Curriculum tab and Student support view, Flutter `cte_programs_screen.dart`. |
 | LRN-11 | College and career readiness | Partial (API/DB slice 1; slice 2 screens in review) | [LRN-11 acceptance and API contract](LRN-11-ACCEPTANCE.md). Web Student support view and Flutter `readiness_screen.dart`. Family reads remain. |
-| LRN-12 | Workforce credentialing | Partial (API/DB slice 1) | [LRN-12 acceptance and API contract](LRN-12-ACCEPTANCE.md). Web and Flutter screens remain. |
+| LRN-12 | Workforce credentialing | Partial (API/DB slice 1; slice 2 screens in review) | [LRN-12 acceptance and API contract](LRN-12-ACCEPTANCE.md). Web Student support view and Flutter `workforce_credentials_screen.dart`. |
 | LRN-13 | Continuing education | Partial (API/DB slice 1; slice 2 screens in review) | [LRN-13 acceptance and API contract](LRN-13-ACCEPTANCE.md). Web Staffing tab and Flutter `continuing_education_screen.dart`. |
 | LRN-14 | Approved AI teaching assistants | Planned / Missing (unverified) | — |
 | LRN-15 | Learning analytics with explainable evidence | Partial | `src/edal-routes.js`, `src/portfolio-routes.js`, `src/day-planner-routes.js` |
@@ -537,7 +537,7 @@ State athletic associations retain appropriate independent governance and decisi
 | FIN-08 | Event tickets | Planned / Missing (unverified) | — |
 | FIN-09 | Fundraising | Partial | `src/donation-routes.js`, `src/donation-accounting-routes.js` |
 | FIN-10 | Athletics commerce | Planned / Missing (unverified) | — |
-| FIN-11 | Grants and funding administration | Partial | Slice 1 (#699, `db/330_fin11_grants_administration.sql`, `src/grants-routes.js`, `test/integration/grants.test.js`): district and school grant awards, separate approver, spending limited to the active award. Web and Flutter screens remain. |
+| FIN-11 | Grants and funding administration | Partial (API/DB and web/Flutter screens) | Slice 1 (#699, `db/330_fin11_grants_administration.sql`, `src/grants-routes.js`, `test/integration/grants.test.js`): district and school grant awards, separate approver, spending limited to the active award. Slice 2 adds web and Flutter Grants tabs for filtering awards, reviewing details, creating drafts, activating and closing grants, and recording expenditures. |
 | FIN-12 | Financial audit trails | Partial | `src/donation-accounting-routes.js` |
 | FIN-13 | Separation of duties | Partial: FIN-13a contract and FIN-13b district DB/API foundation merged (#560); FIN-13c private-school third-person checks merged (#641, #644) | `docs/FIN-13-SEPARATION-OF-DUTIES.md`, `db/287_financial_separation_of_duties.sql`, `src/financial-control-routes.js`, `test/integration/financial-separation-of-duties.test.js`, `db/318_fin13c_private_school_refund_reconciliation.sql`, `db/319_fin13c_private_school_aid_provider_verification.sql` |
 | FIN-14 | Reconciliation and financial exports | Partial | `src/private-school-finance-routes.js` |
@@ -877,6 +877,7 @@ these PRs. The repository open-PR listing was empty at this refresh.
 | Item | Shipped in slice | Remaining work |
 |---|---|---|
 | LRN-08 slice 1 | Migration 310 and the intervention API add measurable goals, dated observations and target summaries to MTSS plans. | Web and Flutter screens. |
+| LRN-08 slice 2 | Web Student support: each support plan the server lets the reader see shows its measures with baseline, target and a table of dated values; the plan's lead, team members and managers add measures, record values and retire a measure with a reason. Flutter `support_plan_measures.dart` shows the same on the student support screen and records a value. | Adding and retiring measures on the phone. |
 
 ### LRN-09 implementation log
 
@@ -891,6 +892,7 @@ these PRs. The repository open-PR listing was empty at this refresh.
 |---|---|---|
 | LRN-10 slice 1 | Migration 311 and the learning API add district CTE programs with National Career Clusters, ordered course sequences and retained publication history. | Delivered in #625. |
 | LRN-10 slice 2 | Migration 312 and the learning API record and retain student participation and report concentrator status from posted final course grades. | Web and Flutter screens. |
+| LRN-10 screens (slices 1 and 2) | Web Curriculum tab: the superintendent adds programs, edits a draft's course sequence, publishes and retires with a reason. Web Student support: principals, counselors and the superintendent start, complete and withdraw participation and list a program's participants with completed-course and concentrator counts. Flutter `cte_programs_screen.dart`, from the Staffing tab, reads programs, sequences and participants. | Participation is changed on the web only. A student's own history view, family reads and notifications. |
 
 ### LRN-11 implementation log
 
@@ -904,6 +906,7 @@ these PRs. The repository open-PR listing was empty at this refresh.
 | Slice | Delivered | Remaining |
 |---|---|---|
 | LRN-12 slice 1 | Migration 316 and the learning API support district workforce credentials from approved codes and staff-confirmed student attainments. | Web and Flutter screens. |
+| LRN-12 slice 2 | Web Student support view: the catalog, which the superintendent keeps, and each credential's records, which school leaders, counselors and the superintendent record, filter and void. Flutter `workforce_credentials_screen.dart` reads the catalog and records and voids one. | Recording on the phone, a student's own credential list, family reads and notifications. |
 
 ### LRN-13 implementation log
 

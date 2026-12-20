@@ -50,7 +50,7 @@ export const VOLUNTEER_OPEN = {
   activity_volunteers: "its own assignments, under its own policies",
 };
 
-// ATH-14 part C step A (db/344): the athletic trainer is closed by default like the volunteer.
+// ATH-14 part C step A (db/347): the athletic trainer is closed by default like the volunteer.
 export const ATHLETIC_TRAINER_OPEN = {
   districts: "district name for the app",
   schools: "school names for the app",

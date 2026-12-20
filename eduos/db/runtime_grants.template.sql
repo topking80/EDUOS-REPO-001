@@ -829,6 +829,7 @@ GRANT EXECUTE ON FUNCTION eduos_safety_room_reporter(uuid), eduos_safety_room_vi
   eduos_safety_my_room_now(), eduos_safety_room_alert_recipients(uuid) TO eduos_app;
 
 -- SAFE-01b (db/120): vice principals start and lead safety alerts.
+GRANT EXECUTE ON FUNCTION eduos_sro_status_event(uuid,uuid,text,text) TO eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_safety_incident_staff(uuid), eduos_safety_incident_lead(uuid) TO eduos_app;
 
 -- db/121: vice principals act with the principal's authority, except assigning roles.
@@ -1942,7 +1943,7 @@ GRANT EXECUTE ON FUNCTION eduos_viewer_passkey_challenge(text,text,uuid), eduos_
 GRANT UPDATE (public_streams_allowed) ON district_stream_settings TO eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_public_streams_allowed(uuid), eduos_viewer_event_catalog(integer) TO eduos_app;
 
--- ATH-14 part B slice 1 (db/342): open challenges and games between districts
+-- ATH-14 part B slice 1 (db/345): open challenges and games between districts
 -- on this deployment. Settings are written by the superintendent; challenges
 -- and the accepting side's game row by the athletic director; who changes
 -- which game field is checked by its guard. Messages, the posting side's game
@@ -1961,7 +1962,7 @@ REVOKE DELETE, TRUNCATE ON athletic_exchange_settings, athletic_challenges, athl
 GRANT EXECUTE ON FUNCTION eduos_athletic_challenge_guard(), eduos_athletic_cross_district_game_guard(),
   eduos_athletic_challenge_board(), eduos_athletic_challenge_deliver(text,uuid,jsonb,text,text) TO eduos_app;
 
--- ATH-14 part B slice 3 (db/343): the other team's roster, name and eligible
+-- ATH-14 part B slice 3 (db/346): the other team's roster, name and eligible
 -- only. The receiving school's athletic director reads it; only
 -- eduos_athletic_roster_deliver writes it and eduos_athletic_roster_withdraw_all
 -- removes it.
@@ -1970,11 +1971,11 @@ REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON athletic_cross_district_rosters FROM 
 GRANT EXECUTE ON FUNCTION eduos_athletic_eligibility_shared(uuid), eduos_athletic_roster_deliver(uuid,jsonb,text),
   eduos_athletic_roster_withdraw_all() TO eduos_app;
 
--- ATH-14 part C step A (db/344): the athletic trainer role, closed by default
+-- ATH-14 part C step A (db/347): the athletic trainer role, closed by default
 -- like the volunteer. The closing helper runs only in migrations.
 REVOKE ALL ON FUNCTION eduos_close_to_athletic_trainer(regclass) FROM eduos_app;
 
--- ATH-14 part C step B (db/345): the district sports slip. Definer-only, like
+-- ATH-14 part C step B (db/348): the district sports slip. Definer-only, like
 -- the Health Office: the superintendent writes and closes a season's slip, a
 -- guardian signs it for their own child. eduos_sports_slip_granted is read only
 -- inside the medical-card definers.
@@ -1983,7 +1984,7 @@ REVOKE ALL ON FUNCTION eduos_sports_slip_guard(), eduos_sports_slip_granted(uuid
 GRANT EXECUTE ON FUNCTION eduos_sports_slip_write(text, date, date, text), eduos_sports_slip_close(uuid), eduos_sports_slips(),
   eduos_sports_slip_family(), eduos_sports_slip_sign(uuid, uuid, text, text, text) TO eduos_app;
 
--- ATH-14 part C step C (db/346): medical action cards for traveling teams.
+-- ATH-14 part C step C (db/349): medical action cards for traveling teams.
 -- Definer-only, like the Health Office: no table access. The helpers run only
 -- inside the definers; the athletic_trainer role reaches nothing else.
 REVOKE ALL ON athletic_game_trainers, athletic_sent_medical_cards, athletic_received_medical_cards FROM eduos_app;

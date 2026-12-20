@@ -53,7 +53,7 @@ describe("FED-03 Master Control against real PostgreSQL", { skip }, () => {
       { redirect: "manual", headers: { cookie: pick(start, "eduos_mc_state=") } });
     const cookie = pick(cb, "eduos_mc=");
     if (cb.status !== 303 || !cookie) return { status: cb.status };
-    const me = (await (await fetch(`${base}/mc/api/me`, { headers: { cookie } })).json()).data;
+    const me = (await (await fetch(`${base}/mc/api/me`, { headers: { cookie: `bad=%E0%A4%A; stray; ${cookie}` } })).json()).data;
     return { status: 303, cookie, csrf: me.csrfToken, me };
   }
   const as = (who, base = mc.base) => async (method, path, body, { csrf = true } = {}) => {

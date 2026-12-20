@@ -146,7 +146,7 @@ today), and the security review the shared table needs.
 
 Open challenges and games between districts on the same EduOS deployment, as a
 signed exchange (`src/athletic-challenge-routes.js`, `src/federation/challenge.js`,
-migration `342_ath14b_cross_district_challenges.sql`).
+migration `345_ath14b_cross_district_challenges.sql`).
 
 - **Setup.** The superintendent answers the setup questions on the web: on or
   off, the state's model (signed exchange or shared table), how many days to
@@ -198,7 +198,7 @@ is left out rather than sent as not eligible.
 
 The other team's roster for an agreed game, as `name` and `eligible` only
 (`src/athletic-challenge-routes.js`, `src/federation/challenge.js` kind
-`eligibility_roster`, migration `343_ath14b_cross_district_rosters.sql`).
+`eligibility_roster`, migration `346_ath14b_cross_district_rosters.sql`).
 
 - **District decides.** The superintendent's setup has a "Share eligibility"
   choice, off by default. Leaving it out of a save turns it off. Turning it off
@@ -252,7 +252,7 @@ Build notes (defaults the owner can change):
 - The card crosses districts through the signed exchange, as the roster does, into a table only the host's assigned trainer and athletic director can read.
 - Negative tests: the host principal, superintendent, coaches and any other trainer can't read a card; nothing is sent without the signup statement; a card is gone the day after the game unless treated; clinical text never appears in any response.
 
-Step A (built, migration `344_ath14c_athletic_trainer_role.sql`): the
+Step A (built, migration `347_ath14c_athletic_trainer_role.sql`): the
 `athletic_trainer` school membership role. A school's principal, the
 superintendent or district IT makes the account, at one school. It is closed by
 default like the volunteer: every table with row security returns nothing to
@@ -270,8 +270,8 @@ writes the statement once a season and a guardian signs it for each child
 
 Routes in `src/district-sports-slip-routes.js` and
 `src/athletic-medical-card-routes.js`; migrations
-`344_ath14c_athletic_trainer_role.sql`, `345_ath14c_district_sports_slips.sql`
-and `346_ath14c_traveling_medical_cards.sql`; signed message kind
+`347_ath14c_athletic_trainer_role.sql`, `348_ath14c_district_sports_slips.sql`
+and `349_ath14c_traveling_medical_cards.sql`; signed message kind
 `medical_card` in `src/federation/challenge.js`. Every check is in the
 definers; the routes check the input first. Games may cross state lines.
 

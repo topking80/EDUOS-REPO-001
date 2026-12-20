@@ -496,7 +496,7 @@ void main() {
     await tester.tap(find.text('Update SRO status'));
     await tester.pumpAndSettle();
     expect(jsonDecode(fake.sent('POST', '/api/safety/incidents/$incident/sro-status').single.body),
-        {'status': 'responding', 'officerName': 'Ofc. Diaz', 'unit': null, 'note': null});
+        {'status': 'responding', 'officerName': 'Ofc. Diaz'});
   });
 
   testWidgets('superintendent: nodes overview and ending a failover', (tester) async {

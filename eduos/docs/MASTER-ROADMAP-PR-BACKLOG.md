@@ -202,11 +202,11 @@ AI assistants never make consequential decisions about learners.
 | 8.5 | LRN-05 | Lesson and assessment libraries completion | Agent. API/DB slice 1 (assessment item bank) merged; slice 2 in review: the web question bank (teachers write, the superintendent approves and retires, teachers add approved questions to a quiz from its course page) and a Flutter bank screen to read, approve and retire. |
 | 8.6 | LRN-06 | Differentiated instruction | ENG-04 first |
 | 8.7 | LRN-07 | Special education and accommodations completion | ENG-04 first |
-| 8.8 | LRN-08 | Intervention tracking | Agent. API/DB slice 1 (progress monitoring) in this PR; web and Flutter screens remain. |
+| 8.8 | LRN-08 | Intervention tracking | Agent. API/DB slice 1 (progress monitoring) merged; slice 2 screens in review: measures, dated values and retire with a reason inside each web Student support plan, and measures with record a value on the Flutter student support screen. |
 | 8.9 | LRN-09 | Reading proficiency programs | Agent. API/DB slice 1 (programs, benchmark bands, screening results) merged; slice 2 screens in review: program and band management for the superintendent on the web Curriculum tab, results with record and void in web Student support, and programs, bands and results with void on the phone Staffing tab. |
-| 8.10 | LRN-10 | Career and technical education | Agent. API/DB slices 1 (programs of study, #625) and 2 (student participation) done; web and Flutter screens remain. |
+| 8.10 | LRN-10 | Career and technical education | Agent. API/DB slices 1 (programs of study, #625) and 2 (student participation) done; slice 1 and 2 screens in review: the program catalog and course sequences on the web Curriculum tab for the superintendent, participation with completed-course and concentrator counts on the web Student support view for principals, counselors and the superintendent, and a read-only phone screen from Staffing. |
 | 8.11 | LRN-11 | College and career readiness | Agent. API/DB slice 1 (readiness milestones and student completion records, no scoring or profiling) merged; slice 2 screens in review: the milestone catalog and completion records on the web Student support view, and a read screen with void on the phone. Family reads remain. |
-| 8.12 | LRN-12 | Workforce credentialing | Agent. API/DB slice 1 (approved workforce credential catalog and staff-confirmed student attainments, fixed codes only, no scoring or profiling) in this PR; web and Flutter screens remain. |
+| 8.12 | LRN-12 | Workforce credentialing | Agent. API/DB slice 1 (approved workforce credential catalog and staff-confirmed student attainments, fixed codes only, no scoring or profiling) merged; slice 2 screens in review: the catalog and each credential's records on the web Student support view (the superintendent adds, publishes and retires; principals, vice principals, counselors and the superintendent record, filter by school year and void), and a phone screen from Staffing that reads them and voids one. |
 | 8.13 | LRN-13 | Continuing education | Agent. API/DB slice 1 (approved staff continuing-education catalog and manager-confirmed completion records with credit totals, fixed codes only, no scoring) merged; slice 2 in review: each staff member's own credits on the web and phone Staffing tabs, and the activity catalog with recorded and voided completions for the superintendent and district IT on the web. |
 | 8.14 | LRN-14 | District-approved AI teaching assistants | ENG-04 first |
 | 8.15 | LRN-15 | Explainable learning analytics (no individual prediction) | ENG-04 first |
@@ -229,7 +229,7 @@ Every money movement keeps initiate, approve and reconcile with different people
 | 9.9 | FIN-08 | Event tickets | Agent |
 | 9.10 | FIN-09 | Fundraising accounting | Agent |
 | 9.11 | FIN-10 | Athletics commerce | Agent |
-| 9.12 | FIN-11 | Grants administration | Agent. Slice 1 API/DB merged in **#699** (`db/330`): awards, independent approval, expenditures and closure. Web and Flutter screens remain. |
+| 9.12 | FIN-11 | Grants administration | Agent. Slice 1 API/DB merged in **#699** (`db/330`): awards, independent approval, expenditures and closure. Slice 2 adds web and Flutter Grants tabs for filtering awards, reviewing details, creating drafts, activating and closing grants, and recording expenditures. |
 | 9.13 | FIN-12 | Financial audit trails | Agent |
 | 9.14 | FIN-14 | Reconciliation and exports | Agent |
 

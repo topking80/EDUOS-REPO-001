@@ -25,13 +25,14 @@ describe("SAFE-01b vice principals lead safety alerts against real PostgreSQL", 
     assert.equal(migrated.code, 0, migrated.out);
     await seed(db.adminUrl, idp.issuer);
     admin = new pg.Client(db.adminUrl); await admin.connect();
-    for (const [id, sub, name, role, school] of [[VP2, "vp2", "Vice Principal S2", "vice_principal", ID.s2], [SRO, "sr1", "Officer S1", "sro", ID.s1]]) {
+    for (const [id, sub, name, role, school] of [[VP2, "vp2", "Vice Principal S2", "vice_principal", ID.s2], [SRO, "sr1", "Officer S1", "sro", ID.s1],
+      ["a0000000-0000-4000-8000-0000000000fa", "sr2", "Officer S2", "sro", ID.s2]]) {
       await admin.query("INSERT INTO users(id,oidc_issuer,oidc_subject,display_name,email) VALUES ($1,$2,$3,$4,$5)", [id, idp.issuer, sub, name, `${sub}@d1.test`]);
       await admin.query("INSERT INTO memberships(user_id,district_id,school_id,role,is_default) VALUES ($1,$2,$3,$4,true)", [id, ID.d1, school, role]);
     }
     server = await startServer({ ...env, DATABASE_URL: db.appUrl });
-    for (const name of ["p1", "t1", "vp1", "pa"]) s[name] = await login(server.base, idp, name, { email_verified: true });
-    for (const name of ["vp2", "sr1"]) s[name] = await login(server.base, idp, name, { email: `${name}@d1.test`, email_verified: true });
+    for (const name of ["p1", "p2", "t1", "vp1", "pa", "pu", "supt1", "supt2"]) s[name] = await login(server.base, idp, name, { email_verified: true });
+    for (const name of ["vp2", "sr1", "sr2"]) s[name] = await login(server.base, idp, name, { email: `${name}@d1.test`, email_verified: true });
   });
   after(async () => { await server?.stop(); await admin?.end(); await idp?.close(); await db?.drop(); });
 
@@ -62,6 +63,36 @@ describe("SAFE-01b vice principals lead safety alerts against real PostgreSQL", 
     ok(await as("vp1")("POST", `/api/safety/incidents/${incident.id}/events`, { event: "responders", detail: "Police on scene" }));
   });
 
+  it("shares live SRO status with school leads and district leadership, keeping responses officer-only", async () => {
+    const path = `/api/safety/incidents/${incident.id}`;
+    const status = path + "/sro-status";
+    for (const who of ["sr1", "p1", "vp1", "supt1"]) {
+      ok(await as(who)("POST", status, { status: "responding" }), 201);
+      assert.equal(ok(await as(who)("GET", status)).updates[0].status, "responding");
+      if (who !== "sr1") {
+        const denied = await as(who)("POST", path + "/sro-assignment-response", { response: "acknowledged" });
+        assert.equal(denied.status, 403);
+        assert.equal(denied.body.error, "forbidden");
+      }
+    }
+    assert.equal((await as("sr1")("POST", status, {
+      status: "responding", officerName: "A".repeat(100), unit: "B".repeat(100), note: "C".repeat(300)
+    })).status, 400, "never truncate a structured status event");
+    const officer = new pg.Client(db.appUrl);
+    await officer.connect();
+    try {
+      await officer.query("SELECT set_config('app.district_id',$1,false),set_config('app.school_id',$2,false),set_config('app.role','sro',false),set_config('app.user_id',$3,false)", [ID.d1, ID.s1, SRO]);
+      const events = await officer.query("SELECT detail FROM safety_events WHERE incident_id=$1", [incident.id]);
+      assert.deepEqual(events.rows.map(e => JSON.parse(e.detail).type), Array(4).fill("sro_status"));
+      await assert.rejects(officer.query(`INSERT INTO safety_events(district_id,school_id,incident_id,event,actor_user_id,actor_role,detail)
+        VALUES ($1,$2,$3,'responders',$4,'sro','{"type":"sro_assignment"}')`, [ID.d1, ID.s1, incident.id, SRO]), { code: "42501" });
+    } finally { await officer.end(); }
+    for (const [who, code] of [["p2", 404], ["sr2", 404], ["supt2", 404], ["t1", 403], ["pa", 403], ["pu", 403]]) {
+      assert.equal((await as(who)("GET", status)).status, code, who);
+      assert.equal((await as(who)("POST", status, { status: "responding" })).status, code, who);
+    }
+  });
+
   it("reunification and the all clear; the vice principal works the pick-up desk as the principal", async () => {
     ok(await as("vp1")("POST", `/api/safety/incidents/${incident.id}/reunification`, { point: "Gym doors" }));
     assert.equal((await as("vp1")("GET", "/api/pickup/queue")).status, 200);
@@ -69,6 +100,8 @@ describe("SAFE-01b vice principals lead safety alerts against real PostgreSQL", 
     assert.equal((await as("vp2")("POST", `/api/safety/incidents/${incident.id}/all-clear`, { kind: "lockdown" })).status, 404);
     ok(await as("vp1")("POST", `/api/safety/incidents/${incident.id}/all-clear`, { kind: "lockdown" }));
     assert.equal(ok(await as("pa")("GET", "/api/safety/status")).incidents.length, 0);
+    assert.equal((await as("supt1")("GET", `/api/safety/incidents/${incident.id}/sro-status`)).status, 409);
+    assert.equal((await as("sr1")("POST", `/api/safety/incidents/${incident.id}/sro-status`, { status: "cleared" })).status, 409);
     const past = ok(await as("vp1")("GET", "/api/safety/incidents"));
     assert.equal(past[0].status, "closed");
     ok(await as("vp1")("POST", `/api/safety/incidents/${incident.id}/debrief`, { text: "Drill-free real lockdown; doors held; review hallway B." }));

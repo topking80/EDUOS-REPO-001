@@ -353,11 +353,11 @@ class _PickupApprovalsState extends State<PickupApprovals> {
   @override
   Widget build(BuildContext context) {
     final app = AppScope.read(context);
-    return Loader<(Json, List<Json>)>(
+    return Loader<(Json, List<Json>?)>(
       key: _key,
       load: () async {
         final admin = obj((await app.api.get('/api/pickup/admin'))['data']);
-        List<Json> students = const [];
+        List<Json>? students;
         try {
           students = objs((await app.api.get('/api/students?limit=200'))['data']);
         } on ApiException catch (e) {
@@ -428,9 +428,70 @@ class _PickupApprovalsState extends State<PickupApprovals> {
   }
 }
 
+class _LearnerPicker extends StatefulWidget {
+  const _LearnerPicker({required this.students, required this.label, required this.onChanged});
+  final List<Json>? students;
+  final String label;
+  final ValueChanged<Json?> onChanged;
+
+  @override
+  State<_LearnerPicker> createState() => _LearnerPickerState();
+}
+
+class _LearnerPickerState extends State<_LearnerPicker> {
+  late List<Json>? _results = widget.students;
+  String _query = '';
+  bool _busy = false;
+
+  Future<void> _find() async {
+    if (_busy) return;
+    widget.onChanged(null);
+    setState(() => _busy = true);
+    try {
+      final path = '/api/students?q=${Uri.encodeQueryComponent(_query.trim())}&limit=50';
+      _results = objs((await AppScope.read(context).api.get(path))['data']);
+    } on ApiException {
+      _results = null;
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final results = _results;
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      TextField(
+        decoration: const InputDecoration(labelText: 'Find a learner by name or student number'),
+        onChanged: (v) => _query = v,
+        textInputAction: TextInputAction.search,
+        onSubmitted: (_) => _find(),
+      ),
+      OutlinedButton(onPressed: _busy ? null : _find, child: const Text('Find')),
+      if (_busy)
+        const LinearProgressIndicator()
+      else if (results == null)
+        const Notice("Couldn't load learners. Try Find again.")
+      else if (results.isEmpty)
+        const Notice('No learners found. Try another name or number.')
+      else
+        DropdownButtonFormField<String>(
+          key: ObjectKey(results),
+          isExpanded: true,
+          decoration: InputDecoration(labelText: widget.label),
+          items: [
+            for (final s in results)
+              DropdownMenuItem(value: str(s['id']), child: Text('${str(s['display_name'])} (${str(s['grade_level'], '-')})', overflow: TextOverflow.ellipsis)),
+          ],
+          onChanged: (v) => widget.onChanged(results.where((x) => str(x['id']) == v).firstOrNull),
+        ),
+    ]);
+  }
+}
+
 class _RestrictionForm extends StatefulWidget {
   const _RestrictionForm({required this.students, required this.onSaved});
-  final List<Json> students;
+  final List<Json>? students;
   final VoidCallback onSaved;
 
   @override
@@ -456,7 +517,7 @@ class _RestrictionFormState extends State<_RestrictionForm> {
       await AppScope.read(context).api.post('/api/pickup/restrictions', {
         'studentId': _student,
         'kind': _kind,
-        'personName': _person.text.trim().isEmpty ? null : _person.text.trim(),
+        if (_person.text.trim().isNotEmpty) 'personName': _person.text.trim(),
         'detail': _detail.text.trim(),
         'documentOnFile': _document,
       });
@@ -472,16 +533,7 @@ class _RestrictionFormState extends State<_RestrictionForm> {
   Widget build(BuildContext context) {
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Text('Add a restriction', style: Theme.of(context).textTheme.titleSmall),
-      DropdownButtonFormField<String>(
-        value: _student,
-        isExpanded: true,
-        decoration: const InputDecoration(labelText: 'Learner'),
-        items: [
-          for (final s in widget.students)
-            DropdownMenuItem(value: str(s['id']), child: Text('${str(s['display_name'])} (${str(s['grade_level'], '-')})', overflow: TextOverflow.ellipsis)),
-        ],
-        onChanged: (v) => setState(() => _student = v),
-      ),
+      _LearnerPicker(students: widget.students, label: 'Learner', onChanged: (s) => _student = s == null ? null : str(s['id'])),
       DropdownButtonFormField<String>(
         value: _kind,
         decoration: const InputDecoration(labelText: 'Type'),
@@ -503,7 +555,7 @@ class _RestrictionFormState extends State<_RestrictionForm> {
 /// last verified and confirmed, and records a verification.
 class _EmergencyChecks extends StatefulWidget {
   const _EmergencyChecks({required this.students});
-  final List<Json> students;
+  final List<Json>? students;
 
   @override
   State<_EmergencyChecks> createState() => _EmergencyChecksState();
@@ -517,16 +569,7 @@ class _EmergencyChecksState extends State<_EmergencyChecks> {
     final s = _student;
     return SectionCard(title: 'Emergency contact checks', children: [
       const Text('Record that you checked a learner\'s emergency contacts. A check says when, and lapses when the contacts change. This screen never shows the contacts.'),
-      DropdownButtonFormField<String>(
-        value: s == null ? null : str(s['id']),
-        isExpanded: true,
-        decoration: const InputDecoration(labelText: 'Learner for emergency contact checks'),
-        items: [
-          for (final x in widget.students)
-            DropdownMenuItem(value: str(x['id']), child: Text('${str(x['display_name'])} (${str(x['grade_level'], '-')})', overflow: TextOverflow.ellipsis)),
-        ],
-        onChanged: (v) => setState(() => _student = widget.students.where((x) => str(x['id']) == v).firstOrNull),
-      ),
+      _LearnerPicker(students: widget.students, label: 'Learner for emergency contact checks', onChanged: (x) => setState(() => _student = x)),
       if (s != null) EmergencyContactCheck(key: ValueKey(str(s['id'])), studentId: str(s['id']), name: str(s['display_name']), verify: true),
     ]);
   }

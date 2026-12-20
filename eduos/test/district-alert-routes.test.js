@@ -2,6 +2,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import { runInNewContext } from "node:vm";
+import { isCalendarDate } from "../src/csv.js";
+import { HttpError, sendError } from "../src/role-app-util.js";
 import { DISTRICT_ALERT_CODES, DISTRICT_ALERT_LABEL, districtAlertMessage, validDistrictAlertExpiry } from "../src/district-alert-model.js";
 
 const read = f => fs.readFileSync(new URL(f, import.meta.url), "utf8");
@@ -71,4 +74,37 @@ test("slice 2 keeps expiry and scope checks in PostgreSQL and uses only guarded 
   assert.match(migration, /school_id<>eduos_ctx_school\(\)/);
   assert.match(migration, /REVOKE ALL ON FUNCTION[\s\S]*FROM PUBLIC/);
   assert.doesNotMatch(code(migration), /eduos_app|\bGRANT\b/i);
+});
+
+test("direct calendar requests default to the district day and validate both endpoints", async () => {
+  let handler, range, transactions = 0;
+  const noop = () => {};
+  const app = { post: noop, put: noop, get(path, ...args) {
+    if (path === "/api/district-calendar-notices") handler = args.at(-1);
+  } };
+  runInNewContext(routes.replace(/^import .*;$/gm, "").replace("export function", "function") + "\nregisterDistrictAlertRoutes(app);", {
+    app, rateLimit: noop, requirePermission: noop, requireSession: noop, requireCsrf: noop, HttpError, sendError, isCalendarDate,
+    withTenantTransaction: (_, fn) => { transactions++; return fn({}); },
+    one: async (_, sql, params) => {
+      if (sql.includes("district_sender")) return { ok: false };
+      assert.match(sql, /eduos_district_today\(\$1\)/);
+      assert.deepEqual([...params], ["district"]);
+      return { today: "2026-01-02" };
+    },
+    rows: async (_, sql, params) => { range = [...params]; return []; }
+  });
+  const request = async query => {
+    const res = { status(n) { this.code = n; return this; }, json(body) { this.body = body; }, setHeader: noop };
+    await handler({ query, actor: { districtId: "district" } }, res, assert.fail);
+    return res;
+  };
+  for (const query of [{ from: "" }, { to: "2026-02-30" }]) assert.equal((await request(query)).code, 400);
+  assert.equal(transactions, 0);
+  await request({});
+  assert.deepEqual(range, ["2026-01-02", "2026-01-02"]);
+  const bad = await request({ to: "2026-01-01" });
+  assert.equal(bad.code, 400);
+  assert.equal(bad.body.error, "invalid_date_range");
+  await request({ from: "2026-01-03" });
+  assert.deepEqual(range, ["2026-01-03", "2026-01-03"]);
 });

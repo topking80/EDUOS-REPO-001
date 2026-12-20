@@ -2316,8 +2316,8 @@ registerAthleticRulebookRoutes(app);
 registerAthleticTeamRegistrationRoutes(app);
 registerAthleticContestRoutes(app);
 registerAthleticChallengeRoutes(app);
-registerDistrictSportsSlipRoutes(app); // ATH-14 part C: the district sports slip (db/345)
-registerAthleticMedicalCardRoutes(app); // ATH-14 part C: medical action cards for traveling teams (db/346)
+registerDistrictSportsSlipRoutes(app); // ATH-14 part C: the district sports slip (db/348)
+registerAthleticMedicalCardRoutes(app); // ATH-14 part C: medical action cards for traveling teams (db/349)
 registerAthleticChampionshipRoutes(app);
 registerAthleticNationalChampionshipRoutes(app);
 registerAthleticParticipationReportRoutes(app);

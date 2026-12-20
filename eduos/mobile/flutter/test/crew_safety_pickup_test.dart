@@ -4,9 +4,10 @@
 // Before reunification, or when not named, there is no pick-up line.
 import 'package:eduos_mobile_branding/app/role_tabs.dart';
 import 'package:eduos_mobile_branding/ui/screens/staff_pickup_screen.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'operations_screens_test.dart' show FakeServer, Handler, incident, launch, now;
+import 'operations_screens_test.dart' show FakeServer, Handler, incident, launch, now, openTab;
 
 void main() {
   const pickupLine = 'Pick-up line: release to approved adults';
@@ -59,5 +60,39 @@ void main() {
   testWidgets('a counselor who is not named gets no pick-up line in reunification', (tester) async {
     await launch(tester, FakeServer(crew(false), role: 'counselor', incidents: [live('reunification')]));
     expect(find.text(pickupLine), findsNothing);
+  });
+
+  testWidgets('both approval pickers recover from learner load and search errors', (tester) async {
+    final fake = FakeServer({
+      'GET /api/pickup/admin': (_) => {'data': {'pendingAdults': [], 'earlyDismissals': [], 'restrictions': []}},
+      'GET /api/students': (r) {
+        if (r.url.queryParameters['q'] != 'A&B') return null;
+        expect(r.url.queryParameters['limit'], '50');
+        return {'data': [{'id': '201', 'display_name': 'A&B', 'grade_level': '4'}]};
+      },
+    }, role: 'principal');
+    await launch(tester, fake);
+    await openTab(tester, 'Pick-up');
+    await tester.tap(find.text('Approvals'));
+    await tester.pumpAndSettle();
+    final error = find.text("Couldn't load learners. Try Find again.");
+    expect(error, findsNWidgets(2));
+    final inputs = find.widgetWithText(TextField, 'Find a learner by name or student number');
+    for (var i = 0; i < 2; i++) {
+      await tester.enterText(inputs.at(i), 'A&B');
+      await tester.tap(find.text('Find').at(i));
+      await tester.pumpAndSettle();
+      expect(error, findsNWidgets(1 - i));
+      final picker = find.widgetWithText(DropdownButtonFormField<String>, i == 0 ? 'Learner' : 'Learner for emergency contact checks');
+      await tester.tap(picker);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('A&B (4)').last);
+      await tester.pumpAndSettle();
+    }
+    await tester.enterText(inputs.first, 'offline');
+    await tester.tap(find.text('Find').first);
+    await tester.pumpAndSettle();
+    expect(error, findsOneWidget);
+    expect(fake.sent('GET', '/api/students'), hasLength(4));
   });
 }
