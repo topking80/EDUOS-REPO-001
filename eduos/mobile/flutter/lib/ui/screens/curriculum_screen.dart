@@ -17,6 +17,7 @@ class CurriculumScreen extends StatefulWidget {
   State<CurriculumScreen> createState() => _CurriculumScreenState();
 }
 
+const _kinds = {'syllabus': 'Syllabus', 'outline': 'Unit outline', 'unit': 'Full curriculum unit'};
 const _status = {'draft': 'Draft', 'submitted': 'Waiting for review', 'published': 'Published', 'retired': 'Retired'};
 const _errors = {
   'independent_publisher_required': 'Someone other than the author has to publish this unit.',
@@ -24,11 +25,13 @@ const _errors = {
   'already_school_reviewed': 'The school has already approved this unit.',
   'open_version_exists': 'This unit already has a draft in progress.',
   'author_only': 'Only the author can change this draft.',
+  'full_units_required': 'Your district asks for full curriculum units.',
   'forbidden': 'You can\'t do that for this course.',
 };
 
 class _CurriculumScreenState extends State<CurriculumScreen> {
   Key _key = UniqueKey();
+  bool _fullUnits = false;
 
   Future<void> _write(Future<void> Function() call, String done, String fallback) async {
     try {
@@ -43,7 +46,7 @@ class _CurriculumScreenState extends State<CurriculumScreen> {
 
   Future<void> _edit([Json? unit]) async {
     final api = AppScope.read(context).api;
-    final body = await Navigator.of(context).push<Json>(MaterialPageRoute(builder: (_) => _UnitEditor(unit: unit)));
+    final body = await Navigator.of(context).push<Json>(MaterialPageRoute(builder: (_) => _UnitEditor(unit: unit, chooseKind: unit == null && !_fullUnits)));
     if (body == null || !mounted) return;
     await _write(
         () => unit == null
@@ -94,6 +97,7 @@ class _CurriculumScreenState extends State<CurriculumScreen> {
     final status = str(u['status']);
     return SectionCard(children: [
       Text('${str(u['title'])} · version ${integer(u['version'])}', style: Theme.of(context).textTheme.titleMedium),
+      Text(_kinds[str(u['kind'], 'unit')] ?? _kinds['unit']!, style: Theme.of(context).textTheme.bodySmall),
       Text([
         _status[status] ?? status,
         if (u['school_reviewed_at'] != null) 'approved by the school ${fmtDay(date(u['school_reviewed_at']))}',
@@ -134,11 +138,26 @@ class _CurriculumScreenState extends State<CurriculumScreen> {
     final app = AppScope.of(context);
     return Scaffold(
       appBar: AppBar(title: Text('Curriculum · ${widget.title}')),
-      floatingActionButton: FloatingActionButton.extended(onPressed: () => _edit(), icon: const Icon(Icons.add), label: const Text('Write a unit')),
+      floatingActionButton: FloatingActionButton.extended(onPressed: () => _edit(), icon: const Icon(Icons.add), label: const Text('Write something new')),
       body: Loader<List<Json>>(
         key: _key,
-        load: () async => objs((await app.api.get('/api/learning/courses/${widget.courseId}/curriculum-units'))['data']).reversed.toList(),
+        load: () async {
+          final units = objs((await app.api.get('/api/learning/courses/${widget.courseId}/curriculum-units'))['data']).reversed.toList();
+          try {
+            _fullUnits = obj((await app.api.get('/api/learning/curriculum-settings'))['data'])['full_units_required'] == true;
+          } on ApiException {
+            _fullUnits = false;
+          }
+          return units;
+        },
         builder: (context, units, _) => ListView(padding: const EdgeInsets.fromLTRB(16, 16, 16, 96), children: [
+          if (app.me?.role == 'superintendent')
+            SwitchListTile(
+              value: _fullUnits,
+              title: const Text('Ask teachers for full curriculum units, not only a syllabus or outlines'),
+              onChanged: (on) => _write(() => app.api.put('/api/learning/curriculum-settings', {'full_units_required': on}),
+                  on ? 'Teachers now submit full curriculum units.' : 'Teachers can submit a syllabus or unit outlines.', 'Couldn\'t change the setting.'),
+            ),
           if (units.isEmpty) const EmptyState('No curriculum units yet.'),
           for (final u in units) _card(context, u, app.me?.userId ?? '', app.me?.role ?? ''),
         ]),
@@ -148,8 +167,9 @@ class _CurriculumScreenState extends State<CurriculumScreen> {
 }
 
 class _UnitEditor extends StatefulWidget {
-  const _UnitEditor({this.unit});
+  const _UnitEditor({this.unit, this.chooseKind = false});
   final Json? unit;
+  final bool chooseKind;
 
   @override
   State<_UnitEditor> createState() => _UnitEditorState();
@@ -159,6 +179,7 @@ class _UnitEditorState extends State<_UnitEditor> {
   late final _title = TextEditingController(text: str(widget.unit?['title']));
   late final _summary = TextEditingController(text: str(widget.unit?['summary']));
   late final _body = TextEditingController(text: str(widget.unit?['body']));
+  String _kind = 'syllabus';
 
   @override
   void dispose() {
@@ -177,16 +198,24 @@ class _UnitEditorState extends State<_UnitEditor> {
       'title': _title.text.trim(),
       if (_summary.text.trim().isNotEmpty) 'summary': _summary.text.trim(),
       'body': _body.text,
+      if (widget.chooseKind) 'kind': _kind,
     });
   }
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: Text(widget.unit == null ? 'New unit' : 'Edit draft')),
+        appBar: AppBar(title: Text(widget.unit == null ? 'New' : 'Edit draft')),
         body: ListView(padding: const EdgeInsets.all(16), children: [
-          TextField(controller: _title, maxLength: 200, decoration: const InputDecoration(labelText: 'Unit title')),
+          if (widget.chooseKind)
+            DropdownButtonFormField<String>(
+              value: _kind,
+              decoration: const InputDecoration(labelText: 'What are you submitting?'),
+              items: [for (final e in _kinds.entries) DropdownMenuItem(value: e.key, child: Text(e.value))],
+              onChanged: (k) => setState(() => _kind = k ?? _kind),
+            ),
+          TextField(controller: _title, maxLength: 200, decoration: const InputDecoration(labelText: 'Title')),
           TextField(controller: _summary, maxLength: 2000, decoration: const InputDecoration(labelText: 'Summary (optional)')),
-          TextField(controller: _body, maxLength: 50000, minLines: 8, maxLines: null, decoration: const InputDecoration(labelText: 'Unit plan', alignLabelWithHint: true)),
+          TextField(controller: _body, maxLength: 50000, minLines: 8, maxLines: null, decoration: const InputDecoration(labelText: 'Plan or outline', alignLabelWithHint: true)),
           const SizedBox(height: 12),
           FilledButton(onPressed: _save, child: const Text('Save draft')),
         ]),

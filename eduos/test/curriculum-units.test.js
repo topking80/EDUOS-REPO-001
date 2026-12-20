@@ -15,6 +15,8 @@ const { parseCurriculumUnitInput: parse, registerCurriculumUnitRoutes } =
 it("validates curriculum unit request bodies", () => {
   const draft = { title: "Fractions", body: "Week 1: halves and quarters." };
   for (const [action, valid, invalid] of [
+    ["create", { ...draft, kind: "syllabus" }, [{ ...draft, kind: "lesson" }, { ...draft, kind: null }]],
+    ["settings", { full_units_required: true }, [{}, { full_units_required: "yes" }, { full_units_required: true, other: 1 }]],
     ["create", draft, [{}, { title: "x" }, { ...draft, title: " " }, { ...draft, title: "x".repeat(201) },
       { ...draft, summary: null }, { ...draft, body: "x".repeat(50001) }, { ...draft, status: "published" },
       { ...draft, authored_by: "00000000-0000-4000-8000-000000000001" }, { ...draft, body: "a\0b" }]],
@@ -47,6 +49,8 @@ it("registers curriculum unit routes with session-first account limiting and wri
     "POST /api/learning/curriculum-units/:id/publish",
     "POST /api/learning/curriculum-units/:id/retire",
     "PUT /api/learning/curriculum-units/:id/standards",
+    "GET /api/learning/curriculum-settings",
+    "PUT /api/learning/curriculum-settings",
     "GET /api/learning/courses/:id/curriculum-units",
     "GET /api/learning/curriculum-units/:id"
   ]);
