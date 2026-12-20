@@ -252,7 +252,7 @@ Build notes (defaults the owner can change):
 - The card crosses districts through the signed exchange, as the roster does, into a table only the host's assigned trainer and athletic director can read.
 - Negative tests: the host principal, superintendent, coaches and any other trainer can't read a card; nothing is sent without the signup statement; a card is gone the day after the game unless treated; clinical text never appears in any response.
 
-Step A (built, migration `340_ath14c_athletic_trainer_role.sql`): the
+Step A (built, migration `344_ath14c_athletic_trainer_role.sql`): the
 `athletic_trainer` school membership role. A school's principal, the
 superintendent or district IT makes the account, at one school. It is closed by
 default like the volunteer: every table with row security returns nothing to

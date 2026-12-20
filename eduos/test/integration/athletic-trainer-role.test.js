@@ -1,4 +1,4 @@
-// ATH-14 part C step A (db/340): the athletic trainer role. Closed by default
+// ATH-14 part C step A (db/344): the athletic trainer role. Closed by default
 // like the volunteer: every table with row security returns nothing to a
 // trainer except their own account rows and notifications, until the
 // traveling-team action cards open on purpose. A trainer belongs to one

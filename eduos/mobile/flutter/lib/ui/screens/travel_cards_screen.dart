@@ -6,7 +6,7 @@ import '../../core/format.dart';
 import '../../core/models.dart';
 import '../widgets.dart';
 
-/// ATH-14 part C (db/342): the athletic trainer's traveling-team medical cards.
+/// ATH-14 part C (db/346): the athletic trainer's traveling-team medical cards.
 /// For each game the host school's athletic director assigned them to, the
 /// visiting team's action cards (the condition's plain name, what to do, where
 /// the medicine is, who to call), and Mark treated. GET

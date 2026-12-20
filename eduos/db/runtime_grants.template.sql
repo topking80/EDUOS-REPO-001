@@ -1953,11 +1953,11 @@ REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON athletic_cross_district_rosters FROM 
 GRANT EXECUTE ON FUNCTION eduos_athletic_eligibility_shared(uuid), eduos_athletic_roster_deliver(uuid,jsonb,text),
   eduos_athletic_roster_withdraw_all() TO eduos_app;
 
--- ATH-14 part C step A (db/340): the athletic trainer role, closed by default
+-- ATH-14 part C step A (db/344): the athletic trainer role, closed by default
 -- like the volunteer. The closing helper runs only in migrations.
 REVOKE ALL ON FUNCTION eduos_close_to_athletic_trainer(regclass) FROM eduos_app;
 
--- ATH-14 part C step B (db/341): the district sports slip. Definer-only, like
+-- ATH-14 part C step B (db/345): the district sports slip. Definer-only, like
 -- the Health Office: the superintendent writes and closes a season's slip, a
 -- guardian signs it for their own child. eduos_sports_slip_granted is read only
 -- inside the medical-card definers.
@@ -1966,7 +1966,7 @@ REVOKE ALL ON FUNCTION eduos_sports_slip_guard(), eduos_sports_slip_granted(uuid
 GRANT EXECUTE ON FUNCTION eduos_sports_slip_write(text, date, date, text), eduos_sports_slip_close(uuid), eduos_sports_slips(),
   eduos_sports_slip_family(), eduos_sports_slip_sign(uuid, uuid, text, text, text) TO eduos_app;
 
--- ATH-14 part C step C (db/342): medical action cards for traveling teams.
+-- ATH-14 part C step C (db/346): medical action cards for traveling teams.
 -- Definer-only, like the Health Office: no table access. The helpers run only
 -- inside the definers; the athletic_trainer role reaches nothing else.
 REVOKE ALL ON athletic_game_trainers, athletic_sent_medical_cards, athletic_received_medical_cards FROM eduos_app;

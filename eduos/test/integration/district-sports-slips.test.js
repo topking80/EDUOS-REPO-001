@@ -1,4 +1,4 @@
-// ATH-14 part C step B (db/341): the district sports slip, against real
+// ATH-14 part C step B (db/345): the district sports slip, against real
 // PostgreSQL as the runtime role. Only the district office's superintendent
 // writes a season's slip; a guardian signs it for their own child only; each
 // signature keeps the statement, its version and hash; the runtime role can't

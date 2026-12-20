@@ -8,7 +8,7 @@
 --   * When: for an agreed game between two districts (ath14b game rows: both
 --     athletic directors confirmed, both superintendents approved), only for an
 --     athlete on the team whose guardian signed the district sports slip for the
---     season of the game (db/341), and only while the card is active and shared
+--     season of the game (db/345), and only while the card is active and shared
 --     under HO-02. A host shows a card only while all of that still holds.
 --   * Who sends: the traveling (non-hosting) school's nurse or athletic trainer.
 --   * Who receives: the host school's athletic director and the athletic
@@ -21,7 +21,7 @@
 --     no condition and no health detail.
 --   * Every read, at home and at the host, goes in ho_read_log.
 --   * Districts in any state: nothing here compares states.
---   * Definer-only, like the Health Office. The athletic_trainer role (db/340)
+--   * Definer-only, like the Health Office. The athletic_trainer role (db/344)
 --     opens only through these definers and only to these rows.
 
 ALTER TABLE ho_read_log DROP CONSTRAINT IF EXISTS ho_read_log_record_type_check;

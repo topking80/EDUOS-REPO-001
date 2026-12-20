@@ -1,4 +1,4 @@
-// ATH-14 part C step B (db/341): the district sports slip. One slip per season
+// ATH-14 part C step B (db/345): the district sports slip. One slip per season
 // carries the district's sharing statement for the medical action cards that
 // travel with a team to another district; a guardian signs it for their child.
 //

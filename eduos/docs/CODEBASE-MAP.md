@@ -88,7 +88,7 @@ Then each route adds its own checks, in this order:
 `src/policy.js` lists what each of the 19 roles may do: superintendent, IT admin, chief of staff, principal,
 vice principal, teacher, coach, counselor, nurse, librarian, school secretary, SRO, bus driver, maintenance,
 lunch staff, volunteer, athletic trainer, parent and pupil. The volunteer and the athletic trainer are closed
-by default in the database (db/259, db/340). A vice principal acts with the principal's authority
+by default in the database (db/259, db/344). A vice principal acts with the principal's authority
 (`authorityRole` in `src/auth.js`).
 
 Handlers share helpers from `src/role-app-util.js`: input checks (`validId`, `cleanText`), `audit`, `one`,

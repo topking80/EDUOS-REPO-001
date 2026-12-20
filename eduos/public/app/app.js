@@ -187,7 +187,7 @@ const ROLE_TABS = {
   driver: [["route", "Route", "bus"], ["handoffs", "Handoffs", "people"], ["messages", "Messages", "chat"], ["alerts", "Alerts", "bell"], ["schoolnotices", "School notices", "calendar"]],
   sro: [["safety", "Safety", "shield"], ["reunification", "Handoffs", "people"], ["crew", "Dismissal", "car"], ["alerts", "Alerts", "bell"], ["schoolnotices", "School notices", "calendar"]],
   coach: [["teams", "My teams", "trophy"], ["alerts", "Alerts", "bell"], ["schoolnotices", "School notices", "calendar"]],
-  // ATH-14 part C (db/340, db/342): closed by default; the traveling-team medical cards and its own notifications.
+  // ATH-14 part C (db/344, db/346): closed by default; the traveling-team medical cards and its own notifications.
   athletic_trainer: [["travel", "Traveling teams", "heart-pulse"], ["alerts", "Alerts", "bell"]],
   // COS-01: the district Chief of Staff, coordination only (db/186).
   chief_of_staff: [["cos", "District", "grid"], ["followups", "Follow-ups", "check"], ["alerts", "Alerts", "bell"]],
@@ -2784,7 +2784,7 @@ function familySlipsCard(slips, canSign) {
   })));
 }
 
-// ATH-14 part C (db/341): the district sports slip. The district's own words on
+// ATH-14 part C (db/345): the district sports slip. The district's own words on
 // what travels with a team to another district; a guardian answers for each child.
 async function familySportsSlipCard() {
   const r = await safe(api.get("/api/family/sports-slips"));
@@ -8478,7 +8478,7 @@ function crossDistrictGamesCard(director, sports) {
       : "Open challenges and games with other EduOS districts. The athletic director posts and accepts them; both districts' superintendents approve each game."),
     crossDistrictGamesPanel(h("div", { class: "stack", "aria-live": "polite" }), { director, teams: sports.map(s => ({ id: s.id, label: s.title })) }));
 }
-// ATH-14 part C (db/342): medical action cards for traveling teams. Only the
+// ATH-14 part C (db/346): medical action cards for traveling teams. Only the
 // HO-02 card travels (the condition's plain name, what to do, where the medicine
 // is, who to call), for an athlete whose guardian signed the district sports
 // slip. It's gone the day after the game unless the host marks it treated.

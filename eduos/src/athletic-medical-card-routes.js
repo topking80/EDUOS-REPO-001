@@ -1,7 +1,7 @@
-// ATH-14 part C (db/342): medical action cards for traveling teams. For an
+// ATH-14 part C (db/346): medical action cards for traveling teams. For an
 // agreed game between two districts, the traveling school's nurse or athletic
 // trainer sends the HO-02 action card of athletes whose guardian signed the
-// district sports slip (db/341). Only the host school's athletic director and
+// district sports slip (db/345). Only the host school's athletic director and
 // the trainer that director assigns to the game read them.
 //
 // The traveling school's nurse or athletic trainer:

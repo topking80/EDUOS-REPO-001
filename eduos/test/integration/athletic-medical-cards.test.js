@@ -1,4 +1,4 @@
-// ATH-14 part C (db/341, db/342): medical action cards for traveling teams,
+// ATH-14 part C (db/345, db/346): medical action cards for traveling teams,
 // against real PostgreSQL as the runtime role, between two districts in
 // different states. Only the traveling school's nurse or athletic trainer
 // sends; only the host school's athletic director and the trainer assigned to
