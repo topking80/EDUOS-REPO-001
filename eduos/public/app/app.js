@@ -2048,7 +2048,7 @@ function planMeasuresPanel(plan, initial) {
     box.replaceChildren(h("h4", {}, "Progress measures"),
       h("p", { class: "small muted" }, "Observed values against a baseline and target. Keep notes short and leave out diagnoses."),
       list.length ? h("ul", { class: "list" }, list.map(measureRow)) : empty("No progress measures yet."),
-      form ? h("details", {}, h("summary", {}, "Add a measure"), form) : null);
+      form ? h("details", {}, h("summary", { class: "tap" }, "Add a measure"), form) : null);
   };
   render(initial);
   return box;
