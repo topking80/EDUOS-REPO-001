@@ -219,6 +219,28 @@ describe("LRN-04 curriculum units", { skip: !PG_URL && "set EDUOS_TEST_PG_URL" }
     assert.deepEqual((await api("t1", "GET", unit(v2.id), 200)).standards.map(s => s.code), ["B"]);
   });
 
+  it("takes a syllabus or outline unless the district asks for full units", async () => {
+    const syllabus = await api("t1", "POST", units(course), 201, { ...draft, title: "Course syllabus", kind: "syllabus" });
+    assert.equal(syllabus.kind, "syllabus");
+    assert.equal((await api("t1", "POST", units(course), 201, draft)).kind, "unit");
+    assert.equal((await api("t1", "GET", "/api/learning/curriculum-settings", 200)).full_units_required, false);
+    await api("t1", "PUT", "/api/learning/curriculum-settings", 403, { full_units_required: true });
+    await api("p1", "PUT", "/api/learning/curriculum-settings", 403, { full_units_required: true });
+    await api("pa", "GET", "/api/learning/curriculum-settings", 403);
+    assert.equal((await api("supt1", "PUT", "/api/learning/curriculum-settings", 200, { full_units_required: true })).full_units_required, true);
+    try {
+      await api("t1", "POST", units(course), 409, { ...draft, kind: "outline" }, "full_units_required");
+      await assert.rejects(sql("t1", `INSERT INTO curriculum_units (district_id, course_id, version, title, body, authored_by, kind)
+        VALUES ($1,$2,1,'Outline','Body',$3,'outline')`, [ID.d1, course, uid("t1")]), { code: "23514" });
+      assert.equal((await api("t1", "POST", units(course), 201, draft)).kind, "unit");
+      // Another district keeps its own setting.
+      assert.equal((await api("supt2", "GET", "/api/learning/curriculum-settings", 200)).full_units_required, false);
+      await assert.rejects(sql("t1", "UPDATE curriculum_units SET kind = 'unit' WHERE id = $1", [syllabus.id]), { code: "42501" });
+    } finally {
+      await api("supt1", "PUT", "/api/learning/curriculum-settings", 200, { full_units_required: false });
+    }
+  });
+
   it("keeps units inside their course managers, curriculum leads and district", async () => {
     const created = await api("t1", "POST", units(course), 201, draft);
     const foreign = await api("supt2", "POST", units(foreignCourse), 201, draft);

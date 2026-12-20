@@ -11,18 +11,22 @@ const UNIT_SELECT = `SELECT u.*, coalesce((SELECT jsonb_agg(jsonb_build_object('
   FROM curriculum_unit_standards t JOIN state_standards st ON (st.district_id, st.id) = (t.district_id, t.state_standard_id)
   WHERE (t.district_id, t.unit_id) = (u.district_id, u.id)), '[]'::jsonb) AS standards FROM curriculum_units u`;
 const content = ["title", "summary", "body"];
+// A syllabus or unit outline is enough unless the district asks for full units.
+const KINDS = ["syllabus", "outline", "unit"];
 const validContent = (body, required) => content.every(key => body[key] === undefined
   ? !(required && key !== "summary") : validText(body[key], { title: 200, summary: 2000, body: 50000 }[key]));
 
 export function parseCurriculumUnitInput(action, body = {}) {
   const valid = action === "create"
-    ? keysOnly(body, content) && validContent(body, true)
+    ? keysOnly(body, [...content, "kind"]) && validContent(body, true) && (body.kind === undefined || KINDS.includes(body.kind))
     : action === "edit"
       ? keysOnly(body, content) && Object.keys(body).length > 0 && validContent(body, false)
       : action === "return"
         ? keysOnly(body, ["return_reason"]) && validText(body.return_reason, 500)
         : action === "retire"
           ? keysOnly(body, ["retire_reason"]) && validText(body.retire_reason, 500)
+          : action === "settings"
+            ? keysOnly(body, ["full_units_required"]) && typeof body.full_units_required === "boolean"
           : action === "tag"
             ? keysOnly(body, ["state_standard_ids"]) && Array.isArray(body.state_standard_ids)
               && body.state_standard_ids.length <= 100 && body.state_standard_ids.every(validId)
@@ -34,6 +38,10 @@ export function parseCurriculumUnitInput(action, body = {}) {
 
 async function access(client, write) {
   return (await one(client, "SELECT eduos_state_standards_access($1) AS allowed", [write])).allowed;
+}
+
+async function fullUnitsRequired(client) {
+  return (await one(client, "SELECT eduos_curriculum_full_units_required() AS required")).required;
 }
 
 async function schoolReviewer(client, unit) {
@@ -82,10 +90,11 @@ export function registerCurriculumUnitRoutes(app) {
     const course = await one(client, `SELECT id FROM courses WHERE id = $1
       AND (eduos_can_manage_course(id) OR (SELECT eduos_state_standards_access(true)))`, [req.params.id]);
     if (!course) throw new HttpError(404, "course_not_found");
+    if (body.kind && body.kind !== "unit" && await fullUnitsRequired(client)) throw new HttpError(409, "full_units_required");
     return one(client, `INSERT INTO curriculum_units
-      (district_id, course_id, version, title, summary, body, authored_by)
-      VALUES ($1,$2,1,$3,$4,$5,$6) RETURNING *`,
-    [req.actor.districtId, course.id, body.title.trim(), body.summary?.trim() ?? null, body.body, req.actor.userId]);
+      (district_id, course_id, version, title, summary, body, authored_by, kind)
+      VALUES ($1,$2,1,$3,$4,$5,$6,$7) RETURNING *`,
+    [req.actor.districtId, course.id, body.title.trim(), body.summary?.trim() ?? null, body.body, req.actor.userId, body.kind ?? "unit"]);
   }, "create", 201));
 
   app.post(`${unitPath}/versions`, ...write, wrap(async (client, req) => {
@@ -93,10 +102,10 @@ export function registerCurriculumUnitRoutes(app) {
     if (!prior) throw new HttpError(404, "curriculum_unit_not_found");
     if (prior.status !== "published") throw new HttpError(409, "curriculum_unit_not_published");
     const draft = await one(client, `INSERT INTO curriculum_units
-      (district_id, course_id, lineage_id, version, supersedes_id, title, summary, body, authored_by)
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
+      (district_id, course_id, lineage_id, version, supersedes_id, title, summary, body, authored_by, kind)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,
     [prior.district_id, prior.course_id, prior.lineage_id, prior.version + 1, prior.id,
-      prior.title, prior.summary, prior.body, req.actor.userId]);
+      prior.title, prior.summary, prior.body, req.actor.userId, prior.kind]);
     // Carry over the tags that are still in an approved set; the guard refuses the rest.
     await client.query(`INSERT INTO curriculum_unit_standards (district_id, unit_id, state_standard_id)
       SELECT t.district_id, $2, t.state_standard_id FROM curriculum_unit_standards t
@@ -174,6 +183,27 @@ export function registerCurriculumUnitRoutes(app) {
       SELECT $1, $2, x FROM unnest($3::uuid[]) AS x ON CONFLICT DO NOTHING`, [unit.district_id, unit.id, ids]);
     return one(client, `${UNIT_SELECT} WHERE u.id = $1`, [unit.id]);
   }, "tag"));
+
+  const settings = (action) => async (req, res, next) => {
+    try {
+      if (!req.actor.districtId) throw new HttpError(403, "forbidden");
+      const body = action ? parseCurriculumUnitInput(action, req.body) : undefined;
+      const data = await withTenantTransaction(req.actor, async client => {
+        if (!await access(client, Boolean(action))) throw new HttpError(403, "forbidden");
+        if (action) {
+          await client.query(`INSERT INTO district_settings (district_id, curriculum_full_units_required, updated_by, updated_at)
+            VALUES ($1,$2,$3,now()) ON CONFLICT (district_id) DO UPDATE
+            SET curriculum_full_units_required = EXCLUDED.curriculum_full_units_required, updated_by = EXCLUDED.updated_by, updated_at = now()`,
+          [req.actor.districtId, body.full_units_required, req.actor.userId]);
+          await audit(client, req, "curriculum_settings_update", "district_settings", req.actor.districtId, body);
+        }
+        return { full_units_required: await fullUnitsRequired(client) };
+      });
+      res.json({ data });
+    } catch (error) { sendError(res, next, error); }
+  };
+  app.get("/api/learning/curriculum-settings", ...read, settings());
+  app.put("/api/learning/curriculum-settings", ...write, settings("settings"));
 
   app.get(coursePath, ...read, wrap(async (client, req) => {
     const course = await one(client, `SELECT id FROM courses WHERE id = $1
