@@ -629,6 +629,11 @@ export function registerTransportRoutes(app) {
   // is in progress; nothing changes on a retired route; a route with riders still
   // assigned is not retired. The database enforces the same rules.
   const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
+  // A staff note kept with the change's history row (db/352): plain text, line breaks allowed, no other control characters.
+  const validComment = c => c === undefined || (cleanText(c, 500) && !/[\u0000-\u0009\u000B-\u001F\u007F]/.test(c));
+  // The history triggers read it for this transaction only (set_config(..., true)).
+  const setComment = (client, c) => client.query("SELECT set_config('app.route_change_comment',$1,true)", [c === undefined ? "" : c.trim()]);
+  const commentAudit = c => (c === undefined ? "" : ";comment=1");
   const onlyKeys = (body, keys) => body && typeof body === "object" && !Array.isArray(body) && Object.keys(body).length > 0 && Object.keys(body).every(k => keys.includes(k));
   const editableRoute = async (client, req, forUpdate = true) => {
     const route = await one(client, `SELECT id,school_id,name,bus_label FROM transport_routes
@@ -650,16 +655,18 @@ export function registerTransportRoutes(app) {
   };
 
   app.patch("/api/transport/routes/:routeId", requireSession, requireCsrf, requirePermission("transport", "manage"), async (req, res, next) => {
-    const { name, busLabel } = req.body || {};
-    if (!validId(req.params.routeId) || !onlyKeys(req.body, ["name", "busLabel"]) || (name !== undefined && !cleanText(name, 80)) || (busLabel !== undefined && !cleanText(busLabel, 40)))
+    const { name, busLabel, comment } = req.body || {};
+    if (!validId(req.params.routeId) || !onlyKeys(req.body, ["name", "busLabel", "comment"]) || (name === undefined && busLabel === undefined) ||
+        (name !== undefined && !cleanText(name, 80)) || (busLabel !== undefined && !cleanText(busLabel, 40)) || !validComment(comment))
       return res.status(400).json({ error: "invalid_route" });
     try {
       const out = await withTenantTransaction(req.actor, async client => {
         const route = await editableRoute(client, req);
         const want = { name: name === undefined ? route.name : name.trim(), busLabel: busLabel === undefined ? route.bus_label : busLabel.trim() };
         if (want.name === route.name && want.busLabel === route.bus_label) return { id: route.id, ...want, changed: false };
+        await setComment(client, comment);
         await client.query("UPDATE transport_routes SET name=$2,bus_label=$3 WHERE id=$1", [route.id, want.name, want.busLabel]);
-        await audit(client, req, "edit", "transport_route", route.id, `fields=${[want.name !== route.name && "name", want.busLabel !== route.bus_label && "bus_label"].filter(Boolean).join(",")}`);
+        await audit(client, req, "edit", "transport_route", route.id, `fields=${[want.name !== route.name && "name", want.busLabel !== route.bus_label && "bus_label"].filter(Boolean).join(",")}${commentAudit(comment)}`);
         return { id: route.id, ...want, changed: true };
       });
       res.json({ data: out });
@@ -667,9 +674,9 @@ export function registerTransportRoutes(app) {
   });
 
   app.patch("/api/transport/routes/:routeId/stops/:stopId", requireSession, requireCsrf, requirePermission("transport", "manage"), async (req, res, next) => {
-    const { name, time } = req.body || {};
-    if (!validId(req.params.routeId) || !validId(req.params.stopId) || !onlyKeys(req.body, ["name", "time"]) || (name !== undefined && !cleanText(name, 120)) ||
-        (time !== undefined && time !== null && !TIME.test(time))) return res.status(400).json({ error: "invalid_stop" });
+    const { name, time, comment } = req.body || {};
+    if (!validId(req.params.routeId) || !validId(req.params.stopId) || !onlyKeys(req.body, ["name", "time", "comment"]) || (name === undefined && time === undefined) ||
+        (name !== undefined && !cleanText(name, 120)) || (time !== undefined && time !== null && !TIME.test(time)) || !validComment(comment)) return res.status(400).json({ error: "invalid_stop" });
     try {
       const out = await withTenantTransaction(req.actor, async client => {
         const route = await editableRoute(client, req, false);
@@ -678,8 +685,9 @@ export function registerTransportRoutes(app) {
         const cur = stop.t ? stop.t.slice(0, 5) : null;
         const want = { name: name === undefined ? stop.name : name.trim(), time: time === undefined ? cur : time };
         if (want.name === stop.name && want.time === cur) return { id: stop.id, ...want, changed: false };
+        await setComment(client, comment);
         await client.query("UPDATE transport_stops SET name=$2,scheduled_time=$3 WHERE id=$1", [stop.id, want.name, want.time]);
-        await audit(client, req, "edit", "transport_stop", stop.id, `fields=${[want.name !== stop.name && "name", want.time !== cur && "time"].filter(Boolean).join(",")}`);
+        await audit(client, req, "edit", "transport_stop", stop.id, `fields=${[want.name !== stop.name && "name", want.time !== cur && "time"].filter(Boolean).join(",")}${commentAudit(comment)}`);
         return { id: stop.id, ...want, changed: true };
       });
       res.json({ data: out });
@@ -687,13 +695,14 @@ export function registerTransportRoutes(app) {
   });
 
   app.post("/api/transport/routes/:routeId/stops", requireSession, stopEditLimiter, requireCsrf, requirePermission("transport", "manage"), async (req, res, next) => {
-    const { name, time } = req.body || {};
-    if (!validId(req.params.routeId) || !onlyKeys(req.body, ["name", "time"]) || !cleanText(name, 120) || (time !== undefined && time !== null && !TIME.test(time))) return res.status(400).json({ error: "invalid_stop" });
+    const { name, time, comment } = req.body || {};
+    if (!validId(req.params.routeId) || !onlyKeys(req.body, ["name", "time", "comment"]) || !cleanText(name, 120) || (time !== undefined && time !== null && !TIME.test(time)) || !validComment(comment)) return res.status(400).json({ error: "invalid_stop" });
     try {
       const out = await withTenantTransaction(req.actor, async client => {
+        await setComment(client, comment);
         const result = await client.query("SELECT * FROM eduos_transport_stop_edit($1,'add',$2,$3,NULL)", [req.params.routeId, name.trim(), time ?? null]);
         const stop = result.rows[0];
-        await audit(client, req, "create", "transport_stop", stop.stop_id, `route=${req.params.routeId};count=1`);
+        await audit(client, req, "create", "transport_stop", stop.stop_id, `route=${req.params.routeId};count=1${commentAudit(comment)}`);
         return { id: stop.stop_id, position: stop.stop_position };
       });
       res.status(201).json({ data: out });
@@ -701,11 +710,13 @@ export function registerTransportRoutes(app) {
   });
 
   app.post("/api/transport/routes/:routeId/stops/:stopId/retire", requireSession, stopEditLimiter, requireCsrf, requirePermission("transport", "manage"), async (req, res, next) => {
-    if (!validId(req.params.routeId) || !validId(req.params.stopId) || (req.body && Object.keys(req.body).length)) return res.status(400).json({ error: "invalid_stop" });
+    const comment = req.body?.comment;
+    if (!validId(req.params.routeId) || !validId(req.params.stopId) || !keysOnly(req.body ?? {}, ["comment"]) || !validComment(comment)) return res.status(400).json({ error: "invalid_stop" });
     try {
       const out = await withTenantTransaction(req.actor, async client => {
+        await setComment(client, comment);
         await client.query("SELECT * FROM eduos_transport_stop_edit($1,'remove',NULL,NULL,$2::uuid[])", [req.params.routeId, [req.params.stopId]]);
-        await audit(client, req, "retire", "transport_stop", req.params.stopId, `route=${req.params.routeId};count=1`);
+        await audit(client, req, "retire", "transport_stop", req.params.stopId, `route=${req.params.routeId};count=1${commentAudit(comment)}`);
         return { id: req.params.stopId, active: false };
       });
       res.json({ data: out });
@@ -713,12 +724,13 @@ export function registerTransportRoutes(app) {
   });
 
   app.put("/api/transport/routes/:routeId/stops/order", requireSession, stopEditLimiter, requireCsrf, requirePermission("transport", "manage"), async (req, res, next) => {
-    const { stopIds } = req.body || {};
-    if (!validId(req.params.routeId) || !onlyKeys(req.body, ["stopIds"]) || !Array.isArray(stopIds) || stopIds.length > 200 || stopIds.some(id => !validId(id)) || new Set(stopIds).size !== stopIds.length) return res.status(400).json({ error: "invalid_stop_order" });
+    const { stopIds, comment } = req.body || {};
+    if (!validId(req.params.routeId) || !onlyKeys(req.body, ["stopIds", "comment"]) || !validComment(comment) || !Array.isArray(stopIds) || stopIds.length > 200 || stopIds.some(id => !validId(id)) || new Set(stopIds).size !== stopIds.length) return res.status(400).json({ error: "invalid_stop_order" });
     try {
       const out = await withTenantTransaction(req.actor, async client => {
+        await setComment(client, comment);
         const result = await client.query("SELECT * FROM eduos_transport_stop_edit($1,'reorder',NULL,NULL,$2::uuid[])", [req.params.routeId, stopIds]);
-        await audit(client, req, "reorder", "transport_route_stops", req.params.routeId, `count=${result.rowCount}`);
+        await audit(client, req, "reorder", "transport_route_stops", req.params.routeId, `count=${result.rowCount}${commentAudit(comment)}`);
         return { count: result.rowCount };
       });
       res.json({ data: out });
@@ -726,13 +738,17 @@ export function registerTransportRoutes(app) {
   });
 
   app.post("/api/transport/routes/:routeId/retire", requireSession, requireCsrf, requirePermission("transport", "manage"), async (req, res, next) => {
-    if (!validId(req.params.routeId) || (req.body && Object.keys(req.body).length)) return res.status(400).json({ error: "invalid_route" });
+    // The comment is the reason, and required here (db/352 refuses a retirement without one).
+    if (!validId(req.params.routeId) || !keysOnly(req.body ?? {}, ["comment"])) return res.status(400).json({ error: "invalid_route" });
+    const comment = req.body?.comment;
+    if (comment === undefined || !validComment(comment)) return res.status(400).json({ error: "retire_reason_required" });
     try {
       const out = await withTenantTransaction(req.actor, async client => {
         const route = await editableRoute(client, req);
         if (await one(client, "SELECT 1 FROM transport_rider_assignments WHERE route_id=$1 AND revoked_at IS NULL", [route.id])) throw new HttpError(409, "route_has_riders");
+        await setComment(client, comment);
         await client.query("UPDATE transport_routes SET status='retired' WHERE id=$1", [route.id]);
-        await audit(client, req, "retire", "transport_route", route.id);
+        await audit(client, req, "retire", "transport_route", route.id, "comment=1");
         return { id: route.id, status: "retired" };
       });
       res.json({ data: out });
@@ -745,7 +761,7 @@ export function registerTransportRoutes(app) {
       const data = await withTenantTransaction(req.actor, async client => {
         const route = await one(client, "SELECT id FROM transport_routes WHERE id=$1 AND ($2='superintendent' OR school_id=$3)", [req.params.routeId, req.actor.role, req.actor.schoolId]);
         if (!route) throw new HttpError(404, "route_not_found");
-        const list = await rows(client, `SELECT c.id,c.kind,c.stop_id AS "stopId",c.changes,c.changed_at AS "changedAt",u.display_name AS "changedBy"
+        const list = await rows(client, `SELECT c.id,c.kind,c.stop_id AS "stopId",c.changes,c.comment,c.changed_at AS "changedAt",u.display_name AS "changedBy"
             FROM transport_route_changes c LEFT JOIN users u ON u.id=c.changed_by WHERE c.route_id=$1 ORDER BY c.changed_at DESC,c.id LIMIT 200`, [route.id]);
         await audit(client, req, "read", "transport_route_changes", route.id, `count=${list.length}`);
         return list;
