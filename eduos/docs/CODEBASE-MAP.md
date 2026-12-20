@@ -14,7 +14,9 @@ Read those before changing anything.
 EduOS is one API server and one PostgreSQL database, with three apps on top: the web app, the Flutter phone
 and desktop app, and a Roku TV channel. Everything that runs lives in `eduos/`. It serves three kinds of
 school through one sign-in: districts, homeschool families and private schools. The database keeps each one
-apart.
+apart. People outside all three (a grandparent watching a school stream) get a viewer account (WATCH-01,
+`src/viewer-auth.js`): they sign in with Google, Apple or Microsoft at `/watch/`, and a viewer session reaches only
+`/api/viewer`.
 
 | Part | Where | What it does |
 | --- | --- | --- |
@@ -79,7 +81,8 @@ Every request passes the same layers in `server.js` before any route runs:
 Then each route adds its own checks, in this order:
 
 - **Sign-in:** `requireSession` in `src/auth.js` finds the session and sets `req.actor` (user, role, district,
-  school).
+  school). It tries district, homeschool family, private school and then viewer sessions (`viewer_sessions`,
+  db/336); a session guard keeps each kind to its own routes.
 - **CSRF:** `requireCsrf` on every change.
 - **Per-account limits:** limiters keyed on `req.actor`, which only work after sign-in
   (`test/limiter-order.test.js` guards this).
