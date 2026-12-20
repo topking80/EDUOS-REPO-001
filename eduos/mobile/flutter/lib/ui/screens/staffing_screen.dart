@@ -161,15 +161,6 @@ class _StaffingScreenState extends State<StaffingScreen> {
               label: const Text('Open staff credentials'),
             ),
           ]),
-          if (!const {'coach', 'volunteer', 'chief_of_staff'}.contains(app.me?.role))
-            SectionCard(title: 'Continuing education', children: [
-              const Text('Your verified continuing education credits by school year.'),
-              FilledButton.tonalIcon(
-                onPressed: () => ContinuingEducationScreen.open(context),
-                icon: const Icon(Icons.school_outlined),
-                label: const Text('Open my continuing education'),
-              ),
-            ]),
           if (const {'principal', 'vice_principal', 'maintenance', 'superintendent', 'it_admin'}.contains(app.me?.role))
             SectionCard(title: 'Facilities', children: [
               const Text('Equipment, inspections, maintenance schedules, parts and work orders.'),
@@ -374,6 +365,16 @@ class _StaffingScreenState extends State<StaffingScreen> {
                 trailing: StatusChip(str(x['status'])),
               ),
           ]),
+          // LRN-13: last, so the staffing lists above keep their place.
+          if (!const {'coach', 'volunteer', 'chief_of_staff'}.contains(app.me?.role))
+            SectionCard(title: 'Continuing education', children: [
+              const Text('Your verified continuing education credits by school year.'),
+              FilledButton.tonalIcon(
+                onPressed: () => ContinuingEducationScreen.open(context),
+                icon: const Icon(Icons.school_outlined),
+                label: const Text('Open my continuing education'),
+              ),
+            ]),
         ]);
       },
     );
