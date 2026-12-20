@@ -5,6 +5,11 @@ import {parseArgs} from "node:util";
 import {pathToFileURL} from "node:url";
 import {stageDirectory,parseCsv} from "./stage-nces-directory.js";
 export const sources=Object.freeze({
+ OK:"https://oklahoma.gov/education/resources/state-school-directory.html",
+ OR:"https://www.ode.state.or.us/instid/",
+ PA:"https://www.edna.pa.gov/Screens/wfHome.aspx",
+ RI:"https://datacenter.ride.ri.gov/Directory",
+ SC:"https://www.ed.sc.gov/districts-schools/schools/school-directory/",
  MT:"https://opi.mt.gov/Data/Data-Operations/Montana-Schools-Directory",
  NE:"https://www.education.ne.gov/dataservices/education-directory/",
  NV:"https://doe.nv.gov/school-and-district-information",
