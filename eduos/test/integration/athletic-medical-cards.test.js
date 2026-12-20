@@ -6,7 +6,8 @@
 // travels, never the clinical text. No signed district sports slip, or a card
 // that isn't active and shared, means nothing travels. Untreated cards go the
 // day after the game; treated ones stay until the home nurse marks the log
-// updated. Every read is in the Health Office read log.
+// updated. Every read is in the Health Office read log. At its own school a
+// trainer also reads its athletes' shared cards (db/353), and nobody else's.
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -23,7 +24,7 @@ describe("ATH-14C medical action cards for traveling teams", { skip, concurrency
   const s = {}, bodies = [];
   const extra = {
     nurse1: [randomUUID(), "d1", "s1", "nurse"], trainer1: [randomUUID(), "d1", "s1", "athletic_trainer"], ad1: [randomUUID(), "d1", "s1", "teacher"],
-    coach1: [randomUUID(), "d1", "s1", "coach"],
+    coach1: [randomUUID(), "d1", "s1", "coach"], trainerS2: [randomUUID(), "d1", "s2", "athletic_trainer"], trainerGone: [randomUUID(), "d1", "s1", "athletic_trainer"],
     ad2: [randomUUID(), "d2", "sd2", "teacher"], pd2: [randomUUID(), "d2", "sd2", "principal"], coach2: [randomUUID(), "d2", "sd2", "coach"],
     trainer2: [randomUUID(), "d2", "sd2", "athletic_trainer"], trainer2b: [randomUUID(), "d2", "sd2", "athletic_trainer"],
     nurse2: [randomUUID(), "d2", "sd2", "nurse"], parent2: [randomUUID(), "d2", "sd2", "parent"], chief2: [randomUUID(), "d2", null, "chief_of_staff"],
@@ -240,5 +241,63 @@ describe("ATH-14C medical action cards for traveling teams", { skip, concurrency
     assert.deepEqual(await ok(cardsAt("ad2")), []);
     assert.deepEqual(await ok(as("nurse1")("GET", "/api/athletics/medical-cards/follow-ups")), []);
     await err(as("nurse1")("POST", `/api/athletics/medical-cards/${card}/log-updated`, {}), 404, "card_not_found");
+  });
+
+  it("a trainer reads its own school's athletes' shared cards, and nobody else does", async () => {
+    const HOME_KEYS = ["athleteName", "conditionName", "id", "medicineLocation", "studentId", "teams", "updatedAt", "whatToDo", "whoToCall"];
+    const home = who => as(who)("GET", "/api/athletics/medical-cards/home");
+    // A card the family hasn't shared, a draft, a learner on no roster, one on an inactive roster, one on a club only.
+    await plan(ID.bob, "Unshared condition", null);
+    await admin.query(`UPDATE ho_care_plans SET status='draft' WHERE id=$1`, [await plan(ID.bob, "Draft condition", uid("pb"))]);
+    const extraKid = async (n, name) => { const id = randomUUID();
+      await admin.query(`INSERT INTO students(id,district_id,school_id,local_student_number,display_name,grade_level) VALUES ($1,$2,$3,$4,$5,'9')`, [id, ID.d1, ID.s1, n, name]);
+      await plan(id, `${name} condition`, uid("pa")); return id; };
+    const noRoster = await extraKid("S1-N", "Nora None"), gone = await extraKid("S1-G", "Gil Gone"), club = await extraKid("S1-K", "Kim Club");
+    const activity = async (school, kind, title) => (await admin.query(`INSERT INTO school_activities(district_id,school_id,kind,title,status,created_by)
+      VALUES ($1,$2,$3,$4,'published',$5) RETURNING id`, [ID.d1, school, kind, title, uid("p1")])).rows[0].id;
+    const roster = (school, a, st, status = "active") => admin.query(`INSERT INTO activity_roster_entries(district_id,school_id,activity_id,student_id,status,added_by)
+      VALUES ($1,$2,$3,$4,$5,$6)`, [ID.d1, school, a, st, status, uid("p1")]);
+    const track = await activity(ID.s1, "sport", "Track");
+    await roster(ID.s1, track, gone, "inactive");
+    await roster(ID.s1, track, ID.bob);
+    await roster(ID.s1, await activity(ID.s1, "club", "Chess"), club);
+    // Another school in the same district: Carol runs cross country at S2.
+    await roster(ID.s2, await activity(ID.s2, "sport", "Cross Country"), ID.carol);
+    const carolPlan = (await admin.query(`INSERT INTO ho_care_plans(district_id,school_id,student_id,plan_type,status,clinical_text,condition_name,what_to_do,
+        guardian_approved_by,guardian_approved_at,created_by,updated_by) VALUES ($1,$2,$3,'allergy','active',$4,'Latex allergy','Keep latex away and call the nurse.',$5,now(),$6,$6) RETURNING id`,
+      [ID.d1, ID.s2, ID.carol, CLINICAL, uid("pa"), uid("nurse1")])).rows[0].id;
+
+    const before = await count("SELECT count(*)::int AS n FROM ho_read_log WHERE record_type='home_athlete_cards'");
+    const cards = await ok(home("trainer1"));
+    assert.deepEqual(cards.map(c => [c.athleteName, c.conditionName, c.teams]),
+      [["Alice A", "Bee sting allergy", ["Basketball"]], ["Bob B", "Asthma", ["Basketball", "Track"]]], "active, shared, on an active sports roster here");
+    for (const c of cards) assert.deepEqual(Object.keys(c).sort(), HOME_KEYS);
+    assert.equal(cards[1].whoToCall, "Coach, then parent at 555-0100");
+    assert.deepEqual((await ok(home("trainerS2"))).map(c => [c.athleteName, c.conditionName, c.id]), [["Carol C", "Latex allergy", carolPlan]], "its own school only");
+    assert.deepEqual(await ok(home("trainer2")), [], "another district's trainer");
+    // Every read is logged, as the trainer, at its school.
+    const log = (await admin.query(`SELECT user_id, school_id, role, rows_read FROM ho_read_log WHERE record_type='home_athlete_cards' ORDER BY read_at`)).rows.slice(before);
+    assert.deepEqual(log.map(r => [r.user_id, r.school_id, r.role, r.rows_read]),
+      [[uid("trainer1"), ID.s1, "athletic_trainer", 2], [uid("trainerS2"), ID.s2, "athletic_trainer", 1], [uid("trainer2"), ID.sd2, "athletic_trainer", 0]]);
+
+    // Nobody but a trainer: the route says no, and the definer answers nothing.
+    for (const n of ["coach1", "t1", "p1", "nurse1", "ad1", "pa", "supt1", "chief2"]) await err(home(n), 403, undefined);
+    for (const n of ["coach1", "t1", "p1", "nurse1", "ad1"]) assert.equal((await sql(n, "SELECT * FROM eduos_athletic_home_cards()")).rowCount, 0, n);
+    // The role in the request context isn't enough: the active membership is checked too.
+    const forged = async (user, school) => { await runtime.query("BEGIN"); try {
+      await runtime.query(`SELECT set_config('app.district_id',$1,true), set_config('app.school_id',$2,true), set_config('app.role','athletic_trainer',true), set_config('app.user_id',$3,true)`,
+        [ID.d1, school, user]);
+      return (await runtime.query("SELECT * FROM eduos_athletic_home_cards()")).rowCount;
+    } finally { await runtime.query("ROLLBACK"); } };
+    assert.equal(await forged(uid("coach1"), ID.s1), 0, "a coach claiming the role");
+    assert.equal(await forged(uid("trainerS2"), ID.s1), 0, "a trainer claiming another school");
+    assert.equal(await forged(uid("trainerGone"), ID.s1), 2, "an active trainer at the school");
+    await admin.query("UPDATE memberships SET status='disabled' WHERE user_id=$1", [uid("trainerGone")]);
+    assert.equal(await forged(uid("trainerGone"), ID.s1), 0, "a trainer whose membership ended");
+    const r = await home("trainerGone");
+    assert.ok([401, 403].includes(r.status) || (r.status === 200 && r.body.data.length === 0), `${r.status} ${JSON.stringify(r.body)}`);
+    // No table access, and the Health Office's own card reader stays shut to the role.
+    await assert.rejects(sql("trainer1", "SELECT 1 FROM ho_care_plans"), /permission denied/);
+    assert.equal((await sql("trainer1", "SELECT * FROM eduos_ho_cards(ARRAY[$1]::uuid[], false)", [ID.bob])).rowCount, 0);
   });
 });

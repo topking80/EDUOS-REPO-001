@@ -2009,3 +2009,7 @@ GRANT EXECUTE ON FUNCTION eduos_athletic_medical_card_games(), eduos_athletic_me
   eduos_athletic_medical_card_prepare(uuid, uuid), eduos_athletic_medical_card_deliver(uuid, uuid, uuid, jsonb, text, text),
   eduos_athletic_medical_cards(uuid), eduos_athletic_medical_card_treated(uuid), eduos_athletic_medical_card_follow_ups(),
   eduos_athletic_medical_card_log_updated(uuid), eduos_athletic_game_trainer(uuid), eduos_athletic_game_trainer_set(uuid, uuid) TO eduos_app;
+
+-- ATH-14 part C follow-up (db/353): an athletic trainer reads its own school's
+-- athletes' shared action cards. Definer-only; no table.
+GRANT EXECUTE ON FUNCTION eduos_athletic_home_cards() TO eduos_app;
