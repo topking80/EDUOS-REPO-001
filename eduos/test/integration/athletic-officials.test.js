@@ -245,6 +245,18 @@ describe("ATH-08 officials and contest assignments", { skip: !PG_URL && "set EDU
     }
   });
 
+  it("clears nullable event text and preserves omitted fields", async () => {
+    const path = `/api/events/${await contest()}`;
+    const fields = { description: "Season opener", venue: "Gym" };
+    await ok(as("p1")("PATCH", path, fields), 200);
+    const updated = await ok(as("p1")("PATCH", path, { title: "Opening game" }), 200);
+    assert.equal(updated.description, fields.description);
+    assert.equal(updated.venue, fields.venue);
+    const cleared = await ok(as("p1")("PATCH", path, { description: null, venue: null }), 200);
+    assert.equal(cleared.description, "");
+    assert.equal(cleared.venue, "");
+  });
+
   it("serializes overlapping approvals and allows adjacent contests", async () => {
     const o = await record();
     const first = await request(await contest(), o.id);
@@ -307,6 +319,25 @@ describe("ATH-08 officials and contest assignments", { skip: !PG_URL && "set EDU
     }
     const separate = await record({ registrationRef: first.registrationRef, associationRef: "us-ca-cif" });
     await ok(approve((await request(event, separate.id)).id), 200);
+  });
+
+  it("rejects cancelled assignments and releases the official's time", async () => {
+    await ok(post("p1", `/api/schools/${ID.s1}/athletic-directors`, { userId: uid("p1") }), 201);
+    const event = await contest();
+    const { id: officialId } = await record();
+    const pending = await request(event, officialId, "p1");
+    const booked = await contest();
+    await ok(approve((await request(booked, officialId, "p1")).id), 200);
+    const other = await request(await contest(), officialId, "p1");
+    await rejectsApproval(other.id, "official_assignment_overlap", 409);
+    for (const id of [event, booked]) {
+      await ok(as("p1")("PATCH", `/api/events/${id}`, { status: "cancelled" }), 200);
+    }
+    await ok(post("p1", assignments, { contestId: event, officialId, role: "referee" }), 404);
+    await assert.rejects(insertAssignment("p1", event, officialId),
+      { code: "23514", constraint: "official_contest_not_found" });
+    await rejectsApproval(pending.id, "official_contest_not_found", 404);
+    await ok(approve(other.id), 200);
   });
 
   it("limits accounts independently after session authentication", async () => {

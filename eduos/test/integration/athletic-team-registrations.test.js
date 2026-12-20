@@ -149,6 +149,15 @@ describe("ATH-09 team registrations", { skip: !PG_URL && "set EDUOS_TEST_PG_URL"
     await request({}, "vp1");
   });
 
+  it("rechecks the head coach when approving a request", async () => {
+    const headCoachId = uid("t1");
+    const r = await request({ headCoachId, level: "freshman" });
+    await ok(post("p1", `/api/activities/${sport}/staff/${headCoachId}/end`, {}), 200);
+    await ok(approve(r.id), 404);
+    await assert.rejects(directApprove(r.id), { code: "23514", constraint: "team_registration_coach_not_found" });
+    await ok(action("p1", r.id, "withdraw", reason), 200);
+  });
+
   it("serializes inclusive overlap and permits adjacent periods and different levels", async () => {
     const boundary = { effectiveFrom: "2090-06-30", effectiveTo: "2090-07-01" };
     for (const overlap of [boundary, { effectiveFrom: "2089-12-01", effectiveTo: "2090-01-01" }]) {

@@ -2,7 +2,12 @@
 
 Slice 1 adds progress monitoring to existing MTSS support plans through
 `310_lrn08_intervention_progress_monitoring.sql` and the intervention API.
-Web and Flutter screens remain.
+Slice 2 adds the screens: inside each web Student support plan, the readers
+the server allows see each measure's baseline, target and a captioned table
+of dated values, add a measure, record a value dated with the local day and
+retire a measure with a reason; the Flutter student support screen shows the
+same measures and records a value. A refused read hides the section, and the
+screens show observed values only, with no predictions or labels.
 
 ## Source audit
 

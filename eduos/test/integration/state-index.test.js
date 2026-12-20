@@ -180,4 +180,13 @@ describe("STATE-01 state index and licenses against real PostgreSQL", { skip }, 
     assert.equal((await as("supt1")("POST", `/api/licenses/${lic.id}/retire`, {})).status, 404, "only the owner retires");
     assert.equal((await admin.query(`SELECT count(*)::int AS n FROM educator_licenses WHERE id=$1`, [lic.id])).rows[0].n, 1);
   });
+
+  it("keeps both district-date boundaries visible behind 1,000 expired licenses", async () => {
+    await admin.query("INSERT INTO district_place(district_id,location,time_zone) VALUES($1,'Date fixture','Pacific/Kiritimati')", [ID.d1]);
+    await admin.query(`INSERT INTO educator_licenses(district_id,user_id,state_code,license_number,license_type,expires_on)
+      SELECT $1,$2,'TX','TX-' || n,'Teaching',(now() AT TIME ZONE 'Pacific/Kiritimati')::date + n
+      FROM generate_series(-1000,91) n WHERE n <= 0 OR n >= 90`, [ID.d1, USERS.t1[0]]);
+    const list = ok(await as("supt1")("GET", "/api/licenses?expiringWithin=90"));
+    assert.deepEqual(list.map(l => [l.number, l.daysLeft]), [["TX-0", 0], ["TX-90", 90]]);
+  });
 });

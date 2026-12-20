@@ -829,6 +829,7 @@ GRANT EXECUTE ON FUNCTION eduos_safety_room_reporter(uuid), eduos_safety_room_vi
   eduos_safety_my_room_now(), eduos_safety_room_alert_recipients(uuid) TO eduos_app;
 
 -- SAFE-01b (db/120): vice principals start and lead safety alerts.
+GRANT EXECUTE ON FUNCTION eduos_sro_status_event(uuid,uuid,text,text) TO eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_safety_incident_staff(uuid), eduos_safety_incident_lead(uuid) TO eduos_app;
 
 -- db/121: vice principals act with the principal's authority, except assigning roles.
@@ -1942,7 +1943,7 @@ GRANT EXECUTE ON FUNCTION eduos_viewer_passkey_challenge(text,text,uuid), eduos_
 GRANT UPDATE (public_streams_allowed) ON district_stream_settings TO eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_public_streams_allowed(uuid), eduos_viewer_event_catalog(integer) TO eduos_app;
 
--- ATH-14 part B slice 1 (db/342): open challenges and games between districts
+-- ATH-14 part B slice 1 (db/345): open challenges and games between districts
 -- on this deployment. Settings are written by the superintendent; challenges
 -- and the accepting side's game row by the athletic director; who changes
 -- which game field is checked by its guard. Messages, the posting side's game
@@ -1961,7 +1962,7 @@ REVOKE DELETE, TRUNCATE ON athletic_exchange_settings, athletic_challenges, athl
 GRANT EXECUTE ON FUNCTION eduos_athletic_challenge_guard(), eduos_athletic_cross_district_game_guard(),
   eduos_athletic_challenge_board(), eduos_athletic_challenge_deliver(text,uuid,jsonb,text,text) TO eduos_app;
 
--- ATH-14 part B slice 3 (db/343): the other team's roster, name and eligible
+-- ATH-14 part B slice 3 (db/346): the other team's roster, name and eligible
 -- only. The receiving school's athletic director reads it; only
 -- eduos_athletic_roster_deliver writes it and eduos_athletic_roster_withdraw_all
 -- removes it.
