@@ -4,6 +4,9 @@
 // accepts; another district sees open challenges only while both districts are
 // opted in, and only their public fields; accepting creates no contest; each
 // side schedules its own contest only after both confirmations and approvals.
+// Slice 3: for an agreed game, the other school's athletic director alone sees
+// this team's athletes as exactly {name, eligible}, only while this district's
+// superintendent shares eligibility; pending athletes are left out.
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -20,12 +23,13 @@ const BOARD_KEYS = ["id", "districtId", "districtName", "schoolName", "sport", "
 const day = n => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
 
 describe("ATH-14 part B: challenges and games between districts", { skip }, () => {
-  let db, idp, server, admin, runtime, reg1, reg1s2, reg2, sport1, sport2, first, second, third, gameB, gameA;
+  let db, idp, server, serverEnv, admin, runtime, reg1, reg1s2, reg2, sport1, sport2, first, second, third, gameB, gameA;
   const s = {};
   const extra = {
     ad1: [randomUUID(), "d1", "s1", "teacher"], coach1: [randomUUID(), "d1", "s1", "teacher"],
     chief: [randomUUID(), "d1", null, "chief_of_staff"], volunteer: [randomUUID(), "d1", "s1", "volunteer"],
-    ad2: [randomUUID(), "d2", "sd2", "teacher"],
+    ad2: [randomUUID(), "d2", "sd2", "teacher"], pd2: [randomUUID(), "d2", "sd2", "principal"], coach2: [randomUUID(), "d2", "sd2", "teacher"],
+    parent2: [randomUUID(), "d2", "sd2", "parent"], chief2: [randomUUID(), "d2", null, "chief_of_staff"],
   };
   const uid = n => extra[n]?.[0] ?? USERS[n][0];
   const as = n => client(server.base, s[n]);
@@ -76,7 +80,10 @@ describe("ATH-14 part B: challenges and games between districts", { skip }, () =
     ({ activity: sport2, registration: reg2 } = await team(ID.d2, ID.sd2, "Girls Basketball", uid("ad2"), uid("supt2")));
     await admin.query(`INSERT INTO activity_staff(district_id,school_id,activity_id,user_id,staff_role,assigned_by) VALUES ($1,$2,$3,$4,'coach',$5)`,
       [ID.d1, ID.s1, sport1, uid("coach1"), uid("p1")]);
-    server = await startServer({ ...env, DATABASE_URL: db.appUrl });
+    await admin.query(`INSERT INTO activity_staff(district_id,school_id,activity_id,user_id,staff_role,assigned_by) VALUES ($1,$2,$3,$4,'coach',$5)`,
+      [ID.d2, ID.sd2, sport2, uid("coach2"), uid("supt2")]);
+    serverEnv = { ...env, DATABASE_URL: db.appUrl };
+    server = await startServer(serverEnv);
     for (const n of ["supt1", "supt2", "p1", "p2", "t1", "pa", "pu", ...Object.keys(extra)]) {
       s[n] = await login(server.base, idp, n, { email_verified: true, email: USERS[n]?.[2] ?? `${n}@${extra[n][1]}.test` });
       assert.equal(s[n].status, 303, n);
@@ -233,5 +240,114 @@ describe("ATH-14 part B: challenges and games between districts", { skip }, () =
     await err(as("supt2")("POST", `${games}/${b.id}/approve`, {}), 409, "game_not_proposed");
     const d = await admin.query("SELECT detail FROM audit_events WHERE district_id=$1 AND action='decline'", [ID.d1]);
     assert.match(d.rows[0].detail, /^reason=date_unavailable;sha256=[0-9a-f]{64}$/);
+  });
+
+  describe("slice 3: the other team's roster, name and eligible only", () => {
+    const roster = id => `${games}/${id}/roster`;
+    const KEYS = ["eligible", "name"];
+    let homeView, declined;
+    const home = async () => { const v = await ok(as("ad1")("GET", `/api/activities/${sport1}/eligibility`)); delete v.computedAt; return v; };
+    const dana = randomUUID();
+
+    before(async () => {
+      // A fresh server, so slice 1's requests don't count toward each account's per-minute limit; sessions are in the database.
+      await server.stop(); server = await startServer(serverEnv);
+      // Alice eligible (six days present), Bob not eligible (six days absent), Dana pending (no records).
+      await admin.query("INSERT INTO students(id,district_id,school_id,local_student_number,display_name,grade_level) VALUES ($1,$2,$3,'S1-D','Dana D','4')", [dana, ID.d1, ID.s1]);
+      for (const [student, jersey] of [[ID.alice, 4], [ID.bob, 12], [dana, 30]])
+        await admin.query("INSERT INTO activity_roster_entries(district_id,school_id,activity_id,student_id,jersey_number,added_by) VALUES ($1,$2,$3,$4,$5,$6)",
+          [ID.d1, ID.s1, sport1, student, jersey, uid("p1")]);
+      await admin.query("INSERT INTO activity_roster_entries(district_id,school_id,activity_id,student_id,jersey_number,added_by) VALUES ($1,$2,$3,$4,7,$5)",
+        [ID.d2, ID.sd2, sport2, ID.xavier, uid("supt2")]);
+      for (let i = 1; i <= 6; i++) {
+        await admin.query("INSERT INTO attendance_events(district_id,student_id,event_date,status) VALUES ($1,$2,current_date-$3::int,'present'),($1,$4,current_date-$3::int,'absent')",
+          [ID.d1, ID.alice, i, ID.bob]);
+        await admin.query("INSERT INTO attendance_events(district_id,student_id,event_date,status) VALUES ($1,$2,current_date-$3::int,'present')", [ID.d2, ID.xavier, i]);
+      }
+      homeView = await home();
+      assert.deepEqual(homeView.students.map(x => [x.name, x.status]), [["Alice A", "eligible"], ["Bob B", "not_eligible"], ["Dana D", "not_enough_records"]]);
+      declined = (await ok(as("ad1")("GET", games))).find(g => g.status === "declined").id;
+    });
+
+    it("is off by default: nothing is sent and the other side sees not shared", async () => {
+      assert.equal((await ok(as("supt1")("GET", setup))).shareEligibility, false);
+      await err(as("ad1")("POST", roster(gameA), {}), 409, "eligibility_sharing_off");
+      assert.deepEqual(await ok(as("ad2")("GET", roster(gameB))), { shared: false, canShare: false });
+      assert.equal(await count("SELECT count(*)::int AS n FROM athletic_cross_district_rosters"), 0);
+    });
+
+    it("only the superintendent turns it on, and only the game's athletic director sends", async () => {
+      for (const n of ["p1", "ad1", "coach1"]) await err(as(n)("PUT", setup, { ...on, shareEligibility: true }), 403);
+      ok(await as("supt1")("PUT", setup, { ...on, shareEligibility: true }));
+      assert.equal((await ok(as("supt1")("GET", setup))).shareEligibility, true);
+      for (const n of ["p1", "coach1", "t1", "supt1", "pa", "pu", "chief", "volunteer"]) await err(as(n)("POST", roster(gameA), {}), 403);
+      await err(as("ad2")("POST", roster(gameA), {}), 404, "game_not_found");
+      await err(as("ad1")("POST", roster(gameA), { athletes: [] }), 400, "invalid_body");
+      await err(as("ad1")("POST", roster(declined), {}), 409, "game_not_agreed");
+      assert.equal(await count("SELECT count(*)::int AS n FROM athletic_cross_district_rosters"), 0);
+    });
+
+    it("the other school's athletic director gets exactly name and eligible, without pending athletes", async () => {
+      const sent = await ok(as("ad1")("POST", roster(gameA), {}), 201);
+      assert.equal(sent.athletes, 2);
+      const got = await ok(as("ad2")("GET", roster(gameB)));
+      assert.deepEqual(Object.keys(got).sort(), ["asOf", "athletes", "canShare", "shared"]);
+      assert.deepEqual([got.shared, got.canShare], [true, false], "D2 doesn't share, so its own athletic director can't send");
+      for (const a of got.athletes) assert.deepEqual(Object.keys(a).sort(), KEYS);
+      assert.deepEqual(got.athletes, [{ name: "Alice A", eligible: true }, { name: "Bob B", eligible: false }]);
+      const text = JSON.stringify(got);
+      for (const w of ["Dana", "S1-A", "S1-B", ID.alice, ID.bob, dana, "jersey", "grade", "reason", "attendance", "withheld", "not_enough"]) assert.ok(!text.includes(w), `roster shows ${w}`);
+      // The stored copy holds the same two keys, and the database refuses a third.
+      const stored = (await admin.query("SELECT district_id, athletes, envelope FROM athletic_cross_district_rosters")).rows;
+      assert.equal(stored.length, 1);
+      assert.equal(stored[0].district_id, ID.d2);
+      for (const a of stored[0].athletes) assert.deepEqual(Object.keys(a).sort(), KEYS);
+      assert.deepEqual(Object.keys(stored[0].envelope).sort(), ["asOf", "athletes", "challengeRef", "format", "fromDistrictId", "gameRef", "kind", "sentAt", "signature", "toDistrictId"]);
+      await assert.rejects(admin.query(`UPDATE athletic_cross_district_rosters SET athletes = '[{"name":"Alice A","eligible":true,"grade":"3"}]'`), /roster_two_fields/);
+      // D2 sharing is off, so D2 sends nothing back; D1 has received nothing.
+      await err(as("ad2")("POST", roster(gameB), {}), 409, "eligibility_sharing_off");
+      assert.deepEqual(await ok(as("ad1")("GET", roster(gameA))), { shared: false, canShare: true });
+      const a = await admin.query("SELECT detail FROM audit_events WHERE district_id=$1 AND action='received_eligibility_roster'", [ID.d2]);
+      assert.equal(a.rows.length, 1);
+      assert.match(a.rows[0].detail, /^from=D1;sha256=[0-9a-f]{64}$/);
+    });
+
+    it("nobody else in the other district reads it: not its principal, superintendent, a coach, a parent or the chief of staff", async () => {
+      for (const n of ["pd2", "supt2", "coach2", "parent2", "chief2"]) {
+        const r = await as(n)("GET", roster(gameB));
+        assert.ok([403, 404].includes(r.status), `${n}: ${r.status}`);
+        assert.equal((await sql(n, "SELECT * FROM athletic_cross_district_rosters")).rowCount, 0, n);
+      }
+      assert.equal((await sql("ad2", "SELECT * FROM athletic_cross_district_rosters")).rowCount, 1);
+      for (const n of ["ad1", "p1", "supt1"]) assert.equal((await sql(n, "SELECT * FROM athletic_cross_district_rosters")).rowCount, 0, n);
+      await assert.rejects(sql("ad2", "UPDATE athletic_cross_district_rosters SET athletes = '[]'"), /permission denied/);
+      await assert.rejects(sql("ad2", "DELETE FROM athletic_cross_district_rosters"), /permission denied/);
+      await assert.rejects(sql("ad1", "SELECT eduos_athletic_roster_withdraw_all()"), /superintendent only/);
+    });
+
+    it("the home district's own eligibility view is unchanged", async () => {
+      assert.deepEqual(await home(), homeView);
+    });
+
+    it("the receiving district must be opted in at send time, and only the latest roster is kept", async () => {
+      ok(await as("supt2")("PUT", setup, off));
+      await err(as("ad1")("POST", roster(gameA), {}), 409, "exchange_not_enabled");
+      ok(await as("supt2")("PUT", setup, on));
+      for (let i = 1; i <= 6; i++) await admin.query("INSERT INTO attendance_events(district_id,student_id,event_date,status) VALUES ($1,$2,current_date-$3::int,'present')", [ID.d1, dana, i]);
+      ok(await as("ad1")("POST", roster(gameA), {}), 201);
+      assert.deepEqual((await ok(as("ad2")("GET", roster(gameB)))).athletes,
+        [{ name: "Alice A", eligible: true }, { name: "Bob B", eligible: false }, { name: "Dana D", eligible: true }]);
+      assert.equal(await count("SELECT count(*)::int AS n FROM athletic_cross_district_rosters"), 1);
+    });
+
+    it("turning sharing off removes what was sent and stops new sends", async () => {
+      ok(await as("supt1")("PUT", setup, on));
+      assert.equal((await ok(as("supt1")("GET", setup))).shareEligibility, false, "left out means off");
+      assert.equal(await count("SELECT count(*)::int AS n FROM athletic_cross_district_rosters"), 0);
+      assert.deepEqual(await ok(as("ad2")("GET", roster(gameB))), { shared: false, canShare: false });
+      await err(as("ad1")("POST", roster(gameA), {}), 409, "eligibility_sharing_off");
+      const d = await admin.query("SELECT detail FROM audit_events WHERE district_id=$1 AND resource_type='athletic_exchange_settings' ORDER BY occurred_at DESC, id DESC LIMIT 1", [ID.d1]);
+      assert.match(d.rows[0].detail, /share_eligibility=false;rosters_removed=1$/);
+    });
   });
 });
