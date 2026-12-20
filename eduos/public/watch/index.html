@@ -19,6 +19,7 @@
     <p>Use an account you already have. EduOS gets only your name and the email address it has checked.</p>
     <p id="school" class="note" hidden>You're signed in to a school account on this browser. Signing in here signs it out.</p>
     <div id="providers" class="stack"></div>
+    <button id="passkeySignIn" type="button" class="secondary" hidden>Sign in with a passkey</button>
   </section>
   <section id="account" class="card" aria-labelledby="accounth" tabindex="-1" hidden>
     <h2 id="accounth">You're signed in</h2>
@@ -29,6 +30,14 @@
     </dl>
     <p class="note">Events that schools share will show here.</p>
     <button id="signout" type="button" class="secondary">Sign out</button>
+  </section>
+  <section id="passkeys" class="card" aria-labelledby="passkeysh" tabindex="-1" hidden>
+    <h2 id="passkeysh">Passkeys</h2>
+    <p class="note">A passkey signs you in with your phone or computer's lock, with no password. To add one, sign in with Google, Apple or Microsoft first.</p>
+    <ul id="passkeyList" class="list"></ul>
+    <label for="passkeyName">Name for the new passkey</label>
+    <input id="passkeyName" maxlength="60" autocomplete="off" value="My phone">
+    <button id="addPasskey" type="button">Add a passkey</button>
   </section>
   <p id="status" class="note" role="status" aria-live="polite"></p>
 </main>
