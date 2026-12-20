@@ -5,7 +5,7 @@ import {stageDirectory} from "../scripts/stage-nces-directory.js";
 import {planControlledImport} from "../scripts/plan-nces-controlled-import.js";
 const hash=b=>createHash("sha256").update(b).digest("hex");
 const json=x=>Buffer.from(JSON.stringify(x));
-const codes="AL AK AZ AR CA CO CT DE FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND OH OK OR PA RI SC SD TN TX UT VA WA WV WI WY DC PR VI GU AS MP".split(" ");
+const codes="AL AK AZ AR CA CO CT DE FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY DC PR VI GU AS MP".split(" ");
 function fixture(){
  const directoryBytes=Buffer.from("LEAID,LEA_NAME,ST,ST_LEAID,SCHOOL_YEAR\n"+codes.map((c,i)=>String(i+1).padStart(7,"0")+",Fixture "+c+","+c+",1,2024-2025").join("\n"));
  const directory=stageDirectory(directoryBytes.toString(),hash(directoryBytes));
