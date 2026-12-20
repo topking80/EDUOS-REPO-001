@@ -395,13 +395,16 @@ class _SroStatusCardState extends State<SroStatusCard> {
     super.dispose();
   }
 
-  String? _opt(TextEditingController c) => c.text.trim().isEmpty ? null : c.text.trim();
-
   Future<void> _record() async {
     setState(() => _busy = true);
     try {
       await AppScope.read(context).api.post('/api/safety/incidents/${widget.incident.id}/sro-status',
-          {'status': _status, 'officerName': _opt(_name), 'unit': _opt(_unit), 'note': _opt(_note)});
+          {
+            'status': _status,
+            if (_name.text.trim().isNotEmpty) 'officerName': _name.text.trim(),
+            if (_unit.text.trim().isNotEmpty) 'unit': _unit.text.trim(),
+            if (_note.text.trim().isNotEmpty) 'note': _note.text.trim(),
+          });
       if (!mounted) return;
       toast(context, 'SRO status recorded.');
       _note.clear();

@@ -5863,6 +5863,15 @@ async function busRunsCard(i) {
         stat(r.counts.expected, "not checked in yet", true))))) : empty("No bus runs are in progress at this school."),
     h("p", { class: "small muted" }, "Counts from drivers' check-ins only. No names, stops, times or bus location are shown here."));
 }
+function sroStatusPayload(form) {
+  const payload = { status: form.elements.status.value };
+  for (const key of ["officerName", "unit", "note"]) {
+    const value = form.elements[key].value.trim();
+    if (value) payload[key] = value;
+  }
+  return payload;
+}
+
 async function sroIncidentCard(i) {
   const card=h("section",{class:"card","aria-label":"SRO incident workspace"});
   try {
@@ -5875,7 +5884,7 @@ async function sroIncidentCard(i) {
       h("p",{class:"small muted"},"This limited workspace shows incident coordination status only. It does not provide student rosters, roll-call details, guardian information, or release authorization."));
     const form=h("form",{class:"stack",onsubmit:async e=>{
       e.preventDefault(); const f=e.currentTarget;
-      try { await api.post(`/api/safety/incidents/${i.id}/sro-status`,{status:f.elements.status.value,officerName:f.elements.officerName.value.trim()||null,unit:f.elements.unit.value.trim()||null,note:f.elements.note.value.trim()||null}); toast("SRO status recorded."); go("safety",{push:false}); }
+      try { await api.post(`/api/safety/incidents/${i.id}/sro-status`,sroStatusPayload(f)); toast("SRO status recorded."); go("safety",{push:false}); }
       catch { toast("Unable to record SRO status. Check assignment and permissions."); }
     }},
       h("label",{},"SRO status",h("select",{name:"status"},statuses.map(([v,l])=>h("option",{value:v},l)))),
@@ -5899,7 +5908,7 @@ async function sroCoordinationCard(i) {
       h("form", { class: "stack", onsubmit: async e => {
         e.preventDefault();
         const form=e.currentTarget;
-        const payload={status:form.elements.status.value,officerName:form.elements.officerName.value.trim()||null,unit:form.elements.unit.value.trim()||null,note:form.elements.note.value.trim()||null};
+        const payload=sroStatusPayload(form);
         try { await api.post(`/api/safety/incidents/${i.id}/sro-status`,payload); toast("SRO status recorded."); await refresh(); }
         catch { toast("Unable to record SRO status. Check your connection and permissions."); }
       } },
