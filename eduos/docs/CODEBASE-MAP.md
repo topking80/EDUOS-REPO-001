@@ -290,6 +290,9 @@ as the web app.
 - **Continuing education (LRN-13):** `continuing_education_screen.dart`, from the Staffing tab, shows a staff member's
   own verified credits by school year. On the web Staffing tab district managers also keep the activity catalog and
   record and void completions.
+- **Progress measures (LRN-08):** `support_plan_measures.dart`, inside each plan on the student support screen,
+  shows a plan's measures with baseline, target and dated values and records a value. On the web each Student support
+  plan also adds measures and retires one with a reason. The server decides who reads; a refused read hides it.
 - **Reading screening (LRN-09):** `reading_programs_screen.dart`, from the Staffing tab, lists the district's reading
   programs with their bands and a program's results, with void, for principals, vice principals, counselors and the
   superintendent. On the web the superintendent manages programs on the Curriculum tab, and the same staff record and
@@ -298,6 +301,10 @@ as the web app.
   the district's milestone catalog and a milestone's completion records by school year, with Void for the superintendent,
   principals, vice principals and counselors. On the web Student support view the superintendent also adds, publishes and
   retires milestones, and those roles record completions. Factual records only: no scores, predictions or rankings.
+- **Workforce credentials (LRN-12):** `workforce_credentials_screen.dart`, from the Staffing tab, lists the district
+  credential catalog and a credential's student records, with void, for principals, vice principals, counselors and the
+  superintendent. On the web the Student support view has the same card, where the superintendent also adds, publishes
+  and retires entries and staff record attainments.
 - **Question bank (LRN-05):** `question_bank_screen.dart`, reached from the teacher dashboard and the overview, lists
   the district's shared quiz questions; the superintendent approves and retires them there. On the web the bank is on
   the Courses tab for teachers and principals and the superintendent Curriculum tab, where questions are written, and each quiz on the

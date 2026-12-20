@@ -1998,6 +1998,81 @@ const interventionBody = values => Object.fromEntries(
   Object.entries(values).filter(([, value]) => value !== null && value !== undefined && value !== "")
 );
 
+// LRN-08: progress measures on an MTSS support plan. The plan's lead, its active
+// team members and the school's or district's managers (the server decides; a
+// refused read hides this) add a measure with a baseline and target, record
+// dated values and retire a measure with a reason. Observed values only: no
+// predictions, trend lines or labels about the child.
+const PM_ERRORS = { duplicate: "That date already has a value for this measure.", measure_limit_reached: "A plan holds up to five active measures. Retire one first.",
+  plan_not_active: "Measures and values can be added only on active plans.", measure_not_active: "That measure is retired.",
+  invalid_observation_date: "The date must fall between the plan's start and today.",
+  invalid_measure: "Check the measure. The target must be above the baseline to increase, or below it to decrease.",
+  invalid_point: "Check the date, value and note.", invalid_retire_reason: "Add a reason of up to 500 characters." };
+function planMeasuresPanel(plan, initial) {
+  const base = `/api/interventions/plans/${plan.id}/measures`;
+  const open = plan.status === "active";
+  const box = h("div", { class: "stack", "data-plan-measures": plan.id });
+  let busy = false;
+  const act = async (fn, okMsg) => {
+    if (busy) return;
+    busy = true;
+    try { await fn(); toast(okMsg); const list = (await safe(api.get(base)))?.data; if (list) render(list); }
+    catch (e) { toast(PM_ERRORS[e.body?.error] || "Could not save the progress measure."); }
+    finally { busy = false; }
+  };
+  const measureRow = m => {
+    const name = `${m.name} (${m.unit})`;
+    const aim = m.direction === "increase" ? "higher is the goal" : "lower is the goal";
+    const btns = h("span", { class: "row wrap" });
+    if (m.status === "active") btns.append(h("button", { class: "btn small secondary", type: "button", "aria-label": `Retire ${name}`,
+      onclick: e => reasonForm(btns, `Why retire ${name}?`, reason => act(() => api.post(`${base}/${m.id}/retire`, { retire_reason: reason }), "Retired. Its values stay in the plan's history."), 500, e.currentTarget) }, "Retire"));
+    let add = null;
+    if (open && m.status === "active") {
+      const day = h("input", { id: `pm-day-${m.id}`, type: "date", "aria-label": `Date observed for ${name}`, required: true, min: String(plan.startDate).slice(0, 10), max: localDay(), value: localDay() });
+      const value = h("input", { id: `pm-value-${m.id}`, type: "number", "aria-label": `Value for ${name}`, required: true, step: "any", min: -1e9, max: 1e9 });
+      const note = h("input", { id: `pm-note-${m.id}`, "aria-label": `Note for ${name} (optional)`, maxlength: 500 });
+      add = h("form", { class: "row wrap", onsubmit: e => { e.preventDefault();
+          const v = Number(value.value);
+          if (value.value.trim() === "" || !Number.isFinite(v)) return toast("Enter the value you observed.");
+          act(() => api.post(`${base}/${m.id}/points`, { observed_on: day.value, value: v, ...(note.value.trim() ? { note: note.value.trim() } : {}) }), "Recorded."); } },
+        day, value, note, h("button", { class: "btn small", type: "submit", "aria-label": `Record value for ${name}` }, "Record value"));
+    }
+    const s = m.summary || {};
+    return h("li", { class: "stack" },
+      h("div", { class: "row wrap" }, h("span", { class: "grow" }, h("b", {}, name), h("br"),
+        h("span", { class: "small muted" }, `Baseline ${m.baseline} · target ${m.target} · ${aim} · ${s.points_count || 0} recorded${s.latest_value !== undefined ? ` · latest ${s.latest_value}` : ""}`)),
+        m.status === "retired" ? chip("absent", "Retired") : s.met_target ? chip("present", "Target reached") : null, btns),
+      m.status === "retired" ? h("p", { class: "small muted" }, `Retired ${fmtDay(m.retired_at)}: ${m.retire_reason}`) : null,
+      m.points.length ? h("table", {}, h("caption", { class: "sr" }, `Values recorded for ${name}, baseline ${m.baseline}, target ${m.target}`),
+        h("thead", {}, h("tr", {}, ["Date", `Value (${m.unit})`, "Note"].map(x => h("th", { scope: "col" }, x)))),
+        h("tbody", {}, m.points.map(p => h("tr", {}, h("td", {}, fmtDay(p.observed_on)), h("td", {}, String(p.value)), h("td", {}, p.note || "")))))
+        : empty("No values recorded yet."),
+      add);
+  };
+  const render = list => {
+    let form = null;
+    if (open && list.filter(m => m.status === "active").length < 5) {
+      const f = { name: h("input", { id: `pm-name-${plan.id}`, "aria-label": "Measure name", required: true, maxlength: 120 }),
+        unit: h("input", { id: `pm-unit-${plan.id}`, "aria-label": "Unit", required: true, maxlength: 40, placeholder: "words per minute" }),
+        baseline: h("input", { id: `pm-baseline-${plan.id}`, type: "number", "aria-label": "Baseline", required: true, step: "any", min: -1e9, max: 1e9 }),
+        target: h("input", { id: `pm-target-${plan.id}`, type: "number", "aria-label": "Target", required: true, step: "any", min: -1e9, max: 1e9 }),
+        direction: h("select", { id: `pm-direction-${plan.id}`, "aria-label": "Goal direction" }, h("option", { value: "increase" }, "Increase to the target"), h("option", { value: "decrease" }, "Decrease to the target")) };
+      form = h("form", { class: "row wrap", onsubmit: e => { e.preventDefault();
+          const baseline = Number(f.baseline.value), target = Number(f.target.value), direction = f.direction.value;
+          if (!f.name.value.trim() || !f.unit.value.trim()) return toast("Add a name and a unit.");
+          if (f.baseline.value.trim() === "" || f.target.value.trim() === "" || !Number.isFinite(baseline) || !Number.isFinite(target)) return toast("Enter a baseline and a target.");
+          if (direction === "increase" ? target <= baseline : target >= baseline) return toast(PM_ERRORS.invalid_measure);
+          act(() => api.post(base, { name: f.name.value.trim(), unit: f.unit.value.trim(), baseline, target, direction }), "Measure added."); } },
+        f.name, f.unit, f.baseline, f.target, f.direction, h("button", { class: "btn small", type: "submit" }, "Add measure"));
+    }
+    box.replaceChildren(h("h4", {}, "Progress measures"),
+      h("p", { class: "small muted" }, "Observed values against a baseline and target. Keep notes short and leave out diagnoses."),
+      list.length ? h("ul", { class: "list" }, list.map(measureRow)) : empty("No progress measures yet."),
+      form ? h("details", {}, h("summary", { class: "tap" }, "Add a measure"), form) : null);
+  };
+  render(initial);
+  return box;
+}
 // LRN-11: college and career readiness. The superintendent keeps the district's
 // milestone catalog (fixed codes); the superintendent and the school's principals,
 // vice principals and counselors record that a student completed one, and void a
@@ -2082,6 +2157,96 @@ async function readinessPanels(students = [], schools = []) {
   return [box];
 }
 
+// LRN-12: workforce credentials. The superintendent keeps the district catalog
+// (fixed credential codes); principals, vice principals and counselors at a
+// school, and the superintendent, record and void a student's verified
+// attainment. Fixed codes only: no notes, scores, rankings or certificate numbers.
+const WFC_CODES = {
+  credential_code: { osha_10_general_industry: "OSHA 10-Hour General Industry", osha_10_construction: "OSHA 10-Hour Construction", cpr_first_aid_aed: "CPR, First Aid and AED",
+    certified_nursing_assistant: "Certified Nursing Assistant", pharmacy_technician: "Certified Pharmacy Technician", emergency_medical_responder: "Emergency Medical Responder",
+    comptia_a_plus: "CompTIA A+", comptia_it_fundamentals: "CompTIA IT Fundamentals+", cisco_ccst: "Cisco Certified Support Technician", microsoft_office_specialist: "Microsoft Office Specialist",
+    nccer_core: "NCCER Core Curriculum", aws_welding_certification: "AWS Certified Welder", nims_machining_level_1: "NIMS Machining Level I", ase_entry_level: "ASE Entry-Level Certification",
+    servsafe_food_handler: "ServSafe Food Handler", servsafe_manager: "ServSafe Food Protection Manager", adobe_certified_professional: "Adobe Certified Professional" },
+  category: { safety: "Safety", health_science: "Health science", information_technology: "Information technology", business: "Business", construction_trades: "Construction trades",
+    manufacturing: "Manufacturing", transportation: "Transportation", hospitality: "Hospitality", arts_media: "Arts and media" },
+  verification_code: { certificate_viewed: "Certificate viewed", issuer_portal_verified: "Checked on the issuer's portal", issuer_report_received: "Issuer report received" },
+  reason_code: { duplicate: "Duplicate", duplicate_record: "Duplicate record", incorrect_record: "Incorrect record", entered_in_error: "Entered in error", wrong_student: "Wrong student",
+    wrong_credential: "Wrong credential", issuer_revoked: "Issuer revoked" }
+};
+const WFC_ERRORS = { workforce_credential_conflict: "That's already recorded, or the credential isn't open for it.", invalid_workforce_credential_input: "Check the details.",
+  invalid_workforce_credential_date: "The earned date can't be in the future.", workforce_credential_not_published: "Publish the credential first.",
+  student_not_found: "That student isn't enrolled at a school you manage.", workforce_credential_not_found: "That credential wasn't found.",
+  workforce_credential_target_not_found: "That credential or student wasn't found.", student_credential_attainment_not_found: "That record wasn't found." };
+// School years start in July, as the server derives them.
+const wfcSchoolYears = () => { const [y, m] = localDay().split("-").map(Number), start = m >= 7 ? y : y - 1;
+  return Array.from({ length: 5 }, (_, i) => `${start - i}-${start - i + 1}`); };
+async function workforceCredentialPanel(students) {
+  const base = "/api/learning/workforce-credentials";
+  const supt = state.me?.role === "superintendent";
+  const first = (await safe(api.get(base)))?.data;
+  if (!first) return null;
+  const box = h("section", { class: "card", "aria-label": "Workforce credentials" });
+  const act = async (fn, okMsg, after = load) => { try { await fn(); toast(okMsg); after(); } catch (e) { toast(WFC_ERRORS[e.body?.error] || "That didn't work."); } };
+  const nameOf = id => students.find(s => s.id === id)?.displayName || "A student";
+  const select = (id, label, opts, first) => h("select", { id, "aria-label": label, required: true }, first ? h("option", { value: "" }, first) : null,
+    Object.entries(opts).map(([v, t]) => h("option", { value: v }, t)));
+  const attainmentsPanel = async (slot, c) => {
+    const year = select(`wfc-year-${c.id}`, "School year", Object.fromEntries(wfcSchoolYears().map(y => [y, y])), "All school years");
+    year.required = false;
+    const list = h("div", { class: "stack", "aria-live": "polite" });
+    const show = async () => {
+      const recs = (await safe(api.get(`${base}/${c.id}/attainments${year.value ? `?school_year=${encodeURIComponent(year.value)}` : ""}`)))?.data || [];
+      const row = r => { const who = nameOf(r.student_id), btns = h("span", { class: "row wrap" });
+        if (!r.voided_at) { const why = select(`wfc-void-${r.id}`, `Why void ${who}'s record`, WFC_CODES.reason_code);
+          btns.append(why, h("button", { class: "btn small secondary", type: "button", "aria-label": `Void ${who}'s record`, onclick: () => act(() => api.post(`/api/learning/workforce-credential-attainments/${r.id}/void`, { reason_code: why.value }), "Voided. The record stays in history.", show) }, "Void")); }
+        return h("li", { class: "row wrap" }, h("span", { class: "grow" }, `${who} · earned ${fmtDay(r.earned_on)}${r.expires_on ? ` · expires ${fmtDay(r.expires_on)}` : ""}`, h("br"), h("span", { class: "muted small" },
+          `${r.school_year} · ${WFC_CODES.verification_code[r.verification_code] || r.verification_code}${r.void_reason_code ? ` · voided: ${WFC_CODES.reason_code[r.void_reason_code] || r.void_reason_code}` : ""}`)),
+          r.voided_at ? chip("absent", "Voided") : chip("present", "Verified"), btns); };
+      list.replaceChildren(recs.length ? h("ul", { class: "list" }, recs.map(row)) : empty("No records for this credential yet."));
+    };
+    year.onchange = show;
+    let add = null;
+    if (c.status === "published") {
+      const find = h("input", { id: `wfc-find-${c.id}`, type: "search", "aria-label": "Student name", maxlength: 100, placeholder: "Student name" });
+      const who = h("select", { id: `wfc-student-${c.id}`, "aria-label": "Student who earned it", required: true }, h("option", { value: "" }, "Find the student first"));
+      const search = h("form", { class: "row wrap", onsubmit: e => { e.preventDefault(); const q = find.value.trim().toLowerCase();
+          const hits = q ? students.filter(s => (s.displayName || "").toLowerCase().includes(q)).slice(0, 20) : [];
+          who.replaceChildren(...(hits.length ? hits.map(s => h("option", { value: s.id }, s.displayName)) : [h("option", { value: "" }, q ? "No match" : "Type part of a name")])); } },
+        find, h("button", { class: "btn small secondary", type: "submit" }, "Find"));
+      const earned = h("input", { id: `wfc-earned-${c.id}`, type: "date", "aria-label": "Earned on", required: true, max: localDay(), value: localDay() });
+      const expires = h("input", { id: `wfc-expires-${c.id}`, type: "date", "aria-label": "Expires on (optional)" });
+      const how = select(`wfc-how-${c.id}`, "How you verified it", WFC_CODES.verification_code);
+      const record = h("form", { class: "row wrap", onsubmit: e => { e.preventDefault(); if (!who.value) return toast("Find and choose the student.");
+          if (expires.value && expires.value <= earned.value) return toast("The expiry date must be after the earned date.");
+          act(() => api.post(`${base}/${c.id}/attainments`, { student_id: who.value, earned_on: earned.value, ...(expires.value ? { expires_on: expires.value } : {}), verification_code: how.value }), "Recorded.", show); } },
+        who, earned, expires, how, h("button", { class: "btn small", type: "submit" }, "Record attainment"));
+      add = h("div", { class: "stack" }, h("h4", {}, "Record an attainment"), search, record);
+    }
+    slot.replaceChildren(...[year, list, add].filter(Boolean));
+    await show();
+  };
+  async function load(prefetched) {
+    const list = prefetched || (await safe(api.get(base)))?.data || [];
+    const row = c => { const [tone, label] = CE_STATUS[c.status] || ["expected", c.status], btns = h("span", { class: "row wrap" }), slot = h("div", { class: "stack" }),
+        name = c.label || WFC_CODES.credential_code[c.credential_code] || c.credential_code;
+      if (supt && c.status === "draft") btns.append(h("button", { class: "btn small primary", type: "button", "aria-label": `Publish ${name}`, onclick: () => act(() => api.post(`${base}/${c.id}/publish`, {}), "Published. Attainments can be recorded now.") }, "Publish"));
+      if (supt && c.status === "published") btns.append(h("button", { class: "btn small secondary", type: "button", "aria-label": `Retire ${name}`, onclick: () => act(() => api.post(`${base}/${c.id}/retire`, {}), "Retired. Its records stay.") }, "Retire"));
+      if (c.status !== "draft") btns.append(h("button", { class: "btn small secondary", type: "button", "aria-expanded": "false", "aria-label": `Records for ${name}`, onclick: async e => {
+        const b = e.currentTarget, open = b.getAttribute("aria-expanded") === "true"; b.setAttribute("aria-expanded", String(!open)); if (open) slot.replaceChildren(); else await attainmentsPanel(slot, c); } }, "Records"));
+      return h("li", { class: "stack" }, h("div", { class: "row wrap" }, h("span", { class: "grow" }, name, h("br"), h("span", { class: "muted small" }, WFC_CODES.category[c.category] || c.category || "")), chip(tone, label), btns), slot); };
+    const taken = new Set(list.filter(c => c.status !== "retired").map(c => c.credential_code));
+    const open = Object.fromEntries(Object.entries(WFC_CODES.credential_code).filter(([code]) => !taken.has(code)));
+    const code = select("wfc-code", "Credential", open);
+    const form = supt ? h("details", {}, h("summary", { class: "tap" }, "Add a credential"), Object.keys(open).length
+      ? h("form", { class: "row wrap", onsubmit: e => { e.preventDefault(); act(() => api.post(base, { credential_code: code.value }), "Added as a draft. Publish it to record attainments."); } },
+        code, h("button", { class: "btn small", type: "submit" }, "Add credential"))
+      : h("p", { class: "small muted" }, "Every credential is already in the catalog.")) : null;
+    box.replaceChildren(h("h3", {}, "Workforce credentials"), h("p", { class: "small muted" }, "Industry credentials staff verified a student earned. Fixed codes only; no scores, rankings or notes."),
+      list.length ? h("ul", { class: "list" }, list.map(row)) : empty(supt ? "No credentials in the catalog yet." : "The district hasn't published any credentials yet."), form);
+  }
+  await load(first);
+  return box;
+}
 VIEWS.interventions = async () => {
   const role = state.me?.role;
   const counselor = role === "counselor";
@@ -2281,6 +2446,8 @@ VIEWS.interventions = async () => {
     const result = await safe(api.get(`/api/interventions/plans/${item.id}/sessions`));
     return [item.id, result?.data || []];
   })));
+  const planMeasures = new Map(await Promise.all(plans.map(async item =>
+    [item.id, (await safe(api.get(`/api/interventions/plans/${item.id}/measures`)))?.data ?? null])));
   const planItems = plans.map(item => {
     const sessionStart = field("Session start", "datetime-local", `session-start-${item.id}`, { required: true });
     const sessionEnd = field("Session end", "datetime-local", `session-end-${item.id}`, { required: true });
@@ -2332,7 +2499,8 @@ VIEWS.interventions = async () => {
       planSessions.get(item.id)?.length
         ? h("ul", { class: "list" }, planSessions.get(item.id).map(session => h("li", {}, `${session.sessionKind.replaceAll("_", " ")} · ${fmtDay(session.startedAt)}`)))
         : empty("No plan sessions."),
-      logSession);
+      logSession,
+      planMeasures.get(item.id) ? planMeasuresPanel(item, planMeasures.get(item.id)) : null);
   });
   const teamCards = teams.map(team => {
     const rename = field("Team name", "text", `team-name-${team.id}`, {
@@ -2385,6 +2553,7 @@ VIEWS.interventions = async () => {
     h("section", { class: "card" }, h("h3", {}, "Support plans"),
       planItems.length ? h("ul", { class: "list" }, planItems) : empty("No support plans."))
   ];
+  if (manager) sections.push(await workforceCredentialPanel(people.students));
   if (counselor && caseNoteStudentId) {
     const notes = await safe(api.get(
       `/api/interventions/case-notes?studentId=${encodeURIComponent(caseNoteStudentId)}`

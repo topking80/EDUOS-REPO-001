@@ -153,8 +153,12 @@ let lrn01 = false, alignSent = [];
 let lrn03 = false, courseAlignSent = [];
 // LRN-05: when set (with withCourse), the bank has a draft and an approved question, and Math 3 has a quiz.
 let lrn05 = false, bankSent = [];
+// LRN-12: when set, the district has a draft and a published workforce credential, and the published one has a live and a voided record.
+let lrn12 = false, wfcSent = [];
 // LRN-13: when set, the district has a draft and a published continuing education activity, and the teacher has credits.
 let lrn13 = false, ceSent = [];
+// LRN-08: when set, Alice A has an active support plan with one active progress measure (two values) and one retired measure.
+let lrn08 = false, pmSent = [];
 // LRN-09: when set, the district has a published and a draft reading program, and the published one has two results.
 let lrn09 = false, readingProgramSent = [];
 // LRN-11: when set, the district has a published and a draft readiness milestone; the published one has a record.
@@ -213,6 +217,27 @@ function mockApi(role, pathname, failWebhookLoads = false) {
     case "/api/learning/readiness-milestones/rm1/records": return { data: [
       { id: "rr1", student_id: "st1", school_id: "s1", milestone_id: "rm1", school_year: "2026-2027", completed_on: "2026-10-02" },
       { id: "rr0", student_id: "st2", school_id: "s1", milestone_id: "rm1", school_year: "2026-2027", completed_on: "2026-09-20", voided_at: now, void_reason: "duplicate" }] };
+  }
+  if (lrn12) switch (pathname) {
+    case "/api/interventions/people": return { data: { students: [{ id: "st1", displayName: "Alice A", schoolId: "s1" }, { id: "st2", displayName: "Ben B", schoolId: "s1" }], staff: [] } };
+    case "/api/learning/workforce-credentials": return { data: [
+      { id: "wc1", district_id: "d1", credential_code: "osha_10_general_industry", category: "safety", label: "OSHA 10-Hour General Industry", status: "published" },
+      { id: "wc2", district_id: "d1", credential_code: "comptia_a_plus", category: "information_technology", label: "CompTIA A+", status: "draft" }] };
+    case "/api/learning/workforce-credentials/wc1/attainments": return { data: [
+      { id: "sa1", school_id: "s1", student_id: "st1", credential_id: "wc1", school_year: "2026-2027", earned_on: "2026-10-01", verification_code: "certificate_viewed" },
+      { id: "sa0", school_id: "s1", student_id: "st2", credential_id: "wc1", school_year: "2026-2027", earned_on: "2026-09-01", verification_code: "issuer_report_received", voided_at: now, void_reason_code: "wrong_credential" }] };
+  }
+  if (lrn08) switch (pathname) {
+    case "/api/interventions/people": return { data: { students: [{ id: "st1", displayName: "Alice A", schoolId: "s1" }, { id: "st2", displayName: "Ben B", schoolId: "s1" }], staff: [] } };
+    case "/api/interventions/plans": return { data: [{ id: "p8", schoolId: "s1", studentId: "st1", studentName: "Alice A", leadUserId: "u-lead", tier: 2, focusArea: "academic",
+      goals: "Read grade-level passages aloud.", startDate: "2026-09-01", reviewDate: "2027-01-15", status: "active", createdAt: now, updatedAt: now }] };
+    // The server decides who reads progress: a teacher who isn't the plan's lead or on its team gets a 404.
+    case "/api/interventions/plans/p8/measures": return role === "teacher" ? null : { data: [
+      { id: "m1", plan_id: "p8", student_id: "st1", name: "Words read correctly", unit: "words per minute", baseline: 42, target: 70, direction: "increase", status: "active", created_at: now,
+        points: [{ id: "pt1", measure_id: "m1", observed_on: "2026-10-01", value: 48, recorded_at: now }, { id: "pt2", measure_id: "m1", observed_on: "2026-11-01", value: 55, note: "Read the passage twice", recorded_at: now }],
+        summary: { points_count: 2, latest_value: 55, met_target: false } },
+      { id: "m0", plan_id: "p8", student_id: "st1", name: "Reading errors", unit: "errors per passage", baseline: 9, target: 3, direction: "decrease", status: "retired", created_at: now,
+        retired_at: "2026-09-30T15:00:00Z", retired_by: "u1", retire_reason: "Duplicate of the reading measure", points: [], summary: { points_count: 0, met_target: false } }] };
   }
   if (lrn13) switch (pathname) {
     case "/api/staff/continuing-education/me": return { data: { totals: [{ school_year: "2026-2027", credit_type: "contact_hours", credit_type_label: "Contact hours", credit_amount: "3" }], completions: [
@@ -1122,6 +1147,16 @@ function startServer() {
         let raw = ""; req.on("data", c => { raw += c; });
         return req.on("end", () => { readinessSent.push({ path: pathname, ...JSON.parse(raw || "{}") });
           res.writeHead(201, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify({ data: { id: "x13" } })); });
+      }
+      if (lrn12 && pathname.startsWith("/api/learning/workforce-credential") && req.method === "POST") {
+        let raw = ""; req.on("data", c => { raw += c; });
+        return req.on("end", () => { wfcSent.push({ path: pathname, ...JSON.parse(raw || "{}") });
+          res.writeHead(201, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify({ data: { id: "x13" } })); });
+      }
+      if (lrn08 && pathname.startsWith("/api/interventions/plans/") && req.method === "POST") {
+        let raw = ""; req.on("data", c => { raw += c; });
+        return req.on("end", () => { pmSent.push({ path: pathname, ...JSON.parse(raw || "{}") });
+          res.writeHead(201, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify({ data: { id: "x08" } })); });
       }
       if (pathname.startsWith("/api/staff/continuing-education/") && req.method === "POST") {
         let raw = ""; req.on("data", c => { raw += c; });
@@ -3130,6 +3165,121 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       await waitFor(`!!document.querySelector("main h2")`);
       if (await page.eval(`!!${card}`)) failures.push("teacher: sees the college and career milestones");
     } finally { page?.close(); lrn11 = false; mockSchool = "s1"; }
+  }
+  // LRN-12: a counselor voids a student's workforce credential and records one; the superintendent publishes a
+  // draft and adds a credential to the catalog; a teacher on Student support sees no card. Both pass axe.
+  {
+    let page;
+    const waitFor = async js => { for (let i = 0; i < 100; i++) { if (await page.eval(js)) return true; await new Promise(r => setTimeout(r, 100)); } return false; };
+    const sentCount = async n => { for (let i = 0; i < 50 && wfcSent.length < n; i++) await new Promise(r => setTimeout(r, 100)); };
+    const card = `document.querySelector('main section[aria-label="Workforce credentials"]')`, osha = "OSHA 10-Hour General Industry";
+    const open = async role => { state.role = role; page = await Page.open(chrome.port);
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/interventions` }); await page.mainText(); };
+    lrn12 = true; wfcSent = [];
+    try {
+      await open("counselor");
+      if (!(await waitFor(`!!document.querySelector('button[aria-label="Records for ${osha}"]')`))) failures.push("counselor: no workforce credentials");
+      else {
+        if (await page.eval(`!!${card}.querySelector('button[aria-label^="Publish"], button[aria-label^="Retire"], #wfc-code')`)) failures.push("counselor workforce credentials: catalog controls show");
+        await page.eval(`document.querySelector('button[aria-label="Records for ${osha}"]').click()`);
+        if (!(await waitFor(`!!document.querySelector('select[aria-label="Why void Alice A\\'s record"]')`))) failures.push("counselor: workforce credential records didn't open");
+        else {
+          const t = await page.eval(`${card}.innerText`);
+          for (const w of ["2026-2027 · Certificate viewed", "voided: Wrong credential", "Verified", "Voided"]) if (!t.includes(w)) failures.push(`counselor workforce credentials: "${w}" is missing`);
+          if (await page.eval(`!!document.querySelector('select[aria-label="Why void Ben B\\'s record"]')`)) failures.push("counselor workforce credentials: a voided record can be voided again");
+          await axeScan(page, "counselor: workforce credential records", a11y);
+          await page.eval(`(() => { document.querySelector('select[aria-label="Why void Alice A\\'s record"]').value = "wrong_student";
+            document.querySelector('button[aria-label="Void Alice A\\'s record"]').click(); })()`);
+          await sentCount(1);
+          if (JSON.stringify(wfcSent[0]) !== JSON.stringify({ path: "/api/learning/workforce-credential-attainments/sa1/void", reason_code: "wrong_student" }))
+            failures.push(`counselor void workforce credential: ${JSON.stringify(wfcSent[0])}`);
+          await waitFor(`!!document.getElementById("wfc-find-wc1")`);
+          await page.eval(`(() => { const f = document.getElementById("wfc-find-wc1"); f.value = "ben"; f.form.querySelector("button[type=submit]").click(); })()`);
+          if (!(await waitFor(`!!document.querySelector('#wfc-student-wc1 option[value="st2"]')`))) failures.push("counselor: student search found no one");
+          else if (await page.eval(`!!document.querySelector('#wfc-student-wc1 option[value="st1"]')`)) failures.push("counselor student search: shows a student who doesn't match");
+          await page.eval(`(() => { document.getElementById("wfc-student-wc1").value = "st2"; document.getElementById("wfc-earned-wc1").value = "2026-10-02";
+            document.getElementById("wfc-expires-wc1").value = "2028-10-02"; document.getElementById("wfc-how-wc1").value = "issuer_portal_verified";
+            document.getElementById("wfc-student-wc1").form.querySelector("button[type=submit]").click(); })()`);
+          await sentCount(2);
+          if (JSON.stringify(wfcSent[1]) !== JSON.stringify({ path: "/api/learning/workforce-credentials/wc1/attainments", student_id: "st2", earned_on: "2026-10-02", expires_on: "2028-10-02", verification_code: "issuer_portal_verified" }))
+            failures.push(`counselor record workforce credential: ${JSON.stringify(wfcSent[1])}`);
+        }
+      }
+      if (page.errors.length) failures.push(`counselor workforce credentials: ${page.errors[0].split("\n")[0]}`);
+      page.close();
+
+      mockSchool = null; await open("superintendent");
+      if (!(await waitFor(`!!document.querySelector('button[aria-label="Publish CompTIA A+"]')`))) failures.push("superintendent: no workforce credential catalog");
+      else {
+        await axeScan(page, "superintendent: workforce credential catalog", a11y);
+        if (await page.eval(`!!document.querySelector('#wfc-code option[value="osha_10_general_industry"]')`)) failures.push("superintendent workforce credentials: a published code can be added again");
+        await page.eval(`document.querySelector('button[aria-label="Publish CompTIA A+"]').click()`);
+        await sentCount(3);
+        if (JSON.stringify(wfcSent[2]) !== JSON.stringify({ path: "/api/learning/workforce-credentials/wc2/publish" })) failures.push(`superintendent publish workforce credential: ${JSON.stringify(wfcSent[2])}`);
+        await waitFor(`!!document.getElementById("wfc-code")`);
+        await page.eval(`(() => { const c = document.getElementById("wfc-code"); c.value = "nccer_core"; c.form.querySelector("button[type=submit]").click(); })()`);
+        await sentCount(4);
+        if (JSON.stringify(wfcSent[3]) !== JSON.stringify({ path: "/api/learning/workforce-credentials", credential_code: "nccer_core" })) failures.push(`superintendent add workforce credential: ${JSON.stringify(wfcSent[3])}`);
+      }
+      if (page.errors.length) failures.push(`superintendent workforce credentials: ${page.errors[0].split("\n")[0]}`);
+      page.close(); mockSchool = "s1";
+
+      await open("teacher");
+      await waitFor(`(document.querySelector("main")?.innerText || "").includes("Support teams")`);
+      if (await page.eval(`!!${card}`)) failures.push("teacher: sees workforce credentials");
+    } finally { page?.close(); lrn12 = false; mockSchool = "s1"; }
+  }
+  // LRN-08: a counselor reads a support plan's progress measures (baseline, target and a text table of values),
+  // records a value, retires a measure with a reason and adds one; a teacher who isn't on the plan sees no measures.
+  // Observed values only: no predictions or labels about the child. Pass axe.
+  {
+    let page;
+    const confirm = confirmJs;
+    const waitFor = async js => { for (let i = 0; i < 100; i++) { if (await page.eval(js)) return true; await new Promise(r => setTimeout(r, 100)); } return false; };
+    const sentCount = async n => { for (let i = 0; i < 50 && pmSent.length < n; i++) await new Promise(r => setTimeout(r, 100)); };
+    const panel = `document.querySelector('[data-plan-measures="p8"]')`, name = "Words read correctly (words per minute)", base = "/api/interventions/plans/p8/measures";
+    lrn08 = true; pmSent = [];
+    try {
+      state.role = "counselor"; page = await Page.open(chrome.port);
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/interventions` });
+      await page.mainText();
+      if (!(await waitFor(`(${panel}?.innerText || "").includes("${name}")`))) failures.push("counselor: no progress measures on the support plan");
+      else {
+        const t = await page.eval(`${panel}.innerText`);
+        for (const w of ["Baseline 42 · target 70", "2 recorded · latest 55", "Read the passage twice", "Retired", "Duplicate of the reading measure", "No values recorded yet."])
+          if (!t.includes(w)) failures.push(`counselor progress measures: "${w}" is missing`);
+        for (const w of ["risk", "predict", "trend", "projected", "on track"]) if (t.toLowerCase().includes(w)) failures.push(`counselor progress measures: shows "${w}"`);
+        if (!(await page.eval(`${panel}.querySelectorAll("table tbody tr").length === 2 && !!${panel}.querySelector("table caption")`))) failures.push("counselor: the values aren't in a captioned table");
+        if (await page.eval(`!!document.querySelector('button[aria-label="Retire Reading errors (errors per passage)"], #pm-value-m0')`)) failures.push("counselor: a retired measure can still change");
+        await axeScan(page, "counselor: support plan progress measures", a11y);
+        const day = await page.eval(`document.getElementById("pm-day-m1").value`);
+        await page.eval(`(() => { document.getElementById("pm-value-m1").value = "58"; document.getElementById("pm-value-m1").form.querySelector("button[type=submit]").click(); })()`);
+        await sentCount(1);
+        if (JSON.stringify(pmSent[0]) !== JSON.stringify({ path: `${base}/m1/points`, observed_on: day, value: 58 })) failures.push(`counselor record value: ${JSON.stringify(pmSent[0])}`);
+        // Each write reloads the measures; wait for the fresh list before the next one.
+        await waitFor(`document.getElementById("pm-value-m1")?.value === ""`);
+        await page.eval(`document.querySelector('button[aria-label="Retire ${name}"]').click()`);
+        await page.eval(confirm(`Why retire ${name}?`, "Switched to a fluency probe"));
+        await sentCount(2);
+        if (JSON.stringify(pmSent[1]) !== JSON.stringify({ path: `${base}/m1/retire`, retire_reason: "Switched to a fluency probe" })) failures.push(`counselor retire measure: ${JSON.stringify(pmSent[1])}`);
+        await waitFor(`!document.querySelector('input[aria-label="Why retire ${name}?"]') && !!document.getElementById("pm-name-p8")`);
+        await page.eval(`(() => { for (const [id, v] of [["pm-name-p8", "Letter sounds"], ["pm-unit-p8", "sounds"], ["pm-baseline-p8", "20"], ["pm-target-p8", "40"], ["pm-direction-p8", "increase"]])
+          document.getElementById(id).value = v; document.getElementById("pm-name-p8").form.querySelector("button[type=submit]").click(); })()`);
+        await sentCount(3);
+        if (JSON.stringify(pmSent[2]) !== JSON.stringify({ path: base, name: "Letter sounds", unit: "sounds", baseline: 20, target: 40, direction: "increase" }))
+          failures.push(`counselor add measure: ${JSON.stringify(pmSent[2])}`);
+      }
+      if (page.errors.length) failures.push(`counselor progress measures: ${page.errors[0].split("\n")[0]}`);
+      page.close();
+
+      state.role = "teacher"; page = await Page.open(chrome.port);
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/interventions` });
+      await page.mainText();
+      if (!(await waitFor(`document.querySelector("main")?.innerText.includes("Tier 2 plan")`))) failures.push("teacher: the support plan isn't listed");
+      await new Promise(r => setTimeout(r, 500));
+      if (await page.eval(`!!${panel}`)) failures.push("teacher who isn't on the plan: sees its progress measures");
+      if (page.errors.length) failures.push(`teacher progress measures: ${page.errors[0].split("\n")[0]}`);
+    } finally { page?.close(); lrn08 = false; pmSent = []; }
   }
   // RANK-01: the superintendent sees every school's coverage, opens one, and can verify; the principal enters figures. Pass axe.
   {
