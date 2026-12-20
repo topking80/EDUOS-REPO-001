@@ -3086,7 +3086,7 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
             failures.push(`counselor record completion: ${JSON.stringify(readinessSent[1])}`);
           const year = await page.eval(`document.getElementById("rm-year-rm1").options[2].value`);
           readinessQueries = [];
-          await page.eval(`(() => { const y = document.getElementById("rm-year-rm1"); y.value = ${JSON.stringify(year)}; y.dispatchEvent(new Event("change")); })()`);
+          await page.eval(`(() => { const y = document.getElementById("rm-year-rm1"); y.value = ${jsLiteral(year)}; y.dispatchEvent(new Event("change")); })()`);
           for (let i = 0; i < 30 && !readinessQueries.length; i++) await new Promise(r => setTimeout(r, 100));
           if (readinessQueries[0] !== `school_year=${year}`) failures.push(`counselor school year filter: ${JSON.stringify(readinessQueries)}`);
           if (await page.eval(`!!document.getElementById("rm-school-rm1")`)) failures.push("counselor: offered a school filter");
