@@ -156,6 +156,12 @@ describe("ATH-10 sanctioned contests", { skip: !PG_URL && "set EDUOS_TEST_PG_URL
     const eventId = await event();
     const contest = await ok(create(eventId, { opponentName: null, opponentRegistrationId: opponent }), 201);
     assert.equal(contest.status, "scheduled");
+    for (const [actor, id] of [["p1", host], ["p2", opponent]]) {
+      await ok(post(actor, `/api/athletics/team-registrations/${id}/withdraw`, reason), 409);
+      await assert.rejects(sql(actor, `UPDATE athletic_team_registrations SET status='withdrawn',
+        withdrawn_by=$2, withdraw_reason=$3 WHERE id=$1`, [id, uid(actor), reason.reason]),
+      { code: "23514", constraint: "team_registration_has_active_usage" });
+    }
     assert.equal(contest.opponentRegistrationId, opponent);
     assert.equal(Object.hasOwn(contest, "opponentName"), false);
     await ok(create(eventId), 409);

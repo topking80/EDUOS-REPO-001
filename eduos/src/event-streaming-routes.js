@@ -114,8 +114,8 @@ export function registerEventStreamingRoutes(app) {
         if (Date.parse(endsAt) <= Date.parse(startsAt)) throw new HttpError(400, "invalid_event_dates");
         const r = await one(c, `UPDATE school_events SET event_kind=$2,title=$3,description=$4,venue=$5,
           starts_at=coalesce($6,starts_at),ends_at=coalesce($7,ends_at),status=$8 WHERE id=$1 RETURNING *`,
-          [cur.id, b.eventKind ?? cur.event_kind, title, b.description !== undefined ? String(b.description).slice(0, 4000) : cur.description,
-           b.venue !== undefined ? String(b.venue).trim().slice(0, 300) : cur.venue,
+          [cur.id, b.eventKind ?? cur.event_kind, title, b.description !== undefined ? String(b.description ?? "").slice(0, 4000) : cur.description,
+           b.venue !== undefined ? String(b.venue ?? "").trim().slice(0, 300) : cur.venue,
            b.startsAt === undefined ? null : startsAt, b.endsAt === undefined ? null : endsAt, b.status ?? cur.status]);
         await audit(c, req, "update", "school_event", r.id, `kind=${r.event_kind};status=${r.status}`);
         return r;

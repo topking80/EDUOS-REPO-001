@@ -222,6 +222,7 @@ export function registerCounselorInterventionsRoutes(app) {
         AND ($2::uuid IS NULL OR m.school_id = $2)
       ORDER BY u.display_name
     `, [req.actor.districtId, schoolId]);
+    await audit(client, req, "read", "intervention_people", schoolId ?? req.actor.districtId);
     return {
       students: students.map(row => ({ id: row.id, displayName: row.display_name, schoolId: row.school_id, ...(row.grade_level == null ? {} : { grade: row.grade_level }) })),
       staff: staff.map(row => ({ id: row.id, displayName: row.display_name, role: row.role, schoolId: row.school_id }))
@@ -667,6 +668,7 @@ export function registerCounselorInterventionsRoutes(app) {
       WHERE student_id = $1
       ORDER BY created_at DESC
     `, [req.query.studentId]);
+    await audit(client, req, "read", "counselor_case_notes", req.query.studentId);
     return notes.map(noteResult);
   });
 

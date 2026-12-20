@@ -784,6 +784,12 @@ describe("APP-08 / OPS-14 counselor interventions", {
   });
 
   it("writes audit ids only and rate limits one isolated actor", async () => {
+    for (const [resource, id] of [["intervention_people", ID.s1], ["counselor_case_notes", ID.alice]]) {
+      const reads = await admin.query(`SELECT detail FROM audit_events
+        WHERE action='read' AND resource_type=$1 AND resource_id=$2`, [resource, id]);
+      assert.ok(reads.rowCount > 0, resource);
+      for (const row of reads.rows) assert.equal(row.detail, null);
+    }
     const auditRows = await admin.query(`
       SELECT action, resource_type, resource_id, detail
       FROM audit_events

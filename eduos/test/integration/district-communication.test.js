@@ -69,6 +69,17 @@ describe("SAFE-06 slice 2 against PostgreSQL runtime role", { skip }, () => {
     const p2Made = await as("p2")("POST", "/api/school-safety-messages", { code: "school_two_update", label: "School two notice" }); assert.equal(p2Made.status, 201, JSON.stringify(p2Made.body));
     assert.equal((await as("p2")("GET", "/api/district-alerts")).body.data.schoolMessages.some(x => x.id === p2Made.body.data.id), true);
     assert.equal((await as("p1")("GET", "/api/district-alerts")).body.data.schoolMessages.some(x => x.id === p2Made.body.data.id), false, "another school's message stays hidden");
+    const messages = "/api/school-safety-messages";
+    assert.equal((await as("vp1")("POST", messages, { code: "vp_update", label: "Water update" })).status, 403);
+    assert.equal((await as("vp1")("POST", `${messages}/${made.body.data.id}/retire`)).status, 403);
+    await assert.rejects(runtime("vp1", c => c.query("SELECT eduos_school_message_add('vp_update','Water update')")),
+      { code: "42501", message: "forbidden" });
+    await assert.rejects(runtime("vp1", c => c.query("SELECT eduos_school_message_retire($1)", [made.body.data.id])),
+      { code: "42501" });
+    const notices = "/api/school-safety-notices";
+    const sent = await as("vp1")("POST", notices, { code: "weather", schoolIds: [ID.s2] });
+    assert.equal(sent.status, 201);
+    assert.equal((await as("vp1")("POST", `${notices}/${sent.body.data.id}/clear`)).status, 200);
     const peer = await as("p1")("POST", "/api/school-safety-notices", { code: "water_service", schoolIds: [ID.s2] }); assert.equal(peer.status, 201); peerNoticeId = peer.body.data.id;
     const visible = await as("p2")("GET", "/api/school-safety-notices"); assert.equal(visible.body.data.notices.length, 1); assert.equal(visible.body.data.notices[0].message, "Your school received an administrative notice.");
     assert.equal((await as("p1")("GET", "/api/school-safety-notices")).body.data.notices.length, 0);
