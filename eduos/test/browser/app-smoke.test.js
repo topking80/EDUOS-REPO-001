@@ -2524,7 +2524,7 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
     const card = `document.querySelector('main section[aria-label="State standards crosswalk"]')`;
     lrn02 = true; standardsSent = [];
     try {
-      state.role = "superintendent"; page = await Page.open(chrome.port);
+      state.role = "superintendent"; mockSchool = null; page = await Page.open(chrome.port);
       await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/standards` });
       await page.mainText();
       if (!(await waitFor(`(${card}?.innerText || "").includes("Multiply within 100.")`))) failures.push("superintendent: no state standards crosswalk");
@@ -2549,12 +2549,12 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       if (page.errors.length) failures.push(`superintendent crosswalk: ${page.errors[0].split("\n")[0]}`);
       page.close();
 
-      state.role = "principal"; page = await Page.open(chrome.port);
+      state.role = "principal"; mockSchool = "s1"; page = await Page.open(chrome.port);
       await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/overview` });
       await page.mainText();
       if (await page.eval(`!!document.querySelector('a[href="#/standards"], [data-tab="standards"]')`)) failures.push("principal: has a Curriculum tab");
       page.close();
-    } finally { page?.close(); lrn02 = false; }
+    } finally { page?.close(); lrn02 = false; mockSchool = "s1"; }
   }
   // RANK-01: the superintendent sees every school's coverage, opens one, and can verify; the principal enters figures. Pass axe.
   {
