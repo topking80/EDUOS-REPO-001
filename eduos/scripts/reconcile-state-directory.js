@@ -1,0 +1,66 @@
+// Read-only reconciliation of reviewed state extracts; never changes directory rows or tenants.
+import {readFileSync,writeFileSync} from "node:fs";
+import {createHash} from "node:crypto";
+import {parseArgs} from "node:util";
+import {pathToFileURL} from "node:url";
+import {stageDirectory,parseCsv} from "./stage-nces-directory.js";
+export const sources=Object.freeze({
+ AL:"https://eddir.alsde.edu/SiteInfo/",
+ AK:"https://www.cnsonline.alaska.gov/Alaskan_Schools",
+ AZ:"https://azreportcards.azed.gov/districts",
+ AR:"https://insight.ade.arkansas.gov/",
+ CA:"https://www.cde.ca.gov/SchoolDirectory/"
+});
+const sha=b=>createHash("sha256").update(b).digest("hex");
+const decode=b=>new TextDecoder("utf-8",{fatal:true}).decode(b);
+const normalize=s=>s.normalize("NFKC").trim().replace(/\s+/g," ").toLowerCase();
+const headers=["state_lea_id","nces_lea_id","name","status","website"];
+export function reconcileState({federalBytes,stateBytes,jurisdiction,sourceUrl,stateAsOf,expectedFederalSha256,expectedStateSha256}){
+ if(!Object.hasOwn(sources,jurisdiction)||sourceUrl!==sources[jurisdiction])throw Error("Reviewed state source required");
+ if(typeof stateAsOf!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(stateAsOf)||!Number.isFinite(Date.parse(stateAsOf))||new Date(stateAsOf).toISOString().slice(0,10)!==stateAsOf)throw Error("State extract date required");
+ if(sha(federalBytes)!==expectedFederalSha256||sha(stateBytes)!==expectedStateSha256)throw Error("Input SHA-256 mismatch");
+ const federal=stageDirectory(decode(federalBytes),expectedFederalSha256);
+ const scoped=federal.records.filter(r=>r.jurisdiction===jurisdiction);
+ if(!scoped.length)throw Error("No federal records for jurisdiction");
+ const byNces=new Map(federal.records.map(r=>[r.ncesLeaId,r]));
+ const byState=new Map();
+ for(const r of scoped)if(r.stateLeaId){const list=byState.get(r.stateLeaId)||[];list.push(r);byState.set(r.stateLeaId,list);}
+ const [header,...rows]=parseCsv(decode(stateBytes));
+ if(JSON.stringify(header)!==JSON.stringify(headers))throw Error("Unexpected normalized state columns");
+ const seen=new Set(),claimed=new Set(),records=[];
+ for(const row of rows){
+   if(row.length===1&&row[0]==="")continue;
+   if(row.length!==headers.length)throw Error("Invalid state row width");
+   const [stateId,ncesId,name,status,website]=row.map(x=>x.trim());
+   if(!stateId||!name||seen.has(stateId)||ncesId&&!/^\d{7}$/.test(ncesId)||!["active","closed","pending","unknown"].includes(status))throw Error("Invalid or duplicate state record");
+   seen.add(stateId);
+   const candidates=byState.get(stateId)||[];
+   const explicit=ncesId?byNces.get(ncesId):null;
+   let match=null,disposition="state_only";
+   if(ncesId&&(!explicit||explicit.jurisdiction!==jurisdiction||explicit.stateLeaId&&explicit.stateLeaId!==stateId||candidates.some(r=>r.ncesLeaId!==ncesId)))disposition="identifier_conflict";
+   else if(candidates.length>1)disposition="ambiguous_state_id";
+   else if(explicit||candidates.length===1){match=explicit||candidates[0];disposition="matched";}
+   if(match&&claimed.has(match.ncesLeaId)){disposition="duplicate_federal_match";match=null;}
+   const flags=[];
+   if(match){
+     claimed.add(match.ncesLeaId);
+     if(normalize(name)!==normalize(match.name))flags.push("name_difference");
+     if(status!=="active")flags.push("state_status_review");
+     if(website&&website!==match.website)flags.push("website_difference");
+   }
+   records.push({stateLeaId:stateId,ncesLeaId:ncesId||null,name,status,website:website||null,matchedNcesLeaId:match?.ncesLeaId??null,disposition,flags});
+ }
+ if(!records.length)throw Error("Empty state extract");
+ const federalOnly=scoped.filter(r=>!claimed.has(r.ncesLeaId)).map(r=>({ncesLeaId:r.ncesLeaId,stateLeaId:r.stateLeaId,name:r.name}));
+ return {jurisdiction,sourceUrl,stateAsOf,federalReportingYear:federal.reportingYear,inputSha256:{federal:expectedFederalSha256,state:expectedStateSha256},records,federalOnly,summary:{stateRecords:records.length,federalRecords:scoped.length,matched:records.filter(r=>r.disposition==="matched").length,review:records.filter(r=>r.disposition!=="matched"||r.flags.length).length,federalOnly:federalOnly.length},sourceCompletenessVerified:false,productionAuthorized:false};
+}
+if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
+ try{
+ const names=["federal","state","jurisdiction","source","as-of","federal-sha256","state-sha256","output"];
+ const {values}=parseArgs({options:Object.fromEntries(names.map(k=>[k,{type:"string"}]))});
+ if(names.some(k=>!values[k]))throw Error("All input paths, source, date, jurisdiction, digests and output required");
+ const report=reconcileState({federalBytes:readFileSync(values.federal),stateBytes:readFileSync(values.state),jurisdiction:values.jurisdiction,sourceUrl:values.source,stateAsOf:values["as-of"],expectedFederalSha256:values["federal-sha256"],expectedStateSha256:values["state-sha256"]});
+ writeFileSync(values.output,JSON.stringify(report,null,2)+"\n",{flag:"wx"});
+ console.log(JSON.stringify(report.summary));
+ }catch(e){console.error(e.message);process.exitCode=1;}
+}
