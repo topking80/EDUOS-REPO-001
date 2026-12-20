@@ -15,6 +15,8 @@ const { parseCurriculumUnitInput: parse, registerCurriculumUnitRoutes } =
 it("validates curriculum unit request bodies", () => {
   const draft = { title: "Fractions", body: "Week 1: halves and quarters." };
   for (const [action, valid, invalid] of [
+    ["create", { ...draft, kind: "syllabus" }, [{ ...draft, kind: "lesson" }, { ...draft, kind: null }]],
+    ["settings", { full_units_required: true }, [{}, { full_units_required: "yes" }, { full_units_required: true, other: 1 }]],
     ["create", draft, [{}, { title: "x" }, { ...draft, title: " " }, { ...draft, title: "x".repeat(201) },
       { ...draft, summary: null }, { ...draft, body: "x".repeat(50001) }, { ...draft, status: "published" },
       { ...draft, authored_by: "00000000-0000-4000-8000-000000000001" }, { ...draft, body: "a\0b" }]],
@@ -22,6 +24,9 @@ it("validates curriculum unit request bodies", () => {
     ["submit", {}, [{ status: "submitted" }]],
     ["publish", {}, [{ published_by: "x" }]],
     ["school_review", {}, [{ school_reviewed_by: "x" }]],
+    ["tag", { state_standard_ids: ["00000000-0000-4000-8000-000000000001"] }, [{}, { state_standard_ids: "x" },
+      { state_standard_ids: ["bad"] }, { state_standard_ids: Array(101).fill("00000000-0000-4000-8000-000000000001") },
+      { state_standard_ids: ["00000000-0000-4000-8000-000000000001", "00000000-0000-4000-8000-000000000001"] }]],
     ["return", { return_reason: "Add a rubric" }, [{}, { return_reason: " " }, { return_reason: "x".repeat(501) }]],
     ["retire", { retire_reason: "Course dropped" }, [{}, { retire_reason: null }, { retire_reason: "ok", retired_at: "x" }]]
   ]) {
@@ -33,7 +38,7 @@ it("validates curriculum unit request bodies", () => {
 it("registers curriculum unit routes with session-first account limiting and write CSRF", () => {
   const routes = [];
   const capture = method => (path, ...handlers) => routes.push({ method, path, handlers });
-  registerCurriculumUnitRoutes({ get: capture("GET"), post: capture("POST"), patch: capture("PATCH") });
+  registerCurriculumUnitRoutes({ get: capture("GET"), post: capture("POST"), patch: capture("PATCH"), put: capture("PUT") });
   assert.deepEqual(routes.map(r => `${r.method} ${r.path}`), [
     "POST /api/learning/courses/:id/curriculum-units",
     "POST /api/learning/curriculum-units/:id/versions",
@@ -43,6 +48,9 @@ it("registers curriculum unit routes with session-first account limiting and wri
     "POST /api/learning/curriculum-units/:id/school-review",
     "POST /api/learning/curriculum-units/:id/publish",
     "POST /api/learning/curriculum-units/:id/retire",
+    "PUT /api/learning/curriculum-units/:id/standards",
+    "GET /api/learning/curriculum-settings",
+    "PUT /api/learning/curriculum-settings",
     "GET /api/learning/courses/:id/curriculum-units",
     "GET /api/learning/curriculum-units/:id"
   ]);
@@ -57,7 +65,7 @@ it("registers curriculum unit routes with session-first account limiting and wri
 
 it("rejects non-district actors before opening a tenant transaction", async () => {
   let handler;
-  registerCurriculumUnitRoutes({ get: (_path, ...handlers) => { handler = handlers.at(-1); }, post() {}, patch() {} });
+  registerCurriculumUnitRoutes({ get: (_path, ...handlers) => { handler = handlers.at(-1); }, post() {}, patch() {}, put() {} });
   const reply = {};
   const response = { status(code) { reply.status = code; return this; }, json(body) { reply.body = body; } };
   await handler({ actor: { userId: "u" }, params: { id: "00000000-0000-4000-8000-000000000001" } }, response,

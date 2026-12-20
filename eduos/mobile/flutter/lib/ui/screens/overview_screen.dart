@@ -5,13 +5,20 @@ import '../../core/api_client.dart';
 import '../../core/models.dart';
 import '../widgets.dart';
 import 'association_memberships_screen.dart';
+import 'athletic_dashboard_screen.dart';
+import 'championships_screen.dart';
 import 'competition_placements_screen.dart';
 import 'contests_screen.dart';
 import 'cross_district_games_screen.dart';
 import 'messages_screen.dart';
 import 'officials_screen.dart';
 import 'operations_analytics_screen.dart';
+import 'participation_report_screen.dart';
+import 'question_bank_screen.dart';
+import 'readiness_screen.dart';
 import 'rulebooks_screen.dart';
+import 'standard_resources_screen.dart';
+import 'state_standards_screen.dart';
 import 'team_registrations_screen.dart';
 import 'web_fallback_screen.dart';
 
@@ -114,6 +121,14 @@ class _OverviewScreenState extends State<OverviewScreen> {
           const OfficialsEntry(),
           const TeamRegistrationsEntry(),
           const ContestsEntry(),
+          const ChampionshipsEntry(),
+          const ParticipationReportEntry(),
+          const StateStandardsEntry(),
+          const StandardResourcesEntry(),
+          const QuestionBankEntry(),
+          // ATH-14: last, so the athletics entries above keep their place in the list.
+          const AthleticDashboardEntry(),
+          const ReadinessEntry(),
           const CrossDistrictGamesEntry(),
         ]);
       },

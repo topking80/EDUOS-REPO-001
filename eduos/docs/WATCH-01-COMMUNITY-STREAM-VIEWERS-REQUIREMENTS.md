@@ -1,6 +1,6 @@
 # WATCH-01: school event streams for viewers outside the district (ENG-04 brief)
 
-Status: **owner answered all questions on 19 December 2026 (sections 10 and 11). Ready for implementation, slice by slice.** No code has been written. The owner asked for this on 19 December 2026: "Create a app that let's people purchase live event or recorded show to watch like sports, musicals and other events that the school decides to stream this app should not be restricted to people with kids in the system since it could be grandparents or former students".
+Status: **owner answered all questions on 19 December 2026 (sections 10 and 11). Ready for implementation, slice by slice.** Slices 1, 1b and 2 are built: viewer accounts with Google, Apple and Microsoft sign-in (section 12), passkeys (section 13), and public streams with the viewer catalog (section 14). The owner asked for this on 19 December 2026: "Create a app that let's people purchase live event or recorded show to watch like sports, musicals and other events that the school decides to stream this app should not be restricted to people with kids in the system since it could be grandparents or former students".
 
 WATCH-01 is a proposed roadmap ID. It builds on OPS-12 (events, tickets and stream passes, `db/051`, `db/156`) and FIN-08 (event tickets).
 
@@ -127,3 +127,30 @@ All were answered on 19 December 2026 (sections 10 and 11).
 ## 11. Follow-up decision (19 December 2026)
 
 - **Student blur:** blurring one named student automatically would need the software to recognise that student's face, which is facial recognition, a blocked capability in EduOS. The proposal: the school sets a per-student "blur or keep off camera" flag on a streamed event, the streaming crew sees the flagged students before and during the event, and blurs them or keeps them out of shot by hand in their streaming software. EduOS stores the flag and shows it to the crew; it never processes faces. Owner: "Yes, a flag for the crew".
+
+## 12. Slice 1 as built
+
+- **Where:** `db/336_watch01_viewer_accounts.sql`, `src/viewer-auth.js`, the session guard in `src/auth.js`, and the viewer page at `/watch/`.
+- **Sign-up and sign-in:** `GET /auth/viewer/:provider/login` and its callback (Apple answers with a form POST). The first sign-in with a provider identity opens the account. It needs an email the provider vouches for: Google's and Apple's `email_verified`, Microsoft's `xms_edov` unless the operator trusts the provider's email (`VIEWER_<PROVIDER>_EMAIL_VERIFICATION`). A provider is on only when its client ID is set; no credentials ship with EduOS.
+- **Kept apart:** viewer accounts, identities, sessions, sign-in state and the audit log are their own tables with forced row security. The runtime role has no table grants on them, only the definer functions. A viewer session reaches `/api/viewer`, `/api/csrf` and sign-out; every other route answers `district_context_required`, and no district, family or private-school session reaches `/api/viewer` (`viewer_context_required`).
+- **Audit:** `viewer_audit_events` records sign-up, sign-in and sign-out.
+- **Shortcut:** one account per provider identity. The same email through Google and Microsoft opens two accounts. Passkeys (slice 1b) add a second way into one account; linking two providers to one account isn't built.
+- **Tests:** `test/integration/viewer-accounts.test.js`, `test/viewer-auth.test.js`, `test/browser/watch-page.test.js`.
+
+## 13. Slice 1b as built: passkeys
+
+- **Where:** `db/337_watch01_viewer_passkeys.sql`, `src/webauthn.js` (the WebAuthn checks with Node's own crypto, no new dependency), the passkey routes in `src/viewer-auth.js`, and the Passkeys card on `/watch/`.
+- **Adding one:** a viewer who signed in with Google, Apple or Microsoft in the last 10 minutes asks `POST /api/viewer/passkeys/options` and sends the browser's answer to `POST /api/viewer/passkeys`. EduOS asks for no attestation, needs user verification and a discoverable credential, and keeps the public key (ES256 or RS256), the counter and a name the viewer chose. At most 10 per account. A passkey session can't add another passkey.
+- **Signing in:** `POST /auth/viewer/passkey/options` gives a one-time challenge, and `POST /auth/viewer/passkey` checks the answer: this site's origin (the request's and the browser's), the relying party, user verification, the signature against the stored key, and a counter that goes up. The counter moves in the same statement that starts the session.
+- **Removing one:** `POST /api/viewer/passkeys/:id/remove` marks it removed. It never signs in again, and the row stays.
+- **No passkey-only sign-up:** an account still starts from a provider-verified email.
+- **Tests:** `test/webauthn.test.js` and `test/integration/viewer-passkeys.test.js`, with a software passkey (`test/helpers/fake-passkey.js`); `test/browser/watch-page.test.js` covers the card.
+
+## 14. Slice 2 as built: public streams and the catalog
+
+- **Where:** `db/340_watch01_public_streams.sql`, `src/event-streaming-routes.js`, `GET /api/viewer/events` in `src/viewer-auth.js`, and the Coming up card on `/watch/`.
+- **The district decides first (answer 3):** `PUT /api/stream-provider/public-streams {allowed}` by the superintendent or IT admin, audited. It's off until the district turns it on, and `GET /api/stream-provider` shows it.
+- **The school marks a stream public:** `PUT /api/events/:id/stream` takes `audience: "public"` from a principal or superintendent (db/196). The database refuses it while the district switch is off (`public_streams_not_allowed`). It also refuses it, and any later new title, when the event's title names one of the school's students (`public_stream_title_names_student`, the same whole-word check as db/270). That check can catch a word that is also a student's first name; the school then rewords the title.
+- **The catalog:** for a viewer session only. It lists published events whose latest stream is public, not ended or cancelled, and not over, in active schools of districts that allow it. Each item has the title, kind, school name, times, whether it's live, the access mode, and the open stream-pass and season-pass prices (no pass names, no description, no venue). Turning the district switch off hides that district's streams at once.
+- **Not yet:** viewers can't buy or watch (slices 3 and 4). The district switch doesn't yet set paywall rules beyond on or off.
+

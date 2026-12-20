@@ -63,3 +63,12 @@ fixed milestone codes and cannot retain learner-specific text.
 
 Web and Flutter screens and family reads remain outside this slice.
 This slice sends no notifications.
+
+Slice 2 adds the screens: on the web Student support view the superintendent
+adds, publishes and retires catalog milestones, and the superintendent and
+same-school principals, vice principals and counselors record a completion for a
+student, list a milestone's records by school (superintendent) and school year,
+and void a record as a duplicate or an incorrect record; the Flutter
+`readiness_screen.dart` lists the catalog and a milestone's records with Void for
+the same roles. The screens show names, dates and school years only, with no
+scores, predictions or rankings. Family reads remain.

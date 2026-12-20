@@ -71,6 +71,7 @@ export const NOT_PINNED = {
 // B6: tables the runtime role may DELETE from. Everything else keeps its rows (or retires them by status).
 export const DELETE_OK = {
   cte_program_courses: "draft sequence rows can be replaced; the program trigger freezes published and retired sequences",
+  curriculum_unit_standards: "a draft unit's standards tags can be removed; the guard freezes them once the unit is submitted",
   teacher_student_rosters: "a roster link, removed when a teacher stops teaching the learner",
   oidc_pending_logins: "one-time OIDC login state, deleted when the sign-in completes",
   native_login_handoffs: "single-use native sign-in handoff, deleted on redemption",
@@ -100,7 +101,7 @@ describe("SEC-02 row-security coverage for student records", { skip }, () => {
     assert.equal(m.code, 0, m.out);
     admin = new pg.Client(db.adminUrl); await admin.connect();
     tables = (await admin.query(`
-      SELECT k.relname AS name, k.relrowsecurity AS rls, k.relforcerowsecurity AS forced, has_table_privilege($1, k.oid, 'SELECT') AS app_select,
+      SELECT k.relname AS name, k.relrowsecurity AS rls, k.relforcerowsecurity AS forced, has_any_column_privilege($1, k.oid, 'SELECT') AS app_select,
         coalesce((SELECT json_agg(json_build_object('name', p.policyname, 'permissive', p.permissive = 'PERMISSIVE', 'cmd', p.cmd, 'qual', p.qual))
           FROM pg_policies p WHERE p.schemaname = 'public' AND p.tablename = k.relname), '[]') AS policies
       FROM pg_class k JOIN pg_namespace n ON n.oid = k.relnamespace AND n.nspname = 'public'
@@ -123,6 +124,22 @@ describe("SEC-02 row-security coverage for student records", { skip }, () => {
     assert.ok(tables.length >= 80, `found ${tables.length}`);
     const weak = tables.filter(t => !t.rls || !t.forced).map(t => t.name);
     assert.deepEqual(weak, [], "row security enabled and forced");
+  });
+
+  it("the runtime role cannot execute, or attach, a SECURITY DEFINER trigger function", async () => {
+    const { rows } = await admin.query(`
+      SELECT p.proname, has_function_privilege($1, p.oid, 'EXECUTE') AS app_exec
+        FROM pg_proc p
+       WHERE p.pronamespace='public'::regnamespace AND p.prosecdef AND p.prorettype='trigger'::regtype`, [db.names.app]);
+    assert.ok(rows.length > 0, "found the SECURITY DEFINER trigger functions");
+    assert.deepEqual(rows.filter(r => r.app_exec).map(r => r.proname), [], "no owner-run trigger is executable by the runtime role");
+    const app = new pg.Client(db.appUrl); await app.connect();
+    try {
+      await app.query("CREATE TEMP TABLE t(id uuid)");
+      await assert.rejects(
+        app.query("CREATE TRIGGER t_guard BEFORE INSERT ON t FOR EACH ROW EXECUTE FUNCTION eduos_athletic_contest_result_guard()"),
+        e => e.code === "42501", "attaching an owner-run guard to its own table is refused");
+    } finally { await app.end(); }
   });
 
   it("every student table limits reads per student, or is on the reviewed list with a reason", () => {
@@ -173,7 +190,7 @@ describe("SEC-02 row-security coverage for student records", { skip }, () => {
   const everyTable = async () => (await admin.query(`
       SELECT k.relname AS name, k.relrowsecurity AS rls, k.relforcerowsecurity AS forced,
         EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = k.oid AND a.attname = 'district_id' AND a.attnum > 0 AND NOT a.attisdropped) AS district,
-        has_table_privilege($1, k.oid, 'SELECT') AS app_select, has_table_privilege($1, k.oid, 'DELETE') AS app_delete,
+        has_any_column_privilege($1, k.oid, 'SELECT') AS app_select, has_table_privilege($1, k.oid, 'DELETE') AS app_delete,
         coalesce((SELECT json_agg(json_build_object('name', p.policyname, 'permissive', p.permissive = 'PERMISSIVE', 'cmd', p.cmd, 'qual', p.qual))
           FROM pg_policies p WHERE p.schemaname = 'public' AND p.tablename = k.relname), '[]') AS policies
       FROM pg_class k JOIN pg_namespace n ON n.oid = k.relnamespace AND n.nspname = 'public'

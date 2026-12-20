@@ -6,6 +6,8 @@ import '../../core/models.dart';
 import '../widgets.dart';
 import 'alerts_screen.dart';
 import 'association_memberships_screen.dart';
+import 'athletic_dashboard_screen.dart';
+import 'championships_screen.dart';
 import 'class_planner_screen.dart';
 import 'class_register_screen.dart';
 import 'coach_teams_screen.dart';
@@ -15,8 +17,11 @@ import 'course_seating_screen.dart';
 import 'cross_district_games_screen.dart';
 import 'messages_screen.dart';
 import 'officials_screen.dart';
+import 'participation_report_screen.dart';
+import 'question_bank_screen.dart';
 import 'rulebooks_screen.dart';
 import 'safety_board.dart';
+import 'standard_resources_screen.dart';
 import 'staff_pickup_screen.dart';
 import 'staffing_screen.dart';
 import 'teacher_connections_screen.dart';
@@ -633,6 +638,12 @@ class TeacherDashboardScreen extends StatelessWidget {
               const OfficialsEntry(),
               const TeamRegistrationsEntry(),
               const ContestsEntry(),
+              const ChampionshipsEntry(),
+              const ParticipationReportEntry(),
+              const StandardResourcesEntry(),
+              const QuestionBankEntry(),
+              // ATH-14: last, so the athletics entries above keep their place in the list.
+              const AthleticDashboardEntry(),
               const CrossDistrictGamesEntry(),
             ],
           );

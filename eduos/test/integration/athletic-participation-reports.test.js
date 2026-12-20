@@ -151,7 +151,9 @@ describe("ATH-15 participation reports", { skip: !PG_URL && "set EDUOS_TEST_PG_U
     assertNoStudents(response.body);
     const all = await get("supt1", "?from=2025-07-01&to=2026-06-30");
     assert.equal(all.status, 200);
-    assert.deepEqual(all.body.data.districtTotal.participants, { count: 20, suppressed: false });
+    assert.deepEqual(all.body.data.schools.find(s => s.schoolId === ID.s1).participants, { count: 10, suppressed: false });
+    assert.deepEqual(all.body.data.schools.find(s => s.schoolId === ID.s2).participants, hidden);
+    assert.deepEqual(all.body.data.districtTotal.participants, hidden);
     assert.equal(all.body.data.districtTotal.approvedTeamRegistrations, 4);
     const exact = await get("supt1", soccer.replace("Soccer", "soccer"));
     assert.equal(exact.status, 200);
@@ -213,6 +215,43 @@ describe("ATH-15 participation reports", { skip: !PG_URL && "set EDUOS_TEST_PG_U
     await admin.query("UPDATE memberships SET status='disabled' WHERE user_id=$1", [uid("vp1")]);
     const response = await get("vp1");
     assert.ok([401, 403].includes(response.status), response.status);
+  });
+
+  it("blocks sport and date differencing of a small roster cell", async () => {
+    const school = ID.s1;
+    const stamp = Date.now();
+    const { rows: [wrestling] } = await admin.query(`INSERT INTO school_activities (district_id,school_id,kind,title,created_by)
+      VALUES ($1,$2,'sport',$3,$4) RETURNING id`, [ID.d1, school, `Wrestling ${stamp}`, uid("p1")]);
+    const { rows: [membership] } = await admin.query(`INSERT INTO school_association_memberships
+      (district_id,school_id,association_ref,association_name,activity_scope,effective_from,effective_to,requested_by,
+        status,approved_by,approved_at,approval_evidence)
+      VALUES ($1,$2,$3,'Synthetic association',ARRAY[$4::text],'2020-01-01','2030-01-01',$5,
+        'active',$6,now(),'Synthetic evidence') RETURNING id`,
+    [ID.d1, school, `assoc-${stamp}`, wrestling.id, uid("p1"), uid("supt1b")]);
+    await admin.query(`INSERT INTO athletic_team_registrations
+      (district_id,school_id,activity_id,association_ref,membership_id,level,effective_from,effective_to,requested_by,
+        status,approved_by,approved_at,approval_evidence)
+      VALUES ($1,$2,$3,$4,$5,'varsity','2025-07-01','2026-06-30',$6,'approved',$7,now(),'Synthetic evidence')`,
+    [ID.d1, school, wrestling.id, `assoc-${stamp}`, membership.id, uid("p1"), uid("supt1b")]);
+    const wrestlers = students.filter(s => s.display_name.includes(ID.s1)).slice(0, 3).map(s => s.id);
+    await admin.query(`INSERT INTO activity_roster_entries (district_id,school_id,activity_id,student_id,added_by,status)
+      SELECT $1,$2,$3,id,$4,'active' FROM unnest($5::uuid[]) id`, [ID.d1, school, wrestling.id, uid("p1"), wrestlers]);
+
+    const basketball = await get("supt1", soccer + "&schoolId=" + school);
+    assert.equal(basketball.status, 200);
+    assert.deepEqual(basketball.body.data.schools[0].participants, { count: 10, suppressed: false });
+
+    const wrestle = await get("supt1", `?schoolYear=2025-2026&schoolId=${school}&sportTitle=${encodeURIComponent(`Wrestling ${stamp}`)}`);
+    assert.equal(wrestle.status, 200);
+    assert.deepEqual(wrestle.body.data.schools[0].participants, hidden);
+
+    const allSports = await get("supt1", "?schoolYear=2025-2026&schoolId=" + school);
+    assert.equal(allSports.status, 200);
+    assert.deepEqual(allSports.body.data.schools[0].participants, hidden);
+
+    const safeAll = await get("supt2", "?from=2025-07-01&to=2026-06-30&schoolId=" + ID.sd2);
+    assert.equal(safeAll.status, 200);
+    assert.deepEqual(safeAll.body.data.schools[0].participants, { count: 10, suppressed: false });
   });
 
   it("rate limits one account without consuming another account's allowance", async () => {

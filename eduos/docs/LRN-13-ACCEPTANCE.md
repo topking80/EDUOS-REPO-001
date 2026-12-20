@@ -82,3 +82,9 @@ offboarding and lifecycle races, audit events, per-account limits, learner
 export and purge, and the migration chain. Web and Flutter screens,
 notifications, license-renewal automation and self-reporting are outside
 this slice.
+
+Slice 2 adds the screens. On the web Staffing tab every eligible staff member
+sees their own credits, and the superintendent and district IT add, publish and
+retire activities and record and void completions. Flutter
+`continuing_education_screen.dart`, from the Staffing tab, shows a staff
+member's own credits.

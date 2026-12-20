@@ -244,6 +244,85 @@ class DistrictPickerScreen extends StatefulWidget {
 
 class _DistrictPickerScreenState extends State<DistrictPickerScreen> {
   late final Future<Json?> _mine = _loadMine();
+  final _search = TextEditingController();
+
+  // The federal district list (GET /api/directory/districts), in memory only.
+  // _release stays null when it can't load, so the screen is as it was.
+  Json? _release;
+  List<Json> _records = const [];
+  int? _nextOffset;
+  String _query = '';
+  bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _busy = true;
+    _loadDirectory(query: '', offset: 0);
+  }
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadDirectory({required String query, required int offset}) async {
+    if (context.getElementForInheritedWidgetOfExactType<AppScope>() == null) return;
+    final path = Uri(path: '/api/directory/districts', queryParameters: {
+      'state': widget.stateCode,
+      if (query.isNotEmpty) 'q': query,
+      'offset': '$offset',
+    }).toString();
+    try {
+      final d = obj((await AppScope.read(context).api.get(path))['data']);
+      if (!mounted) return;
+      final release = d['release'];
+      setState(() {
+        _busy = false;
+        _release = release is Map ? obj(release) : null;
+        _query = query;
+        _records = offset == 0 ? objs(d['records']) : [..._records, ...objs(d['records'])];
+        _nextOffset = d['nextOffset'] is num ? integer(d['nextOffset']) : null;
+      });
+    } on Object {
+      if (!mounted) return;
+      setState(() => _busy = false);
+      // The first load only adds a card, so its failure shows nothing; a later one keeps what is shown.
+      if (_release != null) toast(context, 'Couldn\'t load districts. Try again.');
+    }
+  }
+
+  void _more(String query, int offset) {
+    if (_busy) return;
+    setState(() => _busy = true);
+    _loadDirectory(query: query, offset: offset);
+  }
+
+  void _find() => _more(_search.text.trim(), 0);
+
+  Future<void> _open(Uri u) async {
+    var ok = false;
+    try { ok = await DistrictPagesScreen.opener(u); } catch (_) {}
+    if (!ok && mounted) toast(context, 'Couldn\'t open that link.');
+  }
+
+  Widget _districtRow(Json r) {
+    final website = r['website'];
+    final url = website is String ? DistrictPagesScreen.safeUrl(website) : null;
+    final city = str(r['city']).trim();
+    final subtitle = [if (city.isNotEmpty) city, if (url == null) 'No secure website listed'].join(' · ');
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 44),
+      child: ListTile(
+        contentPadding: EdgeInsets.zero,
+        title: Text(str(r['name'])),
+        subtitle: subtitle.isEmpty ? null : Text(subtitle),
+        trailing: url == null ? null : const Icon(Icons.open_in_new, semanticLabel: 'Opens the district\'s website'),
+        onTap: url == null ? null : () => _open(url),
+      ),
+    );
+  }
 
   /// The signed-in district (GET /api/district/pages) when it is in this state.
   /// It only adds a shortcut, so any failure (offline, signed out) leaves the screen as it was.
@@ -277,7 +356,7 @@ class _DistrictPickerScreenState extends State<DistrictPickerScreen> {
               );
             },
           ),
-          Text('District names shown in the artwork are not connected to a live district directory. Use the state index for real official links while district data is unavailable.',
+          Text('District names on the artwork are pictures only. Real districts and their official links are listed here and in the state index.',
               style: Theme.of(context).textTheme.bodySmall),
           const SizedBox(height: 8),
           _NavTile(
@@ -293,6 +372,41 @@ class _DistrictPickerScreenState extends State<DistrictPickerScreen> {
             onTap: () => openWebApp(context, path: '/app/#/states'),
           ),
         ]),
+        if (_release != null)
+          SectionCard(title: 'All districts in ${s.name}', children: [
+            TextField(
+              controller: _search,
+              decoration: const InputDecoration(labelText: 'Search districts', counterText: ''),
+              maxLength: 120, // the server's limit
+              textInputAction: TextInputAction.search,
+              onSubmitted: (_) => _find(),
+            ),
+            const SizedBox(height: 8),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: FilledButton.tonal(
+                style: FilledButton.styleFrom(minimumSize: const Size(88, 44)),
+                onPressed: _busy ? null : _find,
+                child: const Text('Search'),
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text('From the federal NCES list, ${str(_release!['reportingYear'])}.', style: Theme.of(context).textTheme.bodySmall),
+            Text('Websites open in your browser. EduOS keeps the links only and sends these sites no student information.',
+                style: Theme.of(context).textTheme.bodySmall),
+            const SizedBox(height: 8),
+            if (_records.isEmpty) const Text('No districts match.'),
+            for (final r in _records) _districtRow(r),
+            if (_nextOffset != null)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton(
+                  style: TextButton.styleFrom(minimumSize: const Size(88, 44)),
+                  onPressed: _busy ? null : () => _more(_query, _nextOffset!),
+                  child: const Text('Show more'),
+                ),
+              ),
+          ]),
       ]),
     );
   }

@@ -7,6 +7,7 @@ import '../../core/models.dart';
 import '../widgets.dart';
 import 'co_teachers_screen.dart';
 import 'courses_screen.dart';
+import 'curriculum_screen.dart';
 import 'learner_screens.dart';
 
 Future<void> _push(BuildContext context, Widget screen) => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => screen));
@@ -51,6 +52,10 @@ class TeacherCoursesScreen extends StatelessWidget {
               OutlinedButton(
                 onPressed: () => _push(context, GradebookScreen(courseId: str(c['id']))),
                 child: Text('Gradebook', semanticsLabel: 'Gradebook: ${c['title']}'),
+              ),
+              OutlinedButton(
+                onPressed: () => _push(context, CurriculumScreen(courseId: str(c['id']), title: str(c['title']))),
+                child: Text('Curriculum', semanticsLabel: 'Curriculum: ${c['title']}'),
               ),
             ]),
           ]),

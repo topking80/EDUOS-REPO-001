@@ -139,9 +139,31 @@ let ath08 = false, officialSent = [];
 let ath09 = false, teamRegSent = [];
 // ATH-10: when set (with ath03), the school has an approved registration and one game with a reported score.
 let ath10 = false, contestSent = [];
+// ATH-11: when set (with ath03 and ath10), the district has an upcoming state championship with one entry.
+let ath11 = false, champSent = [];
+// ATH-12: when set (with ath03, ath10 and ath11), the district has an upcoming national championship with one entry.
+let ath12 = false;
+// ATH-15: when set (with ath03), the participation report has one school with a hidden participant count.
+let ath15 = false;
+// LRN-02: when set, the district has a published state standard set with one proposed mapping.
+let lrn02 = false, standardsSent = [];
+// LRN-01: when set (with lrn02), one catalog resource has a proposed alignment and teaches a state standard.
+let lrn01 = false, alignSent = [];
+// LRN-03: when set (with withCourse), Math 3 follows one approved state set, another waits for approval, and the superintendent can manage it.
+let lrn03 = false, courseAlignSent = [];
+// LRN-05: when set (with withCourse), the bank has a draft and an approved question, and Math 3 has a quiz.
+let lrn05 = false, bankSent = [];
+// LRN-13: when set, the district has a draft and a published continuing education activity, and the teacher has credits.
+let lrn13 = false, ceSent = [];
+// LRN-09: when set, the district has a published and a draft reading program, and the published one has two results.
+let lrn09 = false, readingProgramSent = [];
+// LRN-11: when set, the district has a published and a draft readiness milestone; the published one has a record.
+let lrn11 = false, readinessSent = [], readinessQueries = [];
+// ATH-14: when set (with ath03), the dashboard's officials and eligibility reads answer.
+let ath14 = false, dashSent = [];
 // ATH-14: when set (with ath03), the school has an open challenge, another district has one on the board, and one game is agreed
 // (slice 3: the other school shared its roster as name and eligible).
-let ath14 = false, xdSent = [];
+let ath14b = false, xdSent = [];
 // FIN-02: the district budget screen reads the school list; most screens don't ask for it.
 let withSchools = false;
 // UI-02: the school theme the app receives; the light pass switches its appearance.
@@ -166,9 +188,56 @@ function mockApi(role, pathname, failWebhookLoads = false) {
       { kind: "timer", label: "Pair work", minutes: 2, note: null },
       { kind: "link", label: "Fraction game", url: "https://example.org/fractions", minutes: 8, note: null }] },
     choices: { lessons: [{ id: "ls1", title: "Fraction strips", unit_seq: 1, seq: 1 }], assignments: [] } } };
+  if (ath14) switch (pathname) {
+    case "/api/athletics/official-assignments": return { data: [{ id: "oa1", contestId: "e1", officialId: "o1", role: "referee", status: "approved" }, { id: "oa2", contestId: "e1", officialId: "o2", role: "line", status: "requested" }] };
+    case "/api/activities/a1/eligibility": return { data: { policy: { minCoursePercent: 70, minAttendancePercent: 90, windowDays: 30 }, note: "Computed now from district rules. Not stored, not a score.", students: [
+      { studentId: "st1", name: "Alice A", grade: "8", status: "eligible", reasons: [] },
+      { studentId: "st2", name: "Ben B", grade: "8", status: "not_eligible", reasons: [{ rule: "attendance", text: "Attendance below the district minimum in the last 30 days" }] }] } };
+  }
+  if (lrn09) switch (pathname) {
+    case "/api/learning/reading-programs": return { data: [
+      { id: "rp1", name: "Phonics Check", screener_name: "Letter Sounds", grade_min: "K", grade_max: "3", status: "published" },
+      { id: "rp2", name: "Fluency Screen", screener_name: "Oral Reading", grade_min: "1", grade_max: "5", status: "draft" }] };
+    case "/api/learning/reading-programs/rp1": return { data: { id: "rp1", name: "Phonics Check", screener_name: "Letter Sounds", grade_min: "K", grade_max: "3", status: "published", bands: [
+      { id: "b1", label: "Needs support", min_score: "0", max_score: "40" }, { id: "b2", label: "On benchmark", min_score: "40", max_score: "100" }] } };
+    case "/api/learning/reading-programs/rp2": return { data: { id: "rp2", name: "Fluency Screen", screener_name: "Oral Reading", grade_min: "1", grade_max: "5", status: "draft", bands: [] } };
+    case "/api/learning/reading-programs/rp1/results": return { data: [
+      { id: "rr1", student_id: "st1", program_id: "rp1", band_id: "b2", score: "52", screening_window: "fall", school_year: "2026-2027", administered_on: "2026-09-15" },
+      { id: "rr2", student_id: "st2", program_id: "rp1", band_id: "b1", score: "31", screening_window: "fall", school_year: "2026-2027", administered_on: "2026-09-14",
+        voided_at: now, void_reason: "Wrong student" }] };
+    case "/api/interventions/people": return { data: { students: [{ id: "st1", displayName: "Alice A", schoolId: "s1", grade: "2" }, { id: "st2", displayName: "Ben B", schoolId: "s1", grade: "3" }], staff: [] } };
+  }
+  if (lrn11) switch (pathname) {
+    case "/api/interventions/people": return { data: { students: [{ id: "st1", displayName: "Alice A", schoolId: "s1", grade: "11" }, { id: "st2", displayName: "Ben B", schoolId: "s1", grade: "12" }], staff: [] } };
+    case "/api/schools": return { data: [{ id: "s1", name: "Maple", status: "active" }, { id: "s2", name: "Oak", status: "active" }] };
+    case "/api/learning/readiness-milestones": return { data: [
+      { id: "rm1", code: "fafsa_completed", category: "financial_aid", label: "Completed the FAFSA", grade_min: "11", grade_max: "12", status: "published" },
+      { id: "rm2", code: "career_fair_attended", category: "career_exploration", label: "Attended a career fair", grade_min: "9", grade_max: "12", status: "draft" }] };
+    case "/api/learning/readiness-milestones/rm1/records": return { data: [
+      { id: "rr1", student_id: "st1", school_id: "s1", milestone_id: "rm1", school_year: "2026-2027", completed_on: "2026-10-02" },
+      { id: "rr0", student_id: "st2", school_id: "s1", milestone_id: "rm1", school_year: "2026-2027", completed_on: "2026-09-20", voided_at: now, void_reason: "duplicate" }] };
+  }
+  if (lrn13) switch (pathname) {
+    case "/api/staff/continuing-education/me": return { data: { totals: [{ school_year: "2026-2027", credit_type: "contact_hours", credit_type_label: "Contact hours", credit_amount: "3" }], completions: [
+      { id: "cc0", staff_user_id: "u1", completed_on: "2026-09-12", credit_type: "contact_hours", credit_type_label: "Contact hours", credit_amount: "3", verification_code: "attendance_roster_verified", verification_label: "Attendance roster verified" },
+      { id: "cc9", staff_user_id: "u1", completed_on: "2026-08-20", credit_type: "contact_hours", credit_type_label: "Contact hours", credit_amount: "1", verification_code: "certificate_viewed", verification_label: "Certificate viewed",
+        voided_at: now, void_reason_code: "duplicate_record", void_reason_label: "Duplicate record" }] } };
+    case "/api/staff/continuing-education/activities": return { data: [
+      { id: "ce1", topic_code: "literacy_instruction", topic_label: "Literacy instruction", credit_type: "contact_hours", credit_type_label: "Contact hours", credit_amount: "3", delivery_code: "in_person", delivery_label: "In person", provider_code: "district", provider_label: "District", status: "published" },
+      { id: "ce2", topic_code: "mandated_reporter_training", topic_label: "Mandated reporter training", credit_type: "contact_hours", credit_type_label: "Contact hours", credit_amount: "2", delivery_code: "online_self_paced", delivery_label: "Self-paced online", provider_code: "state_education_agency", provider_label: "State education agency", status: "draft" }] };
+    case "/api/staff/continuing-education/activities/ce1/completions": return { data: [
+      { id: "cc1", staff_user_id: "u-teacher", activity_id: "ce1", completed_on: "2026-09-12", credit_type: "contact_hours", credit_amount: "3", verification_code: "attendance_roster_verified", verification_label: "Attendance roster verified" }] };
+  }
+  if (lrn05) switch (pathname) {
+    case "/api/assessment-bank/items": return { data: [
+      { id: "q1", subject: "Math", grade_level: "3", kind: "numeric", prompt: "What is 6 × 7?", points: 1, answer_key: { value: 42 }, status: "draft", authored_by: "u9", authored_at: now },
+      { id: "q2", subject: "Math", grade_level: "3", kind: "mc", prompt: "Which fraction is bigger?", choices: ["1/2", "1/3"], points: 2, answer_key: { index: 0 }, status: "approved", authored_by: "u7", authored_at: now }] };
+    case "/api/learning/courses/k1": return { data: { id: "k1", title: "Math 3", subject: "Math", gradeLevel: "3", term: "Fall", teacher: "Teacher S1", canManage: role === "teacher",
+      standards: [], units: [], assignments: [{ id: "qz1", title: "Fractions quiz", kind: "quiz", points: 10, due_at: null, status: "published" }], students: [] } };
+  }
   if (withCourse) switch (pathname) {
     case "/api/learning/courses": return { data: { courses: [{ id: "k1", title: "Math 3", subject: "Math", gradeLevel: "3", term: "Fall", teacher: "Teacher S1", teacher_name: "Teacher S1", status: "active", grade: null, mastery: { average: 0, mastered: 0, total: 0 } }] } };
-    case "/api/learning/courses/k1": return { data: { id: "k1", title: "Math 3", subject: "Math", gradeLevel: "3", term: "Fall", teacher: "Teacher S1", canManage: role === "teacher",
+    case "/api/learning/courses/k1": return { data: { id: "k1", title: "Math 3", subject: "Math", gradeLevel: "3", term: "Fall", teacher: "Teacher S1", canManage: role === "teacher" || (lrn03 && role === "superintendent"),
       standards: [], units: [], assignments: [{ id: "as1", title: "Fractions week", kind: "work", points: 10, due_at: null, status: "published" }],
       ...(role === "teacher" ? { students: [] } : { learner: { id: "st1", name: "Alice" }, grade: null, mastery: { mastered: 0, total: 0 } }) } };
     case "/api/lti/content-links": return { data: [{ id: "cl1", assignmentId: "as1", appId: "app1", appName: "Practice Tool", title: "Fractions practice", description: "", canRemove: role === "teacher", gradesCapable: true, gradesEnabled: true }] };
@@ -177,13 +246,56 @@ function mockApi(role, pathname, failWebhookLoads = false) {
     case "/api/lti/course-sharing": return { data: { canManage: role === "teacher", shared: [{ appId: "app1", appName: "Practice Tool", enabledBy: "Teacher S1", enabledAt: now }],
       candidates: role === "teacher" ? [{ appId: "app1", appName: "Practice Tool" }] : [] } };
   }
+  if (lrn02) switch (pathname) {
+    case "/api/learning/state-standard-sets": return { data: [{ id: "ss1", state_code: "TX", subject: "Math", title: "TEKS Math", version: "2025", adopted_on: "2025-01-01", status: "published",
+      source_url: "https://example.org/teks" }] };
+    case "/api/learning/state-standard-sets/ss1": return { data: { id: "ss1", status: "published", standards: [{ id: "st1", code: "3.4A", grade_level: "3", description: "Multiply within 100." },
+      { id: "st2", code: "3.4B", grade_level: "3", description: "Divide within 100." }] } };
+    case "/api/learning/state-standard-sets/ss1/mappings": return { data: [{ id: "m1", learning_standard_id: "ls1", state_standard_id: "st1", relation: "exact", status: "proposed", proposed_by: "u9", proposed_at: now }] };
+    case "/api/learning/state-standard-sets/ss1/coverage": return { data: { set_id: "ss1", standards: [], covered: 0, uncovered: 2 } };
+    case "/api/learning/standards": return { data: [{ id: "ls1", code: "D.3.1", subject: "Math", grade_level: "3", description: "Multiply facts" }] };
+  }
+  if (lrn03) switch (pathname) {
+    case "/api/learning/state-standard-sets": return { data: ["ss1", "ss2", "ss3"].map((id, i) => ({ id, state_code: "TX", subject: "Math", title: ["TEKS Math", "TEKS Algebra", "TEKS Geometry"][i], version: "2025", status: "published" })) };
+    case "/api/learning/courses/k1/curriculum-alignments": return { data: [
+      { id: "ca1", course_id: "k1", state_standard_set_id: "ss1", status: "approved", proposed_by: "u7", approved_by: "u9", proposed_at: now, note: "District adoption" },
+      { id: "ca2", course_id: "k1", state_standard_set_id: "ss2", status: "proposed", proposed_by: "u9", proposed_at: now }] };
+    case "/api/learning/courses/k1/curriculum-coverage": return { data: { course_id: "k1", sets: [{ alignment_id: "ca1", state_standard_set_id: "ss1", totals: { standards: 2, covered: 1, gaps: 1 }, standards: [
+      { id: "st1", code: "3.4A", grade_level: "3", description: "Multiply within 100.", covered: true, lesson_count: 2, assignment_count: 1 },
+      { id: "st2", code: "3.4B", grade_level: "3", description: "Divide within 100.", covered: false, lesson_count: 0, assignment_count: 0 }] }] } };
+  }
+  if (lrn01) switch (pathname) {
+    case "/api/resources/lr1/alignments": return { data: [{ id: "al1", resource_id: "lr1", learning_standard_id: "ls9", standard_code: "D.2.9", standard_description: "Add fractions",
+      status: "proposed", proposed_by: "u9", proposed_at: now, note: "Chapter 2" }] };
+    case "/api/state-standards/st1/resources": return { data: [{ id: "lr1", title: "Fractions picture book", type: "ebook", source: { name: "Open Library", url: "https://example.org/f" },
+      license: { name: "CC BY 4.0" }, grades: ["2", "4"], subjects: ["Math"], audience: "everyone", version: "1", status: "published" }] };
+  }
+  if (ath15 && pathname === "/api/athletics/participation-report") {
+    const c = n => ({ participants: { count: n, suppressed: n === null }, approvedTeamRegistrations: 3, contestsScheduled: 12, contestsVerified: 9, forfeits: 1, contestsCancelled: 2,
+      contestsWithApprovedOfficials: 10, stateEntriesConfirmed: 1, statePlacements: 1, nationalEntriesConfirmed: 0, nationalPlacements: 0 });
+    return { data: { districtId: "d1", schools: [{ schoolId: "s1", ...c(role === "superintendent" ? null : 41) }], ...(role === "superintendent" ? { districtTotal: c(null) } : {}) } };
+  }
+  if (ath12) switch (pathname) {
+    case "/api/athletics/national-championships": return { data: [{ id: "nc1", associationRef: "us-nfhs", activityTitle: "Soccer", level: "varsity", name: "National Soccer Finals", format: "single_elimination",
+      startsOn: "2099-05-01", endsOn: "2099-05-05", entryLimit: 8, sourceEvidence: "Governing body notice", status: "published", recordedBy: "u8", recordedAt: now }] };
+    case "/api/athletics/national-championships/nc1/entries": return { data: [{ id: "ne1", championshipId: "nc1", schoolId: "s1", stateEntryId: "ce1", qualificationBasis: "state_finish",
+      status: "entered", enteredBy: "u9", enteredAt: now }] };
+    case "/api/athletics/championships/ch1/entries": return { data: [{ id: "ce1", championshipId: "ch1", schoolId: "s1", registrationId: "tr1", qualificationBasis: "automatic_bid",
+      status: "confirmed", enteredBy: "u9", enteredAt: now, confirmedBy: "u8", confirmedAt: now, confirmationEvidence: "UIL list", finalPlacement: 1 }] };
+  }
+  if (ath11) switch (pathname) {
+    case "/api/athletics/championships": return { data: [{ id: "ch1", associationRef: "us-tx-uil", activityTitle: "Soccer", level: "varsity", name: "UIL State Soccer", format: "single_elimination",
+      startsOn: "2099-04-01", endsOn: "2099-04-10", entryLimit: 16, sourceEvidence: "UIL bracket notice", status: "published", recordedBy: "u8", recordedAt: now }] };
+    case "/api/athletics/championships/ch1/entries": return { data: [{ id: "ce1", championshipId: "ch1", schoolId: "s1", registrationId: "tr1", qualificationBasis: "automatic_bid",
+      status: "entered", enteredBy: "u9", enteredAt: now, seed: 2 }] };
+  }
   if (ath10) switch (pathname) {
     case "/api/athletics/team-registrations": return { data: [{ id: "tr1", schoolId: "s1", activityId: "a1", associationRef: "us-tx-uil", membershipId: "am1", level: "varsity",
       effectiveFrom: "2026-08-01", effectiveTo: "2099-06-30", status: "approved", requestedBy: "u9", requestedAt: now, approvedBy: "u8", approvedAt: now, approvalEvidence: "UIL 55" }] };
     case "/api/athletics/contests": return { data: [{ id: "c1", schoolId: "s1", eventId: "e1", hostRegistrationId: "tr1", opponentName: "Hawks", contestKind: "conference", status: "scheduled",
       scheduledBy: "u9", scheduledAt: now, results: [{ id: "r1", contestId: "c1", homeScore: 3, awayScore: 1, outcome: "final", status: "reported", reportedBy: "u9", reportedAt: now }] }] };
   }
-  if (ath14) switch (pathname) {
+  if (ath14b) switch (pathname) {
     case "/api/athletics/team-registrations": return { data: [{ id: "tr2", schoolId: "s1", activityId: "a1", associationRef: "us-tx-uil", membershipId: "am1", level: "varsity",
       effectiveFrom: "2026-08-01", effectiveTo: "2099-06-30", status: "approved", requestedBy: "u9", requestedAt: now, approvedBy: "u8", approvedAt: now, approvalEvidence: "UIL 55" }] };
     case "/api/athletics/challenges": return { data: { enabled: true, signingReady: true, director: role === "teacher", challenges: [{ id: "ch1", schoolId: "s1", schoolName: "Maple", activityId: "a1",
@@ -680,6 +792,10 @@ function mockApi(role, pathname, failWebhookLoads = false) {
       roster: [{ studentId: "c1", name: "Alice A", checkedInAt: now, method: "display_qr", attendance: null }, { studentId: "c2", name: "Bob B", checkedInAt: now, method: "door_qr", attendance: null },
         { studentId: "c3", name: "Cara C", checkedInAt: null, method: null, attendance: "absent" }], others: [{ name: "Ms Aide", kind: "staff", at: now, method: "display_qr" }] }] } };
     // DIST-LINKS: the district's and schools' own official pages.
+    // DIST-LINKS 03: the federal district list (one state's page, whichever state is asked).
+    case "/api/directory/districts": return { data: { release: { reportingYear: "2024-2025" }, nextOffset: null, records: [
+      { ncesId: "4800001", name: "Austin ISD", city: "Austin", website: "https://www.austinisd.org/" }, { ncesId: "4800002", name: "Plainview ISD", city: "Plainview", website: null }] } };
+    case "/api/district/federal-directory": return { data: { configured: true, release: { releaseId: "r1", reportingYear: "2024-2025", recordCount: 19000, loadedAt: now, loadedBy: "Supt One" } } };
     case "/api/district/pages": return { data: { kinds: { home: "Home page", calendar: "Calendar", athletics: "Athletics", board: "Board meetings", enrollment: "Enrollment", report_card: "Report card", other: "Other page" },
       district: { name: "Maple ISD", stateCode: "TX", canEdit: role === "superintendent", links: [{ id: "dl1", kind: "home", title: "Home page", url: "https://www.maple.example/", schoolId: null, addedBy: "Supt One", addedAt: "2026-12-01T12:00:00Z" }] },
       schools: [{ id: "s1", name: "Maple", mine: role !== "superintendent", canEdit: role === "superintendent", links: [] }] } };
@@ -999,10 +1115,58 @@ function startServer() {
         return req.on("end", () => { readingSent.push({ path: pathname, ...JSON.parse(raw || "{}") });
           res.writeHead(201, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify({ data: { id: "rr3" } })); });
       }
+      if (/^\/api\/athletics\/(national-)?championship/.test(pathname) && req.method === "POST") {
+        let raw = ""; req.on("data", c => { raw += c; });
+        return req.on("end", () => { champSent.push({ path: pathname, ...JSON.parse(raw || "{}") });
+          res.writeHead(201, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify({ data: { id: "x6" } })); });
+      }
       if (/^\/api\/athletics\/contest/.test(pathname) && req.method === "POST") {
         let raw = ""; req.on("data", c => { raw += c; });
         return req.on("end", () => { contestSent.push({ path: pathname, ...JSON.parse(raw || "{}") });
           res.writeHead(201, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify({ data: { id: "x5" } })); });
+      }
+      if (ath14 && pathname === "/api/activities/a1/events" && req.method === "POST") {
+        let raw = ""; req.on("data", c => { raw += c; });
+        return req.on("end", () => { dashSent.push({ path: pathname, ...JSON.parse(raw || "{}") });
+          res.writeHead(201, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify({ data: { id: "x12" } })); });
+      }
+      if (lrn09 && /^\/api\/learning\/reading-(programs|results)/.test(pathname) && ["POST", "PUT"].includes(req.method)) {
+        let raw = ""; req.on("data", c => { raw += c; });
+        return req.on("end", () => { readingProgramSent.push({ method: req.method, path: pathname, ...JSON.parse(raw || "{}") });
+          res.writeHead(201, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify({ data: { id: "x13" } })); });
+      }
+      if (lrn11 && pathname.endsWith("/records") && req.method === "GET") readinessQueries.push(searchParams.toString());
+      if (pathname.startsWith("/api/learning/readiness-") && req.method === "POST") {
+        let raw = ""; req.on("data", c => { raw += c; });
+        return req.on("end", () => { readinessSent.push({ path: pathname, ...JSON.parse(raw || "{}") });
+          res.writeHead(201, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify({ data: { id: "x13" } })); });
+      }
+      if (pathname.startsWith("/api/staff/continuing-education/") && req.method === "POST") {
+        let raw = ""; req.on("data", c => { raw += c; });
+        return req.on("end", () => { ceSent.push({ path: pathname, ...JSON.parse(raw || "{}") });
+          res.writeHead(201, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify({ data: { id: "x11" } })); });
+      }
+      if ((pathname.startsWith("/api/assessment-bank/") || pathname.endsWith("/quiz-items/from-bank")) && req.method === "POST") {
+        let raw = ""; req.on("data", c => { raw += c; });
+        return req.on("end", () => { const body = JSON.parse(raw || "{}"); bankSent.push({ path: pathname, ...body });
+          const named = pathname === "/api/assessment-bank/items" && body.prompt?.includes("Alice") && !body.confirm_not_students;
+          res.writeHead(named ? 409 : 201, { "content-type": "application/json", "cache-control": "no-store" });
+          res.end(JSON.stringify(named ? { error: "may_mention_students", words: ["Alice"] } : { data: { id: "x10" } })); });
+      }
+      if (/^\/api\/learning\/(courses\/[^/]+\/curriculum-alignments|curriculum-alignments\/)/.test(pathname) && req.method === "POST") {
+        let raw = ""; req.on("data", c => { raw += c; });
+        return req.on("end", () => { courseAlignSent.push({ path: pathname, ...JSON.parse(raw || "{}") });
+          res.writeHead(201, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify({ data: { id: "x9" } })); });
+      }
+      if (/^\/api\/(resources\/[^/]+\/alignments|resource-alignments\/)/.test(pathname) && req.method === "POST") {
+        let raw = ""; req.on("data", c => { raw += c; });
+        return req.on("end", () => { alignSent.push({ path: pathname, ...JSON.parse(raw || "{}") });
+          res.writeHead(201, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify({ data: { id: "x8" } })); });
+      }
+      if (/^\/api\/learning\/(state-standard-sets|standard-mappings)/.test(pathname) && req.method === "POST") {
+        let raw = ""; req.on("data", c => { raw += c; });
+        return req.on("end", () => { standardsSent.push({ path: pathname, ...JSON.parse(raw || "{}") });
+          res.writeHead(201, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify({ data: { id: "x7" } })); });
       }
       if ((/^\/api\/athletics\/(challenge|cross-district-games)/.test(pathname) && req.method === "POST") || (pathname === "/api/district/athletic-exchange" && req.method === "PUT")) {
         let raw = ""; req.on("data", c => { raw += c; });
@@ -2357,7 +2521,7 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
     const sentCount = async n => { for (let i = 0; i < 50 && xdSent.length < n; i++) await new Promise(r => setTimeout(r, 100)); };
     const card = `document.querySelector('main section[aria-label="Games with other districts"]')`;
     const pickCode = (label, value) => `(() => { const s = document.querySelector(${jsLiteral(`select[aria-label="${label}"]`)}); s.value = ${jsLiteral(value)}; s.form.querySelector("button[type=submit]").click(); })()`;
-    ath03 = true; ath14 = true; xdSent = [];
+    ath03 = true; ath14b = true; xdSent = [];
     try {
       state.role = "teacher"; page = await Page.open(chrome.port);
       await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/activities` });
@@ -2442,7 +2606,644 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
         if (await page.eval(`!!${card}`)) failures.push(`${role}${director ? "" : " (a coach, not the director)"}: sees games with other districts`);
         page.close();
       }
-    } finally { page?.close(); ath03 = false; ath14 = false; mockSchool = "s1"; }
+    } finally { page?.close(); ath03 = false; ath14b = false; mockSchool = "s1"; }
+  }
+  // ATH-11: the athletic director enters a team in a state championship; the superintendent records a championship,
+  // confirms the entry and cancels the championship; a parent and a teacher who isn't the director see nothing. All pass axe.
+  {
+    let page;
+    const waitFor = async js => { for (let i = 0; i < 100; i++) { if (await page.eval(js)) return true; await new Promise(r => setTimeout(r, 100)); } return false; };
+    const sentCount = async n => { for (let i = 0; i < 50 && champSent.length < n; i++) await new Promise(r => setTimeout(r, 100)); };
+    const card = `document.querySelector('main section[aria-label="State championships"]')`;
+    const confirm = confirmJs;
+    ath03 = true; ath10 = true; ath11 = true; champSent = [];
+    try {
+      state.role = "teacher"; page = await Page.open(chrome.port);
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/activities` });
+      await page.mainText();
+      if (!(await waitFor(`!!document.getElementById("ce-reg")`))) failures.push("athletic director: no championship entry form");
+      const t = await page.eval(`${card}?.innerText || ""`);
+      for (const w of ["UIL State Soccer", "#2 Falcons Soccer", "Waiting for confirmation", "Automatic bid", "UIL bracket notice", "Enter a team"]) if (!t.includes(w)) failures.push(`athletic director championships: "${w}" is missing`);
+      if (await page.eval(`!!${card}?.querySelector('button[aria-label^="Confirm"], button[aria-label^="Cancel"], #ch-ref')`)) failures.push("athletic director: sees a superintendent control on championships");
+      await axeScan(page, "athletic director: state championships", a11y);
+      await page.eval(`(() => { document.getElementById("ce-basis").value = "at_large"; document.getElementById("ce-evidence").value = "Committee pick"; document.getElementById("ce-seed").value = "5";
+        document.getElementById("ce-reg").form.querySelector("button[type=submit]").click(); })()`);
+      await sentCount(1);
+      if (JSON.stringify(champSent[0]) !== JSON.stringify({ path: "/api/athletics/championships/ch1/entries", registrationId: "tr1", qualificationBasis: "at_large", qualificationEvidence: "Committee pick", seed: 5 }))
+        failures.push(`athletic director championship entry: ${JSON.stringify(champSent[0])}`);
+      if (page.errors.length) failures.push(`athletic director championships: ${page.errors[0].split("\n")[0]}`);
+      page.close();
+
+      state.role = "superintendent"; page = await Page.open(chrome.port);
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/integrations` });
+      await page.mainText();
+      if (!(await waitFor(`(${card}?.innerText || "").includes("#2 Falcons Soccer (Maple)")`))) failures.push("superintendent: no championships card");
+      if (await page.eval(`!!${card}?.querySelector("#ce-reg")`)) failures.push("superintendent: sees the school entry form");
+      await axeScan(page, "superintendent: state championships", a11y);
+      await page.eval(`(() => { for (const [id, v] of [["ch-ref", "us-tx-uil"], ["ch-sport", "Soccer"], ["ch-name", "UIL State Soccer 2100"], ["ch-from", "2100-04-01"], ["ch-to", "2100-04-10"], ["ch-limit", "16"], ["ch-evidence", "UIL notice"]])
+        document.getElementById(id).value = v; document.getElementById("ch-ref").form.querySelector("button[type=submit]").click(); })()`);
+      await sentCount(2);
+      if (JSON.stringify(champSent[1]) !== JSON.stringify({ path: "/api/athletics/championships", associationRef: "us-tx-uil", activityTitle: "Soccer", level: "varsity", name: "UIL State Soccer 2100",
+        format: "single_elimination", startsOn: "2100-04-01", endsOn: "2100-04-10", entryLimit: 16, sourceEvidence: "UIL notice" })) failures.push(`superintendent championship: ${JSON.stringify(champSent[1])}`);
+      await waitFor(`!!document.querySelector('button[aria-label="Confirm: Falcons Soccer (Maple) in UIL State Soccer"]')`);
+      await page.eval(`document.querySelector('button[aria-label="Confirm: Falcons Soccer (Maple) in UIL State Soccer"]').click()`);
+      await waitFor(`!!document.querySelector('input[aria-label="Confirmation evidence (the association\\'s entry list)"]')`);
+      await page.eval(confirm("Confirmation evidence (the association\\'s entry list)", "UIL entry list"));
+      await sentCount(3);
+      if (JSON.stringify(champSent[2]) !== JSON.stringify({ path: "/api/athletics/championship-entries/ce1/confirm", confirmationEvidence: "UIL entry list" })) failures.push(`superintendent championship confirm: ${JSON.stringify(champSent[2])}`);
+      await waitFor(`!!document.querySelector('button[aria-label="Cancel championship: UIL State Soccer"]')`);
+      await page.eval(`document.querySelector('button[aria-label="Cancel championship: UIL State Soccer"]').click()`);
+      await waitFor(`!!document.querySelector('input[aria-label="Why cancel this championship?"]')`);
+      await page.eval(confirm("Why cancel this championship?", "Weather"));
+      await sentCount(4);
+      if (JSON.stringify(champSent[3]) !== JSON.stringify({ path: "/api/athletics/championships/ch1/cancel", reason: "Weather" })) failures.push(`superintendent championship cancel: ${JSON.stringify(champSent[3])}`);
+      if (page.errors.length) failures.push(`superintendent championships: ${page.errors[0].split("\n")[0]}`);
+      page.close();
+
+      for (const [role, director] of [["parent", true], ["teacher", false]]) {
+        ath03 = director; state.role = role; page = await Page.open(chrome.port);
+        await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/activities` });
+        await page.mainText();
+        await new Promise(r => setTimeout(r, 500));
+        if (await page.eval(`!!${card}`)) failures.push(`${role}${director ? "" : " (not the director)"}: sees state championships`);
+        page.close();
+      }
+    } finally { page?.close(); ath03 = false; ath10 = false; ath11 = false; }
+  }
+  // ATH-12: the athletic director enters a state finisher in a national championship; the superintendent confirms the
+  // national entry; nobody gets Withdraw on a national entry; a parent sees nothing. All pass axe.
+  {
+    let page;
+    const waitFor = async js => { for (let i = 0; i < 100; i++) { if (await page.eval(js)) return true; await new Promise(r => setTimeout(r, 100)); } return false; };
+    const sentCount = async n => { for (let i = 0; i < 50 && champSent.length < n; i++) await new Promise(r => setTimeout(r, 100)); };
+    const card = `document.querySelector('main section[aria-label="National championships"]')`;
+    const confirm = confirmJs;
+    ath03 = true; ath10 = true; ath11 = true; ath12 = true; champSent = [];
+    try {
+      state.role = "teacher"; page = await Page.open(chrome.port);
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/activities` });
+      await page.mainText();
+      if (!(await waitFor(`!!document.getElementById("nce-reg")`))) failures.push("athletic director: no national championship entry form");
+      const t = await page.eval(`${card}?.innerText || ""`);
+      for (const w of ["National Soccer Finals", "Falcons Soccer", "State championship finish", "Waiting for confirmation", "Enter a team"]) if (!t.includes(w)) failures.push(`athletic director nationals: "${w}" is missing`);
+      if (await page.eval(`!!${card}?.querySelector('button[aria-label^="Withdraw"], button[aria-label^="Confirm"]')`)) failures.push("athletic director: sees Withdraw or Confirm on a national entry");
+      if (await page.eval(`(() => { const ids = [...document.querySelectorAll("[id]")].map(e => e.id).filter(id => /^n?c[he]-/.test(id)); return ids.length !== new Set(ids).size; })()`)) failures.push("athletic director: duplicate ids with both championship cards");
+      await axeScan(page, "athletic director: national championships", a11y);
+      await page.eval(`document.getElementById("nce-reg").form.querySelector("button[type=submit]").click()`);
+      await sentCount(1);
+      if (JSON.stringify(champSent[0]) !== JSON.stringify({ path: "/api/athletics/national-championships/nc1/entries", stateEntryId: "ce1", qualificationBasis: "state_finish" }))
+        failures.push(`athletic director national entry: ${JSON.stringify(champSent[0])}`);
+      if (page.errors.length) failures.push(`athletic director nationals: ${page.errors[0].split("\n")[0]}`);
+      page.close();
+
+      state.role = "superintendent"; page = await Page.open(chrome.port);
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/integrations` });
+      await page.mainText();
+      if (!(await waitFor(`!!document.querySelector('button[aria-label="Confirm: Falcons Soccer (Maple) in National Soccer Finals"]')`))) failures.push("superintendent: no national Confirm");
+      if (await page.eval(`!!${card}?.querySelector('button[aria-label^="Withdraw"], #nce-reg')`)) failures.push("superintendent: sees Withdraw or the entry form on nationals");
+      await axeScan(page, "superintendent: national championships", a11y);
+      await page.eval(`document.querySelector('button[aria-label="Confirm: Falcons Soccer (Maple) in National Soccer Finals"]').click()`);
+      await waitFor(`!!document.querySelector('input[aria-label="Confirmation evidence (the association\\'s entry list)"]')`);
+      await page.eval(confirm("Confirmation evidence (the association\\'s entry list)", "Governing body list"));
+      await sentCount(2);
+      if (JSON.stringify(champSent[1]) !== JSON.stringify({ path: "/api/athletics/national-championship-entries/ne1/confirm", confirmationEvidence: "Governing body list" })) failures.push(`superintendent national confirm: ${JSON.stringify(champSent[1])}`);
+      if (page.errors.length) failures.push(`superintendent nationals: ${page.errors[0].split("\n")[0]}`);
+      page.close();
+
+      ath03 = true; state.role = "parent"; page = await Page.open(chrome.port);
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/activities` });
+      await page.mainText();
+      await new Promise(r => setTimeout(r, 500));
+      if (await page.eval(`!!${card}`)) failures.push("parent: sees national championships");
+      page.close();
+    } finally { page?.close(); ath03 = false; ath10 = false; ath11 = false; ath12 = false; }
+  }
+  // ATH-15: the athletic director and the superintendent read participation counts for a school year; a hidden count reads
+  // "Fewer than 10"; a parent and a teacher who isn't the director see nothing. All pass axe.
+  {
+    let page;
+    const waitFor = async js => { for (let i = 0; i < 100; i++) { if (await page.eval(js)) return true; await new Promise(r => setTimeout(r, 100)); } return false; };
+    const card = `document.querySelector('main section[aria-label="Athletic participation report"]')`;
+    ath03 = true; ath15 = true;
+    try {
+      state.role = "teacher"; page = await Page.open(chrome.port);
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/activities` });
+      await page.mainText();
+      if (!(await waitFor(`(${card}?.innerText || "").includes("Games scheduled")`))) failures.push("athletic director: no participation report");
+      const t = await page.eval(`${card}?.innerText || ""`);
+      for (const w of ["Students on active rosters", "41", "12", "This school"]) if (!t.includes(w)) failures.push(`athletic director participation: "${w}" is missing`);
+      if (t.includes("District total")) failures.push("athletic director: sees a district total");
+      await axeScan(page, "athletic director: participation report", a11y);
+      page.close();
+
+      state.role = "superintendent"; page = await Page.open(chrome.port);
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/integrations` });
+      await page.mainText();
+      if (!(await waitFor(`(${card}?.innerText || "").includes("District total")`))) failures.push("superintendent: no participation report");
+      const d = await page.eval(`${card}?.innerText || ""`);
+      for (const w of ["Maple", "Fewer than 10", "State championship entries"]) if (!d.includes(w)) failures.push(`superintendent participation: "${w}" is missing`);
+      await axeScan(page, "superintendent: participation report", a11y);
+      if (page.errors.length) failures.push(`superintendent participation: ${page.errors[0].split("\n")[0]}`);
+      page.close();
+
+      for (const [role, director] of [["parent", true], ["teacher", false]]) {
+        ath03 = director; state.role = role; page = await Page.open(chrome.port);
+        await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/activities` });
+        await page.mainText();
+        await new Promise(r => setTimeout(r, 500));
+        if (await page.eval(`!!${card}`)) failures.push(`${role}${director ? "" : " (not the director)"}: sees the participation report`);
+        page.close();
+      }
+    } finally { page?.close(); ath03 = false; ath15 = false; }
+  }
+  // LRN-02: the superintendent's Curriculum tab: coverage of a published state set, approve another leader's proposed mapping,
+  // propose one and add a new set; a principal gets no Curriculum tab. All pass axe.
+  {
+    let page;
+    const waitFor = async js => { for (let i = 0; i < 100; i++) { if (await page.eval(js)) return true; await new Promise(r => setTimeout(r, 100)); } return false; };
+    const sentCount = async n => { for (let i = 0; i < 50 && standardsSent.length < n; i++) await new Promise(r => setTimeout(r, 100)); };
+    const card = `document.querySelector('main section[aria-label="State standards crosswalk"]')`;
+    lrn02 = true; standardsSent = [];
+    try {
+      state.role = "superintendent"; mockSchool = null; page = await Page.open(chrome.port);
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/standards` });
+      await page.mainText();
+      if (!(await waitFor(`(${card}?.innerText || "").includes("Multiply within 100.")`))) failures.push("superintendent: no state standards crosswalk");
+      const t = await page.eval(`${card}?.innerText || ""`);
+      for (const w of ["TEKS Math (TX Math, 2025)", "0 of 2 state standards covered", "3.4A · grade 3", "D.3.1 · Exact match", "Waiting for approval", "Not covered", "Propose a mapping", "Add a state standard set"])
+        if (!t.includes(w)) failures.push(`superintendent crosswalk: "${w}" is missing`);
+      await axeScan(page, "superintendent: state standards crosswalk", a11y);
+      await page.eval(`document.querySelector('button[aria-label="Approve mapping: D.3.1 to 3.4A"]').click()`);
+      await sentCount(1);
+      if (JSON.stringify(standardsSent[0]) !== JSON.stringify({ path: "/api/learning/standard-mappings/m1/approve" })) failures.push(`superintendent approve mapping: ${JSON.stringify(standardsSent[0])}`);
+      await waitFor(`!!document.getElementById("sm-state")`);
+      await page.eval(`(() => { document.getElementById("sm-state").value = "st2"; document.getElementById("sm-rel").value = "partial"; document.getElementById("sm-state").form.querySelector("button[type=submit]").click(); })()`);
+      await sentCount(2);
+      if (JSON.stringify(standardsSent[1]) !== JSON.stringify({ path: "/api/learning/standard-mappings", learning_standard_id: "ls1", state_standard_id: "st2", relation: "partial" }))
+        failures.push(`superintendent propose mapping: ${JSON.stringify(standardsSent[1])}`);
+      await waitFor(`!!document.getElementById("ss-state")`);
+      await page.eval(`(() => { for (const [id, v] of [["ss-state", "ok"], ["ss-subject", "Science"], ["ss-title", "TEKS Science"], ["ss-version", "2024"], ["ss-adopted", "2024-06-01"]])
+        document.getElementById(id).value = v; document.getElementById("ss-state").form.querySelector("button[type=submit]").click(); })()`);
+      await sentCount(3);
+      if (JSON.stringify(standardsSent[2]) !== JSON.stringify({ path: "/api/learning/state-standard-sets", state_code: "OK", subject: "Science", title: "TEKS Science", version: "2024", adopted_on: "2024-06-01" }))
+        failures.push(`superintendent add set: ${JSON.stringify(standardsSent[2])}`);
+      if (page.errors.length) failures.push(`superintendent crosswalk: ${page.errors[0].split("\n")[0]}`);
+      page.close();
+
+      state.role = "principal"; mockSchool = "s1"; page = await Page.open(chrome.port);
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/overview` });
+      await page.mainText();
+      if (await page.eval(`!!document.querySelector('a[href="#/standards"], [data-tab="standards"]')`)) failures.push("principal: has a Curriculum tab");
+      page.close();
+    } finally { page?.close(); lrn02 = false; mockSchool = "s1"; }
+  }
+  // LRN-01: the superintendent opens a resource's standards, approves another manager's proposal, proposes one and retires one;
+  // a teacher finds the resource by state standard on the Courses tab. Both pass axe.
+  {
+    let page;
+    const waitFor = async js => { for (let i = 0; i < 100; i++) { if (await page.eval(js)) return true; await new Promise(r => setTimeout(r, 100)); } return false; };
+    const sentCount = async n => { for (let i = 0; i < 50 && alignSent.length < n; i++) await new Promise(r => setTimeout(r, 100)); };
+    const confirm = confirmJs;
+    lrn01 = true; lrn02 = true; alignSent = [];
+    try {
+      state.role = "superintendent"; page = await Page.open(chrome.port);
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/library` });
+      await page.mainText();
+      if (!(await waitFor(`!!document.querySelector('button[aria-label="Standards for Fractions picture book"]')`))) failures.push("superintendent: no Standards button on a resource");
+      else {
+        await page.eval(`document.querySelector('button[aria-label="Standards for Fractions picture book"]').click()`);
+        if (!(await waitFor(`(document.querySelector("main").innerText || "").includes("Add fractions")`))) failures.push("superintendent: resource standards didn't open");
+        const t = await page.eval(`document.querySelector("main").innerText`);
+        for (const w of ["Standards for Fractions picture book", "D.2.9", "Chapter 2", "Waiting for approval", "Approve D.2.9", "Retire D.2.9", "Propose", "Find resources by state standard"])
+          if (!t.includes(w)) failures.push(`superintendent resource standards: "${w}" is missing`);
+        await axeScan(page, "superintendent: resource standards", a11y);
+        await page.eval(`[...document.querySelectorAll("main button")].find(b => b.textContent === "Approve D.2.9").click()`);
+        await sentCount(1);
+        if (JSON.stringify(alignSent[0]) !== JSON.stringify({ path: "/api/resource-alignments/al1/approve" })) failures.push(`superintendent approve alignment: ${JSON.stringify(alignSent[0])}`);
+        await waitFor(`!!document.querySelector('select[aria-label="District standard for Fractions picture book"]')`);
+        await page.eval(`(() => { const s = document.querySelector('select[aria-label="District standard for Fractions picture book"]'); s.value = "ls1";
+          document.querySelector('input[aria-label="Why it fits (optional) for Fractions picture book"]').value = "Fits grade 3"; s.form.querySelector("button[type=submit]").click(); })()`);
+        await sentCount(2);
+        if (JSON.stringify(alignSent[1]) !== JSON.stringify({ path: "/api/resources/lr1/alignments", learning_standard_id: "ls1", note: "Fits grade 3" }))
+          failures.push(`superintendent propose alignment: ${JSON.stringify(alignSent[1])}`);
+        await waitFor(`[...document.querySelectorAll("main button")].some(b => b.textContent === "Retire D.2.9")`);
+        await page.eval(`[...document.querySelectorAll("main button")].find(b => b.textContent === "Retire D.2.9").click()`);
+        await waitFor(`!!document.querySelector('input[aria-label="Why retire D.2.9 for Fractions picture book"]')`);
+        await page.eval(confirm("Why retire D.2.9 for Fractions picture book", "Old edition"));
+        await sentCount(3);
+        if (JSON.stringify(alignSent[2]) !== JSON.stringify({ path: "/api/resource-alignments/al1/retire", retire_reason: "Old edition" }))
+          failures.push(`superintendent retire alignment: ${JSON.stringify(alignSent[2])}`);
+      }
+      if (page.errors.length) failures.push(`superintendent resource standards: ${page.errors[0].split("\n")[0]}`);
+      page.close();
+
+      state.role = "teacher"; page = await Page.open(chrome.port);
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/courses` });
+      await page.mainText();
+      if (!(await waitFor(`!!document.querySelector('section[aria-label="Resources by state standard"] select[aria-label="State standards set"]')`))) failures.push("teacher: no state standard finder");
+      else {
+        await page.eval(`(() => { const d = document.querySelector('section[aria-label="Resources by state standard"] details'); d.open = true;
+          const s = document.querySelector('select[aria-label="State standards set"]'); s.value = "ss1"; s.dispatchEvent(new Event("change")); })()`);
+        await waitFor(`!document.querySelector('select[aria-label="State standard"]').disabled`);
+        await page.eval(`(() => { const s = document.querySelector('select[aria-label="State standard"]'); s.value = "st1"; s.dispatchEvent(new Event("change")); })()`);
+        if (!(await waitFor(`(document.querySelector('section[aria-label="Resources by state standard"]').innerText || "").includes("Fractions picture book")`)))
+          failures.push("teacher: the finder didn't list the resource for 3.4A");
+        await axeScan(page, "teacher: resources by state standard", a11y);
+      }
+      if (alignSent.length !== 3) failures.push(`teacher finder: sent ${JSON.stringify(alignSent.slice(3))}`);
+      if (page.errors.length) failures.push(`teacher state standard finder: ${page.errors[0].split("\n")[0]}`);
+    } finally { page?.close(); lrn01 = false; lrn02 = false; }
+  }
+  // LRN-03: the superintendent opens Math 3, sees which standards it covers, approves another leader's proposed set,
+  // proposes a third and retires one; the course's teacher reads the coverage with no way to change it. Both pass axe.
+  {
+    let page;
+    const waitFor = async js => { for (let i = 0; i < 100; i++) { if (await page.eval(js)) return true; await new Promise(r => setTimeout(r, 100)); } return false; };
+    const sentCount = async n => { for (let i = 0; i < 50 && courseAlignSent.length < n; i++) await new Promise(r => setTimeout(r, 100)); };
+    const confirm = confirmJs;
+    const card = `document.querySelector('main section[aria-label="State standards for this course"]')`;
+    const openCourse = async role => {
+      // The superintendent opens courses from the Curriculum tab (they have no Courses tab); the teacher from Courses.
+      state.role = role; page = await Page.open(chrome.port);
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/${role === "superintendent" ? "standards" : "courses"}` });
+      await page.mainText();
+      if (!(await waitFor(`[...document.querySelectorAll("button")].some(b => b.textContent.trim() === "Open course")`))) return false;
+      await page.eval(`[...document.querySelectorAll("button")].find(b => b.textContent.trim() === "Open course").click()`);
+      return waitFor(`(${card}?.innerText || "").includes("Divide within 100.")`);
+    };
+    withCourse = true; lrn03 = true; courseAlignSent = [];
+    try {
+      if (!(await openCourse("superintendent"))) failures.push("superintendent: no state standards on Math 3");
+      else {
+        const t = await page.eval(`${card}.innerText`);
+        for (const w of ["TEKS Math (TX Math, 2025)", "1 of 2 standards covered · 1 not covered yet", "3.4A", "2 lessons, 1 assignment", "Covered", "Not covered", "District adoption", "Waiting for approval", "TEKS Algebra (TX Math, 2025)"])
+          if (!t.includes(w)) failures.push(`superintendent course standards: "${w}" is missing`);
+        await axeScan(page, "superintendent: course state standards", a11y);
+        await page.eval(`document.querySelector('button[aria-label="Approve TEKS Algebra (TX Math, 2025) for Math 3"]').click()`);
+        await sentCount(1);
+        if (JSON.stringify(courseAlignSent[0]) !== JSON.stringify({ path: "/api/learning/curriculum-alignments/ca2/approve" })) failures.push(`superintendent approve course set: ${JSON.stringify(courseAlignSent[0])}`);
+        await waitFor(`!!document.querySelector('select[aria-label="State standard set for Math 3"]')`);
+        const options = await page.eval(`[...document.querySelector('select[aria-label="State standard set for Math 3"]').options].map(o => o.value).join(",")`);
+        if (options !== ",ss3") failures.push(`superintendent propose course set: offered ${options}`);
+        await page.eval(`(() => { const s = document.querySelector('select[aria-label="State standard set for Math 3"]'); s.value = "ss3";
+          document.querySelector('input[aria-label="Why Math 3 follows it (optional)"]').value = "Geometry unit"; s.form.querySelector("button[type=submit]").click(); })()`);
+        await sentCount(2);
+        if (JSON.stringify(courseAlignSent[1]) !== JSON.stringify({ path: "/api/learning/courses/k1/curriculum-alignments", state_standard_set_id: "ss3", note: "Geometry unit" }))
+          failures.push(`superintendent propose course set: ${JSON.stringify(courseAlignSent[1])}`);
+        await waitFor(`!!document.querySelector('button[aria-label="Retire TEKS Math (TX Math, 2025) for Math 3"]')`);
+        await page.eval(`document.querySelector('button[aria-label="Retire TEKS Math (TX Math, 2025) for Math 3"]').click()`);
+        await waitFor(`!!document.querySelector('input[aria-label="Why Math 3 stops following TEKS Math (TX Math, 2025)"]')`);
+        await page.eval(confirm("Why Math 3 stops following TEKS Math (TX Math, 2025)", "New adoption"));
+        await sentCount(3);
+        if (JSON.stringify(courseAlignSent[2]) !== JSON.stringify({ path: "/api/learning/curriculum-alignments/ca1/retire", retire_reason: "New adoption" }))
+          failures.push(`superintendent retire course set: ${JSON.stringify(courseAlignSent[2])}`);
+      }
+      if (page.errors.length) failures.push(`superintendent course standards: ${page.errors[0].split("\n")[0]}`);
+      page.close();
+
+      if (!(await openCourse("teacher"))) failures.push("teacher: no state standards on Math 3");
+      else {
+        const controls = await page.eval(`[...${card}.querySelectorAll("button, select, input")].length`);
+        if (controls) failures.push(`teacher course standards: ${controls} controls show`);
+        await axeScan(page, "teacher: course state standards", a11y);
+      }
+      if (page.errors.length) failures.push(`teacher course standards: ${page.errors[0].split("\n")[0]}`);
+    } finally { page?.close(); withCourse = false; lrn03 = false; }
+  }
+  // LRN-05: the superintendent approves a teacher's question, retires an old one and writes one that names a
+  // possible learner (asked, then confirmed); a teacher adds an approved question to a quiz. Both pass axe.
+  {
+    let page;
+    const waitFor = async js => { for (let i = 0; i < 100; i++) { if (await page.eval(js)) return true; await new Promise(r => setTimeout(r, 100)); } return false; };
+    const sentCount = async n => { for (let i = 0; i < 50 && bankSent.length < n; i++) await new Promise(r => setTimeout(r, 100)); };
+    const confirm = confirmJs;
+    const card = `document.querySelector('main section[aria-label="Question bank"]')`;
+    lrn05 = true; lrn02 = true; withCourse = true; bankSent = [];
+    try {
+      state.role = "superintendent"; page = await Page.open(chrome.port);
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/standards` });
+      await page.mainText();
+      if (!(await waitFor(`(${card}?.innerText || "").includes("What is 6 × 7?")`))) failures.push("superintendent: no question bank");
+      else {
+        const t = await page.eval(`${card}.innerText`);
+        for (const w of ["Question bank", "Waiting for approval", "Approved", "Multiple choice · Math grade 3 · 2 pts · 1/2 / 1/3 · Answer: 1/2", "Number · Math grade 3 · 1 pt · Answer: 42", "Write a question"])
+          if (!t.includes(w)) failures.push(`superintendent question bank: "${w}" is missing`);
+        await axeScan(page, "superintendent: question bank", a11y);
+        await page.eval(`document.querySelector('button[aria-label="Approve question: What is 6 × 7?"]').click()`);
+        await sentCount(1);
+        if (JSON.stringify(bankSent[0]) !== JSON.stringify({ path: "/api/assessment-bank/items/q1/approve" })) failures.push(`superintendent approve question: ${JSON.stringify(bankSent[0])}`);
+        await waitFor(`!!document.querySelector('button[aria-label="Retire question: Which fraction is bigger?"]')`);
+        await page.eval(`document.querySelector('button[aria-label="Retire question: Which fraction is bigger?"]').click()`);
+        await waitFor(`!!document.querySelector('input[aria-label="Why retire the question: Which fraction is bigger?"]')`);
+        await page.eval(confirm("Why retire the question: Which fraction is bigger?", "Replaced by a new item"));
+        await sentCount(2);
+        if (JSON.stringify(bankSent[1]) !== JSON.stringify({ path: "/api/assessment-bank/items/q2/retire", retire_reason: "Replaced by a new item" }))
+          failures.push(`superintendent retire question: ${JSON.stringify(bankSent[1])}`);
+        await waitFor(`!!document.getElementById("qb-prompt")`);
+        const fill = `(() => { document.getElementById("qb-prompt").closest("details").open = true; for (const [id, v] of [["qb-subject", "Math"], ["qb-grade", "3"], ["qb-kind", "mc"], ["qb-prompt", "Alice cuts a pizza. Which piece is bigger?"],
+          ["qb-choices", "1/2\\n1/3"], ["qb-answer", "1"], ["qb-points", "2"], ["qb-standard", "ls1"]]) document.getElementById(id).value = v;
+          document.getElementById("qb-kind").dispatchEvent(new Event("change")); document.getElementById("qb-prompt").form.querySelector("button[type=submit]").click(); })()`;
+        await page.eval(fill);
+        await sentCount(3);
+        const asked = { path: "/api/assessment-bank/items", subject: "Math", grade_level: "3", kind: "mc", prompt: "Alice cuts a pizza. Which piece is bigger?", points: 2, answer_key: { index: 0 }, choices: ["1/2", "1/3"], standard_id: "ls1" };
+        if (JSON.stringify(bankSent[2]) !== JSON.stringify(asked)) failures.push(`superintendent write question: ${JSON.stringify(bankSent[2])}`);
+        if (!(await waitFor(`(${card}.innerText || "").includes("These words might be a learner's name: Alice.")`))) failures.push("superintendent write question: no learner-name warning");
+        await page.eval(`(() => { document.getElementById("qb-confirm").click(); document.getElementById("qb-prompt").form.querySelector("button[type=submit]").click(); })()`);
+        await sentCount(4);
+        if (JSON.stringify(bankSent[3]) !== JSON.stringify({ ...asked, confirm_not_students: true })) failures.push(`superintendent confirm question: ${JSON.stringify(bankSent[3])}`);
+      }
+      if (page.errors.length) failures.push(`superintendent question bank: ${page.errors[0].split("\n")[0]}`);
+      page.close();
+
+      state.role = "teacher"; page = await Page.open(chrome.port);
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/courses` });
+      await page.mainText();
+      if (!(await waitFor(`(${card}?.innerText || "").includes("Write a question")`))) failures.push("teacher: no question bank on Courses");
+      else if (await page.eval(`!!${card}.querySelector('button[aria-label^="Approve question"], button[aria-label^="Retire question"]')`)) failures.push("teacher question bank: approve or retire shows");
+      await page.eval(`[...document.querySelectorAll("button")].find(b => b.textContent.trim() === "Open course").click()`);
+      if (!(await waitFor(`!!document.querySelector('select[aria-label="Question from the bank for Fractions quiz"]')`))) failures.push("teacher: no bank picker on the quiz");
+      else {
+        await page.eval(`(() => { const s = document.querySelector('select[aria-label="Question from the bank for Fractions quiz"]'); s.closest("details").open = true; s.value = "q2";
+          s.form.querySelector("button[type=submit]").click(); })()`);
+        await sentCount(5);
+        if (JSON.stringify(bankSent[4]) !== JSON.stringify({ path: "/api/assignments/qz1/quiz-items/from-bank", bank_item_id: "q2" })) failures.push(`teacher add from bank: ${JSON.stringify(bankSent[4])}`);
+        await axeScan(page, "teacher: quiz with the question bank", a11y);
+      }
+      if (page.errors.length) failures.push(`teacher question bank: ${page.errors[0].split("\n")[0]}`);
+      page.close();
+
+      // A principal has a Courses tab with the whole bank too (Mathew, Dec 19).
+      state.role = "principal"; page = await Page.open(chrome.port);
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/courses` });
+      await page.mainText();
+      if (!(await waitFor(`(${card}?.innerText || "").includes("Write a question")`))) failures.push("principal: no question bank on Courses");
+      else if (await page.eval(`!!${card}.querySelector('button[aria-label^="Approve question"]')`)) failures.push("principal question bank: Approve shows");
+      if (page.errors.length) failures.push(`principal question bank: ${page.errors[0].split("\n")[0]}`);
+    } finally { page?.close(); lrn05 = false; lrn02 = false; withCourse = false; }
+  }
+  // LRN-13: a teacher reads their own verified credits; the superintendent publishes an activity, records a completion,
+  // voids one and adds an activity. Both pass axe.
+  {
+    let page;
+    const waitFor = async js => { for (let i = 0; i < 100; i++) { if (await page.eval(js)) return true; await new Promise(r => setTimeout(r, 100)); } return false; };
+    const sentCount = async n => { for (let i = 0; i < 50 && ceSent.length < n; i++) await new Promise(r => setTimeout(r, 100)); };
+    const mineCard = `document.querySelector('main section[aria-label="My continuing education"]')`, card = `document.querySelector('main section[aria-label="Continuing education activities"]')`;
+    lrn13 = true; ceSent = [];
+    try {
+      state.role = "teacher"; page = await Page.open(chrome.port);
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/staffing` });
+      await page.mainText();
+      if (!(await waitFor(`(${mineCard}?.innerText || "").includes("2026-2027: 3 contact hours")`))) failures.push("teacher: no continuing education credits");
+      else {
+        const t = await page.eval(`${mineCard}.innerText`);
+        for (const w of ["Attendance roster verified", "Verified", "Voided"]) if (!t.includes(w)) failures.push(`teacher continuing education: "${w}" is missing`);
+        if (await page.eval(`!!${card}`)) failures.push("teacher: sees the continuing education activities");
+        await axeScan(page, "teacher: my continuing education", a11y);
+      }
+      if (page.errors.length) failures.push(`teacher continuing education: ${page.errors[0].split("\n")[0]}`);
+      page.close();
+
+      state.role = "superintendent"; mockSchool = null; page = await Page.open(chrome.port);
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/staffing` });
+      await page.mainText();
+      const draft = "Mandated reporter training · 2 contact hours · Self-paced online · State education agency";
+      const live = "Literacy instruction · 3 contact hours · In person · District";
+      if (!(await waitFor(`!!document.querySelector('button[aria-label="Publish ${draft}"]')`))) failures.push("superintendent: no continuing education activities");
+      else {
+        await page.eval(`document.querySelector('button[aria-label="Publish ${draft}"]').click()`);
+        await sentCount(1);
+        if (JSON.stringify(ceSent[0]) !== JSON.stringify({ path: "/api/staff/continuing-education/activities/ce2/publish" })) failures.push(`superintendent publish activity: ${JSON.stringify(ceSent[0])}`);
+        await waitFor(`!!document.querySelector('button[aria-label="Completions for ${live}"]')`);
+        await page.eval(`document.querySelector('button[aria-label="Completions for ${live}"]').click()`);
+        if (!(await waitFor(`!!document.querySelector('select[aria-label="Why void Teacher S1\\'s completion"]')`))) failures.push("superintendent: completions didn't open");
+        else {
+          await axeScan(page, "superintendent: continuing education completions", a11y);
+          await page.eval(`(() => { document.querySelector('select[aria-label="Why void Teacher S1\\'s completion"]').value = "duplicate_record";
+            document.querySelector('button[aria-label="Void Teacher S1\\'s completion"]').click(); })()`);
+          await sentCount(2);
+          if (JSON.stringify(ceSent[1]) !== JSON.stringify({ path: "/api/staff/continuing-education/completions/cc1/void", reason_code: "duplicate_record" }))
+            failures.push(`superintendent void completion: ${JSON.stringify(ceSent[1])}`);
+          await waitFor(`!!document.getElementById("ce-who-ce1")`);
+          await page.eval(`(() => { document.getElementById("ce-who-ce1").value = "u-teacher"; document.getElementById("ce-day-ce1").value = "2026-10-01";
+            document.getElementById("ce-how-ce1").value = "certificate_viewed"; document.getElementById("ce-who-ce1").form.querySelector("button[type=submit]").click(); })()`);
+          await sentCount(3);
+          if (JSON.stringify(ceSent[2]) !== JSON.stringify({ path: "/api/staff/continuing-education/activities/ce1/completions", staff_user_id: "u-teacher", completed_on: "2026-10-01", verification_code: "certificate_viewed" }))
+            failures.push(`superintendent record completion: ${JSON.stringify(ceSent[2])}`);
+        }
+        await page.eval(`(() => { for (const [id, v] of [["ce-topic", "special_education"], ["ce-type", "ceu"], ["ce-amount", "1.5"], ["ce-delivery", "blended"], ["ce-provider", "accredited_university"]])
+          document.getElementById(id).value = v; document.getElementById("ce-topic").form.querySelector("button[type=submit]").click(); })()`);
+        await sentCount(4);
+        if (JSON.stringify(ceSent[3]) !== JSON.stringify({ path: "/api/staff/continuing-education/activities", topic_code: "special_education", credit_type: "ceu", credit_amount: 1.5, delivery_code: "blended", provider_code: "accredited_university" }))
+          failures.push(`superintendent add activity: ${JSON.stringify(ceSent[3])}`);
+      }
+      if (page.errors.length) failures.push(`superintendent continuing education: ${page.errors[0].split("\n")[0]}`);
+    } finally { page?.close(); lrn13 = false; mockSchool = "s1"; }
+  }
+  // ATH-14 part A: the athletic director's dashboard shows each sport, the schedule with officials, a team's eligibility
+  // on request, and adds a game; a principal reads it with no Add game; a parent has none. Passes axe.
+  {
+    let page;
+    const waitFor = async js => { for (let i = 0; i < 100; i++) { if (await page.eval(js)) return true; await new Promise(r => setTimeout(r, 100)); } return false; };
+    const sentCount = async n => { for (let i = 0; i < 50 && dashSent.length < n; i++) await new Promise(r => setTimeout(r, 100)); };
+    const card = `document.querySelector('main section[aria-label="Athletic director dashboard"]')`;
+    const open = async role => { state.role = role; page = await Page.open(chrome.port);
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/activities` }); await page.mainText(); };
+    ath03 = true; ath14 = true; dashSent = [];
+    try {
+      await open("teacher");
+      if (!(await waitFor(`(${card}?.innerText || "").includes("1 official approved, 1 waiting")`))) failures.push("athletic director: no dashboard with officials status");
+      else {
+        const t = await page.eval(`${card}.innerText`);
+        for (const w of ["Falcons Soccer", "2 on the roster · 1 upcoming", "Friday Night Football", "Main field"]) if (!t.includes(w)) failures.push(`athletic director dashboard: "${w}" is missing`);
+        await page.eval(`document.querySelector('button[aria-label="Eligibility for Falcons Soccer"]').click()`);
+        if (!(await waitFor(`(${card}.innerText || "").includes("1 eligible · 1 not eligible · 0 not enough records")`))) failures.push("athletic director: eligibility didn't load");
+        else if (!(await page.eval(`${card}.innerText.includes("Attendance below the district minimum")`))) failures.push("athletic director eligibility: the reason is missing");
+        await axeScan(page, "athletic director: dashboard", a11y);
+        await page.eval(`document.querySelector('button[aria-label="Add a game or event for Falcons Soccer"]').click()`);
+        await waitFor(`!!document.getElementById("ad-title-a1")`);
+        await page.eval(`(() => { for (const [id, v] of [["ad-title-a1", "vs. Oak Middle"], ["ad-start-a1", "2027-03-05T16:00"], ["ad-end-a1", "2027-03-05T18:00"], ["ad-venue-a1", "Main field"]])
+          document.getElementById(id).value = v; document.getElementById("ad-title-a1").form.querySelector("button[type=submit]").click(); })()`);
+        await sentCount(1);
+        const want = { path: "/api/activities/a1/events", title: "vs. Oak Middle", startsAt: new Date("2027-03-05T16:00").toISOString(), endsAt: new Date("2027-03-05T18:00").toISOString(), venue: "Main field", eventKind: "sport" };
+        if (JSON.stringify(dashSent[0]) !== JSON.stringify(want)) failures.push(`athletic director add game: ${JSON.stringify(dashSent[0])}`);
+      }
+      if (page.errors.length) failures.push(`athletic director dashboard: ${page.errors[0].split("\n")[0]}`);
+      page.close();
+
+      await open("principal");
+      if (!(await waitFor(`!!${card}`))) failures.push("principal: no athletic director dashboard");
+      else if (await page.eval(`!!${card}.querySelector('button[aria-label^="Add a game"]')`)) failures.push("principal dashboard: Add game shows");
+      page.close();
+
+      await open("parent");
+      if (await page.eval(`!!${card}`)) failures.push("parent: sees the athletic director dashboard");
+    } finally { page?.close(); ath03 = false; ath14 = false; }
+  }
+  // LRN-09: the superintendent sets a draft program's bands, publishes it and adds one; a principal reads results with
+  // the district's band label, voids one with a reason and records one; a teacher sees no results. Both pass axe.
+  {
+    let page;
+    const waitFor = async js => { for (let i = 0; i < 100; i++) { if (await page.eval(js)) return true; await new Promise(r => setTimeout(r, 100)); } return false; };
+    const sentCount = async n => { for (let i = 0; i < 50 && readingProgramSent.length < n; i++) await new Promise(r => setTimeout(r, 100)); };
+    const programs = `document.querySelector('main section[aria-label="Reading screening programs"]')`, results = `document.querySelector('main section[aria-label="Reading screening results"]')`;
+    const confirm = confirmJs;
+    lrn09 = true; readingProgramSent = [];
+    try {
+      state.role = "superintendent"; mockSchool = null; page = await Page.open(chrome.port);
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/standards` });
+      await page.mainText();
+      if (!(await waitFor(`!!document.querySelector('button[aria-label="Bands for Fluency Screen"]')`))) failures.push("superintendent: no reading programs");
+      else {
+        const t = await page.eval(`${programs}.innerText`);
+        for (const w of ["Phonics Check · Letter Sounds · grades K to 3", "Published", "Draft"]) if (!t.includes(w)) failures.push(`reading programs: "${w}" is missing`);
+        await page.eval(`document.querySelector('button[aria-label="Bands for Fluency Screen"]').click()`);
+        if (!(await waitFor(`!!document.querySelector('input[aria-label="Band 1 label"]')`))) failures.push("superintendent: the band editor didn't open");
+        else {
+          await axeScan(page, "superintendent: reading program bands", a11y);
+          await page.eval(`(() => { const set = (l, v) => { document.querySelector('input[aria-label="' + l + '"]').value = v; };
+            set("Band 1 label", "Below benchmark"); set("Band 1 lowest score", "0"); set("Band 1 score it stops below", "60");
+            document.querySelector('input[aria-label="Band 1 label"]').form.querySelector("button[type=submit]").click(); })()`);
+          await sentCount(1);
+          if (JSON.stringify(readingProgramSent[0]) !== JSON.stringify({ method: "PUT", path: "/api/learning/reading-programs/rp2/bands", bands: [{ label: "Below benchmark", min_score: 0, max_score: 60 }] }))
+            failures.push(`superintendent save bands: ${JSON.stringify(readingProgramSent[0])}`);
+        }
+        await waitFor(`!!document.querySelector('button[aria-label="Publish Fluency Screen"]')`);
+        await page.eval(`document.querySelector('button[aria-label="Publish Fluency Screen"]').click()`);
+        await sentCount(2);
+        if (JSON.stringify(readingProgramSent[1]) !== JSON.stringify({ method: "POST", path: "/api/learning/reading-programs/rp2/publish" })) failures.push(`superintendent publish program: ${JSON.stringify(readingProgramSent[1])}`);
+        await waitFor(`!!document.getElementById("rp-name")`);
+        await page.eval(`(() => { for (const [id, v] of [["rp-name", "Spring Words"], ["rp-screener", "Word Reading"], ["rp-min", "1"], ["rp-max", "4"]])
+          document.getElementById(id).value = v; document.getElementById("rp-name").form.querySelector("button[type=submit]").click(); })()`);
+        await sentCount(3);
+        if (JSON.stringify(readingProgramSent[2]) !== JSON.stringify({ method: "POST", path: "/api/learning/reading-programs", name: "Spring Words", screener_name: "Word Reading", grade_min: "1", grade_max: "4" }))
+          failures.push(`superintendent add program: ${JSON.stringify(readingProgramSent[2])}`);
+      }
+      if (page.errors.length) failures.push(`superintendent reading programs: ${page.errors[0].split("\n")[0]}`);
+      page.close(); mockSchool = "s1"; readingProgramSent = [];
+
+      state.role = "principal"; page = await Page.open(chrome.port);
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/interventions` });
+      await page.mainText();
+      if (!(await waitFor(`(${results}?.innerText || "").includes("Alice A · 52 · On benchmark")`))) failures.push("principal: no reading results with the band label");
+      else {
+        const t = await page.eval(`${results}.innerText`);
+        for (const w of ["Ben B · 31 · Needs support", "voided: Wrong student", "Voided", "Recorded"]) if (!t.includes(w)) failures.push(`principal reading results: "${w}" is missing`);
+        for (const w of ["risk", "rank", "predict"]) if (t.toLowerCase().includes(w)) failures.push(`principal reading results: shows "${w}"`);
+        if (await page.eval(`!!${programs}`)) failures.push("principal: sees the reading program manager");
+        await axeScan(page, "principal: reading results", a11y);
+        await page.eval(`document.querySelector('button[aria-label="Void Alice A\\'s Fall result"]').click()`);
+        await page.eval(confirm("Why void Alice A's result", "Scored the wrong form"));
+        await sentCount(1);
+        if (JSON.stringify(readingProgramSent[0]) !== JSON.stringify({ method: "POST", path: "/api/learning/reading-results/rr1/void", reason: "Scored the wrong form" }))
+          failures.push(`principal void result: ${JSON.stringify(readingProgramSent[0])}`);
+        await waitFor(`!!document.getElementById("rr-find")`);
+        await page.eval(`(() => { document.getElementById("rr-find").value = "ali"; document.getElementById("rr-find").nextElementSibling.click(); })()`);
+        await waitFor(`document.getElementById("rr-student").value === "st1"`);
+        await page.eval(`(() => { document.getElementById("rr-score").value = "47.5"; document.getElementById("rr-when").value = "winter"; document.getElementById("rr-day").value = "2026-12-01";
+          document.getElementById("rr-score").form.querySelector("button[type=submit]").click(); })()`);
+        await sentCount(2);
+        if (JSON.stringify(readingProgramSent[1]) !== JSON.stringify({ method: "POST", path: "/api/learning/reading-programs/rp1/results", student_id: "st1", score: 47.5, screening_window: "winter", administered_on: "2026-12-01" }))
+          failures.push(`principal record result: ${JSON.stringify(readingProgramSent[1])}`);
+      }
+      if (page.errors.length) failures.push(`principal reading results: ${page.errors[0].split("\n")[0]}`);
+      page.close();
+
+      state.role = "teacher"; page = await Page.open(chrome.port);
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/interventions` });
+      await page.mainText(); await new Promise(r => setTimeout(r, 500));
+      if (await page.eval(`!!${results}`)) failures.push("teacher: sees reading screening results");
+    } finally { page?.close(); lrn09 = false; mockSchool = "s1"; }
+  }
+  // LRN-11: a counselor records a student's completion and voids a record with a fixed reason; the superintendent
+  // publishes, retires and adds milestones and filters records by school; a principal can't change the catalog;
+  // a teacher has no card. Factual records only. Pass axe.
+  {
+    let page;
+    const waitFor = async js => { for (let i = 0; i < 100; i++) { if (await page.eval(js)) return true; await new Promise(r => setTimeout(r, 100)); } return false; };
+    const sentCount = async n => { for (let i = 0; i < 50 && readinessSent.length < n; i++) await new Promise(r => setTimeout(r, 100)); };
+    const card = `document.querySelector('main section[aria-label="College and career milestones"]')`;
+    const open = async role => { state.role = role; page = await Page.open(chrome.port);
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/interventions` }); await page.mainText(); };
+    lrn11 = true; readinessSent = []; readinessQueries = [];
+    try {
+      await open("counselor");
+      if (!(await waitFor(`!!document.querySelector('button[aria-label="Records for Completed the FAFSA"]')`))) failures.push("counselor: no college and career milestones");
+      else {
+        const t = await page.eval(`${card}.innerText`);
+        for (const w of ["Grades 11–12", "Attended a career fair", "No scores, predictions or rankings"]) if (!t.includes(w)) failures.push(`counselor milestones: "${w}" is missing`);
+        for (const w of ["score", "rank", "on track", "at risk"]) if (t.replace("No scores, predictions or rankings", "").toLowerCase().includes(w)) failures.push(`counselor milestones: shows "${w}"`);
+        if (await page.eval(`!!${card}.querySelector('button[aria-label^="Publish"], button[aria-label^="Retire"], #rm-code')`)) failures.push("counselor: can change the catalog");
+        await page.eval(`document.querySelector('button[aria-label="Records for Completed the FAFSA"]').click()`);
+        if (!(await waitFor(`!!document.querySelector('select[aria-label="Why void Alice A\\'s record"]')`))) failures.push("counselor: records didn't open");
+        else {
+          const r = await page.eval(`${card}.innerText`);
+          for (const w of ["Alice A", "2026-2027", "Recorded", "Voided", "voided: Duplicate"]) if (!r.includes(w)) failures.push(`counselor records: "${w}" is missing`);
+          if (await page.eval(`!!document.querySelector('select[aria-label="Why void Ben B\\'s record"]')`)) failures.push("counselor: a voided record offers Void");
+          await axeScan(page, "counselor: college and career records", a11y);
+          await page.eval(`(() => { document.querySelector('select[aria-label="Why void Alice A\\'s record"]').value = "incorrect_record";
+            document.querySelector('button[aria-label="Void Alice A\\'s record"]').click(); })()`);
+          await sentCount(1);
+          if (JSON.stringify(readinessSent[0]) !== JSON.stringify({ path: "/api/learning/readiness-records/rr1/void", reason: "incorrect_record" })) failures.push(`counselor void record: ${JSON.stringify(readinessSent[0])}`);
+          await waitFor(`!!document.getElementById("rm-find-rm1")`);
+          await page.eval(`(() => { document.getElementById("rm-find-rm1").value = "ben"; document.getElementById("rm-find-rm1").nextElementSibling.click(); })()`);
+          await waitFor(`document.getElementById("rm-who-rm1").value === "st2"`);
+          await page.eval(`(() => { document.getElementById("rm-day-rm1").value = "2026-10-01"; document.getElementById("rm-who-rm1").form.querySelector("button[type=submit]").click(); })()`);
+          await sentCount(2);
+          if (JSON.stringify(readinessSent[1]) !== JSON.stringify({ path: "/api/learning/readiness-milestones/rm1/records", student_id: "st2", completed_on: "2026-10-01" }))
+            failures.push(`counselor record completion: ${JSON.stringify(readinessSent[1])}`);
+          const year = await page.eval(`document.getElementById("rm-year-rm1").options[2].value`);
+          readinessQueries = [];
+          await page.eval(`(() => { const y = document.getElementById("rm-year-rm1"); y.value = ${JSON.stringify(year)}; y.dispatchEvent(new Event("change")); })()`);
+          for (let i = 0; i < 30 && !readinessQueries.length; i++) await new Promise(r => setTimeout(r, 100));
+          if (readinessQueries[0] !== `school_year=${year}`) failures.push(`counselor school year filter: ${JSON.stringify(readinessQueries)}`);
+          if (await page.eval(`!!document.getElementById("rm-school-rm1")`)) failures.push("counselor: offered a school filter");
+        }
+      }
+      if (page.errors.length) failures.push(`counselor milestones: ${page.errors[0].split("\n")[0]}`);
+      page.close();
+
+      mockSchool = null; readinessSent = []; await open("superintendent");
+      if (!(await waitFor(`!!document.querySelector('button[aria-label="Publish Attended a career fair"]')`))) failures.push("superintendent: no milestone catalog");
+      else {
+        await axeScan(page, "superintendent: college and career milestones", a11y);
+        await page.eval(`document.querySelector('button[aria-label="Publish Attended a career fair"]').click()`);
+        await sentCount(1);
+        if (JSON.stringify(readinessSent[0]) !== JSON.stringify({ path: "/api/learning/readiness-milestones/rm2/publish" })) failures.push(`superintendent publish milestone: ${JSON.stringify(readinessSent[0])}`);
+        await waitFor(`!!document.querySelector('button[aria-label="Retire Completed the FAFSA"]')`);
+        await page.eval(`document.querySelector('button[aria-label="Retire Completed the FAFSA"]').click()`);
+        await sentCount(2);
+        if (JSON.stringify(readinessSent[1]) !== JSON.stringify({ path: "/api/learning/readiness-milestones/rm1/retire" })) failures.push(`superintendent retire milestone: ${JSON.stringify(readinessSent[1])}`);
+        await waitFor(`!!document.getElementById("rm-code")`);
+        const codes = await page.eval(`[...document.getElementById("rm-code").options].map(o => o.value).join(",")`);
+        if (codes.includes("fafsa_completed") || codes.includes("career_fair_attended") || !codes.includes("job_shadow_completed")) failures.push(`superintendent: add offers ${codes}`);
+        await page.eval(`(() => { document.getElementById("rm-code").value = "job_shadow_completed"; document.getElementById("rm-grade-min").value = "10";
+          document.getElementById("rm-grade-max").value = "12"; document.getElementById("rm-code").form.querySelector("button[type=submit]").click(); })()`);
+        await sentCount(3);
+        if (JSON.stringify(readinessSent[2]) !== JSON.stringify({ path: "/api/learning/readiness-milestones", code: "job_shadow_completed", grade_min: "10", grade_max: "12" }))
+          failures.push(`superintendent add milestone: ${JSON.stringify(readinessSent[2])}`);
+        await waitFor(`!!document.querySelector('button[aria-label="Records for Completed the FAFSA"]')`);
+        await page.eval(`document.querySelector('button[aria-label="Records for Completed the FAFSA"]').click()`);
+        if (!(await waitFor(`!!document.getElementById("rm-school-rm1")`))) failures.push("superintendent: no school filter");
+        else {
+          if (!(await waitFor(`${card}.innerText.includes("Maple")`))) failures.push("superintendent records: the school name is missing");
+          readinessQueries = [];
+          await page.eval(`(() => { const s = document.getElementById("rm-school-rm1"); s.value = "s2"; s.dispatchEvent(new Event("change")); })()`);
+          for (let i = 0; i < 30 && !readinessQueries.length; i++) await new Promise(r => setTimeout(r, 100));
+          if (readinessQueries[0] !== "school_id=s2") failures.push(`superintendent school filter: ${JSON.stringify(readinessQueries)}`);
+        }
+      }
+      if (page.errors.length) failures.push(`superintendent milestones: ${page.errors[0].split("\n")[0]}`);
+      page.close(); mockSchool = "s1";
+
+      await open("principal");
+      if (!(await waitFor(`!!document.querySelector('button[aria-label="Records for Completed the FAFSA"]')`))) failures.push("principal: no college and career milestones");
+      else if (await page.eval(`!!${card}.querySelector('button[aria-label^="Publish"], button[aria-label^="Retire"], #rm-code')`)) failures.push("principal: can change the catalog");
+      page.close();
+
+      readinessQueries = []; await open("teacher");
+      await waitFor(`!!document.querySelector("main h2")`);
+      if (await page.eval(`!!${card}`)) failures.push("teacher: sees the college and career milestones");
+    } finally { page?.close(); lrn11 = false; mockSchool = "s1"; }
   }
   // RANK-01: the superintendent sees every school's coverage, opens one, and can verify; the principal enters figures. Pass axe.
   {
@@ -3137,6 +3938,10 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       if (await heading("Texas: select a district")) {
         // DIST-LINKS: the reader's own district comes first and opens its pages.
         for (let i = 0; i < 100 && !(await page.eval("[...document.querySelectorAll('main button')].some(b => b.textContent.includes('Your district: Maple ISD'))")); i++) await new Promise(r => setTimeout(r, 100));
+        // DIST-LINKS 03: the federal list, with a secure link only where the list gives one.
+        const fed = await page.eval("document.querySelector('[aria-label=\"All districts in Texas\"]')?.textContent || ''");
+        if (!fed.includes("Austin ISD") || !fed.includes("No secure website listed")) failures.push(`federal district list: ${fed.slice(0, 160)}`);
+        if (!(await page.eval("!!document.querySelector('[aria-label=\"All districts in Texas\"] a[href=\"https://www.austinisd.org/\"][rel=\"noopener noreferrer\"]')"))) failures.push("federal district list: no secure link for Austin ISD");
         await page.eval("[...document.querySelectorAll('main button')].find(b => b.textContent.includes('Your district: Maple ISD'))?.click()");
         await heading("District and school pages");
       }

@@ -267,11 +267,29 @@ describe("ATH-09 team registrations", { skip: !PG_URL && "set EDUOS_TEST_PG_URL"
         effectiveTo: "2090-06-30", basis: "alignment", basisEvidence: "District record" }), 201)).id;
     const matching = await grouping(membership.associationRef);
     const other = await grouping("other-league");
+    const reason = { reason: "Placement withdrawn for testing" };
     const placementId = await place("vp1", ID.s1, sport, matching);
+    assert.equal((await post("vp1", path, body({ placementId, level: "middle_school" }))).status, 404);
+    await assert.rejects(insert("vp1", { placementId, level: "middle_school" }),
+      { code: "23514", constraint: "team_registration_placement_not_found" });
+    assert.equal((await post("supt1", `/api/athletics/competition-placements/${placementId}/approve`, {})).status, 200);
     const placed = await request({ placementId, level: "middle_school" }, "vp1");
     assert.equal(placed.placementId, placementId);
+
+    const withdrawnPlacement = await place("vp1", ID.s1, sport, matching);
+    await ok(post("supt1", `/api/athletics/competition-placements/${withdrawnPlacement}/approve`, {}), 200);
+    await ok(post("vp1", `/api/athletics/competition-placements/${withdrawnPlacement}/withdraw`, reason), 200);
+    const retiredGrouping = await grouping(membership.associationRef);
+    const retiredPlacement = await place("vp1", ID.s1, sport, retiredGrouping);
+    await ok(post("supt1", `/api/athletics/competition-placements/${retiredPlacement}/approve`, {}), 200);
+    await ok(post("supt1", `/api/athletics/competition-groupings/${retiredGrouping}/retire`, reason), 200);
+    const shortPlacement = (await ok(post("vp1",
+      "/api/athletics/competition-placements", { schoolId: ID.s1, activityId: sport, groupingId: matching, effectiveFrom: "2090-01-01",
+        effectiveTo: "2090-03-01", basis: "alignment", basisEvidence: "District record" }), 201)).id;
+    await ok(post("supt1", `/api/athletics/competition-placements/${shortPlacement}/approve`, {}), 200);
+
     for (const wrongPlacement of [await place("p2", ID.s2, otherSchoolSport, matching), await place("vp1", ID.s1, sport, other),
-      await place("vp1", ID.s1, otherSport, matching)]) {
+      await place("vp1", ID.s1, otherSport, matching), withdrawnPlacement, retiredPlacement, shortPlacement]) {
       assert.equal((await post("vp1", path, body({ placementId: wrongPlacement }))).status, 404);
       await assert.rejects(insert("vp1", { placementId: wrongPlacement }),
         { code: "23514", constraint: "team_registration_placement_not_found" });

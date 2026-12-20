@@ -7,6 +7,7 @@ import '../../core/models.dart';
 import '../widgets.dart';
 import 'association_memberships_screen.dart';
 import 'bus_incident_screens.dart';
+import 'championships_screen.dart';
 import 'competition_placements_screen.dart';
 import 'contests_screen.dart';
 import 'cross_district_games_screen.dart';
@@ -16,6 +17,7 @@ import 'facility_inspections_screen.dart';
 import 'facility_parts_screen.dart';
 import 'officials_screen.dart';
 import 'operations_analytics_screen.dart';
+import 'participation_report_screen.dart';
 import 'rulebooks_screen.dart';
 import 'school_assets_screen.dart';
 import 'team_registrations_screen.dart';
@@ -276,6 +278,8 @@ class _OperationsScreenState extends State<OperationsScreen> {
           if (d == null && app.me?.isVicePrincipal == true) const OfficialsEntry(),
           if (d == null && app.me?.isVicePrincipal == true) const TeamRegistrationsEntry(),
           if (d == null && app.me?.isVicePrincipal == true) const ContestsEntry(),
+          if (d == null && app.me?.isVicePrincipal == true) const ChampionshipsEntry(),
+          if (d == null && app.me?.isVicePrincipal == true) const ParticipationReportEntry(),
           if (d == null && app.me?.isVicePrincipal == true) const CrossDistrictGamesEntry(),
         ]);
       },
