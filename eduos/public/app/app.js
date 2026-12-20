@@ -9597,7 +9597,7 @@ async function stateStandardFinder() {
         h("a", { class: "btn small secondary", href: x.source.url, target: "_blank", rel: "noopener noreferrer", "aria-label": `Open ${x.title}` }, "Open")))) : empty("No approved resources teach this standard yet."));
     } catch (e) { out.replaceChildren(empty(ALIGN_ERRORS[e.body?.error] || "That didn't work.")); }
   };
-  return h("details", {}, h("summary", {}, "Find resources by state standard"), h("div", { class: "row wrap" }, setPick, stdPick), out);
+  return h("details", {}, h("summary", { class: "tap" }, "Find resources by state standard"), h("div", { class: "row wrap" }, setPick, stdPick), out);
 }
 async function digitalResourcesCard() {
   const role = state.me.role, box = h("section", { class: "card", "aria-label": "Digital resources" });
