@@ -8623,7 +8623,15 @@ async function stateStandardsCard() {
       : "How the district's learning standards map to the state's. District leaders keep the crosswalk."), box);
 }
 // The district Curriculum tab is "standards": "curriculum" is the course units subview (LRN-04).
-VIEWS.standards = async () => [h("h2", {}, "Curriculum"), h("p", { class: "muted" }, "The district's standards and how they line up with the state's."), await stateStandardsCard()];
+// LRN-03: the superintendent has no Courses tab, so the district's courses are listed here to open one and set its state standards.
+async function districtCoursesCard() {
+  const courses = (await safe(api.get("/api/learning/courses")))?.data?.courses || [];
+  return h("section", { class: "card", "aria-label": "District courses" }, h("h2", {}, "Courses"),
+    courses.length ? h("ul", { class: "list" }, courses.map(c => h("li", { class: "row wrap" },
+      h("span", { class: "grow" }, h("b", {}, c.title), h("br"), h("span", { class: "muted small" }, [c.teacher_name, c.term].filter(Boolean).join(" · "))),
+      h("button", { class: "btn small", type: "button", "aria-label": `Open course: ${c.title}`, onclick: () => openView("course", { courseId: c.id }) }, "Open course")))) : empty("No courses yet."));
+}
+VIEWS.standards = async () => [h("h2", {}, "Curriculum"), h("p", { class: "muted" }, "The district's standards and how they line up with the state's."), await stateStandardsCard(), await districtCoursesCard()];
 async function masterControlPoliciesCard() {
   const d = (await safe(api.get("/api/district/policy-bundles")))?.data;
   if (!d || !Array.isArray(d.bundles)) return null;

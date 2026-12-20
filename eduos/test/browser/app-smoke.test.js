@@ -2651,10 +2651,11 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
     const confirm = confirmJs;
     const card = `document.querySelector('main section[aria-label="State standards for this course"]')`;
     const openCourse = async role => {
+      // The superintendent opens courses from the Curriculum tab (they have no Courses tab); the teacher from Courses.
       state.role = role; page = await Page.open(chrome.port);
-      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/courses` });
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/${role === "superintendent" ? "standards" : "courses"}` });
       await page.mainText();
-      await waitFor(`[...document.querySelectorAll("button")].some(b => b.textContent.trim() === "Open course")`);
+      if (!(await waitFor(`[...document.querySelectorAll("button")].some(b => b.textContent.trim() === "Open course")`))) return false;
       await page.eval(`[...document.querySelectorAll("button")].find(b => b.textContent.trim() === "Open course").click()`);
       return waitFor(`(${card}?.innerText || "").includes("Divide within 100.")`);
     };
