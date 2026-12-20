@@ -186,6 +186,8 @@ webhook delivery, SIS sync, donation charges, arrival escalations and history pr
 
 ## The database
 
+- **Substitute bus drivers (TRN-04).** `db/344_trn04_substitute_driver_handoff.sql` links an assigned coverage shift to a route. `src/transport-routes.js` serves the handoff, manifest and run endpoints.
+
 The database itself enforces who sees which rows, so a bug in a route can't leak another district's data.
 The migrations in `db/` run in number order, from `001_initial.sql` upward.
 

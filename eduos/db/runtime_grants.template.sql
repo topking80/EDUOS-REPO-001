@@ -132,7 +132,8 @@ GRANT EXECUTE ON FUNCTION eduos_can_edit_branding(uuid), eduos_in_branding_scope
 -- 32.4.0 role apps: transport, Christie tutor, Comms Hub, notification outbox.
 -- Check-ins and tutor turns are append-only; messages only change through the
 -- moderation columns; reads/receipts are insert-only.
-GRANT SELECT, INSERT, UPDATE ON transport_runs TO eduos_app;
+GRANT SELECT, INSERT ON transport_runs TO eduos_app;
+GRANT UPDATE (status, completed_at, arrival_alert_minutes) ON transport_runs TO eduos_app;
 GRANT SELECT, INSERT ON transport_stops TO eduos_app;
 -- TRN-03 (231): a rider assignment is only ever revoked, checked by the guard trigger.
 GRANT SELECT, INSERT ON transport_rider_assignments TO eduos_app;
@@ -1942,3 +1943,10 @@ GRANT EXECUTE ON FUNCTION eduos_viewer_passkey_challenge(text,text,uuid), eduos_
 -- 340 (WATCH-01 slice 2): the district's public-streams switch and the viewer catalog definer.
 GRANT UPDATE (public_streams_allowed) ON district_stream_settings TO eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_public_streams_allowed(uuid), eduos_viewer_event_catalog(integer) TO eduos_app;
+
+-- 344 (TRN-04): only the closing fields can change.
+GRANT SELECT, INSERT ON transport_substitute_handoffs TO eduos_app;
+GRANT UPDATE (status, ended_by, ended_at) ON transport_substitute_handoffs TO eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_handoff_manager(uuid), eduos_transport_substitute_active(uuid),
+  eduos_transport_is_substitute(), eduos_substitute_riders(uuid[]) TO eduos_app;
+REVOKE ALL ON FUNCTION eduos_transport_handoff_run_guard() FROM eduos_app;

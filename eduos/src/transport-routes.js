@@ -18,7 +18,7 @@ import { requirePermission } from "./policy.js";
 import { withTenantTransaction } from "./db.js";
 import { config } from "./config.js";
 import { enqueueNotifications } from "./notify.js";
-import { audit, rows, one, validId, cleanText, HttpError, sendError, roleIn } from "./role-app-util.js";
+import { audit, rows, one, validId, cleanText, keysOnly, HttpError, sendError, roleIn } from "./role-app-util.js";
 import { queuedAt, idempotencyKey, claimReplay } from "./offline-replay.js";
 import { groupTransportEvents } from "./transport-rider-events.js";
 import { normalizeVehicleInspection } from "./transport-inspections.js";
@@ -108,7 +108,8 @@ export async function routeDetails(client, routes, { withRiders }) {
   const riders = await rows(client, `SELECT a.route_id,a.student_id,a.stop_id,s.display_name,s.grade_level
     FROM transport_rider_assignments a JOIN students s ON s.id=a.student_id
     WHERE a.route_id=ANY($1::uuid[]) AND a.revoked_at IS NULL
-    ORDER BY a.route_id,s.display_name`, [routeIds]);
+    UNION SELECT * FROM eduos_substitute_riders($1::uuid[])
+    ORDER BY route_id,display_name`, [routeIds]);
   const ridersByRoute = new Map();
   for (const rider of riders) {
     if (!ridersByRoute.has(rider.route_id)) ridersByRoute.set(rider.route_id, []);
@@ -259,6 +260,76 @@ export function registerTransportRoutes(app) {
     } catch (e) { sendError(res, next, e); }
   });
 
+  const handoffLimiter = rateLimit({ windowMs: 60_000, limit: 30, standardHeaders: true, legacyHeaders: false, keyGenerator: req => `trn-handoff:${req.actor.userId}` });
+
+  app.get("/api/transport/substitute-handoffs", requireSession, roleIn("principal", "superintendent", "driver"), async (req, res, next) => {
+    try {
+      const data = await withTenantTransaction(req.actor, client => rows(client, `
+        SELECT jsonb_strip_nulls(to_jsonb(h)) AS handoff FROM transport_substitute_handoffs h
+        WHERE eduos_handoff_manager(school_id) OR (substitute_user_id=eduos_ctx_user()
+          AND status='active' AND service_date=eduos_school_today(school_id) AND eduos_transport_substitute_active(route_id))
+        ORDER BY service_date DESC,handed_off_at DESC`));
+      res.setHeader("Cache-Control", "no-store");
+      res.json({ data: data.map(row => row.handoff) });
+    } catch (e) { sendError(res, next, e); }
+  });
+
+  app.post("/api/transport/routes/:routeId/substitute-handoff", requireSession, handoffLimiter, requireCsrf, requirePermission("transport", "manage"), async (req, res, next) => {
+    const { shiftId, notes } = req.body || {};
+    if (!validId(req.params.routeId) || !keysOnly(req.body, ["shiftId", "notes"]) || !validId(shiftId) ||
+        (notes !== undefined && !cleanText(notes, 500))) return res.status(400).json({ error: "invalid_handoff" });
+    try {
+      const data = await withTenantTransaction(req.actor, async client => {
+        const route = await one(client, `SELECT school_id FROM transport_routes
+          WHERE id=$1 AND status='active' AND eduos_handoff_manager(school_id) FOR UPDATE`, [req.params.routeId]);
+        if (!route) throw new HttpError(404, "route_not_found");
+        const shift = await one(client, `SELECT substitute_user_id,shift_date::text,
+            eduos_coverage_note_issue(school_id,$3) AS issue FROM coverage_shifts
+          WHERE id=$1 AND school_id=$2 AND role_needed='bus_driver' AND status='assigned'
+            AND eduos_coverage_eligible(substitute_user_id,school_id,'bus_driver') FOR UPDATE`,
+        [shiftId, route.school_id, notes?.trim()]);
+        if (!shift || shift.issue) throw new HttpError(400, "invalid_handoff");
+        await requireEligibleDriver(client, req.actor, route.school_id, shift.substitute_user_id);
+        const handoff = await one(client, `INSERT INTO transport_substitute_handoffs
+          (district_id,school_id,route_id,shift_id,substitute_user_id,service_date,notes,handed_off_by)
+          SELECT $1,$2,$3,$4,$5,$6,$7,$8 WHERE NOT EXISTS (
+            SELECT 1 FROM transport_runs WHERE route_id=$3 AND service_date=$6 AND status='in_progress')
+          RETURNING id,route_id,shift_id,substitute_user_id,service_date::text,status`,
+        [req.actor.districtId, route.school_id, req.params.routeId, shiftId, shift.substitute_user_id, shift.shift_date, notes?.trim(), req.actor.userId]);
+        if (!handoff) throw new HttpError(409, "run_in_progress");
+        await audit(client, req, "create", "transport_substitute_handoff", handoff.id);
+        return handoff;
+      });
+      res.status(201).json({ data });
+    } catch (e) {
+      if (e.code === "23505") return res.status(409).json({ error: "handoff_exists" });
+      if (e.code === "23514") return res.status(409).json({ error: "run_in_progress" });
+      sendError(res, next, e);
+    }
+  });
+
+  app.post("/api/transport/substitute-handoffs/:handoffId/end", requireSession, handoffLimiter, requireCsrf, requirePermission("transport", "manage"), async (req, res, next) => {
+    const { status = "ended" } = req.body || {};
+    if (!validId(req.params.handoffId) || !keysOnly(req.body ?? {}, ["status"]) || !["ended", "revoked"].includes(status))
+      return res.status(400).json({ error: "invalid_handoff" });
+    try {
+      const data = await withTenantTransaction(req.actor, async client => {
+        const handoff = await one(client, `UPDATE transport_substitute_handoffs h SET status=$2,ended_by=$3,ended_at=now()
+          WHERE id=$1 AND status='active' AND handed_off_at<=now() AND eduos_handoff_manager(school_id)
+            AND NOT EXISTS (SELECT 1 FROM transport_runs x WHERE x.route_id=h.route_id
+              AND x.service_date=h.service_date AND x.status='in_progress') RETURNING id,status,ended_at`,
+        [req.params.handoffId, status, req.actor.userId]);
+        if (!handoff) throw new HttpError(409, "handoff_not_closable");
+        await audit(client, req, status, "transport_substitute_handoff", handoff.id);
+        return handoff;
+      });
+      res.json({ data });
+    } catch (e) {
+      if (e.code === "23514") return res.status(409).json({ error: "run_in_progress" });
+      sendError(res, next, e);
+    }
+  });
+
   // ---- today's view for the signed-in role ----
   app.get("/api/transport/today", requireSession, crewOr(requirePermission("transport", "read")), async (req, res, next) => {
     const a = req.actor;
@@ -266,7 +337,7 @@ export function registerTransportRoutes(app) {
       const data = await withTenantTransaction(a, async client => {
         if (a.role === "driver") {
           const routes = await rows(client, `SELECT r.id,r.name,r.bus_label,r.direction,r.school_id,sc.name AS school_name FROM transport_routes r
-              JOIN schools sc ON sc.id=r.school_id WHERE r.driver_user_id=$1 AND r.status='active' AND r.school_id=$2 ORDER BY r.direction,r.name`, [a.userId, a.schoolId]);
+              JOIN schools sc ON sc.id=r.school_id WHERE (r.driver_user_id=$1 OR eduos_transport_substitute_active(r.id)) AND r.status='active' AND r.school_id=$2 ORDER BY r.direction,r.name`, [a.userId, a.schoolId]);
           const out = await routeDetails(client, routes, { withRiders: true });
           // PHOTO-01: a rider's approved photo, only while the route's run is in progress (db/313). Display only.
           const ids = [...new Set(out.flatMap(d => d.stops.flatMap(s => (s.riders || []).map(r => r.studentId))))];
@@ -341,7 +412,7 @@ export function registerTransportRoutes(app) {
         let allowed = false;
         if (req.actor.role === "driver") {
           allowed = route.school_id === req.actor.schoolId &&
-            Boolean(await one(client, "SELECT 1 FROM transport_routes WHERE id=$1 AND driver_user_id=$2", [route.id, req.actor.userId]));
+            Boolean(await one(client, "SELECT 1 FROM transport_routes WHERE id=$1 AND (driver_user_id=$2 OR eduos_transport_substitute_active(id))", [route.id, req.actor.userId]));
         } else if (["principal", "superintendent"].includes(req.actor.role)) {
           allowed = req.actor.role === "superintendent" || route.school_id === req.actor.schoolId;
         }
@@ -370,7 +441,7 @@ export function registerTransportRoutes(app) {
     try {
       const data = await withTenantTransaction(req.actor, async client => {
         const route = await one(client, `SELECT id,school_id,bus_label FROM transport_routes
-          WHERE id=$1 AND driver_user_id=$2 AND school_id=$3 AND status='active'`,
+          WHERE id=$1 AND (driver_user_id=$2 OR eduos_transport_substitute_active(id)) AND school_id=$3 AND status='active'`,
           [req.params.routeId, req.actor.userId, req.actor.schoolId]);
         if (!route) throw new HttpError(404, "route_not_assigned");
         if (inspectionType === "post_trip") {
@@ -400,7 +471,7 @@ export function registerTransportRoutes(app) {
     if (!validId(routeId)) return res.status(400).json({ error: "invalid_route_id" });
     try {
       const run = await withTenantTransaction(req.actor, async client => {
-        const route = await one(client, `SELECT id,school_id FROM transport_routes WHERE id=$1 AND driver_user_id=$2 AND status='active' AND school_id=$3`, [routeId, req.actor.userId, req.actor.schoolId]);
+        const route = await one(client, `SELECT id,school_id FROM transport_routes WHERE id=$1 AND (driver_user_id=$2 OR eduos_transport_substitute_active(id)) AND status='active' AND school_id=$3`, [routeId, req.actor.userId, req.actor.schoolId]);
         if (!route) throw new HttpError(404, "route_not_assigned");
         const existing = await one(client, `SELECT id,status,started_at FROM transport_runs WHERE route_id=$1 AND service_date=eduos_school_today($2)`, [routeId, route.school_id]);
         if (existing) return { ...existing, created: false };
@@ -440,8 +511,9 @@ export function registerTransportRoutes(app) {
         const lateButValid = observed && run.completed_at && observed <= new Date(run.completed_at) && observed >= new Date(run.started_at);
         if (run.status !== "in_progress" && !lateButValid) throw new HttpError(409, "run_not_in_progress");
         if (await claimReplay(client, req, "checkin", observed)) return { duplicate: true };
-        const assignment = await one(client, `SELECT a.id,s.display_name FROM transport_rider_assignments a JOIN students s ON s.id=a.student_id
-            WHERE a.route_id=$1 AND a.student_id=$2 AND a.revoked_at IS NULL`, [run.route_id, studentId]);
+        const assignment = await one(client, `SELECT s.display_name FROM transport_rider_assignments a JOIN students s ON s.id=a.student_id
+            WHERE a.route_id=$1 AND a.student_id=$2 AND a.revoked_at IS NULL
+            UNION SELECT display_name FROM eduos_substitute_riders(ARRAY[$1::uuid]) WHERE student_id=$2`, [run.route_id, studentId]);
         if (!assignment) throw new HttpError(404, "rider_not_on_route");
         const stop = await one(client, `SELECT id,name,is_school FROM transport_stops WHERE id=$1 AND route_id=$2 AND active`, [stopId, run.route_id]);
         if (!stop) throw new HttpError(400, "stop_not_on_route");

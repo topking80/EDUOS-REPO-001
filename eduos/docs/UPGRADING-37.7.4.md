@@ -19,8 +19,8 @@ The runner's historical fixed list ends at
 `050_restore_safe_generated_columns.sql`. It discovers every later numbered
 migration with `shippedMigrations()` and applies the discovered files in
 filename order. This checkout
-contains **334 numbered migration files**, with the highest prefix at 343
-(`343_audit_deferred_permissions.sql`). Prefixes 335–343 are contiguous.
+contains **335 numbered migration files**, with the highest prefix at 344
+(`344_trn04_substitute_driver_handoff.sql`). Prefixes 335–344 are contiguous.
 Prefixes 084 and 141–149 are
 intentionally unused. Prefixes 083 and 086 each have two historical files;
 do not rename, renumber, fill gaps, or edit an already-applied migration.
@@ -166,6 +166,7 @@ The post-37.7.4 migration additions on this checkout are:
 | `341_lrn04_curriculum_syllabus_outlines.sql` | LRN-04. Lets teachers submit a syllabus or unit outlines instead of full units, unless the district turns on `curriculum_full_units_required` (off by default). Adds a defaulted column to `district_settings` and `curriculum_units`, one function and a replaced guard. Existing units become full units. Apply the runtime grants template with the migration. |
 | `342_audit_batch6_low_hardening.sql` | Aligns school message and peer notice permissions, excludes cancelled events from official bookings, and checks coaches and linked competitions before registration or entry changes. No signature changes. |
 | `343_audit_deferred_permissions.sql` | Protects verified contest results, scopes live SRO status access, restricts schedule writes to school leads and includes vice principals in school message management. Apply the runtime grants template for the SRO policy helper. |
+| `344_trn04_substitute_driver_handoff.sql` | TRN-04. Adds school-day handoffs for assigned bus driver shifts and scopes manifests, inspections and run operations. Apply the runtime grants template before starting the API. No backfill. |
 
 These migration names describe schema changes, not proof that every associated
 client workflow or production integration is enabled. In particular, migrations
