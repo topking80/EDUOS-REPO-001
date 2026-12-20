@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { parseArgs } from "node:util";
 import { pathToFileURL } from "node:url";
 import pg from "pg";
-import { verifyImportApproval } from "./nces-import-authorization.js";
+import { verifyImportApproval, registerImportApproval, consumeImportApproval } from "./nces-import-authorization.js";
 
 const digest=/^[a-f0-9]{64}$/;
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -35,7 +35,7 @@ export function prepareStatistics(bytes,expectedSha256){
   }
   return {reportingYear:staged.reportingYear,inputSha256:staged.inputSha256,ids:[...seen].sort(),rows};
 }
-export async function ingestStatistics({bytes,expectedSha256,directoryReleaseId,databaseUrl,apply=false}){
+export async function ingestStatistics({bytes,expectedSha256,directoryReleaseId,databaseUrl,apply=false, approvalBytes, approvalPublicKey}){
   if(typeof directoryReleaseId!=="string"||!uuid.test(directoryReleaseId)) throw new Error("Exact directory release UUID required");
   const staged=prepareStatistics(bytes,expectedSha256);
   const summary={directoryReleaseId,reportingYear:staged.reportingYear,inputSha256:staged.inputSha256,districts:staged.ids.length,metrics:staged.rows.length};
@@ -49,10 +49,12 @@ export async function ingestStatistics({bytes,expectedSha256,directoryReleaseId,
       WHERE n.nspname='master_control' AND c.relname IN ('district_statistics_releases','district_statistics_metrics','district_directory_releases','district_directory_agencies')
       AND pg_get_userbyid(c.relowner)=current_user`);
     if(owner.owned!==4)throw new Error("Directory and statistics migration owner required");
+    const proof=verifyImportApproval({approvalBytes,publicKey:approvalPublicKey,databaseUrl,operation:"statistics",inputSha256:expectedSha256,directoryReleaseId});
     const {rows:[release]}=await c.query("SELECT reporting_year FROM master_control.district_directory_releases WHERE id=$1",[directoryReleaseId]);
     if(!release||release.reporting_year!==staged.reportingYear)throw new Error("Directory release missing or reporting year mismatch");
     const {rows:agencies}=await c.query('SELECT nces_lea_id FROM master_control.district_directory_agencies WHERE release_id=$1 ORDER BY nces_lea_id COLLATE "C"',[directoryReleaseId]);
     if(agencies.length!==staged.ids.length||agencies.some((r,i)=>r.nces_lea_id!==staged.ids[i]))throw new Error("Statistics district coverage does not match directory release");
+    const approvalId=await registerImportApproval(c,proof);
     const keys=[directoryReleaseId,staged.inputSha256.districts,staged.inputSha256.schools,staged.inputSha256.totals];
     const inserted=await c.query(`INSERT INTO master_control.district_statistics_releases(directory_release_id,district_input_sha256,school_input_sha256,totals_input_sha256)
       VALUES ($1,$2,$3,$4) ON CONFLICT (directory_release_id,district_input_sha256,school_input_sha256,totals_input_sha256) DO NOTHING RETURNING id`,keys);
@@ -67,6 +69,7 @@ export async function ingestStatistics({bytes,expectedSha256,directoryReleaseId,
         const m=expected.get(r.nces_lea_id+":"+r.metric);
         return !m||m.status!==r.status||m.value!==(r.value===null?null:Number(r.value));
       }))throw new Error("Existing statistics differ from staged source");
+      await consumeImportApproval(c,proof,approvalId,directoryReleaseId,statisticsReleaseId);
       await c.query("COMMIT");
       return {...summary,statisticsReleaseId,status:"already-imported",databaseCoverageVerified:true};
     }
@@ -75,7 +78,8 @@ export async function ingestStatistics({bytes,expectedSha256,directoryReleaseId,
         SELECT $1,$2,r.nces_lea_id,r.metric,r.status,r.value FROM jsonb_to_recordset($3::jsonb) AS r(nces_lea_id text,metric text,status text,value numeric)`,
         [statisticsReleaseId,directoryReleaseId,JSON.stringify(staged.rows.slice(i,i+1000))]);
     }
-    await c.query("COMMIT");
+    await consumeImportApproval(c,proof,approvalId,directoryReleaseId,statisticsReleaseId);
+      await c.query("COMMIT");
     return {...summary,statisticsReleaseId,status:"imported",databaseCoverageVerified:true};
   }catch(e){await c.query("ROLLBACK").catch(()=>{});throw e;}
   finally{await c.end();}
@@ -84,12 +88,7 @@ export async function ingestStatistics({bytes,expectedSha256,directoryReleaseId,
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
   try{
     const {values}=parseArgs({options:{input:{type:"string"},sha256:{type:"string"},release:{type:"string"},apply:{type:"boolean",default:false}, approval:{type:"string"}}});
-    if(!values.input||!values.sha256||!values.release)throw new Error("Use --input stats.json --sha256 verified-digest --release directory-uuid [--apply]");
-    if(values.apply){
-      if(!values.approval||!process.env.MC_NCES_APPROVAL_PUBLIC_KEY)throw Error("--approval and MC_NCES_APPROVAL_PUBLIC_KEY required for apply");
-      const proof=verifyImportApproval({approvalBytes:readFileSync(values.approval),publicKey:process.env.MC_NCES_APPROVAL_PUBLIC_KEY,databaseUrl:process.env.MC_MIGRATE_DATABASE_URL,operation:"statistics",inputSha256:values.sha256,directoryReleaseId:values.release});
-      console.error(JSON.stringify({event:"nces-import-approval-verified",...proof}));
-    }
-    console.log(JSON.stringify(await ingestStatistics({bytes:readFileSync(values.input),expectedSha256:values.sha256,directoryReleaseId:values.release,databaseUrl:process.env.MC_MIGRATE_DATABASE_URL,apply:values.apply}),null,2));
+    if(!values.input||!values.sha256||!values.release)throw new Error("Use --input stats.json --sha256 verified-digest --release directory-uuid [--apply --approval signed.json]");
+    console.log(JSON.stringify(await ingestStatistics({bytes:readFileSync(values.input),expectedSha256:values.sha256,directoryReleaseId:values.release,databaseUrl:process.env.MC_MIGRATE_DATABASE_URL,apply:values.apply,approvalBytes:values.apply&&values.approval?readFileSync(values.approval):undefined,approvalPublicKey:process.env.MC_NCES_APPROVAL_PUBLIC_KEY}),null,2));
   }catch(e){console.error(e.message);process.exitCode=1;}
 }

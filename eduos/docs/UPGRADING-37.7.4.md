@@ -18,9 +18,9 @@ DATABASE_URL=<owner url> npm run db:migrate
 The runner's historical fixed list ends at
 `050_restore_safe_generated_columns.sql`. It discovers every later numbered
 migration with `shippedMigrations()` and applies the discovered files in
-filename order. This checkout
-contains **335 numbered migration files**, with the highest prefix at 344
-(`344_watch01_viewer_passes.sql`). Prefixes 335–344 are contiguous.
+filename order. The checkout through ATH-14 part B
+contains **337 numbered migration files**, with the highest prefix at 347
+(`347_watch01_viewer_passes.sql`). Prefixes 335–343 and 345–347 are contiguous; 344 is taken by TRN-04 on its own branch.
 Prefixes 084 and 141–149 are
 intentionally unused. Prefixes 083 and 086 each have two historical files;
 do not rename, renumber, fill gaps, or edit an already-applied migration.
@@ -166,7 +166,9 @@ The post-37.7.4 migration additions on this checkout are:
 | `341_lrn04_curriculum_syllabus_outlines.sql` | LRN-04. Lets teachers submit a syllabus or unit outlines instead of full units, unless the district turns on `curriculum_full_units_required` (off by default). Adds a defaulted column to `district_settings` and `curriculum_units`, one function and a replaced guard. Existing units become full units. Apply the runtime grants template with the migration. |
 | `342_audit_batch6_low_hardening.sql` | Aligns school message and peer notice permissions, excludes cancelled events from official bookings, and checks coaches and linked competitions before registration or entry changes. No signature changes. |
 | `343_audit_deferred_permissions.sql` | Protects verified contest results, scopes live SRO status access, restricts schedule writes to school leads and includes vice principals in school message management. Apply the runtime grants template for the SRO policy helper. |
-| `344_watch01_viewer_passes.sql` | WATCH-01 slice 3. A viewer buys a stream pass or season stream pass through the district's own checkout: each viewer who buys gets one buyer row in `users` (issuer `urn:eduos:viewer`, no sign-in) that a trigger keeps out of every district, family and private school; a restrictive policy lets the `viewer` role order one stream pass at a time and nothing else; the payment and settlement policies accept `viewer` beside `parent`; `viewer_pass_orders` records where each order lives; the catalog names each pass's ticket type. Apply the runtime grants template with the migration. |
+| `345_ath14b_cross_district_challenges.sql` | ATH-14 part B slice 1. Open challenges and games between districts on the same deployment: the superintendent's opt-in settings, a school's challenges, one game row per side and an append-only signed message log, under forced RLS. Definer functions list other opted-in districts' open challenges and deliver signed messages. No student data crosses districts. No backfill. Apply the runtime grants template with the migration. |
+| `346_ath14b_cross_district_rosters.sql` | ATH-14 part B slice 3. A superintendent's `share_eligibility` choice on the exchange settings (off by default) and one table holding the latest roster another district sent for an agreed game: each athlete as exactly `name` and `eligible`, enforced by a check, under forced RLS that lets only the receiving school's athletic director read it. Definer functions deliver a roster, answer whether a district shares, and remove a district's sent rosters when it stops sharing. No backfill. Apply the runtime grants template with the migration. |
+| `347_watch01_viewer_passes.sql` | WATCH-01 slice 3. A viewer buys a stream pass or season stream pass through the district's own checkout: each viewer who buys gets one buyer row in `users` (issuer `urn:eduos:viewer`, no sign-in) that a trigger keeps out of every district, family and private school; a restrictive policy lets the `viewer` role order one stream pass at a time and nothing else; the payment and settlement policies accept `viewer` beside `parent`; `viewer_pass_orders` records where each order lives; the catalog names each pass's ticket type. Apply the runtime grants template with the migration. |
 
 These migration names describe schema changes, not proof that every associated
 client workflow or production integration is enabled. In particular, migrations

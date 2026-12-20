@@ -75,6 +75,7 @@ import { registerAthleticChampionshipRoutes } from "./athletic-championship-rout
 import { registerAthleticNationalChampionshipRoutes } from "./athletic-national-championship-routes.js";
 import { registerAthleticParticipationReportRoutes } from "./athletic-participation-report-routes.js";
 import { registerAthleticContestRoutes } from "./athletic-contest-routes.js";
+import { registerAthleticChallengeRoutes } from "./athletic-challenge-routes.js";
 import { registerHomeschoolRoutes } from "./homeschool-routes.js";
 import { registerHomeschoolLearningRoutes } from "./homeschool-learning-routes.js";
 import { registerHomeschoolSyllabusRoutes } from "./homeschool-syllabus-routes.js";
@@ -2314,6 +2315,7 @@ registerAthleticOfficialRoutes(app);
 registerAthleticRulebookRoutes(app);
 registerAthleticTeamRegistrationRoutes(app);
 registerAthleticContestRoutes(app);
+registerAthleticChallengeRoutes(app);
 registerAthleticChampionshipRoutes(app);
 registerAthleticNationalChampionshipRoutes(app);
 registerAthleticParticipationReportRoutes(app);

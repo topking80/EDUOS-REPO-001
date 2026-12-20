@@ -1,8 +1,9 @@
 # ATH-14 athletic director dashboard: requirements (ENG-04)
 
-Status: plan for review. No code in this PR. Part A can be built from merged
-APIs. Part B (open challenges and games against other districts) has the
-owner's answers in section 7a; two items there are still open.
+Status: Part B slices 1 and 3 are built and in review (sections 7b and 7c);
+the rest is a plan. Part A can be built from merged APIs. Part B (open challenges and games
+against other districts) has the owner's answers in section 7a; two items
+there are still open.
 
 ## 1. Problem
 
@@ -139,6 +140,116 @@ table waits for its own security review.
 Still open: how a state association is represented in EduOS for playoff
 officials and for state-overseen games (EduOS has no state-association account
 today), and the security review the shared table needs.
+
+## 7b. Part B slice 1 (built)
+
+Open challenges and games between districts on the same EduOS deployment, as a
+signed exchange (`src/athletic-challenge-routes.js`, `src/federation/challenge.js`,
+migration `345_ath14b_cross_district_challenges.sql`).
+
+- **Setup.** The superintendent answers the setup questions on the web: on or
+  off, the state's model (signed exchange or shared table), how many days to
+  keep closed and expired challenges, and an optional state rule reference.
+  Only the signed exchange can be turned on. Nothing is on by default.
+- **Challenges.** The school's athletic director posts an open challenge for an
+  approved team registration, withdraws it with a reason code, and accepts
+  another district's challenge with a date and time. Accepting proposes a game
+  on both sides; it schedules nothing.
+- **Games.** Each athletic director confirms or declines (with a reason code)
+  the game, and each district's superintendent approves it. Each side
+  schedules its own ATH-10 game only after both confirmations and both
+  approvals.
+- **Contact.** The athletic director chooses what the other school sees: their
+  work email, a typed work phone, or both. EduOS messages are not offered,
+  because no messaging between districts exists.
+- **Who sees what.** The board shows open challenges from every other district
+  that has turned the exchange on. No student data crosses: a challenge and a
+  game carry the school, sport, level, dates, hosting and the chosen contact.
+  Every change that reaches the other district is a signed message, delivered
+  only while both districts are opted in, and audited.
+- **Where.** On the web, a Games with other districts card on Clubs & Sports
+  and on the superintendent's Data links. On the phone, the athletic director
+  withdraws, accepts, confirms, declines and schedules, and the principal
+  reads; posting a challenge and the superintendent's setup and approval stay
+  on the web.
+
+Left for later slices:
+
+- Slice 2: the score message to the other district, and the retention purge of
+  closed and expired challenges.
+- Slice 3: the cross-district roster of `name` and `eligible` (decided below;
+  built, section 7c).
+- Slice 4: districts on other EduOS deployments.
+- The shared table (needs its own security review), state-association
+  accounts, and private-school links.
+
+Decided (Mathew, 20 December 2026), on whether another district may see an
+athlete's eligibility without a parent's consent: "District decides". The
+district's superintendent turns eligibility sharing with other districts on or
+off for the whole district in the setup step; it is off until they turn it on.
+This is separate from the SPORT-05 attestations to a state association, which
+keep their per-athlete parent agreement. Defaults taken for slice 3, which the
+owner can change: only the other school's athletic director receives the
+roster; an athlete whose status is pending (not enough records for a decision)
+is left out rather than sent as not eligible.
+
+## 7c. Part B slice 3 (built)
+
+The other team's roster for an agreed game, as `name` and `eligible` only
+(`src/athletic-challenge-routes.js`, `src/federation/challenge.js` kind
+`eligibility_roster`, migration `346_ath14b_cross_district_rosters.sql`).
+
+- **District decides.** The superintendent's setup has a "Share eligibility"
+  choice, off by default. Leaving it out of a save turns it off. Turning it off
+  removes every roster the district already sent.
+- **Sending.** For a game both athletic directors confirmed and both
+  superintendents approved, the school's athletic director presses "Share
+  roster" on the web (`POST /api/athletics/cross-district-games/:id/roster`).
+  The server computes each athlete's status from the district's own rules (the
+  same inputs as the home eligibility view), leaves out pending athletes, sends
+  eligible athletes as true and the rest as false, signs it and delivers it only
+  while both districts are opted in and the sending district shares.
+- **Receiving.** Only the other school's athletic director reads it
+  (`GET .../roster`; `{shared:false}` when none or sharing is off), on the web
+  and on the phone, as each name with "Eligible" or "Not eligible". The
+  principal, the superintendent, coaches, families and the chief of staff of
+  that district can't read it, in the API or the database. Each athlete is
+  exactly `{name, eligible}`, checked when signed, when delivered and by a
+  database constraint. Only the latest roster per game is kept, outside the
+  message log (which the other district's leaders can read). Receipt is audited
+  in the receiving district without names.
+- **Unchanged.** The home district's own eligibility view, and SPORT-05
+  attestations to a state association.
+
+Rule (Mathew, 20 December 2026): "For some contest cross state will be
+needed." Games between districts, the eligibility roster and the medical action
+cards are never limited to districts in one state. The board shows every other
+opted-in district, whatever its state; each district's own state model and
+retention setting apply to its own records.
+
+## 7d. Part C: medical notes for traveling teams (planned, not built)
+
+Ask (Mathew, 20 December 2026): "For traveling teams that don't bring there own
+trainer note for certain athletes can be passed so the potential medical
+examiner is up to date."
+
+Owner's answers (Mathew, 20 December 2026):
+
+| # | Question | Answer | What it means for the build |
+|---|---|---|---|
+| 1 | What travels | "Yes just the action card" | Only the HO-02 action card (`ho_care_plans` H2: condition name, what to do, where the medicine is, who to call). Never the nurse's clinical text, visits or anything else in the Health Office. |
+| 2 | Guardian approval | "When they signup to play that is policy that is stated" | The sports signup states the sharing policy. A card travels only for an athlete whose guardian completed a signup that showed it, and only while the card is active and shared under HO-02. |
+| 3 | Who sends | "Nurse and/or physical trainer" | The home school's nurse or its athletic trainer picks the athletes for one agreed game between districts. |
+| 4 | Who receives | "new trainer or medical examiner and the ad since they are responsible for the event management" | The host school's athletic director and a new athletic trainer (or medical examiner) account assigned to the game. Nobody else in the host district. |
+| 5 | How long it's kept | "the day after unless treatment is needed then it is retained until the primary school updates the medical log" | Deleted the day after the game. If the host records that an athlete was treated, that athlete's card stays until the home school's nurse marks the Health Office log updated; then it is deleted. |
+
+Build notes (defaults the owner can change):
+- A new `athletic_trainer` school membership role. It sees action cards for its own school's athletes on the teams it covers and, at a host school, the cards sent for the games it is assigned to. It is never a Health Office reader for anything else.
+- Every read of a sent card, at home and at the host, goes in the Health Office read log, as HO-02 reads do.
+- "Treated" is a yes/no mark with a time, set by the host trainer or athletic director. The home nurse gets an in-app notice that names no condition and no health detail, only that an athlete from the game needs a log update.
+- The signup statement is the district's own wording, shown to the guardian at signup and stored with the signup.
+- The card crosses districts through the signed exchange, as the roster does, into a table only the host's assigned trainer and athletic director can read.
+- Negative tests: the host principal, superintendent, coaches and any other trainer can't read a card; nothing is sent without the signup statement; a card is gone the day after the game unless treated; clinical text never appears in any response.
 
 ## 8. Verification plan
 

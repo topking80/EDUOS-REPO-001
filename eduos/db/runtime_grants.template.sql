@@ -1942,7 +1942,35 @@ GRANT EXECUTE ON FUNCTION eduos_viewer_passkey_challenge(text,text,uuid), eduos_
 -- 340 (WATCH-01 slice 2): the district's public-streams switch and the viewer catalog definer.
 GRANT UPDATE (public_streams_allowed) ON district_stream_settings TO eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_public_streams_allowed(uuid), eduos_viewer_event_catalog(integer) TO eduos_app;
--- 344 (WATCH-01 slice 3): a viewer's buyer row, where a pass can be bought, and where each order lives.
+-- 347 (WATCH-01 slice 3): a viewer's buyer row, where a pass can be bought, and where each order lives.
 -- The runtime role writes viewer_pass_orders rows (its own viewer only, by row security) and reads them through the definer.
 GRANT INSERT ON viewer_pass_orders TO eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_viewer_buyer_user(uuid), eduos_viewer_pass_orders(uuid), eduos_viewer_pass_place(uuid,uuid) TO eduos_app;
+
+-- ATH-14 part B slice 1 (db/345): open challenges and games between districts
+-- on this deployment. Settings are written by the superintendent; challenges
+-- and the accepting side's game row by the athletic director; who changes
+-- which game field is checked by its guard. Messages, the posting side's game
+-- row and every field from the other district are written only by
+-- eduos_athletic_challenge_deliver.
+GRANT SELECT, INSERT ON athletic_exchange_settings TO eduos_app;
+GRANT UPDATE (enabled, state_model, closed_retention_days, state_rule_reference, share_eligibility, changed_by, changed_at) ON athletic_exchange_settings TO eduos_app;
+GRANT SELECT ON athletic_challenges, athletic_cross_district_games, athletic_challenge_messages TO eduos_app;
+GRANT INSERT (id, district_id, school_id, activity_id, registration_id, school_name, sport, level, association_ref, gender_division, grouping_name,
+  window_from, window_to, home_away, note, contact, posted_by, envelope, sha256) ON athletic_challenges TO eduos_app;
+GRANT UPDATE (status, reason_code, closed_by) ON athletic_challenges TO eduos_app;
+GRANT INSERT (district_id, school_id, challenge_ref, game_ref, other_district_id, other_school_name, other_contact, own_contact,
+  is_host, proposed_starts_at, registration_id, own_confirmed_by) ON athletic_cross_district_games TO eduos_app;
+GRANT UPDATE (status, reason_code, own_confirmed_by, own_approved_by, closed_by, contest_id) ON athletic_cross_district_games TO eduos_app;
+REVOKE DELETE, TRUNCATE ON athletic_exchange_settings, athletic_challenges, athletic_cross_district_games, athletic_challenge_messages FROM eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_athletic_challenge_guard(), eduos_athletic_cross_district_game_guard(),
+  eduos_athletic_challenge_board(), eduos_athletic_challenge_deliver(text,uuid,jsonb,text,text) TO eduos_app;
+
+-- ATH-14 part B slice 3 (db/346): the other team's roster, name and eligible
+-- only. The receiving school's athletic director reads it; only
+-- eduos_athletic_roster_deliver writes it and eduos_athletic_roster_withdraw_all
+-- removes it.
+GRANT SELECT ON athletic_cross_district_rosters TO eduos_app;
+REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON athletic_cross_district_rosters FROM eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_athletic_eligibility_shared(uuid), eduos_athletic_roster_deliver(uuid,jsonb,text),
+  eduos_athletic_roster_withdraw_all() TO eduos_app;

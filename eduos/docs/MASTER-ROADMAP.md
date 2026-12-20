@@ -497,7 +497,7 @@ The owner-spec titles are authoritative; older architecture document titles may 
 | ATH-11 | State championships | Partial (slice 1, API and database; web and Flutter screens merged) | Migration 303 and runtime-role tests cover qualified school entries, district confirmation, championship contests and final placements; web and Flutter screens (`championships_screen.dart`). |
 | ATH-12 | National championships | Partial (slice 1, API and database; web and Flutter screens merged) | Migration 304 and runtime-role tests cover state qualification, district confirmation and national placements; web and Flutter screens (`championships_screen.dart`, national mode). |
 | ATH-13 | Sanctions and appeals | Planned / Missing (unverified) | — |
-| ATH-14 | Athletic director dashboards | Partial (part A dashboard in review; part B, games between districts, planned) | [ATH-14 requirements](ATH-14-ATHLETIC-DIRECTOR-DASHBOARD-REQUIREMENTS.md); web Clubs & Sports dashboard and Flutter `athletic_dashboard_screen.dart`. |
+| ATH-14 | Athletic director dashboards | Partial: part A dashboard merged (web Clubs & Sports dashboard, Flutter `athletic_dashboard_screen.dart`); part B slice 1 in review (open challenges and games between districts on one deployment, signed exchange; web and Flutter) and slice 3 in review (the other team's roster as name and eligible only, when the sending district's superintendent shares eligibility; receiving athletic director only); slices 2 and 4 planned | [ATH-14 requirements](ATH-14-ATHLETIC-DIRECTOR-DASHBOARD-REQUIREMENTS.md) |
 | ATH-15 | Participation and safety reporting | Partial (API slice 1; web and Flutter screens in review) | `src/athletic-participation-report-routes.js`, `test/integration/athletic-participation-reports.test.js`, web and Flutter screens (`participation_report_screen.dart`). |
 
 State athletic associations retain appropriate independent governance and decision-making authority.
@@ -515,7 +515,7 @@ State athletic associations retain appropriate independent governance and decisi
 | LRN-07 | Special education and accommodation workflows | Partial | `src/learning-routes.js` |
 | LRN-08 | Intervention tracking | Partial (API/DB slice 1: progress monitoring; slice 2 screens in review) | [LRN-08 acceptance and API contract](LRN-08-ACCEPTANCE.md). Web Student support plans and Flutter `support_plan_measures.dart` on the student support screen. |
 | LRN-09 | Reading proficiency programs | Partial (API/DB slice 1; slice 2 screens in review) | [LRN-09 acceptance and API contract](LRN-09-ACCEPTANCE.md). Web Curriculum tab and Student support, Flutter `reading_programs_screen.dart`. Family reads, improvement plans and notifications remain. |
-| LRN-10 | Career and technical education | Partial (API/DB slices 1 and 2) | [LRN-10 acceptance and API contract](LRN-10-ACCEPTANCE.md). Web and Flutter screens remain. |
+| LRN-10 | Career and technical education | Partial (API/DB slices 1 and 2; slice 1 and 2 screens in review) | [LRN-10 acceptance and API contract](LRN-10-ACCEPTANCE.md). Web Curriculum tab and Student support view, Flutter `cte_programs_screen.dart`. |
 | LRN-11 | College and career readiness | Partial (API/DB slice 1; slice 2 screens in review) | [LRN-11 acceptance and API contract](LRN-11-ACCEPTANCE.md). Web Student support view and Flutter `readiness_screen.dart`. Family reads remain. |
 | LRN-12 | Workforce credentialing | Partial (API/DB slice 1; slice 2 screens in review) | [LRN-12 acceptance and API contract](LRN-12-ACCEPTANCE.md). Web Student support view and Flutter `workforce_credentials_screen.dart`. |
 | LRN-13 | Continuing education | Partial (API/DB slice 1; slice 2 screens in review) | [LRN-13 acceptance and API contract](LRN-13-ACCEPTANCE.md). Web Staffing tab and Flutter `continuing_education_screen.dart`. |
@@ -892,6 +892,7 @@ these PRs. The repository open-PR listing was empty at this refresh.
 |---|---|---|
 | LRN-10 slice 1 | Migration 311 and the learning API add district CTE programs with National Career Clusters, ordered course sequences and retained publication history. | Delivered in #625. |
 | LRN-10 slice 2 | Migration 312 and the learning API record and retain student participation and report concentrator status from posted final course grades. | Web and Flutter screens. |
+| LRN-10 screens (slices 1 and 2) | Web Curriculum tab: the superintendent adds programs, edits a draft's course sequence, publishes and retires with a reason. Web Student support: principals, counselors and the superintendent start, complete and withdraw participation and list a program's participants with completed-course and concentrator counts. Flutter `cte_programs_screen.dart`, from the Staffing tab, reads programs, sequences and participants. | Participation is changed on the web only. A student's own history view, family reads and notifications. |
 
 ### LRN-11 implementation log
 
@@ -960,7 +961,7 @@ Current main is `144e6c30e471e7818e0ee6e7652340afcc13ffc0` (merge #700). This ta
 | #693 | SAFE-06 slice 3 | Neutral notices when a district alert starts (`db/328`). | Broader owner-approved scope remains. |
 | #692 / #690 / #685 / #635 / #633 | PHOTO-01 slices 6 / 5 / 4 / 3 / 2 | Slices merged. | Wider all-person profile and display scope remains. |
 | #689 / #686 / #683 / #680 | ART-2 | State and territory artwork sheets and linking merged. | — |
-| #688 / #734 / #737 | WATCH-01 | Requirements, viewer accounts (`db/336`) and passkeys (`db/337`) merged; slice 2 (public streams and catalog, `db/340`, #744) merged; slice 3 (viewer purchase, `db/344`) in review. | Slices 4 to 9. |
+| #688 / #734 / #737 | WATCH-01 | Requirements, viewer accounts (`db/336`) and passkeys (`db/337`) merged; slice 2 (public streams and catalog, `db/340`, #744) merged; slice 3 (viewer purchase, `db/347`) in review. | Slices 4 to 9. |
 | #641 / #644 / #560 | FIN-13c / FIN-13a/b | FIN-13c slices and FIN-13a/b foundation merged. | Earlier "not merged" statements are obsolete. |
 | #620, #616-#619, #622-#624, #587-#589 | ATH-03, APP-14, TRN-05, SAFE-08, SAFE-10, FED-09, TRN-09, OPS-16, APP-13, TRN-08 secretary tabs | Screens merged that older rows called "in review". | — |
 | #515 | Reporting UI | Print-layout fix merged. | Earlier "open" statements are obsolete. |

@@ -16,7 +16,7 @@ and desktop app, and a Roku TV channel. Everything that runs lives in `eduos/`. 
 school through one sign-in: districts, homeschool families and private schools. The database keeps each one
 apart. People outside all three (a grandparent watching a school stream) get a viewer account (WATCH-01,
 `src/viewer-auth.js`): they sign in with Google, Apple or Microsoft, or a passkey (`src/webauthn.js`), at `/watch/`, and a viewer
-session reaches only `/api/viewer`. A viewer buys stream passes through the district's own checkout (`src/viewer-passes.js`, db/344).
+session reaches only `/api/viewer`. A viewer buys stream passes through the district's own checkout (`src/viewer-passes.js`, db/347).
 
 | Part | Where | What it does |
 | --- | --- | --- |
@@ -119,6 +119,9 @@ Migration `302_ath10_contest_results.sql` links contests to existing sport event
 Migration `303_ath11_state_championships.sql` enforces qualification, district confirmation and links to sanctioned contests.
 `athletic-national-championship-routes.js` handles published national championships, school entries and final placements.
 Migration `304_ath12_national_championships.sql` checks ATH-11 qualification, active staff membership and entry limits.
+`athletic-challenge-routes.js` handles open challenges and games with other districts on the same deployment (ATH-14 part B); `federation/challenge.js` signs and checks each message between districts.
+Migration `345_ath14b_cross_district_challenges.sql` keeps each district's challenges and games under its own RLS, delivers signed messages only between opted-in districts and holds no student data.
+Migration `346_ath14b_cross_district_rosters.sql` (slice 3) adds the superintendent's eligibility-sharing switch and the latest roster another district sent for an agreed game, each athlete as only `name` and `eligible`, readable by the receiving school's athletic director alone; `POST`/`GET /api/athletics/cross-district-games/:id/roster` send and read it.
 `athletic-participation-report-routes.js` reads existing athletics records under runtime RLS and returns school and district aggregates with participant suppression.
 `learning-standards-mapping-routes.js` handles state standards sets, independent mapping approval and district coverage.
 Migration `305_lrn02_state_standards_mapping.sql` links the state catalog to the district catalog from migration 014.
@@ -293,6 +296,10 @@ as the web app.
 - **Progress measures (LRN-08):** `support_plan_measures.dart`, inside each plan on the student support screen,
   shows a plan's measures with baseline, target and dated values and records a value. On the web each Student support
   plan also adds measures and retires one with a reason. The server decides who reads; a refused read hides it.
+- **Programs of study (LRN-10):** `cte_programs_screen.dart`, from the Staffing tab, lists the district's career and
+  technical education programs with their course sequences and a program's participants (completed-course and
+  concentrator counts) for principals, counselors and the superintendent. On the web the superintendent keeps the
+  catalog on the Curriculum tab, and the same staff start, complete and withdraw participation in Student support.
 - **Reading screening (LRN-09):** `reading_programs_screen.dart`, from the Staffing tab, lists the district's reading
   programs with their bands and a program's results, with void, for principals, vice principals, counselors and the
   superintendent. On the web the superintendent manages programs on the Curriculum tab, and the same staff record and
@@ -313,6 +320,12 @@ as the web app.
   overview, lists catalog resources approved for a state standard. On the web the same finder is on the Library and
   Courses tabs, and district managers open a resource's Standards on the Library tab to propose, approve and retire
   alignments.
+- **Games with other districts (ATH-14 part B):** `cross_district_games_screen.dart`, reached from the same places
+  by the school's athletic director and principal only. The athletic director withdraws a challenge, accepts one from
+  another district, confirms, declines and schedules games; the principal reads. Posting a challenge and the
+  superintendent's setup and approval are on the web, in a Games with other districts card on Clubs & Sports and on
+  the superintendent's Data links. For an agreed game the athletic director also reads the other team's roster (name and
+  "Eligible" or "Not eligible"); sharing their own roster is on the web.
 - **Screens:** `lib/ui/screens/`, such as `safety_screen.dart`, `library_desk_screen.dart` and
   `facility_parts_screen.dart`. District IT's Apps, Classroom devices and Data links tabs are in
   `it_admin_screens.dart`: they approve what's waiting and turn a data link off, and link to the web for setup.
