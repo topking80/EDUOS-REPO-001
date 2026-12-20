@@ -518,7 +518,7 @@ State athletic associations retain appropriate independent governance and decisi
 | LRN-10 | Career and technical education | Partial (API/DB slices 1 and 2) | [LRN-10 acceptance and API contract](LRN-10-ACCEPTANCE.md). Web and Flutter screens remain. |
 | LRN-11 | College and career readiness | Partial (API/DB slice 1) | [LRN-11 acceptance and API contract](LRN-11-ACCEPTANCE.md). Web and Flutter screens and family reads remain. |
 | LRN-12 | Workforce credentialing | Partial (API/DB slice 1) | [LRN-12 acceptance and API contract](LRN-12-ACCEPTANCE.md). Web and Flutter screens remain. |
-| LRN-13 | Continuing education | Partial (API/DB slice 1) | [LRN-13 acceptance and API contract](LRN-13-ACCEPTANCE.md). Web and Flutter screens remain. |
+| LRN-13 | Continuing education | Partial (API/DB slice 1; slice 2 screens in review) | [LRN-13 acceptance and API contract](LRN-13-ACCEPTANCE.md). Web Staffing tab and Flutter `continuing_education_screen.dart`. |
 | LRN-14 | Approved AI teaching assistants | Planned / Missing (unverified) | — |
 | LRN-15 | Learning analytics with explainable evidence | Partial | `src/edal-routes.js`, `src/portfolio-routes.js`, `src/day-planner-routes.js` |
 | LRN-16 | Project NOMAD: offline learning-resource library | Planned / Missing (unverified) | `eduos/edge-platform/` (offline platform evidence only; item requires architecture approval and license review) |
@@ -910,6 +910,7 @@ these PRs. The repository open-PR listing was empty at this refresh.
 | FIN-13c slice 1 | Migration 318 and the private-school billing API require a third person to confirm an approved refund payout on the existing HSP-05 row. | Other finance workflows. |
 | FIN-13c slice 2 | Migration 319 and the private-school billing API require independent verification of aid and discounts before invoice issue and of payment providers before payment recording. | Other finance workflows. |
 | LRN-13 slice 1 | Migration 317 and the staff API support a fixed-code district continuing-education catalog and manager-confirmed staff completions with school-year credit totals. | Web and Flutter screens. |
+| LRN-13 slice 2 | Web Staffing tab: own credits for staff, and the catalog with completions for district managers. Flutter `continuing_education_screen.dart` shows own credits. | Managers record completions on the web only. |
 
 ### FIN-02 implementation log
 
