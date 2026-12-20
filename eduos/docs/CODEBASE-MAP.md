@@ -279,6 +279,13 @@ as the web app.
   `state_standards_screen.dart` reached from the District overview on the phone. Leaders load a state's standards,
   publish them and map district standards to them on the web; a second leader approves a mapping on either.
   `GET /api/learning/state-standard-sets/:id/mappings` lists a set's mappings so a proposal can be found.
+- **Course coverage (LRN-03):** `course_coverage_card.dart` on the course screen shows, read only, which standards of
+  the course's approved state sets its published lessons and assignments cover. On the web the course page has the
+  same card, where the superintendent also proposes, approves and retires the sets a course follows.
+- **Question bank (LRN-05):** `question_bank_screen.dart`, reached from the teacher dashboard and the overview, lists
+  the district's shared quiz questions; the superintendent approves and retires them there. On the web the bank is on
+  the Courses tab for teachers and principals and the superintendent Curriculum tab, where questions are written, and each quiz on the
+  course page has a picker that copies an approved question into it.
 - **Resources by standard (LRN-01):** `standard_resources_screen.dart`, reached from the teacher dashboard and the
   overview, lists catalog resources approved for a state standard. On the web the same finder is on the Library and
   Courses tabs, and district managers open a resource's Standards on the Library tab to propose, approve and retire

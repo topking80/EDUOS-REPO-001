@@ -197,9 +197,9 @@ AI assistants never make consequential decisions about learners.
 |---|---|---|---|
 | 8.1 | LRN-01 | Resource catalog completion | Agent. API/DB slice 1 (standards alignment) merged; slice 2 in review: standards on each catalog resource for district managers on the web (propose, approve, retire), and a find-by-state-standard view for staff on the web Library and Courses tabs and on the phone. |
 | 8.2 | LRN-02 | State standards mapping | Agent. API/DB slice 1 merged; slice 2 in review: a read-only mappings list for a set, the web Curriculum tab for district leaders and the Flutter crosswalk screen (load and publish sets, propose, approve and retire mappings). |
-| 8.3 | LRN-03 | Curriculum alignment | Agent. API/DB slice 1 (course alignment and coverage) in this PR; web and Flutter screens remain. |
+| 8.3 | LRN-03 | Curriculum alignment | Agent. API/DB slice 1 (course alignment and coverage) merged; slice 2 in review: a State standards card on the web course page (coverage for course staff; the superintendent proposes, approves and retires sets) and read-only coverage on the phone course screen. |
 | 8.4 | LRN-04 | Curriculum authoring and publishing | Agent. API/DB (#712), principal review with district publishing (#717), web and Flutter screens (#725), state standards tags (#727) and the tag picker on web and Flutter in this PR. Complete. |
-| 8.5 | LRN-05 | Lesson and assessment libraries completion | Agent. API/DB slice 1 (assessment item bank) in this PR; web and Flutter screens remain. |
+| 8.5 | LRN-05 | Lesson and assessment libraries completion | Agent. API/DB slice 1 (assessment item bank) merged; slice 2 in review: the web question bank (teachers write, the superintendent approves and retires, teachers add approved questions to a quiz from its course page) and a Flutter bank screen to read, approve and retire. |
 | 8.6 | LRN-06 | Differentiated instruction | ENG-04 first |
 | 8.7 | LRN-07 | Special education and accommodations completion | ENG-04 first |
 | 8.8 | LRN-08 | Intervention tracking | Agent. API/DB slice 1 (progress monitoring) in this PR; web and Flutter screens remain. |

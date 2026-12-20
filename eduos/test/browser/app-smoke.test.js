@@ -149,6 +149,10 @@ let ath15 = false;
 let lrn02 = false, standardsSent = [];
 // LRN-01: when set (with lrn02), one catalog resource has a proposed alignment and teaches a state standard.
 let lrn01 = false, alignSent = [];
+// LRN-03: when set (with withCourse), Math 3 follows one approved state set, another waits for approval, and the superintendent can manage it.
+let lrn03 = false, courseAlignSent = [];
+// LRN-05: when set (with withCourse), the bank has a draft and an approved question, and Math 3 has a quiz.
+let lrn05 = false, bankSent = [];
 // FIN-02: the district budget screen reads the school list; most screens don't ask for it.
 let withSchools = false;
 // UI-02: the school theme the app receives; the light pass switches its appearance.
@@ -173,9 +177,16 @@ function mockApi(role, pathname, failWebhookLoads = false) {
       { kind: "timer", label: "Pair work", minutes: 2, note: null },
       { kind: "link", label: "Fraction game", url: "https://example.org/fractions", minutes: 8, note: null }] },
     choices: { lessons: [{ id: "ls1", title: "Fraction strips", unit_seq: 1, seq: 1 }], assignments: [] } } };
+  if (lrn05) switch (pathname) {
+    case "/api/assessment-bank/items": return { data: [
+      { id: "q1", subject: "Math", grade_level: "3", kind: "numeric", prompt: "What is 6 × 7?", points: 1, answer_key: { value: 42 }, status: "draft", authored_by: "u9", authored_at: now },
+      { id: "q2", subject: "Math", grade_level: "3", kind: "mc", prompt: "Which fraction is bigger?", choices: ["1/2", "1/3"], points: 2, answer_key: { index: 0 }, status: "approved", authored_by: "u7", authored_at: now }] };
+    case "/api/learning/courses/k1": return { data: { id: "k1", title: "Math 3", subject: "Math", gradeLevel: "3", term: "Fall", teacher: "Teacher S1", canManage: role === "teacher",
+      standards: [], units: [], assignments: [{ id: "qz1", title: "Fractions quiz", kind: "quiz", points: 10, due_at: null, status: "published" }], students: [] } };
+  }
   if (withCourse) switch (pathname) {
     case "/api/learning/courses": return { data: { courses: [{ id: "k1", title: "Math 3", subject: "Math", gradeLevel: "3", term: "Fall", teacher: "Teacher S1", teacher_name: "Teacher S1", status: "active", grade: null, mastery: { average: 0, mastered: 0, total: 0 } }] } };
-    case "/api/learning/courses/k1": return { data: { id: "k1", title: "Math 3", subject: "Math", gradeLevel: "3", term: "Fall", teacher: "Teacher S1", canManage: role === "teacher",
+    case "/api/learning/courses/k1": return { data: { id: "k1", title: "Math 3", subject: "Math", gradeLevel: "3", term: "Fall", teacher: "Teacher S1", canManage: role === "teacher" || (lrn03 && role === "superintendent"),
       standards: [], units: [], assignments: [{ id: "as1", title: "Fractions week", kind: "work", points: 10, due_at: null, status: "published" }],
       ...(role === "teacher" ? { students: [] } : { learner: { id: "st1", name: "Alice" }, grade: null, mastery: { mastered: 0, total: 0 } }) } };
     case "/api/lti/content-links": return { data: [{ id: "cl1", assignmentId: "as1", appId: "app1", appName: "Practice Tool", title: "Fractions practice", description: "", canRemove: role === "teacher", gradesCapable: true, gradesEnabled: true }] };
@@ -192,6 +203,15 @@ function mockApi(role, pathname, failWebhookLoads = false) {
     case "/api/learning/state-standard-sets/ss1/mappings": return { data: [{ id: "m1", learning_standard_id: "ls1", state_standard_id: "st1", relation: "exact", status: "proposed", proposed_by: "u9", proposed_at: now }] };
     case "/api/learning/state-standard-sets/ss1/coverage": return { data: { set_id: "ss1", standards: [], covered: 0, uncovered: 2 } };
     case "/api/learning/standards": return { data: [{ id: "ls1", code: "D.3.1", subject: "Math", grade_level: "3", description: "Multiply facts" }] };
+  }
+  if (lrn03) switch (pathname) {
+    case "/api/learning/state-standard-sets": return { data: ["ss1", "ss2", "ss3"].map((id, i) => ({ id, state_code: "TX", subject: "Math", title: ["TEKS Math", "TEKS Algebra", "TEKS Geometry"][i], version: "2025", status: "published" })) };
+    case "/api/learning/courses/k1/curriculum-alignments": return { data: [
+      { id: "ca1", course_id: "k1", state_standard_set_id: "ss1", status: "approved", proposed_by: "u7", approved_by: "u9", proposed_at: now, note: "District adoption" },
+      { id: "ca2", course_id: "k1", state_standard_set_id: "ss2", status: "proposed", proposed_by: "u9", proposed_at: now }] };
+    case "/api/learning/courses/k1/curriculum-coverage": return { data: { course_id: "k1", sets: [{ alignment_id: "ca1", state_standard_set_id: "ss1", totals: { standards: 2, covered: 1, gaps: 1 }, standards: [
+      { id: "st1", code: "3.4A", grade_level: "3", description: "Multiply within 100.", covered: true, lesson_count: 2, assignment_count: 1 },
+      { id: "st2", code: "3.4B", grade_level: "3", description: "Divide within 100.", covered: false, lesson_count: 0, assignment_count: 0 }] }] } };
   }
   if (lrn01) switch (pathname) {
     case "/api/resources/lr1/alignments": return { data: [{ id: "al1", resource_id: "lr1", learning_standard_id: "ls9", standard_code: "D.2.9", standard_description: "Add fractions",
@@ -1035,6 +1055,18 @@ function startServer() {
         let raw = ""; req.on("data", c => { raw += c; });
         return req.on("end", () => { contestSent.push({ path: pathname, ...JSON.parse(raw || "{}") });
           res.writeHead(201, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify({ data: { id: "x5" } })); });
+      }
+      if ((pathname.startsWith("/api/assessment-bank/") || pathname.endsWith("/quiz-items/from-bank")) && req.method === "POST") {
+        let raw = ""; req.on("data", c => { raw += c; });
+        return req.on("end", () => { const body = JSON.parse(raw || "{}"); bankSent.push({ path: pathname, ...body });
+          const named = pathname === "/api/assessment-bank/items" && body.prompt?.includes("Alice") && !body.confirm_not_students;
+          res.writeHead(named ? 409 : 201, { "content-type": "application/json", "cache-control": "no-store" });
+          res.end(JSON.stringify(named ? { error: "may_mention_students", words: ["Alice"] } : { data: { id: "x10" } })); });
+      }
+      if (/^\/api\/learning\/(courses\/[^/]+\/curriculum-alignments|curriculum-alignments\/)/.test(pathname) && req.method === "POST") {
+        let raw = ""; req.on("data", c => { raw += c; });
+        return req.on("end", () => { courseAlignSent.push({ path: pathname, ...JSON.parse(raw || "{}") });
+          res.writeHead(201, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify({ data: { id: "x9" } })); });
       }
       if (/^\/api\/(resources\/[^/]+\/alignments|resource-alignments\/)/.test(pathname) && req.method === "POST") {
         let raw = ""; req.on("data", c => { raw += c; });
@@ -2629,6 +2661,133 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       if (alignSent.length !== 3) failures.push(`teacher finder: sent ${JSON.stringify(alignSent.slice(3))}`);
       if (page.errors.length) failures.push(`teacher state standard finder: ${page.errors[0].split("\n")[0]}`);
     } finally { page?.close(); lrn01 = false; lrn02 = false; }
+  }
+  // LRN-03: the superintendent opens Math 3, sees which standards it covers, approves another leader's proposed set,
+  // proposes a third and retires one; the course's teacher reads the coverage with no way to change it. Both pass axe.
+  {
+    let page;
+    const waitFor = async js => { for (let i = 0; i < 100; i++) { if (await page.eval(js)) return true; await new Promise(r => setTimeout(r, 100)); } return false; };
+    const sentCount = async n => { for (let i = 0; i < 50 && courseAlignSent.length < n; i++) await new Promise(r => setTimeout(r, 100)); };
+    const confirm = confirmJs;
+    const card = `document.querySelector('main section[aria-label="State standards for this course"]')`;
+    const openCourse = async role => {
+      // The superintendent opens courses from the Curriculum tab (they have no Courses tab); the teacher from Courses.
+      state.role = role; page = await Page.open(chrome.port);
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/${role === "superintendent" ? "standards" : "courses"}` });
+      await page.mainText();
+      if (!(await waitFor(`[...document.querySelectorAll("button")].some(b => b.textContent.trim() === "Open course")`))) return false;
+      await page.eval(`[...document.querySelectorAll("button")].find(b => b.textContent.trim() === "Open course").click()`);
+      return waitFor(`(${card}?.innerText || "").includes("Divide within 100.")`);
+    };
+    withCourse = true; lrn03 = true; courseAlignSent = [];
+    try {
+      if (!(await openCourse("superintendent"))) failures.push("superintendent: no state standards on Math 3");
+      else {
+        const t = await page.eval(`${card}.innerText`);
+        for (const w of ["TEKS Math (TX Math, 2025)", "1 of 2 standards covered · 1 not covered yet", "3.4A", "2 lessons, 1 assignment", "Covered", "Not covered", "District adoption", "Waiting for approval", "TEKS Algebra (TX Math, 2025)"])
+          if (!t.includes(w)) failures.push(`superintendent course standards: "${w}" is missing`);
+        await axeScan(page, "superintendent: course state standards", a11y);
+        await page.eval(`document.querySelector('button[aria-label="Approve TEKS Algebra (TX Math, 2025) for Math 3"]').click()`);
+        await sentCount(1);
+        if (JSON.stringify(courseAlignSent[0]) !== JSON.stringify({ path: "/api/learning/curriculum-alignments/ca2/approve" })) failures.push(`superintendent approve course set: ${JSON.stringify(courseAlignSent[0])}`);
+        await waitFor(`!!document.querySelector('select[aria-label="State standard set for Math 3"]')`);
+        const options = await page.eval(`[...document.querySelector('select[aria-label="State standard set for Math 3"]').options].map(o => o.value).join(",")`);
+        if (options !== ",ss3") failures.push(`superintendent propose course set: offered ${options}`);
+        await page.eval(`(() => { const s = document.querySelector('select[aria-label="State standard set for Math 3"]'); s.value = "ss3";
+          document.querySelector('input[aria-label="Why Math 3 follows it (optional)"]').value = "Geometry unit"; s.form.querySelector("button[type=submit]").click(); })()`);
+        await sentCount(2);
+        if (JSON.stringify(courseAlignSent[1]) !== JSON.stringify({ path: "/api/learning/courses/k1/curriculum-alignments", state_standard_set_id: "ss3", note: "Geometry unit" }))
+          failures.push(`superintendent propose course set: ${JSON.stringify(courseAlignSent[1])}`);
+        await waitFor(`!!document.querySelector('button[aria-label="Retire TEKS Math (TX Math, 2025) for Math 3"]')`);
+        await page.eval(`document.querySelector('button[aria-label="Retire TEKS Math (TX Math, 2025) for Math 3"]').click()`);
+        await waitFor(`!!document.querySelector('input[aria-label="Why Math 3 stops following TEKS Math (TX Math, 2025)"]')`);
+        await page.eval(confirm("Why Math 3 stops following TEKS Math (TX Math, 2025)", "New adoption"));
+        await sentCount(3);
+        if (JSON.stringify(courseAlignSent[2]) !== JSON.stringify({ path: "/api/learning/curriculum-alignments/ca1/retire", retire_reason: "New adoption" }))
+          failures.push(`superintendent retire course set: ${JSON.stringify(courseAlignSent[2])}`);
+      }
+      if (page.errors.length) failures.push(`superintendent course standards: ${page.errors[0].split("\n")[0]}`);
+      page.close();
+
+      if (!(await openCourse("teacher"))) failures.push("teacher: no state standards on Math 3");
+      else {
+        const controls = await page.eval(`[...${card}.querySelectorAll("button, select, input")].length`);
+        if (controls) failures.push(`teacher course standards: ${controls} controls show`);
+        await axeScan(page, "teacher: course state standards", a11y);
+      }
+      if (page.errors.length) failures.push(`teacher course standards: ${page.errors[0].split("\n")[0]}`);
+    } finally { page?.close(); withCourse = false; lrn03 = false; }
+  }
+  // LRN-05: the superintendent approves a teacher's question, retires an old one and writes one that names a
+  // possible learner (asked, then confirmed); a teacher adds an approved question to a quiz. Both pass axe.
+  {
+    let page;
+    const waitFor = async js => { for (let i = 0; i < 100; i++) { if (await page.eval(js)) return true; await new Promise(r => setTimeout(r, 100)); } return false; };
+    const sentCount = async n => { for (let i = 0; i < 50 && bankSent.length < n; i++) await new Promise(r => setTimeout(r, 100)); };
+    const confirm = confirmJs;
+    const card = `document.querySelector('main section[aria-label="Question bank"]')`;
+    lrn05 = true; lrn02 = true; withCourse = true; bankSent = [];
+    try {
+      state.role = "superintendent"; page = await Page.open(chrome.port);
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/standards` });
+      await page.mainText();
+      if (!(await waitFor(`(${card}?.innerText || "").includes("What is 6 × 7?")`))) failures.push("superintendent: no question bank");
+      else {
+        const t = await page.eval(`${card}.innerText`);
+        for (const w of ["Question bank", "Waiting for approval", "Approved", "Multiple choice · Math grade 3 · 2 pts · 1/2 / 1/3 · Answer: 1/2", "Number · Math grade 3 · 1 pt · Answer: 42", "Write a question"])
+          if (!t.includes(w)) failures.push(`superintendent question bank: "${w}" is missing`);
+        await axeScan(page, "superintendent: question bank", a11y);
+        await page.eval(`document.querySelector('button[aria-label="Approve question: What is 6 × 7?"]').click()`);
+        await sentCount(1);
+        if (JSON.stringify(bankSent[0]) !== JSON.stringify({ path: "/api/assessment-bank/items/q1/approve" })) failures.push(`superintendent approve question: ${JSON.stringify(bankSent[0])}`);
+        await waitFor(`!!document.querySelector('button[aria-label="Retire question: Which fraction is bigger?"]')`);
+        await page.eval(`document.querySelector('button[aria-label="Retire question: Which fraction is bigger?"]').click()`);
+        await waitFor(`!!document.querySelector('input[aria-label="Why retire the question: Which fraction is bigger?"]')`);
+        await page.eval(confirm("Why retire the question: Which fraction is bigger?", "Replaced by a new item"));
+        await sentCount(2);
+        if (JSON.stringify(bankSent[1]) !== JSON.stringify({ path: "/api/assessment-bank/items/q2/retire", retire_reason: "Replaced by a new item" }))
+          failures.push(`superintendent retire question: ${JSON.stringify(bankSent[1])}`);
+        await waitFor(`!!document.getElementById("qb-prompt")`);
+        const fill = `(() => { document.getElementById("qb-prompt").closest("details").open = true; for (const [id, v] of [["qb-subject", "Math"], ["qb-grade", "3"], ["qb-kind", "mc"], ["qb-prompt", "Alice cuts a pizza. Which piece is bigger?"],
+          ["qb-choices", "1/2\\n1/3"], ["qb-answer", "1"], ["qb-points", "2"], ["qb-standard", "ls1"]]) document.getElementById(id).value = v;
+          document.getElementById("qb-kind").dispatchEvent(new Event("change")); document.getElementById("qb-prompt").form.querySelector("button[type=submit]").click(); })()`;
+        await page.eval(fill);
+        await sentCount(3);
+        const asked = { path: "/api/assessment-bank/items", subject: "Math", grade_level: "3", kind: "mc", prompt: "Alice cuts a pizza. Which piece is bigger?", points: 2, answer_key: { index: 0 }, choices: ["1/2", "1/3"], standard_id: "ls1" };
+        if (JSON.stringify(bankSent[2]) !== JSON.stringify(asked)) failures.push(`superintendent write question: ${JSON.stringify(bankSent[2])}`);
+        if (!(await waitFor(`(${card}.innerText || "").includes("These words might be a learner's name: Alice.")`))) failures.push("superintendent write question: no learner-name warning");
+        await page.eval(`(() => { document.getElementById("qb-confirm").click(); document.getElementById("qb-prompt").form.querySelector("button[type=submit]").click(); })()`);
+        await sentCount(4);
+        if (JSON.stringify(bankSent[3]) !== JSON.stringify({ ...asked, confirm_not_students: true })) failures.push(`superintendent confirm question: ${JSON.stringify(bankSent[3])}`);
+      }
+      if (page.errors.length) failures.push(`superintendent question bank: ${page.errors[0].split("\n")[0]}`);
+      page.close();
+
+      state.role = "teacher"; page = await Page.open(chrome.port);
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/courses` });
+      await page.mainText();
+      if (!(await waitFor(`(${card}?.innerText || "").includes("Write a question")`))) failures.push("teacher: no question bank on Courses");
+      else if (await page.eval(`!!${card}.querySelector('button[aria-label^="Approve question"], button[aria-label^="Retire question"]')`)) failures.push("teacher question bank: approve or retire shows");
+      await page.eval(`[...document.querySelectorAll("button")].find(b => b.textContent.trim() === "Open course").click()`);
+      if (!(await waitFor(`!!document.querySelector('select[aria-label="Question from the bank for Fractions quiz"]')`))) failures.push("teacher: no bank picker on the quiz");
+      else {
+        await page.eval(`(() => { const s = document.querySelector('select[aria-label="Question from the bank for Fractions quiz"]'); s.closest("details").open = true; s.value = "q2";
+          s.form.querySelector("button[type=submit]").click(); })()`);
+        await sentCount(5);
+        if (JSON.stringify(bankSent[4]) !== JSON.stringify({ path: "/api/assignments/qz1/quiz-items/from-bank", bank_item_id: "q2" })) failures.push(`teacher add from bank: ${JSON.stringify(bankSent[4])}`);
+        await axeScan(page, "teacher: quiz with the question bank", a11y);
+      }
+      if (page.errors.length) failures.push(`teacher question bank: ${page.errors[0].split("\n")[0]}`);
+      page.close();
+
+      // A principal has a Courses tab with the whole bank too (Mathew, Dec 19).
+      state.role = "principal"; page = await Page.open(chrome.port);
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/courses` });
+      await page.mainText();
+      if (!(await waitFor(`(${card}?.innerText || "").includes("Write a question")`))) failures.push("principal: no question bank on Courses");
+      else if (await page.eval(`!!${card}.querySelector('button[aria-label^="Approve question"]')`)) failures.push("principal question bank: Approve shows");
+      if (page.errors.length) failures.push(`principal question bank: ${page.errors[0].split("\n")[0]}`);
+    } finally { page?.close(); lrn05 = false; lrn02 = false; withCourse = false; }
   }
   // RANK-01: the superintendent sees every school's coverage, opens one, and can verify; the principal enters figures. Pass axe.
   {
