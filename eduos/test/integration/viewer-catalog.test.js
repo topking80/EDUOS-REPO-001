@@ -109,7 +109,8 @@ describe("WATCH-01 public streams and the viewer catalog", { skip }, () => {
     const item = list.find(e => e.eventId === shown);
     assert.deepEqual(Object.keys(item).sort(), ["access", "endsAt", "eventId", "kind", "live", "passes", "school", "startsAt", "title"]);
     assert.equal(item.school, "S1"); assert.equal(item.kind, "concert"); assert.equal(item.live, false); assert.equal(item.access, "paid_pass");
-    assert.deepEqual(item.passes, [{ kind: "stream_pass", priceCents: 500, currency: "USD" }], "open stream passes only; no admission or closed sales, no names");
+    assert.deepEqual(item.passes.map(({ ticketTypeId, ...p }) => (assert.match(ticketTypeId, /^[0-9a-f-]{36}$/), p)),
+      [{ kind: "stream_pass", priceCents: 500, currency: "USD" }], "open stream passes only; no admission or closed sales, no names");
   });
 
   it("turning public streams off hides the district's streams; district sessions can't read the catalog", async () => {

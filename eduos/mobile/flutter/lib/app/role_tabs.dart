@@ -111,6 +111,7 @@ const roleTabs = <String, List<RoleTab>>{
     RoleTab('alerts', 'Alerts', Icons.notifications_none, native: true),
     RoleTab('capsules', 'Time Capsules', Icons.hourglass_bottom, native: true),
     _schoolNotices,
+    RoleTab('purchasing', 'Purchasing', Icons.shopping_cart_outlined, native: true),
   ],
   'superintendent': [
     RoleTab('overview', 'District', Icons.grid_view, native: true),
@@ -124,11 +125,14 @@ const roleTabs = <String, List<RoleTab>>{
     RoleTab('nodes', 'Nodes', Icons.dns_outlined, native: true),
     RoleTab('capsules', 'Time Capsules', Icons.hourglass_bottom, native: true),
     _schoolNotices,
+    RoleTab('purchasing', 'Purchasing', Icons.shopping_cart_outlined, native: true),
   ],
   'driver': [RoleTab('route', 'Route', Icons.directions_bus, native: true), RoleTab('handoffs', 'Handoffs', Icons.diversity_3_outlined, native: true), RoleTab('messages', 'Messages', Icons.chat_bubble_outline, native: true), RoleTab('alerts', 'Alerts', Icons.notifications_none, native: true), _schoolNotices],
   'sro': [RoleTab('safety', 'Safety', Icons.shield_outlined, native: true), RoleTab('reunification', 'Handoffs', Icons.diversity_3_outlined, native: true), RoleTab('crew', 'Dismissal', Icons.directions_car_outlined, native: true), RoleTab('alerts', 'Alerts', Icons.notifications_none, native: true), _schoolNotices],
   // COACH-01: a coach profile at a school where the person coaches but doesn't teach.
   'coach': [RoleTab('teams', 'My teams', Icons.emoji_events_outlined, native: true), RoleTab('alerts', 'Alerts', Icons.notifications_none, native: true), _schoolNotices],
+  // ATH-14 part C (db/347, db/349): closed by default; the traveling-team medical cards it is assigned (read-only) and its own notifications.
+  'athletic_trainer': [RoleTab('travel', 'Traveling teams', Icons.medical_information_outlined, native: true), RoleTab('alerts', 'Alerts', Icons.notifications_none, native: true)],
   // TC-13 / TRN-08: the school office. Gift accounts (refunds and period sign-offs) stay on the web.
   'school_secretary': [RoleTab('staffing', 'Staffing', Icons.groups_outlined, native: true), RoleTab('crew', 'Dismissal', Icons.directions_car_outlined, native: true), RoleTab('messages', 'Messages', Icons.chat_bubble_outline, native: true), _schoolNotices],
   // APP-14: district IT approves apps, classroom devices and data links on the phone; setup stays on the web.
@@ -156,6 +160,7 @@ const roleNames = {
   // COS-01: no native screens yet, so the whole role opens the web app (like meal service).
   'chief_of_staff': 'Chief of Staff',
   'coach': 'Coach',
+  'athletic_trainer': 'Athletic trainer',
 };
 
 /// Tabs a TV doesn't show: they are for doing work (registers, routes,

@@ -118,7 +118,7 @@ const roleTabs = (() => {
   for (const m of block.matchAll(/^\s*(\w+):\s*\[(.*)\],?\s*$/gm)) out[m[1]] = [...m[2].matchAll(/\["(\w+)", "/g)].map(x => x[1]);
   // A vice principal sees the principal screens (db/121); those run under
   // "principal" already, so here: their own queue and selected principal screens.
-  out.vice_principal = [...out.vice_principal, "overview", "history", "schoolnotices", "payables", "budgets", "grants"];
+  out.vice_principal = [...out.vice_principal, "overview", "history", "schoolnotices", "payables", "budgets", "grants", "purchasing"];
   return out;
 })();
 
@@ -153,14 +153,33 @@ let lrn01 = false, alignSent = [];
 let lrn03 = false, courseAlignSent = [];
 // LRN-05: when set (with withCourse), the bank has a draft and an approved question, and Math 3 has a quiz.
 let lrn05 = false, bankSent = [];
+// LRN-12: when set, the district has a draft and a published workforce credential, and the published one has a live and a voided record.
+let lrn12 = false, wfcSent = [];
 // LRN-13: when set, the district has a draft and a published continuing education activity, and the teacher has credits.
 let lrn13 = false, ceSent = [];
+// OPS-07 / FIN-04: when set, the school has three purchase requests: one the smoke user (u1) asked for, one another
+// leader asked for, and one approved with a quote whose purchase order the server refuses for want of a budget line.
+let ops07 = false, purchaseSent = [];
+// TRN-01: when set, the school has an active route with three stops (one has a rider) and a retired route.
+let trn01 = false, routeEditSent = [];
+// LRN-08: when set, Alice A has an active support plan with one active progress measure (two values) and one retired measure.
+let lrn08 = false, pmSent = [];
+// LRN-10: when set, the district has a published and a draft program of study; the published one has an active concentrator and a withdrawn participant.
+let lrn10 = false, cteSent = [], cteQueries = [];
 // LRN-09: when set, the district has a published and a draft reading program, and the published one has two results.
 let lrn09 = false, readingProgramSent = [];
 // LRN-11: when set, the district has a published and a draft readiness milestone; the published one has a record.
 let lrn11 = false, readinessSent = [], readinessQueries = [];
 // ATH-14: when set (with ath03), the dashboard's officials and eligibility reads answer.
 let ath14 = false, dashSent = [];
+// ATH-14: when set (with ath03), the school has an open challenge, another district has one on the board, and one game is agreed
+// (slice 3: the other school shared its roster as name and eligible).
+let ath14b = false, xdSent = [];
+// ATH-14 part C: when set, the nurse has a game away (xg2) and a treated athlete to log, the host has two cards on xg1 and a
+// trainer to assign, the district has a sports slip and a guardian has one to sign. mcTrail lists who asked for any of it.
+let ath14c = false, mcSent = [], mcTrail = [];
+const MC_ANA = "a1111111-0000-4000-8000-000000000001", MC_BEN = "b2222222-0000-4000-8000-000000000002", MC_CARA = "c3333333-0000-4000-8000-000000000003";
+const MC_TRAINER = "d4444444-0000-4000-8000-000000000004", SS_ID = "5a000001-0000-4000-8000-000000000005", SS_CHILD = "c1000001-0000-4000-8000-000000000006";
 // FIN-02: the district budget screen reads the school list; most screens don't ask for it.
 let withSchools = false;
 // UI-02: the school theme the app receives; the light pass switches its appearance.
@@ -213,6 +232,66 @@ function mockApi(role, pathname, failWebhookLoads = false) {
     case "/api/learning/readiness-milestones/rm1/records": return { data: [
       { id: "rr1", student_id: "st1", school_id: "s1", milestone_id: "rm1", school_year: "2026-2027", completed_on: "2026-10-02" },
       { id: "rr0", student_id: "st2", school_id: "s1", milestone_id: "rm1", school_year: "2026-2027", completed_on: "2026-09-20", voided_at: now, void_reason: "duplicate" }] };
+  }
+  if (lrn12) switch (pathname) {
+    case "/api/interventions/people": return { data: { students: [{ id: "st1", displayName: "Alice A", schoolId: "s1" }, { id: "st2", displayName: "Ben B", schoolId: "s1" }], staff: [] } };
+    case "/api/learning/workforce-credentials": return { data: [
+      { id: "wc1", district_id: "d1", credential_code: "osha_10_general_industry", category: "safety", label: "OSHA 10-Hour General Industry", status: "published" },
+      { id: "wc2", district_id: "d1", credential_code: "comptia_a_plus", category: "information_technology", label: "CompTIA A+", status: "draft" }] };
+    case "/api/learning/workforce-credentials/wc1/attainments": return { data: [
+      { id: "sa1", school_id: "s1", student_id: "st1", credential_id: "wc1", school_year: "2026-2027", earned_on: "2026-10-01", verification_code: "certificate_viewed" },
+      { id: "sa0", school_id: "s1", student_id: "st2", credential_id: "wc1", school_year: "2026-2027", earned_on: "2026-09-01", verification_code: "issuer_report_received", voided_at: now, void_reason_code: "wrong_credential" }] };
+  }
+  if (lrn08) switch (pathname) {
+    case "/api/interventions/people": return { data: { students: [{ id: "st1", displayName: "Alice A", schoolId: "s1" }, { id: "st2", displayName: "Ben B", schoolId: "s1" }], staff: [] } };
+    case "/api/interventions/plans": return { data: [{ id: "p8", schoolId: "s1", studentId: "st1", studentName: "Alice A", leadUserId: "u-lead", tier: 2, focusArea: "academic",
+      goals: "Read grade-level passages aloud.", startDate: "2026-09-01", reviewDate: "2027-01-15", status: "active", createdAt: now, updatedAt: now }] };
+    // The server decides who reads progress: a teacher who isn't the plan's lead or on its team gets a 404.
+    case "/api/interventions/plans/p8/measures": return role === "teacher" ? null : { data: [
+      { id: "m1", plan_id: "p8", student_id: "st1", name: "Words read correctly", unit: "words per minute", baseline: 42, target: 70, direction: "increase", status: "active", created_at: now,
+        points: [{ id: "pt1", measure_id: "m1", observed_on: "2026-10-01", value: 48, recorded_at: now }, { id: "pt2", measure_id: "m1", observed_on: "2026-11-01", value: 55, note: "Read the passage twice", recorded_at: now }],
+        summary: { points_count: 2, latest_value: 55, met_target: false } },
+      { id: "m0", plan_id: "p8", student_id: "st1", name: "Reading errors", unit: "errors per passage", baseline: 9, target: 3, direction: "decrease", status: "retired", created_at: now,
+        retired_at: "2026-09-30T15:00:00Z", retired_by: "u1", retire_reason: "Duplicate of the reading measure", points: [], summary: { points_count: 0, met_target: false } }] };
+  }
+  if (lrn10) switch (pathname) {
+    case "/api/interventions/people": return { data: { students: [{ id: "st1", displayName: "Alice A", schoolId: "s1", grade: "11" }, { id: "st2", displayName: "Ben B", schoolId: "s1", grade: "12" }], staff: [] } };
+    case "/api/schools": return { data: [{ id: "s1", name: "Maple", status: "active" }, { id: "s2", name: "Oak", status: "active" }] };
+    case "/api/learning/courses": return { data: { courses: [{ id: "k1", title: "Metals I" }, { id: "k2", title: "Welding II" }] } };
+    case "/api/learning/cte-programs": return { data: [
+      { id: "cp1", district_id: "d1", title: "Health Science Pathway", career_cluster: "healthcare_human_services", cip_code: "51.0000", status: "published" },
+      { id: "cp2", district_id: "d1", title: "Welding Technology", career_cluster: "advanced_manufacturing", description: "Shop safety through certified welds.", status: "draft" }] };
+    case "/api/learning/cte-programs/cp2": return { data: { id: "cp2", title: "Welding Technology", career_cluster: "advanced_manufacturing", status: "draft",
+      courses: [{ program_id: "cp2", course_id: "k1", sequence_position: 1, course_role: "introductory" }] } };
+    case "/api/learning/cte-programs/cp1/participants": return { data: [
+      { id: "pp1", program_id: "cp1", school_id: "s1", student_id: "st1", status: "active", started_on: "2026-09-01", courses_completed: 2, is_concentrator: true },
+      { id: "pp0", program_id: "cp1", school_id: "s1", student_id: "st2", status: "withdrawn", started_on: "2026-08-20", end_reason: "Moved to another program", courses_completed: 0, is_concentrator: false }] };
+  }
+  if (ops07) {
+    const pr = (id, title, requestedBy, controlStatus) => ({ id, schoolId: "s1", requestedBy, title, vendorName: "Maple Supplies", vendorId: "v1",
+      justification: "Worn out", amountCents: 12500, currency: "USD", financialControlId: `fc-${id}`, controlStatus, createdAt: now });
+    const list = [pr("pr1", "Classroom chairs", "u1", "submitted"), pr("pr2", "Science kits", "u9", "submitted"), pr("pr3", "Library shelves", "u9", "approved")];
+    const one = list.find(r => pathname === `/api/purchasing/requests/${r.id}`);
+    if (one) return { data: one };
+    if (pathname === "/api/purchasing/requests/pr3/quote") return { data: { id: "q3", requestId: "pr3", vendorId: "v1", currency: "USD", totalCents: 12500, capturedAt: now,
+      lineItems: [{ position: 1, description: "Shelf", quantity: 5, unitPriceCents: 2500, lineTotalCents: 12500 }] } };
+    if (/^\/api\/purchasing\/requests\/pr\d\/(quote|purchase-order)$/.test(pathname)) return null;
+    switch (pathname) {
+      case "/api/purchasing/requests": return { data: list };
+      case "/api/purchasing/vendors": return { data: [{ id: "v1", name: "Maple Supplies", status: "active" }, { id: "v2", name: "Old Vendor", status: "suspended" }] };
+    }
+  }
+  if (trn01) switch (pathname) {
+    case "/api/transport/routes": return { data: [
+      { id: "rt1", name: "North", bus_label: "Bus 12", direction: "am", school_id: "s1", driver_user_id: null, driver_name: null, status: "active", stops: [
+        { id: "sp1", seq: 1, name: "Oak St", time: "07:10", is_school: false, riders: [{ studentId: "st1", name: "Alice A", grade: "3", status: "expected", at: null }] },
+        { id: "sp2", seq: 2, name: "Elm Ave", time: null, is_school: false, riders: [] },
+        { id: "sp3", seq: 3, name: "Maple School", time: "07:45", is_school: true, riders: [] }] },
+      { id: "rt0", name: "Old South", bus_label: "Bus 3", direction: "pm", school_id: "s1", driver_user_id: null, driver_name: null, status: "retired", stops: [] }] };
+    case "/api/schools": return { data: [{ id: "s1", name: "Maple", status: "active" }, { id: "s2", name: "Oak", status: "active" }] };
+    case "/api/transport/routes/rt1/history": return { data: [
+      { id: "c2", kind: "stops_reordered", stopId: "sp2", changes: { position: { from: 3, to: 2 } }, changedAt: now, changedBy: "Smoke Test" },
+      { id: "c1", kind: "route_edited", stopId: null, changes: { name: { from: "Northside", to: "North" } }, changedAt: now, changedBy: "Smoke Test" }] };
   }
   if (lrn13) switch (pathname) {
     case "/api/staff/continuing-education/me": return { data: { totals: [{ school_year: "2026-2027", credit_type: "contact_hours", credit_type_label: "Contact hours", credit_amount: "3" }], completions: [
@@ -291,6 +370,52 @@ function mockApi(role, pathname, failWebhookLoads = false) {
       effectiveFrom: "2026-08-01", effectiveTo: "2099-06-30", status: "approved", requestedBy: "u9", requestedAt: now, approvedBy: "u8", approvedAt: now, approvalEvidence: "UIL 55" }] };
     case "/api/athletics/contests": return { data: [{ id: "c1", schoolId: "s1", eventId: "e1", hostRegistrationId: "tr1", opponentName: "Hawks", contestKind: "conference", status: "scheduled",
       scheduledBy: "u9", scheduledAt: now, results: [{ id: "r1", contestId: "c1", homeScore: 3, awayScore: 1, outcome: "final", status: "reported", reportedBy: "u9", reportedAt: now }] }] };
+  }
+  // ATH-14 part C: medical action cards for traveling teams and the district sports slip. Each card carries an extra
+  // clinicalText the API never sends, so the screens are shown never to print a field outside the four.
+  if (ath14c && /medical-cards|\/trainer$|sports-slips/.test(pathname)) mcTrail.push(`${role} ${pathname}`);
+  if (ath14c) {
+    const sent = p => mcSent.some(x => x.path === p), soon = new Date(Date.now() + 864e5).toISOString();
+    const game = (id, side) => ({ id, side, sport: "Falcons Soccer", level: "varsity", otherSchoolName: "Lakeside High", otherDistrictName: "Lakeside", startsAt: soon, expiresAt: null });
+    const card = (id, athleteName, conditionName, whatToDo, medicineLocation, whoToCall) => ({ id, athleteName, conditionName, whatToDo, medicineLocation, whoToCall,
+      clinicalText: "CLINICAL-SECRET diagnosis", receivedAt: now, expiresAt: soon, treatedAt: sent(`/api/athletics/medical-cards/${id}/treated`) ? now : null,
+      treatedBy: sent(`/api/athletics/medical-cards/${id}/treated`) ? "Smoke Test" : null });
+    const slip = { id: SS_ID, version: 1, seasonName: "Fall 2099", startsOn: "2099-08-01", endsOn: "2099-11-30", statementSha256: "b".repeat(64),
+      statement: "When your child travels to a game in another district, their action card goes to the host school's athletic director and trainer." };
+    switch (pathname) {
+      case "/api/athletics/medical-cards/games": return { data: role === "nurse" ? [game("xg2", "send")] : role === "athletic_trainer" ? [game("xg1", "receive")] : [] };
+      case "/api/athletics/medical-cards/follow-ups": return { data: role !== "nurse" || sent("/api/athletics/medical-cards/mc9/log-updated") ? []
+        : [{ id: "mc9", studentId: MC_ANA, athleteName: "Ana Ruiz", gameId: "xg2", otherSchoolName: "Lakeside High", startsAt: now, treatedAt: now }] };
+      case "/api/athletics/cross-district-games/xg2/medical-cards/athletes": return { data: [
+        { studentId: MC_ANA, name: "Ana Ruiz", slipSigned: true, cards: 1, sentAt: sent("/api/athletics/cross-district-games/xg2/medical-cards") ? now : null, treatedAt: null },
+        { studentId: MC_BEN, name: "Ben Okafor", slipSigned: false, cards: 1, sentAt: null, treatedAt: null },
+        { studentId: MC_CARA, name: "Cara Lin", slipSigned: true, cards: 0, sentAt: null, treatedAt: null }] };
+      case "/api/athletics/cross-district-games/xg1/medical-cards": return { data: [
+        card("mc1", "Dee Park", "Asthma", "Two puffs of her inhaler, then sit her down.", "Team bag", "Coach Lee, 555-0102"),
+        card("mc2", "Eli Moss", "Bee sting allergy", "Use the EpiPen in the outer thigh and call 911.", "Coach's kit", null)] };
+      case "/api/athletics/cross-district-games/xg1/trainer": return { data: { candidates: [{ id: MC_TRAINER, name: "Tess Trainer" }],
+        trainer: mcSent.some(x => x.path === "/api/athletics/cross-district-games/xg1/trainer" && x.trainerId) ? { id: MC_TRAINER, name: "Tess Trainer" } : null } };
+      case "/api/district/sports-slips": return { data: [{ ...slip, status: "open", createdAt: now, closedAt: null, granted: 3, declined: 1 }] };
+      case "/api/family/sports-slips": return { data: [{ ...slip, studentId: SS_CHILD, studentName: "Alice A", decision: null, signedName: null, signedAt: null, signedByMe: false }] };
+    }
+  }
+  if (ath14b) switch (pathname) {
+    case "/api/athletics/team-registrations": return { data: [{ id: "tr2", schoolId: "s1", activityId: "a1", associationRef: "us-tx-uil", membershipId: "am1", level: "varsity",
+      effectiveFrom: "2026-08-01", effectiveTo: "2099-06-30", status: "approved", requestedBy: "u9", requestedAt: now, approvedBy: "u8", approvedAt: now, approvalEvidence: "UIL 55" }] };
+    case "/api/athletics/challenges": return { data: { enabled: true, signingReady: true, director: role === "teacher", challenges: [{ id: "ch1", schoolId: "s1", schoolName: "Maple", activityId: "a1",
+      sport: "Falcons Soccer", registrationId: "tr2", level: "varsity", associationRef: "us-tx-uil", genderDivision: "girls", groupingName: "District 12-4A", windowFrom: "2099-01-04", windowTo: "2099-01-31",
+      homeAway: "home", note: "Saturdays preferred", contact: { email: "ad@maple.test" }, status: "open", reasonCode: null, postedAt: now, closedAt: null, sha256: "a".repeat(64) }] } };
+    case "/api/athletics/challenge-board": return { data: { enabled: true, challenges: [{ id: "cb1", districtId: "d9", districtName: "Lakeside", schoolName: "Lakeside High", sport: "Soccer",
+      level: "varsity", associationRef: "us-tx-uil", genderDivision: "girls", groupingName: null, windowFrom: "2099-02-01", windowTo: "2099-02-28", homeAway: "either", note: null,
+      contact: { phone: "555-0100" }, postedAt: now }] } };
+    case "/api/athletics/cross-district-games": return { data: [{ id: "xg1", schoolId: "s1", schoolName: "Maple", sport: "Falcons Soccer", activityId: "a1", registrationId: "tr2", level: "varsity",
+      posted: true, otherDistrictName: "Lakeside", otherSchoolName: "Lakeside High", otherContact: { email: "ad@lake.test" }, ownContact: { email: "ad@maple.test" }, isHost: true,
+      proposedStartsAt: new Date(Date.now() + 864e5).toISOString(), status: "proposed", reasonCode: null, confirmedAt: now, otherConfirmedAt: now,
+      approvedAt: role === "superintendent" ? null : now, otherApprovedAt: now, contestId: null, createdAt: now }] };
+    case "/api/athletics/cross-district-games/xg1/roster": return { data: { shared: true, canShare: true, asOf: now,
+      athletes: [{ name: "Ana Ruiz", eligible: true }, { name: "Ben Okafor", eligible: false }] } };
+    case "/api/district/athletic-exchange": return { data: { configured: false, enabled: false, stateModel: null, closedRetentionDays: null, stateRuleReference: null, shareEligibility: false, changedAt: null,
+      signingReady: true, keyFingerprint: "0123456789abcdef0123456789abcdef", stateModels: ["signed_exchange", "shared_table"] } };
   }
   if (ath09) switch (pathname) {
     case "/api/athletics/team-registrations": return { data: [{ id: "tr1", schoolId: "s1", activityId: "a1", associationRef: "us-tx-uil", membershipId: "am1", level: "varsity",
@@ -1123,6 +1248,34 @@ function startServer() {
         return req.on("end", () => { readinessSent.push({ path: pathname, ...JSON.parse(raw || "{}") });
           res.writeHead(201, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify({ data: { id: "x13" } })); });
       }
+      if (lrn12 && pathname.startsWith("/api/learning/workforce-credential") && req.method === "POST") {
+        let raw = ""; req.on("data", c => { raw += c; });
+        return req.on("end", () => { wfcSent.push({ path: pathname, ...JSON.parse(raw || "{}") });
+          res.writeHead(201, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify({ data: { id: "x13" } })); });
+      }
+      if (lrn08 && pathname.startsWith("/api/interventions/plans/") && req.method === "POST") {
+        let raw = ""; req.on("data", c => { raw += c; });
+        return req.on("end", () => { pmSent.push({ path: pathname, ...JSON.parse(raw || "{}") });
+          res.writeHead(201, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify({ data: { id: "x08" } })); });
+      }
+      if (lrn10 && pathname.endsWith("/participants") && req.method === "GET") cteQueries.push(searchParams.toString());
+      if (lrn10 && /^\/api\/learning\/cte-(programs|participants)/.test(pathname) && ["POST", "DELETE"].includes(req.method)) {
+        let raw = ""; req.on("data", c => { raw += c; });
+        return req.on("end", () => { cteSent.push({ method: req.method, path: pathname, ...JSON.parse(raw || "{}") });
+          res.writeHead(201, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify({ data: { id: "x14" } })); });
+      }
+      if (ops07 && /^\/api\/(purchasing|finance\/controls)\//.test(pathname) && req.method === "POST") {
+        let raw = ""; req.on("data", c => { raw += c; });
+        return req.on("end", () => { purchaseSent.push({ path: pathname, ...JSON.parse(raw || "{}") });
+          const refused = pathname.endsWith("/purchase-order");
+          res.writeHead(refused ? 409 : 201, { "content-type": "application/json", "cache-control": "no-store" });
+          res.end(JSON.stringify(refused ? { error: "purchase_order_requires_budget_line" } : { data: { id: "pr9" } })); });
+      }
+      if (trn01 && pathname.startsWith("/api/transport/routes") && ["POST", "PATCH", "PUT"].includes(req.method)) {
+        let raw = ""; req.on("data", c => { raw += c; });
+        return req.on("end", () => { routeEditSent.push({ method: req.method, path: pathname, ...JSON.parse(raw || "{}") });
+          res.writeHead(201, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify({ data: { id: "rt9" } })); });
+      }
       if (pathname.startsWith("/api/staff/continuing-education/") && req.method === "POST") {
         let raw = ""; req.on("data", c => { raw += c; });
         return req.on("end", () => { ceSent.push({ path: pathname, ...JSON.parse(raw || "{}") });
@@ -1149,6 +1302,17 @@ function startServer() {
         let raw = ""; req.on("data", c => { raw += c; });
         return req.on("end", () => { standardsSent.push({ path: pathname, ...JSON.parse(raw || "{}") });
           res.writeHead(201, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify({ data: { id: "x7" } })); });
+      }
+      if (ath14c && /medical-cards|\/trainer$|sports-slips/.test(pathname) && req.method !== "GET") {
+        let raw = ""; req.on("data", c => { raw += c; });
+        return req.on("end", () => { const b = JSON.parse(raw || "{}"); mcSent.push({ path: pathname, method: req.method, ...b });
+          const data = /^\/api\/athletics\/cross-district-games\/[^/]+\/medical-cards$/.test(pathname) ? { sent: (b.studentIds || []).map(studentId => ({ studentId, cards: 1 })), refused: [] } : { id: "x6" };
+          res.writeHead(201, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify({ data })); });
+      }
+      if ((/^\/api\/athletics\/(challenge|cross-district-games)/.test(pathname) && req.method === "POST") || (pathname === "/api/district/athletic-exchange" && req.method === "PUT")) {
+        let raw = ""; req.on("data", c => { raw += c; });
+        return req.on("end", () => { xdSent.push({ path: pathname, ...JSON.parse(raw || "{}") });
+          res.writeHead(201, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify({ data: { id: "x5" } })); });
       }
       if (pathname.startsWith("/api/athletics/team-registrations") && req.method === "POST") {
         let raw = ""; req.on("data", c => { raw += c; });
@@ -2494,6 +2658,104 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       }
     } finally { page?.close(); ath03 = false; ath10 = false; }
   }
+  // ATH-14 part B: the athletic director posts a challenge (with only the contact they chose), withdraws one with a reason code,
+  // accepts another district's challenge with a date, schedules an agreed game, reads the other team's roster (name and
+  // eligible, as words) and shares their own; the superintendent turns the exchange and eligibility sharing on and
+  // approves a game; the principal only reads; a coach (a teacher who isn't the director) and a parent see nothing. All pass axe.
+  {
+    let page;
+    const waitFor = async js => { for (let i = 0; i < 100; i++) { if (await page.eval(js)) return true; await new Promise(r => setTimeout(r, 100)); } return false; };
+    const sentCount = async n => { for (let i = 0; i < 50 && xdSent.length < n; i++) await new Promise(r => setTimeout(r, 100)); };
+    const card = `document.querySelector('main section[aria-label="Games with other districts"]')`;
+    const pickCode = (label, value) => `(() => { const s = document.querySelector(${jsLiteral(`select[aria-label="${label}"]`)}); s.value = ${jsLiteral(value)}; s.form.querySelector("button[type=submit]").click(); })()`;
+    ath03 = true; ath14b = true; xdSent = [];
+    try {
+      state.role = "teacher"; page = await Page.open(chrome.port);
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/activities` });
+      await page.mainText();
+      if (!(await waitFor(`(${card}?.innerText || "").includes("Lakeside High (Lakeside), Soccer")`))) failures.push("athletic director: no games with other districts card");
+      const t = await page.eval(`${card}?.innerText || ""`);
+      for (const w of ["Our open challenges", "Falcons Soccer, Varsity, Girls", "ad@maple.test", "Post an open challenge", "Challenges from other districts", "555-0100",
+        "Falcons Soccer with Lakeside High (Lakeside)", "ad@lake.test", "Share my work email"]) if (!t.includes(w)) failures.push(`athletic director games with other districts: "${w}" is missing`);
+      if (await page.eval(`!!${card}?.querySelector('button[aria-label^="Approve"]')`)) failures.push("athletic director: sees Approve on a game");
+      await axeScan(page, "athletic director: games with other districts", a11y);
+      await page.eval(`(() => { for (const [id, v] of [["xd-from", "2099-03-01"], ["xd-to", "2099-03-31"], ["xd-home", "away"], ["xd-gender", "boys"], ["xd-phone", "512-555-0101"]]) document.getElementById(id).value = v;
+        document.getElementById("xd-email").checked = false; document.getElementById("xd-from").form.querySelector("button[type=submit]").click(); })()`);
+      await sentCount(1);
+      if (JSON.stringify(xdSent[0]) !== JSON.stringify({ path: "/api/athletics/challenges", registrationId: "tr2", genderDivision: "boys", windowFrom: "2099-03-01", windowTo: "2099-03-31",
+        homeAway: "away", shareEmail: false, phone: "512-555-0101" })) failures.push(`athletic director post challenge: ${JSON.stringify(xdSent[0])}`);
+      await waitFor(`!!document.querySelector('button[aria-label="Withdraw: Falcons Soccer, Varsity, Girls"]')`);
+      await page.eval(`document.querySelector('button[aria-label="Withdraw: Falcons Soccer, Varsity, Girls"]').click()`);
+      await waitFor(`!!document.querySelector('select[aria-label="Why withdraw this challenge?"]')`);
+      await axeScan(page, "athletic director: withdraw a challenge", a11y);
+      await page.eval(pickCode("Why withdraw this challenge?", "posted_in_error"));
+      await sentCount(2);
+      if (JSON.stringify(xdSent[1]) !== JSON.stringify({ path: "/api/athletics/challenges/ch1/withdraw", reasonCode: "posted_in_error" })) failures.push(`athletic director withdraw: ${JSON.stringify(xdSent[1])}`);
+      if (!(await waitFor(`!!document.querySelector('button[aria-label="Accept: Lakeside High (Lakeside), Soccer"]')`)))
+        failures.push(`athletic director: no Accept on the board after withdrawing; the card reads: ${JSON.stringify((await page.eval(`${card}?.innerText || "no card"`)).slice(0, 600))}`);
+      await page.eval(`document.querySelector('button[aria-label="Accept: Lakeside High (Lakeside), Soccer"]')?.click()`);
+      await waitFor(`!!document.getElementById("xa-cb1-at")`);
+      await axeScan(page, "athletic director: accept a challenge", a11y);
+      await page.eval(`(() => { if (!document.getElementById("xa-cb1-at")) return; document.getElementById("xa-cb1-at").value = "2099-02-06T17:30"; document.getElementById("xa-cb1-host").value = "them";
+        document.getElementById("xa-cb1-at").form.querySelector("button[type=submit]").click(); })()`);
+      await sentCount(3);
+      const expectedAt = await page.eval(`new Date("2099-02-06T17:30").toISOString()`);
+      if (JSON.stringify(xdSent[2]) !== JSON.stringify({ path: "/api/athletics/challenge-board/cb1/accept", registrationId: "tr2", startsAt: expectedAt, weHost: false, shareEmail: true }))
+        failures.push(`athletic director accept: ${JSON.stringify(xdSent[2])}`);
+      await waitFor(`!!document.querySelector('button[aria-label="Schedule: Falcons Soccer with Lakeside High (Lakeside)"]')`);
+      await page.eval(`document.querySelector('button[aria-label="Schedule: Falcons Soccer with Lakeside High (Lakeside)"]')?.click()`);
+      await waitFor(`!!document.getElementById("xs-xg1-event")`);
+      await page.eval(`document.getElementById("xs-xg1-event")?.form.querySelector("button[type=submit]").click()`);
+      await sentCount(4);
+      if (JSON.stringify(xdSent[3]) !== JSON.stringify({ path: "/api/athletics/cross-district-games/xg1/schedule", eventId: "e1", contestKind: "non_conference" }))
+        failures.push(`athletic director schedule: ${JSON.stringify(xdSent[3])}`);
+      if (!(await waitFor(`(${card}?.innerText || "").includes("Ben Okafor: Not eligible")`))) failures.push("athletic director: the other team's roster is missing");
+      const roster = await page.eval(`${card}?.innerText || ""`);
+      for (const w of ["Their roster", "Ana Ruiz: Eligible", "Ben Okafor: Not eligible"]) if (!roster.includes(w)) failures.push(`athletic director roster: "${w}" is missing`);
+      await waitFor(`!!document.querySelector('button[aria-label="Share roster: Falcons Soccer with Lakeside High (Lakeside)"]')`);
+      await axeScan(page, "athletic director: the other team's roster", a11y);
+      await page.eval(`document.querySelector('button[aria-label="Share roster: Falcons Soccer with Lakeside High (Lakeside)"]')?.click()`);
+      await sentCount(5);
+      if (JSON.stringify(xdSent[4]) !== JSON.stringify({ path: "/api/athletics/cross-district-games/xg1/roster" })) failures.push(`athletic director share roster: ${JSON.stringify(xdSent[4])}`);
+      if (page.errors.length) failures.push(`athletic director games with other districts: ${page.errors[0].split("\n")[0]}`);
+      page.close();
+
+      state.role = "principal"; ath03 = false; page = await Page.open(chrome.port);
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/activities` });
+      await page.mainText();
+      if (!(await waitFor(`(${card}?.innerText || "").includes("Falcons Soccer with Lakeside High")`))) failures.push("principal: no games with other districts card");
+      if (await page.eval(`!!${card}?.querySelector("button, #xd-reg")`)) failures.push("principal: can act on games with other districts");
+      await axeScan(page, "principal: games with other districts", a11y);
+      page.close();
+
+      state.role = "superintendent"; mockSchool = null; page = await Page.open(chrome.port);
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/integrations` });
+      await page.mainText();
+      if (!(await waitFor(`!!${card}?.querySelector("#xd-days")`))) failures.push("superintendent: no games with other districts setup");
+      if (!(await page.eval(`(${card}?.innerText || "").includes("Share eligibility")`))) failures.push("superintendent: no eligibility sharing choice");
+      await axeScan(page, "superintendent: games with other districts", a11y);
+      await page.eval(`(() => { document.getElementById("xd-days").value = "365"; document.getElementById("xd-rule").value = "UIL 1206"; document.getElementById("xd-on").checked = true;
+        document.getElementById("xd-share").checked = true; document.getElementById("xd-days").form.querySelector("button[type=submit]").click(); })()`);
+      await sentCount(6);
+      if (JSON.stringify(xdSent[5]) !== JSON.stringify({ path: "/api/district/athletic-exchange", enabled: true, stateModel: "signed_exchange", closedRetentionDays: 365, shareEligibility: true, stateRuleReference: "UIL 1206" }))
+        failures.push(`superintendent setup: ${JSON.stringify(xdSent[5])}`);
+      await waitFor(`!!document.querySelector('button[aria-label="Approve: Falcons Soccer with Lakeside High (Lakeside)"]')`);
+      await page.eval(`document.querySelector('button[aria-label="Approve: Falcons Soccer with Lakeside High (Lakeside)"]').click()`);
+      await sentCount(7);
+      if (JSON.stringify(xdSent[6]) !== JSON.stringify({ path: "/api/athletics/cross-district-games/xg1/approve" })) failures.push(`superintendent approve: ${JSON.stringify(xdSent[6])}`);
+      if (page.errors.length) failures.push(`superintendent games with other districts: ${page.errors[0].split("\n")[0]}`);
+      page.close(); mockSchool = "s1";
+
+      for (const [role, director] of [["parent", true], ["teacher", false]]) {
+        ath03 = director; state.role = role; page = await Page.open(chrome.port);
+        await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/activities` });
+        await page.mainText();
+        await new Promise(r => setTimeout(r, 500));
+        if (await page.eval(`!!${card}`)) failures.push(`${role}${director ? "" : " (a coach, not the director)"}: sees games with other districts`);
+        page.close();
+      }
+    } finally { page?.close(); ath03 = false; ath14b = false; mockSchool = "s1"; }
+  }
   // ATH-11: the athletic director enters a team in a state championship; the superintendent records a championship,
   // confirms the entry and cancels the championship; a parent and a teacher who isn't the director see nothing. All pass axe.
   {
@@ -3130,6 +3392,526 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       await waitFor(`!!document.querySelector("main h2")`);
       if (await page.eval(`!!${card}`)) failures.push("teacher: sees the college and career milestones");
     } finally { page?.close(); lrn11 = false; mockSchool = "s1"; }
+  }
+  // LRN-12: a counselor voids a student's workforce credential and records one; the superintendent publishes a
+  // draft and adds a credential to the catalog; a teacher on Student support sees no card. Both pass axe.
+  {
+    let page;
+    const waitFor = async js => { for (let i = 0; i < 100; i++) { if (await page.eval(js)) return true; await new Promise(r => setTimeout(r, 100)); } return false; };
+    const sentCount = async n => { for (let i = 0; i < 50 && wfcSent.length < n; i++) await new Promise(r => setTimeout(r, 100)); };
+    const card = `document.querySelector('main section[aria-label="Workforce credentials"]')`, osha = "OSHA 10-Hour General Industry";
+    const open = async role => { state.role = role; page = await Page.open(chrome.port);
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/interventions` }); await page.mainText(); };
+    lrn12 = true; wfcSent = [];
+    try {
+      await open("counselor");
+      if (!(await waitFor(`!!document.querySelector('button[aria-label="Records for ${osha}"]')`))) failures.push("counselor: no workforce credentials");
+      else {
+        if (await page.eval(`!!${card}.querySelector('button[aria-label^="Publish"], button[aria-label^="Retire"], #wfc-code')`)) failures.push("counselor workforce credentials: catalog controls show");
+        await page.eval(`document.querySelector('button[aria-label="Records for ${osha}"]').click()`);
+        if (!(await waitFor(`!!document.querySelector('select[aria-label="Why void Alice A\\'s record"]')`))) failures.push("counselor: workforce credential records didn't open");
+        else {
+          const t = await page.eval(`${card}.innerText`);
+          for (const w of ["2026-2027 · Certificate viewed", "voided: Wrong credential", "Verified", "Voided"]) if (!t.includes(w)) failures.push(`counselor workforce credentials: "${w}" is missing`);
+          if (await page.eval(`!!document.querySelector('select[aria-label="Why void Ben B\\'s record"]')`)) failures.push("counselor workforce credentials: a voided record can be voided again");
+          await axeScan(page, "counselor: workforce credential records", a11y);
+          await page.eval(`(() => { document.querySelector('select[aria-label="Why void Alice A\\'s record"]').value = "wrong_student";
+            document.querySelector('button[aria-label="Void Alice A\\'s record"]').click(); })()`);
+          await sentCount(1);
+          if (JSON.stringify(wfcSent[0]) !== JSON.stringify({ path: "/api/learning/workforce-credential-attainments/sa1/void", reason_code: "wrong_student" }))
+            failures.push(`counselor void workforce credential: ${JSON.stringify(wfcSent[0])}`);
+          await waitFor(`!!document.getElementById("wfc-find-wc1")`);
+          await page.eval(`(() => { const f = document.getElementById("wfc-find-wc1"); f.value = "ben"; f.form.querySelector("button[type=submit]").click(); })()`);
+          if (!(await waitFor(`!!document.querySelector('#wfc-student-wc1 option[value="st2"]')`))) failures.push("counselor: student search found no one");
+          else if (await page.eval(`!!document.querySelector('#wfc-student-wc1 option[value="st1"]')`)) failures.push("counselor student search: shows a student who doesn't match");
+          await page.eval(`(() => { document.getElementById("wfc-student-wc1").value = "st2"; document.getElementById("wfc-earned-wc1").value = "2026-10-02";
+            document.getElementById("wfc-expires-wc1").value = "2028-10-02"; document.getElementById("wfc-how-wc1").value = "issuer_portal_verified";
+            document.getElementById("wfc-student-wc1").form.querySelector("button[type=submit]").click(); })()`);
+          await sentCount(2);
+          if (JSON.stringify(wfcSent[1]) !== JSON.stringify({ path: "/api/learning/workforce-credentials/wc1/attainments", student_id: "st2", earned_on: "2026-10-02", expires_on: "2028-10-02", verification_code: "issuer_portal_verified" }))
+            failures.push(`counselor record workforce credential: ${JSON.stringify(wfcSent[1])}`);
+        }
+      }
+      if (page.errors.length) failures.push(`counselor workforce credentials: ${page.errors[0].split("\n")[0]}`);
+      page.close();
+
+      mockSchool = null; await open("superintendent");
+      if (!(await waitFor(`!!document.querySelector('button[aria-label="Publish CompTIA A+"]')`))) failures.push("superintendent: no workforce credential catalog");
+      else {
+        await axeScan(page, "superintendent: workforce credential catalog", a11y);
+        if (await page.eval(`!!document.querySelector('#wfc-code option[value="osha_10_general_industry"]')`)) failures.push("superintendent workforce credentials: a published code can be added again");
+        await page.eval(`document.querySelector('button[aria-label="Publish CompTIA A+"]').click()`);
+        await sentCount(3);
+        if (JSON.stringify(wfcSent[2]) !== JSON.stringify({ path: "/api/learning/workforce-credentials/wc2/publish" })) failures.push(`superintendent publish workforce credential: ${JSON.stringify(wfcSent[2])}`);
+        await waitFor(`!!document.getElementById("wfc-code")`);
+        await page.eval(`(() => { const c = document.getElementById("wfc-code"); c.value = "nccer_core"; c.form.querySelector("button[type=submit]").click(); })()`);
+        await sentCount(4);
+        if (JSON.stringify(wfcSent[3]) !== JSON.stringify({ path: "/api/learning/workforce-credentials", credential_code: "nccer_core" })) failures.push(`superintendent add workforce credential: ${JSON.stringify(wfcSent[3])}`);
+      }
+      if (page.errors.length) failures.push(`superintendent workforce credentials: ${page.errors[0].split("\n")[0]}`);
+      page.close(); mockSchool = "s1";
+
+      await open("teacher");
+      await waitFor(`(document.querySelector("main")?.innerText || "").includes("Support teams")`);
+      if (await page.eval(`!!${card}`)) failures.push("teacher: sees workforce credentials");
+    } finally { page?.close(); lrn12 = false; mockSchool = "s1"; }
+  }
+  // LRN-08: a counselor reads a support plan's progress measures (baseline, target and a text table of values),
+  // records a value, retires a measure with a reason and adds one; a teacher who isn't on the plan sees no measures.
+  // Observed values only: no predictions or labels about the child. Pass axe.
+  {
+    let page;
+    const confirm = confirmJs;
+    const waitFor = async js => { for (let i = 0; i < 100; i++) { if (await page.eval(js)) return true; await new Promise(r => setTimeout(r, 100)); } return false; };
+    const sentCount = async n => { for (let i = 0; i < 50 && pmSent.length < n; i++) await new Promise(r => setTimeout(r, 100)); };
+    const panel = `document.querySelector('[data-plan-measures="p8"]')`, name = "Words read correctly (words per minute)", base = "/api/interventions/plans/p8/measures";
+    lrn08 = true; pmSent = [];
+    try {
+      state.role = "counselor"; page = await Page.open(chrome.port);
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/interventions` });
+      await page.mainText();
+      if (!(await waitFor(`(${panel}?.innerText || "").includes("${name}")`))) failures.push("counselor: no progress measures on the support plan");
+      else {
+        const t = await page.eval(`${panel}.innerText`);
+        for (const w of ["Baseline 42 · target 70", "2 recorded · latest 55", "Read the passage twice", "Retired", "Duplicate of the reading measure", "No values recorded yet."])
+          if (!t.includes(w)) failures.push(`counselor progress measures: "${w}" is missing`);
+        for (const w of ["risk", "predict", "trend", "projected", "on track"]) if (t.toLowerCase().includes(w)) failures.push(`counselor progress measures: shows "${w}"`);
+        if (!(await page.eval(`${panel}.querySelectorAll("table tbody tr").length === 2 && !!${panel}.querySelector("table caption")`))) failures.push("counselor: the values aren't in a captioned table");
+        if (await page.eval(`!!document.querySelector('button[aria-label="Retire Reading errors (errors per passage)"], #pm-value-m0')`)) failures.push("counselor: a retired measure can still change");
+        await axeScan(page, "counselor: support plan progress measures", a11y);
+        const day = await page.eval(`document.getElementById("pm-day-m1").value`);
+        await page.eval(`(() => { document.getElementById("pm-value-m1").value = "58"; document.getElementById("pm-value-m1").form.querySelector("button[type=submit]").click(); })()`);
+        await sentCount(1);
+        if (JSON.stringify(pmSent[0]) !== JSON.stringify({ path: `${base}/m1/points`, observed_on: day, value: 58 })) failures.push(`counselor record value: ${JSON.stringify(pmSent[0])}`);
+        // Each write reloads the measures; wait for the fresh list before the next one.
+        await waitFor(`document.getElementById("pm-value-m1")?.value === ""`);
+        await page.eval(`document.querySelector('button[aria-label="Retire ${name}"]').click()`);
+        await page.eval(confirm(`Why retire ${name}?`, "Switched to a fluency probe"));
+        await sentCount(2);
+        if (JSON.stringify(pmSent[1]) !== JSON.stringify({ path: `${base}/m1/retire`, retire_reason: "Switched to a fluency probe" })) failures.push(`counselor retire measure: ${JSON.stringify(pmSent[1])}`);
+        await waitFor(`!document.querySelector('input[aria-label="Why retire ${name}?"]') && !!document.getElementById("pm-name-p8")`);
+        await page.eval(`(() => { for (const [id, v] of [["pm-name-p8", "Letter sounds"], ["pm-unit-p8", "sounds"], ["pm-baseline-p8", "20"], ["pm-target-p8", "40"], ["pm-direction-p8", "increase"]])
+          document.getElementById(id).value = v; document.getElementById("pm-name-p8").form.querySelector("button[type=submit]").click(); })()`);
+        await sentCount(3);
+        if (JSON.stringify(pmSent[2]) !== JSON.stringify({ path: base, name: "Letter sounds", unit: "sounds", baseline: 20, target: 40, direction: "increase" }))
+          failures.push(`counselor add measure: ${JSON.stringify(pmSent[2])}`);
+      }
+      if (page.errors.length) failures.push(`counselor progress measures: ${page.errors[0].split("\n")[0]}`);
+      page.close();
+
+      state.role = "teacher"; page = await Page.open(chrome.port);
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/interventions` });
+      await page.mainText();
+      if (!(await waitFor(`document.querySelector("main")?.innerText.includes("Tier 2 plan")`))) failures.push("teacher: the support plan isn't listed");
+      await new Promise(r => setTimeout(r, 500));
+      if (await page.eval(`!!${panel}`)) failures.push("teacher who isn't on the plan: sees its progress measures");
+      if (page.errors.length) failures.push(`teacher progress measures: ${page.errors[0].split("\n")[0]}`);
+    } finally { page?.close(); lrn08 = false; pmSent = []; }
+  }
+  // LRN-10: a counselor completes, withdraws and starts a student's participation in a program of study and filters
+  // by status; the superintendent edits a draft's course sequence, publishes, retires and adds a program on Curriculum;
+  // a teacher on Student support sees no participation card. Both pass axe.
+  {
+    let page;
+    const waitFor = async js => { for (let i = 0; i < 100; i++) { if (await page.eval(js)) return true; await new Promise(r => setTimeout(r, 100)); } return false; };
+    const sentCount = async n => { for (let i = 0; i < 50 && cteSent.length < n; i++) await new Promise(r => setTimeout(r, 100)); };
+    const same = (i, want, what) => { if (JSON.stringify(cteSent[i]) !== JSON.stringify(want)) failures.push(`${what}: ${JSON.stringify(cteSent[i])}`); };
+    const confirm = confirmJs;
+    const card = `document.querySelector('main section[aria-label="Career and technical education participation"]')`;
+    const catalog = `document.querySelector('main section[aria-label="Career and technical education programs"]')`;
+    const open = async (role, view) => { state.role = role; page = await Page.open(chrome.port);
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/${view}` }); await page.mainText(); };
+    lrn10 = true; cteSent = []; cteQueries = [];
+    try {
+      await open("counselor", "interventions");
+      if (!(await waitFor(`!!document.querySelector('button[aria-label="Complete Alice A\\'s participation"]')`))) failures.push("counselor: no CTE participation");
+      else {
+        const t = await page.eval(`${card}.innerText`);
+        for (const w of ["2 participants · 1 concentrator", "2 sequence courses completed", "0 sequence courses completed · reason: Moved to another program", "Concentrator", "Active", "Withdrawn"])
+          if (!t.includes(w)) failures.push(`counselor CTE participation: "${w}" is missing`);
+        if (await page.eval(`!!document.querySelector('button[aria-label="Complete Ben B\\'s participation"], button[aria-label="Withdraw Ben B"]')`)) failures.push("counselor CTE participation: an ended record can change");
+        if (await page.eval(`!!document.querySelector('#cte-program option[value="cp2"]')`)) failures.push("counselor CTE participation: a draft program is offered");
+        if (await page.eval(`!!${catalog} || !!${card}.querySelector('button[aria-label^="Publish"], button[aria-label^="Retire"]')`)) failures.push("counselor: CTE catalog controls show");
+        await axeScan(page, "counselor: CTE participation", a11y);
+        await page.eval(`document.querySelector('button[aria-label="Complete Alice A\\'s participation"]').click()`);
+        await sentCount(1);
+        same(0, { method: "POST", path: "/api/learning/cte-participants/pp1/complete" }, "counselor complete CTE participation");
+        await waitFor(`!!document.querySelector('button[aria-label="Withdraw Alice A"]')`);
+        await page.eval(`document.querySelector('button[aria-label="Withdraw Alice A"]').click()`);
+        await page.eval(confirm("Why Alice A is withdrawing", "Changed schedule"));
+        await sentCount(2);
+        same(1, { method: "POST", path: "/api/learning/cte-participants/pp1/withdraw", reason: "Changed schedule" }, "counselor withdraw CTE participation");
+        await waitFor(`!!document.getElementById("cte-status")`);
+        await page.eval(`(() => { const s = document.getElementById("cte-status"); s.value = "active"; s.dispatchEvent(new Event("change")); })()`);
+        for (let i = 0; i < 50 && cteQueries.at(-1) !== "status=active"; i++) await new Promise(r => setTimeout(r, 100));
+        if (cteQueries.at(-1) !== "status=active") failures.push(`counselor CTE status filter: ${cteQueries.at(-1)}`);
+        await new Promise(r => setTimeout(r, 300));
+        await waitFor(`!!document.getElementById("cte-find")`);
+        await page.eval(`(() => { document.getElementById("cte-find").value = "ben"; document.getElementById("cte-find").nextElementSibling.click(); })()`);
+        if (!(await waitFor(`!!document.querySelector('#cte-student option[value="st2"]')`))) failures.push("counselor CTE: student search found no one");
+        else if (await page.eval(`!!document.querySelector('#cte-student option[value="st1"]')`)) failures.push("counselor CTE student search: shows a student who doesn't match");
+        await page.eval(`(() => { document.getElementById("cte-student").value = "st2"; document.getElementById("cte-started").value = "2026-09-01";
+          document.getElementById("cte-student").form.querySelector("button[type=submit]").click(); })()`);
+        await sentCount(3);
+        same(2, { method: "POST", path: "/api/learning/cte-programs/cp1/participants", student_id: "st2", started_on: "2026-09-01" }, "counselor start CTE participation");
+      }
+      if (page.errors.length) failures.push(`counselor CTE participation: ${page.errors[0].split("\n")[0]}`);
+      page.close();
+
+      mockSchool = null; await open("superintendent", "standards");
+      if (!(await waitFor(`!!document.querySelector('button[aria-label="Publish Welding Technology"]')`))) failures.push("superintendent: no CTE program catalog");
+      else {
+        const t = await page.eval(`${catalog}.innerText`);
+        for (const w of ["Healthcare and human services · CIP 51.0000", "Advanced manufacturing", "Shop safety through certified welds."]) if (!t.includes(w)) failures.push(`superintendent CTE catalog: "${w}" is missing`);
+        if (await page.eval(`!!document.querySelector('button[aria-label="Publish Health Science Pathway"]')`)) failures.push("superintendent CTE catalog: a published program can be published again");
+        await page.eval(`document.querySelector('button[aria-label="Courses in Welding Technology"]').click()`);
+        if (!(await waitFor(`!!document.getElementById("cte-course-cp2")`))) failures.push("superintendent: CTE sequence didn't open");
+        else {
+          await axeScan(page, "superintendent: CTE program catalog", a11y);
+          if (await page.eval(`!!document.querySelector('#cte-course-cp2 option[value="k1"]')`)) failures.push("superintendent CTE sequence: a course already in it is offered again");
+          if (!(await page.eval(`document.querySelector('#cte-pos-cp2 option[value="1"]').disabled && document.getElementById("cte-pos-cp2").value === "2"`))) failures.push("superintendent CTE sequence: a taken position is offered");
+          await page.eval(`(() => { document.getElementById("cte-course-cp2").value = "k2"; document.getElementById("cte-role-cp2").value = "concentrator";
+            document.getElementById("cte-course-cp2").form.querySelector("button[type=submit]").click(); })()`);
+          await sentCount(4);
+          same(3, { method: "POST", path: "/api/learning/cte-programs/cp2/courses", course_id: "k2", sequence_position: 2, course_role: "concentrator" }, "superintendent add CTE course");
+          await waitFor(`!!document.querySelector('button[aria-label="Remove Metals I from Welding Technology"]')`);
+          await page.eval(`document.querySelector('button[aria-label="Remove Metals I from Welding Technology"]').click()`);
+          await sentCount(5);
+          same(4, { method: "DELETE", path: "/api/learning/cte-programs/cp2/courses/k1" }, "superintendent remove CTE course");
+        }
+        await page.eval(`document.querySelector('button[aria-label="Publish Welding Technology"]').click()`);
+        await sentCount(6);
+        same(5, { method: "POST", path: "/api/learning/cte-programs/cp2/publish" }, "superintendent publish CTE program");
+        await waitFor(`!!document.querySelector('button[aria-label="Retire Health Science Pathway"]')`);
+        await page.eval(`document.querySelector('button[aria-label="Retire Health Science Pathway"]').click()`);
+        await page.eval(confirm("Why retire Health Science Pathway", "Replaced by a new pathway"));
+        await sentCount(7);
+        same(6, { method: "POST", path: "/api/learning/cte-programs/cp1/retire", retire_reason: "Replaced by a new pathway" }, "superintendent retire CTE program");
+        await waitFor(`!!document.getElementById("cte-title")`);
+        await page.eval(`(() => { document.getElementById("cte-title").value = "Construction Trades"; document.getElementById("cte-cluster").value = "construction";
+          document.getElementById("cte-cip").value = "46.0000"; document.getElementById("cte-title").form.querySelector("button[type=submit]").click(); })()`);
+        await sentCount(8);
+        same(7, { method: "POST", path: "/api/learning/cte-programs", title: "Construction Trades", career_cluster: "construction", cip_code: "46.0000" }, "superintendent add CTE program");
+      }
+      if (page.errors.length) failures.push(`superintendent CTE catalog: ${page.errors[0].split("\n")[0]}`);
+      page.close(); mockSchool = "s1";
+
+      await open("teacher", "interventions");
+      await waitFor(`(document.querySelector("main")?.innerText || "").includes("Support teams")`);
+      if (await page.eval(`!!${card}`)) failures.push("teacher: sees CTE participation");
+    } finally { page?.close(); lrn10 = false; mockSchool = "s1"; }
+  }
+  // OPS-07 / FIN-04: a principal sees no approve control on their own purchase request, rejects another leader's with a
+  // reason, sees the server refuse a purchase order without a budget line in plain words, and asks to buy something.
+  // A teacher and a nurse see no purchasing. Passes axe.
+  {
+    let page;
+    const waitFor = async js => { for (let i = 0; i < 100; i++) { if (await page.eval(js)) return true; await new Promise(r => setTimeout(r, 100)); } return false; };
+    const sentCount = async n => { for (let i = 0; i < 50 && purchaseSent.length < n; i++) await new Promise(r => setTimeout(r, 100)); };
+    const detail = `document.getElementById("purchase-detail")`;
+    const view = title => `document.querySelector(${jsLiteral(`button[aria-label="View ${title}"]`)})`;
+    const confirm = confirmJs;
+    ops07 = true; purchaseSent = [];
+    try {
+      for (const role of ["teacher", "nurse"]) {
+        state.role = role; page = await Page.open(chrome.port);
+        await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/purchasing` });
+        await page.mainText();
+        if (await page.eval(`!!document.querySelector('main section[aria-label="Purchase requests"]') || document.getElementById("main").innerText.includes("Classroom chairs")`))
+          failures.push(`${role}: sees purchasing`);
+        if (page.errors.length) failures.push(`${role} purchasing: ${page.errors[0].split("\n")[0]}`);
+        page.close();
+      }
+
+      state.role = "principal"; page = await Page.open(chrome.port);
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/purchasing` });
+      await page.mainText();
+      if (!(await waitFor(`!!${view("Classroom chairs")}`))) failures.push("principal: no purchase requests");
+      else {
+        await axeScan(page, "principal: purchasing list", a11y);
+        await page.eval(`${view("Classroom chairs")}.click()`);
+        if (!(await waitFor(`(${detail}?.innerText || "").includes("Classroom chairs")`))) failures.push("principal: own purchase request didn't open");
+        else {
+          const own = await page.eval(`${detail}.innerText`);
+          if (!own.includes("You asked for this, so another school or district leader must approve it.")) failures.push("principal: own request doesn't say someone else approves it");
+          if (await page.eval(`[...${detail}.querySelectorAll("button")].some(b => /Approve|Reject/.test(b.textContent))`)) failures.push("principal: can approve or reject their own request");
+          if (!own.includes("Cancel request")) failures.push("principal: can't cancel their own request");
+          await axeScan(page, "principal: own purchase request", a11y);
+        }
+        await page.eval(`${view("Science kits")}.click()`);
+        const hasButton = label => `[...(${detail}?.querySelectorAll("button") || [])].some(b => b.textContent === ${jsLiteral(label)})`;
+        if (!(await waitFor(`${hasButton("Approve request")} && ${detail}.innerText.includes("Science kits")`))) failures.push("principal: another leader's request has no approve control");
+        else {
+          await page.eval(`[...${detail}.querySelectorAll("button")].find(b => b.textContent === "Reject request").click()`);
+          await waitFor(`!!document.querySelector('input[aria-label="Why reject this request?"]')`);
+          await page.eval(confirm("Why reject this request?", "Over the supply budget"));
+          await sentCount(1);
+          if (JSON.stringify(purchaseSent[0]) !== JSON.stringify({ path: "/api/finance/controls/fc-pr2/decision", approve: false, reason: "Over the supply budget" }))
+            failures.push(`principal reject purchase: ${JSON.stringify(purchaseSent[0])}`);
+        }
+        await waitFor(`!!${view("Library shelves")}`);
+        await page.eval(`${view("Library shelves")}.click()`);
+        if (!(await waitFor(hasButton("Issue purchase order")))) failures.push("principal: approved request has no Issue purchase order");
+        else {
+          await axeScan(page, "principal: approved purchase request", a11y);
+          await page.eval(`[...${detail}.querySelectorAll("button")].find(b => b.textContent === "Issue purchase order").click()`);
+          await waitFor(`!!document.querySelector("dialog[open]")`);
+          await page.eval(`document.querySelector("dialog[open] button[type=submit]").click()`);
+          await sentCount(2);
+          const sent = purchaseSent[1] || {};
+          if (sent.path !== "/api/purchasing/requests/pr3/purchase-order" || !/^[0-9a-f]{32}$/.test(sent.idempotencyKey || "")) failures.push(`principal issue purchase order: ${JSON.stringify(sent)}`);
+          if (!(await waitFor(`(${detail}.querySelector('[role="alert"]:not([hidden])')?.textContent || "").includes("needs an approved budget line from the same school")`)))
+            failures.push("principal: the server's budget-line refusal isn't shown in plain words");
+        }
+        await page.eval(`(() => { document.getElementById("pr-title").value = "Paper"; document.getElementById("pr-vendor").value = "v1";
+          document.getElementById("pr-why").value = "Term start"; document.getElementById("pr-amount").value = "40.50";
+          document.getElementById("pr-title").form.querySelector("button[type=submit]").click(); })()`);
+        await sentCount(3);
+        const made = purchaseSent[2] || {};
+        if (made.path !== "/api/purchasing/requests" || made.title !== "Paper" || made.vendorId !== "v1" || made.justification !== "Term start"
+          || made.amountCents !== 4050 || "vendorName" in made || "schoolId" in made || !/^[0-9a-f]{32}$/.test(made.idempotencyKey || ""))
+          failures.push(`principal new purchase request: ${JSON.stringify(made)}`);
+        if (await page.eval(`[...document.querySelectorAll("#pr-vendor option")].some(o => o.textContent === "Old Vendor")`)) failures.push("principal: a suspended vendor can be picked");
+      }
+      if (page.errors.length) failures.push(`principal purchasing: ${page.errors[0].split("\n")[0]}`);
+    } finally { page?.close(); ops07 = false; }
+  }
+  // ATH-14 part C: the traveling school's nurse ticks only athletes with a signed district sports slip and a shared card and
+  // sends their action cards; the host athletic director assigns the game's trainer, reads the cards and marks one treated;
+  // that trainer reads them on Traveling teams and marks another treated; the nurse marks the log updated; the district
+  // office's superintendent writes the season's slip; a guardian signs it for a child. No clinical text is shown; a host
+  // principal and a coach see no cards and ask for none. All pass axe.
+  {
+    let page;
+    const waitFor = async js => { for (let i = 0; i < 100; i++) { if (await page.eval(js)) return true; await new Promise(r => setTimeout(r, 100)); } return false; };
+    const sentCount = async n => { for (let i = 0; i < 50 && mcSent.length < n; i++) await new Promise(r => setTimeout(r, 100)); };
+    const same = (got, want, what) => { if (JSON.stringify(got) !== JSON.stringify(want)) failures.push(`${what}: ${JSON.stringify(got)}`); };
+    const travel = `document.querySelector('main section[aria-label="Traveling teams"]')`;
+    const games = `document.querySelector('main section[aria-label="Games with other districts"]')`;
+    const slipCard = `document.querySelector('main section[aria-label="District sports slip"]')`;
+    // innerText skips closed <details>, so open them before reading.
+    const openDetails = `(() => { for (const d of document.querySelectorAll("main details")) d.open = true; return true; })()`;
+    ath14c = true; mcSent = []; mcTrail = [];
+    try {
+      state.role = "nurse"; page = await Page.open(chrome.port);
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/healthoffice` });
+      await page.mainText();
+      if (!(await waitFor(`!!${travel}`))) failures.push("nurse: no traveling teams card");
+      await page.eval(openDetails);
+      if (!(await waitFor(`!!document.getElementById("mc-xg2-a1111111")`))) failures.push("nurse: no tick box for an athlete with a signed slip and a shared card");
+      const nt = await page.eval(`${travel}?.innerText || ""`);
+      for (const w of ["Falcons Soccer, at Lakeside High (Lakeside)", "Ana Ruiz", "1 shared card", "Ben Okafor", "No signed sports slip", "Cara Lin", "No shared card",
+        "Health office log updates", "Ana Ruiz: treated at Lakeside High"]) if (!nt.includes(w)) failures.push(`nurse traveling teams: "${w}" is missing`);
+      if (await page.eval(`!!document.getElementById("mc-xg2-b2222222") || !!document.getElementById("mc-xg2-c3333333")`)) failures.push("nurse: can tick an athlete with no signed slip or no shared card");
+      await axeScan(page, "nurse: traveling teams", a11y);
+      await page.eval(`(() => { document.getElementById("mc-xg2-a1111111").checked = true; document.querySelector('button[aria-label="Send cards: Falcons Soccer at Lakeside High"]').click(); })()`);
+      await sentCount(1);
+      same(mcSent[0], { path: "/api/athletics/cross-district-games/xg2/medical-cards", method: "POST", studentIds: [MC_ANA] }, "nurse send cards");
+      if (!(await waitFor(`(${travel}?.innerText || "").includes("Sent for 1 athlete.")`))) failures.push("nurse: no result after sending");
+      await waitFor(`!!document.querySelector('button[aria-label="Log updated: Ana Ruiz"]')`);
+      await page.eval(`document.querySelector('button[aria-label="Log updated: Ana Ruiz"]').click()`);
+      await sentCount(2);
+      same(mcSent[1], { path: "/api/athletics/medical-cards/mc9/log-updated", method: "POST" }, "nurse log updated");
+      if (!(await waitFor(`!(document.querySelector("main")?.innerText || "").includes("Health office log updates")`))) failures.push("nurse: the follow-up stays after the log is updated");
+      if (page.errors.length) failures.push(`nurse traveling teams: ${page.errors[0].split("\n")[0]}`);
+      page.close();
+
+      state.role = "teacher"; ath03 = true; ath14b = true; page = await Page.open(chrome.port);
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/activities` });
+      await page.mainText();
+      if (!(await waitFor(`(${games}?.innerText || "").includes("Eli Moss: Bee sting allergy")`))) failures.push("host athletic director: no medical cards");
+      const at = await page.eval(`${games}?.innerText || ""`);
+      for (const w of ["Medical action cards from the visiting team", "Dee Park: Asthma", "What to do: Two puffs of her inhaler", "Medicine: Team bag", "Who to call: Coach Lee, 555-0102",
+        "Eli Moss: Bee sting allergy", "Athletic trainer for this game"]) if (!at.includes(w)) failures.push(`host athletic director cards: "${w}" is missing`);
+      if (at.includes("CLINICAL-SECRET")) failures.push("host athletic director: clinical text is shown");
+      if (!(await waitFor(`!!document.querySelector('#gt-xg1 option[value="${MC_TRAINER}"]')`))) failures.push("host athletic director: no trainer to pick");
+      await axeScan(page, "host athletic director: medical cards", a11y);
+      await page.eval(`(() => { document.getElementById("gt-xg1").value = ${jsLiteral(MC_TRAINER)}; document.querySelector('button[aria-label="Save trainer: Falcons Soccer with Lakeside High (Lakeside)"]').click(); })()`);
+      await sentCount(3);
+      same(mcSent[2], { path: "/api/athletics/cross-district-games/xg1/trainer", method: "PUT", trainerId: MC_TRAINER }, "host athletic director assign trainer");
+      await waitFor(`!!document.querySelector('button[aria-label="Mark treated: Dee Park, Falcons Soccer with Lakeside High (Lakeside)"]')`);
+      await page.eval(`document.querySelector('button[aria-label="Mark treated: Dee Park, Falcons Soccer with Lakeside High (Lakeside)"]').click()`);
+      await sentCount(4);
+      same(mcSent[3], { path: "/api/athletics/medical-cards/mc1/treated", method: "POST" }, "host athletic director treated");
+      if (!(await waitFor(`(${games}?.innerText || "").includes("Kept until their school nurse updates the log")`))) failures.push("host athletic director: the treated card isn't marked");
+      if (page.errors.length) failures.push(`host athletic director medical cards: ${page.errors[0].split("\n")[0]}`);
+      page.close();
+
+      state.role = "athletic_trainer"; ath03 = false; ath14b = false; page = await Page.open(chrome.port);
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/travel` });
+      await page.mainText();
+      if (!(await waitFor(`!!${travel}?.querySelector("details")`))) failures.push("athletic trainer: no assigned games");
+      await page.eval(openDetails);
+      if (!(await waitFor(`(${travel}?.innerText || "").includes("Eli Moss: Bee sting allergy")`))) failures.push("athletic trainer: no cards");
+      const tt = await page.eval(`${travel}?.innerText || ""`);
+      for (const w of ["Games you're the trainer for", "Dee Park: Asthma", "Treated", "What to do: Use the EpiPen"]) if (!tt.includes(w)) failures.push(`athletic trainer cards: "${w}" is missing`);
+      if (tt.includes("CLINICAL-SECRET")) failures.push("athletic trainer: clinical text is shown");
+      if (await page.eval(`!!document.querySelector('button[aria-label^="Mark treated: Dee Park"]')`)) failures.push("athletic trainer: can mark an already treated athlete");
+      await axeScan(page, "athletic trainer: traveling teams", a11y);
+      await page.eval(`document.querySelector('button[aria-label^="Mark treated: Eli Moss"]').click()`);
+      await sentCount(5);
+      same(mcSent[4], { path: "/api/athletics/medical-cards/mc2/treated", method: "POST" }, "athletic trainer treated");
+      if (page.errors.length) failures.push(`athletic trainer traveling teams: ${page.errors[0].split("\n")[0]}`);
+      page.close();
+
+      // A host principal reads the games but no cards; a coach (a teacher who isn't the director) sees neither. Neither asks for any.
+      mcTrail = [];
+      for (const [role, wait] of [["principal", true], ["teacher", false]]) {
+        state.role = role; ath14b = true; page = await Page.open(chrome.port);
+        await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/activities` });
+        await page.mainText();
+        if (wait && !(await waitFor(`(${games}?.innerText || "").includes("Falcons Soccer with Lakeside High")`))) failures.push("host principal: no games with other districts card");
+        await new Promise(r => setTimeout(r, 500));
+        await page.eval(openDetails);
+        const txt = await page.eval(`document.querySelector("main")?.innerText || ""`);
+        for (const w of ["Dee Park", "Medical action cards", "Athletic trainer for this game"]) if (txt.includes(w)) failures.push(`${role === "teacher" ? "coach" : "host principal"}: sees "${w}"`);
+        page.close();
+      }
+      if (mcTrail.some(x => /medical-cards|\/trainer$/.test(x))) failures.push(`a host principal or a coach asked for medical cards: ${mcTrail.join(", ")}`);
+      ath14b = false;
+
+      state.role = "superintendent"; mockSchool = null; page = await Page.open(chrome.port);
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/integrations` });
+      await page.mainText();
+      if (!(await waitFor(`!!${slipCard}?.querySelector("#ss-season")`))) failures.push("superintendent: no district sports slip card");
+      await page.eval(openDetails);
+      const st = await page.eval(`${slipCard}?.innerText || ""`);
+      for (const w of ["Fall 2099, version 1", "3 signed · 1 declined", "their action card goes to the host school"]) if (!st.includes(w)) failures.push(`superintendent sports slip: "${w}" is missing`);
+      await axeScan(page, "superintendent: district sports slip", a11y);
+      await page.eval(`(() => { for (const [id, v] of [["ss-season", "Spring 2100"], ["ss-from", "2100-01-05"], ["ss-to", "2100-05-30"],
+        ["ss-text", "Only the action card travels: the condition's plain name, what to do, where the medicine is, who to call."]]) document.getElementById(id).value = v;
+        document.getElementById("ss-season").form.querySelector("button[type=submit]").click(); })()`);
+      await sentCount(6);
+      same(mcSent[5], { path: "/api/district/sports-slips", method: "POST", seasonName: "Spring 2100", startsOn: "2100-01-05", endsOn: "2100-05-30",
+        statement: "Only the action card travels: the condition's plain name, what to do, where the medicine is, who to call." }, "superintendent write slip");
+      if (page.errors.length) failures.push(`superintendent sports slip: ${page.errors[0].split("\n")[0]}`);
+      page.close(); mockSchool = "s1";
+
+      state.role = "parent"; page = await Page.open(chrome.port);
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/activities` });
+      await page.mainText();
+      const sp = "ss-5a000001-c1000001";
+      if (!(await waitFor(`!!document.getElementById("${sp}-name")`))) failures.push("guardian: no district sports slip to sign");
+      const gt = await page.eval(`${slipCard}?.innerText || ""`);
+      for (const w of ["Fall 2099: Alice A", "Not answered yet", "their action card goes to the host school"]) if (!gt.includes(w)) failures.push(`guardian sports slip: "${w}" is missing`);
+      await axeScan(page, "guardian: district sports slip", a11y);
+      await page.eval(`(() => { document.getElementById("${sp}-name").value = "Pat Parent"; document.getElementById("${sp}-ok").checked = true;
+        document.querySelector('button[aria-label="Sign for Alice A"]').click(); })()`);
+      await sentCount(7);
+      same(mcSent[6], { path: `/api/family/sports-slips/${SS_ID}/sign`, method: "POST", studentId: SS_CHILD, decision: "granted", signedName: "Pat Parent", consent: true,
+        statementSha256: "b".repeat(64) }, "guardian sign slip");
+      if (page.errors.length) failures.push(`guardian sports slip: ${page.errors[0].split("\n")[0]}`);
+    } finally { page?.close(); ath14c = false; ath03 = false; ath14b = false; mockSchool = "s1"; mcSent = []; mcTrail = []; }
+  }
+  // TRN-01: a principal reorders, renames, adds, edits and retires stops, reads the route's history, retires the route and
+  // adds one; no rider is named. The superintendent picks the school for a new route. A crew member on bus status sees
+  // no route editing. Passes axe.
+  {
+    let page;
+    const waitFor = async js => { for (let i = 0; i < 100; i++) { if (await page.eval(js)) return true; await new Promise(r => setTimeout(r, 100)); } return false; };
+    const sentCount = async n => { for (let i = 0; i < 50 && routeEditSent.length < n; i++) await new Promise(r => setTimeout(r, 100)); };
+    const card = `document.querySelector('main section[aria-label="Routes and stops"]')`;
+    // Mark the card, act, wait for the write, then for the card the refresh draws.
+    const act = async (js, n) => {
+      await page.eval(`${card}.dataset.stale = "1"`);
+      await page.eval(js);
+      await sentCount(n);
+      return waitFor(`!!${card} && !${card}.dataset.stale`);
+    };
+    const confirmDialog = `document.querySelector("dialog[open] button[type=submit]").click()`;
+    const expectSent = (i, want, what) => { if (JSON.stringify(routeEditSent[i]) !== JSON.stringify(want)) failures.push(`principal ${what}: ${JSON.stringify(routeEditSent[i])}`); };
+    trn01 = true; routeEditSent = [];
+    try {
+      state.role = "principal"; page = await Page.open(chrome.port);
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/transport` });
+      await page.mainText();
+      if (!(await waitFor(`!!document.querySelector('button[aria-label="Edit Bus 12 · North"]')`))) failures.push("principal: no routes and stops card");
+      else {
+        const listed = await page.eval(`${card}.innerText`);
+        for (const w of ["Bus 3 · Old South", "Retired", "Morning · 3 stops", "Add a route"]) if (!listed.includes(w)) failures.push(`principal routes and stops: "${w}" is missing`);
+        await axeScan(page, "principal: routes and stops", a11y);
+        await page.eval(`document.querySelector('button[aria-label="Edit Bus 12 · North"]').click()`);
+        if (!(await waitFor(`!!document.getElementById("trn-name")`))) failures.push("principal: the route editor didn't open");
+        else {
+          const t = await page.eval(`${card}.innerText`);
+          for (const w of ["1. Oak St", "2. Elm Ave", "No time", "3. Maple School", "07:45 · School"]) if (!t.includes(w)) failures.push(`principal route editor: "${w}" is missing`);
+          if (t.includes("Alice A")) failures.push("principal route editor: a rider is named");
+          if (await page.eval(`!document.getElementById("trn-up-sp1").disabled || !document.getElementById("trn-down-sp3").disabled`)) failures.push("principal route editor: the first stop can move up or the last down");
+          await axeScan(page, "principal: route editor", a11y);
+
+          await act(`document.querySelector('button[aria-label="Move down: Oak St"]').click()`, 1);
+          expectSent(0, { method: "PUT", path: "/api/transport/routes/rt1/stops/order", stopIds: ["sp2", "sp1", "sp3"] }, "reorder");
+          if (!(await waitFor(`document.activeElement?.id === "trn-down-sp1"`))) failures.push("principal reorder: focus didn't return to the stop's Move down button");
+
+          await act(`(() => { const n = document.getElementById("trn-name"); n.value = "North Loop"; n.form.querySelector("button[type=submit]").click(); })()`, 2);
+          expectSent(1, { method: "PATCH", path: "/api/transport/routes/rt1", name: "North Loop", busLabel: "Bus 12" }, "rename route");
+
+          await act(`(() => { document.getElementById("trn-add-name").value = "Pine Rd"; document.getElementById("trn-add-time").value = "07:30";
+            document.getElementById("trn-add-name").form.querySelector("button[type=submit]").click(); })()`, 3);
+          expectSent(2, { method: "POST", path: "/api/transport/routes/rt1/stops", name: "Pine Rd", time: "07:30" }, "add stop");
+
+          await page.eval(`document.querySelector('button[aria-label="Edit stop Elm Ave"]').click()`);
+          if (!(await waitFor(`!!document.getElementById("trn-sn-sp2")`))) failures.push("principal: the stop editor didn't open");
+          else {
+            await axeScan(page, "principal: stop editor", a11y);
+            await act(`(() => { document.getElementById("trn-st-sp2").value = "07:20"; document.getElementById("trn-sn-sp2").form.querySelector("button[type=submit]").click(); })()`, 4);
+            expectSent(3, { method: "PATCH", path: "/api/transport/routes/rt1/stops/sp2", name: "Elm Ave", time: "07:20" }, "edit stop");
+          }
+
+          await page.eval(`document.querySelector('button[aria-label="Retire stop Elm Ave"]').click()`);
+          if (!(await waitFor(`!!document.querySelector("dialog[open]")`))) failures.push("principal: no retire stop dialog");
+          else {
+            await axeScan(page, "principal: retire stop dialog", a11y);
+            await act(confirmDialog, 5);
+            expectSent(4, { method: "POST", path: "/api/transport/routes/rt1/stops/sp2/retire" }, "retire stop");
+          }
+
+          await act(`[...${card}.querySelectorAll("button")].find(b => b.textContent === "Show history").click()`, 5);
+          if (!(await waitFor(`(${card}?.innerText || "").includes("Stop Elm Ave moved from position 3 to 2")`))) failures.push("principal: the route history didn't show");
+          else {
+            if (!(await page.eval(`${card}.innerText.includes("Route renamed from Northside to North")`))) failures.push("principal route history: the rename is missing");
+            await axeScan(page, "principal: route history", a11y);
+          }
+
+          await page.eval(`[...${card}.querySelectorAll("button")].find(b => b.textContent === "Retire route").click()`);
+          if (await waitFor(`!!document.querySelector("dialog[open]")`)) await act(confirmDialog, 6);
+          expectSent(5, { method: "POST", path: "/api/transport/routes/rt1/retire" }, "retire route");
+        }
+        await act(`(() => { for (const [id, v] of [["trn-new-name", "East"], ["trn-new-bus", "Bus 7"], ["trn-new-dir", "pm"], ["trn-new-stop", "Cedar Ln"]]) document.getElementById(id).value = v;
+          document.getElementById("trn-new-name").form.querySelector("button[type=submit]").click(); })()`, 7);
+        expectSent(6, { method: "POST", path: "/api/transport/routes", name: "East", busLabel: "Bus 7", direction: "pm", stops: [{ name: "Cedar Ln" }] }, "add route");
+      }
+      if (page.errors.length) failures.push(`principal routes and stops: ${page.errors[0].split("\n")[0]}`);
+      page.close();
+
+      state.role = "superintendent"; page = await Page.open(chrome.port);
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/transport` });
+      await page.mainText();
+      if (!(await waitFor(`!!document.getElementById("trn-new-school")`))) failures.push("superintendent: no school to choose for a new route");
+      else {
+        await act(`(() => { for (const [id, v] of [["trn-new-school", "s2"], ["trn-new-name", "West"], ["trn-new-bus", "Bus 9"], ["trn-new-stop", "Birch Ct"], ["trn-new-time", "15:40"]]) document.getElementById(id).value = v;
+          document.getElementById("trn-new-name").form.querySelector("button[type=submit]").click(); })()`, 8);
+        if (JSON.stringify(routeEditSent[7]) !== JSON.stringify({ method: "POST", path: "/api/transport/routes", name: "West", busLabel: "Bus 9", direction: "am", stops: [{ name: "Birch Ct", time: "15:40" }], schoolId: "s2" }))
+          failures.push(`superintendent add route: ${JSON.stringify(routeEditSent[7])}`);
+        await axeScan(page, "superintendent: routes and stops", a11y);
+      }
+      if (page.errors.length) failures.push(`superintendent routes and stops: ${page.errors[0].split("\n")[0]}`);
+      page.close();
+
+      // Negative: a named crew member opens bus status and gets no way to change routes or stops.
+      state.role = "sro"; page = await Page.open(chrome.port);
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/crew` });
+      await page.mainText();
+      if (!(await waitFor(`[...document.querySelectorAll("main button")].some(b => b.textContent === "Open bus status")`))) failures.push("sro: no Open bus status");
+      else {
+        await page.eval(`[...document.querySelectorAll("main button")].find(b => b.textContent === "Open bus status").click()`);
+        if (!(await waitFor(`document.querySelector("main h2")?.textContent === "Transport status"`))) failures.push("sro: bus status didn't open");
+        else if (await page.eval(`!!${card} || !!document.getElementById("trn-new-name") || [...document.querySelectorAll("main button")].some(b => /^(Edit|Move up|Retire)/.test(b.textContent))`))
+          failures.push("sro: sees route and stop editing");
+      }
+      if (page.errors.length) failures.push(`sro bus status: ${page.errors[0].split("\n")[0]}`);
+      if (routeEditSent.length !== 8) failures.push(`routes and stops: ${routeEditSent.length} writes, expected 8`);
+    } finally { page?.close(); trn01 = false; }
   }
   // RANK-01: the superintendent sees every school's coverage, opens one, and can verify; the principal enters figures. Pass axe.
   {

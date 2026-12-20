@@ -50,7 +50,8 @@ test("the viewer page signs in and out, under the CSP, and passes axe", { skip: 
   const page = await Page.open(chrome.port);
   t.after(() => page.close());
   await page.send("Page.addScriptToEvaluateOnNewDocument", { source: "window.__csp=[];document.addEventListener('securitypolicyviolation',e=>window.__csp.push(e.violatedDirective+' '+(e.blockedURI||'')))" });
-  const waitFor = async (expr, what) => { for (let i = 0; i < 100; i++) { if (await page.eval(expr)) return; await sleep(100); } assert.fail(`timed out: ${what}`); };
+  // During a reload the old document can be gone before the new one has its elements, so an error is "not yet".
+  const waitFor = async (expr, what) => { for (let i = 0; i < 100; i++) { if (await page.eval(expr).catch(() => false)) return; await sleep(100); } assert.fail(`timed out: ${what}`); };
   const axe = async label => {
     if (!AXE_SOURCE) return;
     for (const width of [390, 1280]) {

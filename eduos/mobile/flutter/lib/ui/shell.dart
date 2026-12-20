@@ -31,6 +31,7 @@ import 'screens/operations_screen.dart';
 import 'screens/overview_screen.dart';
 import 'screens/grants_screen.dart';
 import 'screens/payables_screen.dart';
+import 'screens/purchasing_screen.dart';
 import 'screens/safety_board.dart';
 import 'screens/school_budgets_screen.dart';
 import 'screens/school_notices_screen.dart';
@@ -48,6 +49,7 @@ import 'screens/safety_screen.dart';
 import 'screens/time_capsule/history_timeline_screen.dart';
 import 'screens/time_capsule/teacher_history_screen.dart';
 import 'screens/time_capsule/time_capsules_screen.dart';
+import 'screens/travel_cards_screen.dart';
 import 'screens/web_fallback_screen.dart';
 import 'widgets.dart' show TabVisit;
 
@@ -102,6 +104,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     return switch (tab.id) {
       'children' => ChildrenScreen(onOpenArrival: () => _go('arrival'), onOpenTab: _go),
       'teams' => const CoachTeamsScreen(),
+      'travel' when role == 'athletic_trainer' => const TravelCardsScreen(), // ATH-14 part C
       'route' => const DriverRouteScreen(),
       'handoffs' => const ReunificationScreen(),
       'reunification' => const ReunificationScreen(),
@@ -151,6 +154,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
       'budgets' => const BudgetsScreen(),
       'payables' => const PayablesScreen(),
       'grants' => const GrantsScreen(),
+      'purchasing' => const PurchasingScreen(),
       'library' => const LibraryDeskScreen(),
       'nodes' => const NodesScreen(),
       'apps' when role == 'it_admin' => const ItAppsScreen(),
