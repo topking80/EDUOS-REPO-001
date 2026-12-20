@@ -1978,6 +1978,90 @@ const interventionBody = values => Object.fromEntries(
   Object.entries(values).filter(([, value]) => value !== null && value !== undefined && value !== "")
 );
 
+// LRN-11: college and career readiness. The superintendent keeps the district's
+// milestone catalog (fixed codes); the superintendent and the school's principals,
+// vice principals and counselors record that a student completed one, and void a
+// mistake with a fixed reason. Factual records only: no scores, predictions or rankings.
+const RM_LABELS = { graduation_plan_meeting: "Completed a graduation plan meeting", dual_enrollment_course_completed: "Completed a dual enrollment course",
+  advanced_course_completed: "Completed an AP, IB or other advanced course", college_application_submitted: "Submitted a college application",
+  college_visit_completed: "Completed a college visit", fafsa_completed: "Completed the FAFSA", scholarship_application_submitted: "Submitted a scholarship application",
+  college_entrance_exam_taken: "Took a college entrance exam (ACT or SAT)", career_fair_attended: "Attended a career fair", job_shadow_completed: "Completed a job shadow" };
+const RM_VOID = { duplicate: "Duplicate", incorrect_record: "Incorrect record" };
+const RM_ERRORS = { readiness_conflict: "That's already recorded, outside the milestone's grades, or it changed. Reload and try again.", invalid_readiness_input: "Check the details.",
+  invalid_readiness_date: "The date can't be in the future.", readiness_milestone_not_published: "Publish the milestone first.",
+  student_not_found: "That student isn't at a school you manage.", readiness_target_not_found: "That wasn't found.", school_not_found: "That school wasn't found." };
+// The school year a day falls in (July boundary, as the server derives it).
+const rmSchoolYear = (back = 0) => { const [y, m] = localDay().split("-").map(Number); const start = (m >= 7 ? y : y - 1) - back; return `${start}-${start + 1}`; };
+async function readinessPanels(students = [], schools = []) {
+  const role = state.me?.role;
+  if (!["superintendent", "principal", "counselor"].includes(role)) return [];
+  const catalogLead = role === "superintendent" && !state.me?.schoolId;
+  const base = "/api/learning/readiness-milestones";
+  const box = h("section", { class: "card", "aria-label": "College and career milestones" });
+  const act = async (fn, okMsg, after = load) => { try { await fn(); toast(okMsg); after(); } catch (e) { toast(RM_ERRORS[e.body?.error] || "That didn't work."); } };
+  const known = new Map(students.map(s => [s.id, s]));
+  const nameOf = id => known.get(id)?.displayName || "A student";
+  const schoolName = id => schools.find(s => s.id === id)?.name;
+  const grades = m => `Grades ${lrGrade(m.grade_min)}–${lrGrade(m.grade_max)}`;
+  const recordsPanel = async (slot, m) => {
+    const name = m.label || RM_LABELS[m.code] || m.code;
+    const year = h("select", { id: `rm-year-${m.id}`, "aria-label": `School year for ${name}` }, h("option", { value: "" }, "All school years"),
+      [0, 1, 2, 3].map(n => h("option", { value: rmSchoolYear(n) }, rmSchoolYear(n))));
+    const school = catalogLead && schools.length ? h("select", { id: `rm-school-${m.id}`, "aria-label": `School for ${name}` }, h("option", { value: "" }, "All schools"),
+      schools.map(s => h("option", { value: s.id }, s.name))) : null;
+    const list = h("div", { class: "stack", "aria-live": "polite" });
+    const show = async () => {
+      const q = new URLSearchParams(Object.entries({ school_id: school?.value, school_year: year.value }).filter(([, v]) => v));
+      const qs = q.toString(), recs = (await safe(api.get(`${base}/${m.id}/records${qs ? `?${qs}` : ""}`)))?.data || [];
+      const row = r => { const who = nameOf(r.student_id), btns = h("span", { class: "row wrap" });
+        if (!r.voided_at) { const why = h("select", { id: `rm-void-${r.id}`, "aria-label": `Why void ${who}'s record` }, Object.entries(RM_VOID).map(([v, t]) => h("option", { value: v }, t)));
+          btns.append(why, h("button", { class: "btn small secondary", type: "button", "aria-label": `Void ${who}'s record`, onclick: () => act(() => api.post(`/api/learning/readiness-records/${r.id}/void`, { reason: why.value }), "Voided. The record stays in history.", show) }, "Void")); }
+        return h("li", { class: "row wrap" }, h("span", { class: "grow" }, `${who} · ${fmtDay(r.completed_on)}`, h("br"), h("span", { class: "muted small" },
+          [r.school_year, catalogLead ? schoolName(r.school_id) : null, r.void_reason ? `voided: ${RM_VOID[r.void_reason] || r.void_reason}` : null].filter(Boolean).join(" · "))),
+        r.voided_at ? chip("absent", "Voided") : chip("present", "Recorded"), btns); };
+      list.replaceChildren(recs.length ? h("ul", { class: "list" }, recs.map(row)) : empty("No records for this milestone yet."));
+    };
+    let add = null;
+    if (m.status === "published") {
+      const find = h("input", { id: `rm-find-${m.id}`, "aria-label": "Student name", maxlength: 100, placeholder: "Student name" });
+      const who = h("select", { id: `rm-who-${m.id}`, "aria-label": "Student who completed it", required: true }, h("option", { value: "" }, "Find the student first"));
+      const day = h("input", { id: `rm-day-${m.id}`, type: "date", "aria-label": "Completed on", required: true, max: localDay(), value: localDay() });
+      const search = () => { const t = find.value.trim().toLowerCase(), hits = t ? students.filter(s => (s.displayName || "").toLowerCase().includes(t)).slice(0, 20) : [];
+        who.replaceChildren(...(hits.length ? hits.map(s => h("option", { value: s.id }, `${s.displayName}${s.grade ? ` · grade ${lrGrade(s.grade)}` : ""}`)) : [h("option", { value: "" }, t ? "No match" : "Find the student first")])); };
+      add = h("form", { class: "row wrap", onsubmit: e => { e.preventDefault(); if (!who.value) return toast("Find and choose the student.");
+          if (day.value > localDay()) return toast(RM_ERRORS.invalid_readiness_date);
+          act(() => api.post(`${base}/${m.id}/records`, { student_id: who.value, completed_on: day.value }), "Recorded.", show); } },
+        find, h("button", { class: "btn small secondary", type: "button", onclick: search }, "Find"), who, day, h("button", { class: "btn small", type: "submit" }, "Record completion"));
+    }
+    year.addEventListener("change", show); school?.addEventListener("change", show);
+    slot.replaceChildren(h("div", { class: "row wrap" }, year, school), list, add);
+    await show();
+  };
+  async function load() {
+    const list = (await safe(api.get(base)))?.data || [];
+    const row = m => { const [tone, label] = CE_STATUS[m.status] || ["expected", m.status], btns = h("span", { class: "row wrap" }), slot = h("div", { class: "stack" }), name = m.label || RM_LABELS[m.code] || m.code;
+      if (catalogLead && m.status === "draft") btns.append(h("button", { class: "btn small primary", type: "button", "aria-label": `Publish ${name}`, onclick: () => act(() => api.post(`${base}/${m.id}/publish`, {}), "Published. Completions can be recorded now.") }, "Publish"));
+      if (catalogLead && m.status === "published") btns.append(h("button", { class: "btn small secondary", type: "button", "aria-label": `Retire ${name}`, onclick: () => act(() => api.post(`${base}/${m.id}/retire`, {}), "Retired. Its records stay.") }, "Retire"));
+      if (m.status !== "draft") btns.append(h("button", { class: "btn small secondary", type: "button", "aria-expanded": "false", "aria-label": `Records for ${name}`, onclick: async e => {
+        const b = e.currentTarget, open = b.getAttribute("aria-expanded") === "true"; b.setAttribute("aria-expanded", String(!open)); if (open) slot.replaceChildren(); else await recordsPanel(slot, m); } }, "Records"));
+      return h("li", { class: "stack" }, h("div", { class: "row wrap" }, h("span", { class: "grow" }, name, h("br"), h("span", { class: "muted small" }, grades(m))), chip(tone, label), btns), slot); };
+    // One draft or published milestone per code; a retired code can be added again.
+    const open = Object.keys(RM_LABELS).filter(c => !list.some(m => m.code === c && m.status !== "retired"));
+    const gradeSelect = (id, label, value) => h("select", { id, "aria-label": label }, LR_GRADES.map(g => h("option", { value: g, selected: g === value }, lrGrade(g))));
+    const form = catalogLead && open.length ? (() => { const code = h("select", { id: "rm-code", "aria-label": "Milestone" }, open.map(c => h("option", { value: c }, RM_LABELS[c])));
+      const min = gradeSelect("rm-grade-min", "Lowest grade", "9"), max = gradeSelect("rm-grade-max", "Highest grade", "12");
+      return h("details", {}, h("summary", { class: "tap" }, "Add a milestone"), h("form", { class: "row wrap", onsubmit: e => { e.preventDefault();
+        if (LR_GRADES.indexOf(min.value) > LR_GRADES.indexOf(max.value)) return toast("The lowest grade comes before the highest.");
+        act(() => api.post(base, { code: code.value, grade_min: min.value, grade_max: max.value }), "Added as a draft. Publish it to record completions."); } },
+        code, min, max, h("button", { class: "btn small", type: "submit" }, "Add milestone"))); })() : null;
+    box.replaceChildren(h("h2", {}, "College and career milestones"),
+      h("p", { class: "small muted" }, "Factual records that a student completed a school-run milestone. No scores, predictions or rankings."),
+      list.length ? h("ul", { class: "list" }, list.map(row)) : empty(catalogLead ? "No milestones yet. Add one below." : "Your district hasn't added milestones yet."), form);
+  }
+  await load();
+  return [box];
+}
+
 VIEWS.interventions = async () => {
   const role = state.me?.role;
   const counselor = role === "counselor";
@@ -2325,6 +2409,7 @@ VIEWS.interventions = async () => {
   }
   const readingResults = await readingResultsCard(people.students);
   if (readingResults) sections.push(readingResults);
+  sections.push(...await readinessPanels(people.students, schools));
   return sections;
 
   function teamCreateForm() {
