@@ -1,7 +1,11 @@
 # Resource catalog standards alignment (LRN-01)
 
 Slice 1 adds structured alignment to the LRH-01 catalog in migration
-`306_lrn01_resource_standard_alignments.sql`. Web and Flutter screens remain.
+`306_lrn01_resource_standard_alignments.sql`. Slice 2 adds the screens: on the web
+Library tab, district managers (the superintendent and district IT) open a
+resource's standards to propose, approve and retire alignments. District IT now
+reads `GET /api/learning/standards` for this, and no other learning route. Staff find resources by state standard on the
+Library and Courses tabs and in Flutter `standard_resources_screen.dart`.
 
 | Criterion | Evidence |
 |---|---|
@@ -26,7 +30,7 @@ fields. `note` and `retire_reason` appear when present.
 | POST `/resources/:id/alignments` | `learning_standard_id` and optional `note` (1–500 characters). Returns the proposed alignment with 201. |
 | POST `/resource-alignments/:id/approve` | Empty body or object. Returns the independently approved alignment. |
 | POST `/resource-alignments/:id/retire` | Required `retire_reason` (1–500 characters). Returns the retired alignment. |
-| GET `/resources/:id/alignments` | Managers receive all statuses. Other eligible staff receive approved alignments for visible resources. |
+| GET `/resources/:id/alignments` | Managers receive all statuses. Other eligible staff receive approved alignments for visible resources. Each alignment adds `standard_code` and `standard_description` from the district standard. |
 | GET `/state-standards/:id/resources` | Catalog resource summaries in title order, using the existing browse response fields. A published standard with no visible coverage returns an empty array. |
 
 Invalid input returns 400. Insufficient authority, missing CSRF or self-approval

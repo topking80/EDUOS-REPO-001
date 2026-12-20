@@ -721,7 +721,7 @@ GRANT EXECUTE ON FUNCTION eduos_works_at_my_school(uuid) TO eduos_app;
 -- DIST-LINKS (db/333): the district's and schools' official web pages; retire only, never delete.
 GRANT SELECT, INSERT (district_id, school_id, kind, title, url, added_by) ON district_page_links TO eduos_app;
 GRANT UPDATE (retired_at, retired_by) ON district_page_links TO eduos_app;
--- DIST-LINKS 03 (db/336): the federal district list. Read only; the superintendent loads a
+-- DIST-LINKS 03 (db/337): the federal district list. Read only; the superintendent loads a
 -- signed release through the function, never by direct insert.
 GRANT SELECT ON federal_directory_releases, federal_directory_districts TO eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_load_federal_directory(jsonb, jsonb) TO eduos_app;
@@ -1926,3 +1926,9 @@ GRANT INSERT (school_id, grant_code, title, grantor_name, fiscal_year, awarded_c
   currency, starts_on, ends_on, reporting_due_on, notes), UPDATE (status) ON grant_awards TO eduos_app;
 GRANT INSERT (grant_id, amount_cents, purpose, category, financial_action_id) ON grant_expenditures TO eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_grant_decision() TO eduos_app;
+
+-- 336 (WATCH-01 slice 1): viewer accounts. No table grants: the runtime role
+-- signs viewers in and reads their sessions only through these definers.
+GRANT EXECUTE ON FUNCTION eduos_viewer_begin_login(text,text,text,text,integer), eduos_viewer_take_login(text,text),
+  eduos_viewer_sign_in(text,text,text,text,text,text,text,integer,integer,text), eduos_viewer_session(text,integer),
+  eduos_viewer_sign_out(text), eduos_ctx_viewer() TO eduos_app;

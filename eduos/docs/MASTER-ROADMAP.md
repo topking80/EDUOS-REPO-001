@@ -506,7 +506,7 @@ State athletic associations retain appropriate independent governance and decisi
 
 | ID | Capability | Status | Evidence on `main` |
 |---|---|---|---|
-| LRN-01 | National curriculum resource catalog | Partial (API/DB slice 1: standards alignment) | [LRN-01 acceptance and API contract](LRN-01-ACCEPTANCE.md). Web and Flutter screens remain. |
+| LRN-01 | National curriculum resource catalog | Partial (API/DB slice 1: standards alignment; slice 2 screens in review) | [LRN-01 acceptance and API contract](LRN-01-ACCEPTANCE.md). Web Library and Courses tabs and Flutter `standard_resources_screen.dart`. |
 | LRN-02 | State standards mapping | Partial (API/DB slice 1; slice 2 screens in review) | [Acceptance and API contract](LRN-02-ACCEPTANCE.md). Web Curriculum tab and Flutter `state_standards_screen.dart`. |
 | LRN-03 | Curriculum alignment | Partial (API/DB slice 1: course alignment and coverage) | [LRN-03 acceptance and API contract](LRN-03-ACCEPTANCE.md). Web and Flutter screens remain. |
 | LRN-04 | Curriculum authoring and publishing | Built (API, web and Flutter) | `db/332`, `db/334`, `db/335`, `src/curriculum-unit-routes.js`, `test/integration/curriculum-units.test.js`; PRs #712, #717, #725, #727 and the tag picker PR. Course managers write units, the school principal reviews, the district publishes; units are tagged with standards from the course's approved LRN-03 sets. |
@@ -954,7 +954,7 @@ Current main is `144e6c30e471e7818e0ee6e7652340afcc13ffc0` (merge #700). This ta
 | #693 | SAFE-06 slice 3 | Neutral notices when a district alert starts (`db/328`). | Broader owner-approved scope remains. |
 | #692 / #690 / #685 / #635 / #633 | PHOTO-01 slices 6 / 5 / 4 / 3 / 2 | Slices merged. | Wider all-person profile and display scope remains. |
 | #689 / #686 / #683 / #680 | ART-2 | State and territory artwork sheets and linking merged. | — |
-| #688 | WATCH-01 | Requirements merged. | No code yet. |
+| #688 | WATCH-01 | Requirements merged; slice 1 (viewer accounts, `db/336`) in review. | Passkeys (slice 1b), then slices 2 to 9. |
 | #641 / #644 / #560 | FIN-13c / FIN-13a/b | FIN-13c slices and FIN-13a/b foundation merged. | Earlier "not merged" statements are obsolete. |
 | #620, #616-#619, #622-#624, #587-#589 | ATH-03, APP-14, TRN-05, SAFE-08, SAFE-10, FED-09, TRN-09, OPS-16, APP-13, TRN-08 secretary tabs | Screens merged that older rows called "in review". | — |
 | #515 | Reporting UI | Print-layout fix merged. | Earlier "open" statements are obsolete. |

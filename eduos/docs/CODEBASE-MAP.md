@@ -14,7 +14,9 @@ Read those before changing anything.
 EduOS is one API server and one PostgreSQL database, with three apps on top: the web app, the Flutter phone
 and desktop app, and a Roku TV channel. Everything that runs lives in `eduos/`. It serves three kinds of
 school through one sign-in: districts, homeschool families and private schools. The database keeps each one
-apart.
+apart. People outside all three (a grandparent watching a school stream) get a viewer account (WATCH-01,
+`src/viewer-auth.js`): they sign in with Google, Apple or Microsoft at `/watch/`, and a viewer session reaches only
+`/api/viewer`.
 
 | Part | Where | What it does |
 | --- | --- | --- |
@@ -79,7 +81,8 @@ Every request passes the same layers in `server.js` before any route runs:
 Then each route adds its own checks, in this order:
 
 - **Sign-in:** `requireSession` in `src/auth.js` finds the session and sets `req.actor` (user, role, district,
-  school).
+  school). It tries district, homeschool family, private school and then viewer sessions (`viewer_sessions`,
+  db/336); a session guard keeps each kind to its own routes.
 - **CSRF:** `requireCsrf` on every change.
 - **Per-account limits:** limiters keyed on `req.actor`, which only work after sign-in
   (`test/limiter-order.test.js` guards this).
@@ -171,7 +174,7 @@ web pages (home page, calendar, athletics, board meetings, enrollment, report ca
 reads them; the superintendent sets the district's and any school's, a principal only their own school's. Only
 https addresses that staff type are kept; replacing or removing a link retires it. The reader's own district is
 listed first on its state's Select a District screen and opens these pages; staff see which pages are still missing.
-`federal-directory-routes.js`, `src/federation/district-directory.js` and `336_federal_district_directory.sql` hold the
+`federal-directory-routes.js`, `src/federation/district-directory.js` and `337_federal_district_directory.sql` hold the
 federal (NCES) district list from a file Master Control signs (same key as policy bundles; a platform operator
 downloads it from `GET /mc/api/directory/releases/:id/file` in `src/master-control/directory.js`). The superintendent
 uploads it; every state's Select a District screen lists and searches that state's districts, linking only websites
@@ -276,6 +279,10 @@ as the web app.
   `state_standards_screen.dart` reached from the District overview on the phone. Leaders load a state's standards,
   publish them and map district standards to them on the web; a second leader approves a mapping on either.
   `GET /api/learning/state-standard-sets/:id/mappings` lists a set's mappings so a proposal can be found.
+- **Resources by standard (LRN-01):** `standard_resources_screen.dart`, reached from the teacher dashboard and the
+  overview, lists catalog resources approved for a state standard. On the web the same finder is on the Library and
+  Courses tabs, and district managers open a resource's Standards on the Library tab to propose, approve and retire
+  alignments.
 - **Screens:** `lib/ui/screens/`, such as `safety_screen.dart`, `library_desk_screen.dart` and
   `facility_parts_screen.dart`. District IT's Apps, Classroom devices and Data links tabs are in
   `it_admin_screens.dart`: they approve what's waiting and turn a data link off, and link to the web for setup.
