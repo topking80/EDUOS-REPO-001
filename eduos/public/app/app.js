@@ -9729,14 +9729,15 @@ function crossDistrictGamesPanel(box, { director = false, teams = [] } = {}) {
         rosterBlock(g, label),
         // ATH-14 part C: at the host, the athletic director assigns the trainer and reads the visiting team's medical cards.
         director && g.isHost && agreed ? [gameTrainerPicker(h("div", { class: "stack" }), g, label), hostMedicalCards(h("div", { class: "stack", "aria-live": "polite" }), g, label)] : null); };
-    box.replaceChildren(
+    // replaceChildren would print null and arrays as text, so flatten and drop the empty parts first.
+    box.replaceChildren(...[
       !supt && !d.enabled ? h("p", { class: "notice" }, "Games with other districts are off. The superintendent turns them on.") : null,
       !supt && d.enabled && director && !d.signingReady ? h("p", { class: "notice" }, XD_ERRORS.exchange_signing_not_configured) : null,
       supt ? null : h("h4", {}, "Our open challenges"),
       supt ? null : actList(d.challenges).length ? h("ul", { class: "list" }, d.challenges.map(challengeItem)) : empty("No challenges posted yet."),
       director && d.enabled ? postForm(regs) : null,
       director && d.enabled ? [h("h4", {}, "Challenges from other districts"), boardList.length ? h("ul", { class: "list" }, boardList.map(boardItem)) : empty("No open challenges from other districts.")] : null,
-      h("h4", {}, "Games with other districts"), games.data.length ? h("ul", { class: "list" }, games.data.map(gameItem)) : empty("No games with other districts yet."));
+      h("h4", {}, "Games with other districts"), games.data.length ? h("ul", { class: "list" }, games.data.map(gameItem)) : empty("No games with other districts yet.")].flat().filter(x => x != null && x !== false));
   };
   load();
   return box;
@@ -9800,7 +9801,7 @@ function sendMedicalCards(box, g) {
     if (!r || !Array.isArray(r.data)) return box.replaceChildren(h("p", { class: "small muted" }, "Couldn't load the team."));
     const ready = r.data.filter(a => a.slipSigned && a.cards > 0);
     const boxes = new Map(ready.map(a => [a.studentId, h("input", { id: `mc-${g.id.slice(0, 8)}-${a.studentId.slice(0, 8)}`, type: "checkbox" })]));
-    box.replaceChildren(
+    box.replaceChildren(...[
       r.data.length ? h("ul", { class: "list" }, r.data.map(a => h("li", { class: "row wrap" },
         boxes.has(a.studentId) ? [boxes.get(a.studentId), h("label", { class: "grow", for: boxes.get(a.studentId).id }, a.name)] : h("span", { class: "grow" }, a.name),
         h("span", { class: "small muted" }, !a.slipSigned ? "No signed sports slip" : a.cards ? `${a.cards} shared card${a.cards === 1 ? "" : "s"}` : "No shared card"),
@@ -9814,7 +9815,7 @@ function sendMedicalCards(box, g) {
             ...d.refused.map(x => ` ${names.get(x.studentId) || "An athlete"}: not sent, ${MC_REFUSED[x.reason] || "refused"}.`)));
           toast("Sent to the host school's athletic director and trainer."); load(); }
         catch (e) { toast(MC_REFUSED[e?.body?.error] ? `Not sent: ${MC_REFUSED[e.body.error]}.` : "Couldn't send the cards."); } } }, "Send cards")) : null,
-      out);
+      out].filter(x => x != null && x !== false));
   };
   load();
   return box;

@@ -2648,20 +2648,21 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       await page.eval(pickCode("Why withdraw this challenge?", "posted_in_error"));
       await sentCount(2);
       if (JSON.stringify(xdSent[1]) !== JSON.stringify({ path: "/api/athletics/challenges/ch1/withdraw", reasonCode: "posted_in_error" })) failures.push(`athletic director withdraw: ${JSON.stringify(xdSent[1])}`);
-      await waitFor(`!!document.querySelector('button[aria-label="Accept: Lakeside High (Lakeside), Soccer"]')`);
-      await page.eval(`document.querySelector('button[aria-label="Accept: Lakeside High (Lakeside), Soccer"]').click()`);
+      if (!(await waitFor(`!!document.querySelector('button[aria-label="Accept: Lakeside High (Lakeside), Soccer"]')`)))
+        failures.push(`athletic director: no Accept on the board after withdrawing; the card reads: ${JSON.stringify((await page.eval(`${card}?.innerText || "no card"`)).slice(0, 600))}`);
+      await page.eval(`document.querySelector('button[aria-label="Accept: Lakeside High (Lakeside), Soccer"]')?.click()`);
       await waitFor(`!!document.getElementById("xa-cb1-at")`);
       await axeScan(page, "athletic director: accept a challenge", a11y);
-      await page.eval(`(() => { document.getElementById("xa-cb1-at").value = "2099-02-06T17:30"; document.getElementById("xa-cb1-host").value = "them";
+      await page.eval(`(() => { if (!document.getElementById("xa-cb1-at")) return; document.getElementById("xa-cb1-at").value = "2099-02-06T17:30"; document.getElementById("xa-cb1-host").value = "them";
         document.getElementById("xa-cb1-at").form.querySelector("button[type=submit]").click(); })()`);
       await sentCount(3);
       const expectedAt = await page.eval(`new Date("2099-02-06T17:30").toISOString()`);
       if (JSON.stringify(xdSent[2]) !== JSON.stringify({ path: "/api/athletics/challenge-board/cb1/accept", registrationId: "tr2", startsAt: expectedAt, weHost: false, shareEmail: true }))
         failures.push(`athletic director accept: ${JSON.stringify(xdSent[2])}`);
       await waitFor(`!!document.querySelector('button[aria-label="Schedule: Falcons Soccer with Lakeside High (Lakeside)"]')`);
-      await page.eval(`document.querySelector('button[aria-label="Schedule: Falcons Soccer with Lakeside High (Lakeside)"]').click()`);
+      await page.eval(`document.querySelector('button[aria-label="Schedule: Falcons Soccer with Lakeside High (Lakeside)"]')?.click()`);
       await waitFor(`!!document.getElementById("xs-xg1-event")`);
-      await page.eval(`document.getElementById("xs-xg1-event").form.querySelector("button[type=submit]").click()`);
+      await page.eval(`document.getElementById("xs-xg1-event")?.form.querySelector("button[type=submit]").click()`);
       await sentCount(4);
       if (JSON.stringify(xdSent[3]) !== JSON.stringify({ path: "/api/athletics/cross-district-games/xg1/schedule", eventId: "e1", contestKind: "non_conference" }))
         failures.push(`athletic director schedule: ${JSON.stringify(xdSent[3])}`);
@@ -2670,7 +2671,7 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       for (const w of ["Their roster", "Ana Ruiz: Eligible", "Ben Okafor: Not eligible"]) if (!roster.includes(w)) failures.push(`athletic director roster: "${w}" is missing`);
       await waitFor(`!!document.querySelector('button[aria-label="Share roster: Falcons Soccer with Lakeside High (Lakeside)"]')`);
       await axeScan(page, "athletic director: the other team's roster", a11y);
-      await page.eval(`document.querySelector('button[aria-label="Share roster: Falcons Soccer with Lakeside High (Lakeside)"]').click()`);
+      await page.eval(`document.querySelector('button[aria-label="Share roster: Falcons Soccer with Lakeside High (Lakeside)"]')?.click()`);
       await sentCount(5);
       if (JSON.stringify(xdSent[4]) !== JSON.stringify({ path: "/api/athletics/cross-district-games/xg1/roster" })) failures.push(`athletic director share roster: ${JSON.stringify(xdSent[4])}`);
       if (page.errors.length) failures.push(`athletic director games with other districts: ${page.errors[0].split("\n")[0]}`);
