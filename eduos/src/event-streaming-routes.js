@@ -11,6 +11,8 @@ const LEAD = role => ["superintendent", "principal"].includes(role);
 const EVENT_CREATOR = role => LEAD(role) || ["vice_principal", "teacher"].includes(role);
 const STREAM_PROVIDERS = ["mux", "cloudflare_stream", "vimeo", "youtube_unlisted"];
 const signingSecret = () => config.commerceSecretsKey || config.oidcClientSecret;
+// db/340: the district hasn't allowed public streams, or the event's title names one of the school's students.
+const PUBLIC_STREAM_REFUSALS = ["public_streams_not_allowed", "public_stream_title_names_student"];
 const isDate = v => typeof v === "string" && Number.isFinite(Date.parse(v));
 
 const wrap = fn => async (req, res, next) => {
@@ -120,7 +122,7 @@ export function registerEventStreamingRoutes(app) {
       });
       res.json({ data });
     } catch (e) {
-      if (["official_contest_schedule_locked", "athletic_contest_schedule_locked"].includes(e.constraint)) {
+      if (["official_contest_schedule_locked", "athletic_contest_schedule_locked", ...PUBLIC_STREAM_REFUSALS].includes(e.constraint)) {
         return res.status(409).json({ error: e.constraint });
       }
       sendError(res, next, e);
@@ -168,7 +170,8 @@ export function registerEventStreamingRoutes(app) {
     if (!validId(req.params.id)) return res.status(400).json({ error: "invalid_event_id" });
     const audience = b.audience || "school";
     const accessMode = b.accessMode || "free";
-    if (!["school", "district", "ticket_holders"].includes(audience) || !STREAM_ACCESS_MODES.includes(accessMode)) {
+    // WATCH-01: "public" also opens the stream to viewer accounts, once the district allows it (db/340).
+    if (!["school", "district", "ticket_holders", "public"].includes(audience) || !STREAM_ACCESS_MODES.includes(accessMode)) {
       return res.status(400).json({ error: "invalid_stream_config" });
     }
     if (b.provider !== undefined && b.provider !== null && !STREAM_PROVIDERS.includes(b.provider)) {
@@ -221,11 +224,14 @@ export function registerEventStreamingRoutes(app) {
             [a.districtId, event.school_id, event.id, status, audience, accessMode, liveEnabled, b.streamSeasonId || null,
              mediaConsentRequired, unconsentedMasked, startsAt, endsAt, b.provider || null, secretHash || null, a.userId]);
         }
-        await audit(c, req, "configure", "event_stream", r.id, `access=${r.access_mode};live=${r.live_enabled};masked=${r.unconsented_minors_masked}`);
+        await audit(c, req, "configure", "event_stream", r.id, `audience=${r.audience};access=${r.access_mode};live=${r.live_enabled};masked=${r.unconsented_minors_masked}`);
         return safeStream(r);
       });
       res.json({ data });
-    } catch (e) { sendError(res, next, e); }
+    } catch (e) {
+      if (PUBLIC_STREAM_REFUSALS.includes(e.constraint)) return res.status(409).json({ error: e.constraint });
+      sendError(res, next, e);
+    }
   });
 
   // Server-side paywall, kill switch, and media consent gate issuing a short-lived playback token.
@@ -278,12 +284,31 @@ export function registerEventStreamingRoutes(app) {
   });
 
   // District livestream provider (choice only; credentials write-only; no live calls).
-  const streamProviderOut = r => ({ provider: r?.provider || "none", hasCredentials: Boolean(r?.has_credentials), updatedAt: r?.updated_at || null });
+  const streamProviderOut = r => ({ provider: r?.provider || "none", hasCredentials: Boolean(r?.has_credentials), updatedAt: r?.updated_at || null,
+    publicStreamsAllowed: Boolean(r?.public_streams_allowed) });
   app.get("/api/stream-provider", requireSession, wrap(async (c, req) => {
-    const r = await one(c, `SELECT provider, has_credentials, updated_at
+    const r = await one(c, `SELECT provider, has_credentials, updated_at, public_streams_allowed
         FROM district_stream_settings WHERE district_id=$1`, [req.actor.districtId]);
     return streamProviderOut(r);
   }));
+  // WATCH-01 (db/340): may this district's schools stream to viewers outside the district? Off until the district says yes.
+  app.put("/api/stream-provider/public-streams", requireSession, requireCsrf, async (req, res, next) => {
+    const a = req.actor, allowed = req.body?.allowed;
+    if (!DISTRICT(a.role)) return res.status(403).json({ error: "district_admin_required" });
+    if (typeof allowed !== "boolean") return res.status(400).json({ error: "invalid_public_streams_setting" });
+    try {
+      const data = await withTenantTransaction(a, async c => {
+        // UPDATE first, then INSERT: ON CONFLICT would also need the row visible (AGENTS.md).
+        let r = await one(c, `UPDATE district_stream_settings SET public_streams_allowed=$2, updated_by=$3, updated_at=now() WHERE district_id=$1
+            RETURNING provider, has_credentials, updated_at, public_streams_allowed`, [a.districtId, allowed, a.userId]);
+        r ||= await one(c, `INSERT INTO district_stream_settings(district_id, public_streams_allowed, updated_by) VALUES($1,$2,$3)
+            RETURNING provider, has_credentials, updated_at, public_streams_allowed`, [a.districtId, allowed, a.userId]);
+        await audit(c, req, "settings", "district_stream_settings", null, `public_streams=${allowed ? "on" : "off"}`);
+        return streamProviderOut(r);
+      });
+      res.json({ data });
+    } catch (e) { sendError(res, next, e); }
+  });
   app.put("/api/stream-provider", requireSession, requireCsrf, async (req, res, next) => {
     const a = req.actor, b = req.body || {};
     if (!DISTRICT(a.role)) return res.status(403).json({ error: "district_admin_required" });
@@ -312,7 +337,7 @@ export function registerEventStreamingRoutes(app) {
             VALUES($1,$2,$3,$4,now())
             ON CONFLICT (district_id) DO UPDATE SET provider=EXCLUDED.provider,${replaceSecrets ? " secrets_enc=$3," : ""}
               updated_by=EXCLUDED.updated_by, updated_at=now()
-            RETURNING provider, has_credentials, updated_at`,
+            RETURNING provider, has_credentials, updated_at, public_streams_allowed`,
           [a.districtId, provider, sealed, a.userId]);
         await audit(c, req, "settings", "district_stream_settings", null, `provider=${r.provider};credentials=${r.has_credentials ? "set" : "cleared"}`);
         return streamProviderOut(r);

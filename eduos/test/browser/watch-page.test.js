@@ -27,6 +27,8 @@ function startServer(state) {
     if (pathname === "/api/viewer/me") return state.signedIn ? json(res, 200, { data: { displayName: "Grace Gran", email: "gran@example.test", signedInWith: "Google" } }) : json(res, 401, { error: "authentication_required" });
     if (pathname === "/api/viewer/passkeys") return json(res, 200, { data: state.removed ? [] : [{ id: "p1", name: "Gran's phone", createdAt: "2026-12-20T00:00:00Z", lastUsedAt: null }] });
     if (pathname === "/api/viewer/passkeys/p1/remove" && req.method === "POST") { state.removeCsrf = req.headers["x-csrf-token"]; state.removed = true; res.writeHead(204); return res.end(); }
+    if (pathname === "/api/viewer/events") return json(res, 200, { data: [{ eventId: "e1", title: "Fall musical", kind: "play", school: "Maple High", startsAt: "2026-12-21T23:00:00Z",
+      endsAt: "2026-12-22T01:00:00Z", live: true, access: "paid_pass", passes: [{ kind: "stream_pass", priceCents: 500, currency: "USD" }] }] });
     if (pathname === "/api/csrf") return json(res, 200, { csrfToken: "csrf-1" });
     if (pathname === "/auth/logout" && req.method === "POST") { state.logoutCsrf = req.headers["x-csrf-token"]; state.signedIn = false; res.writeHead(204); return res.end(); }
     const file = new URL(pathname.endsWith("/") ? `${pathname.slice(1)}index.html` : pathname.slice(1), PUBLIC);
@@ -72,7 +74,8 @@ test("the viewer page signs in and out, under the CSP, and passes axe", { skip: 
   await page.send("Page.reload");
   await waitFor(`!document.getElementById("account").hidden`, "the signed-in view");
   assert.equal(await page.eval(`document.getElementById("name").textContent`), "Grace Gran");
-  await waitFor(`!document.getElementById("passkeys").hidden`, "the passkeys card");
+  await waitFor(`!document.getElementById("passkeys").hidden && !document.getElementById("events").hidden`, "the events and passkeys cards");
+  assert.match(await page.eval(`document.querySelector("#eventList li").textContent`), /Fall musical.*Maple High.*\$5\.00.*Live now/);
   assert.equal(await page.eval(`document.querySelector("#passkeyList li span").textContent`), "Gran's phone");
   await axe("signed in");
   await page.eval(`document.querySelector("#passkeyList button").click()`);

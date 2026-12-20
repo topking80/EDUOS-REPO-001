@@ -24,7 +24,25 @@ async function showSignIn(schoolAccount) {
   });
   $("providers").replaceChildren(...(links.length ? links : [Object.assign(document.createElement("p"), { textContent: "Sign-in isn't turned on yet. Check back soon." })]));
   $("passkeySignIn").hidden = !hasPasskeys;
-  $("account").hidden = true; $("passkeys").hidden = true; $("signin").hidden = false;
+  $("account").hidden = true; $("events").hidden = true; $("passkeys").hidden = true; $("signin").hidden = false;
+}
+
+const money = (cents, currency) => new Intl.NumberFormat(undefined, { style: "currency", currency }).format(cents / 100);
+async function showEvents() {
+  const r = await get("/api/viewer/events");
+  const list = r.ok ? (await r.json()).data : [];
+  $("eventList").replaceChildren(...list.map(e => {
+    const li = document.createElement("li");
+    const title = document.createElement("strong"); title.textContent = e.title;
+    const when = document.createElement("span"); when.className = "when";
+    const price = e.passes.length ? `Pass from ${money(Math.min(...e.passes.map(p => p.priceCents)), e.passes[0].currency)}` : e.access === "free" ? "Free" : "Passes not on sale yet";
+    when.textContent = `${e.school} · ${new Date(e.startsAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })} · ${price}`;
+    li.append(title, when);
+    if (e.live) { const live = document.createElement("span"); live.className = "live"; live.textContent = "Live now"; li.append(live); }
+    return li;
+  }));
+  $("noEvents").hidden = list.length > 0;
+  $("events").hidden = false;
 }
 
 async function showPasskeys() {
@@ -55,7 +73,7 @@ async function load() {
       const { data } = await r.json();
       $("name").textContent = data.displayName; $("email").textContent = data.email; $("via").textContent = data.signedInWith || "";
       $("signin").hidden = true; $("account").hidden = false;
-      await showPasskeys();
+      await Promise.all([showEvents(), showPasskeys()]);
       return;
     }
     await showSignIn(r.status === 403);
