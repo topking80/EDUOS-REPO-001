@@ -19,5 +19,20 @@ export function verifyImportApproval({approvalBytes,publicKey,databaseUrl,operat
   if(p.version!==1||p.purpose!=="eduos-nces-import"||p.operation!==operation||p.reportingYear!=="2024-2025"||p.sourceRelease!=="1a"||p.targetSha256!==targetFingerprint(databaseUrl)||p.inputSha256!==inputSha256||!hex.test(inputSha256)||p.directoryReleaseId!==directoryReleaseId)throw Error("Approval scope mismatch");
   if(!hex.test(p.validationSha256??"")||!hex.test(p.preflightSha256??"")||typeof p.changeId!=="string"||!p.changeId.trim())throw Error("Approval evidence references required");
   if(!Number.isSafeInteger(p.issuedAt)||!Number.isSafeInteger(p.expiresAt)||p.issuedAt>now||p.expiresAt<=now||p.expiresAt-p.issuedAt>86400000||p.expiresAt<=p.issuedAt)throw Error("Approval expired or invalid validity window");
-  return {changeId:p.changeId,approvalSha256:sha(approvalBytes)};
+  return {scope:p,changeId:p.changeId,approvalSha256:sha(Buffer.concat([payload,signature]))};
+}
+
+ // Registration and consumption must share the import transaction.
+export async function registerImportApproval(client,proof){
+  const p=proof.scope;
+  const {rows:[a]}=await client.query(`INSERT INTO master_control.nces_import_approvals
+    (approval_sha256,operation,reporting_year,source_release,input_sha256,target_sha256,validation_sha256,preflight_sha256,change_id,directory_release_id,issued_at,expires_at)
+    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id`,
+    [proof.approvalSha256,p.operation,p.reportingYear,p.sourceRelease,p.inputSha256,p.targetSha256,p.validationSha256,p.preflightSha256,p.changeId,p.directoryReleaseId,new Date(p.issuedAt),new Date(p.expiresAt)]);
+  return a.id;
+}
+export async function consumeImportApproval(client,proof,id,directoryReleaseId,statisticsReleaseId=null){
+  const p=proof.scope;
+  await client.query("SELECT master_control.consume_nces_import_approval($1,$2,$3,$4,$5,$6)",
+    [id,p.operation,p.inputSha256,p.targetSha256,directoryReleaseId,statisticsReleaseId]);
 }
