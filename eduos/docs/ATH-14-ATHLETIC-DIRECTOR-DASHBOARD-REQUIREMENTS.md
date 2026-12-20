@@ -177,11 +177,20 @@ Left for later slices:
 
 - Slice 2: the score message to the other district, and the retention purge of
   closed and expired challenges.
-- Slice 3: the cross-district roster of `name` and `eligible`, which needs the
-  owner's consent decision first.
+- Slice 3: the cross-district roster of `name` and `eligible` (decided below).
 - Slice 4: districts on other EduOS deployments.
 - The shared table (needs its own security review), state-association
   accounts, and private-school links.
+
+Decided (Mathew, 20 December 2026), on whether another district may see an
+athlete's eligibility without a parent's consent: "District decides". The
+district's superintendent turns eligibility sharing with other districts on or
+off for the whole district in the setup step; it is off until they turn it on.
+This is separate from the SPORT-05 attestations to a state association, which
+keep their per-athlete parent agreement. Defaults taken for slice 3, which the
+owner can change: only the other school's athletic director receives the
+roster; an athlete whose status is pending (not enough records for a decision)
+is left out rather than sent as not eligible.
 
 ## 8. Verification plan
 
