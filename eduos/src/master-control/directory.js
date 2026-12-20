@@ -1,5 +1,6 @@
 import { loadModel } from "./model.js";
 import rateLimit from "express-rate-limit";
+import { DIRECTORY_FORMAT, signDirectory } from "../federation/district-directory.js";
 
 const jurisdictions="AL AK AZ AR CA CO CT DE FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY DC PR VI GU AS MP".split(" ");
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -16,7 +17,7 @@ export function directoryQuery(query, allowed) {
   }
   return {releaseId:query.releaseId??null,jurisdiction:query.jurisdiction??null,q:query.q?.trim()||null,after:query.after??null,limit:Number(query.limit??25)};
 }
-export function registerDirectory(app,{db,requireOperator,platformDecision}){
+export function registerDirectory(app,{db,requireOperator,platformDecision,policyKeys=()=>null}){
   const limiter=rateLimit({windowMs:60_000,limit:60,keyGenerator:req=>req.principal,standardHeaders:true,legacyHeaders:false});
   const route=(path,keys,handler)=>app.get("/mc/api/directory/"+path,requireOperator,limiter,async(req,res,next)=>{
     try{
@@ -60,6 +61,20 @@ export function registerDirectory(app,{db,requireOperator,platformDecision}){
       ORDER BY nces_lea_id COLLATE "C" LIMIT $5`,[selected.id,f.jurisdiction,f.q,f.after,f.limit+1]);
     const records=rows.slice(0,f.limit);
     return ok({release:selected,records,nextCursor:rows.length>f.limit?records.at(-1).nces_lea_id:null});
+  });
+  // DIST-LINKS 03: one release as the signed file each district's superintendent uploads
+  // (src/federal-directory-routes.js). Signed with the policy-bundle key.
+  route("releases/:releaseId/file",[],async(c,f,req)=>{
+    if(!uuid.test(req.params.releaseId))return {status:400,body:{error:"invalid_query"}};
+    let keys; try{keys=policyKeys();}catch{keys=null;}
+    if(!keys)return {status:503,body:{error:"policy_signing_not_configured"}};
+    const selected=await release(c,req.params.releaseId);
+    if(!selected)return notFound();
+    const {rows}=await c.query(`SELECT nces_lea_id,jurisdiction,name,physical_address->>'city' AS city,website FROM district_directory_agencies
+      WHERE release_id=$1 ORDER BY nces_lea_id COLLATE "C"`,[selected.id]);
+    return {status:200,body:signDirectory({format:DIRECTORY_FORMAT,issued_at:new Date().toISOString(),
+      release:{id:selected.id,reporting_year:selected.reporting_year,source_url:selected.source_url,source_sha256:selected.source_sha256},
+      records:rows.map(r=>({nces_lea_id:r.nces_lea_id,jurisdiction:r.jurisdiction,name:r.name,city:r.city||null,website:r.website||null}))},keys)};
   });
   route("districts/:leaId",["releaseId"],async(c,f,req)=>{
     if(!lea.test(req.params.leaId))return {status:400,body:{error:"invalid_lea_id"}};

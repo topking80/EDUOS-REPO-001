@@ -8763,6 +8763,55 @@ async function masterControlPoliciesCard() {
         catch (err) { toast(PB_ERRORS[err.body?.error] || "Couldn't read that file."); } } },
       h("div", { class: "grow" }, h("label", { for: "pb-file" }, "Bundle file from Master Control"), file), h("button", { class: "btn", type: "submit" }, "Check and keep")) : null);
 }
+// DIST-LINKS 03 (db/338): the federal (NCES) district list, from a file Master Control signs.
+// The superintendent uploads it; the Select a District screens list and search it.
+const DIR_ERRORS = { ...PB_ERRORS, not_a_district_directory: "That isn't a district list file from Master Control.", older_than_held: "A newer district list is already loaded." };
+async function federalDirectoryCard() {
+  const d = (await safe(api.get("/api/district/federal-directory")))?.data;
+  if (!d) return null;
+  const file = h("input", { id: "fd-file", type: "file", accept: ".json,application/json" });
+  const r = d.release;
+  return h("section", { class: "card", "aria-label": "Federal district list" }, h("h2", {}, "Federal district list"),
+    h("p", { class: "small muted" }, "Every school district in the country from the federal NCES list, signed by Master Control. Families and staff search it on each state's Select a District screen. A district's website shows only when the list gives a secure https address."),
+    !d.configured ? h("p", { class: "notice" }, PB_ERRORS.policy_key_not_configured)
+      : r ? h("p", { class: "small" }, `${r.reportingYear} list · ${r.recordCount} districts · loaded ${fmtDay(r.loadedAt)} by ${r.loadedBy}`) : h("p", { class: "muted" }, "No list loaded yet."),
+    d.configured && state.me.role === "superintendent" ? h("form", { class: "row wrap", onsubmit: async e => { e.preventDefault();
+        const f = file.files?.[0]; if (!f) return toast("Choose the file first.");
+        let pkg; try { pkg = JSON.parse(await f.text()); } catch { return toast(DIR_ERRORS.not_a_district_directory); }
+        try { const x = (await api.post("/api/district/federal-directory", pkg)).data; toast(x.existing ? "That list is already loaded." : `Signature checked. ${x.recordCount} districts loaded.`); go(state.tab, { push: false }); }
+        catch (err) { toast(DIR_ERRORS[err.body?.error] || "Couldn't read that file."); } } },
+      h("div", { class: "grow" }, h("label", { for: "fd-file" }, "District list file from Master Control"), file), h("button", { class: "btn", type: "submit" }, "Check and load")) : null);
+}
+// The federal list on a state's Select a District screen: search by name, 25 at a time.
+async function federalDistrictsCard(s) {
+  const first = (await safe(api.get(`/api/directory/districts?state=${s.code}`)))?.data;
+  if (!first?.release) return null;
+  const list = h("ul", { class: "list", "aria-live": "polite" });
+  const more = h("button", { class: "btn small", type: "button" }, "Show more");
+  const q = h("input", { id: "fd-q", type: "search", maxlength: 120, autocomplete: "off" });
+  let query = "", next = null;
+  const row = x => h("li", { class: "row wrap" }, h("div", { class: "grow" },
+      x.website ? h("a", { href: x.website, target: "_blank", rel: "noopener noreferrer" }, x.name) : h("b", {}, x.name),
+      h("p", { class: "small muted" }, [x.city, x.website ? pageHost(x.website) : "No secure website listed"].filter(Boolean).join(" · "))));
+  const show = (d, append) => {
+    if (!append) list.replaceChildren();
+    if (!append && !d.records.length) list.append(h("li", { class: "muted" }, "No districts match."));
+    list.append(...d.records.map(row));
+    next = d.nextOffset; more.hidden = next == null;
+  };
+  const load = async append => {
+    const d = (await safe(api.get(`/api/directory/districts?state=${s.code}&offset=${append ? next : 0}${query ? `&q=${encodeURIComponent(query)}` : ""}`)))?.data;
+    if (!d) return toast("Couldn't load districts. Try again.");
+    show(d, append);
+  };
+  more.onclick = () => load(true);
+  show(first, false);
+  return h("section", { class: "card", "aria-label": `All districts in ${s.name}` }, h("h3", {}, `All districts in ${s.name}`),
+    h("p", { class: "small muted" }, `From the federal NCES list, ${first.release.reportingYear}. Websites open in a new tab; EduOS sends these sites nothing.`),
+    h("form", { class: "row wrap", role: "search", onsubmit: e => { e.preventDefault(); query = q.value.trim(); load(false); } },
+      h("div", { class: "grow" }, h("label", { for: "fd-q" }, "Search districts"), q), h("button", { class: "btn", type: "submit" }, "Search")),
+    list, more);
+}
 VIEWS.integrations = async () => {
   const r = await api.get("/api/integrations/connectors");
   const { enabled, connectors = [], schools = [], teachers = [] } = r.data;
@@ -8773,6 +8822,7 @@ VIEWS.integrations = async () => {
       h("p", { class: "small muted" }, "Connect the district's PayPal, Square or BTCPay Server account for ticket and marketplace payments."),
       h("button", { class: "btn", type: "button", onclick: () => go("payments") }, "Open payment setup")) : null,
     ["superintendent", "it_admin"].includes(state.me.role) ? await masterControlPoliciesCard() : null,
+    ["superintendent", "it_admin"].includes(state.me.role) ? await federalDirectoryCard() : null,
     ["superintendent", "it_admin"].includes(state.me.role) ? await jurisdictionRulesCard() : null,
     state.me.role === "superintendent" ? await exchangeCard() : null,
     state.me.role === "superintendent" ? await associationAgreementsCard() : null,
@@ -11755,14 +11805,15 @@ VIEWS.districtpicker = async () => {
   return [back('statepicker', 'State or territory picker'), h('h2', {}, `${s.name}: select a district`),
     artSheet(s.sheet, s.art, `Artwork reference (${s.sheet.replace(/\.webp$/, '')}).`),
     h('section', { class: 'card', 'aria-label': 'Districts' }, h('h3', {}, 'Districts'),
-      h('p', { class: 'small muted' }, 'District names shown in the artwork are not connected to a live district directory. Use the state index for real official links while district data is unavailable.'),
+      h('p', { class: 'small muted' }, 'District names on the artwork are pictures only. Real districts and their official links are listed here and in the state index.'),
       h('ul', { class: 'list' },
         own ? h('li', {}, h('button', { class: 'row linkrow', type: 'button', onclick: () => go('districtpages') },
           h('span', { class: 'grow' }, h('b', {}, `Your district: ${own.name || 'your district'}`), h('p', { class: 'small muted' }, own.links.length ? `${own.links.length} official page${own.links.length > 1 ? 's' : ''}: home page, calendar, athletics and more` : 'Its official pages')), icon('chevron'))) : null,
         h('li', {}, h('button', { class: 'row linkrow', type: 'button', onclick: () => openView('stateinfo', { stateCode: s.code }) },
           h('span', { class: 'grow' }, h('b', {}, `${s.name} state index`), h('p', { class: 'small muted' }, 'Closest real destination.')), icon('chevron'))),
         h('li', {}, h('button', { class: 'row linkrow', type: 'button', onclick: () => go('states') },
-          h('span', { class: 'grow' }, h('b', {}, 'All states and territories index')), icon('chevron')))))];
+          h('span', { class: 'grow' }, h('b', {}, 'All states and territories index')), icon('chevron'))))),
+    await federalDistrictsCard(s)];
 };
 // DIST-LINKS (db/333): the district's and each school's own official web pages.
 // Everyone reads them; the superintendent sets the district's and any school's,
