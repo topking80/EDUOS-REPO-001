@@ -509,7 +509,7 @@ State athletic associations retain appropriate independent governance and decisi
 | LRN-01 | National curriculum resource catalog | Partial (API/DB slice 1: standards alignment) | [LRN-01 acceptance and API contract](LRN-01-ACCEPTANCE.md). Web and Flutter screens remain. |
 | LRN-02 | State standards mapping | Partial (API/DB slice 1) | [Acceptance and API contract](LRN-02-ACCEPTANCE.md). Web and Flutter screens remain. |
 | LRN-03 | Curriculum alignment | Partial (API/DB slice 1: course alignment and coverage) | [LRN-03 acceptance and API contract](LRN-03-ACCEPTANCE.md). Web and Flutter screens remain. |
-| LRN-04 | Curriculum authoring and publishing | Planned / Missing (unverified) | — |
+| LRN-04 | Curriculum authoring and publishing | Built (API, web and Flutter) | `db/332`, `db/334`, `db/335`, `src/curriculum-unit-routes.js`, `test/integration/curriculum-units.test.js`; PRs #712, #717, #725, #727 and the tag picker PR. Course managers write units, the school principal reviews, the district publishes; units are tagged with standards from the course's approved LRN-03 sets. |
 | LRN-05 | Lesson and assessment libraries | Partial (API/DB slice 1: assessment item bank) | [LRN-05 acceptance and API contract](LRN-05-ACCEPTANCE.md). Web and Flutter screens remain. |
 | LRN-06 | Differentiated instruction | Planned / Missing (unverified) | — |
 | LRN-07 | Special education and accommodation workflows | Partial | `src/learning-routes.js` |

@@ -413,6 +413,10 @@ void main() {
         {'id': 'cu2', 'title': 'Decimals', 'version': 2, 'status': 'submitted', 'authored_by': 'u-other', 'body': 'Tenths.'},
       ]},
       'POST /api/learning/curriculum-units/cu1/submit': (_) => {'data': {'id': 'cu1', 'status': 'submitted'}},
+      'GET /api/learning/courses/$course/curriculum-coverage': (_) => {'data': {'course_id': course, 'sets': [
+        {'state_standard_set_id': 'set1', 'standards': [{'id': 'st1', 'code': 'NF.1', 'description': 'Explain fractions.'}], 'totals': {}},
+      ]}},
+      'PUT /api/learning/curriculum-units/cu1/standards': (_) => {'data': {'id': 'cu1', 'status': 'draft'}},
     });
     await launch(tester, fake);
     await openTab(tester, 'Courses');
@@ -423,6 +427,12 @@ void main() {
     expect(find.text('Waiting for review'), findsOneWidget);
     expect(find.text('Publish'), findsNothing);
     expect(find.text('Approve for district'), findsNothing);
+    await tester.tap(find.text('Standards'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('NF.1'));
+    await tester.tap(find.text('Save standards'));
+    await tester.pumpAndSettle();
+    expect(jsonDecode(fake.sent('PUT', '/api/learning/curriculum-units/cu1/standards').single.body), {'state_standard_ids': ['st1']});
     await tester.tap(find.text('Send for review'));
     await tester.pumpAndSettle();
     expect(fake.sent('POST', '/api/learning/curriculum-units/cu1/submit'), hasLength(1));
