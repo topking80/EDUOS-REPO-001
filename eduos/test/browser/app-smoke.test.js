@@ -157,6 +157,8 @@ let lrn05 = false, bankSent = [];
 let lrn12 = false, wfcSent = [];
 // LRN-13: when set, the district has a draft and a published continuing education activity, and the teacher has credits.
 let lrn13 = false, ceSent = [];
+// LRN-08: when set, Alice A has an active support plan with one active progress measure (two values) and one retired measure.
+let lrn08 = false, pmSent = [];
 // LRN-09: when set, the district has a published and a draft reading program, and the published one has two results.
 let lrn09 = false, readingProgramSent = [];
 // LRN-11: when set, the district has a published and a draft readiness milestone; the published one has a record.
@@ -224,6 +226,18 @@ function mockApi(role, pathname, failWebhookLoads = false) {
     case "/api/learning/workforce-credentials/wc1/attainments": return { data: [
       { id: "sa1", school_id: "s1", student_id: "st1", credential_id: "wc1", school_year: "2026-2027", earned_on: "2026-10-01", verification_code: "certificate_viewed" },
       { id: "sa0", school_id: "s1", student_id: "st2", credential_id: "wc1", school_year: "2026-2027", earned_on: "2026-09-01", verification_code: "issuer_report_received", voided_at: now, void_reason_code: "wrong_credential" }] };
+  }
+  if (lrn08) switch (pathname) {
+    case "/api/interventions/people": return { data: { students: [{ id: "st1", displayName: "Alice A", schoolId: "s1" }, { id: "st2", displayName: "Ben B", schoolId: "s1" }], staff: [] } };
+    case "/api/interventions/plans": return { data: [{ id: "p8", schoolId: "s1", studentId: "st1", studentName: "Alice A", leadUserId: "u-lead", tier: 2, focusArea: "academic",
+      goals: "Read grade-level passages aloud.", startDate: "2026-09-01", reviewDate: "2027-01-15", status: "active", createdAt: now, updatedAt: now }] };
+    // The server decides who reads progress: a teacher who isn't the plan's lead or on its team gets a 404.
+    case "/api/interventions/plans/p8/measures": return role === "teacher" ? null : { data: [
+      { id: "m1", plan_id: "p8", student_id: "st1", name: "Words read correctly", unit: "words per minute", baseline: 42, target: 70, direction: "increase", status: "active", created_at: now,
+        points: [{ id: "pt1", measure_id: "m1", observed_on: "2026-10-01", value: 48, recorded_at: now }, { id: "pt2", measure_id: "m1", observed_on: "2026-11-01", value: 55, note: "Read the passage twice", recorded_at: now }],
+        summary: { points_count: 2, latest_value: 55, met_target: false } },
+      { id: "m0", plan_id: "p8", student_id: "st1", name: "Reading errors", unit: "errors per passage", baseline: 9, target: 3, direction: "decrease", status: "retired", created_at: now,
+        retired_at: "2026-09-30T15:00:00Z", retired_by: "u1", retire_reason: "Duplicate of the reading measure", points: [], summary: { points_count: 0, met_target: false } }] };
   }
   if (lrn13) switch (pathname) {
     case "/api/staff/continuing-education/me": return { data: { totals: [{ school_year: "2026-2027", credit_type: "contact_hours", credit_type_label: "Contact hours", credit_amount: "3" }], completions: [
@@ -1135,6 +1149,11 @@ function startServer() {
         let raw = ""; req.on("data", c => { raw += c; });
         return req.on("end", () => { wfcSent.push({ path: pathname, ...JSON.parse(raw || "{}") });
           res.writeHead(201, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify({ data: { id: "x13" } })); });
+      }
+      if (lrn08 && pathname.startsWith("/api/interventions/plans/") && req.method === "POST") {
+        let raw = ""; req.on("data", c => { raw += c; });
+        return req.on("end", () => { pmSent.push({ path: pathname, ...JSON.parse(raw || "{}") });
+          res.writeHead(201, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify({ data: { id: "x08" } })); });
       }
       if (pathname.startsWith("/api/staff/continuing-education/") && req.method === "POST") {
         let raw = ""; req.on("data", c => { raw += c; });
@@ -3200,6 +3219,58 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       await waitFor(`(document.querySelector("main")?.innerText || "").includes("Support teams")`);
       if (await page.eval(`!!${card}`)) failures.push("teacher: sees workforce credentials");
     } finally { page?.close(); lrn12 = false; mockSchool = "s1"; }
+  }
+  // LRN-08: a counselor reads a support plan's progress measures (baseline, target and a text table of values),
+  // records a value, retires a measure with a reason and adds one; a teacher who isn't on the plan sees no measures.
+  // Observed values only: no predictions or labels about the child. Pass axe.
+  {
+    let page;
+    const confirm = confirmJs;
+    const waitFor = async js => { for (let i = 0; i < 100; i++) { if (await page.eval(js)) return true; await new Promise(r => setTimeout(r, 100)); } return false; };
+    const sentCount = async n => { for (let i = 0; i < 50 && pmSent.length < n; i++) await new Promise(r => setTimeout(r, 100)); };
+    const panel = `document.querySelector('[data-plan-measures="p8"]')`, name = "Words read correctly (words per minute)", base = "/api/interventions/plans/p8/measures";
+    lrn08 = true; pmSent = [];
+    try {
+      state.role = "counselor"; page = await Page.open(chrome.port);
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/interventions` });
+      await page.mainText();
+      if (!(await waitFor(`(${panel}?.innerText || "").includes("${name}")`))) failures.push("counselor: no progress measures on the support plan");
+      else {
+        const t = await page.eval(`${panel}.innerText`);
+        for (const w of ["Baseline 42 · target 70", "2 recorded · latest 55", "Read the passage twice", "Retired", "Duplicate of the reading measure", "No values recorded yet."])
+          if (!t.includes(w)) failures.push(`counselor progress measures: "${w}" is missing`);
+        for (const w of ["risk", "predict", "trend", "projected", "on track"]) if (t.toLowerCase().includes(w)) failures.push(`counselor progress measures: shows "${w}"`);
+        if (!(await page.eval(`${panel}.querySelectorAll("table tbody tr").length === 2 && !!${panel}.querySelector("table caption")`))) failures.push("counselor: the values aren't in a captioned table");
+        if (await page.eval(`!!document.querySelector('button[aria-label="Retire Reading errors (errors per passage)"], #pm-value-m0')`)) failures.push("counselor: a retired measure can still change");
+        await axeScan(page, "counselor: support plan progress measures", a11y);
+        const day = await page.eval(`document.getElementById("pm-day-m1").value`);
+        await page.eval(`(() => { document.getElementById("pm-value-m1").value = "58"; document.getElementById("pm-value-m1").form.querySelector("button[type=submit]").click(); })()`);
+        await sentCount(1);
+        if (JSON.stringify(pmSent[0]) !== JSON.stringify({ path: `${base}/m1/points`, observed_on: day, value: 58 })) failures.push(`counselor record value: ${JSON.stringify(pmSent[0])}`);
+        // Each write reloads the measures; wait for the fresh list before the next one.
+        await waitFor(`document.getElementById("pm-value-m1")?.value === ""`);
+        await page.eval(`document.querySelector('button[aria-label="Retire ${name}"]').click()`);
+        await page.eval(confirm(`Why retire ${name}?`, "Switched to a fluency probe"));
+        await sentCount(2);
+        if (JSON.stringify(pmSent[1]) !== JSON.stringify({ path: `${base}/m1/retire`, retire_reason: "Switched to a fluency probe" })) failures.push(`counselor retire measure: ${JSON.stringify(pmSent[1])}`);
+        await waitFor(`!document.querySelector('input[aria-label="Why retire ${name}?"]') && !!document.getElementById("pm-name-p8")`);
+        await page.eval(`(() => { for (const [id, v] of [["pm-name-p8", "Letter sounds"], ["pm-unit-p8", "sounds"], ["pm-baseline-p8", "20"], ["pm-target-p8", "40"], ["pm-direction-p8", "increase"]])
+          document.getElementById(id).value = v; document.getElementById("pm-name-p8").form.querySelector("button[type=submit]").click(); })()`);
+        await sentCount(3);
+        if (JSON.stringify(pmSent[2]) !== JSON.stringify({ path: base, name: "Letter sounds", unit: "sounds", baseline: 20, target: 40, direction: "increase" }))
+          failures.push(`counselor add measure: ${JSON.stringify(pmSent[2])}`);
+      }
+      if (page.errors.length) failures.push(`counselor progress measures: ${page.errors[0].split("\n")[0]}`);
+      page.close();
+
+      state.role = "teacher"; page = await Page.open(chrome.port);
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/interventions` });
+      await page.mainText();
+      if (!(await waitFor(`document.querySelector("main")?.innerText.includes("Tier 2 plan")`))) failures.push("teacher: the support plan isn't listed");
+      await new Promise(r => setTimeout(r, 500));
+      if (await page.eval(`!!${panel}`)) failures.push("teacher who isn't on the plan: sees its progress measures");
+      if (page.errors.length) failures.push(`teacher progress measures: ${page.errors[0].split("\n")[0]}`);
+    } finally { page?.close(); lrn08 = false; pmSent = []; }
   }
   // RANK-01: the superintendent sees every school's coverage, opens one, and can verify; the principal enters figures. Pass axe.
   {

@@ -289,6 +289,9 @@ as the web app.
 - **Continuing education (LRN-13):** `continuing_education_screen.dart`, from the Staffing tab, shows a staff member's
   own verified credits by school year. On the web Staffing tab district managers also keep the activity catalog and
   record and void completions.
+- **Progress measures (LRN-08):** `support_plan_measures.dart`, inside each plan on the student support screen,
+  shows a plan's measures with baseline, target and dated values and records a value. On the web each Student support
+  plan also adds measures and retires one with a reason. The server decides who reads; a refused read hides it.
 - **Reading screening (LRN-09):** `reading_programs_screen.dart`, from the Staffing tab, lists the district's reading
   programs with their bands and a program's results, with void, for principals, vice principals, counselors and the
   superintendent. On the web the superintendent manages programs on the Curriculum tab, and the same staff record and
