@@ -695,6 +695,10 @@ function mockApi(role, pathname, failWebhookLoads = false) {
       roster: [{ studentId: "c1", name: "Alice A", checkedInAt: now, method: "display_qr", attendance: null }, { studentId: "c2", name: "Bob B", checkedInAt: now, method: "door_qr", attendance: null },
         { studentId: "c3", name: "Cara C", checkedInAt: null, method: null, attendance: "absent" }], others: [{ name: "Ms Aide", kind: "staff", at: now, method: "display_qr" }] }] } };
     // DIST-LINKS: the district's and schools' own official pages.
+    // DIST-LINKS 03: the federal district list (one state's page, whichever state is asked).
+    case "/api/directory/districts": return { data: { release: { reportingYear: "2024-2025" }, nextOffset: null, records: [
+      { ncesId: "4800001", name: "Austin ISD", city: "Austin", website: "https://www.austinisd.org/" }, { ncesId: "4800002", name: "Plainview ISD", city: "Plainview", website: null }] } };
+    case "/api/district/federal-directory": return { data: { configured: true, release: { releaseId: "r1", reportingYear: "2024-2025", recordCount: 19000, loadedAt: now, loadedBy: "Supt One" } } };
     case "/api/district/pages": return { data: { kinds: { home: "Home page", calendar: "Calendar", athletics: "Athletics", board: "Board meetings", enrollment: "Enrollment", report_card: "Report card", other: "Other page" },
       district: { name: "Maple ISD", stateCode: "TX", canEdit: role === "superintendent", links: [{ id: "dl1", kind: "home", title: "Home page", url: "https://www.maple.example/", schoolId: null, addedBy: "Supt One", addedAt: "2026-12-01T12:00:00Z" }] },
       schools: [{ id: "s1", name: "Maple", mine: role !== "superintendent", canEdit: role === "superintendent", links: [] }] } };
@@ -3249,6 +3253,10 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       if (await heading("Texas: select a district")) {
         // DIST-LINKS: the reader's own district comes first and opens its pages.
         for (let i = 0; i < 100 && !(await page.eval("[...document.querySelectorAll('main button')].some(b => b.textContent.includes('Your district: Maple ISD'))")); i++) await new Promise(r => setTimeout(r, 100));
+        // DIST-LINKS 03: the federal list, with a secure link only where the list gives one.
+        const fed = await page.eval("document.querySelector('[aria-label=\"All districts in Texas\"]')?.textContent || ''");
+        if (!fed.includes("Austin ISD") || !fed.includes("No secure website listed")) failures.push(`federal district list: ${fed.slice(0, 160)}`);
+        if (!(await page.eval("!!document.querySelector('[aria-label=\"All districts in Texas\"] a[href=\"https://www.austinisd.org/\"][rel=\"noopener noreferrer\"]')"))) failures.push("federal district list: no secure link for Austin ISD");
         await page.eval("[...document.querySelectorAll('main button')].find(b => b.textContent.includes('Your district: Maple ISD'))?.click()");
         await heading("District and school pages");
       }

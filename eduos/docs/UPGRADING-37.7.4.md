@@ -18,9 +18,9 @@ DATABASE_URL=<owner url> npm run db:migrate
 The runner's historical fixed list ends at
 `050_restore_safe_generated_columns.sql`. It discovers every later numbered
 migration with `shippedMigrations()` and applies the discovered files in
-filename order. The checkout through LRN-04 standards tags
-contains **326 numbered migration files**, with the highest prefix at 335
-(`335_lrn04_curriculum_unit_standards.sql`). Prefixes 084 and 141–149 are
+filename order. The checkout through DIST-LINKS 03
+contains **327 numbered migration files**, with the highest prefix at 336
+(`336_federal_district_directory.sql`). Prefixes 084 and 141–149 are
 intentionally unused. Prefixes 083 and 086 each have two historical files;
 do not rename, renumber, fill gaps, or edit an already-applied migration.
 
@@ -157,6 +157,7 @@ The post-37.7.4 migration additions on this checkout are:
 | `333_district_page_links.sql` | DIST-LINKS slice 1. The district's and each school's own official web pages (https only, typed by staff); everyone in the district reads them, the superintendent and a school's principal set them, and links are retired, never deleted. Apply the runtime grants template with the migration. |
 | `334_lrn04_principal_curriculum_publishing.sql` | LRN-04. Lets a principal review or send back curriculum units for their own school; only the district publishes or retires. Adds two nullable columns to `curriculum_units`, one function, a replaced policy and guard. No backfill. Apply the runtime grants template with the migration. |
 | `335_lrn04_curriculum_unit_standards.sql` | LRN-04. Tags curriculum units with state standards from the course's approved standards sets, changed only on the author's draft. New table only, no backfill. Apply the runtime grants template with the migration. |
+| `336_federal_district_directory.sql` | DIST-LINKS 03. A district's read-only copy of the federal (NCES) district list from a file Master Control signs: two tables (the releases loaded, and one row per district with its https website or none) and `eduos_load_federal_directory`, the superintendent's only way to load a release after the route checks the signature. Older rows are replaced on a newer load. No backfill; nothing shows until a release is loaded. Apply the runtime grants template with the migration. |
 
 These migration names describe schema changes, not proof that every associated
 client workflow or production integration is enabled. In particular, migrations

@@ -721,6 +721,10 @@ GRANT EXECUTE ON FUNCTION eduos_works_at_my_school(uuid) TO eduos_app;
 -- DIST-LINKS (db/333): the district's and schools' official web pages; retire only, never delete.
 GRANT SELECT, INSERT (district_id, school_id, kind, title, url, added_by) ON district_page_links TO eduos_app;
 GRANT UPDATE (retired_at, retired_by) ON district_page_links TO eduos_app;
+-- DIST-LINKS 03 (db/336): the federal district list. Read only; the superintendent loads a
+-- signed release through the function, never by direct insert.
+GRANT SELECT ON federal_directory_releases, federal_directory_districts TO eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_load_federal_directory(jsonb, jsonb) TO eduos_app;
 
 -- DEV-01 (db/108): classroom rooms and the device registry. Archived/retired, never deleted.
 GRANT SELECT, INSERT ON classroom_rooms, classroom_devices, classroom_device_events TO eduos_app;

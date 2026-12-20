@@ -54,6 +54,7 @@ import { registerCoachRoutes } from "./coach-routes.js";
 import { registerCoachingRoutes } from "./coaching-routes.js";
 import { registerStateRoutes } from "./state-routes.js";
 import { registerDistrictPageRoutes } from "./district-page-routes.js";
+import { registerFederalDirectoryRoutes, DIRECTORY_UPLOAD_PATH } from "./federal-directory-routes.js";
 import { registerDeviceRoutes } from "./device-routes.js";
 import { registerPairingRoutes } from "./pairing-routes.js";
 import { registerClassroomControlRoutes } from "./classroom-control-routes.js";
@@ -220,7 +221,7 @@ const bulkJson = express.json({ limit: config.sisImportMaxBytes, strict: true })
 // that parser keeps the raw text (and allows the larger sealed DECN packages).
 const edenJson = express.json({ limit: "16mb", strict: true, verify: (req, _res, buf) => { req.rawBody = buf.toString("utf8"); } });
 // TEACH-06: a package file (up to 12 MB) is parsed by its own route, after the session is checked.
-app.use((req, res, next) => req.path.startsWith("/api/eden/v1/") ? edenJson(req, res, next) : BULK_PATHS.has(req.path) || STORAGE_FILE_PATHS.has(req.path) || HISTORY_IMPORT_PATHS.has(req.path) ? next() : smallJson(req, res, next));
+app.use((req, res, next) => req.path.startsWith("/api/eden/v1/") ? edenJson(req, res, next) : BULK_PATHS.has(req.path) || STORAGE_FILE_PATHS.has(req.path) || HISTORY_IMPORT_PATHS.has(req.path) || req.path === DIRECTORY_UPLOAD_PATH ? next() : smallJson(req, res, next));
 app.use((req,res,next)=>{ req.requestId=crypto.randomUUID(); res.setHeader("X-Request-Id",req.requestId); next(); });
 // SEC-05: API, sign-in and LTI answers are never stored by a browser or a
 // shared cache unless a route says otherwise (public branding sets its own
@@ -2292,6 +2293,7 @@ registerCoachRoutes(app);
 registerCoachingRoutes(app);
 registerStateRoutes(app);
 registerDistrictPageRoutes(app);
+registerFederalDirectoryRoutes(app);
 registerDeviceRoutes(app);
 registerPairingRoutes(app);
 registerClassroomControlRoutes(app);

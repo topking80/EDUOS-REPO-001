@@ -1,6 +1,6 @@
 # DIST-LINKS 03: every district on the Select a District screens (ENG-04 brief)
 
-Status: plan only. No code until the owner picks how the list reaches each district's server (section 5).
+Status: decided. Mathew chose the signed file (option A) on Dec 19. The district side is built in this pull request; Master Control's export of the signed file follows in its own.
 
 ## 1. Problem
 
