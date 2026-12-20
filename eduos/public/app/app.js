@@ -5470,11 +5470,171 @@ VIEWS.transport = async () => {
         chip(r.run ? (r.run.status === "completed" ? "alighted" : "boarded") : "not_started", r.run ? (r.run.status === "completed" ? "Completed" : "In progress") : "Not started")),
       h("div", { class: "counter" }, stat(r.counts.onBoard, "on board"), stat(r.counts.expected, "expected"), stat(r.counts.alighted, "dropped off"), stat(r.counts.notRiding, "not riding")),
       h("p", { class: "small muted" }, `${r.stops.length} stops${r.run ? ` · started ${fmtTime(r.run.started_at)}` : ""}`))) : h("section", { class: "card" }, empty("No routes set up.")),
+    ["principal", "superintendent"].includes(state.me.role) ? await routeStopsPanel() : null,
     ["principal", "superintendent"].includes(state.me.role) ? await driverPanels(new Map(routes.map(r => [r.school_id, r.school_name]))) : null,
     ["principal", "superintendent"].includes(state.me.role) ? await crewPanel() : null,
     ["principal", "superintendent"].includes(state.me.role) ? await incidentPanel(null, () => go("transport", { push: false })) : null,
     h("p", { class: "notice" }, "Counts come from driver check-ins at stops. During a run, the driver's phone may share the bus's latest location; it is never kept per student and is removed when the run ends.")];
 };
+
+// TRN-01 (4.1): a principal (a vice principal acts as one) or the superintendent creates a route, renames it,
+// retires it, and adds, edits, reorders and retires its stops, with the route's history (db/265, db/285).
+// Stops carry place names and times only: no rider is named here and no location is asked for.
+// The API and the database decide every rule; this only asks.
+const ROUTE_EDIT_ERRORS = {
+  route_name_taken: "Another route at this school already has that name.",
+  run_in_progress: "Today's run is under way. Make changes after it ends.",
+  route_change_refused: "The route changed or today's run started while you were saving. Reload and try again.",
+  stop_change_refused: "That change was refused. The stop may still have riders, today's run may be under way, or the route changed. Reload and try again.",
+  invalid_stop_change: "The route's stops changed while you were saving. Reload and try again.",
+  stop_change_forbidden: "You can't change this route's stops.",
+  route_not_found: "That route isn't active any more.",
+  stop_not_found: "That stop isn't on the route any more.",
+  route_has_riders: "This route still has riders. Move them to another route first.",
+  invalid_route: "Check the route's name and bus, then try again.",
+  invalid_stop: "Check the stop's name and time, then try again.",
+  invalid_stop_order: "The route's stops changed while you were saving. Reload and try again."
+};
+const routeEditError = (e, fallback) => ROUTE_EDIT_ERRORS[e.body?.error] || fallback;
+const changeTime = t => (t ? String(t).slice(0, 5) : "no time");
+function routeChangeText(c, stopName) {
+  const x = c.changes || {}, stop = stopName ? `Stop ${stopName}` : "A stop";
+  const parts = [];
+  if (x.name) parts.push(`${c.stopId ? "Stop" : "Route"} renamed from ${x.name.from} to ${x.name.to}`);
+  if (x.bus_label) parts.push(`Bus changed from ${x.bus_label.from} to ${x.bus_label.to}`);
+  if (x.time) parts.push(`${stop} time changed from ${changeTime(x.time.from)} to ${changeTime(x.time.to)}`);
+  if (c.kind === "retired") parts.push("Route retired");
+  if (c.kind === "stop_added") parts.push(`${stop} added at position ${x.position?.to}`);
+  if (c.kind === "stop_retired") parts.push(`${stop} retired from position ${x.position?.from}`);
+  if (c.kind === "stops_reordered") parts.push(`${stop} moved from position ${x.position?.from} to ${x.position?.to}`);
+  return parts.join(". ") || "Route changed";
+}
+async function routeStopsPanel() {
+  const role = state.me.role;
+  const [list, schools] = await Promise.all([safe(api.get("/api/transport/routes")).then(d => d?.data),
+    role === "superintendent" ? safe(api.get("/api/schools")).then(d => (d?.data || []).filter(x => x.status !== "inactive")) : []]);
+  const refresh = () => go("transport", { push: false });
+  if (!list) return h("section", { class: "card stack", "aria-label": "Routes and stops" }, h("h2", {}, "Routes and stops"), empty("Couldn't load the routes. Try again."));
+  const schoolName = new Map(schools.map(x => [x.id, x.name]));
+  const label = r => `${r.bus_label} · ${r.name}`;
+  const open = list.find(r => r.id === state.trnRouteId) || null;
+  const pick = id => { state.trnRouteId = id; state.trnStopId = null; state.trnHistory = null; refresh(); };
+
+  const routeList = list.length ? h("ul", { class: "list" }, list.map(r => h("li", { class: "row wrap" },
+    h("div", { class: "grow" }, h("b", {}, label(r)), h("p", { class: "small muted" },
+      [r.direction === "am" ? "Morning" : "Afternoon", `${r.stops.length} stop${r.stops.length === 1 ? "" : "s"}`, role === "superintendent" ? schoolName.get(r.school_id) : null].filter(Boolean).join(" · "))),
+    r.status === "active" ? null : chip("none", "Retired"),
+    h("button", { class: "btn small", type: "button", "aria-label": `${r.status === "active" ? "Edit" : "History of"} ${label(r)}`, "aria-pressed": String(r.id === state.trnRouteId),
+      onclick: () => pick(r.id === state.trnRouteId ? null : r.id) }, r.status === "active" ? "Edit" : "History"))))
+    : empty(role === "principal" ? "No routes yet. Add one below." : "No routes are set up yet.");
+
+  let editor = null;
+  if (open) {
+    const active = open.status === "active";
+    const stops = open.stops; // active stops in position order, from the API
+    const stopName = new Map(stops.map(s => [s.id, s.name]));
+    const historyOut = h("div", { "aria-live": "polite" }, state.trnHistory ? (state.trnHistory.length ? h("ul", { class: "list" }, state.trnHistory.map(c => h("li", {},
+      h("p", {}, routeChangeText(c, stopName.get(c.stopId))),
+      h("p", { class: "small muted" }, `${fmtDay(c.changedAt)} ${fmtTime(c.changedAt)} · ${c.changedBy || "EduOS"}`)))) : empty("No changes yet.")) : null);
+    const showHistory = h("button", { class: "btn small", type: "button", onclick: async () => {
+      try { state.trnHistory = (await api.get(`/api/transport/routes/${open.id}/history`)).data; refresh(); }
+      catch (e) { toast(routeEditError(e, "Couldn't load the history. Try again.")); }
+    } }, state.trnHistory ? "Reload history" : "Show history");
+    const history = h("div", { class: "stack" }, h("h3", {}, "History"), showHistory, historyOut);
+    if (!active) editor = h("div", { class: "stack" }, h("h3", {}, `${label(open)} is retired`), h("p", { class: "small muted" }, "A retired route can't be changed. Its history stays."), history);
+    else {
+      const write = async (call, done, fallback) => {
+        try { await call(); toast(done); await refresh(); return true; }
+        catch (e) { toast(routeEditError(e, fallback)); return false; }
+      };
+      const name = h("input", { id: "trn-name", maxlength: 80, required: true, value: open.name });
+      const bus = h("input", { id: "trn-bus", maxlength: 40, required: true, value: open.bus_label });
+      const rename = h("form", { class: "stack", "aria-label": "Route name and bus", onsubmit: e => {
+        e.preventDefault();
+        write(() => api.patch(`/api/transport/routes/${open.id}`, { name: name.value.trim(), busLabel: bus.value.trim() }), "Route saved.", "Couldn't save the route. Try again.");
+      } }, h("label", { for: "trn-name" }, "Route name"), name, h("label", { for: "trn-bus" }, "Bus"), bus, h("button", { class: "btn", type: "submit" }, "Save route"));
+
+      // Move a stop one place, then put focus back on the same stop's button so the keyboard stays in place.
+      const move = async (i, by) => {
+        const ids = stops.map(s => s.id);
+        [ids[i], ids[i + by]] = [ids[i + by], ids[i]];
+        if (await write(() => api.put(`/api/transport/routes/${open.id}/stops/order`, { stopIds: ids }), "Stop moved.", "Couldn't move the stop. Try again.")) {
+          const id = stops[i].id, want = document.getElementById(`trn-${by < 0 ? "up" : "down"}-${id}`);
+          (want && !want.disabled ? want : document.getElementById(`trn-${by < 0 ? "down" : "up"}-${id}`))?.focus();
+        }
+      };
+      const stopRow = (s, i) => {
+        if (state.trnStopId === s.id) {
+          const sName = h("input", { id: `trn-sn-${s.id}`, maxlength: 120, required: true, value: s.name });
+          const sTime = h("input", { id: `trn-st-${s.id}`, type: "time", value: s.time || "" });
+          return h("li", {}, h("form", { class: "stack", "aria-label": `Edit stop ${s.name}`, onsubmit: e => {
+            e.preventDefault();
+            state.trnStopId = null;
+            write(() => api.patch(`/api/transport/routes/${open.id}/stops/${s.id}`, { name: sName.value.trim(), time: sTime.value || null }), "Stop saved.", "Couldn't save the stop. Try again.");
+          } }, h("label", { for: sName.id }, "Stop name"), sName, h("label", { for: sTime.id }, "Time (optional)"), sTime,
+            h("div", { class: "btns wrap" }, h("button", { class: "btn primary", type: "submit" }, "Save stop"),
+              h("button", { class: "btn", type: "button", onclick: () => { state.trnStopId = null; refresh(); } }, "Cancel"))));
+        }
+        return h("li", { class: "row wrap" },
+          h("div", { class: "grow" }, h("b", {}, `${i + 1}. ${s.name}`), h("p", { class: "small muted" }, [s.time || "No time", s.is_school ? "School" : null].filter(Boolean).join(" · "))),
+          h("div", { class: "btns wrap" },
+            h("button", { id: `trn-up-${s.id}`, class: "btn small", type: "button", "aria-label": `Move up: ${s.name}`, disabled: i === 0, onclick: () => move(i, -1) }, "Move up"),
+            h("button", { id: `trn-down-${s.id}`, class: "btn small", type: "button", "aria-label": `Move down: ${s.name}`, disabled: i === stops.length - 1, onclick: () => move(i, 1) }, "Move down"),
+            h("button", { class: "btn small", type: "button", "aria-label": `Edit stop ${s.name}`, onclick: () => { state.trnStopId = s.id; refresh(); } }, "Edit"),
+            h("button", { class: "btn small danger", type: "button", "aria-label": `Retire stop ${s.name}`, onclick: async () => {
+              if (!(await ask({ title: `Retire the stop ${s.name}?`, text: "It leaves the route and the stops after it move up one place. A stop that still has riders can't be retired.", confirm: "Retire stop", danger: true }))) return;
+              write(() => api.post(`/api/transport/routes/${open.id}/stops/${s.id}/retire`, {}), "Stop retired.", "Couldn't retire the stop. Try again.");
+            } }, "Retire")));
+      };
+      const addName = h("input", { id: "trn-add-name", maxlength: 120, required: true });
+      const addTime = h("input", { id: "trn-add-time", type: "time" });
+      const addStop = h("form", { class: "stack", "aria-label": "Add a stop", onsubmit: e => {
+        e.preventDefault();
+        write(() => api.post(`/api/transport/routes/${open.id}/stops`, { name: addName.value.trim(), ...(addTime.value ? { time: addTime.value } : {}) }), "Stop added.", "Couldn't add the stop. Try again.");
+      } }, h("h3", {}, "Add a stop"), h("p", { class: "small muted" }, "A new stop goes at the end. Move it up after adding it."),
+        h("label", { for: "trn-add-name" }, "Stop name"), addName, h("label", { for: "trn-add-time" }, "Time (optional)"), addTime, h("button", { class: "btn primary", type: "submit" }, "Add stop"));
+      const retire = h("button", { class: "btn danger", type: "button", onclick: async () => {
+        if (!(await ask({ title: `Retire ${label(open)}?`, text: "The route stops running and can't be changed again. Its history stays. A route that still has riders can't be retired.", confirm: "Retire route", danger: true }))) return;
+        if (await write(() => api.post(`/api/transport/routes/${open.id}/retire`, {}), "Route retired.", "Couldn't retire the route. Try again.")) state.trnHistory = null;
+      } }, "Retire route");
+      editor = h("div", { class: "stack" },
+        h("h3", {}, `Editing ${label(open)}`), rename,
+        h("h3", {}, "Stops"), stops.length ? h("ol", { class: "list" }, stops.map(stopRow)) : empty("This route has no stops. Add one below."),
+        addStop, history, h("h3", {}, "Retire this route"), retire);
+    }
+  }
+
+  let create = null;
+  if (role === "principal" || schools.length) {
+    const school = role === "superintendent" ? h("select", { id: "trn-new-school", required: true }, schools.map(x => h("option", { value: x.id }, x.name))) : null;
+    const name = h("input", { id: "trn-new-name", maxlength: 80, required: true });
+    const bus = h("input", { id: "trn-new-bus", maxlength: 40, required: true });
+    const dir = h("select", { id: "trn-new-dir" }, h("option", { value: "am" }, "Morning"), h("option", { value: "pm" }, "Afternoon"));
+    const stop = h("input", { id: "trn-new-stop", maxlength: 120, required: true });
+    const time = h("input", { id: "trn-new-time", type: "time" });
+    create = h("form", { class: "stack", "aria-label": "Add a route", onsubmit: async e => {
+      e.preventDefault();
+      const body = { name: name.value.trim(), busLabel: bus.value.trim(), direction: dir.value,
+        stops: [{ name: stop.value.trim(), ...(time.value ? { time: time.value } : {}) }], ...(school ? { schoolId: school.value } : {}) };
+      try {
+        const made = (await api.post("/api/transport/routes", body)).data;
+        toast("Route added.");
+        state.trnRouteId = made?.id || null; state.trnStopId = null; state.trnHistory = null;
+        refresh();
+      } catch (err) { toast(routeEditError(err, "Couldn't add the route. Try again.")); }
+    } }, h("h3", {}, "Add a route"),
+      school ? [h("label", { for: "trn-new-school" }, "School"), school] : null,
+      h("label", { for: "trn-new-name" }, "Route name"), name, h("label", { for: "trn-new-bus" }, "Bus"), bus,
+      h("label", { for: "trn-new-dir" }, "Time of day"), dir,
+      h("label", { for: "trn-new-stop" }, "First stop"), stop, h("label", { for: "trn-new-time" }, "First stop time (optional)"), time,
+      h("p", { class: "small muted" }, "Choose the driver under Bus drivers once the route is added."),
+      h("button", { class: "btn primary", type: "submit" }, "Add route"));
+  }
+
+  return h("section", { class: "card stack", "aria-label": "Routes and stops" }, h("h2", {}, "Routes and stops"),
+    h("p", { class: "small muted" }, "Add and rename routes, put their stops in order, and retire what's no longer used. Nothing changes while today's run is under way. Stops show place names and times only."),
+    routeList, editor, create);
+}
 
 // TRN-02 (0.6): who drives each route, and the weekly plans the principal proposes and the
 // superintendent approves. The API and db/229, db/239 and db/277 decide; this only asks.

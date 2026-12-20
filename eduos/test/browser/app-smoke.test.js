@@ -157,6 +157,8 @@ let lrn05 = false, bankSent = [];
 let lrn12 = false, wfcSent = [];
 // LRN-13: when set, the district has a draft and a published continuing education activity, and the teacher has credits.
 let lrn13 = false, ceSent = [];
+// TRN-01: when set, the school has an active route with three stops (one has a rider) and a retired route.
+let trn01 = false, routeEditSent = [];
 // LRN-08: when set, Alice A has an active support plan with one active progress measure (two values) and one retired measure.
 let lrn08 = false, pmSent = [];
 // LRN-10: when set, the district has a published and a draft program of study; the published one has an active concentrator and a withdrawn participant.
@@ -256,6 +258,18 @@ function mockApi(role, pathname, failWebhookLoads = false) {
     case "/api/learning/cte-programs/cp1/participants": return { data: [
       { id: "pp1", program_id: "cp1", school_id: "s1", student_id: "st1", status: "active", started_on: "2026-09-01", courses_completed: 2, is_concentrator: true },
       { id: "pp0", program_id: "cp1", school_id: "s1", student_id: "st2", status: "withdrawn", started_on: "2026-08-20", end_reason: "Moved to another program", courses_completed: 0, is_concentrator: false }] };
+  }
+  if (trn01) switch (pathname) {
+    case "/api/transport/routes": return { data: [
+      { id: "rt1", name: "North", bus_label: "Bus 12", direction: "am", school_id: "s1", driver_user_id: null, driver_name: null, status: "active", stops: [
+        { id: "sp1", seq: 1, name: "Oak St", time: "07:10", is_school: false, riders: [{ studentId: "st1", name: "Alice A", grade: "3", status: "expected", at: null }] },
+        { id: "sp2", seq: 2, name: "Elm Ave", time: null, is_school: false, riders: [] },
+        { id: "sp3", seq: 3, name: "Maple School", time: "07:45", is_school: true, riders: [] }] },
+      { id: "rt0", name: "Old South", bus_label: "Bus 3", direction: "pm", school_id: "s1", driver_user_id: null, driver_name: null, status: "retired", stops: [] }] };
+    case "/api/schools": return { data: [{ id: "s1", name: "Maple", status: "active" }, { id: "s2", name: "Oak", status: "active" }] };
+    case "/api/transport/routes/rt1/history": return { data: [
+      { id: "c2", kind: "stops_reordered", stopId: "sp2", changes: { position: { from: 3, to: 2 } }, changedAt: now, changedBy: "Smoke Test" },
+      { id: "c1", kind: "route_edited", stopId: null, changes: { name: { from: "Northside", to: "North" } }, changedAt: now, changedBy: "Smoke Test" }] };
   }
   if (lrn13) switch (pathname) {
     case "/api/staff/continuing-education/me": return { data: { totals: [{ school_year: "2026-2027", credit_type: "contact_hours", credit_type_label: "Contact hours", credit_amount: "3" }], completions: [
@@ -1199,6 +1213,11 @@ function startServer() {
         let raw = ""; req.on("data", c => { raw += c; });
         return req.on("end", () => { cteSent.push({ method: req.method, path: pathname, ...JSON.parse(raw || "{}") });
           res.writeHead(201, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify({ data: { id: "x14" } })); });
+      }
+      if (trn01 && pathname.startsWith("/api/transport/routes") && ["POST", "PATCH", "PUT"].includes(req.method)) {
+        let raw = ""; req.on("data", c => { raw += c; });
+        return req.on("end", () => { routeEditSent.push({ method: req.method, path: pathname, ...JSON.parse(raw || "{}") });
+          res.writeHead(201, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify({ data: { id: "rt9" } })); });
       }
       if (pathname.startsWith("/api/staff/continuing-education/") && req.method === "POST") {
         let raw = ""; req.on("data", c => { raw += c; });
@@ -3518,6 +3537,116 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       await waitFor(`(document.querySelector("main")?.innerText || "").includes("Support teams")`);
       if (await page.eval(`!!${card}`)) failures.push("teacher: sees CTE participation");
     } finally { page?.close(); lrn10 = false; mockSchool = "s1"; }
+  }
+  // TRN-01: a principal reorders, renames, adds, edits and retires stops, reads the route's history, retires the route and
+  // adds one; no rider is named. The superintendent picks the school for a new route. A crew member on bus status sees
+  // no route editing. Passes axe.
+  {
+    let page;
+    const waitFor = async js => { for (let i = 0; i < 100; i++) { if (await page.eval(js)) return true; await new Promise(r => setTimeout(r, 100)); } return false; };
+    const sentCount = async n => { for (let i = 0; i < 50 && routeEditSent.length < n; i++) await new Promise(r => setTimeout(r, 100)); };
+    const card = `document.querySelector('main section[aria-label="Routes and stops"]')`;
+    // Mark the card, act, wait for the write, then for the card the refresh draws.
+    const act = async (js, n) => {
+      await page.eval(`${card}.dataset.stale = "1"`);
+      await page.eval(js);
+      await sentCount(n);
+      return waitFor(`!!${card} && !${card}.dataset.stale`);
+    };
+    const confirmDialog = `document.querySelector("dialog[open] button[type=submit]").click()`;
+    const expectSent = (i, want, what) => { if (JSON.stringify(routeEditSent[i]) !== JSON.stringify(want)) failures.push(`principal ${what}: ${JSON.stringify(routeEditSent[i])}`); };
+    trn01 = true; routeEditSent = [];
+    try {
+      state.role = "principal"; page = await Page.open(chrome.port);
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/transport` });
+      await page.mainText();
+      if (!(await waitFor(`!!document.querySelector('button[aria-label="Edit Bus 12 · North"]')`))) failures.push("principal: no routes and stops card");
+      else {
+        const listed = await page.eval(`${card}.innerText`);
+        for (const w of ["Bus 3 · Old South", "Retired", "Morning · 3 stops", "Add a route"]) if (!listed.includes(w)) failures.push(`principal routes and stops: "${w}" is missing`);
+        await axeScan(page, "principal: routes and stops", a11y);
+        await page.eval(`document.querySelector('button[aria-label="Edit Bus 12 · North"]').click()`);
+        if (!(await waitFor(`!!document.getElementById("trn-name")`))) failures.push("principal: the route editor didn't open");
+        else {
+          const t = await page.eval(`${card}.innerText`);
+          for (const w of ["1. Oak St", "2. Elm Ave", "No time", "3. Maple School", "07:45 · School"]) if (!t.includes(w)) failures.push(`principal route editor: "${w}" is missing`);
+          if (t.includes("Alice A")) failures.push("principal route editor: a rider is named");
+          if (await page.eval(`!document.getElementById("trn-up-sp1").disabled || !document.getElementById("trn-down-sp3").disabled`)) failures.push("principal route editor: the first stop can move up or the last down");
+          await axeScan(page, "principal: route editor", a11y);
+
+          await act(`document.querySelector('button[aria-label="Move down: Oak St"]').click()`, 1);
+          expectSent(0, { method: "PUT", path: "/api/transport/routes/rt1/stops/order", stopIds: ["sp2", "sp1", "sp3"] }, "reorder");
+          if (!(await waitFor(`document.activeElement?.id === "trn-down-sp1"`))) failures.push("principal reorder: focus didn't return to the stop's Move down button");
+
+          await act(`(() => { const n = document.getElementById("trn-name"); n.value = "North Loop"; n.form.querySelector("button[type=submit]").click(); })()`, 2);
+          expectSent(1, { method: "PATCH", path: "/api/transport/routes/rt1", name: "North Loop", busLabel: "Bus 12" }, "rename route");
+
+          await act(`(() => { document.getElementById("trn-add-name").value = "Pine Rd"; document.getElementById("trn-add-time").value = "07:30";
+            document.getElementById("trn-add-name").form.querySelector("button[type=submit]").click(); })()`, 3);
+          expectSent(2, { method: "POST", path: "/api/transport/routes/rt1/stops", name: "Pine Rd", time: "07:30" }, "add stop");
+
+          await page.eval(`document.querySelector('button[aria-label="Edit stop Elm Ave"]').click()`);
+          if (!(await waitFor(`!!document.getElementById("trn-sn-sp2")`))) failures.push("principal: the stop editor didn't open");
+          else {
+            await axeScan(page, "principal: stop editor", a11y);
+            await act(`(() => { document.getElementById("trn-st-sp2").value = "07:20"; document.getElementById("trn-sn-sp2").form.querySelector("button[type=submit]").click(); })()`, 4);
+            expectSent(3, { method: "PATCH", path: "/api/transport/routes/rt1/stops/sp2", name: "Elm Ave", time: "07:20" }, "edit stop");
+          }
+
+          await page.eval(`document.querySelector('button[aria-label="Retire stop Elm Ave"]').click()`);
+          if (!(await waitFor(`!!document.querySelector("dialog[open]")`))) failures.push("principal: no retire stop dialog");
+          else {
+            await axeScan(page, "principal: retire stop dialog", a11y);
+            await act(confirmDialog, 5);
+            expectSent(4, { method: "POST", path: "/api/transport/routes/rt1/stops/sp2/retire" }, "retire stop");
+          }
+
+          await act(`[...${card}.querySelectorAll("button")].find(b => b.textContent === "Show history").click()`, 5);
+          if (!(await waitFor(`(${card}?.innerText || "").includes("Stop Elm Ave moved from position 3 to 2")`))) failures.push("principal: the route history didn't show");
+          else {
+            if (!(await page.eval(`${card}.innerText.includes("Route renamed from Northside to North")`))) failures.push("principal route history: the rename is missing");
+            await axeScan(page, "principal: route history", a11y);
+          }
+
+          await page.eval(`[...${card}.querySelectorAll("button")].find(b => b.textContent === "Retire route").click()`);
+          if (await waitFor(`!!document.querySelector("dialog[open]")`)) await act(confirmDialog, 6);
+          expectSent(5, { method: "POST", path: "/api/transport/routes/rt1/retire" }, "retire route");
+        }
+        await act(`(() => { for (const [id, v] of [["trn-new-name", "East"], ["trn-new-bus", "Bus 7"], ["trn-new-dir", "pm"], ["trn-new-stop", "Cedar Ln"]]) document.getElementById(id).value = v;
+          document.getElementById("trn-new-name").form.querySelector("button[type=submit]").click(); })()`, 7);
+        expectSent(6, { method: "POST", path: "/api/transport/routes", name: "East", busLabel: "Bus 7", direction: "pm", stops: [{ name: "Cedar Ln" }] }, "add route");
+      }
+      if (page.errors.length) failures.push(`principal routes and stops: ${page.errors[0].split("\n")[0]}`);
+      page.close();
+
+      state.role = "superintendent"; page = await Page.open(chrome.port);
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/transport` });
+      await page.mainText();
+      if (!(await waitFor(`!!document.getElementById("trn-new-school")`))) failures.push("superintendent: no school to choose for a new route");
+      else {
+        await act(`(() => { for (const [id, v] of [["trn-new-school", "s2"], ["trn-new-name", "West"], ["trn-new-bus", "Bus 9"], ["trn-new-stop", "Birch Ct"], ["trn-new-time", "15:40"]]) document.getElementById(id).value = v;
+          document.getElementById("trn-new-name").form.querySelector("button[type=submit]").click(); })()`, 8);
+        if (JSON.stringify(routeEditSent[7]) !== JSON.stringify({ method: "POST", path: "/api/transport/routes", name: "West", busLabel: "Bus 9", direction: "am", stops: [{ name: "Birch Ct", time: "15:40" }], schoolId: "s2" }))
+          failures.push(`superintendent add route: ${JSON.stringify(routeEditSent[7])}`);
+        await axeScan(page, "superintendent: routes and stops", a11y);
+      }
+      if (page.errors.length) failures.push(`superintendent routes and stops: ${page.errors[0].split("\n")[0]}`);
+      page.close();
+
+      // Negative: a named crew member opens bus status and gets no way to change routes or stops.
+      state.role = "sro"; page = await Page.open(chrome.port);
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/crew` });
+      await page.mainText();
+      if (!(await waitFor(`[...document.querySelectorAll("main button")].some(b => b.textContent === "Open bus status")`))) failures.push("sro: no Open bus status");
+      else {
+        await page.eval(`[...document.querySelectorAll("main button")].find(b => b.textContent === "Open bus status").click()`);
+        if (!(await waitFor(`document.querySelector("main h2")?.textContent === "Transport status"`))) failures.push("sro: bus status didn't open");
+        else if (await page.eval(`!!${card} || !!document.getElementById("trn-new-name") || [...document.querySelectorAll("main button")].some(b => /^(Edit|Move up|Retire)/.test(b.textContent))`))
+          failures.push("sro: sees route and stop editing");
+      }
+      if (page.errors.length) failures.push(`sro bus status: ${page.errors[0].split("\n")[0]}`);
+      if (routeEditSent.length !== 8) failures.push(`routes and stops: ${routeEditSent.length} writes, expected 8`);
+    } finally { page?.close(); trn01 = false; }
   }
   // RANK-01: the superintendent sees every school's coverage, opens one, and can verify; the principal enters figures. Pass axe.
   {
