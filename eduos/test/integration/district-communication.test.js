@@ -69,17 +69,6 @@ describe("SAFE-06 slice 2 against PostgreSQL runtime role", { skip }, () => {
     const p2Made = await as("p2")("POST", "/api/school-safety-messages", { code: "school_two_update", label: "School two notice" }); assert.equal(p2Made.status, 201, JSON.stringify(p2Made.body));
     assert.equal((await as("p2")("GET", "/api/district-alerts")).body.data.schoolMessages.some(x => x.id === p2Made.body.data.id), true);
     assert.equal((await as("p1")("GET", "/api/district-alerts")).body.data.schoolMessages.some(x => x.id === p2Made.body.data.id), false, "another school's message stays hidden");
-    const messages = "/api/school-safety-messages";
-    assert.equal((await as("vp1")("POST", messages, { code: "vp_update", label: "Water update" })).status, 403);
-    assert.equal((await as("vp1")("POST", `${messages}/${made.body.data.id}/retire`)).status, 403);
-    await assert.rejects(runtime("vp1", c => c.query("SELECT eduos_school_message_add('vp_update','Water update')")),
-      { code: "42501", message: "forbidden" });
-    await assert.rejects(runtime("vp1", c => c.query("SELECT eduos_school_message_retire($1)", [made.body.data.id])),
-      { code: "42501" });
-    const notices = "/api/school-safety-notices";
-    const sent = await as("vp1")("POST", notices, { code: "weather", schoolIds: [ID.s2] });
-    assert.equal(sent.status, 201);
-    assert.equal((await as("vp1")("POST", `${notices}/${sent.body.data.id}/clear`)).status, 200);
     const peer = await as("p1")("POST", "/api/school-safety-notices", { code: "water_service", schoolIds: [ID.s2] }); assert.equal(peer.status, 201); peerNoticeId = peer.body.data.id;
     const visible = await as("p2")("GET", "/api/school-safety-notices"); assert.equal(visible.body.data.notices.length, 1); assert.equal(visible.body.data.notices[0].message, "Your school received an administrative notice.");
     assert.equal((await as("p1")("GET", "/api/school-safety-notices")).body.data.notices.length, 0);
@@ -185,6 +174,67 @@ describe("SAFE-06 slice 2 against PostgreSQL runtime role", { skip }, () => {
     });
     await runtime("supt2", async c => {
       await rejects(c, "SELECT eduos_district_calendar_notice_create('snow_day',$1,$1,ARRAY[$2]::uuid[])", [isoDate(2), ID.s1]);
+    });
+  });
+
+  it("active vice principals manage only their own catalogue and outgoing notices", async () => {
+    const messages = "/api/school-safety-messages";
+    const notices = "/api/school-safety-notices";
+    const message = { code: "vp_update", label: "Water update" };
+    const target = { code: message.code, schoolIds: [ID.s2] };
+    const added = await as("vp1")("POST", messages, message);
+    assert.equal(added.status, 201);
+    const id = added.body.data.id;
+    await runtime("supt1", async c => {
+      assert.equal((await c.query("SELECT * FROM eduos_school_message_catalog()")).rowCount, 0);
+    });
+    const catalog = (await as("vp1")("GET", "/api/district-alerts")).body.data.schoolMessages;
+    assert.ok(catalog.some(x => x.id === id && x.active));
+    assert.ok(!catalog.some(x => x.code === "school_two_update"));
+    const sent = await as("vp1")("POST", notices, target);
+    assert.equal(sent.status, 201);
+    const notice = sent.body.data.id;
+    const fixed = await as("vp1")("POST", notices, { code: "weather", schoolIds: [ID.s2] });
+    assert.equal(fixed.status, 201);
+    assert.equal((await as("vp1")("POST", `${notices}/${fixed.body.data.id}/clear`)).status, 200);
+    for (const who of ["t1", "pa", "pu", "p2"]) {
+      assert.equal((await as(who)("POST", `${messages}/${id}/retire`)).status, who === "p2" ? 404 : 403);
+      assert.equal((await as(who)("POST", `${notices}/${notice}/clear`)).status, 403);
+      assert.equal((await as(who)("POST", notices, { code: message.code, schoolIds: [ID.s1] })).status, who === "p2" ? 400 : 403);
+      await runtime(who, async c => {
+        assert.equal((await c.query("SELECT id FROM eduos_school_message_catalog() WHERE id=$1", [id])).rowCount, 0);
+        if (who === "p2") assert.equal((await c.query("SELECT eduos_school_message_retire($1) AS ok", [id])).rows[0].ok, false);
+        else await rejects(c, "SELECT eduos_school_message_retire($1)", [id]);
+        await rejects(c, "SELECT eduos_school_notice_clear($1)", [notice]);
+        await rejects(c, "SELECT eduos_school_notice_send('vp_update',ARRAY[$1]::uuid[])", [ID.s1]);
+      });
+    }
+    await runtime("vp1", async c => {
+      const sqlId = (await c.query("SELECT eduos_school_message_add('local_update','Local update') AS id")).rows[0].id;
+      assert.equal((await c.query("SELECT id FROM eduos_school_message_catalog() WHERE id=$1 AND active", [sqlId])).rowCount, 1);
+      const sentId = (await c.query("SELECT eduos_school_notice_send('local_update',ARRAY[$1]::uuid[]) AS id", [ID.s2])).rows[0].id;
+      assert.equal((await c.query("SELECT eduos_school_notice_clear($1) AS ok", [sentId])).rows[0].ok, true);
+      assert.equal((await c.query("SELECT eduos_school_message_retire($1) AS ok", [sqlId])).rows[0].ok, true);
+    });
+    assert.equal((await as("vp1")("POST", `${notices}/${notice}/clear`)).status, 200);
+    assert.equal((await as("vp1")("POST", `${messages}/${id}/retire`)).status, 200);
+  });
+
+  it("a disabled school membership loses its session and direct SQL authority", async () => {
+    const owner = new pg.Client(db.adminUrl);
+    await owner.connect();
+    try {
+      await owner.query("UPDATE memberships SET status='disabled' WHERE user_id=$1 AND school_id=$2", [USERS.vp1[0], ID.s1]);
+    } finally { await owner.end(); }
+    assert.equal((await as("vp1")("GET", "/api/district-alerts")).status, 401);
+    assert.equal((await as("vp1")("POST", "/api/school-safety-messages", { code: "inactive_msg", label: "Water update" })).status, 401);
+    assert.equal((await as("vp1")("POST", "/api/school-safety-notices", { code: "weather", schoolIds: [ID.s2] })).status, 401);
+    await runtime("vp1", async c => {
+      assert.equal((await c.query("SELECT * FROM eduos_school_message_catalog()")).rowCount, 0);
+      await rejects(c, "SELECT eduos_school_message_add('inactive_msg','Water update')");
+      await rejects(c, "SELECT eduos_school_message_retire(gen_random_uuid())");
+      await rejects(c, "SELECT eduos_school_notice_send('weather',ARRAY[$1]::uuid[])", [ID.s2]);
+      await rejects(c, "SELECT eduos_school_notice_clear($1)", [peerNoticeId]);
     });
   });
 });
