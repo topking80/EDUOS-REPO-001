@@ -12,7 +12,10 @@ import '../widgets.dart';
 /// the medicine is, who to call), and Mark treated. GET
 /// /api/athletics/medical-cards/games, then GET
 /// /api/athletics/cross-district-games/:id/medical-cards (each read is logged).
-/// Sending their own team's cards stays on the web. Nothing is cached on the
+/// Below them, "Our athletes": the shared action cards of athletes on the
+/// trainer's own school's active sports rosters, the same four fields (GET
+/// /api/athletics/medical-cards/home, db/353; logged). Sending their own team's
+/// cards stays on the web. Nothing is cached on the
 /// device, and marking treated needs the server: it is never queued offline.
 class TravelCardsScreen extends StatefulWidget {
   const TravelCardsScreen({super.key});
@@ -52,7 +55,7 @@ class _TravelCardsScreenState extends State<TravelCardsScreen> {
   @override
   Widget build(BuildContext context) {
     final api = AppScope.read(context).api;
-    return Loader<(List<(Json, List<Json>)>, int)>(
+    return Loader<(List<(Json, List<Json>)>, int, List<Json>)>(
       key: _key,
       load: () async {
         final all = objs((await api.get('/api/athletics/medical-cards/games'))['data']);
@@ -62,10 +65,11 @@ class _TravelCardsScreenState extends State<TravelCardsScreen> {
             for (final g in games) (g, objs((await api.get('/api/athletics/cross-district-games/${Uri.encodeComponent(str(g['id']))}/medical-cards'))['data'])),
           ],
           all.length - games.length,
+          objs((await api.get('/api/athletics/medical-cards/home'))['data']),
         );
       },
       builder: (context, data, reload) {
-        final (games, sending) = data;
+        final (games, sending, home) = data;
         return RefreshIndicator(
           onRefresh: reload,
           child: ListView(padding: const EdgeInsets.all(16), children: [
@@ -100,6 +104,20 @@ class _TravelCardsScreenState extends State<TravelCardsScreen> {
                     ),
                 ],
               ]),
+            SectionCard(title: 'Our athletes', children: [
+              Text('Action cards the families shared, for athletes on your school\'s active sports rosters. The clinical details stay with the school nurse.',
+                  style: Theme.of(context).textTheme.bodySmall),
+              if (home.isEmpty) const EmptyState('No shared action cards for your school\'s athletes.'),
+              for (final c in home) ...[
+                const Divider(),
+                Text('${str(c['athleteName'])}: ${str(c['conditionName'])}', style: Theme.of(context).textTheme.titleSmall),
+                if (c['teams'] is List && (c['teams'] as List).isNotEmpty)
+                  Text((c['teams'] as List).map((t) => '$t').join(', '), style: Theme.of(context).textTheme.bodySmall),
+                Text('What to do: ${str(c['whatToDo'])}'),
+                if (c['medicineLocation'] != null) Text('Medicine: ${str(c['medicineLocation'])}'),
+                if (c['whoToCall'] != null) Text('Who to call: ${str(c['whoToCall'])}'),
+              ],
+            ]),
           ]),
         );
       },

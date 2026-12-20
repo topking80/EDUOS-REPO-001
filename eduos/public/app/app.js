@@ -10261,7 +10261,22 @@ async function travelCardsCard() {
         try { await api.post(`/api/athletics/medical-cards/${f.id}/log-updated`, {}); toast("Done. The host's copy is deleted."); go(state.tab, { push: false }); }
         catch { toast("Couldn't save it."); } } }, "Log updated"))))] : null);
 }
-VIEWS.travel = async () => [(await travelCardsCard()) || h("section", { class: "card" }, h("h2", {}, "Traveling teams"), empty("No games with other districts for you right now."))];
+// The athletic trainer's own school (db/353): its athletes' shared action cards, the four plain fields only. Each read is logged.
+async function homeAthleteCardsCard() {
+  const r = await safe(api.get("/api/athletics/medical-cards/home"));
+  return h("section", { class: "card", "aria-label": "Our athletes" }, h("h2", {}, "Our athletes"),
+    h("p", { class: "small muted" }, "Action cards the families shared, for athletes on this school's active sports rosters. Never the clinical details; the school nurse keeps those."),
+    !r || !Array.isArray(r.data) ? h("p", { class: "small muted" }, "Couldn't load the action cards.")
+      : r.data.length ? h("ul", { class: "list" }, r.data.map(c => h("li", { class: "stack" },
+        h("b", {}, `${c.athleteName}: ${c.conditionName}`),
+        actList(c.teams).length ? h("p", { class: "small muted" }, c.teams.join(", ")) : null,
+        h("p", {}, h("b", {}, "What to do: "), c.whatToDo),
+        c.medicineLocation ? h("p", {}, h("b", {}, "Medicine: "), c.medicineLocation) : null,
+        c.whoToCall ? h("p", {}, h("b", {}, "Who to call: "), c.whoToCall) : null)))
+      : empty("No shared action cards for this school's athletes."));
+}
+VIEWS.travel = async () => [(await travelCardsCard()) || h("section", { class: "card" }, h("h2", {}, "Traveling teams"), empty("No games with other districts for you right now.")),
+  ...(state.me.role === "athletic_trainer" ? [await homeAthleteCardsCard()] : [])];
 async function districtCrossDistrictGamesCard() {
   const d = (await safe(api.get("/api/district/athletic-exchange")))?.data;
   if (!d) return null;
