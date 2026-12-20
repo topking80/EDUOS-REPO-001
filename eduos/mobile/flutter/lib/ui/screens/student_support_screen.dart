@@ -4,6 +4,7 @@ import '../../app/app_scope.dart';
 import '../../core/api_client.dart';
 import '../../core/models.dart';
 import '../widgets.dart';
+import 'readiness_screen.dart';
 
 const _planNext = <String, List<String>>{
   'draft': ['active', 'closed'],
@@ -711,6 +712,7 @@ class _StudentSupportScreenState extends State<StudentSupportScreen> {
                     ListTile(title: Text(str(note['note']))),
                 ],
               ),
+            const ReadinessEntry(),
           ]);
         },
       ),

@@ -293,6 +293,10 @@ as the web app.
   programs with their bands and a program's results, with void, for principals, vice principals, counselors and the
   superintendent. On the web the superintendent manages programs on the Curriculum tab, and the same staff record and
   void results in Student support.
+- **College and career milestones (LRN-11):** `readiness_screen.dart`, from Student support and the overview, lists
+  the district's milestone catalog and a milestone's completion records by school year, with Void for the superintendent,
+  principals, vice principals and counselors. On the web Student support view the superintendent also adds, publishes and
+  retires milestones, and those roles record completions. Factual records only: no scores, predictions or rankings.
 - **Question bank (LRN-05):** `question_bank_screen.dart`, reached from the teacher dashboard and the overview, lists
   the district's shared quiz questions; the superintendent approves and retires them there. On the web the bank is on
   the Courses tab for teachers and principals and the superintendent Curriculum tab, where questions are written, and each quiz on the
