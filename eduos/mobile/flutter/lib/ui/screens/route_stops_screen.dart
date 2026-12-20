@@ -21,7 +21,12 @@ const _errors = {
   'invalid_route': 'Check the route\'s name and bus, then try again.',
   'invalid_stop': 'Check the stop\'s name and time, then try again.',
   'invalid_stop_order': 'The route\'s stops changed while you were saving. Reload and try again.',
+  'retire_reason_required': 'Say why the route is being retired, in up to 500 characters.',
 };
+const _commentHint = 'A note for staff about the route. Don\'t name riders or students.';
+
+/// The optional comment for a change body (db/352): sent only when one is typed.
+Map<String, Object?> _comment(String c) => c.isEmpty ? const {} : {'comment': c};
 
 String _label(Json r) => '${str(r['bus_label'])} · ${str(r['name'])}';
 String _when(Object? direction) => direction == 'am' ? 'Morning' : 'Afternoon';
@@ -55,17 +60,18 @@ Future<void> _write(BuildContext context, Future<Object?> Function() call, Strin
   }
 }
 
-/// A name and an optional second field (a bus, or a time) in one dialog. Returns null when cancelled.
-Future<(String, String)?> _twoFields(BuildContext context,
+/// A name, a second field (a bus, or an optional time) and an optional comment in one dialog. Returns null when cancelled.
+Future<(String, String, String)?> _twoFields(BuildContext context,
     {required String title, required String first, String firstValue = '', int firstMax = 120,
     required String second, String secondValue = '', int secondMax = 40, bool secondIsTime = false, required String action}) {
-  final a = TextEditingController(text: firstValue), b = TextEditingController(text: secondValue);
+  final a = TextEditingController(text: firstValue), b = TextEditingController(text: secondValue), note = TextEditingController();
   String? error;
-  return showDialog<(String, String)>(
+  return showDialog<(String, String, String)>(
     context: context,
     builder: (context) => StatefulBuilder(
       builder: (context, setState) => AlertDialog(
         title: Text(title),
+        scrollable: true,
         content: Column(mainAxisSize: MainAxisSize.min, children: [
           TextField(controller: a, maxLength: firstMax, decoration: InputDecoration(labelText: first)),
           TextField(
@@ -73,6 +79,13 @@ Future<(String, String)?> _twoFields(BuildContext context,
             maxLength: secondMax,
             keyboardType: secondIsTime ? TextInputType.datetime : null,
             decoration: InputDecoration(labelText: second, helperText: secondIsTime ? '24-hour, like 07:30' : null, errorText: error),
+          ),
+          TextField(
+            controller: note,
+            maxLength: 500,
+            minLines: 1,
+            maxLines: 4,
+            decoration: const InputDecoration(labelText: 'Comment (optional)', helperText: _commentHint, helperMaxLines: 2),
           ),
         ]),
         actions: [
@@ -86,7 +99,7 @@ Future<(String, String)?> _twoFields(BuildContext context,
               } else if (secondIsTime && y.isNotEmpty && !_time.hasMatch(y)) {
                 setState(() => error = 'Enter a time like 07:30, or leave it blank.');
               } else {
-                Navigator.pop(context, (x, y));
+                Navigator.pop(context, (x, y, note.text.trim()));
               }
             },
             child: Text(action),
@@ -303,13 +316,13 @@ class _RouteEditScreenState extends State<RouteEditScreen> {
         title: 'Rename the route', first: 'Route name', firstValue: str(route['name']), firstMax: 80,
         second: 'Bus', secondValue: str(route['bus_label']), action: 'Save route');
     if (got == null || !mounted) return;
-    await _write(context, () => _api.patch(_base, {'name': got.$1, 'busLabel': got.$2}), 'Route saved.', 'Couldn\'t save the route. Try again.', _refresh);
+    await _write(context, () => _api.patch(_base, {'name': got.$1, 'busLabel': got.$2, ..._comment(got.$3)}), 'Route saved.', 'Couldn\'t save the route. Try again.', _refresh);
   }
 
   Future<void> _addStop() async {
     final got = await _twoFields(context, title: 'Add a stop', first: 'Stop name', second: 'Time (optional)', secondMax: 5, secondIsTime: true, action: 'Add stop');
     if (got == null || !mounted) return;
-    await _write(context, () => _api.post('$_base/stops', {'name': got.$1, if (got.$2.isNotEmpty) 'time': got.$2}), 'Stop added.',
+    await _write(context, () => _api.post('$_base/stops', {'name': got.$1, if (got.$2.isNotEmpty) 'time': got.$2, ..._comment(got.$3)}), 'Stop added.',
         'Couldn\'t add the stop. Try again.', _refresh);
   }
 
@@ -318,7 +331,7 @@ class _RouteEditScreenState extends State<RouteEditScreen> {
         title: 'Edit the stop', first: 'Stop name', firstValue: str(stop['name']),
         second: 'Time (optional)', secondValue: str(stop['time']), secondMax: 5, secondIsTime: true, action: 'Save stop');
     if (got == null || !mounted) return;
-    await _write(context, () => _api.patch('$_base/stops/${stop['id']}', {'name': got.$1, 'time': got.$2.isEmpty ? null : got.$2}), 'Stop saved.',
+    await _write(context, () => _api.patch('$_base/stops/${stop['id']}', {'name': got.$1, 'time': got.$2.isEmpty ? null : got.$2, ..._comment(got.$3)}), 'Stop saved.',
         'Couldn\'t save the stop. Try again.', _refresh);
   }
 
@@ -342,16 +355,15 @@ class _RouteEditScreenState extends State<RouteEditScreen> {
     await _write(context, () => _api.post('$_base/stops/${stop['id']}/retire'), 'Stop retired.', 'Couldn\'t retire the stop. Try again.', _refresh);
   }
 
+  /// Retiring needs a reason, kept as the change's comment (db/352).
   Future<void> _retireRoute(Json route) async {
-    if (!await confirm(context,
+    final reason = await promptText(context,
         title: 'Retire ${_label(route)}?',
-        text: 'The route stops running and can\'t be changed again. Its history stays. A route that still has riders can\'t be retired.',
-        action: 'Retire route',
-        danger: true)) {
-      return;
-    }
-    if (!mounted) return;
-    await _write(context, () => _api.post('$_base/retire'), 'Route retired.', 'Couldn\'t retire the route. Try again.', () {
+        text: 'The route stops running and can\'t be changed again. Its history stays. A route that still has riders can\'t be retired. $_commentHint',
+        label: 'Why is it being retired?',
+        action: 'Retire route');
+    if (reason == null || !mounted) return;
+    await _write(context, () => _api.post('$_base/retire', {'comment': reason}), 'Route retired.', 'Couldn\'t retire the route. Try again.', () {
       _history = null;
       _refresh();
     });
@@ -373,7 +385,8 @@ class _RouteEditScreenState extends State<RouteEditScreen> {
                 title: Text(_changeText(c, names[str(c['stopId'])])),
                 subtitle: Text(() {
                   final at = DateTime.tryParse(str(c['changedAt']))?.toLocal();
-                  return '${fmtDay(at)} ${fmtTime(at)} · ${str(c['changedBy'], 'EduOS')}';
+                  final comment = strOrNull(c['comment']);
+                  return '${comment == null ? '' : 'Comment: $comment\n'}${fmtDay(at)} ${fmtTime(at)} · ${str(c['changedBy'], 'EduOS')}';
                 }()),
               ),
           ]),

@@ -306,7 +306,9 @@ as the web app.
 - **Routes and stops (TRN-01):** `route_stops_screen.dart`, from the Transport tab, lets a principal (a vice principal
   acts as one) or the superintendent add, rename and retire routes, add, edit, reorder (Move up / Move down) and retire
   stops, and read a route's history. The web Transport tab has the same "Routes and stops" card. Stops show place
-  names and times only; no rider is named and no location is asked for.
+  names and times only; no rider is named and no location is asked for. A route or stop change can carry a staff
+  comment, kept in the history row (`db/352`: the API sets `app.route_change_comment` for the transaction and the
+  history triggers copy it); retiring a route needs one, the reason.
 - **Progress measures (LRN-08):** `support_plan_measures.dart`, inside each plan on the student support screen,
   shows a plan's measures with baseline, target and dated values and records a value. On the web each Student support
   plan also adds measures and retires one with a reason. The server decides who reads; a refused read hides it.
