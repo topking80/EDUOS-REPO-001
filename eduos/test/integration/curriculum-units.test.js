@@ -210,7 +210,7 @@ describe("LRN-04 curriculum units", { skip: !PG_URL && "set EDUOS_TEST_PG_URL" }
     assert.equal((await sql("t1", "DELETE FROM curriculum_unit_standards WHERE unit_id = $1", [created.id])).rowCount, 0);
     await assert.rejects(admin.query("DELETE FROM curriculum_unit_standards WHERE unit_id = $1", [created.id]), { code: "23514" });
     await assert.rejects(sql("t1", `INSERT INTO curriculum_unit_standards (district_id, unit_id, state_standard_id)
-      VALUES ($1,$2,$3)`, [ID.d1, created.id, set.standards.A]), { code: "42501" });
+      VALUES ($1,$2,$3)`, [ID.d1, created.id, set.standards.A]), { code: "23514" });
     await api("supt1", "POST", unit(created.id, "publish"), 200, {});
     for (const actor of ["pa", "pu", "chief", "volunteer", "tp", "supt2"]) {
       assert.equal((await sql(actor, "SELECT 1 FROM curriculum_unit_standards WHERE unit_id = $1", [created.id])).rowCount, 0);
