@@ -35,6 +35,9 @@ void main() {
     final fake = FakeServer(server(), role: 'teacher');
     await launch(tester, fake);
     await tester.scrollUntilVisible(find.text('Open the athletics dashboard'), 300, scrollable: find.byType(Scrollable).first);
+    // The entry is last in the list; bring it clear of the bottom bar before tapping.
+    await tester.ensureVisible(find.text('Open the athletics dashboard'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Open the athletics dashboard'));
     await tester.pumpAndSettle();
     expect(find.text('Falcons Soccer'), findsOneWidget);
