@@ -118,7 +118,7 @@ const roleTabs = (() => {
   for (const m of block.matchAll(/^\s*(\w+):\s*\[(.*)\],?\s*$/gm)) out[m[1]] = [...m[2].matchAll(/\["(\w+)", "/g)].map(x => x[1]);
   // A vice principal sees the principal screens (db/121); those run under
   // "principal" already, so here: their own queue and selected principal screens.
-  out.vice_principal = [...out.vice_principal, "overview", "history", "schoolnotices", "payables", "budgets", "grants"];
+  out.vice_principal = [...out.vice_principal, "overview", "history", "schoolnotices", "payables", "budgets", "grants", "purchasing"];
   return out;
 })();
 
@@ -157,6 +157,9 @@ let lrn05 = false, bankSent = [];
 let lrn12 = false, wfcSent = [];
 // LRN-13: when set, the district has a draft and a published continuing education activity, and the teacher has credits.
 let lrn13 = false, ceSent = [];
+// OPS-07 / FIN-04: when set, the school has three purchase requests: one the smoke user (u1) asked for, one another
+// leader asked for, and one approved with a quote whose purchase order the server refuses for want of a budget line.
+let ops07 = false, purchaseSent = [];
 // LRN-08: when set, Alice A has an active support plan with one active progress measure (two values) and one retired measure.
 let lrn08 = false, pmSent = [];
 // LRN-10: when set, the district has a published and a draft program of study; the published one has an active concentrator and a withdrawn participant.
@@ -256,6 +259,20 @@ function mockApi(role, pathname, failWebhookLoads = false) {
     case "/api/learning/cte-programs/cp1/participants": return { data: [
       { id: "pp1", program_id: "cp1", school_id: "s1", student_id: "st1", status: "active", started_on: "2026-09-01", courses_completed: 2, is_concentrator: true },
       { id: "pp0", program_id: "cp1", school_id: "s1", student_id: "st2", status: "withdrawn", started_on: "2026-08-20", end_reason: "Moved to another program", courses_completed: 0, is_concentrator: false }] };
+  }
+  if (ops07) {
+    const pr = (id, title, requestedBy, controlStatus) => ({ id, schoolId: "s1", requestedBy, title, vendorName: "Maple Supplies", vendorId: "v1",
+      justification: "Worn out", amountCents: 12500, currency: "USD", financialControlId: `fc-${id}`, controlStatus, createdAt: now });
+    const list = [pr("pr1", "Classroom chairs", "u1", "submitted"), pr("pr2", "Science kits", "u9", "submitted"), pr("pr3", "Library shelves", "u9", "approved")];
+    const one = list.find(r => pathname === `/api/purchasing/requests/${r.id}`);
+    if (one) return { data: one };
+    if (pathname === "/api/purchasing/requests/pr3/quote") return { data: { id: "q3", requestId: "pr3", vendorId: "v1", currency: "USD", totalCents: 12500, capturedAt: now,
+      lineItems: [{ position: 1, description: "Shelf", quantity: 5, unitPriceCents: 2500, lineTotalCents: 12500 }] } };
+    if (/^\/api\/purchasing\/requests\/pr\d\/(quote|purchase-order)$/.test(pathname)) return null;
+    switch (pathname) {
+      case "/api/purchasing/requests": return { data: list };
+      case "/api/purchasing/vendors": return { data: [{ id: "v1", name: "Maple Supplies", status: "active" }, { id: "v2", name: "Old Vendor", status: "suspended" }] };
+    }
   }
   if (lrn13) switch (pathname) {
     case "/api/staff/continuing-education/me": return { data: { totals: [{ school_year: "2026-2027", credit_type: "contact_hours", credit_type_label: "Contact hours", credit_amount: "3" }], completions: [
@@ -1199,6 +1216,13 @@ function startServer() {
         let raw = ""; req.on("data", c => { raw += c; });
         return req.on("end", () => { cteSent.push({ method: req.method, path: pathname, ...JSON.parse(raw || "{}") });
           res.writeHead(201, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify({ data: { id: "x14" } })); });
+      }
+      if (ops07 && /^\/api\/(purchasing|finance\/controls)\//.test(pathname) && req.method === "POST") {
+        let raw = ""; req.on("data", c => { raw += c; });
+        return req.on("end", () => { purchaseSent.push({ path: pathname, ...JSON.parse(raw || "{}") });
+          const refused = pathname.endsWith("/purchase-order");
+          res.writeHead(refused ? 409 : 201, { "content-type": "application/json", "cache-control": "no-store" });
+          res.end(JSON.stringify(refused ? { error: "purchase_order_requires_budget_line" } : { data: { id: "pr9" } })); });
       }
       if (pathname.startsWith("/api/staff/continuing-education/") && req.method === "POST") {
         let raw = ""; req.on("data", c => { raw += c; });
@@ -3518,6 +3542,80 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       await waitFor(`(document.querySelector("main")?.innerText || "").includes("Support teams")`);
       if (await page.eval(`!!${card}`)) failures.push("teacher: sees CTE participation");
     } finally { page?.close(); lrn10 = false; mockSchool = "s1"; }
+  }
+  // OPS-07 / FIN-04: a principal sees no approve control on their own purchase request, rejects another leader's with a
+  // reason, sees the server refuse a purchase order without a budget line in plain words, and asks to buy something.
+  // A teacher and a nurse see no purchasing. Passes axe.
+  {
+    let page;
+    const waitFor = async js => { for (let i = 0; i < 100; i++) { if (await page.eval(js)) return true; await new Promise(r => setTimeout(r, 100)); } return false; };
+    const sentCount = async n => { for (let i = 0; i < 50 && purchaseSent.length < n; i++) await new Promise(r => setTimeout(r, 100)); };
+    const detail = `document.getElementById("purchase-detail")`;
+    const view = title => `document.querySelector(${jsLiteral(`button[aria-label="View ${title}"]`)})`;
+    const confirm = confirmJs;
+    ops07 = true; purchaseSent = [];
+    try {
+      for (const role of ["teacher", "nurse"]) {
+        state.role = role; page = await Page.open(chrome.port);
+        await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/purchasing` });
+        await page.mainText();
+        if (await page.eval(`!!document.querySelector('main section[aria-label="Purchase requests"]') || document.getElementById("main").innerText.includes("Classroom chairs")`))
+          failures.push(`${role}: sees purchasing`);
+        if (page.errors.length) failures.push(`${role} purchasing: ${page.errors[0].split("\n")[0]}`);
+        page.close();
+      }
+
+      state.role = "principal"; page = await Page.open(chrome.port);
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/purchasing` });
+      await page.mainText();
+      if (!(await waitFor(`!!${view("Classroom chairs")}`))) failures.push("principal: no purchase requests");
+      else {
+        await axeScan(page, "principal: purchasing list", a11y);
+        await page.eval(`${view("Classroom chairs")}.click()`);
+        if (!(await waitFor(`(${detail}?.innerText || "").includes("Classroom chairs")`))) failures.push("principal: own purchase request didn't open");
+        else {
+          const own = await page.eval(`${detail}.innerText`);
+          if (!own.includes("You asked for this, so another school or district leader must approve it.")) failures.push("principal: own request doesn't say someone else approves it");
+          if (await page.eval(`[...${detail}.querySelectorAll("button")].some(b => /Approve|Reject/.test(b.textContent))`)) failures.push("principal: can approve or reject their own request");
+          if (!own.includes("Cancel request")) failures.push("principal: can't cancel their own request");
+          await axeScan(page, "principal: own purchase request", a11y);
+        }
+        await page.eval(`${view("Science kits")}.click()`);
+        if (!(await waitFor(`!!${detail}?.querySelector("button.btn.primary") && ${detail}.innerText.includes("Science kits")`))) failures.push("principal: another leader's request has no approve control");
+        else {
+          await page.eval(`[...${detail}.querySelectorAll("button")].find(b => b.textContent === "Reject request").click()`);
+          await waitFor(`!!document.querySelector('input[aria-label="Why reject this request?"]')`);
+          await page.eval(confirm("Why reject this request?", "Over the supply budget"));
+          await sentCount(1);
+          if (JSON.stringify(purchaseSent[0]) !== JSON.stringify({ path: "/api/finance/controls/fc-pr2/decision", approve: false, reason: "Over the supply budget" }))
+            failures.push(`principal reject purchase: ${JSON.stringify(purchaseSent[0])}`);
+        }
+        await waitFor(`!!${view("Library shelves")}`);
+        await page.eval(`${view("Library shelves")}.click()`);
+        if (!(await waitFor(`[...(${detail}?.querySelectorAll("button") || [])].some(b => b.textContent === "Issue purchase order")`))) failures.push("principal: approved request has no Issue purchase order");
+        else {
+          await axeScan(page, "principal: approved purchase request", a11y);
+          await page.eval(`[...${detail}.querySelectorAll("button")].find(b => b.textContent === "Issue purchase order").click()`);
+          await waitFor(`!!document.querySelector("dialog[open]")`);
+          await page.eval(`document.querySelector("dialog[open] button[type=submit]").click()`);
+          await sentCount(2);
+          const sent = purchaseSent[1] || {};
+          if (sent.path !== "/api/purchasing/requests/pr3/purchase-order" || !/^[0-9a-f]{32}$/.test(sent.idempotencyKey || "")) failures.push(`principal issue purchase order: ${JSON.stringify(sent)}`);
+          if (!(await waitFor(`(${detail}.querySelector('[role="alert"]:not([hidden])')?.textContent || "").includes("needs an approved budget line from the same school")`)))
+            failures.push("principal: the server's budget-line refusal isn't shown in plain words");
+        }
+        await page.eval(`(() => { document.getElementById("pr-title").value = "Paper"; document.getElementById("pr-vendor").value = "v1";
+          document.getElementById("pr-why").value = "Term start"; document.getElementById("pr-amount").value = "40.50";
+          document.getElementById("pr-title").form.querySelector("button[type=submit]").click(); })()`);
+        await sentCount(3);
+        const made = purchaseSent[2] || {};
+        if (made.path !== "/api/purchasing/requests" || made.title !== "Paper" || made.vendorId !== "v1" || made.justification !== "Term start"
+          || made.amountCents !== 4050 || "vendorName" in made || "schoolId" in made || !/^[0-9a-f]{32}$/.test(made.idempotencyKey || ""))
+          failures.push(`principal new purchase request: ${JSON.stringify(made)}`);
+        if (await page.eval(`[...document.querySelectorAll("#pr-vendor option")].some(o => o.textContent === "Old Vendor")`)) failures.push("principal: a suspended vendor can be picked");
+      }
+      if (page.errors.length) failures.push(`principal purchasing: ${page.errors[0].split("\n")[0]}`);
+    } finally { page?.close(); ops07 = false; }
   }
   // RANK-01: the superintendent sees every school's coverage, opens one, and can verify; the principal enters figures. Pass axe.
   {
