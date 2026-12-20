@@ -1956,3 +1956,12 @@ GRANT EXECUTE ON FUNCTION eduos_athletic_eligibility_shared(uuid), eduos_athleti
 -- ATH-14 part C step A (db/340): the athletic trainer role, closed by default
 -- like the volunteer. The closing helper runs only in migrations.
 REVOKE ALL ON FUNCTION eduos_close_to_athletic_trainer(regclass) FROM eduos_app;
+
+-- ATH-14 part C step B (db/341): the district sports slip. Definer-only, like
+-- the Health Office: the superintendent writes and closes a season's slip, a
+-- guardian signs it for their own child. eduos_sports_slip_granted is read only
+-- inside the medical-card definers.
+REVOKE ALL ON district_sports_slips, district_sports_slip_signatures FROM eduos_app;
+REVOKE ALL ON FUNCTION eduos_sports_slip_guard(), eduos_sports_slip_granted(uuid, uuid, date) FROM eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_sports_slip_write(text, date, date, text), eduos_sports_slip_close(uuid), eduos_sports_slips(),
+  eduos_sports_slip_family(), eduos_sports_slip_sign(uuid, uuid, text, text, text) TO eduos_app;

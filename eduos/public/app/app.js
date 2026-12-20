@@ -2784,6 +2784,62 @@ function familySlipsCard(slips, canSign) {
   })));
 }
 
+// ATH-14 part C (db/341): the district sports slip. The district's own words on
+// what travels with a team to another district; a guardian answers for each child.
+async function familySportsSlipCard() {
+  const r = await safe(api.get("/api/family/sports-slips"));
+  const rows = actList(r?.data);
+  if (!rows.length) return null;
+  return h("section", { class: "card", "aria-label": "District sports slip" }, h("h3", {}, "District sports slip"),
+    h("p", { class: "small muted" }, "Your district asks once a season. Only your answer for this season counts, and you can change it."),
+    h("ul", { class: "list" }, rows.map(s => {
+      const p = `ss-${s.id.slice(0, 8)}-${s.studentId.slice(0, 8)}`;
+      const name = h("input", { id: `${p}-name`, maxlength: 120, autocomplete: "name" });
+      const ok = h("input", { id: `${p}-ok`, type: "checkbox" });
+      const sign = async decision => {
+        if (name.value.trim().length < 2 || !ok.checked) return toast("Type your full name and tick the box to sign.");
+        try {
+          await api.post(`/api/family/sports-slips/${s.id}/sign`, { studentId: s.studentId, decision, signedName: name.value.trim(), consent: true, statementSha256: s.statementSha256 });
+          toast(decision === "granted" ? "Signed." : "Declined."); go("activities", { push: false });
+        } catch (e) { toast(e?.body?.error === "sports_slip_text_changed" || e?.body?.error === "sports_slip_closed" ? "The district changed this slip. Read it again." : "Couldn't save your answer."); go("activities", { push: false }); }
+      };
+      return h("li", { class: "stack" },
+        h("div", { class: "row wrap" }, h("span", { class: "grow" }, h("b", {}, `${s.seasonName}: ${s.studentName}`),
+          h("p", { class: "small muted" }, `${fullDay(s.startsOn)} to ${fullDay(s.endsOn)} · version ${s.version}`)),
+          h("span", { class: "small" }, slipDecision(s.decision))),
+        s.signedAt ? h("p", { class: "small muted" }, `Answered by ${s.signedName}, ${new Date(s.signedAt).toLocaleDateString()}`) : null,
+        h("p", {}, s.statement),
+        h("label", { for: `${p}-name` }, "Type your full name to sign"), name,
+        h("div", { class: "row" }, ok, h("label", { for: `${p}-ok` }, "I have read this and I am this learner's parent or guardian.")),
+        h("div", { class: "row" }, h("button", { class: "btn primary", type: "button", "aria-label": `Sign for ${s.studentName}`, onclick: () => sign("granted") }, "Sign"),
+          h("button", { class: "btn", type: "button", "aria-label": `Decline for ${s.studentName}`, onclick: () => sign("declined") }, "Decline")));
+    })));
+}
+async function districtSportsSlipCard() {
+  const r = await safe(api.get("/api/district/sports-slips"));
+  if (!r || !Array.isArray(r.data)) return null;
+  const f = { season: h("input", { id: "ss-season", maxlength: 80, required: true }), from: h("input", { id: "ss-from", type: "date", required: true, value: localDay(0) }),
+    to: h("input", { id: "ss-to", type: "date", required: true, value: localDay(90) }), text: h("textarea", { id: "ss-text", rows: 6, maxlength: 4000, required: true }) };
+  const form = h("form", { class: "stack", onsubmit: async e => { e.preventDefault();
+      if (f.to.value < f.from.value) return toast("The end date can't be before the start date.");
+      try { await api.post("/api/district/sports-slips", { seasonName: f.season.value, startsOn: f.from.value, endsOn: f.to.value, statement: f.text.value });
+        toast("Written. Guardians see it in Clubs & Sports."); go(state.tab, { push: false }); }
+      catch { toast("Couldn't write the slip. Give the season a name and at least 20 characters of statement, for at most a year."); } } },
+    h("h4", {}, "Write this season's slip"), h("label", { for: "ss-season" }, "Season"), f.season, h("label", { for: "ss-from" }, "Starts"), f.from,
+    h("label", { for: "ss-to" }, "Ends"), f.to, h("label", { for: "ss-text" }, "Your district's sharing statement"), f.text,
+    h("p", { class: "small muted" }, "Say what travels (the action card: the condition's plain name, what to do, where the medicine is, who to call), who sees it, and that it's deleted the day after the game. A new version replaces the old one for those days, and guardians answer again."),
+    h("button", { class: "btn", type: "submit" }, "Write slip"));
+  return h("section", { class: "card", "aria-label": "District sports slip" }, h("h2", {}, "District sports slip"),
+    h("p", { class: "small muted" }, "A school nurse or athletic trainer can send an athlete's action card to another district's host school only when a guardian signed this season's slip."),
+    r.data.length ? h("ul", { class: "list" }, r.data.map(s => h("li", { class: "stack" },
+      h("div", { class: "row wrap" }, h("b", { class: "grow" }, `${s.seasonName}, version ${s.version}`), chip(s.status === "open" ? "present" : "expected", s.status === "open" ? "Open" : "Closed")),
+      h("p", { class: "small muted" }, `${fullDay(s.startsOn)} to ${fullDay(s.endsOn)} · ${s.granted} signed · ${s.declined} declined`),
+      h("details", {}, h("summary", { class: "tap" }, "Statement"), h("p", {}, s.statement)),
+      s.status === "open" ? h("div", { class: "btns" }, h("button", { class: "btn small", type: "button", "aria-label": `Close slip: ${s.seasonName}, version ${s.version}`,
+        onclick: async () => { try { await api.post(`/api/district/sports-slips/${s.id}/close`, {}); toast("Closed. No cards travel on it now."); go(state.tab, { push: false }); } catch { toast("Couldn't close it."); } } }, "Close slip")) : null))) : empty("No slip yet."),
+    form);
+}
+
 async function athleticDirectorsCard(schoolId) {
   const r = await safe(api.get(`/api/schools/${schoolId}/athletic-directors`));
   const d = r?.data; if (!d || !Array.isArray(d.directors)) return null;
@@ -2981,6 +3037,7 @@ async function activitiesLiveView() {
     my.athleticDirector ? h("p", { class: "notice" }, "You're this school's athletic director.") : null,
     role === "teacher" && coachOf.size ? h("button", { class: "btn primary block", type: "button", onclick: () => go("teams") }, icon("trophy"), "My teams") : null,
     family ? familySlipsCard(actList(slips?.data), role === "parent") : null,
+    role === "parent" ? await familySportsSlipCard() : null,
     family ? familyClubApprovalsCard(actList(clubApprovals?.data), role === "parent") : null,
     role === "parent" ? await familySharingCard() : null,
     role === "parent" ? await familyAssociationCard() : null,
@@ -8465,7 +8522,8 @@ VIEWS.integrations = async () => {
     state.me.role === "superintendent" ? await districtOfficialsCard() : null,
     state.me.role === "superintendent" ? await districtTeamRegistrationsCard() : null,
     state.me.role === "superintendent" ? await districtContestsCard() : null,
-    state.me.role === "superintendent" ? await districtCrossDistrictGamesCard() : null];
+    state.me.role === "superintendent" ? await districtCrossDistrictGamesCard() : null,
+    state.me.role === "superintendent" && !state.me.schoolId ? await districtSportsSlipCard() : null];
   if (!enabled) return [...out, h("p", { class: "notice" }, "Data links are off on this server. District IT turns them on by setting INTEGRATIONS_KEY.")];
   const results = new Map(); // connector id -> last preview/apply result (this page view)
   const resultCard = (c, res) => {
