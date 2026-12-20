@@ -1,6 +1,6 @@
 # DIST-LINKS 03: every district on the Select a District screens (ENG-04 brief)
 
-Status: decided. Mathew chose the signed file (option A) on Dec 19. The district side is built in this pull request; Master Control's export of the signed file follows in its own.
+Status: decided. Mathew chose the signed file (option A) on Dec 19. Built: Master Control's signed export and the district side. Still needed before anything shows: a real NCES release ingested in Master Control (DIR-03A).
 
 ## 1. Problem
 
