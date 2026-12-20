@@ -1,7 +1,10 @@
 # Course curriculum alignment (LRN-03)
 
 Slice 1 adds course alignment and coverage under `/api/learning` with migration
-`307_lrn03_course_curriculum_alignments.sql`. Web and Flutter screens remain.
+`307_lrn03_course_curriculum_alignments.sql`. Slice 2 adds the screens: a State
+standards card on the web course page, where course staff read coverage and the
+superintendent proposes, approves and retires sets, and read-only coverage in
+Flutter `course_coverage_card.dart` on the course screen.
 
 ## Source audit
 
