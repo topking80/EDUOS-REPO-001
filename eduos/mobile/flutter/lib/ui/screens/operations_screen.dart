@@ -18,6 +18,7 @@ import 'facility_parts_screen.dart';
 import 'officials_screen.dart';
 import 'operations_analytics_screen.dart';
 import 'participation_report_screen.dart';
+import 'route_stops_screen.dart';
 import 'rulebooks_screen.dart';
 import 'school_assets_screen.dart';
 import 'team_registrations_screen.dart';
@@ -377,6 +378,7 @@ class TransportScreen extends StatelessWidget {
       builder: (context, routes, _) => ListView(padding: const EdgeInsets.all(16), children: [
         Semantics(header: true, child: Text('Transport status', style: Theme.of(context).textTheme.titleLarge)),
         const SizedBox(height: 8),
+        const RouteStopsEntry(),
         if (const {'principal', 'superintendent'}.contains(app.me?.role))
           SectionCard(title: 'Bus drivers', children: [
             const Text('Choose who drives each route, and propose or approve weekly driver plans.'),

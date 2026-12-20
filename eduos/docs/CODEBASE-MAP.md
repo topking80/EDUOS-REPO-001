@@ -295,6 +295,10 @@ as the web app.
 - **Continuing education (LRN-13):** `continuing_education_screen.dart`, from the Staffing tab, shows a staff member's
   own verified credits by school year. On the web Staffing tab district managers also keep the activity catalog and
   record and void completions.
+- **Routes and stops (TRN-01):** `route_stops_screen.dart`, from the Transport tab, lets a principal (a vice principal
+  acts as one) or the superintendent add, rename and retire routes, add, edit, reorder (Move up / Move down) and retire
+  stops, and read a route's history. The web Transport tab has the same "Routes and stops" card. Stops show place
+  names and times only; no rider is named and no location is asked for.
 - **Progress measures (LRN-08):** `support_plan_measures.dart`, inside each plan on the student support screen,
   shows a plan's measures with baseline, target and dated values and records a value. On the web each Student support
   plan also adds measures and retires one with a reason. The server decides who reads; a refused read hides it.
