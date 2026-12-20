@@ -366,7 +366,17 @@ describe("LRN-11 readiness milestones", { skip: !PG_URL && "set EDUOS_TEST_PG_UR
       CREATE TRIGGER readiness_fixture BEFORE INSERT ON readiness_trigger_fixture
         FOR EACH ROW EXECUTE FUNCTION eduos_readiness_record_targets();
       INSERT INTO readiness_trigger_fixture DEFAULT VALUES`),
-    { code: "42501", message: /require the readiness records table/ });
+    { code: "42501", message: /permission denied for function/ });
+    await admin.query("BEGIN");
+    try {
+      await assert.rejects(admin.query(`CREATE TEMP TABLE readiness_trigger_fixture (id uuid);
+        CREATE TRIGGER readiness_fixture BEFORE INSERT ON readiness_trigger_fixture
+          FOR EACH ROW EXECUTE FUNCTION eduos_readiness_record_targets();
+        INSERT INTO readiness_trigger_fixture DEFAULT VALUES`),
+      { code: "42501", message: /require the readiness records table/ });
+    } finally {
+      await admin.query("ROLLBACK");
+    }
   });
 
   it("exports only the learner's visible records and omits null void fields", async () => {

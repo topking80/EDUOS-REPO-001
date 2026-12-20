@@ -131,7 +131,7 @@ Migration `307_lrn03_course_curriculum_alignments.sql` links courses to state st
 
 `curriculum-unit-routes.js` handles course curriculum units: course managers write drafts, the school's principal can review or send them back, and the district curriculum lead has the final say: only they publish or retire, and publishing a new version retires the old one.
 Migrations `332_lrn04_curriculum_units.sql`, `334_lrn04_principal_curriculum_publishing.sql` and `335_lrn04_curriculum_unit_standards.sql` (standards tags from the course's approved LRN-03 sets) keep every version, block deletes and edits after submission, and require a publisher other than the author.
-The web app's `VIEWS.curriculum` and the Flutter `curriculum_screen.dart` open from each course card: authors write and send units for review, principals approve them for the district, and the district publishes or retires them.
+The web app's `VIEWS.curriculum` and the Flutter `curriculum_screen.dart` open from each course card: authors write units, tag them with standards from the course's approved sets and send them for review, principals approve them for the district, and the district publishes or retires them.
 
 `assessment-bank-routes.js` handles district assessment item review and copying approved items into managed quizzes.
 Migration `309_lrn05_assessment_item_bank.sql` retains item history and links quiz copies to their source.
