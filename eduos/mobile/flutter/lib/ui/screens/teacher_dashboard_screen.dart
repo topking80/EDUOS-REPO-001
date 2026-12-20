@@ -636,12 +636,13 @@ class TeacherDashboardScreen extends StatelessWidget {
               const RulebooksEntry(),
               const OfficialsEntry(),
               const TeamRegistrationsEntry(),
-              const AthleticDashboardEntry(),
               const ContestsEntry(),
               const ChampionshipsEntry(),
               const ParticipationReportEntry(),
               const StandardResourcesEntry(),
               const QuestionBankEntry(),
+              // ATH-14: last, so the athletics entries above keep their place in the list.
+              const AthleticDashboardEntry(),
             ],
           );
         },
