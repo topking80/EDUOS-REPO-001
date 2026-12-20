@@ -8647,7 +8647,7 @@ async function masterControlPoliciesCard() {
         catch (err) { toast(PB_ERRORS[err.body?.error] || "Couldn't read that file."); } } },
       h("div", { class: "grow" }, h("label", { for: "pb-file" }, "Bundle file from Master Control"), file), h("button", { class: "btn", type: "submit" }, "Check and keep")) : null);
 }
-// DIST-LINKS 03 (db/337): the federal (NCES) district list, from a file Master Control signs.
+// DIST-LINKS 03 (db/338): the federal (NCES) district list, from a file Master Control signs.
 // The superintendent uploads it; the Select a District screens list and search it.
 const DIR_ERRORS = { ...PB_ERRORS, not_a_district_directory: "That isn't a district list file from Master Control.", older_than_held: "A newer district list is already loaded." };
 async function federalDirectoryCard() {

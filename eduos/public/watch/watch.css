@@ -10,6 +10,10 @@ a.button,button{display:inline-flex;align-items:center;justify-content:center;mi
 button.secondary{background:var(--soft);color:var(--ink);margin-top:10px}
 a:focus-visible,button:focus-visible,[tabindex]:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
 button:disabled{opacity:.55;cursor:not-allowed}
+label{display:block;font-weight:600;margin:12px 0 4px}
+input{width:100%;min-height:44px;font:1rem/1.2 inherit;color:var(--ink);background:var(--card);border:1px solid #8a94a6;border-radius:12px;padding:8px 12px}
+input:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+button{margin-top:10px}.list{list-style:none;padding:0;margin:8px 0}.list li{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:1px solid var(--soft)}
 dl{display:grid;grid-template-columns:max-content 1fr;gap:4px 12px;margin:8px 0 0}dt{color:var(--muted)}dd{margin:0;font-weight:600;word-break:break-word}
 .skip{position:absolute;left:-999px;top:8px;background:var(--card);color:var(--ink);padding:10px 14px;border-radius:14px}.skip:focus{left:8px}
 @media (forced-colors:active){.card,a.button,button{border:1px solid CanvasText}}

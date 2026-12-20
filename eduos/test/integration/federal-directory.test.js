@@ -1,4 +1,4 @@
-// DIST-LINKS 03 (db/336): the federal district list from Master Control's signed file,
+// DIST-LINKS 03 (db/338): the federal district list from Master Control's signed file,
 // against real PostgreSQL as the runtime role. The superintendent loads a signed release;
 // IT reads its status; everyone signed in searches one state's districts; only https
 // websites are kept; a changed, wrong-key or older file is refused; another district

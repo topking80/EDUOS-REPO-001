@@ -721,7 +721,7 @@ GRANT EXECUTE ON FUNCTION eduos_works_at_my_school(uuid) TO eduos_app;
 -- DIST-LINKS (db/333): the district's and schools' official web pages; retire only, never delete.
 GRANT SELECT, INSERT (district_id, school_id, kind, title, url, added_by) ON district_page_links TO eduos_app;
 GRANT UPDATE (retired_at, retired_by) ON district_page_links TO eduos_app;
--- DIST-LINKS 03 (db/337): the federal district list. Read only; the superintendent loads a
+-- DIST-LINKS 03 (db/338): the federal district list. Read only; the superintendent loads a
 -- signed release through the function, never by direct insert.
 GRANT SELECT ON federal_directory_releases, federal_directory_districts TO eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_load_federal_directory(jsonb, jsonb) TO eduos_app;
@@ -1932,3 +1932,7 @@ GRANT EXECUTE ON FUNCTION eduos_grant_decision() TO eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_viewer_begin_login(text,text,text,text,integer), eduos_viewer_take_login(text,text),
   eduos_viewer_sign_in(text,text,text,text,text,text,text,integer,integer,text), eduos_viewer_session(text,integer),
   eduos_viewer_sign_out(text), eduos_ctx_viewer() TO eduos_app;
+-- 337 (WATCH-01 slice 1b): viewer passkeys, definers only like 336.
+GRANT EXECUTE ON FUNCTION eduos_viewer_passkey_challenge(text,text,uuid), eduos_viewer_passkey_take_challenge(text,text,uuid),
+  eduos_viewer_passkey_add(uuid,text,jsonb,integer,bigint,text), eduos_viewer_passkeys(uuid), eduos_viewer_passkey_remove(uuid,uuid),
+  eduos_viewer_passkey_key(text), eduos_viewer_passkey_sign_in(uuid,bigint,text,text,integer,integer,text) TO eduos_app;
