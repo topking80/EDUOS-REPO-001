@@ -39,3 +39,6 @@
 - Represent removal with `active=false`; never DELETE stops or rewrite rider references.
 - Block removal only when non-revoked rider assignments remain; don't infer student deletion state.
 - Expose no UI and no notifications in this slice.
+
+## Slice 2: screens
+Slice 2 adds screens for this API with no server change: the web Transport tab's "Routes and stops" card and Flutter `route_stops_screen.dart` let principals (vice principals act as principals) and the superintendent create, rename and retire routes, add, edit, reorder (Move up / Move down buttons) and retire stops, and read a route's history; other roles see no edit controls, stops show place names and times only, no rider is named and no location is collected. Retiring a route asks for confirmation but records no reason, because `POST /api/transport/routes/:routeId/retire` accepts an empty body only.
