@@ -3581,7 +3581,8 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
           await axeScan(page, "principal: own purchase request", a11y);
         }
         await page.eval(`${view("Science kits")}.click()`);
-        if (!(await waitFor(`!!${detail}?.querySelector("button.btn.primary") && ${detail}.innerText.includes("Science kits")`))) failures.push("principal: another leader's request has no approve control");
+        const hasButton = label => `[...(${detail}?.querySelectorAll("button") || [])].some(b => b.textContent === ${jsLiteral(label)})`;
+        if (!(await waitFor(`${hasButton("Approve request")} && ${detail}.innerText.includes("Science kits")`))) failures.push("principal: another leader's request has no approve control");
         else {
           await page.eval(`[...${detail}.querySelectorAll("button")].find(b => b.textContent === "Reject request").click()`);
           await waitFor(`!!document.querySelector('input[aria-label="Why reject this request?"]')`);
@@ -3592,7 +3593,7 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
         }
         await waitFor(`!!${view("Library shelves")}`);
         await page.eval(`${view("Library shelves")}.click()`);
-        if (!(await waitFor(`[...(${detail}?.querySelectorAll("button") || [])].some(b => b.textContent === "Issue purchase order")`))) failures.push("principal: approved request has no Issue purchase order");
+        if (!(await waitFor(hasButton("Issue purchase order")))) failures.push("principal: approved request has no Issue purchase order");
         else {
           await axeScan(page, "principal: approved purchase request", a11y);
           await page.eval(`[...${detail}.querySelectorAll("button")].find(b => b.textContent === "Issue purchase order").click()`);

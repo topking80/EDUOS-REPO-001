@@ -126,6 +126,8 @@ Existing approvals and issued invoices retain their evidence. When a draft line 
 
 The private-school web billing workspace supports these writes for finance and school administrators according to their roles. Guardians retain their issued-invoice views. District records officers' learner exports exclude private-school billing evidence. Flutter has no caller for these billing routes.
 
+OPS-07 / FIN-04 slice 2 (screens) adds the web Purchasing tab (`VIEWS.purchasing`) and Flutter `purchasing_screen.dart` for principals, vice principals and the superintendent, the roles the purchasing routes allow. They submit a request, decide it through `/api/finance/controls/:id/decision`, cancel one's own, add the vendor's quote, link the school budget line, issue the purchase order and record vendor invoices. Separation of duties stays visible: the requester sees no approve or reject control on their own request, the screen says another leader must decide it, and a refusal from the server (for example a self-approval, or 409 `purchase_order_requires_budget_line`) shows in plain words. Execution and reconciliation have no controls on these screens, and nothing on them moves money or calls a payment provider. No server, database or grant changed.
+
 Each implementation PR must name exact callers, routes, tables, migrations, grants and client surfaces. Do not mark FIN-13 Verified until the required tests pass in CI on main. Do not start OPS-07 merely because FIN-13a is merged.
 
 ## Rollout and containment

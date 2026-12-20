@@ -237,6 +237,12 @@ installs on a phone from `/app/`.
   in Flutter show school fiscal-year budgets, lines, committed and remaining amounts and the submit, approve and
   return actions. A district-wide superintendent sees the school name in each row and the detail heading.
   Availability requests are capped at 5 lines per budget and cached across renders.
+- **Purchasing (OPS-07, FIN-04):** `VIEWS.purchasing` in the principal and superintendent tabs (a vice principal
+  inherits it) and `purchasing_screen.dart` in Flutter list purchase requests and open one to approve or reject it
+  through `/api/finance/controls/:id/decision`, cancel one's own, add the vendor's quote, link the school budget
+  line (requester only), issue the purchase order and record vendor invoices. The requester sees no approve
+  control on their own request; the server's refusals (such as 409 `purchase_order_requires_budget_line`) show
+  in plain words. Nothing here pays a vendor or calls a payment provider.
 
 `public/index.html` and the `eduos-vision.*` files are the older landing and vision pages.
 
