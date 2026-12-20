@@ -5,6 +5,12 @@ import {parseArgs} from "node:util";
 import {pathToFileURL} from "node:url";
 import {stageDirectory,parseCsv} from "./stage-nces-directory.js";
 export const sources=Object.freeze({
+ // Hawaii complex areas are administrative subdivisions, not independent LEAs.
+ HI:"https://hawaiipublicschools.org/enrolling-in-school/enrollment-faqs/",
+ ID:"https://www.sde.idaho.gov/school-districts/",
+ IL:"https://www.isbe.net/pages/data-analysis-directories.aspx",
+ IN:"https://www.in.gov/doe/it/data-center-and-reports/",
+ IA:"https://educate.iowa.gov/iowa-public-school-district-directories",
  AL:"https://eddir.alsde.edu/SiteInfo/",
  AK:"https://www.cnsonline.alaska.gov/Alaskan_Schools",
  AZ:"https://azreportcards.azed.gov/districts",
