@@ -9,6 +9,7 @@ import 'athletic_dashboard_screen.dart';
 import 'championships_screen.dart';
 import 'competition_placements_screen.dart';
 import 'contests_screen.dart';
+import 'cross_district_games_screen.dart';
 import 'messages_screen.dart';
 import 'officials_screen.dart';
 import 'operations_analytics_screen.dart';
@@ -128,6 +129,7 @@ class _OverviewScreenState extends State<OverviewScreen> {
           // ATH-14: last, so the athletics entries above keep their place in the list.
           const AthleticDashboardEntry(),
           const ReadinessEntry(),
+          const CrossDistrictGamesEntry(),
         ]);
       },
     );

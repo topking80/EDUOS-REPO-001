@@ -19,12 +19,12 @@ import { DATASETS, PURPOSES, MIN_CELL_FLOOR, DEFAULT_MIN_CELL, ENVELOPE_FORMAT, 
 import { mcKeyRing, verifyWithRing } from "./federation/key-ring.js";
 import { rulesInForce, recipientAllowed } from "./jurisdiction-rules.js";
 
-function secret() {
+export function exchangeSecret() {
   const file = process.env.EXCHANGE_SIGNING_SECRET_FILE;
   if (file) { try { return readFileSync(file, "utf8").trim(); } catch { return ""; } }
   return process.env.EXCHANGE_SIGNING_SECRET || "";
 }
-const keys = () => exchangeKeys(secret());
+const keys = () => exchangeKeys(exchangeSecret());
 const mcRing = () => mcKeyRing();
 const today = () => new Date().toISOString().slice(0, 10);
 
