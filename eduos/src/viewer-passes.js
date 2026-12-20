@@ -1,4 +1,4 @@
-// WATCH-01 slice 3 (db/344): a viewer buys a stream pass. The viewer's buyer
+// WATCH-01 slice 3 (db/350): a viewer buys a stream pass. The viewer's buyer
 // row (eduos_viewer_buyer_user) pays through the district's own checkout in
 // the event's district and school, with the role 'viewer', so the existing
 // order, hold, refund and money-split rules apply and row security shows the

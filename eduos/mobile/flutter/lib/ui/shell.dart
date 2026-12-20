@@ -48,6 +48,7 @@ import 'screens/safety_screen.dart';
 import 'screens/time_capsule/history_timeline_screen.dart';
 import 'screens/time_capsule/teacher_history_screen.dart';
 import 'screens/time_capsule/time_capsules_screen.dart';
+import 'screens/travel_cards_screen.dart';
 import 'screens/web_fallback_screen.dart';
 import 'widgets.dart' show TabVisit;
 
@@ -102,6 +103,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     return switch (tab.id) {
       'children' => ChildrenScreen(onOpenArrival: () => _go('arrival'), onOpenTab: _go),
       'teams' => const CoachTeamsScreen(),
+      'travel' when role == 'athletic_trainer' => const TravelCardsScreen(), // ATH-14 part C
       'route' => const DriverRouteScreen(),
       'handoffs' => const ReunificationScreen(),
       'reunification' => const ReunificationScreen(),

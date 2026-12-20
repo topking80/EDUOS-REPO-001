@@ -204,11 +204,13 @@ const ROLE_TABS = {
   driver: [["route", "Route", "bus"], ["handoffs", "Handoffs", "people"], ["messages", "Messages", "chat"], ["alerts", "Alerts", "bell"], ["schoolnotices", "School notices", "calendar"]],
   sro: [["safety", "Safety", "shield"], ["reunification", "Handoffs", "people"], ["crew", "Dismissal", "car"], ["alerts", "Alerts", "bell"], ["schoolnotices", "School notices", "calendar"]],
   coach: [["teams", "My teams", "trophy"], ["alerts", "Alerts", "bell"], ["schoolnotices", "School notices", "calendar"]],
+  // ATH-14 part C (db/347, db/349): closed by default; the traveling-team medical cards and its own notifications.
+  athletic_trainer: [["travel", "Traveling teams", "heart-pulse"], ["alerts", "Alerts", "bell"]],
   // COS-01: the district Chief of Staff, coordination only (db/186).
   chief_of_staff: [["cos", "District", "grid"], ["followups", "Follow-ups", "check"], ["alerts", "Alerts", "bell"]],
   it_admin: [["apps", "Apps", "apps"], ["devices", "Classroom devices", "server"], ["nodes", "Nodes", "server"], ["integrations", "Data links", "link"], ["staffing", "Staffing", "people"], ["library", "Library", "book"]]
 };
-const APP_NAME = { chief_of_staff: "Chief of Staff", coach: "Coach", pupil: "Student", teacher: "Teacher", parent: "Family", principal: "School leader", superintendent: "District leader", driver: "Driver", sro: "School Resource Officer", librarian: "Librarian", vice_principal: "Vice Principal", counselor: "Guidance Counselor", nurse: "School Nurse", maintenance: "Maintenance", lunch_staff: "Lunch Staff", school_secretary: "School Secretary", it_admin: "District IT" };
+const APP_NAME = { chief_of_staff: "Chief of Staff", coach: "Coach", pupil: "Student", teacher: "Teacher", parent: "Family", principal: "School leader", superintendent: "District leader", driver: "Driver", sro: "School Resource Officer", librarian: "Librarian", vice_principal: "Vice Principal", counselor: "Guidance Counselor", nurse: "School Nurse", maintenance: "Maintenance", lunch_staff: "Lunch Staff", school_secretary: "School Secretary", athletic_trainer: "Athletic Trainer", it_admin: "District IT" };
 const state = { me: null, brand: null, tab: null, prevTab: null, unread: 0, home: null, safety: [], safetySig: "", payablesAsOf: "", budgetsYear: "", budgetId: null, grantsYear: "", grantsStatus: "", grantId: null };
 let interventionsWriteBusy = false;
 const STAFF_ROLES = ["teacher", "principal", "vice_principal", "superintendent"];
@@ -3267,6 +3269,62 @@ function familySlipsCard(slips, canSign) {
   })));
 }
 
+// ATH-14 part C (db/348): the district sports slip. The district's own words on
+// what travels with a team to another district; a guardian answers for each child.
+async function familySportsSlipCard() {
+  const r = await safe(api.get("/api/family/sports-slips"));
+  const rows = actList(r?.data);
+  if (!rows.length) return null;
+  return h("section", { class: "card", "aria-label": "District sports slip" }, h("h3", {}, "District sports slip"),
+    h("p", { class: "small muted" }, "Your district asks once a season. Only your answer for this season counts, and you can change it."),
+    h("ul", { class: "list" }, rows.map(s => {
+      const p = `ss-${s.id.slice(0, 8)}-${s.studentId.slice(0, 8)}`;
+      const name = h("input", { id: `${p}-name`, maxlength: 120, autocomplete: "name" });
+      const ok = h("input", { id: `${p}-ok`, type: "checkbox" });
+      const sign = async decision => {
+        if (name.value.trim().length < 2 || !ok.checked) return toast("Type your full name and tick the box to sign.");
+        try {
+          await api.post(`/api/family/sports-slips/${s.id}/sign`, { studentId: s.studentId, decision, signedName: name.value.trim(), consent: true, statementSha256: s.statementSha256 });
+          toast(decision === "granted" ? "Signed." : "Declined."); go("activities", { push: false });
+        } catch (e) { toast(e?.body?.error === "sports_slip_text_changed" || e?.body?.error === "sports_slip_closed" ? "The district changed this slip. Read it again." : "Couldn't save your answer."); go("activities", { push: false }); }
+      };
+      return h("li", { class: "stack" },
+        h("div", { class: "row wrap" }, h("span", { class: "grow" }, h("b", {}, `${s.seasonName}: ${s.studentName}`),
+          h("p", { class: "small muted" }, `${fullDay(s.startsOn)} to ${fullDay(s.endsOn)} · version ${s.version}`)),
+          h("span", { class: "small" }, s.decision ? slipDecision(s.decision) : "Not answered yet")),
+        s.signedAt ? h("p", { class: "small muted" }, `Answered by ${s.signedName}, ${new Date(s.signedAt).toLocaleDateString()}`) : null,
+        h("p", {}, s.statement),
+        h("label", { for: `${p}-name` }, "Type your full name to sign"), name,
+        h("div", { class: "row" }, ok, h("label", { for: `${p}-ok` }, "I have read this and I am this learner's parent or guardian.")),
+        h("div", { class: "row" }, h("button", { class: "btn primary", type: "button", "aria-label": `Sign for ${s.studentName}`, onclick: () => sign("granted") }, "Sign"),
+          h("button", { class: "btn", type: "button", "aria-label": `Decline for ${s.studentName}`, onclick: () => sign("declined") }, "Decline")));
+    })));
+}
+async function districtSportsSlipCard() {
+  const r = await safe(api.get("/api/district/sports-slips"));
+  if (!r || !Array.isArray(r.data)) return null;
+  const f = { season: h("input", { id: "ss-season", maxlength: 80, required: true }), from: h("input", { id: "ss-from", type: "date", required: true, value: localDay(0) }),
+    to: h("input", { id: "ss-to", type: "date", required: true, value: localDay(90) }), text: h("textarea", { id: "ss-text", rows: 6, maxlength: 4000, required: true }) };
+  const form = h("form", { class: "stack", onsubmit: async e => { e.preventDefault();
+      if (f.to.value < f.from.value) return toast("The end date can't be before the start date.");
+      try { await api.post("/api/district/sports-slips", { seasonName: f.season.value, startsOn: f.from.value, endsOn: f.to.value, statement: f.text.value });
+        toast("Written. Guardians see it in Clubs & Sports."); go(state.tab, { push: false }); }
+      catch { toast("Couldn't write the slip. Give the season a name and at least 20 characters of statement, for at most a year."); } } },
+    h("h4", {}, "Write this season's slip"), h("label", { for: "ss-season" }, "Season"), f.season, h("label", { for: "ss-from" }, "Starts"), f.from,
+    h("label", { for: "ss-to" }, "Ends"), f.to, h("label", { for: "ss-text" }, "Your district's sharing statement"), f.text,
+    h("p", { class: "small muted" }, "Say what travels (the action card: the condition's plain name, what to do, where the medicine is, who to call), who sees it, and that it's deleted the day after the game. A new version replaces the old one for those days, and guardians answer again."),
+    h("button", { class: "btn", type: "submit" }, "Write slip"));
+  return h("section", { class: "card", "aria-label": "District sports slip" }, h("h2", {}, "District sports slip"),
+    h("p", { class: "small muted" }, "A school nurse or athletic trainer can send an athlete's action card to another district's host school only when a guardian signed this season's slip."),
+    r.data.length ? h("ul", { class: "list" }, r.data.map(s => h("li", { class: "stack" },
+      h("div", { class: "row wrap" }, h("b", { class: "grow" }, `${s.seasonName}, version ${s.version}`), chip(s.status === "open" ? "present" : "expected", s.status === "open" ? "Open" : "Closed")),
+      h("p", { class: "small muted" }, `${fullDay(s.startsOn)} to ${fullDay(s.endsOn)} · ${s.granted} signed · ${s.declined} declined`),
+      h("details", {}, h("summary", { class: "tap" }, "Statement"), h("p", {}, s.statement)),
+      s.status === "open" ? h("div", { class: "btns" }, h("button", { class: "btn small", type: "button", "aria-label": `Close slip: ${s.seasonName}, version ${s.version}`,
+        onclick: async () => { try { await api.post(`/api/district/sports-slips/${s.id}/close`, {}); toast("Closed. No cards travel on it now."); go(state.tab, { push: false }); } catch { toast("Couldn't close it."); } } }, "Close slip")) : null))) : empty("No slip yet."),
+    form);
+}
+
 async function athleticDirectorsCard(schoolId) {
   const r = await safe(api.get(`/api/schools/${schoolId}/athletic-directors`));
   const d = r?.data; if (!d || !Array.isArray(d.directors)) return null;
@@ -3465,6 +3523,7 @@ async function activitiesLiveView() {
     (role === "principal" || my.athleticDirector) && state.me.schoolId ? await athleticDashboardCard(activities.filter(a => a.kind === "sport"), Boolean(my.athleticDirector)) : null,
     role === "teacher" && coachOf.size ? h("button", { class: "btn primary block", type: "button", onclick: () => go("teams") }, icon("trophy"), "My teams") : null,
     family ? familySlipsCard(actList(slips?.data), role === "parent") : null,
+    role === "parent" ? await familySportsSlipCard() : null,
     family ? familyClubApprovalsCard(actList(clubApprovals?.data), role === "parent") : null,
     role === "parent" ? await familySharingCard() : null,
     role === "parent" ? await familyAssociationCard() : null,
@@ -9667,7 +9726,9 @@ function crossDistrictGamesPanel(box, { director = false, teams = [] } = {}) {
           director && agreed ? h("span", {}, h("button", { class: "btn small", type: "button", "aria-label": `Schedule: ${label}`, onclick: e => scheduleForm(e.target.parentNode, g, events) }, "Schedule")) : null,
           director ? h("span", {}, h("button", { class: "btn small", type: "button", "aria-label": `Decline: ${label}`,
             onclick: e => reasonCodeForm(e.target.parentNode, "Why decline this game?", XD_DECLINE, reasonCode => post(`/api/athletics/cross-district-games/${g.id}/decline`, { reasonCode }, "Declined. The other school is told.", "Couldn't decline it.")) }, "Decline")) : null) : null,
-        rosterBlock(g, label)); };
+        rosterBlock(g, label),
+        // ATH-14 part C: at the host, the athletic director assigns the trainer and reads the visiting team's medical cards.
+        director && g.isHost && agreed ? [gameTrainerPicker(h("div", { class: "stack" }), g, label), hostMedicalCards(h("div", { class: "stack", "aria-live": "polite" }), g, label)] : null); };
     // replaceChildren would print null and arrays as text, so flatten and drop the empty parts first.
     box.replaceChildren(...[
       !supt && !d.enabled ? h("p", { class: "notice" }, "Games with other districts are off. The superintendent turns them on.") : null,
@@ -9687,6 +9748,99 @@ function crossDistrictGamesCard(director, sports) {
       : "Open challenges and games with other EduOS districts. The athletic director posts and accepts them; both districts' superintendents approve each game."),
     crossDistrictGamesPanel(h("div", { class: "stack", "aria-live": "polite" }), { director, teams: sports.map(s => ({ id: s.id, label: s.title })) }));
 }
+// ATH-14 part C (db/349): medical action cards for traveling teams. Only the
+// HO-02 card travels (the condition's plain name, what to do, where the medicine
+// is, who to call), for an athlete whose guardian signed the district sports
+// slip. It's gone the day after the game unless the host marks it treated.
+const MC_REFUSED = { slip_not_signed: "no signed district sports slip", no_shared_card: "no card shared by the family", not_on_team: "not on this team",
+  card_treated: "already marked treated by the host", game_over: "the game day is over", game_not_agreed: "the game isn't agreed", exchange_not_enabled: "games with other districts are off" };
+// The host's cards for one game: the athletic director or the assigned trainer reads them and marks treated.
+function hostMedicalCards(box, g, label) {
+  const load = async () => {
+    const r = await safe(api.get(`/api/athletics/cross-district-games/${g.id}/medical-cards`));
+    if (!r || !Array.isArray(r.data)) return box.replaceChildren(h("p", { class: "small muted" }, "Couldn't load the medical cards."));
+    box.replaceChildren(h("h5", {}, "Medical action cards from the visiting team"),
+      r.data.length ? h("ul", { class: "list" }, r.data.map(c => h("li", { class: "stack" },
+        h("div", { class: "row wrap" }, h("b", { class: "grow" }, `${c.athleteName}: ${c.conditionName}`), c.treatedAt ? chip("tardy", "Treated") : null),
+        h("p", {}, h("b", {}, "What to do: "), c.whatToDo),
+        c.medicineLocation ? h("p", {}, h("b", {}, "Medicine: "), c.medicineLocation) : null,
+        c.whoToCall ? h("p", {}, h("b", {}, "Who to call: "), c.whoToCall) : null,
+        c.treatedAt ? h("p", { class: "small muted" }, `Marked treated ${xdWhen(c.treatedAt)}${c.treatedBy ? ` by ${c.treatedBy}` : ""}. Kept until their school nurse updates the log.`)
+          : h("div", { class: "btns" }, h("button", { class: "btn small", type: "button", "aria-label": `Mark treated: ${c.athleteName}, ${label}`,
+            onclick: async () => { try { await api.post(`/api/athletics/medical-cards/${c.id}/treated`, {}); toast("Marked treated. Their school nurse is told to update the log."); load(); }
+              catch { toast("Couldn't mark it treated."); } } }, "Mark treated")))))
+        : empty("No cards sent for this game."),
+      h("p", { class: "small muted" }, "Only this school's athletic director and the trainer assigned to this game see these. They're deleted the day after the game unless an athlete is marked treated."));
+  };
+  load();
+  return box;
+}
+// The host athletic director picks the trainer for one game.
+function gameTrainerPicker(box, g, label) {
+  const load = async () => {
+    const r = (await safe(api.get(`/api/athletics/cross-district-games/${g.id}/trainer`)))?.data;
+    if (!r) return box.replaceChildren();
+    const p = `gt-${g.id.slice(0, 8)}`;
+    const pick = h("select", { id: p }, h("option", { value: "" }, "No trainer"), actList(r.candidates).map(c => h("option", { value: c.id }, c.name)));
+    pick.value = r.trainer?.id || "";
+    box.replaceChildren(h("div", { class: "row wrap" }, h("label", { for: p }, "Athletic trainer for this game"), pick,
+      h("button", { class: "btn small", type: "button", "aria-label": `Save trainer: ${label}`, onclick: async () => {
+        try { await api.put(`/api/athletics/cross-district-games/${g.id}/trainer`, { trainerId: pick.value || null }); toast(pick.value ? "Trainer assigned. They see this game's medical cards." : "No trainer for this game."); load(); }
+        catch { toast("Couldn't save the trainer."); } } }, "Save trainer")),
+      actList(r.candidates).length ? null : h("p", { class: "small muted" }, "No athletic trainer accounts at this school yet. The principal makes them."));
+  };
+  load();
+  return box;
+}
+// The traveling school's nurse or athletic trainer: pick athletes and send their cards.
+function sendMedicalCards(box, g) {
+  const label = `${g.sport} at ${g.otherSchoolName}`;
+  const out = h("div", { "aria-live": "polite" }); // kept across reloads, so the result stays after the list refreshes
+  const load = async () => {
+    const r = await safe(api.get(`/api/athletics/cross-district-games/${g.id}/medical-cards/athletes`));
+    if (!r || !Array.isArray(r.data)) return box.replaceChildren(h("p", { class: "small muted" }, "Couldn't load the team."));
+    const ready = r.data.filter(a => a.slipSigned && a.cards > 0);
+    const boxes = new Map(ready.map(a => [a.studentId, h("input", { id: `mc-${g.id.slice(0, 8)}-${a.studentId.slice(0, 8)}`, type: "checkbox" })]));
+    box.replaceChildren(...[
+      r.data.length ? h("ul", { class: "list" }, r.data.map(a => h("li", { class: "row wrap" },
+        boxes.has(a.studentId) ? [boxes.get(a.studentId), h("label", { class: "grow", for: boxes.get(a.studentId).id }, a.name)] : h("span", { class: "grow" }, a.name),
+        h("span", { class: "small muted" }, !a.slipSigned ? "No signed sports slip" : a.cards ? `${a.cards} shared card${a.cards === 1 ? "" : "s"}` : "No shared card"),
+        a.treatedAt ? chip("tardy", "Treated at the game") : a.sentAt ? chip("present", "Sent") : null))) : empty("No athletes on this team."),
+      ready.length ? h("div", { class: "btns" }, h("button", { class: "btn small primary", type: "button", "aria-label": `Send cards: ${label}`, onclick: async () => {
+        const ids = [...boxes].filter(([, b]) => b.checked).map(([id]) => id);
+        if (!ids.length) return toast("Tick the athletes whose cards should go.");
+        try { const d = (await api.post(`/api/athletics/cross-district-games/${g.id}/medical-cards`, { studentIds: ids })).data;
+          const names = new Map(r.data.map(a => [a.studentId, a.name]));
+          out.replaceChildren(h("p", { class: "small" }, `Sent for ${d.sent.length} athlete${d.sent.length === 1 ? "" : "s"}.`,
+            ...d.refused.map(x => ` ${names.get(x.studentId) || "An athlete"}: not sent, ${MC_REFUSED[x.reason] || "refused"}.`)));
+          toast("Sent to the host school's athletic director and trainer."); load(); }
+        catch (e) { toast(MC_REFUSED[e?.body?.error] ? `Not sent: ${MC_REFUSED[e.body.error]}.` : "Couldn't send the cards."); } } }, "Send cards")) : null,
+      out].filter(x => x != null && x !== false));
+  };
+  load();
+  return box;
+}
+// The nurse's and the trainer's games with other districts.
+async function travelCardsCard() {
+  const nurse = state.me.role === "nurse";
+  const [games, follow] = await Promise.all([safe(api.get("/api/athletics/medical-cards/games")), nurse ? safe(api.get("/api/athletics/medical-cards/follow-ups")) : null]);
+  if (!games || !Array.isArray(games.data)) return null;
+  const sendGames = games.data.filter(g => g.side === "send"), readGames = games.data.filter(g => g.side === "receive");
+  if (!sendGames.length && !readGames.length && !actList(follow?.data).length) return null;
+  const gameLine = g => `${g.sport}, ${g.side === "send" ? "at" : "with"} ${g.otherSchoolName} (${g.otherDistrictName}) · ${xdWhen(g.startsAt)}`;
+  return h("section", { class: "card", "aria-label": "Traveling teams" }, h("h2", {}, "Traveling teams"),
+    h("p", { class: "small muted" }, "For a game in another district, send an athlete's action card (never the clinical details) to the host school's athletic director and assigned trainer. Only athletes whose guardian signed this season's district sports slip, with a card the family shared."),
+    sendGames.length ? h("ul", { class: "list" }, sendGames.map(g => h("li", {}, h("details", {}, h("summary", { class: "tap" }, gameLine(g)), sendMedicalCards(h("div", { class: "stack" }), g)))))
+      : nurse ? empty("No games away in another district.") : null,
+    readGames.length ? [h("h3", {}, "Games you're the trainer for"), h("ul", { class: "list" }, readGames.map(g => h("li", {}, h("details", {}, h("summary", { class: "tap" }, gameLine(g)),
+      hostMedicalCards(h("div", { class: "stack", "aria-live": "polite" }), { id: g.id }, gameLine(g))))))] : null,
+    nurse && actList(follow?.data).length ? [h("h3", {}, "Health office log updates"), h("ul", { class: "list" }, follow.data.map(f => h("li", { class: "row wrap" },
+      h("span", { class: "grow" }, `${f.athleteName}: treated at ${f.otherSchoolName}, ${xdWhen(f.treatedAt)}`),
+      h("button", { class: "btn small", type: "button", "aria-label": `Log updated: ${f.athleteName}`, onclick: async () => {
+        try { await api.post(`/api/athletics/medical-cards/${f.id}/log-updated`, {}); toast("Done. The host's copy is deleted."); go(state.tab, { push: false }); }
+        catch { toast("Couldn't save it."); } } }, "Log updated"))))] : null);
+}
+VIEWS.travel = async () => [(await travelCardsCard()) || h("section", { class: "card" }, h("h2", {}, "Traveling teams"), empty("No games with other districts for you right now."))];
 async function districtCrossDistrictGamesCard() {
   const d = (await safe(api.get("/api/district/athletic-exchange")))?.data;
   if (!d) return null;
@@ -9737,7 +9891,8 @@ VIEWS.integrations = async () => {
     state.me.role === "superintendent" ? await districtChampionshipsCard() : null,
     state.me.role === "superintendent" ? await districtNationalChampionshipsCard() : null,
     state.me.role === "superintendent" ? participationReportCard({ district: true }) : null,
-    state.me.role === "superintendent" ? await districtCrossDistrictGamesCard() : null];
+    state.me.role === "superintendent" ? await districtCrossDistrictGamesCard() : null,
+    state.me.role === "superintendent" && !state.me.schoolId ? await districtSportsSlipCard() : null];
   if (!enabled) return [...out, h("p", { class: "notice" }, "Data links are off on this server. District IT turns them on by setting INTEGRATIONS_KEY.")];
   const results = new Map(); // connector id -> last preview/apply result (this page view)
   const resultCard = (c, res) => {
@@ -10360,7 +10515,7 @@ async function healthVisitsSection() {
   return [card];
 }
 VIEWS.healthoffice = async () => state.me.role === "nurse"
-  ? [...await healthVisitsSection(), await healthEmergencyReviewCard(), ...[await specializedOpsView()].flat()].filter(Boolean) : specializedOpsView();
+  ? [...await healthVisitsSection(), await healthEmergencyReviewCard(), await travelCardsCard(), ...[await specializedOpsView()].flat()].filter(Boolean) : specializedOpsView();
 VIEWS.facilities = specializedOpsView;
 VIEWS.meals = specializedOpsView;
 // ----- 37.6.0 Well-being check-ins (opt-in) and crisis support -----

@@ -1,6 +1,7 @@
 # ATH-14 athletic director dashboard: requirements (ENG-04)
 
-Status: Part B slices 1 and 3 are built and in review (sections 7b and 7c);
+Status: Part B slices 1 and 3 are built and in review (sections 7b and 7c), and
+so is Part C, medical action cards for traveling teams (sections 7d and 7e);
 the rest is a plan. Part A can be built from merged APIs. Part B (open challenges and games
 against other districts) has the owner's answers in section 7a; two items
 there are still open.
@@ -227,7 +228,7 @@ cards are never limited to districts in one state. The board shows every other
 opted-in district, whatever its state; each district's own state model and
 retention setting apply to its own records.
 
-## 7d. Part C: medical notes for traveling teams (planned, not built)
+## 7d. Part C: medical notes for traveling teams (owner's answers; built in 7e)
 
 Ask (Mathew, 20 December 2026): "For traveling teams that don't bring there own
 trainer note for certain athletes can be passed so the potential medical
@@ -250,6 +251,84 @@ Build notes (defaults the owner can change):
 - The signup statement is the district's own wording, shown to the guardian at signup and stored with the signup.
 - The card crosses districts through the signed exchange, as the roster does, into a table only the host's assigned trainer and athletic director can read.
 - Negative tests: the host principal, superintendent, coaches and any other trainer can't read a card; nothing is sent without the signup statement; a card is gone the day after the game unless treated; clinical text never appears in any response.
+
+Step A (built, migration `347_ath14c_athletic_trainer_role.sql`): the
+`athletic_trainer` school membership role. A school's principal, the
+superintendent or district IT makes the account, at one school. It is closed by
+default like the volunteer: every table with row security returns nothing to
+it except its own account rows and notifications, and the Health Office
+definers answer nothing for it. Its only tab is Alerts, on the web and the
+phone. Part C later added its Traveling teams tab (section 7e).
+
+There was no guardian sign-up for a sport in EduOS: a learner joins a sports
+team themselves (`POST /api/activities/:id/join`), with no guardian step. The
+owner's answer (Mathew, 20 December 2026): "District sports slip". The district
+writes the statement once a season and a guardian signs it for each child
+(section 7e, step B).
+
+## 7e. Part C (built)
+
+Routes in `src/district-sports-slip-routes.js` and
+`src/athletic-medical-card-routes.js`; migrations
+`347_ath14c_athletic_trainer_role.sql`, `348_ath14c_district_sports_slips.sql`
+and `349_ath14c_traveling_medical_cards.sql`; signed message kind
+`medical_card` in `src/federation/challenge.js`. Every check is in the
+definers; the routes check the input first. Games may cross state lines.
+
+What each role does:
+
+- **Superintendent (district office).** Writes the season's district sports
+  slip (season name, dates, the district's sharing statement, at most a year)
+  and closes it, on the web (Data links). A new version for overlapping days
+  closes the old one, and guardians answer again. Sees how many signed and
+  declined, never who.
+- **Guardian.** Reads the slip and signs or declines it for each child, typing
+  their name and ticking that they are the parent or guardian, on the web
+  (Clubs & Sports) and on the phone (Forms). The signature keeps the statement's
+  hash, version, signer and time; only the latest answer on the current
+  version counts. Never queued offline.
+- **Home nurse or home athletic trainer** (the traveling school). For an agreed
+  game in another district (both athletic directors confirmed, both
+  superintendents approved), lists the team as names with "No signed sports
+  slip", "No shared card" or the number of shared cards, ticks athletes and
+  presses Send cards. Only athletes whose guardian signed the slip for the
+  game's season and who have an active HO-02 action card shared with staff can
+  be ticked or sent. Only the four plain fields go (the condition's name, what
+  to do, where the medicine is, who to call), signed; never the clinical text.
+  Web only (Health office for the nurse, Traveling teams for the trainer).
+- **Host athletic director.** For an agreed game it hosts, picks the game's
+  athletic trainer from the school's active trainers (or none), reads the
+  visiting team's cards and marks an athlete treated, on the web (Clubs &
+  Sports, Games with other districts).
+- **Host athletic trainer** (the one assigned to that game). Reads the cards
+  and marks an athlete treated, on the web and the phone (Traveling teams).
+  Any other trainer at the school reads nothing.
+- **Home nurse, after treatment.** Gets an in-app notice that names the
+  athlete's first name, the host school and the day, and no health detail;
+  sees the follow-up in Health office and presses Log updated, which deletes
+  the card on both sides. Web only.
+- **Everyone else** (the host principal and superintendent, coaches, the
+  chief of staff, families, learners): no cards, in the API or the database.
+
+Kept: every untreated card is deleted the day after the game; a treated card
+stays until the home nurse marks the log updated. Every read of a card or of
+the team list goes in the Health Office read log.
+
+Web only: writing and closing the slip, sending cards, assigning the trainer,
+the host athletic director's reading, and the nurse's Log updated. The phone
+has the guardian's signature and the host trainer's reading and Mark treated.
+
+Not built: build note 1's home-side reading (a trainer sees no card text for
+its own school's athletes; it sends them from the team list), and any card
+change after it was sent (a new send replaces it).
+
+Tests: `test/integration/athletic-trainer-role.test.js`,
+`district-sports-slips.test.js` and `athletic-medical-cards.test.js` (two
+districts in two states, as the runtime role); the browser smoke test (nurse
+send and log update, host athletic director assign, read and treated, trainer
+read and treated, superintendent writes the slip, guardian signs, axe on each,
+no clinical text, a host principal and a coach see and ask for no cards);
+Flutter `test/travel_cards_test.dart`.
 
 ## 8. Verification plan
 

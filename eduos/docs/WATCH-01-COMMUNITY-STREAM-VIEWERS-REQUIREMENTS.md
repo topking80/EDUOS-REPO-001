@@ -156,7 +156,7 @@ All were answered on 19 December 2026 (sections 10 and 11).
 
 ## 15. Slice 3 as built: buying a pass
 
-- **Where:** `db/344_watch01_viewer_passes.sql`, `src/viewer-passes.js`, and `test/integration/viewer-passes.test.js`.
+- **Where:** `db/350_watch01_viewer_passes.sql`, `src/viewer-passes.js`, and `test/integration/viewer-passes.test.js`.
 - **The buyer:** every order, payment, receipt, audit event and EDAL entry names a `users` row, and a viewer has none. So the first time a viewer buys, EduOS makes one buyer row for them (issuer `urn:eduos:viewer`, which no identity provider uses, so it never signs in). A trigger refuses it as a member of any district, homeschool family or private school.
 - **Buying:** `POST /api/viewer/passes {ticketTypeId, idempotencyKey, paymentMethod}`. The catalog now names each pass's ticket type. EduOS first checks that the pass is on sale and priced, and that its event's stream (or, for a season pass, a stream in its season) is public, not over, in a district that allows public streams. Then the district's own checkout runs in the event's district and school, as the buyer row with the role `viewer`: the same hold, processor, idempotency key, fees, money split, EDAL settlement and receipt as a parent's purchase. A replay with the same key returns the same order and payment.
 - **Confirming:** `POST /api/viewer/passes/:orderId/confirm {testOutcome}` (sandbox outcomes only for a sandbox payment). The answer has the receipt number and no ticket codes.

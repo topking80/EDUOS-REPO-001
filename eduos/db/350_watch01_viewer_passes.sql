@@ -1,4 +1,4 @@
--- WATCH-01 slice 3 (db/344): a viewer buys a stream pass. A viewer has no
+-- WATCH-01 slice 3 (db/350): a viewer buys a stream pass. A viewer has no
 -- district account, but every order, payment, receipt, audit event and EDAL
 -- entry names a users row. So each viewer who buys gets one buyer row in
 -- users that can never sign in (its issuer is no identity provider) and can
