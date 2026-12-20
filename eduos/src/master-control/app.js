@@ -1074,7 +1074,7 @@ export function createApp({ cfg, db, providers }) {
   }));
 
   registerServiceCatalog(app, { db, requireOperator, platformDecision, HttpError, id, text });
-  registerDirectory(app, { db, requireOperator, platformDecision });
+  registerDirectory(app, { db, requireOperator, platformDecision, policyKeys });
 
   // ---- console -------------------------------------------------------------
   app.use("/mc", express.static(fileURLToPath(new URL("./console/", import.meta.url)), { index: "index.html", maxAge: 0 }));

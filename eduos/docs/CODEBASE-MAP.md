@@ -174,6 +174,11 @@ web pages (home page, calendar, athletics, board meetings, enrollment, report ca
 reads them; the superintendent sets the district's and any school's, a principal only their own school's. Only
 https addresses that staff type are kept; replacing or removing a link retires it. The reader's own district is
 listed first on its state's Select a District screen and opens these pages; staff see which pages are still missing.
+`federal-directory-routes.js`, `src/federation/district-directory.js` and `338_federal_district_directory.sql` hold the
+federal (NCES) district list from a file Master Control signs (same key as policy bundles; a platform operator
+downloads it from `GET /mc/api/directory/releases/:id/file` in `src/master-control/directory.js`). The superintendent
+uploads it; every state's Select a District screen lists and searches that state's districts, linking only websites
+the list published as https.
 
 Some work runs as jobs, not routes, started by `package.json` scripts: database migrations, retention,
 webhook delivery, SIS sync, donation charges, arrival escalations and history preservation.
