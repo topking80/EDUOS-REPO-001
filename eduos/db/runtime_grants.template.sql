@@ -1970,3 +1970,30 @@ GRANT SELECT ON athletic_cross_district_rosters TO eduos_app;
 REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON athletic_cross_district_rosters FROM eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_athletic_eligibility_shared(uuid), eduos_athletic_roster_deliver(uuid,jsonb,text),
   eduos_athletic_roster_withdraw_all() TO eduos_app;
+
+-- ATH-14 part C step A (db/347): the athletic trainer role, closed by default
+-- like the volunteer. The closing helper runs only in migrations.
+REVOKE ALL ON FUNCTION eduos_close_to_athletic_trainer(regclass) FROM eduos_app;
+
+-- ATH-14 part C step B (db/348): the district sports slip. Definer-only, like
+-- the Health Office: the superintendent writes and closes a season's slip, a
+-- guardian signs it for their own child. eduos_sports_slip_granted is read only
+-- inside the medical-card definers.
+REVOKE ALL ON district_sports_slips, district_sports_slip_signatures FROM eduos_app;
+REVOKE ALL ON FUNCTION eduos_sports_slip_guard(), eduos_sports_slip_granted(uuid, uuid, date) FROM eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_sports_slip_write(text, date, date, text), eduos_sports_slip_close(uuid), eduos_sports_slips(),
+  eduos_sports_slip_family(), eduos_sports_slip_sign(uuid, uuid, text, text, text) TO eduos_app;
+
+-- ATH-14 part C step C (db/349): medical action cards for traveling teams.
+-- Definer-only, like the Health Office: no table access. The helpers run only
+-- inside the definers; the athletic_trainer role reaches nothing else.
+REVOKE ALL ON athletic_game_trainers, athletic_sent_medical_cards, athletic_received_medical_cards FROM eduos_app;
+REVOKE ALL ON FUNCTION eduos_athletic_game_agreed(athletic_cross_district_games), eduos_athletic_game_pair(athletic_cross_district_games),
+  eduos_athletic_school_tz(uuid, uuid), eduos_athletic_card_expiry(athletic_cross_district_games), eduos_athletic_game_day(athletic_cross_district_games),
+  eduos_athletic_card_sender(athletic_cross_district_games), eduos_athletic_card_receiver(athletic_cross_district_games),
+  eduos_athletic_card_send_refusal(athletic_cross_district_games, uuid), eduos_athletic_card_still_valid(uuid, uuid),
+  eduos_athletic_card_log(uuid, uuid, text, uuid, integer), eduos_retention_feature_medical_cards(jsonb) FROM eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_athletic_medical_card_games(), eduos_athletic_medical_card_athletes(uuid),
+  eduos_athletic_medical_card_prepare(uuid, uuid), eduos_athletic_medical_card_deliver(uuid, uuid, uuid, jsonb, text, text),
+  eduos_athletic_medical_cards(uuid), eduos_athletic_medical_card_treated(uuid), eduos_athletic_medical_card_follow_ups(),
+  eduos_athletic_medical_card_log_updated(uuid), eduos_athletic_game_trainer(uuid), eduos_athletic_game_trainer_set(uuid, uuid) TO eduos_app;
