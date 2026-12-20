@@ -1,7 +1,7 @@
 // WATCH-01 slice 1: the viewer page at /watch/ under the production Content
 // Security Policy, against a small mock API: signed out it offers the sign-in
 // options that are on; signed in it shows the viewer and signs out with the
-// CSRF token. Both states pass axe (WCAG 2.2 A/AA) at phone and desktop width.
+// CSRF token, and lists and removes passkeys. Both states pass axe (WCAG 2.2 A/AA) at phone and desktop width.
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -25,6 +25,8 @@ function startServer(state) {
     const { pathname } = new URL(req.url, "http://x");
     if (pathname === "/api/viewer/providers") return json(res, 200, { data: [{ id: "google", label: "Google" }, { id: "apple", label: "Apple" }, { id: "microsoft", label: "Microsoft" }] });
     if (pathname === "/api/viewer/me") return state.signedIn ? json(res, 200, { data: { displayName: "Grace Gran", email: "gran@example.test", signedInWith: "Google" } }) : json(res, 401, { error: "authentication_required" });
+    if (pathname === "/api/viewer/passkeys") return json(res, 200, { data: state.removed ? [] : [{ id: "p1", name: "Gran's phone", createdAt: "2026-12-20T00:00:00Z", lastUsedAt: null }] });
+    if (pathname === "/api/viewer/passkeys/p1/remove" && req.method === "POST") { state.removeCsrf = req.headers["x-csrf-token"]; state.removed = true; res.writeHead(204); return res.end(); }
     if (pathname === "/api/csrf") return json(res, 200, { csrfToken: "csrf-1" });
     if (pathname === "/auth/logout" && req.method === "POST") { state.logoutCsrf = req.headers["x-csrf-token"]; state.signedIn = false; res.writeHead(204); return res.end(); }
     const file = new URL(pathname.endsWith("/") ? `${pathname.slice(1)}index.html` : pathname.slice(1), PUBLIC);
@@ -63,13 +65,19 @@ test("the viewer page signs in and out, under the CSP, and passes axe", { skip: 
   await waitFor(`document.querySelectorAll("#providers a.button").length === 3`, "the sign-in options");
   assert.deepEqual(await page.eval(`[...document.querySelectorAll("#providers a")].map(a => [a.textContent, a.getAttribute("href")])`),
     [["Continue with Google", "/auth/viewer/google/login"], ["Continue with Apple", "/auth/viewer/apple/login"], ["Continue with Microsoft", "/auth/viewer/microsoft/login"]]);
+  assert.equal(await page.eval(`document.getElementById("passkeySignIn").hidden`), false, "passkey sign-in is offered where the browser has passkeys");
   await axe("signed out");
 
   state.signedIn = true;
   await page.send("Page.reload");
   await waitFor(`!document.getElementById("account").hidden`, "the signed-in view");
   assert.equal(await page.eval(`document.getElementById("name").textContent`), "Grace Gran");
+  await waitFor(`!document.getElementById("passkeys").hidden`, "the passkeys card");
+  assert.equal(await page.eval(`document.querySelector("#passkeyList li span").textContent`), "Gran's phone");
   await axe("signed in");
+  await page.eval(`document.querySelector("#passkeyList button").click()`);
+  await waitFor(`document.getElementById("status").textContent === "Removed Gran's phone."`, "removing a passkey");
+  assert.equal(state.removeCsrf, "csrf-1", "removing sends the CSRF token");
   await page.eval(`document.getElementById("signout").click()`);
   await waitFor(`document.getElementById("status").textContent === "Signed out."`, "signing out");
   assert.equal(state.logoutCsrf, "csrf-1", "sign-out sends the CSRF token");

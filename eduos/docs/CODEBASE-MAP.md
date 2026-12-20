@@ -15,8 +15,8 @@ EduOS is one API server and one PostgreSQL database, with three apps on top: the
 and desktop app, and a Roku TV channel. Everything that runs lives in `eduos/`. It serves three kinds of
 school through one sign-in: districts, homeschool families and private schools. The database keeps each one
 apart. People outside all three (a grandparent watching a school stream) get a viewer account (WATCH-01,
-`src/viewer-auth.js`): they sign in with Google, Apple or Microsoft at `/watch/`, and a viewer session reaches only
-`/api/viewer`.
+`src/viewer-auth.js`): they sign in with Google, Apple or Microsoft, or a passkey (`src/webauthn.js`), at `/watch/`, and a viewer
+session reaches only `/api/viewer`.
 
 | Part | Where | What it does |
 | --- | --- | --- |

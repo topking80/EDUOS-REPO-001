@@ -18,9 +18,9 @@ DATABASE_URL=<owner url> npm run db:migrate
 The runner's historical fixed list ends at
 `050_restore_safe_generated_columns.sql`. It discovers every later numbered
 migration with `shippedMigrations()` and applies the discovered files in
-filename order. The checkout through WATCH-01 viewer accounts
-contains **328 numbered migration files**, with the highest prefix at 338
-(`338_ath_audit_batch2_guards.sql`). Prefixes 084 and 141–149 are
+filename order. The checkout through WATCH-01 viewer passkeys
+contains **329 numbered migration files**, with the highest prefix at 339
+(`339_ath_audit_batch2_guards.sql`). Prefixes 084 and 141–149 are
 intentionally unused. Prefixes 083 and 086 each have two historical files;
 do not rename, renumber, fill gaps, or edit an already-applied migration.
 
@@ -158,7 +158,8 @@ The post-37.7.4 migration additions on this checkout are:
 | `334_lrn04_principal_curriculum_publishing.sql` | LRN-04. Lets a principal review or send back curriculum units for their own school; only the district publishes or retires. Adds two nullable columns to `curriculum_units`, one function, a replaced policy and guard. No backfill. Apply the runtime grants template with the migration. |
 | `335_lrn04_curriculum_unit_standards.sql` | LRN-04. Tags curriculum units with state standards from the course's approved standards sets, changed only on the author's draft. New table only, no backfill. Apply the runtime grants template with the migration. |
 | `336_watch01_viewer_accounts.sql` | WATCH-01 slice 1. Viewer accounts for people outside a district who sign in with Google, Apple or Microsoft: accounts, provider identities, sessions, one-time sign-in state and an audit log, each in its own table with forced row security, reached by the runtime role only through definer functions. `eduos_purge_sessions` also clears viewer sessions. New tables only, no backfill. Apply the runtime grants template with the migration. |
-| `338_ath_audit_batch2_guards.sql` | ATH-2/ATH-3/ATH-11 audit batch 2. Tightens team-registration placement checks, contest opponent/membership checks, and championship entry membership checks. Function replacements only; no new tables or grants. |
+| `337_watch01_viewer_passkeys.sql` | WATCH-01 slice 1b. Passkeys for viewer accounts: the public key, counter and name of each passkey, and one-time challenges, with forced row security and definer functions only. Adds `passkey` as a viewer sign-in and audit kind. New tables only, no backfill. Apply the runtime grants template with the migration. |
+| `339_ath_audit_batch2_guards.sql` | ATH-2/ATH-3/ATH-11 audit batch 2. Tightens team-registration placement checks, contest opponent/membership checks, and championship entry membership checks. Function replacements only; no new tables or grants. |
 
 These migration names describe schema changes, not proof that every associated
 client workflow or production integration is enabled. In particular, migrations
