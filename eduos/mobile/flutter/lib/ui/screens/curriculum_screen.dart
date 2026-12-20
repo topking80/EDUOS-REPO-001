@@ -78,6 +78,7 @@ class _CurriculumScreenState extends State<CurriculumScreen> {
         if (u['retire_reason'] != null) str(u['retire_reason']),
       ].join(' · '), style: Theme.of(context).textTheme.bodySmall),
       if (u['summary'] != null) Text(str(u['summary'])),
+      if (objs(u['standards']).isNotEmpty) Text('Standards: ${objs(u['standards']).map((st) => str(st['code'])).join(', ')}'),
       if (status == 'draft' && u['return_reason'] != null) Text('Sent back: ${str(u['return_reason'])}'),
       ExpansionTile(tilePadding: EdgeInsets.zero, title: const Text('Read the unit plan'), children: [SelectableText(str(u['body']))]),
       Wrap(spacing: 8, runSpacing: 8, children: [

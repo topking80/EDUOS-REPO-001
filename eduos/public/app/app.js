@@ -7228,6 +7228,7 @@ VIEWS.curriculum = async () => {
       h("h3", {}, `${u.title} · version ${u.version}`),
       h("p", { class: "small muted" }, `${UNIT_STATUS[u.status] || u.status}${u.school_reviewed_at ? ` · approved by the school ${fmtDay(u.school_reviewed_at)}` : ""}${u.published_at ? ` · published ${fmtDay(u.published_at)}` : ""}${u.retire_reason ? ` · ${u.retire_reason}` : ""}`),
       u.summary ? h("p", {}, u.summary) : null,
+      u.standards?.length ? h("p", { class: "small" }, h("b", {}, "Standards: "), u.standards.map(st => st.code).join(", ")) : null,
       u.return_reason && u.status === "draft" ? h("p", { class: "small" }, h("b", {}, "Sent back: "), u.return_reason) : null,
       h("details", {}, h("summary", {}, "Read the unit plan"), h("p", { class: "prewrap" }, u.body)),
       slot);

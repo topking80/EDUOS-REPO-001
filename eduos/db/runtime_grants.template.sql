@@ -1845,6 +1845,9 @@ GRANT UPDATE (title, summary, body, status, returned_by, return_reason, publishe
   ON curriculum_units TO eduos_app;
 GRANT UPDATE (school_reviewed_by) ON curriculum_units TO eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_curriculum_unit_guard(), eduos_curriculum_school_reviewer(uuid) TO eduos_app;
+GRANT SELECT, DELETE ON curriculum_unit_standards TO eduos_app;
+GRANT INSERT (district_id, unit_id, state_standard_id) ON curriculum_unit_standards TO eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_curriculum_unit_standard_guard() TO eduos_app;
 
 -- LRN-05 (309): district assessment item bank.
 GRANT SELECT, INSERT ON assessment_bank_items TO eduos_app;
