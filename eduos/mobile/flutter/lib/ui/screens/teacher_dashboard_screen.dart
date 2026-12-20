@@ -15,6 +15,7 @@ import 'contests_screen.dart';
 import 'course_seating_screen.dart';
 import 'messages_screen.dart';
 import 'officials_screen.dart';
+import 'participation_report_screen.dart';
 import 'rulebooks_screen.dart';
 import 'safety_board.dart';
 import 'staff_pickup_screen.dart';
@@ -634,6 +635,7 @@ class TeacherDashboardScreen extends StatelessWidget {
               const TeamRegistrationsEntry(),
               const ContestsEntry(),
               const ChampionshipsEntry(),
+              const ParticipationReportEntry(),
             ],
           );
         },

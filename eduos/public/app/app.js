@@ -3000,6 +3000,7 @@ async function activitiesLiveView() {
     (role === "principal" || my.athleticDirector) && state.me.schoolId ? schoolContestsCard(activities.filter(a => a.kind === "sport")) : null,
     (role === "principal" || my.athleticDirector) && state.me.schoolId ? schoolChampionshipsCard(activities.filter(a => a.kind === "sport")) : null,
     (role === "principal" || my.athleticDirector) && state.me.schoolId ? schoolNationalChampionshipsCard(activities.filter(a => a.kind === "sport")) : null,
+    (role === "principal" || my.athleticDirector) && state.me.schoolId ? participationReportCard() : null,
     adCard
   ];
 }
@@ -8461,6 +8462,37 @@ async function districtNationalChampionshipsCard() {
     h("p", { class: "small muted" }, "Record each national championship with the governing body's evidence, confirm entries from state finishers and record final placings once it ends. Every change is audited."),
     championshipsPanel(h("div", { class: "stack", "aria-live": "polite" }), { teams, national: true }));
 }
+// ATH-15: counts of athletic participation and competition for a school
+// year: totals only, never a named student. The server hides any participant
+// count under 10 (and the district total when a school's count is hidden).
+const PARTICIPATION_ROWS = [["participants", "Students on active rosters"], ["approvedTeamRegistrations", "Approved team registrations"], ["contestsScheduled", "Games scheduled"],
+  ["contestsVerified", "Games with a verified score"], ["forfeits", "Forfeits"], ["contestsCancelled", "Games cancelled"], ["contestsWithApprovedOfficials", "Scheduled games with approved officials"],
+  ["stateEntriesConfirmed", "State championship entries"], ["statePlacements", "State championship placings"], ["nationalEntriesConfirmed", "National championship entries"],
+  ["nationalPlacements", "National championship placings"]];
+const schoolYearOf = day => { const y = Number(day.slice(0, 4)); return Number(day.slice(5, 7)) >= 7 ? `${y}-${y + 1}` : `${y - 1}-${y}`; };
+function participationReportCard({ district = false } = {}) {
+  const box = h("div", { class: "stack", "aria-live": "polite" }), current = schoolYearOf(localDay()), y = Number(current.slice(0, 4));
+  const year = h("select", { id: "pr-year" }, [0, 1, 2, 3].map(n => `${y - n}-${y - n + 1}`).map(v => h("option", { value: v }, v)));
+  const sport = h("input", { id: "pr-sport", maxlength: 160, placeholder: "All sports" });
+  const show = async () => {
+    const q = new URLSearchParams({ schoolYear: year.value, ...(sport.value.trim() ? { sportTitle: sport.value.trim() } : {}) });
+    const [r, schools] = await Promise.all([safe(api.get(`/api/athletics/participation-report?${q}`)), district ? safe(api.get("/api/schools"), { data: [] }) : null]);
+    if (!r?.data || !Array.isArray(r.data.schools)) return box.replaceChildren(h("p", { class: "muted small" }, "Couldn't load the participation report."));
+    const names = new Map(actList(schools?.data).map(s => [s.id, s.name]));
+    const cols = [...r.data.schools.map(s => ({ label: names.get(s.schoolId) || (district ? "A school" : "This school"), row: s })), ...(r.data.districtTotal ? [{ label: "District total", row: r.data.districtTotal }] : [])];
+    const cell = (row, key) => key === "participants" ? (row.participants?.suppressed ? "Fewer than 10" : String(row.participants?.count ?? 0)) : String(row[key] ?? 0);
+    box.replaceChildren(cols.length ? h("div", { class: "tablewrap", role: "region", "aria-label": "Participation counts", tabindex: 0 },
+      h("table", {}, h("caption", { class: "sr" }, `Athletic participation, ${year.value}${sport.value.trim() ? `, ${sport.value.trim()}` : ""}`),
+        h("thead", {}, h("tr", {}, h("th", { scope: "col" }, "Count"), cols.map(c => h("th", { scope: "col" }, c.label)))),
+        h("tbody", {}, PARTICIPATION_ROWS.map(([key, label]) => h("tr", {}, h("th", { scope: "row" }, label), cols.map(c => h("td", {}, cell(c.row, key))))))))
+      : empty("No schools to show."), h("p", { class: "small muted" }, "Counts only. A participant count under 10 isn't shown, so no student can be picked out."));
+  };
+  show();
+  return h("section", { class: "card", "aria-label": "Athletic participation report" }, h(district ? "h2" : "h3", {}, "Athletic participation report"),
+    h("p", { class: "small muted" }, "How many students took part and how the season went, for a school year (July to June). Counts only, never names."),
+    h("form", { class: "row wrap", onsubmit: e => { e.preventDefault(); show(); } }, h("label", { for: "pr-year" }, "School year"), year,
+      h("label", { for: "pr-sport" }, "Sport (exact team title, optional)"), sport, h("button", { class: "btn small", type: "submit" }, "Show")), box);
+}
 async function masterControlPoliciesCard() {
   const d = (await safe(api.get("/api/district/policy-bundles")))?.data;
   if (!d || !Array.isArray(d.bundles)) return null;
@@ -8505,7 +8537,8 @@ VIEWS.integrations = async () => {
     state.me.role === "superintendent" ? await districtTeamRegistrationsCard() : null,
     state.me.role === "superintendent" ? await districtContestsCard() : null,
     state.me.role === "superintendent" ? await districtChampionshipsCard() : null,
-    state.me.role === "superintendent" ? await districtNationalChampionshipsCard() : null];
+    state.me.role === "superintendent" ? await districtNationalChampionshipsCard() : null,
+    state.me.role === "superintendent" ? participationReportCard({ district: true }) : null];
   if (!enabled) return [...out, h("p", { class: "notice" }, "Data links are off on this server. District IT turns them on by setting INTEGRATIONS_KEY.")];
   const results = new Map(); // connector id -> last preview/apply result (this page view)
   const resultCard = (c, res) => {
