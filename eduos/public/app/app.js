@@ -9668,14 +9668,15 @@ function crossDistrictGamesPanel(box, { director = false, teams = [] } = {}) {
           director ? h("span", {}, h("button", { class: "btn small", type: "button", "aria-label": `Decline: ${label}`,
             onclick: e => reasonCodeForm(e.target.parentNode, "Why decline this game?", XD_DECLINE, reasonCode => post(`/api/athletics/cross-district-games/${g.id}/decline`, { reasonCode }, "Declined. The other school is told.", "Couldn't decline it.")) }, "Decline")) : null) : null,
         rosterBlock(g, label)); };
-    box.replaceChildren(
+    // replaceChildren would print null and arrays as text, so flatten and drop the empty parts first.
+    box.replaceChildren(...[
       !supt && !d.enabled ? h("p", { class: "notice" }, "Games with other districts are off. The superintendent turns them on.") : null,
       !supt && d.enabled && director && !d.signingReady ? h("p", { class: "notice" }, XD_ERRORS.exchange_signing_not_configured) : null,
       supt ? null : h("h4", {}, "Our open challenges"),
       supt ? null : actList(d.challenges).length ? h("ul", { class: "list" }, d.challenges.map(challengeItem)) : empty("No challenges posted yet."),
       director && d.enabled ? postForm(regs) : null,
       director && d.enabled ? [h("h4", {}, "Challenges from other districts"), boardList.length ? h("ul", { class: "list" }, boardList.map(boardItem)) : empty("No open challenges from other districts.")] : null,
-      h("h4", {}, "Games with other districts"), games.data.length ? h("ul", { class: "list" }, games.data.map(gameItem)) : empty("No games with other districts yet."));
+      h("h4", {}, "Games with other districts"), games.data.length ? h("ul", { class: "list" }, games.data.map(gameItem)) : empty("No games with other districts yet.")].flat().filter(x => x != null && x !== false));
   };
   load();
   return box;
