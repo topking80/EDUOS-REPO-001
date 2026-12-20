@@ -1,4 +1,4 @@
-// ATH-14 part B slice 1 (db/335) and slice 3 (db/336): open challenges and games between districts
+// ATH-14 part B slice 1 (db/342) and slice 3 (db/343): open challenges and games between districts
 // on this EduOS deployment, as a signed exchange.
 //
 // Superintendent (district office):

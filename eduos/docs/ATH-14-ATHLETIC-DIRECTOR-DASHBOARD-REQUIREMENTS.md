@@ -145,7 +145,7 @@ today), and the security review the shared table needs.
 
 Open challenges and games between districts on the same EduOS deployment, as a
 signed exchange (`src/athletic-challenge-routes.js`, `src/federation/challenge.js`,
-migration `335_ath14b_cross_district_challenges.sql`).
+migration `342_ath14b_cross_district_challenges.sql`).
 
 - **Setup.** The superintendent answers the setup questions on the web: on or
   off, the state's model (signed exchange or shared table), how many days to
@@ -197,7 +197,7 @@ is left out rather than sent as not eligible.
 
 The other team's roster for an agreed game, as `name` and `eligible` only
 (`src/athletic-challenge-routes.js`, `src/federation/challenge.js` kind
-`eligibility_roster`, migration `336_ath14b_cross_district_rosters.sql`).
+`eligibility_roster`, migration `343_ath14b_cross_district_rosters.sql`).
 
 - **District decides.** The superintendent's setup has a "Share eligibility"
   choice, off by default. Leaving it out of a save turns it off. Turning it off

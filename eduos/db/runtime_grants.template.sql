@@ -1925,7 +1925,7 @@ GRANT INSERT (school_id, grant_code, title, grantor_name, fiscal_year, awarded_c
 GRANT INSERT (grant_id, amount_cents, purpose, category, financial_action_id) ON grant_expenditures TO eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_grant_decision(), eduos_grant_spend() TO eduos_app;
 
--- ATH-14 part B slice 1 (db/335): open challenges and games between districts
+-- ATH-14 part B slice 1 (db/342): open challenges and games between districts
 -- on this deployment. Settings are written by the superintendent; challenges
 -- and the accepting side's game row by the athletic director; who changes
 -- which game field is checked by its guard. Messages, the posting side's game
@@ -1944,7 +1944,7 @@ REVOKE DELETE, TRUNCATE ON athletic_exchange_settings, athletic_challenges, athl
 GRANT EXECUTE ON FUNCTION eduos_athletic_challenge_guard(), eduos_athletic_cross_district_game_guard(),
   eduos_athletic_challenge_board(), eduos_athletic_challenge_deliver(text,uuid,jsonb,text,text) TO eduos_app;
 
--- ATH-14 part B slice 3 (db/336): the other team's roster, name and eligible
+-- ATH-14 part B slice 3 (db/343): the other team's roster, name and eligible
 -- only. The receiving school's athletic director reads it; only
 -- eduos_athletic_roster_deliver writes it and eduos_athletic_roster_withdraw_all
 -- removes it.
