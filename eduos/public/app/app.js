@@ -1615,7 +1615,7 @@ async function continuingEducationPanels() {
         act(() => api.post(`${base}/activities`, { topic_code: f.topic.value, credit_type: f.type.value, credit_amount: Number(f.amount.value), delivery_code: f.delivery.value, provider_code: f.provider.value }), "Added as a draft. Publish it to record completions."); } },
       f.topic, f.type, f.amount, f.delivery, f.provider, h("button", { class: "btn small", type: "submit" }, "Add activity"));
     box.replaceChildren(h("h2", {}, "Continuing education activities"), h("p", { class: "small muted" }, "Approved activities and who completed them. Credits only; no ratings or notes."),
-      list.length ? h("ul", { class: "list" }, list.map(row)) : empty("No activities yet."), h("details", {}, h("summary", {}, "Add an activity"), form));
+      list.length ? h("ul", { class: "list" }, list.map(row)) : empty("No activities yet."), h("details", {}, h("summary", { class: "tap" }, "Add an activity"), form));
   }
   await load();
   return [own, box];
