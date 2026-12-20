@@ -8280,7 +8280,8 @@ const XD_ERRORS = { exchange_not_enabled: "Games with other districts are off in
   invalid_acceptance: "Check the date and time.", game_not_found: "That game wasn't found. Reload to see it.", game_not_proposed: "It was already changed. Reload to see it.",
   game_not_agreed: "Both athletic directors confirm and both superintendents approve before it's scheduled.", already_confirmed: "You already confirmed it.", already_approved: "You already approved it.",
   game_contest_mismatch: "Pick this team's game on the agreed day.", contest_event_not_found: "That game wasn't found on your calendar.", contest_host_ineligible: "That game is for another team or outside its season.",
-  athletic_contest_event_current: "That calendar game already has a contest.", reason_code_required: "Choose a reason." };
+  athletic_contest_event_current: "That calendar game already has a contest.", reason_code_required: "Choose a reason.",
+  eligibility_sharing_off: "Your district doesn't share eligibility with other districts. The superintendent turns it on." };
 const xdErr = (e, fallback) => toast(XD_ERRORS[e?.body?.error] || fallback);
 const xdContact = c => [c?.email, c?.phone].filter(Boolean).join(" · ") || "No contact shared";
 const xdDay = d => { const x = new Date(d); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, "0")}-${String(x.getDate()).padStart(2, "0")}`; };
@@ -8356,6 +8357,18 @@ function crossDistrictGamesPanel(box, { director = false, teams = [] } = {}) {
       regs = actList(r?.data).filter(x => x.status === "approved" && x.schoolId === state.me.schoolId);
       boardList = actList(b?.data?.challenges); events = actList(ev?.data);
     }
+    // ATH-14 slice 3: each agreed game's roster from the other school (name and eligible only).
+    const isAgreed = g => g.status !== "declined" && g.confirmedAt && g.otherConfirmedAt && g.approvedAt && g.otherApprovedAt;
+    const rosters = new Map(director ? await Promise.all(games.data.filter(isAgreed)
+      .map(async g => [g.id, (await safe(api.get(`/api/athletics/cross-district-games/${g.id}/roster`)))?.data])) : []);
+    const rosterBlock = (g, label) => { const r = rosters.get(g.id);
+      if (!r) return null;
+      return h("div", { class: "stack" }, h("h5", {}, "Their roster"),
+        r.shared ? [h("p", { class: "small muted" }, `Eligibility as of ${xdWhen(r.asOf)}, by their district's rules.`),
+          r.athletes.length ? h("ul", { class: "list" }, r.athletes.map(a => h("li", {}, `${a.name}: ${a.eligible ? "Eligible" : "Not eligible"}`))) : empty("No athletes listed.")]
+          : h("p", { class: "small muted" }, "Not shared. Their district decides whether to share eligibility."),
+        r.canShare ? h("div", { class: "btns" }, h("button", { class: "btn small", type: "button", "aria-label": `Share roster: ${label}`,
+          onclick: () => post(`/api/athletics/cross-district-games/${g.id}/roster`, {}, "Shared. Their athletic director sees each athlete's name and whether they're eligible.", "Couldn't share the roster.") }, "Share roster")) : null); };
     const challengeItem = c => { const label = `${c.sport}, ${TEAM_LEVELS[c.level] || c.level}, ${XD_GENDER[c.genderDivision] || c.genderDivision}`;
       return h("li", {}, h("div", { class: "row wrap" }, h("b", { class: "grow" }, label), chip(...(XD_CHALLENGE[c.status] || ["expected", c.status]))),
         h("p", { class: "small muted" }, [`${fullDay(c.windowFrom)} to ${fullDay(c.windowTo)}`, XD_HOME[c.homeAway], c.groupingName, xdContact(c.contact)].filter(Boolean).join(" · ")),
@@ -8384,7 +8397,8 @@ function crossDistrictGamesPanel(box, { director = false, teams = [] } = {}) {
             onclick: () => post(`/api/athletics/cross-district-games/${g.id}/approve`, {}, "Approved. The other district is told.", "Couldn't approve it.") }, "Approve") : null,
           director && agreed ? h("span", {}, h("button", { class: "btn small", type: "button", "aria-label": `Schedule: ${label}`, onclick: e => scheduleForm(e.target.parentNode, g, events) }, "Schedule")) : null,
           director ? h("span", {}, h("button", { class: "btn small", type: "button", "aria-label": `Decline: ${label}`,
-            onclick: e => reasonCodeForm(e.target.parentNode, "Why decline this game?", XD_DECLINE, reasonCode => post(`/api/athletics/cross-district-games/${g.id}/decline`, { reasonCode }, "Declined. The other school is told.", "Couldn't decline it.")) }, "Decline")) : null) : null); };
+            onclick: e => reasonCodeForm(e.target.parentNode, "Why decline this game?", XD_DECLINE, reasonCode => post(`/api/athletics/cross-district-games/${g.id}/decline`, { reasonCode }, "Declined. The other school is told.", "Couldn't decline it.")) }, "Decline")) : null) : null,
+        rosterBlock(g, label)); };
     box.replaceChildren(
       !supt && !d.enabled ? h("p", { class: "notice" }, "Games with other districts are off. The superintendent turns them on.") : null,
       !supt && d.enabled && director && !d.signingReady ? h("p", { class: "notice" }, XD_ERRORS.exchange_signing_not_configured) : null,
@@ -8409,18 +8423,21 @@ async function districtCrossDistrictGamesCard() {
   const f = { on: h("input", { id: "xd-on", type: "checkbox", checked: d.enabled }),
     model: h("select", { id: "xd-model" }, h("option", { value: "signed_exchange" }, "Signed exchange between districts"), h("option", { value: "shared_table" }, "Shared state table (not built yet)")),
     days: h("input", { id: "xd-days", type: "number", min: 1, max: 36500, step: 1, required: true, value: d.closedRetentionDays ?? "" }),
-    rule: h("input", { id: "xd-rule", maxlength: 200, value: d.stateRuleReference ?? "" }) };
+    rule: h("input", { id: "xd-rule", maxlength: 200, value: d.stateRuleReference ?? "" }),
+    share: h("input", { id: "xd-share", type: "checkbox", checked: Boolean(d.shareEligibility) }) };
   f.model.value = d.stateModel || "signed_exchange";
   const form = h("form", { class: "stack", onsubmit: async e => { e.preventDefault();
       const days = Number(f.days.value);
       if (!Number.isInteger(days) || days < 1) return toast("Type a whole number of days.");
-      try { await api.put("/api/district/athletic-exchange", { enabled: f.on.checked, stateModel: f.model.value, closedRetentionDays: days, ...(f.rule.value.trim() ? { stateRuleReference: f.rule.value.trim() } : {}) });
+      try { await api.put("/api/district/athletic-exchange", { enabled: f.on.checked, stateModel: f.model.value, closedRetentionDays: days, shareEligibility: f.share.checked, ...(f.rule.value.trim() ? { stateRuleReference: f.rule.value.trim() } : {}) });
         toast(f.on.checked ? "On. Athletic directors can post and accept challenges." : "Saved. Games with other districts are off."); go(state.tab, { push: false }); }
       catch (err) { xdErr(err, "Couldn't save the setup."); } } },
     h("h3", {}, "Setup"), h("label", { for: "xd-model" }, "How your state shares games between districts"), f.model,
     h("label", { for: "xd-days" }, "Days to keep closed and expired challenges (your state's and district's rule)"), f.days,
     h("label", { for: "xd-rule" }, "State rule reference (optional)"), f.rule,
     h("div", { class: "row" }, f.on, h("label", { for: "xd-on" }, "Let our athletic directors play other districts")),
+    h("div", { class: "row" }, f.share, h("label", { for: "xd-share" }, "Share eligibility: for an agreed game, the other school's athletic director sees each of our athletes' names and whether they are eligible (yes or no), nothing else")),
+    h("p", { class: "small muted" }, "Off until you turn it on. Athletes without enough records yet aren't listed. Turning it off removes what was shared."),
     h("button", { class: "btn", type: "submit" }, "Save setup"));
   return h("section", { class: "card", "aria-label": "Games with other districts" }, h("h2", {}, "Games with other districts"),
     h("p", { class: "small muted" }, "Nothing is on until you turn it on. Athletic directors then post and accept open challenges with schools in other EduOS districts on this server. A challenge carries no student details. You approve each game for this district."),

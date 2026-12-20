@@ -139,7 +139,8 @@ let ath08 = false, officialSent = [];
 let ath09 = false, teamRegSent = [];
 // ATH-10: when set (with ath03), the school has an approved registration and one game with a reported score.
 let ath10 = false, contestSent = [];
-// ATH-14: when set (with ath03), the school has an open challenge, another district has one on the board, and one game is agreed.
+// ATH-14: when set (with ath03), the school has an open challenge, another district has one on the board, and one game is agreed
+// (slice 3: the other school shared its roster as name and eligible).
 let ath14 = false, xdSent = [];
 // FIN-02: the district budget screen reads the school list; most screens don't ask for it.
 let withSchools = false;
@@ -195,7 +196,9 @@ function mockApi(role, pathname, failWebhookLoads = false) {
       posted: true, otherDistrictName: "Lakeside", otherSchoolName: "Lakeside High", otherContact: { email: "ad@lake.test" }, ownContact: { email: "ad@maple.test" }, isHost: true,
       proposedStartsAt: new Date(Date.now() + 864e5).toISOString(), status: "proposed", reasonCode: null, confirmedAt: now, otherConfirmedAt: now,
       approvedAt: role === "superintendent" ? null : now, otherApprovedAt: now, contestId: null, createdAt: now }] };
-    case "/api/district/athletic-exchange": return { data: { configured: false, enabled: false, stateModel: null, closedRetentionDays: null, stateRuleReference: null, changedAt: null,
+    case "/api/athletics/cross-district-games/xg1/roster": return { data: { shared: true, canShare: true, asOf: now,
+      athletes: [{ name: "Ana Ruiz", eligible: true }, { name: "Ben Okafor", eligible: false }] } };
+    case "/api/district/athletic-exchange": return { data: { configured: false, enabled: false, stateModel: null, closedRetentionDays: null, stateRuleReference: null, shareEligibility: false, changedAt: null,
       signingReady: true, keyFingerprint: "0123456789abcdef0123456789abcdef", stateModels: ["signed_exchange", "shared_table"] } };
   }
   if (ath09) switch (pathname) {
@@ -2345,7 +2348,8 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
     } finally { page?.close(); ath03 = false; ath10 = false; }
   }
   // ATH-14 part B: the athletic director posts a challenge (with only the contact they chose), withdraws one with a reason code,
-  // accepts another district's challenge with a date and schedules an agreed game; the superintendent turns the exchange on and
+  // accepts another district's challenge with a date, schedules an agreed game, reads the other team's roster (name and
+  // eligible, as words) and shares their own; the superintendent turns the exchange and eligibility sharing on and
   // approves a game; the principal only reads; a coach (a teacher who isn't the director) and a parent see nothing. All pass axe.
   {
     let page;
@@ -2393,6 +2397,14 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       await sentCount(4);
       if (JSON.stringify(xdSent[3]) !== JSON.stringify({ path: "/api/athletics/cross-district-games/xg1/schedule", eventId: "e1", contestKind: "non_conference" }))
         failures.push(`athletic director schedule: ${JSON.stringify(xdSent[3])}`);
+      if (!(await waitFor(`(${card}?.innerText || "").includes("Ben Okafor: Not eligible")`))) failures.push("athletic director: the other team's roster is missing");
+      const roster = await page.eval(`${card}?.innerText || ""`);
+      for (const w of ["Their roster", "Ana Ruiz: Eligible", "Ben Okafor: Not eligible"]) if (!roster.includes(w)) failures.push(`athletic director roster: "${w}" is missing`);
+      await waitFor(`!!document.querySelector('button[aria-label="Share roster: Falcons Soccer with Lakeside High (Lakeside)"]')`);
+      await axeScan(page, "athletic director: the other team's roster", a11y);
+      await page.eval(`document.querySelector('button[aria-label="Share roster: Falcons Soccer with Lakeside High (Lakeside)"]').click()`);
+      await sentCount(5);
+      if (JSON.stringify(xdSent[4]) !== JSON.stringify({ path: "/api/athletics/cross-district-games/xg1/roster" })) failures.push(`athletic director share roster: ${JSON.stringify(xdSent[4])}`);
       if (page.errors.length) failures.push(`athletic director games with other districts: ${page.errors[0].split("\n")[0]}`);
       page.close();
 
@@ -2404,22 +2416,23 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       await axeScan(page, "principal: games with other districts", a11y);
       page.close();
 
-      state.role = "superintendent"; page = await Page.open(chrome.port);
+      state.role = "superintendent"; mockSchool = null; page = await Page.open(chrome.port);
       await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/integrations` });
       await page.mainText();
       if (!(await waitFor(`!!${card}?.querySelector("#xd-days")`))) failures.push("superintendent: no games with other districts setup");
+      if (!(await page.eval(`(${card}?.innerText || "").includes("Share eligibility")`))) failures.push("superintendent: no eligibility sharing choice");
       await axeScan(page, "superintendent: games with other districts", a11y);
       await page.eval(`(() => { document.getElementById("xd-days").value = "365"; document.getElementById("xd-rule").value = "UIL 1206"; document.getElementById("xd-on").checked = true;
-        document.getElementById("xd-days").form.querySelector("button[type=submit]").click(); })()`);
-      await sentCount(5);
-      if (JSON.stringify(xdSent[4]) !== JSON.stringify({ path: "/api/district/athletic-exchange", enabled: true, stateModel: "signed_exchange", closedRetentionDays: 365, stateRuleReference: "UIL 1206" }))
-        failures.push(`superintendent setup: ${JSON.stringify(xdSent[4])}`);
+        document.getElementById("xd-share").checked = true; document.getElementById("xd-days").form.querySelector("button[type=submit]").click(); })()`);
+      await sentCount(6);
+      if (JSON.stringify(xdSent[5]) !== JSON.stringify({ path: "/api/district/athletic-exchange", enabled: true, stateModel: "signed_exchange", closedRetentionDays: 365, shareEligibility: true, stateRuleReference: "UIL 1206" }))
+        failures.push(`superintendent setup: ${JSON.stringify(xdSent[5])}`);
       await waitFor(`!!document.querySelector('button[aria-label="Approve: Falcons Soccer with Lakeside High (Lakeside)"]')`);
       await page.eval(`document.querySelector('button[aria-label="Approve: Falcons Soccer with Lakeside High (Lakeside)"]').click()`);
-      await sentCount(6);
-      if (JSON.stringify(xdSent[5]) !== JSON.stringify({ path: "/api/athletics/cross-district-games/xg1/approve" })) failures.push(`superintendent approve: ${JSON.stringify(xdSent[5])}`);
+      await sentCount(7);
+      if (JSON.stringify(xdSent[6]) !== JSON.stringify({ path: "/api/athletics/cross-district-games/xg1/approve" })) failures.push(`superintendent approve: ${JSON.stringify(xdSent[6])}`);
       if (page.errors.length) failures.push(`superintendent games with other districts: ${page.errors[0].split("\n")[0]}`);
-      page.close();
+      page.close(); mockSchool = "s1";
 
       for (const [role, director] of [["parent", true], ["teacher", false]]) {
         ath03 = director; state.role = role; page = await Page.open(chrome.port);
@@ -2429,7 +2442,7 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
         if (await page.eval(`!!${card}`)) failures.push(`${role}${director ? "" : " (a coach, not the director)"}: sees games with other districts`);
         page.close();
       }
-    } finally { page?.close(); ath03 = false; ath14 = false; }
+    } finally { page?.close(); ath03 = false; ath14 = false; mockSchool = "s1"; }
   }
   // RANK-01: the superintendent sees every school's coverage, opens one, and can verify; the principal enters figures. Pass axe.
   {

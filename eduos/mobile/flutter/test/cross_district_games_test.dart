@@ -2,7 +2,8 @@
 // athletic director withdraws a challenge with a reason code, accepts a board
 // challenge with a date and time, confirms, declines and schedules a game;
 // the principal only reads; a teacher who isn't the athletic director, and a
-// parent, get no way in.
+// parent, get no way in. Slice 3: the athletic director reads the other team's
+// roster for an agreed game as names with Eligible or Not eligible.
 import 'dart:convert';
 
 import 'package:eduos_mobile_branding/ui/screens/cross_district_games_screen.dart';
@@ -37,6 +38,10 @@ void main() {
         'GET $challenges': (_) => {'data': {'enabled': true, 'signingReady': true, 'director': director, 'challenges': [mine()]}},
         'GET $board': (_) => {'data': {'enabled': true, 'challenges': [theirs()]}},
         'GET $games': (_) => {'data': [game('g1', agreed: true), game('g2')]},
+        'GET $games/g1/roster': (_) => {'data': {'shared': true, 'canShare': true, 'asOf': now, 'athletes': [
+              {'name': 'Ana Ruiz', 'eligible': true},
+              {'name': 'Ben Okafor', 'eligible': false},
+            ]}},
         'GET /api/athletics/team-registrations': (_) => {'data': [
               {'id': 'tr1', 'schoolId': 's1', 'activityId': 'a1', 'associationRef': 'us-tx-uil', 'level': 'varsity', 'status': 'approved'},
               {'id': 'tr9', 'schoolId': 's2', 'activityId': 'a9', 'associationRef': 'us-tx-uil', 'level': 'varsity', 'status': 'approved'},
@@ -141,6 +146,29 @@ void main() {
     expect(jsonDecode(fake.sent('POST', '$games/g1/schedule').single.body), {'eventId': 'e1', 'contestKind': 'non_conference'});
   });
 
+  testWidgets('the athletic director reads the other team\'s roster for an agreed game only', (tester) async {
+    final fake = FakeServer(server(director: true), role: 'teacher');
+    await launch(tester, fake);
+    await openScreen(tester);
+    await tester.scrollUntilVisible(find.text('Ben Okafor: Not eligible'), 300, scrollable: screenList());
+    expect(find.text('Their roster'), findsOneWidget);
+    expect(find.text('Ana Ruiz: Eligible'), findsOneWidget);
+    expect(find.text('Share roster'), findsNothing, reason: 'sharing is on the web');
+    expect(fake.sent('GET', '$games/g1/roster'), hasLength(1));
+    expect(fake.sent('GET', '$games/g2/roster'), isEmpty, reason: 'g2 is not agreed');
+  });
+
+  testWidgets('a roster the other district does not share reads as not shared', (tester) async {
+    final fake = FakeServer({
+      ...server(director: true),
+      'GET $games/g1/roster': (_) => {'data': {'shared': false, 'canShare': false}},
+    }, role: 'teacher');
+    await launch(tester, fake);
+    await openScreen(tester);
+    await tester.scrollUntilVisible(find.text('Not shared. Their district decides whether to share eligibility.'), 300, scrollable: screenList());
+    expect(find.textContaining('Eligible'), findsNothing);
+  });
+
   testWidgets('the principal only reads: no board and no buttons', (tester) async {
     final fake = FakeServer(server(director: false), role: 'principal');
     await launch(tester, fake);
@@ -154,6 +182,8 @@ void main() {
     }
     expect(fake.sent('GET', board), isEmpty);
     expect(fake.sent('GET', '/api/athletics/team-registrations'), isEmpty);
+    expect(fake.sent('GET', '$games/g1/roster'), isEmpty, reason: 'only the athletic director reads the roster');
+    expect(find.text('Their roster'), findsNothing);
   });
 
   testWidgets('a teacher who is not the athletic director gets no way in', (tester) async {

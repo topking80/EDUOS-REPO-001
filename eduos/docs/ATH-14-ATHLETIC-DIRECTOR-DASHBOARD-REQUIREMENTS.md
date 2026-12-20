@@ -1,7 +1,7 @@
 # ATH-14 athletic director dashboard: requirements (ENG-04)
 
-Status: Part B slice 1 is built and in review (section 7b); the rest is a
-plan. Part A can be built from merged APIs. Part B (open challenges and games
+Status: Part B slices 1 and 3 are built and in review (sections 7b and 7c);
+the rest is a plan. Part A can be built from merged APIs. Part B (open challenges and games
 against other districts) has the owner's answers in section 7a; two items
 there are still open.
 
@@ -177,7 +177,8 @@ Left for later slices:
 
 - Slice 2: the score message to the other district, and the retention purge of
   closed and expired challenges.
-- Slice 3: the cross-district roster of `name` and `eligible` (decided below).
+- Slice 3: the cross-district roster of `name` and `eligible` (decided below;
+  built, section 7c).
 - Slice 4: districts on other EduOS deployments.
 - The shared table (needs its own security review), state-association
   accounts, and private-school links.
@@ -191,6 +192,34 @@ keep their per-athlete parent agreement. Defaults taken for slice 3, which the
 owner can change: only the other school's athletic director receives the
 roster; an athlete whose status is pending (not enough records for a decision)
 is left out rather than sent as not eligible.
+
+## 7c. Part B slice 3 (built)
+
+The other team's roster for an agreed game, as `name` and `eligible` only
+(`src/athletic-challenge-routes.js`, `src/federation/challenge.js` kind
+`eligibility_roster`, migration `336_ath14b_cross_district_rosters.sql`).
+
+- **District decides.** The superintendent's setup has a "Share eligibility"
+  choice, off by default. Leaving it out of a save turns it off. Turning it off
+  removes every roster the district already sent.
+- **Sending.** For a game both athletic directors confirmed and both
+  superintendents approved, the school's athletic director presses "Share
+  roster" on the web (`POST /api/athletics/cross-district-games/:id/roster`).
+  The server computes each athlete's status from the district's own rules (the
+  same inputs as the home eligibility view), leaves out pending athletes, sends
+  eligible athletes as true and the rest as false, signs it and delivers it only
+  while both districts are opted in and the sending district shares.
+- **Receiving.** Only the other school's athletic director reads it
+  (`GET .../roster`; `{shared:false}` when none or sharing is off), on the web
+  and on the phone, as each name with "Eligible" or "Not eligible". The
+  principal, the superintendent, coaches, families and the chief of staff of
+  that district can't read it, in the API or the database. Each athlete is
+  exactly `{name, eligible}`, checked when signed, when delivered and by a
+  database constraint. Only the latest roster per game is kept, outside the
+  message log (which the other district's leaders can read). Receipt is audited
+  in the receiving district without names.
+- **Unchanged.** The home district's own eligibility view, and SPORT-05
+  attestations to a state association.
 
 ## 8. Verification plan
 

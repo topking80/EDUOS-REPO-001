@@ -149,11 +149,16 @@ class _Data {
     required this.regs,
     required this.events,
     required this.teams,
+    required this.rosters,
   });
   final bool director, enabled, signingReady;
   final List<Json> challenges, board, games, regs, events;
   final Map<String, String> teams; // activity id -> team name
+  final Map<String, Json> rosters; // agreed game id -> the other team's roster
 }
+
+bool _agreed(Json g) =>
+    str(g['status']) != 'declined' && g['confirmedAt'] != null && g['otherConfirmedAt'] != null && g['approvedAt'] != null && g['otherApprovedAt'] != null;
 
 /// ATH-14 part B slice 1: this school's open challenges, the board of other
 /// opted-in districts' open challenges and the games with other districts
@@ -163,7 +168,10 @@ class _Data {
 /// it once both athletic directors confirmed and both superintendents
 /// approved; the principal reads. Challenges are posted on the web, and the
 /// superintendent's setup and approval are on the web. No student data is
-/// shared; every change is signed and audited on the server.
+/// shared; every change is signed and audited on the server. Slice 3: for an
+/// agreed game the athletic director reads the other team's roster, each
+/// athlete as a name and Eligible or Not eligible, when the other district
+/// shares it (/cross-district-games/:id/roster); sharing is on the web.
 class CrossDistrictGamesScreen extends StatefulWidget {
   const CrossDistrictGamesScreen({super.key});
 
@@ -186,6 +194,16 @@ class _CrossDistrictGamesScreenState extends State<CrossDistrictGamesScreen> {
     final director = mine['director'] == true, enabled = mine['enabled'] == true;
     var board = const <Json>[], regs = const <Json>[], events = const <Json>[];
     var teams = const <String, String>{};
+    final rosters = <String, Json>{};
+    if (director) {
+      for (final g in games.where(_agreed)) {
+        try {
+          rosters[str(g['id'])] = obj((await app.api.get('/api/athletics/cross-district-games/${str(g['id'])}/roster'))['data']);
+        } on ApiException catch (e) {
+          if (e.isUnauthorized) rethrow; // without it, the game shows no roster
+        }
+      }
+    }
     if (director && enabled) {
       board = objs(obj((await app.api.get('/api/athletics/challenge-board'))['data'])['challenges']);
       regs = objs((await app.api.get('/api/athletics/team-registrations'))['data'])
@@ -208,6 +226,7 @@ class _CrossDistrictGamesScreenState extends State<CrossDistrictGamesScreen> {
       regs: regs,
       events: events,
       teams: teams,
+      rosters: rosters,
     );
   }
 
@@ -332,6 +351,7 @@ class _CrossDistrictGamesScreenState extends State<CrossDistrictGamesScreen> {
         ),
       if (str(g['reasonCode']).isNotEmpty)
         Text('Declined: ${_declineReasons[str(g['reasonCode'])] ?? str(g['reasonCode'])}', style: Theme.of(context).textTheme.bodySmall),
+      if (d.rosters[id] case final r?) ..._roster(r),
       if (d.director && proposed) ...[
         const SizedBox(height: 8),
         Wrap(spacing: 8, runSpacing: 8, children: [
@@ -356,6 +376,18 @@ class _CrossDistrictGamesScreenState extends State<CrossDistrictGamesScreen> {
       ],
     ]);
   }
+
+  List<Widget> _roster(Json r) => [
+        const SizedBox(height: 8),
+        Semantics(header: true, child: Text('Their roster', style: Theme.of(context).textTheme.titleSmall)),
+        if (r['shared'] != true)
+          const Text('Not shared. Their district decides whether to share eligibility.')
+        else ...[
+          Text('Eligibility as of ${_when(r['asOf'])}, by their district\'s rules.', style: Theme.of(context).textTheme.bodySmall),
+          if (objs(r['athletes']).isEmpty) const Text('No athletes listed.'),
+          for (final a in objs(r['athletes'])) Text('${str(a['name'])}: ${a['eligible'] == true ? 'Eligible' : 'Not eligible'}'),
+        ],
+      ];
 
   @override
   Widget build(BuildContext context) => Loader<_Data>(
