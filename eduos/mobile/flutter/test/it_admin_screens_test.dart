@@ -67,6 +67,30 @@ void main() {
     expect(find.textContaining('different district administrator'), findsOneWidget);
   });
 
+  testWidgets('apps: IT requests pending LTI tools across all pages', (tester) async {
+    final routes = api();
+    routes['GET /api/apps'] = (r) {
+      final offset = r.url.queryParameters['offset'];
+      return {
+        'data': [
+          {'id': 'a$offset', 'name': 'Tool $offset', 'vendor': 'Acme', 'integrationType': 'lti13', 'registrationStatus': 'pending'},
+        ],
+        if (offset == '0') 'pagination': {'hasMore': true},
+        if (offset == '100') 'page': {'nextOffset': 200},
+      };
+    };
+    final fake = FakeServer(routes, role: 'it_admin');
+    await launch(tester, fake);
+    await openTab(tester, 'Apps');
+    expect(fake.sent('GET', '/api/apps').map((r) => r.url.queryParameters), [
+      for (final offset in ['0', '100', '200'])
+        {'integrationType': 'lti13', 'registrationStatus': 'pending', 'limit': '100', 'offset': offset},
+    ]);
+    for (final offset in ['0', '100', '200']) {
+      expect(find.text('Tool $offset'), findsOneWidget);
+    }
+  });
+
   testWidgets('devices: IT approves one and turns one down with a reason', (tester) async {
     final fake = FakeServer(api(), role: 'it_admin');
     await launch(tester, fake);

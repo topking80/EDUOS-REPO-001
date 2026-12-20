@@ -41,6 +41,13 @@ export async function startChrome(t) {
 
 export const withTimeout = (promise, ms, what) => Promise.race([promise, sleep(ms, undefined, { ref: false }).then(() => { throw new Error(`timed out: ${what}`); })]);
 
+function evaluationResult(r) {
+  if (r.error) throw new Error(r.error.message);
+  const details = r.result?.exceptionDetails;
+  if (details) throw new Error(details.exception?.description || details.text);
+  return r.result.result;
+}
+
 export class Page {
   static async open(chromePort) {
     const target = await withTimeout(fetch(`http://127.0.0.1:${chromePort}/json/new?about:blank`, { method: "PUT" }).then(r => r.json()), 15000, "open a tab");
@@ -64,13 +71,13 @@ export class Page {
   }
   async eval(expression) {
     const r = await this.send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true });
-    return r.result?.result?.value;
+    return evaluationResult(r).value;
   }
   async callFunction(functionDeclaration, ...args) {
     const target = await this.send("Runtime.evaluate", { expression: "window" });
-    const r = await this.send("Runtime.callFunctionOn", { objectId: target.result.result.objectId,
+    const r = await this.send("Runtime.callFunctionOn", { objectId: evaluationResult(target).objectId,
       functionDeclaration, arguments: args.map(value => ({ value })), returnByValue: true, awaitPromise: true });
-    return r.result?.result?.value;
+    return evaluationResult(r).value;
   }
   async mainText({ timeout = 10000 } = {}) {
     const end = Date.now() + timeout;
