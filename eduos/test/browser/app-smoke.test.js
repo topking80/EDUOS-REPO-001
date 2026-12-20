@@ -157,6 +157,8 @@ let lrn05 = false, bankSent = [];
 let lrn13 = false, ceSent = [];
 // LRN-09: when set, the district has a published and a draft reading program, and the published one has two results.
 let lrn09 = false, readingProgramSent = [];
+// LRN-11: when set, the district has a published and a draft readiness milestone; the published one has a record.
+let lrn11 = false, readinessSent = [], readinessQueries = [];
 // ATH-14: when set (with ath03), the dashboard's officials and eligibility reads answer.
 let ath14 = false, dashSent = [];
 // FIN-02: the district budget screen reads the school list; most screens don't ask for it.
@@ -201,6 +203,16 @@ function mockApi(role, pathname, failWebhookLoads = false) {
       { id: "rr2", student_id: "st2", program_id: "rp1", band_id: "b1", score: "31", screening_window: "fall", school_year: "2026-2027", administered_on: "2026-09-14",
         voided_at: now, void_reason: "Wrong student" }] };
     case "/api/interventions/people": return { data: { students: [{ id: "st1", displayName: "Alice A", schoolId: "s1", grade: "2" }, { id: "st2", displayName: "Ben B", schoolId: "s1", grade: "3" }], staff: [] } };
+  }
+  if (lrn11) switch (pathname) {
+    case "/api/interventions/people": return { data: { students: [{ id: "st1", displayName: "Alice A", schoolId: "s1", grade: "11" }, { id: "st2", displayName: "Ben B", schoolId: "s1", grade: "12" }], staff: [] } };
+    case "/api/schools": return { data: [{ id: "s1", name: "Maple", status: "active" }, { id: "s2", name: "Oak", status: "active" }] };
+    case "/api/learning/readiness-milestones": return { data: [
+      { id: "rm1", code: "fafsa_completed", category: "financial_aid", label: "Completed the FAFSA", grade_min: "11", grade_max: "12", status: "published" },
+      { id: "rm2", code: "career_fair_attended", category: "career_exploration", label: "Attended a career fair", grade_min: "9", grade_max: "12", status: "draft" }] };
+    case "/api/learning/readiness-milestones/rm1/records": return { data: [
+      { id: "rr1", student_id: "st1", school_id: "s1", milestone_id: "rm1", school_year: "2026-2027", completed_on: "2026-10-02" },
+      { id: "rr0", student_id: "st2", school_id: "s1", milestone_id: "rm1", school_year: "2026-2027", completed_on: "2026-09-20", voided_at: now, void_reason: "duplicate" }] };
   }
   if (lrn13) switch (pathname) {
     case "/api/staff/continuing-education/me": return { data: { totals: [{ school_year: "2026-2027", credit_type: "contact_hours", credit_type_label: "Contact hours", credit_amount: "3" }], completions: [
@@ -1100,6 +1112,12 @@ function startServer() {
       if (lrn09 && /^\/api\/learning\/reading-(programs|results)/.test(pathname) && ["POST", "PUT"].includes(req.method)) {
         let raw = ""; req.on("data", c => { raw += c; });
         return req.on("end", () => { readingProgramSent.push({ method: req.method, path: pathname, ...JSON.parse(raw || "{}") });
+          res.writeHead(201, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify({ data: { id: "x13" } })); });
+      }
+      if (lrn11 && pathname.endsWith("/records") && req.method === "GET") readinessQueries.push(searchParams.toString());
+      if (pathname.startsWith("/api/learning/readiness-") && req.method === "POST") {
+        let raw = ""; req.on("data", c => { raw += c; });
+        return req.on("end", () => { readinessSent.push({ path: pathname, ...JSON.parse(raw || "{}") });
           res.writeHead(201, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify({ data: { id: "x13" } })); });
       }
       if (pathname.startsWith("/api/staff/continuing-education/") && req.method === "POST") {
@@ -3012,6 +3030,97 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       await page.mainText(); await new Promise(r => setTimeout(r, 500));
       if (await page.eval(`!!${results}`)) failures.push("teacher: sees reading screening results");
     } finally { page?.close(); lrn09 = false; mockSchool = "s1"; }
+  }
+  // LRN-11: a counselor records a student's completion and voids a record with a fixed reason; the superintendent
+  // publishes, retires and adds milestones and filters records by school; a principal can't change the catalog;
+  // a teacher has no card. Factual records only. Pass axe.
+  {
+    let page;
+    const waitFor = async js => { for (let i = 0; i < 100; i++) { if (await page.eval(js)) return true; await new Promise(r => setTimeout(r, 100)); } return false; };
+    const sentCount = async n => { for (let i = 0; i < 50 && readinessSent.length < n; i++) await new Promise(r => setTimeout(r, 100)); };
+    const card = `document.querySelector('main section[aria-label="College and career milestones"]')`;
+    const open = async role => { state.role = role; page = await Page.open(chrome.port);
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/interventions` }); await page.mainText(); };
+    lrn11 = true; readinessSent = []; readinessQueries = [];
+    try {
+      await open("counselor");
+      if (!(await waitFor(`!!document.querySelector('button[aria-label="Records for Completed the FAFSA"]')`))) failures.push("counselor: no college and career milestones");
+      else {
+        const t = await page.eval(`${card}.innerText`);
+        for (const w of ["Grades 11–12", "Attended a career fair", "No scores, predictions or rankings"]) if (!t.includes(w)) failures.push(`counselor milestones: "${w}" is missing`);
+        for (const w of ["score", "rank", "on track", "at risk"]) if (t.replace("No scores, predictions or rankings", "").toLowerCase().includes(w)) failures.push(`counselor milestones: shows "${w}"`);
+        if (await page.eval(`!!${card}.querySelector('button[aria-label^="Publish"], button[aria-label^="Retire"], #rm-code')`)) failures.push("counselor: can change the catalog");
+        await page.eval(`document.querySelector('button[aria-label="Records for Completed the FAFSA"]').click()`);
+        if (!(await waitFor(`!!document.querySelector('select[aria-label="Why void Alice A\\'s record"]')`))) failures.push("counselor: records didn't open");
+        else {
+          const r = await page.eval(`${card}.innerText`);
+          for (const w of ["Alice A", "2026-2027", "Recorded", "Voided", "voided: Duplicate"]) if (!r.includes(w)) failures.push(`counselor records: "${w}" is missing`);
+          if (await page.eval(`!!document.querySelector('select[aria-label="Why void Ben B\\'s record"]')`)) failures.push("counselor: a voided record offers Void");
+          await axeScan(page, "counselor: college and career records", a11y);
+          await page.eval(`(() => { document.querySelector('select[aria-label="Why void Alice A\\'s record"]').value = "incorrect_record";
+            document.querySelector('button[aria-label="Void Alice A\\'s record"]').click(); })()`);
+          await sentCount(1);
+          if (JSON.stringify(readinessSent[0]) !== JSON.stringify({ path: "/api/learning/readiness-records/rr1/void", reason: "incorrect_record" })) failures.push(`counselor void record: ${JSON.stringify(readinessSent[0])}`);
+          await waitFor(`!!document.getElementById("rm-find-rm1")`);
+          await page.eval(`(() => { document.getElementById("rm-find-rm1").value = "ben"; document.getElementById("rm-find-rm1").nextElementSibling.click(); })()`);
+          await waitFor(`document.getElementById("rm-who-rm1").value === "st2"`);
+          await page.eval(`(() => { document.getElementById("rm-day-rm1").value = "2026-10-01"; document.getElementById("rm-who-rm1").form.querySelector("button[type=submit]").click(); })()`);
+          await sentCount(2);
+          if (JSON.stringify(readinessSent[1]) !== JSON.stringify({ path: "/api/learning/readiness-milestones/rm1/records", student_id: "st2", completed_on: "2026-10-01" }))
+            failures.push(`counselor record completion: ${JSON.stringify(readinessSent[1])}`);
+          const year = await page.eval(`document.getElementById("rm-year-rm1").options[2].value`);
+          readinessQueries = [];
+          await page.eval(`(() => { const y = document.getElementById("rm-year-rm1"); y.value = ${jsLiteral(year)}; y.dispatchEvent(new Event("change")); })()`);
+          for (let i = 0; i < 30 && !readinessQueries.length; i++) await new Promise(r => setTimeout(r, 100));
+          if (readinessQueries[0] !== `school_year=${year}`) failures.push(`counselor school year filter: ${JSON.stringify(readinessQueries)}`);
+          if (await page.eval(`!!document.getElementById("rm-school-rm1")`)) failures.push("counselor: offered a school filter");
+        }
+      }
+      if (page.errors.length) failures.push(`counselor milestones: ${page.errors[0].split("\n")[0]}`);
+      page.close();
+
+      mockSchool = null; readinessSent = []; await open("superintendent");
+      if (!(await waitFor(`!!document.querySelector('button[aria-label="Publish Attended a career fair"]')`))) failures.push("superintendent: no milestone catalog");
+      else {
+        await axeScan(page, "superintendent: college and career milestones", a11y);
+        await page.eval(`document.querySelector('button[aria-label="Publish Attended a career fair"]').click()`);
+        await sentCount(1);
+        if (JSON.stringify(readinessSent[0]) !== JSON.stringify({ path: "/api/learning/readiness-milestones/rm2/publish" })) failures.push(`superintendent publish milestone: ${JSON.stringify(readinessSent[0])}`);
+        await waitFor(`!!document.querySelector('button[aria-label="Retire Completed the FAFSA"]')`);
+        await page.eval(`document.querySelector('button[aria-label="Retire Completed the FAFSA"]').click()`);
+        await sentCount(2);
+        if (JSON.stringify(readinessSent[1]) !== JSON.stringify({ path: "/api/learning/readiness-milestones/rm1/retire" })) failures.push(`superintendent retire milestone: ${JSON.stringify(readinessSent[1])}`);
+        await waitFor(`!!document.getElementById("rm-code")`);
+        const codes = await page.eval(`[...document.getElementById("rm-code").options].map(o => o.value).join(",")`);
+        if (codes.includes("fafsa_completed") || codes.includes("career_fair_attended") || !codes.includes("job_shadow_completed")) failures.push(`superintendent: add offers ${codes}`);
+        await page.eval(`(() => { document.getElementById("rm-code").value = "job_shadow_completed"; document.getElementById("rm-grade-min").value = "10";
+          document.getElementById("rm-grade-max").value = "12"; document.getElementById("rm-code").form.querySelector("button[type=submit]").click(); })()`);
+        await sentCount(3);
+        if (JSON.stringify(readinessSent[2]) !== JSON.stringify({ path: "/api/learning/readiness-milestones", code: "job_shadow_completed", grade_min: "10", grade_max: "12" }))
+          failures.push(`superintendent add milestone: ${JSON.stringify(readinessSent[2])}`);
+        await waitFor(`!!document.querySelector('button[aria-label="Records for Completed the FAFSA"]')`);
+        await page.eval(`document.querySelector('button[aria-label="Records for Completed the FAFSA"]').click()`);
+        if (!(await waitFor(`!!document.getElementById("rm-school-rm1")`))) failures.push("superintendent: no school filter");
+        else {
+          if (!(await waitFor(`${card}.innerText.includes("Maple")`))) failures.push("superintendent records: the school name is missing");
+          readinessQueries = [];
+          await page.eval(`(() => { const s = document.getElementById("rm-school-rm1"); s.value = "s2"; s.dispatchEvent(new Event("change")); })()`);
+          for (let i = 0; i < 30 && !readinessQueries.length; i++) await new Promise(r => setTimeout(r, 100));
+          if (readinessQueries[0] !== "school_id=s2") failures.push(`superintendent school filter: ${JSON.stringify(readinessQueries)}`);
+        }
+      }
+      if (page.errors.length) failures.push(`superintendent milestones: ${page.errors[0].split("\n")[0]}`);
+      page.close(); mockSchool = "s1";
+
+      await open("principal");
+      if (!(await waitFor(`!!document.querySelector('button[aria-label="Records for Completed the FAFSA"]')`))) failures.push("principal: no college and career milestones");
+      else if (await page.eval(`!!${card}.querySelector('button[aria-label^="Publish"], button[aria-label^="Retire"], #rm-code')`)) failures.push("principal: can change the catalog");
+      page.close();
+
+      readinessQueries = []; await open("teacher");
+      await waitFor(`!!document.querySelector("main h2")`);
+      if (await page.eval(`!!${card}`)) failures.push("teacher: sees the college and career milestones");
+    } finally { page?.close(); lrn11 = false; mockSchool = "s1"; }
   }
   // RANK-01: the superintendent sees every school's coverage, opens one, and can verify; the principal enters figures. Pass axe.
   {
