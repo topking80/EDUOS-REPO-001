@@ -15,7 +15,9 @@ import '../widgets.dart';
 /// slip, the app reloads it before anyone can sign. Signing needs the server and
 /// is never queued offline. Parents also answer club sign-ups (under grade 9),
 /// third-party sharing (MaxPreps and Hudl rosters; the athletic association's
-/// eligibility checks) and well-being check-in consent. Learners see slips only.
+/// eligibility checks), well-being check-in consent and the district sports slip
+/// (ATH-14 part C: GET /api/family/sports-slips, POST /api/family/sports-slips/:id/sign).
+/// Learners see slips only.
 class FamilyFormsScreen extends StatelessWidget {
   const FamilyFormsScreen({super.key});
 
@@ -40,6 +42,7 @@ class FamilyFormsScreen extends StatelessWidget {
           data('/api/family/sports-sharing'),
           data('/api/family/association-consents'),
           data('/api/wellbeing/consent'),
+          data('/api/family/sports-slips'),
         ],
       ]),
       builder: (context, d, reload) {
@@ -57,6 +60,9 @@ class FamilyFormsScreen extends StatelessWidget {
               _ClubApprovals(rows: objs(d[1]), onChanged: reload),
               _SportsSharing(kids: objs(d[2]), association: d[3] is Map ? obj(d[3]) : null, onChanged: reload),
               if (d[4] is Map) _Wellbeing(data: obj(d[4]), onChanged: reload),
+              for (final x in objs(d[5]))
+                // Keyed on the statement's hash: a new version always starts a fresh, unticked form.
+                _SportsSlip(key: ValueKey('ss/${str(x['id'])}/${str(x['studentId'])}/${str(x['statementSha256'])}'), slip: x, onChanged: reload),
             ],
           ]),
         );
@@ -319,6 +325,96 @@ class _Wellbeing extends StatelessWidget {
           OutlinedButton(onPressed: () => decide(k, 'opted_out'), child: Text('Opt ${firstName(str(k['name']))} out')),
         ]),
       ],
+    ]);
+  }
+}
+
+/// ATH-14 part C: the district's sports slip for the season, one per child.
+/// Signing lets the school send the child's action card to the host school of
+/// a game in another district. Needs the server; never queued offline.
+class _SportsSlip extends StatefulWidget {
+  const _SportsSlip({super.key, required this.slip, required this.onChanged});
+  final Json slip;
+  final Future<void> Function() onChanged;
+
+  @override
+  State<_SportsSlip> createState() => _SportsSlipState();
+}
+
+class _SportsSlipState extends State<_SportsSlip> {
+  final _name = TextEditingController();
+  bool _read = false, _busy = false;
+
+  @override
+  void dispose() {
+    _name.dispose();
+    super.dispose();
+  }
+
+  Future<void> _sign(String decision) async {
+    final s = widget.slip;
+    if (_name.text.trim().length < 2 || !_read) {
+      toast(context, 'Type your full name and tick the box to sign.');
+      return;
+    }
+    setState(() => _busy = true);
+    try {
+      await AppScope.read(context).api.post('/api/family/sports-slips/${Uri.encodeComponent(str(s['id']))}/sign', {
+        'studentId': str(s['studentId']),
+        'decision': decision,
+        'signedName': _name.text.trim(),
+        'consent': true,
+        'statementSha256': str(s['statementSha256']),
+      });
+      if (!mounted) return;
+      toast(context, decision == 'granted' ? 'Signed.' : 'Declined.');
+      await widget.onChanged();
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      toast(
+          context,
+          e.isOffline
+              ? 'You\'re offline. Connect to sign.'
+              : (e.error == 'sports_slip_text_changed' || e.error == 'sports_slip_closed')
+                  ? 'The district changed this slip. Read it again.'
+                  : 'Couldn\'t save your answer. Please try again.');
+      if (e.error == 'sports_slip_text_changed' || e.error == 'sports_slip_closed') await widget.onChanged();
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = widget.slip, decision = str(s['decision'], 'pending');
+    final (tone, label) = _decisions[decision] ?? ('expected', decision);
+    return SectionCard(title: 'District sports slip: ${str(s['studentName'])}', children: [
+      Text('${str(s['seasonName'])} · ${fmtDay(date(s['startsOn']))} to ${fmtDay(date(s['endsOn']))} · version ${integer(s['version'])}',
+          style: Theme.of(context).textTheme.bodySmall),
+      const SizedBox(height: 8),
+      Align(alignment: Alignment.centerLeft, child: StatusChip(tone, text: decision == 'granted' ? 'Signed' : label)),
+      if (decision != 'pending') Text('Answered by ${str(s['signedName'])} · ${fmtDay(date(s['signedAt']))}', style: Theme.of(context).textTheme.bodySmall),
+      const SizedBox(height: 8),
+      SelectableText(str(s['statement'])),
+      const SizedBox(height: 12),
+      TextField(
+        controller: _name,
+        maxLength: 120,
+        autofillHints: const [AutofillHints.name],
+        textCapitalization: TextCapitalization.words,
+        decoration: const InputDecoration(labelText: 'Type your full name to sign'),
+      ),
+      CheckboxListTile(
+        contentPadding: EdgeInsets.zero,
+        controlAffinity: ListTileControlAffinity.leading,
+        value: _read,
+        onChanged: (v) => setState(() => _read = v ?? false),
+        title: const Text('I have read this and I am this learner\'s parent or guardian.'),
+      ),
+      Wrap(spacing: 8, children: [
+        FilledButton(onPressed: _busy ? null : () => _sign('granted'), child: const Text('Sign')),
+        OutlinedButton(onPressed: _busy ? null : () => _sign('declined'), child: const Text('Decline')),
+      ]),
     ]);
   }
 }
