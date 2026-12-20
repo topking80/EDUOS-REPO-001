@@ -52,9 +52,9 @@ test("a message of the wrong kind or format is refused", () => {
   assert.throws(() => signChallengeMessage({ ...route, kind: "decision", decision: "maybe" }, keys), /malformed/);
   assert.equal(verifyChallengeMessage(signChallengeMessage({ ...route, kind: "decision", decision: "decline", reasonCode: "other" }, keys), keys.public, "decision").ok, true);
   assert.equal(verifyChallengeMessage(signChallengeMessage({ ...route, kind: "district_approval" }, keys), keys.public, "district_approval").ok, true);
-  // Only slice 3's roster names athletes; every other kind carries no student field.
+  // Only slice 3's roster and part C's medical card name athletes; every other kind carries no student field.
   for (const [kind, [required, optional]] of Object.entries(KINDS)) {
-    if (kind !== "eligibility_roster") assert.ok(![...required, ...optional].some(k => /student|athlete|roster|eligib|result|score/i.test(k)), kind);
+    if (!["eligibility_roster", "medical_card"].includes(kind)) assert.ok(![...required, ...optional].some(k => /student|athlete|roster|eligib|result|score/i.test(k)), kind);
   }
 });
 

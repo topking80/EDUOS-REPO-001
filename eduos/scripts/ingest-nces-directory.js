@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import pg from "pg";
-import { verifyImportApproval } from "./nces-import-authorization.js";
+import { verifyImportApproval, registerImportApproval, consumeImportApproval } from "./nces-import-authorization.js";
 import { stageDirectory } from "./stage-nces-directory.js";
 
 export function prepareDirectory(bytes, expectedSha256) {
@@ -15,7 +15,7 @@ export function prepareDirectory(bytes, expectedSha256) {
   return stageDirectory(new TextDecoder("utf-8", { fatal: true }).decode(bytes), hash);
 }
 
-export async function ingestDirectory({ bytes, expectedSha256, databaseUrl, apply = false }) {
+export async function ingestDirectory({ bytes, expectedSha256, databaseUrl, apply = false, approvalBytes, approvalPublicKey }) {
   const staged = prepareDirectory(bytes, expectedSha256);
   const summary = { source: staged.source, sourceSha256: staged.sourceSha256, reportingYear: staged.reportingYear,
     records: staged.records.length, counts: staged.counts, excluded: staged.excluded, missingJurisdictions: staged.missingJurisdictions };
@@ -31,6 +31,8 @@ export async function ingestDirectory({ bytes, expectedSha256, databaseUrl, appl
       WHERE n.nspname='master_control' AND c.relname IN ('district_directory_releases','district_directory_agencies')
       AND pg_get_userbyid(c.relowner)=current_user`);
     if (ownership.rows[0].owned !== 2) throw new Error("Directory migration owner required");
+    const proof=verifyImportApproval({approvalBytes,publicKey:approvalPublicKey,databaseUrl,operation:"directory",inputSha256:expectedSha256});
+    const approvalId=await registerImportApproval(client,proof);
     const inserted = await client.query(`INSERT INTO master_control.district_directory_releases(reporting_year,source_url,source_sha256)
       VALUES ($1,$2,$3) ON CONFLICT (source_url,source_sha256) DO NOTHING RETURNING id`,
       [staged.reportingYear, staged.source, staged.sourceSha256]);
@@ -55,6 +57,7 @@ export async function ingestDirectory({ bytes, expectedSha256, databaseUrl, appl
         if (Object.keys(actual.physicalAddress).length !== Object.keys(address).length ||
           Object.keys(address).some(k=>actual.physicalAddress[k]!==address[k])) throw new Error("Existing release differs from source");
       }
+      await consumeImportApproval(client,proof,approvalId,release.id);
       await client.query("COMMIT");
       return { ...summary, releaseId: release.id, status: "already-imported" };
     }
@@ -67,7 +70,8 @@ export async function ingestDirectory({ bytes, expectedSha256, databaseUrl, appl
         FROM jsonb_to_recordset($2::jsonb) AS r("ncesLeaId" text,"stateLeaId" text,name text,jurisdiction text,"agencyType" text,
         "operationalStatus" text,"physicalAddress" jsonb,phone text,website text)`, [releaseId,JSON.stringify(batch)]);
     }
-    await client.query("COMMIT");
+    await consumeImportApproval(client,proof,approvalId,releaseId);
+      await client.query("COMMIT");
     return { ...summary, releaseId, status: "imported" };
   } catch (error) { await client.query("ROLLBACK").catch(()=>{}); throw error; }
   finally { await client.end(); }
@@ -76,13 +80,8 @@ export async function ingestDirectory({ bytes, expectedSha256, databaseUrl, appl
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
     const { values } = parseArgs({ options: { input: { type:"string" }, sha256: { type:"string" }, apply: { type:"boolean", default:false }, approval:{type:"string"} } });
-    if (!values.input || !values.sha256) throw new Error("Use --input extracted.csv --sha256 verified-digest [--apply]");
-    if(values.apply){
-      if(!values.approval||!process.env.MC_NCES_APPROVAL_PUBLIC_KEY)throw Error("--approval and MC_NCES_APPROVAL_PUBLIC_KEY required for apply");
-      const proof=verifyImportApproval({approvalBytes:readFileSync(values.approval),publicKey:process.env.MC_NCES_APPROVAL_PUBLIC_KEY,databaseUrl:process.env.MC_MIGRATE_DATABASE_URL,operation:"directory",inputSha256:values.sha256});
-      console.error(JSON.stringify({event:"nces-import-approval-verified",...proof}));
-    }
+    if (!values.input || !values.sha256) throw new Error("Use --input extracted.csv --sha256 verified-digest [--apply --approval signed.json]");
     console.log(JSON.stringify(await ingestDirectory({ bytes:readFileSync(values.input),expectedSha256:values.sha256,
-      databaseUrl:process.env.MC_MIGRATE_DATABASE_URL,apply:values.apply }),null,2));
+      databaseUrl:process.env.MC_MIGRATE_DATABASE_URL,apply:values.apply,approvalBytes:values.apply&&values.approval?readFileSync(values.approval):undefined,approvalPublicKey:process.env.MC_NCES_APPROVAL_PUBLIC_KEY}),null,2));
   } catch (error) { console.error(error.message); process.exitCode=1; }
 }
