@@ -127,8 +127,8 @@ const roleTabs = <String, List<RoleTab>>{
   'sro': [RoleTab('safety', 'Safety', Icons.shield_outlined, native: true), RoleTab('reunification', 'Handoffs', Icons.diversity_3_outlined, native: true), RoleTab('crew', 'Dismissal', Icons.directions_car_outlined, native: true), RoleTab('alerts', 'Alerts', Icons.notifications_none, native: true), _schoolNotices],
   // COACH-01: a coach profile at a school where the person coaches but doesn't teach.
   'coach': [RoleTab('teams', 'My teams', Icons.emoji_events_outlined, native: true), RoleTab('alerts', 'Alerts', Icons.notifications_none, native: true), _schoolNotices],
-  // ATH-14 part C (db/340): closed by default; its own notifications only until the travel cards open.
-  'athletic_trainer': [RoleTab('alerts', 'Alerts', Icons.notifications_none, native: true)],
+  // ATH-14 part C (db/340, db/342): closed by default; the traveling-team medical cards it is assigned (read-only) and its own notifications.
+  'athletic_trainer': [RoleTab('travel', 'Traveling teams', Icons.medical_information_outlined, native: true), RoleTab('alerts', 'Alerts', Icons.notifications_none, native: true)],
   // TC-13 / TRN-08: the school office. Gift accounts (refunds and period sign-offs) stay on the web.
   'school_secretary': [RoleTab('staffing', 'Staffing', Icons.groups_outlined, native: true), RoleTab('crew', 'Dismissal', Icons.directions_car_outlined, native: true), RoleTab('messages', 'Messages', Icons.chat_bubble_outline, native: true), _schoolNotices],
   // APP-14: district IT approves apps, classroom devices and data links on the phone; setup stays on the web.

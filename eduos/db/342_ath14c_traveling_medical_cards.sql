@@ -99,7 +99,7 @@ END $$;
 -- ---------- helpers (called only by the definers below) ----------
 -- Both athletic directors confirmed, both superintendents approved, not declined.
 CREATE FUNCTION eduos_athletic_game_agreed(g athletic_cross_district_games) RETURNS boolean
-LANGUAGE sql IMMUTABLE AS $$
+LANGUAGE sql IMMUTABLE SET search_path = public, pg_temp AS $$
   SELECT g.id IS NOT NULL AND g.status <> 'declined' AND num_nonnulls(g.own_confirmed_at, g.other_confirmed_at, g.own_approved_at, g.other_approved_at) = 4
 $$;
 -- The other district's row for the same game.
