@@ -12,6 +12,7 @@ import 'reunification_screen.dart';
 import 'employee_checklists_screen.dart';
 import 'staff_credentials_screen.dart';
 import 'continuing_education_screen.dart';
+import 'cte_programs_screen.dart';
 import 'facility_inspections_screen.dart';
 import 'facility_parts_screen.dart';
 import 'school_assets_screen.dart';
@@ -379,6 +380,7 @@ class _StaffingScreenState extends State<StaffingScreen> {
             ]),
           const ReadingProgramsEntry(),
           const WorkforceCredentialsEntry(),
+          const CteProgramsEntry(),
         ]);
       },
     );

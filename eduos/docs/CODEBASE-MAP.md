@@ -292,6 +292,10 @@ as the web app.
 - **Progress measures (LRN-08):** `support_plan_measures.dart`, inside each plan on the student support screen,
   shows a plan's measures with baseline, target and dated values and records a value. On the web each Student support
   plan also adds measures and retires one with a reason. The server decides who reads; a refused read hides it.
+- **Programs of study (LRN-10):** `cte_programs_screen.dart`, from the Staffing tab, lists the district's career and
+  technical education programs with their course sequences and a program's participants (completed-course and
+  concentrator counts) for principals, counselors and the superintendent. On the web the superintendent keeps the
+  catalog on the Curriculum tab, and the same staff start, complete and withdraw participation in Student support.
 - **Reading screening (LRN-09):** `reading_programs_screen.dart`, from the Staffing tab, lists the district's reading
   programs with their bands and a program's results, with void, for principals, vice principals, counselors and the
   superintendent. On the web the superintendent manages programs on the Curriculum tab, and the same staff record and

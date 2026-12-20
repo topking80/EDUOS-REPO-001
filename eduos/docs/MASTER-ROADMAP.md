@@ -515,7 +515,7 @@ State athletic associations retain appropriate independent governance and decisi
 | LRN-07 | Special education and accommodation workflows | Partial | `src/learning-routes.js` |
 | LRN-08 | Intervention tracking | Partial (API/DB slice 1: progress monitoring; slice 2 screens in review) | [LRN-08 acceptance and API contract](LRN-08-ACCEPTANCE.md). Web Student support plans and Flutter `support_plan_measures.dart` on the student support screen. |
 | LRN-09 | Reading proficiency programs | Partial (API/DB slice 1; slice 2 screens in review) | [LRN-09 acceptance and API contract](LRN-09-ACCEPTANCE.md). Web Curriculum tab and Student support, Flutter `reading_programs_screen.dart`. Family reads, improvement plans and notifications remain. |
-| LRN-10 | Career and technical education | Partial (API/DB slices 1 and 2) | [LRN-10 acceptance and API contract](LRN-10-ACCEPTANCE.md). Web and Flutter screens remain. |
+| LRN-10 | Career and technical education | Partial (API/DB slices 1 and 2; slice 1 and 2 screens in review) | [LRN-10 acceptance and API contract](LRN-10-ACCEPTANCE.md). Web Curriculum tab and Student support view, Flutter `cte_programs_screen.dart`. |
 | LRN-11 | College and career readiness | Partial (API/DB slice 1; slice 2 screens in review) | [LRN-11 acceptance and API contract](LRN-11-ACCEPTANCE.md). Web Student support view and Flutter `readiness_screen.dart`. Family reads remain. |
 | LRN-12 | Workforce credentialing | Partial (API/DB slice 1; slice 2 screens in review) | [LRN-12 acceptance and API contract](LRN-12-ACCEPTANCE.md). Web Student support view and Flutter `workforce_credentials_screen.dart`. |
 | LRN-13 | Continuing education | Partial (API/DB slice 1; slice 2 screens in review) | [LRN-13 acceptance and API contract](LRN-13-ACCEPTANCE.md). Web Staffing tab and Flutter `continuing_education_screen.dart`. |
@@ -892,6 +892,7 @@ these PRs. The repository open-PR listing was empty at this refresh.
 |---|---|---|
 | LRN-10 slice 1 | Migration 311 and the learning API add district CTE programs with National Career Clusters, ordered course sequences and retained publication history. | Delivered in #625. |
 | LRN-10 slice 2 | Migration 312 and the learning API record and retain student participation and report concentrator status from posted final course grades. | Web and Flutter screens. |
+| LRN-10 screens (slices 1 and 2) | Web Curriculum tab: the superintendent adds programs, edits a draft's course sequence, publishes and retires with a reason. Web Student support: principals, counselors and the superintendent start, complete and withdraw participation and list a program's participants with completed-course and concentrator counts. Flutter `cte_programs_screen.dart`, from the Staffing tab, reads programs, sequences and participants. | Participation is changed on the web only. A student's own history view, family reads and notifications. |
 
 ### LRN-11 implementation log
 
