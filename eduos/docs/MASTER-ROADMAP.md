@@ -494,11 +494,11 @@ The owner-spec titles are authoritative; older architecture document titles may 
 | ATH-08 | Officials registration and assignment | Partial (slice 1, API and database; web and Flutter screens merged (#698)) | District credentials and school contest assignments, with web and Flutter screens (`officials_screen.dart`). |
 | ATH-09 | Team registration | Partial (slice 1, API and database; web and Flutter screens in review) | Seasonal school team registration with ATH-03 membership validation and district approval, with web and Flutter screens (`team_registrations_screen.dart`). |
 | ATH-10 | Competition schedules and results | Partial (slice 1, API and database; web and Flutter screens in review) | `db/302_ath10_contest_results.sql`, `src/athletic-contest-routes.js`, PostgreSQL integration tests, and web and Flutter screens (`contests_screen.dart`) |
-| ATH-11 | State championships | Partial (slice 1, API and database; web and Flutter screens in review) | Migration 303 and runtime-role tests cover qualified school entries, district confirmation, championship contests and final placements; web and Flutter screens (`championships_screen.dart`). |
-| ATH-12 | National championships | Partial (slice 1, API and database; web and Flutter screens in review) | Migration 304 and runtime-role tests cover state qualification, district confirmation and national placements; web and Flutter screens (`championships_screen.dart`, national mode). |
+| ATH-11 | State championships | Partial (slice 1, API and database; web and Flutter screens merged) | Migration 303 and runtime-role tests cover qualified school entries, district confirmation, championship contests and final placements; web and Flutter screens (`championships_screen.dart`). |
+| ATH-12 | National championships | Partial (slice 1, API and database; web and Flutter screens merged) | Migration 304 and runtime-role tests cover state qualification, district confirmation and national placements; web and Flutter screens (`championships_screen.dart`, national mode). |
 | ATH-13 | Sanctions and appeals | Planned / Missing (unverified) | — |
 | ATH-14 | Athletic director dashboards | Planned (requirements in review) | [ATH-14 requirements](ATH-14-ATHLETIC-DIRECTOR-DASHBOARD-REQUIREMENTS.md) |
-| ATH-15 | Participation and safety reporting | Partial (API slice 1) | `src/athletic-participation-report-routes.js`, `test/integration/athletic-participation-reports.test.js`. Web and Flutter screens remain. |
+| ATH-15 | Participation and safety reporting | Partial (API slice 1; web and Flutter screens in review) | `src/athletic-participation-report-routes.js`, `test/integration/athletic-participation-reports.test.js`, web and Flutter screens (`participation_report_screen.dart`). |
 
 State athletic associations retain appropriate independent governance and decision-making authority.
 

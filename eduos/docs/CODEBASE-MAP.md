@@ -264,6 +264,9 @@ as the web app.
 - **National championships (ATH-12):** the same `championships_screen.dart` in its national mode, from a second
   button on the State championships entry. Entries come from a school's confirmed state entries and can't be
   withdrawn. On the web it's a National championships card beside the state one.
+- **Athletic participation report (ATH-15):** `participation_report_screen.dart`, reached from the same places. Counts
+  only for a school year; the server hides participant counts under 10. On the web it's a card on Clubs & Sports and
+  on the superintendent's Data links.
 - **Screens:** `lib/ui/screens/`, such as `safety_screen.dart`, `library_desk_screen.dart` and
   `facility_parts_screen.dart`. District IT's Apps, Classroom devices and Data links tabs are in
   `it_admin_screens.dart`: they approve what's waiting and turn a data link off, and link to the web for setup.
