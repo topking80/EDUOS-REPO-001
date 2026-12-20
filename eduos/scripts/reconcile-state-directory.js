@@ -9,7 +9,12 @@ export const sources=Object.freeze({
  AK:"https://www.cnsonline.alaska.gov/Alaskan_Schools",
  AZ:"https://azreportcards.azed.gov/districts",
  AR:"https://insight.ade.arkansas.gov/",
- CA:"https://www.cde.ca.gov/SchoolDirectory/"
+ CA:"https://www.cde.ca.gov/SchoolDirectory/",
+ CO:"https://ed.cde.state.co.us/district-and-boces-websites-and-maps",
+ CT:"https://data.ct.gov/Education/Education-Directory/9k2y-kqxn",
+ DE:"https://directory.doe.k12.de.us/",
+ FL:"https://web03.fldoe.org/Schools/schoolmap_text.asp",
+ GA:"https://app.doe.k12.ga.us/ows-bin/owa/main_pack_school_addr.entry_form"
 });
 const sha=b=>createHash("sha256").update(b).digest("hex");
 const decode=b=>new TextDecoder("utf-8",{fatal:true}).decode(b);
