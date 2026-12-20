@@ -77,3 +77,12 @@ EDEN node pruning and DECN handback use their existing authorization and pre-316
 
 Web and Flutter screens, notifications, family reads and wallet issuance are
 outside this slice.
+
+Slice 2 adds the screens. On the web Student support view the superintendent
+adds a draft from a credential code, publishes it and retires it; principals,
+vice principals, counselors and the superintendent find a student by name in
+the students they manage, record an attainment, list a credential's records by
+school year and void one with a reason code. The phone screen, from the Staffing
+tab, lists the catalog and a credential's records for the same roles and voids
+one. Both name a student and show only the record's dates, school year,
+verification and void reason.

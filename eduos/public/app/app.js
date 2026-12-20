@@ -2082,6 +2082,96 @@ async function readinessPanels(students = [], schools = []) {
   return [box];
 }
 
+// LRN-12: workforce credentials. The superintendent keeps the district catalog
+// (fixed credential codes); principals, vice principals and counselors at a
+// school, and the superintendent, record and void a student's verified
+// attainment. Fixed codes only: no notes, scores, rankings or certificate numbers.
+const WFC_CODES = {
+  credential_code: { osha_10_general_industry: "OSHA 10-Hour General Industry", osha_10_construction: "OSHA 10-Hour Construction", cpr_first_aid_aed: "CPR, First Aid and AED",
+    certified_nursing_assistant: "Certified Nursing Assistant", pharmacy_technician: "Certified Pharmacy Technician", emergency_medical_responder: "Emergency Medical Responder",
+    comptia_a_plus: "CompTIA A+", comptia_it_fundamentals: "CompTIA IT Fundamentals+", cisco_ccst: "Cisco Certified Support Technician", microsoft_office_specialist: "Microsoft Office Specialist",
+    nccer_core: "NCCER Core Curriculum", aws_welding_certification: "AWS Certified Welder", nims_machining_level_1: "NIMS Machining Level I", ase_entry_level: "ASE Entry-Level Certification",
+    servsafe_food_handler: "ServSafe Food Handler", servsafe_manager: "ServSafe Food Protection Manager", adobe_certified_professional: "Adobe Certified Professional" },
+  category: { safety: "Safety", health_science: "Health science", information_technology: "Information technology", business: "Business", construction_trades: "Construction trades",
+    manufacturing: "Manufacturing", transportation: "Transportation", hospitality: "Hospitality", arts_media: "Arts and media" },
+  verification_code: { certificate_viewed: "Certificate viewed", issuer_portal_verified: "Checked on the issuer's portal", issuer_report_received: "Issuer report received" },
+  reason_code: { duplicate: "Duplicate", duplicate_record: "Duplicate record", incorrect_record: "Incorrect record", entered_in_error: "Entered in error", wrong_student: "Wrong student",
+    wrong_credential: "Wrong credential", issuer_revoked: "Issuer revoked" }
+};
+const WFC_ERRORS = { workforce_credential_conflict: "That's already recorded, or the credential isn't open for it.", invalid_workforce_credential_input: "Check the details.",
+  invalid_workforce_credential_date: "The earned date can't be in the future.", workforce_credential_not_published: "Publish the credential first.",
+  student_not_found: "That student isn't enrolled at a school you manage.", workforce_credential_not_found: "That credential wasn't found.",
+  workforce_credential_target_not_found: "That credential or student wasn't found.", student_credential_attainment_not_found: "That record wasn't found." };
+// School years start in July, as the server derives them.
+const wfcSchoolYears = () => { const [y, m] = localDay().split("-").map(Number), start = m >= 7 ? y : y - 1;
+  return Array.from({ length: 5 }, (_, i) => `${start - i}-${start - i + 1}`); };
+async function workforceCredentialPanel(students) {
+  const base = "/api/learning/workforce-credentials";
+  const supt = state.me?.role === "superintendent";
+  const first = (await safe(api.get(base)))?.data;
+  if (!first) return null;
+  const box = h("section", { class: "card", "aria-label": "Workforce credentials" });
+  const act = async (fn, okMsg, after = load) => { try { await fn(); toast(okMsg); after(); } catch (e) { toast(WFC_ERRORS[e.body?.error] || "That didn't work."); } };
+  const nameOf = id => students.find(s => s.id === id)?.displayName || "A student";
+  const select = (id, label, opts, first) => h("select", { id, "aria-label": label, required: true }, first ? h("option", { value: "" }, first) : null,
+    Object.entries(opts).map(([v, t]) => h("option", { value: v }, t)));
+  const attainmentsPanel = async (slot, c) => {
+    const year = select(`wfc-year-${c.id}`, "School year", Object.fromEntries(wfcSchoolYears().map(y => [y, y])), "All school years");
+    year.required = false;
+    const list = h("div", { class: "stack", "aria-live": "polite" });
+    const show = async () => {
+      const recs = (await safe(api.get(`${base}/${c.id}/attainments${year.value ? `?school_year=${encodeURIComponent(year.value)}` : ""}`)))?.data || [];
+      const row = r => { const who = nameOf(r.student_id), btns = h("span", { class: "row wrap" });
+        if (!r.voided_at) { const why = select(`wfc-void-${r.id}`, `Why void ${who}'s record`, WFC_CODES.reason_code);
+          btns.append(why, h("button", { class: "btn small secondary", type: "button", "aria-label": `Void ${who}'s record`, onclick: () => act(() => api.post(`/api/learning/workforce-credential-attainments/${r.id}/void`, { reason_code: why.value }), "Voided. The record stays in history.", show) }, "Void")); }
+        return h("li", { class: "row wrap" }, h("span", { class: "grow" }, `${who} · earned ${fmtDay(r.earned_on)}${r.expires_on ? ` · expires ${fmtDay(r.expires_on)}` : ""}`, h("br"), h("span", { class: "muted small" },
+          `${r.school_year} · ${WFC_CODES.verification_code[r.verification_code] || r.verification_code}${r.void_reason_code ? ` · voided: ${WFC_CODES.reason_code[r.void_reason_code] || r.void_reason_code}` : ""}`)),
+          r.voided_at ? chip("absent", "Voided") : chip("present", "Verified"), btns); };
+      list.replaceChildren(recs.length ? h("ul", { class: "list" }, recs.map(row)) : empty("No records for this credential yet."));
+    };
+    year.onchange = show;
+    let add = null;
+    if (c.status === "published") {
+      const find = h("input", { id: `wfc-find-${c.id}`, type: "search", "aria-label": "Student name", maxlength: 100, placeholder: "Student name" });
+      const who = h("select", { id: `wfc-student-${c.id}`, "aria-label": "Student who earned it", required: true }, h("option", { value: "" }, "Find the student first"));
+      const search = h("form", { class: "row wrap", onsubmit: e => { e.preventDefault(); const q = find.value.trim().toLowerCase();
+          const hits = q ? students.filter(s => (s.displayName || "").toLowerCase().includes(q)).slice(0, 20) : [];
+          who.replaceChildren(...(hits.length ? hits.map(s => h("option", { value: s.id }, s.displayName)) : [h("option", { value: "" }, q ? "No match" : "Type part of a name")])); } },
+        find, h("button", { class: "btn small secondary", type: "submit" }, "Find"));
+      const earned = h("input", { id: `wfc-earned-${c.id}`, type: "date", "aria-label": "Earned on", required: true, max: localDay(), value: localDay() });
+      const expires = h("input", { id: `wfc-expires-${c.id}`, type: "date", "aria-label": "Expires on (optional)" });
+      const how = select(`wfc-how-${c.id}`, "How you verified it", WFC_CODES.verification_code);
+      const record = h("form", { class: "row wrap", onsubmit: e => { e.preventDefault(); if (!who.value) return toast("Find and choose the student.");
+          if (expires.value && expires.value <= earned.value) return toast("The expiry date must be after the earned date.");
+          act(() => api.post(`${base}/${c.id}/attainments`, { student_id: who.value, earned_on: earned.value, ...(expires.value ? { expires_on: expires.value } : {}), verification_code: how.value }), "Recorded.", show); } },
+        who, earned, expires, how, h("button", { class: "btn small", type: "submit" }, "Record attainment"));
+      add = h("div", { class: "stack" }, h("h4", {}, "Record an attainment"), search, record);
+    }
+    slot.replaceChildren(...[year, list, add].filter(Boolean));
+    await show();
+  };
+  async function load(prefetched) {
+    const list = prefetched || (await safe(api.get(base)))?.data || [];
+    const row = c => { const [tone, label] = CE_STATUS[c.status] || ["expected", c.status], btns = h("span", { class: "row wrap" }), slot = h("div", { class: "stack" }),
+        name = c.label || WFC_CODES.credential_code[c.credential_code] || c.credential_code;
+      if (supt && c.status === "draft") btns.append(h("button", { class: "btn small primary", type: "button", "aria-label": `Publish ${name}`, onclick: () => act(() => api.post(`${base}/${c.id}/publish`, {}), "Published. Attainments can be recorded now.") }, "Publish"));
+      if (supt && c.status === "published") btns.append(h("button", { class: "btn small secondary", type: "button", "aria-label": `Retire ${name}`, onclick: () => act(() => api.post(`${base}/${c.id}/retire`, {}), "Retired. Its records stay.") }, "Retire"));
+      if (c.status !== "draft") btns.append(h("button", { class: "btn small secondary", type: "button", "aria-expanded": "false", "aria-label": `Records for ${name}`, onclick: async e => {
+        const b = e.currentTarget, open = b.getAttribute("aria-expanded") === "true"; b.setAttribute("aria-expanded", String(!open)); if (open) slot.replaceChildren(); else await attainmentsPanel(slot, c); } }, "Records"));
+      return h("li", { class: "stack" }, h("div", { class: "row wrap" }, h("span", { class: "grow" }, name, h("br"), h("span", { class: "muted small" }, WFC_CODES.category[c.category] || c.category || "")), chip(tone, label), btns), slot); };
+    const taken = new Set(list.filter(c => c.status !== "retired").map(c => c.credential_code));
+    const open = Object.fromEntries(Object.entries(WFC_CODES.credential_code).filter(([code]) => !taken.has(code)));
+    const code = select("wfc-code", "Credential", open);
+    const form = supt ? h("details", {}, h("summary", { class: "tap" }, "Add a credential"), Object.keys(open).length
+      ? h("form", { class: "row wrap", onsubmit: e => { e.preventDefault(); act(() => api.post(base, { credential_code: code.value }), "Added as a draft. Publish it to record attainments."); } },
+        code, h("button", { class: "btn small", type: "submit" }, "Add credential"))
+      : h("p", { class: "small muted" }, "Every credential is already in the catalog.")) : null;
+    box.replaceChildren(h("h3", {}, "Workforce credentials"), h("p", { class: "small muted" }, "Industry credentials staff verified a student earned. Fixed codes only; no scores, rankings or notes."),
+      list.length ? h("ul", { class: "list" }, list.map(row)) : empty(supt ? "No credentials in the catalog yet." : "The district hasn't published any credentials yet."), form);
+  }
+  await load(first);
+  return box;
+}
 VIEWS.interventions = async () => {
   const role = state.me?.role;
   const counselor = role === "counselor";
@@ -2385,6 +2475,7 @@ VIEWS.interventions = async () => {
     h("section", { class: "card" }, h("h3", {}, "Support plans"),
       planItems.length ? h("ul", { class: "list" }, planItems) : empty("No support plans."))
   ];
+  if (manager) sections.push(await workforceCredentialPanel(people.students));
   if (counselor && caseNoteStudentId) {
     const notes = await safe(api.get(
       `/api/interventions/case-notes?studentId=${encodeURIComponent(caseNoteStudentId)}`
