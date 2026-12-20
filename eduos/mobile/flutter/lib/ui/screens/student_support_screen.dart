@@ -5,6 +5,7 @@ import '../../core/api_client.dart';
 import '../../core/models.dart';
 import '../widgets.dart';
 import 'readiness_screen.dart';
+import 'support_plan_measures.dart';
 
 const _planNext = <String, List<String>>{
   'draft': ['active', 'closed'],
@@ -663,6 +664,11 @@ class _StudentSupportScreenState extends State<StudentSupportScreen> {
                             },
                       child: const Text('Log session')),
                 ],
+                SupportPlanMeasures(
+                    key: ValueKey('measures-${plan['id']}-$_reload'),
+                    planId: str(plan['id']),
+                    planActive: plan['status'] == 'active',
+                    planStart: str(plan['startDate'])),
               ],
             ]),
             if (counselor)
