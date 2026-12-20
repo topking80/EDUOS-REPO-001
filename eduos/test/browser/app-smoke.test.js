@@ -2525,7 +2525,7 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
     lrn02 = true; standardsSent = [];
     try {
       state.role = "superintendent"; page = await Page.open(chrome.port);
-      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/curriculum` });
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/standards` });
       await page.mainText();
       if (!(await waitFor(`(${card}?.innerText || "").includes("Multiply within 100.")`))) failures.push("superintendent: no state standards crosswalk");
       const t = await page.eval(`${card}?.innerText || ""`);
@@ -2552,7 +2552,7 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       state.role = "principal"; page = await Page.open(chrome.port);
       await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/overview` });
       await page.mainText();
-      if (await page.eval(`!!document.querySelector('a[href="#/curriculum"], [data-tab="curriculum"]')`)) failures.push("principal: has a Curriculum tab");
+      if (await page.eval(`!!document.querySelector('a[href="#/standards"], [data-tab="standards"]')`)) failures.push("principal: has a Curriculum tab");
       page.close();
     } finally { page?.close(); lrn02 = false; }
   }
