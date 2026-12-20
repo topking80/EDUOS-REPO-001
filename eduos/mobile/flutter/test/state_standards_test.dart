@@ -3,7 +3,6 @@
 // retires a mapping; a principal gets no way in.
 import 'dart:convert';
 
-import 'package:eduos_mobile_branding/ui/screens/state_standards_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
