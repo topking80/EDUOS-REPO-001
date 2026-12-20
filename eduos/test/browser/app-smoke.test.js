@@ -139,6 +139,14 @@ let ath08 = false, officialSent = [];
 let ath09 = false, teamRegSent = [];
 // ATH-10: when set (with ath03), the school has an approved registration and one game with a reported score.
 let ath10 = false, contestSent = [];
+// ATH-11: when set (with ath03 and ath10), the district has an upcoming state championship with one entry.
+let ath11 = false, champSent = [];
+// ATH-12: when set (with ath03, ath10 and ath11), the district has an upcoming national championship with one entry.
+let ath12 = false;
+// ATH-15: when set (with ath03), the participation report has one school with a hidden participant count.
+let ath15 = false;
+// LRN-02: when set, the district has a published state standard set with one proposed mapping.
+let lrn02 = false, standardsSent = [];
 // FIN-02: the district budget screen reads the school list; most screens don't ask for it.
 let withSchools = false;
 // UI-02: the school theme the app receives; the light pass switches its appearance.
@@ -173,6 +181,34 @@ function mockApi(role, pathname, failWebhookLoads = false) {
     case "/api/my/apps": return { data: [{ id: "app1", name: "Practice Tool", integrationType: "lti13", deepLinking: true }] };
     case "/api/lti/course-sharing": return { data: { canManage: role === "teacher", shared: [{ appId: "app1", appName: "Practice Tool", enabledBy: "Teacher S1", enabledAt: now }],
       candidates: role === "teacher" ? [{ appId: "app1", appName: "Practice Tool" }] : [] } };
+  }
+  if (lrn02) switch (pathname) {
+    case "/api/learning/state-standard-sets": return { data: [{ id: "ss1", state_code: "TX", subject: "Math", title: "TEKS Math", version: "2025", adopted_on: "2025-01-01", status: "published",
+      source_url: "https://example.org/teks" }] };
+    case "/api/learning/state-standard-sets/ss1": return { data: { id: "ss1", status: "published", standards: [{ id: "st1", code: "3.4A", grade_level: "3", description: "Multiply within 100." },
+      { id: "st2", code: "3.4B", grade_level: "3", description: "Divide within 100." }] } };
+    case "/api/learning/state-standard-sets/ss1/mappings": return { data: [{ id: "m1", learning_standard_id: "ls1", state_standard_id: "st1", relation: "exact", status: "proposed", proposed_by: "u9", proposed_at: now }] };
+    case "/api/learning/state-standard-sets/ss1/coverage": return { data: { set_id: "ss1", standards: [], covered: 0, uncovered: 2 } };
+    case "/api/learning/standards": return { data: [{ id: "ls1", code: "D.3.1", subject: "Math", grade_level: "3", description: "Multiply facts" }] };
+  }
+  if (ath15 && pathname === "/api/athletics/participation-report") {
+    const c = n => ({ participants: { count: n, suppressed: n === null }, approvedTeamRegistrations: 3, contestsScheduled: 12, contestsVerified: 9, forfeits: 1, contestsCancelled: 2,
+      contestsWithApprovedOfficials: 10, stateEntriesConfirmed: 1, statePlacements: 1, nationalEntriesConfirmed: 0, nationalPlacements: 0 });
+    return { data: { districtId: "d1", schools: [{ schoolId: "s1", ...c(role === "superintendent" ? null : 41) }], ...(role === "superintendent" ? { districtTotal: c(null) } : {}) } };
+  }
+  if (ath12) switch (pathname) {
+    case "/api/athletics/national-championships": return { data: [{ id: "nc1", associationRef: "us-nfhs", activityTitle: "Soccer", level: "varsity", name: "National Soccer Finals", format: "single_elimination",
+      startsOn: "2099-05-01", endsOn: "2099-05-05", entryLimit: 8, sourceEvidence: "Governing body notice", status: "published", recordedBy: "u8", recordedAt: now }] };
+    case "/api/athletics/national-championships/nc1/entries": return { data: [{ id: "ne1", championshipId: "nc1", schoolId: "s1", stateEntryId: "ce1", qualificationBasis: "state_finish",
+      status: "entered", enteredBy: "u9", enteredAt: now }] };
+    case "/api/athletics/championships/ch1/entries": return { data: [{ id: "ce1", championshipId: "ch1", schoolId: "s1", registrationId: "tr1", qualificationBasis: "automatic_bid",
+      status: "confirmed", enteredBy: "u9", enteredAt: now, confirmedBy: "u8", confirmedAt: now, confirmationEvidence: "UIL list", finalPlacement: 1 }] };
+  }
+  if (ath11) switch (pathname) {
+    case "/api/athletics/championships": return { data: [{ id: "ch1", associationRef: "us-tx-uil", activityTitle: "Soccer", level: "varsity", name: "UIL State Soccer", format: "single_elimination",
+      startsOn: "2099-04-01", endsOn: "2099-04-10", entryLimit: 16, sourceEvidence: "UIL bracket notice", status: "published", recordedBy: "u8", recordedAt: now }] };
+    case "/api/athletics/championships/ch1/entries": return { data: [{ id: "ce1", championshipId: "ch1", schoolId: "s1", registrationId: "tr1", qualificationBasis: "automatic_bid",
+      status: "entered", enteredBy: "u9", enteredAt: now, seed: 2 }] };
   }
   if (ath10) switch (pathname) {
     case "/api/athletics/team-registrations": return { data: [{ id: "tr1", schoolId: "s1", activityId: "a1", associationRef: "us-tx-uil", membershipId: "am1", level: "varsity",
@@ -978,10 +1014,20 @@ function startServer() {
         return req.on("end", () => { readingSent.push({ path: pathname, ...JSON.parse(raw || "{}") });
           res.writeHead(201, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify({ data: { id: "rr3" } })); });
       }
+      if (/^\/api\/athletics\/(national-)?championship/.test(pathname) && req.method === "POST") {
+        let raw = ""; req.on("data", c => { raw += c; });
+        return req.on("end", () => { champSent.push({ path: pathname, ...JSON.parse(raw || "{}") });
+          res.writeHead(201, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify({ data: { id: "x6" } })); });
+      }
       if (/^\/api\/athletics\/contest/.test(pathname) && req.method === "POST") {
         let raw = ""; req.on("data", c => { raw += c; });
         return req.on("end", () => { contestSent.push({ path: pathname, ...JSON.parse(raw || "{}") });
           res.writeHead(201, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify({ data: { id: "x5" } })); });
+      }
+      if (/^\/api\/learning\/(state-standard-sets|standard-mappings)/.test(pathname) && req.method === "POST") {
+        let raw = ""; req.on("data", c => { raw += c; });
+        return req.on("end", () => { standardsSent.push({ path: pathname, ...JSON.parse(raw || "{}") });
+          res.writeHead(201, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify({ data: { id: "x7" } })); });
       }
       if (pathname.startsWith("/api/athletics/team-registrations") && req.method === "POST") {
         let raw = ""; req.on("data", c => { raw += c; });
@@ -2320,6 +2366,195 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
         page.close();
       }
     } finally { page?.close(); ath03 = false; ath10 = false; }
+  }
+  // ATH-11: the athletic director enters a team in a state championship; the superintendent records a championship,
+  // confirms the entry and cancels the championship; a parent and a teacher who isn't the director see nothing. All pass axe.
+  {
+    let page;
+    const waitFor = async js => { for (let i = 0; i < 100; i++) { if (await page.eval(js)) return true; await new Promise(r => setTimeout(r, 100)); } return false; };
+    const sentCount = async n => { for (let i = 0; i < 50 && champSent.length < n; i++) await new Promise(r => setTimeout(r, 100)); };
+    const card = `document.querySelector('main section[aria-label="State championships"]')`;
+    const confirm = confirmJs;
+    ath03 = true; ath10 = true; ath11 = true; champSent = [];
+    try {
+      state.role = "teacher"; page = await Page.open(chrome.port);
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/activities` });
+      await page.mainText();
+      if (!(await waitFor(`!!document.getElementById("ce-reg")`))) failures.push("athletic director: no championship entry form");
+      const t = await page.eval(`${card}?.innerText || ""`);
+      for (const w of ["UIL State Soccer", "#2 Falcons Soccer", "Waiting for confirmation", "Automatic bid", "UIL bracket notice", "Enter a team"]) if (!t.includes(w)) failures.push(`athletic director championships: "${w}" is missing`);
+      if (await page.eval(`!!${card}?.querySelector('button[aria-label^="Confirm"], button[aria-label^="Cancel"], #ch-ref')`)) failures.push("athletic director: sees a superintendent control on championships");
+      await axeScan(page, "athletic director: state championships", a11y);
+      await page.eval(`(() => { document.getElementById("ce-basis").value = "at_large"; document.getElementById("ce-evidence").value = "Committee pick"; document.getElementById("ce-seed").value = "5";
+        document.getElementById("ce-reg").form.querySelector("button[type=submit]").click(); })()`);
+      await sentCount(1);
+      if (JSON.stringify(champSent[0]) !== JSON.stringify({ path: "/api/athletics/championships/ch1/entries", registrationId: "tr1", qualificationBasis: "at_large", qualificationEvidence: "Committee pick", seed: 5 }))
+        failures.push(`athletic director championship entry: ${JSON.stringify(champSent[0])}`);
+      if (page.errors.length) failures.push(`athletic director championships: ${page.errors[0].split("\n")[0]}`);
+      page.close();
+
+      state.role = "superintendent"; page = await Page.open(chrome.port);
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/integrations` });
+      await page.mainText();
+      if (!(await waitFor(`(${card}?.innerText || "").includes("#2 Falcons Soccer (Maple)")`))) failures.push("superintendent: no championships card");
+      if (await page.eval(`!!${card}?.querySelector("#ce-reg")`)) failures.push("superintendent: sees the school entry form");
+      await axeScan(page, "superintendent: state championships", a11y);
+      await page.eval(`(() => { for (const [id, v] of [["ch-ref", "us-tx-uil"], ["ch-sport", "Soccer"], ["ch-name", "UIL State Soccer 2100"], ["ch-from", "2100-04-01"], ["ch-to", "2100-04-10"], ["ch-limit", "16"], ["ch-evidence", "UIL notice"]])
+        document.getElementById(id).value = v; document.getElementById("ch-ref").form.querySelector("button[type=submit]").click(); })()`);
+      await sentCount(2);
+      if (JSON.stringify(champSent[1]) !== JSON.stringify({ path: "/api/athletics/championships", associationRef: "us-tx-uil", activityTitle: "Soccer", level: "varsity", name: "UIL State Soccer 2100",
+        format: "single_elimination", startsOn: "2100-04-01", endsOn: "2100-04-10", entryLimit: 16, sourceEvidence: "UIL notice" })) failures.push(`superintendent championship: ${JSON.stringify(champSent[1])}`);
+      await waitFor(`!!document.querySelector('button[aria-label="Confirm: Falcons Soccer (Maple) in UIL State Soccer"]')`);
+      await page.eval(`document.querySelector('button[aria-label="Confirm: Falcons Soccer (Maple) in UIL State Soccer"]').click()`);
+      await waitFor(`!!document.querySelector('input[aria-label="Confirmation evidence (the association\\'s entry list)"]')`);
+      await page.eval(confirm("Confirmation evidence (the association\\'s entry list)", "UIL entry list"));
+      await sentCount(3);
+      if (JSON.stringify(champSent[2]) !== JSON.stringify({ path: "/api/athletics/championship-entries/ce1/confirm", confirmationEvidence: "UIL entry list" })) failures.push(`superintendent championship confirm: ${JSON.stringify(champSent[2])}`);
+      await waitFor(`!!document.querySelector('button[aria-label="Cancel championship: UIL State Soccer"]')`);
+      await page.eval(`document.querySelector('button[aria-label="Cancel championship: UIL State Soccer"]').click()`);
+      await waitFor(`!!document.querySelector('input[aria-label="Why cancel this championship?"]')`);
+      await page.eval(confirm("Why cancel this championship?", "Weather"));
+      await sentCount(4);
+      if (JSON.stringify(champSent[3]) !== JSON.stringify({ path: "/api/athletics/championships/ch1/cancel", reason: "Weather" })) failures.push(`superintendent championship cancel: ${JSON.stringify(champSent[3])}`);
+      if (page.errors.length) failures.push(`superintendent championships: ${page.errors[0].split("\n")[0]}`);
+      page.close();
+
+      for (const [role, director] of [["parent", true], ["teacher", false]]) {
+        ath03 = director; state.role = role; page = await Page.open(chrome.port);
+        await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/activities` });
+        await page.mainText();
+        await new Promise(r => setTimeout(r, 500));
+        if (await page.eval(`!!${card}`)) failures.push(`${role}${director ? "" : " (not the director)"}: sees state championships`);
+        page.close();
+      }
+    } finally { page?.close(); ath03 = false; ath10 = false; ath11 = false; }
+  }
+  // ATH-12: the athletic director enters a state finisher in a national championship; the superintendent confirms the
+  // national entry; nobody gets Withdraw on a national entry; a parent sees nothing. All pass axe.
+  {
+    let page;
+    const waitFor = async js => { for (let i = 0; i < 100; i++) { if (await page.eval(js)) return true; await new Promise(r => setTimeout(r, 100)); } return false; };
+    const sentCount = async n => { for (let i = 0; i < 50 && champSent.length < n; i++) await new Promise(r => setTimeout(r, 100)); };
+    const card = `document.querySelector('main section[aria-label="National championships"]')`;
+    const confirm = confirmJs;
+    ath03 = true; ath10 = true; ath11 = true; ath12 = true; champSent = [];
+    try {
+      state.role = "teacher"; page = await Page.open(chrome.port);
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/activities` });
+      await page.mainText();
+      if (!(await waitFor(`!!document.getElementById("nce-reg")`))) failures.push("athletic director: no national championship entry form");
+      const t = await page.eval(`${card}?.innerText || ""`);
+      for (const w of ["National Soccer Finals", "Falcons Soccer", "State championship finish", "Waiting for confirmation", "Enter a team"]) if (!t.includes(w)) failures.push(`athletic director nationals: "${w}" is missing`);
+      if (await page.eval(`!!${card}?.querySelector('button[aria-label^="Withdraw"], button[aria-label^="Confirm"]')`)) failures.push("athletic director: sees Withdraw or Confirm on a national entry");
+      if (await page.eval(`(() => { const ids = [...document.querySelectorAll("[id]")].map(e => e.id).filter(id => /^n?c[he]-/.test(id)); return ids.length !== new Set(ids).size; })()`)) failures.push("athletic director: duplicate ids with both championship cards");
+      await axeScan(page, "athletic director: national championships", a11y);
+      await page.eval(`document.getElementById("nce-reg").form.querySelector("button[type=submit]").click()`);
+      await sentCount(1);
+      if (JSON.stringify(champSent[0]) !== JSON.stringify({ path: "/api/athletics/national-championships/nc1/entries", stateEntryId: "ce1", qualificationBasis: "state_finish" }))
+        failures.push(`athletic director national entry: ${JSON.stringify(champSent[0])}`);
+      if (page.errors.length) failures.push(`athletic director nationals: ${page.errors[0].split("\n")[0]}`);
+      page.close();
+
+      state.role = "superintendent"; page = await Page.open(chrome.port);
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/integrations` });
+      await page.mainText();
+      if (!(await waitFor(`!!document.querySelector('button[aria-label="Confirm: Falcons Soccer (Maple) in National Soccer Finals"]')`))) failures.push("superintendent: no national Confirm");
+      if (await page.eval(`!!${card}?.querySelector('button[aria-label^="Withdraw"], #nce-reg')`)) failures.push("superintendent: sees Withdraw or the entry form on nationals");
+      await axeScan(page, "superintendent: national championships", a11y);
+      await page.eval(`document.querySelector('button[aria-label="Confirm: Falcons Soccer (Maple) in National Soccer Finals"]').click()`);
+      await waitFor(`!!document.querySelector('input[aria-label="Confirmation evidence (the association\\'s entry list)"]')`);
+      await page.eval(confirm("Confirmation evidence (the association\\'s entry list)", "Governing body list"));
+      await sentCount(2);
+      if (JSON.stringify(champSent[1]) !== JSON.stringify({ path: "/api/athletics/national-championship-entries/ne1/confirm", confirmationEvidence: "Governing body list" })) failures.push(`superintendent national confirm: ${JSON.stringify(champSent[1])}`);
+      if (page.errors.length) failures.push(`superintendent nationals: ${page.errors[0].split("\n")[0]}`);
+      page.close();
+
+      ath03 = true; state.role = "parent"; page = await Page.open(chrome.port);
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/activities` });
+      await page.mainText();
+      await new Promise(r => setTimeout(r, 500));
+      if (await page.eval(`!!${card}`)) failures.push("parent: sees national championships");
+      page.close();
+    } finally { page?.close(); ath03 = false; ath10 = false; ath11 = false; ath12 = false; }
+  }
+  // ATH-15: the athletic director and the superintendent read participation counts for a school year; a hidden count reads
+  // "Fewer than 10"; a parent and a teacher who isn't the director see nothing. All pass axe.
+  {
+    let page;
+    const waitFor = async js => { for (let i = 0; i < 100; i++) { if (await page.eval(js)) return true; await new Promise(r => setTimeout(r, 100)); } return false; };
+    const card = `document.querySelector('main section[aria-label="Athletic participation report"]')`;
+    ath03 = true; ath15 = true;
+    try {
+      state.role = "teacher"; page = await Page.open(chrome.port);
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/activities` });
+      await page.mainText();
+      if (!(await waitFor(`(${card}?.innerText || "").includes("Games scheduled")`))) failures.push("athletic director: no participation report");
+      const t = await page.eval(`${card}?.innerText || ""`);
+      for (const w of ["Students on active rosters", "41", "12", "This school"]) if (!t.includes(w)) failures.push(`athletic director participation: "${w}" is missing`);
+      if (t.includes("District total")) failures.push("athletic director: sees a district total");
+      await axeScan(page, "athletic director: participation report", a11y);
+      page.close();
+
+      state.role = "superintendent"; page = await Page.open(chrome.port);
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/integrations` });
+      await page.mainText();
+      if (!(await waitFor(`(${card}?.innerText || "").includes("District total")`))) failures.push("superintendent: no participation report");
+      const d = await page.eval(`${card}?.innerText || ""`);
+      for (const w of ["Maple", "Fewer than 10", "State championship entries"]) if (!d.includes(w)) failures.push(`superintendent participation: "${w}" is missing`);
+      await axeScan(page, "superintendent: participation report", a11y);
+      if (page.errors.length) failures.push(`superintendent participation: ${page.errors[0].split("\n")[0]}`);
+      page.close();
+
+      for (const [role, director] of [["parent", true], ["teacher", false]]) {
+        ath03 = director; state.role = role; page = await Page.open(chrome.port);
+        await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/activities` });
+        await page.mainText();
+        await new Promise(r => setTimeout(r, 500));
+        if (await page.eval(`!!${card}`)) failures.push(`${role}${director ? "" : " (not the director)"}: sees the participation report`);
+        page.close();
+      }
+    } finally { page?.close(); ath03 = false; ath15 = false; }
+  }
+  // LRN-02: the superintendent's Curriculum tab: coverage of a published state set, approve another leader's proposed mapping,
+  // propose one and add a new set; a principal gets no Curriculum tab. All pass axe.
+  {
+    let page;
+    const waitFor = async js => { for (let i = 0; i < 100; i++) { if (await page.eval(js)) return true; await new Promise(r => setTimeout(r, 100)); } return false; };
+    const sentCount = async n => { for (let i = 0; i < 50 && standardsSent.length < n; i++) await new Promise(r => setTimeout(r, 100)); };
+    const card = `document.querySelector('main section[aria-label="State standards crosswalk"]')`;
+    lrn02 = true; standardsSent = [];
+    try {
+      state.role = "superintendent"; mockSchool = null; page = await Page.open(chrome.port);
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/standards` });
+      await page.mainText();
+      if (!(await waitFor(`(${card}?.innerText || "").includes("Multiply within 100.")`))) failures.push("superintendent: no state standards crosswalk");
+      const t = await page.eval(`${card}?.innerText || ""`);
+      for (const w of ["TEKS Math (TX Math, 2025)", "0 of 2 state standards covered", "3.4A · grade 3", "D.3.1 · Exact match", "Waiting for approval", "Not covered", "Propose a mapping", "Add a state standard set"])
+        if (!t.includes(w)) failures.push(`superintendent crosswalk: "${w}" is missing`);
+      await axeScan(page, "superintendent: state standards crosswalk", a11y);
+      await page.eval(`document.querySelector('button[aria-label="Approve mapping: D.3.1 to 3.4A"]').click()`);
+      await sentCount(1);
+      if (JSON.stringify(standardsSent[0]) !== JSON.stringify({ path: "/api/learning/standard-mappings/m1/approve" })) failures.push(`superintendent approve mapping: ${JSON.stringify(standardsSent[0])}`);
+      await waitFor(`!!document.getElementById("sm-state")`);
+      await page.eval(`(() => { document.getElementById("sm-state").value = "st2"; document.getElementById("sm-rel").value = "partial"; document.getElementById("sm-state").form.querySelector("button[type=submit]").click(); })()`);
+      await sentCount(2);
+      if (JSON.stringify(standardsSent[1]) !== JSON.stringify({ path: "/api/learning/standard-mappings", learning_standard_id: "ls1", state_standard_id: "st2", relation: "partial" }))
+        failures.push(`superintendent propose mapping: ${JSON.stringify(standardsSent[1])}`);
+      await waitFor(`!!document.getElementById("ss-state")`);
+      await page.eval(`(() => { for (const [id, v] of [["ss-state", "ok"], ["ss-subject", "Science"], ["ss-title", "TEKS Science"], ["ss-version", "2024"], ["ss-adopted", "2024-06-01"]])
+        document.getElementById(id).value = v; document.getElementById("ss-state").form.querySelector("button[type=submit]").click(); })()`);
+      await sentCount(3);
+      if (JSON.stringify(standardsSent[2]) !== JSON.stringify({ path: "/api/learning/state-standard-sets", state_code: "OK", subject: "Science", title: "TEKS Science", version: "2024", adopted_on: "2024-06-01" }))
+        failures.push(`superintendent add set: ${JSON.stringify(standardsSent[2])}`);
+      if (page.errors.length) failures.push(`superintendent crosswalk: ${page.errors[0].split("\n")[0]}`);
+      page.close();
+
+      state.role = "principal"; mockSchool = "s1"; page = await Page.open(chrome.port);
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/overview` });
+      await page.mainText();
+      if (await page.eval(`!!document.querySelector('a[href="#/standards"], [data-tab="standards"]')`)) failures.push("principal: has a Curriculum tab");
+      page.close();
+    } finally { page?.close(); lrn02 = false; mockSchool = "s1"; }
   }
   // RANK-01: the superintendent sees every school's coverage, opens one, and can verify; the principal enters figures. Pass axe.
   {

@@ -1787,8 +1787,7 @@ GRANT INSERT (district_id, school_id, contest_id, home_score, away_score, outcom
   supersedes_id, correction_reason) ON athletic_contest_results TO eduos_app;
 GRANT UPDATE (status, verified_by, verification_evidence) ON athletic_contest_results TO eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_contest_host_writer(uuid),
-  eduos_contest_schedule_error(uuid,uuid,uuid,uuid,uuid), eduos_athletic_contest_guard(),
-  eduos_athletic_contest_result_guard(), eduos_athletic_contest_event_guard() TO eduos_app;
+  eduos_contest_schedule_error(uuid,uuid,uuid,uuid,uuid), eduos_athletic_contest_guard() TO eduos_app;
 
 -- ATH-11 publishes state championships and records school entries.
 GRANT SELECT ON athletic_championships, athletic_championship_entries TO eduos_app;
@@ -1800,8 +1799,8 @@ GRANT INSERT (district_id,school_id,championship_id,registration_id,qualificatio
 GRANT UPDATE (status,confirmed_by,confirmation_evidence,withdrawn_by,withdraw_reason,final_placement,placed_by)
   ON athletic_championship_entries TO eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_championship_evidence(text), eduos_championship_superintendent(),
-  eduos_championship_local_date(uuid,timestamptz), eduos_championship_guard(), eduos_championship_entry_guard(),
-  eduos_championship_contest_error(uuid,uuid,uuid,uuid), eduos_championship_contest_guard() TO eduos_app;
+  eduos_championship_local_date(uuid,timestamptz),
+  eduos_championship_contest_error(uuid,uuid,uuid,uuid) TO eduos_app;
 
 -- ATH-12 records national championships and state-qualified school entries.
 GRANT SELECT ON athletic_national_championships, athletic_national_championship_entries TO eduos_app;
@@ -1812,8 +1811,7 @@ GRANT INSERT (district_id,school_id,championship_id,state_entry_id,qualification
   ON athletic_national_championship_entries TO eduos_app;
 GRANT UPDATE (status,confirmed_by,confirmation_evidence,final_placement,placed_by)
   ON athletic_national_championship_entries TO eduos_app;
-GRANT EXECUTE ON FUNCTION eduos_national_championship_writer(uuid), eduos_national_championship_guard(),
-  eduos_national_championship_entry_guard() TO eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_national_championship_writer(uuid), eduos_national_championship_guard() TO eduos_app;
 
 -- LRN-02: district state standards and two-person crosswalk.
 GRANT SELECT ON state_standard_sets, state_standards, standard_mappings TO eduos_app;
@@ -1845,6 +1843,9 @@ GRANT UPDATE (title, summary, body, status, returned_by, return_reason, publishe
   ON curriculum_units TO eduos_app;
 GRANT UPDATE (school_reviewed_by) ON curriculum_units TO eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_curriculum_unit_guard(), eduos_curriculum_school_reviewer(uuid) TO eduos_app;
+GRANT SELECT, DELETE ON curriculum_unit_standards TO eduos_app;
+GRANT INSERT (district_id, unit_id, state_standard_id) ON curriculum_unit_standards TO eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_curriculum_unit_standard_guard() TO eduos_app;
 
 -- LRN-05 (309): district assessment item bank.
 GRANT SELECT, INSERT ON assessment_bank_items TO eduos_app;
@@ -1872,8 +1873,7 @@ GRANT SELECT ON cte_program_participants TO eduos_app;
 GRANT INSERT (district_id, school_id, student_id, program_id, started_on, started_by)
   ON cte_program_participants TO eduos_app;
 GRANT UPDATE (status, ended_by, end_reason) ON cte_program_participants TO eduos_app;
-GRANT EXECUTE ON FUNCTION eduos_cte_participant_guard(), eduos_cte_participant_targets(),
-  eduos_cte_courses_completed(uuid) TO eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_cte_participant_guard(), eduos_cte_courses_completed(uuid) TO eduos_app;
 
 -- LRN-09 reading proficiency (db/314)
 GRANT SELECT ON reading_proficiency_programs, reading_proficiency_bands, reading_screening_results TO eduos_app;
@@ -1884,7 +1884,7 @@ GRANT INSERT (district_id, school_id, student_id, program_id, score, screening_w
   ON reading_screening_results TO eduos_app;
 GRANT UPDATE (voided_by, void_reason) ON reading_screening_results TO eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_school_year(date), eduos_reading_program_guard(), eduos_reading_band_guard(),
-  eduos_reading_result_guard(), eduos_reading_result_targets(), eduos_clear_draft_reading_bands(uuid) TO eduos_app;
+  eduos_reading_result_guard(), eduos_clear_draft_reading_bands(uuid) TO eduos_app;
 
 -- LRN-11 milestone catalog and factual completion records (db/315).
 GRANT SELECT ON readiness_milestones, student_readiness_records TO eduos_app;
@@ -1893,8 +1893,7 @@ GRANT UPDATE (status, published_by, retired_by) ON readiness_milestones TO eduos
 GRANT INSERT (district_id, school_id, student_id, milestone_id, completed_on, recorded_by)
   ON student_readiness_records TO eduos_app;
 GRANT UPDATE (voided_by, void_reason) ON student_readiness_records TO eduos_app;
-GRANT EXECUTE ON FUNCTION eduos_readiness_milestone_guard(), eduos_readiness_record_guard(),
-  eduos_readiness_record_targets() TO eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_readiness_milestone_guard(), eduos_readiness_record_guard() TO eduos_app;
 
 -- LRN-12 workforce credential catalog and factual attainments (db/316).
 GRANT SELECT ON workforce_credentials, student_credential_attainments TO eduos_app;
@@ -1903,8 +1902,7 @@ GRANT UPDATE (status, published_by, retired_by) ON workforce_credentials TO eduo
 GRANT INSERT (district_id, school_id, student_id, credential_id, earned_on, expires_on, verification_code, recorded_by)
   ON student_credential_attainments TO eduos_app;
 GRANT UPDATE (voided_by, void_reason_code) ON student_credential_attainments TO eduos_app;
-GRANT EXECUTE ON FUNCTION eduos_workforce_credential_guard(), eduos_workforce_credential_attainment_guard(),
-  eduos_workforce_credential_attainment_targets() TO eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_workforce_credential_guard(), eduos_workforce_credential_attainment_guard() TO eduos_app;
 
 -- LRN-13 district continuing education catalog and staff completion records (db/317).
 GRANT SELECT ON continuing_education_activities, staff_continuing_education_completions TO eduos_app;
@@ -1923,4 +1921,4 @@ GRANT SELECT ON grant_awards, grant_expenditures TO eduos_app;
 GRANT INSERT (school_id, grant_code, title, grantor_name, fiscal_year, awarded_cents,
   currency, starts_on, ends_on, reporting_due_on, notes), UPDATE (status) ON grant_awards TO eduos_app;
 GRANT INSERT (grant_id, amount_cents, purpose, category, financial_action_id) ON grant_expenditures TO eduos_app;
-GRANT EXECUTE ON FUNCTION eduos_grant_decision(), eduos_grant_spend() TO eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_grant_decision() TO eduos_app;

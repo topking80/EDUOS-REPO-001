@@ -5,12 +5,15 @@ import '../../core/api_client.dart';
 import '../../core/models.dart';
 import '../widgets.dart';
 import 'association_memberships_screen.dart';
+import 'championships_screen.dart';
 import 'competition_placements_screen.dart';
 import 'contests_screen.dart';
 import 'messages_screen.dart';
 import 'officials_screen.dart';
 import 'operations_analytics_screen.dart';
+import 'participation_report_screen.dart';
 import 'rulebooks_screen.dart';
+import 'state_standards_screen.dart';
 import 'team_registrations_screen.dart';
 import 'web_fallback_screen.dart';
 
@@ -113,6 +116,9 @@ class _OverviewScreenState extends State<OverviewScreen> {
           const OfficialsEntry(),
           const TeamRegistrationsEntry(),
           const ContestsEntry(),
+          const ChampionshipsEntry(),
+          const ParticipationReportEntry(),
+          const StateStandardsEntry(),
         ]);
       },
     );

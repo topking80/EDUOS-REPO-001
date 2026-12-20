@@ -494,11 +494,11 @@ The owner-spec titles are authoritative; older architecture document titles may 
 | ATH-08 | Officials registration and assignment | Partial (slice 1, API and database; web and Flutter screens merged (#698)) | District credentials and school contest assignments, with web and Flutter screens (`officials_screen.dart`). |
 | ATH-09 | Team registration | Partial (slice 1, API and database; web and Flutter screens in review) | Seasonal school team registration with ATH-03 membership validation and district approval, with web and Flutter screens (`team_registrations_screen.dart`). |
 | ATH-10 | Competition schedules and results | Partial (slice 1, API and database; web and Flutter screens in review) | `db/302_ath10_contest_results.sql`, `src/athletic-contest-routes.js`, PostgreSQL integration tests, and web and Flutter screens (`contests_screen.dart`) |
-| ATH-11 | State championships | Partial (slice 1, API and database) | Migration 303 and runtime-role tests cover qualified school entries, district confirmation, championship contests and final placements. |
-| ATH-12 | National championships | Partial (slice 1, API and database) | Migration 304 and runtime-role tests cover state qualification, district confirmation and national placements. |
+| ATH-11 | State championships | Partial (slice 1, API and database; web and Flutter screens merged) | Migration 303 and runtime-role tests cover qualified school entries, district confirmation, championship contests and final placements; web and Flutter screens (`championships_screen.dart`). |
+| ATH-12 | National championships | Partial (slice 1, API and database; web and Flutter screens merged) | Migration 304 and runtime-role tests cover state qualification, district confirmation and national placements; web and Flutter screens (`championships_screen.dart`, national mode). |
 | ATH-13 | Sanctions and appeals | Planned / Missing (unverified) | — |
 | ATH-14 | Athletic director dashboards | Planned (requirements in review) | [ATH-14 requirements](ATH-14-ATHLETIC-DIRECTOR-DASHBOARD-REQUIREMENTS.md) |
-| ATH-15 | Participation and safety reporting | Partial (API slice 1) | `src/athletic-participation-report-routes.js`, `test/integration/athletic-participation-reports.test.js`. Web and Flutter screens remain. |
+| ATH-15 | Participation and safety reporting | Partial (API slice 1; web and Flutter screens in review) | `src/athletic-participation-report-routes.js`, `test/integration/athletic-participation-reports.test.js`, web and Flutter screens (`participation_report_screen.dart`). |
 
 State athletic associations retain appropriate independent governance and decision-making authority.
 
@@ -507,9 +507,9 @@ State athletic associations retain appropriate independent governance and decisi
 | ID | Capability | Status | Evidence on `main` |
 |---|---|---|---|
 | LRN-01 | National curriculum resource catalog | Partial (API/DB slice 1: standards alignment) | [LRN-01 acceptance and API contract](LRN-01-ACCEPTANCE.md). Web and Flutter screens remain. |
-| LRN-02 | State standards mapping | Partial (API/DB slice 1) | [Acceptance and API contract](LRN-02-ACCEPTANCE.md). Web and Flutter screens remain. |
+| LRN-02 | State standards mapping | Partial (API/DB slice 1; slice 2 screens in review) | [Acceptance and API contract](LRN-02-ACCEPTANCE.md). Web Curriculum tab and Flutter `state_standards_screen.dart`. |
 | LRN-03 | Curriculum alignment | Partial (API/DB slice 1: course alignment and coverage) | [LRN-03 acceptance and API contract](LRN-03-ACCEPTANCE.md). Web and Flutter screens remain. |
-| LRN-04 | Curriculum authoring and publishing | Planned / Missing (unverified) | — |
+| LRN-04 | Curriculum authoring and publishing | Built (API, web and Flutter) | `db/332`, `db/334`, `db/335`, `src/curriculum-unit-routes.js`, `test/integration/curriculum-units.test.js`; PRs #712, #717, #725, #727 and the tag picker PR. Course managers write units, the school principal reviews, the district publishes; units are tagged with standards from the course's approved LRN-03 sets. |
 | LRN-05 | Lesson and assessment libraries | Partial (API/DB slice 1: assessment item bank) | [LRN-05 acceptance and API contract](LRN-05-ACCEPTANCE.md). Web and Flutter screens remain. |
 | LRN-06 | Differentiated instruction | Planned / Missing (unverified) | — |
 | LRN-07 | Special education and accommodation workflows | Partial | `src/learning-routes.js` |

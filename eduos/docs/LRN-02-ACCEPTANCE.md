@@ -1,6 +1,6 @@
 # State standards mapping (LRN-02)
 
-Slice 1 adds the district crosswalk API and migration `305_lrn02_state_standards_mapping.sql`. Web and Flutter screens depend on this API and remain to be built. Existing lesson and assignment links continue to reference the district catalog.
+Slice 1 adds the district crosswalk API and migration `305_lrn02_state_standards_mapping.sql`. Slice 2 adds the mappings list and the web Curriculum tab and Flutter screen for district leaders. Existing lesson and assignment links continue to reference the district catalog.
 
 | Criterion | Evidence |
 |---|---|
@@ -25,6 +25,7 @@ Paths are relative to `/api/learning`. Responses use `{ data }`, UUID strings an
 | POST `/standard-mappings` | `learning_standard_id`, `state_standard_id`, `relation` (`exact`, `partial`, `broader`, `narrower`), optional `note` (up to 500 characters). The relation describes the district standard relative to the state standard. |
 | POST `/standard-mappings/:id/approve` | Empty body or object. Use the ID returned by proposal. |
 | POST `/standard-mappings/:id/retire` | `retire_reason`. A proposed or approved mapping can be retired. |
+| GET `/state-standard-sets/:id/mappings` | Every mapping to the set's standards (proposed, approved and retired), oldest first, so a second district leader can find a proposal to approve. |
 | GET `/state-standard-sets/:id/coverage` | `set_id`, `standards` with their approved `mappings`, and `covered` and `uncovered` standard counts. |
 
 Set retirement removes its coverage report and blocks new proposals and approvals. It preserves existing mapping history. Curriculum notes and retirement reasons should contain curriculum rationale only. Coverage uses catalog data and contains no student records.

@@ -346,6 +346,25 @@ describe("FED-03 Master Control against real PostgreSQL", { skip }, () => {
     assert.ok(log.some(e => e.action === "release_policies" && e.decision === "denied"));
   });
 
+  it("refuses to roll back a release that a newer release already superseded", async () => {
+    const ret = b => b.policies.find(p => p.id === "history.retention.minimum_years").value;
+    ok(await as("tea")("POST", "/policy-settings", { policyId: "history.retention.minimum_years", nodeId: ids.tx, value: 7, reason: "set R1 value" }), 201);
+    const r1 = ok(await as("tea")("POST", "/policy-releases", { nodeId: ids.tx, reason: "release R1" }), 201);
+    ok(await as("tea")("POST", "/policy-settings", { policyId: "history.retention.minimum_years", nodeId: ids.tx, value: 11, reason: "set R2 value" }), 201);
+    const r2 = ok(await as("tea")("POST", "/policy-releases", { nodeId: ids.tx, reason: "release R2" }), 201);
+    const stale = await as("tea")("POST", `/policy-releases/${r1.id}/rollback`, { reason: "stale rollback" });
+    assert.equal(stale.status, 409);
+    assert.equal(stale.body.error, "release_superseded");
+    const rels = ok(await as("tea")("GET", `/policy-releases?nodeId=${ids.tx}`));
+    assert.equal(rels.find(r => r.id === r1.id).status, "published");
+    const latest = ok(await as("sup1")("GET", `/districts/${ids.d1}/policy-bundles`))[0];
+    assert.equal(ret(latest), 11);
+    const back = ok(await as("tea")("POST", `/policy-releases/${r2.id}/rollback`, { reason: "roll back R2" }));
+    assert.equal(back.status, "rolled_back");
+    const after = ok(await as("sup1")("GET", `/districts/${ids.d1}/policy-bundles`))[0];
+    assert.equal(ret(after), 7);
+  });
+
   it("a release can't start in the past; promotion past an unanswered pilot needs force and a written note, and is audited", async () => {
     const yesterday = new Date(Date.now() - 2 * 864e5).toISOString().slice(0, 10);
     const back = await as("tea")("POST", "/policy-releases", { nodeId: ids.tx, reason: "backdated", effectiveFrom: yesterday });

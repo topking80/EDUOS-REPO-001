@@ -183,11 +183,11 @@ National administration never takes over a state association's eligibility or sa
 | 7.6 | ATH-08 | Officials registration and assignment | Agent. API/DB slice 1 merged; web and Flutter screens merged (#698) (superintendent records and retires officials and approves game assignments; the athletic director asks for and withdraws an official; principals read). Linking an official to a staff account stays API-only. |
 | 7.7 | ATH-09 | Team registration completion | Agent. API/DB slice 1 merged; web and Flutter screens in review (the principal or athletic director registers and withdraws; the superintendent approves with evidence). Naming the head coach stays API-only. |
 | 7.8 | ATH-10 | Schedules and results completion | Agent. API/DB slice 1 merged; web and Flutter screens in review (the principal or athletic director schedules games, reports and corrects scores; the superintendent verifies and cancels). Naming a registered opponent and championship games stay API-only. |
-| 7.9 | ATH-11 | State championships | Agent. API/DB slice 1 in this PR; web and Flutter screens remain. |
-| 7.10 | ATH-12 | National championships | Agent. API/DB slice 1 in this PR; web and Flutter screens remain. |
+| 7.9 | ATH-11 | State championships | Agent. API/DB slice 1 merged; web and Flutter screens merged (the superintendent records, cancels, confirms entries and records placings; the principal or athletic director enters and withdraws teams). Scheduling championship games stays API-only. |
+| 7.10 | ATH-12 | National championships | Agent. API/DB slice 1 merged; web and Flutter screens merged (the superintendent records, cancels, confirms entries and records placings; the principal or athletic director enters a state finisher). |
 | 7.11 | ATH-13 | Sanctions and appeals | ENG-04 first |
 | 7.12 | ATH-14 | Athletic director dashboards | Agent. Requirements in [ATH-14 requirements](ATH-14-ATHLETIC-DIRECTOR-DASHBOARD-REQUIREMENTS.md): part A (dashboard from merged APIs) next; part B (open challenges and games between districts) waits on the owner's answers to its open questions. |
-| 7.13 | ATH-15 | Participation and safety reporting (aggregates) | Agent. API slice 1 in this PR; web and Flutter screens remain. |
+| 7.13 | ATH-15 | Participation and safety reporting (aggregates) | Agent. API slice 1 merged; web and Flutter screens in review (counts by school and district for a school year, hidden under 10). |
 
 ## Wave 8: learning and curriculum
 
@@ -196,9 +196,9 @@ AI assistants never make consequential decisions about learners.
 | # | ID | PR scope | Who |
 |---|---|---|---|
 | 8.1 | LRN-01 | Resource catalog completion | Agent. API/DB slice 1 (standards alignment) in this PR; web and Flutter screens remain. |
-| 8.2 | LRN-02 | State standards mapping | Agent. API/DB slice 1 in this PR; web and Flutter screens remain. |
+| 8.2 | LRN-02 | State standards mapping | Agent. API/DB slice 1 merged; slice 2 in review: a read-only mappings list for a set, the web Curriculum tab for district leaders and the Flutter crosswalk screen (load and publish sets, propose, approve and retire mappings). |
 | 8.3 | LRN-03 | Curriculum alignment | Agent. API/DB slice 1 (course alignment and coverage) in this PR; web and Flutter screens remain. |
-| 8.4 | LRN-04 | Curriculum authoring and publishing | Agent. API/DB slice 1 (course curriculum units: drafts, independent publishing, versions) in this PR; standards tags, web and Flutter screens remain. |
+| 8.4 | LRN-04 | Curriculum authoring and publishing | Agent. API/DB (#712), principal review with district publishing (#717), web and Flutter screens (#725), state standards tags (#727) and the tag picker on web and Flutter in this PR. Complete. |
 | 8.5 | LRN-05 | Lesson and assessment libraries completion | Agent. API/DB slice 1 (assessment item bank) in this PR; web and Flutter screens remain. |
 | 8.6 | LRN-06 | Differentiated instruction | ENG-04 first |
 | 8.7 | LRN-07 | Special education and accommodations completion | ENG-04 first |

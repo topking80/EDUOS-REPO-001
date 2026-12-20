@@ -127,7 +127,8 @@ Migration `306_lrn01_resource_standard_alignments.sql` links catalog resources f
 Migration `307_lrn03_course_curriculum_alignments.sql` links courses to state standards sets and preserves independent approval and retirement history.
 
 `curriculum-unit-routes.js` handles course curriculum units: course managers write drafts, the school's principal can review or send them back, and the district curriculum lead has the final say: only they publish or retire, and publishing a new version retires the old one.
-Migrations `332_lrn04_curriculum_units.sql` and `334_lrn04_principal_curriculum_publishing.sql` keep every version, block deletes and edits after submission, and require a publisher other than the author.
+Migrations `332_lrn04_curriculum_units.sql`, `334_lrn04_principal_curriculum_publishing.sql` and `335_lrn04_curriculum_unit_standards.sql` (standards tags from the course's approved LRN-03 sets) keep every version, block deletes and edits after submission, and require a publisher other than the author.
+The web app's `VIEWS.curriculum` and the Flutter `curriculum_screen.dart` open from each course card: authors write units, tag them with standards from the course's approved sets and send them for review, principals approve them for the district, and the district publishes or retires them.
 
 `assessment-bank-routes.js` handles district assessment item review and copying approved items into managed quizzes.
 Migration `309_lrn05_assessment_item_bank.sql` retains item history and links quiz copies to their source.
@@ -256,6 +257,20 @@ as the web app.
   athletic director reports and corrects scores on the phone and schedules games on the web; the superintendent
   verifies scores and cancels games. On the web it's a Games and results card on Clubs & Sports and on the
   superintendent's Data links.
+- **State championships (ATH-11):** `championships_screen.dart`, reached from the same places. The school's principal
+  or athletic director enters teams on the web and withdraws entries; the superintendent records and cancels
+  championships on the web, and confirms entries and records final placings on either. On the web it's a State
+  championships card on Clubs & Sports and on the superintendent's Data links.
+- **National championships (ATH-12):** the same `championships_screen.dart` in its national mode, from a second
+  button on the State championships entry. Entries come from a school's confirmed state entries and can't be
+  withdrawn. On the web it's a National championships card beside the state one.
+- **Athletic participation report (ATH-15):** `participation_report_screen.dart`, reached from the same places. Counts
+  only for a school year; the server hides participant counts under 10. On the web it's a card on Clubs & Sports and
+  on the superintendent's Data links.
+- **State standards crosswalk (LRN-02):** a Curriculum tab for district leaders on the web, and
+  `state_standards_screen.dart` reached from the District overview on the phone. Leaders load a state's standards,
+  publish them and map district standards to them on the web; a second leader approves a mapping on either.
+  `GET /api/learning/state-standard-sets/:id/mappings` lists a set's mappings so a proposal can be found.
 - **Screens:** `lib/ui/screens/`, such as `safety_screen.dart`, `library_desk_screen.dart` and
   `facility_parts_screen.dart`. District IT's Apps, Classroom devices and Data links tabs are in
   `it_admin_screens.dart`: they approve what's waiting and turn a data link off, and link to the web for setup.

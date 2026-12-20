@@ -5,6 +5,11 @@ import { withTenantTransaction } from "./db.js";
 import { audit, HttpError, keysOnly, one, rows, sendError, validId } from "./role-app-util.js";
 
 const view = row => Object.fromEntries(Object.entries(row).filter(([, value]) => value !== null));
+// Each unit with its state standard tags, under both tables' row-level policies.
+const UNIT_SELECT = `SELECT u.*, coalesce((SELECT jsonb_agg(jsonb_build_object('id', st.id, 'code', st.code,
+    'grade_level', st.grade_level, 'description', st.description) ORDER BY st.code)
+  FROM curriculum_unit_standards t JOIN state_standards st ON (st.district_id, st.id) = (t.district_id, t.state_standard_id)
+  WHERE (t.district_id, t.unit_id) = (u.district_id, u.id)), '[]'::jsonb) AS standards FROM curriculum_units u`;
 const content = ["title", "summary", "body"];
 const validContent = (body, required) => content.every(key => body[key] === undefined
   ? !(required && key !== "summary") : validText(body[key], { title: 200, summary: 2000, body: 50000 }[key]));
@@ -18,7 +23,11 @@ export function parseCurriculumUnitInput(action, body = {}) {
         ? keysOnly(body, ["return_reason"]) && validText(body.return_reason, 500)
         : action === "retire"
           ? keysOnly(body, ["retire_reason"]) && validText(body.retire_reason, 500)
-          : keysOnly(body, []);
+          : action === "tag"
+            ? keysOnly(body, ["state_standard_ids"]) && Array.isArray(body.state_standard_ids)
+              && body.state_standard_ids.length <= 100 && body.state_standard_ids.every(validId)
+              && new Set(body.state_standard_ids).size === body.state_standard_ids.length
+            : keysOnly(body, []);
   if (!valid) throw new HttpError(400, "invalid_curriculum_unit_input");
   return body;
 }
@@ -83,11 +92,20 @@ export function registerCurriculumUnitRoutes(app) {
     const prior = await one(client, "SELECT * FROM curriculum_units WHERE id = $1", [req.params.id]);
     if (!prior) throw new HttpError(404, "curriculum_unit_not_found");
     if (prior.status !== "published") throw new HttpError(409, "curriculum_unit_not_published");
-    return one(client, `INSERT INTO curriculum_units
+    const draft = await one(client, `INSERT INTO curriculum_units
       (district_id, course_id, lineage_id, version, supersedes_id, title, summary, body, authored_by)
       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
     [prior.district_id, prior.course_id, prior.lineage_id, prior.version + 1, prior.id,
       prior.title, prior.summary, prior.body, req.actor.userId]);
+    // Carry over the tags that are still in an approved set; the guard refuses the rest.
+    await client.query(`INSERT INTO curriculum_unit_standards (district_id, unit_id, state_standard_id)
+      SELECT t.district_id, $2, t.state_standard_id FROM curriculum_unit_standards t
+      JOIN state_standards st ON (st.district_id, st.id) = (t.district_id, t.state_standard_id)
+      JOIN state_standard_sets s ON (s.district_id, s.id) = (st.district_id, st.set_id) AND s.status = 'published'
+      JOIN course_curriculum_alignments a ON (a.district_id, a.state_standard_set_id) = (s.district_id, s.id)
+        AND a.course_id = $3 AND a.status = 'approved'
+      WHERE (t.district_id, t.unit_id) = ($1, $4)`, [prior.district_id, draft.id, prior.course_id, prior.id]);
+    return draft;
   }, "version", 201));
 
   app.patch(unitPath, ...write, wrap(async (client, req, body) => {
@@ -145,16 +163,28 @@ export function registerCurriculumUnitRoutes(app) {
   "UPDATE curriculum_units SET status = 'retired', retired_by = $2, retire_reason = $3 WHERE id = $1 RETURNING *",
   (body, req) => [req.actor.userId, body.retire_reason.trim()]));
 
+  app.put(`${unitPath}/standards`, ...write, wrap(async (client, req, body) => {
+    const unit = await lockUnit(client, req.params.id);
+    if (unit.authored_by !== req.actor.userId) throw new HttpError(403, "author_only");
+    if (unit.status !== "draft") throw new HttpError(409, "curriculum_unit_not_draft");
+    const ids = body.state_standard_ids;
+    await client.query(`DELETE FROM curriculum_unit_standards WHERE district_id = $1 AND unit_id = $2
+      AND NOT (state_standard_id = ANY($3::uuid[]))`, [unit.district_id, unit.id, ids]);
+    await client.query(`INSERT INTO curriculum_unit_standards (district_id, unit_id, state_standard_id)
+      SELECT $1, $2, x FROM unnest($3::uuid[]) AS x ON CONFLICT DO NOTHING`, [unit.district_id, unit.id, ids]);
+    return one(client, `${UNIT_SELECT} WHERE u.id = $1`, [unit.id]);
+  }, "tag"));
+
   app.get(coursePath, ...read, wrap(async (client, req) => {
     const course = await one(client, `SELECT id FROM courses WHERE id = $1
       AND (eduos_can_manage_course(id) OR (SELECT eduos_state_standards_access(true)))`, [req.params.id]);
     if (!course) throw new HttpError(404, "course_not_found");
-    return (await rows(client, `SELECT * FROM curriculum_units WHERE district_id = $1 AND course_id = $2
-      ORDER BY lineage_id, version`, [req.actor.districtId, course.id])).map(view);
+    return (await rows(client, `${UNIT_SELECT} WHERE u.district_id = $1 AND u.course_id = $2
+      ORDER BY u.lineage_id, u.version`, [req.actor.districtId, course.id])).map(view);
   }));
 
   app.get(unitPath, ...read, wrap(async (client, req) => {
-    const unit = await one(client, "SELECT * FROM curriculum_units WHERE id = $1", [req.params.id]);
+    const unit = await one(client, `${UNIT_SELECT} WHERE u.id = $1`, [req.params.id]);
     if (!unit) throw new HttpError(404, "curriculum_unit_not_found");
     return view(unit);
   }));

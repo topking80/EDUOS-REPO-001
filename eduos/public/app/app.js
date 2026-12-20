@@ -183,7 +183,7 @@ const ROLE_TABS = {
   // TC-13: gift accounts once the superintendent designates them (db/140).
   school_secretary: [["gifts", "Gift accounts", "check"], ["staffing", "Staffing", "people"], ["crew", "Dismissal", "car"], ["messages", "Messages", "chat"], ["schoolnotices", "School notices", "calendar"]],
   principal: [["overview", "School", "grid"], ["apps", "Apps", "apps"], ["capsules", "Time Capsules", "spark"], ["history", "Student history", "book"], ["staffing", "Staffing", "people"], ["library", "Library", "book"], ["pickup", "Pick-up", "car"], ["transport", "Transport", "bus"], ["activities", "Clubs & Sports", "trophy"], ["budgets", "Budgets", "ledger"], ["payables", "Payables", "ledger"], ["messages", "Messages", "chat"], ["network", "Colleagues", "people"], ["devices", "Rooms & devices", "server"], ["alerts", "Alerts", "bell"], ["schoolnotices", "School notices", "calendar"]],
-  superintendent: [["overview", "District", "grid"], ["apps", "Apps", "apps"], ["capsules", "Time Capsules", "spark"], ["history", "Student history", "book"], ["staffing", "Staffing", "people"], ["library", "Library", "book"], ["alerts", "Alerts", "bell"], ["transport", "Transport", "bus"], ["budgets", "Budgets", "ledger"], ["payables", "Payables", "ledger"], ["nodes", "Nodes", "server"], ["integrations", "Data links", "link"], ["followups", "Follow-ups", "check"], ["schoolnotices", "School notices", "calendar"]],
+  superintendent: [["overview", "District", "grid"], ["apps", "Apps", "apps"], ["capsules", "Time Capsules", "spark"], ["history", "Student history", "book"], ["staffing", "Staffing", "people"], ["library", "Library", "book"], ["alerts", "Alerts", "bell"], ["transport", "Transport", "bus"], ["budgets", "Budgets", "ledger"], ["payables", "Payables", "ledger"], ["standards", "Curriculum", "book"], ["nodes", "Nodes", "server"], ["integrations", "Data links", "link"], ["followups", "Follow-ups", "check"], ["schoolnotices", "School notices", "calendar"]],
   driver: [["route", "Route", "bus"], ["handoffs", "Handoffs", "people"], ["messages", "Messages", "chat"], ["alerts", "Alerts", "bell"], ["schoolnotices", "School notices", "calendar"]],
   sro: [["safety", "Safety", "shield"], ["reunification", "Handoffs", "people"], ["crew", "Dismissal", "car"], ["alerts", "Alerts", "bell"], ["schoolnotices", "School notices", "calendar"]],
   coach: [["teams", "My teams", "trophy"], ["alerts", "Alerts", "bell"], ["schoolnotices", "School notices", "calendar"]],
@@ -2998,6 +2998,9 @@ async function activitiesLiveView() {
     (role === "principal" || my.athleticDirector) && state.me.schoolId ? await schoolGameOfficialsCard(Boolean(my.athleticDirector)) : null,
     (role === "principal" || my.athleticDirector) && state.me.schoolId ? schoolTeamRegistrationsCard(state.me.schoolId, activities.filter(a => a.kind === "sport")) : null,
     (role === "principal" || my.athleticDirector) && state.me.schoolId ? schoolContestsCard(activities.filter(a => a.kind === "sport")) : null,
+    (role === "principal" || my.athleticDirector) && state.me.schoolId ? schoolChampionshipsCard(activities.filter(a => a.kind === "sport")) : null,
+    (role === "principal" || my.athleticDirector) && state.me.schoolId ? schoolNationalChampionshipsCard(activities.filter(a => a.kind === "sport")) : null,
+    (role === "principal" || my.athleticDirector) && state.me.schoolId ? participationReportCard() : null,
     adCard
   ];
 }
@@ -6417,7 +6420,8 @@ VIEWS.courses = async () => {
         h("h3", {}, c.title), h("p", { class: "small muted" }, `${c.term} · ${c.students} learners · ${c.lessons} lessons${role !== "teacher" ? ` · ${c.teacher_name}` : ""}`),
         h("div", { class: "btns" }, c.to_review ? chip("expected", `${c.to_review} quiz${c.to_review > 1 ? "zes" : ""} to review`) : null, c.to_grade ? chip("expected", `${c.to_grade} to grade`) : null),
         h("div", { class: "btns" }, h("button", { class: "btn primary", type: "button", onclick: () => openView("course", { courseId: c.id }) }, "Open course"),
-          h("button", { class: "btn", type: "button", onclick: () => openView("gradebook", { courseId: c.id }) }, "Gradebook")))) : h("section", { class: "card" }, empty("No courses yet."))];
+          h("button", { class: "btn", type: "button", onclick: () => openView("gradebook", { courseId: c.id }) }, "Gradebook"),
+          h("button", { class: "btn", type: "button", onclick: () => openView("curriculum", { courseId: c.id }) }, "Curriculum")))) : h("section", { class: "card" }, empty("No courses yet."))];
   }
   return [h("h2", {}, "My courses"),
     r.courses.length ? r.courses.map(c => h("section", { class: "card", "aria-label": c.title },
@@ -7171,6 +7175,97 @@ for (const view of ["path", "children"]) {
 }
 
 // ----- staff -----
+// LRN-04: curriculum units. Course managers write drafts; the school's principal can approve them for
+// the district or send them back; only the district publishes or retires. The server decides who may.
+SUBVIEWS.push("curriculum");
+const UNIT_STATUS = { draft: "Draft", submitted: "Waiting for review", published: "Published", retired: "Retired" };
+const UNIT_ERRORS = { independent_publisher_required: "Someone other than the author has to publish this unit.",
+  independent_reviewer_required: "Someone other than the author has to review this unit.", already_school_reviewed: "The school has already approved this unit.", open_version_exists: "This unit already has a draft in progress.",
+  author_only: "Only the author can change this draft.", forbidden: "You can't do that for this course." };
+const unitErr = (e, fallback) => toast(UNIT_ERRORS[e?.body?.error] || fallback);
+VIEWS.curriculum = async () => {
+  if (!state.courseId) return VIEWS.courses();
+  const courseId = state.courseId;
+  const list = h("div", { class: "stack" });
+  const reload = () => go("curriculum", { push: false });
+  const act = async (path, body, done, fallback) => {
+    try { await api.post(path, body); toast(done); reload(); } catch (e) { unitErr(e, fallback); }
+  };
+  const editor = (u, onSave, saveLabel) => {
+    const title = h("input", { id: `cu-title-${u?.id || "new"}`, required: true, maxlength: 200, value: u?.title || "" });
+    const summary = h("input", { id: `cu-summary-${u?.id || "new"}`, maxlength: 2000, value: u?.summary || "" });
+    const body = h("textarea", { id: `cu-body-${u?.id || "new"}`, required: true, maxlength: 50000, rows: 8 }, u?.body || "");
+    return h("form", { class: "stack", onsubmit: async e => {
+      e.preventDefault();
+      if (!title.value.trim() || !body.value.trim()) return toast("A unit needs a title and its content.");
+      await onSave({ title: title.value.trim(), ...(summary.value.trim() ? { summary: summary.value.trim() } : {}), body: body.value });
+    } },
+    h("div", {}, h("label", { for: title.id }, "Unit title"), title),
+    h("div", {}, h("label", { for: summary.id }, "Summary (optional)"), summary),
+    h("div", {}, h("label", { for: body.id }, "Unit plan"), body),
+    h("button", { class: "btn primary", type: "submit" }, saveLabel));
+  };
+  // Tags come only from the standards sets the district approved for this course (LRN-03).
+  const standardsPicker = async (u, slot) => {
+    const sets = (await safe(api.get(`/api/learning/courses/${courseId}/curriculum-coverage`)))?.data?.sets || [];
+    const chosen = new Set((u.standards || []).map(st => st.id));
+    const options = sets.flatMap(set => set.standards || []);
+    if (!options.length) return toast("This course has no approved standards sets yet.");
+    const boxes = options.map(st => {
+      const box = h("input", { type: "checkbox", id: `cu-st-${u.id}-${st.id}`, value: st.id, checked: chosen.has(st.id) });
+      return h("label", { for: box.id, class: "row small" }, box, h("span", {}, `${st.code} · ${st.description}`));
+    });
+    slot.replaceWith(h("form", { class: "stack", onsubmit: async e => {
+      e.preventDefault();
+      const ids = boxes.map(l => l.querySelector("input")).filter(b => b.checked).map(b => b.value);
+      try { await api.put(`/api/learning/curriculum-units/${u.id}/standards`, { state_standard_ids: ids }); toast("Standards saved."); reload(); }
+      catch (err) { unitErr(err, "Couldn't save the standards."); }
+    } }, h("fieldset", {}, h("legend", {}, "Standards this unit covers"), ...boxes),
+    h("div", { class: "btns" }, h("button", { class: "btn primary", type: "submit" }, "Save standards"),
+      h("button", { class: "link", type: "button", onclick: reload }, "Cancel"))));
+  };
+  const card = u => {
+    const mine = u.authored_by === state.me.userId;
+    const slot = h("div", { class: "btns" });
+    const base = `/api/learning/curriculum-units/${u.id}`;
+    if (u.status === "draft" && mine) slot.append(
+      h("button", { class: "btn", type: "button", onclick: () => slot.replaceWith(editor(u, async body => {
+        try { await api.patch(base, body); toast("Draft saved."); reload(); } catch (e) { unitErr(e, "Couldn't save the draft."); } }, "Save draft")) }, "Edit"),
+      h("button", { class: "btn", type: "button", onclick: () => standardsPicker(u, slot) }, "Standards"),
+      h("button", { class: "btn primary", type: "button", onclick: () => act(`${base}/submit`, {}, "Sent for review.", "Couldn't send it for review.") }, "Send for review"));
+    const district = state.me.role === "superintendent", principal = state.me.role === "principal";
+    if (u.status === "submitted" && !mine && principal && !u.school_reviewed_by) slot.append(
+      h("button", { class: "btn primary", type: "button", onclick: () => act(`${base}/school-review`, {}, "Approved and sent to the district.", "Couldn't approve it.") }, "Approve for district"));
+    if (u.status === "submitted" && !mine && district) slot.append(
+      h("button", { class: "btn primary", type: "button", onclick: () => act(`${base}/publish`, {}, "Published.", "Couldn't publish it.") }, "Publish"));
+    if (u.status === "submitted" && !mine && (district || (principal && !u.school_reviewed_by))) slot.append(
+      h("button", { class: "btn", type: "button", onclick: e => reasonForm(slot, "What needs to change?", reason =>
+        act(`${base}/return`, { return_reason: reason }, "Sent back to the author.", "Couldn't send it back."), 500, e.target) }, "Send back"));
+    if (u.status === "published") slot.append(
+      h("button", { class: "btn", type: "button", onclick: () => act(`${base}/versions`, {}, "New draft started from this version.", "Couldn't start a new version.") }, "Start new version"));
+    if (u.status !== "retired" && district) slot.append(
+      h("button", { class: "link", type: "button", onclick: e => reasonForm(slot, "Why retire this unit?", reason =>
+        act(`${base}/retire`, { retire_reason: reason }, "Retired. It stays in the history.", "Couldn't retire it."), 500, e.target) }, "Retire"));
+    return h("section", { class: "card", "aria-label": `${u.title}, version ${u.version}` },
+      h("h3", {}, `${u.title} · version ${u.version}`),
+      h("p", { class: "small muted" }, `${UNIT_STATUS[u.status] || u.status}${u.school_reviewed_at ? ` · approved by the school ${fmtDay(u.school_reviewed_at)}` : ""}${u.published_at ? ` · published ${fmtDay(u.published_at)}` : ""}${u.retire_reason ? ` · ${u.retire_reason}` : ""}`),
+      u.summary ? h("p", {}, u.summary) : null,
+      u.standards?.length ? h("p", { class: "small" }, h("b", {}, "Standards: "), u.standards.map(st => st.code).join(", ")) : null,
+      u.return_reason && u.status === "draft" ? h("p", { class: "small" }, h("b", {}, "Sent back: "), u.return_reason) : null,
+      h("details", {}, h("summary", {}, "Read the unit plan"), h("p", { class: "prewrap" }, u.body)),
+      slot);
+  };
+  try {
+    const units = (await api.get(`/api/learning/courses/${courseId}/curriculum-units`)).data || [];
+    list.replaceChildren(...(units.length ? [...units].reverse().map(card) : [h("section", { class: "card" }, empty("No curriculum units yet."))]));
+  } catch (e) {
+    list.replaceChildren(h("section", { class: "card" }, empty(e?.status === 403 || e?.status === 404 ? "You can't see curriculum for this course." : "Couldn't load the curriculum.")));
+  }
+  const add = h("section", { class: "card" }, h("h3", {}, "Write a new unit"), editor(null, async body => {
+    try { await api.post(`/api/learning/courses/${courseId}/curriculum-units`, body); toast("Draft saved."); reload(); } catch (e) { unitErr(e, "Couldn't save the draft."); } }, "Save draft"));
+  return [h("div", { class: "row" }, h("h2", { class: "grow" }, "Curriculum units"),
+    h("button", { class: "btn", type: "button", onclick: () => openView("course", { courseId }) }, "Back to course")), list, add];
+};
 VIEWS.gradebook = async () => {
   if (!state.courseId) return VIEWS.courses();
   const g = (await api.get(`/api/learning/courses/${state.courseId}/gradebook`)).data;
@@ -8231,6 +8326,301 @@ async function districtContestsCard() {
     h("p", { class: "small muted" }, "Verify each reported score with evidence, or cancel a game that hasn't been verified, with a reason. Every change is audited."),
     contestsPanel(h("div", { class: "stack", "aria-live": "polite" }), { teams }));
 }
+// ATH-11: state championships and the school teams entered in them. The
+// superintendent records a championship with evidence, cancels one, confirms
+// an entry with evidence (never one they entered) and records final
+// placings once it has ended. The school's principal or athletic director
+// enters a registered team and can withdraw an entry.
+const CHAMP_FORMATS = { single_elimination: "Single elimination", double_elimination: "Double elimination", round_robin: "Round robin", meet: "Meet" };
+const CHAMP_BASES = { grouping_finish: "Finish in a conference or league", automatic_bid: "Automatic bid", at_large: "At-large pick", appeal_decision: "Appeal decision" };
+const ENTRY_STATUS = { entered: ["expected", "Waiting for confirmation"], confirmed: ["present", "Confirmed"], withdrawn: ["absent", "Withdrawn"] };
+const CHAMP_ERRORS = { championship_not_found: "That championship wasn't found. Reload to see the current list.", championship_registration_not_found: "That team registration wasn't found.",
+  championship_self_confirmation: "Someone other than the person who entered the team confirms it.", championship_rank_out_of_range: "The placing is outside the number of entries.",
+  championship_registration_ineligible: "The team's registration must be approved, at the championship's level, with this association.",
+  championship_grouping_placement: "Pick the team's active conference or league placement.", championship_not_published: "That championship was cancelled.",
+  championship_entry_closed: "Entries closed when the championship started.", championship_entry_limit: "The championship is full.",
+  championship_entry_school: "This school already has a team entered.", championship_entry_seed: "Another team already has that seed.",
+  championship_not_ended: "Record placings once the championship has ended.", championship_has_contests: "It has games scheduled, so it can't be cancelled.",
+  championship_entry_has_contests: "The team has championship games, so the entry can't be withdrawn.", championship_entry_transition: "It was already changed. Reload to see it.",
+  championship_entry_final_placement: "It already has a final placing.", invalid_championship: "Check the fields: an id like us-tx-uil, the sport, level, name, format, dates, entry limit and evidence.",
+  invalid_championship_entry: "Check the fields: the team, how it qualified and, for an at-large pick or appeal, the evidence.", championship_action_forbidden: "You can't change this championship." };
+const NATIONAL_BASES = { state_finish: "State championship finish", at_large: "At-large pick", appeal_decision: "Appeal decision" };
+Object.assign(CHAMP_ERRORS, { championship_state_entry_not_found: "That state championship entry wasn't found.",
+  championship_state_entry_ineligible: "The state entry must be confirmed, with a final placing, in a state championship of the same sport and level." });
+// ATH-12 codes are ATH-11's with a "national_" prefix.
+const champErr = (e, fallback) => toast(CHAMP_ERRORS[String(e?.body?.error || "").replace(/^national_/, "")] || fallback);
+function championshipsPanel(box, { teams = new Map(), writer = false, national = false } = {}) {
+  const supt = state.me.role === "superintendent", kind = national ? "national" : "state";
+  const path = national ? "/api/athletics/national-championships" : "/api/athletics/championships";
+  const entries = national ? "/api/athletics/national-championship-entries" : "/api/athletics/championship-entries", bases = national ? NATIONAL_BASES : CHAMP_BASES;
+  const q = id => national ? `n${id}` : id; // both panels can share a page
+  let picked = null;
+  const post = async (url, body, done, failed) => { try { await api.post(url, body); toast(done); load(); } catch (err) { champErr(err, failed); } };
+  const recordForm = () => {
+    const f = { ref: h("input", { id: q("ch-ref"), required: true, placeholder: "e.g. us-tx-uil", pattern: "[a-z0-9][a-z0-9-]{1,79}" }), sport: h("input", { id: q("ch-sport"), required: true, minlength: 2, maxlength: 160 }),
+      level: h("select", { id: q("ch-level") }, Object.entries(TEAM_LEVELS).map(([v, t]) => h("option", { value: v }, t))), cls: h("input", { id: q("ch-class"), maxlength: 100 }),
+      name: h("input", { id: q("ch-name"), required: true, maxlength: 200 }), format: h("select", { id: q("ch-format") }, Object.entries(CHAMP_FORMATS).map(([v, t]) => h("option", { value: v }, t))),
+      from: h("input", { id: q("ch-from"), type: "date", required: true }), to: h("input", { id: q("ch-to"), type: "date", required: true }),
+      limit: h("input", { id: q("ch-limit"), type: "number", min: 1, max: 512, required: true }), evidence: h("input", { id: q("ch-evidence"), required: true, minlength: 3, maxlength: 500 }) };
+    return h("form", { class: "stack", onsubmit: e => { e.preventDefault();
+        if (f.to.value < f.from.value) return toast("The end date can't be before the start date.");
+        const entryLimit = Number(f.limit.value);
+        if (!Number.isInteger(entryLimit) || entryLimit < 1 || entryLimit > 512) return toast("The entry limit is a whole number from 1 to 512.");
+        post(path, { associationRef: f.ref.value.trim(), activityTitle: f.sport.value.trim(), level: f.level.value, ...(f.cls.value.trim() ? { classification: f.cls.value.trim() } : {}),
+          name: f.name.value.trim(), format: f.format.value, startsOn: f.from.value, endsOn: f.to.value, entryLimit, sourceEvidence: f.evidence.value.trim() }, "Recorded. Schools can enter teams.", "Couldn't record it."); } },
+      h("h4", {}, `Record a ${kind} championship`), h("label", { for: q("ch-ref") }, "Association id"), f.ref, h("label", { for: q("ch-sport") }, "Sport"), f.sport, h("label", { for: q("ch-level") }, "Level"), f.level,
+      h("label", { for: q("ch-class") }, "Classification (optional)"), f.cls, h("label", { for: q("ch-name") }, "Name"), f.name, h("label", { for: q("ch-format") }, "Format"), f.format,
+      h("label", { for: q("ch-from") }, "Starts on"), f.from, h("label", { for: q("ch-to") }, "Ends on"), f.to, h("label", { for: q("ch-limit") }, "Entry limit"), f.limit,
+      h("label", { for: q("ch-evidence") }, "Evidence (the association's published bracket or notice)"), f.evidence, h("button", { class: "btn", type: "submit" }, "Record championship"));
+  };
+  const nationalEnterForm = (ch, stateEntries) => {
+    const fit = stateEntries.filter(x => x.status === "confirmed" && x.level === ch.level);
+    if (!fit.length) return h("p", { class: "small muted" }, "Enter a team once it has a confirmed state championship entry at this level.");
+    const f = { entry: h("select", { id: q("ce-reg") }, fit.map(x => h("option", { value: x.id }, `${x.team} · ${x.championshipName}${x.finalPlacement ? `, placed ${x.finalPlacement}` : ""}`))),
+      basis: h("select", { id: q("ce-basis") }, Object.entries(NATIONAL_BASES).map(([v, t]) => h("option", { value: v }, t))),
+      evidence: h("input", { id: q("ce-evidence"), maxlength: 500 }), seed: h("input", { id: q("ce-seed"), type: "number", min: 1, max: 512 }) };
+    return h("form", { class: "stack", onsubmit: e => { e.preventDefault();
+        const basis = f.basis.value, evidence = f.evidence.value.trim(), seed = f.seed.value ? Number(f.seed.value) : null;
+        if (basis !== "state_finish" && evidence.length < 3) return toast("Add the evidence for an at-large pick or appeal.");
+        post(`${path}/${ch.id}/entries`, { stateEntryId: f.entry.value, qualificationBasis: basis, ...(evidence ? { qualificationEvidence: evidence } : {}), ...(seed ? { seed } : {}) },
+          "Entered. The superintendent confirms it.", "Couldn't enter the team."); } },
+      h("h4", {}, "Enter a team"), h("label", { for: q("ce-reg") }, "State championship entry"), f.entry, h("label", { for: q("ce-basis") }, "How it qualified"), f.basis,
+      h("label", { for: q("ce-evidence") }, "Evidence (needed for an at-large pick or appeal)"), f.evidence, h("label", { for: q("ce-seed") }, "Seed (optional)"), f.seed,
+      h("button", { class: "btn", type: "submit" }, "Enter team"));
+  };
+  const enterForm = (ch, regs, placements) => {
+    const fit = regs.filter(r => r.status === "approved" && r.associationRef === ch.associationRef && r.level === ch.level);
+    if (!fit.length) return h("p", { class: "small muted" }, "Enter a team once it has an approved registration at this level with this association.");
+    const f = { reg: h("select", { id: q("ce-reg") }, fit.map(r => h("option", { value: r.id }, teams.get(r.activityId) || "A team"))),
+      basis: h("select", { id: q("ce-basis") }, Object.entries(CHAMP_BASES).map(([v, t]) => h("option", { value: v }, t))), placement: h("select", { id: q("ce-placement") }),
+      evidence: h("input", { id: q("ce-evidence"), maxlength: 500 }), seed: h("input", { id: q("ce-seed"), type: "number", min: 1, max: 512 }) };
+    const fill = () => { const reg = fit.find(r => r.id === f.reg.value);
+      f.placement.replaceChildren(...placements.filter(p => p.status === "active" && p.activityId === reg?.activityId).map(p => h("option", { value: p.id }, `${p.groupingName} (${fullDay(p.effectiveFrom)} to ${fullDay(p.effectiveTo)})`))); };
+    f.reg.addEventListener("change", fill); fill();
+    return h("form", { class: "stack", onsubmit: e => { e.preventDefault();
+        const basis = f.basis.value, evidence = f.evidence.value.trim(), seed = f.seed.value ? Number(f.seed.value) : null;
+        if (basis === "grouping_finish" && !f.placement.value) return toast("Pick the team's conference or league placement.");
+        if (["at_large", "appeal_decision"].includes(basis) && evidence.length < 3) return toast("Add the evidence for an at-large pick or appeal.");
+        post(`${path}/${ch.id}/entries`, { registrationId: f.reg.value, qualificationBasis: basis, ...(basis === "grouping_finish" ? { placementId: f.placement.value } : {}),
+          ...(evidence ? { qualificationEvidence: evidence } : {}), ...(seed ? { seed } : {}) }, "Entered. The superintendent confirms it.", "Couldn't enter the team."); } },
+      h("h4", {}, "Enter a team"), h("label", { for: q("ce-reg") }, "Team"), f.reg, h("label", { for: q("ce-basis") }, "How it qualified"), f.basis,
+      h("label", { for: q("ce-placement") }, "Conference or league placement (for a finish)"), f.placement, h("label", { for: q("ce-evidence") }, "Evidence (needed for an at-large pick or appeal)"), f.evidence,
+      h("label", { for: q("ce-seed") }, "Seed (optional)"), f.seed, h("button", { class: "btn", type: "submit" }, "Enter team"));
+  };
+  const load = async () => {
+    const r = await safe(api.get(path));
+    if (!r || !Array.isArray(r.data)) return box.replaceChildren(h("p", { class: "muted small" }, `Couldn't load ${kind} championships.`));
+    if (!r.data.length) return box.replaceChildren(empty(`No ${kind} championships are recorded yet.`), supt ? recordForm() : null);
+    const ch = r.data.find(x => x.id === picked) || r.data[0]; picked = ch.id;
+    const [en, rg] = await Promise.all([safe(api.get(`${path}/${ch.id}/entries`)), safe(api.get("/api/athletics/team-registrations"), { data: [] })]);
+    const regs = actList(rg?.data), regById = new Map(regs.map(x => [x.id, x]));
+    let placements = [], stateEntries = [];
+    if (national) {
+      const states = actList((await safe(api.get("/api/athletics/championships")))?.data);
+      stateEntries = (await Promise.all(states.map(async sc => actList((await safe(api.get(`/api/athletics/championships/${sc.id}/entries`)))?.data)
+        .map(x => ({ ...x, level: sc.level, championshipName: sc.name, team: teams.get(regById.get(x.registrationId)?.activityId) || "A team" }))))).flat();
+    }
+    if (!national && writer && state.me.schoolId) {
+      const pl = await safe(api.get(`/api/athletics/competition-placements?schoolId=${encodeURIComponent(state.me.schoolId)}`));
+      const groups = new Map((await groupingsFor([ch.associationRef])).map(g => [g.id, g.name]));
+      placements = actList(pl?.data).map(p => ({ ...p, groupingName: groups.get(p.groupingId) || "A grouping" }));
+    }
+    const today = localDay(), open = ch.status === "published" && ch.startsOn > today, ended = ch.endsOn < today;
+    const pick = h("select", { id: q("ch-pick"), onchange: e => { picked = e.target.value; load(); } },
+      r.data.map(x => h("option", { value: x.id, selected: x.id === ch.id }, `${x.name} · ${x.activityTitle}, ${TEAM_LEVELS[x.level] || x.level}${x.status === "cancelled" ? " (cancelled)" : ""}`)));
+    const placingForm = (x, label) => { const id = `cp-place-${x.id}`, n = h("input", { id, type: "number", min: 1, max: 512, required: true, "aria-label": `Final placing: ${label}` });
+      return h("form", { class: "row wrap", onsubmit: e => { e.preventDefault(); const rank = Number(n.value);
+          if (!Number.isInteger(rank) || rank < 1 || rank > 512) return toast("Write a whole number from 1 to 512.");
+          post(`${entries}/${x.id}/placement`, { finalPlacement: rank }, "Placing recorded.", "Couldn't record the placing."); } },
+        n, h("button", { class: "btn small", type: "submit" }, "Record placing")); };
+    const stateById = new Map(stateEntries.map(x => [x.id, x]));
+    const item = x => { const team = (national ? stateById.get(x.stateEntryId)?.team : teams.get(regById.get(x.registrationId)?.activityId)) || "A school's team", label = `${team} in ${ch.name}`;
+      return h("li", {}, h("div", { class: "row wrap" }, h("b", { class: "grow" }, `${x.seed ? `#${x.seed} ` : ""}${team}`), chip(...(ENTRY_STATUS[x.status] || ["expected", x.status]))),
+        h("p", { class: "small muted" }, [bases[x.qualificationBasis] || x.qualificationBasis, x.qualificationEvidence].filter(Boolean).join(": ")),
+        x.confirmedAt ? h("p", { class: "small muted" }, `Confirmed ${fullDay(x.confirmedAt)}: ${x.confirmationEvidence}`) : null,
+        x.withdrawnAt ? h("p", { class: "small muted" }, `Withdrawn ${fullDay(x.withdrawnAt)}: ${x.withdrawReason}`) : null,
+        x.finalPlacement ? h("p", { class: "small" }, `Final placing: ${x.finalPlacement}`) : null,
+        h("div", { class: "btns" },
+          supt && x.status === "entered" && x.enteredBy !== state.me.userId ? h("span", {}, h("button", { class: "btn small", type: "button", "aria-label": `Confirm: ${label}`,
+            onclick: e => reasonForm(e.target.parentNode, "Confirmation evidence (the association's entry list)", text => post(`${entries}/${x.id}/confirm`, { confirmationEvidence: text }, "Confirmed.", "Couldn't confirm it.")) }, "Confirm")) : null,
+          !national && (supt || writer) && x.status !== "withdrawn" && !x.finalPlacement ? h("span", {}, h("button", { class: "btn small", type: "button", "aria-label": `Withdraw: ${label}`,
+            onclick: e => reasonForm(e.target.parentNode, "Why withdraw this entry?", reason => post(`${entries}/${x.id}/withdraw`, { reason }, "Withdrawn.", "Couldn't withdraw it.")) }, "Withdraw")) : null,
+          supt && x.status === "confirmed" && ended && !x.finalPlacement ? placingForm(x, label) : null)); };
+    box.replaceChildren(h("label", { for: q("ch-pick") }, "Championship"), pick,
+      h("p", { class: "small muted" }, [ch.associationRef, ch.classification, CHAMP_FORMATS[ch.format] || ch.format, `${fullDay(ch.startsOn)} to ${fullDay(ch.endsOn)}`, `up to ${ch.entryLimit} teams`].filter(Boolean).join(" · ")),
+      h("p", { class: "small muted" }, `Evidence: ${ch.sourceEvidence}`), ch.cancelledAt ? h("p", { class: "small muted" }, `Cancelled ${fullDay(ch.cancelledAt)}: ${ch.cancelReason}`) : null,
+      supt && ch.status === "published" ? h("div", { class: "btns" }, h("span", {}, h("button", { class: "btn small", type: "button", "aria-label": `Cancel championship: ${ch.name}`,
+        onclick: e => reasonForm(e.target.parentNode, "Why cancel this championship?", reason => post(`${path}/${ch.id}/cancel`, { reason }, "Cancelled.", "Couldn't cancel it.")) }, "Cancel championship"))) : null,
+      actList(en?.data).length ? h("ul", { class: "list" }, en.data.map(item)) : empty("No teams entered yet."),
+      writer && open ? (national ? nationalEnterForm(ch, stateEntries) : enterForm(ch, regs, placements)) : null, supt ? recordForm() : null);
+  };
+  load();
+  return box;
+}
+function schoolChampionshipsCard(sports) {
+  return h("section", { class: "card", "aria-label": "State championships" }, h("h3", {}, "State championships"),
+    h("p", { class: "small muted" }, "Enter a registered team in a state championship before it starts. The superintendent confirms entries and records final placings."),
+    championshipsPanel(h("div", { class: "stack", "aria-live": "polite" }), { teams: new Map(sports.map(s => [s.id, s.title])), writer: true }));
+}
+async function districtChampionshipsCard() {
+  const [schools, acts] = await Promise.all([safe(api.get("/api/schools"), { data: [] }), safe(api.get("/api/activities"), { data: [] })]);
+  const names = new Map(actList(schools?.data).map(s => [s.id, s.name]));
+  const teams = new Map(actList(acts?.data).filter(a => a.kind === "sport").map(a => [a.id, `${a.title} (${names.get(a.schoolId) || "another school"})`]));
+  return h("section", { class: "card", "aria-label": "State championships" }, h("h2", {}, "State championships"),
+    h("p", { class: "small muted" }, "Record each state championship with the association's evidence, confirm school entries and record final placings once it ends. Every change is audited."),
+    championshipsPanel(h("div", { class: "stack", "aria-live": "polite" }), { teams }));
+}
+function schoolNationalChampionshipsCard(sports) {
+  return h("section", { class: "card", "aria-label": "National championships" }, h("h3", {}, "National championships"),
+    h("p", { class: "small muted" }, "Enter a team that finished a state championship in a national championship before it starts. The superintendent confirms entries and records final placings."),
+    championshipsPanel(h("div", { class: "stack", "aria-live": "polite" }), { teams: new Map(sports.map(s => [s.id, s.title])), writer: true, national: true }));
+}
+async function districtNationalChampionshipsCard() {
+  const [schools, acts] = await Promise.all([safe(api.get("/api/schools"), { data: [] }), safe(api.get("/api/activities"), { data: [] })]);
+  const names = new Map(actList(schools?.data).map(s => [s.id, s.name]));
+  const teams = new Map(actList(acts?.data).filter(a => a.kind === "sport").map(a => [a.id, `${a.title} (${names.get(a.schoolId) || "another school"})`]));
+  return h("section", { class: "card", "aria-label": "National championships" }, h("h2", {}, "National championships"),
+    h("p", { class: "small muted" }, "Record each national championship with the governing body's evidence, confirm entries from state finishers and record final placings once it ends. Every change is audited."),
+    championshipsPanel(h("div", { class: "stack", "aria-live": "polite" }), { teams, national: true }));
+}
+// ATH-15: counts of athletic participation and competition for a school
+// year: totals only, never a named student. The server hides any participant
+// count under 10 (and the district total when a school's count is hidden).
+const PARTICIPATION_ROWS = [["participants", "Students on active rosters"], ["approvedTeamRegistrations", "Approved team registrations"], ["contestsScheduled", "Games scheduled"],
+  ["contestsVerified", "Games with a verified score"], ["forfeits", "Forfeits"], ["contestsCancelled", "Games cancelled"], ["contestsWithApprovedOfficials", "Scheduled games with approved officials"],
+  ["stateEntriesConfirmed", "State championship entries"], ["statePlacements", "State championship placings"], ["nationalEntriesConfirmed", "National championship entries"],
+  ["nationalPlacements", "National championship placings"]];
+const schoolYearOf = day => { const y = Number(day.slice(0, 4)); return Number(day.slice(5, 7)) >= 7 ? `${y}-${y + 1}` : `${y - 1}-${y}`; };
+function participationReportCard({ district = false } = {}) {
+  const box = h("div", { class: "stack", "aria-live": "polite" }), current = schoolYearOf(localDay()), y = Number(current.slice(0, 4));
+  const year = h("select", { id: "pr-year" }, [0, 1, 2, 3].map(n => `${y - n}-${y - n + 1}`).map(v => h("option", { value: v }, v)));
+  const sport = h("input", { id: "pr-sport", maxlength: 160, placeholder: "All sports" });
+  const show = async () => {
+    const q = new URLSearchParams({ schoolYear: year.value, ...(sport.value.trim() ? { sportTitle: sport.value.trim() } : {}) });
+    const [r, schools] = await Promise.all([safe(api.get(`/api/athletics/participation-report?${q}`)), district ? safe(api.get("/api/schools"), { data: [] }) : null]);
+    if (!r?.data || !Array.isArray(r.data.schools)) return box.replaceChildren(h("p", { class: "muted small" }, "Couldn't load the participation report."));
+    const names = new Map(actList(schools?.data).map(s => [s.id, s.name]));
+    const cols = [...r.data.schools.map(s => ({ label: names.get(s.schoolId) || (district ? "A school" : "This school"), row: s })), ...(r.data.districtTotal ? [{ label: "District total", row: r.data.districtTotal }] : [])];
+    const cell = (row, key) => key === "participants" ? (row.participants?.suppressed ? "Fewer than 10" : String(row.participants?.count ?? 0)) : String(row[key] ?? 0);
+    box.replaceChildren(cols.length ? h("div", { class: "tablewrap", role: "region", "aria-label": "Participation counts", tabindex: 0 },
+      h("table", {}, h("caption", { class: "sr" }, `Athletic participation, ${year.value}${sport.value.trim() ? `, ${sport.value.trim()}` : ""}`),
+        h("thead", {}, h("tr", {}, h("th", { scope: "col" }, "Count"), cols.map(c => h("th", { scope: "col" }, c.label)))),
+        h("tbody", {}, PARTICIPATION_ROWS.map(([key, label]) => h("tr", {}, h("th", { scope: "row" }, label), cols.map(c => h("td", {}, cell(c.row, key))))))))
+      : empty("No schools to show."), h("p", { class: "small muted" }, "Counts only. A participant count under 10 isn't shown, so no student can be picked out."));
+  };
+  show();
+  return h("section", { class: "card", "aria-label": "Athletic participation report" }, h(district ? "h2" : "h3", {}, "Athletic participation report"),
+    h("p", { class: "small muted" }, "How many students took part and how the season went, for a school year (July to June). Counts only, never names."),
+    h("form", { class: "row wrap", onsubmit: e => { e.preventDefault(); show(); } }, h("label", { for: "pr-year" }, "School year"), year,
+      h("label", { for: "pr-sport" }, "Sport (exact team title, optional)"), sport, h("button", { class: "btn small", type: "submit" }, "Show")), box);
+}
+// LRN-02: the district's crosswalk from its own learning standards to a
+// state's standards. A district superintendent adds a state standard set,
+// fills it while it's a draft, publishes or retires it, proposes how a
+// district standard maps to a state standard and approves another leader's
+// proposal (never their own). Coverage shows which state standards an
+// approved mapping covers. Catalog data only: no student records.
+const STATE_SET_STATUS = { draft: ["expected", "Draft"], published: ["present", "Published"], retired: ["absent", "Retired"] };
+const MAPPING_RELATIONS = { exact: "Exact match", partial: "Partly matches", broader: "Ours is broader", narrower: "Ours is narrower" };
+const STATE_STD_ERRORS = { invalid_state_standards_input: "Check the fields: a two-letter state code, the subject, title, version, adoption date and an https link if you add one.",
+  future_adopted_on: "The adoption date can't be in the future.", state_standard_set_not_draft: "Only a draft set can take new standards or be published.",
+  empty_state_standard_set: "Add at least one standard before publishing.", state_standard_set_not_published: "Publish the set before mapping to it.",
+  independent_approver_required: "Another district leader approves a mapping you proposed.", state_standards_duplicate: "That already exists.",
+  state_standards_conflict: "That change isn't allowed in the record's current state.", state_standards_record_not_found: "That record wasn't found. Reload to see it." };
+const stdErr = (e, fallback) => toast(STATE_STD_ERRORS[e?.body?.error] || fallback);
+// One standard per line: code | grade | description.
+function parseStandardLines(text) {
+  const lines = text.split("\n").map(l => l.trim()).filter(Boolean), out = [];
+  for (const [i, line] of lines.entries()) {
+    const [code, grade, ...rest] = line.split("|").map(x => x.trim());
+    const description = rest.join("|").trim();
+    if (!/^[A-Za-z0-9._-]{1,60}$/.test(code || "") || !grade || grade.length > 4 || !description || description.length > 500) return { error: `Line ${i + 1} needs a code, a grade of up to 4 characters and a description, split by |.` };
+    out.push({ code, grade_level: grade, description });
+  }
+  if (!out.length) return { error: "Add at least one line." };
+  if (out.length > 500) return { error: "Add up to 500 standards at a time." };
+  if (new Set(out.map(s => s.code)).size !== out.length) return { error: "Each code can appear once." };
+  return { standards: out };
+}
+async function stateStandardsCard() {
+  const box = h("div", { class: "stack", "aria-live": "polite" }), base = "/api/learning";
+  const supt = state.me.role === "superintendent" && !state.me.schoolId;
+  let picked = null;
+  const post = async (url, body, done, failed) => { try { await api.post(url, body); toast(done); load(); } catch (err) { stdErr(err, failed); } };
+  const createForm = () => {
+    const f = { code: h("input", { id: "ss-state", required: true, maxlength: 2, placeholder: "e.g. TX" }), subject: h("input", { id: "ss-subject", required: true, maxlength: 40 }),
+      title: h("input", { id: "ss-title", required: true, maxlength: 120 }), version: h("input", { id: "ss-version", required: true, maxlength: 40 }),
+      adopted: h("input", { id: "ss-adopted", type: "date", required: true, max: localDay() }), url: h("input", { id: "ss-url", type: "url", placeholder: "https://" }) };
+    return h("form", { class: "stack", onsubmit: e => { e.preventDefault();
+        const url = f.url.value.trim();
+        if (url && !url.startsWith("https://")) return toast("The source link must start with https://.");
+        post(`${base}/state-standard-sets`, { state_code: f.code.value.trim().toUpperCase(), subject: f.subject.value.trim(), title: f.title.value.trim(), version: f.version.value.trim(),
+          adopted_on: f.adopted.value, ...(url ? { source_url: url } : {}) }, "Added as a draft. Add its standards, then publish it.", "Couldn't add the set."); } },
+      h("h3", {}, "Add a state standard set"), h("label", { for: "ss-state" }, "State code"), f.code, h("label", { for: "ss-subject" }, "Subject"), f.subject,
+      h("label", { for: "ss-title" }, "Title"), f.title, h("label", { for: "ss-version" }, "Version"), f.version, h("label", { for: "ss-adopted" }, "Adopted on"), f.adopted,
+      h("label", { for: "ss-url" }, "Source link (optional)"), f.url, h("button", { class: "btn", type: "submit" }, "Add set"));
+  };
+  const load = async () => {
+    const r = await safe(api.get(`${base}/state-standard-sets`));
+    if (!r || !Array.isArray(r.data)) return box.replaceChildren(h("p", { class: "muted small" }, "Couldn't load state standard sets."));
+    if (!r.data.length) return box.replaceChildren(empty("No state standard sets yet."), supt ? createForm() : null);
+    const set = r.data.find(s => s.id === picked) || r.data[0]; picked = set.id;
+    const [detail, cov, ours, maps] = await Promise.all([safe(api.get(`${base}/state-standard-sets/${set.id}`)), set.status === "published" ? safe(api.get(`${base}/state-standard-sets/${set.id}/coverage`)) : null,
+      safe(api.get(`${base}/standards`), { data: [] }), safe(api.get(`${base}/state-standard-sets/${set.id}/mappings`), { data: [] })]);
+    const standards = actList(detail?.data?.standards), district = actList(ours?.data), districtById = new Map(district.map(s => [s.id, s]));
+    const live = actList(maps?.data).filter(m => m.status !== "retired"), mapsBy = id => live.filter(m => m.state_standard_id === id);
+    const label = s => `${s.title} (${s.state_code} ${s.subject}, ${s.version})`;
+    const pick = h("select", { id: "ss-pick", onchange: e => { picked = e.target.value; load(); } }, r.data.map(s => h("option", { value: s.id, selected: s.id === set.id }, label(s))));
+    const addForm = () => { const lines = h("textarea", { id: "ss-lines", rows: 5, required: true, placeholder: "MATH.3.1 | 3 | Multiply within 100" });
+      return h("form", { class: "stack", onsubmit: e => { e.preventDefault(); const p = parseStandardLines(lines.value);
+          if (p.error) return toast(p.error);
+          post(`${base}/state-standard-sets/${set.id}/standards`, { standards: p.standards }, `Added ${p.standards.length} standard${p.standards.length === 1 ? "" : "s"}.`, "Couldn't add the standards."); } },
+        h("h4", {}, "Add standards"), h("label", { for: "ss-lines" }, "One per line: code | grade | description"), lines, h("button", { class: "btn small", type: "submit" }, "Add standards")); };
+    const mapForm = () => {
+      const f = { theirs: h("select", { id: "sm-state" }, standards.map(st => h("option", { value: st.id }, `${st.code}: ${st.description}`))),
+        ours: h("select", { id: "sm-ours" }, district.map(d => h("option", { value: d.id }, `${d.code}: ${d.description}`))),
+        rel: h("select", { id: "sm-rel" }, Object.entries(MAPPING_RELATIONS).map(([v, t]) => h("option", { value: v }, t))), note: h("input", { id: "sm-note", maxlength: 500 }) };
+      return h("form", { class: "stack", onsubmit: e => { e.preventDefault();
+          post(`${base}/standard-mappings`, { learning_standard_id: f.ours.value, state_standard_id: f.theirs.value, relation: f.rel.value, ...(f.note.value.trim() ? { note: f.note.value.trim() } : {}) },
+            "Proposed. Another district leader approves it.", "Couldn't propose the mapping."); } },
+        h("h4", {}, "Propose a mapping"), h("label", { for: "sm-state" }, "State standard"), f.theirs, h("label", { for: "sm-ours" }, "District standard"), f.ours,
+        h("label", { for: "sm-rel" }, "How the district standard relates"), f.rel, h("label", { for: "sm-note" }, "Note (optional)"), f.note,
+        h("button", { class: "btn small", type: "submit" }, "Propose mapping"));
+    };
+    const item = st => { const maps = mapsBy(st.id);
+      return h("li", {}, h("div", { class: "row wrap" }, h("b", { class: "grow" }, `${st.code} · grade ${st.grade_level}`), set.status === "published" ? chip(...(maps.some(m => m.status === "approved") ? ["present", "Covered"] : ["expected", "Not covered"])) : null),
+        h("p", { class: "small" }, st.description),
+        maps.length ? h("ul", { class: "list small" }, maps.map(m => { const ds = districtById.get(m.learning_standard_id);
+          const name = `${ds ? ds.code : "district standard"} to ${st.code}`;
+          return h("li", { class: "row wrap" }, h("span", { class: "grow" }, `${ds ? ds.code : "A district standard"} · ${MAPPING_RELATIONS[m.relation] || m.relation}${m.note ? ` · ${m.note}` : ""}`),
+            chip(...(m.status === "approved" ? ["present", "Approved"] : ["expected", "Waiting for approval"])),
+            supt && m.status === "proposed" && m.proposed_by !== state.me.userId && set.status === "published" ? h("span", {}, h("button", { class: "btn small", type: "button", "aria-label": `Approve mapping: ${name}`,
+              onclick: () => post(`${base}/standard-mappings/${m.id}/approve`, {}, "Approved. It counts toward coverage now.", "Couldn't approve it.") }, "Approve")) : null,
+            supt ? h("span", {}, h("button", { class: "btn small", type: "button", "aria-label": `Retire mapping: ${name}`,
+              onclick: e => reasonForm(e.target.parentNode, "Why retire this mapping?", reason => post(`${base}/standard-mappings/${m.id}/retire`, { retire_reason: reason }, "Retired.", "Couldn't retire it."), 500) }, "Retire")) : null); })) : null,
+        null); };
+    box.replaceChildren(h("label", { for: "ss-pick" }, "State standard set"), pick,
+      h("div", { class: "row wrap" }, h("span", { class: "grow small muted" }, [`Adopted ${fullDay(set.adopted_on)}`, set.source_url ? "Source linked below" : null].filter(Boolean).join(" · ")), chip(...(STATE_SET_STATUS[set.status] || ["expected", set.status]))),
+      set.source_url ? h("p", { class: "small" }, h("a", { href: set.source_url, target: "_blank", rel: "noopener noreferrer" }, "The state's published standards")) : null,
+      set.retire_reason ? h("p", { class: "small muted" }, `Retired: ${set.retire_reason}`) : null,
+      cov?.data ? h("p", {}, `${cov.data.covered} of ${cov.data.covered + cov.data.uncovered} state standards covered by an approved mapping.`) : null,
+      supt && set.status !== "retired" ? h("div", { class: "btns" },
+        set.status === "draft" ? h("span", {}, h("button", { class: "btn small", type: "button", onclick: () => post(`${base}/state-standard-sets/${set.id}/publish`, {}, "Published. You can map to it now.", "Couldn't publish it.") }, "Publish set")) : null,
+        h("span", {}, h("button", { class: "btn small", type: "button", "aria-label": `Retire set: ${label(set)}`,
+          onclick: e => reasonForm(e.target.parentNode, "Why retire this set?", reason => post(`${base}/state-standard-sets/${set.id}/retire`, { retire_reason: reason }, "Retired.", "Couldn't retire it.")) }, "Retire set"))) : null,
+      standards.length ? h("ul", { class: "list" }, standards.map(item)) : empty("No standards in this set yet."),
+      supt && set.status === "draft" ? addForm() : null,
+      supt && set.status === "published" && district.length && standards.length ? mapForm() : null,
+      supt && set.status === "published" && !district.length ? h("p", { class: "small muted" }, "Add district learning standards before mapping to this set.") : null,
+      supt ? createForm() : null);
+  };
+  load();
+  return h("section", { class: "card", "aria-label": "State standards crosswalk" }, h("h2", {}, "State standards crosswalk"),
+    h("p", { class: "small muted" }, supt ? "Load a state's standards, publish them, and map the district's learning standards to them. A mapping counts once another district leader approves it. Every change is audited."
+      : "How the district's learning standards map to the state's. District leaders keep the crosswalk."), box);
+}
+// The district Curriculum tab is "standards": "curriculum" is the course units subview (LRN-04).
+VIEWS.standards = async () => [h("h2", {}, "Curriculum"), h("p", { class: "muted" }, "The district's standards and how they line up with the state's."), await stateStandardsCard()];
 async function masterControlPoliciesCard() {
   const d = (await safe(api.get("/api/district/policy-bundles")))?.data;
   if (!d || !Array.isArray(d.bundles)) return null;
@@ -8273,7 +8663,10 @@ VIEWS.integrations = async () => {
     state.me.role === "superintendent" ? await districtRulebooksCard() : null,
     state.me.role === "superintendent" ? await districtOfficialsCard() : null,
     state.me.role === "superintendent" ? await districtTeamRegistrationsCard() : null,
-    state.me.role === "superintendent" ? await districtContestsCard() : null];
+    state.me.role === "superintendent" ? await districtContestsCard() : null,
+    state.me.role === "superintendent" ? await districtChampionshipsCard() : null,
+    state.me.role === "superintendent" ? await districtNationalChampionshipsCard() : null,
+    state.me.role === "superintendent" ? participationReportCard({ district: true }) : null];
   if (!enabled) return [...out, h("p", { class: "notice" }, "Data links are off on this server. District IT turns them on by setting INTEGRATIONS_KEY.")];
   const results = new Map(); // connector id -> last preview/apply result (this page view)
   const resultCard = (c, res) => {
