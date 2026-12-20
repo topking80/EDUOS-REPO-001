@@ -20,6 +20,11 @@ export const sources=Object.freeze({
  CT:"https://data.ct.gov/Education/Education-Directory/9k2y-kqxn",
  DE:"https://directory.doe.k12.de.us/",
  FL:"https://web03.fldoe.org/Schools/schoolmap_text.asp",
+ KS:"https://www.ksde.gov/data-and-reporting/directories",
+ KY:"https://openhouse.education.ky.gov/Home/Index",
+ LA:"https://doe.louisiana.gov/data-and-reports/school-system-attributes",
+ ME:"https://neo.maine.gov/DOE/neo/Supersearch/Supersearch/SAU",
+ MD:"https://msde.maryland.gov/school-systems",
  GA:"https://app.doe.k12.ga.us/ows-bin/owa/main_pack_school_addr.entry_form"
 });
 const sha=b=>createHash("sha256").update(b).digest("hex");
