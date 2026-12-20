@@ -18,9 +18,9 @@ DATABASE_URL=<owner url> npm run db:migrate
 The runner's historical fixed list ends at
 `050_restore_safe_generated_columns.sql`. It discovers every later numbered
 migration with `shippedMigrations()` and applies the discovered files in
-filename order. The checkout through LRN-04 syllabus and outlines
-contains **332 numbered migration files**, with the highest prefix at 341
-(`341_lrn04_curriculum_syllabus_outlines.sql`). Prefixes 335–341 are contiguous.
+filename order. This checkout
+contains **334 numbered migration files**, with the highest prefix at 343
+(`343_audit_deferred_permissions.sql`). Prefixes 335–343 are contiguous.
 Prefixes 084 and 141–149 are
 intentionally unused. Prefixes 083 and 086 each have two historical files;
 do not rename, renumber, fill gaps, or edit an already-applied migration.
@@ -164,6 +164,8 @@ The post-37.7.4 migration additions on this checkout are:
 | `339_ath_audit_batch2_guards.sql` | ATH-2/ATH-3/ATH-11 audit batch 2. Tightens team-registration placement checks, contest opponent/membership checks, and championship entry membership checks. Function replacements only; no new tables or grants. |
 | `340_watch01_public_streams.sql` | WATCH-01 slice 2. A `public` stream audience; a district switch `district_stream_settings.public_streams_allowed` (default off) that must be on before a school marks a stream public; triggers that refuse a public stream, or a new title for one, when the event title names a student of the school; and the viewer catalog definer (listing fields only). Existing streams keep their audience. Apply the runtime grants template with the migration. |
 | `341_lrn04_curriculum_syllabus_outlines.sql` | LRN-04. Lets teachers submit a syllabus or unit outlines instead of full units, unless the district turns on `curriculum_full_units_required` (off by default). Adds a defaulted column to `district_settings` and `curriculum_units`, one function and a replaced guard. Existing units become full units. Apply the runtime grants template with the migration. |
+| `342_audit_batch6_low_hardening.sql` | Aligns school message and peer notice permissions, excludes cancelled events from official bookings, and checks coaches and linked competitions before registration or entry changes. No signature changes. |
+| `343_audit_deferred_permissions.sql` | Protects verified contest results, scopes live SRO status access, restricts schedule writes to school leads and includes vice principals in school message management. Apply the runtime grants template for the SRO policy helper. |
 
 These migration names describe schema changes, not proof that every associated
 client workflow or production integration is enabled. In particular, migrations

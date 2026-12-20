@@ -36,7 +36,7 @@ The app's tokens (`eduos/design-tokens/eduos-tokens.json`, built into
 | `--eduos-ocean` | `#102b43` | header and deep backgrounds |
 | `--eduos-blue` | `#245b72` | the default school colour |
 | `--eduos-teal` | `#20a4a8` | artwork, secondary accents |
-| `--eduos-amber` | `#f1b15b` | the default accent and focus ring |
+| `--eduos-amber` | `#f1b15b` | brand accent for artwork |
 | `--eduos-paper` | `#edf3f5` | light artwork backgrounds |
 
 The working tokens (Gold is the default; Classic, Midnight and Slate provide parallel light and dark palettes):
@@ -75,9 +75,9 @@ The working tokens (Gold is the default; Classic, Midnight and Slate provide par
 - A school can't publish branding that fails AA: the API refuses it
   (`contrast_failed`), and the designer suggests the nearest passing shade.
 - Check new colour pairs with `EduOSContrast.ratio()`, not by eye.
-- `app.js` adjusts a school's accent and link colours against the
-  lowest-contrast surface of the appearance (`--surface-2`), not just the card
-  colour, so they hold AA on the page, cards and nested cards.
+- `app.js` adjusts a school's accent and link colours against the active
+  theme's page (`--bg`), cards (`--surface`) and nested cards (`--surface-2`)
+  until both colours meet AA on all three.
 
 ## Type
 
@@ -113,9 +113,9 @@ The working tokens (Gold is the default; Classic, Midnight and Slate provide par
 ## Focus, keyboard and screen readers
 
 - Every control is reachable and usable by keyboard; the focus ring is a
-  3px outline: `--accent` with a 2px offset in `app.css`, amber with a 3px
-  offset on buttons, links and tabbable elements in `eduos-visual-system.css`;
-  4px in high contrast. Never remove an outline without replacing it.
+  3px `--accent` outline with a 2px offset in `app.css`. Buttons, links and
+  tabbable elements get a 3px offset in `eduos-visual-system.css`. The ring
+  is 4px thick in high contrast. Never remove an outline without replacing it.
 - The first link skips to the content (`.skip`). Visually hidden text uses
   `.sr`.
 - Changes the person should hear (saved, refused, a new alert) go through a

@@ -113,16 +113,21 @@ const STATUS_ICON = { present: "approved", mastered: "approved", boarded: "appro
 const chipIcon = (dir, file) => h("img", { class: "chip-icon", src: `/app/icons/${dir}/${file}.png`, alt: "", width: 16, height: 16, "aria-hidden": "true" });
 const chip = (status, text, art) => h("span", { class: `chip ${status}` }, art ? chipIcon("state", art) : STATUS_ICON[status] ? chipIcon("status", STATUS_ICON[status]) : null, text || STATUS_TEXT[status] || status);
 
-// ---------------- colour: keep school colours readable on dark ----------------
+// ---------------- colour: keep school colours readable on each surface ----------------
 const hex = c => { const m = /^#?([0-9a-f]{6})$/i.exec(String(c || "")); return m ? [0, 2, 4].map(i => parseInt(m[1].slice(i, i + 2), 16)) : null; };
 const toHex = rgb => "#" + rgb.map(v => Math.round(Math.max(0, Math.min(255, v))).toString(16).padStart(2, "0")).join("");
 const lum = rgb => { const [r, g, b] = rgb.map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
 const contrast = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
 const mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
-// Text colours are adjusted against the lowest-contrast surface of each appearance (--surface-2: lighter than --surface in dark, darker than white in light), so they hold AA on every surface.
 const SURFACE = hex("#1c2436"), LIGHT_SURFACE = hex("#eef2f7"), WHITE = [255, 255, 255], BLACK = [0, 0, 0], INK = hex("#0b0f19");
-// Lightens a colour (dark surface) or darkens it (light surface) until it reaches AA as text on bg.
-function readableOn(bg, color, toward = WHITE) { let c = color; for (let t = 0; t <= 1.0001 && contrast(c, bg) < 4.5; t += 0.05) c = mix(color, toward, t); return c; }
+// Check the rounded colour that CSS receives against every surface.
+function readableOn(surfaces, color, toward = WHITE) {
+  let c = color;
+  for (let step = 1; step <= 20 && surfaces.some(bg => contrast(c, bg) < 4.5); step++) {
+    c = mix(color, toward, step / 20).map(Math.round);
+  }
+  return c;
+}
 const onFill = rgb => (contrast(rgb, WHITE) >= 4.5 ? "#ffffff" : "#0b0f19");
 // Student app Phase E: the person's display settings (db/011 + db/175). Kept
 // with their account, so nothing about them is stored in the browser.
@@ -151,12 +156,24 @@ function applyBranding(b) {
     applyBranding.watching = true;
     matchMedia("(prefers-color-scheme: light)").addEventListener?.("change", () => applyBranding(state.brand));
   }
-  // An accent or school colour that is too dark (dark theme) or too light (light theme) is adjusted until AA holds.
-  const surface = light ? LIGHT_SURFACE : SURFACE, toward = light ? BLACK : WHITE;
-  const acc = readableOn(surface, accent, toward);
+  const styles = typeof getComputedStyle === "function" ? getComputedStyle(document.documentElement) : null;
+  const surfaces = ["--surface-2", "--surface", "--bg"].map(name => {
+    const value = styles?.getPropertyValue(name).trim() || "";
+    const rgb = /^rgb\(\s*(\d+)[,\s]+(\d+)[,\s]+(\d+)\s*\)$/i.exec(value);
+    return hex(value) || rgb?.slice(1).map(Number);
+  }).filter(Boolean);
+  if (!surfaces.length) surfaces.push(light ? LIGHT_SURFACE : SURFACE);
+  const toward = light ? BLACK : WHITE;
+  const acc = readableOn(surfaces, accent, toward);
   root.setProperty("--accent", toHex(acc)); root.setProperty("--on-accent", contrast(acc, INK) >= 4.5 ? "#0b0f19" : "#ffffff");
-  root.setProperty("--ink", toHex(readableOn(surface, primary, toward)));
-  const fonts = { rounded: `"Nunito", "Varela Round", ui-rounded, system-ui, sans-serif`, slab: `"Roboto Slab", "Rockwell", Georgia, serif`, system: `system-ui, -apple-system, "Segoe UI", Roboto, sans-serif` };
+  root.setProperty("--ink", toHex(readableOn(surfaces, primary, toward)));
+  const fonts = {
+    serif: 'Georgia,"Times New Roman",serif',
+    readable: 'Verdana,Tahoma,"Atkinson Hyperlegible",sans-serif',
+    rounded: `"Nunito", "Varela Round", ui-rounded, system-ui, sans-serif`,
+    slab: `"Roboto Slab", "Rockwell", Georgia, serif`,
+    system: `system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`
+  };
   root.setProperty("--font", fonts[b?.branding?.font] || fonts.system);
   if (b?.publicKey) {
     const [d, s] = b.publicKey.split(".");
@@ -182,8 +199,8 @@ const ROLE_TABS = {
   lunch_staff: [["meals", "Meal service", "utensils"], ["staffing", "Staffing", "people"], ["messages", "Messages", "chat"], ["schoolnotices", "School notices", "calendar"]],
   // TC-13: gift accounts once the superintendent designates them (db/140).
   school_secretary: [["gifts", "Gift accounts", "check"], ["staffing", "Staffing", "people"], ["crew", "Dismissal", "car"], ["messages", "Messages", "chat"], ["schoolnotices", "School notices", "calendar"]],
-  principal: [["overview", "School", "grid"], ["apps", "Apps", "apps"], ["capsules", "Time Capsules", "spark"], ["history", "Student history", "book"], ["staffing", "Staffing", "people"], ["library", "Library", "book"], ["courses", "Courses", "book"], ["pickup", "Pick-up", "car"], ["transport", "Transport", "bus"], ["activities", "Clubs & Sports", "trophy"], ["budgets", "Budgets", "ledger"], ["payables", "Payables", "ledger"], ["messages", "Messages", "chat"], ["network", "Colleagues", "people"], ["devices", "Rooms & devices", "server"], ["alerts", "Alerts", "bell"], ["schoolnotices", "School notices", "calendar"]],
-  superintendent: [["overview", "District", "grid"], ["apps", "Apps", "apps"], ["capsules", "Time Capsules", "spark"], ["history", "Student history", "book"], ["staffing", "Staffing", "people"], ["library", "Library", "book"], ["alerts", "Alerts", "bell"], ["transport", "Transport", "bus"], ["budgets", "Budgets", "ledger"], ["payables", "Payables", "ledger"], ["standards", "Curriculum", "book"], ["nodes", "Nodes", "server"], ["integrations", "Data links", "link"], ["followups", "Follow-ups", "check"], ["schoolnotices", "School notices", "calendar"]],
+  principal: [["overview", "School", "grid"], ["apps", "Apps", "apps"], ["capsules", "Time Capsules", "spark"], ["history", "Student history", "book"], ["staffing", "Staffing", "people"], ["library", "Library", "book"], ["courses", "Courses", "book"], ["pickup", "Pick-up", "car"], ["transport", "Transport", "bus"], ["activities", "Clubs & Sports", "trophy"], ["budgets", "Budgets", "ledger"], ["payables", "Payables", "ledger"], ["grants", "Grants", "ledger"], ["messages", "Messages", "chat"], ["network", "Colleagues", "people"], ["devices", "Rooms & devices", "server"], ["alerts", "Alerts", "bell"], ["schoolnotices", "School notices", "calendar"]],
+  superintendent: [["overview", "District", "grid"], ["apps", "Apps", "apps"], ["capsules", "Time Capsules", "spark"], ["history", "Student history", "book"], ["staffing", "Staffing", "people"], ["library", "Library", "book"], ["alerts", "Alerts", "bell"], ["transport", "Transport", "bus"], ["budgets", "Budgets", "ledger"], ["payables", "Payables", "ledger"], ["grants", "Grants", "ledger"], ["standards", "Curriculum", "book"], ["nodes", "Nodes", "server"], ["integrations", "Data links", "link"], ["followups", "Follow-ups", "check"], ["schoolnotices", "School notices", "calendar"]],
   driver: [["route", "Route", "bus"], ["handoffs", "Handoffs", "people"], ["messages", "Messages", "chat"], ["alerts", "Alerts", "bell"], ["schoolnotices", "School notices", "calendar"]],
   sro: [["safety", "Safety", "shield"], ["reunification", "Handoffs", "people"], ["crew", "Dismissal", "car"], ["alerts", "Alerts", "bell"], ["schoolnotices", "School notices", "calendar"]],
   coach: [["teams", "My teams", "trophy"], ["alerts", "Alerts", "bell"], ["schoolnotices", "School notices", "calendar"]],
@@ -192,7 +209,7 @@ const ROLE_TABS = {
   it_admin: [["apps", "Apps", "apps"], ["devices", "Classroom devices", "server"], ["nodes", "Nodes", "server"], ["integrations", "Data links", "link"], ["staffing", "Staffing", "people"], ["library", "Library", "book"]]
 };
 const APP_NAME = { chief_of_staff: "Chief of Staff", coach: "Coach", pupil: "Student", teacher: "Teacher", parent: "Family", principal: "School leader", superintendent: "District leader", driver: "Driver", sro: "School Resource Officer", librarian: "Librarian", vice_principal: "Vice Principal", counselor: "Guidance Counselor", nurse: "School Nurse", maintenance: "Maintenance", lunch_staff: "Lunch Staff", school_secretary: "School Secretary", it_admin: "District IT" };
-const state = { me: null, brand: null, tab: null, prevTab: null, unread: 0, home: null, safety: [], safetySig: "", payablesAsOf: "", budgetsYear: "", budgetId: null };
+const state = { me: null, brand: null, tab: null, prevTab: null, unread: 0, home: null, safety: [], safetySig: "", payablesAsOf: "", budgetsYear: "", budgetId: null, grantsYear: "", grantsStatus: "", grantId: null };
 let interventionsWriteBusy = false;
 const STAFF_ROLES = ["teacher", "principal", "vice_principal", "superintendent"];
 // db/227: roles a principal can name to the dismissal and transport crew. Named, they release at pick-up.
@@ -234,7 +251,7 @@ const PHONE_TABS = {
   superintendent: ["overview", "apps", "alerts", "integrations"]
 };
 // Short names where the full one doesn't fit a phone tab (the full name stays the accessible name).
-const PHONE_LABEL = { schoolnotices: "Notices", devices: "Devices", history: "History", capsules: "Capsules", activities: "Clubs", contributions: "Items", integrations: "Data", library: "Library", budgets: "Budgets", payables: "Payables" };
+const PHONE_LABEL = { schoolnotices: "Notices", devices: "Devices", history: "History", capsules: "Capsules", activities: "Clubs", contributions: "Items", integrations: "Data", library: "Library", budgets: "Budgets", payables: "Payables", grants: "Grants" };
 function phoneSplit() {
   const all = tabsFor();
   if (all.length <= 5) return { main: all, extra: [] };
@@ -1119,7 +1136,7 @@ VIEWS.more = () => {
       h("li", {}, h("a", { href: `#/${id}` }, icon(ic), h("span", {}, label), icon("chevron"))))));
 };
 // 32.6.0: screens opened from a tab keep that tab highlighted.
-const SUBVIEWS = ["staffing", "course", "lesson", "quiz", "attempt", "mastery", "gradebook", "progress", "proof", "review", "rubric", "approvals", "edal", "roster", "node", "history", "portfolio", "capsule", "draft", "plan", "present", "teams", "coachplan", "coachlib", "states", "stateinfo", "licenses", "room", "scan", "roll", "mywork", "portfolioreview", "rankings", "historyprivacy", "emergencyrecords", "historyimport", "statepicker", "territory", "districtpicker", "districtpages"];
+const SUBVIEWS = ["staffing", "course", "lesson", "quiz", "attempt", "mastery", "gradebook", "progress", "proof", "review", "rubric", "approvals", "edal", "roster", "node", "history", "portfolio", "capsule", "draft", "plan", "present", "teams", "coachplan", "coachlib", "states", "stateinfo", "licenses", "room", "scan", "roll", "mywork", "portfolioreview", "rankings", "historyprivacy", "emergencyrecords", "historyimport", "statepicker", "territory", "districtpicker", "districtpages", "interventions"];
 function parentTab(tab) {
   if (!SUBVIEWS.includes(tab) || tabsFor().some(t => t[0] === tab)) return tab;
   if (["review", "rubric"].includes(tab)) return "grading";
@@ -1135,6 +1152,8 @@ function parentTab(tab) {
   const role = state.me?.role;
   if (tab === "node") return tabsFor().some(t => t[0] === "nodes") ? "nodes" : "overview";
   if (tab === "staffing") return "staffing";
+  // Student support opens from Staffing, so a link to it (#/interventions) lands on it under that tab.
+  if (tab === "interventions") return tabsFor().some(t => t[0] === "staffing") ? "staffing" : tab;
   return role === "parent" ? "children" : ["principal", "superintendent"].includes(role) ? "overview" : "courses";
 }
 // ART-2: keep the selected destination in the URL so a refresh or history
@@ -1166,6 +1185,9 @@ function viewFromHash(hash) {
   return tab;
 }
 async function go(tab, { push = true } = {}) {
+  const profile = state.me;
+  state.navSeq = (state.navSeq || 0) + 1;
+  const navSeq = state.navSeq;
   // SafetyOS: while an incident is live at my school, the app shows the
   // full-screen safety state. Staff can still open pick-up (reunification)
   // and the start screen; everything else waits for the all-clear.
@@ -1176,6 +1198,7 @@ async function go(tab, { push = true } = {}) {
   const open = STAFF_ROLES.includes(state.me?.role) ? ["safety", "pickup", "sos", "me"]
     : ["safety", "me", ...(state.me?.role === "parent" && reunify ? ["pickup"] : []),
       ...(tab === "pickup" && reunify && DISMISSAL_CREW_ROLES.includes(state.me?.role) && await onDismissalCrew() ? ["pickup"] : [])];
+  if (state.navSeq !== navSeq || state.me !== profile) return;
   if (live.length && !open.includes(tab)) tab = "safety";
   document.body.classList.toggle("sos-mode", liveIncidents().length > 0);
   clearInterval(state.quizTimer); clearInterval(state.draftTimer); clearInterval(state.roomTimer);
@@ -1187,17 +1210,14 @@ async function go(tab, { push = true } = {}) {
   renderTabs();
   const main = $main();
   main.replaceChildren(h("p", { class: "empty" }, "Loading…"));
-  const profile = state.me;
+  const stale = () => state.navSeq !== navSeq || state.tab !== tab || state.me !== profile || (locationKey(tab) && viewHash(tab) !== route);
   try {
     const view = VIEWS[tab] || VIEWS[tabsFor()[0]?.[0]] || VIEWS.me;
     const node = await view();
-    // A late calendar response must not replace an emergency or another profile.
-    if (tab === "schoolnotices" && (state.tab !== tab || state.me !== profile)) return;
-    if (locationKey(tab) && (state.tab !== tab || state.me !== profile || viewHash(tab) !== route)) return;
+    if (stale()) return;
     main.replaceChildren(...[familyBar(), tab === "safety" ? null : districtAlertBanner(), node].flat(Infinity).filter(Boolean));
   } catch (e) {
-    if (tab === "schoolnotices" && (state.tab !== tab || state.me !== profile)) return;
-    if (locationKey(tab) && (state.tab !== tab || state.me !== profile || viewHash(tab) !== route)) return;
+    if (stale()) return;
     if (e.status === 401) return renderSignIn();
     main.replaceChildren(h("div", { class: "card" }, h("h2", {}, "Something went wrong"), h("p", { class: "muted" }, navigator.onLine ? "Please try again." : "You're offline. EduOS needs a connection to show school data."),
       h("button", { class: "btn", type: "button", onclick: () => go(tab, { push: false }) }, "Retry")));
@@ -4720,12 +4740,13 @@ async function emergencyCheckBlock(student, kind) {
 // SAFE-08: a school leader finds a student and records that they verified the student's emergency contacts.
 function emergencyChecksCard() {
   const q = h("input", { id: "ecc-q", type: "search", maxlength: 100, placeholder: "Name or student number" });
-  const found = h("div", {}), open = h("div", { "aria-live": "polite" });
+  const found = h("div", { "aria-live": "polite" }), open = h("div", { "aria-live": "polite" });
   const show = async s => open.replaceChildren(h("h3", {}, s.display_name), await emergencyCheckBlock(s, "verify"));
   return h("section", { class: "card", "aria-label": "Emergency contact checks" }, h("h2", {}, "Emergency contact checks"),
     h("p", { class: "small muted" }, "Record that you checked a student's emergency contacts. A check says when, and lapses when the contacts change. This screen never shows the contacts."),
     h("form", { class: "row wrap", role: "search", onsubmit: async e => { e.preventDefault();
-      const list = (await safe(api.get(`/api/students?q=${encodeURIComponent(q.value.trim())}&limit=20`)))?.data || [];
+      const list = (await safe(api.get(`/api/students?q=${encodeURIComponent(q.value.trim())}&limit=20`)))?.data;
+      if (!list) return found.replaceChildren(empty("Couldn't load learners. Try Find again."));
       found.replaceChildren(list.length ? h("ul", { class: "list" }, list.map(s => h("li", { class: "row" },
         h("span", { class: "grow" }, s.display_name, h("br"), h("span", { class: "muted small" }, [s.grade_level && `Grade ${s.grade_level}`, s.school_name].filter(Boolean).join(" · "))),
         h("button", { class: "btn small", type: "button", "aria-label": `Open emergency contact checks: ${s.display_name}`, onclick: () => show(s) }, "Open")))) : empty("No student matches.")); } },
@@ -5330,6 +5351,115 @@ VIEWS.payables = async () => {
             h("td", {}, PAYABLES_STATUS[i.paymentStatus] || i.paymentStatus))))))
       : empty("No open vendor invoices as of this date."))
   ];
+};
+// FIN-11. A vice principal inherits the tab, but not draft creation.
+const grantBase = "/api/finance/grants";
+const grantStatuses = { draft: "Draft", active: "Active", closed: "Closed" };
+const grantBody = fields => Object.fromEntries(Object.entries(fields)
+  .map(([key, value]) => [key, typeof value === "string" ? value.trim() : value])
+  .filter(([, value]) => value != null && value !== ""));
+
+VIEWS.grants = async () => {
+  const me = state.me, role = me.membershipRole || me.role;
+  const district = role === "superintendent" && !me.schoolId;
+  if (!district && !["principal", "vice_principal"].includes(role)) return empty("You don't have access to grants.");
+  if (state.prevTab !== "grants") state.grantId = null;
+  const query = new URLSearchParams(grantBody({ fiscal_year: state.grantsYear, status: state.grantsStatus }));
+  const id = state.grantId, path = id && `${grantBase}/${encodeURIComponent(id)}`;
+  const list = (await api.get(grantBase + (query.size ? `?${query}` : ""))).data;
+  const grant = id && list.some(g => g.id === id) ? (await api.get(path)).data : null;
+  const show = async id => {
+    state.grantId = id;
+    await go("grants", { push: false });
+    document.getElementById("grant-detail")?.focus();
+  };
+  const field = (name, label, attrs = {}) => h("label", {}, label,
+    h("input", { name, required: true, ...attrs }));
+  const year = h("input", { value: state.grantsYear, "aria-describedby": "grant-year-help" });
+  const status = h("select", {}, h("option", { value: "" }, "All"),
+    Object.entries(grantStatuses).map(([value, label]) => h("option", { value, selected: state.grantsStatus === value }, label)));
+  const filters = h("form", { class: "card stack", onsubmit: e => {
+    e.preventDefault();
+    const value = year.value.trim();
+    if (value && !validBudgetYear(value)) { year.focus(); return toast("Enter consecutive years like 2026-27."); }
+    state.grantsYear = value;
+    state.grantsStatus = status.value;
+    show(null);
+  } }, h("label", {}, "Fiscal year", year), h("span", { id: "grant-year-help", class: "muted" }, "Use YYYY-YY, like 2026-27, or leave blank for all years."),
+  h("label", {}, "Status", status), h("button", { class: "btn", type: "submit" }, "View grants"));
+
+  let saving = false;
+  const action = (label, url, ...fields) => {
+    const draft = url === grantBase;
+    const error = h("div", { role: "alert", tabindex: -1 });
+    const fail = message => { error.textContent = message; error.focus(); };
+    const button = h("button", { type: "submit", class: "btn primary" }, label);
+    return h("form", { class: "stack", onsubmit: async e => {
+      e.preventDefault();
+      if (saving) return;
+      const form = e.currentTarget;
+      const body = grantBody(Object.fromEntries(new FormData(form)));
+      if (draft) {
+        if (!district) body.schoolId = me.schoolId;
+        if (!validBudgetYear(body.fiscalYear || "")) return fail("Enter consecutive years like 2026-27.");
+        if (body.endsOn < body.startsOn) return fail("End date must be on or after the start date.");
+      }
+      if (draft || url === path + "/expenditures") {
+        const key = draft ? "awardedCents" : "amountCents";
+        if (!/^\d+(\.\d{1,2})?$/.test(body[key])) return fail("Enter an amount with up to two decimal places.");
+        const cents = Math.round(Number(body[key]) * 100);
+        if (!Number.isSafeInteger(cents) || cents <= 0 || cents > (draft ? 1e12 : grant.remainingCents))
+          return fail("Enter a positive amount within the available limit.");
+        body[key] = cents;
+      }
+      saving = button.disabled = true;
+      try {
+        const result = await api.post(url, body);
+        if (!form.isConnected || state.me !== me) return;
+        if (draft) state.grantsYear = body.fiscalYear;
+        if (url !== path + "/expenditures") state.grantsStatus = "";
+        toast("Saved.");
+        await show(draft ? result.data.id : id);
+      } catch (err) {
+        fail(err.status === 409 ? "Check the grant status, code and remaining balance before trying again."
+          : err.status === 403 ? "You can't make this change." : "Couldn't save. Check the values and try again.");
+      } finally { saving = button.disabled = false; }
+    } }, fields, error, button);
+  };
+  const amount = (name, label, max) => field(name, label, { type: "number", min: "0.01", max: max / 100, step: "0.01", inputmode: "decimal" });
+  const optionalId = { required: false, pattern: "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}" };
+  const summary = g => [
+    h("h3", {}, `${g.grantCode} · ${g.title}`), chip("", grantStatuses[g.status]),
+    h("p", {}, `${g.grantorName} · ${g.fiscalYear} · ${g.startsOn} to ${g.endsOn}`),
+    h("p", {}, `Awarded ${money(g.awardedCents, g.currency)} · Spent ${money(g.spentCents, g.currency)} · Remaining ${money(g.remainingCents, g.currency)}`)
+  ];
+  const detail = grant && h("section", { class: "card stack", id: "grant-detail", tabindex: -1, "aria-label": "Grant details" },
+    summary(grant), h("p", {}, grant.schoolId ? `School ${grant.schoolId}` : "District-wide"),
+    h("p", {}, `Reporting due ${grant.reportingDueOn || "not set"}`), grant.notes && h("p", {}, grant.notes),
+    h("p", {}, `Created by ${grant.createdBy} · ${grant.createdAt} · Updated ${grant.updatedAt}`),
+    grant.approvedBy && h("p", {}, `Approved by ${grant.approvedBy} · ${grant.approvedAt}`),
+    grant.closedBy && h("p", {}, `Closed by ${grant.closedBy} · ${grant.closedAt}`),
+    district && grant.status === "draft" && (grant.createdBy === me.userId
+      ? h("p", {}, "Another superintendent must activate your draft.") : action("Activate grant", path + "/activate")),
+    h("h4", {}, "Expenditures"),
+    grant.expenditures.length ? grant.expenditures.map(x => h("p", {}, `${money(x.amountCents, grant.currency)} · ${x.category} · ${x.purpose} · ${x.recordedBy} · ${x.createdAt}`,
+      x.financialActionId && ` · Financial action ${x.financialActionId}`)) : empty("No expenditures yet."),
+    grant.status === "active" && grant.remainingCents > 0 && action("Record expenditure", path + "/expenditures",
+      amount("amountCents", `Amount (${grant.currency})`, grant.remainingCents), field("purpose", "Purpose", { maxlength: 500 }),
+      field("category", "Category", { maxlength: 80 }), field("financialActionId", "Financial action ID (optional UUID)", optionalId)),
+    district && grant.status === "active" && action("Close grant", path + "/close"));
+  return [h("h2", {}, "Grants"), filters, detail,
+    list.length ? list.map(g => h("section", { class: "card" }, summary(g),
+      h("button", { class: "btn", type: "button", onclick: () => show(g.id) }, `View ${g.grantCode}`))) : empty("No grants found. Check the filters."),
+    (district || (role === "principal" && me.schoolId)) && h("section", { class: "card" }, h("h3", {}, "Create a draft grant"),
+      action("Create draft", grantBase,
+        ...(district ? [field("schoolId", "School ID (UUID, blank for district-wide)", optionalId)] : []),
+        field("grantCode", "Grant code", { maxlength: 80 }), field("title", "Title", { maxlength: 200 }),
+        field("grantorName", "Grantor", { maxlength: 200 }), field("fiscalYear", "Fiscal year (YYYY-YY)", { value: state.grantsYear }),
+        amount("awardedCents", "Award amount", 1e12), field("currency", "Currency (optional, defaults to USD)", { required: false, pattern: "[A-Z]{3}" }),
+        field("startsOn", "Start date", { type: "date" }), field("endsOn", "End date", { type: "date" }),
+        field("reportingDueOn", "Reporting due date (optional)", { type: "date", required: false }),
+        field("notes", "Notes (optional)", { required: false, maxlength: 2000 })))];
 };
 VIEWS.transport = async () => {
   const routes = (await api.get("/api/transport/today")).data.routes || [];
@@ -6063,7 +6193,7 @@ function districtAlertBanner() {
   if (!list.length) return null;
   return h("div", {}, list.map(a => h("section", { class: "sos-banner hold", role: "alert", "aria-labelledby": `da-${a.id}` },
     a.isDrill ? h("p", { class: "drill" }, "DRILL · THIS IS A DRILL") : h("p", { class: "drill real" }, "DISTRICT ALERT"),
-    h("div", { class: "row" }, icon("shield"), h("div", { class: "grow" }, h("h2", { id: `da-${a.id}` }, a.title), h("p", { class: "small" }, `Since ${fmtTime(a.startedAt)}`))),
+    h("div", { class: "row" }, icon("shield"), h("div", { class: "grow" }, h("p", { id: `da-${a.id}`, class: "sos-title" }, a.title), h("p", { class: "small" }, `Since ${fmtTime(a.startedAt)}`))),
     h("p", { class: "sos-msg" }, a.message),
     state.districtAlerts.canSend ? h("button", { class: "btn block", type: "button", onclick: async () => {
       try { await api.post(`/api/district-alerts/${a.id}/clear`, {}); toast("District alert cleared"); await checkSafety(); } catch { toast("Couldn't clear the alert."); }
@@ -6138,6 +6268,15 @@ async function busRunsCard(i) {
         stat(r.counts.expected, "not checked in yet", true))))) : empty("No bus runs are in progress at this school."),
     h("p", { class: "small muted" }, "Counts from drivers' check-ins only. No names, stops, times or bus location are shown here."));
 }
+function sroStatusPayload(form) {
+  const payload = { status: form.elements.status.value };
+  for (const key of ["officerName", "unit", "note"]) {
+    const value = form.elements[key].value.trim();
+    if (value) payload[key] = value;
+  }
+  return payload;
+}
+
 async function sroIncidentCard(i) {
   const card=h("section",{class:"card","aria-label":"SRO incident workspace"});
   try {
@@ -6150,7 +6289,7 @@ async function sroIncidentCard(i) {
       h("p",{class:"small muted"},"This limited workspace shows incident coordination status only. It does not provide student rosters, roll-call details, guardian information, or release authorization."));
     const form=h("form",{class:"stack",onsubmit:async e=>{
       e.preventDefault(); const f=e.currentTarget;
-      try { await api.post(`/api/safety/incidents/${i.id}/sro-status`,{status:f.elements.status.value,officerName:f.elements.officerName.value.trim()||null,unit:f.elements.unit.value.trim()||null,note:f.elements.note.value.trim()||null}); toast("SRO status recorded."); go("safety",{push:false}); }
+      try { await api.post(`/api/safety/incidents/${i.id}/sro-status`,sroStatusPayload(f)); toast("SRO status recorded."); go("safety",{push:false}); }
       catch { toast("Unable to record SRO status. Check assignment and permissions."); }
     }},
       h("label",{},"SRO status",h("select",{name:"status"},statuses.map(([v,l])=>h("option",{value:v},l)))),
@@ -6174,7 +6313,7 @@ async function sroCoordinationCard(i) {
       h("form", { class: "stack", onsubmit: async e => {
         e.preventDefault();
         const form=e.currentTarget;
-        const payload={status:form.elements.status.value,officerName:form.elements.officerName.value.trim()||null,unit:form.elements.unit.value.trim()||null,note:form.elements.note.value.trim()||null};
+        const payload=sroStatusPayload(form);
         try { await api.post(`/api/safety/incidents/${i.id}/sro-status`,payload); toast("SRO status recorded."); await refresh(); }
         catch { toast("Unable to record SRO status. Check your connection and permissions."); }
       } },
@@ -6721,13 +6860,38 @@ function renderVerify(box, v, code) {
         h("button", { class: "btn danger", type: "button", onclick: async () => { const reason = await ask({ title: "Refuse this release?", label: "Reason (e.g. ID didn't match)", confirm: "Refuse", danger: true }); if (reason) { await api.post("/api/pickup/deny", { code, reason }); toast("Refused and logged. The office was told."); go("pickup", { push: false }); } } }, "Refuse"))] : h("p", {}, "Nobody can be released with this pass.")));
 }
 const REASON = { pass_expired: "Pass expired", pass_revoked: "Pass replaced or cancelled", adult_not_approved: "Adult not approved", safety_incident_live: "Paused: safety alert", do_not_release: "Do not release", guardian_link_ended: "Guardian's link to this learner has ended" };
+function pickupLearnerPicker(id, students) {
+  const query = h("input", { id: id + "-query", type: "search", maxlength: 100 });
+  const find = h("button", { class: "btn", type: "submit" }, "Find");
+  const status = h("p", { class: "small", role: "status" });
+  const select = h("select", { id, required: true });
+  const show = list => {
+    select.replaceChildren(h("option", { value: "" }, "Choose a learner"),
+      ...(list || []).map(s => h("option", { value: s.id }, `${s.display_name} (${s.grade_level || "-"})`)));
+    status.textContent = !list ? "Couldn't load learners. Try Find again." : list.length ? "Choose a learner from the list." : "No learners found. Try another name or number.";
+  };
+  show(students);
+  const search = h("form", { onsubmit: async e => {
+    e.preventDefault();
+    if (find.disabled) return;
+    find.disabled = true;
+    select.replaceChildren();
+    select.dispatchEvent(new Event("change"));
+    status.textContent = "Finding learners…";
+    try {
+      show((await api.get(`/api/students?q=${encodeURIComponent(query.value.trim())}&limit=50`)).data);
+    } catch { show(null); }
+    finally { find.disabled = false; }
+  } }, h("label", { for: query.id }, "Find a learner by name or student number"), query, find, status);
+  return { search, select };
+}
 async function pickupAdmin() {
   const d = (await api.get("/api/pickup/admin")).data;
-  const students = (await safe(api.get("/api/students?limit=200")))?.data || [];
-  const stu = h("select", { id: "r-student", required: true }, students.map(s => h("option", { value: s.id }, `${s.display_name} (${s.grade_level || "-"})`)));
+  const students = (await safe(api.get("/api/students?limit=200")))?.data;
+  const { search, select: stu } = pickupLearnerPicker("r-student", students);
   const kind = h("select", { id: "r-kind" }, h("option", { value: "do_not_release" }, "Do not release to"), h("option", { value: "custody_order" }, "Custody order on file"));
   const person = h("input", { id: "r-person", maxlength: 120 }), detail = h("input", { id: "r-detail", maxlength: 500, required: true }), doc = h("input", { id: "r-doc", type: "checkbox", class: "check" });
-  const photoUpload = state.me.role === "principal" ? await studentPhotoUploadCard(students) : null;
+  const photoUpload = state.me.role === "principal" ? studentPhotoUploadCard(students) : null;
   return [
     photoUpload,
     h("section", { class: "card", "aria-label": "Adults waiting for approval" }, h("h2", {}, `Adults to approve (${d.pendingAdults.length})`),
@@ -6741,7 +6905,8 @@ async function pickupAdmin() {
     h("section", { class: "card", "aria-label": "Custody and do-not-release" }, h("h2", {}, "Custody and do-not-release"),
       d.restrictions.length ? h("ul", { class: "list" }, d.restrictions.map(r => h("li", { class: "row" }, h("div", { class: "grow" }, h("h3", {}, `${r.student_name}: ${r.kind === "do_not_release" ? `do not release to ${r.person_name || "named adult"}` : "custody order"}`), h("p", { class: "small muted" }, `${r.detail}${r.document_on_file ? " · document on file" : ""}`)),
         h("button", { class: "btn small", type: "button", "aria-label": `Lift restriction for ${r.student_name}`, onclick: async () => { if (await ask({ title: "Lift this restriction?", confirm: "Lift", danger: true })) { await api.post(`/api/pickup/restrictions/${r.id}/lift`); go("pickup", { push: false }); } } }, "Lift")))) : empty("None on file."),
-      h("form", { onsubmit: async (e) => { e.preventDefault(); try { await api.post("/api/pickup/restrictions", { studentId: stu.value, kind: kind.value, personName: person.value.trim() || null, detail: detail.value, documentOnFile: doc.checked }); toast("Saved"); go("pickup", { push: false }); } catch { toast("Couldn't save. A do-not-release needs a name."); } } },
+      search,
+      h("form", { onsubmit: async (e) => { e.preventDefault(); try { await api.post("/api/pickup/restrictions", { studentId: stu.value, kind: kind.value, ...(person.value.trim() ? { personName: person.value.trim() } : {}), detail: detail.value, documentOnFile: doc.checked }); toast("Saved"); go("pickup", { push: false }); } catch { toast("Couldn't save. A do-not-release needs a name."); } } },
         h("label", { for: stu.id }, "Learner"), stu, h("label", { for: kind.id }, "Type"), kind, h("label", { for: person.id }, "Person's full name (for do-not-release)"), person,
         h("label", { for: detail.id }, "Detail (e.g. court order number)"), detail, h("div", { class: "row" }, doc, h("label", { for: doc.id, class: "grow" }, "Document on file")),
         h("button", { class: "btn", type: "submit" }, "Add restriction")),
@@ -9430,7 +9595,7 @@ VIEWS.integrations = async () => {
     const [cls, txt] = CONNECTOR_STATUS[c.status] || ["expected", c.status];
     const slot = h("div", { "aria-live": "polite" });
     const sync = async (mode) => {
-      if (mode === "apply" && !(await ask({ title: `Import from ${c.name}?`, text: "Students at linked schools are added or updated in EduOS. Students already at another school aren't moved.", confirm: "Import" }))) return;
+      if (mode === "apply" && !(await ask({ title: `Import from ${c.name}?`, text: c.kind === "canvas" ? "Update teacher rosters at linked schools. Student records and Canvas stay unchanged." : "Students at linked schools are added or updated in EduOS. Students already at another school aren't moved.", confirm: "Import" }))) return;
       slot.replaceChildren(h("p", { class: "muted" }, mode === "apply" ? "Importing…" : "Reading their roster…"));
       try { const res = (await api.post(`/api/integrations/connectors/${c.id}/sync`, { mode })).data; results.set(c.id, res); slot.replaceChildren(resultCard(c, res)); }
       catch (e) { slot.replaceChildren(h("p", { class: "notice", role: "alert" }, ({ connector_auth_failed: "They refused the client ID or secret.", connector_unreachable: "Couldn't reach their server.",
@@ -9446,7 +9611,7 @@ VIEWS.integrations = async () => {
       h("div", { class: "row wrap" },
         c.status !== "active" && c.canApprove ? h("button", { class: "btn small primary", type: "button", onclick: () => act("approve", "Approved", "Couldn't approve.") }, "Approve") : null,
         c.status !== "active" && !c.canApprove ? h("span", { class: "muted small" }, "Waiting for another district lead to approve.") : null,
-        c.status === "active" && c.kind !== "canvas" ? [h("button", { class: "btn small", type: "button", onclick: () => sync("preview") }, "Preview"),
+        c.status === "active" ? [h("button", { class: "btn small", type: "button", onclick: () => sync("preview") }, "Preview"),
           h("button", { class: "btn small primary", type: "button", onclick: () => sync("apply") }, "Import")] : null,
         c.status === "active" && c.kind === "canvas" ? h("button", { class: "btn small primary", type: "button", onclick: async () => {
           try { const r = await api.post(`/api/integrations/connectors/${c.id}/canvas/authorize`, {}); window.location.assign(r.data.authorizationUrl); }
@@ -11851,15 +12016,16 @@ async function studentPhotoApprovalCard(k) {
       h("button", { class: "btn", type: "button", onclick: () => decide("reject") }, "Don't approve"))) };
 }
 // PHOTO-01: school leaders add or replace a student's profile photo (a guardian then approves it).
-async function studentPhotoUploadCard(students) {
-  if (!students.length) return null;
-  const pick = h("select", { id: "sp-student" }, students.map(s => h("option", { value: s.id }, s.display_name)));
+function studentPhotoUploadCard(students) {
+  const { search, select: pick } = pickupLearnerPicker("sp-student", students);
   const slot = h("div", {});
-  const draw = () => slot.replaceChildren(photoAdder(pick.value, `/api/students/${pick.value}/profile-photo`, () => { toast("Photo sent to the family for approval."); }));
-  pick.addEventListener("change", draw); draw();
+  pick.addEventListener("change", () => {
+    slot.replaceChildren();
+    if (pick.value) slot.append(photoAdder(pick.value, `/api/students/${pick.value}/profile-photo`, () => toast("Photo sent to the family for approval.")));
+  });
   return h("section", { class: "card", "aria-label": "Student profile photos" }, h("h2", {}, "Student profile photos"),
     h("p", { class: "small muted" }, "A guardian approves each new photo before anyone sees it. Photos are for people to look at, never for matching faces."),
-    h("label", { for: pick.id }, "Learner"), pick, slot);
+    search, h("label", { for: pick.id }, "Learner"), pick, slot);
 }
 function photoAdder(entryId, path = `/api/history/entries/${entryId}/photos`, after = () => go(state.tab, { push: false })) {
   const key = `ph-${entryId.slice(0, 8)}`;
@@ -12323,11 +12489,13 @@ VIEWS.statepicker = async () => {
       h('ul', { class: 'art-tiles', role: 'list' }, stateTiles)),
     h('section', { class: 'card', 'aria-label': 'More' }, h('h3', {}, 'More'),
       h('ul', { class: 'list' }, h('li', {}, h('button', { class: 'row linkrow', type: 'button', onclick: () => go('states') },
-        h('span', { class: 'grow' }, h('b', {}, 'All states and territories index')), icon('chevron')))))];
+        h('span', { class: 'grow' }, h('b', {}, 'State index (50 states and D.C.)')), icon('chevron')))))];
 };
 VIEWS.territory = async () => {
   if (!validLocation("territory", state.territoryId)) return VIEWS.statepicker();
   const t = TERRITORY_BY_ID[state.territoryId];
+  const tabs = tabsFor().map(([id]) => id);
+  const contact = tabs.includes('messages') ? 'messages' : tabs.includes('help') ? 'help' : null;
   const hasPicker = DISTRICT_PICK_STATES.some(s => s.code === t.code);
   return [back('statepicker', 'State or territory picker'), h('h2', {}, `${t.name} home`),
     artSheet(t.sheet, t.art, `Artwork reference (${t.sheet.replace(/\.webp$/, '')}).`),
@@ -12335,13 +12503,13 @@ VIEWS.territory = async () => {
       h('p', { class: 'small muted' }, 'No live territory-specific data exists in the app. These links go to the closest real pages.'),
       h('ul', { class: 'list' },
         h('li', {}, h('button', { class: 'row linkrow', type: 'button', onclick: () => go('states') },
-          h('span', { class: 'grow' }, h('b', {}, 'States and territories index'), h('p', { class: 'small muted' }, 'Closest real index page (territory-specific index entry may not exist yet).')), icon('chevron'))),
+          h('span', { class: 'grow' }, h('b', {}, 'State index (50 states and D.C.)')), icon('chevron'))),
         hasPicker ? h('li', {}, h('button', { class: 'row linkrow', type: 'button', onclick: () => openView('districtpicker', { districtStateCode: t.code }) },
           h('span', { class: 'grow' }, h('b', {}, 'Select a district')), icon('chevron'))) : null,
-        h('li', {}, h('button', { class: 'row linkrow', type: 'button', onclick: () => go('schoolnotices') },
-          h('span', { class: 'grow' }, h('b', {}, 'School notices and calendar')), icon('chevron'))),
-        h('li', {}, h('button', { class: 'row linkrow', type: 'button', onclick: () => go(tabsFor().some(x => x[0] === 'messages') ? 'messages' : 'help') },
-          h('span', { class: 'grow' }, h('b', {}, tabsFor().some(x => x[0] === 'messages') ? 'Messages' : 'Help')), icon('chevron')))))];
+        tabs.includes('schoolnotices') ? h('li', {}, h('button', { class: 'row linkrow', type: 'button', onclick: () => go('schoolnotices') },
+          h('span', { class: 'grow' }, h('b', {}, 'School notices and calendar')), icon('chevron'))) : null,
+        contact ? h('li', {}, h('button', { class: 'row linkrow', type: 'button', onclick: () => go(contact) },
+          h('span', { class: 'grow' }, h('b', {}, contact === 'messages' ? 'Messages' : 'Help')), icon('chevron'))) : null))];
 };
 VIEWS.districtpicker = async () => {
   if (!validLocation("districtpicker", state.districtStateCode)) return VIEWS.statepicker();
@@ -12356,10 +12524,10 @@ VIEWS.districtpicker = async () => {
       h('ul', { class: 'list' },
         own ? h('li', {}, h('button', { class: 'row linkrow', type: 'button', onclick: () => go('districtpages') },
           h('span', { class: 'grow' }, h('b', {}, `Your district: ${own.name || 'your district'}`), h('p', { class: 'small muted' }, own.links.length ? `${own.links.length} official page${own.links.length > 1 ? 's' : ''}: home page, calendar, athletics and more` : 'Its official pages')), icon('chevron'))) : null,
-        h('li', {}, h('button', { class: 'row linkrow', type: 'button', onclick: () => openView('stateinfo', { stateCode: s.code }) },
-          h('span', { class: 'grow' }, h('b', {}, `${s.name} state index`), h('p', { class: 'small muted' }, 'Closest real destination.')), icon('chevron'))),
+        !TERRITORY_PICK_CODES.has(s.code) ? h('li', {}, h('button', { class: 'row linkrow', type: 'button', onclick: () => openView('stateinfo', { stateCode: s.code }) },
+          h('span', { class: 'grow' }, h('b', {}, `${s.name} state index`)), icon('chevron'))) : null,
         h('li', {}, h('button', { class: 'row linkrow', type: 'button', onclick: () => go('states') },
-          h('span', { class: 'grow' }, h('b', {}, 'All states and territories index')), icon('chevron'))))),
+          h('span', { class: 'grow' }, h('b', {}, 'State index (50 states and D.C.)')), icon('chevron'))))),
     await federalDistrictsCard(s)];
 };
 // DIST-LINKS (db/333): the district's and each school's own official web pages.
@@ -12415,15 +12583,15 @@ VIEWS.states = async () => {
   const d = (await api.get("/api/states")).data;
   const tile = x => h("li", {}, h("button", { class: "row linkrow", type: "button", onclick: () => openView("stateinfo", { stateCode: x.code }) },
     h("span", { class: "grow" }, h("b", {}, x.name), x.code === d.districtState ? h("span", { class: "small muted" }, " · your district") : null),
-    h("span", { class: "small muted" }, `${Object.values(x.counts).reduce((a, b) => a + b, 0)} links`), icon("chevron")));
+    h("span", { class: "small muted" }, `State links (${Object.values(x.counts).reduce((a, b) => a + b, 0)})`), icon("chevron")));
   const mine = d.states.find(x => x.code === d.districtState);
   return [back("me", "Account"), h("h2", {}, "State index"),
-    h("p", { class: "small muted" }, "Each state's educator licensing, athletics association, education agency data and student records rules. Every link shows where it was confirmed and when."),
+    h("p", { class: "small muted" }, "Each state's educator licensing, athletics association, education agency data and student records rules. Counts exclude national directories. Every link shows where it was confirmed and when."),
     state.me.role === "superintendent" ? h("section", { class: "card", "aria-label": "District's state" }, h("label", { for: "dist-st" }, "Your district's state"),
       h("select", { id: "dist-st", onchange: async e => { try { await api.put("/api/district/state", { stateCode: e.target.value }); toast("Saved."); go("states", { push: false }); } catch { toast("Couldn't save it."); } } },
         h("option", { value: "", disabled: true, selected: !d.districtState }, "Choose…"), d.states.map(x => h("option", { value: x.code, selected: x.code === d.districtState }, x.name)))) : null,
     mine ? h("section", { class: "card", "aria-label": "Your district" }, h("ul", { class: "list" }, tile(mine))) : null,
-    h("section", { class: "card", "aria-label": "All states" }, h("ul", { class: "list" }, d.states.map(tile))),
+    h("section", { class: "card", "aria-label": "50 states and D.C." }, h("ul", { class: "list" }, d.states.map(tile))),
     h("section", { class: "card", "aria-label": "State and territory artwork" }, h("h3", {}, "State and territory artwork"),
       h("p", { class: "small muted" }, "Browse the territory home screens and state district pickers (artwork)."),
       h("button", { class: "btn", type: "button", onclick: () => go("statepicker") }, "Open state and territory picker"))];
@@ -12463,7 +12631,7 @@ VIEWS.licenses = async () => {
   const seg = (key, label) => h("button", { class: `btn small${filter === key ? " primary" : ""}`, type: "button", "aria-pressed": String(filter === key), onclick: () => openView("licenses", { licFilter: key }) }, label);
   return [back("me", "Account"), h("h2", {}, "Staff licenses"),
     h("p", { class: "small muted" }, supt ? "Licenses staff recorded on their profiles. Check each against the state's lookup (see the State index), then mark it." : "Licenses recorded by people who work at your school. The district verifies them."),
-    h("div", { class: "btns", role: "group", "aria-label": "Show" }, seg("soon", "Expiring in 90 days"), seg("unverified", "Not verified yet"), seg("all", "All")),
+    h("div", { class: "btns", role: "group", "aria-label": "Show" }, seg("soon", "Expiring within 90 days"), seg("unverified", "Not verified yet"), seg("all", "All")),
     h("section", { class: "card", "aria-label": "Licenses" }, list.length ? h("ul", { class: "list" }, list.map(l => h("li", {},
       h("div", { class: "row wrap" }, h("b", { class: "grow" }, l.name), chip(...LIC_STATUS[l.status])),
       h("p", { class: "small" }, `${l.state}: ${l.type} · No. ${l.number}${l.endorsements ? ` · ${l.endorsements}` : ""}`),

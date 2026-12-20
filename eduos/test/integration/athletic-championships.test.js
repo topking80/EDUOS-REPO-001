@@ -154,6 +154,12 @@ describe("ATH-11 state championships", { skip: !PG_URL && "set EDUOS_TEST_PG_URL
     await assert.rejects(sql("supt1b", `UPDATE athletic_championship_entries SET status='confirmed',
       confirmed_by=$2 WHERE id=$1`, [home.id, uid("supt1b")]), { code: "23514" });
     await ok(action(home.id, "confirm", evidence, "supt1b"), 200);
+    for (const [actor, id] of [["p1", host], ["p2", opponent]]) {
+      await ok(post(actor, `/api/athletics/team-registrations/${id}/withdraw`, reason), 409);
+      await assert.rejects(sql(actor, `UPDATE athletic_team_registrations SET status='withdrawn',
+        withdrawn_by=$2, withdraw_reason=$3 WHERE id=$1`, [id, uid(actor), reason.reason]),
+      { code: "23514", constraint: "team_registration_has_active_usage" });
+    }
     const eventId = await event({ start: "2098-06-02T02:00Z", finish: "2098-06-02T04:00Z" });
     const b = contest(ch.id, eventId);
     await ok(post("p1", contests, b), 400);

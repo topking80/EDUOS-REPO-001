@@ -42,7 +42,7 @@ test("district interface works under a CSP with no inline script", { skip: !CHRO
   await page.send("Page.addScriptToEvaluateOnNewDocument", { source: "window.__csp=[];document.addEventListener('securitypolicyviolation',e=>window.__csp.push(e.violatedDirective+' '+(e.blockedURI||'')+' '+(e.sample||'')))" });
   await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/` });
   const waitFor = async (expr, what) => { for (let i = 0; i < 100; i++) { if (await page.eval(expr)) return; await sleep(100); } assert.fail(`timed out: ${what}`); };
-  await waitFor(`document.documentElement.dataset.eduosMode === "demo" && typeof go === "function" && !!window.EduosLegacyEvents`, "the interface to load in demo mode");
+  await waitFor(`document.documentElement?.dataset?.eduosMode === "demo" && typeof go === "function" && !!window.EduosLegacyEvents`, "the interface to load in demo mode");
 
   // Render the schools page (as the nav would), then use it only through clicks and typing.
   await page.eval(`go("schools")`);

@@ -39,6 +39,7 @@ const errorStatus = {
   team_registration_activity_not_found: 404, team_registration_membership_not_found: 404,
   team_registration_placement_not_found: 404, team_registration_coach_not_found: 404,
   team_registration_membership_required: 400, team_registration_expired: 400, team_registration_overlap: 409,
+  team_registration_has_active_usage: 409,
 };
 const run = (parse, handle, status = 200) => async (req, res, next) => {
   try {
@@ -105,7 +106,7 @@ async function changeRegistration(c, req, value, approve) {
   if (approve) {
     if (r.expired) throw new HttpError(400, "team_registration_expired");
     await checkReferences(c, r.district_id, r.school_id, r.activity_id, r.association_ref, r.membership_id,
-      r.placement_id, null, r.effective_from, r.effective_to);
+      r.placement_id, r.head_coach_id, r.effective_from, r.effective_to);
   }
   const updated = await one(c, approve
     ? `UPDATE athletic_team_registrations SET status='approved', approved_by=$2, approval_evidence=$3

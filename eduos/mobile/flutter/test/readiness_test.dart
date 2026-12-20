@@ -85,7 +85,8 @@ void main() {
     await openScreen(tester);
     expect(find.text('Completed the FAFSA'), findsOneWidget);
     expect(find.text('Attended a career fair'), findsOneWidget);
-    expect(find.textContaining('score'), findsNothing);
+    // The notice says "No scores"; no record or label shows a score.
+    expect(find.textContaining(RegExp(r'\bscore\b', caseSensitive: false)), findsNothing);
   });
 
   Future<void> pumpEntry(WidgetTester tester, String role) async {
