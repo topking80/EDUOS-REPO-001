@@ -1942,3 +1942,7 @@ GRANT EXECUTE ON FUNCTION eduos_viewer_passkey_challenge(text,text,uuid), eduos_
 -- 340 (WATCH-01 slice 2): the district's public-streams switch and the viewer catalog definer.
 GRANT UPDATE (public_streams_allowed) ON district_stream_settings TO eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_public_streams_allowed(uuid), eduos_viewer_event_catalog(integer) TO eduos_app;
+-- 344 (WATCH-01 slice 3): a viewer's buyer row, where a pass can be bought, and where each order lives.
+-- The runtime role writes viewer_pass_orders rows (its own viewer only, by row security) and reads them through the definer.
+GRANT INSERT ON viewer_pass_orders TO eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_viewer_buyer_user(uuid), eduos_viewer_pass_orders(uuid), eduos_viewer_pass_place(uuid,uuid) TO eduos_app;
