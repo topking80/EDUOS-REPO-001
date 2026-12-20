@@ -119,12 +119,7 @@ class _DismissalCrewScreenState extends State<DismissalCrewScreen> {
                   title: Text(_name(m)),
                   subtitle: Text('${_roleName[str(m['role'])] ?? str(m['role'])} · added ${fmtDay(date(m['addedAt']))}'),
                   trailing: principal
-                      ? Semantics(
-                          label: 'Remove ${_name(m)} from the crew',
-                          excludeSemantics: true,
-                          button: true,
-                          child: OutlinedButton(onPressed: _busy ? null : () => _remove(m), child: const Text('Remove')),
-                        )
+                      ? OutlinedButton(onPressed: _busy ? null : () => _remove(m), child: Text('Remove', semanticsLabel: 'Remove ${_name(m)} from the crew'))
                       : null,
                 ),
             ]),

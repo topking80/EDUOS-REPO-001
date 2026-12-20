@@ -5,7 +5,7 @@ import rateLimit from "express-rate-limit";
 import { requireSession, requireCsrf } from "./auth.js";
 import { requirePermission } from "./policy.js";
 import { withTenantTransaction } from "./db.js";
-import { audit, rows, one, validId, sendError, keysOnly } from "./role-app-util.js";
+import { audit, rows, one, HttpError, validId, sendError, keysOnly } from "./role-app-util.js";
 import { audienceFor } from "./safety-model.js";
 import { DISTRICT_ALERT_CODES, DISTRICT_ALERT_LABEL, districtAlertMessage, districtAlertTitle, validDistrictAlertExpiry } from "./district-alert-model.js";
 import { languageOf } from "./language-routes.js";
@@ -216,10 +216,14 @@ export function registerDistrictAlertRoutes(app) {
   });
 
   app.get("/api/district-calendar-notices", requireSession, limiter, requirePermission("safety", "read"), async (req, res, next) => {
-    const from = req.query.from || new Date().toISOString().slice(0, 10), to = req.query.to || from;
-    if (!isCalendarDate(from) || !isCalendarDate(to) || to < from) return res.status(400).json({ error: "invalid_date_range" });
+    if ([req.query.from, req.query.to].some(d => d !== undefined && (typeof d !== "string" || !isCalendarDate(d)))) {
+      return res.status(400).json({ error: "invalid_date_range" });
+    }
     try {
       const data = await withTenantTransaction(req.actor, async c => {
+        const from = req.query.from || (await one(c, "SELECT to_char(eduos_district_today($1), 'YYYY-MM-DD') AS today", [req.actor.districtId])).today;
+        const to = req.query.to || from;
+        if (to < from) throw new HttpError(400, "invalid_date_range");
         const districtSender = (await one(c, "SELECT eduos_safe06_district_sender() AS ok")).ok;
         const list = await rows(c, "SELECT * FROM eduos_district_calendar_notices_for_me($1::date,$2::date)", [from, to]);
         return { notices: list.map(x => ({ id: x.id, kind: x.kind, startDate: x.start_date, endDate: x.end_date, colour: x.kind === "snow_day" ? "#1E88E5" : "#6B4EFF", ...(districtSender ? { groups: x.groups, schoolIds: x.school_ids, cancelled: x.cancelled } : {}) })) };
