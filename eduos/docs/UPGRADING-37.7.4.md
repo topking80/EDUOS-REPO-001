@@ -19,8 +19,8 @@ The runner's historical fixed list ends at
 `050_restore_safe_generated_columns.sql`. It discovers every later numbered
 migration with `shippedMigrations()` and applies the discovered files in
 filename order. The checkout through ATH-14 part C
-contains **329 numbered migration files**, with the highest prefix at 341
-(`341_ath14c_district_sports_slips.sql`). Prefixes 084 and 141–149 are
+contains **330 numbered migration files**, with the highest prefix at 342
+(`342_ath14c_traveling_medical_cards.sql`). Prefixes 084 and 141–149 are
 intentionally unused. Prefixes 083 and 086 each have two historical files;
 do not rename, renumber, fill gaps, or edit an already-applied migration.
 
@@ -160,6 +160,7 @@ The post-37.7.4 migration additions on this checkout are:
 | `336_ath14b_cross_district_rosters.sql` | ATH-14 part B slice 3. A superintendent's `share_eligibility` choice on the exchange settings (off by default) and one table holding the latest roster another district sent for an agreed game: each athlete as exactly `name` and `eligible`, enforced by a check, under forced RLS that lets only the receiving school's athletic director read it. Definer functions deliver a roster, answer whether a district shares, and remove a district's sent rosters when it stops sharing. No backfill. Apply the runtime grants template with the migration. |
 | `340_ath14c_athletic_trainer_role.sql` | ATH-14 part C step A. Adds the `athletic_trainer` school membership role (an athletic trainer or medical examiner at one school), closed by default like the volunteer: a `no_athletic_trainer` restrictive policy on every table with row security, own-rows-only policies on accounts, and `eduos_close_to_chief_of_staff` now closes later tables to it too. Numbered 340 because `main` already has prefixes up to 339. No table, no backfill. Apply the runtime grants template with the migration. |
 | `341_ath14c_district_sports_slips.sql` | ATH-14 part C step B. The district sports slip: one slip per season written by the district office's superintendent, carrying the district's sharing statement for medical action cards that travel to another district, and append-only guardian signatures that keep the statement, its version and its SHA-256. Definer-only under forced RLS, like the Health Office; a new version for overlapping days closes the old one. No backfill. Apply the runtime grants template with the migration. |
+| `342_ath14c_traveling_medical_cards.sql` | ATH-14 part C step C. Medical action cards for traveling teams: the host athletic director's per-game trainer assignment, the traveling school's record of which card went to which game (no card text), and the host's received cards (athlete name and the four HO-02 card fields, a treated mark and an expiry at midnight after the game day in the host school's time). Definer-only under forced RLS. Definers let the traveling school's nurse or athletic trainer send (checking the agreed game, both districts opted in, the signed district sports slip and an active shared card), the host athletic director or assigned trainer read and mark treated, and the home nurse mark the log updated, which deletes both sides. Extends `ho_read_log`'s record types; every read is logged. Adds the `eduos_retention_feature_medical_cards` purge to the nightly retention run. No backfill. Apply the runtime grants template with the migration. |
 
 These migration names describe schema changes, not proof that every associated
 client workflow or production integration is enabled. In particular, migrations
