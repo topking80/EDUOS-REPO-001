@@ -260,7 +260,18 @@ describe("LRN-09 reading proficiency", { skip: !PG_URL && "set EDUOS_TEST_PG_URL
       CREATE TRIGGER reading_target_fixture BEFORE INSERT ON reading_trigger_fixture
         FOR EACH ROW EXECUTE FUNCTION eduos_reading_result_targets();
       INSERT INTO reading_trigger_fixture DEFAULT VALUES
-    `), { code: "42501", message: /require the screening results table/ });
+    `), { code: "42501", message: /permission denied for function/ });
+    await admin.query("BEGIN");
+    try {
+      await assert.rejects(admin.query(`
+        CREATE TEMP TABLE reading_trigger_fixture (id uuid);
+        CREATE TRIGGER reading_target_fixture BEFORE INSERT ON reading_trigger_fixture
+          FOR EACH ROW EXECUTE FUNCTION eduos_reading_result_targets();
+        INSERT INTO reading_trigger_fixture DEFAULT VALUES
+      `), { code: "42501", message: /require the screening results table/ });
+    } finally {
+      await admin.query("ROLLBACK");
+    }
     await assert.rejects(admin.query("UPDATE reading_screening_results SET score=3,voided_by=$2,void_reason=$3 WHERE id=$1",
       [recorded.id, user("p1"), reason.reason]), { code: "23514", message: /immutable/ });
     const noCsrf = await fetch(`${server.base}${path}`, {

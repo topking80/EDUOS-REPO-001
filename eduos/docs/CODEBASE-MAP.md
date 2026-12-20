@@ -14,7 +14,9 @@ Read those before changing anything.
 EduOS is one API server and one PostgreSQL database, with three apps on top: the web app, the Flutter phone
 and desktop app, and a Roku TV channel. Everything that runs lives in `eduos/`. It serves three kinds of
 school through one sign-in: districts, homeschool families and private schools. The database keeps each one
-apart.
+apart. People outside all three (a grandparent watching a school stream) get a viewer account (WATCH-01,
+`src/viewer-auth.js`): they sign in with Google, Apple or Microsoft, or a passkey (`src/webauthn.js`), at `/watch/`, and a viewer
+session reaches only `/api/viewer`.
 
 | Part | Where | What it does |
 | --- | --- | --- |
@@ -79,7 +81,8 @@ Every request passes the same layers in `server.js` before any route runs:
 Then each route adds its own checks, in this order:
 
 - **Sign-in:** `requireSession` in `src/auth.js` finds the session and sets `req.actor` (user, role, district,
-  school).
+  school). It tries district, homeschool family, private school and then viewer sessions (`viewer_sessions`,
+  db/336); a session guard keeps each kind to its own routes.
 - **CSRF:** `requireCsrf` on every change.
 - **Per-account limits:** limiters keyed on `req.actor`, which only work after sign-in
   (`test/limiter-order.test.js` guards this).
@@ -118,8 +121,8 @@ Migration `303_ath11_state_championships.sql` enforces qualification, district c
 `athletic-national-championship-routes.js` handles published national championships, school entries and final placements.
 Migration `304_ath12_national_championships.sql` checks ATH-11 qualification, active staff membership and entry limits.
 `athletic-challenge-routes.js` handles open challenges and games with other districts on the same deployment (ATH-14 part B); `federation/challenge.js` signs and checks each message between districts.
-Migration `335_ath14b_cross_district_challenges.sql` keeps each district's challenges and games under its own RLS, delivers signed messages only between opted-in districts and holds no student data.
-Migration `336_ath14b_cross_district_rosters.sql` (slice 3) adds the superintendent's eligibility-sharing switch and the latest roster another district sent for an agreed game, each athlete as only `name` and `eligible`, readable by the receiving school's athletic director alone; `POST`/`GET /api/athletics/cross-district-games/:id/roster` send and read it.
+Migration `342_ath14b_cross_district_challenges.sql` keeps each district's challenges and games under its own RLS, delivers signed messages only between opted-in districts and holds no student data.
+Migration `343_ath14b_cross_district_rosters.sql` (slice 3) adds the superintendent's eligibility-sharing switch and the latest roster another district sent for an agreed game, each athlete as only `name` and `eligible`, readable by the receiving school's athletic director alone; `POST`/`GET /api/athletics/cross-district-games/:id/roster` send and read it.
 `district-sports-slip-routes.js` and `athletic-medical-card-routes.js` handle ATH-14 part C. Migration `344_ath14c_athletic_trainer_role.sql` adds the `athletic_trainer` school role, closed by default; `345_ath14c_district_sports_slips.sql` holds the superintendent's season district sports slip and each guardian's signature per child (definer-only); `346_ath14c_traveling_medical_cards.sql` lets the traveling school's nurse or trainer send the HO-02 action card's four plain fields (signed kind `medical_card`) for an agreed game, only for athletes with a signed slip, to the host athletic director and the trainer that director assigns, deleted the day after the game unless marked treated, then when the home nurse marks the log updated.
 `athletic-participation-report-routes.js` reads existing athletics records under runtime RLS and returns school and district aggregates with participant suppression.
 `learning-standards-mapping-routes.js` handles state standards sets, independent mapping approval and district coverage.
@@ -132,7 +135,8 @@ Migration `306_lrn01_resource_standard_alignments.sql` links catalog resources f
 Migration `307_lrn03_course_curriculum_alignments.sql` links courses to state standards sets and preserves independent approval and retirement history.
 
 `curriculum-unit-routes.js` handles course curriculum units: course managers write drafts, the school's principal can review or send them back, and the district curriculum lead has the final say: only they publish or retire, and publishing a new version retires the old one.
-Migrations `332_lrn04_curriculum_units.sql` and `334_lrn04_principal_curriculum_publishing.sql` keep every version, block deletes and edits after submission, and require a publisher other than the author.
+Migrations `332_lrn04_curriculum_units.sql`, `334_lrn04_principal_curriculum_publishing.sql` `335_lrn04_curriculum_unit_standards.sql` (standards tags from the course's approved LRN-03 sets) and `341_lrn04_curriculum_syllabus_outlines.sql` (a syllabus or unit outline is enough unless the district asks for full units) keep every version, block deletes and edits after submission, and require a publisher other than the author.
+The web app's `VIEWS.curriculum` and the Flutter `curriculum_screen.dart` open from each course card: authors write units, tag them with standards from the course's approved sets and send them for review, principals approve them for the district, and the district publishes or retires them.
 
 `assessment-bank-routes.js` handles district assessment item review and copying approved items into managed quizzes.
 Migration `309_lrn05_assessment_item_bank.sql` retains item history and links quiz copies to their source.
@@ -175,6 +179,11 @@ web pages (home page, calendar, athletics, board meetings, enrollment, report ca
 reads them; the superintendent sets the district's and any school's, a principal only their own school's. Only
 https addresses that staff type are kept; replacing or removing a link retires it. The reader's own district is
 listed first on its state's Select a District screen and opens these pages; staff see which pages are still missing.
+`federal-directory-routes.js`, `src/federation/district-directory.js` and `338_federal_district_directory.sql` hold the
+federal (NCES) district list from a file Master Control signs (same key as policy bundles; a platform operator
+downloads it from `GET /mc/api/directory/releases/:id/file` in `src/master-control/directory.js`). The superintendent
+uploads it; every state's Select a District screen lists and searches that state's districts, linking only websites
+the list published as https.
 
 Some work runs as jobs, not routes, started by `package.json` scripts: database migrations, retention,
 webhook delivery, SIS sync, donation charges, arrival escalations and history preservation.
@@ -261,6 +270,46 @@ as the web app.
   athletic director reports and corrects scores on the phone and schedules games on the web; the superintendent
   verifies scores and cancels games. On the web it's a Games and results card on Clubs & Sports and on the
   superintendent's Data links.
+- **State championships (ATH-11):** `championships_screen.dart`, reached from the same places. The school's principal
+  or athletic director enters teams on the web and withdraws entries; the superintendent records and cancels
+  championships on the web, and confirms entries and records final placings on either. On the web it's a State
+  championships card on Clubs & Sports and on the superintendent's Data links.
+- **National championships (ATH-12):** the same `championships_screen.dart` in its national mode, from a second
+  button on the State championships entry. Entries come from a school's confirmed state entries and can't be
+  withdrawn. On the web it's a National championships card beside the state one.
+- **Athletic participation report (ATH-15):** `participation_report_screen.dart`, reached from the same places. Counts
+  only for a school year; the server hides participant counts under 10. On the web it's a card on Clubs & Sports and
+  on the superintendent's Data links.
+- **State standards crosswalk (LRN-02):** a Curriculum tab for district leaders on the web, and
+  `state_standards_screen.dart` reached from the District overview on the phone. Leaders load a state's standards,
+  publish them and map district standards to them on the web; a second leader approves a mapping on either.
+  `GET /api/learning/state-standard-sets/:id/mappings` lists a set's mappings so a proposal can be found.
+- **Athletic director dashboard (ATH-14 part A):** `athletic_dashboard_screen.dart`, from the teacher dashboard and the
+  overview for the school's athletic director and principal: each sport, the schedule with officials status for the
+  next games, and a team's eligibility on request. On the web the same dashboard heads Clubs & Sports, where the
+  athletic director also adds a game or event.
+- **Course coverage (LRN-03):** `course_coverage_card.dart` on the course screen shows, read only, which standards of
+  the course's approved state sets its published lessons and assignments cover. On the web the course page has the
+  same card, where the superintendent also proposes, approves and retires the sets a course follows.
+- **Continuing education (LRN-13):** `continuing_education_screen.dart`, from the Staffing tab, shows a staff member's
+  own verified credits by school year. On the web Staffing tab district managers also keep the activity catalog and
+  record and void completions.
+- **Reading screening (LRN-09):** `reading_programs_screen.dart`, from the Staffing tab, lists the district's reading
+  programs with their bands and a program's results, with void, for principals, vice principals, counselors and the
+  superintendent. On the web the superintendent manages programs on the Curriculum tab, and the same staff record and
+  void results in Student support.
+- **College and career milestones (LRN-11):** `readiness_screen.dart`, from Student support and the overview, lists
+  the district's milestone catalog and a milestone's completion records by school year, with Void for the superintendent,
+  principals, vice principals and counselors. On the web Student support view the superintendent also adds, publishes and
+  retires milestones, and those roles record completions. Factual records only: no scores, predictions or rankings.
+- **Question bank (LRN-05):** `question_bank_screen.dart`, reached from the teacher dashboard and the overview, lists
+  the district's shared quiz questions; the superintendent approves and retires them there. On the web the bank is on
+  the Courses tab for teachers and principals and the superintendent Curriculum tab, where questions are written, and each quiz on the
+  course page has a picker that copies an approved question into it.
+- **Resources by standard (LRN-01):** `standard_resources_screen.dart`, reached from the teacher dashboard and the
+  overview, lists catalog resources approved for a state standard. On the web the same finder is on the Library and
+  Courses tabs, and district managers open a resource's Standards on the Library tab to propose, approve and retire
+  alignments.
 - **Games with other districts (ATH-14 part B):** `cross_district_games_screen.dart`, reached from the same places
   by the school's athletic director and principal only. The athletic director withdraws a challenge, accepts one from
   another district, confirms, declines and schedules games; the principal reads. Posting a challenge and the

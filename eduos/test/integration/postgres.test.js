@@ -123,7 +123,11 @@ describe("EduOS against real PostgreSQL", { skip }, () => {
       "student_profile_photos", "student_photo_restrictions", "student_photo_withdrawals", "student_photo_missing_notices",
       // SAFE-06 (migrations 282/296): safety communications stay behind guarded functions.
       "district_safety_leads", "district_safety_alerts", "district_safety_alert_schools", "school_safety_messages", "school_safety_notices",
-      "school_safety_notice_schools", "district_notice_settings", "district_calendar_notices", "district_calendar_notice_schools"];
+      "school_safety_notice_schools", "district_notice_settings", "district_calendar_notices", "district_calendar_notice_schools",
+      // WATCH-01 (migration 336): viewer accounts are signed in and read only through eduos_viewer_* definers.
+      "viewer_accounts", "viewer_identities", "viewer_sessions", "viewer_pending_logins", "viewer_audit_events",
+      // WATCH-01 slice 1b (migration 337): passkeys and their challenges, definers only.
+      "viewer_passkeys", "viewer_passkey_challenges"];
     assert.deepEqual(r.rows.map(x => x.tablename).filter(t => !definerOnly.includes(t)), []);
     for (const fn of ["eduos_webhook_slot_acquire(integer,integer)", "eduos_webhook_slot_release(uuid)", "eduos_webhook_slots_free(integer)"])
       assert.ok((await sql("SELECT has_function_privilege($1,$2,'EXECUTE') AS ok", [db.names.app, fn])).rows[0].ok, fn);
@@ -385,13 +389,29 @@ describe("EduOS session hardening against real PostgreSQL", { skip }, () => {
 
   it("L21: pending OIDC logins live in the database and are single use", async () => {
     const start = await fetch(`${server.base}/auth/login`, { redirect: "manual" });
-    const state = new URL(start.headers.get("location")).searchParams.get("state");
-    assert.equal((await admin.query("SELECT count(*)::int AS n FROM oidc_pending_logins")).rows[0].n, 1);
-    const sess = await login(server.base, idp, "t1");
-    assert.ok(sess.cookie);
-    const replay = await fetch(`${server.base}/auth/callback?code=x&state=${encodeURIComponent(sess.state)}`, { redirect: "manual" });
+    const location = new URL(start.headers.get("location"));
+    const state = location.searchParams.get("state");
+    const nonce = location.searchParams.get("nonce");
+    const stateCookie = start.headers.getSetCookie().map(c => c.split(";")[0]).find(c => c.startsWith("eduos_oidc_state_") && !c.endsWith("="));
+    assert.ok(state && nonce && stateCookie);
+    assert.equal((await admin.query("SELECT count(*)::int AS n FROM oidc_pending_logins WHERE state_hash = encode(digest($1, 'sha256'), 'hex')", [state])).rows[0].n, 1);
+
+    const code = "oidc-single-use-code";
+    idp.codes.set(code, { sub: "t1", nonce, email: USERS.t1[2], email_verified: true });
+    const first = await fetch(`${server.base}/auth/callback?code=${encodeURIComponent(code)}&state=${encodeURIComponent(state)}`, {
+      redirect: "manual", headers: { cookie: stateCookie }
+    });
+    assert.equal(first.status, 303);
+    const sessionCookie = first.headers.getSetCookie().map(c => c.split(";")[0]).find(c => c.startsWith("eduos_session=") && !c.endsWith("="));
+    assert.ok(sessionCookie);
+    assert.equal((await admin.query("SELECT count(*)::int AS n FROM oidc_pending_logins WHERE state_hash = encode(digest($1, 'sha256'), 'hex')", [state])).rows[0].n, 0);
+
+    idp.codes.set(code, { sub: "t1", nonce, email: USERS.t1[2], email_verified: true });
+    const replay = await fetch(`${server.base}/auth/callback?code=${encodeURIComponent(code)}&state=${encodeURIComponent(state)}`, {
+      redirect: "manual", headers: { cookie: stateCookie }
+    });
     assert.notEqual(replay.status, 303);
-    assert.ok(state);
+    assert.ok([400, 401, 403].includes(replay.status), `unexpected replay status ${replay.status}`);
   });
   it("L21: logging in again from the same browser revokes the previous session", async () => {
     const first = await login(server.base, idp, "p1");

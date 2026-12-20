@@ -708,8 +708,13 @@ export function createApp({ cfg, db, providers }) {
     if (!rel) throw new HttpError(404, "release_not_found");
     if (!reason) throw new HttpError(400, "reason_required");
     if (rel.status === "rolled_back") throw new HttpError(409, "already_rolled_back");
+    if (!policyKeys()) throw new HttpError(503, "policy_signing_not_configured");
     const decision = decideAt(m, req.principal, "policy.distribute", rel.node_id);
     const { rows: hit } = await c.query("SELECT district_node_id, version FROM policy_bundles WHERE release_id=$1", [rel.id]);
+    for (const h0 of hit) {
+      const { rows: [newer] } = await c.query("SELECT 1 FROM policy_bundles WHERE district_node_id=$1 AND version > $2 LIMIT 1", [h0.district_node_id, h0.version]);
+      if (newer) throw new HttpError(409, "release_superseded");
+    }
     // Each district goes back to what it had before this release (nothing, if this was its first).
     const content = {};
     for (const h0 of hit) {
@@ -1069,7 +1074,7 @@ export function createApp({ cfg, db, providers }) {
   }));
 
   registerServiceCatalog(app, { db, requireOperator, platformDecision, HttpError, id, text });
-  registerDirectory(app, { db, requireOperator, platformDecision });
+  registerDirectory(app, { db, requireOperator, platformDecision, policyKeys });
 
   // ---- console -------------------------------------------------------------
   app.use("/mc", express.static(fileURLToPath(new URL("./console/", import.meta.url)), { index: "index.html", maxAge: 0 }));

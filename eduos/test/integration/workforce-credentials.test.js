@@ -421,7 +421,17 @@ describe("LRN-12 workforce credentials", { skip: !PG_URL && "set EDUOS_TEST_PG_U
       CREATE TRIGGER workforce_fixture BEFORE INSERT ON workforce_trigger_fixture
         FOR EACH ROW EXECUTE FUNCTION eduos_workforce_credential_attainment_targets();
       INSERT INTO workforce_trigger_fixture DEFAULT VALUES`),
-    { code: "42501", message: /require the credential attainments table/ });
+    { code: "42501", message: /permission denied for function/ });
+    await admin.query("BEGIN");
+    try {
+      await assert.rejects(admin.query(`CREATE TEMP TABLE workforce_trigger_fixture (id uuid);
+        CREATE TRIGGER workforce_fixture BEFORE INSERT ON workforce_trigger_fixture
+          FOR EACH ROW EXECUTE FUNCTION eduos_workforce_credential_attainment_targets();
+        INSERT INTO workforce_trigger_fixture DEFAULT VALUES`),
+      { code: "42501", message: /require the credential attainments table/ });
+    } finally {
+      await admin.query("ROLLBACK");
+    }
   });
 
   it("exports only the learner's visible records and omits null void fields", async () => {

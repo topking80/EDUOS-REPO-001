@@ -225,8 +225,11 @@ export function registerLearningResourceRoutes(app) {
 
   app.get("/api/resources/:id/alignments", requireSession, alignmentRead, alignment(async (c, req) => {
     const resource = await resourceOf(c, req.params.id);
-    return (await rows(c, `SELECT * FROM learning_resource_alignments
-      WHERE district_id=$1 AND resource_id=$2 ORDER BY proposed_at, id`, [resource.district_id, resource.id])).map(omitNull);
+    // The standard's code and wording let a second manager see what they approve.
+    return (await rows(c, `SELECT a.*, s.code AS standard_code, s.description AS standard_description
+      FROM learning_resource_alignments a
+      JOIN learning_standards s ON (s.district_id, s.id) = (a.district_id, a.learning_standard_id)
+      WHERE a.district_id=$1 AND a.resource_id=$2 ORDER BY a.proposed_at, a.id`, [resource.district_id, resource.id])).map(omitNull);
   }));
 
   app.get("/api/state-standards/:id/resources", requireSession, alignmentRead, alignment(async (c, req) => {

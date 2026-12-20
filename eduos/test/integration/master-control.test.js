@@ -14,6 +14,7 @@ import { promisify } from "node:util";
 import pg from "pg";
 import { PG_URL, ROOT, startIdp, baseEnv, run, createDatabase, freePort } from "./harness.js";
 import { verifyBundle, parsePublicKey, bundleKeys } from "../../src/federation/policy-bundle.js";
+import { verifyDirectory } from "../../src/federation/district-directory.js";
 import { registerSigningKey } from "../../src/master-control/security.js";
 import { ENVELOPE_FORMAT, DATASETS, minimize, exchangeKeys, signEnvelope, verifyTerms } from "../../src/federation/exchange.js";
 
@@ -128,6 +129,14 @@ describe("FED-03 Master Control against real PostgreSQL", { skip }, () => {
     const lookup=ok(await as("op")("GET","/directory/districts/6600002?releaseId="+release));
     assert.equal(lookup.record.jurisdiction,"GU");
     assert.equal((await as("op")("GET","/directory/districts?limit=101")).status,400);
+    // DIST-LINKS 03: the release as the signed file a district's superintendent uploads. One request only:
+    // this suite runs close to Master Control's per-address limit (MC_RATE_LIMIT_PER_MINUTE).
+    const fileRes=await as("op")("GET","/directory/releases/"+release+"/file");
+    assert.equal(fileRes.status,200,JSON.stringify(fileRes.body));
+    const checked=verifyDirectory(fileRes.body,parsePublicKey(bundleKeys(env.MC_POLICY_SIGNING_SECRET).public));
+    assert.equal(checked.ok,true,checked.reason);
+    assert.deepEqual(checked.body.records.map(r=>[r.nces_lea_id,r.jurisdiction]),[["0100001","AL"],["0100002","AL"],["6600002","GU"]]);
+    assert.equal(checked.body.release.id,release);
     const c=new pg.Client(mcUrl);await c.connect();
     try {
       assert.equal((await c.query("SELECT * FROM master_control.district_directory_agencies")).rowCount,0);
@@ -344,6 +353,25 @@ describe("FED-03 Master Control against real PostgreSQL", { skip }, () => {
     const log = ok(await as("tea")("GET", `/audit?nodeId=${ids.tx}`));
     for (const a of ["release_policies", "promote_policy_release", "rollback_policy_release"]) assert.ok(log.some(e => e.action === a && e.decision === "allowed"), a);
     assert.ok(log.some(e => e.action === "release_policies" && e.decision === "denied"));
+  });
+
+  it("refuses to roll back a release that a newer release already superseded", async () => {
+    const ret = b => b.policies.find(p => p.id === "history.retention.minimum_years").value;
+    ok(await as("tea")("POST", "/policy-settings", { policyId: "history.retention.minimum_years", nodeId: ids.tx, value: 7, reason: "set R1 value" }), 201);
+    const r1 = ok(await as("tea")("POST", "/policy-releases", { nodeId: ids.tx, reason: "release R1" }), 201);
+    ok(await as("tea")("POST", "/policy-settings", { policyId: "history.retention.minimum_years", nodeId: ids.tx, value: 11, reason: "set R2 value" }), 201);
+    const r2 = ok(await as("tea")("POST", "/policy-releases", { nodeId: ids.tx, reason: "release R2" }), 201);
+    const stale = await as("tea")("POST", `/policy-releases/${r1.id}/rollback`, { reason: "stale rollback" });
+    assert.equal(stale.status, 409);
+    assert.equal(stale.body.error, "release_superseded");
+    const rels = ok(await as("tea")("GET", `/policy-releases?nodeId=${ids.tx}`));
+    assert.equal(rels.find(r => r.id === r1.id).status, "published");
+    const latest = ok(await as("sup1")("GET", `/districts/${ids.d1}/policy-bundles`))[0];
+    assert.equal(ret(latest), 11);
+    const back = ok(await as("tea")("POST", `/policy-releases/${r2.id}/rollback`, { reason: "roll back R2" }));
+    assert.equal(back.status, "rolled_back");
+    const after = ok(await as("sup1")("GET", `/districts/${ids.d1}/policy-bundles`))[0];
+    assert.equal(ret(after), 7);
   });
 
   it("a release can't start in the past; promotion past an unanswered pilot needs force and a written note, and is audited", async () => {

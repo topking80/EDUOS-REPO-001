@@ -7,9 +7,11 @@ import '../../core/models.dart';
 import '../widgets.dart';
 import 'substitute_coverage_screen.dart';
 import 'student_support_screen.dart';
+import 'reading_programs_screen.dart';
 import 'reunification_screen.dart';
 import 'employee_checklists_screen.dart';
 import 'staff_credentials_screen.dart';
+import 'continuing_education_screen.dart';
 import 'facility_inspections_screen.dart';
 import 'facility_parts_screen.dart';
 import 'school_assets_screen.dart';
@@ -364,6 +366,17 @@ class _StaffingScreenState extends State<StaffingScreen> {
                 trailing: StatusChip(str(x['status'])),
               ),
           ]),
+          // LRN-13: last, so the staffing lists above keep their place.
+          if (!const {'coach', 'volunteer', 'chief_of_staff'}.contains(app.me?.role))
+            SectionCard(title: 'Continuing education', children: [
+              const Text('Your verified continuing education credits by school year.'),
+              FilledButton.tonalIcon(
+                onPressed: () => ContinuingEducationScreen.open(context),
+                icon: const Icon(Icons.school_outlined),
+                label: const Text('Open my continuing education'),
+              ),
+            ]),
+          const ReadingProgramsEntry(),
         ]);
       },
     );

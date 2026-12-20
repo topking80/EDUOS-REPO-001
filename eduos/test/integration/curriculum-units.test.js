@@ -60,6 +60,16 @@ describe("LRN-04 curriculum units", { skip: !PG_URL && "set EDUOS_TEST_PG_URL" }
     await db?.drop();
   });
 
+  async function makeSet(codes) {
+    const { rows: [set] } = await admin.query(`INSERT INTO state_standard_sets
+      (district_id,state_code,subject,title,version,adopted_on,created_by)
+      VALUES ($1,'CA','Math','State mathematics',$2,'2025-01-01',$3) RETURNING id`, [ID.d1, randomUUID(), uid("supt1")]);
+    const { rows: standards } = await admin.query(`INSERT INTO state_standards (district_id,set_id,code,grade_level,description)
+      SELECT $1,$2,code,'3','Explain fractions.' FROM unnest($3::text[]) AS code RETURNING id,code`, [ID.d1, set.id, codes]);
+    await admin.query("UPDATE state_standard_sets SET status = 'published' WHERE id = $1", [set.id]);
+    return { id: set.id, standards: Object.fromEntries(standards.map(({ code, id }) => [code, id])) };
+  }
+
   async function makeCourse(district, school, teacher) {
     const { rows: [row] } = await admin.query(`INSERT INTO courses(district_id,school_id,teacher_user_id,title,subject,grade_level)
       VALUES ($1,$2,$3,'Course','Math','3') RETURNING id`, [district, school, teacher]);
@@ -177,6 +187,58 @@ describe("LRN-04 curriculum units", { skip: !PG_URL && "set EDUOS_TEST_PG_URL" }
     await api("p1", "POST", unit(own.id, "school-review"), 403, {}, "independent_reviewer_required");
     // The district can publish without a school review.
     assert.equal((await api("supt1", "POST", unit(own.id, "publish"), 200, {})).status, "published");
+  });
+
+  it("tags drafts with standards from the course's approved sets and carries them to new versions", async () => {
+    const set = await makeSet(["A", "B"]);
+    const other = await makeSet(["Z"]);
+    const { rows: [alignment] } = await admin.query(`INSERT INTO course_curriculum_alignments
+      (district_id, course_id, state_standard_set_id, proposed_by) VALUES ($1,$2,$3,$4) RETURNING id`,
+    [ID.d1, course, set.id, uid("supt1")]);
+    await admin.query("UPDATE course_curriculum_alignments SET status = 'approved', approved_by = $2 WHERE id = $1",
+      [alignment.id, uid("supt1b")]);
+    const created = await api("t1", "POST", units(course), 201, draft);
+    const tags = unit(created.id, "standards");
+    await api("t1", "PUT", tags, 409, { state_standard_ids: [other.standards.Z] }, "curriculum_unit_conflict");
+    await api("supt1", "PUT", tags, 403, { state_standard_ids: [set.standards.A] }, "author_only");
+    let tagged = await api("t1", "PUT", tags, 200, { state_standard_ids: [set.standards.A, set.standards.B] });
+    assert.deepEqual(tagged.standards.map(s => s.code), ["A", "B"]);
+    tagged = await api("t1", "PUT", tags, 200, { state_standard_ids: [set.standards.B] });
+    assert.deepEqual(tagged.standards.map(s => s.code), ["B"]);
+    await api("t1", "POST", unit(created.id, "submit"), 200, {});
+    await api("t1", "PUT", tags, 409, { state_standard_ids: [] });
+    assert.equal((await sql("t1", "DELETE FROM curriculum_unit_standards WHERE unit_id = $1", [created.id])).rowCount, 0);
+    await assert.rejects(admin.query("DELETE FROM curriculum_unit_standards WHERE unit_id = $1", [created.id]), { code: "23514" });
+    await assert.rejects(sql("t1", `INSERT INTO curriculum_unit_standards (district_id, unit_id, state_standard_id)
+      VALUES ($1,$2,$3)`, [ID.d1, created.id, set.standards.A]), { code: "23514" });
+    await api("supt1", "POST", unit(created.id, "publish"), 200, {});
+    for (const actor of ["pa", "pu", "chief", "volunteer", "tp", "supt2"]) {
+      assert.equal((await sql(actor, "SELECT 1 FROM curriculum_unit_standards WHERE unit_id = $1", [created.id])).rowCount, 0);
+    }
+    const v2 = await api("t1", "POST", unit(created.id, "versions"), 201, {});
+    assert.deepEqual((await api("t1", "GET", unit(v2.id), 200)).standards.map(s => s.code), ["B"]);
+  });
+
+  it("takes a syllabus or outline unless the district asks for full units", async () => {
+    const syllabus = await api("t1", "POST", units(course), 201, { ...draft, title: "Course syllabus", kind: "syllabus" });
+    assert.equal(syllabus.kind, "syllabus");
+    assert.equal((await api("t1", "POST", units(course), 201, draft)).kind, "unit");
+    assert.equal((await api("t1", "GET", "/api/learning/curriculum-settings", 200)).full_units_required, false);
+    await api("t1", "PUT", "/api/learning/curriculum-settings", 403, { full_units_required: true });
+    await api("p1", "PUT", "/api/learning/curriculum-settings", 403, { full_units_required: true });
+    await api("pa", "GET", "/api/learning/curriculum-settings", 403);
+    assert.equal((await api("supt1", "PUT", "/api/learning/curriculum-settings", 200, { full_units_required: true })).full_units_required, true);
+    try {
+      await api("t1", "POST", units(course), 409, { ...draft, kind: "outline" }, "full_units_required");
+      await assert.rejects(sql("t1", `INSERT INTO curriculum_units (district_id, course_id, version, title, body, authored_by, kind)
+        VALUES ($1,$2,1,'Outline','Body',$3,'outline')`, [ID.d1, course, uid("t1")]), { code: "23514" });
+      assert.equal((await api("t1", "POST", units(course), 201, draft)).kind, "unit");
+      // Another district keeps its own setting.
+      assert.equal((await api("supt2", "GET", "/api/learning/curriculum-settings", 200)).full_units_required, false);
+      await assert.rejects(sql("t1", "UPDATE curriculum_units SET kind = 'unit' WHERE id = $1", [syllabus.id]), { code: "42501" });
+    } finally {
+      await api("supt1", "PUT", "/api/learning/curriculum-settings", 200, { full_units_required: false });
+    }
   });
 
   it("keeps units inside their course managers, curriculum leads and district", async () => {

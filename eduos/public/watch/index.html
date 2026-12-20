@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>School events · EduOS</title>
+<link rel="stylesheet" href="watch.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<main id="main">
+  <header class="top">
+    <h1>School events</h1>
+    <p class="sub">Watch the games, plays and concerts that schools choose to stream. You don't need a child at the school.</p>
+  </header>
+  <section id="signin" class="card" aria-labelledby="signinh" tabindex="-1" hidden>
+    <h2 id="signinh">Sign in or make an account</h2>
+    <p>Use an account you already have. EduOS gets only your name and the email address it has checked.</p>
+    <p id="school" class="note" hidden>You're signed in to a school account on this browser. Signing in here signs it out.</p>
+    <div id="providers" class="stack"></div>
+    <button id="passkeySignIn" type="button" class="secondary" hidden>Sign in with a passkey</button>
+  </section>
+  <section id="account" class="card" aria-labelledby="accounth" tabindex="-1" hidden>
+    <h2 id="accounth">You're signed in</h2>
+    <dl>
+      <dt>Name</dt><dd id="name"></dd>
+      <dt>Email</dt><dd id="email"></dd>
+      <dt>Signed in with</dt><dd id="via"></dd>
+    </dl>
+    <button id="signout" type="button" class="secondary">Sign out</button>
+  </section>
+  <section id="events" class="card" aria-labelledby="eventsh" hidden>
+    <h2 id="eventsh">Coming up</h2>
+    <ul id="eventList" class="list events"></ul>
+    <p id="noEvents" class="note" hidden>No school has shared an event yet. Check back soon.</p>
+  </section>
+  <section id="passkeys" class="card" aria-labelledby="passkeysh" tabindex="-1" hidden>
+    <h2 id="passkeysh">Passkeys</h2>
+    <p class="note">A passkey signs you in with your phone or computer's lock, with no password. To add one, sign in with Google, Apple or Microsoft first.</p>
+    <ul id="passkeyList" class="list"></ul>
+    <label for="passkeyName">Name for the new passkey</label>
+    <input id="passkeyName" maxlength="60" autocomplete="off" value="My phone">
+    <button id="addPasskey" type="button">Add a passkey</button>
+  </section>
+  <p id="status" class="note" role="status" aria-live="polite"></p>
+</main>
+<script src="watch.js" type="module"></script>
+</body>
+</html>
