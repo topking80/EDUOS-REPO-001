@@ -66,9 +66,12 @@ function serverRoutes() {
           return (loops[v[1]] || bases).map(b => c.slice(0, v.index) + b + c.slice(v.index + v[0].length)); });
       cands.filter(c => !c.includes("${")).forEach(add);
     }
-    // Routes registered with a path constant, e.g. `app.get(base, …)` in src/integrations/routes.js.
-    for (const m of src.matchAll(/const (\w+) = "(\/(?:api|auth)[^"$]*)";/g))
-      if (new RegExp(`\\b(?:app|router)\\.(?:get|post|put|patch|delete|all)\\(\\s*${m[1]}\\s*,`).test(src)) add(m[2]);
+    // Routes registered with a path constant, e.g. `app.get(base, …)` in src/integrations/routes.js,
+    // or one built from it, e.g. `const results = \`${path}/:id/results\`` in src/reading-proficiency-routes.js.
+    const consts = Object.fromEntries([...src.matchAll(/const (\w+) = "(\/(?:api|auth)[^"$]*)";/g)].map(m => [m[1], m[2]]));
+    for (const m of src.matchAll(/const (\w+) = `\$\{(\w+)\}([^`$]*)`;/g)) if (consts[m[2]]) consts[m[1]] = consts[m[2]] + m[3];
+    for (const [name, value] of Object.entries(consts))
+      if (new RegExp(`\\b(?:app|router)\\.(?:get|post|put|patch|delete|all)\\(\\s*${name}\\s*,`).test(src)) add(value);
     // Helpers that map a method/path pair through app[method], including role-app routes.
     for (const m of src.matchAll(/const route = \(method, path,[\s\S]{0,100}?=> app\[method\]/g)) {
       for (const call of src.matchAll(/\broute\("(?:get|post|put|patch|delete)",\s*"(\/[^" ]+)"/g)) add(call[1]);
