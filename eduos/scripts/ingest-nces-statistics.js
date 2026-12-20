@@ -50,11 +50,11 @@ export async function ingestStatistics({bytes,expectedSha256,directoryReleaseId,
       AND pg_get_userbyid(c.relowner)=current_user`);
     if(owner.owned!==4)throw new Error("Directory and statistics migration owner required");
     const proof=verifyImportApproval({approvalBytes,publicKey:approvalPublicKey,databaseUrl,operation:"statistics",inputSha256:expectedSha256,directoryReleaseId});
-    const approvalId=await registerImportApproval(c,proof);
     const {rows:[release]}=await c.query("SELECT reporting_year FROM master_control.district_directory_releases WHERE id=$1",[directoryReleaseId]);
     if(!release||release.reporting_year!==staged.reportingYear)throw new Error("Directory release missing or reporting year mismatch");
     const {rows:agencies}=await c.query('SELECT nces_lea_id FROM master_control.district_directory_agencies WHERE release_id=$1 ORDER BY nces_lea_id COLLATE "C"',[directoryReleaseId]);
     if(agencies.length!==staged.ids.length||agencies.some((r,i)=>r.nces_lea_id!==staged.ids[i]))throw new Error("Statistics district coverage does not match directory release");
+    const approvalId=await registerImportApproval(c,proof);
     const keys=[directoryReleaseId,staged.inputSha256.districts,staged.inputSha256.schools,staged.inputSha256.totals];
     const inserted=await c.query(`INSERT INTO master_control.district_statistics_releases(directory_release_id,district_input_sha256,school_input_sha256,totals_input_sha256)
       VALUES ($1,$2,$3,$4) ON CONFLICT (directory_release_id,district_input_sha256,school_input_sha256,totals_input_sha256) DO NOTHING RETURNING id`,keys);
