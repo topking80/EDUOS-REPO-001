@@ -1,6 +1,6 @@
 # WATCH-01: school event streams for viewers outside the district (ENG-04 brief)
 
-Status: **owner answered all questions on 19 December 2026 (sections 10 and 11). Ready for implementation, slice by slice.** Slice 1 (viewer accounts with Google, Apple and Microsoft sign-in, `db/336`, `src/viewer-auth.js`, `/watch/`) is in review; see section 12. The owner asked for this on 19 December 2026: "Create a app that let's people purchase live event or recorded show to watch like sports, musicals and other events that the school decides to stream this app should not be restricted to people with kids in the system since it could be grandparents or former students".
+Status: **owner answered all questions on 19 December 2026 (sections 10 and 11). Ready for implementation, slice by slice.** Slices 1, 1b and 2 are built: viewer accounts with Google, Apple and Microsoft sign-in (section 12), passkeys (section 13), and public streams with the viewer catalog (section 14). The owner asked for this on 19 December 2026: "Create a app that let's people purchase live event or recorded show to watch like sports, musicals and other events that the school decides to stream this app should not be restricted to people with kids in the system since it could be grandparents or former students".
 
 WATCH-01 is a proposed roadmap ID. It builds on OPS-12 (events, tickets and stream passes, `db/051`, `db/156`) and FIN-08 (event tickets).
 
@@ -145,4 +145,12 @@ All were answered on 19 December 2026 (sections 10 and 11).
 - **Removing one:** `POST /api/viewer/passkeys/:id/remove` marks it removed. It never signs in again, and the row stays.
 - **No passkey-only sign-up:** an account still starts from a provider-verified email.
 - **Tests:** `test/webauthn.test.js` and `test/integration/viewer-passkeys.test.js`, with a software passkey (`test/helpers/fake-passkey.js`); `test/browser/watch-page.test.js` covers the card.
+
+## 14. Slice 2 as built: public streams and the catalog
+
+- **Where:** `db/340_watch01_public_streams.sql`, `src/event-streaming-routes.js`, `GET /api/viewer/events` in `src/viewer-auth.js`, and the Coming up card on `/watch/`.
+- **The district decides first (answer 3):** `PUT /api/stream-provider/public-streams {allowed}` by the superintendent or IT admin, audited. It's off until the district turns it on, and `GET /api/stream-provider` shows it.
+- **The school marks a stream public:** `PUT /api/events/:id/stream` takes `audience: "public"` from a principal or superintendent (db/196). The database refuses it while the district switch is off (`public_streams_not_allowed`). It also refuses it, and any later new title, when the event's title names one of the school's students (`public_stream_title_names_student`, the same whole-word check as db/270). That check can catch a word that is also a student's first name; the school then rewords the title.
+- **The catalog:** for a viewer session only. It lists published events whose latest stream is public, not ended or cancelled, and not over, in active schools of districts that allow it. Each item has the title, kind, school name, times, whether it's live, the access mode, and the open stream-pass and season-pass prices (no pass names, no description, no venue). Turning the district switch off hides that district's streams at once.
+- **Not yet:** viewers can't buy or watch (slices 3 and 4). The district switch doesn't yet set paywall rules beyond on or off.
 

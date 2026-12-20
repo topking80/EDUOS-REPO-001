@@ -1938,3 +1938,6 @@ GRANT EXECUTE ON FUNCTION eduos_viewer_begin_login(text,text,text,text,integer),
 GRANT EXECUTE ON FUNCTION eduos_viewer_passkey_challenge(text,text,uuid), eduos_viewer_passkey_take_challenge(text,text,uuid),
   eduos_viewer_passkey_add(uuid,text,jsonb,integer,bigint,text), eduos_viewer_passkeys(uuid), eduos_viewer_passkey_remove(uuid,uuid),
   eduos_viewer_passkey_key(text), eduos_viewer_passkey_sign_in(uuid,bigint,text,text,integer,integer,text) TO eduos_app;
+-- 340 (WATCH-01 slice 2): the district's public-streams switch and the viewer catalog definer.
+GRANT UPDATE (public_streams_allowed) ON district_stream_settings TO eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_public_streams_allowed(uuid), eduos_viewer_event_catalog(integer) TO eduos_app;

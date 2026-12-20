@@ -28,8 +28,12 @@
       <dt>Email</dt><dd id="email"></dd>
       <dt>Signed in with</dt><dd id="via"></dd>
     </dl>
-    <p class="note">Events that schools share will show here.</p>
     <button id="signout" type="button" class="secondary">Sign out</button>
+  </section>
+  <section id="events" class="card" aria-labelledby="eventsh" hidden>
+    <h2 id="eventsh">Coming up</h2>
+    <ul id="eventList" class="list events"></ul>
+    <p id="noEvents" class="note" hidden>No school has shared an event yet. Check back soon.</p>
   </section>
   <section id="passkeys" class="card" aria-labelledby="passkeysh" tabindex="-1" hidden>
     <h2 id="passkeysh">Passkeys</h2>
