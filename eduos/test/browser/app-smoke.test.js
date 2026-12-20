@@ -117,8 +117,8 @@ const roleTabs = (() => {
   const out = {};
   for (const m of block.matchAll(/^\s*(\w+):\s*\[(.*)\],?\s*$/gm)) out[m[1]] = [...m[2].matchAll(/\["(\w+)", "/g)].map(x => x[1]);
   // A vice principal sees the principal screens (db/121); those run under
-  // "principal" already, so here: their own queue and two principal screens.
-  out.vice_principal = [...out.vice_principal, "overview", "history", "schoolnotices", "payables", "budgets"];
+  // "principal" already, so here: their own queue and selected principal screens.
+  out.vice_principal = [...out.vice_principal, "overview", "history", "schoolnotices", "payables", "budgets", "grants"];
   return out;
 })();
 
@@ -741,6 +741,9 @@ function mockApi(role, pathname, failWebhookLoads = false) {
       invoices: [{ invoiceId: "i1", invoiceNumber: "INV-1001", purchaseOrderId: "po1", purchaseOrderNumber: "PO-1001", vendorId: "v1", vendorName: "Maple Supplies",
         schoolId: "s1", schoolName: "Maple", amountCents: 4200, currency: "USD", receivedAt: now, ageDays: 12, bucket: "current", paymentStatus: "submitted" }],
       invoicesTruncated: false } } : null;
+    case "/api/finance/grants": return { data: [{ id: "g1", grantCode: "ART-1", title: "Art supplies",
+      grantorName: "Arts fund", fiscalYear: "2026-27", status: "active", currency: "USD", awardedCents: 50000,
+      spentCents: 10000, remainingCents: 40000, startsOn: "2026-09-01", endsOn: "2027-06-30" }] };
     // FIN-02: school budgets. The detail is submitted for the superintendent, so
     // the decision card is exercised; the principal sees it as an editable draft.
     case "/api/finance/school-budgets": return ["principal", "superintendent"].includes(role) ? { data: [
@@ -1440,6 +1443,7 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
     // The Account page ("me") is opened from the header, not a tab: visit it for every role too.
     for (const tab of [...roleTabList, ...(SUBVIEWS[role] || []), ...(roleTabList.includes("me") ? [] : ["me"])]) {
       state.role = role;
+      if (tab === "grants" && role === "superintendent") mockSchool = null;
       const page = await Page.open(chrome.port);
       try {
         await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/${tab}` });
@@ -1468,6 +1472,10 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
         const payablesExpect = { "principal/payables": ["Download CSV", "USD totals"],
           "superintendent/payables": ["Download CSV", "USD totals"] }[`${role}/${tab}`];
         if (!problem) for (const want of payablesExpect || []) if (!text.includes(want)) failures.push(`${role} #/${tab}: "${want}" is missing`);
+        if (!problem && tab === "grants") {
+          if (!text.includes("View ART-1") || !text.includes("Remaining $400.00")) failures.push(`${role}: missing grant balance`);
+          if (text.includes("Create draft") !== (role !== "vice_principal")) failures.push(`${role}: wrong grant creation access`);
+        }
         const budgetsExpect = { "principal/budgets": ["Budgets", "Fiscal year", "2026-27", "Draft", "Create a budget"],
           "superintendent/budgets": ["Budgets", "Fiscal year", "2026-27", "Draft"] }[`${role}/${tab}`];
         if (!problem) for (const want of budgetsExpect || []) if (!text.includes(want)) failures.push(`${role} #/${tab}: "${want}" is missing`);
@@ -1556,6 +1564,7 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
           "pupil/portfolio": ["Download a copy", "My history", "School year 2026-27", "School year 2025-26", "Volcano project", "From a teacher", "Family day", "All school years", "Show more"] }[`${role}/${tab}`];
         for (const want of expect || []) if (!text.includes(want)) failures.push(`${role} #/${tab}: "${want}" is missing`);
       } finally {
+        if (tab === "grants" && role === "superintendent") mockSchool = "s1";
         page.close();
       }
     }

@@ -168,7 +168,8 @@ Migration
 issued purchase order, creating the matching FIN-13 `vendor_payment` action and refusing invoices whose
 live total exceeds the order total.
 `grants-routes.js` and `330_fin11_grants_administration.sql` handle district and school grants,
-independent approval, expenditure limits and closure.
+independent approval, expenditure limits and closure. The Grants tab in `public/app/app.js`
+and `mobile/flutter/lib/ui/screens/grants_screen.dart` uses those routes for school and district leaders.
 `district-page-routes.js` and `333_district_page_links.sql` keep the district's and each school's own official
 web pages (home page, calendar, athletics, board meetings, enrollment, report card). Everyone in the district
 reads them; the superintendent sets the district's and any school's, a principal only their own school's. Only

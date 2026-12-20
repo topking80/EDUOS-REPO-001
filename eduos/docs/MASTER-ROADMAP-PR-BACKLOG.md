@@ -229,7 +229,7 @@ Every money movement keeps initiate, approve and reconcile with different people
 | 9.9 | FIN-08 | Event tickets | Agent |
 | 9.10 | FIN-09 | Fundraising accounting | Agent |
 | 9.11 | FIN-10 | Athletics commerce | Agent |
-| 9.12 | FIN-11 | Grants administration | Agent. Slice 1 API/DB merged in **#699** (`db/330`): awards, independent approval, expenditures and closure. Web and Flutter screens remain. |
+| 9.12 | FIN-11 | Grants administration | Agent. Slice 1 API/DB merged in **#699** (`db/330`): awards, independent approval, expenditures and closure. Slice 2 adds web and Flutter Grants tabs for filtering awards, reviewing details, creating drafts, activating and closing grants, and recording expenditures. |
 | 9.13 | FIN-12 | Financial audit trails | Agent |
 | 9.14 | FIN-14 | Reconciliation and exports | Agent |
 
