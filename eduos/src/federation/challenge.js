@@ -4,7 +4,10 @@
 // Every message is signed with this deployment's exchange key (FED-06,
 // EXCHANGE_SIGNING_SECRET) and carries only the keys allowed for its kind.
 // None carries student data (no names, rosters, eligibility or results) except
-// slice 3's eligibility_roster: each athlete as exactly {name, eligible}.
+// slice 3's eligibility_roster: each athlete as exactly {name, eligible}, and
+// part C's medical_card: one athlete's name and their HO-02 action card (the
+// condition's plain name, what to do, where the medicine is, who to call) and
+// nothing else: never the clinical text.
 import crypto from "node:crypto";
 import { canonical, sha256, parsePublicKey } from "./policy-bundle.js";
 
@@ -19,7 +22,10 @@ export const KINDS = {
   decision: [[...ROUTE, "decision"], ["reasonCode"]],
   district_approval: [[...ROUTE], []],
   eligibility_roster: [[...ROUTE, "asOf", "athletes"], []],
+  medical_card: [[...ROUTE, "cardRef", "athleteName", "conditionName", "whatToDo"], ["medicineLocation", "whoToCall"]],
 };
+/** Each medical_card text field and its longest length (the HO-02 card's own limits). */
+export const CARD_TEXT = { athleteName: 200, conditionName: 80, whatToDo: 1500, medicineLocation: 200, whoToCall: 200 };
 const CONTACT_KEYS = ["email", "phone"];
 export const ATHLETE_KEYS = ["eligible", "name"];
 const validAthlete = a => a !== null && typeof a === "object" && !Array.isArray(a)
@@ -43,6 +49,8 @@ export function shapeError(body, kind) {
     if (!body.athletes.every(validAthlete)) return "field_not_allowed";
   }
   for (const [k, v] of Object.entries(body)) if (k !== "contact" && k !== "athletes" && v !== null && typeof v === "object") return "malformed";
+  if (body.kind === "medical_card" && Object.entries(CARD_TEXT).some(([k, max]) => Object.hasOwn(body, k)
+      && (typeof body[k] !== "string" || body[k].trim().length === 0 || body[k].length > max))) return "malformed";
   if (body.kind === "decision" && !["confirm", "decline"].includes(body.decision)) return "malformed";
   return null;
 }

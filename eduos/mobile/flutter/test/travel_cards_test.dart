@@ -1,0 +1,152 @@
+// ATH-14 part C: medical action cards for traveling teams on the phone. The
+// trainer the host athletic director assigned reads the visiting team's cards
+// (the four plain fields only) and marks an athlete treated, never offline; a
+// trainer whose own team travels gets no cards here and is sent to the web; a
+// guardian signs the district sports slip in Family Forms, and a learner is
+// never asked for it.
+import 'dart:convert';
+
+import 'package:eduos_mobile_branding/app/app_controller.dart';
+import 'package:eduos_mobile_branding/app/app_scope.dart';
+import 'package:eduos_mobile_branding/core/key_value_store.dart';
+import 'package:eduos_mobile_branding/core/session.dart';
+import 'package:eduos_mobile_branding/ui/screens/travel_cards_screen.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'family_forms_test.dart' show pumpForms;
+import 'operations_screens_test.dart' show FakeServer, Handler, now, server;
+
+const _games = '/api/athletics/medical-cards/games';
+
+Map<String, Object?> _game(String id, String side) => {
+      'id': id,
+      'side': side,
+      'sport': 'Falcons Soccer',
+      'level': 'varsity',
+      'otherSchoolName': 'Lakeside High',
+      'otherDistrictName': 'Lakeside',
+      'startsAt': DateTime.now().add(const Duration(days: 1)).toUtc().toIso8601String(),
+      'expiresAt': null,
+    };
+
+Map<String, Object?> _card(String id, String name, String condition, {bool treated = false}) => {
+      'id': id,
+      'athleteName': name,
+      'conditionName': condition,
+      'whatToDo': 'Two puffs of the inhaler, then sit down.',
+      'medicineLocation': 'Team bag',
+      'whoToCall': 'Coach Lee, 555-0102',
+      // Never sent by the API; the screen must not show a field outside the four.
+      'clinicalText': 'CLINICAL-SECRET diagnosis',
+      'receivedAt': now,
+      'expiresAt': now,
+      'treatedAt': treated ? now : null,
+      'treatedBy': treated ? 'Tess Trainer' : null,
+    };
+
+Future<FakeServer> _pump(WidgetTester tester, Map<String, Handler> routes) async {
+  tester.view.physicalSize = const Size(800, 2400);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+  final fake = FakeServer(routes, role: 'athletic_trainer');
+  final kv = MemoryKeyValueStore();
+  final sessions = SessionStore(kv);
+  await sessions.saveServer(server);
+  await sessions.save(Session(serverUrl: server, token: 'tok', csrfToken: 'csrf', expiresAt: DateTime.now().add(const Duration(hours: 8))));
+  final app = AppController(store: kv, httpClientFactory: fake.client, safetyPollInterval: null);
+  addTearDown(app.dispose);
+  await app.start();
+  await tester.pumpWidget(AppScope(controller: app, child: const MaterialApp(home: Scaffold(body: TravelCardsScreen()))));
+  await tester.pumpAndSettle();
+  return fake;
+}
+
+void main() {
+  testWidgets('the assigned trainer reads the visiting team\'s cards and marks one treated', (tester) async {
+    var treated = false;
+    final fake = await _pump(tester, {
+      'GET $_games': (_) => {'data': [_game('xg1', 'receive')]},
+      'GET /api/athletics/cross-district-games/xg1/medical-cards': (_) => {
+            'data': [_card('mc1', 'Dee Park', 'Asthma', treated: true), _card('mc2', 'Eli Moss', 'Bee sting allergy', treated: treated)]
+          },
+      'POST /api/athletics/medical-cards/mc2/treated': (_) {
+        treated = true;
+        return {'data': {'id': 'mc2', 'treatedAt': now}};
+      },
+    });
+    expect(find.text('Falcons Soccer with Lakeside High'), findsOneWidget);
+    expect(find.text('Dee Park: Asthma'), findsOneWidget);
+    expect(find.text('Eli Moss: Bee sting allergy'), findsOneWidget);
+    expect(find.text('What to do: Two puffs of the inhaler, then sit down.'), findsNWidgets(2));
+    expect(find.text('Medicine: Team bag'), findsNWidgets(2));
+    expect(find.text('Who to call: Coach Lee, 555-0102'), findsNWidgets(2));
+    expect(find.textContaining('CLINICAL-SECRET'), findsNothing);
+    expect(find.text('Treated'), findsOneWidget);
+    expect(find.text('Mark Dee Park treated'), findsNothing, reason: 'already treated');
+
+    await tester.tap(find.text('Mark Eli Moss treated'));
+    await tester.pumpAndSettle();
+    final post = fake.sent('POST', '/api/athletics/medical-cards/mc2/treated').single;
+    expect(jsonDecode(post.body), isEmpty);
+    expect(find.text('Treated'), findsNWidgets(2));
+    expect(find.text('Mark Eli Moss treated'), findsNothing);
+  });
+
+  testWidgets('a trainer whose own team travels gets no cards here and is sent to the web', (tester) async {
+    final fake = await _pump(tester, {
+      'GET $_games': (_) => {'data': [_game('xg2', 'send')]},
+    });
+    expect(find.text('No games assigned to you right now.'), findsOneWidget);
+    expect(find.text('Your own team has 1 game away in another district. Send its cards on the web.'), findsOneWidget);
+    expect(fake.requests.where((r) => r.url.path.contains('/medical-cards') && r.url.path != _games), isEmpty,
+        reason: 'the traveling side never reads cards');
+    expect(find.textContaining('Mark '), findsNothing);
+  });
+
+  testWidgets('a guardian signs the district sports slip in Family Forms', (tester) async {
+    var signed = false;
+    Map<String, Object?> slip() => {
+          'id': 'ss1',
+          'version': 1,
+          'seasonName': 'Fall 2099',
+          'startsOn': '2099-08-01',
+          'endsOn': '2099-11-30',
+          'statement': 'Your child\'s action card goes to the host school\'s athletic director and trainer.',
+          'statementSha256': 'b' * 64,
+          'studentId': 'k1',
+          'studentName': 'Ava Lopez',
+          'decision': signed ? 'granted' : null,
+          'signedName': signed ? 'Maria Lopez' : null,
+          'signedAt': signed ? now : null,
+          'signedByMe': signed,
+        };
+    final routes = <String, Handler>{
+      'GET /api/family/sports-slips': (_) => {'data': [slip()]},
+      'POST /api/family/sports-slips/ss1/sign': (_) {
+        signed = true;
+        return {'data': {'id': 'sig1', 'decision': 'granted'}};
+      },
+    };
+    final fake = await pumpForms(tester, routes);
+    final sign = find.widgetWithText(FilledButton, 'Sign');
+    await tester.scrollUntilVisible(sign, 300, scrollable: find.byType(Scrollable).first);
+    expect(find.text('District sports slip: Ava Lopez'), findsOneWidget);
+    expect(find.text('Waiting for you'), findsOneWidget);
+    await tester.enterText(find.widgetWithText(TextField, 'Type your full name to sign'), 'Maria Lopez');
+    await tester.tap(find.text('I have read this and I am this learner\'s parent or guardian.'));
+    await tester.pumpAndSettle();
+    await tester.tap(sign);
+    await tester.pumpAndSettle();
+    final body = jsonDecode(fake.sent('POST', '/api/family/sports-slips/ss1/sign').single.body) as Map;
+    expect(body, {'studentId': 'k1', 'decision': 'granted', 'signedName': 'Maria Lopez', 'consent': true, 'statementSha256': 'b' * 64});
+    await tester.scrollUntilVisible(find.text('Signed'), 300, scrollable: find.byType(Scrollable).first);
+    expect(find.text('Signed'), findsOneWidget);
+  });
+
+  testWidgets('a learner never asks for the district sports slip', (tester) async {
+    final fake = await pumpForms(tester, {'GET /api/family/sports-slips': (_) => {'data': []}}, role: 'pupil');
+    expect(fake.sent('GET', '/api/family/sports-slips'), isEmpty);
+    expect(find.textContaining('District sports slip'), findsNothing);
+  });
+}

@@ -88,9 +88,10 @@ Then each route adds its own checks, in this order:
   (`test/limiter-order.test.js` guards this).
 - **Permission:** `requirePermission(resource, action)` and `requireSchoolScope` in `src/policy.js`.
 
-`src/policy.js` lists what each of the 18 roles may do: superintendent, IT admin, chief of staff, principal,
+`src/policy.js` lists what each of the 19 roles may do: superintendent, IT admin, chief of staff, principal,
 vice principal, teacher, coach, counselor, nurse, librarian, school secretary, SRO, bus driver, maintenance,
-lunch staff, volunteer, parent and pupil. A vice principal acts with the principal's authority
+lunch staff, volunteer, athletic trainer, parent and pupil. The volunteer and the athletic trainer are closed
+by default in the database (db/259, db/347). A vice principal acts with the principal's authority
 (`authorityRole` in `src/auth.js`).
 
 Handlers share helpers from `src/role-app-util.js`: input checks (`validId`, `cleanText`), `audit`, `one`,
@@ -122,6 +123,7 @@ Migration `304_ath12_national_championships.sql` checks ATH-11 qualification, ac
 `athletic-challenge-routes.js` handles open challenges and games with other districts on the same deployment (ATH-14 part B); `federation/challenge.js` signs and checks each message between districts.
 Migration `345_ath14b_cross_district_challenges.sql` keeps each district's challenges and games under its own RLS, delivers signed messages only between opted-in districts and holds no student data.
 Migration `346_ath14b_cross_district_rosters.sql` (slice 3) adds the superintendent's eligibility-sharing switch and the latest roster another district sent for an agreed game, each athlete as only `name` and `eligible`, readable by the receiving school's athletic director alone; `POST`/`GET /api/athletics/cross-district-games/:id/roster` send and read it.
+`district-sports-slip-routes.js` and `athletic-medical-card-routes.js` handle ATH-14 part C. Migration `347_ath14c_athletic_trainer_role.sql` adds the `athletic_trainer` school role, closed by default; `348_ath14c_district_sports_slips.sql` holds the superintendent's season district sports slip and each guardian's signature per child (definer-only); `349_ath14c_traveling_medical_cards.sql` lets the traveling school's nurse or trainer send the HO-02 action card's four plain fields (signed kind `medical_card`) for an agreed game, only for athletes with a signed slip, to the host athletic director and the trainer that director assigns, deleted the day after the game unless marked treated, then when the home nurse marks the log updated.
 `athletic-participation-report-routes.js` reads existing athletics records under runtime RLS and returns school and district aggregates with participant suppression.
 `learning-standards-mapping-routes.js` handles state standards sets, independent mapping approval and district coverage.
 Migration `305_lrn02_state_standards_mapping.sql` links the state catalog to the district catalog from migration 014.
@@ -330,6 +332,10 @@ as the web app.
   superintendent's setup and approval are on the web, in a Games with other districts card on Clubs & Sports and on
   the superintendent's Data links. For an agreed game the athletic director also reads the other team's roster (name and
   "Eligible" or "Not eligible"); sharing their own roster is on the web.
+- **Traveling teams (ATH-14 part C):** `travel_cards_screen.dart`, the athletic trainer's tab. The trainer the host
+  athletic director assigned to a game reads the visiting team's medical action cards and marks an athlete treated
+  (never queued). Sending cards, assigning the trainer and the nurse's log update are on the web; the guardian signs
+  the district sports slip in `family_forms_screen.dart`.
 - **Screens:** `lib/ui/screens/`, such as `safety_screen.dart`, `library_desk_screen.dart` and
   `facility_parts_screen.dart`. District IT's Apps, Classroom devices and Data links tabs are in
   `it_admin_screens.dart`: they approve what's waiting and turn a data link off, and link to the web for setup.

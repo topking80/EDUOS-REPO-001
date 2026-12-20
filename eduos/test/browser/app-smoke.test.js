@@ -172,6 +172,11 @@ let ath14 = false, dashSent = [];
 // ATH-14: when set (with ath03), the school has an open challenge, another district has one on the board, and one game is agreed
 // (slice 3: the other school shared its roster as name and eligible).
 let ath14b = false, xdSent = [];
+// ATH-14 part C: when set, the nurse has a game away (xg2) and a treated athlete to log, the host has two cards on xg1 and a
+// trainer to assign, the district has a sports slip and a guardian has one to sign. mcTrail lists who asked for any of it.
+let ath14c = false, mcSent = [], mcTrail = [];
+const MC_ANA = "a1111111-0000-4000-8000-000000000001", MC_BEN = "b2222222-0000-4000-8000-000000000002", MC_CARA = "c3333333-0000-4000-8000-000000000003";
+const MC_TRAINER = "d4444444-0000-4000-8000-000000000004", SS_ID = "5a000001-0000-4000-8000-000000000005", SS_CHILD = "c1000001-0000-4000-8000-000000000006";
 // FIN-02: the district budget screen reads the school list; most screens don't ask for it.
 let withSchools = false;
 // UI-02: the school theme the app receives; the light pass switches its appearance.
@@ -348,6 +353,34 @@ function mockApi(role, pathname, failWebhookLoads = false) {
       effectiveFrom: "2026-08-01", effectiveTo: "2099-06-30", status: "approved", requestedBy: "u9", requestedAt: now, approvedBy: "u8", approvedAt: now, approvalEvidence: "UIL 55" }] };
     case "/api/athletics/contests": return { data: [{ id: "c1", schoolId: "s1", eventId: "e1", hostRegistrationId: "tr1", opponentName: "Hawks", contestKind: "conference", status: "scheduled",
       scheduledBy: "u9", scheduledAt: now, results: [{ id: "r1", contestId: "c1", homeScore: 3, awayScore: 1, outcome: "final", status: "reported", reportedBy: "u9", reportedAt: now }] }] };
+  }
+  // ATH-14 part C: medical action cards for traveling teams and the district sports slip. Each card carries an extra
+  // clinicalText the API never sends, so the screens are shown never to print a field outside the four.
+  if (ath14c && /medical-cards|\/trainer$|sports-slips/.test(pathname)) mcTrail.push(`${role} ${pathname}`);
+  if (ath14c) {
+    const sent = p => mcSent.some(x => x.path === p), soon = new Date(Date.now() + 864e5).toISOString();
+    const game = (id, side) => ({ id, side, sport: "Falcons Soccer", level: "varsity", otherSchoolName: "Lakeside High", otherDistrictName: "Lakeside", startsAt: soon, expiresAt: null });
+    const card = (id, athleteName, conditionName, whatToDo, medicineLocation, whoToCall) => ({ id, athleteName, conditionName, whatToDo, medicineLocation, whoToCall,
+      clinicalText: "CLINICAL-SECRET diagnosis", receivedAt: now, expiresAt: soon, treatedAt: sent(`/api/athletics/medical-cards/${id}/treated`) ? now : null,
+      treatedBy: sent(`/api/athletics/medical-cards/${id}/treated`) ? "Smoke Test" : null });
+    const slip = { id: SS_ID, version: 1, seasonName: "Fall 2099", startsOn: "2099-08-01", endsOn: "2099-11-30", statementSha256: "b".repeat(64),
+      statement: "When your child travels to a game in another district, their action card goes to the host school's athletic director and trainer." };
+    switch (pathname) {
+      case "/api/athletics/medical-cards/games": return { data: role === "nurse" ? [game("xg2", "send")] : role === "athletic_trainer" ? [game("xg1", "receive")] : [] };
+      case "/api/athletics/medical-cards/follow-ups": return { data: role !== "nurse" || sent("/api/athletics/medical-cards/mc9/log-updated") ? []
+        : [{ id: "mc9", studentId: MC_ANA, athleteName: "Ana Ruiz", gameId: "xg2", otherSchoolName: "Lakeside High", startsAt: now, treatedAt: now }] };
+      case "/api/athletics/cross-district-games/xg2/medical-cards/athletes": return { data: [
+        { studentId: MC_ANA, name: "Ana Ruiz", slipSigned: true, cards: 1, sentAt: sent("/api/athletics/cross-district-games/xg2/medical-cards") ? now : null, treatedAt: null },
+        { studentId: MC_BEN, name: "Ben Okafor", slipSigned: false, cards: 1, sentAt: null, treatedAt: null },
+        { studentId: MC_CARA, name: "Cara Lin", slipSigned: true, cards: 0, sentAt: null, treatedAt: null }] };
+      case "/api/athletics/cross-district-games/xg1/medical-cards": return { data: [
+        card("mc1", "Dee Park", "Asthma", "Two puffs of her inhaler, then sit her down.", "Team bag", "Coach Lee, 555-0102"),
+        card("mc2", "Eli Moss", "Bee sting allergy", "Use the EpiPen in the outer thigh and call 911.", "Coach's kit", null)] };
+      case "/api/athletics/cross-district-games/xg1/trainer": return { data: { candidates: [{ id: MC_TRAINER, name: "Tess Trainer" }],
+        trainer: mcSent.some(x => x.path === "/api/athletics/cross-district-games/xg1/trainer" && x.trainerId) ? { id: MC_TRAINER, name: "Tess Trainer" } : null } };
+      case "/api/district/sports-slips": return { data: [{ ...slip, status: "open", createdAt: now, closedAt: null, granted: 3, declined: 1 }] };
+      case "/api/family/sports-slips": return { data: [{ ...slip, studentId: SS_CHILD, studentName: "Alice A", decision: null, signedName: null, signedAt: null, signedByMe: false }] };
+    }
   }
   if (ath14b) switch (pathname) {
     case "/api/athletics/team-registrations": return { data: [{ id: "tr2", schoolId: "s1", activityId: "a1", associationRef: "us-tx-uil", membershipId: "am1", level: "varsity",
@@ -1245,6 +1278,12 @@ function startServer() {
         let raw = ""; req.on("data", c => { raw += c; });
         return req.on("end", () => { standardsSent.push({ path: pathname, ...JSON.parse(raw || "{}") });
           res.writeHead(201, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify({ data: { id: "x7" } })); });
+      }
+      if (ath14c && /medical-cards|\/trainer$|sports-slips/.test(pathname) && req.method !== "GET") {
+        let raw = ""; req.on("data", c => { raw += c; });
+        return req.on("end", () => { const b = JSON.parse(raw || "{}"); mcSent.push({ path: pathname, method: req.method, ...b });
+          const data = /^\/api\/athletics\/cross-district-games\/[^/]+\/medical-cards$/.test(pathname) ? { sent: (b.studentIds || []).map(studentId => ({ studentId, cards: 1 })), refused: [] } : { id: "x6" };
+          res.writeHead(201, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify({ data })); });
       }
       if ((/^\/api\/athletics\/(challenge|cross-district-games)/.test(pathname) && req.method === "POST") || (pathname === "/api/district/athletic-exchange" && req.method === "PUT")) {
         let raw = ""; req.on("data", c => { raw += c; });
@@ -3537,6 +3576,133 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       await waitFor(`(document.querySelector("main")?.innerText || "").includes("Support teams")`);
       if (await page.eval(`!!${card}`)) failures.push("teacher: sees CTE participation");
     } finally { page?.close(); lrn10 = false; mockSchool = "s1"; }
+  }
+  // ATH-14 part C: the traveling school's nurse ticks only athletes with a signed district sports slip and a shared card and
+  // sends their action cards; the host athletic director assigns the game's trainer, reads the cards and marks one treated;
+  // that trainer reads them on Traveling teams and marks another treated; the nurse marks the log updated; the district
+  // office's superintendent writes the season's slip; a guardian signs it for a child. No clinical text is shown; a host
+  // principal and a coach see no cards and ask for none. All pass axe.
+  {
+    let page;
+    const waitFor = async js => { for (let i = 0; i < 100; i++) { if (await page.eval(js)) return true; await new Promise(r => setTimeout(r, 100)); } return false; };
+    const sentCount = async n => { for (let i = 0; i < 50 && mcSent.length < n; i++) await new Promise(r => setTimeout(r, 100)); };
+    const same = (got, want, what) => { if (JSON.stringify(got) !== JSON.stringify(want)) failures.push(`${what}: ${JSON.stringify(got)}`); };
+    const travel = `document.querySelector('main section[aria-label="Traveling teams"]')`;
+    const games = `document.querySelector('main section[aria-label="Games with other districts"]')`;
+    const slipCard = `document.querySelector('main section[aria-label="District sports slip"]')`;
+    // innerText skips closed <details>, so open them before reading.
+    const openDetails = `(() => { for (const d of document.querySelectorAll("main details")) d.open = true; return true; })()`;
+    ath14c = true; mcSent = []; mcTrail = [];
+    try {
+      state.role = "nurse"; page = await Page.open(chrome.port);
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/healthoffice` });
+      await page.mainText();
+      if (!(await waitFor(`!!${travel}`))) failures.push("nurse: no traveling teams card");
+      await page.eval(openDetails);
+      if (!(await waitFor(`!!document.getElementById("mc-xg2-a1111111")`))) failures.push("nurse: no tick box for an athlete with a signed slip and a shared card");
+      const nt = await page.eval(`${travel}?.innerText || ""`);
+      for (const w of ["Falcons Soccer, at Lakeside High (Lakeside)", "Ana Ruiz", "1 shared card", "Ben Okafor", "No signed sports slip", "Cara Lin", "No shared card",
+        "Health office log updates", "Ana Ruiz: treated at Lakeside High"]) if (!nt.includes(w)) failures.push(`nurse traveling teams: "${w}" is missing`);
+      if (await page.eval(`!!document.getElementById("mc-xg2-b2222222") || !!document.getElementById("mc-xg2-c3333333")`)) failures.push("nurse: can tick an athlete with no signed slip or no shared card");
+      await axeScan(page, "nurse: traveling teams", a11y);
+      await page.eval(`(() => { document.getElementById("mc-xg2-a1111111").checked = true; document.querySelector('button[aria-label="Send cards: Falcons Soccer at Lakeside High"]').click(); })()`);
+      await sentCount(1);
+      same(mcSent[0], { path: "/api/athletics/cross-district-games/xg2/medical-cards", method: "POST", studentIds: [MC_ANA] }, "nurse send cards");
+      if (!(await waitFor(`(${travel}?.innerText || "").includes("Sent for 1 athlete.")`))) failures.push("nurse: no result after sending");
+      await waitFor(`!!document.querySelector('button[aria-label="Log updated: Ana Ruiz"]')`);
+      await page.eval(`document.querySelector('button[aria-label="Log updated: Ana Ruiz"]').click()`);
+      await sentCount(2);
+      same(mcSent[1], { path: "/api/athletics/medical-cards/mc9/log-updated", method: "POST" }, "nurse log updated");
+      if (!(await waitFor(`!(document.querySelector("main")?.innerText || "").includes("Health office log updates")`))) failures.push("nurse: the follow-up stays after the log is updated");
+      if (page.errors.length) failures.push(`nurse traveling teams: ${page.errors[0].split("\n")[0]}`);
+      page.close();
+
+      state.role = "teacher"; ath03 = true; ath14b = true; page = await Page.open(chrome.port);
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/activities` });
+      await page.mainText();
+      if (!(await waitFor(`(${games}?.innerText || "").includes("Eli Moss: Bee sting allergy")`))) failures.push("host athletic director: no medical cards");
+      const at = await page.eval(`${games}?.innerText || ""`);
+      for (const w of ["Medical action cards from the visiting team", "Dee Park: Asthma", "What to do: Two puffs of her inhaler", "Medicine: Team bag", "Who to call: Coach Lee, 555-0102",
+        "Eli Moss: Bee sting allergy", "Athletic trainer for this game"]) if (!at.includes(w)) failures.push(`host athletic director cards: "${w}" is missing`);
+      if (at.includes("CLINICAL-SECRET")) failures.push("host athletic director: clinical text is shown");
+      if (!(await waitFor(`!!document.querySelector('#gt-xg1 option[value="${MC_TRAINER}"]')`))) failures.push("host athletic director: no trainer to pick");
+      await axeScan(page, "host athletic director: medical cards", a11y);
+      await page.eval(`(() => { document.getElementById("gt-xg1").value = ${jsLiteral(MC_TRAINER)}; document.querySelector('button[aria-label="Save trainer: Falcons Soccer with Lakeside High (Lakeside)"]').click(); })()`);
+      await sentCount(3);
+      same(mcSent[2], { path: "/api/athletics/cross-district-games/xg1/trainer", method: "PUT", trainerId: MC_TRAINER }, "host athletic director assign trainer");
+      await waitFor(`!!document.querySelector('button[aria-label="Mark treated: Dee Park, Falcons Soccer with Lakeside High (Lakeside)"]')`);
+      await page.eval(`document.querySelector('button[aria-label="Mark treated: Dee Park, Falcons Soccer with Lakeside High (Lakeside)"]').click()`);
+      await sentCount(4);
+      same(mcSent[3], { path: "/api/athletics/medical-cards/mc1/treated", method: "POST" }, "host athletic director treated");
+      if (!(await waitFor(`(${games}?.innerText || "").includes("Kept until their school nurse updates the log")`))) failures.push("host athletic director: the treated card isn't marked");
+      if (page.errors.length) failures.push(`host athletic director medical cards: ${page.errors[0].split("\n")[0]}`);
+      page.close();
+
+      state.role = "athletic_trainer"; ath03 = false; ath14b = false; page = await Page.open(chrome.port);
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/travel` });
+      await page.mainText();
+      if (!(await waitFor(`!!${travel}?.querySelector("details")`))) failures.push("athletic trainer: no assigned games");
+      await page.eval(openDetails);
+      if (!(await waitFor(`(${travel}?.innerText || "").includes("Eli Moss: Bee sting allergy")`))) failures.push("athletic trainer: no cards");
+      const tt = await page.eval(`${travel}?.innerText || ""`);
+      for (const w of ["Games you're the trainer for", "Dee Park: Asthma", "Treated", "What to do: Use the EpiPen"]) if (!tt.includes(w)) failures.push(`athletic trainer cards: "${w}" is missing`);
+      if (tt.includes("CLINICAL-SECRET")) failures.push("athletic trainer: clinical text is shown");
+      if (await page.eval(`!!document.querySelector('button[aria-label^="Mark treated: Dee Park"]')`)) failures.push("athletic trainer: can mark an already treated athlete");
+      await axeScan(page, "athletic trainer: traveling teams", a11y);
+      await page.eval(`document.querySelector('button[aria-label^="Mark treated: Eli Moss"]').click()`);
+      await sentCount(5);
+      same(mcSent[4], { path: "/api/athletics/medical-cards/mc2/treated", method: "POST" }, "athletic trainer treated");
+      if (page.errors.length) failures.push(`athletic trainer traveling teams: ${page.errors[0].split("\n")[0]}`);
+      page.close();
+
+      // A host principal reads the games but no cards; a coach (a teacher who isn't the director) sees neither. Neither asks for any.
+      mcTrail = [];
+      for (const [role, wait] of [["principal", true], ["teacher", false]]) {
+        state.role = role; ath14b = true; page = await Page.open(chrome.port);
+        await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/activities` });
+        await page.mainText();
+        if (wait && !(await waitFor(`(${games}?.innerText || "").includes("Falcons Soccer with Lakeside High")`))) failures.push("host principal: no games with other districts card");
+        await new Promise(r => setTimeout(r, 500));
+        await page.eval(openDetails);
+        const txt = await page.eval(`document.querySelector("main")?.innerText || ""`);
+        for (const w of ["Dee Park", "Medical action cards", "Athletic trainer for this game"]) if (txt.includes(w)) failures.push(`${role === "teacher" ? "coach" : "host principal"}: sees "${w}"`);
+        page.close();
+      }
+      if (mcTrail.some(x => /medical-cards|\/trainer$/.test(x))) failures.push(`a host principal or a coach asked for medical cards: ${mcTrail.join(", ")}`);
+      ath14b = false;
+
+      state.role = "superintendent"; mockSchool = null; page = await Page.open(chrome.port);
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/integrations` });
+      await page.mainText();
+      if (!(await waitFor(`!!${slipCard}?.querySelector("#ss-season")`))) failures.push("superintendent: no district sports slip card");
+      await page.eval(openDetails);
+      const st = await page.eval(`${slipCard}?.innerText || ""`);
+      for (const w of ["Fall 2099, version 1", "3 signed · 1 declined", "their action card goes to the host school"]) if (!st.includes(w)) failures.push(`superintendent sports slip: "${w}" is missing`);
+      await axeScan(page, "superintendent: district sports slip", a11y);
+      await page.eval(`(() => { for (const [id, v] of [["ss-season", "Spring 2100"], ["ss-from", "2100-01-05"], ["ss-to", "2100-05-30"],
+        ["ss-text", "Only the action card travels: the condition's plain name, what to do, where the medicine is, who to call."]]) document.getElementById(id).value = v;
+        document.getElementById("ss-season").form.querySelector("button[type=submit]").click(); })()`);
+      await sentCount(6);
+      same(mcSent[5], { path: "/api/district/sports-slips", method: "POST", seasonName: "Spring 2100", startsOn: "2100-01-05", endsOn: "2100-05-30",
+        statement: "Only the action card travels: the condition's plain name, what to do, where the medicine is, who to call." }, "superintendent write slip");
+      if (page.errors.length) failures.push(`superintendent sports slip: ${page.errors[0].split("\n")[0]}`);
+      page.close(); mockSchool = "s1";
+
+      state.role = "parent"; page = await Page.open(chrome.port);
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/activities` });
+      await page.mainText();
+      const sp = "ss-5a000001-c1000001";
+      if (!(await waitFor(`!!document.getElementById("${sp}-name")`))) failures.push("guardian: no district sports slip to sign");
+      const gt = await page.eval(`${slipCard}?.innerText || ""`);
+      for (const w of ["Fall 2099: Alice A", "Not answered yet", "their action card goes to the host school"]) if (!gt.includes(w)) failures.push(`guardian sports slip: "${w}" is missing`);
+      await axeScan(page, "guardian: district sports slip", a11y);
+      await page.eval(`(() => { document.getElementById("${sp}-name").value = "Pat Parent"; document.getElementById("${sp}-ok").checked = true;
+        document.querySelector('button[aria-label="Sign for Alice A"]').click(); })()`);
+      await sentCount(7);
+      same(mcSent[6], { path: `/api/family/sports-slips/${SS_ID}/sign`, method: "POST", studentId: SS_CHILD, decision: "granted", signedName: "Pat Parent", consent: true,
+        statementSha256: "b".repeat(64) }, "guardian sign slip");
+      if (page.errors.length) failures.push(`guardian sports slip: ${page.errors[0].split("\n")[0]}`);
+    } finally { page?.close(); ath14c = false; ath03 = false; ath14b = false; mockSchool = "s1"; mcSent = []; mcTrail = []; }
   }
   // TRN-01: a principal reorders, renames, adds, edits and retires stops, reads the route's history, retires the route and
   // adds one; no rider is named. The superintendent picks the school for a new route. A crew member on bus status sees

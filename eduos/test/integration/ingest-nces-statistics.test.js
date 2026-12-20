@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {createHash} from "node:crypto";
 import {readFile} from "node:fs/promises";
 import pg from "pg";
+import {testApproval} from "./nces-approval-fixture.js";
 import {PG_URL,createDatabase} from "./harness.js";
 import {ingestDirectory} from "../../scripts/ingest-nces-directory.js";
 import {ingestStatistics} from "../../scripts/ingest-nces-statistics.js";
@@ -20,18 +21,22 @@ test("DIR-03B5F isolated directory and statistics rehearsal: coverage, replay, r
   try{
     await owner.connect();
     await owner.query("CREATE SCHEMA master_control");
-    for(const file of ["009_national_district_directory.sql","011_directory_statistics.sql"]){
+    for(const file of ["009_national_district_directory.sql","011_directory_statistics.sql","012_nces_import_approval_ledger.sql"]){
       await owner.query(await readFile(new URL("../../db/master-control/"+file,import.meta.url),"utf8"));
     }
-    const first=await ingestDirectory({...directory,databaseUrl:db.ownerUrl,apply:true});
+    const first=await ingestDirectory({...directory,databaseUrl:db.ownerUrl,apply:true,...testApproval(db.ownerUrl,"directory",directory.expectedSha256)});
     assert.equal(first.records,280);
-    const apply=(data,url=db.ownerUrl,releaseId=first.releaseId)=>ingestStatistics({...data,directoryReleaseId:releaseId,databaseUrl:url,apply:true});
+    const apply=(data,url=db.ownerUrl,releaseId=first.releaseId)=>ingestStatistics({...data,directoryReleaseId:releaseId,databaseUrl:url,apply:true,...testApproval(url,"statistics",data.expectedSha256,releaseId)});
     const count=async table=>(await owner.query("SELECT count(*)::int AS n FROM master_control."+table)).rows[0].n;
     await assert.rejects(apply(statistics(),db.appUrl),/migration owner required/);
     await assert.rejects(apply(statistics({omit:true})),/coverage does not match/);
     await assert.rejects(apply(statistics(),db.ownerUrl,"00000000-0000-4000-8000-000000000001"),/release missing/);
     assert.equal(await count("district_statistics_releases"),0);
-    const a=await apply(statistics());
+    const data=statistics();
+    const signed=testApproval(db.ownerUrl,"statistics",data.expectedSha256,first.releaseId);
+    const approved=()=>ingestStatistics({...data,...signed,directoryReleaseId:first.releaseId,databaseUrl:db.ownerUrl,apply:true});
+    const a=await approved();
+    await assert.rejects(approved(),{code:"23505"});
     assert.equal(a.status,"imported");
     assert.equal(a.databaseCoverageVerified,true);
     assert.equal(await count("district_statistics_metrics"),1120);
@@ -45,6 +50,8 @@ test("DIR-03B5F isolated directory and statistics rehearsal: coverage, replay, r
     await assert.rejects(apply(statistics({revision:"d",enrollment:42})),{code:"23514"});
     assert.equal(await count("district_statistics_releases"),1);
     assert.equal(await count("district_statistics_metrics"),1120);
+    assert.equal(await count("nces_import_consumptions"),3);
+    assert.equal(await count("nces_import_approvals"),3);
     await owner.query("ALTER TABLE master_control.district_statistics_metrics DROP CONSTRAINT rehearsal_fail");
     const b=await apply(statistics({revision:"d",enrollment:42}));
     assert.notEqual(a.statisticsReleaseId,b.statisticsReleaseId);
