@@ -118,6 +118,7 @@ Migration `303_ath11_state_championships.sql` enforces qualification, district c
 Migration `304_ath12_national_championships.sql` checks ATH-11 qualification, active staff membership and entry limits.
 `athletic-challenge-routes.js` handles open challenges and games with other districts on the same deployment (ATH-14 part B); `federation/challenge.js` signs and checks each message between districts.
 Migration `335_ath14b_cross_district_challenges.sql` keeps each district's challenges and games under its own RLS, delivers signed messages only between opted-in districts and holds no student data.
+Migration `336_ath14b_cross_district_rosters.sql` (slice 3) adds the superintendent's eligibility-sharing switch and the latest roster another district sent for an agreed game, each athlete as only `name` and `eligible`, readable by the receiving school's athletic director alone; `POST`/`GET /api/athletics/cross-district-games/:id/roster` send and read it.
 `athletic-participation-report-routes.js` reads existing athletics records under runtime RLS and returns school and district aggregates with participant suppression.
 `learning-standards-mapping-routes.js` handles state standards sets, independent mapping approval and district coverage.
 Migration `305_lrn02_state_standards_mapping.sql` links the state catalog to the district catalog from migration 014.
@@ -262,7 +263,8 @@ as the web app.
   by the school's athletic director and principal only. The athletic director withdraws a challenge, accepts one from
   another district, confirms, declines and schedules games; the principal reads. Posting a challenge and the
   superintendent's setup and approval are on the web, in a Games with other districts card on Clubs & Sports and on
-  the superintendent's Data links.
+  the superintendent's Data links. For an agreed game the athletic director also reads the other team's roster (name and
+  "Eligible" or "Not eligible"); sharing their own roster is on the web.
 - **Screens:** `lib/ui/screens/`, such as `safety_screen.dart`, `library_desk_screen.dart` and
   `facility_parts_screen.dart`. District IT's Apps, Classroom devices and Data links tabs are in
   `it_admin_screens.dart`: they approve what's waiting and turn a data link off, and link to the web for setup.
