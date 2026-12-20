@@ -221,6 +221,30 @@ The other team's roster for an agreed game, as `name` and `eligible` only
 - **Unchanged.** The home district's own eligibility view, and SPORT-05
   attestations to a state association.
 
+## 7d. Part C: medical notes for traveling teams (planned, not built)
+
+Ask (Mathew, 20 December 2026): "For traveling teams that don't bring there own
+trainer note for certain athletes can be passed so the potential medical
+examiner is up to date."
+
+Owner's answers (Mathew, 20 December 2026):
+
+| # | Question | Answer | What it means for the build |
+|---|---|---|---|
+| 1 | What travels | "Yes just the action card" | Only the HO-02 action card (`ho_care_plans` H2: condition name, what to do, where the medicine is, who to call). Never the nurse's clinical text, visits or anything else in the Health Office. |
+| 2 | Guardian approval | "When they signup to play that is policy that is stated" | The sports signup states the sharing policy. A card travels only for an athlete whose guardian completed a signup that showed it, and only while the card is active and shared under HO-02. |
+| 3 | Who sends | "Nurse and/or physical trainer" | The home school's nurse or its athletic trainer picks the athletes for one agreed game between districts. |
+| 4 | Who receives | "new trainer or medical examiner and the ad since they are responsible for the event management" | The host school's athletic director and a new athletic trainer (or medical examiner) account assigned to the game. Nobody else in the host district. |
+| 5 | How long it's kept | "the day after unless treatment is needed then it is retained until the primary school updates the medical log" | Deleted the day after the game. If the host records that an athlete was treated, that athlete's card stays until the home school's nurse marks the Health Office log updated; then it is deleted. |
+
+Build notes (defaults the owner can change):
+- A new `athletic_trainer` school membership role. It sees action cards for its own school's athletes on the teams it covers and, at a host school, the cards sent for the games it is assigned to. It is never a Health Office reader for anything else.
+- Every read of a sent card, at home and at the host, goes in the Health Office read log, as HO-02 reads do.
+- "Treated" is a yes/no mark with a time, set by the host trainer or athletic director. The home nurse gets an in-app notice that names no condition and no health detail, only that an athlete from the game needs a log update.
+- The signup statement is the district's own wording, shown to the guardian at signup and stored with the signup.
+- The card crosses districts through the signed exchange, as the roster does, into a table only the host's assigned trainer and athletic director can read.
+- Negative tests: the host principal, superintendent, coaches and any other trainer can't read a card; nothing is sent without the signup statement; a card is gone the day after the game unless treated; clinical text never appears in any response.
+
 ## 8. Verification plan
 
 Part A: browser smoke with axe and Flutter tests for each panel, and a negative
