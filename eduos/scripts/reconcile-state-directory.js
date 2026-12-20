@@ -5,6 +5,11 @@ import {parseArgs} from "node:util";
 import {pathToFileURL} from "node:url";
 import {stageDirectory,parseCsv} from "./stage-nces-directory.js";
 export const sources=Object.freeze({
+ MT:"https://opi.mt.gov/Data/Data-Operations/Montana-Schools-Directory",
+ NE:"https://www.education.ne.gov/dataservices/education-directory/",
+ NV:"https://doe.nv.gov/school-and-district-information",
+ NH:"https://my.doe.nh.gov/iPlatform/Report/DataReportsSubCategory?reportSubCategoryId=8",
+ NJ:"https://homeroom5.doe.nj.gov/directory/",
  // Hawaii complex areas are administrative subdivisions, not independent LEAs.
  HI:"https://hawaiipublicschools.org/enrolling-in-school/enrollment-faqs/",
  ID:"https://www.sde.idaho.gov/school-districts/",
@@ -16,6 +21,11 @@ export const sources=Object.freeze({
  AZ:"https://azreportcards.azed.gov/districts",
  AR:"https://insight.ade.arkansas.gov/",
  CA:"https://www.cde.ca.gov/SchoolDirectory/",
+ NM:"https://web.ped.nm.gov/new-mexico-public-schools-directory/",
+ NY:"https://www.nysed.gov/nysed-accounts-help/state-education-data-reference-file-sedref",
+ NC:"https://www.dpi.nc.gov/districts-schools/district-operations/financial-and-business-services/demographics-and-finances/eddie",
+ ND:"https://insights.nd.gov/Education/MapSearch",
+ OH:"https://oeds.education.ohio.gov/searchorg",
  CO:"https://ed.cde.state.co.us/district-and-boces-websites-and-maps",
  CT:"https://data.ct.gov/Education/Education-Directory/9k2y-kqxn",
  MA:"https://profiles-public.doe.mass.edu/",

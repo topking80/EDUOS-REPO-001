@@ -5800,6 +5800,7 @@ async function purchaseDetail(id, { me, form, refresh, whoAsked }) {
 // TRN-01 (4.1): a principal (a vice principal acts as one) or the superintendent creates a route, renames it,
 // retires it, and adds, edits, reorders and retires its stops, with the route's history (db/265, db/285).
 // Stops carry place names and times only: no rider is named here and no location is asked for.
+// A change can carry a staff comment, shown in the history; retiring a route needs one (db/352).
 // The API and the database decide every rule; this only asks.
 const ROUTE_EDIT_ERRORS = {
   route_name_taken: "Another route at this school already has that name.",
@@ -5813,8 +5814,16 @@ const ROUTE_EDIT_ERRORS = {
   route_has_riders: "This route still has riders. Move them to another route first.",
   invalid_route: "Check the route's name and bus, then try again.",
   invalid_stop: "Check the stop's name and time, then try again.",
-  invalid_stop_order: "The route's stops changed while you were saving. Reload and try again."
+  invalid_stop_order: "The route's stops changed while you were saving. Reload and try again.",
+  retire_reason_required: "Say why the route is being retired, in up to 500 characters."
 };
+const ROUTE_COMMENT_HINT = "A note for staff about the route. Don't name riders or students.";
+// An optional comment box for a route or stop change; the body gets a comment only when one is typed.
+function routeCommentField(id) {
+  const input = h("textarea", { id, maxlength: 500, rows: 2, "aria-describedby": `${id}-hint` });
+  return { input, body: () => (input.value.trim() ? { comment: input.value.trim() } : {}),
+    field: [h("label", { for: id }, "Comment (optional)"), h("p", { id: `${id}-hint`, class: "small muted" }, ROUTE_COMMENT_HINT), input] };
+}
 const routeEditError = (e, fallback) => ROUTE_EDIT_ERRORS[e.body?.error] || fallback;
 const changeTime = t => (t ? String(t).slice(0, 5) : "no time");
 function routeChangeText(c, stopName) {
@@ -5855,6 +5864,7 @@ async function routeStopsPanel() {
     const stopName = new Map(stops.map(s => [s.id, s.name]));
     const historyOut = h("div", { "aria-live": "polite" }, state.trnHistory ? (state.trnHistory.length ? h("ul", { class: "list" }, state.trnHistory.map(c => h("li", {},
       h("p", {}, routeChangeText(c, stopName.get(c.stopId))),
+      c.comment ? h("p", { class: "pre-wrap" }, `Comment: ${c.comment}`) : null,
       h("p", { class: "small muted" }, `${fmtDay(c.changedAt)} ${fmtTime(c.changedAt)} · ${c.changedBy || "EduOS"}`)))) : empty("No changes yet.")) : null);
     const showHistory = h("button", { class: "btn small", type: "button", onclick: async () => {
       try { state.trnHistory = (await api.get(`/api/transport/routes/${open.id}/history`)).data; refresh(); }
@@ -5869,10 +5879,11 @@ async function routeStopsPanel() {
       };
       const name = h("input", { id: "trn-name", maxlength: 80, required: true, value: open.name });
       const bus = h("input", { id: "trn-bus", maxlength: 40, required: true, value: open.bus_label });
+      const routeNote = routeCommentField("trn-comment");
       const rename = h("form", { class: "stack", "aria-label": "Route name and bus", onsubmit: e => {
         e.preventDefault();
-        write(() => api.patch(`/api/transport/routes/${open.id}`, { name: name.value.trim(), busLabel: bus.value.trim() }), "Route saved.", "Couldn't save the route. Try again.");
-      } }, h("label", { for: "trn-name" }, "Route name"), name, h("label", { for: "trn-bus" }, "Bus"), bus, h("button", { class: "btn", type: "submit" }, "Save route"));
+        write(() => api.patch(`/api/transport/routes/${open.id}`, { name: name.value.trim(), busLabel: bus.value.trim(), ...routeNote.body() }), "Route saved.", "Couldn't save the route. Try again.");
+      } }, h("label", { for: "trn-name" }, "Route name"), name, h("label", { for: "trn-bus" }, "Bus"), bus, ...routeNote.field, h("button", { class: "btn", type: "submit" }, "Save route"));
 
       // Move a stop one place, then put focus back on the same stop's button so the keyboard stays in place.
       const move = async (i, by) => {
@@ -5887,11 +5898,12 @@ async function routeStopsPanel() {
         if (state.trnStopId === s.id) {
           const sName = h("input", { id: `trn-sn-${s.id}`, maxlength: 120, required: true, value: s.name });
           const sTime = h("input", { id: `trn-st-${s.id}`, type: "time", value: s.time || "" });
+          const stopNote = routeCommentField(`trn-sc-${s.id}`);
           return h("li", {}, h("form", { class: "stack", "aria-label": `Edit stop ${s.name}`, onsubmit: e => {
             e.preventDefault();
             state.trnStopId = null;
-            write(() => api.patch(`/api/transport/routes/${open.id}/stops/${s.id}`, { name: sName.value.trim(), time: sTime.value || null }), "Stop saved.", "Couldn't save the stop. Try again.");
-          } }, h("label", { for: sName.id }, "Stop name"), sName, h("label", { for: sTime.id }, "Time (optional)"), sTime,
+            write(() => api.patch(`/api/transport/routes/${open.id}/stops/${s.id}`, { name: sName.value.trim(), time: sTime.value || null, ...stopNote.body() }), "Stop saved.", "Couldn't save the stop. Try again.");
+          } }, h("label", { for: sName.id }, "Stop name"), sName, h("label", { for: sTime.id }, "Time (optional)"), sTime, ...stopNote.field,
             h("div", { class: "btns wrap" }, h("button", { class: "btn primary", type: "submit" }, "Save stop"),
               h("button", { class: "btn", type: "button", onclick: () => { state.trnStopId = null; refresh(); } }, "Cancel"))));
         }
@@ -5908,14 +5920,17 @@ async function routeStopsPanel() {
       };
       const addName = h("input", { id: "trn-add-name", maxlength: 120, required: true });
       const addTime = h("input", { id: "trn-add-time", type: "time" });
+      const addNote = routeCommentField("trn-add-comment");
       const addStop = h("form", { class: "stack", "aria-label": "Add a stop", onsubmit: e => {
         e.preventDefault();
-        write(() => api.post(`/api/transport/routes/${open.id}/stops`, { name: addName.value.trim(), ...(addTime.value ? { time: addTime.value } : {}) }), "Stop added.", "Couldn't add the stop. Try again.");
+        write(() => api.post(`/api/transport/routes/${open.id}/stops`, { name: addName.value.trim(), ...(addTime.value ? { time: addTime.value } : {}), ...addNote.body() }), "Stop added.", "Couldn't add the stop. Try again.");
       } }, h("h3", {}, "Add a stop"), h("p", { class: "small muted" }, "A new stop goes at the end. Move it up after adding it."),
-        h("label", { for: "trn-add-name" }, "Stop name"), addName, h("label", { for: "trn-add-time" }, "Time (optional)"), addTime, h("button", { class: "btn primary", type: "submit" }, "Add stop"));
+        h("label", { for: "trn-add-name" }, "Stop name"), addName, h("label", { for: "trn-add-time" }, "Time (optional)"), addTime, ...addNote.field, h("button", { class: "btn primary", type: "submit" }, "Add stop"));
       const retire = h("button", { class: "btn danger", type: "button", onclick: async () => {
-        if (!(await ask({ title: `Retire ${label(open)}?`, text: "The route stops running and can't be changed again. Its history stays. A route that still has riders can't be retired.", confirm: "Retire route", danger: true }))) return;
-        if (await write(() => api.post(`/api/transport/routes/${open.id}/retire`, {}), "Route retired.", "Couldn't retire the route. Try again.")) state.trnHistory = null;
+        const reason = await ask({ title: `Retire ${label(open)}?`, text: `The route stops running and can't be changed again. Its history stays. A route that still has riders can't be retired. ${ROUTE_COMMENT_HINT}`,
+          label: "Why is it being retired?", confirm: "Retire route", danger: true, maxlength: 500 });
+        if (!reason) return;
+        if (await write(() => api.post(`/api/transport/routes/${open.id}/retire`, { comment: reason }), "Route retired.", "Couldn't retire the route. Try again.")) state.trnHistory = null;
       } }, "Retire route");
       editor = h("div", { class: "stack" },
         h("h3", {}, `Editing ${label(open)}`), rename,

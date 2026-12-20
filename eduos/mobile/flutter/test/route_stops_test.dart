@@ -1,6 +1,6 @@
 // TRN-01: route and stop editing on the phone. A principal adds a route,
-// reorders, edits, adds and retires stops, reads the history and retires the
-// route; no rider is named. The superintendent picks the school for a new
+// reorders, edits, adds and retires stops, reads the history and its comments,
+// renames with a comment and retires the route with a reason; no rider is named. The superintendent picks the school for a new
 // route. A dismissal crew member reading bus status gets no way in.
 import 'dart:convert';
 
@@ -31,7 +31,7 @@ void main() {
             ]},
         'GET $base/rt1/history': (_) => {'data': [
               {'id': 'c2', 'kind': 'stops_reordered', 'stopId': 'sp2', 'changes': {'position': {'from': 3, 'to': 2}}, 'changedAt': now, 'changedBy': 'Pat Principal'},
-              {'id': 'c1', 'kind': 'route_edited', 'stopId': null, 'changes': {'name': {'from': 'Northside', 'to': 'North'}}, 'changedAt': now, 'changedBy': 'Pat Principal'},
+              {'id': 'c1', 'kind': 'route_edited', 'stopId': null, 'changes': {'name': {'from': 'Northside', 'to': 'North'}}, 'comment': 'Matches the new subdivision', 'changedAt': now, 'changedBy': 'Pat Principal'},
             ]},
       };
 
@@ -136,17 +136,25 @@ void main() {
     await tapVisible(tester, find.widgetWithText(OutlinedButton, 'Show history'));
     expect(find.text('Stop Elm Ave moved from position 3 to 2'), findsOneWidget);
     expect(find.text('Route renamed from Northside to North'), findsOneWidget);
+    expect(find.textContaining('Comment: Matches the new subdivision'), findsOneWidget);
 
     await tapVisible(tester, find.widgetWithText(OutlinedButton, 'Rename or change bus'));
     await tester.enterText(find.widgetWithText(TextField, 'Route name'), 'North Loop');
+    expect(find.text('A note for staff about the route. Don\'t name riders or students.'), findsOneWidget);
+    await tester.enterText(find.widgetWithText(TextField, 'Comment (optional)'), ' Longer loop for the new houses ');
     await tester.tap(find.widgetWithText(FilledButton, 'Save route'));
     await tester.pumpAndSettle();
-    expect(jsonDecode(fake.sent('PATCH', '$base/rt1').single.body), {'name': 'North Loop', 'busLabel': 'Bus 12'});
+    expect(jsonDecode(fake.sent('PATCH', '$base/rt1').single.body), {'name': 'North Loop', 'busLabel': 'Bus 12', 'comment': 'Longer loop for the new houses'});
 
     await tapVisible(tester, find.widgetWithText(OutlinedButton, 'Retire route'));
+    // A reason is needed: an empty one sends nothing.
     await tester.tap(find.widgetWithText(FilledButton, 'Retire route'));
     await tester.pumpAndSettle();
-    expect(fake.sent('POST', '$base/rt1/retire'), hasLength(1));
+    expect(fake.sent('POST', '$base/rt1/retire'), isEmpty);
+    await tester.enterText(find.widgetWithText(TextField, 'Why is it being retired?'), 'Replaced by the East route');
+    await tester.tap(find.widgetWithText(FilledButton, 'Retire route'));
+    await tester.pumpAndSettle();
+    expect(jsonDecode(fake.sent('POST', '$base/rt1/retire').single.body), {'comment': 'Replaced by the East route'});
     expect(find.text('This route still has riders. Move them to another route first.'), findsOneWidget);
   });
 
