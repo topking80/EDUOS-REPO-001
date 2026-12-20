@@ -30,3 +30,9 @@ test("every former native dialog now cancels its action on Cancel", () => {
     /title:"Permanently delete this student's education record\?"[\s\S]*?minlength:20,maxlength:1000[\s\S]*?if\(!f\)return true;/,
   ]) assert.match(bridge, guard);
 });
+
+test("one-time invitation and signing secret inputs have visible labels", () => {
+  for (const id of ["api-invite-url", "api-webhook-secret"]) {
+    assert.match(bridge, new RegExp(`<label for="${id}"><strong>[^<]+</strong></label><input readonly[^>]*id="${id}"`));
+  }
+});

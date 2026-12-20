@@ -1168,6 +1168,9 @@ function viewFromHash(hash) {
   return tab;
 }
 async function go(tab, { push = true } = {}) {
+  const profile = state.me;
+  state.navSeq = (state.navSeq || 0) + 1;
+  const navSeq = state.navSeq;
   // SafetyOS: while an incident is live at my school, the app shows the
   // full-screen safety state. Staff can still open pick-up (reunification)
   // and the start screen; everything else waits for the all-clear.
@@ -1178,6 +1181,7 @@ async function go(tab, { push = true } = {}) {
   const open = STAFF_ROLES.includes(state.me?.role) ? ["safety", "pickup", "sos", "me"]
     : ["safety", "me", ...(state.me?.role === "parent" && reunify ? ["pickup"] : []),
       ...(tab === "pickup" && reunify && DISMISSAL_CREW_ROLES.includes(state.me?.role) && await onDismissalCrew() ? ["pickup"] : [])];
+  if (state.navSeq !== navSeq || state.me !== profile) return;
   if (live.length && !open.includes(tab)) tab = "safety";
   document.body.classList.toggle("sos-mode", liveIncidents().length > 0);
   clearInterval(state.quizTimer); clearInterval(state.draftTimer); clearInterval(state.roomTimer);
@@ -1189,17 +1193,14 @@ async function go(tab, { push = true } = {}) {
   renderTabs();
   const main = $main();
   main.replaceChildren(h("p", { class: "empty" }, "Loading…"));
-  const profile = state.me;
+  const stale = () => state.navSeq !== navSeq || state.tab !== tab || state.me !== profile || (locationKey(tab) && viewHash(tab) !== route);
   try {
     const view = VIEWS[tab] || VIEWS[tabsFor()[0]?.[0]] || VIEWS.me;
     const node = await view();
-    // A late calendar response must not replace an emergency or another profile.
-    if (tab === "schoolnotices" && (state.tab !== tab || state.me !== profile)) return;
-    if (locationKey(tab) && (state.tab !== tab || state.me !== profile || viewHash(tab) !== route)) return;
+    if (stale()) return;
     main.replaceChildren(...[familyBar(), tab === "safety" ? null : districtAlertBanner(), node].flat(Infinity).filter(Boolean));
   } catch (e) {
-    if (tab === "schoolnotices" && (state.tab !== tab || state.me !== profile)) return;
-    if (locationKey(tab) && (state.tab !== tab || state.me !== profile || viewHash(tab) !== route)) return;
+    if (stale()) return;
     if (e.status === 401) return renderSignIn();
     main.replaceChildren(h("div", { class: "card" }, h("h2", {}, "Something went wrong"), h("p", { class: "muted" }, navigator.onLine ? "Please try again." : "You're offline. EduOS needs a connection to show school data."),
       h("button", { class: "btn", type: "button", onclick: () => go(tab, { push: false }) }, "Retry")));
@@ -4341,12 +4342,13 @@ async function emergencyCheckBlock(student, kind) {
 // SAFE-08: a school leader finds a student and records that they verified the student's emergency contacts.
 function emergencyChecksCard() {
   const q = h("input", { id: "ecc-q", type: "search", maxlength: 100, placeholder: "Name or student number" });
-  const found = h("div", {}), open = h("div", { "aria-live": "polite" });
+  const found = h("div", { "aria-live": "polite" }), open = h("div", { "aria-live": "polite" });
   const show = async s => open.replaceChildren(h("h3", {}, s.display_name), await emergencyCheckBlock(s, "verify"));
   return h("section", { class: "card", "aria-label": "Emergency contact checks" }, h("h2", {}, "Emergency contact checks"),
     h("p", { class: "small muted" }, "Record that you checked a student's emergency contacts. A check says when, and lapses when the contacts change. This screen never shows the contacts."),
     h("form", { class: "row wrap", role: "search", onsubmit: async e => { e.preventDefault();
-      const list = (await safe(api.get(`/api/students?q=${encodeURIComponent(q.value.trim())}&limit=20`)))?.data || [];
+      const list = (await safe(api.get(`/api/students?q=${encodeURIComponent(q.value.trim())}&limit=20`)))?.data;
+      if (!list) return found.replaceChildren(empty("Couldn't load learners. Try Find again."));
       found.replaceChildren(list.length ? h("ul", { class: "list" }, list.map(s => h("li", { class: "row" },
         h("span", { class: "grow" }, s.display_name, h("br"), h("span", { class: "muted small" }, [s.grade_level && `Grade ${s.grade_level}`, s.school_name].filter(Boolean).join(" · "))),
         h("button", { class: "btn small", type: "button", "aria-label": `Open emergency contact checks: ${s.display_name}`, onclick: () => show(s) }, "Open")))) : empty("No student matches.")); } },
@@ -5684,7 +5686,7 @@ function districtAlertBanner() {
   if (!list.length) return null;
   return h("div", {}, list.map(a => h("section", { class: "sos-banner hold", role: "alert", "aria-labelledby": `da-${a.id}` },
     a.isDrill ? h("p", { class: "drill" }, "DRILL · THIS IS A DRILL") : h("p", { class: "drill real" }, "DISTRICT ALERT"),
-    h("div", { class: "row" }, icon("shield"), h("div", { class: "grow" }, h("h2", { id: `da-${a.id}` }, a.title), h("p", { class: "small" }, `Since ${fmtTime(a.startedAt)}`))),
+    h("div", { class: "row" }, icon("shield"), h("div", { class: "grow" }, h("p", { id: `da-${a.id}`, class: "sos-title" }, a.title), h("p", { class: "small" }, `Since ${fmtTime(a.startedAt)}`))),
     h("p", { class: "sos-msg" }, a.message),
     state.districtAlerts.canSend ? h("button", { class: "btn block", type: "button", onclick: async () => {
       try { await api.post(`/api/district-alerts/${a.id}/clear`, {}); toast("District alert cleared"); await checkSafety(); } catch { toast("Couldn't clear the alert."); }
@@ -6342,13 +6344,38 @@ function renderVerify(box, v, code) {
         h("button", { class: "btn danger", type: "button", onclick: async () => { const reason = await ask({ title: "Refuse this release?", label: "Reason (e.g. ID didn't match)", confirm: "Refuse", danger: true }); if (reason) { await api.post("/api/pickup/deny", { code, reason }); toast("Refused and logged. The office was told."); go("pickup", { push: false }); } } }, "Refuse"))] : h("p", {}, "Nobody can be released with this pass.")));
 }
 const REASON = { pass_expired: "Pass expired", pass_revoked: "Pass replaced or cancelled", adult_not_approved: "Adult not approved", safety_incident_live: "Paused: safety alert", do_not_release: "Do not release", guardian_link_ended: "Guardian's link to this learner has ended" };
+function pickupLearnerPicker(id, students) {
+  const query = h("input", { id: id + "-query", type: "search", maxlength: 100 });
+  const find = h("button", { class: "btn", type: "submit" }, "Find");
+  const status = h("p", { class: "small", role: "status" });
+  const select = h("select", { id, required: true });
+  const show = list => {
+    select.replaceChildren(h("option", { value: "" }, "Choose a learner"),
+      ...(list || []).map(s => h("option", { value: s.id }, `${s.display_name} (${s.grade_level || "-"})`)));
+    status.textContent = !list ? "Couldn't load learners. Try Find again." : list.length ? "Choose a learner from the list." : "No learners found. Try another name or number.";
+  };
+  show(students);
+  const search = h("form", { onsubmit: async e => {
+    e.preventDefault();
+    if (find.disabled) return;
+    find.disabled = true;
+    select.replaceChildren();
+    select.dispatchEvent(new Event("change"));
+    status.textContent = "Finding learners…";
+    try {
+      show((await api.get(`/api/students?q=${encodeURIComponent(query.value.trim())}&limit=50`)).data);
+    } catch { show(null); }
+    finally { find.disabled = false; }
+  } }, h("label", { for: query.id }, "Find a learner by name or student number"), query, find, status);
+  return { search, select };
+}
 async function pickupAdmin() {
   const d = (await api.get("/api/pickup/admin")).data;
-  const students = (await safe(api.get("/api/students?limit=200")))?.data || [];
-  const stu = h("select", { id: "r-student", required: true }, students.map(s => h("option", { value: s.id }, `${s.display_name} (${s.grade_level || "-"})`)));
+  const students = (await safe(api.get("/api/students?limit=200")))?.data;
+  const { search, select: stu } = pickupLearnerPicker("r-student", students);
   const kind = h("select", { id: "r-kind" }, h("option", { value: "do_not_release" }, "Do not release to"), h("option", { value: "custody_order" }, "Custody order on file"));
   const person = h("input", { id: "r-person", maxlength: 120 }), detail = h("input", { id: "r-detail", maxlength: 500, required: true }), doc = h("input", { id: "r-doc", type: "checkbox", class: "check" });
-  const photoUpload = state.me.role === "principal" ? await studentPhotoUploadCard(students) : null;
+  const photoUpload = state.me.role === "principal" ? studentPhotoUploadCard(students) : null;
   return [
     photoUpload,
     h("section", { class: "card", "aria-label": "Adults waiting for approval" }, h("h2", {}, `Adults to approve (${d.pendingAdults.length})`),
@@ -6362,7 +6389,8 @@ async function pickupAdmin() {
     h("section", { class: "card", "aria-label": "Custody and do-not-release" }, h("h2", {}, "Custody and do-not-release"),
       d.restrictions.length ? h("ul", { class: "list" }, d.restrictions.map(r => h("li", { class: "row" }, h("div", { class: "grow" }, h("h3", {}, `${r.student_name}: ${r.kind === "do_not_release" ? `do not release to ${r.person_name || "named adult"}` : "custody order"}`), h("p", { class: "small muted" }, `${r.detail}${r.document_on_file ? " · document on file" : ""}`)),
         h("button", { class: "btn small", type: "button", "aria-label": `Lift restriction for ${r.student_name}`, onclick: async () => { if (await ask({ title: "Lift this restriction?", confirm: "Lift", danger: true })) { await api.post(`/api/pickup/restrictions/${r.id}/lift`); go("pickup", { push: false }); } } }, "Lift")))) : empty("None on file."),
-      h("form", { onsubmit: async (e) => { e.preventDefault(); try { await api.post("/api/pickup/restrictions", { studentId: stu.value, kind: kind.value, personName: person.value.trim() || null, detail: detail.value, documentOnFile: doc.checked }); toast("Saved"); go("pickup", { push: false }); } catch { toast("Couldn't save. A do-not-release needs a name."); } } },
+      search,
+      h("form", { onsubmit: async (e) => { e.preventDefault(); try { await api.post("/api/pickup/restrictions", { studentId: stu.value, kind: kind.value, ...(person.value.trim() ? { personName: person.value.trim() } : {}), detail: detail.value, documentOnFile: doc.checked }); toast("Saved"); go("pickup", { push: false }); } catch { toast("Couldn't save. A do-not-release needs a name."); } } },
         h("label", { for: stu.id }, "Learner"), stu, h("label", { for: kind.id }, "Type"), kind, h("label", { for: person.id }, "Person's full name (for do-not-release)"), person,
         h("label", { for: detail.id }, "Detail (e.g. court order number)"), detail, h("div", { class: "row" }, doc, h("label", { for: doc.id, class: "grow" }, "Document on file")),
         h("button", { class: "btn", type: "submit" }, "Add restriction")),
@@ -9051,7 +9079,7 @@ VIEWS.integrations = async () => {
     const [cls, txt] = CONNECTOR_STATUS[c.status] || ["expected", c.status];
     const slot = h("div", { "aria-live": "polite" });
     const sync = async (mode) => {
-      if (mode === "apply" && !(await ask({ title: `Import from ${c.name}?`, text: "Students at linked schools are added or updated in EduOS. Students already at another school aren't moved.", confirm: "Import" }))) return;
+      if (mode === "apply" && !(await ask({ title: `Import from ${c.name}?`, text: c.kind === "canvas" ? "Update teacher rosters at linked schools. Student records and Canvas stay unchanged." : "Students at linked schools are added or updated in EduOS. Students already at another school aren't moved.", confirm: "Import" }))) return;
       slot.replaceChildren(h("p", { class: "muted" }, mode === "apply" ? "Importing…" : "Reading their roster…"));
       try { const res = (await api.post(`/api/integrations/connectors/${c.id}/sync`, { mode })).data; results.set(c.id, res); slot.replaceChildren(resultCard(c, res)); }
       catch (e) { slot.replaceChildren(h("p", { class: "notice", role: "alert" }, ({ connector_auth_failed: "They refused the client ID or secret.", connector_unreachable: "Couldn't reach their server.",
@@ -9067,7 +9095,7 @@ VIEWS.integrations = async () => {
       h("div", { class: "row wrap" },
         c.status !== "active" && c.canApprove ? h("button", { class: "btn small primary", type: "button", onclick: () => act("approve", "Approved", "Couldn't approve.") }, "Approve") : null,
         c.status !== "active" && !c.canApprove ? h("span", { class: "muted small" }, "Waiting for another district lead to approve.") : null,
-        c.status === "active" && c.kind !== "canvas" ? [h("button", { class: "btn small", type: "button", onclick: () => sync("preview") }, "Preview"),
+        c.status === "active" ? [h("button", { class: "btn small", type: "button", onclick: () => sync("preview") }, "Preview"),
           h("button", { class: "btn small primary", type: "button", onclick: () => sync("apply") }, "Import")] : null,
         c.status === "active" && c.kind === "canvas" ? h("button", { class: "btn small primary", type: "button", onclick: async () => {
           try { const r = await api.post(`/api/integrations/connectors/${c.id}/canvas/authorize`, {}); window.location.assign(r.data.authorizationUrl); }
@@ -11472,15 +11500,16 @@ async function studentPhotoApprovalCard(k) {
       h("button", { class: "btn", type: "button", onclick: () => decide("reject") }, "Don't approve"))) };
 }
 // PHOTO-01: school leaders add or replace a student's profile photo (a guardian then approves it).
-async function studentPhotoUploadCard(students) {
-  if (!students.length) return null;
-  const pick = h("select", { id: "sp-student" }, students.map(s => h("option", { value: s.id }, s.display_name)));
+function studentPhotoUploadCard(students) {
+  const { search, select: pick } = pickupLearnerPicker("sp-student", students);
   const slot = h("div", {});
-  const draw = () => slot.replaceChildren(photoAdder(pick.value, `/api/students/${pick.value}/profile-photo`, () => { toast("Photo sent to the family for approval."); }));
-  pick.addEventListener("change", draw); draw();
+  pick.addEventListener("change", () => {
+    slot.replaceChildren();
+    if (pick.value) slot.append(photoAdder(pick.value, `/api/students/${pick.value}/profile-photo`, () => toast("Photo sent to the family for approval.")));
+  });
   return h("section", { class: "card", "aria-label": "Student profile photos" }, h("h2", {}, "Student profile photos"),
     h("p", { class: "small muted" }, "A guardian approves each new photo before anyone sees it. Photos are for people to look at, never for matching faces."),
-    h("label", { for: pick.id }, "Learner"), pick, slot);
+    search, h("label", { for: pick.id }, "Learner"), pick, slot);
 }
 function photoAdder(entryId, path = `/api/history/entries/${entryId}/photos`, after = () => go(state.tab, { push: false })) {
   const key = `ph-${entryId.slice(0, 8)}`;
@@ -11944,11 +11973,13 @@ VIEWS.statepicker = async () => {
       h('ul', { class: 'art-tiles', role: 'list' }, stateTiles)),
     h('section', { class: 'card', 'aria-label': 'More' }, h('h3', {}, 'More'),
       h('ul', { class: 'list' }, h('li', {}, h('button', { class: 'row linkrow', type: 'button', onclick: () => go('states') },
-        h('span', { class: 'grow' }, h('b', {}, 'All states and territories index')), icon('chevron')))))];
+        h('span', { class: 'grow' }, h('b', {}, 'State index (50 states and D.C.)')), icon('chevron')))))];
 };
 VIEWS.territory = async () => {
   if (!validLocation("territory", state.territoryId)) return VIEWS.statepicker();
   const t = TERRITORY_BY_ID[state.territoryId];
+  const tabs = tabsFor().map(([id]) => id);
+  const contact = tabs.includes('messages') ? 'messages' : tabs.includes('help') ? 'help' : null;
   const hasPicker = DISTRICT_PICK_STATES.some(s => s.code === t.code);
   return [back('statepicker', 'State or territory picker'), h('h2', {}, `${t.name} home`),
     artSheet(t.sheet, t.art, `Artwork reference (${t.sheet.replace(/\.webp$/, '')}).`),
@@ -11956,13 +11987,13 @@ VIEWS.territory = async () => {
       h('p', { class: 'small muted' }, 'No live territory-specific data exists in the app. These links go to the closest real pages.'),
       h('ul', { class: 'list' },
         h('li', {}, h('button', { class: 'row linkrow', type: 'button', onclick: () => go('states') },
-          h('span', { class: 'grow' }, h('b', {}, 'States and territories index'), h('p', { class: 'small muted' }, 'Closest real index page (territory-specific index entry may not exist yet).')), icon('chevron'))),
+          h('span', { class: 'grow' }, h('b', {}, 'State index (50 states and D.C.)')), icon('chevron'))),
         hasPicker ? h('li', {}, h('button', { class: 'row linkrow', type: 'button', onclick: () => openView('districtpicker', { districtStateCode: t.code }) },
           h('span', { class: 'grow' }, h('b', {}, 'Select a district')), icon('chevron'))) : null,
-        h('li', {}, h('button', { class: 'row linkrow', type: 'button', onclick: () => go('schoolnotices') },
-          h('span', { class: 'grow' }, h('b', {}, 'School notices and calendar')), icon('chevron'))),
-        h('li', {}, h('button', { class: 'row linkrow', type: 'button', onclick: () => go(tabsFor().some(x => x[0] === 'messages') ? 'messages' : 'help') },
-          h('span', { class: 'grow' }, h('b', {}, tabsFor().some(x => x[0] === 'messages') ? 'Messages' : 'Help')), icon('chevron')))))];
+        tabs.includes('schoolnotices') ? h('li', {}, h('button', { class: 'row linkrow', type: 'button', onclick: () => go('schoolnotices') },
+          h('span', { class: 'grow' }, h('b', {}, 'School notices and calendar')), icon('chevron'))) : null,
+        contact ? h('li', {}, h('button', { class: 'row linkrow', type: 'button', onclick: () => go(contact) },
+          h('span', { class: 'grow' }, h('b', {}, contact === 'messages' ? 'Messages' : 'Help')), icon('chevron'))) : null))];
 };
 VIEWS.districtpicker = async () => {
   if (!validLocation("districtpicker", state.districtStateCode)) return VIEWS.statepicker();
@@ -11977,10 +12008,10 @@ VIEWS.districtpicker = async () => {
       h('ul', { class: 'list' },
         own ? h('li', {}, h('button', { class: 'row linkrow', type: 'button', onclick: () => go('districtpages') },
           h('span', { class: 'grow' }, h('b', {}, `Your district: ${own.name || 'your district'}`), h('p', { class: 'small muted' }, own.links.length ? `${own.links.length} official page${own.links.length > 1 ? 's' : ''}: home page, calendar, athletics and more` : 'Its official pages')), icon('chevron'))) : null,
-        h('li', {}, h('button', { class: 'row linkrow', type: 'button', onclick: () => openView('stateinfo', { stateCode: s.code }) },
-          h('span', { class: 'grow' }, h('b', {}, `${s.name} state index`), h('p', { class: 'small muted' }, 'Closest real destination.')), icon('chevron'))),
+        !TERRITORY_PICK_CODES.has(s.code) ? h('li', {}, h('button', { class: 'row linkrow', type: 'button', onclick: () => openView('stateinfo', { stateCode: s.code }) },
+          h('span', { class: 'grow' }, h('b', {}, `${s.name} state index`)), icon('chevron'))) : null,
         h('li', {}, h('button', { class: 'row linkrow', type: 'button', onclick: () => go('states') },
-          h('span', { class: 'grow' }, h('b', {}, 'All states and territories index')), icon('chevron'))))),
+          h('span', { class: 'grow' }, h('b', {}, 'State index (50 states and D.C.)')), icon('chevron'))))),
     await federalDistrictsCard(s)];
 };
 // DIST-LINKS (db/333): the district's and each school's own official web pages.
@@ -12036,15 +12067,15 @@ VIEWS.states = async () => {
   const d = (await api.get("/api/states")).data;
   const tile = x => h("li", {}, h("button", { class: "row linkrow", type: "button", onclick: () => openView("stateinfo", { stateCode: x.code }) },
     h("span", { class: "grow" }, h("b", {}, x.name), x.code === d.districtState ? h("span", { class: "small muted" }, " · your district") : null),
-    h("span", { class: "small muted" }, `${Object.values(x.counts).reduce((a, b) => a + b, 0)} links`), icon("chevron")));
+    h("span", { class: "small muted" }, `State links (${Object.values(x.counts).reduce((a, b) => a + b, 0)})`), icon("chevron")));
   const mine = d.states.find(x => x.code === d.districtState);
   return [back("me", "Account"), h("h2", {}, "State index"),
-    h("p", { class: "small muted" }, "Each state's educator licensing, athletics association, education agency data and student records rules. Every link shows where it was confirmed and when."),
+    h("p", { class: "small muted" }, "Each state's educator licensing, athletics association, education agency data and student records rules. Counts exclude national directories. Every link shows where it was confirmed and when."),
     state.me.role === "superintendent" ? h("section", { class: "card", "aria-label": "District's state" }, h("label", { for: "dist-st" }, "Your district's state"),
       h("select", { id: "dist-st", onchange: async e => { try { await api.put("/api/district/state", { stateCode: e.target.value }); toast("Saved."); go("states", { push: false }); } catch { toast("Couldn't save it."); } } },
         h("option", { value: "", disabled: true, selected: !d.districtState }, "Choose…"), d.states.map(x => h("option", { value: x.code, selected: x.code === d.districtState }, x.name)))) : null,
     mine ? h("section", { class: "card", "aria-label": "Your district" }, h("ul", { class: "list" }, tile(mine))) : null,
-    h("section", { class: "card", "aria-label": "All states" }, h("ul", { class: "list" }, d.states.map(tile))),
+    h("section", { class: "card", "aria-label": "50 states and D.C." }, h("ul", { class: "list" }, d.states.map(tile))),
     h("section", { class: "card", "aria-label": "State and territory artwork" }, h("h3", {}, "State and territory artwork"),
       h("p", { class: "small muted" }, "Browse the territory home screens and state district pickers (artwork)."),
       h("button", { class: "btn", type: "button", onclick: () => go("statepicker") }, "Open state and territory picker"))];
@@ -12084,7 +12115,7 @@ VIEWS.licenses = async () => {
   const seg = (key, label) => h("button", { class: `btn small${filter === key ? " primary" : ""}`, type: "button", "aria-pressed": String(filter === key), onclick: () => openView("licenses", { licFilter: key }) }, label);
   return [back("me", "Account"), h("h2", {}, "Staff licenses"),
     h("p", { class: "small muted" }, supt ? "Licenses staff recorded on their profiles. Check each against the state's lookup (see the State index), then mark it." : "Licenses recorded by people who work at your school. The district verifies them."),
-    h("div", { class: "btns", role: "group", "aria-label": "Show" }, seg("soon", "Expiring in 90 days"), seg("unverified", "Not verified yet"), seg("all", "All")),
+    h("div", { class: "btns", role: "group", "aria-label": "Show" }, seg("soon", "Expiring within 90 days"), seg("unverified", "Not verified yet"), seg("all", "All")),
     h("section", { class: "card", "aria-label": "Licenses" }, list.length ? h("ul", { class: "list" }, list.map(l => h("li", {},
       h("div", { class: "row wrap" }, h("b", { class: "grow" }, l.name), chip(...LIC_STATUS[l.status])),
       h("p", { class: "small" }, `${l.state}: ${l.type} · No. ${l.number}${l.endorsements ? ` · ${l.endorsements}` : ""}`),
