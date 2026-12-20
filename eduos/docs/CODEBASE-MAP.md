@@ -267,6 +267,10 @@ as the web app.
 - **Athletic participation report (ATH-15):** `participation_report_screen.dart`, reached from the same places. Counts
   only for a school year; the server hides participant counts under 10. On the web it's a card on Clubs & Sports and
   on the superintendent's Data links.
+- **State standards crosswalk (LRN-02):** a Curriculum tab for district leaders on the web, and
+  `state_standards_screen.dart` reached from the District overview on the phone. Leaders load a state's standards,
+  publish them and map district standards to them on the web; a second leader approves a mapping on either.
+  `GET /api/learning/state-standard-sets/:id/mappings` lists a set's mappings so a proposal can be found.
 - **Screens:** `lib/ui/screens/`, such as `safety_screen.dart`, `library_desk_screen.dart` and
   `facility_parts_screen.dart`. District IT's Apps, Classroom devices and Data links tabs are in
   `it_admin_screens.dart`: they approve what's waiting and turn a data link off, and link to the web for setup.

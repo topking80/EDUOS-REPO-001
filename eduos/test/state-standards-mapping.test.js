@@ -47,7 +47,7 @@ it("registers every route with session-first limiting and CSRF on writes", () =>
   const registered = [];
   const capture = method => (path, ...handlers) => registered.push({ method, path, handlers });
   registerLearningStandardsMappingRoutes({ get: capture("GET"), post: capture("POST") });
-  assert.equal(registered.filter(route => route.method === "GET").length, 3);
+  assert.equal(registered.filter(route => route.method === "GET").length, 4);
   assert.equal(registered.filter(route => route.method === "POST").length, 7);
   for (const { method, handlers } of registered) {
     assert.equal(handlers[0], requireSession);

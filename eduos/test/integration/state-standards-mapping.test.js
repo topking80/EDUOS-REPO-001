@@ -154,6 +154,11 @@ describe("LRN-02 state standards mapping", { skip: !PG_URL && "set EDUOS_TEST_PG
     const pending = await api("supt1", "POST", mappings, 201, { ...proposal, state_standard_id: b.id });
     assert.equal("note" in pending, false);
     assert.equal("approved_at" in pending, false);
+    // Readers see every mapping to the set, so a second leader can find the proposal to approve.
+    const listed = await api("t1", "GET", `${setPath}/mappings`, 200);
+    assert.deepEqual(listed.map(m => [m.id, m.status]), [[mapping.id, "approved"], [pending.id, "proposed"]]);
+    await api("supt2", "GET", `${setPath}/mappings`, 404);
+    for (const actor of ["pa", "pu", "chief"]) await api(actor, "GET", `${setPath}/mappings`, 403);
     const report = await api("t1", "GET", coverage, 200);
     assert.deepEqual([report.covered, report.uncovered], [1, 1]);
     assert.deepEqual(report.standards.map(s => s.mappings.map(m => m.id)), [[mapping.id], []]);

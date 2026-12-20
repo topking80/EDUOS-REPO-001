@@ -166,6 +166,15 @@ export function registerLearningStandardsMappingRoutes(app) {
     return view(mapping);
   }, { action: "retire" }));
 
+  // Every mapping to a set's standards, proposed, approved or retired, so a second leader can find one to approve.
+  app.get("/api/learning/state-standard-sets/:id/mappings", ...read, wrap(async (client, req) => {
+    const { id } = req.params;
+    await requireRow(client, "SELECT id FROM state_standard_sets WHERE id = $1", [id]);
+    return (await rows(client, `SELECT m.* FROM standard_mappings m
+      JOIN state_standards st ON st.district_id = m.district_id AND st.id = m.state_standard_id
+      WHERE st.set_id = $1 ORDER BY m.proposed_at, m.id`, [id])).map(view);
+  }));
+
   app.get("/api/learning/state-standard-sets/:id/coverage", ...read, wrap(async (client, req) => {
     const { id } = req.params;
     const standards = await rows(client, `SELECT st.id, st.code, st.grade_level, st.description, ARRAY(
