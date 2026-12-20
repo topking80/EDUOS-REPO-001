@@ -4,13 +4,13 @@ import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import pg from "pg";
-import { PG_URL, ID, startIdp, baseEnv, run, createDatabase, seed, startServer, login, client } from "./harness.js";
+import { PG_URL, ID, USERS, startIdp, baseEnv, run, createDatabase, seed, startServer, login, client } from "./harness.js";
 
 const skip = PG_URL ? false : "set EDUOS_TEST_PG_URL to a PostgreSQL 15+ superuser URL to run";
-const STAFF = { nurse1: "nurse", counselor1: "counselor", maint1: "maintenance", lunch1: "lunch_staff", maint2: ["maintenance", "s2"] };
+const STAFF = { it1: ["it_admin", null], nurse1: "nurse", counselor1: "counselor", maint1: "maintenance", lunch1: "lunch_staff", maint2: ["maintenance", "s2"] };
 
 describe("school operations authorization against real PostgreSQL", { skip }, () => {
-  let db, idp, server, admin, s = {}, item = {};
+  let itId, db, idp, server, admin, s = {}, item = {};
   const as = name => client(server.base, s[name]);
   const add = (name, domain, body) => as(name)("POST", `/api/school-operations/${domain}`, { kind: "other", priority: "normal", summary: `${domain} task`, ...body });
 
@@ -25,8 +25,9 @@ describe("school operations authorization against real PostgreSQL", { skip }, ()
     for (const [sub, v] of Object.entries(STAFF)) {
       const [role, school] = Array.isArray(v) ? v : [v, "s1"];
       const id = crypto.randomUUID();
+      if (role === "it_admin") itId = id;
       await admin.query("INSERT INTO users(id, oidc_issuer, oidc_subject, display_name, email) VALUES ($1,$2,$3,$3,$4)", [id, idp.issuer, sub, `${sub}@d1.test`]);
-      await admin.query("INSERT INTO memberships(user_id, district_id, school_id, role, is_default) VALUES ($1,$2,$3,$4,true)", [id, ID.d1, ID[school], role]);
+      await admin.query("INSERT INTO memberships(user_id, district_id, school_id, role, is_default) VALUES ($1,$2,$3,$4,true)", [id, ID.d1, school ? ID[school] : null, role]);
     }
     server = await startServer({ ...env, DATABASE_URL: db.appUrl });
     for (const name of [...Object.keys(STAFF), "p1", "p2", "vp1", "t1", "pa", "supt1", "supt2"]) s[name] = await login(server.base, idp, name, { email_verified: true });
@@ -99,5 +100,47 @@ describe("school operations authorization against real PostgreSQL", { skip }, ()
     const prefs = await as("p1")("GET", "/api/school-operations/notification-preferences");
     assert.equal(prefs.status, 200, JSON.stringify(prefs.body));
     assert.equal(typeof prefs.body.data.in_app_enabled, "boolean");
+  });
+
+  it("only school leads create, run and toggle their own schedules", async () => {
+    const path = "/api/school-operations/schedules";
+    const body = { domain: "facilities", kind: "inspection", summary: "Check doors", cadence: "weekly", nextRunAt: new Date().toISOString() };
+    const other = await as("p2")("POST", path, body);
+    assert.equal(other.status, 201);
+    const id = other.body.data.id;
+    for (const who of ["supt1", "it1"]) {
+      const list = await as(who)("GET", path);
+      assert.equal(list.status, 200);
+      assert.ok(list.body.data.some(row => row.id === id));
+      assert.equal((await as(who)("POST", path, { ...body, schoolId: ID.s2 })).status, 403);
+      assert.equal((await as(who)("POST", path + "/run-due")).status, 403);
+      assert.equal((await as(who)("POST", `${path}/${id}/active`, { active: false })).status, 403);
+    }
+    for (const who of ["p1", "vp1"]) {
+      assert.equal((await as(who)("POST", path, { ...body, schoolId: ID.s2 })).status, 403);
+      assert.equal((await as(who)("POST", `${path}/${id}/active`, { active: false })).status, 404);
+      const own = await as(who)("POST", path, body);
+      assert.equal(own.status, 201);
+      const run = await as(who)("POST", path + "/run-due");
+      assert.equal(run.status, 200, JSON.stringify(run.body));
+      assert.equal(run.body.data.generatedCount, 1);
+      assert.equal((await as(who)("POST", `${path}/${own.body.data.id}/active`, { active: false })).status, 200);
+    }
+    for (const [role, user, school] of [["superintendent", USERS.supt1[0], ""], ["it_admin", itId, ""],
+      ["principal", USERS.p1[0], ID.s1], ["principal", USERS.vp1[0], ID.s1]]) {
+      const c = new pg.Client(db.appUrl);
+      await c.connect();
+      try {
+        await c.query("SELECT set_config('app.district_id',$1,false),set_config('app.school_id',$2,false),set_config('app.role',$3,false),set_config('app.user_id',$4,false)", [ID.d1, school, role, user]);
+        assert.equal((await c.query("SELECT id FROM school_operation_schedules WHERE id=$1", [id])).rowCount, school ? 0 : 1);
+        assert.equal((await c.query("SELECT id FROM school_operation_schedules WHERE id=$1 FOR UPDATE", [id])).rowCount, 0);
+        assert.equal((await c.query("UPDATE school_operation_schedules SET active=false WHERE id=$1", [id])).rowCount, 0);
+        await assert.rejects(c.query(`INSERT INTO school_service_work(district_id,school_id,domain,kind,summary,created_by,schedule_id)
+          VALUES($1,$2,'facilities','inspection','Doors',$3,$4)`, [ID.d1, school || ID.s2, user, id]), { code: "42501" });
+        await assert.rejects(c.query(`INSERT INTO school_operation_schedules(district_id,school_id,domain,kind,summary,cadence,next_run_at,created_by)
+          VALUES($1,$2,'facilities','inspection','Doors','weekly',now(),$3)`, [ID.d1, ID.s2, user]), { code: "42501" });
+      } finally { await c.end(); }
+    }
+    assert.equal((await as("p2")("POST", path + "/run-due")).body.data.generatedCount, 1);
   });
 });

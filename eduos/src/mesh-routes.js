@@ -216,6 +216,11 @@ export function registerMeshRoutes(app, { emitServerFlow }) {
 
   // ---- catalog ----
   app.get("/api/apps", requireSession, requirePermission("apps", "read"), async (req, res, next) => {
+    const { integrationType, registrationStatus } = req.query;
+    if (integrationType !== undefined && !INTEGRATION_TYPES.includes(integrationType))
+      return res.status(400).json({ error: "invalid_integration_type" });
+    if (registrationStatus !== undefined && !["pending", "approved", "revoked", "not_required"].includes(registrationStatus))
+      return res.status(400).json({ error: "invalid_registration_status" });
     const pgn = pageOf(req);
     const q = typeof req.query.q === "string" ? req.query.q.trim().slice(0, 100) : "";
     const status = req.query.status === "retired" ? "retired" : req.query.status === "all" ? null : "active";
@@ -232,8 +237,10 @@ export function registerMeshRoutes(app, { emitServerFlow }) {
              FROM apps a LEFT JOIN schools sc ON sc.id=a.owner_school_id
             WHERE ($1::text IS NULL OR a.status=$1)
               AND ($2::text='' OR a.name ILIKE '%'||$3||'%' OR a.vendor ILIKE '%'||$3||'%' OR a.category ILIKE '%'||$3||'%')
+              AND ($4::text IS NULL OR a.integration_type=$4)
+              AND ($5::text IS NULL OR a.lti_registration_status=$5)
             ORDER BY a.name,a.id ${pageSql(pgn)}`,
-          [status, q, q.replace(/[\\%_]/g, m => "\\" + m)]);
+          [status, q, q.replace(/[\\%_]/g, m => "\\" + m), integrationType, registrationStatus]);
         const district = isDistrictRole(req.actor.role);
         const data = rows.rows.map(r => {
           const assignments = district || r.owner_school_id === req.actor.schoolId ? r.assignments

@@ -211,18 +211,8 @@ class _DrillScheduleScreenState extends State<DrillScheduleScreen> {
                       ),
                       Wrap(spacing: 8, children: [
                         if (runsFor(x).isNotEmpty)
-                          Semantics(
-                            label: 'Mark done: ${_kind(x['kind'])} drill',
-                            excludeSemantics: true,
-                            button: true,
-                            child: FilledButton.tonal(onPressed: _busy ? null : () => _complete(x, runsFor(x)), child: const Text('Mark done')),
-                          ),
-                        Semantics(
-                          label: 'Cancel: ${_kind(x['kind'])} drill on ${_day(x['scheduledFor'])}',
-                          excludeSemantics: true,
-                          button: true,
-                          child: OutlinedButton(onPressed: _busy ? null : () => _cancel(x), child: const Text('Cancel')),
-                        ),
+                          FilledButton.tonal(onPressed: _busy ? null : () => _complete(x, runsFor(x)), child: Text('Mark done', semanticsLabel: 'Mark done: ${_kind(x['kind'])} drill')),
+                        OutlinedButton(onPressed: _busy ? null : () => _cancel(x), child: Text('Cancel', semanticsLabel: 'Cancel: ${_kind(x['kind'])} drill on ${_day(x['scheduledFor'])}')),
                       ]),
                     ],
                   ]),
@@ -386,12 +376,7 @@ class _SchoolPlansScreenState extends State<SchoolPlansScreen> {
                         ],
                         Wrap(spacing: 8, children: [
                           if (lead && p != null && !approved)
-                            Semantics(
-                              label: 'Approve version ${integer(p['version'])} of the ${drillKind[k]} plan',
-                              excludeSemantics: true,
-                              button: true,
-                              child: FilledButton.tonal(onPressed: _busy ? null : () => _approve(p), child: const Text('Approve')),
-                            ),
+                            FilledButton.tonal(onPressed: _busy ? null : () => _approve(p), child: Text('Approve', semanticsLabel: 'Approve version ${integer(p['version'])} of the ${drillKind[k]} plan')),
                           if (p != null && integer(p['version']) > 1) TextButton(onPressed: () => _versions(k), child: const Text('All versions')),
                           if (lead && (app.me?.role != 'superintendent' || _school != null))
                             OutlinedButton(onPressed: () => _edit(k, p), child: Text(p == null ? 'Write plan' : 'New version')),

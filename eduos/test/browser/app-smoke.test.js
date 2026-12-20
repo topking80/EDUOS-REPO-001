@@ -117,8 +117,8 @@ const roleTabs = (() => {
   const out = {};
   for (const m of block.matchAll(/^\s*(\w+):\s*\[(.*)\],?\s*$/gm)) out[m[1]] = [...m[2].matchAll(/\["(\w+)", "/g)].map(x => x[1]);
   // A vice principal sees the principal screens (db/121); those run under
-  // "principal" already, so here: their own queue and two principal screens.
-  out.vice_principal = [...out.vice_principal, "overview", "history", "schoolnotices", "payables", "budgets"];
+  // "principal" already, so here: their own queue and selected principal screens.
+  out.vice_principal = [...out.vice_principal, "overview", "history", "schoolnotices", "payables", "budgets", "grants"];
   return out;
 })();
 
@@ -478,6 +478,7 @@ function mockApi(role, pathname, failWebhookLoads = false) {
         runs: [{ routeId: "rt1", routeName: "North", busLabel: "Bus 12", direction: "pm", counts: { riders: 4, boarded: 2, alighted: 1, notRiding: 0, onBoard: 2, expected: 1 } }] } } : null;
     case "/api/home": if (role === "parent") return { data: { children: [{ id: "c1", display_name: "Alice A", grade_level: "3", school_id: "s1", school_name: "Maple", absences_30d: 0, due_7d: 0, overdue: 0, to_acknowledge: 0 },
       { id: "c2", display_name: "Ben A", grade_level: "7", school_id: "s2", school_name: "Oak Middle", absences_30d: 1, due_7d: 2, overdue: 0, to_acknowledge: 0 }] } };
+      return { data: { school_name: "Maple", students: 4, absent_today: 1, open_cases: 0, overdue_follow_ups: 0, pending_invitations: 0, schools: 1, urgent_cases: 0, absences_7d: 1 } };
     // TEACH-01: the district teacher network.
     case "/api/network/colleagues": return { data: { schools: [{ id: "s1", name: "Maple" }, { id: "s2", name: "Oak Middle" }],
       colleagues: [{ user_id: "u7", name: "Teacher Two", roles: ["teacher"], schools: [{ id: "s2", name: "Oak Middle" }] }, { user_id: "u8", name: "Principal P", roles: ["principal"], schools: [{ id: "s1", name: "Maple" }] }] } };
@@ -501,7 +502,6 @@ function mockApi(role, pathname, failWebhookLoads = false) {
       { id: "00000000-0000-4000-8000-0000000a0002", role: "parent", district_id: "d1", district_name: "Riverside", school_id: "s2", school_name: "Oak Middle", current: role === "parent" && mockSchool === "s2" },
       // UI-05: a profile in another district.
       { id: "00000000-0000-4000-8000-0000000a0003", role: "teacher", district_id: "d2", district_name: "Hill County", school_id: "s9", school_name: "Hill Primary", current: false }] };
-      return { data: { school_name: "Maple", students: 4, absent_today: 1, open_cases: 0, overdue_follow_ups: 0, pending_invitations: 0, schools: 1, urgent_cases: 0, absences_7d: 1 } };
     case "/api/attendance": return { data: [{ id: "e1", event_date: today(), status: "absent", display_name: "Bob B" }] };
     case "/api/attendance/day": return { data: { date: today(), counts: { present: 3, absent: 1, tardy: 0, excused: 0 }, exceptions: [{ student_id: "s1", status: "absent", display_name: "Bob B" }] } };
     case "/api/school-operations/command-center": return { data: { summary: [], work: [{ id: "w1", domain: "facilities", kind: "repair", status: "open", priority: "high", summary: "Gym door", escalation_level: 0, created_at: now }] } };
@@ -766,6 +766,9 @@ function mockApi(role, pathname, failWebhookLoads = false) {
       invoices: [{ invoiceId: "i1", invoiceNumber: "INV-1001", purchaseOrderId: "po1", purchaseOrderNumber: "PO-1001", vendorId: "v1", vendorName: "Maple Supplies",
         schoolId: "s1", schoolName: "Maple", amountCents: 4200, currency: "USD", receivedAt: now, ageDays: 12, bucket: "current", paymentStatus: "submitted" }],
       invoicesTruncated: false } } : null;
+    case "/api/finance/grants": return { data: [{ id: "g1", grantCode: "ART-1", title: "Art supplies",
+      grantorName: "Arts fund", fiscalYear: "2026-27", status: "active", currency: "USD", awardedCents: 50000,
+      spentCents: 10000, remainingCents: 40000, startsOn: "2026-09-01", endsOn: "2027-06-30" }] };
     // FIN-02: school budgets. The detail is submitted for the superintendent, so
     // the decision card is exercised; the principal sees it as an editable draft.
     case "/api/finance/school-budgets": return ["principal", "superintendent"].includes(role) ? { data: [
@@ -1475,6 +1478,7 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
     // The Account page ("me") is opened from the header, not a tab: visit it for every role too.
     for (const tab of [...roleTabList, ...(SUBVIEWS[role] || []), ...(roleTabList.includes("me") ? [] : ["me"])]) {
       state.role = role;
+      if (tab === "grants" && role === "superintendent") mockSchool = null;
       const page = await Page.open(chrome.port);
       try {
         await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/${tab}` });
@@ -1503,6 +1507,10 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
         const payablesExpect = { "principal/payables": ["Download CSV", "USD totals"],
           "superintendent/payables": ["Download CSV", "USD totals"] }[`${role}/${tab}`];
         if (!problem) for (const want of payablesExpect || []) if (!text.includes(want)) failures.push(`${role} #/${tab}: "${want}" is missing`);
+        if (!problem && tab === "grants") {
+          if (!text.includes("View ART-1") || !text.includes("Remaining $400.00")) failures.push(`${role}: missing grant balance`);
+          if (text.includes("Create draft") !== (role !== "vice_principal")) failures.push(`${role}: wrong grant creation access`);
+        }
         const budgetsExpect = { "principal/budgets": ["Budgets", "Fiscal year", "2026-27", "Draft", "Create a budget"],
           "superintendent/budgets": ["Budgets", "Fiscal year", "2026-27", "Draft"] }[`${role}/${tab}`];
         if (!problem) for (const want of budgetsExpect || []) if (!text.includes(want)) failures.push(`${role} #/${tab}: "${want}" is missing`);
@@ -1591,6 +1599,7 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
           "pupil/portfolio": ["Download a copy", "My history", "School year 2026-27", "School year 2025-26", "Volcano project", "From a teacher", "Family day", "All school years", "Show more"] }[`${role}/${tab}`];
         for (const want of expect || []) if (!text.includes(want)) failures.push(`${role} #/${tab}: "${want}" is missing`);
       } finally {
+        if (tab === "grants" && role === "superintendent") mockSchool = "s1";
         page.close();
       }
     }
@@ -1724,7 +1733,7 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       await page.mainText();
       await until(`[...document.querySelectorAll("#main button")].some(b => b.textContent.includes("My teams"))`);
       await page.eval(`[...document.querySelectorAll("#main button")].find(b => b.textContent.includes("My teams")).click()`);
-      await until(`document.getElementById("main").innerText.includes("Roster (2)")`);
+      await until(`document.getElementById("main")?.innerText?.includes("Roster (2)")`);
       const t = await page.eval(`document.getElementById("main").innerText`);
       for (const want of ["My teams", "Falcons Soccer", "you're the coach", "Home game", "Away trip", "1 signed, 1 waiting", "#9 Alice A", "Eligible", "Not enough records", "Slip signed", "Slip waiting", "Opener: vs Hawks 2–1", "Your teams at Hill Primary"])
         if (!t.includes(want)) failures.push(`my teams: missing "${want}"`);
@@ -1739,7 +1748,7 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       await page.eval(`[...document.querySelectorAll("#main button")].find(b => b.textContent.includes("My teams")).click()`);
       await until(`[...document.querySelectorAll("#main button")].some(b => b.textContent === "Coaching library")`);
       await page.eval(`[...document.querySelectorAll("#main button")].find(b => b.textContent === "Coaching library").click()`);
-      await until(`document.getElementById("main").innerText.includes("Set pieces")`);
+      await until(`document.getElementById("main")?.innerText?.includes("Set pieces")`);
       const lib = await page.eval(`document.getElementById("main").innerText`);
       for (const want of ["Coaching library", "Set pieces", "Playbook · Soccer · Var · Teacher Two, Oak Middle · copied 4×", "Copy to my plans"]) if (!lib.includes(want)) failures.push(`coaching library: missing "${want}"`);
       await axeScan(page, "teacher: coaching library", a11y);
@@ -1767,17 +1776,17 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
     try {
       await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/classes` });
       await page.mainText();
-      await until(`document.getElementById("main").innerText.includes("Today's classes")`);
+      await until(`document.getElementById("main")?.innerText?.includes("Today's classes")`);
       const home = await main();
       for (const want of ["Today's classes", "Ready · 4 steps · 35 min", "Not planned yet"]) if (!home.includes(want)) failures.push(`today card: missing "${want}"`);
       await page.eval(`document.querySelector('[aria-label="Present: Math 3"]').click()`);
-      await until(`document.body.classList.contains("presenting") && document.getElementById("main").innerText.includes("Warm-up")`);
+      await until(`document.body?.classList.contains("presenting") && document.getElementById("main")?.innerText?.includes("Warm-up")`);
       if (!(await main()).includes("Which is bigger, 1/2 or 3/8?")) failures.push("present: warm-up not shown");
       if ((await page.eval(`document.body.innerText`)).includes("SECRET-NOTE")) failures.push("present mode showed a private note");
       if (await page.eval(`getComputedStyle(document.getElementById("tabs")).display !== "none"`)) failures.push("present mode: tab bar still visible");
       await axeScan(page, "teacher: present warm-up", a11y);
       await page.eval(`document.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight" }))`);
-      await until(`document.getElementById("main").innerText.includes("Fraction strips")`);
+      await until(`document.getElementById("main")?.innerText?.includes("Fraction strips")`);
       await page.eval(`document.querySelector('[aria-label="Next step"]').click()`);
       await until(`!!document.querySelector(".present .clock")`);
       if ((await page.eval(`document.querySelector(".present .clock").textContent`)) !== "2:00") failures.push("timer doesn't start at 2:00");
@@ -1798,7 +1807,7 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       await until(`!!document.getElementById("pb-4-b")`);
       await page.eval(`const b = document.getElementById("pb-4-b"); b.value = "Tidy up."; b.dispatchEvent(new Event("input")); const m = document.getElementById("pb-4-m"); m.value = "5"; m.dispatchEvent(new Event("input"));
         [...document.querySelectorAll("button")].find(x => x.textContent === "Save as ready").click()`);
-      await until(`document.getElementById("main").innerText.includes("ready to present")`);
+      await until(`document.getElementById("main")?.innerText?.includes("ready to present")`);
       const sent = planSaves[0];
       if (!sent || sent.baseVersion !== 2 || sent.status !== "ready" || sent.blocks.length !== 5 || sent.blocks[4].body !== "Tidy up." || sent.blocks[4].minutes !== 5 || sent.blocks[1].lesson)
         failures.push(`plan save: ${JSON.stringify(sent)?.slice(0, 300)}`);
@@ -1814,7 +1823,7 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/network` });
       await page.mainText();
       await page.eval(`[...document.querySelectorAll(".seg button")].find(b => b.textContent === "Co-write").click()`);
-      await until(`document.getElementById("main").innerText.includes("Your drafts")`);
+      await until(`document.getElementById("main")?.innerText?.includes("Your drafts")`);
       const list = await page.eval(`document.getElementById("main").innerText`);
       for (const want of ["Fraction strips", "Lesson · Math · Grade 4 · with Teacher Two", "Start a draft"]) if (!list.includes(want)) failures.push(`co-write list: missing "${want}"`);
       await axeScan(page, "teacher #/network co-write", a11y);
@@ -1830,7 +1839,7 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       if (draftSaves[0]?.baseVersion !== 3) failures.push(`first save sent baseVersion ${draftSaves[0]?.baseVersion}`);
       await axeScan(page, "teacher: draft edit conflict", a11y);
       await page.eval(`document.querySelector('form[aria-label="Edit the draft"] button[type=submit]').click()`);
-      await until(`document.getElementById("main").innerText.includes("together with a colleague's changes")`);
+      await until(`document.getElementById("main")?.innerText?.includes("together with a colleague's changes")`);
       if (draftSaves[1]?.baseVersion !== 4) failures.push(`second save sent baseVersion ${draftSaves[1]?.baseVersion} (should build on theirs, 4)`);
       if (!(await page.eval(`document.getElementById("main").innerText.includes("version 5")`))) failures.push("draft didn't move to version 5 after the merged save");
       if (page.errors.length) failures.push(`co-write: ${page.errors[0].split("\n")[0]}`);
@@ -3105,7 +3114,7 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
             failures.push(`counselor record completion: ${JSON.stringify(readinessSent[1])}`);
           const year = await page.eval(`document.getElementById("rm-year-rm1").options[2].value`);
           readinessQueries = [];
-          await page.eval(`(() => { const y = document.getElementById("rm-year-rm1"); y.value = ${JSON.stringify(year)}; y.dispatchEvent(new Event("change")); })()`);
+          await page.eval(`(() => { const y = document.getElementById("rm-year-rm1"); y.value = ${jsLiteral(year)}; y.dispatchEvent(new Event("change")); })()`);
           for (let i = 0; i < 30 && !readinessQueries.length; i++) await new Promise(r => setTimeout(r, 100));
           if (readinessQueries[0] !== `school_year=${year}`) failures.push(`counselor school year filter: ${JSON.stringify(readinessQueries)}`);
           if (await page.eval(`!!document.getElementById("rm-school-rm1")`)) failures.push("counselor: offered a school filter");
@@ -4242,9 +4251,9 @@ test("FIN-02: budget detail names the school and shows the right actions by role
     const page = await Page.open(chrome.port);
     t.after(() => page.close());
     await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/budgets` });
-    assert.ok(await until(page, `document.getElementById("main").innerText.includes("2026-27")`), `${role}: the budget list did not load`);
+    assert.ok(await until(page, `document.getElementById("main")?.innerText?.includes("2026-27")`), `${role}: the budget list did not load`);
     await page.eval(`[...document.querySelectorAll("#main button")].find(b => b.textContent === "View").click()`);
-    assert.ok(await until(page, `document.getElementById("main").innerText.includes("Budget lines")`), `${role}: the budget detail did not load`);
+    assert.ok(await until(page, `document.getElementById("main")?.innerText?.includes("Budget lines")`), `${role}: the budget detail did not load`);
     return { page, text: () => page.eval(`document.getElementById("main").innerText`) };
   };
   const a11y = [];
@@ -4259,7 +4268,7 @@ test("FIN-02: budget detail names the school and shows the right actions by role
   assert.doesNotMatch(text, /Approve budget|Return for changes/, "only the district approver decides");
   assert.equal(await principal.page.eval(`[...document.querySelectorAll("#main button")].some(b => b.textContent === "Edit")`), true);
   await principal.page.eval(`[...document.querySelectorAll("#main button")].find(b => b.textContent === "Edit").click()`);
-  assert.ok(await until(principal.page, `document.getElementById("main").innerText.includes("Save line")`), "the principal can edit a line in a draft");
+  assert.ok(await until(principal.page, `document.getElementById("main")?.innerText?.includes("Save line")`), "the principal can edit a line in a draft");
   await axeScan(principal.page, "principal budget detail", a11y);
 
   const supt = await open("superintendent");

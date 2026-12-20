@@ -10,7 +10,7 @@
 // during reunification they see their own children's release status.
 import rateLimit from "express-rate-limit";
 import { requireSession, requireCsrf, principalOnly } from "./auth.js";
-import { requirePermission } from "./policy.js";
+import { canPerform, requirePermission } from "./policy.js";
 import { withTenantTransaction } from "./db.js";
 import { config } from "./config.js";
 import { enqueueNotifications } from "./notify.js";
@@ -286,14 +286,22 @@ export function registerSafetyRoutes(app) {
   });
 
   // ---- leads: accountability board, log, reunification, all-clear, debrief ----
-  // ---- SRO coordination status (lead-only; does not dispatch law enforcement) ----
-  app.get("/api/safety/incidents/:id/sro-status", requireSession, requirePermission("safety", "sro_update"), async (req, res, next) => {
+  // SRO coordination does not dispatch law enforcement.
+  const sroStatus = (req, res, next) =>
+    canPerform(req.actor, "safety", "sro_update") ? next() : lead(req, res, next);
+  async function liveSroIncident(client, req) {
+    const i = await loadIncident(client, req.params.id);
+    const district = req.actor.role === "superintendent" && !req.actor.schoolId;
+    if (!i || (!district && i.school_id !== req.actor.schoolId)) throw new HttpError(404, "incident_not_found");
+    if (!LIVE.includes(i.status)) throw new HttpError(409, "incident_not_live");
+    return i;
+  }
+
+  app.get("/api/safety/incidents/:id/sro-status", requireSession, sroStatus, async (req, res, next) => {
     if (!validId(req.params.id)) return res.status(400).json({ error: "invalid_incident_id" });
     try {
       const data = await withTenantTransaction(req.actor, async client => {
-        const i = await loadIncident(client, req.params.id);
-        if (!i || i.school_id !== req.actor.schoolId) throw new HttpError(404, "incident_not_found");
-        if (!LIVE.includes(i.status)) throw new HttpError(409, "incident_not_live");
+        const i = await liveSroIncident(client, req);
         const events = await rows(client, `SELECT detail,at FROM safety_events WHERE incident_id=$1 AND event='responders' ORDER BY at DESC,id DESC`, [i.id]);
         const updates = events.map(e => { try { const v=JSON.parse(e.detail || "{}"); return v.type === "sro_status" ? { ...v, recordedAt:e.at } : null; } catch { return null; } }).filter(Boolean);
         await audit(client, req, "read", "safety_sro_status", i.id);
@@ -304,7 +312,7 @@ export function registerSafetyRoutes(app) {
     } catch (e) { sendError(res, next, e); }
   });
 
-  app.post("/api/safety/incidents/:id/sro-status", requireSession, limiter, requireCsrf, requirePermission("safety", "sro_update"), async (req, res, next) => {
+  app.post("/api/safety/incidents/:id/sro-status", requireSession, limiter, requireCsrf, sroStatus, async (req, res, next) => {
     if (!validId(req.params.id)) return res.status(400).json({ error: "invalid_incident_id" });
     const { status, officerName = null, unit = null, note = null } = req.body || {};
     const allowed = ["requested", "notified", "responding", "on_scene", "cleared", "unavailable"];
@@ -313,11 +321,10 @@ export function registerSafetyRoutes(app) {
       return res.status(400).json({ error: "invalid_sro_status", statuses: allowed });
     try {
       const out = await withTenantTransaction(req.actor, async client => {
-        const i = await loadIncident(client, req.params.id);
-        if (!i || i.school_id !== req.actor.schoolId) throw new HttpError(404, "incident_not_found");
-        if (!LIVE.includes(i.status)) throw new HttpError(409, "incident_not_live");
+        const i = await liveSroIncident(client, req);
         const detail = JSON.stringify({ type: "sro_status", status, officerName: officerName?.trim() || null,
           unit: unit?.trim() || null, note: note?.trim() || null });
+        if (detail.length > 500) throw new HttpError(400, "invalid_sro_status");
         await logEvent(client, req, i, "responders", detail);
         await audit(client, req, "sro_status", "safety_incident", i.id, `status=${status}`);
         return { incidentId: i.id, status, recordedAt: new Date().toISOString() };

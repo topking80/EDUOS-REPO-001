@@ -55,9 +55,28 @@ class _ItAppsScreenState extends State<ItAppsScreen> with _ItWrites<ItAppsScreen
 
   Future<(List<Json>, int)> _load() async {
     final api = AppScope.read(context).api;
-    final r = await Future.wait([api.get('/api/apps?limit=100'), api.get('/api/app-requests?status=pending')]);
-    final lti = objs(r[0]['data']).where((a) => a['integrationType'] == 'lti13' && a['registrationStatus'] == 'pending').toList();
-    return (lti, objs(r[1]['data']).length);
+    Future<List<Json>> pendingApps() async {
+      final lti = <Json>[];
+      var offset = 0;
+      for (var page = 0; page < 20; page++) {
+        final result = await api.get('/api/apps?integrationType=lti13&registrationStatus=pending&limit=100&offset=$offset');
+        final apps = objs(result['data']);
+        if (apps.isEmpty) break;
+        lti.addAll(apps.where((a) => a['integrationType'] == 'lti13' && a['registrationStatus'] == 'pending'));
+        final next = obj(result['page'])['nextOffset'];
+        if (next is int && next > offset) {
+          offset = next;
+        } else if (obj(result['pagination'])['hasMore'] == true) {
+          offset += 100;
+        } else {
+          break;
+        }
+      }
+      return lti;
+    }
+
+    final (lti, requests) = await (pendingApps(), api.get('/api/app-requests?status=pending')).wait;
+    return (lti, objs(requests['data']).length);
   }
 
   @override

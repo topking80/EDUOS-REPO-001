@@ -27,10 +27,9 @@ const validDate = d => {
 };
 const districtToday = async (c, districtId) => (await one(c, "SELECT to_char(eduos_district_today($1), 'YYYY-MM-DD') AS today", [districtId])).today;
 const https = u => { try { const x = new URL(u); return x.protocol === "https:" && !x.username && !x.password && u.length <= 500; } catch { return false; } };
-const daysLeft = d => d ? Math.round((Date.parse(`${(d instanceof Date ? d.toISOString() : d).slice(0, 10)}T00:00:00Z`) - Date.parse(`${new Date().toISOString().slice(0, 10)}T00:00:00Z`)) / 864e5) : null;
 const ymd = d => d instanceof Date ? d.toISOString().slice(0, 10) : d;
 const licenseOut = l => ({ id: l.id, userId: l.user_id, name: l.name, stateCode: l.state_code, state: STATE_NAME[l.state_code] || l.state_code, number: l.license_number,
-  type: l.license_type, endorsements: l.endorsements, issuedOn: ymd(l.issued_on), expiresOn: ymd(l.expires_on), daysLeft: daysLeft(l.expires_on),
+  type: l.license_type, endorsements: l.endorsements, issuedOn: ymd(l.issued_on), expiresOn: ymd(l.expires_on), daysLeft: l.days_left,
   status: l.status, verifiedBy: l.verified_by_name, verifiedAt: l.verified_at, note: l.verify_note });
 
 function parseLicense(b) {
@@ -104,14 +103,14 @@ export function registerStateRoutes(app) {
 
   // ---------- licenses ----------
   app.get("/api/licenses/mine", requireSession, only(EDUCATORS), run(async (c, req) =>
-    (await rows(c, `SELECT l.*,v.display_name AS verified_by_name FROM educator_licenses l LEFT JOIN users v ON v.id=l.verified_by
+    (await rows(c, `SELECT l.*,l.expires_on - eduos_district_today(l.district_id) AS days_left,v.display_name AS verified_by_name FROM educator_licenses l LEFT JOIN users v ON v.id=l.verified_by
        WHERE l.user_id=$1 AND l.retired_at IS NULL ORDER BY l.expires_on NULLS LAST`, [req.actor.userId])).map(licenseOut)));
 
   app.post("/api/licenses", limiter, requireSession, requireCsrf, only(EDUCATORS), run(async (c, req) => {
     const v = parseLicense(req.body || {});
     if (!v) throw new HttpError(400, "invalid_license");
     const l = await one(c, `INSERT INTO educator_licenses(district_id,user_id,state_code,license_number,license_type,endorsements,issued_on,expires_on)
-        VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`, [req.actor.districtId, req.actor.userId, ...v]);
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *, expires_on - eduos_district_today(district_id) AS days_left`, [req.actor.districtId, req.actor.userId, ...v]);
     await audit(c, req, "create", "educator_license", l.id, l.state_code);
     return licenseOut(l);
   }, 201));
@@ -120,7 +119,7 @@ export function registerStateRoutes(app) {
     const v = parseLicense(req.body || {});
     if (!validId(req.params.id) || !v) throw new HttpError(400, "invalid_license");
     const l = await one(c, `UPDATE educator_licenses SET state_code=$3,license_number=$4,license_type=$5,endorsements=$6,issued_on=$7,expires_on=$8
-        WHERE id=$1 AND user_id=$2 AND retired_at IS NULL RETURNING *`, [req.params.id, req.actor.userId, ...v]);
+        WHERE id=$1 AND user_id=$2 AND retired_at IS NULL RETURNING *, expires_on - eduos_district_today(district_id) AS days_left`, [req.params.id, req.actor.userId, ...v]);
     if (!l) throw new HttpError(404, "license_not_found");
     await audit(c, req, "update", "educator_license", l.id, `status=${l.status}`);
     return licenseOut(l);
@@ -138,9 +137,11 @@ export function registerStateRoutes(app) {
     const within = Number(req.query.expiringWithin);
     const days = Number.isInteger(within) && within >= 0 && within <= 3650 ? within : null;
     const status = ["self_reported", "verified", "not_verified"].includes(req.query.status) ? req.query.status : null;
-    const list = await rows(c, `SELECT l.*,u.display_name AS name,v.display_name AS verified_by_name FROM educator_licenses l JOIN users u ON u.id=l.user_id
-        LEFT JOIN users v ON v.id=l.verified_by WHERE l.retired_at IS NULL AND ($1::int IS NULL OR (l.expires_on IS NOT NULL AND l.expires_on <= current_date + $1::int))
-          AND ($2::text IS NULL OR l.status=$2) ORDER BY l.expires_on NULLS LAST,u.display_name LIMIT 1000`, [days, status]);
+    const list = await rows(c, `SELECT l.*,l.expires_on - today AS days_left,u.display_name AS name,v.display_name AS verified_by_name
+        FROM educator_licenses l JOIN users u ON u.id=l.user_id
+        CROSS JOIN (SELECT eduos_district_today($1) AS today) d
+        LEFT JOIN users v ON v.id=l.verified_by WHERE l.retired_at IS NULL AND ($2::int IS NULL OR l.expires_on BETWEEN today AND today + $2::int)
+          AND ($3::text IS NULL OR l.status=$3) ORDER BY l.expires_on NULLS LAST,u.display_name LIMIT 1000`, [req.actor.districtId, days, status]);
     await audit(c, req, "read", "educator_licenses", null, `n=${list.length}`);
     return list.map(licenseOut);
   }));
@@ -148,7 +149,7 @@ export function registerStateRoutes(app) {
   app.post("/api/licenses/:id/verify", limiter, requireSession, requireCsrf, only(["superintendent"]), run(async (c, req) => {
     const { decision, note = null } = req.body || {};
     if (!validId(req.params.id) || !["verified", "not_verified"].includes(decision) || (note !== null && note !== "" && !cleanText(note, 500))) throw new HttpError(400, "invalid_verification");
-    const l = await one(c, `UPDATE educator_licenses SET status=$2,verified_by=$3,verified_at=now(),verify_note=$4 WHERE id=$1 AND retired_at IS NULL RETURNING *`,
+    const l = await one(c, `UPDATE educator_licenses SET status=$2,verified_by=$3,verified_at=now(),verify_note=$4 WHERE id=$1 AND retired_at IS NULL RETURNING *, expires_on - eduos_district_today(district_id) AS days_left`,
       [req.params.id, decision, req.actor.userId, note?.trim() || null]);
     if (!l) throw new HttpError(404, "license_not_found");
     await audit(c, req, "verify", "educator_license", l.id, decision);

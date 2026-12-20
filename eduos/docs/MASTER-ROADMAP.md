@@ -537,7 +537,7 @@ State athletic associations retain appropriate independent governance and decisi
 | FIN-08 | Event tickets | Planned / Missing (unverified) | — |
 | FIN-09 | Fundraising | Partial | `src/donation-routes.js`, `src/donation-accounting-routes.js` |
 | FIN-10 | Athletics commerce | Planned / Missing (unverified) | — |
-| FIN-11 | Grants and funding administration | Partial | Slice 1 (#699, `db/330_fin11_grants_administration.sql`, `src/grants-routes.js`, `test/integration/grants.test.js`): district and school grant awards, separate approver, spending limited to the active award. Web and Flutter screens remain. |
+| FIN-11 | Grants and funding administration | Partial (API/DB and web/Flutter screens) | Slice 1 (#699, `db/330_fin11_grants_administration.sql`, `src/grants-routes.js`, `test/integration/grants.test.js`): district and school grant awards, separate approver, spending limited to the active award. Slice 2 adds web and Flutter Grants tabs for filtering awards, reviewing details, creating drafts, activating and closing grants, and recording expenditures. |
 | FIN-12 | Financial audit trails | Partial | `src/donation-accounting-routes.js` |
 | FIN-13 | Separation of duties | Partial: FIN-13a contract and FIN-13b district DB/API foundation merged (#560); FIN-13c private-school third-person checks merged (#641, #644) | `docs/FIN-13-SEPARATION-OF-DUTIES.md`, `db/287_financial_separation_of_duties.sql`, `src/financial-control-routes.js`, `test/integration/financial-separation-of-duties.test.js`, `db/318_fin13c_private_school_refund_reconciliation.sql`, `db/319_fin13c_private_school_aid_provider_verification.sql` |
 | FIN-14 | Reconciliation and financial exports | Partial | `src/private-school-finance-routes.js` |
