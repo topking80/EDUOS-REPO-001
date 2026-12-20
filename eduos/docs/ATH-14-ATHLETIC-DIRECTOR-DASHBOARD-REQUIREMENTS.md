@@ -1,6 +1,7 @@
 # ATH-14 athletic director dashboard: requirements (ENG-04)
 
-Status: Part B slices 1 and 3 are built and in review (sections 7b and 7c);
+Status: Part B slices 1 and 3 are built and in review (sections 7b and 7c), and
+Part C step A (the athletic trainer role, section 7d);
 the rest is a plan. Part A can be built from merged APIs. Part B (open challenges and games
 against other districts) has the owner's answers in section 7a; two items
 there are still open.
@@ -227,7 +228,7 @@ cards are never limited to districts in one state. The board shows every other
 opted-in district, whatever its state; each district's own state model and
 retention setting apply to its own records.
 
-## 7d. Part C: medical notes for traveling teams (planned, not built)
+## 7d. Part C: medical notes for traveling teams (step A built, the rest planned)
 
 Ask (Mathew, 20 December 2026): "For traveling teams that don't bring there own
 trainer note for certain athletes can be passed so the potential medical
@@ -250,6 +251,21 @@ Build notes (defaults the owner can change):
 - The signup statement is the district's own wording, shown to the guardian at signup and stored with the signup.
 - The card crosses districts through the signed exchange, as the roster does, into a table only the host's assigned trainer and athletic director can read.
 - Negative tests: the host principal, superintendent, coaches and any other trainer can't read a card; nothing is sent without the signup statement; a card is gone the day after the game unless treated; clinical text never appears in any response.
+
+Step A (built, migration `340_ath14c_athletic_trainer_role.sql`): the
+`athletic_trainer` school membership role. A school's principal, the
+superintendent or district IT makes the account, at one school. It is closed by
+default like the volunteer: every table with row security returns nothing to
+it except its own account rows and notifications, and the Health Office
+definers answer nothing for it. Its only tab is Alerts, on the web and the
+phone. The action cards open to it in a later step.
+
+Not built yet, waiting on the owner: there is no guardian sign-up for a sport
+in EduOS. A learner joins a sports team themselves (`POST
+/api/activities/:id/join`), with no guardian step; guardians approve club
+sign-ups below grade 9 and sign the permission slips a coach or athletic
+director writes for one activity. The statement in answer 2 needs a place where
+the guardian sees it.
 
 ## 8. Verification plan
 

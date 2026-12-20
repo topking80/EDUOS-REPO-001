@@ -1952,3 +1952,7 @@ GRANT SELECT ON athletic_cross_district_rosters TO eduos_app;
 REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON athletic_cross_district_rosters FROM eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_athletic_eligibility_shared(uuid), eduos_athletic_roster_deliver(uuid,jsonb,text),
   eduos_athletic_roster_withdraw_all() TO eduos_app;
+
+-- ATH-14 part C step A (db/340): the athletic trainer role, closed by default
+-- like the volunteer. The closing helper runs only in migrations.
+REVOKE ALL ON FUNCTION eduos_close_to_athletic_trainer(regclass) FROM eduos_app;
