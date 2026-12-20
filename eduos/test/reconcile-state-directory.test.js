@@ -26,3 +26,19 @@ test("rejects tampered extracts, invalid dates, duplicate state IDs and unreview
  assert.throws(()=>run(row+"\n"+row),/duplicate/);
  assert.throws(()=>run(row,{sourceUrl:"https://unreviewed.example"}),/Reviewed state source/);
 });
+
+test("Batch 02 preserves exact state identifiers and jurisdiction scope",()=>{
+ const states=[["CO","0800001","0010"],["CT","0900001","0010011"],["DE","1000001","001"],["FL","1200001","01"],["GA","1300001","601"]];
+ const federalBytes=Buffer.from("LEAID,LEA_NAME,ST,ST_LEAID,SCHOOL_YEAR\n"+states.map(([code,id,stateId])=>[id,"Fixture "+code,code,stateId,"2024-2025"].join(",")).join("\n"));
+ for(const [code,id,stateId] of states){
+   const stateBytes=Buffer.from(header+stateId+",,"+"Fixture "+code+",active,");
+   const args={federalBytes,stateBytes,jurisdiction:code,sourceUrl:sources[code],stateAsOf:"2026-12-20",expectedFederalSha256:hash(federalBytes),expectedStateSha256:hash(stateBytes)};
+   const report=reconcileState(args);
+   assert.equal(report.records[0].matchedNcesLeaId,id);
+   assert.equal(report.records[0].stateLeaId,stateId);
+   assert.equal(report.summary.federalRecords,1);
+   assert.equal(report.sourceCompletenessVerified,false);
+   assert.equal(report.productionAuthorized,false);
+   assert.throws(()=>reconcileState({...args,sourceUrl:sources.AL}),/Reviewed state source/);
+ }
+});
