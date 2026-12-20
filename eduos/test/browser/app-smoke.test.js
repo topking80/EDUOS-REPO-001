@@ -2744,7 +2744,7 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
         if (JSON.stringify(bankSent[1]) !== JSON.stringify({ path: "/api/assessment-bank/items/q2/retire", retire_reason: "Replaced by a new item" }))
           failures.push(`superintendent retire question: ${JSON.stringify(bankSent[1])}`);
         await waitFor(`!!document.getElementById("qb-prompt")`);
-        const fill = `(() => { for (const [id, v] of [["qb-subject", "Math"], ["qb-grade", "3"], ["qb-kind", "mc"], ["qb-prompt", "Alice cuts a pizza. Which piece is bigger?"],
+        const fill = `(() => { document.getElementById("qb-prompt").closest("details").open = true; for (const [id, v] of [["qb-subject", "Math"], ["qb-grade", "3"], ["qb-kind", "mc"], ["qb-prompt", "Alice cuts a pizza. Which piece is bigger?"],
           ["qb-choices", "1/2\\n1/3"], ["qb-answer", "1"], ["qb-points", "2"], ["qb-standard", "ls1"]]) document.getElementById(id).value = v;
           document.getElementById("qb-kind").dispatchEvent(new Event("change")); document.getElementById("qb-prompt").form.querySelector("button[type=submit]").click(); })()`;
         await page.eval(fill);
