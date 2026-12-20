@@ -57,6 +57,9 @@ void main() {
 
   Future<void> openScreen(WidgetTester tester) async {
     await tester.scrollUntilVisible(find.text('Challenges and games'), 300, scrollable: find.byType(Scrollable).first);
+    // The entry can sit below the first list on a long home screen; bring it on screen before tapping.
+    await tester.ensureVisible(find.text('Challenges and games'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Challenges and games'));
     await tester.pumpAndSettle();
   }
