@@ -12,6 +12,11 @@ export const sources=Object.freeze({
  CA:"https://www.cde.ca.gov/SchoolDirectory/",
  CO:"https://ed.cde.state.co.us/district-and-boces-websites-and-maps",
  CT:"https://data.ct.gov/Education/Education-Directory/9k2y-kqxn",
+ MA:"https://profiles-public.doe.mass.edu/",
+ MI:"https://cepi.state.mi.us/EEM/Default.aspx",
+ MN:"https://education.mn.gov/mde/about/SchOrg",
+ MS:"https://www.mdek12.org/dd/",
+ MO:"https://dese.mo.gov/data-system-management/directory",
  DE:"https://directory.doe.k12.de.us/",
  FL:"https://web03.fldoe.org/Schools/schoolmap_text.asp",
  GA:"https://app.doe.k12.ga.us/ows-bin/owa/main_pack_school_addr.entry_form"
