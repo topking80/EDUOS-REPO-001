@@ -199,8 +199,8 @@ const ROLE_TABS = {
   lunch_staff: [["meals", "Meal service", "utensils"], ["staffing", "Staffing", "people"], ["messages", "Messages", "chat"], ["schoolnotices", "School notices", "calendar"]],
   // TC-13: gift accounts once the superintendent designates them (db/140).
   school_secretary: [["gifts", "Gift accounts", "check"], ["staffing", "Staffing", "people"], ["crew", "Dismissal", "car"], ["messages", "Messages", "chat"], ["schoolnotices", "School notices", "calendar"]],
-  principal: [["overview", "School", "grid"], ["apps", "Apps", "apps"], ["capsules", "Time Capsules", "spark"], ["history", "Student history", "book"], ["staffing", "Staffing", "people"], ["library", "Library", "book"], ["courses", "Courses", "book"], ["pickup", "Pick-up", "car"], ["transport", "Transport", "bus"], ["activities", "Clubs & Sports", "trophy"], ["budgets", "Budgets", "ledger"], ["payables", "Payables", "ledger"], ["messages", "Messages", "chat"], ["network", "Colleagues", "people"], ["devices", "Rooms & devices", "server"], ["alerts", "Alerts", "bell"], ["schoolnotices", "School notices", "calendar"]],
-  superintendent: [["overview", "District", "grid"], ["apps", "Apps", "apps"], ["capsules", "Time Capsules", "spark"], ["history", "Student history", "book"], ["staffing", "Staffing", "people"], ["library", "Library", "book"], ["alerts", "Alerts", "bell"], ["transport", "Transport", "bus"], ["budgets", "Budgets", "ledger"], ["payables", "Payables", "ledger"], ["standards", "Curriculum", "book"], ["nodes", "Nodes", "server"], ["integrations", "Data links", "link"], ["followups", "Follow-ups", "check"], ["schoolnotices", "School notices", "calendar"]],
+  principal: [["overview", "School", "grid"], ["apps", "Apps", "apps"], ["capsules", "Time Capsules", "spark"], ["history", "Student history", "book"], ["staffing", "Staffing", "people"], ["library", "Library", "book"], ["courses", "Courses", "book"], ["pickup", "Pick-up", "car"], ["transport", "Transport", "bus"], ["activities", "Clubs & Sports", "trophy"], ["budgets", "Budgets", "ledger"], ["payables", "Payables", "ledger"], ["grants", "Grants", "ledger"], ["messages", "Messages", "chat"], ["network", "Colleagues", "people"], ["devices", "Rooms & devices", "server"], ["alerts", "Alerts", "bell"], ["schoolnotices", "School notices", "calendar"]],
+  superintendent: [["overview", "District", "grid"], ["apps", "Apps", "apps"], ["capsules", "Time Capsules", "spark"], ["history", "Student history", "book"], ["staffing", "Staffing", "people"], ["library", "Library", "book"], ["alerts", "Alerts", "bell"], ["transport", "Transport", "bus"], ["budgets", "Budgets", "ledger"], ["payables", "Payables", "ledger"], ["grants", "Grants", "ledger"], ["standards", "Curriculum", "book"], ["nodes", "Nodes", "server"], ["integrations", "Data links", "link"], ["followups", "Follow-ups", "check"], ["schoolnotices", "School notices", "calendar"]],
   driver: [["route", "Route", "bus"], ["handoffs", "Handoffs", "people"], ["messages", "Messages", "chat"], ["alerts", "Alerts", "bell"], ["schoolnotices", "School notices", "calendar"]],
   sro: [["safety", "Safety", "shield"], ["reunification", "Handoffs", "people"], ["crew", "Dismissal", "car"], ["alerts", "Alerts", "bell"], ["schoolnotices", "School notices", "calendar"]],
   coach: [["teams", "My teams", "trophy"], ["alerts", "Alerts", "bell"], ["schoolnotices", "School notices", "calendar"]],
@@ -209,7 +209,7 @@ const ROLE_TABS = {
   it_admin: [["apps", "Apps", "apps"], ["devices", "Classroom devices", "server"], ["nodes", "Nodes", "server"], ["integrations", "Data links", "link"], ["staffing", "Staffing", "people"], ["library", "Library", "book"]]
 };
 const APP_NAME = { chief_of_staff: "Chief of Staff", coach: "Coach", pupil: "Student", teacher: "Teacher", parent: "Family", principal: "School leader", superintendent: "District leader", driver: "Driver", sro: "School Resource Officer", librarian: "Librarian", vice_principal: "Vice Principal", counselor: "Guidance Counselor", nurse: "School Nurse", maintenance: "Maintenance", lunch_staff: "Lunch Staff", school_secretary: "School Secretary", it_admin: "District IT" };
-const state = { me: null, brand: null, tab: null, prevTab: null, unread: 0, home: null, safety: [], safetySig: "", payablesAsOf: "", budgetsYear: "", budgetId: null };
+const state = { me: null, brand: null, tab: null, prevTab: null, unread: 0, home: null, safety: [], safetySig: "", payablesAsOf: "", budgetsYear: "", budgetId: null, grantsYear: "", grantsStatus: "", grantId: null };
 let interventionsWriteBusy = false;
 const STAFF_ROLES = ["teacher", "principal", "vice_principal", "superintendent"];
 // db/227: roles a principal can name to the dismissal and transport crew. Named, they release at pick-up.
@@ -251,7 +251,7 @@ const PHONE_TABS = {
   superintendent: ["overview", "apps", "alerts", "integrations"]
 };
 // Short names where the full one doesn't fit a phone tab (the full name stays the accessible name).
-const PHONE_LABEL = { schoolnotices: "Notices", devices: "Devices", history: "History", capsules: "Capsules", activities: "Clubs", contributions: "Items", integrations: "Data", library: "Library", budgets: "Budgets", payables: "Payables" };
+const PHONE_LABEL = { schoolnotices: "Notices", devices: "Devices", history: "History", capsules: "Capsules", activities: "Clubs", contributions: "Items", integrations: "Data", library: "Library", budgets: "Budgets", payables: "Payables", grants: "Grants" };
 function phoneSplit() {
   const all = tabsFor();
   if (all.length <= 5) return { main: all, extra: [] };
@@ -5055,6 +5055,115 @@ VIEWS.payables = async () => {
             h("td", {}, PAYABLES_STATUS[i.paymentStatus] || i.paymentStatus))))))
       : empty("No open vendor invoices as of this date."))
   ];
+};
+// FIN-11. A vice principal inherits the tab, but not draft creation.
+const grantBase = "/api/finance/grants";
+const grantStatuses = { draft: "Draft", active: "Active", closed: "Closed" };
+const grantBody = fields => Object.fromEntries(Object.entries(fields)
+  .map(([key, value]) => [key, typeof value === "string" ? value.trim() : value])
+  .filter(([, value]) => value != null && value !== ""));
+
+VIEWS.grants = async () => {
+  const me = state.me, role = me.membershipRole || me.role;
+  const district = role === "superintendent" && !me.schoolId;
+  if (!district && !["principal", "vice_principal"].includes(role)) return empty("You don't have access to grants.");
+  if (state.prevTab !== "grants") state.grantId = null;
+  const query = new URLSearchParams(grantBody({ fiscal_year: state.grantsYear, status: state.grantsStatus }));
+  const id = state.grantId, path = id && `${grantBase}/${encodeURIComponent(id)}`;
+  const list = (await api.get(grantBase + (query.size ? `?${query}` : ""))).data;
+  const grant = id && list.some(g => g.id === id) ? (await api.get(path)).data : null;
+  const show = async id => {
+    state.grantId = id;
+    await go("grants", { push: false });
+    document.getElementById("grant-detail")?.focus();
+  };
+  const field = (name, label, attrs = {}) => h("label", {}, label,
+    h("input", { name, required: true, ...attrs }));
+  const year = h("input", { value: state.grantsYear, "aria-describedby": "grant-year-help" });
+  const status = h("select", {}, h("option", { value: "" }, "All"),
+    Object.entries(grantStatuses).map(([value, label]) => h("option", { value, selected: state.grantsStatus === value }, label)));
+  const filters = h("form", { class: "card stack", onsubmit: e => {
+    e.preventDefault();
+    const value = year.value.trim();
+    if (value && !validBudgetYear(value)) { year.focus(); return toast("Enter consecutive years like 2026-27."); }
+    state.grantsYear = value;
+    state.grantsStatus = status.value;
+    show(null);
+  } }, h("label", {}, "Fiscal year", year), h("span", { id: "grant-year-help", class: "muted" }, "Use YYYY-YY, like 2026-27, or leave blank for all years."),
+  h("label", {}, "Status", status), h("button", { class: "btn", type: "submit" }, "View grants"));
+
+  let saving = false;
+  const action = (label, url, ...fields) => {
+    const draft = url === grantBase;
+    const error = h("div", { role: "alert", tabindex: -1 });
+    const fail = message => { error.textContent = message; error.focus(); };
+    const button = h("button", { type: "submit", class: "btn primary" }, label);
+    return h("form", { class: "stack", onsubmit: async e => {
+      e.preventDefault();
+      if (saving) return;
+      const form = e.currentTarget;
+      const body = grantBody(Object.fromEntries(new FormData(form)));
+      if (draft) {
+        if (!district) body.schoolId = me.schoolId;
+        if (!validBudgetYear(body.fiscalYear || "")) return fail("Enter consecutive years like 2026-27.");
+        if (body.endsOn < body.startsOn) return fail("End date must be on or after the start date.");
+      }
+      if (draft || url === path + "/expenditures") {
+        const key = draft ? "awardedCents" : "amountCents";
+        if (!/^\d+(\.\d{1,2})?$/.test(body[key])) return fail("Enter an amount with up to two decimal places.");
+        const cents = Math.round(Number(body[key]) * 100);
+        if (!Number.isSafeInteger(cents) || cents <= 0 || cents > (draft ? 1e12 : grant.remainingCents))
+          return fail("Enter a positive amount within the available limit.");
+        body[key] = cents;
+      }
+      saving = button.disabled = true;
+      try {
+        const result = await api.post(url, body);
+        if (!form.isConnected || state.me !== me) return;
+        if (draft) state.grantsYear = body.fiscalYear;
+        if (url !== path + "/expenditures") state.grantsStatus = "";
+        toast("Saved.");
+        await show(draft ? result.data.id : id);
+      } catch (err) {
+        fail(err.status === 409 ? "Check the grant status, code and remaining balance before trying again."
+          : err.status === 403 ? "You can't make this change." : "Couldn't save. Check the values and try again.");
+      } finally { saving = button.disabled = false; }
+    } }, fields, error, button);
+  };
+  const amount = (name, label, max) => field(name, label, { type: "number", min: "0.01", max: max / 100, step: "0.01", inputmode: "decimal" });
+  const optionalId = { required: false, pattern: "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}" };
+  const summary = g => [
+    h("h3", {}, `${g.grantCode} · ${g.title}`), chip("", grantStatuses[g.status]),
+    h("p", {}, `${g.grantorName} · ${g.fiscalYear} · ${g.startsOn} to ${g.endsOn}`),
+    h("p", {}, `Awarded ${money(g.awardedCents, g.currency)} · Spent ${money(g.spentCents, g.currency)} · Remaining ${money(g.remainingCents, g.currency)}`)
+  ];
+  const detail = grant && h("section", { class: "card stack", id: "grant-detail", tabindex: -1, "aria-label": "Grant details" },
+    summary(grant), h("p", {}, grant.schoolId ? `School ${grant.schoolId}` : "District-wide"),
+    h("p", {}, `Reporting due ${grant.reportingDueOn || "not set"}`), grant.notes && h("p", {}, grant.notes),
+    h("p", {}, `Created by ${grant.createdBy} · ${grant.createdAt} · Updated ${grant.updatedAt}`),
+    grant.approvedBy && h("p", {}, `Approved by ${grant.approvedBy} · ${grant.approvedAt}`),
+    grant.closedBy && h("p", {}, `Closed by ${grant.closedBy} · ${grant.closedAt}`),
+    district && grant.status === "draft" && (grant.createdBy === me.userId
+      ? h("p", {}, "Another superintendent must activate your draft.") : action("Activate grant", path + "/activate")),
+    h("h4", {}, "Expenditures"),
+    grant.expenditures.length ? grant.expenditures.map(x => h("p", {}, `${money(x.amountCents, grant.currency)} · ${x.category} · ${x.purpose} · ${x.recordedBy} · ${x.createdAt}`,
+      x.financialActionId && ` · Financial action ${x.financialActionId}`)) : empty("No expenditures yet."),
+    grant.status === "active" && grant.remainingCents > 0 && action("Record expenditure", path + "/expenditures",
+      amount("amountCents", `Amount (${grant.currency})`, grant.remainingCents), field("purpose", "Purpose", { maxlength: 500 }),
+      field("category", "Category", { maxlength: 80 }), field("financialActionId", "Financial action ID (optional UUID)", optionalId)),
+    district && grant.status === "active" && action("Close grant", path + "/close"));
+  return [h("h2", {}, "Grants"), filters, detail,
+    list.length ? list.map(g => h("section", { class: "card" }, summary(g),
+      h("button", { class: "btn", type: "button", onclick: () => show(g.id) }, `View ${g.grantCode}`))) : empty("No grants found. Check the filters."),
+    (district || (role === "principal" && me.schoolId)) && h("section", { class: "card" }, h("h3", {}, "Create a draft grant"),
+      action("Create draft", grantBase,
+        ...(district ? [field("schoolId", "School ID (UUID, blank for district-wide)", optionalId)] : []),
+        field("grantCode", "Grant code", { maxlength: 80 }), field("title", "Title", { maxlength: 200 }),
+        field("grantorName", "Grantor", { maxlength: 200 }), field("fiscalYear", "Fiscal year (YYYY-YY)", { value: state.grantsYear }),
+        amount("awardedCents", "Award amount", 1e12), field("currency", "Currency (optional, defaults to USD)", { required: false, pattern: "[A-Z]{3}" }),
+        field("startsOn", "Start date", { type: "date" }), field("endsOn", "End date", { type: "date" }),
+        field("reportingDueOn", "Reporting due date (optional)", { type: "date", required: false }),
+        field("notes", "Notes (optional)", { required: false, maxlength: 2000 })))];
 };
 VIEWS.transport = async () => {
   const routes = (await api.get("/api/transport/today")).data.routes || [];
