@@ -249,6 +249,14 @@ export function registerViewerRoutes(app, { loginLimiter, requireSession }) {
     res.setHeader("Cache-Control", "no-store");
     res.json({ data: { displayName: req.actor.displayName, email: req.actor.verifiedEmail, signedInWith: LABELS[req.actor.viewerProvider] || null } });
   });
+  // WATCH-01 slice 2 (db/340): events schools have opened to viewers. Listing fields only.
+  app.get("/api/viewer/events", requireSession, async (req, res, next) => {
+    try {
+      const r = await pool.query("SELECT * FROM eduos_viewer_event_catalog($1)", [100]);
+      res.json({ data: r.rows.map(e => ({ eventId: e.event_id, title: e.title, kind: e.event_kind, school: e.school_name, startsAt: e.starts_at,
+        endsAt: e.ends_at, live: e.stream_status === "live", access: e.access_mode, passes: e.passes })) });
+    } catch (error) { next(error); }
+  });
   app.get("/api/viewer/passkeys", requireSession, async (req, res, next) => {
     try {
       const r = await pool.query("SELECT * FROM eduos_viewer_passkeys($1)", [req.actor.viewerId]);
