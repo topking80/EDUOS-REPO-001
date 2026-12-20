@@ -7205,6 +7205,25 @@ VIEWS.curriculum = async () => {
     h("div", {}, h("label", { for: body.id }, "Unit plan"), body),
     h("button", { class: "btn primary", type: "submit" }, saveLabel));
   };
+  // Tags come only from the standards sets the district approved for this course (LRN-03).
+  const standardsPicker = async (u, slot) => {
+    const sets = (await safe(api.get(`/api/learning/courses/${courseId}/curriculum-coverage`)))?.data?.sets || [];
+    const chosen = new Set((u.standards || []).map(st => st.id));
+    const options = sets.flatMap(set => set.standards || []);
+    if (!options.length) return toast("This course has no approved standards sets yet.");
+    const boxes = options.map(st => {
+      const box = h("input", { type: "checkbox", id: `cu-st-${u.id}-${st.id}`, value: st.id, checked: chosen.has(st.id) });
+      return h("label", { for: box.id, class: "row small" }, box, h("span", {}, `${st.code} · ${st.description}`));
+    });
+    slot.replaceWith(h("form", { class: "stack", onsubmit: async e => {
+      e.preventDefault();
+      const ids = boxes.map(l => l.querySelector("input")).filter(b => b.checked).map(b => b.value);
+      try { await api.put(`/api/learning/curriculum-units/${u.id}/standards`, { state_standard_ids: ids }); toast("Standards saved."); reload(); }
+      catch (err) { unitErr(err, "Couldn't save the standards."); }
+    } }, h("fieldset", {}, h("legend", {}, "Standards this unit covers"), ...boxes),
+    h("div", { class: "btns" }, h("button", { class: "btn primary", type: "submit" }, "Save standards"),
+      h("button", { class: "link", type: "button", onclick: reload }, "Cancel"))));
+  };
   const card = u => {
     const mine = u.authored_by === state.me.userId;
     const slot = h("div", { class: "btns" });
@@ -7212,6 +7231,7 @@ VIEWS.curriculum = async () => {
     if (u.status === "draft" && mine) slot.append(
       h("button", { class: "btn", type: "button", onclick: () => slot.replaceWith(editor(u, async body => {
         try { await api.patch(base, body); toast("Draft saved."); reload(); } catch (e) { unitErr(e, "Couldn't save the draft."); } }, "Save draft")) }, "Edit"),
+      h("button", { class: "btn", type: "button", onclick: () => standardsPicker(u, slot) }, "Standards"),
       h("button", { class: "btn primary", type: "button", onclick: () => act(`${base}/submit`, {}, "Sent for review.", "Couldn't send it for review.") }, "Send for review"));
     const district = state.me.role === "superintendent", principal = state.me.role === "principal";
     if (u.status === "submitted" && !mine && principal && !u.school_reviewed_by) slot.append(

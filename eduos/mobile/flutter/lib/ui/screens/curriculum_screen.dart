@@ -53,6 +53,29 @@ class _CurriculumScreenState extends State<CurriculumScreen> {
         'Couldn\'t save the draft.');
   }
 
+  /// Tags come only from the standards sets the district approved for this course (LRN-03).
+  Future<void> _standards(Json unit) async {
+    final api = AppScope.read(context).api;
+    final List<Json> options;
+    try {
+      final coverage = obj((await api.get('/api/learning/courses/${widget.courseId}/curriculum-coverage'))['data']);
+      options = [for (final set in objs(coverage['sets'])) ...objs(set['standards'])];
+    } on ApiException {
+      if (mounted) toast(context, 'Couldn\'t load the standards.');
+      return;
+    }
+    if (!mounted) return;
+    if (options.isEmpty) {
+      toast(context, 'This course has no approved standards sets yet.');
+      return;
+    }
+    final chosen = await Navigator.of(context).push<List<String>>(MaterialPageRoute(
+        builder: (_) => _StandardsPicker(options: options, chosen: {for (final st in objs(unit['standards'])) str(st['id'])})));
+    if (chosen == null || !mounted) return;
+    await _write(() => api.put('/api/learning/curriculum-units/${unit['id']}/standards', {'state_standard_ids': chosen}), 'Standards saved.',
+        'Couldn\'t save the standards.');
+  }
+
   Future<void> _step(String path, String done, String fallback, {String? reasonKey, String? prompt}) async {
     String? reason;
     if (reasonKey != null) {
@@ -84,6 +107,7 @@ class _CurriculumScreenState extends State<CurriculumScreen> {
       Wrap(spacing: 8, runSpacing: 8, children: [
         if (status == 'draft' && mine) ...[
           OutlinedButton(onPressed: () => _edit(u), child: const Text('Edit')),
+          OutlinedButton(onPressed: () => _standards(u), child: const Text('Standards')),
           FilledButton(onPressed: () => _step('/api/learning/curriculum-units/${u['id']}/submit', 'Sent for review.', 'Couldn\'t send it for review.'), child: const Text('Send for review')),
         ],
         if (status == 'submitted' && !mine && principal && !schoolReviewed)
@@ -165,6 +189,41 @@ class _UnitEditorState extends State<_UnitEditor> {
           TextField(controller: _body, maxLength: 50000, minLines: 8, maxLines: null, decoration: const InputDecoration(labelText: 'Unit plan', alignLabelWithHint: true)),
           const SizedBox(height: 12),
           FilledButton(onPressed: _save, child: const Text('Save draft')),
+        ]),
+      );
+}
+
+class _StandardsPicker extends StatefulWidget {
+  const _StandardsPicker({required this.options, required this.chosen});
+  final List<Json> options;
+  final Set<String> chosen;
+
+  @override
+  State<_StandardsPicker> createState() => _StandardsPickerState();
+}
+
+class _StandardsPickerState extends State<_StandardsPicker> {
+  late final Set<String> _chosen = {...widget.chosen};
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: const Text('Standards this unit covers')),
+        body: ListView(padding: const EdgeInsets.all(16), children: [
+          for (final st in widget.options)
+            CheckboxListTile(
+              value: _chosen.contains(str(st['id'])),
+              title: Text(str(st['code'])),
+              subtitle: Text(str(st['description'])),
+              onChanged: (on) => setState(() {
+                if (on == true) {
+                  _chosen.add(str(st['id']));
+                } else {
+                  _chosen.remove(str(st['id']));
+                }
+              }),
+            ),
+          const SizedBox(height: 12),
+          FilledButton(onPressed: () => Navigator.of(context).pop(_chosen.toList()), child: const Text('Save standards')),
         ]),
       );
 }
