@@ -51,6 +51,8 @@ const PUBLIC = {
   "GET /auth/viewer/:provider/login": { why: "WATCH-01: starts a viewer's Google, Apple or Microsoft sign-in", check: "sign-in", limit: "route", cache: "no-store" },
   "GET /auth/viewer/:provider/callback": { why: "WATCH-01: finishes a viewer's Google or Microsoft sign-in", check: "sign-in", limit: "route", cache: "no-store" },
   "POST /auth/viewer/:provider/callback": { why: "WATCH-01: finishes a viewer's Apple sign-in (Apple's form post)", check: "sign-in", limit: "route", cache: "no-store" },
+  "POST /auth/viewer/passkey/options": { why: "WATCH-01: a one-time challenge for a viewer's passkey sign-in", check: "sign-in", limit: "route", cache: "no-store" },
+  "POST /auth/viewer/passkey": { why: "WATCH-01: a viewer signs in with a passkey (checked against its stored key and counter)", check: "sign-in", limit: "route", cache: "no-store" },
   "GET /api/app-config": { why: "whether demo mode is on; read before sign-in", check: "public", limit: "prefix", cache: "no-store" },
   "POST /api/commerce/webhooks/:processor/:token": { why: "payment processor callbacks", check: "commerce-webhook", limit: "route", cache: "no-store" },
   "GET /api/public/branding/:districtId/:schoolId": { why: "school name and colours for the sign-in page", check: "public", limit: "route", cache: "public" },

@@ -134,5 +134,15 @@ All were answered on 19 December 2026 (sections 10 and 11).
 - **Sign-up and sign-in:** `GET /auth/viewer/:provider/login` and its callback (Apple answers with a form POST). The first sign-in with a provider identity opens the account. It needs an email the provider vouches for: Google's and Apple's `email_verified`, Microsoft's `xms_edov` unless the operator trusts the provider's email (`VIEWER_<PROVIDER>_EMAIL_VERIFICATION`). A provider is on only when its client ID is set; no credentials ship with EduOS.
 - **Kept apart:** viewer accounts, identities, sessions, sign-in state and the audit log are their own tables with forced row security. The runtime role has no table grants on them, only the definer functions. A viewer session reaches `/api/viewer`, `/api/csrf` and sign-out; every other route answers `district_context_required`, and no district, family or private-school session reaches `/api/viewer` (`viewer_context_required`).
 - **Audit:** `viewer_audit_events` records sign-up, sign-in and sign-out.
-- **Shortcut:** one account per provider identity. The same email through Google and Microsoft opens two accounts; linking a second sign-in method to an account comes with passkeys (slice 1b).
+- **Shortcut:** one account per provider identity. The same email through Google and Microsoft opens two accounts. Passkeys (slice 1b) add a second way into one account; linking two providers to one account isn't built.
 - **Tests:** `test/integration/viewer-accounts.test.js`, `test/viewer-auth.test.js`, `test/browser/watch-page.test.js`.
+
+## 13. Slice 1b as built: passkeys
+
+- **Where:** `db/337_watch01_viewer_passkeys.sql`, `src/webauthn.js` (the WebAuthn checks with Node's own crypto, no new dependency), the passkey routes in `src/viewer-auth.js`, and the Passkeys card on `/watch/`.
+- **Adding one:** a viewer who signed in with Google, Apple or Microsoft in the last 10 minutes asks `POST /api/viewer/passkeys/options` and sends the browser's answer to `POST /api/viewer/passkeys`. EduOS asks for no attestation, needs user verification and a discoverable credential, and keeps the public key (ES256 or RS256), the counter and a name the viewer chose. At most 10 per account. A passkey session can't add another passkey.
+- **Signing in:** `POST /auth/viewer/passkey/options` gives a one-time challenge, and `POST /auth/viewer/passkey` checks the answer: this site's origin (the request's and the browser's), the relying party, user verification, the signature against the stored key, and a counter that goes up. The counter moves in the same statement that starts the session.
+- **Removing one:** `POST /api/viewer/passkeys/:id/remove` marks it removed. It never signs in again, and the row stays.
+- **No passkey-only sign-up:** an account still starts from a provider-verified email.
+- **Tests:** `test/webauthn.test.js` and `test/integration/viewer-passkeys.test.js`, with a software passkey (`test/helpers/fake-passkey.js`); `test/browser/watch-page.test.js` covers the card.
+

@@ -6,18 +6,21 @@
 // own table, reached only through definers (db/336), and src/auth.js limits it
 // to /api/viewer, so it can never read district, family or school data.
 // shortcut: one account per provider identity (the same email through two providers is two
-// accounts); link sign-in methods to one account when passkeys land (WATCH-01 slice 1b).
+// accounts). Passkeys add a second way into one account; linking two providers to one account
+// waits until a viewer asks for it.
 import express from "express";
+import rateLimit from "express-rate-limit";
 import { readFile } from "node:fs/promises";
 import { parse, serialize } from "./cookies.js";
 import { config } from "./config.js";
 import { pool } from "./db.js";
 import { getProviderMetadata, randomSecret, sha256, verifiedEmailFromClaims, verifyProviderIdToken } from "./oidc.js";
-import { csrfTokenFor, evictSession, safeEqual } from "./auth.js";
+import { csrfTokenFor, evictSession, requireCsrf, safeEqual } from "./auth.js";
+import { COSE_ALGS, clientChallenge, verifyAssertion, verifyRegistration } from "./webauthn.js";
 
 const PENDING_TTL_SECONDS = 300;
 export const VIEWER_HOME = "/watch/";
-const LABELS = { google: "Google", apple: "Apple", microsoft: "Microsoft" };
+const LABELS = { google: "Google", apple: "Apple", microsoft: "Microsoft", passkey: "Passkey" };
 const SCOPES = { google: "openid email profile", microsoft: "openid email profile", apple: "openid email name" };
 
 const stateCookieName = state => `eduos_viewer_state_${sha256(state).slice(0, 24)}`;
@@ -128,22 +131,102 @@ export async function completeViewerLogin(req, res, next) {
     const email = viewerEmail(claims, provider);
     if (!email) return page(res, 403, "We need a verified email", `Your ${LABELS[provider.name]} account didn't share an email address it has verified. Please use another account or sign-in option.`);
 
-    // Never keep the browser's previous session alive after a new sign-in (district or viewer).
-    const previous = cookies[config.cookieName];
-    const previousHash = previous && previous.length <= 256 ? sha256(previous) : null;
-    if (previousHash) {
-      await pool.query("UPDATE sessions SET revoked_at=now() WHERE token_hash=$1 AND revoked_at IS NULL", [previousHash]);
-      evictSession(previousHash);
-    }
+    const previousHash = await revokePrevious(cookies);
     const rawSession = randomSecret(32);
     const signed = (await pool.query("SELECT eduos_viewer_sign_in($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) AS r", [provider.name, claims.iss, claims.sub, email,
       viewerDisplayName(claims, appleUser, email), sha256(rawSession), sha256(csrfTokenFor(rawSession)), config.sessionTtlHours, config.sessionMaxPerUser, previousHash])).rows[0].r;
     if (!signed.ok) return page(res, 403, "This account is turned off", "This viewer account can't sign in.");
-    const expiresAt = new Date(signed.expiresAt);
-    res.append("Set-Cookie", serialize(config.cookieName, rawSession, { httpOnly: true, secure: config.secureCookies, sameSite: "lax", path: "/",
-      maxAge: Math.max(0, Math.floor((expiresAt.getTime() - Date.now()) / 1000)), expires: expiresAt }));
+    setViewerCookie(res, rawSession, new Date(signed.expiresAt));
     res.setHeader("Cache-Control", "no-store");
     res.redirect(303, VIEWER_HOME);
+  } catch (error) { next(error); }
+}
+
+// Never keep the browser's previous session alive after a new sign-in (district or viewer). Returns its hash.
+async function revokePrevious(cookies) {
+  const previous = cookies[config.cookieName];
+  const previousHash = previous && previous.length <= 256 ? sha256(previous) : null;
+  if (previousHash) {
+    await pool.query("UPDATE sessions SET revoked_at=now() WHERE token_hash=$1 AND revoked_at IS NULL", [previousHash]);
+    evictSession(previousHash);
+  }
+  return previousHash;
+}
+function setViewerCookie(res, rawSession, expiresAt) {
+  res.append("Set-Cookie", serialize(config.cookieName, rawSession, { httpOnly: true, secure: config.secureCookies, sameSite: "lax", path: "/",
+    maxAge: Math.max(0, Math.floor((expiresAt.getTime() - Date.now()) / 1000)), expires: expiresAt }));
+}
+
+// ---------------------------------------------------------------- passkeys (slice 1b, db/337)
+// The relying party is this EduOS origin. A passkey made here works only here.
+export const relyingParty = (origin = config.publicOrigin) => { const u = new URL(origin); return { rpId: u.hostname, origin: u.origin }; };
+const PASSKEY_TIMEOUT_MS = 300_000;
+const userHandle = viewerId => Buffer.from(viewerId.replace(/-/g, ""), "hex").toString("base64url");
+const credentialShape = c => c && typeof c === "object" && typeof c.id === "string" && /^[A-Za-z0-9_-]{22,1366}$/.test(c.id) && c.type === "public-key" && c.response && typeof c.response === "object";
+const challengeHash = credential => { const c = clientChallenge(credential.response.clientDataJSON); return c ? sha256(c) : null; };
+
+// Registration options: only within 10 minutes of a Google, Apple or Microsoft sign-in (db/337).
+async function passkeyRegistrationOptions(req, res, next) {
+  try {
+    const challenge = randomSecret(32);
+    const r = (await pool.query("SELECT eduos_viewer_passkey_challenge($1,'register',$2) AS r", [sha256(challenge), req.actor.sessionId])).rows[0].r;
+    if (!r.ok) return res.status(403).json({ error: r.error });
+    const { rpId } = relyingParty();
+    res.json({ data: { challenge, rp: { id: rpId, name: "EduOS" }, user: { id: userHandle(req.actor.viewerId), name: req.actor.verifiedEmail, displayName: req.actor.displayName },
+      pubKeyCredParams: COSE_ALGS.map(alg => ({ type: "public-key", alg })), timeout: PASSKEY_TIMEOUT_MS, attestation: "none",
+      authenticatorSelection: { residentKey: "required", requireResidentKey: true, userVerification: "required" } } });
+  } catch (error) { next(error); }
+}
+
+async function addPasskey(req, res, next) {
+  try {
+    const { credential } = req.body || {};
+    const name = typeof req.body?.name === "string" ? req.body.name.replace(/[\u0000-\u001f\u007f]/g, "").trim() : "";
+    if (!name || name.length > 60) return res.status(400).json({ error: "invalid_name" });
+    if (!credentialShape(credential)) return res.status(400).json({ error: "invalid_credential" });
+    const hash = challengeHash(credential);
+    if (!hash || !(await pool.query("SELECT eduos_viewer_passkey_take_challenge($1,'register',$2) AS ok", [hash, req.actor.viewerId])).rows[0].ok)
+      return res.status(400).json({ error: "challenge_not_valid" });
+    let key;
+    try { key = verifyRegistration(credential, { challenge: clientChallenge(credential.response.clientDataJSON), ...relyingParty() }); }
+    catch { return res.status(400).json({ error: "passkey_not_valid" }); }
+    const r = (await pool.query("SELECT eduos_viewer_passkey_add($1,$2,$3,$4,$5,$6) AS r", [req.actor.viewerId, key.credentialId, key.jwk, key.alg, key.signCount, name])).rows[0].r;
+    if (!r.ok) return res.status(409).json({ error: r.error });
+    res.status(201).json({ data: { id: r.id, name } });
+  } catch (error) { next(error); }
+}
+
+async function passkeySignInOptions(_req, res, next) {
+  try {
+    const challenge = randomSecret(32);
+    await pool.query("SELECT eduos_viewer_passkey_challenge($1,'sign_in',NULL)", [sha256(challenge)]);
+    res.json({ data: { challenge, rpId: relyingParty().rpId, timeout: PASSKEY_TIMEOUT_MS, userVerification: "required" } });
+  } catch (error) { next(error); }
+}
+
+async function passkeySignIn(req, res, next) {
+  try {
+    // Only this site's own page may sign in with a passkey (the browser also binds the answer to the origin).
+    if (req.get("origin") !== relyingParty().origin) return res.status(403).json({ error: "origin_not_allowed" });
+    const { credential } = req.body || {};
+    if (!credentialShape(credential)) return res.status(400).json({ error: "invalid_credential" });
+    const hash = challengeHash(credential);
+    if (!hash || !(await pool.query("SELECT eduos_viewer_passkey_take_challenge($1,'sign_in',NULL) AS ok", [hash])).rows[0].ok)
+      return res.status(400).json({ error: "challenge_not_valid" });
+    const key = (await pool.query("SELECT * FROM eduos_viewer_passkey_key($1)", [credential.id])).rows[0];
+    if (!key) return res.status(401).json({ error: "passkey_not_valid" });
+    const handle = credential.response.userHandle;
+    if (handle !== undefined && handle !== null && handle !== userHandle(key.viewer_id)) return res.status(401).json({ error: "passkey_not_valid" });
+    let checked;
+    try { checked = verifyAssertion(credential, { jwk: key.public_key, alg: key.alg, signCount: Number(key.sign_count) }, { challenge: clientChallenge(credential.response.clientDataJSON), ...relyingParty() }); }
+    catch { return res.status(401).json({ error: "passkey_not_valid" }); }
+    const previousHash = await revokePrevious(parse(req.headers.cookie || ""));
+    const rawSession = randomSecret(32);
+    const signed = (await pool.query("SELECT eduos_viewer_passkey_sign_in($1,$2,$3,$4,$5,$6,$7) AS r", [key.passkey_id, checked.signCount, sha256(rawSession),
+      sha256(csrfTokenFor(rawSession)), config.sessionTtlHours, config.sessionMaxPerUser, previousHash])).rows[0].r;
+    if (!signed.ok) return res.status(401).json({ error: "passkey_not_valid" });
+    setViewerCookie(res, rawSession, new Date(signed.expiresAt));
+    res.json({ data: { next: VIEWER_HOME } });
   } catch (error) { next(error); }
 }
 
@@ -157,6 +240,7 @@ export async function viewerActorFor(tokenHash) {
 }
 
 export function registerViewerRoutes(app, { loginLimiter, requireSession }) {
+  const passkeyLimiter = rateLimit({ windowMs: 15 * 60_000, limit: 30, standardHeaders: true, legacyHeaders: false, keyGenerator: req => `viewer-passkeys:${req.actor.viewerId}` });
   app.get("/api/viewer/providers", (_req, res) => res.json({ data: viewerProviderList() }));
   app.get("/auth/viewer/:provider/login", loginLimiter, beginViewerLogin);
   app.get("/auth/viewer/:provider/callback", loginLimiter, completeViewerLogin);
@@ -165,4 +249,22 @@ export function registerViewerRoutes(app, { loginLimiter, requireSession }) {
     res.setHeader("Cache-Control", "no-store");
     res.json({ data: { displayName: req.actor.displayName, email: req.actor.verifiedEmail, signedInWith: LABELS[req.actor.viewerProvider] || null } });
   });
+  app.get("/api/viewer/passkeys", requireSession, async (req, res, next) => {
+    try {
+      const r = await pool.query("SELECT * FROM eduos_viewer_passkeys($1)", [req.actor.viewerId]);
+      res.json({ data: r.rows.map(p => ({ id: p.id, name: p.name, createdAt: p.created_at, lastUsedAt: p.last_used_at })) });
+    } catch (error) { next(error); }
+  });
+  app.post("/api/viewer/passkeys/options", requireSession, requireCsrf, passkeyLimiter, passkeyRegistrationOptions);
+  app.post("/api/viewer/passkeys", requireSession, requireCsrf, passkeyLimiter, addPasskey);
+  app.post("/api/viewer/passkeys/:id/remove", requireSession, requireCsrf, passkeyLimiter, async (req, res, next) => {
+    try {
+      if (!/^[0-9a-f-]{36}$/i.test(req.params.id)) return res.status(400).json({ error: "invalid_id" });
+      const ok = (await pool.query("SELECT eduos_viewer_passkey_remove($1,$2) AS ok", [req.actor.viewerId, req.params.id])).rows[0].ok;
+      if (!ok) return res.status(404).json({ error: "passkey_not_found" });
+      res.status(204).end();
+    } catch (error) { next(error); }
+  });
+  app.post("/auth/viewer/passkey/options", loginLimiter, passkeySignInOptions);
+  app.post("/auth/viewer/passkey", loginLimiter, passkeySignIn);
 }
