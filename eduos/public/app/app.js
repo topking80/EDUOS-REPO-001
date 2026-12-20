@@ -113,16 +113,21 @@ const STATUS_ICON = { present: "approved", mastered: "approved", boarded: "appro
 const chipIcon = (dir, file) => h("img", { class: "chip-icon", src: `/app/icons/${dir}/${file}.png`, alt: "", width: 16, height: 16, "aria-hidden": "true" });
 const chip = (status, text, art) => h("span", { class: `chip ${status}` }, art ? chipIcon("state", art) : STATUS_ICON[status] ? chipIcon("status", STATUS_ICON[status]) : null, text || STATUS_TEXT[status] || status);
 
-// ---------------- colour: keep school colours readable on dark ----------------
+// ---------------- colour: keep school colours readable on each surface ----------------
 const hex = c => { const m = /^#?([0-9a-f]{6})$/i.exec(String(c || "")); return m ? [0, 2, 4].map(i => parseInt(m[1].slice(i, i + 2), 16)) : null; };
 const toHex = rgb => "#" + rgb.map(v => Math.round(Math.max(0, Math.min(255, v))).toString(16).padStart(2, "0")).join("");
 const lum = rgb => { const [r, g, b] = rgb.map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
 const contrast = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
 const mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
-// Text colours are adjusted against the lowest-contrast surface of each appearance (--surface-2: lighter than --surface in dark, darker than white in light), so they hold AA on every surface.
 const SURFACE = hex("#1c2436"), LIGHT_SURFACE = hex("#eef2f7"), WHITE = [255, 255, 255], BLACK = [0, 0, 0], INK = hex("#0b0f19");
-// Lightens a colour (dark surface) or darkens it (light surface) until it reaches AA as text on bg.
-function readableOn(bg, color, toward = WHITE) { let c = color; for (let t = 0; t <= 1.0001 && contrast(c, bg) < 4.5; t += 0.05) c = mix(color, toward, t); return c; }
+// Check the rounded colour that CSS receives against every surface.
+function readableOn(surfaces, color, toward = WHITE) {
+  let c = color;
+  for (let step = 1; step <= 20 && surfaces.some(bg => contrast(c, bg) < 4.5); step++) {
+    c = mix(color, toward, step / 20).map(Math.round);
+  }
+  return c;
+}
 const onFill = rgb => (contrast(rgb, WHITE) >= 4.5 ? "#ffffff" : "#0b0f19");
 // Student app Phase E: the person's display settings (db/011 + db/175). Kept
 // with their account, so nothing about them is stored in the browser.
@@ -151,12 +156,24 @@ function applyBranding(b) {
     applyBranding.watching = true;
     matchMedia("(prefers-color-scheme: light)").addEventListener?.("change", () => applyBranding(state.brand));
   }
-  // An accent or school colour that is too dark (dark theme) or too light (light theme) is adjusted until AA holds.
-  const surface = light ? LIGHT_SURFACE : SURFACE, toward = light ? BLACK : WHITE;
-  const acc = readableOn(surface, accent, toward);
+  const styles = typeof getComputedStyle === "function" ? getComputedStyle(document.documentElement) : null;
+  const surfaces = ["--surface-2", "--surface", "--bg"].map(name => {
+    const value = styles?.getPropertyValue(name).trim() || "";
+    const rgb = /^rgb\(\s*(\d+)[,\s]+(\d+)[,\s]+(\d+)\s*\)$/i.exec(value);
+    return hex(value) || rgb?.slice(1).map(Number);
+  }).filter(Boolean);
+  if (!surfaces.length) surfaces.push(light ? LIGHT_SURFACE : SURFACE);
+  const toward = light ? BLACK : WHITE;
+  const acc = readableOn(surfaces, accent, toward);
   root.setProperty("--accent", toHex(acc)); root.setProperty("--on-accent", contrast(acc, INK) >= 4.5 ? "#0b0f19" : "#ffffff");
-  root.setProperty("--ink", toHex(readableOn(surface, primary, toward)));
-  const fonts = { rounded: `"Nunito", "Varela Round", ui-rounded, system-ui, sans-serif`, slab: `"Roboto Slab", "Rockwell", Georgia, serif`, system: `system-ui, -apple-system, "Segoe UI", Roboto, sans-serif` };
+  root.setProperty("--ink", toHex(readableOn(surfaces, primary, toward)));
+  const fonts = {
+    serif: 'Georgia,"Times New Roman",serif',
+    readable: 'Verdana,Tahoma,"Atkinson Hyperlegible",sans-serif',
+    rounded: `"Nunito", "Varela Round", ui-rounded, system-ui, sans-serif`,
+    slab: `"Roboto Slab", "Rockwell", Georgia, serif`,
+    system: `system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`
+  };
   root.setProperty("--font", fonts[b?.branding?.font] || fonts.system);
   if (b?.publicKey) {
     const [d, s] = b.publicKey.split(".");
