@@ -93,7 +93,7 @@ const errorStatus = {
   championship_not_published: 409, championship_entry_closed: 409, championship_entry_limit: 409,
   championship_entry_school: 409, championship_entry_seed: 409, championship_not_ended: 409,
   championship_has_contests: 409, championship_entry_has_contests: 409, championship_entry_transition: 409,
-  championship_entry_final_placement: 409,
+  championship_entry_final_placement: 409, championship_entry_has_national_entry: 409,
 };
 
 const run = (parse, handle, status = 200) => async (req, res, next) => {

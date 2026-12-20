@@ -142,6 +142,10 @@ describe("ATH-12 national championships", { skip: !PG_URL && "set EDUOS_TEST_PG_
     const away = await ok(enter(ch.id, awayState, exception, "p2"), 201);
     assert.equal(Object.hasOwn(away, "seed"), false);
     await ok(action(home.id, "confirm", evidence), 403);
+    await ok(post("p2", `/api/athletics/championship-entries/${awayState}/withdraw`, reason), 409);
+    await assert.rejects(sql("p2", `UPDATE athletic_championship_entries SET status='withdrawn',
+      withdrawn_by=$2, withdraw_reason=$3 WHERE id=$1`, [awayState, uid("p2"), reason.reason]),
+    { code: "23514", constraint: "championship_entry_has_national_entry" });
     const confirm = (id, actor, confirmer = uid(actor)) => sql(actor, `UPDATE athletic_national_championship_entries
       SET status='confirmed',confirmed_by=$2,confirmation_evidence=$3 WHERE id=$1`,
     [id, confirmer, evidence.confirmationEvidence]);

@@ -74,7 +74,17 @@ function identityDecision(model, principal, scopeNodeId) {
 }
 
 function cookies(req) {
-  return Object.fromEntries((req.headers.cookie || "").split(/;\s*/).filter(Boolean).map(p => { const i = p.indexOf("="); return [p.slice(0, i), decodeURIComponent(p.slice(i + 1))]; }));
+  const values = Object.create(null);
+  for (const part of (req.headers.cookie || "").split(/;\s*/)) {
+    const i = part.indexOf("=");
+    if (i < 1) continue;
+    try {
+      values[part.slice(0, i)] = decodeURIComponent(part.slice(i + 1));
+    } catch {
+      // Ignore malformed cookies from other apps on this host.
+    }
+  }
+  return values;
 }
 function setCookie(res, cfg, name, value, maxAgeSec) {
   res.append("Set-Cookie", `${name}=${encodeURIComponent(value)}; Path=/mc; HttpOnly; SameSite=Lax; Max-Age=${maxAgeSec}${cfg.secureCookies ? "; Secure" : ""}`);
