@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import pg from "pg";
+import {testApproval} from "./nces-approval-fixture.js";
 import { PG_URL, createDatabase } from "./harness.js";
 import { ingestDirectory } from "../../scripts/ingest-nces-directory.js";
 
@@ -32,7 +33,8 @@ test("owner-only ingestion is atomic, idempotent and preserves releases", {skip:
     await owner.connect();
     await owner.query("CREATE SCHEMA master_control");
     await owner.query(await readFile(new URL("../../db/master-control/009_national_district_directory.sql",import.meta.url),"utf8"));
-    const apply=(data,url=db.ownerUrl)=>ingestDirectory({...data,databaseUrl:url,apply:true});
+    for(const file of ["011_directory_statistics.sql","012_nces_import_approval_ledger.sql"]) await owner.query(await readFile(new URL("../../db/master-control/"+file,import.meta.url),"utf8"));
+    const apply=(data,url=db.ownerUrl)=>ingestDirectory({...data,databaseUrl:url,apply:true,...testApproval(url,"directory",data.expectedSha256)});
     await assert.rejects(apply(fixture(),db.appUrl),/migration owner required/);
     const first=await apply(fixture());
     assert.equal(first.status,"imported");
