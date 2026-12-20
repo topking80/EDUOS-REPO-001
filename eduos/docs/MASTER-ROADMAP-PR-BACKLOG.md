@@ -81,7 +81,7 @@ The [master roadmap](MASTER-ROADMAP.md) says *what* EduOS must do and how far ea
 | 2.12 | OPS-12 | School events and activities | — | integration test | **#435 merged**: API, DB, web and Flutter audit; two event-route bugs fixed. Production rollout evidence remains |
 | 2.13 | OPS-15 | District budgets and financial reporting | FIN-02 | `district-budget-report.test.js` | Agent (API: slice 1 — read-only district budget report for one fiscal year, district-wide superintendent only; web and Flutter screens remain), Owner (screens) |
 | 2.14 | OPS-16 | School operational analytics (aggregates only, no individual profiling) | — | `operations-analytics.test.js` | Agent (API: facilities and meal-service counts **#483**, supply-request counts **#526**, school-set minimum **#535**; web and Flutter screens for principals, vice principals and the superintendent merged in **#624**; more queues and sources next) |
-| 2.15 | WATCH-01 | School event streams and recorded shows for viewers outside the district (grandparents, former students): viewer accounts, a public stream audience the school chooses, passes, playback, recordings | 2.12, FIN-08 | integration tests | ENG-04 brief: `docs/WATCH-01-COMMUNITY-STREAM-VIEWERS-REQUIREMENTS.md` (owner asked and answered 19 Dec 2026). Slice 1 (viewer accounts) next |
+| 2.15 | WATCH-01 | School event streams and recorded shows for viewers outside the district (grandparents, former students): viewer accounts, a public stream audience the school chooses, passes, playback, recordings | 2.12, FIN-08 | integration tests | ENG-04 brief: `docs/WATCH-01-COMMUNITY-STREAM-VIEWERS-REQUIREMENTS.md` (owner asked and answered 19 Dec 2026). Slice 1 (viewer accounts, `db/336`) in review; passkeys (1b) next |
 
 ## Cross-cutting signing security: SIGN-01
 
@@ -195,7 +195,7 @@ AI assistants never make consequential decisions about learners.
 
 | # | ID | PR scope | Who |
 |---|---|---|---|
-| 8.1 | LRN-01 | Resource catalog completion | Agent. API/DB slice 1 (standards alignment) in this PR; web and Flutter screens remain. |
+| 8.1 | LRN-01 | Resource catalog completion | Agent. API/DB slice 1 (standards alignment) merged; slice 2 in review: standards on each catalog resource for district managers on the web (propose, approve, retire), and a find-by-state-standard view for staff on the web Library and Courses tabs and on the phone. |
 | 8.2 | LRN-02 | State standards mapping | Agent. API/DB slice 1 merged; slice 2 in review: a read-only mappings list for a set, the web Curriculum tab for district leaders and the Flutter crosswalk screen (load and publish sets, propose, approve and retire mappings). |
 | 8.3 | LRN-03 | Curriculum alignment | Agent. API/DB slice 1 (course alignment and coverage) in this PR; web and Flutter screens remain. |
 | 8.4 | LRN-04 | Curriculum authoring and publishing | Agent. API/DB (#712), principal review with district publishing (#717), web and Flutter screens (#725), state standards tags (#727) and the tag picker on web and Flutter in this PR. Complete. |
@@ -600,7 +600,7 @@ the project is correctly waiting on the owner decisions and UI work listed here.
 | #693 | SAFE-06 | Merged | Neutral notices when a district alert starts (`db/328`). | Broader owner-approved scope. |
 | #692 / #690 / #685 / #635 / #633 | PHOTO-01 | Merged | Slices 6 / 5 / 4 / 3 / 2. | Wider all-person profile and display scope. |
 | #689 / #686 / #683 / #680 | ART-2 | Merged | State and territory artwork sheets and linking. | — |
-| #688 | WATCH-01 | Merged | Requirements; no code. | Implementation. |
+| #688 | WATCH-01 | Merged | Requirements; slice 1 (viewer accounts, `db/336`) in review. | Passkeys (slice 1b), then slices 2 to 9. |
 | #641 / #644 / #560 | FIN-13c / FIN-13a/b | Merged | FIN-13c slices and FIN-13a/b foundation. | Earlier "not merged" statements obsolete. |
 | #620, #616-#619, #622-#624, #587-#589 | ATH-03, APP-14, TRN-05, SAFE-08, SAFE-10, FED-09, TRN-09, OPS-16, APP-13, TRN-08 | Merged | Screens older rows called "in review". | — |
 | #515 | Reporting UI | Merged | Print-layout fix. | Earlier "open" statements obsolete. |

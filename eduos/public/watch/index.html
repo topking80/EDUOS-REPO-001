@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>School events · EduOS</title>
+<link rel="stylesheet" href="watch.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<main id="main">
+  <header class="top">
+    <h1>School events</h1>
+    <p class="sub">Watch the games, plays and concerts that schools choose to stream. You don't need a child at the school.</p>
+  </header>
+  <section id="signin" class="card" aria-labelledby="signinh" tabindex="-1" hidden>
+    <h2 id="signinh">Sign in or make an account</h2>
+    <p>Use an account you already have. EduOS gets only your name and the email address it has checked.</p>
+    <p id="school" class="note" hidden>You're signed in to a school account on this browser. Signing in here signs it out.</p>
+    <div id="providers" class="stack"></div>
+  </section>
+  <section id="account" class="card" aria-labelledby="accounth" tabindex="-1" hidden>
+    <h2 id="accounth">You're signed in</h2>
+    <dl>
+      <dt>Name</dt><dd id="name"></dd>
+      <dt>Email</dt><dd id="email"></dd>
+      <dt>Signed in with</dt><dd id="via"></dd>
+    </dl>
+    <p class="note">Events that schools share will show here.</p>
+    <button id="signout" type="button" class="secondary">Sign out</button>
+  </section>
+  <p id="status" class="note" role="status" aria-live="polite"></p>
+</main>
+<script src="watch.js" type="module"></script>
+</body>
+</html>

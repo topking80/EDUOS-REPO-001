@@ -375,6 +375,7 @@ html[data-appearance="light"] .verify.bad { border-color: #d9534f; }
 .notice.warn { border-color: var(--warn); }
 details.yours { margin: 4px 0 8px; padding: 6px 10px; border-left: 3px solid var(--warn); background: var(--surface-2); border-radius: 6px; }
 details.yours summary { cursor: pointer; font-size: 13px; font-weight: 600; }
+summary.tap { padding: 12px 0; cursor: pointer; }
 fieldset.card { margin: 10px 0; }
 fieldset.card legend { font-weight: 700; padding: 0 4px; }
 
