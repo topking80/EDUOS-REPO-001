@@ -10,7 +10,7 @@ const DISTRICT = role => ["superintendent", "it_admin"].includes(role);
 const LEAD = role => ["superintendent", "principal"].includes(role);
 const EVENT_CREATOR = role => LEAD(role) || ["vice_principal", "teacher"].includes(role);
 const STREAM_PROVIDERS = ["mux", "cloudflare_stream", "vimeo", "youtube_unlisted"];
-const signingSecret = () => config.commerceSecretsKey || config.oidcClientSecret;
+export const signingSecret = () => config.commerceSecretsKey || config.oidcClientSecret;
 // db/340: the district hasn't allowed public streams, or the event's title names one of the school's students.
 const PUBLIC_STREAM_REFUSALS = ["public_streams_not_allowed", "public_stream_title_names_student"];
 const isDate = v => typeof v === "string" && Number.isFinite(Date.parse(v));
@@ -34,13 +34,13 @@ function safeStream(s) {
   };
 }
 
-async function countUnconsentedParticipants(c, districtId, event) {
+export async function countUnconsentedParticipants(c, districtId, event) {
   // Every participant counts, whoever asks (a definer, db/181).
   const row = await one(c, "SELECT eduos_media_unconsented_count($1, $2, $3) AS n", [event.school_id, event.id, event.activity_id || null]);
   return row?.n ?? 0;
 }
 
-async function userHasStreamPass(c, districtId, userId, stream) {
+export async function userHasStreamPass(c, districtId, userId, stream) {
   const row = await one(c, `SELECT 1
       FROM event_ticket_orders o
       JOIN event_tickets t ON t.order_id=o.id AND t.district_id=o.district_id
