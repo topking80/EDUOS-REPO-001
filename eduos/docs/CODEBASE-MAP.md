@@ -271,6 +271,10 @@ as the web app.
   `state_standards_screen.dart` reached from the District overview on the phone. Leaders load a state's standards,
   publish them and map district standards to them on the web; a second leader approves a mapping on either.
   `GET /api/learning/state-standard-sets/:id/mappings` lists a set's mappings so a proposal can be found.
+- **Resources by standard (LRN-01):** `standard_resources_screen.dart`, reached from the teacher dashboard and the
+  overview, lists catalog resources approved for a state standard. On the web the same finder is on the Library and
+  Courses tabs, and district managers open a resource's Standards on the Library tab to propose, approve and retire
+  alignments.
 - **Screens:** `lib/ui/screens/`, such as `safety_screen.dart`, `library_desk_screen.dart` and
   `facility_parts_screen.dart`. District IT's Apps, Classroom devices and Data links tabs are in
   `it_admin_screens.dart`: they approve what's waiting and turn a data link off, and link to the web for setup.

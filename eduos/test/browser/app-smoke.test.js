@@ -147,6 +147,8 @@ let ath12 = false;
 let ath15 = false;
 // LRN-02: when set, the district has a published state standard set with one proposed mapping.
 let lrn02 = false, standardsSent = [];
+// LRN-01: when set (with lrn02), one catalog resource has a proposed alignment and teaches a state standard.
+let lrn01 = false, alignSent = [];
 // FIN-02: the district budget screen reads the school list; most screens don't ask for it.
 let withSchools = false;
 // UI-02: the school theme the app receives; the light pass switches its appearance.
@@ -190,6 +192,12 @@ function mockApi(role, pathname, failWebhookLoads = false) {
     case "/api/learning/state-standard-sets/ss1/mappings": return { data: [{ id: "m1", learning_standard_id: "ls1", state_standard_id: "st1", relation: "exact", status: "proposed", proposed_by: "u9", proposed_at: now }] };
     case "/api/learning/state-standard-sets/ss1/coverage": return { data: { set_id: "ss1", standards: [], covered: 0, uncovered: 2 } };
     case "/api/learning/standards": return { data: [{ id: "ls1", code: "D.3.1", subject: "Math", grade_level: "3", description: "Multiply facts" }] };
+  }
+  if (lrn01) switch (pathname) {
+    case "/api/resources/lr1/alignments": return { data: [{ id: "al1", resource_id: "lr1", learning_standard_id: "ls9", standard_code: "D.2.9", standard_description: "Add fractions",
+      status: "proposed", proposed_by: "u9", proposed_at: now, note: "Chapter 2" }] };
+    case "/api/state-standards/st1/resources": return { data: [{ id: "lr1", title: "Fractions picture book", type: "ebook", source: { name: "Open Library", url: "https://example.org/f" },
+      license: { name: "CC BY 4.0" }, grades: ["2", "4"], subjects: ["Math"], audience: "everyone", version: "1", status: "published" }] };
   }
   if (ath15 && pathname === "/api/athletics/participation-report") {
     const c = n => ({ participants: { count: n, suppressed: n === null }, approvedTeamRegistrations: 3, contestsScheduled: 12, contestsVerified: 9, forfeits: 1, contestsCancelled: 2,
@@ -1023,6 +1031,11 @@ function startServer() {
         let raw = ""; req.on("data", c => { raw += c; });
         return req.on("end", () => { contestSent.push({ path: pathname, ...JSON.parse(raw || "{}") });
           res.writeHead(201, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify({ data: { id: "x5" } })); });
+      }
+      if (/^\/api\/(resources\/[^/]+\/alignments|resource-alignments\/)/.test(pathname) && req.method === "POST") {
+        let raw = ""; req.on("data", c => { raw += c; });
+        return req.on("end", () => { alignSent.push({ path: pathname, ...JSON.parse(raw || "{}") });
+          res.writeHead(201, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify({ data: { id: "x8" } })); });
       }
       if (/^\/api\/learning\/(state-standard-sets|standard-mappings)/.test(pathname) && req.method === "POST") {
         let raw = ""; req.on("data", c => { raw += c; });
@@ -2555,6 +2568,63 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       if (await page.eval(`!!document.querySelector('a[href="#/standards"], [data-tab="standards"]')`)) failures.push("principal: has a Curriculum tab");
       page.close();
     } finally { page?.close(); lrn02 = false; mockSchool = "s1"; }
+  }
+  // LRN-01: the superintendent opens a resource's standards, approves another manager's proposal, proposes one and retires one;
+  // a teacher finds the resource by state standard on the Courses tab. Both pass axe.
+  {
+    let page;
+    const waitFor = async js => { for (let i = 0; i < 100; i++) { if (await page.eval(js)) return true; await new Promise(r => setTimeout(r, 100)); } return false; };
+    const sentCount = async n => { for (let i = 0; i < 50 && alignSent.length < n; i++) await new Promise(r => setTimeout(r, 100)); };
+    const confirm = confirmJs;
+    lrn01 = true; lrn02 = true; alignSent = [];
+    try {
+      state.role = "superintendent"; page = await Page.open(chrome.port);
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/library` });
+      await page.mainText();
+      if (!(await waitFor(`!!document.querySelector('button[aria-label="Standards for Fractions picture book"]')`))) failures.push("superintendent: no Standards button on a resource");
+      else {
+        await page.eval(`document.querySelector('button[aria-label="Standards for Fractions picture book"]').click()`);
+        if (!(await waitFor(`(document.querySelector("main").innerText || "").includes("Add fractions")`))) failures.push("superintendent: resource standards didn't open");
+        const t = await page.eval(`document.querySelector("main").innerText`);
+        for (const w of ["Standards for Fractions picture book", "D.2.9", "Chapter 2", "Waiting for approval", "Approve D.2.9", "Retire D.2.9", "Propose", "Find resources by state standard"])
+          if (!t.includes(w)) failures.push(`superintendent resource standards: "${w}" is missing`);
+        await axeScan(page, "superintendent: resource standards", a11y);
+        await page.eval(`[...document.querySelectorAll("main button")].find(b => b.textContent === "Approve D.2.9").click()`);
+        await sentCount(1);
+        if (JSON.stringify(alignSent[0]) !== JSON.stringify({ path: "/api/resource-alignments/al1/approve" })) failures.push(`superintendent approve alignment: ${JSON.stringify(alignSent[0])}`);
+        await waitFor(`!!document.querySelector('select[aria-label="District standard for Fractions picture book"]')`);
+        await page.eval(`(() => { const s = document.querySelector('select[aria-label="District standard for Fractions picture book"]'); s.value = "ls1";
+          document.querySelector('input[aria-label="Why it fits (optional) for Fractions picture book"]').value = "Fits grade 3"; s.form.querySelector("button[type=submit]").click(); })()`);
+        await sentCount(2);
+        if (JSON.stringify(alignSent[1]) !== JSON.stringify({ path: "/api/resources/lr1/alignments", learning_standard_id: "ls1", note: "Fits grade 3" }))
+          failures.push(`superintendent propose alignment: ${JSON.stringify(alignSent[1])}`);
+        await waitFor(`[...document.querySelectorAll("main button")].some(b => b.textContent === "Retire D.2.9")`);
+        await page.eval(`[...document.querySelectorAll("main button")].find(b => b.textContent === "Retire D.2.9").click()`);
+        await waitFor(`!!document.querySelector('input[aria-label="Why retire D.2.9 for Fractions picture book"]')`);
+        await page.eval(confirm("Why retire D.2.9 for Fractions picture book", "Old edition"));
+        await sentCount(3);
+        if (JSON.stringify(alignSent[2]) !== JSON.stringify({ path: "/api/resource-alignments/al1/retire", retire_reason: "Old edition" }))
+          failures.push(`superintendent retire alignment: ${JSON.stringify(alignSent[2])}`);
+      }
+      if (page.errors.length) failures.push(`superintendent resource standards: ${page.errors[0].split("\n")[0]}`);
+      page.close();
+
+      state.role = "teacher"; page = await Page.open(chrome.port);
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/courses` });
+      await page.mainText();
+      if (!(await waitFor(`!!document.querySelector('section[aria-label="Resources by state standard"] select[aria-label="State standards set"]')`))) failures.push("teacher: no state standard finder");
+      else {
+        await page.eval(`(() => { const d = document.querySelector('section[aria-label="Resources by state standard"] details'); d.open = true;
+          const s = document.querySelector('select[aria-label="State standards set"]'); s.value = "ss1"; s.dispatchEvent(new Event("change")); })()`);
+        await waitFor(`!document.querySelector('select[aria-label="State standard"]').disabled`);
+        await page.eval(`(() => { const s = document.querySelector('select[aria-label="State standard"]'); s.value = "st1"; s.dispatchEvent(new Event("change")); })()`);
+        if (!(await waitFor(`(document.querySelector('section[aria-label="Resources by state standard"]').innerText || "").includes("Fractions picture book")`)))
+          failures.push("teacher: the finder didn't list the resource for 3.4A");
+        await axeScan(page, "teacher: resources by state standard", a11y);
+      }
+      if (alignSent.length !== 3) failures.push(`teacher finder: sent ${JSON.stringify(alignSent.slice(3))}`);
+      if (page.errors.length) failures.push(`teacher state standard finder: ${page.errors[0].split("\n")[0]}`);
+    } finally { page?.close(); lrn01 = false; lrn02 = false; }
   }
   // RANK-01: the superintendent sees every school's coverage, opens one, and can verify; the principal enters figures. Pass axe.
   {
