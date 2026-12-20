@@ -22,7 +22,7 @@ function navigation() {
   let focuses = 0;
   main.focus = () => focuses++;
   main.setAttribute = (key, value) => { main[key] = value; };
-  main.querySelector = selector => nodes(main, "h2").find(x => selector === "h2" || !x["data-banner-heading"]);
+  main.querySelector = selector => nodes(main, selector)[0];
   const state = { me: { role: "parent" }, safety: [] };
   const document = { body: { classList: { toggle: noop, remove: noop } } };
   const VIEWS = { safety: () => h("h2", {}, "Safety"), home: () => h("h2", {}, "Home") };
@@ -57,11 +57,16 @@ for (const reject of [false, true]) {
   }
 }
 
-test("a weather alert keeps its heading while the screen names the page", async () => {
+test("a weather alert keeps its accessible name while the screen names the page", async () => {
   const { go, state, main, document } = navigation();
   state.districtAlerts = { alerts: [{ id: "1", title: "Weather" }] };
   await go("home");
-  assert.equal(nodes(main, "h2")[0].textContent, "Weather");
+  const [banner] = nodes(main, "section");
+  const title = nodes(banner, "p").find(p => p.class === "sos-title");
+  assert.equal(title.textContent, "Weather");
+  assert.equal(title.id, "da-1");
+  assert.equal(banner["aria-labelledby"], title.id);
+  assert.equal(main.querySelector("h2").textContent, "Home");
   assert.equal(document.title, "Home · EduOS");
   assert.equal(main["aria-label"], "Home");
 });

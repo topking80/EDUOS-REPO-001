@@ -1204,7 +1204,7 @@ async function go(tab, { push = true } = {}) {
       h("button", { class: "btn", type: "button", onclick: () => go(tab, { push: false }) }, "Retry")));
   }
   // WCAG 2.4.2: each screen has its own title, and the main region its name, for screen readers and history.
-  const heading = main.querySelector("h2:not([data-banner-heading])")?.textContent?.trim();
+  const heading = main.querySelector("h2")?.textContent?.trim();
   document.title = heading ? `${heading} · EduOS` : "EduOS";
   if (heading) main.setAttribute("aria-label", heading); else main.removeAttribute("aria-label");
   main.focus({ preventScroll: true });
@@ -4642,7 +4642,7 @@ VIEWS.budgets = async () => {
       const main = $main();
       main.replaceChildren(...[familyBar(), districtAlertBanner(), node].flat(Infinity).filter(Boolean));
       // WCAG 2.4.2: the same title, region name and focus go() gives a screen.
-      const heading = main.querySelector("h2:not([data-banner-heading])")?.textContent?.trim();
+      const heading = main.querySelector("h2")?.textContent?.trim();
       document.title = heading ? `${heading} · EduOS` : "EduOS";
       if (heading) main.setAttribute("aria-label", heading); else main.removeAttribute("aria-label");
       main.focus({ preventScroll: true });
@@ -5681,7 +5681,7 @@ function districtAlertBanner() {
   if (!list.length) return null;
   return h("div", {}, list.map(a => h("section", { class: "sos-banner hold", role: "alert", "aria-labelledby": `da-${a.id}` },
     a.isDrill ? h("p", { class: "drill" }, "DRILL · THIS IS A DRILL") : h("p", { class: "drill real" }, "DISTRICT ALERT"),
-    h("div", { class: "row" }, icon("shield"), h("div", { class: "grow" }, h("h2", { id: `da-${a.id}`, "data-banner-heading": "1" }, a.title), h("p", { class: "small" }, `Since ${fmtTime(a.startedAt)}`))),
+    h("div", { class: "row" }, icon("shield"), h("div", { class: "grow" }, h("p", { id: `da-${a.id}`, class: "sos-title" }, a.title), h("p", { class: "small" }, `Since ${fmtTime(a.startedAt)}`))),
     h("p", { class: "sos-msg" }, a.message),
     state.districtAlerts.canSend ? h("button", { class: "btn block", type: "button", onclick: async () => {
       try { await api.post(`/api/district-alerts/${a.id}/clear`, {}); toast("District alert cleared"); await checkSafety(); } catch { toast("Couldn't clear the alert."); }
