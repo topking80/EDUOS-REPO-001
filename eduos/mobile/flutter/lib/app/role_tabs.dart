@@ -111,6 +111,7 @@ const roleTabs = <String, List<RoleTab>>{
     RoleTab('alerts', 'Alerts', Icons.notifications_none, native: true),
     RoleTab('capsules', 'Time Capsules', Icons.hourglass_bottom, native: true),
     _schoolNotices,
+    RoleTab('purchasing', 'Purchasing', Icons.shopping_cart_outlined, native: true),
   ],
   'superintendent': [
     RoleTab('overview', 'District', Icons.grid_view, native: true),
@@ -124,6 +125,7 @@ const roleTabs = <String, List<RoleTab>>{
     RoleTab('nodes', 'Nodes', Icons.dns_outlined, native: true),
     RoleTab('capsules', 'Time Capsules', Icons.hourglass_bottom, native: true),
     _schoolNotices,
+    RoleTab('purchasing', 'Purchasing', Icons.shopping_cart_outlined, native: true),
   ],
   'driver': [RoleTab('route', 'Route', Icons.directions_bus, native: true), RoleTab('handoffs', 'Handoffs', Icons.diversity_3_outlined, native: true), RoleTab('messages', 'Messages', Icons.chat_bubble_outline, native: true), RoleTab('alerts', 'Alerts', Icons.notifications_none, native: true), _schoolNotices],
   'sro': [RoleTab('safety', 'Safety', Icons.shield_outlined, native: true), RoleTab('reunification', 'Handoffs', Icons.diversity_3_outlined, native: true), RoleTab('crew', 'Dismissal', Icons.directions_car_outlined, native: true), RoleTab('alerts', 'Alerts', Icons.notifications_none, native: true), _schoolNotices],
