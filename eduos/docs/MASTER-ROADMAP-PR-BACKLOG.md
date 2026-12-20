@@ -203,7 +203,7 @@ AI assistants never make consequential decisions about learners.
 | 8.6 | LRN-06 | Differentiated instruction | ENG-04 first |
 | 8.7 | LRN-07 | Special education and accommodations completion | ENG-04 first |
 | 8.8 | LRN-08 | Intervention tracking | Agent. API/DB slice 1 (progress monitoring) in this PR; web and Flutter screens remain. |
-| 8.9 | LRN-09 | Reading proficiency programs | Agent. API/DB slice 1 (programs, benchmark bands, screening results) in this PR; web and Flutter screens remain. |
+| 8.9 | LRN-09 | Reading proficiency programs | Agent. API/DB slice 1 (programs, benchmark bands, screening results) merged; slice 2 screens in review: program and band management for the superintendent on the web Curriculum tab, results with record and void in web Student support, and programs, bands and results with void on the phone Staffing tab. |
 | 8.10 | LRN-10 | Career and technical education | Agent. API/DB slices 1 (programs of study, #625) and 2 (student participation) done; web and Flutter screens remain. |
 | 8.11 | LRN-11 | College and career readiness | Agent. API/DB slice 1 (readiness milestones and student completion records, no scoring or profiling) in this PR; web and Flutter screens remain. |
 | 8.12 | LRN-12 | Workforce credentialing | Agent. API/DB slice 1 (approved workforce credential catalog and staff-confirmed student attainments, fixed codes only, no scoring or profiling) in this PR; web and Flutter screens remain. |
