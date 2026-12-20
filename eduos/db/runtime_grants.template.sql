@@ -1925,14 +1925,14 @@ GRANT INSERT (school_id, grant_code, title, grantor_name, fiscal_year, awarded_c
 GRANT INSERT (grant_id, amount_cents, purpose, category, financial_action_id) ON grant_expenditures TO eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_grant_decision(), eduos_grant_spend() TO eduos_app;
 
--- ATH-14 part B slice 1 (db/333): open challenges and games between districts
+-- ATH-14 part B slice 1 (db/335): open challenges and games between districts
 -- on this deployment. Settings are written by the superintendent; challenges
 -- and the accepting side's game row by the athletic director; who changes
 -- which game field is checked by its guard. Messages, the posting side's game
 -- row and every field from the other district are written only by
 -- eduos_athletic_challenge_deliver.
 GRANT SELECT, INSERT ON athletic_exchange_settings TO eduos_app;
-GRANT UPDATE (enabled, state_model, closed_retention_days, state_rule_reference, changed_by, changed_at) ON athletic_exchange_settings TO eduos_app;
+GRANT UPDATE (enabled, state_model, closed_retention_days, state_rule_reference, share_eligibility, changed_by, changed_at) ON athletic_exchange_settings TO eduos_app;
 GRANT SELECT ON athletic_challenges, athletic_cross_district_games, athletic_challenge_messages TO eduos_app;
 GRANT INSERT (id, district_id, school_id, activity_id, registration_id, school_name, sport, level, association_ref, gender_division, grouping_name,
   window_from, window_to, home_away, note, contact, posted_by, envelope, sha256) ON athletic_challenges TO eduos_app;
@@ -1943,3 +1943,12 @@ GRANT UPDATE (status, reason_code, own_confirmed_by, own_approved_by, closed_by,
 REVOKE DELETE, TRUNCATE ON athletic_exchange_settings, athletic_challenges, athletic_cross_district_games, athletic_challenge_messages FROM eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_athletic_challenge_guard(), eduos_athletic_cross_district_game_guard(),
   eduos_athletic_challenge_board(), eduos_athletic_challenge_deliver(text,uuid,jsonb,text,text) TO eduos_app;
+
+-- ATH-14 part B slice 3 (db/336): the other team's roster, name and eligible
+-- only. The receiving school's athletic director reads it; only
+-- eduos_athletic_roster_deliver writes it and eduos_athletic_roster_withdraw_all
+-- removes it.
+GRANT SELECT ON athletic_cross_district_rosters TO eduos_app;
+REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON athletic_cross_district_rosters FROM eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_athletic_eligibility_shared(uuid), eduos_athletic_roster_deliver(uuid,jsonb,text),
+  eduos_athletic_roster_withdraw_all() TO eduos_app;

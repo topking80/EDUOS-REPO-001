@@ -1,8 +1,8 @@
-// ATH-14 part B slice 1 (db/333): open challenges and games between districts
+// ATH-14 part B slice 1 (db/335) and slice 3 (db/336): open challenges and games between districts
 // on this EduOS deployment, as a signed exchange.
 //
 // Superintendent (district office):
-//   GET/PUT /api/district/athletic-exchange            setup: on or off, the state's model, retention
+//   GET/PUT /api/district/athletic-exchange            setup: on or off, the state's model, retention, eligibility sharing
 //   POST /api/athletics/cross-district-games/:id/approve
 // The school's athletic director (the principal and superintendent read):
 //   GET/POST /api/athletics/challenges                 this district's challenges; post one
@@ -11,11 +11,18 @@
 //   POST /api/athletics/challenge-board/:id/accept     proposes a game on both sides; no contest
 //   GET  /api/athletics/cross-district-games
 //   POST /api/athletics/cross-district-games/:id/confirm | decline {reasonCode} | schedule {eventId, contestKind}
+//   POST /api/athletics/cross-district-games/:id/roster  share this team's roster (name and eligible) for an agreed game
+//   GET  /api/athletics/cross-district-games/:id/roster  the other team's roster, or {shared:false}
 //
 // A challenge holds no student data. Every change that reaches the other
 // district is a message signed with this deployment's exchange key and
 // delivered by eduos_athletic_challenge_deliver, which checks that both
 // districts are opted in at that moment.
+//
+// Slice 3 ("District decides"): another district sees an athlete only as
+// {name, eligible}, only while the sending district's superintendent shares
+// eligibility, and only its receiving school's athletic director reads it.
+// Pending athletes (not enough records) are left out.
 import crypto from "node:crypto";
 import rateLimit from "express-rate-limit";
 import { requireSession, requireCsrf } from "./auth.js";
@@ -26,6 +33,7 @@ import { exchangeKeys } from "./federation/exchange.js";
 import { CHALLENGE_FORMAT, signChallengeMessage, verifyChallengeMessage } from "./federation/challenge.js";
 import { exchangeSecret } from "./exchange-routes.js";
 import { contestErrorStatus, scheduleContest } from "./athletic-contest-routes.js";
+import { evaluateTeam } from "./sports-eligibility.js";
 
 export const STATE_MODELS = ["signed_exchange", "shared_table"];
 export const GENDER_DIVISIONS = ["boys", "girls", "coed"];
@@ -44,19 +52,21 @@ const errorStatus = {
   ...contestErrorStatus,
   challenge_registration_not_found: 404, challenge_registration_ineligible: 400, challenge_window_outside_season: 400,
   challenge_not_open: 409, challenge_immutable: 409, game_registration_ineligible: 400, game_start_past: 400,
-  game_not_proposed: 409, game_not_agreed: 409, game_contest_mismatch: 400, game_immutable: 409,
+  game_not_proposed: 409, game_not_agreed: 409, game_contest_mismatch: 400, game_immutable: 409, roster_two_fields: 500,
 };
 const deliverStatus = { game_not_found: 404, exchange_not_enabled: 409, challenge_not_open: 409, game_outside_window: 400,
-  game_host_mismatch: 400, game_registration_ineligible: 400, already_delivered: 409, game_not_proposed: 409, message_mismatch: 409 };
+  game_host_mismatch: 400, game_registration_ineligible: 400, already_delivered: 409, game_not_proposed: 409, message_mismatch: 409,
+  game_not_agreed: 409, eligibility_sharing_off: 409 };
 
 // ---- Input (checked before any database call) ------------------------------
 export function parseSettings(b) {
-  if (!keysOnly(b, ["enabled", "stateModel", "closedRetentionDays", "stateRuleReference"]) || typeof b.enabled !== "boolean"
-      || !STATE_MODELS.includes(b.stateModel) || !Number.isInteger(b.closedRetentionDays) || b.closedRetentionDays < 1 || b.closedRetentionDays > 36500
+  if (!keysOnly(b, ["enabled", "stateModel", "closedRetentionDays", "stateRuleReference", "shareEligibility"]) || typeof b.enabled !== "boolean"
+      || (b.shareEligibility != null && typeof b.shareEligibility !== "boolean") || !STATE_MODELS.includes(b.stateModel) || !Number.isInteger(b.closedRetentionDays) || b.closedRetentionDays < 1 || b.closedRetentionDays > 36500
       || (b.stateRuleReference != null && !validText(b.stateRuleReference, 200))) throw new HttpError(400, "invalid_exchange_settings");
   if (b.enabled && b.stateModel !== "signed_exchange") throw new HttpError(400, "shared_table_not_built");
+  // Left out means off: sharing is never kept on by omission.
   return { enabled: b.enabled, stateModel: b.stateModel, closedRetentionDays: b.closedRetentionDays,
-    stateRuleReference: b.stateRuleReference == null ? null : b.stateRuleReference.trim() };
+    stateRuleReference: b.stateRuleReference == null ? null : b.stateRuleReference.trim(), shareEligibility: b.shareEligibility === true };
 }
 
 const parseContact = b => {
@@ -179,18 +189,20 @@ export function registerAthleticChallengeRoutes(app, { keys = () => exchangeKeys
     const s = await one(c, "SELECT * FROM athletic_exchange_settings WHERE district_id = eduos_ctx_district()");
     const k = keys();
     return { configured: Boolean(s), enabled: Boolean(s?.enabled), stateModel: s?.state_model ?? null, closedRetentionDays: s?.closed_retention_days ?? null,
-      stateRuleReference: s?.state_rule_reference ?? null, changedAt: s?.changed_at ?? null, signingReady: Boolean(k), keyFingerprint: k?.fingerprint ?? null,
+      stateRuleReference: s?.state_rule_reference ?? null, shareEligibility: Boolean(s?.share_eligibility), changedAt: s?.changed_at ?? null, signingReady: Boolean(k), keyFingerprint: k?.fingerprint ?? null,
       stateModels: STATE_MODELS };
   }));
   app.put("/api/district/athletic-exchange", requireSession, limiter, requireCsrf, run(parseSettings, async (c, req, v) => {
     if (!supt(req.actor)) throw new HttpError(403, "district_superintendent_only");
-    const args = [req.actor.districtId, v.enabled, v.stateModel, v.closedRetentionDays, v.stateRuleReference, req.actor.userId];
+    const args = [req.actor.districtId, v.enabled, v.stateModel, v.closedRetentionDays, v.stateRuleReference, req.actor.userId, v.shareEligibility];
     const updated = await one(c, `UPDATE athletic_exchange_settings SET enabled=$2, state_model=$3, closed_retention_days=$4, state_rule_reference=$5,
-      changed_by=$6, changed_at=now() WHERE district_id=$1 RETURNING district_id`, args);
-    if (!updated) await c.query(`INSERT INTO athletic_exchange_settings(district_id, enabled, state_model, closed_retention_days, state_rule_reference, changed_by)
-      VALUES ($1,$2,$3,$4,$5,$6)`, args);
+      changed_by=$6, share_eligibility=$7, changed_at=now() WHERE district_id=$1 RETURNING district_id`, args);
+    if (!updated) await c.query(`INSERT INTO athletic_exchange_settings(district_id, enabled, state_model, closed_retention_days, state_rule_reference, changed_by,
+      share_eligibility) VALUES ($1,$2,$3,$4,$5,$6,$7)`, args);
+    // Not sharing now: the rosters already sent are removed from the other districts.
+    const removed = v.enabled && v.shareEligibility ? 0 : (await one(c, "SELECT eduos_athletic_roster_withdraw_all() AS n")).n;
     await audit(c, req, v.enabled ? "exchange_on" : "exchange_off", "athletic_exchange_settings", req.actor.districtId,
-      `model=${v.stateModel};retention_days=${v.closedRetentionDays}`);
+      `model=${v.stateModel};retention_days=${v.closedRetentionDays};share_eligibility=${v.shareEligibility};rosters_removed=${removed}`);
     return v;
   }));
 
@@ -324,5 +336,48 @@ export function registerAthleticChallengeRoutes(app, { keys = () => exchangeKeys
     if (!u) throw new HttpError(409, "game_not_proposed");
     await audit(c, req, "schedule", "athletic_cross_district_game", g.id, `contest=${contest.id}`);
     return { id: g.id, status: u.status, contestId: contest.id };
+  }));
+
+  // ---- Rosters: name and eligible only (slice 3) ---------------------------------
+  const agreed = g => g.status !== "declined" && [g.own_confirmed_at, g.other_confirmed_at, g.own_approved_at, g.other_approved_at].every(x => x !== null);
+  const directorsGame = async (c, req) => {
+    await needDirector(c, req.actor);
+    const g = await one(c, "SELECT g.*, r.activity_id FROM athletic_cross_district_games g JOIN athletic_team_registrations r ON r.id = g.registration_id WHERE g.id = $1 AND g.school_id = $2",
+      [req.params.id, req.actor.schoolId]);
+    if (!g) throw new HttpError(404, "game_not_found");
+    return g;
+  };
+  const sharing = async c => Boolean((await one(c, "SELECT enabled AND share_eligibility AS on FROM athletic_exchange_settings WHERE district_id = eduos_ctx_district()"))?.on);
+
+  app.post("/api/athletics/cross-district-games/:id/roster", requireSession, limiter, requireCsrf, run(b => { if (!keysOnly(b, [])) throw new HttpError(400, "invalid_body"); return null; },
+    async (c, req) => {
+      const g = await directorsGame(c, req);
+      const k = signer();
+      if (!agreed(g)) throw new HttpError(409, "game_not_agreed");
+      if (!await sharing(c)) throw new HttpError(409, "eligibility_sharing_off");
+      // The same inputs and rules as the home view (GET /api/activities/:id/eligibility); pending is left out.
+      const team = evaluateTeam((await one(c, "SELECT eduos_sports_eligibility_inputs($1) AS j", [g.activity_id])).j);
+      const athletes = team.students.filter(st => st.status === "eligible" || st.status === "not_eligible")
+        .map(st => ({ name: st.name, eligible: st.status === "eligible" })).sort((a, b) => a.name.localeCompare(b.name));
+      const at = new Date().toISOString();
+      const signed = signChallengeMessage({ format: CHALLENGE_FORMAT, kind: "eligibility_roster", gameRef: g.game_ref, challengeRef: g.challenge_ref,
+        fromDistrictId: req.actor.districtId, toDistrictId: g.other_district_id, sentAt: at, asOf: at, athletes }, k);
+      const v = verifyChallengeMessage(signed, k.public, "eligibility_roster");
+      if (!v.ok) throw new HttpError(500, "message_check_failed");
+      const out = (await one(c, "SELECT eduos_athletic_roster_deliver($1,$2,$3) AS out", [g.id, signed, v.sha256])).out;
+      if (out.error) throw new HttpError(deliverStatus[out.error] || 409, out.error);
+      await audit(c, req, "share_roster", "athletic_cross_district_game", g.id, `to=${g.other_district_id};athletes=${athletes.length};sha256=${v.sha256}`);
+      return { asOf: at, athletes: athletes.length };
+    }, 201));
+
+  app.get("/api/athletics/cross-district-games/:id/roster", requireSession, limiter, run(none, async (c, req) => {
+    const g = await directorsGame(c, req);
+    const canShare = agreed(g) && await sharing(c);
+    const r = await one(c, "SELECT as_of, athletes FROM athletic_cross_district_rosters WHERE game_id = $1", [g.id]);
+    if (!r || g.status === "declined" || !(await one(c, "SELECT eduos_athletic_eligibility_shared($1) AS ok", [g.other_district_id])).ok) {
+      return { shared: false, canShare };
+    }
+    // Rebuilt from the two allowed keys, whatever is stored.
+    return { shared: true, canShare, asOf: r.as_of, athletes: r.athletes.map(a => ({ name: a.name, eligible: a.eligible === true })) };
   }));
 }

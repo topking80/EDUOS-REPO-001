@@ -1,4 +1,4 @@
-// ATH-14 part B slice 1: the signed challenge messages and the route input checks.
+// ATH-14 part B slices 1 and 3: the signed challenge messages and the route input checks.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { exchangeKeys } from "../src/federation/exchange.js";
@@ -52,12 +52,41 @@ test("a message of the wrong kind or format is refused", () => {
   assert.throws(() => signChallengeMessage({ ...route, kind: "decision", decision: "maybe" }, keys), /malformed/);
   assert.equal(verifyChallengeMessage(signChallengeMessage({ ...route, kind: "decision", decision: "decline", reasonCode: "other" }, keys), keys.public, "decision").ok, true);
   assert.equal(verifyChallengeMessage(signChallengeMessage({ ...route, kind: "district_approval" }, keys), keys.public, "district_approval").ok, true);
-  for (const [required] of Object.values(KINDS)) assert.ok(!required.some(k => /student|athlete|roster|eligib|result|score/i.test(k)));
+  // Only slice 3's roster names athletes; every other kind carries no student field.
+  for (const [kind, [required, optional]] of Object.entries(KINDS)) {
+    if (kind !== "eligibility_roster") assert.ok(![...required, ...optional].some(k => /student|athlete|roster|eligib|result|score/i.test(k)), kind);
+  }
+});
+
+test("a roster carries each athlete as exactly name and eligible, and nothing else", () => {
+  const roster = { ...route, kind: "eligibility_roster", asOf: "2026-12-20T12:00:00.000Z", athletes: [{ name: "Alice A", eligible: true }, { eligible: false, name: "Bob B" }] };
+  assert.deepEqual(KINDS.eligibility_roster, [["format", "kind", "gameRef", "challengeRef", "fromDistrictId", "toDistrictId", "sentAt", "asOf", "athletes"], []]);
+  const signed = signChallengeMessage(roster, keys);
+  assert.equal(verifyChallengeMessage(signed, keys.public, "eligibility_roster").ok, true);
+  assert.equal(verifyChallengeMessage({ ...signed, athletes: [{ name: "Alice A", eligible: false }, roster.athletes[1]] }, keys.public).reason, "altered");
+  // An extra key on the message, or a third key on an athlete, is refused signing and checking.
+  for (const extra of [{ withheld: 1 }, { reasons: [] }, { schoolName: "North High" }, { grade: "3" }]) {
+    assert.throws(() => signChallengeMessage({ ...roster, ...extra }, keys), /field_not_allowed|malformed/);
+    assert.equal(verifyChallengeMessage({ ...signed, ...extra }, keys.public).reason, "field_not_allowed");
+  }
+  for (const third of [{ grade: "3" }, { jersey: 12 }, { studentId: id }, { reason: "attendance" }, { status: "eligible" }]) {
+    const athletes = [{ name: "Alice A", eligible: true, ...third }];
+    assert.throws(() => signChallengeMessage({ ...roster, athletes }, keys), /field_not_allowed/);
+    assert.equal(verifyChallengeMessage({ ...signed, athletes }, keys.public).reason, "field_not_allowed");
+  }
+  for (const athletes of [[{ name: "Alice A" }], [{ name: "Alice A", eligible: "yes" }], [{ name: "", eligible: true }], [{ name: 7, eligible: true }], ["Alice A"], [null]])
+    assert.throws(() => signChallengeMessage({ ...roster, athletes }, keys), /field_not_allowed/);
+  assert.throws(() => signChallengeMessage({ ...roster, athletes: { name: "Alice A", eligible: true } }, keys), /malformed/);
+  assert.throws(() => signChallengeMessage({ ...roster, athletes: undefined }, keys), /missing_field/);
+  // Athletes belong to the roster kind only.
+  assert.throws(() => signChallengeMessage({ ...acceptance, athletes: roster.athletes }, keys), /field_not_allowed/);
 });
 
 test("setup takes a state model and a retention, and only the signed exchange can be turned on", () => {
   assert.deepEqual(parseSettings({ enabled: true, stateModel: "signed_exchange", closedRetentionDays: 365, stateRuleReference: " UIL 1206 " }),
-    { enabled: true, stateModel: "signed_exchange", closedRetentionDays: 365, stateRuleReference: "UIL 1206" });
+    { enabled: true, stateModel: "signed_exchange", closedRetentionDays: 365, stateRuleReference: "UIL 1206", shareEligibility: false });
+  assert.equal(parseSettings({ enabled: true, stateModel: "signed_exchange", closedRetentionDays: 9, shareEligibility: true }).shareEligibility, true);
+  bad(() => parseSettings({ enabled: true, stateModel: "signed_exchange", closedRetentionDays: 9, shareEligibility: "yes" }));
   assert.equal(parseSettings({ enabled: false, stateModel: "shared_table", closedRetentionDays: 30 }).stateRuleReference, null);
   assert.throws(() => parseSettings({ enabled: true, stateModel: "shared_table", closedRetentionDays: 30 }), { status: 400, code: "shared_table_not_built" });
   for (const b of [{ enabled: true, stateModel: "signed_exchange" }, { enabled: true, stateModel: "signed_exchange", closedRetentionDays: 0 },
