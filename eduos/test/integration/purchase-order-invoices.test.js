@@ -213,5 +213,18 @@ describe("FIN-05 vendor invoices against purchase orders", { skip }, () => {
       { externalReference: "PAY-FIN05-SOD", evidence: { paid: true } }));
     assert.equal(executed.status, "executed");
     assert.equal((await read(requestId)).invoicedCents, 10000, "the executed invoice still counts");
+
+    // The read carries the payment's approver and executor, so the screens can
+    // hide a reconcile control the database would refuse.
+    const shown = ok(await as("vp1")("GET", `${R}/${requestId}/invoices`)).invoices.find(i => i.id === invoice.id);
+    assert.equal(shown.approvedBy, "a0000000-0000-4000-8000-000000000001");
+    assert.equal(shown.executedBy, "a0000000-0000-4000-8000-00000000000c");
+    assert.equal((await as("p1")("POST", `${F}/${invoice.financialControlId}/reconciliation`,
+      { evidence: { reference: "STMT-1" } })).status, 403, "the recorder cannot reconcile the payment");
+    assert.equal((await as("supt1")("POST", `${F}/${invoice.financialControlId}/reconciliation`,
+      { evidence: { reference: "STMT-1" } })).status, 403, "the approver cannot reconcile the payment");
+    const reconciled = ok(await as("supt1b")("POST", `${F}/${invoice.financialControlId}/reconciliation`,
+      { evidence: { reference: "STMT-1" } }));
+    assert.equal(reconciled.status, "reconciled");
   });
 });
