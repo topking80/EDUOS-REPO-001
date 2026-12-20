@@ -291,7 +291,7 @@ function mockApi(role, pathname, failWebhookLoads = false) {
     case "/api/schools": return { data: [{ id: "s1", name: "Maple", status: "active" }, { id: "s2", name: "Oak", status: "active" }] };
     case "/api/transport/routes/rt1/history": return { data: [
       { id: "c2", kind: "stops_reordered", stopId: "sp2", changes: { position: { from: 3, to: 2 } }, changedAt: now, changedBy: "Smoke Test" },
-      { id: "c1", kind: "route_edited", stopId: null, changes: { name: { from: "Northside", to: "North" } }, changedAt: now, changedBy: "Smoke Test" }] };
+      { id: "c1", kind: "route_edited", stopId: null, changes: { name: { from: "Northside", to: "North" } }, comment: "Matches the new subdivision", changedAt: now, changedBy: "Smoke Test" }] };
   }
   if (lrn13) switch (pathname) {
     case "/api/staff/continuing-education/me": return { data: { totals: [{ school_year: "2026-2027", credit_type: "contact_hours", credit_type_label: "Contact hours", credit_amount: "3" }], completions: [
@@ -3803,8 +3803,8 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       if (page.errors.length) failures.push(`guardian sports slip: ${page.errors[0].split("\n")[0]}`);
     } finally { page?.close(); ath14c = false; ath03 = false; ath14b = false; mockSchool = "s1"; mcSent = []; mcTrail = []; }
   }
-  // TRN-01: a principal reorders, renames, adds, edits and retires stops, reads the route's history, retires the route and
-  // adds one; no rider is named. The superintendent picks the school for a new route. A crew member on bus status sees
+  // TRN-01: a principal reorders, renames (with a comment), adds, edits and retires stops, reads the route's history and its
+  // comments, retires the route with a reason and adds one; no rider is named. The superintendent picks the school for a new route. A crew member on bus status sees
   // no route editing. Passes axe.
   {
     let page;
@@ -3834,7 +3834,7 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
         if (!(await waitFor(`!!document.getElementById("trn-name")`))) failures.push("principal: the route editor didn't open");
         else {
           const t = await page.eval(`${card}.innerText`);
-          for (const w of ["1. Oak St", "2. Elm Ave", "No time", "3. Maple School", "07:45 · School"]) if (!t.includes(w)) failures.push(`principal route editor: "${w}" is missing`);
+          for (const w of ["1. Oak St", "2. Elm Ave", "No time", "3. Maple School", "07:45 · School", "Comment (optional)", "Don't name riders or students."]) if (!t.includes(w)) failures.push(`principal route editor: "${w}" is missing`);
           if (t.includes("Alice A")) failures.push("principal route editor: a rider is named");
           if (await page.eval(`!document.getElementById("trn-up-sp1").disabled || !document.getElementById("trn-down-sp3").disabled`)) failures.push("principal route editor: the first stop can move up or the last down");
           await axeScan(page, "principal: route editor", a11y);
@@ -3843,8 +3843,9 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
           expectSent(0, { method: "PUT", path: "/api/transport/routes/rt1/stops/order", stopIds: ["sp2", "sp1", "sp3"] }, "reorder");
           if (!(await waitFor(`document.activeElement?.id === "trn-down-sp1"`))) failures.push("principal reorder: focus didn't return to the stop's Move down button");
 
-          await act(`(() => { const n = document.getElementById("trn-name"); n.value = "North Loop"; n.form.querySelector("button[type=submit]").click(); })()`, 2);
-          expectSent(1, { method: "PATCH", path: "/api/transport/routes/rt1", name: "North Loop", busLabel: "Bus 12" }, "rename route");
+          await act(`(() => { const n = document.getElementById("trn-name"); n.value = "North Loop"; document.getElementById("trn-comment").value = " Longer loop for the new houses ";
+            n.form.querySelector("button[type=submit]").click(); })()`, 2);
+          expectSent(1, { method: "PATCH", path: "/api/transport/routes/rt1", name: "North Loop", busLabel: "Bus 12", comment: "Longer loop for the new houses" }, "rename route");
 
           await act(`(() => { document.getElementById("trn-add-name").value = "Pine Rd"; document.getElementById("trn-add-time").value = "07:30";
             document.getElementById("trn-add-name").form.querySelector("button[type=submit]").click(); })()`, 3);
@@ -3870,12 +3871,16 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
           if (!(await waitFor(`(${card}?.innerText || "").includes("Stop Elm Ave moved from position 3 to 2")`))) failures.push("principal: the route history didn't show");
           else {
             if (!(await page.eval(`${card}.innerText.includes("Route renamed from Northside to North")`))) failures.push("principal route history: the rename is missing");
+            if (!(await page.eval(`${card}.innerText.includes("Comment: Matches the new subdivision")`))) failures.push("principal route history: the comment is missing");
             await axeScan(page, "principal: route history", a11y);
           }
 
           await page.eval(`[...${card}.querySelectorAll("button")].find(b => b.textContent === "Retire route").click()`);
-          if (await waitFor(`!!document.querySelector("dialog[open]")`)) await act(confirmDialog, 6);
-          expectSent(5, { method: "POST", path: "/api/transport/routes/rt1/retire" }, "retire route");
+          if (await waitFor(`!!document.querySelector("dialog[open] textarea")`)) {
+            await axeScan(page, "principal: retire route dialog", a11y);
+            await act(`(() => { document.querySelector("dialog[open] textarea").value = "Replaced by the East route"; ${confirmDialog}; })()`, 6);
+          } else failures.push("principal: the retire route dialog asks no reason");
+          expectSent(5, { method: "POST", path: "/api/transport/routes/rt1/retire", comment: "Replaced by the East route" }, "retire route");
         }
         await act(`(() => { for (const [id, v] of [["trn-new-name", "East"], ["trn-new-bus", "Bus 7"], ["trn-new-dir", "pm"], ["trn-new-stop", "Cedar Ln"]]) document.getElementById(id).value = v;
           document.getElementById("trn-new-name").form.querySelector("button[type=submit]").click(); })()`, 7);

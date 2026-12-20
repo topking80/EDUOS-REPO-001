@@ -3,6 +3,8 @@
 // today's run is in progress, never on a retired route, and a route with riders
 // still assigned is not retired. Other roles, another school's principal, another
 // district and direct SQL as the runtime role (db/265) can do no more than the API.
+// db/352: an optional staff comment goes with each change into the history, and
+// retiring a route needs one (the reason).
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import pg from "pg";
@@ -14,10 +16,10 @@ const DRIVER = "a0000000-0000-4000-8000-0000000003a1";
 describe("TRN-01 route editing and retirement", { skip, concurrency: false }, () => {
   let db, idp, server, admin, appDb, sessions = {}, n = 0;
   const as = name => client(server.base, sessions[name]);
-  const asRole = async (role, user, school, sql, params = []) => {
+  const asRole = async (role, user, school, sql, params = [], comment = "") => {
     await appDb.query("BEGIN");
     try {
-      await appDb.query("SELECT set_config('app.district_id',$1,true),set_config('app.user_id',$2,true),set_config('app.role',$3,true),set_config('app.school_id',$4,true)", [ID.d1, user, role, school ?? ""]);
+      await appDb.query("SELECT set_config('app.district_id',$1,true),set_config('app.user_id',$2,true),set_config('app.role',$3,true),set_config('app.school_id',$4,true),set_config('app.route_change_comment',$5,true)", [ID.d1, user, role, school ?? "", comment]);
       return await appDb.query(sql, params);
     } finally { await appDb.query("ROLLBACK"); }
   };
@@ -111,7 +113,7 @@ describe("TRN-01 route editing and retirement", { skip, concurrency: false }, ()
   it("not while today's run is in progress, in the API and on direct SQL; once it ends, yes", async () => {
     const r = await newRoute();
     const runId = (await startRun(r.id)).rows[0].id;
-    for (const [m, u, b] of [["PATCH", `/api/transport/routes/${r.id}`, { name: "Blocked" }], ["PATCH", `/api/transport/routes/${r.id}/stops/${r.stops[0].id}`, { time: "08:00" }], ["POST", `/api/transport/routes/${r.id}/retire`, {}]]) {
+    for (const [m, u, b] of [["PATCH", `/api/transport/routes/${r.id}`, { name: "Blocked" }], ["PATCH", `/api/transport/routes/${r.id}/stops/${r.stops[0].id}`, { time: "08:00" }], ["POST", `/api/transport/routes/${r.id}/retire`, { comment: "Season over" }]]) {
       const x = await as("p1")(m, u, b);
       assert.deepEqual([x.status, x.body.error], [409, "run_in_progress"], u);
     }
@@ -130,25 +132,88 @@ describe("TRN-01 route editing and retirement", { skip, concurrency: false }, ()
     const r = await newRoute();
     const assign = await as("p1")("POST", `/api/transport/routes/${r.id}/riders`, { studentId: ID.alice, stopId: r.stops[0].id });
     assert.equal(assign.status, 201, JSON.stringify(assign.body));
-    const blocked = await as("p1")("POST", `/api/transport/routes/${r.id}/retire`, {});
+    const why = { comment: "Replaced by the Elm Loop route" };
+    const blocked = await as("p1")("POST", `/api/transport/routes/${r.id}/retire`, why);
     assert.deepEqual([blocked.status, blocked.body.error], [409, "route_has_riders"]);
-    await assert.rejects(asP1("UPDATE transport_routes SET status='retired' WHERE id=$1", [r.id]), refused("23514"), "direct SQL, too");
+    await assert.rejects(asRole("principal", USERS.p1[0], ID.s1, "UPDATE transport_routes SET status='retired' WHERE id=$1", [r.id], "why"), refused("23514"), "direct SQL, too");
     assert.equal((await as("p1")("POST", `/api/transport/routes/${r.id}/retire`, { x: 1 })).status, 400);
-    assert.equal((await as("t1")("POST", `/api/transport/routes/${r.id}/retire`, {})).status, 403);
-    assert.equal((await as("p2")("POST", `/api/transport/routes/${r.id}/retire`, {})).status, 404);
+    assert.equal((await as("p1")("POST", `/api/transport/routes/${r.id}/retire`, { ...why, x: 1 })).status, 400);
+    assert.equal((await as("t1")("POST", `/api/transport/routes/${r.id}/retire`, why)).status, 403);
+    assert.equal((await as("p2")("POST", `/api/transport/routes/${r.id}/retire`, why)).status, 404);
     assert.equal((await as("p1")("DELETE", `/api/transport/routes/${r.id}/riders/${ID.alice}`)).status, 200);
-    const done = await as("p1")("POST", `/api/transport/routes/${r.id}/retire`, {});
+    for (const body of [{}, { comment: "" }, { comment: "   " }, { comment: "x".repeat(501) }, { comment: 5 }, { comment: "a\u0007b" }]) {
+      const x = await as("p1")("POST", `/api/transport/routes/${r.id}/retire`, body);
+      assert.deepEqual([x.status, x.body.error], [400, "retire_reason_required"], JSON.stringify(body));
+    }
+    await assert.rejects(asP1("UPDATE transport_routes SET status='retired' WHERE id=$1", [r.id]), refused("23514"), "direct SQL without a reason");
+    assert.equal((await asRole("principal", USERS.p1[0], ID.s1, "UPDATE transport_routes SET status='retired' WHERE id=$1", [r.id], "why")).rowCount, 1, "direct SQL with one (rolled back)");
+    const done = await as("p1")("POST", `/api/transport/routes/${r.id}/retire`, why);
     assert.deepEqual([done.status, done.body.data], [200, { id: r.id, status: "retired" }]);
-    assert.equal((await as("p1")("POST", `/api/transport/routes/${r.id}/retire`, {})).status, 404, "once");
+    assert.equal((await as("p1")("POST", `/api/transport/routes/${r.id}/retire`, why)).status, 404, "once");
     assert.equal((await as("p1")("PATCH", `/api/transport/routes/${r.id}`, { name: "Again" })).status, 404);
     assert.equal((await as("p1")("PATCH", `/api/transport/routes/${r.id}/stops/${r.stops[0].id}`, { name: "Again" })).status, 404);
     await assert.rejects(asP1("UPDATE transport_routes SET name='Again' WHERE id=$1", [r.id]), refused("23514"));
     await assert.rejects(asP1("UPDATE transport_routes SET status='active' WHERE id=$1", [r.id]), refused("23514"), "never reactivated");
     await assert.rejects(asP1("UPDATE transport_stops SET name='Again' WHERE id=$1", [r.stops[0].id]), refused("23514"));
     const h = (await history("p1", r.id)).body.data;
-    assert.deepEqual([h[0].kind, h[0].changes], ["retired", { status: { from: "active", to: "retired" } }]);
+    assert.deepEqual([h[0].kind, h[0].changes, h[0].comment], ["retired", { status: { from: "active", to: "retired" } }, why.comment]);
     const again = await as("p1")("POST", "/api/transport/routes", { name: r.name, busLabel: "Bus 1", direction: "am", stops: [{ name: "Elm Stop" }] });
     assert.equal(again.status, 201, "the retired route's name can be used again");
+  });
+
+  it("an optional comment goes with each change; only managers in scope add or read it", async () => {
+    const r = await newRoute();
+    const [elm, oak] = r.stops;
+    const base = `/api/transport/routes/${r.id}`;
+    const ok = async (who, m, u, b) => { const x = await as(who)(m, u, b); assert.ok(x.status < 300, `${m} ${u}: ${x.status} ${JSON.stringify(x.body)}`); };
+    await ok("p1", "PATCH", base, { name: `${r.name} loop`, comment: "  New subdivision opened  " });
+    await ok("p1", "PATCH", base, { busLabel: "Bus 4" });
+    await ok("vp1", "PATCH", base, { busLabel: "Bus 5", comment: "Bus 4 in the shop\nback Monday" });
+    await ok("supt1", "PATCH", `${base}/stops/${elm.id}`, { time: "07:15", comment: "Bell time moved" });
+    await ok("p1", "POST", `${base}/stops`, { name: "Pine Rd", comment: "New housing" });
+    await ok("p1", "PUT", `${base}/stops/order`, { stopIds: [oak.id, elm.id, (await admin.query("SELECT id FROM transport_stops WHERE route_id=$1 AND name='Pine Rd'", [r.id])).rows[0].id], comment: "Shorter loop" });
+    await ok("p1", "POST", `${base}/stops/${oak.id}/retire`, { comment: "Road closed" });
+    await ok("p1", "POST", `${base}/stops/${elm.id}/retire`, {});
+    const h = (await history("p1", r.id)).body.data;
+    // Oldest first. A reorder writes a row per moved stop (Pine Rd stays third), and retiring a stop writes its own row and
+    // one for each stop that moves up, all with the request's comment.
+    assert.deepEqual(h.map(x => [x.kind, x.comment]).reverse(), [
+      ["route_edited", "New subdivision opened"], ["route_edited", null], ["route_edited", "Bus 4 in the shop\nback Monday"],
+      ["stop_edited", "Bell time moved"], ["stop_added", "New housing"],
+      ["stops_reordered", "Shorter loop"], ["stops_reordered", "Shorter loop"],
+      ["stop_retired", "Road closed"], ["stops_reordered", "Road closed"], ["stops_reordered", "Road closed"],
+      ["stop_retired", null], ["stops_reordered", null]]);
+    assert.ok(h.some(x => x.kind === "stop_retired" && x.stopId === oak.id && x.comment === "Road closed"));
+    assert.equal((await as("supt1")("GET", `${base}/history`)).body.data.filter(x => x.comment).length, h.filter(x => x.comment).length, "the superintendent reads the same comments");
+    const audited = (await admin.query("SELECT detail FROM audit_events WHERE resource_type='transport_route' AND action='edit' AND resource_id=$1 ORDER BY occurred_at", [r.id])).rows.map(x => x.detail);
+    assert.deepEqual(audited, ["fields=name;comment=1", "fields=bus_label", "fields=bus_label;comment=1"], "the audit says a comment was left, not what it says");
+
+    for (const body of [{ name: "X", comment: "" }, { name: "X", comment: "  " }, { name: "X", comment: "x".repeat(501) }, { name: "X", comment: 5 }, { name: "X", comment: "a\u0000b" }, { name: "X", comment: "tab\there" }, { comment: "only a note" }]) {
+      const x = await as("p1")("PATCH", base, body);
+      assert.deepEqual([x.status, x.body.error], [400, "invalid_route"], JSON.stringify(body));
+    }
+    for (const [m, u, b] of [["PATCH", `${base}/stops/${elm.id}`, { comment: "only a note" }], ["POST", `${base}/stops`, { name: "Y", comment: "" }], ["POST", `${base}/stops/${elm.id}/retire`, { comment: "x".repeat(501) }], ["POST", `${base}/stops/${elm.id}/retire`, { note: "x" }]]) {
+      const x = await as("p1")(m, u, b);
+      assert.deepEqual([x.status, x.body.error], [400, "invalid_stop"], `${u} ${JSON.stringify(b)}`);
+    }
+    assert.equal((await as("p1")("PUT", `${base}/stops/order`, { stopIds: [], comment: 7 })).body.error, "invalid_stop_order");
+
+    // Who can't edit routes can't leave a comment, and another school or district neither leaves nor reads one.
+    for (const who of ["t1", "pa"]) assert.equal((await as(who)("PATCH", base, { name: "Nope", comment: "Nope" })).status, 403, who);
+    for (const who of ["p2", "supt2"]) {
+      assert.equal((await as(who)("PATCH", base, { name: "Nope", comment: "Nope" })).status, 404, who);
+      assert.equal((await as(who)("GET", `${base}/history`)).status, 404, who);
+    }
+    assert.equal((await as("t1")("GET", `${base}/history`)).status, 403);
+    for (const [role, user, school] of [["teacher", USERS.t1[0], ID.s1], ["driver", DRIVER, ID.s1], ["principal", USERS.p2[0], ID.s2]])
+      assert.equal((await asRole(role, user, school, "UPDATE transport_routes SET name='Nope' WHERE id=$1", [r.id], "Nope")).rowCount, 0, role);
+    assert.equal((await admin.query("SELECT count(*)::int AS n FROM transport_route_changes WHERE comment='Nope'")).rows[0].n, 0);
+    const commented = (role, user, school) => asRole(role, user, school, "SELECT count(*)::int AS n FROM transport_route_changes WHERE comment IS NOT NULL").then(x => x.rows[0].n);
+    assert.equal(await commented("principal", USERS.p2[0], ID.s2), 0, "another school's principal reads no comment");
+    assert.equal(await commented("teacher", USERS.t1[0], ID.s1), 0);
+    assert.equal(await commented("driver", DRIVER, ID.s1), 0);
+    assert.ok(await commented("principal", USERS.p1[0], ID.s1) > 0);
+    await assert.rejects(asP1("UPDATE transport_route_changes SET comment='forged'"), refused("42501"), "a comment can't be rewritten");
   });
 
   it("direct SQL as the runtime role: columns, rows and history are as the API allows", async () => {
