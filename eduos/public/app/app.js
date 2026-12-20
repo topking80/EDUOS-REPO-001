@@ -188,7 +188,7 @@ const ROLE_TABS = {
   sro: [["safety", "Safety", "shield"], ["reunification", "Handoffs", "people"], ["crew", "Dismissal", "car"], ["alerts", "Alerts", "bell"], ["schoolnotices", "School notices", "calendar"]],
   coach: [["teams", "My teams", "trophy"], ["alerts", "Alerts", "bell"], ["schoolnotices", "School notices", "calendar"]],
   // ATH-14 part C (db/340, db/342): closed by default; the traveling-team medical cards and its own notifications.
-  athletic_trainer: [["travel", "Traveling teams", "trophy"], ["alerts", "Alerts", "bell"]],
+  athletic_trainer: [["travel", "Traveling teams", "heart-pulse"], ["alerts", "Alerts", "bell"]],
   // COS-01: the district Chief of Staff, coordination only (db/186).
   chief_of_staff: [["cos", "District", "grid"], ["followups", "Follow-ups", "check"], ["alerts", "Alerts", "bell"]],
   it_admin: [["apps", "Apps", "apps"], ["devices", "Classroom devices", "server"], ["nodes", "Nodes", "server"], ["integrations", "Data links", "link"], ["staffing", "Staffing", "people"], ["library", "Library", "book"]]
@@ -2806,7 +2806,7 @@ async function familySportsSlipCard() {
       return h("li", { class: "stack" },
         h("div", { class: "row wrap" }, h("span", { class: "grow" }, h("b", {}, `${s.seasonName}: ${s.studentName}`),
           h("p", { class: "small muted" }, `${fullDay(s.startsOn)} to ${fullDay(s.endsOn)} · version ${s.version}`)),
-          h("span", { class: "small" }, slipDecision(s.decision))),
+          h("span", { class: "small" }, s.decision ? slipDecision(s.decision) : "Not answered yet")),
         s.signedAt ? h("p", { class: "small muted" }, `Answered by ${s.signedName}, ${new Date(s.signedAt).toLocaleDateString()}`) : null,
         h("p", {}, s.statement),
         h("label", { for: `${p}-name` }, "Type your full name to sign"), name,
@@ -8500,7 +8500,7 @@ function hostMedicalCards(box, g, label) {
             onclick: async () => { try { await api.post(`/api/athletics/medical-cards/${c.id}/treated`, {}); toast("Marked treated. Their school nurse is told to update the log."); load(); }
               catch { toast("Couldn't mark it treated."); } } }, "Mark treated")))))
         : empty("No cards sent for this game."),
-      h("p", { class: "small muted" }, "Only you and the trainer assigned to this game see these. They're deleted the day after the game unless you mark an athlete treated."));
+      h("p", { class: "small muted" }, "Only this school's athletic director and the trainer assigned to this game see these. They're deleted the day after the game unless an athlete is marked treated."));
   };
   load();
   return box;
@@ -8525,12 +8525,12 @@ function gameTrainerPicker(box, g, label) {
 // The traveling school's nurse or athletic trainer: pick athletes and send their cards.
 function sendMedicalCards(box, g) {
   const label = `${g.sport} at ${g.otherSchoolName}`;
+  const out = h("div", { "aria-live": "polite" }); // kept across reloads, so the result stays after the list refreshes
   const load = async () => {
     const r = await safe(api.get(`/api/athletics/cross-district-games/${g.id}/medical-cards/athletes`));
     if (!r || !Array.isArray(r.data)) return box.replaceChildren(h("p", { class: "small muted" }, "Couldn't load the team."));
     const ready = r.data.filter(a => a.slipSigned && a.cards > 0);
     const boxes = new Map(ready.map(a => [a.studentId, h("input", { id: `mc-${g.id.slice(0, 8)}-${a.studentId.slice(0, 8)}`, type: "checkbox" })]));
-    const out = h("div", { "aria-live": "polite" });
     box.replaceChildren(
       r.data.length ? h("ul", { class: "list" }, r.data.map(a => h("li", { class: "row wrap" },
         boxes.has(a.studentId) ? [boxes.get(a.studentId), h("label", { class: "grow", for: boxes.get(a.studentId).id }, a.name)] : h("span", { class: "grow" }, a.name),
@@ -8556,12 +8556,12 @@ async function travelCardsCard() {
   const [games, follow] = await Promise.all([safe(api.get("/api/athletics/medical-cards/games")), nurse ? safe(api.get("/api/athletics/medical-cards/follow-ups")) : null]);
   if (!games || !Array.isArray(games.data)) return null;
   const sendGames = games.data.filter(g => g.side === "send"), readGames = games.data.filter(g => g.side === "receive");
-  if (nurse && !sendGames.length && !actList(follow?.data).length) return null;
+  if (!sendGames.length && !readGames.length && !actList(follow?.data).length) return null;
   const gameLine = g => `${g.sport}, ${g.side === "send" ? "at" : "with"} ${g.otherSchoolName} (${g.otherDistrictName}) · ${xdWhen(g.startsAt)}`;
   return h("section", { class: "card", "aria-label": "Traveling teams" }, h("h2", {}, "Traveling teams"),
     h("p", { class: "small muted" }, "For a game in another district, send an athlete's action card (never the clinical details) to the host school's athletic director and assigned trainer. Only athletes whose guardian signed this season's district sports slip, with a card the family shared."),
     sendGames.length ? h("ul", { class: "list" }, sendGames.map(g => h("li", {}, h("details", {}, h("summary", { class: "tap" }, gameLine(g)), sendMedicalCards(h("div", { class: "stack" }), g)))))
-      : empty("No games away in another district."),
+      : nurse ? empty("No games away in another district.") : null,
     readGames.length ? [h("h3", {}, "Games you're the trainer for"), h("ul", { class: "list" }, readGames.map(g => h("li", {}, h("details", {}, h("summary", { class: "tap" }, gameLine(g)),
       hostMedicalCards(h("div", { class: "stack", "aria-live": "polite" }), { id: g.id }, gameLine(g))))))] : null,
     nurse && actList(follow?.data).length ? [h("h3", {}, "Health office log updates"), h("ul", { class: "list" }, follow.data.map(f => h("li", { class: "row wrap" },
