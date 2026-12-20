@@ -6,6 +6,7 @@ import '../../core/models.dart';
 import '../widgets.dart';
 import 'alerts_screen.dart';
 import 'association_memberships_screen.dart';
+import 'athletic_dashboard_screen.dart';
 import 'championships_screen.dart';
 import 'class_planner_screen.dart';
 import 'class_register_screen.dart';
@@ -640,6 +641,8 @@ class TeacherDashboardScreen extends StatelessWidget {
               const ParticipationReportEntry(),
               const StandardResourcesEntry(),
               const QuestionBankEntry(),
+              // ATH-14: last, so the athletics entries above keep their place in the list.
+              const AthleticDashboardEntry(),
             ],
           );
         },

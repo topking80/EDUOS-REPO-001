@@ -5,6 +5,7 @@ import '../../core/api_client.dart';
 import '../../core/models.dart';
 import '../widgets.dart';
 import 'association_memberships_screen.dart';
+import 'athletic_dashboard_screen.dart';
 import 'championships_screen.dart';
 import 'competition_placements_screen.dart';
 import 'contests_screen.dart';
@@ -123,6 +124,8 @@ class _OverviewScreenState extends State<OverviewScreen> {
           const StateStandardsEntry(),
           const StandardResourcesEntry(),
           const QuestionBankEntry(),
+          // ATH-14: last, so the athletics entries above keep their place in the list.
+          const AthleticDashboardEntry(),
         ]);
       },
     );
