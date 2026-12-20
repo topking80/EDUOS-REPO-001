@@ -221,6 +221,12 @@ The other team's roster for an agreed game, as `name` and `eligible` only
 - **Unchanged.** The home district's own eligibility view, and SPORT-05
   attestations to a state association.
 
+Rule (Mathew, 20 December 2026): "For some contest cross state will be
+needed." Games between districts, the eligibility roster and the medical action
+cards are never limited to districts in one state. The board shows every other
+opted-in district, whatever its state; each district's own state model and
+retention setting apply to its own records.
+
 ## 7d. Part C: medical notes for traveling teams (planned, not built)
 
 Ask (Mathew, 20 December 2026): "For traveling teams that don't bring there own
