@@ -68,10 +68,28 @@ const reportQuery = `
     WHERE r.district_id = $1 AND r.status = 'active'
       AND EXISTS (SELECT 1 FROM registrations t WHERE t.activity_id = r.activity_id AND t.school_id = r.school_id)
     GROUP BY GROUPING SETS ((r.school_id), ())
+  ), sport_participants AS (
+    SELECT r.school_id, a.title AS sport_title,
+      count(DISTINCT e.student_id) FILTER (WHERE e.status = 'active')::int AS participants
+    FROM athletic_team_registrations r
+    JOIN school_activities a ON a.id = r.activity_id
+    LEFT JOIN activity_roster_entries e ON e.district_id = $1 AND e.activity_id = r.activity_id
+      AND e.school_id = r.school_id
+    WHERE r.district_id = $1 AND r.status = 'approved' AND r.effective_from <= $4 AND r.effective_to >= $3
+      AND a.kind = 'sport' AND EXISTS (SELECT 1 FROM scope s WHERE s.id = r.school_id)
+    GROUP BY r.school_id, a.title
+  ), sport_suppression AS (
+    SELECT sp.school_id,
+      bool_or(sp.participants < $6
+        OR (coalesce(p.participants, 0) - sp.participants BETWEEN 1 AND ($6 - 1))) AS suppress
+    FROM sport_participants sp
+    LEFT JOIN participant_counts p ON p.school_id = sp.school_id
+    GROUP BY sp.school_id
   )
   SELECT s.id AS "schoolId",
     CASE WHEN grouping(s.id) = 1 THEN (SELECT participants FROM participant_counts WHERE school_id IS NULL)
       ELSE coalesce(max(p.participants), 0) END AS participants,
+    ($5::text IS NULL AND coalesce(bool_or(ss.suppress), false)) AS "suppressParticipants",
     coalesce(sum(t.total), 0)::int AS "approvedTeamRegistrations",
     coalesce(sum(c.scheduled), 0)::int AS "contestsScheduled",
     coalesce(sum(c.verified), 0)::int AS "contestsVerified",
@@ -84,6 +102,7 @@ const reportQuery = `
     coalesce(sum(n.placements), 0)::int AS "nationalPlacements"
   FROM scope s
   LEFT JOIN participant_counts p ON p.school_id = s.id
+  LEFT JOIN sport_suppression ss ON ss.school_id = s.id
   LEFT JOIN (SELECT school_id, count(*) AS total FROM registrations GROUP BY school_id) t ON t.school_id = s.id
   LEFT JOIN (
     SELECT school_id, count(*) FILTER (WHERE status = 'scheduled') AS scheduled,
@@ -116,9 +135,11 @@ export function registerAthleticParticipationReportRoutes(app) {
         const { allowed } = await one(c, "SELECT eduos_national_championship_writer($1) AS allowed", [schoolId]);
         if (!allowed) throw new HttpError(403, "participation_report_forbidden");
         const { from, to, sportTitle } = filter;
-        const counts = await rows(c, reportQuery, [districtId, scopeId, from, to, sportTitle]);
-        const { schoolId: _totalSchoolId, participants: districtParticipants, ...total } = counts.pop();
-        const schools = counts.map(({ participants, ...school }) => ({ ...school, participants: participantCell(participants) }));
+        const counts = await rows(c, reportQuery, [districtId, scopeId, from, to, sportTitle, MIN_REPORT_CELL]);
+        const { schoolId: _totalSchoolId, participants: districtParticipants, suppressParticipants: _suppressTotal, ...total } = counts.pop();
+        const schools = counts.map(({ participants, suppressParticipants, ...school }) => ({
+          ...school, participants: participantCell(participants, suppressParticipants),
+        }));
         if (scopeId && !schools.length) throw new HttpError(403, "participation_report_forbidden");
         const sportTitleHash = sportTitle === null ? null : createHash("sha256").update(sportTitle).digest("hex");
         await audit(c, req, "request", "athletic_participation_report", scopeId ?? districtId,

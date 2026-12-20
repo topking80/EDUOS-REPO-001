@@ -1924,3 +1924,13 @@ GRANT INSERT (school_id, grant_code, title, grantor_name, fiscal_year, awarded_c
   currency, starts_on, ends_on, reporting_due_on, notes), UPDATE (status) ON grant_awards TO eduos_app;
 GRANT INSERT (grant_id, amount_cents, purpose, category, financial_action_id) ON grant_expenditures TO eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_grant_decision() TO eduos_app;
+
+-- 336 (WATCH-01 slice 1): viewer accounts. No table grants: the runtime role
+-- signs viewers in and reads their sessions only through these definers.
+GRANT EXECUTE ON FUNCTION eduos_viewer_begin_login(text,text,text,text,integer), eduos_viewer_take_login(text,text),
+  eduos_viewer_sign_in(text,text,text,text,text,text,text,integer,integer,text), eduos_viewer_session(text,integer),
+  eduos_viewer_sign_out(text), eduos_ctx_viewer() TO eduos_app;
+-- 337 (WATCH-01 slice 1b): viewer passkeys, definers only like 336.
+GRANT EXECUTE ON FUNCTION eduos_viewer_passkey_challenge(text,text,uuid), eduos_viewer_passkey_take_challenge(text,text,uuid),
+  eduos_viewer_passkey_add(uuid,text,jsonb,integer,bigint,text), eduos_viewer_passkeys(uuid), eduos_viewer_passkey_remove(uuid,uuid),
+  eduos_viewer_passkey_key(text), eduos_viewer_passkey_sign_in(uuid,bigint,text,text,integer,integer,text) TO eduos_app;

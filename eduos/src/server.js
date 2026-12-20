@@ -12,6 +12,7 @@ import { config } from "./config.js";
 import { parse as parseCookies } from "./cookies.js";
 import { pool, listen, withTenantTransaction, assertSafeRuntimeRole, assertSchemaReady } from "./db.js";
 import { beginLogin, completeLogin, exchangeNativeLogin, requireSession, requireCsrf, issueCsrfToken, logout, listMemberships, switchMembership, listContexts, switchContext, sessionIsLive } from "./auth.js";
+import { registerViewerRoutes } from "./viewer-auth.js";
 import { startDeviceSignIn, redeemDeviceSignIn, checkDeviceSignIn, approveDeviceSignIn, denyDeviceSignIn } from "./device-sign-in.js";
 import { requirePermission, requireSchoolScope, canPerform, isGrantable, isDistrictRole } from "./policy.js";
 import { writeAudit } from "./audit.js";
@@ -308,6 +309,8 @@ app.post("/api/device-sign-in/check",requireSession,requireCsrf,deviceApproveLim
 app.post("/api/device-sign-in/approve",requireSession,requireCsrf,deviceApproveLimiter,approveDeviceSignIn);
 app.post("/api/device-sign-in/deny",requireSession,requireCsrf,deviceApproveLimiter,denyDeviceSignIn);
 app.post("/auth/logout",requireSession,requireCsrf,logout);
+// WATCH-01: viewer accounts for people outside a district (src/viewer-auth.js).
+registerViewerRoutes(app,{loginLimiter,requireSession});
 app.get("/api/csrf",requireSession,issueCsrfToken);
 
 // Public, non-sensitive UI configuration. The browser hides the synthetic

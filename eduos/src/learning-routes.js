@@ -152,7 +152,9 @@ export function registerLearningRoutes(app) {
   const write = (action) => [requireSession, limiter, requireCsrf, requirePermission("learning", action)];
 
   // ---------- standards and primary sources ----------
-  app.get("/api/learning/standards", ...read, wrap(async client =>
+  // District IT reads the standards list too, to propose and approve catalog alignments (LRN-01).
+  const standardsRead = (req, res, next) => req.actor?.role === "it_admin" && !req.actor.schoolId ? next() : read[1](req, res, next);
+  app.get("/api/learning/standards", requireSession, standardsRead, wrap(async client =>
     rows(client, `SELECT id,framework,code,subject,grade_level,description,source_url FROM learning_standards ORDER BY subject,code`)));
 
   app.get("/api/learning/sources", ...read, wrap(async (client, req) => {

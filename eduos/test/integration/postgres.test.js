@@ -123,7 +123,11 @@ describe("EduOS against real PostgreSQL", { skip }, () => {
       "student_profile_photos", "student_photo_restrictions", "student_photo_withdrawals", "student_photo_missing_notices",
       // SAFE-06 (migrations 282/296): safety communications stay behind guarded functions.
       "district_safety_leads", "district_safety_alerts", "district_safety_alert_schools", "school_safety_messages", "school_safety_notices",
-      "school_safety_notice_schools", "district_notice_settings", "district_calendar_notices", "district_calendar_notice_schools"];
+      "school_safety_notice_schools", "district_notice_settings", "district_calendar_notices", "district_calendar_notice_schools",
+      // WATCH-01 (migration 336): viewer accounts are signed in and read only through eduos_viewer_* definers.
+      "viewer_accounts", "viewer_identities", "viewer_sessions", "viewer_pending_logins", "viewer_audit_events",
+      // WATCH-01 slice 1b (migration 337): passkeys and their challenges, definers only.
+      "viewer_passkeys", "viewer_passkey_challenges"];
     assert.deepEqual(r.rows.map(x => x.tablename).filter(t => !definerOnly.includes(t)), []);
     for (const fn of ["eduos_webhook_slot_acquire(integer,integer)", "eduos_webhook_slot_release(uuid)", "eduos_webhook_slots_free(integer)"])
       assert.ok((await sql("SELECT has_function_privilege($1,$2,'EXECUTE') AS ok", [db.names.app, fn])).rows[0].ok, fn);

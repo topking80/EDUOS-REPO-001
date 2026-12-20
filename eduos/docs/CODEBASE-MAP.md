@@ -14,7 +14,9 @@ Read those before changing anything.
 EduOS is one API server and one PostgreSQL database, with three apps on top: the web app, the Flutter phone
 and desktop app, and a Roku TV channel. Everything that runs lives in `eduos/`. It serves three kinds of
 school through one sign-in: districts, homeschool families and private schools. The database keeps each one
-apart.
+apart. People outside all three (a grandparent watching a school stream) get a viewer account (WATCH-01,
+`src/viewer-auth.js`): they sign in with Google, Apple or Microsoft, or a passkey (`src/webauthn.js`), at `/watch/`, and a viewer
+session reaches only `/api/viewer`.
 
 | Part | Where | What it does |
 | --- | --- | --- |
@@ -79,7 +81,8 @@ Every request passes the same layers in `server.js` before any route runs:
 Then each route adds its own checks, in this order:
 
 - **Sign-in:** `requireSession` in `src/auth.js` finds the session and sets `req.actor` (user, role, district,
-  school).
+  school). It tries district, homeschool family, private school and then viewer sessions (`viewer_sessions`,
+  db/336); a session guard keeps each kind to its own routes.
 - **CSRF:** `requireCsrf` on every change.
 - **Per-account limits:** limiters keyed on `req.actor`, which only work after sign-in
   (`test/limiter-order.test.js` guards this).
@@ -127,7 +130,7 @@ Migration `306_lrn01_resource_standard_alignments.sql` links catalog resources f
 Migration `307_lrn03_course_curriculum_alignments.sql` links courses to state standards sets and preserves independent approval and retirement history.
 
 `curriculum-unit-routes.js` handles course curriculum units: course managers write drafts, the school's principal can review or send them back, and the district curriculum lead has the final say: only they publish or retire, and publishing a new version retires the old one.
-Migrations `332_lrn04_curriculum_units.sql`, `334_lrn04_principal_curriculum_publishing.sql` `335_lrn04_curriculum_unit_standards.sql` (standards tags from the course's approved LRN-03 sets) and `336_lrn04_curriculum_syllabus_outlines.sql` (a syllabus or unit outline is enough unless the district asks for full units) keep every version, block deletes and edits after submission, and require a publisher other than the author.
+Migrations `332_lrn04_curriculum_units.sql`, `334_lrn04_principal_curriculum_publishing.sql` `335_lrn04_curriculum_unit_standards.sql` (standards tags from the course's approved LRN-03 sets) and `341_lrn04_curriculum_syllabus_outlines.sql` (a syllabus or unit outline is enough unless the district asks for full units) keep every version, block deletes and edits after submission, and require a publisher other than the author.
 The web app's `VIEWS.curriculum` and the Flutter `curriculum_screen.dart` open from each course card: authors write units, tag them with standards from the course's approved sets and send them for review, principals approve them for the district, and the district publishes or retires them.
 
 `assessment-bank-routes.js` handles district assessment item review and copying approved items into managed quizzes.
@@ -271,6 +274,20 @@ as the web app.
   `state_standards_screen.dart` reached from the District overview on the phone. Leaders load a state's standards,
   publish them and map district standards to them on the web; a second leader approves a mapping on either.
   `GET /api/learning/state-standard-sets/:id/mappings` lists a set's mappings so a proposal can be found.
+- **Course coverage (LRN-03):** `course_coverage_card.dart` on the course screen shows, read only, which standards of
+  the course's approved state sets its published lessons and assignments cover. On the web the course page has the
+  same card, where the superintendent also proposes, approves and retires the sets a course follows.
+- **Continuing education (LRN-13):** `continuing_education_screen.dart`, from the Staffing tab, shows a staff member's
+  own verified credits by school year. On the web Staffing tab district managers also keep the activity catalog and
+  record and void completions.
+- **Question bank (LRN-05):** `question_bank_screen.dart`, reached from the teacher dashboard and the overview, lists
+  the district's shared quiz questions; the superintendent approves and retires them there. On the web the bank is on
+  the Courses tab for teachers and principals and the superintendent Curriculum tab, where questions are written, and each quiz on the
+  course page has a picker that copies an approved question into it.
+- **Resources by standard (LRN-01):** `standard_resources_screen.dart`, reached from the teacher dashboard and the
+  overview, lists catalog resources approved for a state standard. On the web the same finder is on the Library and
+  Courses tabs, and district managers open a resource's Standards on the Library tab to propose, approve and retire
+  alignments.
 - **Screens:** `lib/ui/screens/`, such as `safety_screen.dart`, `library_desk_screen.dart` and
   `facility_parts_screen.dart`. District IT's Apps, Classroom devices and Data links tabs are in
   `it_admin_screens.dart`: they approve what's waiting and turn a data link off, and link to the web for setup.

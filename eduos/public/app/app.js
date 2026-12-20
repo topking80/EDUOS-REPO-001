@@ -182,7 +182,7 @@ const ROLE_TABS = {
   lunch_staff: [["meals", "Meal service", "utensils"], ["staffing", "Staffing", "people"], ["messages", "Messages", "chat"], ["schoolnotices", "School notices", "calendar"]],
   // TC-13: gift accounts once the superintendent designates them (db/140).
   school_secretary: [["gifts", "Gift accounts", "check"], ["staffing", "Staffing", "people"], ["crew", "Dismissal", "car"], ["messages", "Messages", "chat"], ["schoolnotices", "School notices", "calendar"]],
-  principal: [["overview", "School", "grid"], ["apps", "Apps", "apps"], ["capsules", "Time Capsules", "spark"], ["history", "Student history", "book"], ["staffing", "Staffing", "people"], ["library", "Library", "book"], ["pickup", "Pick-up", "car"], ["transport", "Transport", "bus"], ["activities", "Clubs & Sports", "trophy"], ["budgets", "Budgets", "ledger"], ["payables", "Payables", "ledger"], ["messages", "Messages", "chat"], ["network", "Colleagues", "people"], ["devices", "Rooms & devices", "server"], ["alerts", "Alerts", "bell"], ["schoolnotices", "School notices", "calendar"]],
+  principal: [["overview", "School", "grid"], ["apps", "Apps", "apps"], ["capsules", "Time Capsules", "spark"], ["history", "Student history", "book"], ["staffing", "Staffing", "people"], ["library", "Library", "book"], ["courses", "Courses", "book"], ["pickup", "Pick-up", "car"], ["transport", "Transport", "bus"], ["activities", "Clubs & Sports", "trophy"], ["budgets", "Budgets", "ledger"], ["payables", "Payables", "ledger"], ["messages", "Messages", "chat"], ["network", "Colleagues", "people"], ["devices", "Rooms & devices", "server"], ["alerts", "Alerts", "bell"], ["schoolnotices", "School notices", "calendar"]],
   superintendent: [["overview", "District", "grid"], ["apps", "Apps", "apps"], ["capsules", "Time Capsules", "spark"], ["history", "Student history", "book"], ["staffing", "Staffing", "people"], ["library", "Library", "book"], ["alerts", "Alerts", "bell"], ["transport", "Transport", "bus"], ["budgets", "Budgets", "ledger"], ["payables", "Payables", "ledger"], ["standards", "Curriculum", "book"], ["nodes", "Nodes", "server"], ["integrations", "Data links", "link"], ["followups", "Follow-ups", "check"], ["schoolnotices", "School notices", "calendar"]],
   driver: [["route", "Route", "bus"], ["handoffs", "Handoffs", "people"], ["messages", "Messages", "chat"], ["alerts", "Alerts", "bell"], ["schoolnotices", "School notices", "calendar"]],
   sro: [["safety", "Safety", "shield"], ["reunification", "Handoffs", "people"], ["crew", "Dismissal", "car"], ["alerts", "Alerts", "bell"], ["schoolnotices", "School notices", "calendar"]],
@@ -1540,6 +1540,86 @@ const credentialKinds = [
   ["mandated_reporter_training", "Mandated reporter training"], ["safety_training", "Safety training"]
 ];
 const credentialLeadRoles = ["principal", "superintendent", "it_admin"];
+// LRN-13: continuing education. Staff see their own verified credits; the
+// superintendent and district IT describe activities with fixed codes and
+// record and void completions. No ratings, notes or certificate numbers.
+const CE_CODES = {
+  topic_code: { literacy_instruction: "Literacy instruction", mathematics_instruction: "Mathematics instruction", science_instruction: "Science instruction", special_education: "Special education",
+    english_learner_support: "English learner support", instructional_technology: "Instructional technology", classroom_management: "Classroom management", assessment_literacy: "Assessment literacy",
+    student_safety_and_wellbeing: "Student safety and wellbeing", mandated_reporter_training: "Mandated reporter training", family_engagement: "Family engagement", school_leadership: "School leadership", content_knowledge: "Content knowledge" },
+  credit_type: { contact_hours: "Contact hours", ceu: "Continuing education units", graduate_credit: "Graduate credit" },
+  delivery_code: { in_person: "In person", online_live: "Live online", online_self_paced: "Self-paced online", blended: "Blended" },
+  provider_code: { district: "District", state_education_agency: "State education agency", accredited_university: "Accredited university", approved_provider: "Approved provider" },
+  verification_code: { certificate_viewed: "Certificate viewed", provider_report_received: "Provider report received", attendance_roster_verified: "Attendance roster verified" },
+  reason_code: { entered_in_error: "Entered in error", wrong_staff_member: "Wrong staff member", wrong_activity: "Wrong activity", duplicate_record: "Duplicate record", provider_revoked: "Provider revoked" }
+};
+const CE_STATUS = { draft: ["expected", "Draft"], published: ["present", "Published"], retired: ["absent", "Retired"] };
+const CE_ERRORS = { continuing_education_conflict: "That's already recorded, or the activity isn't open for it.", invalid_continuing_education_input: "Check the details.",
+  continuing_education_target_not_found: "That staff member or activity wasn't found.", continuing_education_staff_not_found: "That staff member can't have a completion recorded.",
+  continuing_education_self_record: "Someone else records your own completions.", invalid_continuing_education_date: "The date can't be in the future.",
+  continuing_education_activity_not_published: "Publish the activity first." };
+const ceActivityName = a => `${a.topic_label || a.topic_code} · ${a.credit_amount} ${(a.credit_type_label || a.credit_type).toLowerCase()} · ${a.delivery_label || a.delivery_code} · ${a.provider_label || a.provider_code}`;
+const ceTotals = totals => totals.length ? h("ul", { class: "list" }, totals.map(t => h("li", {}, `${t.school_year}: ${t.credit_amount} ${(t.credit_type_label || t.credit_type).toLowerCase()}`))) : null;
+async function continuingEducationPanels() {
+  const role = state.me?.role;
+  if (["parent", "pupil", "coach", "volunteer", "chief_of_staff"].includes(role)) return [];
+  const manager = ["superintendent", "it_admin"].includes(role) && !state.me?.schoolId;
+  const base = "/api/staff/continuing-education";
+  const mine = (await safe(api.get(`${base}/me`)))?.data;
+  if (!mine) return [];
+  const own = h("section", { class: "card", "aria-label": "My continuing education" }, h("h2", {}, "My continuing education"),
+    ceTotals(mine.totals || []) || empty("No verified credits yet."),
+    (mine.completions || []).length ? h("ul", { class: "list" }, mine.completions.map(c => h("li", { class: "row wrap" }, h("span", { class: "grow" }, `${fmtDay(c.completed_on)} · ${c.credit_amount} ${(c.credit_type_label || "").toLowerCase()}`, h("br"),
+      h("span", { class: "muted small" }, c.verification_label || c.verification_code)), c.voided_at ? chip("absent", "Voided") : chip("present", "Verified")))) : null);
+  if (!manager) return [own];
+  const box = h("section", { class: "card", "aria-label": "Continuing education activities" });
+  const act = async (fn, okMsg, after = load) => { try { await fn(); toast(okMsg); after(); } catch (e) { toast(CE_ERRORS[e.body?.error] || "That didn't work."); } };
+  const people = [...new Map(((await safe(api.get("/api/access-reviews")))?.data?.staff || []).filter(p => p.membership_status === "active" && p.user_id !== state.me.userId
+    && !["parent", "pupil", "coach", "volunteer", "chief_of_staff"].includes(p.role)).map(p => [p.user_id, p])).values()];
+  const nameOf = id => people.find(p => p.user_id === id)?.display_name || "A staff member";
+  const select = (id, label, opts) => h("select", { id, "aria-label": label, required: true }, Object.entries(opts).map(([v, t]) => h("option", { value: v }, t)));
+  const completionsPanel = async (slot, a) => {
+    const show = async () => {
+      const list = (await safe(api.get(`${base}/activities/${a.id}/completions`)))?.data || [];
+      const row = c => { const btns = h("span", { class: "row wrap" });
+        if (!c.voided_at) { const why = select(`ce-void-${c.id}`, `Why void ${nameOf(c.staff_user_id)}'s completion`, CE_CODES.reason_code);
+          btns.append(why, h("button", { class: "btn small secondary", type: "button", "aria-label": `Void ${nameOf(c.staff_user_id)}'s completion`, onclick: () => act(() => api.post(`${base}/completions/${c.id}/void`, { reason_code: why.value }), "Voided. The record stays in history.", show) }, "Void")); }
+        return h("li", { class: "row wrap" }, h("span", { class: "grow" }, `${nameOf(c.staff_user_id)} · ${fmtDay(c.completed_on)}`, h("br"), h("span", { class: "muted small" },
+          `${c.verification_label || c.verification_code}${c.void_reason_label ? ` · voided: ${c.void_reason_label}` : ""}`)), c.voided_at ? chip("absent", "Voided") : chip("present", "Verified"), btns); };
+      let add = null;
+      if (a.status === "published") {
+        const who = h("select", { id: `ce-who-${a.id}`, "aria-label": "Staff member who completed it", required: true }, h("option", { value: "" }, "Choose a staff member"),
+          people.map(p => h("option", { value: p.user_id }, `${p.display_name || "Staff member"} · ${String(p.role || "staff").replaceAll("_", " ")}`)));
+        const day = h("input", { id: `ce-day-${a.id}`, type: "date", "aria-label": "Completed on", required: true, max: localDay(), value: localDay() });
+        const how = select(`ce-how-${a.id}`, "How you verified it", CE_CODES.verification_code);
+        add = h("form", { class: "row wrap", onsubmit: e => { e.preventDefault(); if (!who.value) return toast("Choose a staff member.");
+            act(() => api.post(`${base}/activities/${a.id}/completions`, { staff_user_id: who.value, completed_on: day.value, verification_code: how.value }), "Recorded.", show); } },
+          who, day, how, h("button", { class: "btn small", type: "submit" }, "Record completion"));
+      }
+      slot.replaceChildren(...[list.length ? h("ul", { class: "list" }, list.map(row)) : empty("No completions recorded yet."), add].filter(Boolean));
+    };
+    await show();
+  };
+  async function load() {
+    const list = (await safe(api.get(`${base}/activities`)))?.data || [];
+    const row = a => { const [tone, label] = CE_STATUS[a.status] || ["expected", a.status], btns = h("span", { class: "row wrap" }), slot = h("div", { class: "stack", "aria-live": "polite" }), name = ceActivityName(a);
+      if (a.status === "draft") btns.append(h("button", { class: "btn small primary", type: "button", "aria-label": `Publish ${name}`, onclick: () => act(() => api.post(`${base}/activities/${a.id}/publish`, {}), "Published. Completions can be recorded now.") }, "Publish"));
+      if (a.status === "published") btns.append(h("button", { class: "btn small secondary", type: "button", "aria-label": `Retire ${name}`, onclick: () => act(() => api.post(`${base}/activities/${a.id}/retire`, {}), "Retired. Its completions stay.") }, "Retire"));
+      if (a.status !== "draft") btns.append(h("button", { class: "btn small secondary", type: "button", "aria-expanded": "false", "aria-label": `Completions for ${name}`, onclick: async e => {
+        const b = e.currentTarget, open = b.getAttribute("aria-expanded") === "true"; b.setAttribute("aria-expanded", String(!open)); if (open) slot.replaceChildren(); else await completionsPanel(slot, a); } }, "Completions"));
+      return h("li", { class: "stack" }, h("div", { class: "row wrap" }, h("span", { class: "grow" }, name), chip(tone, label), btns), slot); };
+    const f = { topic: select("ce-topic", "Topic", CE_CODES.topic_code), type: select("ce-type", "Credit type", CE_CODES.credit_type),
+      amount: h("input", { id: "ce-amount", type: "number", "aria-label": "Credits", min: 0.01, max: 60, step: 0.01, required: true, value: 1 }),
+      delivery: select("ce-delivery", "Delivery", CE_CODES.delivery_code), provider: select("ce-provider", "Provider", CE_CODES.provider_code) };
+    const form = h("form", { class: "row wrap", onsubmit: e => { e.preventDefault();
+        act(() => api.post(`${base}/activities`, { topic_code: f.topic.value, credit_type: f.type.value, credit_amount: Number(f.amount.value), delivery_code: f.delivery.value, provider_code: f.provider.value }), "Added as a draft. Publish it to record completions."); } },
+      f.topic, f.type, f.amount, f.delivery, f.provider, h("button", { class: "btn small", type: "submit" }, "Add activity"));
+    box.replaceChildren(h("h2", {}, "Continuing education activities"), h("p", { class: "small muted" }, "Approved activities and who completed them. Credits only; no ratings or notes."),
+      list.length ? h("ul", { class: "list" }, list.map(row)) : empty("No activities yet."), h("details", {}, h("summary", { class: "tap" }, "Add an activity"), form));
+  }
+  await load();
+  return [own, box];
+}
 async function staffCredentialPanel() {
   const role = state.me?.role;
   const canManage = credentialLeadRoles.includes(role);
@@ -1622,6 +1702,7 @@ VIEWS.staffing = async () => {
   const subCoverage = await substituteCoverageView(date);
   const checklistPanel = await staffChecklistPanel();
   const credentialPanel = await staffCredentialPanel();
+  const cePanels = await continuingEducationPanels();
   const facilityPanels = ["principal", "superintendent", "it_admin"].includes(state.me?.role) ? [...await facilityPlanningPanels(), ...await facilityPartsPanels()] : [];
   const start = staffField("First day", "date", { required: true, value: date });
   const end = staffField("Last day", "date", { required: true, value: date });
@@ -1661,6 +1742,7 @@ VIEWS.staffing = async () => {
       shiftItems.length ? h("ul",{class:"list"},shiftItems) : empty("No shifts scheduled in the next 30 days.")),
     checklistPanel,
     credentialPanel,
+    ...cePanels,
     ...facilityPanels,
     ...(["counselor", "teacher", "aide", "nurse", "driver", "bus_driver", "sro", "librarian", "maintenance", "lunch_staff", "coach", "school_secretary", "principal", "superintendent"].includes(state.me?.role) ? [
       h("section", { class: "card" },
@@ -6415,13 +6497,15 @@ VIEWS.courses = async () => {
   if (role === "parent") return VIEWS.progress();
   const r = (await api.get("/api/learning/courses")).data;
   if (STAFF_ROLES.includes(role)) {
+    const finder = role === "teacher" ? await stateStandardFinder() : null, questions = ["teacher", "principal"].includes(role) ? await questionBankCard() : null;
     return [h("div", { class: "row" }, h("h2", { class: "grow" }, "My courses"), role === "teacher" ? h("button", { class: "btn", type: "button", onclick: () => go("roster") }, icon("people"), "My roster") : null),
       r.courses.length ? r.courses.map(c => h("section", { class: "card", "aria-label": c.title },
         h("h3", {}, c.title), h("p", { class: "small muted" }, `${c.term} · ${c.students} learners · ${c.lessons} lessons${role !== "teacher" ? ` · ${c.teacher_name}` : ""}`),
         h("div", { class: "btns" }, c.to_review ? chip("expected", `${c.to_review} quiz${c.to_review > 1 ? "zes" : ""} to review`) : null, c.to_grade ? chip("expected", `${c.to_grade} to grade`) : null),
         h("div", { class: "btns" }, h("button", { class: "btn primary", type: "button", onclick: () => openView("course", { courseId: c.id }) }, "Open course"),
           h("button", { class: "btn", type: "button", onclick: () => openView("gradebook", { courseId: c.id }) }, "Gradebook"),
-          h("button", { class: "btn", type: "button", onclick: () => openView("curriculum", { courseId: c.id }) }, "Curriculum")))) : h("section", { class: "card" }, empty("No courses yet."))];
+          h("button", { class: "btn", type: "button", onclick: () => openView("curriculum", { courseId: c.id }) }, "Curriculum")))) : h("section", { class: "card" }, empty("No courses yet.")),
+      ...(finder ? [h("section", { class: "card", "aria-label": "Resources by state standard" }, finder)] : []), ...(questions ? [questions] : [])];
   }
   return [h("h2", {}, "My courses"),
     r.courses.length ? r.courses.map(c => h("section", { class: "card", "aria-label": c.title },
@@ -6890,12 +6974,22 @@ VIEWS.course = async () => {
     const glass = await emergencyAccessCard(c);
     if (glass) out.push(glass);
   }
+  if (c.canManage && !["parent", "pupil"].includes(state.me.role)) out.push(await courseStandardsCard(c));
+  // LRN-05: copy an approved question from the district bank into a quiz.
+  const bank = c.canManage && ["teacher", "principal"].includes(state.me.role) && c.assignments.some(a => a.kind === "quiz") ? (await safe(api.get("/api/assessment-bank/items")))?.data || [] : [];
+  const bankPickFor = a => {
+    if (a.kind !== "quiz" || !bank.length) return null;
+    const pick = h("select", { class: "field", "aria-label": `Question from the bank for ${a.title}` }, bank.map(q => h("option", { value: q.id }, `${q.subject} grade ${q.grade_level} · ${q.prompt.slice(0, 80)}`)));
+    return h("details", {}, h("summary", { class: "tap" }, "Add a question from the bank"), h("form", { class: "row wrap", onsubmit: async e => { e.preventDefault();
+        try { await api.post(`/api/assignments/${a.id}/quiz-items/from-bank`, { bank_item_id: pick.value }); toast(`Added to ${a.title}.`); }
+        catch (err) { toast(BANK_ERRORS[err.body?.error] || "Couldn't add it."); } } }, pick, h("button", { class: "btn small", type: "submit" }, "Add to quiz")));
+  };
   out.push(h("section", { class: "card", "aria-label": "Assignments and quizzes" }, h("h2", {}, "Assignments & quizzes"),
     c.assignments.length ? h("ul", { class: "list" }, c.assignments.map(a => h("li", {}, h("div", { class: "row" }, h("div", { class: "grow" }, h("h3", {}, a.title),
       h("p", { class: "small muted" }, `${kindText[a.kind]} · ${a.points} pts${a.due_at ? ` · due ${fmtDay(a.due_at)}` : ""}${a.time_limit_minutes ? ` · ${a.time_limit_minutes} min` : ""}`)),
       a.mine ? chip(a.mine.missing ? "absent" : a.mine.status === "graded" ? "present" : "not_started", a.mine.missing ? "Missing" : a.mine.status === "graded" ? `${a.mine.earned}/${a.points}` : statusText[a.mine.status]) : null),
       a.kind === "quiz" || state.me.role !== "teacher" ? h("button", { class: `btn${a.kind === "quiz" && state.me.role === "pupil" ? " primary" : ""}`, type: "button", "aria-label": `${a.kind === "quiz" ? "Open quiz" : "Details"}: ${a.title}`, onclick: () => openView("quiz", { assignmentId: a.id }) }, a.kind === "quiz" ? "Open quiz" : "Details") : null,
-      toolsFor(a)))) : empty("Nothing assigned yet.")));
+      toolsFor(a), bankPickFor(a)))) : empty("Nothing assigned yet.")));
   if ((c.canManage && state.me.role !== "superintendent") || ["parent", "pupil"].includes(state.me.role)) {
     out.push(seatingChartPanel(c.id));
     const acc = await safe(api.get(`/api/learning/accommodations?courseId=${c.id}`));
@@ -8636,7 +8730,15 @@ async function stateStandardsCard() {
       : "How the district's learning standards map to the state's. District leaders keep the crosswalk."), box);
 }
 // The district Curriculum tab is "standards": "curriculum" is the course units subview (LRN-04).
-VIEWS.standards = async () => [h("h2", {}, "Curriculum"), h("p", { class: "muted" }, "The district's standards and how they line up with the state's."), await stateStandardsCard()];
+// LRN-03: the superintendent has no Courses tab, so the district's courses are listed here to open one and set its state standards.
+async function districtCoursesCard() {
+  const courses = (await safe(api.get("/api/learning/courses")))?.data?.courses || [];
+  return h("section", { class: "card", "aria-label": "District courses" }, h("h2", {}, "Courses"),
+    courses.length ? h("ul", { class: "list" }, courses.map(c => h("li", { class: "row wrap" },
+      h("span", { class: "grow" }, h("b", {}, c.title), h("br"), h("span", { class: "muted small" }, [c.teacher_name, c.term].filter(Boolean).join(" · "))),
+      h("button", { class: "btn small", type: "button", "aria-label": `Open course: ${c.title}`, onclick: () => openView("course", { courseId: c.id }) }, "Open course")))) : empty("No courses yet."));
+}
+VIEWS.standards = async () => [h("h2", {}, "Curriculum"), h("p", { class: "muted" }, "The district's standards and how they line up with the state's."), await stateStandardsCard(), await questionBankCard(), await districtCoursesCard()];
 async function masterControlPoliciesCard() {
   const d = (await safe(api.get("/api/district/policy-bundles")))?.data;
   if (!d || !Array.isArray(d.bundles)) return null;
@@ -9582,6 +9684,165 @@ const LR_ERRORS = { someone_else_reviews_the_licence: "Someone other than the pe
   only_drafts_change: "Only drafts can change. Retire it and add a new version.", invalid_resource: "Check the highlighted details.", superintendent_only: "Only the superintendent publishes." };
 const lrGrade = g => g === "pre_k" ? "Pre-K" : g === "k" ? "K" : g;
 const lrLine = r => `${LR_TYPES[r.type] || r.type} · Grades ${lrGrade(r.grades[0])}–${lrGrade(r.grades[1])} · ${LR_AUDIENCE[r.audience] || r.audience} · ${r.license.name}`;
+// LRN-01: which district standards a catalog resource teaches. One manager
+// proposes, a second approves; staff find approved resources by state standard.
+const ALIGN_ERRORS = { live_alignment_exists: "That standard is already aligned or waiting for approval.", independent_approver_required: "Someone other than the person who proposed it approves it.",
+  resource_retired: "This resource is retired.", alignment_not_proposed: "Only proposed alignments can be approved.", invalid_resource_alignment_input: "Check the note and the standard.",
+  alignment_target_not_found: "That standard isn't in this district.", published_state_standard_not_found: "That state standard isn't published." };
+const ALIGN_STATUS = { proposed: ["expected", "Waiting for approval"], approved: ["present", "Approved"], retired: ["absent", "Retired"] };
+let alignStandards = null;
+async function resourceAlignmentsPanel(slot, r) {
+  const manager = ["superintendent", "it_admin"].includes(state.me.role);
+  const act = async (fn, okMsg) => { try { await fn(); toast(okMsg); show(); } catch (e) { toast(ALIGN_ERRORS[e.body?.error] || "That didn't work."); } };
+  async function show() {
+    const list = (await safe(api.get(`/api/resources/${r.id}/alignments`)))?.data || [];
+    const row = a => { const btns = h("span", { class: "row wrap" }), [tone, label] = ALIGN_STATUS[a.status] || ["expected", a.status];
+      if (a.status === "proposed" && a.proposed_by !== state.me.userId) btns.append(h("button", { class: "btn small", type: "button", onclick: () => act(() => api.post(`/api/resource-alignments/${a.id}/approve`, {}), "Approved.") }, `Approve ${a.standard_code}`));
+      if (a.status !== "retired") btns.append(h("button", { class: "btn small secondary", type: "button", onclick: () => reasonForm(btns, `Why retire ${a.standard_code} for ${r.title}`, retire_reason => act(() => api.post(`/api/resource-alignments/${a.id}/retire`, { retire_reason }), "Retired."), 500) }, `Retire ${a.standard_code}`));
+      return h("li", { class: "row wrap" }, h("span", { class: "grow" }, h("b", {}, a.standard_code), " ", a.standard_description || "", a.note ? h("span", { class: "muted small" }, h("br"), a.note) : null), chip(tone, label), btns); };
+    let add = null;
+    if (manager && r.status !== "retired") {
+      if (!alignStandards) alignStandards = (await safe(api.get("/api/learning/standards")))?.data || [];
+      const live = new Set(list.filter(a => a.status !== "retired").map(a => a.learning_standard_id));
+      const pick = h("select", { class: "field", "aria-label": `District standard for ${r.title}`, required: true }, h("option", { value: "" }, "Choose a district standard…"),
+        alignStandards.filter(st => !live.has(st.id)).map(st => h("option", { value: st.id }, `${st.code} · ${st.subject} grade ${st.grade_level}`)));
+      const note = h("input", { class: "field", "aria-label": `Why it fits (optional) for ${r.title}`, placeholder: "Why it fits (optional)", maxlength: 500 });
+      add = alignStandards.length ? h("form", { class: "row wrap", onsubmit: e => { e.preventDefault(); const n = note.value.trim();
+          act(() => api.post(`/api/resources/${r.id}/alignments`, { learning_standard_id: pick.value, ...(n ? { note: n } : {}) }), "Proposed. Someone else approves it."); } },
+        pick, note, h("button", { class: "btn small", type: "submit" }, "Propose")) : empty("Add district standards first.");
+    }
+    slot.replaceChildren(...[h("h5", {}, `Standards for ${r.title}`), list.length ? h("ul", { class: "list" }, list.map(row)) : empty("No standards aligned yet."), add].filter(Boolean));
+  }
+  await show();
+}
+async function stateStandardFinder() {
+  const sets = ((await safe(api.get("/api/learning/state-standard-sets")))?.data || []).filter(x => x.status === "published");
+  if (!sets.length) return null;
+  const out = h("div", { "aria-live": "polite" }), stdPick = h("select", { class: "field", "aria-label": "State standard", disabled: true }, h("option", { value: "" }, "Choose a standard…"));
+  const setPick = h("select", { class: "field", "aria-label": "State standards set", onchange: async () => {
+      out.replaceChildren(); stdPick.replaceChildren(h("option", { value: "" }, "Choose a standard…")); stdPick.disabled = true;
+      if (!setPick.value) return;
+      const set = (await safe(api.get(`/api/learning/state-standard-sets/${setPick.value}`)))?.data;
+      (set?.standards || []).forEach(st => stdPick.append(h("option", { value: st.id }, `${st.code} · ${st.description}`)));
+      stdPick.disabled = !(set?.standards || []).length; } },
+    h("option", { value: "" }, "Choose a set…"), sets.map(x => h("option", { value: x.id }, `${x.state_code} ${x.subject} · ${x.title} (${x.version})`)));
+  stdPick.onchange = async () => {
+    if (!stdPick.value) return out.replaceChildren();
+    try { const list = (await api.get(`/api/state-standards/${stdPick.value}/resources`))?.data || [];
+      out.replaceChildren(list.length ? h("ul", { class: "list" }, list.map(x => h("li", { class: "row wrap" }, h("span", { class: "grow" }, h("b", {}, x.title), h("br"), h("span", { class: "muted small" }, `${lrLine(x)} · ${x.source.name}`)),
+        h("a", { class: "btn small secondary", href: x.source.url, target: "_blank", rel: "noopener noreferrer", "aria-label": `Open ${x.title}` }, "Open")))) : empty("No approved resources teach this standard yet."));
+    } catch (e) { out.replaceChildren(empty(ALIGN_ERRORS[e.body?.error] || "That didn't work.")); }
+  };
+  return h("details", {}, h("summary", { class: "tap" }, "Find resources by state standard"), h("div", { class: "row wrap" }, setPick, stdPick), out);
+}
+// LRN-03: which state standard sets a course follows, and which of their
+// standards its published lessons and assignments cover. The superintendent
+// proposes a set and a second leader approves it; course staff read coverage.
+const CA_ERRORS = { live_alignment_exists: "This course already follows that set, or a proposal is waiting.", independent_approver_required: "Another district leader approves a set you proposed.",
+  state_standard_set_not_published: "That set isn't published.", alignment_not_proposed: "Only proposed sets can be approved.", alignment_already_retired: "That set was already retired.",
+  curriculum_alignment_conflict: "That change isn't allowed in its current state.", invalid_curriculum_alignment_input: "Check the note." };
+async function courseStandardsCard(c) {
+  const box = h("section", { class: "card", "aria-label": "State standards for this course" }), supt = state.me.role === "superintendent";
+  const act = async (fn, okMsg) => { try { await fn(); toast(okMsg); load(); } catch (e) { toast(CA_ERRORS[e.body?.error] || "That didn't work."); } };
+  async function load() {
+    const base = `/api/learning/courses/${c.id}`;
+    const [sets, list, cov] = await Promise.all([safe(api.get("/api/learning/state-standard-sets")), safe(api.get(`${base}/curriculum-alignments`)), safe(api.get(`${base}/curriculum-coverage`))]);
+    const setName = Object.fromEntries((sets?.data || []).map(x => [x.id, `${x.title} (${x.state_code} ${x.subject}, ${x.version})`]));
+    const name = id => setName[id] || "A state standard set";
+    const coverage = (cov?.data?.sets || []).map(x => h("div", { class: "stack" }, h("h3", {}, name(x.state_standard_set_id)),
+      h("p", { class: "small" }, `${x.totals.covered} of ${x.totals.standards} standards covered · ${x.totals.gaps} not covered yet`),
+      h("ul", { class: "list" }, x.standards.map(st => h("li", { class: "row wrap" }, h("span", { class: "grow" }, h("b", {}, st.code), ` · grade ${st.grade_level} · ${st.description}`,
+        st.covered ? h("span", { class: "muted small" }, h("br"), `${st.lesson_count} lesson${st.lesson_count === 1 ? "" : "s"}, ${st.assignment_count} assignment${st.assignment_count === 1 ? "" : "s"}`) : null),
+        chip(st.covered ? "present" : "expected", st.covered ? "Covered" : "Not covered"))))));
+    const history = (list?.data || []).map(a => { const btns = h("span", { class: "row wrap" }), [tone, label] = ALIGN_STATUS[a.status] || ["expected", a.status], n = name(a.state_standard_set_id);
+      if (supt && a.status === "proposed" && a.proposed_by !== state.me.userId) btns.append(h("button", { class: "btn small", type: "button", "aria-label": `Approve ${n} for ${c.title}`, onclick: () => act(() => api.post(`/api/learning/curriculum-alignments/${a.id}/approve`, {}), "Approved. Coverage counts it now.") }, "Approve"));
+      if (supt && a.status !== "retired") btns.append(h("button", { class: "btn small secondary", type: "button", "aria-label": `Retire ${n} for ${c.title}`, onclick: () => reasonForm(btns, `Why ${c.title} stops following ${n}`, retire_reason => act(() => api.post(`/api/learning/curriculum-alignments/${a.id}/retire`, { retire_reason }), "Retired."), 500) }, "Retire"));
+      return h("li", { class: "row wrap" }, h("span", { class: "grow" }, n, a.note ? h("span", { class: "muted small" }, h("br"), a.note) : null, a.retire_reason ? h("span", { class: "muted small" }, h("br"), `Retired: ${a.retire_reason}`) : null), chip(tone, label), btns); });
+    let add = null;
+    if (supt) {
+      const live = new Set((list?.data || []).filter(a => a.status !== "retired").map(a => a.state_standard_set_id));
+      const open = (sets?.data || []).filter(x => x.status === "published" && !live.has(x.id));
+      const pick = h("select", { class: "field", "aria-label": `State standard set for ${c.title}`, required: true }, h("option", { value: "" }, "Choose a published set…"), open.map(x => h("option", { value: x.id }, setName[x.id])));
+      const note = h("input", { class: "field", "aria-label": `Why ${c.title} follows it (optional)`, placeholder: "Why the course follows it (optional)", maxlength: 500 });
+      add = open.length ? h("form", { class: "row wrap", onsubmit: e => { e.preventDefault(); const t = note.value.trim();
+          act(() => api.post(`${base}/curriculum-alignments`, { state_standard_set_id: pick.value, ...(t ? { note: t } : {}) }), "Proposed. Another district leader approves it."); } },
+        pick, note, h("button", { class: "btn small", type: "submit" }, "Propose")) : null;
+    }
+    box.replaceChildren(...[h("h2", {}, "State standards"),
+      coverage.length ? coverage : empty("This course doesn't follow an approved state standard set yet."),
+      history.length ? [h("h3", {}, "Sets for this course"), h("ul", { class: "list" }, history)] : null, add].flat().filter(Boolean));
+  }
+  await load();
+  return box;
+}
+// LRN-05: the district question bank. Teachers and principals write questions,
+// the superintendent approves another person's and retires old ones, and
+// approved questions are copied into quizzes from the course page.
+const BANK_KINDS = { mc: "Multiple choice", short: "Short answer", numeric: "Number" };
+const BANK_STATUS = { draft: ["expected", "Waiting for approval"], approved: ["present", "Approved"], retired: ["absent", "Retired"] };
+const BANK_ERRORS = { independent_approver_required: "Someone other than the author approves a question.", assessment_bank_item_not_draft: "Only questions waiting for approval can be approved.",
+  assessment_bank_item_already_retired: "That question was already retired.", invalid_assessment_bank_input: "Check the question, its choices and its answer.",
+  quiz_already_started: "Learners have started this quiz, so it can't change.", quiz_full: "This quiz has 100 questions already.", quiz_points_limit: "This quiz would be over 1,000 points.",
+  not_your_assignment: "You can't change this quiz.", assessment_bank_conflict: "That change isn't allowed in its current state." };
+const bankAnswer = q => q.kind === "mc" ? `Answer: ${q.choices?.[q.answer_key?.index] ?? "?"}` : q.kind === "short" ? `Accepted: ${(q.answer_key?.accepted || []).join(", ")}`
+  : `Answer: ${q.answer_key?.value}${q.answer_key?.tolerance ? ` ± ${q.answer_key.tolerance}` : ""}`;
+async function questionBankCard() {
+  const role = state.me.role, supt = role === "superintendent", box = h("section", { class: "card", "aria-label": "Question bank" });
+  let status = "approved", notStudents = false;
+  const act = async (fn, okMsg) => { try { await fn(); toast(okMsg); load(); } catch (e) { toast(BANK_ERRORS[e.body?.error] || "That didn't work."); } };
+  const authorForm = async () => {
+    const standards = (await safe(api.get("/api/learning/standards")))?.data || [];
+    const f = { subject: h("input", { id: "qb-subject", required: true, maxlength: 40 }), grade: h("input", { id: "qb-grade", required: true, maxlength: 4 }),
+      kind: h("select", { id: "qb-kind" }, Object.entries(BANK_KINDS).map(([v, t]) => h("option", { value: v }, t))),
+      prompt: h("textarea", { id: "qb-prompt", required: true, maxlength: 1000, rows: 3 }), choices: h("textarea", { id: "qb-choices", rows: 4 }),
+      answer: h("input", { id: "qb-answer", required: true, maxlength: 200 }), tolerance: h("input", { id: "qb-tolerance", type: "number", min: 0, step: "any" }),
+      points: h("input", { id: "qb-points", type: "number", min: 0.01, max: 100, step: 0.01, value: 1, required: true }),
+      standard: h("select", { id: "qb-standard" }, h("option", { value: "" }, "No standard"), standards.map(st => h("option", { value: st.id }, `${st.code} · ${st.subject} grade ${st.grade_level}`))) };
+    const label = (k, text, hint) => h("label", { for: f[k].id, class: "stack small" }, text, f[k], hint ? h("span", { class: "muted" }, hint) : null);
+    const answerHint = h("span", { class: "muted small" });
+    const sync = () => { const k = f.kind.value;
+      f.choices.closest("label").hidden = k !== "mc"; f.tolerance.closest("label").hidden = k !== "numeric";
+      answerHint.textContent = k === "mc" ? "The number of the right choice, counting from 1." : k === "short" ? "Accepted answers, separated by commas." : "The right number."; };
+    f.kind.addEventListener("change", sync);
+    const warn = h("div", { "aria-live": "polite" });
+    const form = h("form", { class: "stack", onsubmit: async e => { e.preventDefault();
+        const kind = f.kind.value, a = f.answer.value.trim(), choices = f.choices.value.split("\n").map(x => x.trim()).filter(Boolean);
+        const answer_key = kind === "mc" ? { index: Number(a) - 1 } : kind === "short" ? { accepted: a.split(",").map(x => x.trim()).filter(Boolean) }
+          : { value: Number(a), ...(f.tolerance.value ? { tolerance: Number(f.tolerance.value) } : {}) };
+        if (kind === "mc" && !(Number.isInteger(answer_key.index) && answer_key.index >= 0 && answer_key.index < choices.length)) return toast("Give the number of the right choice.");
+        if (kind === "numeric" && !Number.isFinite(answer_key.value)) return toast("The answer has to be a number.");
+        const body = { subject: f.subject.value.trim(), grade_level: f.grade.value.trim(), kind, prompt: f.prompt.value.trim(), points: Number(f.points.value), answer_key,
+          ...(kind === "mc" ? { choices } : {}), ...(f.standard.value ? { standard_id: f.standard.value } : {}), ...(notStudents ? { confirm_not_students: true } : {}) };
+        try { await api.post("/api/assessment-bank/items", body); notStudents = false; toast(supt ? "Added. Another district leader approves it." : "Added. The superintendent approves it."); status = "draft"; load(); }
+        catch (err) {
+          if (err.body?.error !== "may_mention_students") return toast(BANK_ERRORS[err.body?.error] || "Couldn't add it.");
+          const words = err.body.words || [];
+          const box2 = h("input", { type: "checkbox", id: "qb-confirm", onchange: ev => { notStudents = ev.target.checked; } });
+          warn.replaceChildren(h("p", { class: "notice" }, `These words might be a learner's name: ${words.join(", ")}. Questions never name learners.`),
+            h("label", { for: "qb-confirm", class: "row small" }, box2, h("span", {}, "They're curriculum words, not learners. Add it anyway.")));
+        } } },
+      h("div", { class: "row wrap" }, label("subject", "Subject"), label("grade", "Grade")), label("kind", "Kind of question"), label("prompt", "Question"),
+      label("choices", "Choices, one per line"), h("label", { for: f.answer.id, class: "stack small" }, "Answer", f.answer, answerHint), label("tolerance", "Allowed difference (optional)"),
+      h("div", { class: "row wrap" }, label("points", "Points"), label("standard", "District standard")), warn, h("button", { class: "btn", type: "submit" }, "Add question"));
+    sync();
+    return h("details", {}, h("summary", { class: "tap" }, "Write a question"), form);
+  };
+  async function load() {
+    const list = (await safe(api.get(`/api/assessment-bank/items?status=${status}`)))?.data || [];
+    const pick = h("select", { class: "field", "aria-label": "Which questions", onchange: e => { status = e.target.value; load(); } },
+      [["approved", "Approved"], ["draft", supt ? "Waiting for approval" : "Your drafts"], ["retired", supt ? "Retired" : "Your retired questions"]].map(([v, t]) => h("option", { value: v, selected: v === status }, t)));
+    const row = q => { const btns = h("span", { class: "row wrap" }), [tone, label] = BANK_STATUS[q.status] || ["expected", q.status], name = q.prompt.slice(0, 60);
+      if (supt && q.status === "draft" && q.authored_by !== state.me.userId) btns.append(h("button", { class: "btn small", type: "button", "aria-label": `Approve question: ${name}`, onclick: () => act(() => api.post(`/api/assessment-bank/items/${q.id}/approve`, {}), "Approved. Teachers can add it to quizzes now.") }, "Approve"));
+      if (supt && q.status !== "retired") btns.append(h("button", { class: "btn small secondary", type: "button", "aria-label": `Retire question: ${name}`, onclick: () => reasonForm(btns, `Why retire the question: ${name}`, retire_reason => act(() => api.post(`/api/assessment-bank/items/${q.id}/retire`, { retire_reason }), "Retired. Quizzes that use it keep their copy."), 500) }, "Retire"));
+      return h("li", { class: "row wrap" }, h("span", { class: "grow" }, h("b", {}, q.prompt), h("br"),
+        h("span", { class: "muted small" }, `${BANK_KINDS[q.kind] || q.kind} · ${q.subject} grade ${q.grade_level} · ${q.points} pt${q.points === 1 ? "" : "s"}${q.kind === "mc" ? ` · ${(q.choices || []).join(" / ")}` : ""} · ${bankAnswer(q)}`),
+        q.retire_reason ? h("span", { class: "muted small" }, h("br"), `Retired: ${q.retire_reason}`) : null), chip(tone, label), btns); };
+    box.replaceChildren(...[h("h2", {}, "Question bank"), h("p", { class: "small muted" }, "Questions the district shares for quizzes. Add an approved one to a quiz from the quiz's course page."),
+      pick, list.length ? h("ul", { class: "list" }, list.map(row)) : empty("No questions here yet."), await authorForm()]);
+  }
+  await load();
+  return box;
+}
 async function digitalResourcesCard() {
   const role = state.me.role, box = h("section", { class: "card", "aria-label": "Digital resources" });
   const act = async (fn, okMsg) => { try { await fn(); toast(okMsg); load(); } catch (e) { toast(LR_ERRORS[e.body?.error] || (e.body?.fields ? `Check: ${e.body.fields.join(", ")}` : "That didn't work.")); } };
@@ -9608,8 +9869,11 @@ async function digitalResourcesCard() {
         h("button", { class: "btn small secondary", type: "button", onclick: () => reasonForm(slot, `Why the licence for ${r.title} doesn't work`, note => act(() => api.post(`/api/resources/${r.id}/license-review`, { decision: "rejected", note }), "Licence rejected.")) }, "Reject licence"));
       if (r.status === "draft" && role === "superintendent" && !r.missing.length) slot.append(h("button", { class: "btn small primary", type: "button", onclick: () => act(() => api.post(`/api/resources/${r.id}/publish`, {}), "Published.") }, "Publish"));
       if (r.status !== "retired") slot.append(h("button", { class: "btn small secondary", type: "button", onclick: () => reasonForm(slot, `Why retire ${r.title}`, reason => act(() => api.post(`/api/resources/${r.id}/retire`, { reason }), "Retired.")) }, "Retire"));
+      const stds = h("div", { class: "stack", "aria-live": "polite" });
+      slot.append(h("button", { class: "btn small secondary", type: "button", "aria-expanded": "false", "aria-label": `Standards for ${r.title}`, onclick: async e => { const b = e.currentTarget, open = b.getAttribute("aria-expanded") === "true";
+        b.setAttribute("aria-expanded", String(!open)); if (open) stds.replaceChildren(); else await resourceAlignmentsPanel(stds, r); } }, "Standards"));
       return h("li", { class: "row wrap" }, h("span", { class: "grow" }, h("b", {}, r.title), h("br"), h("span", { class: "muted small" }, `${lrLine(r)} · licence ${r.license.status}${r.missing.length ? ` · needs ${r.missing.join(" and ")}` : ""}`)),
-        chip(r.status === "published" ? "present" : r.status === "retired" ? "absent" : "expected", r.status[0].toUpperCase() + r.status.slice(1)), slot); };
+        chip(r.status === "published" ? "present" : r.status === "retired" ? "absent" : "expected", r.status[0].toUpperCase() + r.status.slice(1)), slot, stds); };
     const published = resources.filter(r => r.status !== "retired");
     const kRow = k => { const add = h("select", { class: "field", "aria-label": `Add a resource to ${k.name}` }, h("option", { value: "" }, "Add a resource…"), published.filter(r => !k.items.includes(r.id)).map(r => h("option", { value: r.id }, r.title)));
       return h("li", { class: "row wrap" }, h("span", { class: "grow" }, h("b", {}, k.name), h("br"), h("span", { class: "muted small" }, `${k.items.length} resources · ${k.schools} schools use it${k.reviewBy ? ` · review by ${fmtDay(k.reviewBy)}` : ""}`)),
@@ -9634,7 +9898,8 @@ async function digitalResourcesCard() {
     box.replaceChildren(h("h3", {}, "Digital resources"),
       ...(["superintendent", "it_admin"].includes(role) ? await manage() : []),
       ...(["principal", "librarian"].includes(role) ? await choose() : []),
-      h("h4", {}, "What your school offers"), h("form", { class: "row wrap", role: "search", onsubmit: async e => { e.preventDefault(); results.replaceChildren(await browse(q.value.trim())); } }, q, h("button", { class: "btn small", type: "submit" }, "Search")), results);
+      h("h4", {}, "What your school offers"), h("form", { class: "row wrap", role: "search", onsubmit: async e => { e.preventDefault(); results.replaceChildren(await browse(q.value.trim())); } }, q, h("button", { class: "btn small", type: "submit" }, "Search")), results,
+      ["parent", "pupil", "volunteer", "chief_of_staff"].includes(role) ? null : await stateStandardFinder());
   }
   await load();
   return box;

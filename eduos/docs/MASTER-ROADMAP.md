@@ -506,11 +506,11 @@ State athletic associations retain appropriate independent governance and decisi
 
 | ID | Capability | Status | Evidence on `main` |
 |---|---|---|---|
-| LRN-01 | National curriculum resource catalog | Partial (API/DB slice 1: standards alignment) | [LRN-01 acceptance and API contract](LRN-01-ACCEPTANCE.md). Web and Flutter screens remain. |
+| LRN-01 | National curriculum resource catalog | Partial (API/DB slice 1: standards alignment; slice 2 screens in review) | [LRN-01 acceptance and API contract](LRN-01-ACCEPTANCE.md). Web Library and Courses tabs and Flutter `standard_resources_screen.dart`. |
 | LRN-02 | State standards mapping | Partial (API/DB slice 1; slice 2 screens in review) | [Acceptance and API contract](LRN-02-ACCEPTANCE.md). Web Curriculum tab and Flutter `state_standards_screen.dart`. |
-| LRN-03 | Curriculum alignment | Partial (API/DB slice 1: course alignment and coverage) | [LRN-03 acceptance and API contract](LRN-03-ACCEPTANCE.md). Web and Flutter screens remain. |
-| LRN-04 | Curriculum authoring and publishing | Built (API, web and Flutter) | `db/332`, `db/334`, `db/335`, `src/curriculum-unit-routes.js`, `test/integration/curriculum-units.test.js`; PRs #712, #717, #725, #727 and the tag picker PR. Course managers write units, the school principal reviews, the district publishes; units are tagged with standards from the course's approved LRN-03 sets. Teachers may submit a syllabus or unit outlines unless the district asks for full units. |
-| LRN-05 | Lesson and assessment libraries | Partial (API/DB slice 1: assessment item bank) | [LRN-05 acceptance and API contract](LRN-05-ACCEPTANCE.md). Web and Flutter screens remain. |
+| LRN-03 | Curriculum alignment | Partial (API/DB slice 1: course alignment and coverage; slice 2 screens in review) | [LRN-03 acceptance and API contract](LRN-03-ACCEPTANCE.md). Web course page card and Flutter `course_coverage_card.dart`. |
+| LRN-04 | Curriculum authoring and publishing | Built (API, web and Flutter) | `db/332`, `db/334`, `db/335`, `db/341`, `src/curriculum-unit-routes.js`, `test/integration/curriculum-units.test.js`; PRs #712, #717, #725, #727 and the tag picker PR. Course managers write units, the school principal reviews, the district publishes; units are tagged with standards from the course's approved LRN-03 sets. Teachers may submit a syllabus or unit outlines unless the district asks for full units. |
+| LRN-05 | Lesson and assessment libraries | Partial (API/DB slice 1: assessment item bank; slice 2 screens in review) | [LRN-05 acceptance and API contract](LRN-05-ACCEPTANCE.md). Web question bank on Courses and Curriculum, and Flutter `question_bank_screen.dart`. |
 | LRN-06 | Differentiated instruction | Planned / Missing (unverified) | — |
 | LRN-07 | Special education and accommodation workflows | Partial | `src/learning-routes.js` |
 | LRN-08 | Intervention tracking | Partial (API/DB slice 1: progress monitoring) | [LRN-08 acceptance and API contract](LRN-08-ACCEPTANCE.md). Web and Flutter screens remain. |
@@ -518,7 +518,7 @@ State athletic associations retain appropriate independent governance and decisi
 | LRN-10 | Career and technical education | Partial (API/DB slices 1 and 2) | [LRN-10 acceptance and API contract](LRN-10-ACCEPTANCE.md). Web and Flutter screens remain. |
 | LRN-11 | College and career readiness | Partial (API/DB slice 1) | [LRN-11 acceptance and API contract](LRN-11-ACCEPTANCE.md). Web and Flutter screens and family reads remain. |
 | LRN-12 | Workforce credentialing | Partial (API/DB slice 1) | [LRN-12 acceptance and API contract](LRN-12-ACCEPTANCE.md). Web and Flutter screens remain. |
-| LRN-13 | Continuing education | Partial (API/DB slice 1) | [LRN-13 acceptance and API contract](LRN-13-ACCEPTANCE.md). Web and Flutter screens remain. |
+| LRN-13 | Continuing education | Partial (API/DB slice 1; slice 2 screens in review) | [LRN-13 acceptance and API contract](LRN-13-ACCEPTANCE.md). Web Staffing tab and Flutter `continuing_education_screen.dart`. |
 | LRN-14 | Approved AI teaching assistants | Planned / Missing (unverified) | — |
 | LRN-15 | Learning analytics with explainable evidence | Partial | `src/edal-routes.js`, `src/portfolio-routes.js`, `src/day-planner-routes.js` |
 | LRN-16 | Project NOMAD: offline learning-resource library | Planned / Missing (unverified) | `eduos/edge-platform/` (offline platform evidence only; item requires architecture approval and license review) |
@@ -870,6 +870,7 @@ these PRs. The repository open-PR listing was empty at this refresh.
 | Item | Shipped in slice | Remaining work |
 |---|---|---|
 | LRN-05 slice 1 | Migration 309 and the assessment bank API add district item review and copying into authorized quizzes. | Web and Flutter screens. |
+| LRN-05 slice 2 | Web question bank on the teacher and principal Courses tab (principals gain that tab) and the superintendent Curriculum tab, an "Add a question from the bank" picker on each quiz, and Flutter `question_bank_screen.dart`. | None for the screens. |
 
 ### LRN-08 implementation log
 
@@ -909,6 +910,7 @@ these PRs. The repository open-PR listing was empty at this refresh.
 | FIN-13c slice 1 | Migration 318 and the private-school billing API require a third person to confirm an approved refund payout on the existing HSP-05 row. | Other finance workflows. |
 | FIN-13c slice 2 | Migration 319 and the private-school billing API require independent verification of aid and discounts before invoice issue and of payment providers before payment recording. | Other finance workflows. |
 | LRN-13 slice 1 | Migration 317 and the staff API support a fixed-code district continuing-education catalog and manager-confirmed staff completions with school-year credit totals. | Web and Flutter screens. |
+| LRN-13 slice 2 | Web Staffing tab: own credits for staff, and the catalog with completions for district managers. Flutter `continuing_education_screen.dart` shows own credits. | Managers record completions on the web only. |
 
 ### FIN-02 implementation log
 
@@ -954,7 +956,7 @@ Current main is `144e6c30e471e7818e0ee6e7652340afcc13ffc0` (merge #700). This ta
 | #693 | SAFE-06 slice 3 | Neutral notices when a district alert starts (`db/328`). | Broader owner-approved scope remains. |
 | #692 / #690 / #685 / #635 / #633 | PHOTO-01 slices 6 / 5 / 4 / 3 / 2 | Slices merged. | Wider all-person profile and display scope remains. |
 | #689 / #686 / #683 / #680 | ART-2 | State and territory artwork sheets and linking merged. | — |
-| #688 | WATCH-01 | Requirements merged. | No code yet. |
+| #688 | WATCH-01 | Requirements merged; slice 1 (viewer accounts, `db/336`) in review. | Passkeys (slice 1b), then slices 2 to 9. |
 | #641 / #644 / #560 | FIN-13c / FIN-13a/b | FIN-13c slices and FIN-13a/b foundation merged. | Earlier "not merged" statements are obsolete. |
 | #620, #616-#619, #622-#624, #587-#589 | ATH-03, APP-14, TRN-05, SAFE-08, SAFE-10, FED-09, TRN-09, OPS-16, APP-13, TRN-08 secretary tabs | Screens merged that older rows called "in review". | — |
 | #515 | Reporting UI | Print-layout fix merged. | Earlier "open" statements are obsolete. |
