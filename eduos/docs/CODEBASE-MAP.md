@@ -16,7 +16,7 @@ and desktop app, and a Roku TV channel. Everything that runs lives in `eduos/`. 
 school through one sign-in: districts, homeschool families and private schools. The database keeps each one
 apart. People outside all three (a grandparent watching a school stream) get a viewer account (WATCH-01,
 `src/viewer-auth.js`): they sign in with Google, Apple or Microsoft, or a passkey (`src/webauthn.js`), at `/watch/`, and a viewer
-session reaches only `/api/viewer`.
+session reaches only `/api/viewer`. A viewer buys stream passes through the district's own checkout (`src/viewer-passes.js`, db/350).
 
 | Part | Where | What it does |
 | --- | --- | --- |
