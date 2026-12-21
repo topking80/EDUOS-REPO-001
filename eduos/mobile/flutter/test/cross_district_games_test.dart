@@ -6,7 +6,9 @@
 // roster for an agreed game as names with Eligible or Not eligible. State
 // associations slice 2: on a scheduled game the host athletic director marks
 // state oversight; the other side never sees Mark; on an overseen game each
-// side's athletic director sends its own roster to the association.
+// side's athletic director sends its own roster to the association. Slice 3:
+// the host marks a playoff game with the playoff switch on; on an overseen
+// playoff game each side reads the association's officials as name and role.
 import 'dart:convert';
 
 import 'package:eduos_mobile_branding/ui/screens/cross_district_games_screen.dart';
@@ -236,7 +238,7 @@ void main() {
     expect(find.text('Mark as overseen by UIL?'), findsOneWidget);
     await tester.tap(find.widgetWithText(FilledButton, 'Mark'));
     await tester.pumpAndSettle();
-    expect(jsonDecode(fake.sent('POST', '$games/g5/oversight').single.body), {'associationId': 'sa1'});
+    expect(jsonDecode(fake.sent('POST', '$games/g5/oversight').single.body), {'associationId': 'sa1', 'playoff': false});
     expect(find.text('Marked. UIL oversees this game.'), findsOneWidget);
     expect(fake.sent('GET', '$games/g5/oversight'), hasLength(2), reason: 'the games reload');
   });
@@ -251,8 +253,55 @@ void main() {
     await openScreen(tester);
     await tester.scrollUntilVisible(find.text('Not overseen. The host school\'s athletic director marks it.'), 300, scrollable: screenList());
     expect(find.text('Mark'), findsNothing);
+    expect(find.text('This is a playoff game'), findsNothing);
     expect(find.text('Send roster to the association'), findsNothing);
     expect(fake.sent('POST', '$games/g6/oversight'), isEmpty);
+  });
+
+  testWidgets('the host marks a playoff game with the playoff switch on', (tester) async {
+    final fake = FakeServer({
+      ...server(director: true),
+      'GET $games': (_) => {'data': [scheduled('g9', host: true)]},
+      'GET $games/g9/oversight': (_) => {'data': {'overseenBy': null, 'playoff': false, 'choices': [uil()]}},
+      'POST $games/g9/oversight': (_) => {'data': {'overseenBy': uil(), 'playoff': true}},
+    }, role: 'teacher');
+    await launch(tester, fake);
+    await openScreen(tester);
+    await tester.scrollUntilVisible(find.text('Mark'), 300, scrollable: screenList());
+    await tester.ensureVisible(find.text('This is a playoff game'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('This is a playoff game'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Mark'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Mark'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('As a playoff game, UIL assigns the officials'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, 'Mark'));
+    await tester.pumpAndSettle();
+    expect(jsonDecode(fake.sent('POST', '$games/g9/oversight').single.body), {'associationId': 'sa1', 'playoff': true});
+    expect(find.text('Marked. UIL oversees this playoff game.'), findsOneWidget);
+  });
+
+  testWidgets('on an overseen playoff game each side reads the association\'s officials by name and role', (tester) async {
+    final fake = FakeServer({
+      ...server(director: true),
+      'GET $games': (_) => {'data': [scheduled('g10', host: false)]},
+      'GET $games/g10/oversight': (_) => {'data': {'overseenBy': uil(), 'playoff': true, 'choices': [uil()]}},
+      'GET $games/g10/association-officials': (_) => {'data': [
+            {'name': 'Dana Cole', 'role': 'referee', 'assignedAt': now},
+            {'name': 'Lee Park', 'role': 'line', 'assignedAt': now},
+          ]},
+    }, role: 'teacher');
+    await launch(tester, fake);
+    await openScreen(tester);
+    await tester.scrollUntilVisible(find.text('Lee Park: Line official'), 300, scrollable: screenList());
+    expect(find.text('Playoff'), findsOneWidget);
+    expect(find.text('UIL assigns the officials for this playoff game.'), findsOneWidget);
+    expect(find.text('Officials from the association'), findsOneWidget);
+    expect(find.text('Dana Cole: Referee'), findsOneWidget);
+    expect(find.text('Mark'), findsNothing);
+    expect(fake.sent('GET', '$games/g10/association-officials'), hasLength(1));
   });
 
   testWidgets('each side sends its own roster for an overseen game to the right path', (tester) async {
@@ -267,6 +316,8 @@ void main() {
     await tester.scrollUntilVisible(find.text('Send roster to the association'), 300, scrollable: screenList());
     expect(find.text('Overseen by University Interscholastic League (UIL).'), findsOneWidget);
     expect(find.text('Mark'), findsNothing);
+    expect(find.text('Officials from the association'), findsNothing, reason: 'not a playoff game');
+    expect(fake.sent('GET', '$games/g7/association-officials'), isEmpty);
     await tester.ensureVisible(find.text('Send roster to the association'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Send roster to the association'));
