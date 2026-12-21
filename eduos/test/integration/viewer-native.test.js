@@ -1,4 +1,4 @@
-// WATCH-01 slice 5 (db/353): a viewer signs in to the phone app, against real
+// WATCH-01 slice 5 (db/354): a viewer signs in to the phone app, against real
 // PostgreSQL as the runtime role. The app opens the system browser with its
 // own PKCE challenge and a registered redirect; the server hands back a
 // single-use code; the app redeems it with its verifier for a bearer viewer

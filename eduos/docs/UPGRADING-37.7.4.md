@@ -18,9 +18,10 @@ DATABASE_URL=<owner url> npm run db:migrate
 The runner's historical fixed list ends at
 `050_restore_safe_generated_columns.sql`. It discovers every later numbered
 migration with `shippedMigrations()` and applies the discovered files in
-filename order. The checkout through ATH-14 part C, WATCH-01 phone sign-in and TRN-01
-route change comments contains **344 numbered migration files**, with the highest
-prefix at 353 (`353_watch01_viewer_native_sign_in.sql`). Prefixes 335–353 are contiguous.
+filename order. The checkout through ATH-14 part C (with its home-school
+cards follow-up), WATCH-01 phone sign-in and TRN-01 route change comments contains
+**345 numbered migration files**, with the highest prefix at 354
+(`354_watch01_viewer_native_sign_in.sql`). Prefixes 335–354 are contiguous.
 Prefixes 084 and 141–149 are
 intentionally unused. Prefixes 083 and 086 each have two historical files;
 do not rename, renumber, fill gaps, or edit an already-applied migration.
@@ -175,7 +176,8 @@ The post-37.7.4 migration additions on this checkout are:
 | `350_watch01_viewer_passes.sql` | WATCH-01 slice 3. A viewer buys a stream pass or season stream pass through the district's own checkout: each viewer who buys gets one buyer row in `users` (issuer `urn:eduos:viewer`, no sign-in) that a trigger keeps out of every district, family and private school; a restrictive policy lets the `viewer` role order one stream pass at a time and nothing else; the payment and settlement policies accept `viewer` beside `parent`; `viewer_pass_orders` records where each order lives; the catalog names each pass's ticket type. Apply the runtime grants template with the migration. |
 | `351_watch01_viewer_watch.sql` | WATCH-01 slice 4. One definer, `eduos_viewer_event_place`, that gives a viewer's access check the event's district and school only while its latest stream is public, not over, in a district that allows public streams. The district's existing stream gate (kill switch, media consent, pass) then runs as the viewer's buyer row. No table, no backfill. Apply the runtime grants template with the migration. |
 | `352_trn01_route_change_comments.sql` | TRN-01 slice 3. Adds an optional staff `comment` (1 to 500 characters) to `transport_route_changes`; the route and stop history triggers copy it from the transaction's `app.route_change_comment` setting, and the route guard refuses retiring a route without one. Who reads the history is unchanged. Existing history rows keep a null comment. Apply the runtime grants template with the migration (one new helper function). |
-| `353_watch01_viewer_native_sign_in.sql` | WATCH-01 slice 5, phone sign-in for viewers. `viewer_pending_logins` gains the app's challenge and redirect; `viewer_native_handoffs` holds a single-use 60-second code (no session secret) under forced RLS with no runtime access; `eduos_viewer_take_login` is dropped and recreated with two more columns; definers start a phone sign-in, hand off, and redeem the code into a viewer session. Off while `NATIVE_APP_REDIRECT_URIS` is empty. No backfill. Apply the runtime grants template with the migration. |
+| `353_ath14c_home_athlete_cards.sql` | ATH-14 part C follow-up. An athletic trainer reads the HO-02 action cards (the four plain fields, never the clinical text) of its own school's athletes: active cards shared with staff, for learners on an active roster of a published sport at that school, only while the trainer holds an active `athletic_trainer` membership there. One definer, `eduos_athletic_home_cards()`; adds the `home_athlete_cards` read-log type, and every read is logged. No table, no backfill. Apply the runtime grants template with the migration. |
+| `354_watch01_viewer_native_sign_in.sql` | WATCH-01 slice 5, phone sign-in for viewers. `viewer_pending_logins` gains the app's challenge and redirect; `viewer_native_handoffs` holds a single-use 60-second code (no session secret) under forced RLS with no runtime access; `eduos_viewer_take_login` is dropped and recreated with two more columns; definers start a phone sign-in, hand off, and redeem the code into a viewer session. Off while `NATIVE_APP_REDIRECT_URIS` is empty. No backfill. Apply the runtime grants template with the migration. |
 
 These migration names describe schema changes, not proof that every associated
 client workflow or production integration is enabled. In particular, migrations
