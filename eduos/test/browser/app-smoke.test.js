@@ -175,10 +175,13 @@ let ath14 = false, dashSent = [];
 // ATH-14: when set (with ath03), the school has an open challenge, another district has one on the board, and one game is agreed
 // (slice 3: the other school shared its roster as name and eligible).
 let ath14b = false, xdSent = [];
+// ATH-14 slice 2: with ath14b, "host" or "other" makes xg1 a scheduled game on that side; the other side's is already overseen by UIL.
+let xdOversight = null;
 // ATH-14 part C: when set, the nurse has a game away (xg2) and a treated athlete to log, the host has two cards on xg1 and a
 // trainer to assign, the district has a sports slip and a guardian has one to sign. mcTrail lists who asked for any of it.
 let ath14c = false, mcSent = [], mcTrail = [];
-// ATH-14 state associations: when set, the district sees a pending association (one vouch, not ours) and an active one it proposed.
+// ATH-14 state associations: when set, the district sees a pending association (one vouch, not ours), an active one it proposed
+// and is linked to (slice 2), and another active one it isn't linked to.
 let ath14sa = false, saSent = [];
 const MC_ANA = "a1111111-0000-4000-8000-000000000001", MC_BEN = "b2222222-0000-4000-8000-000000000002", MC_CARA = "c3333333-0000-4000-8000-000000000003";
 const MC_TRAINER = "d4444444-0000-4000-8000-000000000004", SS_ID = "5a000001-0000-4000-8000-000000000005", SS_CHILD = "c1000001-0000-4000-8000-000000000006";
@@ -416,7 +419,10 @@ function mockApi(role, pathname, failWebhookLoads = false) {
   }
   if (ath14sa && pathname === "/api/district/associations") return { data: [
     { id: "sa1", name: "Florida High School Athletic Association", shortName: "FHSAA", state: "FL", status: "pending", vouches: 1, vouchedByUs: false, proposedByUs: false },
-    { id: "sa2", name: "University Interscholastic League", shortName: "UIL", state: "TX", status: "active", vouches: 3, vouchedByUs: true, proposedByUs: true }] };
+    { id: "sa2", name: "University Interscholastic League", shortName: "UIL", state: "TX", status: "active", vouches: 3, vouchedByUs: true, proposedByUs: true },
+    { id: "sa4", name: "Arkansas Activities Association", shortName: "AAA", state: "AR", status: "active", vouches: 3, vouchedByUs: false, proposedByUs: false }] };
+  if (ath14sa && pathname === "/api/district/association-links") return { data: [
+    { associationId: "sa2", name: "University Interscholastic League", shortName: "UIL", state: "TX", linkedAt: "2026-12-01T15:00:00Z" }] };
   if (ath14b) switch (pathname) {
     case "/api/athletics/team-registrations": return { data: [{ id: "tr2", schoolId: "s1", activityId: "a1", associationRef: "us-tx-uil", membershipId: "am1", level: "varsity",
       effectiveFrom: "2026-08-01", effectiveTo: "2099-06-30", status: "approved", requestedBy: "u9", requestedAt: now, approvedBy: "u8", approvedAt: now, approvalEvidence: "UIL 55" }] };
@@ -427,9 +433,14 @@ function mockApi(role, pathname, failWebhookLoads = false) {
       level: "varsity", associationRef: "us-tx-uil", genderDivision: "girls", groupingName: null, windowFrom: "2099-02-01", windowTo: "2099-02-28", homeAway: "either", note: null,
       contact: { phone: "555-0100" }, postedAt: now }] } };
     case "/api/athletics/cross-district-games": return { data: [{ id: "xg1", schoolId: "s1", schoolName: "Maple", sport: "Falcons Soccer", activityId: "a1", registrationId: "tr2", level: "varsity",
-      posted: true, otherDistrictName: "Lakeside", otherSchoolName: "Lakeside High", otherContact: { email: "ad@lake.test" }, ownContact: { email: "ad@maple.test" }, isHost: true,
-      proposedStartsAt: new Date(Date.now() + 864e5).toISOString(), status: "proposed", reasonCode: null, confirmedAt: now, otherConfirmedAt: now,
+      posted: true, otherDistrictName: "Lakeside", otherSchoolName: "Lakeside High", otherContact: { email: "ad@lake.test" }, ownContact: { email: "ad@maple.test" }, isHost: xdOversight !== "other",
+      proposedStartsAt: new Date(Date.now() + 864e5).toISOString(), status: xdOversight ? "scheduled" : "proposed", reasonCode: null, confirmedAt: now, otherConfirmedAt: now,
       approvedAt: role === "superintendent" ? null : now, otherApprovedAt: now, contestId: null, createdAt: now }] };
+    case "/api/athletics/cross-district-games/xg1/oversight": {
+      const choices = [{ associationId: "sa2", name: "University Interscholastic League", shortName: "UIL" }, { associationId: "sa5", name: "Texas Association of Private and Parochial Schools", shortName: "TAPPS" }];
+      const marked = xdSent.find(x => x.path === "/api/athletics/cross-district-games/xg1/oversight");
+      return { data: xdOversight === "other" ? { overseenBy: choices[0], choices: [] } : { overseenBy: marked ? choices.find(c => c.associationId === marked.associationId) || null : null, choices } };
+    }
     case "/api/athletics/cross-district-games/xg1/roster": return { data: { shared: true, canShare: true, asOf: now,
       athletes: [{ name: "Ana Ruiz", eligible: true }, { name: "Ben Okafor", eligible: false }] } };
     case "/api/district/athletic-exchange": return { data: { configured: false, enabled: false, stateModel: null, closedRetentionDays: null, stateRuleReference: null, shareEligibility: false, changedAt: null,
@@ -1327,6 +1338,12 @@ function startServer() {
           const data = /^\/api\/athletics\/cross-district-games\/[^/]+\/medical-cards$/.test(pathname) ? { sent: (b.studentIds || []).map(studentId => ({ studentId, cards: 1 })), refused: [] } : { id: "x6" };
           res.writeHead(201, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify({ data })); });
       }
+      if (pathname.startsWith("/api/district/association-links") && req.method === "POST") {
+        let raw = ""; req.on("data", c => { raw += c; });
+        return req.on("end", () => { saSent.push({ path: pathname, ...JSON.parse(raw || "{}") });
+          const removed = pathname.endsWith("/remove");
+          res.writeHead(removed ? 200 : 201, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify({ data: removed ? { removedRosters: 2 } : {} })); });
+      }
       if (pathname.startsWith("/api/district/associations") && req.method === "POST") {
         let raw = ""; req.on("data", c => { raw += c; });
         return req.on("end", () => { saSent.push({ path: pathname, ...JSON.parse(raw || "{}") });
@@ -1336,7 +1353,7 @@ function startServer() {
       if ((/^\/api\/athletics\/(challenge|cross-district-games)/.test(pathname) && req.method === "POST") || (pathname === "/api/district/athletic-exchange" && req.method === "PUT")) {
         let raw = ""; req.on("data", c => { raw += c; });
         return req.on("end", () => { xdSent.push({ path: pathname, ...JSON.parse(raw || "{}") });
-          res.writeHead(201, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify({ data: { id: "x5" } })); });
+          res.writeHead(201, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify({ data: pathname.endsWith("/send-association-roster") ? { sent: 3 } : { id: "x5" } })); });
       }
       if (pathname.startsWith("/api/athletics/team-registrations") && req.method === "POST") {
         let raw = ""; req.on("data", c => { raw += c; });
@@ -2685,7 +2702,9 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
   // ATH-14 part B: the athletic director posts a challenge (with only the contact they chose), withdraws one with a reason code,
   // accepts another district's challenge with a date, schedules an agreed game, reads the other team's roster (name and
   // eligible, as words) and shares their own; the superintendent turns the exchange and eligibility sharing on and
-  // approves a game; the principal only reads; a coach (a teacher who isn't the director) and a parent see nothing. All pass axe.
+  // approves a game; the principal only reads; a coach (a teacher who isn't the director) and a parent see nothing.
+  // Slice 2: on a scheduled game the host marks it overseen by an association and sends the roster; the other side
+  // sees no Mark, only the send. All pass axe.
   {
     let page;
     const waitFor = async js => { for (let i = 0; i < 100; i++) { if (await page.eval(js)) return true; await new Promise(r => setTimeout(r, 100)); } return false; };
@@ -2770,6 +2789,44 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       if (page.errors.length) failures.push(`superintendent games with other districts: ${page.errors[0].split("\n")[0]}`);
       page.close(); mockSchool = "s1";
 
+      // Slice 2: state oversight of the now scheduled game.
+      const sendLabel = "Send roster to the association: Falcons Soccer with Lakeside High (Lakeside)", markLabel = "Mark state-overseen: Falcons Soccer with Lakeside High (Lakeside)";
+      const toastHas = w => waitFor(`(document.getElementById("toast")?.textContent || "").includes(${jsLiteral(w)})`);
+      ath03 = true; xdOversight = "host"; xdSent = []; state.role = "teacher"; page = await Page.open(chrome.port);
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/activities` });
+      await page.mainText();
+      if (!(await waitFor(`!!document.getElementById("xo-xg1")`))) failures.push("host athletic director: no association to pick for state oversight");
+      if (!(await page.eval(`(${card}?.innerText || "").includes("State oversight")`))) failures.push("host athletic director: no State oversight");
+      await axeScan(page, "host athletic director: state oversight", a11y);
+      await page.eval(`(() => { const s = document.getElementById("xo-xg1"); if (!s) return; s.value = "sa5"; document.querySelector(${jsLiteral(`button[aria-label="${markLabel}"]`)}).click(); })()`);
+      await sentCount(1);
+      if (JSON.stringify(xdSent[0]) !== JSON.stringify({ path: "/api/athletics/cross-district-games/xg1/oversight", associationId: "sa5" })) failures.push(`host mark oversight: ${JSON.stringify(xdSent[0])}`);
+      if (!(await waitFor(`!!document.querySelector(${jsLiteral(`button[aria-label="${sendLabel}"]`)})`))) failures.push("host athletic director: no roster send once overseen");
+      const ov = await page.eval(`${card}?.innerText || ""`);
+      for (const w of ["Overseen by Texas Association of Private and Parochial Schools (TAPPS)", "name, school, grade and eligible", "guardian signed the district sports slip"])
+        if (!ov.includes(w)) failures.push(`host state oversight: "${w}" is missing`);
+      await axeScan(page, "host athletic director: overseen game", a11y);
+      await page.eval(`document.querySelector(${jsLiteral(`button[aria-label="${sendLabel}"]`)})?.click()`);
+      await sentCount(2);
+      if (JSON.stringify(xdSent[1]) !== JSON.stringify({ path: "/api/athletics/cross-district-games/xg1/send-association-roster" })) failures.push(`host roster send: ${JSON.stringify(xdSent[1])}`);
+      if (!(await toastHas("Sent 3 athletes to TAPPS."))) failures.push("host roster send: no count in the toast");
+      if (page.errors.length) failures.push(`host state oversight: ${page.errors[0].split("\n")[0]}`);
+      page.close();
+
+      xdOversight = "other"; xdSent = []; page = await Page.open(chrome.port);
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/activities` });
+      await page.mainText();
+      if (!(await waitFor(`!!document.querySelector(${jsLiteral(`button[aria-label="${sendLabel}"]`)})`))) failures.push("visiting athletic director: no roster send on an overseen game");
+      if (await page.eval(`!!document.getElementById("xo-xg1") || !!document.querySelector(${jsLiteral(`button[aria-label="${markLabel}"]`)})`)) failures.push("visiting athletic director: sees Mark");
+      if (!(await page.eval(`(${card}?.innerText || "").includes("Overseen by University Interscholastic League (UIL)")`))) failures.push("visiting athletic director: doesn't see who oversees the game");
+      await axeScan(page, "visiting athletic director: overseen game", a11y);
+      await page.eval(`document.querySelector(${jsLiteral(`button[aria-label="${sendLabel}"]`)})?.click()`);
+      await sentCount(1);
+      if (JSON.stringify(xdSent[0]) !== JSON.stringify({ path: "/api/athletics/cross-district-games/xg1/send-association-roster" })) failures.push(`visiting roster send: ${JSON.stringify(xdSent[0])}`);
+      if (!(await toastHas("Sent 3 athletes to UIL."))) failures.push("visiting roster send: no count in the toast");
+      if (page.errors.length) failures.push(`visiting state oversight: ${page.errors[0].split("\n")[0]}`);
+      page.close(); xdOversight = null;
+
       for (const [role, director] of [["parent", true], ["teacher", false]]) {
         ath03 = director; state.role = role; page = await Page.open(chrome.port);
         await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/activities` });
@@ -2778,16 +2835,18 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
         if (await page.eval(`!!${card}`)) failures.push(`${role}${director ? "" : " (a coach, not the director)"}: sees games with other districts`);
         page.close();
       }
-    } finally { page?.close(); ath03 = false; ath14b = false; mockSchool = "s1"; }
+    } finally { page?.close(); ath03 = false; ath14b = false; xdOversight = null; mockSchool = "s1"; }
   }
   // ATH-14 state associations: the superintendent sees pending and active associations with their vouch count, vouches
-  // after a plain confirmation and proposes one; district IT sees the card too; a principal and a teacher don't. All pass axe.
+  // after a plain confirmation and proposes one; slice 2: links the district to an active association after a confirmation
+  // and unlinks one with a reason. District IT sees the card without the links; a principal and a teacher don't. All pass axe.
   {
     let page;
     const waitFor = async js => { for (let i = 0; i < 100; i++) { if (await page.eval(js)) return true; await new Promise(r => setTimeout(r, 100)); } return false; };
     const sentCount = async n => { for (let i = 0; i < 50 && saSent.length < n; i++) await new Promise(r => setTimeout(r, 100)); };
     const card = `document.querySelector('main section[aria-label="State associations"]')`;
     const vouchLabel = "Vouch for Florida High School Athletic Association (FHSAA), Florida";
+    const linkLabel = "Link Arkansas Activities Association (AAA), Arkansas", unlinkLabel = "Unlink University Interscholastic League (UIL), Texas";
     ath14sa = true; saSent = [];
     try {
       state.role = "superintendent"; mockSchool = null; page = await Page.open(chrome.port);
@@ -2813,6 +2872,26 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       if (JSON.stringify(saSent[1]) !== JSON.stringify({ path: "/api/district/associations", name: "Texas Association of Private and Parochial Schools", shortName: "TAPPS", state: "TX",
         website: "https://www.tapps.biz", staffPageUrl: "https://www.tapps.biz/staff", sports: ["Football", "Soccer"], firstAdminName: "Pat Director", firstAdminEmail: "pat@tapps.test" }))
         failures.push(`superintendent propose: ${JSON.stringify(saSent[1])}`);
+      // Slice 2: links. UIL is linked already and FHSAA is pending, so only AAA offers Link.
+      if (!(await waitFor(`!!document.querySelector(${jsLiteral(`button[aria-label="${linkLabel}"]`)})`))) failures.push("superintendent: no Link on an active association");
+      const lt = await page.eval(`${card}?.innerText || ""`);
+      for (const w of ["Linked to your district", "deletes the association's copies of your rosters at once", "All associations"])
+        if (!lt.includes(w)) failures.push(`superintendent association links: "${w}" is missing`);
+      if (await page.eval(`!!${card}?.querySelector('button[aria-label^="Link University"], button[aria-label^="Link Florida"]')`)) failures.push("superintendent: Link on a linked or pending association");
+      await page.eval(`document.querySelector(${jsLiteral(`button[aria-label="${linkLabel}"]`)})?.click()`);
+      if (!(await waitFor(`!!document.querySelector("dialog[open]")`))) failures.push("superintendent: linking asks for no confirmation");
+      await axeScan(page, "superintendent: link confirmation", a11y);
+      await page.eval(`document.querySelector("dialog[open] button[type=submit]")?.click()`);
+      await sentCount(3);
+      if (JSON.stringify(saSent[2]) !== JSON.stringify({ path: "/api/district/association-links", associationId: "sa4" })) failures.push(`superintendent link: ${JSON.stringify(saSent[2])}`);
+      await waitFor(`!!document.querySelector(${jsLiteral(`button[aria-label="${unlinkLabel}"]`)})`);
+      await page.eval(`document.querySelector(${jsLiteral(`button[aria-label="${unlinkLabel}"]`)})?.click()`);
+      if (!(await waitFor(`!!document.querySelector('input[aria-label="Why unlink UIL?"]')`))) failures.push("superintendent: unlinking asks for no reason");
+      await axeScan(page, "superintendent: unlink with a reason", a11y);
+      await page.eval(confirmJs("Why unlink UIL?", "We left the league"));
+      await sentCount(4);
+      if (JSON.stringify(saSent[3]) !== JSON.stringify({ path: "/api/district/association-links/sa2/remove", reason: "We left the league" })) failures.push(`superintendent unlink: ${JSON.stringify(saSent[3])}`);
+      if (!(await waitFor(`(document.getElementById("toast")?.textContent || "").includes("2 roster copies deleted")`))) failures.push("superintendent unlink: no count of deleted rosters");
       if (page.errors.length) failures.push(`superintendent state associations: ${page.errors[0].split("\n")[0]}`);
       page.close();
 
@@ -2820,6 +2899,8 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/integrations` });
       await page.mainText();
       if (!(await waitFor(`!!${card}?.querySelector(${jsLiteral(`button[aria-label="${vouchLabel}"]`)})`))) failures.push("district IT: no state associations card");
+      if (await page.eval(`!!${card}?.querySelector('button[aria-label^="Link "], button[aria-label^="Unlink "]') || (${card}?.innerText || "").includes("Linked to your district")`))
+        failures.push("district IT: sees association links");
       await axeScan(page, "district IT: state associations", a11y);
       page.close(); mockSchool = "s1";
 
@@ -2829,9 +2910,10 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
         await page.mainText();
         await new Promise(r => setTimeout(r, 500));
         if (await page.eval(`!!${card}`)) failures.push(`${role}: sees state associations`);
+        if (await page.eval(`!!document.querySelector('main button[aria-label^="Link "]')`)) failures.push(`${role}: sees Link for an association`);
         page.close();
       }
-      if (saSent.length !== 2) failures.push(`state associations: ${saSent.length} writes sent, expected 2`);
+      if (saSent.length !== 4) failures.push(`state associations: ${saSent.length} writes sent, expected 4`);
     } finally { page?.close(); ath14sa = false; mockSchool = "s1"; }
   }
   // ATH-11: the athletic director enters a team in a state championship; the superintendent records a championship,

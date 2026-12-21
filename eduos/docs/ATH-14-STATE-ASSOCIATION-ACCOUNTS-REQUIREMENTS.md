@@ -85,6 +85,11 @@ So EduOS can't hard-code one list. Plan:
   state, one association's sports, staff titles, opted-in contacts and district chairs) and, for its staff signed
   in with a viewer account, invitations, the admin area (page, titles mapped to role groups, staff invites and
   removal with a reason, chairs) and each member's own contact choice. Member schools on the page wait for a later slice.
+- **Slice 2 (web):** the superintendent links the district to an active association and unlinks it with a reason in
+  the State associations card (district IT keeps the slice 1 view); on a scheduled game between districts the host
+  athletic director marks the overseeing association and each side's athletic director sends its roster; on
+  `/association/` the Eligibility and admin groups see each overseen game with its rosters as name, school, grade and
+  Eligible or Not eligible, and nothing else.
 
 Slice 1 (server): `db/355_ath14_state_associations.sql`, `src/state-association-routes.js` and `scripts/activate-state-association.js` build the accounts, three-district vouching (or the operator's activation), the public page with opt-in contacts, title-to-group mapping, staff invites to a viewer's verified email, district chairs and the audit trail, tested in `test/integration/state-associations.test.js`; officials, oversight and eligibility reading are later slices.
 

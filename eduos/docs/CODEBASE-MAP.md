@@ -260,6 +260,13 @@ installs on a phone from `/app/`.
   reads `/api/associations`, and its staff, signed in with a WATCH-01 viewer account, accept invitations, keep the
   page, titles, staff and district chairs (admin group only) and choose their own public contact through
   `/api/viewer/associations`. Not in Flutter.
+- **State-overseen games (ATH-14 state associations, slice 2):** the superintendent's State associations card
+  lists the district's links (`/api/district/association-links`), links an active association after a plain
+  confirmation and unlinks with a reason (which deletes the association's copies of the district's rosters at once);
+  district IT keeps the slice 1 view. In the games-between-districts panel, the host athletic director marks a
+  scheduled game as overseen by an association both districts link to (`/oversight`), and each side's athletic
+  director sends its own roster (`/send-association-roster`). On `/association/`, the Eligibility and admin groups
+  read each overseen game's rosters as name, school, grade and eligible (`overseen-games`). Not in Flutter.
 
 `public/index.html` and the `eduos-vision.*` files are the older landing and vision pages.
 
