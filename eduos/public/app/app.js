@@ -13722,7 +13722,8 @@ SUBVIEWS.push("tickets", "receipt", "commerce", "payments");
 const money = (c, cur = "USD") => `${c < 0 ? "-" : ""}${cur === "USD" ? "$" : cur + " "}${(Math.abs(Number(c)) / 100).toFixed(2)}`;
 const CM_LINE = { gross: "Paid", processing_fee: "Payment processing", sales_tax: "Sales tax", network_fee: "EduOS network fee", school_share: "School",
   district_share: "District", state_share: "State fund", marketplace_fee: "Marketplace fee", vendor_payable: "Vendor" };
-const CM_ERR = { paid_ticketing_not_configured: "Paid tickets aren't turned on for your district.", guardian_payment_required: "A parent or guardian has to pay for tickets.",
+const CM_ERR = { public_streams_not_allowed: "The district hasn't turned on public streams.", public_stream_title_names_student: "A public stream's title can't name a student. Reword the title.",
+  paid_ticketing_not_configured: "Paid tickets aren't turned on for your district.", guardian_payment_required: "A parent or guardian has to pay for tickets.",
   ticket_capacity_exceeded: "Not enough tickets left.", guardian_school_link_required: "Tickets are for families of this school.", price_below_fees: "The price is lower than the fees.",
   ticket_already_used: "A ticket on this order was already scanned at the gate.", payment_not_refundable: "This payment can't be refunded.",
   split_must_total_100_percent: "The split must add up to 100%.", invalid_rate: "Check the rates.", listing_not_priced: "Set a price for this listing first.",
@@ -14007,7 +14008,9 @@ VIEWS.commerce = async () => {
         h("button", { class: "btn primary", type: "submit" }, "Add tickets"))));
 
     const ev3 = evPick("cm-st-ev"), stAud = h("select", { id: "cm-st-aud" },
-      h("option", { value: "ticket_holders" }, "Ticket / pass holders"), h("option", { value: "school" }, "School"), h("option", { value: "district" }, "District")),
+      h("option", { value: "ticket_holders" }, "Ticket / pass holders"), h("option", { value: "school" }, "School"), h("option", { value: "district" }, "District"),
+      // WATCH-01 (db/340): viewers outside the district, once the district allows it.
+      h("option", { value: "public" }, "Public: anyone with a viewer account")),
       stMode = h("select", { id: "cm-st-mode" }, h("option", { value: "paid_pass" }, "Paid pass required"), h("option", { value: "free" }, "Free")),
       stSs = h("select", { id: "cm-st-ss" }, h("option", { value: "" }, "No season pass"), seasonList.map(x => h("option", { value: x.id }, `${x.title} (${x.school_year})`))),
       stLive = h("input", { id: "cm-st-live", type: "checkbox", class: "check", checked: false }),
@@ -14032,7 +14035,9 @@ VIEWS.commerce = async () => {
           unconsentedMinorsMasked: stMask.checked, streamSecret: stSec.value || undefined });
           toast("Livestream settings saved"); reload(); } catch (err) { cmErr(err, "Couldn't save stream settings."); }
       } }, h("label", { for: "cm-st-ev" }, "Event"), ev3, h("label", { for: "cm-st-mode" }, "Access"), stMode,
-        h("label", { for: "cm-st-aud" }, "Audience"), stAud, h("label", { for: "cm-st-ss" }, "Season pass link"), stSs,
+        h("label", { for: "cm-st-aud" }, "Audience"), stAud,
+        h("p", { class: "small muted" }, "Public streams reach grandparents, former students and anyone else with a viewer account, once the district allows it. A title that names a student can't be public."),
+        h("label", { for: "cm-st-ss" }, "Season pass link"), stSs,
         h("label", { class: "row" }, stLive, h("span", {}, "Live stream enabled (kill switch, off by default)")),
         h("label", { class: "row" }, stMask, h("span", {}, "Unconsented minors excluded or blurred on stream")),
         h("label", { for: "cm-st-sec" }, "Stream secret (write-only)"), stSec,
@@ -14059,6 +14064,16 @@ VIEWS.commerce = async () => {
       } }, h("label", { for: "cm-sp-prov" }, "Provider"), prov, h("label", { for: "cm-sp-cred" }, "API token (write-only)"), cred,
         h("p", { class: "small muted" }, sp.hasCredentials ? "Credentials are on file." : "No credentials stored."),
         h("button", { class: "btn primary", type: "submit" }, "Save provider"))));
+    // WATCH-01 (db/340): the district decides whether its schools may stream to viewers outside the district.
+    const pub = h("input", { id: "cm-sp-public", type: "checkbox", class: "check", checked: Boolean(sp.publicStreamsAllowed) });
+    out.push(h("section", { class: "card", "aria-label": "Public streams" }, h("h2", {}, "Public streams"),
+      h("p", { class: "small muted" }, "When this is on, a principal can open an event's stream to viewers outside the district, such as grandparents and former students. They see only the event's title, school and times, and pay through the district's checkout."),
+      h("form", { class: "stack", onsubmit: async e => {
+        e.preventDefault();
+        try { await api.put("/api/stream-provider/public-streams", { allowed: pub.checked });
+          toast(pub.checked ? "Public streams turned on" : "Public streams turned off"); reload(); } catch (err) { cmErr(err, "Couldn't save the public streams setting."); }
+      } }, h("label", { class: "row" }, pub, h("span", {}, "Let schools stream to viewers outside the district")),
+        h("button", { class: "btn primary", type: "submit" }, "Save"))));
   }
 
   // Create standalone live event (play, concert, assembly, ceremony, etc.) + stream season.
