@@ -299,6 +299,17 @@ stay district to district.
    is a new reader of the athletic directors' work contacts and every member
    school's schedule.
 
+## 9a. Owner's answers (20 December 2026)
+
+1. No state is known to require a shared table; the question was to cover the
+   bases. The shared table stays off.
+2. A hub, if built, belongs to the state associations, which already have
+   offices and would adopt EduOS.
+3. Build the hub later, with slice 4 (connecting deployments).
+4. A district that leaves comes off the hub at once, since the state keeps its
+   own records, unless the state's policy says otherwise.
+5. The state association may read the hub for the games it oversees.
+
 ## 10. What was read
 
 AGENTS.md; `ATH-14-ATHLETIC-DIRECTOR-DASHBOARD-REQUIREMENTS.md` (sections 3 to

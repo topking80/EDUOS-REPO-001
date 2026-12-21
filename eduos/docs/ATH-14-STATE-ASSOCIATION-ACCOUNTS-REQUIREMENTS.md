@@ -1,6 +1,6 @@
 # ATH-14 — State association accounts and page (requirements, ENG-04)
 
-Status: plan for the owner's review. No code yet.
+Status: owner answered 20 December 2026 (section 7). Slice 1 (accounts, vouching, page, roles, district chairs; no student data) is next. Athlete details for associations wait on one more answer.
 
 ## 1. Problem
 
@@ -44,8 +44,9 @@ So EduOS can't hard-code one list. Plan:
 | Eligibility | For a state-overseen game only, read the name-and-eligible roster that a district chose to share (the same two fields as ATH-14 slice 3) | Administrator of Eligibility & Compliance |
 | Staff (listed only) | Appears on the page; no EduOS access | Communications, finance, marketing, operations titles |
 
-3. **District-level roles** like UIL's district chairs are a later slice: a
-   title held by a district employee for one sport and one district grouping.
+3. **District-level roles** like UIL's district chairs are in slice 1 (owner,
+   Dec 20): a title held by a district employee for one sport and one district
+   grouping.
 
 ## 3. The page
 
@@ -80,7 +81,24 @@ So EduOS can't hard-code one list. Plan:
   user reads any district table directly.
 - The page shows no personal contact unless the person turned it on.
 
-## 6. Open questions for the owner
+## 7. Owner's answers (20 December 2026)
+
+1. **Who confirms an account:** an EduOS platform admin, or admins from three
+   different districts, vouch for it. Until then nobody on it can sign in.
+2. **Two associations in one state:** one page each (UIL and TAPPS), since both
+   run events.
+3. **Eligibility group:** the owner said states can see district and student
+   information. Which student fields is still open: the suggestion is name,
+   school, grade and eligible, only for athletes whose guardian signed the
+   district sports slip. No athlete data reaches an association until this is
+   settled.
+4. **Page:** a public side (name, state, website, sports, member schools, staff
+   titles, opted-in contacts) and a private administration side for its staff.
+5. **District chairs:** now, in slice 1.
+6. **Onboarding:** associations already have offices; the work is getting them
+   to adopt EduOS, so the setup has to be something their office can do.
+
+## 8. Original open questions
 
 1. Who confirms that an association account really belongs to that
    association before its admin can sign in: the platform operator, with a
