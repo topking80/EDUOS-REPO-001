@@ -114,6 +114,12 @@ game each side's athletic director sends its own roster (name, school, grade, el
 signed the district sports slip), never queued offline (`test/state_associations_test.dart`,
 `test/cross_district_games_test.dart`).
 
+Slice 3 (phone): in `cross_district_games_screen.dart` the host athletic director marks oversight with a "This is a playoff
+game" switch (sends `playoff`), the other side never sees Mark or the switch, and on an overseen playoff game each side's
+athletic director sees "Playoff", a line that the state association assigns the officials, and its officials as name and
+role (`/association-officials`); association staff use the web page, and nothing is queued offline
+(`test/cross_district_games_test.dart`).
+
 ## 7. Owner's answers (20 December 2026)
 
 1. **Who confirms an account:** an EduOS platform admin, or admins from three

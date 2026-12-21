@@ -382,6 +382,11 @@ as the web app.
   both districts link to (`/cross-district-games/:id/oversight`; the other side never sees Mark), and on an overseen game
   each side's athletic director sends its own roster (name, school, grade, eligible; signed district sports slip only) to
   it (`/send-association-roster`). Never queued.
+- **Association officials (ATH-14 state association accounts, slice 3, phone):** in `cross_district_games_screen.dart` the
+  host athletic director marks oversight with a "This is a playoff game" switch (`playoff` on `/oversight`); on an overseen
+  playoff game each side's athletic director sees "Playoff", a line that the association assigns the officials, and the
+  association's officials as name and role (`/cross-district-games/:id/association-officials`). Association staff manage
+  officials and assignments on the web page. Never queued.
 - **Traveling teams (ATH-14 part C):** `travel_cards_screen.dart`, the athletic trainer's tab. The trainer the host
   athletic director assigned to a game reads the visiting team's medical action cards and marks an athlete treated
   (never queued); under "Our athletes" it reads its own school's athletes' shared action cards. Sending cards, assigning the trainer and the nurse's log update are on the web; the guardian signs

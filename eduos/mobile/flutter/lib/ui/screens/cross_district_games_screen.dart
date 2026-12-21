@@ -30,6 +30,7 @@ const _challengeStatus = {
   'expired': ('absent', 'Expired'),
   'closed': ('absent', 'Closed'),
 };
+const _officialRoles = {'referee': 'Referee', 'umpire': 'Umpire', 'judge': 'Judge', 'line': 'Line official', 'other': 'Official'};
 const _gameStatus = {'proposed': ('expected', 'Proposed'), 'declined': ('absent', 'Declined'), 'scheduled': ('present', 'Scheduled')};
 
 const _signingMissing = 'This server has no signing key, so nothing can be sent to other districts. District IT sets it up.';
@@ -154,12 +155,14 @@ class _Data {
     required this.teams,
     required this.rosters,
     required this.oversight,
+    required this.officials,
   });
   final bool director, enabled, signingReady;
   final List<Json> challenges, board, games, regs, events;
   final Map<String, String> teams; // activity id -> team name
   final Map<String, Json> rosters; // agreed game id -> the other team's roster
-  final Map<String, Json> oversight; // scheduled game id -> {overseenBy, choices}
+  final Map<String, Json> oversight; // scheduled game id -> {overseenBy, playoff, choices}
+  final Map<String, List<Json>> officials; // overseen playoff game id -> [{name, role, assignedAt}]
 }
 
 bool _agreed(Json g) =>
@@ -180,8 +183,11 @@ bool _agreed(Json g) =>
 /// ATH-14 state associations slice 2: on a scheduled game the host athletic
 /// director marks a state association both districts link to as overseeing it
 /// (/oversight); on an overseen game each side's athletic director sends its
-/// own team's roster to that association (/send-association-roster). Writes
-/// are never queued offline.
+/// own team's roster to that association (/send-association-roster). Slice 3:
+/// the host says when marking whether it's a playoff game; on an overseen
+/// playoff game the association assigns the officials, and each side reads
+/// them as name and role (/association-officials). Writes are never queued
+/// offline.
 class CrossDistrictGamesScreen extends StatefulWidget {
   const CrossDistrictGamesScreen({super.key});
 
@@ -196,6 +202,7 @@ class CrossDistrictGamesScreen extends StatefulWidget {
 class _CrossDistrictGamesScreenState extends State<CrossDistrictGamesScreen> {
   Key _key = UniqueKey();
   bool _busy = false;
+  final _playoff = <String, bool>{}; // scheduled game id -> the host's playoff switch
 
   Future<_Data> _load() async {
     final app = AppScope.read(context);
@@ -205,6 +212,7 @@ class _CrossDistrictGamesScreenState extends State<CrossDistrictGamesScreen> {
     var board = const <Json>[], regs = const <Json>[], events = const <Json>[];
     var teams = const <String, String>{};
     final rosters = <String, Json>{}, oversight = <String, Json>{};
+    final officials = <String, List<Json>>{};
     if (director) {
       for (final g in games.where(_agreed)) {
         try {
@@ -218,6 +226,13 @@ class _CrossDistrictGamesScreenState extends State<CrossDistrictGamesScreen> {
           oversight[str(g['id'])] = obj((await app.api.get('/api/athletics/cross-district-games/${str(g['id'])}/oversight'))['data']);
         } on ApiException catch (e) {
           if (e.isUnauthorized) rethrow; // without it, the game shows no oversight
+        }
+      }
+      for (final id in oversight.keys.where((k) => oversight[k]!['overseenBy'] is Map && oversight[k]!['playoff'] == true)) {
+        try {
+          officials[id] = objs((await app.api.get('/api/athletics/cross-district-games/$id/association-officials'))['data']);
+        } on ApiException catch (e) {
+          if (e.isUnauthorized) rethrow; // without it, the game shows no officials
         }
       }
     }
@@ -245,6 +260,7 @@ class _CrossDistrictGamesScreenState extends State<CrossDistrictGamesScreen> {
       teams: teams,
       rosters: rosters,
       oversight: oversight,
+      officials: officials,
     );
   }
 
@@ -301,13 +317,15 @@ class _CrossDistrictGamesScreenState extends State<CrossDistrictGamesScreen> {
   static String _short(Json a) => str(a['shortName']).isEmpty ? str(a['name']) : str(a['shortName']);
 
   Future<void> _mark(String id, Json a) async {
+    final playoff = _playoff[id] ?? false;
     final ok = await confirm(context,
         title: 'Mark as overseen by ${_short(a)}?',
-        text: '${_assoc(a)} oversees this game. Each district then chooses whether to send it the team\'s roster. This can\'t be undone here.',
+        text: '${_assoc(a)} oversees this game. Each district then chooses whether to send it the team\'s roster. '
+            '${playoff ? 'As a playoff game, ${_short(a)} assigns the officials, not your school. ' : ''}This can\'t be undone here.',
         action: 'Mark');
     if (!ok || !mounted) return;
-    await _post('/api/athletics/cross-district-games/$id/oversight', {'associationId': str(a['associationId'])}, 'Marked. ${_short(a)} oversees this game.',
-        'Couldn\'t mark it.');
+    await _post('/api/athletics/cross-district-games/$id/oversight', {'associationId': str(a['associationId']), 'playoff': playoff},
+        'Marked. ${_short(a)} oversees this ${playoff ? 'playoff game' : 'game'}.', 'Couldn\'t mark it.');
   }
 
   Future<void> _sendRoster(String id, Json a) async {
@@ -323,16 +341,31 @@ class _CrossDistrictGamesScreenState extends State<CrossDistrictGamesScreen> {
     });
   }
 
-  /// State oversight on a scheduled game: the host marks it, either side sends its roster.
-  List<Widget> _oversight(Json g, Json o) {
+  /// State oversight on a scheduled game: the host marks it (playoff or not),
+  /// either side sends its roster and reads the association's officials.
+  List<Widget> _oversight(Json g, Json o, List<Json>? officials) {
     final id = str(g['id']);
     final by = o['overseenBy'] is Map ? obj(o['overseenBy']) : null;
+    final playoff = o['playoff'] == true;
     final choices = objs(o['choices']);
     return [
       const SizedBox(height: 8),
       Semantics(header: true, child: Text('State oversight', style: Theme.of(context).textTheme.titleSmall)),
       if (by != null) ...[
         Text('Overseen by ${_assoc(by)}.'),
+        if (playoff) ...[
+          const Align(alignment: Alignment.centerLeft, child: StatusChip('expected', text: 'Playoff')),
+          Text('${_short(by)} assigns the officials for this playoff game.'),
+          const SizedBox(height: 8),
+          Semantics(header: true, child: Text('Officials from the association', style: Theme.of(context).textTheme.titleSmall)),
+          if (officials == null)
+            const Text('Couldn\'t load the officials. Pull down to refresh.')
+          else if (officials.isEmpty)
+            const Text('None assigned yet.')
+          else
+            for (final f in officials) Text('${str(f['name'])}: ${_officialRoles[str(f['role'])] ?? str(f['role'])}'),
+          const SizedBox(height: 8),
+        ],
         const Text('Send it your team\'s roster: name, school, grade and eligible, only for athletes whose guardian signed the district sports slip.'),
         const SizedBox(height: 8),
         OutlinedButton(
@@ -345,6 +378,13 @@ class _CrossDistrictGamesScreenState extends State<CrossDistrictGamesScreen> {
         const Text('Not overseen. Both districts\' superintendents link to the same state association first.')
       else ...[
         const Text('Not overseen. Mark the state association that oversees it:'),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          value: _playoff[id] ?? false,
+          onChanged: _busy ? null : (v) => setState(() => _playoff[id] = v),
+          title: const Text('This is a playoff game'),
+          subtitle: const Text('The state association then assigns the officials, not your school.'),
+        ),
         for (final c in choices)
           Padding(
             padding: const EdgeInsets.only(top: 8),
@@ -456,7 +496,7 @@ class _CrossDistrictGamesScreenState extends State<CrossDistrictGamesScreen> {
           ),
         ]),
       ],
-      if (d.director && str(g['status']) == 'scheduled' && d.oversight[id] != null) ..._oversight(g, d.oversight[id]!),
+      if (d.director && str(g['status']) == 'scheduled' && d.oversight[id] != null) ..._oversight(g, d.oversight[id]!, d.officials[id]),
     ]);
   }
 
