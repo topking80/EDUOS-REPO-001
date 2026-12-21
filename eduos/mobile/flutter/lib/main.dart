@@ -10,6 +10,7 @@ import 'ui/device_sign_in_screen.dart';
 import 'ui/lock_screen.dart';
 import 'ui/shell.dart';
 import 'ui/sign_in_screen.dart';
+import 'ui/viewer_home_screen.dart';
 
 void main(List<String> args) {
   WidgetsFlutterBinding.ensureInitialized();
@@ -79,6 +80,7 @@ class EduOsApp extends StatelessWidget {
               AppStage.signedOut when controller.device.usesDeviceSignIn => const DeviceSignInScreen(),
               AppStage.signedOut || AppStage.offline => const SignInScreen(),
               AppStage.signedIn when controller.locked => const LockScreen(),
+              AppStage.signedIn when controller.isViewer => const ViewerHomeScreen(),
               AppStage.signedIn => const Shell(),
             },
           );

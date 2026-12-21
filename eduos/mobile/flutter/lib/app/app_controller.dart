@@ -99,6 +99,13 @@ class AppController extends ChangeNotifier {
 
   ApiClient get api => _api ?? (throw StateError('Not signed in'));
 
+  /// WATCH-01: a viewer account (outside every district). It reaches only
+  /// /api/viewer, so the app skips the profile, alerts, push and the offline queue.
+  bool get isViewer => _session?.tenantKind == 'viewer';
+
+  /// GET /api/viewer/me: displayName, email, signedInWith.
+  Json viewer = const {};
+
   /// CS-02: this install's Class Share device pin, the SHA-256 of a random
   /// key kept in the device's secure storage. A teacher's session lists it so
   /// one device can't join twice; reinstalling the app makes a new one.
@@ -148,6 +155,7 @@ class AppController extends ChangeNotifier {
     final saved = await _sessions.load();
     if (saved == null || saved.serverUrl != server) return _setStage(AppStage.signedOut);
     _useSession(saved);
+    if (saved.tenantKind == 'viewer') return _startViewer();
     try {
       await _loadProfile();
       // Reopening the app on a shared screen asks for the PIN first.
@@ -204,8 +212,36 @@ class AppController extends ChangeNotifier {
     unawaited(flushQueue());
   }
 
+  /// WATCH-01 (db/354): sign in as a viewer with Google, Apple or Microsoft.
+  Future<void> signInViewer(String provider) async {
+    final target = server;
+    if (target == null) return _setStage(AppStage.needsServer);
+    notice = null;
+    final session = await _auth.signInViewer(target, provider);
+    await _sessions.save(session);
+    _useSession(session);
+    viewer = obj((await api.get('/api/viewer/me'))['data']);
+    _setStage(AppStage.signedIn);
+  }
+
+  /// The viewer sign-in options this server offers (none: the screen shows only school sign-in).
+  Future<List<({String id, String label})>> viewerProviders() async {
+    final target = server;
+    return target == null ? const [] : await _auth.viewerProviders(target);
+  }
+
+  Future<void> _startViewer() async {
+    try {
+      viewer = obj((await api.get('/api/viewer/me'))['data']);
+      _setStage(AppStage.signedIn);
+    } on ApiException catch (e) {
+      if (e.isOffline) return _setStage(AppStage.offline);
+      await _dropSession();
+    }
+  }
+
   Future<void> signOut() async {
-    if (_api != null) await pushRegistrar.unregister(_api!);
+    if (_api != null && !isViewer) await pushRegistrar.unregister(_api!);
     try {
       if (_api != null) await _api!.post('/auth/logout');
     } on ApiException {
@@ -518,6 +554,7 @@ class AppController extends ChangeNotifier {
     _api = null;
     _session = null;
     me = null;
+    viewer = const {};
     brand = null;
     profiles = const [];
     incidents = const [];
