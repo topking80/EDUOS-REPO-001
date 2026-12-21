@@ -13,12 +13,12 @@ import { runAfterCommit } from "./commerce/phases.js";
 import { confirmPayment, pendingCheckout, replayTicketCheckout, startTicketCheckout } from "./commerce/service.js";
 import { HttpError, keysOnly, one, rows, sendError, validId } from "./role-app-util.js";
 
-const buyerActor = (v, userId, place) => ({ viewerId: v.viewerId, userId, districtId: place.district_id, schoolId: place.school_id,
+export const buyerActor = (v, userId, place) => ({ viewerId: v.viewerId, userId, districtId: place.district_id, schoolId: place.school_id,
   role: "viewer", membershipRole: "viewer", sessionId: null });
 const viewerReq = (req, actor) => ({ actor, requestId: req.requestId, body: req.body });
 const orderOut = o => ({ id: o.id, status: o.status, totalCents: o.total_cents, currency: o.currency, holdExpiresAt: o.hold_expires_at || null });
 
-async function buyerUser(viewerId) {
+export async function buyerUser(viewerId) {
   const u = (await pool.query("SELECT eduos_viewer_buyer_user($1) AS id", [viewerId])).rows[0].id;
   if (!u) throw new HttpError(403, "viewer_account_disabled");
   return u;
