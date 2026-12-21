@@ -88,6 +88,11 @@ So EduOS can't hard-code one list. Plan:
 
 Slice 1 (server): `db/355_ath14_state_associations.sql`, `src/state-association-routes.js` and `scripts/activate-state-association.js` build the accounts, three-district vouching (or the operator's activation), the public page with opt-in contacts, title-to-group mapping, staff invites to a viewer's verified email, district chairs and the audit trail, tested in `test/integration/state-associations.test.js`; officials, oversight and eligibility reading are later slices.
 
+- Slice 1 (phone): the superintendent and district IT list pending and active
+  associations with their vouches, vouch for one and propose one in
+  `state_associations_screen.dart`; association staff use the web page, and a
+  teacher or principal gets no way in (`test/state_associations_test.dart`).
+
 ## 7. Owner's answers (20 December 2026)
 
 1. **Who confirms an account:** an EduOS platform admin, or admins from three
