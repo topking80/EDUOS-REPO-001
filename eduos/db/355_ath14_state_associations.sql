@@ -243,6 +243,8 @@ BEGIN
   IF NOT eduos_state_association_district_leader() THEN RAISE EXCEPTION 'district_leader_required' USING ERRCODE = '42501'; END IF;
   SELECT * INTO a FROM state_associations WHERE id = p_association FOR UPDATE;
   IF a.id IS NULL THEN RAISE EXCEPTION 'association_not_found' USING ERRCODE = 'P0002'; END IF;
+  -- Vouching is only for activation; an active or disabled association takes no more.
+  IF a.status <> 'pending' THEN RAISE EXCEPTION 'not_pending' USING ERRCODE = 'P0001'; END IF;
   IF EXISTS (SELECT 1 FROM state_association_vouches WHERE association_id = a.id AND district_id = eduos_ctx_district()) THEN
     RAISE EXCEPTION 'already_vouched' USING ERRCODE = 'P0001';
   END IF;

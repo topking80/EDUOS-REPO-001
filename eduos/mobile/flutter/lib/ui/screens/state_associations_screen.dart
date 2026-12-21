@@ -8,6 +8,7 @@ import '../widgets.dart';
 const _status = {'pending': ('expected', 'Waiting for vouches'), 'active': ('present', 'Active')};
 const _errors = {
   'already_vouched': 'Your district already vouched for it.',
+  'not_pending': 'It is already active, so it needs no more vouches.',
   'association_not_found': 'That association wasn\'t found. Pull down to refresh.',
 };
 const _onlyLeads = 'Only the superintendent or district IT can do this.';

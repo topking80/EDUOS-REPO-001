@@ -104,6 +104,7 @@ describe("ATH-14 state association accounts", { skip, concurrency: false }, () =
     assert.deepEqual(await ok(as("itd2")("POST", `/api/district/associations/${A}/vouch`, {})), { status: "pending", vouches: 2 });
     await err(as("")("GET", `/api/associations/${A}`), 404);
     assert.deepEqual(await ok(as("supt3")("POST", `/api/district/associations/${A}/vouch`, {})), { status: "active", vouches: 3 });
+    await err(as("supt2")("POST", `/api/district/associations/${A}/vouch`, {}), 409, "not_pending");
     const [uil] = (await ok(as("supt1")("GET", "/api/district/associations"))).filter(a => a.id === A);
     assert.deepEqual([uil.status, uil.vouches, uil.vouchedByUs, uil.proposedByUs], ["active", 3, true, true]);
     assert.deepEqual(await ok(as("")("GET", "/api/associations")), [{ id: A, name: "University Interscholastic League", shortName: "UIL", state: "TX", website: "https://www.uiltexas.org" }]);

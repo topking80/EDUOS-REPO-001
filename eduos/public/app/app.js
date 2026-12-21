@@ -10372,7 +10372,7 @@ async function districtCrossDistrictGamesCard() {
 // ATH-14 state association accounts, slice 1: the superintendent and district IT propose a state athletic
 // association and vouch for it. Three districts' vouches make it active. No student data reaches it.
 const SA_STATUS = { pending: ["pending", "Waiting for vouches"], active: ["present", "Active"] };
-const SA_ERRORS = { already_vouched: "Your district already vouched for it.", association_not_found: "That association wasn't found. Reload to see the list.",
+const SA_ERRORS = { already_vouched: "Your district already vouched for it.", not_pending: "It is already active, so it needs no more vouches.", association_not_found: "That association wasn't found. Reload to see the list.",
   forbidden: "Only the superintendent or district IT can do this." };
 const SA_STATES = [...DISTRICT_PICK_STATES, { code: "DC", name: "District of Columbia" }].sort((a, b) => a.name.localeCompare(b.name));
 const SA_STATE_NAME = Object.fromEntries(SA_STATES.map(s => [s.code, s.name]));
