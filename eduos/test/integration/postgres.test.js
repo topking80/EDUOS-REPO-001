@@ -133,7 +133,10 @@ describe("EduOS against real PostgreSQL", { skip }, () => {
       // WATCH-01 slice 3 (db/350): written by the runtime role (INSERT only), read through eduos_viewer_pass_orders.
       "viewer_pass_orders",
       // WATCH-01 slice 5 (db/354): phone sign-in handoffs, definers only.
-      "viewer_native_handoffs"];
+      "viewer_native_handoffs",
+      // ATH-14 state associations (db/355): outside every district, reached only through eduos_state_association* definers.
+      "state_associations", "state_association_vouches", "state_association_titles", "state_association_staff",
+      "state_association_chairs", "state_association_audit_events"];
     assert.deepEqual(r.rows.map(x => x.tablename).filter(t => !definerOnly.includes(t)), []);
     for (const fn of ["eduos_webhook_slot_acquire(integer,integer)", "eduos_webhook_slot_release(uuid)", "eduos_webhook_slots_free(integer)"])
       assert.ok((await sql("SELECT has_function_privilege($1,$2,'EXECUTE') AS ok", [db.names.app, fn])).rows[0].ok, fn);

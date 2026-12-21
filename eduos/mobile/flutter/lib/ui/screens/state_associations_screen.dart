@@ -1,0 +1,228 @@
+import 'package:flutter/material.dart';
+
+import '../../app/app_scope.dart';
+import '../../core/api_client.dart';
+import '../../core/models.dart';
+import '../widgets.dart';
+
+const _status = {'pending': ('expected', 'Waiting for vouches'), 'active': ('present', 'Active')};
+const _errors = {
+  'already_vouched': 'Your district already vouched for it.',
+  'not_pending': 'It is already active, so it needs no more vouches.',
+  'association_not_found': 'That association wasn\'t found. Pull down to refresh.',
+};
+const _onlyLeads = 'Only the superintendent or district IT can do this.';
+
+/// ATH-14 state association accounts, slice 1: the way in for the
+/// superintendent and district IT. Everyone else gets nothing; association
+/// staff use the web.
+class StateAssociationsEntry extends StatelessWidget {
+  const StateAssociationsEntry({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final me = AppScope.of(context).me;
+    if (me == null || !me.inDistrict || !const {'superintendent', 'it_admin'}.contains(me.role)) return const SizedBox.shrink();
+    return SectionCard(title: 'State associations', children: [
+      const Text('Vouch for a state athletic association, or propose one, so its office can run its page on EduOS.'),
+      const SizedBox(height: 8),
+      OutlinedButton.icon(
+        onPressed: () => StateAssociationsScreen.open(context),
+        icon: const Icon(Icons.verified_outlined),
+        label: const Text('Associations and vouching'),
+      ),
+    ]);
+  }
+}
+
+/// ATH-14 slice 1 (/api/district/associations): pending and active state
+/// associations with how many districts vouched. An association goes live once
+/// the superintendent or district IT of three different districts vouch, one
+/// vouch per district. Proposing one invites its first admin. No student data
+/// is involved; the association's own page and staff are on the web.
+class StateAssociationsScreen extends StatefulWidget {
+  const StateAssociationsScreen({super.key});
+
+  static Future<void> open(BuildContext context) => Navigator.of(context).push(MaterialPageRoute<void>(
+        builder: (_) => Scaffold(appBar: AppBar(title: const Text('State associations')), body: const StateAssociationsScreen()),
+      ));
+
+  @override
+  State<StateAssociationsScreen> createState() => _StateAssociationsScreenState();
+}
+
+class _StateAssociationsScreenState extends State<StateAssociationsScreen> {
+  Key _key = UniqueKey();
+  bool _busy = false;
+
+  Future<List<Json>> _load() async => objs((await AppScope.read(context).api.get('/api/district/associations'))['data']);
+
+  Future<Json?> _post(String path, Map<String, Object?> body, String failed) async {
+    setState(() => _busy = true);
+    try {
+      final r = await AppScope.read(context).api.post(path, body);
+      if (!mounted) return null;
+      setState(() => _key = UniqueKey());
+      return obj(r.data);
+    } on ApiException catch (e) {
+      if (mounted) toast(context, _errors[e.error] ?? (e.isOffline ? 'You\'re offline. Nothing was changed.' : e.status == 403 ? _onlyLeads : failed));
+      return null;
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _vouch(Json a) async {
+    final ok = await confirm(context,
+        title: 'Vouch for ${str(a['name'])}?',
+        text: 'You confirm for your district that this is the real association. It goes live once three different districts vouch.',
+        action: 'Vouch');
+    if (!ok || !mounted) return;
+    final r = await _post('/api/district/associations/${str(a['id'])}/vouch', {}, 'Couldn\'t vouch for it.');
+    if (r == null || !mounted) return;
+    toast(context, str(r['status']) == 'active' ? 'Vouched. It\'s active now.' : 'Vouched. ${integer(r['vouches'])} of 3 districts.');
+  }
+
+  Future<void> _propose() async {
+    final body = await showDialog<Map<String, Object?>>(context: context, builder: (_) => const _ProposeDialog());
+    if (body == null || !mounted) return;
+    final r = await _post('/api/district/associations', body, 'Couldn\'t propose it. Check the values.');
+    if (r == null || !mounted) return;
+    toast(context, 'Proposed. It goes live once three districts vouch, yours included if you vouch.');
+  }
+
+  Widget _association(Json a) {
+    final name = str(a['name']);
+    final (chip, chipText) = _status[str(a['status'])] ?? ('expected', str(a['status']));
+    final vouches = integer(a['vouches']);
+    return SectionCard(title: name, children: [
+      Align(alignment: Alignment.centerLeft, child: StatusChip(chip, text: chipText)),
+      const SizedBox(height: 6),
+      Text([str(a['shortName']), str(a['state']), '$vouches of 3 districts vouched'].where((s) => s.isNotEmpty).join(' · ')),
+      if (a['proposedByUs'] == true) Text('Your district proposed it.', style: Theme.of(context).textTheme.bodySmall),
+      if (a['vouchedByUs'] == true) Text('Your district vouched for it.', style: Theme.of(context).textTheme.bodySmall),
+      if (str(a['status']) == 'pending' && a['vouchedByUs'] != true) ...[
+        const SizedBox(height: 8),
+        FilledButton(
+          onPressed: _busy ? null : () => _vouch(a),
+          child: Text('Vouch', semanticsLabel: 'Vouch for $name'),
+        ),
+      ],
+    ]);
+  }
+
+  @override
+  Widget build(BuildContext context) => Loader<List<Json>>(
+        key: _key,
+        load: _load,
+        builder: (context, list, reload) {
+          final pending = list.where((a) => str(a['status']) == 'pending').toList();
+          final active = list.where((a) => str(a['status']) == 'active').toList();
+          return ListView(padding: const EdgeInsets.all(16), children: [
+            SectionCard(children: [
+              Semantics(header: true, child: Text('State associations', style: Theme.of(context).textTheme.titleLarge)),
+              const SizedBox(height: 4),
+              const Text('A state association goes live on EduOS once the superintendent or district IT of three different districts vouch for it, '
+                  'one vouch per district. Its staff then run its page on the web. No student information is shared.'),
+              const SizedBox(height: 8),
+              OutlinedButton.icon(
+                onPressed: _busy ? null : _propose,
+                icon: const Icon(Icons.add),
+                label: const Text('Propose an association'),
+              ),
+            ]),
+            SectionCard(children: [Semantics(header: true, child: Text('Waiting for vouches', style: Theme.of(context).textTheme.titleMedium))]),
+            if (pending.isEmpty) const SectionCard(children: [EmptyState('No associations are waiting. Propose one above.')]),
+            for (final a in pending) _association(a),
+            SectionCard(children: [Semantics(header: true, child: Text('Active', style: Theme.of(context).textTheme.titleMedium))]),
+            if (active.isEmpty) const SectionCard(children: [EmptyState('No active associations yet.')]),
+            for (final a in active) _association(a),
+          ]);
+        },
+      );
+}
+
+/// The association, its pages and its first admin (invited as Executive
+/// Director). Returns the request body, or null when cancelled.
+class _ProposeDialog extends StatefulWidget {
+  const _ProposeDialog();
+
+  @override
+  State<_ProposeDialog> createState() => _ProposeDialogState();
+}
+
+class _ProposeDialogState extends State<_ProposeDialog> {
+  final _name = TextEditingController(), _short = TextEditingController(), _state = TextEditingController();
+  final _website = TextEditingController(), _staffPage = TextEditingController(), _sports = TextEditingController();
+  final _adminName = TextEditingController(), _adminEmail = TextEditingController();
+  String? _problem;
+
+  @override
+  void dispose() {
+    for (final c in [_name, _short, _state, _website, _staffPage, _sports, _adminName, _adminEmail]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  static bool _https(String s) {
+    final u = Uri.tryParse(s);
+    return u != null && u.scheme == 'https' && u.host.isNotEmpty;
+  }
+
+  void _send() {
+    final name = _name.text.trim(), short = _short.text.trim(), state = _state.text.trim().toUpperCase();
+    final website = _website.text.trim(), staffPage = _staffPage.text.trim();
+    final sports = _sports.text.split(',').map((s) => s.trim()).where((s) => s.isNotEmpty).toList();
+    final adminName = _adminName.text.trim(), adminEmail = _adminEmail.text.trim().toLowerCase();
+    String? problem;
+    if (name.isEmpty || short.isEmpty || adminName.isEmpty) {
+      problem = 'Add the association\'s name, its short name and the first admin\'s name.';
+    } else if (!RegExp(r'^[A-Z]{2}$').hasMatch(state)) {
+      problem = 'Write the state as two letters, like TX.';
+    } else if (!_https(website) || !_https(staffPage)) {
+      problem = 'Both addresses start with https://.';
+    } else if (sports.length > 30 || sports.any((s) => s.length > 60)) {
+      problem = 'List at most 30 sports, each up to 60 letters.';
+    } else if (adminEmail.length > 320 || !RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(adminEmail)) {
+      problem = 'Check the first admin\'s email.';
+    }
+    if (problem != null) {
+      setState(() => _problem = problem);
+      return;
+    }
+    Navigator.pop(context, <String, Object?>{
+      'name': name,
+      'shortName': short,
+      'state': state,
+      'website': website,
+      'staffPageUrl': staffPage,
+      'sports': sports,
+      'firstAdminName': adminName,
+      'firstAdminEmail': adminEmail,
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        title: const Text('Propose an association'),
+        content: SingleChildScrollView(
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            TextField(controller: _name, maxLength: 160, decoration: const InputDecoration(labelText: 'Association name')),
+            TextField(controller: _short, maxLength: 20, decoration: const InputDecoration(labelText: 'Short name', hintText: 'Like UIL')),
+            TextField(controller: _state, maxLength: 2, textCapitalization: TextCapitalization.characters, decoration: const InputDecoration(labelText: 'State', hintText: 'Two letters, like TX')),
+            TextField(controller: _website, keyboardType: TextInputType.url, decoration: const InputDecoration(labelText: 'Website', hintText: 'https://')),
+            TextField(controller: _staffPage, keyboardType: TextInputType.url, decoration: const InputDecoration(labelText: 'Staff page address', hintText: 'The page on its site that lists its staff')),
+            TextField(controller: _sports, decoration: const InputDecoration(labelText: 'Sports', hintText: 'Separated by commas, like Football, Volleyball')),
+            TextField(controller: _adminName, maxLength: 160, decoration: const InputDecoration(labelText: 'First admin\'s name')),
+            TextField(controller: _adminEmail, maxLength: 320, keyboardType: TextInputType.emailAddress, decoration: const InputDecoration(labelText: 'First admin\'s work email')),
+            const Text('The first admin is invited as Executive Director and can rename the title. Nobody on it can do anything until three districts vouch.'),
+            if (_problem != null) Text(_problem!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+          ]),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+          FilledButton(onPressed: _send, child: const Text('Propose')),
+        ],
+      );
+}

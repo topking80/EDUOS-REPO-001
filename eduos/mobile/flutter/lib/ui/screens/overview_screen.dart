@@ -18,6 +18,7 @@ import 'question_bank_screen.dart';
 import 'readiness_screen.dart';
 import 'rulebooks_screen.dart';
 import 'standard_resources_screen.dart';
+import 'state_associations_screen.dart';
 import 'state_standards_screen.dart';
 import 'team_registrations_screen.dart';
 import 'web_fallback_screen.dart';
@@ -130,6 +131,7 @@ class _OverviewScreenState extends State<OverviewScreen> {
           const AthleticDashboardEntry(),
           const ReadinessEntry(),
           const CrossDistrictGamesEntry(),
+          const StateAssociationsEntry(),
         ]);
       },
     );

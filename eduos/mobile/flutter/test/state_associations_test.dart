@@ -1,0 +1,149 @@
+// ATH-14 state association accounts, slice 1: the superintendent and district
+// IT list pending and active associations with how many districts vouched,
+// vouch for one (a short confirmation first) and propose one with its first
+// admin. A teacher and a principal get no way in and send no request.
+import 'dart:convert';
+
+import 'package:eduos_mobile_branding/ui/screens/state_associations_screen.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+
+import 'operations_screens_test.dart' show FakeServer, Handler, launch, openTab;
+
+void main() {
+  const path = '/api/district/associations';
+  Map<String, Object?> uil() => {'id': 'sa1', 'name': 'University Interscholastic League', 'shortName': 'UIL', 'state': 'TX', 'status': 'pending', 'vouches': 2,
+      'vouchedByUs': false, 'proposedByUs': false};
+  Map<String, Object?> tapps() => {'id': 'sa2', 'name': 'Texas Association of Private and Parochial Schools', 'shortName': 'TAPPS', 'state': 'TX', 'status': 'pending',
+      'vouches': 1, 'vouchedByUs': true, 'proposedByUs': true};
+  Map<String, Object?> chsaa() => {'id': 'sa3', 'name': 'Colorado High School Activities Association', 'shortName': 'CHSAA', 'state': 'CO', 'status': 'active', 'vouches': 3,
+      'vouchedByUs': false, 'proposedByUs': false};
+  Map<String, Handler> server() => {
+        'GET /api/home': (_) => {'data': {'school_name': 'Maple District', 'students': 412, 'schools': 2}},
+        'GET /api/transport/today': (_) => {'data': {'routes': []}},
+        'GET /api/apps': (_) => {'data': []},
+        'GET /api/app-requests': (_) => {'data': []},
+        'GET $path': (_) => {'data': [uil(), tapps(), chsaa()]},
+      };
+
+  Finder screenList() => find.descendant(of: find.byType(StateAssociationsScreen), matching: find.byType(Scrollable)).first;
+
+  Future<void> openScreen(WidgetTester tester) async {
+    await tester.scrollUntilVisible(find.text('Associations and vouching'), 300, scrollable: find.byType(Scrollable).first);
+    await tester.ensureVisible(find.text('Associations and vouching'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Associations and vouching'));
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> tapIt(WidgetTester tester, Finder f) async {
+    await tester.ensureVisible(f);
+    await tester.pumpAndSettle();
+    await tester.tap(f);
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('the superintendent lists pending and active associations with their vouches', (tester) async {
+    final fake = FakeServer(server(), role: 'superintendent');
+    await launch(tester, fake);
+    await openScreen(tester);
+    expect(fake.sent('GET', path), hasLength(1));
+    expect(find.text('University Interscholastic League'), findsOneWidget);
+    expect(find.text('UIL · TX · 2 of 3 districts vouched'), findsOneWidget);
+    expect(find.text('TAPPS · TX · 1 of 3 districts vouched'), findsOneWidget);
+    expect(find.text('Your district proposed it.'), findsOneWidget);
+    expect(find.text('Your district vouched for it.'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('CHSAA · CO · 3 of 3 districts vouched'), 300, scrollable: screenList());
+    expect(find.text('Active'), findsWidgets);
+    // Only the pending association this district hasn't vouched for has a Vouch button.
+    expect(find.text('Vouch'), findsOneWidget);
+  });
+
+  testWidgets('vouching asks first, then posts to the association\'s vouch path', (tester) async {
+    final fake = FakeServer({
+      ...server(),
+      'POST $path/sa1/vouch': (_) => {'data': {'status': 'active', 'vouches': 3}},
+    }, role: 'superintendent');
+    await launch(tester, fake);
+    await openScreen(tester);
+    await tapIt(tester, find.text('Vouch'));
+    expect(find.text('Vouch for University Interscholastic League?'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(fake.sent('POST', '$path/sa1/vouch'), isEmpty);
+
+    await tapIt(tester, find.text('Vouch'));
+    await tester.tap(find.widgetWithText(FilledButton, 'Vouch').last);
+    await tester.pumpAndSettle();
+    expect(jsonDecode(fake.sent('POST', '$path/sa1/vouch').single.body), <String, Object?>{});
+    expect(fake.sent('POST', '$path/sa2/vouch'), isEmpty);
+    expect(find.text('Vouched. It\'s active now.'), findsOneWidget);
+    expect(fake.sent('GET', path), hasLength(2), reason: 'the list reloads');
+  });
+
+  testWidgets('district IT proposes an association with its first admin', (tester) async {
+    final fake = FakeServer({
+      ...server(),
+      'POST $path': (_) => {'data': {'id': 'sa4', 'status': 'pending'}},
+    }, role: 'it_admin');
+    await launch(tester, fake);
+    await openTab(tester, 'Apps');
+    await openScreen(tester);
+    await tapIt(tester, find.text('Propose an association'));
+    await tester.enterText(find.widgetWithText(TextField, 'Association name'), '  Kansas State High School Activities Association ');
+    await tester.enterText(find.widgetWithText(TextField, 'Short name'), 'KSHSAA');
+    await tester.enterText(find.widgetWithText(TextField, 'State'), 'ks');
+    await tester.enterText(find.widgetWithText(TextField, 'Website'), 'http://kshsaa.example');
+    await tester.enterText(find.widgetWithText(TextField, 'Staff page address'), 'https://kshsaa.example/staff');
+    await tester.enterText(find.widgetWithText(TextField, 'Sports'), 'Football, Volleyball, ,Track');
+    await tester.enterText(find.widgetWithText(TextField, 'First admin\'s name'), 'Pat Lee');
+    await tester.enterText(find.widgetWithText(TextField, 'First admin\'s work email'), 'Pat.Lee@KSHSAA.example');
+    // A website that isn't https: nothing is sent.
+    await tapIt(tester, find.widgetWithText(FilledButton, 'Propose'));
+    expect(find.text('Both addresses start with https://.'), findsOneWidget);
+    expect(fake.sent('POST', path), isEmpty);
+
+    await tester.enterText(find.widgetWithText(TextField, 'Website'), 'https://kshsaa.example');
+    await tapIt(tester, find.widgetWithText(FilledButton, 'Propose'));
+    expect(jsonDecode(fake.sent('POST', path).single.body), {
+      'name': 'Kansas State High School Activities Association',
+      'shortName': 'KSHSAA',
+      'state': 'KS',
+      'website': 'https://kshsaa.example',
+      'staffPageUrl': 'https://kshsaa.example/staff',
+      'sports': ['Football', 'Volleyball', 'Track'],
+      'firstAdminName': 'Pat Lee',
+      'firstAdminEmail': 'pat.lee@kshsaa.example',
+    });
+    expect(find.text('Proposed. It goes live once three districts vouch, yours included if you vouch.'), findsOneWidget);
+  });
+
+  testWidgets('a refused vouch says why', (tester) async {
+    final fake = FakeServer({
+      ...server(),
+      'POST $path/sa1/vouch': (_) => http.Response('{"error":"already_vouched"}', 409),
+    }, role: 'superintendent');
+    await launch(tester, fake);
+    await openScreen(tester);
+    await tapIt(tester, find.text('Vouch'));
+    await tester.tap(find.widgetWithText(FilledButton, 'Vouch').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Your district already vouched for it.'), findsOneWidget);
+  });
+
+  for (final role in ['teacher', 'principal']) {
+    testWidgets('a $role gets no way in and sends no request', (tester) async {
+      final fake = FakeServer({
+        ...server(),
+        'GET /api/sports/my-roles': (_) => {'data': {'athleticDirector': true, 'coachOf': []}},
+      }, role: role);
+      await launch(tester, fake);
+      await tester.drag(find.byType(Scrollable).first, const Offset(0, -20000));
+      await tester.pumpAndSettle();
+      expect(find.text('Associations and vouching'), findsNothing);
+      expect(find.text('State associations'), findsNothing);
+      expect(fake.sent('GET', path), isEmpty);
+    });
+  }
+}

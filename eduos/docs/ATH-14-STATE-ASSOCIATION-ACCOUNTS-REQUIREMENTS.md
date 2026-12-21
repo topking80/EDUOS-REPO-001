@@ -80,6 +80,18 @@ So EduOS can't hard-code one list. Plan:
   name and eligible; another state's association sees nothing; no association
   user reads any district table directly.
 - The page shows no personal contact unless the person turned it on.
+- **Slice 1 (web):** the superintendent and district IT propose and vouch for associations in a State associations
+  card on Data links; the association's page at `/association/` has the public side (active associations by
+  state, one association's sports, staff titles, opted-in contacts and district chairs) and, for its staff signed
+  in with a viewer account, invitations, the admin area (page, titles mapped to role groups, staff invites and
+  removal with a reason, chairs) and each member's own contact choice. Member schools on the page wait for a later slice.
+
+Slice 1 (server): `db/355_ath14_state_associations.sql`, `src/state-association-routes.js` and `scripts/activate-state-association.js` build the accounts, three-district vouching (or the operator's activation), the public page with opt-in contacts, title-to-group mapping, staff invites to a viewer's verified email, district chairs and the audit trail, tested in `test/integration/state-associations.test.js`; officials, oversight and eligibility reading are later slices.
+
+- Slice 1 (phone): the superintendent and district IT list pending and active
+  associations with their vouches, vouch for one and propose one in
+  `state_associations_screen.dart`; association staff use the web page, and a
+  teacher or principal gets no way in (`test/state_associations_test.dart`).
 
 ## 7. Owner's answers (20 December 2026)
 
