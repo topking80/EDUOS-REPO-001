@@ -1,0 +1,581 @@
+"use strict";
+const C = [
+  {
+    id: "magi",
+    title: "The Gift of the Magi",
+    org: "Project Gutenberg",
+    subject: "English language arts",
+    kind: "Short story",
+    rights: "U.S. public-domain text",
+    url: "https://www.gutenberg.org/ebooks/7256",
+    policy: "https://www.gutenberg.org/policy/license",
+    description: "Trace what the reader learns about the two gifts and when.",
+  },
+  {
+    id: "waves",
+    title: "Breaking Waves",
+    org: "Smithsonian Open Access",
+    subject: "Visual arts",
+    kind: "Artwork",
+    rights: "CC0 image",
+    url: "https://www.si.edu/object/breaking-waves%3Afsg_F1905.276",
+    policy: "https://www.si.edu/openaccess/faq",
+    description: "Study how Hokusai suggests motion through line and negative space.",
+  },
+  {
+    id: "rights",
+    title: "The Bill of Rights",
+    org: "National Archives",
+    subject: "Social studies",
+    kind: "Primary source",
+    rights: "U.S. public-domain document text",
+    url: "https://www.archives.gov/founding-docs/bill-of-rights-transcript",
+    policy: "https://www.archives.gov/founding-docs/downloads",
+    description: "Distinguish a claim about rights from the text that supports it.",
+  },
+  {
+    id: "ratio",
+    title: "Interpreting graphs of proportional relationships",
+    org: "Khan Academy",
+    subject: "Mathematics",
+    kind: "Practice",
+    rights: "Link only in this prototype",
+    url: "https://www.khanacademy.org/e/interpreting-graphs-of-proportional-relationships",
+    policy:
+      "https://support.khanacademy.org/hc/en-us/articles/202262954-Can-I-use-Khan-Academy-s-videos-name-materials-links-in-my-project",
+    description: "Read a graph and interpret a point and the unit rate.",
+  },
+  {
+    id: "seasons",
+    title: "Reasons for the seasons",
+    org: "TED-Ed",
+    subject: "Science",
+    kind: "Video",
+    rights: "Link only in this prototype",
+    url: "https://ed.ted.com/lessons/reasons-for-the-seasons-rebecca-kaplan",
+    policy: "https://www.ted.com/about/our-organization/our-policies-terms/ted-talks-usage-policy",
+    description: "Connect Earth’s axial tilt to differences in sunlight and seasons.",
+  },
+];
+const samples = {
+  magi: {
+    title: "When both gifts surprise us",
+    grade: "8",
+    objective: "Explain how the ending creates irony using evidence from the story.",
+    plan: "5 min: Predict what makes a gift valuable. 15 min: Read the story. 15 min: Compare what each character knows before the gift exchange. 10 min: Write and discuss the exit response.",
+    student:
+      "Read the story. Make a two-row chart for Della and Jim: what each sells, what each buys, and when the reader finds out. Explain how the chart changes your first impression of the gifts.",
+    exit: "Why are both gifts temporarily unusable? Explain how this twist reveals a shared motive. Cite one detail for each character.",
+    key: "Della sells her hair for a watch chain; Jim sells his watch to buy combs. Each gives up the item that makes the other person’s gift useful. Look for two accurate details and a connection to love or sacrifice.",
+  },
+  waves: {
+    title: "Making still ink move",
+    grade: "7",
+    objective: "Explain how line and empty space suggest motion, using two visible details.",
+    plan: "5 min: Look quietly. 10 min: Collect observations before naming a mood. 15 min: Sketch two arrangements of curved marks with different gaps. 15 min: Compare and write.",
+    student:
+      "Open the Smithsonian image. Mark two places where repeated curves or gaps lead your eye. Sketch one small change that might make a wave look slower.",
+    exit: "Which change in your sketch most affected the sense of motion? Compare it with one place in the original.",
+    key: "Credit one locatable detail, one specific sketch change, and a plausible explanation of how it changes the viewer’s eye movement. Accept different readings tied to evidence.",
+  },
+  rights: {
+    title: "What can the text support?",
+    grade: "8",
+    objective: "Distinguish words found in an amendment from an inference about its application.",
+    plan: "5 min: Sort a claim and a supporting detail. 15 min: Read Amendments I and IV. 15 min: Annotate claim, evidence, and inference. 10 min: Discuss and complete exit ticket.",
+    student:
+      "Read Amendments I and IV. For each, identify one protection in your own words and record the words that support your interpretation. Label your paraphrase and direct evidence separately.",
+    exit: "Which amendment mentions both speech and assembly? What words support your choice?",
+    key: "Amendment I. It addresses freedom of speech and peaceful assembly. Credit correct identification and evidence from the amendment. This exercise asks about the text, not how courts apply it.",
+  },
+  ratio: {
+    title: "What does one point tell us?",
+    grade: "7",
+    objective: "Interpret a unit rate and distinguish two proportional relationships.",
+    plan: "5 min: Review axis labels. 10 min: Model a point and its meaning. 15 min: Work through the original recipe comparison below. 15 min: Optional Khan practice and exit question.",
+    student:
+      "Recipe A uses 6 cups of water for 2 cups of concentrate. Recipe B uses 8 cups of water for 4 cups of concentrate. Label the axes, graph each relationship through the origin, and explain which line is steeper.",
+    exit: "For Recipe A, what does (1, 3) mean if x is concentrate and y is water? How much water would 5 cups of concentrate need?",
+    key: "A uses 3 cups of water per cup of concentrate; B uses 2, so A is steeper. (1, 3) describes 1 cup of concentrate with 3 cups of water. Five cups of concentrate needs 15 cups of water.",
+  },
+  seasons: {
+    title: "Two hemispheres, different seasons",
+    grade: "6",
+    objective: "Use a model to explain why the two hemispheres have opposite seasons.",
+    plan: "5 min: Predict the cause of seasons. 10 min: Watch the linked video. 20 min: Draw and annotate two views of Earth six months apart. 10 min: Discuss and answer the exit question.",
+    student:
+      "After viewing the video, sketch Earth at two orbital positions about six months apart. Keep the axis pointed in the same direction on both sketches. Mark which hemisphere receives more direct sunlight in each position.",
+    exit: "When the Northern Hemisphere is tilted toward the Sun, which hemisphere has winter, and why?",
+    key: "The Southern Hemisphere has winter. It tilts away, receives less direct sunlight, and has shorter days. Credit a correctly labeled sketch and an explanation tied to tilt, not Earth–Sun distance.",
+  },
+};
+const patterns = {
+  "English language arts": [
+    "Model an annotation. Then compare two interpretations supported by the text.",
+    "Make a claim, cite a detail, and explain how the detail supports it.",
+    "Use an unfamiliar passage to make one defensible claim.",
+    "Look for an accurate detail and a clear link between evidence and claim.",
+  ],
+  Mathematics: [
+    "Model a solved example, work a related one together, then assign a new case.",
+    "Show your strategy, label quantities, and check whether the answer makes sense.",
+    "Solve one new case and explain your check.",
+    "Score the setup, reasoning, and result separately. Verify the numbers before assigning.",
+  ],
+  Science: [
+    "Start with a prediction, then use a model or a teacher-approved observation to evaluate it.",
+    "Record what you observe and explain how it supports or challenges your prediction.",
+    "Distinguish one observation from one inference.",
+    "Look for an accurate observation and a justified inference.",
+  ],
+  "Social studies": [
+    "Model how to identify author, date, audience, and context before interpreting a primary source.",
+    "State a claim, cite evidence, and name one limitation of the source.",
+    "Give one supported inference and one question the source leaves open.",
+    "Check the match between the claim and evidence and whether a limitation is explained.",
+  ],
+  "Visual arts": [
+    "Compare examples, demonstrate a technique, and give time for a first draft and revision.",
+    "Describe a visible choice, try it in your own work, and explain your revision.",
+    "Point to a specific revision and explain what it changed.",
+    "Score observation, technique choice, and the explanation of revision.",
+  ],
+  "World languages": [
+    "Model short exchanges, then use pair practice with an unfamiliar prompt.",
+    "Ask and answer using the target form. Paraphrase when a word is missing.",
+    "Record or write a short reply to a new prompt.",
+    "Check comprehensibility, target form, and response to the prompt.",
+  ],
+  "Computer science": [
+    "Trace a small example, predict the output, and test a new case.",
+    "Write your prediction first. Run a normal case and a boundary case and record the results.",
+    "Describe a mismatch between expected and observed behavior and one change to investigate it.",
+    "Check logic, citations where relevant, and evidence from both tests.",
+  ],
+  Music: [
+    "Model a short phrase, give guided practice, and compare two performances.",
+    "Perform the phrase and name one deliberate change in timing, tone, or dynamics.",
+    "Explain and demonstrate a change that served your musical intention.",
+    "Assess timing, technique, and the connection between intention and performance.",
+  ],
+  "Physical education": [
+    "Demonstrate using safe equipment and adaptations, then coach practice in small groups.",
+    "Practice the movement with teacher-approved adaptations and give one specific peer observation.",
+    "Name one safe technique cue and describe how you used it.",
+    "Assess the technique cue, safe practice, and reflection; don’t grade fitness level.",
+  ],
+  Health: [
+    "Use current district-approved materials. Discuss a fictional example without asking for personal disclosures.",
+    "Identify two options in the fictional scenario and explain one tradeoff.",
+    "Name a reliable source and explain why it fits the scenario.",
+    "Assess reasoning and source choice, never personal experiences.",
+  ],
+  "Career and technical education": [
+    "Model the procedure, review safety and prerequisites, and confirm readiness before supervised practice.",
+    "Use the instructor-approved checklist, document your result, and pause when a safety step is unclear.",
+    "Explain one quality check and what you would do if it fails.",
+    "Assess process, safety, and evidence of a correct result separately.",
+  ],
+  Other: [
+    "Model the target skill, give guided practice, and check transfer to a new case.",
+    "Try the skill independently and explain one decision you made.",
+    "Apply the skill to a new example.",
+    "Define one observable indicator of the learning objective before assigning.",
+  ],
+};
+const by = (id) => document.getElementById(id),
+  form = by("editor"),
+  F = (n) => form.elements.namedItem(n);
+const fields = [
+    "title",
+    "subject",
+    "grade",
+    "minutes",
+    "standard",
+    "objective",
+    "plan",
+    "student",
+    "exit",
+    "key",
+  ],
+  sections = ["plan", "student", "exit", "key"];
+let sources = [],
+  activeId = null,
+  reviewed = null;
+let versions = [];
+function node(tag, text = "") {
+  const n = document.createElement(tag);
+  n.textContent = text;
+  return n;
+}
+function action(label, fn) {
+  const el = node("button", label);
+  el.type = "button";
+  el.addEventListener("click", fn);
+  return el;
+}
+function safeUrl(value) {
+  if (typeof value !== "string") return null;
+  try {
+    const u = new URL(value);
+    return u.protocol === "https:" && !u.username && !u.password ? u.href : null;
+  } catch {
+    return null;
+  }
+}
+function anchor(label, url) {
+  const href = safeUrl(url);
+  if (!href) return node("span", label);
+  const el = node("a", label);
+  el.href = href;
+  el.target = "_blank";
+  el.rel = "noopener noreferrer";
+  return el;
+}
+function notice(message, error = false) {
+  const el = by("feedback");
+  el.classList.toggle("error", error);
+  el.textContent = message;
+}
+function draft() {
+  return {
+    ...Object.fromEntries(fields.map((k) => [k, F(k).value])),
+    sources: sources.map((s) => ({ ...s })),
+  };
+}
+function updateAttached() {
+  const list = by("attached");
+  list.replaceChildren();
+  if (!sources.length) {
+    list.append(node("li", "No sources attached. You can still write a lesson."));
+    return;
+  }
+  for (const s of sources) {
+    const li = node("li"),
+      line = node("div");
+    line.className = "bar";
+    line.append(
+      anchor(s.title, s.url),
+      action("Remove", () => {
+        sources = sources.filter((x) => x.id !== s.id);
+        if (activeId === s.id) activeId = null;
+        updateAttached();
+        renderCatalog();
+        notice("Removed " + s.title);
+        by("draft-title").focus();
+      }),
+    );
+    line.lastChild.setAttribute("aria-label", "Remove " + s.title);
+    li.append(line, node("p", s.org + " · " + s.rights));
+    const lab = node("label", "Passage or timestamp"),
+      input = node("input");
+    input.value = s.note || "";
+    input.maxLength = 180;
+    input.addEventListener("input", () => {
+      s.note = input.value;
+      autosave();
+    });
+    lab.append(input);
+    li.append(lab);
+    list.append(li);
+  }
+}
+function add(s) {
+  if (sources.some((x) => x.url === s.url)) {
+    notice("That source is already attached.");
+    return false;
+  }
+  sources.push({ ...s });
+  activeId = s.id;
+  updateAttached();
+  notice("Added " + s.title);
+  return true;
+}
+function renderCatalog() {
+  const term = by("search").value.trim().toLowerCase(),
+    filter = by("filter").value,
+    list = by("catalog");
+  list.replaceChildren();
+  const items = C.filter(
+    (s) =>
+      (!filter || s.subject === filter) &&
+      [s.title, s.org, s.subject, s.kind, s.description].join(" ").toLowerCase().includes(term),
+  );
+  by("count").textContent = items.length + " " + (items.length === 1 ? "source" : "sources");
+  if (!items.length) list.append(node("li", "No matches. Try another subject or add your own link."));
+  for (const s of items) {
+    const li = node("li");
+    const tag = node("span", s.subject);
+    tag.className = "pill";
+    const p = node("p", s.org + " · " + s.kind + " · " + s.rights);
+    p.className = "fine";
+    const controls = node("div");
+    controls.className = "buttons";
+    const b = action(sources.some((x) => x.id === s.id) ? "Added" : "Add to lesson", () => {
+      if (add(s)) {
+        b.disabled = true;
+        b.textContent = "Added";
+        by("draft-title").focus();
+      }
+    });
+    b.disabled = sources.some((x) => x.id === s.id);
+    b.setAttribute("aria-label", "Add " + s.title + " to lesson");
+    controls.append(b, anchor("Open original", s.url), anchor("Rights", s.policy));
+    li.append(tag, node("h3", s.title), p, node("p", s.description), controls);
+    list.append(li);
+  }
+}
+function loadDraft(d) {
+  form.reset();
+  for (const k of fields) if (typeof d?.[k] === "string") F(k).value = d[k];
+  sources = Array.isArray(d?.sources)
+    ? d.sources.filter((s) => s && safeUrl(s.url) && typeof s.title === "string").map((s) => ({ ...s }))
+    : [];
+  activeId = sources.at(-1)?.id ?? null;
+  renderCatalog();
+  updateAttached();
+}
+function fillSample() {
+  const s =
+    C.find((x) => x.id === activeId && x.subject === F("subject").value) ||
+    sources
+      .map((x) => C.find((y) => x.id === y.id))
+      .find((x) => x && x.subject === F("subject").value) ||
+    (!sources.length && C.find((x) => x.subject === F("subject").value));
+  if (!s) {
+    notice("Choose a subject with a matching source, or use Fill empty sections.", true);
+    return;
+  }
+  if (!sources.some((x) => x.id === s.id)) add(s);
+  let n = 0;
+  for (const [k, v] of Object.entries(samples[s.id]))
+    if (!F(k).value.trim()) {
+      F(k).value = v;
+      n++;
+    }
+  renderCatalog();
+  notice(
+    n
+      ? "Sample filled empty fields. Existing text was kept."
+      : "Your draft already has text in all sample fields.",
+  );
+}
+function renderSaved() {
+  const list = by("saved");
+  list.replaceChildren();
+  by("versionCount").textContent = "(" + versions.length + ")";
+  if (!versions.length) list.append(node("li", "No checkpoints yet."));
+  for (const v of versions) {
+    const li = node("li");
+    li.append(
+      node("p", v.d.title + " · " + new Date(v.time).toLocaleString()),
+      action("Load copy", () => {
+        if (!confirm("Replace the working draft with a copy of this saved version?")) return;
+        loadDraft(v.d);
+        notice("Loaded a copy. The saved version is unchanged.");
+        by("draft-title").focus();
+      }),
+    );
+    list.append(li);
+  }
+}
+function sourceLabel(s) {
+  return s.title + " · " + s.org + " · " + s.rights + (s.note ? " · " + s.note : "");
+}
+function makeHandout(d) {
+  const div = by("handout");
+  div.replaceChildren(
+    node("h3", d.title.trim() || "Untitled lesson"),
+    node(
+      "p",
+      [
+        d.subject,
+        d.grade ? (d.grade === "K" ? "Kindergarten" : "Grade " + d.grade) : "",
+        d.minutes ? d.minutes + " min" : "",
+      ]
+        .filter(Boolean)
+        .join(" · "),
+    ),
+  );
+  for (const [label, key] of [
+    ["Learning objective", "objective"],
+    ["Directions", "student"],
+    ["Exit ticket", "exit"],
+  ])
+    if (d[key].trim()) {
+      const section = node("section"),
+        p = node("p", d[key]);
+      p.className = "plain";
+      section.append(node("h3", label), p);
+      div.append(section);
+    }
+  if (d.sources.length) {
+    const section = node("section"),
+      list = node("ul");
+    for (const s of d.sources) {
+      const li = node("li");
+      li.append(anchor(sourceLabel(s), s.url));
+      list.append(li);
+    }
+    section.append(node("h3", "Sources"), list);
+    div.append(section);
+  }
+}
+function download(d, teacher) {
+  const body = [
+    d.title.trim() || "Untitled lesson",
+    [d.subject, d.grade ? "Grade " + d.grade : "", d.minutes ? d.minutes + " min" : ""]
+      .filter(Boolean)
+      .join(" · "),
+  ];
+  const parts = teacher
+    ? [
+        ["Unit or standard", "standard"],
+        ["Learning objective", "objective"],
+        ["Teacher plan", "plan"],
+        ["Student directions", "student"],
+        ["Exit ticket", "exit"],
+        ["Teacher answer key or rubric", "key"],
+      ]
+    : [
+        ["Learning objective", "objective"],
+        ["Student directions", "student"],
+        ["Exit ticket", "exit"],
+      ];
+  for (const [lab, k] of parts) if (d[k].trim()) body.push(lab + "\n" + d[k]);
+  if (d.sources.length)
+    body.push(
+      "Sources\n" +
+        d.sources
+          .map(
+            (s) => sourceLabel(s) + "\n" + s.url + (teacher && s.policy ? "\nRights: " + s.policy : ""),
+          )
+          .join("\n\n"),
+    );
+  const url = URL.createObjectURL(
+    new Blob([body.join("\n\n") + "\n"], { type: "text/plain;charset=utf-8" }),
+  );
+  const a = node("a");
+  a.href = url;
+  a.download = teacher ? "EduOS-teacher-copy.txt" : "EduOS-student-handout.txt";
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1500);
+}
+function editView(focus) {
+  by("studio").hidden = false;
+  by("preview").hidden = true;
+  reviewed = null;
+  if (focus) by(focus).focus();
+}
+const putOptions = (el, blank, opts) => {
+  if (blank) el.add(new Option(blank, ""));
+  for (const s of opts) el.add(new Option(s, s));
+};
+putOptions(by("filter"), "All subjects", Object.keys(patterns));
+putOptions(by("subject"), null, Object.keys(patterns));
+putOptions(by("grade"), "Select grade", ["K", ...Array.from({ length: 12 }, (_, i) => String(i + 1))]);
+by("goLibrary").onclick = () => editView("library-title");
+by("goDraft").onclick = () => editView("draft-title");
+by("search").oninput = renderCatalog;
+by("filter").onchange = renderCatalog;
+form.onsubmit = (e) => e.preventDefault();
+by("custom").onsubmit = (e) => {
+  e.preventDefault();
+  const fd = new FormData(e.target),
+    url = safeUrl(String(fd.get("url")).trim()),
+    title = String(fd.get("title")).trim();
+  if (!url || !title) {
+    notice("Enter a source title and an HTTPS URL without credentials.", true);
+    return;
+  }
+  if (
+    add({
+      id: "teacher:" + url,
+      url,
+      title,
+      org: "Teacher-selected",
+      rights: "Link only · reuse not reviewed",
+      note: String(fd.get("note")).trim(),
+    })
+  ) {
+    e.target.reset();
+    by("draft-title").focus();
+  }
+};
+by("template").onclick = () => {
+  let added = 0;
+  patterns[F("subject").value].forEach((v, i) => {
+    if (!F(sections[i]).value.trim()) {
+      F(sections[i]).value = v;
+      added++;
+    }
+  });
+  notice(
+    added
+      ? "Added a subject outline only to empty sections."
+      : "Nothing changed. All outline sections already have text.",
+  );
+};
+by("example").onclick = fillSample;
+by("showPreview").onclick = () => {
+  if (!form.reportValidity()) return;
+  if (!F("title").value.trim() || !F("student").value.trim()) {
+    notice("Add a title and student directions before previewing.", true);
+    F(!F("title").value.trim() ? "title" : "student").focus();
+    return;
+  }
+  reviewed = draft();
+  makeHandout(reviewed);
+  by("preview").hidden = false;
+  by("studio").hidden = true;
+  notice("");
+  by("preview-title").focus();
+};
+by("back").onclick = () => editView("showPreview");
+by("save").onclick = () => {
+  if (!form.reportValidity()) return;
+  if (!F("title").value.trim()) {
+    notice("Add a title before saving a version.", true);
+    F("title").focus();
+    return;
+  }
+  if (versions.length >= 40) {
+    notice("This page has 40 checkpoints. Download a teacher copy instead.", true);
+    return;
+  }
+  versions = [{ time: Date.now(), d: draft() }, ...versions];
+  renderSaved();
+  by("versions").open = true;
+  notice("Checkpoint kept until you leave this page.");
+};
+by("fresh").onclick = () => {
+  if (!confirm("Clear the working draft? Saved versions will remain.")) return;
+  loadDraft(null);
+  notice("Started a blank lesson.");
+  by("draft-title").focus();
+};
+by("exportTeacher").onclick = () => download(draft(), true);
+by("exportStudent").onclick = () => {
+  if (reviewed) download(reviewed, false);
+};
+by("print").onclick = () => {
+  if (reviewed) window.print();
+};
+loadDraft(null);
+renderSaved();
+// A history restore must not reveal a previous teacher's working copy.
+window.addEventListener("pagehide", () => {
+  versions = [];
+  editView();
+  loadDraft(null);
+  renderSaved();
+  by("handout").replaceChildren();
+  by("versions").open = false;
+  by("custom").reset();
+  by("search").value = "";
+  by("filter").value = "";
+  renderCatalog();
+  notice("");
+});

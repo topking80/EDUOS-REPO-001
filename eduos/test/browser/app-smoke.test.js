@@ -1146,6 +1146,12 @@ function startServer() {
       res.writeHead(state.calendarError ? 503 : 200, { "content-type": "application/json", "cache-control": "no-store" });
       return res.end(JSON.stringify({ data: { notices } }));
     }
+    if (pathname === "/api/learning/lesson-studio") {
+      if (state.role !== "teacher") { res.writeHead(403); return res.end(); }
+      res.writeHead(200, { "content-type": "text/html", "cache-control": "no-store",
+        "content-security-policy": "default-src 'self'; script-src 'self'; script-src-attr 'none'; style-src 'self'" });
+      return fs.createReadStream(new URL("../../src/lesson-studio.html", import.meta.url)).pipe(res);
+    }
     if (pathname.startsWith("/api/")) {
       if (state.billing) {
         const billing = state.billing;
@@ -5123,4 +5129,53 @@ test("FIN-02: budget detail names the school and shows the right actions by role
   await axeScan(supt.page, "superintendent budget detail", a11y);
 
   assert.deepEqual(a11y.map(v => `${v.screen}: ${v.id} (${v.impact}) ${v.help} :: ${v.nodes.join(" | ")}`), [], "accessibility violations on the budget detail");
+});
+
+test("Lesson Studio opens from teacher Courses and keeps the key out of the student handout", { skip: !CHROME && !required && "Chrome not installed", timeout: 30000 }, async t => {
+  const { server, state, port } = await startServer();
+  t.after(() => { server.closeAllConnections?.(); server.close(); });
+  const chrome = await startChrome(t);
+  const origin = `http://127.0.0.1:${port}`;
+  const coursePath = "/app/index.html#/courses";
+  const studioPath = "/api/learning/lesson-studio";
+  state.role = "pupil";
+  const pupil = await Page.open(chrome.port);
+  t.after(() => pupil.close());
+  await pupil.send("Page.navigate", { url: origin + coursePath });
+  assert.match(await pupil.mainText(), /My courses/);
+  assert.equal(await pupil.eval(`Boolean(document.querySelector('a[href="${studioPath}"]'))`), false);
+  state.role = "teacher";
+  const page = await Page.open(chrome.port);
+  t.after(() => page.close());
+  await page.send("Page.navigate", { url: origin + coursePath });
+  assert.match(await page.mainText(), /Lesson Studio/);
+  await page.eval(`document.querySelector('a[href="${studioPath}"]').click()`);
+  await page.send("Emulation.setDeviceMetricsOverride", { width: 320, height: 800, deviceScaleFactor: 1, mobile: true });
+  for (let i = 0; i < 100 && !await page.eval("Boolean(document.querySelector('#catalog button'))"); i++) await new Promise(r => setTimeout(r, 50));
+  assert.equal(await page.eval("location.pathname"), studioPath);
+  assert.equal(await page.eval("document.documentElement.scrollWidth"), 320);
+  const out = await page.eval(`(async () => {
+    document.querySelector('#catalog button').click();
+    document.querySelector('#example').click();
+    document.querySelector('[name=key]').value = 'TEACHER ONLY ANSWER';
+    document.querySelector('#save').click();
+    document.querySelector('#showPreview').click();
+    const preview = document.querySelector('#handout').textContent;
+    const open = !document.querySelector('#preview').hidden;
+    let exported;
+    URL.createObjectURL = b => { exported = b; return "blob:" + location.origin + "/test"; };
+    HTMLAnchorElement.prototype.click = function () {};
+    document.querySelector('#exportStudent').click();
+    const handout = await exported.text();
+    document.querySelector('#back').click();
+    window.dispatchEvent(new Event('pagehide'));
+    return { preview, handout, open, cleared: !document.querySelector('[name=key]').value && !document.querySelector('#saved button') };
+  })()`);
+  assert.equal(out.open, true);
+  assert.match(out.preview, /When both gifts surprise us/);
+  assert.doesNotMatch(out.preview, /TEACHER ONLY ANSWER/);
+  assert.match(out.handout, /https:\/\/www\.gutenberg\.org\/ebooks\/7256/);
+  assert.doesNotMatch(out.handout, /TEACHER ONLY ANSWER/);
+  assert.equal(out.cleared, true);
+  assert.deepEqual(page.errors, []);
 });
