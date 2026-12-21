@@ -240,11 +240,10 @@ function renderTop() {
 // A vice principal acts with the principal's authority (except assigning
 // roles): the principal's screens, plus their operations queue.
 const isVP = () => state.me?.membershipRole === "vice_principal";
-const tabsFor = () => {
-  const tabs = isVP() ? [...ROLE_TABS.vice_principal, ...ROLE_TABS.principal] : ROLE_TABS[state.me?.role] || [];
-  return !isVP() && ["teacher", "principal", "superintendent"].includes(state.me?.role)
-    ? [...tabs, ["classroomexchange", "Classroom Exchange", "book"]] : tabs;
-};
+const tabsFor = () => isVP() ? [...ROLE_TABS.vice_principal, ...ROLE_TABS.principal] : [
+  ...(ROLE_TABS[state.me?.role] || []),
+  ...(["teacher", "principal", "superintendent"].includes(state.me?.role) ? [["classroomexchange", "Classroom Exchange", "book"]] : [])
+];
 const roleName = () => APP_NAME[isVP() ? "vice_principal" : state.me?.role] || state.me?.role;
 // UI-03: on a phone the bar shows at most five items: the role's four everyday
 // tabs, then "More" for the rest. The desktop rail still lists every tab.
@@ -8593,6 +8592,11 @@ const SCHOOL_NOTICE_LABEL = { snow_day: "Snow day", in_service: "Teacher in-serv
 const EXCHANGE_CATEGORIES = { books: "Books", supplies: "Classroom supplies", furniture: "Classroom furniture" };
 const EXCHANGE_CONDITIONS = { new: "New", good: "Good", fair: "Fair" };
 const EXCHANGE_OWNERS = { school: "School-owned", teacher: "Teacher-owned" };
+const EXCHANGE_NETWORK = {
+  books: { reading_books: "Reading books", reference_books: "Reference books" },
+  supplies: { paper: "Paper", art_supplies: "Art supplies", math_manipulatives: "Math manipulatives", classroom_supplies: "Classroom supplies" },
+  furniture: { desks: "Desks", chairs: "Chairs", shelving: "Shelving" }
+};
 const EXCHANGE_STATUS = { draft: "Draft", review: "In review", available: "Available", rejected: "Needs changes",
   withdrawn: "Withdrawn", requested: "Requested", reserved: "Reserved", expired: "Expired", cancelled: "Cancelled",
   closed: "Closed", transferred: "Picked up" };
@@ -8644,7 +8648,7 @@ VIEWS.classroomexchange = async () => {
       const f = form.elements, current = edit;
       await command(current ? `/lots/${current.id}/edit` : "/lots", { lot: {
         title: f.title.value.trim(), category: f.category.value, condition: f.condition.value,
-        ownership: f.ownership.value, quantity: Number(f.quantity.value), authorized: f.authorized.checked
+        ownership: f.ownership.value, quantity: Number(f.quantity.value), authorized: f.authorized.checked, networkKind: f.networkKind.value || null
       } }, "post", "Draft saved. Send it for review when it’s ready.");
     } },
     h("label", {}, "Item name", h("input", { name: "title", required: true, minlength: 3, maxlength: 100, value: edit?.title ?? "",
@@ -8652,26 +8656,39 @@ VIEWS.classroomexchange = async () => {
     select("category", "Category", EXCHANGE_CATEGORIES, edit?.category ?? "books"),
     select("condition", "Condition", EXCHANGE_CONDITIONS, edit?.condition ?? "good"),
     select("ownership", "Ownership", EXCHANGE_OWNERS, edit?.ownership ?? "school"),
+    h("div", { class: "stack", id: "exchange-network-type" }),
     h("label", {}, "Quantity in the lot", h("input", { name: "quantity", type: "number", required: true, min: 1, max: 500, value: edit?.quantity ?? 1 })),
     h("label", { class: "row" }, h("input", { name: "authorized", type: "checkbox", required: true }),
       "I have permission to offer these safe items. The title has no student names, contact details or links."),
     controls(h("button", { class: "btn primary", type: "submit" }, edit ? "Save changes" : "Save draft"),
       edit && btn("Cancel edit", () => { edit = null; render(); })));
+    const populateNetwork = current => form.querySelector("#exchange-network-type").replaceChildren(
+      select("networkKind", "Cross-district sharing", { "": "Keep in this district", ...EXCHANGE_NETWORK[form.elements.category.value] }, current),
+      h("p", { class: "muted" }, "Across districts, only the selected resource type is shared, not your item title. Both schools must opt in. No student information."));
+    populateNetwork(edit?.networkKind ?? "");
+    form.elements.category.addEventListener("change", () => populateNetwork(""));
     return card(edit ? "Edit draft" : "List an item", h("p", { class: "muted" }, "The whole lot is free. A principal who didn’t create the listing must review it before anyone can request it."), form);
   }
   function render(focus) {
     view.replaceChildren(h("h2", {}, "Classroom Exchange"),
-      h("p", { class: "muted" }, "Exchange free books, supplies and furniture between participating schools in your district. Pickup is at the offering school."));
+      h("p", { class: "muted" }, "Exchange free books, supplies and furniture. Across districts, both schools must opt in and only approved resource details are shown. Pickup is at the offering school."));
     const add = (...children) => view.append(...children);
     if (!data) return add(card("Exchange couldn’t load", btn("Try again", load)));
-    if (data.manage) return add(card("School participation", h("p", {}, "Schools are off by default. Enabling a school allows eligible staff to exchange goods with other participating schools."),
-      list(data.schools.map(school => row(school.name, h("p", { class: "muted" }, school.enabled ? "Participating" : "Off"),
+    if (data.manage) return add(card("School participation", h("p", {}, "Schools are off by default. To share resource listings across districts, enable that option separately for each school."),
+      list(data.schools.map(school => row(school.name, h("p", { class: "muted" }, school.networkEnabled ? "Cross-district enabled" : school.enabled ? "Within district only" : "Off"), controls(
         btn(school.enabled ? "Pause participation" : "Enable participation", async () => {
           if (!await ask({ title: school.enabled ? "Pause this school?" : "Enable this school?",
             text: school.enabled ? "Its listings and requests will be unavailable while paused." : "Eligible staff can list and request free goods within the district.",
             confirm: school.enabled ? "Pause school" : "Enable school" })) return;
-          await command(`/schools/${school.id}`, { enabled: !school.enabled }, "put");
-        }, false, { "aria-label": `${school.enabled ? "Pause" : "Enable"} participation for ${school.name}` }))), "No schools in this district.")));
+          await command(`/schools/${school.id}`, { enabled: !school.enabled, networkEnabled: false }, "put");
+        }, false, { "aria-label": `${school.enabled ? "Pause" : "Enable"} participation for ${school.name}` }),
+        school.enabled && btn(school.networkEnabled ? "Stop cross-district sharing" : "Allow cross-district sharing", async () => {
+          if (!await ask({ title: school.networkEnabled ? "Stop cross-district sharing?" : "Allow cross-district sharing?",
+            text: school.networkEnabled ? "Other districts will lose access to this school’s resource listings and exchanges. Within-district exchanges stay available."
+              : "Other opted-in schools can see approved resources only. Local listing titles and student information are not shared.",
+            confirm: school.networkEnabled ? "Stop sharing" : "Allow sharing" })) return;
+          await command(`/schools/${school.id}`, { enabled: true, networkEnabled: !school.networkEnabled }, "put");
+        }, false, { "aria-label": `${school.networkEnabled ? "Stop" : "Allow"} cross-district sharing for ${school.name}` })))), "No schools in this district.")));
     if (!data.enabled) return add(card("Your school isn’t participating", h("p", {}, "Ask your district office whether it plans to enable Classroom Exchange.")));
 
     const tabs = ["Browse", "My listings", "Requests", ...(actor.role === "principal" ? ["Review"] : [])];
@@ -8682,7 +8699,7 @@ VIEWS.classroomexchange = async () => {
       const cat = select("filter", "Filter by category", { "": "All categories", ...EXCHANGE_CATEGORIES }, category);
       cat.querySelector("select").addEventListener("change", e => { category = e.target.value; render(); view.querySelector('[name="filter"]')?.focus(); });
       return add(card("Available lots", cat, list(data.catalog.filter(l => !category || l.category === category).map(l =>
-        row(l.title, meta(l), h("p", {}, `Pickup: ${l.school}`), l.canRequest ? lotAction(l, "request", "Request lot", "Request sent. The lot is not reserved yet.") : h("p", {}, "Already requested."))),
+        row(l.title, meta(l), h("p", {}, `Pickup: ${l.school}${l.district ? " · " + l.district : ""}`), l.canRequest ? lotAction(l, "request", "Request lot", "Request sent. The lot is not reserved yet.") : h("p", {}, "Already requested."))),
       "No available items match this category.")));
     }
     if (selected === "My listings") return add(draftForm(), card("Your listings", list(data.listings.filter(l => l.mine).map(l =>
@@ -8692,7 +8709,8 @@ VIEWS.classroomexchange = async () => {
         l.canWithdraw && lotAction(l, "withdraw", "Withdraw lot", "Listing withdrawn.")))),
     "You haven’t listed any items yet.")));
     if (selected === "Review") return add(card("Listings to review", h("p", {}, "Confirm that the items may leave your school and that the listing contains no student or contact information."),
-      list(data.listings.filter(l => l.canReview).map(l => row(l.title, meta(l), controls(
+      list(data.listings.filter(l => l.canReview).map(l => row(l.title, meta(l),
+        l.networkKind && h("p", {}, `Cross-district label: ${EXCHANGE_NETWORK[l.category]?.[l.networkKind]}`), controls(
         lotAction(l, "approve", "Publish free lot", "Listing published."),
         lotAction(l, "reject", "Return for changes", "Returned to the owner.")))), "No listings are waiting for your review.")),
       card("Available and reserved school lots", list(data.listings.filter(l => !l.mine && ["available", "reserved"].includes(l.status)).map(l =>

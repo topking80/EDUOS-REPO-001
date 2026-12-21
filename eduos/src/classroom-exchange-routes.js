@@ -4,7 +4,7 @@ import { withTenantTransaction } from "./db.js";
 import { one, validId, keysOnly, sendError, HttpError } from "./role-app-util.js";
 
 const BASE = "/api/classroom-exchange";
-const FIELDS = ["title", "category", "condition", "ownership", "quantity", "authorized"];
+const FIELDS = ["title", "category", "condition", "ownership", "quantity", "authorized", "networkKind"];
 const LOT_ACTIONS = new Set(["edit", "submit", "approve", "reject", "withdraw", "request"]);
 const CLAIM_ACTIONS = new Set(["reserve", "cancel", "acknowledge"]);
 const ROLES = new Set(["teacher", "principal", "superintendent"]);
@@ -15,6 +15,7 @@ const validLot = lot => keysOnly(lot, FIELDS) && typeof lot.title === "string"
   && ["books", "supplies", "furniture"].includes(lot.category)
   && ["new", "good", "fair"].includes(lot.condition)
   && ["school", "teacher"].includes(lot.ownership)
+  && (lot.networkKind == null || ["reading_books", "reference_books", "paper", "art_supplies", "math_manipulatives", "classroom_supplies", "desks", "chairs", "shelving"].includes(lot.networkKind))
   && Number.isInteger(lot.quantity) && lot.quantity >= 1 && lot.quantity <= 500 && lot.authorized === true;
 
 export function registerClassroomExchangeRoutes(app) {
@@ -40,10 +41,12 @@ export function registerClassroomExchangeRoutes(app) {
     if (req.actor.membershipRole !== "superintendent") {
       throw new HttpError(403, "exchange_forbidden");
     }
-    if (!validId(req.params.id) || !keysOnly(req.body, ["enabled"]) || typeof req.body.enabled !== "boolean") {
+    if (!validId(req.params.id) || !keysOnly(req.body, ["enabled", "networkEnabled"]) || typeof req.body.enabled !== "boolean" ||
+      (req.body.networkEnabled !== undefined && typeof req.body.networkEnabled !== "boolean") ||
+      (req.body.networkEnabled === true && !req.body.enabled)) {
       throw new HttpError(400, "invalid_exchange_input");
     }
-    const { id } = await one(c, "SELECT eduos_cox_set_school($1,$2) AS id", [req.params.id, req.body.enabled]);
+    const { id } = await one(c, "SELECT eduos_cox_set_school($1,$2,$3) AS id", [req.params.id, req.body.enabled, req.body.networkEnabled ?? false]);
     return { id };
   }));
 

@@ -3817,8 +3817,14 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
           if (JSON.stringify(purchaseSent[0]) !== JSON.stringify({ path: "/api/finance/controls/fc-pr2/decision", approve: false, reason: "Over the supply budget" }))
             failures.push(`principal reject purchase: ${JSON.stringify(purchaseSent[0])}`);
         }
-        await waitFor(`!!${view("Library shelves")}`);
-        await page.eval(`${view("Library shelves")}.click()`);
+        // The post-decision refresh rebuilds the full purchase list. Wait and
+        // click in the same browser evaluation so a render cannot detach it.
+        assert.ok(await waitFor(`(() => {
+          const target = ${view("Library shelves")};
+          if (!target) return false;
+          target.click();
+          return true;
+        })()`), "principal: Library shelves must remain selectable after rejecting Science kits");
         if (!(await waitFor(hasButton("Issue purchase order")))) failures.push("principal: approved request has no Issue purchase order");
         else {
           await axeScan(page, "principal: approved purchase request", a11y);

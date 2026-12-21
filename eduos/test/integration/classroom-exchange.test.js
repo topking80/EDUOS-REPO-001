@@ -85,7 +85,7 @@ describe("COX-01 Classroom Exchange", { skip: !PG_URL, concurrency: false }, () 
     ok(await advance("p1",created,"approve"));
     const visible=get(await home("t2"),"catalog",created);
     assert.equal(visible.title,"Updated classroom book set");
-    assert.deepEqual(Object.keys(visible).sort(),["canRequest","category","condition","id","ownership","quantity","school","title"]);
+    assert.deepEqual(Object.keys(visible).sort(),["canRequest","category","condition","district","id","ownership","quantity","school","title"]);
     assert.equal(get(await home("outside"),"catalog",created),undefined);
     assert.equal((await advance("outside",created,"request")).status,404);
     const own = ok(await make("p1"),201).id;
@@ -141,6 +141,8 @@ describe("COX-01 Classroom Exchange", { skip: !PG_URL, concurrency: false }, () 
       assert.deepEqual(await home("t3"),{enabled:false});
       assert.equal((await setup("supt1",s3)).status,404);
     } finally { await admin.query("UPDATE schools SET status='active' WHERE id=$1",[s3]); }
+    assert.deepEqual(await home("t3"),{enabled:false});
+    ok(await setup("supt1",s3));
     const runtime=new pg.Client(db.appUrl); await runtime.connect();
     try {
       for (const table of ["classroom_exchange_schools","classroom_exchange_lots","classroom_exchange_claims","classroom_exchange_events"])
@@ -149,7 +151,56 @@ describe("COX-01 Classroom Exchange", { skip: !PG_URL, concurrency: false }, () 
     } finally { await runtime.end(); }
   });
 
-  it("web: draft, publish, request, reserve and confirm from actual signed-in role views", { skip: !CHROME }, async t => {
+  it("shares only structured resource details when both schools opt in", async () => {
+    const toggle = (who, school, networkEnabled = true) =>
+      as(who)("PUT", `${BASE}/schools/${school}`, { enabled:true, networkEnabled });
+    const other = ok(await make("t1", { ...lotData, title:"Teacher draft title is private" }), 201).id;
+    const { id } = ok(await make("t1", { ...lotData, title:"Teacher draft with local class nickname", networkKind:"reading_books" }), 201);
+    ok(await advance("t1",other,"submit")); ok(await advance("p1",other,"approve"));
+    ok(await advance("t1",id,"submit")); ok(await advance("p1",id,"approve"));
+    assert.equal((await make("t1", { ...lotData, networkKind:"other custom text" })).status,400);
+    assert.equal((await make("t1", { ...lotData, networkKind:"chairs" })).status,400,"every kind belongs to its category");
+    assert.equal((await make("t1", { ...lotData, networkKind:"reading_books", attachment:"no" })).status,400);
+    assert.equal((await toggle("supt1",ID.sd2)).status,404);
+    assert.equal((await toggle("p1",ID.s1)).status,403);
+    ok(await toggle("supt1",ID.s1));
+    assert.equal(get(await home("outside"),"catalog",id),undefined,"sender only");
+    assert.equal((await advance("outside",id,"request")).status,404);
+    ok(await toggle("supt2",ID.sd2));
+    try {
+      const catalog = await home("outside");
+      const card = get(catalog,"catalog",id);
+      assert.equal(card.title,"Reading books");
+      assert.equal(card.quantity,25);
+      assert.equal(card.canRequest,true);
+      assert.ok(card.school && card.district);
+      assert.deepEqual(Object.keys(card).sort(),["canRequest","category","condition","district","id","ownership","quantity","school","title"]);
+      assert.equal(get(catalog,"catalog",other),undefined,"district-only lot does not appear with both schools opted in");
+      assert.doesNotMatch(JSON.stringify(catalog),/local class nickname|Teacher draft title|student|requestedBy|createdBy/i);
+      assert.equal(get(await home("t2"),"catalog",id).title,"Teacher draft with local class nickname","same district retains its local title");
+      assert.equal((await advance("outside",other,"request")).status,404);
+      const requested = ok(await advance("outside",id,"request"),201).id;
+      assert.equal(get(await home("outside"),"requests",requested).title,"Reading books");
+      assert.equal(get(await home("p1"),"requests",requested).title,"Reading books");
+      assert.equal(get(await home("t2"),"requests",requested),undefined,"nonparticipants cannot see cross-district claims");
+      assert.equal((await claim("t2",requested,"acknowledge")).status,404);
+      ok(await toggle("supt2",ID.sd2,false));
+      assert.equal(get(await home("outside"),"requests",requested),undefined);
+      assert.equal((await claim("p1",requested,"reserve")).status,404);
+      ok(await toggle("supt2",ID.sd2));
+      ok(await claim("p1",requested,"reserve"));
+      ok(await claim("outside",requested,"acknowledge"));
+      assert.equal(get(await home("p1"),"requests",requested).status,"reserved");
+      ok(await claim("p1",requested,"acknowledge"));
+      assert.equal(get(await home("outside"),"requests",requested).status,"transferred");
+      const row = (await admin.query("SELECT district_id,receiving_district_id FROM classroom_exchange_claims WHERE id=$1",[requested])).rows[0];
+      assert.deepEqual(row,{district_id:ID.d1,receiving_district_id:ID.d2});
+    } finally {
+      ok(await toggle("supt1",ID.s1,false)); ok(await toggle("supt2",ID.sd2,false));
+    }
+  });
+
+  it("web: opted-in districts publish and transfer a resource without sharing its local title", { skip: !CHROME }, async t => {
     const chrome = await startChrome(t);
     const page = await Page.open(chrome.port); t.after(() => page.close());
     await page.send("Network.enable");
@@ -179,28 +230,37 @@ describe("COX-01 Classroom Exchange", { skip: !PG_URL, concurrency: false }, () 
       }
       assert.fail(`Missing control: ${name}: ${await page.mainText()}`);
     };
+    for (const [who, school] of [["supt1", ID.s1], ["supt2", ID.sd2]]) {
+      const name = (await admin.query("SELECT name FROM schools WHERE id=$1",[school])).rows[0].name;
+      await open(who);
+      const selected = await page.callFunction("function(label){const b=[...document.querySelectorAll('#main button')].find(b=>b.getAttribute('aria-label')===label);if(!b)return false;b.click();return true}", `Allow cross-district sharing for ${name}`);
+      assert.ok(selected, `Can't enroll ${name} from the web workspace`);
+      await click("Allow sharing","dialog[open]");
+      await wait("Cross-district enabled",name);
+    }
     await open("t1"); await click("My listings"); await wait("List an item");
-    await page.eval(`(() => { const f = document.querySelector('#main form'); f.elements.title.value = 'Fictional Atlas Book Set'; f.elements.quantity.value = 4; f.elements.authorized.checked = true; })()`);
+    await page.eval(`(() => { const f = document.querySelector('#main form'); f.elements.title.value = 'Fictional Atlas Book Set'; f.elements.quantity.value = 4; f.elements.authorized.checked = true; f.elements.networkKind.value = 'reference_books'; })()`);
     await click("Save draft"); await wait("Fictional Atlas Book Set");
     const record=await admin.query("SELECT id FROM classroom_exchange_lots WHERE title='Fictional Atlas Book Set'");
     const item=record.rows[0].id;
-    // Target only the seeded browser lot, not other test cases' existing listings.
     const inRow=async(name,title="Fictional Atlas Book Set")=>{
       const found=await page.callFunction("function(name,title){const li=[...document.querySelectorAll('#main li')].find(e=>e.querySelector('h3')?.textContent===title);const b=[...(li?.querySelectorAll('button')||[])].find(b=>b.textContent.trim()===name&&!b.disabled);if(!b)return false;b.click();return true}",name,title);
       assert.ok(found,`${name} not found for ${title}`);
     };
-    await inRow("Send for review"); await wait("In review");
+    await inRow("Send for review"); await wait("In review","Fictional Atlas Book Set");
     await open("p1"); await click("Review"); await wait("Fictional Atlas Book Set");
+    await wait("Cross-district label: Reference books","Fictional Atlas Book Set");
     await inRow("Publish free lot"); await wait("No listings are waiting");
-    await open("t2"); await wait("Fictional Atlas Book Set"); await inRow("Request lot");
-    await wait("Already requested.");
-    await open("p1"); await click("Requests"); await wait("Fictional Atlas Book Set");
-    await inRow("Reserve requested lot"); await wait("within 48 hours");
-    await inRow("Confirm pickup"); await click("Confirm pickup","dialog[open]");
-    await wait("One side has confirmed pickup");
-    await open("t2"); await click("Requests"); await wait("Fictional Atlas Book Set");
-    await inRow("Confirm pickup"); await click("Confirm pickup","dialog[open]");
-    await wait("Picked up", "Fictional Atlas Book Set");
+    await open("outside"); await wait("Reference books");
+    assert.doesNotMatch(await page.mainText(),/Fictional Atlas Book Set/);
+    await inRow("Request lot","Reference books"); await wait("Already requested.","Reference books");
+    await open("p1"); await click("Requests"); await wait("Reference books");
+    await inRow("Reserve requested lot","Reference books"); await wait("within 48 hours","Reference books");
+    await inRow("Confirm pickup","Reference books"); await click("Confirm pickup","dialog[open]");
+    await wait("One side has confirmed pickup","Reference books");
+    await open("outside"); await click("Requests"); await wait("Reference books");
+    await inRow("Confirm pickup","Reference books"); await click("Confirm pickup","dialog[open]");
+    await wait("Picked up","Reference books");
     assert.equal((await admin.query("SELECT status FROM classroom_exchange_lots WHERE id=$1",[item])).rows[0].status,"transferred");
     assert.equal(await page.eval("document.documentElement.scrollWidth <= innerWidth"),true);
     assert.deepEqual(page.errors,[]);
