@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../app/app_scope.dart';
 import '../../core/api_client.dart';
+import '../../core/format.dart';
 import '../../core/models.dart';
 import '../widgets.dart';
 
@@ -10,8 +11,10 @@ const _errors = {
   'already_vouched': 'Your district already vouched for it.',
   'not_pending': 'It is already active, so it needs no more vouches.',
   'association_not_found': 'That association wasn\'t found. Pull down to refresh.',
+  'already_linked': 'Your district is already linked to it.',
 };
 const _onlyLeads = 'Only the superintendent or district IT can do this.';
+const _onlySuperintendent = 'Only the superintendent can link or unlink the district.';
 
 /// ATH-14 state association accounts, slice 1: the way in for the
 /// superintendent and district IT. Everyone else gets nothing; association
@@ -40,6 +43,9 @@ class StateAssociationsEntry extends StatelessWidget {
 /// the superintendent or district IT of three different districts vouch, one
 /// vouch per district. Proposing one invites its first admin. No student data
 /// is involved; the association's own page and staff are on the web.
+/// Slice 2 (/api/district/association-links): the superintendent alone links
+/// the district to active associations and unlinks one with a reason, which
+/// deletes that association's copies of the district's rosters at once.
 class StateAssociationsScreen extends StatefulWidget {
   const StateAssociationsScreen({super.key});
 
@@ -55,9 +61,14 @@ class _StateAssociationsScreenState extends State<StateAssociationsScreen> {
   Key _key = UniqueKey();
   bool _busy = false;
 
-  Future<List<Json>> _load() async => objs((await AppScope.read(context).api.get('/api/district/associations'))['data']);
+  Future<(List<Json>, List<Json>?)> _load() async {
+    final app = AppScope.read(context);
+    final list = objs((await app.api.get('/api/district/associations'))['data']);
+    if (app.me?.role != 'superintendent') return (list, null);
+    return (list, objs((await app.api.get('/api/district/association-links'))['data']));
+  }
 
-  Future<Json?> _post(String path, Map<String, Object?> body, String failed) async {
+  Future<Json?> _post(String path, Map<String, Object?> body, String failed, {String forbidden = _onlyLeads}) async {
     setState(() => _busy = true);
     try {
       final r = await AppScope.read(context).api.post(path, body);
@@ -65,7 +76,7 @@ class _StateAssociationsScreenState extends State<StateAssociationsScreen> {
       setState(() => _key = UniqueKey());
       return obj(r.data);
     } on ApiException catch (e) {
-      if (mounted) toast(context, _errors[e.error] ?? (e.isOffline ? 'You\'re offline. Nothing was changed.' : e.status == 403 ? _onlyLeads : failed));
+      if (mounted) toast(context, _errors[e.error] ?? (e.isOffline ? 'You\'re offline. Nothing was changed.' : e.status == 403 ? forbidden : failed));
       return null;
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -91,6 +102,69 @@ class _StateAssociationsScreenState extends State<StateAssociationsScreen> {
     toast(context, 'Proposed. It goes live once three districts vouch, yours included if you vouch.');
   }
 
+  String _label(Json a) => [str(a['name']), if (str(a['shortName']).isNotEmpty) '(${str(a['shortName'])})'].join(' ');
+
+  Future<void> _link(Json a) async {
+    final ok = await confirm(context,
+        title: 'Link your district to ${str(a['name'])}?',
+        text: 'For a game it oversees, your athletic directors can then send it that team\'s roster: each athlete\'s name, school, grade and '
+            'whether they\'re eligible, only for athletes whose guardian signed the district sports slip.',
+        action: 'Link');
+    if (!ok || !mounted) return;
+    final r = await _post('/api/district/association-links', {'associationId': str(a['id'])}, 'Couldn\'t link it.', forbidden: _onlySuperintendent);
+    if (r == null || !mounted) return;
+    toast(context, 'Linked to ${str(a['shortName']).isEmpty ? str(a['name']) : str(a['shortName'])}.');
+  }
+
+  Future<void> _unlink(Json l) async {
+    final name = str(l['shortName']).isEmpty ? str(l['name']) : str(l['shortName']);
+    final reason = await promptText(context,
+        title: 'Unlink from $name?',
+        text: 'Unlinking deletes $name\'s copies of your district\'s rosters at once, and your athletic directors can\'t send it rosters any more.',
+        label: 'Reason',
+        action: 'Unlink');
+    if (reason == null || !mounted) return;
+    final r = await _post('/api/district/association-links/${str(l['associationId'])}/remove', {'reason': reason}, 'Couldn\'t unlink it.',
+        forbidden: _onlySuperintendent);
+    if (r == null || !mounted) return;
+    final n = integer(r['removedRosters']);
+    toast(context, 'Unlinked. Deleted $n ${n == 1 ? 'roster' : 'rosters'} from $name.');
+  }
+
+  /// The superintendent's links, at the end of the screen.
+  List<Widget> _links(List<Json> list, List<Json> links) {
+    final linked = {for (final l in links) str(l['associationId'])};
+    final candidates = list.where((a) => str(a['status']) == 'active' && !linked.contains(str(a['id']))).toList();
+    return [
+      SectionCard(children: [
+        Semantics(header: true, child: Text('Linked to your district', style: Theme.of(context).textTheme.titleMedium)),
+        const SizedBox(height: 4),
+        const Text('For a game a linked association oversees, your athletic directors can send it the team\'s roster: '
+            'name, school, grade and eligible, only for athletes whose guardian signed the district sports slip. '
+            'It never says why an athlete isn\'t eligible. Unlinking deletes the association\'s copies of your rosters at once.'),
+      ]),
+      if (links.isEmpty) const SectionCard(children: [EmptyState('Your district isn\'t linked to an association.')]),
+      for (final l in links)
+        SectionCard(title: _label(l), children: [
+          Text([str(l['state']), if (DateTime.tryParse(str(l['linkedAt'])) case final d?) 'Linked ${fmtDay(d.toLocal())}, ${d.toLocal().year}'].join(' · ')),
+          const SizedBox(height: 8),
+          OutlinedButton(
+            onPressed: _busy ? null : () => _unlink(l),
+            child: Text('Unlink', semanticsLabel: 'Unlink from ${str(l['name'])}'),
+          ),
+        ]),
+      for (final a in candidates)
+        SectionCard(title: _label(a), children: [
+          Text(str(a['state'])),
+          const SizedBox(height: 8),
+          FilledButton(
+            onPressed: _busy ? null : () => _link(a),
+            child: Text('Link', semanticsLabel: 'Link to ${str(a['name'])}'),
+          ),
+        ]),
+    ];
+  }
+
   Widget _association(Json a) {
     final name = str(a['name']);
     final (chip, chipText) = _status[str(a['status'])] ?? ('expected', str(a['status']));
@@ -112,10 +186,11 @@ class _StateAssociationsScreenState extends State<StateAssociationsScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => Loader<List<Json>>(
+  Widget build(BuildContext context) => Loader<(List<Json>, List<Json>?)>(
         key: _key,
         load: _load,
-        builder: (context, list, reload) {
+        builder: (context, data, reload) {
+          final (list, links) = data;
           final pending = list.where((a) => str(a['status']) == 'pending').toList();
           final active = list.where((a) => str(a['status']) == 'active').toList();
           return ListView(padding: const EdgeInsets.all(16), children: [
@@ -137,6 +212,7 @@ class _StateAssociationsScreenState extends State<StateAssociationsScreen> {
             SectionCard(children: [Semantics(header: true, child: Text('Active', style: Theme.of(context).textTheme.titleMedium))]),
             if (active.isEmpty) const SectionCard(children: [EmptyState('No active associations yet.')]),
             for (final a in active) _association(a),
+            if (links != null) ..._links(list, links),
           ]);
         },
       );
