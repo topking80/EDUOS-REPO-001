@@ -15,7 +15,7 @@ import { parse, serialize } from "./cookies.js";
 import { config } from "./config.js";
 import { pool } from "./db.js";
 import { getProviderMetadata, randomSecret, sha256, verifiedEmailFromClaims, verifyProviderIdToken } from "./oidc.js";
-import { csrfTokenFor, evictSession, requireCsrf, safeEqual } from "./auth.js";
+import { NATIVE_HANDOFF_TTL_MS, csrfTokenFor, evictSession, nativeLoginRequest, requireCsrf, safeEqual } from "./auth.js";
 import { COSE_ALGS, clientChallenge, verifyAssertion, verifyRegistration } from "./webauthn.js";
 
 const PENDING_TTL_SECONDS = 300;
@@ -77,9 +77,16 @@ export async function beginViewerLogin(req, res, next) {
     console.error("Viewer sign-in provider unavailable", { requestId: req.requestId, provider: provider.name, message: error.message });
     return page(res.set("Retry-After", "60"), 503, "Sign-in is temporarily unavailable", `EduOS could not reach ${LABELS[provider.name]}. Please try again in a minute.`);
   }
+  // Slice 5 (db/354): the phone app signs in through the system browser with its own PKCE challenge, as for a district (db/037).
+  let native = null;
+  if (req.query.next === "native") {
+    native = nativeLoginRequest(req.query);
+    if (native.error) return page(res, 400, "Sign-in didn't start", "The EduOS app's sign-in request wasn't complete. Please try again from the app.");
+  }
   try {
     const state = randomSecret(24), nonce = randomSecret(24), verifier = randomSecret(48);
-    await pool.query("SELECT eduos_viewer_begin_login($1,$2,$3,$4,$5)", [sha256(state), provider.name, nonce, verifier, PENDING_TTL_SECONDS]);
+    if (native) await pool.query("SELECT eduos_viewer_begin_login($1,$2,$3,$4,$5,$6,$7)", [sha256(state), provider.name, nonce, verifier, PENDING_TTL_SECONDS, native.challenge, native.redirect]);
+    else await pool.query("SELECT eduos_viewer_begin_login($1,$2,$3,$4,$5)", [sha256(state), provider.name, nonce, verifier, PENDING_TTL_SECONDS]);
     res.append("Set-Cookie", serialize(stateCookieName(state), state, { ...stateCookieOptions(provider.name), maxAge: PENDING_TTL_SECONDS }));
     const url = new URL(meta.authorization_endpoint);
     url.search = new URLSearchParams({
@@ -131,6 +138,18 @@ export async function completeViewerLogin(req, res, next) {
     const email = viewerEmail(claims, provider);
     if (!email) return page(res, 403, "We need a verified email", `Your ${LABELS[provider.name]} account didn't share an email address it has verified. Please use another account or sign-in option.`);
 
+    if (pending.app_challenge) {
+      // A phone sign-in: hand the app a single-use code bound to its challenge. No session yet, and no cookie.
+      if (!config.nativeAppRedirectUris.includes(pending.app_redirect)) return page(res, 400, "Sign-in didn't finish", "The EduOS app isn't set up for this server.");
+      const handoff = randomSecret(32);
+      const r = (await pool.query("SELECT eduos_viewer_native_handoff($1,$2,$3,$4,$5,$6,$7,$8) AS r", [provider.name, claims.iss, claims.sub, email,
+        viewerDisplayName(claims, appleUser, email), sha256(handoff), pending.app_challenge, NATIVE_HANDOFF_TTL_MS / 1000])).rows[0].r;
+      if (!r.ok) return page(res, 403, "This account is turned off", "This viewer account can't sign in.");
+      const back = new URL(pending.app_redirect);
+      back.searchParams.set("code", handoff);
+      res.setHeader("Cache-Control", "no-store");
+      return res.redirect(303, back.toString());
+    }
     const previousHash = await revokePrevious(cookies);
     const rawSession = randomSecret(32);
     const signed = (await pool.query("SELECT eduos_viewer_sign_in($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) AS r", [provider.name, claims.iss, claims.sub, email,
@@ -139,6 +158,23 @@ export async function completeViewerLogin(req, res, next) {
     setViewerCookie(res, rawSession, new Date(signed.expiresAt));
     res.setHeader("Cache-Control", "no-store");
     res.redirect(303, VIEWER_HOME);
+  } catch (error) { next(error); }
+}
+
+/** POST /auth/viewer/native/token: the phone app redeems its handoff code and verifier for a bearer viewer session. */
+export async function exchangeViewerNativeLogin(req, res, next) {
+  try {
+    res.setHeader("Cache-Control", "no-store");
+    if (!config.nativeAppRedirectUris.length) return res.status(404).json({ error: "native_login_disabled" });
+    const { code, code_verifier: verifier } = req.body || {};
+    if (typeof code !== "string" || code.length > 128 || typeof verifier !== "string" || !/^[A-Za-z0-9._~-]{43,128}$/.test(verifier))
+      return res.status(400).json({ error: "invalid_request" });
+    const rawSession = randomSecret(32);
+    const r = (await pool.query("SELECT eduos_viewer_native_redeem($1,$2,$3,$4,$5,$6) AS r", [sha256(code), sha256base64url(verifier),
+      sha256(rawSession), sha256(csrfTokenFor(rawSession)), config.sessionTtlHours, config.sessionMaxPerUser])).rows[0].r;
+    if (!r.ok) return res.status(400).json({ error: "invalid_grant" });
+    res.json({ tokenType: "Bearer", sessionToken: rawSession, csrfToken: csrfTokenFor(rawSession), expiresAt: r.expiresAt,
+      kind: "viewer", idleMinutes: config.sessionIdleMinutes });
   } catch (error) { next(error); }
 }
 
@@ -275,4 +311,5 @@ export function registerViewerRoutes(app, { loginLimiter, requireSession }) {
   });
   app.post("/auth/viewer/passkey/options", loginLimiter, passkeySignInOptions);
   app.post("/auth/viewer/passkey", loginLimiter, passkeySignIn);
+  app.post("/auth/viewer/native/token", loginLimiter, exchangeViewerNativeLogin);
 }
