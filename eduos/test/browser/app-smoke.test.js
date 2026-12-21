@@ -384,6 +384,8 @@ function mockApi(role, pathname, failWebhookLoads = false) {
       statement: "When your child travels to a game in another district, their action card goes to the host school's athletic director and trainer." };
     switch (pathname) {
       case "/api/athletics/medical-cards/games": return { data: role === "nurse" ? [game("xg2", "send")] : role === "athletic_trainer" ? [game("xg1", "receive")] : [] };
+      case "/api/athletics/medical-cards/home": return { data: role !== "athletic_trainer" ? [] : [{ id: "hc1", studentId: MC_ANA, athleteName: "Gia Hart", teams: ["Falcons Soccer"],
+        conditionName: "Peanut allergy", whatToDo: "Use her EpiPen and call 911.", medicineLocation: "Front office", whoToCall: null, updatedAt: now, clinicalText: "CLINICAL-SECRET diagnosis" }] };
       case "/api/athletics/medical-cards/follow-ups": return { data: role !== "nurse" || sent("/api/athletics/medical-cards/mc9/log-updated") ? []
         : [{ id: "mc9", studentId: MC_ANA, athleteName: "Ana Ruiz", gameId: "xg2", otherSchoolName: "Lakeside High", startsAt: now, treatedAt: now }] };
       case "/api/athletics/cross-district-games/xg2/medical-cards/athletes": return { data: [
@@ -3747,6 +3749,12 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       for (const w of ["Games you're the trainer for", "Dee Park: Asthma", "Treated", "What to do: Use the EpiPen"]) if (!tt.includes(w)) failures.push(`athletic trainer cards: "${w}" is missing`);
       if (tt.includes("CLINICAL-SECRET")) failures.push("athletic trainer: clinical text is shown");
       if (await page.eval(`!!document.querySelector('button[aria-label^="Mark treated: Dee Park"]')`)) failures.push("athletic trainer: can mark an already treated athlete");
+      // Its own school's athletes (db/353): the four card fields, never the clinical text.
+      const ours = `document.querySelector('main section[aria-label="Our athletes"]')`;
+      if (!(await waitFor(`(${ours}?.innerText || "").includes("Gia Hart: Peanut allergy")`))) failures.push("athletic trainer: no own-school cards");
+      const ot = await page.eval(`${ours}?.innerText || ""`);
+      for (const w of ["Falcons Soccer", "What to do: Use her EpiPen", "Medicine: Front office"]) if (!ot.includes(w)) failures.push(`athletic trainer own athletes: "${w}" is missing`);
+      if (ot.includes("CLINICAL-SECRET") || ot.includes("Who to call")) failures.push("athletic trainer own athletes: shows a field it shouldn't");
       await axeScan(page, "athletic trainer: traveling teams", a11y);
       await page.eval(`document.querySelector('button[aria-label^="Mark treated: Eli Moss"]').click()`);
       await sentCount(5);
