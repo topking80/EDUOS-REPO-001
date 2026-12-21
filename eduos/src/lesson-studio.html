@@ -102,6 +102,14 @@
                 >Answer key or rubric (teacher only)<textarea name="key" maxlength="8000"></textarea>
               </label>
             </div>
+            <section class="sep" aria-labelledby="activity-title">
+              <h3 id="activity-title">Lesson activity</h3>
+              <p class="fine">Optional. Pick a model, choose an example, and try it in the student preview. Print and download include a paper alternative.</p>
+              <div class="grid">
+                <label>Activity template<select id="activity" name="activity"></select></label>
+                <label id="activity-choice-label" hidden>Starting example<select id="activityChoice" name="activityChoice"></select></label>
+              </div>
+            </section>
             <div class="buttons sep">
               <button class="primary" type="button" id="showPreview">Preview student handout</button
               ><button type="button" id="save">Keep a checkpoint</button

@@ -5154,12 +5154,27 @@ test("Lesson Studio opens from teacher Courses and keeps the key out of the stud
   for (let i = 0; i < 100 && !await page.eval("Boolean(document.querySelector('#catalog button'))"); i++) await new Promise(r => setTimeout(r, 50));
   assert.equal(await page.eval("location.pathname"), studioPath);
   assert.equal(await page.eval("document.documentElement.scrollWidth"), 320);
+  const a11y = [];
+  await axeScan(page, "Lesson Studio editor", a11y);
   const out = await page.eval(`(async () => {
     document.querySelector('#catalog button').click();
     document.querySelector('#example').click();
     document.querySelector('[name=key]').value = 'TEACHER ONLY ANSWER';
+    const choose = (id, choice) => {
+      const field = document.querySelector('#activity');
+      field.value = id;
+      field.dispatchEvent(new Event('change'));
+      document.querySelector('#activityChoice').value = choice;
+    };
+    const note = document.querySelector('#attached input');
+    note.value = 'Page 2';
+    note.dispatchEvent(new Event('input'));
+    choose('fractions', 'thirds');
     document.querySelector('#save').click();
     document.querySelector('#showPreview').click();
+    const check = label => Array.from(document.querySelectorAll('#handout button')).find(b => b.textContent === label);
+    for (let i = 0; i < 4; i++) check('Shade one piece').click();
+    check('Check shaded length').click();
     const preview = document.querySelector('#handout').textContent;
     const open = !document.querySelector('#preview').hidden;
     let exported;
@@ -5168,14 +5183,63 @@ test("Lesson Studio opens from teacher Courses and keeps the key out of the stud
     document.querySelector('#exportStudent').click();
     const handout = await exported.text();
     document.querySelector('#back').click();
-    window.dispatchEvent(new Event('pagehide'));
-    return { preview, handout, open, cleared: !document.querySelector('[name=key]').value && !document.querySelector('#saved button') };
+    choose('sound', 'high');
+    document.querySelector('#showPreview').click();
+    const audio = document.querySelector('#handout').textContent;
+    document.querySelector('#back').click();
+    choose('seasons', 'june');
+    document.querySelector('#showPreview').click();
+    const orbit = document.querySelector('#handout select');
+    orbit.value = 'december';
+    orbit.dispatchEvent(new Event('change'));
+    const winter = document.querySelector('#handout').textContent;
+    return { preview, handout, open, audio, winter };
   })()`);
   assert.equal(out.open, true);
   assert.match(out.preview, /When both gifts surprise us/);
   assert.doesNotMatch(out.preview, /TEACHER ONLY ANSWER/);
   assert.match(out.handout, /https:\/\/www\.gutenberg\.org\/ebooks\/7256/);
   assert.doesNotMatch(out.handout, /TEACHER ONLY ANSWER/);
-  assert.equal(out.cleared, true);
+  assert.match(out.preview, /Same length/);
+  assert.match(out.handout, /On paper: Draw and shade 2\/3 and 4\/6/);
+  assert.match(out.handout, /Page 2/);
+  assert.match(out.audio, /1760 Hz/);
+  assert.match(out.winter, /Southern Hemisphere tilts toward the Sun/);
+  for (const width of [320, 390, 1280]) {
+    await page.send("Emulation.setDeviceMetricsOverride", {width, height: 800, deviceScaleFactor: 1, mobile: width < 768});
+    assert.equal(await page.eval("document.documentElement.scrollWidth <= document.documentElement.clientWidth"), true, `student preview reflows at ${width}px`);
+  }
+  await axeScan(page, "Lesson Studio seasons preview", a11y);
+  assert.deepEqual([...a11y], []);
+  const focus = [];
+  await focusScan(page, "Lesson Studio seasons preview", focus);
+  assert.deepEqual(focus, []);
+  await page.send("Emulation.setEmulatedMedia", {media: "print"});
+  assert.equal(await page.eval("getComputedStyle(document.querySelector('.activity-model')).display"), "none");
+  assert.match(await page.eval("document.querySelector('#handout').innerText"), /On paper: Sketch the June and December positions/);
+  await page.send("Emulation.setEmulatedMedia", {media: ""});
+  await page.eval(`(() => {
+    document.querySelector('#back').click();
+    const activity = document.querySelector('#activity');
+    activity.value = 'sound';
+    activity.dispatchEvent(new Event('change'));
+    document.querySelector('#showPreview').click();
+  })()`);
+  await page.send("Runtime.evaluate", {expression: "document.querySelector('#handout button').click()", userGesture: true});
+  for (let at = 0; at < 30 && !await page.eval("/^(Playing|Audio unavailable)/.test(document.querySelector('#handout [role=status]').textContent)"); at++) {
+    await new Promise(resolve => setTimeout(resolve, 50));
+  }
+  assert.match(await page.eval("document.querySelector('#handout [role=status]').textContent"), /Playing simple tone|Audio unavailable/);
+  assert.equal(await page.eval(`(() => {
+    document.querySelector('#back').click();
+    const confirm = window.confirm;
+    window.confirm = () => true;
+    document.querySelector('#saved button').click();
+    window.confirm = confirm;
+    const restored = document.querySelector('#activity').value === 'fractions' &&
+      document.querySelector('#activityChoice').value === 'thirds';
+    window.dispatchEvent(new Event('pagehide'));
+    return restored && !document.querySelector('#activity').value && !document.querySelector('[name=key]').value && !document.querySelector('#saved button');
+  })()`), true);
   assert.deepEqual(page.errors, []);
 });

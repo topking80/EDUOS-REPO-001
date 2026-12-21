@@ -1,4 +1,4 @@
-"use strict";
+import { activities, activityText, renderActivity, stopActivityAudio } from "./lesson-activities.js";
 const C = [
   {
     id: "magi",
@@ -240,6 +240,8 @@ function notice(message, error = false) {
 function draft() {
   return {
     ...Object.fromEntries(fields.map((k) => [k, F(k).value])),
+    activity: F("activity").value,
+    activityChoice: F("activityChoice").value,
     sources: sources.map((s) => ({ ...s })),
   };
 }
@@ -273,7 +275,6 @@ function updateAttached() {
     input.maxLength = 180;
     input.addEventListener("input", () => {
       s.note = input.value;
-      autosave();
     });
     lab.append(input);
     li.append(lab);
@@ -315,18 +316,30 @@ function renderCatalog() {
       if (add(s)) {
         b.disabled = true;
         b.textContent = "Added";
+        b.setAttribute("aria-label", "Added: " + s.title);
         by("draft-title").focus();
       }
     });
     b.disabled = sources.some((x) => x.id === s.id);
-    b.setAttribute("aria-label", "Add " + s.title + " to lesson");
+    b.setAttribute("aria-label", (b.disabled ? "Added: " : "Add to lesson: ") + s.title);
     controls.append(b, anchor("Open original", s.url), anchor("Rights", s.policy));
     li.append(tag, node("h3", s.title), p, node("p", s.description), controls);
     list.append(li);
   }
 }
+function updateActivityChoices(choice) {
+  const id = F("activity").value;
+  const target = F("activityChoice");
+  target.replaceChildren();
+  for (const [key, label] of Object.entries(activities[id]?.choices ?? {})) target.add(new Option(label, key));
+  by("activity-choice-label").hidden = !id;
+  target.disabled = !id;
+  if (activityText(id, choice)) target.value = choice;
+}
 function loadDraft(d) {
   form.reset();
+  F("activity").value = activityText(d?.activity, d?.activityChoice) ? d.activity : "";
+  updateActivityChoices(d?.activityChoice);
   for (const k of fields) if (typeof d?.[k] === "string") F(k).value = d[k];
   sources = Array.isArray(d?.sources)
     ? d.sources.filter((s) => s && safeUrl(s.url) && typeof s.title === "string").map((s) => ({ ...s }))
@@ -409,6 +422,8 @@ function makeHandout(d) {
       section.append(node("h3", label), p);
       div.append(section);
     }
+  const activity = activityText(d.activity, d.activityChoice);
+  if (activity) div.append(renderActivity(d.activity, d.activityChoice, activity));
   if (d.sources.length) {
     const section = node("section"),
       list = node("ul");
@@ -443,6 +458,8 @@ function download(d, teacher) {
         ["Exit ticket", "exit"],
       ];
   for (const [lab, k] of parts) if (d[k].trim()) body.push(lab + "\n" + d[k]);
+  const activity = activityText(d.activity, d.activityChoice);
+  if (activity) body.push([activity.title, activity.directions, "On paper: " + activity.print].join("\n"));
   if (d.sources.length)
     body.push(
       "Sources\n" +
@@ -464,6 +481,7 @@ function download(d, teacher) {
   setTimeout(() => URL.revokeObjectURL(url), 1500);
 }
 function editView(focus) {
+  stopActivityAudio();
   by("studio").hidden = false;
   by("preview").hidden = true;
   reviewed = null;
@@ -519,6 +537,11 @@ by("template").onclick = () => {
   );
 };
 by("example").onclick = fillSample;
+F("activity").add(new Option("No activity", ""));
+for (const [id, template] of Object.entries(activities)) {
+  F("activity").add(new Option(template.title + " · " + template.label, id));
+}
+F("activity").onchange = () => updateActivityChoices();
 by("showPreview").onclick = () => {
   if (!form.reportValidity()) return;
   if (!F("title").value.trim() || !F("student").value.trim()) {
