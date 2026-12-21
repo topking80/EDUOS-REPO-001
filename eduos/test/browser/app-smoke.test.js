@@ -122,7 +122,7 @@ const roleTabs = (() => {
   return out;
 })();
 
-const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".webmanifest": "application/manifest+json" };
+const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".mp4": "video/mp4", ".wav": "audio/wav", ".webmanifest": "application/manifest+json" };
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
 
 // LTI-02: when set, the course list holds one course whose assignment has a tool link.
@@ -5247,5 +5247,48 @@ test("Lesson Studio opens from teacher Courses and keeps the key out of the stud
     window.dispatchEvent(new Event('pagehide'));
     return restored && !document.querySelector('#activity').value && !document.querySelector('[name=key]').value && !document.querySelector('#saved button');
   })()`), true);
+  const media = await page.eval(`(async () => {
+    const select = (id, choice) => {
+      const activity = document.querySelector('#activity');
+      activity.value = id;
+      activity.dispatchEvent(new Event('change'));
+      document.querySelector('#activityChoice').value = choice;
+      document.querySelector('#editor [name=title]').value = 'Offline media';
+      document.querySelector('[name=student]').value = 'Compare the examples.';
+      document.querySelector('#showPreview').click();
+    };
+    const open = async (type) => {
+      const panel = document.querySelector('.lesson-media');
+      const players = [...panel.querySelectorAll(type)];
+      const idle = !panel.open && players.every(p => !p.hasAttribute('src') && !p.autoplay);
+      panel.querySelector('summary').click();
+      await new Promise(resolve => setTimeout(resolve, 60));
+      const metadata = await Promise.all(players.map(p => new Promise(resolve => {
+        p.addEventListener('loadedmetadata', () => resolve(p.duration), {once: true});
+        p.addEventListener('error', () => resolve(-1), {once: true});
+        p.load();
+        setTimeout(() => resolve(-2), 3500);
+      })));
+      return {idle, metadata, sameOrigin: players.every(p => new URL(p.src).origin === location.origin), text: panel.textContent};
+    };
+    select('fractions','halves');
+    const video = await open('video');
+    document.querySelector('#back').click();
+    select('sound','high');
+    const audio = await open('audio');
+    for (const player of document.querySelectorAll('.lesson-media audio')) player.dispatchEvent(new Event('error'));
+    const fallback = document.querySelector('.lesson-media [role=status]').textContent;
+    document.querySelector('#back').click();
+    select('fractions','thirds');
+    return {video, audio, fallback, unmatched: !document.querySelector('.lesson-media')};
+  })()`);
+  assert.ok(media.video.idle && media.video.sameOrigin);
+  assert.ok(media.video.metadata[0] > 8 && media.video.metadata[0] < 15, JSON.stringify(media.video));
+  assert.match(media.video.text, /The shaded ends line up/);
+  assert.ok(media.audio.idle && media.audio.sameOrigin);
+  assert.deepEqual(media.audio.metadata, [1, 1]);
+  assert.match(media.audio.text, /1760 Hz: 12.5%/);
+  assert.match(media.fallback, /Media unavailable/);
+  assert.ok(media.unmatched);
   assert.deepEqual(page.errors, []);
 });

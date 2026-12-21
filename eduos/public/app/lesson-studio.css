@@ -312,3 +312,16 @@ summary {
   width: min(100%, 18rem);
   height: 16px;
 }
+
+.lesson-media {
+  border-top: 1px solid var(--line);
+  margin: 12px 0 0;
+}
+.lesson-media :is(audio, video) {
+  display: block;
+  width: 100%;
+  max-width: 40rem;
+}
+.lesson-media video {
+  aspect-ratio: 16 / 9;
+}
