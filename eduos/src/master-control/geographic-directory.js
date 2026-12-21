@@ -12,6 +12,24 @@ export function candidateResponse(snapshot,query){
  const result=geographicCandidates(snapshot,query);
  return {releaseId:query.releaseId,candidates:result.candidates.map(({ncesLeaId,jurisdiction,boundaryKind,onBoundary})=>({ncesLeaId,jurisdiction,boundaryKind,onBoundary})),manualSelectionRequired:true,eligibilityVerified:false,productionAuthorized:false};
 }
+// Only matched boundaries are returned; omit preview if the complete set exceeds budget.
+export function candidatePreview(snapshot,query){
+ const result=candidateResponse(snapshot,query);
+ const key=p=>JSON.stringify([p.ncesLeaId,p.jurisdiction,p.boundaryKind]);
+ const keys=new Set(result.candidates.map(key));
+ let vertices=0;
+ const features=[];
+ for(const f of snapshot.features){
+  if(!keys.has(key(f.properties)))continue;
+  const g=f.geometry;
+  const parts=g.type==="Polygon"?[g.coordinates]:g.coordinates;
+  for(const polygon of parts)for(const ring of polygon)vertices+=ring.length;
+  if(vertices>200000||features.length>=100)return {...result,preview:null};
+  const {ncesLeaId,jurisdiction,boundaryKind}=f.properties;
+  features.push({properties:{ncesLeaId,jurisdiction,boundaryKind},geometry:{type:g.type,coordinates:g.coordinates}});
+ }
+ return {...result,preview:features};
+}
 // No production provider is configured by default. Never read owner staging tables
 // or collect coordinates in logs. Provider must supply a reviewed release snapshot.
 export function registerGeographicDirectory(app,{db,requireOperator,platformDecision,provider=null}){
@@ -24,11 +42,11 @@ export function registerGeographicDirectory(app,{db,requireOperator,platformDeci
     await c.query("SELECT set_config('mc.principal_id',$1,true)",[req.principal]);
     const {rows:[auth]}=await c.query("SELECT service_platform_operator() AS allowed");
     if(!auth?.allowed)return {status:403,body:{error:"not_authorized"}};
-    let q;try{q=geographicQuery(req.body);}catch{return {status:400,body:{error:"invalid_query"}};}
+    let q;try{if(Object.keys(req.query).length)throw Error("invalid_query");q=geographicQuery(req.body);}catch{return {status:400,body:{error:"invalid_query"}};}
     if(!provider)return {status:503,body:{error:"boundary_data_unavailable",manualSelectionRequired:true}};
     const snapshot=await provider(c,q.releaseId);
     if(!snapshot)return {status:404,body:{error:"boundary_release_not_found",manualSelectionRequired:true}};
-    return {status:200,body:{data:candidateResponse(snapshot,q)}};
+    return {status:200,body:{data:candidatePreview(snapshot,q)}};
    });
    res.status(out.status).json(out.body);
   }catch(e){next(e);}
