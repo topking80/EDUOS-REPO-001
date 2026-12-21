@@ -1,6 +1,6 @@
 # WATCH-01: school event streams for viewers outside the district (ENG-04 brief)
 
-Status: **owner answered all questions on 19 December 2026 (sections 10 and 11). Ready for implementation, slice by slice.** Slices 1, 1b, 2, 3 and 4 are built: viewer accounts with Google, Apple and Microsoft sign-in (section 12), passkeys (section 13), public streams with the viewer catalog (section 14), buying passes (section 15), and the access check for viewers (section 16). The owner asked for this on 19 December 2026: "Create a app that let's people purchase live event or recorded show to watch like sports, musicals and other events that the school decides to stream this app should not be restricted to people with kids in the system since it could be grandparents or former students".
+Status: **owner answered all questions on 19 December 2026 (sections 10 and 11). Ready for implementation, slice by slice.** Slices 1, 1b, 2, 3 and 4 and the web screens of slice 5 are built: viewer accounts with Google, Apple and Microsoft sign-in (section 12), passkeys (section 13), public streams with the viewer catalog (section 14), buying passes (section 15), the access check for viewers (section 16), and the web screens (section 17). The owner asked for this on 19 December 2026: "Create a app that let's people purchase live event or recorded show to watch like sports, musicals and other events that the school decides to stream this app should not be restricted to people with kids in the system since it could be grandparents or former students".
 
 WATCH-01 is a proposed roadmap ID. It builds on OPS-12 (events, tickets and stream passes, `db/051`, `db/156`) and FIN-08 (event tickets).
 
@@ -164,7 +164,7 @@ All were answered on 19 December 2026 (sections 10 and 11).
 - **Limits the database keeps:** the `viewer` role can order one stream pass or season stream pass at a time and nothing else (a restrictive policy on `event_ticket_orders`). The existing "own orders only" policies show a viewer only their own orders, payments and receipts.
 - **Refunds:** staff refund a viewer's payment the existing way (`POST /api/commerce/payments/:id/refund`). The order and its pass become refunded, and the viewer's list shows it.
 - **What staff see:** a principal or superintendent sees the sale in the commerce report with the viewer's display name, as for any buyer.
-- **Not yet:** free passes aren't offered to viewers. Hosted processors (PayPal, Square, BTCPay) send the viewer back to `/watch/`, which doesn't yet confirm on return; the sandbox is tested and the screens come in slice 5.
+- **Not yet:** free passes aren't offered to viewers. Hosted processors (PayPal, Square, BTCPay) send the viewer back to `/watch/`, which confirms the payment on return (section 17); only the sandbox is tested.
 
 ## 16. Slice 4 as built: the access check for viewers
 
@@ -172,3 +172,13 @@ All were answered on 19 December 2026 (sections 10 and 11).
 - **Asking to watch:** `POST /api/viewer/events/:id/access`. EduOS first finds the event's district and school, only while its latest stream is public, not over, in a district that allows public streams (`eduos_viewer_event_place`). Anything else, a school-only stream included, is "not found". Then the district's own gate runs in that district and school as the viewer's buyer row: the kill switch, then media consent, then the pass (`evaluateStreamAccess`, `userHasStreamPass`). A free public stream needs no pass. A paid one needs the viewer's own paid, unrefunded stream pass or season pass. Grants and refusals are audited with `viewer=1`.
 - **The token:** 15 minutes, naming the event, the stream, the district, the buyer row and the viewer. `GET /api/viewer/events/:id/stream/verify?token=` checks it against the signed-in viewer, then runs the whole check again, so the kill switch, a media-consent change, the district switch, the school taking the stream back from the public, or a refund ends access at once. Another viewer's token, or a token for another event, is refused.
 - **Not yet:** the video itself. No streaming service is connected yet (slice 6), so the token is what a player will present. The screens come in slice 5.
+
+## 17. Slice 5 (web) as built: buying and watching on `/watch/`
+
+- **Where:** `public/watch/` and `test/browser/watch-page.test.js`. `GET /api/viewer/passes` now also gives each order's payment id.
+- **Coming up:** each event has a Watch button and one Buy button per pass on sale ("Buy event pass, $8.00", "Buy season pass, $25.00").
+- **Buying:** Buy starts the checkout with a fresh idempotency key. In the sandbox a Finish card says that no real money moves and offers Complete test payment or Not now. A hosted payment page (PayPal, Square, Bitcoin) opens instead, and on the way back `/watch/?commerce_return=` confirms that payment once; a cancelled return says nothing was charged.
+- **Your passes:** each order with its pass kind, school, price and status (Paid, Waiting for payment, Refunded, Refund in progress, Not paid).
+- **Watching:** Watch asks the access check (section 16). A refusal is said in plain words (no pass, not started yet, being prepared, not open to viewers). With access, a Watching card says the pass works and that the video plays there once the school connects its streaming service (slice 6).
+- **Checks:** the browser test runs the page under the production CSP and axe (WCAG 2.2 A/AA) at 390px and 1280px, signed out, signed in, at checkout and while watching. State stays in memory; no `localStorage`.
+- **Not yet:** the phone app (slice 5, Flutter).
