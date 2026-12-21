@@ -37,5 +37,5 @@ test("takes the key as Mux gives it (base64 PEM) or as PEM text, PKCS#1 or PKCS#
     const [h, c, sig] = token.split(".");
     assert.ok(verify("sha256", Buffer.from(`${h}.${c}`), publicKey, Buffer.from(sig, "base64url")));
   }
-  assert.throws(() => muxPlayback({ playbackId: "p1", signingKeyId: "k", signingPrivateKey: "bm90IGEga2V5" }, expiresAt), "a key that isn't one throws");
+  assert.throws(() => muxPlayback({ playbackId: "p1", signingKeyId: "k", signingPrivateKey: Buffer.from("not a key").toString("base64") }, expiresAt), "a key that isn't one throws");
 });
