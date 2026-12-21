@@ -37,18 +37,46 @@ class AuthService {
   static Future<String> _systemBrowser({required String url, required String callbackUrlScheme}) =>
       FlutterWebAuth2.authenticate(url: url, callbackUrlScheme: callbackUrlScheme);
 
-  static Uri loginUrl(Uri server, Pkce pkce) => server.resolve('/auth/login').replace(queryParameters: {
-        'next': 'native',
-        'app_challenge': pkce.challenge,
-        'app_challenge_method': 'S256',
-        'app_redirect': nativeRedirectUri,
-      });
+  static Map<String, String> _native(Pkce pkce) =>
+      {'next': 'native', 'app_challenge': pkce.challenge, 'app_challenge_method': 'S256', 'app_redirect': nativeRedirectUri};
 
-  Future<Session> signIn(Uri server, {Pkce? pkce}) async {
+  static Uri loginUrl(Uri server, Pkce pkce) => server.resolve('/auth/login').replace(queryParameters: _native(pkce));
+
+  /// WATCH-01 (db/354): a viewer signs in with Google, Apple or Microsoft the same way.
+  static Uri viewerLoginUrl(Uri server, String provider, Pkce pkce) =>
+      server.resolve('/auth/viewer/${Uri.encodeComponent(provider)}/login').replace(queryParameters: _native(pkce));
+
+  Future<Session> signIn(Uri server, {Pkce? pkce}) {
     final pair = pkce ?? Pkce.generate();
+    return _finish(server, loginUrl(server, pair), '/auth/native/token', pair);
+  }
+
+  /// A viewer account (people outside the district who watch public streams).
+  Future<Session> signInViewer(Uri server, String provider, {Pkce? pkce}) {
+    final pair = pkce ?? Pkce.generate();
+    return _finish(server, viewerLoginUrl(server, provider, pair), '/auth/viewer/native/token', pair, tenantKind: 'viewer');
+  }
+
+  /// The viewer sign-in options this server turns on; empty when none or unreachable.
+  Future<List<({String id, String label})>> viewerProviders(Uri server) async {
+    try {
+      final res = await _http.get(server.resolve('/api/viewer/providers'), headers: {'accept': 'application/json'});
+      final json = res.statusCode == 200 ? jsonDecode(res.body) : null;
+      final data = json is Map ? json['data'] : null;
+      if (data is! List) return const [];
+      return [
+        for (final p in data)
+          if (p is Map && p['id'] is String && p['label'] is String) (id: p['id'] as String, label: p['label'] as String),
+      ];
+    } on Exception {
+      return const [];
+    }
+  }
+
+  Future<Session> _finish(Uri server, Uri url, String tokenPath, Pkce pair, {String tenantKind = 'district'}) async {
     final String callback;
     try {
-      callback = await _authenticate(url: loginUrl(server, pair).toString(), callbackUrlScheme: nativeRedirectScheme);
+      callback = await _authenticate(url: url.toString(), callbackUrlScheme: nativeRedirectScheme);
     } on PlatformException catch (e) {
       if (e.code == 'CANCELED') throw const SignInException('Sign-in was cancelled.', cancelled: true);
       throw SignInException('The sign-in page could not be opened (${e.code}).');
@@ -58,7 +86,7 @@ class AuthService {
 
     final http.Response res;
     try {
-      res = await _http.post(server.resolve('/auth/native/token'),
+      res = await _http.post(server.resolve(tokenPath),
           headers: {'content-type': 'application/json', 'accept': 'application/json'},
           body: jsonEncode({'code': code, 'code_verifier': pair.verifier}));
     } on Exception {
@@ -82,6 +110,6 @@ class AuthService {
     final token = json['sessionToken'], csrf = json['csrfToken'];
     final expires = DateTime.tryParse('${json['expiresAt']}');
     if (token is! String || csrf is! String || expires == null) throw const SignInException('Incomplete sign-in reply from the school server.');
-    return Session(serverUrl: server, token: token, csrfToken: csrf, expiresAt: expires);
+    return Session(serverUrl: server, token: token, csrfToken: csrf, expiresAt: expires, tenantKind: tenantKind);
   }
 }

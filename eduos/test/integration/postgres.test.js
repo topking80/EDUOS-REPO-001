@@ -132,6 +132,8 @@ describe("EduOS against real PostgreSQL", { skip }, () => {
       "district_sports_slips", "district_sports_slip_signatures", "athletic_game_trainers", "athletic_sent_medical_cards", "athletic_received_medical_cards",
       // WATCH-01 slice 3 (db/350): written by the runtime role (INSERT only), read through eduos_viewer_pass_orders.
       "viewer_pass_orders",
+      // WATCH-01 slice 5 (db/354): phone sign-in handoffs, definers only.
+      "viewer_native_handoffs",
       // ATH-14 state associations (db/355): outside every district, reached only through eduos_state_association* definers.
       "state_associations", "state_association_vouches", "state_association_titles", "state_association_staff",
       "state_association_chairs", "state_association_audit_events"];

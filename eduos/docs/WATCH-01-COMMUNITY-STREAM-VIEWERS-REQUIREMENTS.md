@@ -1,6 +1,6 @@
 # WATCH-01: school event streams for viewers outside the district (ENG-04 brief)
 
-Status: **owner answered all questions on 19 December 2026 (sections 10 and 11). Ready for implementation, slice by slice.** Slices 1, 1b, 2, 3 and 4 and the web screens of slice 5 are built: viewer accounts with Google, Apple and Microsoft sign-in (section 12), passkeys (section 13), public streams with the viewer catalog (section 14), buying passes (section 15), the access check for viewers (section 16), and the web screens (section 17). The owner asked for this on 19 December 2026: "Create a app that let's people purchase live event or recorded show to watch like sports, musicals and other events that the school decides to stream this app should not be restricted to people with kids in the system since it could be grandparents or former students".
+Status: **owner answered all questions on 19 December 2026 (sections 10 and 11). Ready for implementation, slice by slice.** Slices 1, 1b, 2, 3 and 4 and the web screens of slice 5 are built: viewer accounts with Google, Apple and Microsoft sign-in (section 12), passkeys (section 13), public streams with the viewer catalog (section 14), buying passes (section 15), the access check for viewers (section 16), the web screens (section 17), and the server side of phone sign-in (section 18). The owner asked for this on 19 December 2026: "Create a app that let's people purchase live event or recorded show to watch like sports, musicals and other events that the school decides to stream this app should not be restricted to people with kids in the system since it could be grandparents or former students".
 
 WATCH-01 is a proposed roadmap ID. It builds on OPS-12 (events, tickets and stream passes, `db/051`, `db/156`) and FIN-08 (event tickets).
 
@@ -183,3 +183,18 @@ All were answered on 19 December 2026 (sections 10 and 11).
 - **Staff screens (the public-stream setting):** in the district web app's events and tickets screen, the superintendent or IT admin gets a Public streams card with one switch ("Let schools stream to viewers outside the district"), and the livestream settings' Audience list gains "Public: anyone with a viewer account", with a line saying what that means and that a title naming a student can't be public. The two refusals from db/340 have plain messages.
 - **Checks:** the browser test runs the page under the production CSP and axe (WCAG 2.2 A/AA) at 390px and 1280px, signed out, signed in, at checkout and while watching. State stays in memory; no `localStorage`.
 - **Not yet:** the phone app (slice 5, Flutter).
+
+## 18. Slice 5 (phone) part 1 as built: viewer sign-in for the phone app
+
+- **Where:** `db/354_watch01_viewer_native_sign_in.sql`, `src/viewer-auth.js`, and `test/integration/viewer-native.test.js`. The owner chose the phone app's own sign-in on 21 December 2026 ("Own sign-in").
+- **How:** the same pattern as a district sign-in on the phone (db/037, RFC 8252). The app opens the system browser to `/auth/viewer/:provider/login?next=native` with its own PKCE challenge and a redirect listed in `NATIVE_APP_REDIRECT_URIS`. After Google, Apple or Microsoft, the server opens the account if it's new and sends the app a single-use code that lasts 60 seconds, with no browser session and no cookie. The app redeems it at `POST /auth/viewer/native/token` with its verifier. One definer consumes the code, checks the verifier, the expiry and that the account is on, and starts the viewer session in the same statement. The app then sends the session as `Authorization: Bearer`, with the session's CSRF token on writes, and it reaches only the viewer routes, like a browser viewer session.
+- **Refused:** an unregistered redirect, a malformed challenge, a wrong verifier, a second redemption, an expired code, a viewer code at the district exchange, and everything while `NATIVE_APP_REDIRECT_URIS` is empty.
+- **Not yet:** the phone app's screens (section 19). Passkeys on the phone.
+
+## 19. Slice 5 (phone) part 2 as built: the viewer screens in the phone app
+
+- **Where:** `mobile/flutter/lib/core/auth_service.dart` (`signInViewer`, `viewerProviders`), `lib/app/app_controller.dart` (`signInViewer`, `isViewer`), `lib/ui/sign_in_screen.dart`, `lib/ui/viewer_home_screen.dart`, and `test/viewer_home_test.dart`.
+- **Sign-in:** the sign-in screen lists the viewer options the server turns on (`GET /api/viewer/providers`) as "Continue with Google", Apple or Microsoft, under the school sign-in. The app signs in as section 18 describes and keeps the session marked as a viewer, so a reopened app goes straight to the viewer screens after `GET /api/viewer/me`.
+- **Screens:** upcoming public events with Watch and a Buy button for each pass, and Your passes with their status. Buying uses the app's existing payment sheet, confirmed through `POST /api/viewer/passes/:id/confirm`: the sandbox's Pay button, or the payment company's page in the browser and then "I've paid: check status". Watch shows the school's answer (the pass works, or why not). Video isn't played: no streaming service is connected yet (slice 6).
+- **Kept out:** a viewer session never loads the district profile, alerts, notifications, push or the offline queue; the app calls only `/api/viewer/*`, `/api/csrf` and `/auth/logout` for it.
+- **Not yet:** passkeys on the phone, and video (slice 6).
