@@ -253,6 +253,13 @@ installs on a phone from `/app/`.
   `/api/finance/controls/:id/decision|execution|reconciliation`; the invoice read carries `approvedBy` and
   `executedBy`, so the recorder sees no approve and the recorder or approver no reconcile. These only record in
   EduOS: nothing here pays a vendor, moves money or calls a payment provider.
+- **State associations (ATH-14 slice 1):** a State associations card on Data links, for the superintendent and
+  district IT only, lists pending and active associations with their vouch count, vouches (after a plain
+  confirmation) through `/api/district/associations/:id/vouch` and proposes one with its first administrator. The
+  association's own page is `public/association/` (served as `/association/`, built like `/watch/`): its public side
+  reads `/api/associations`, and its staff, signed in with a WATCH-01 viewer account, accept invitations, keep the
+  page, titles, staff and district chairs (admin group only) and choose their own public contact through
+  `/api/viewer/associations`. Not in Flutter.
 
 `public/index.html` and the `eduos-vision.*` files are the older landing and vision pages.
 
