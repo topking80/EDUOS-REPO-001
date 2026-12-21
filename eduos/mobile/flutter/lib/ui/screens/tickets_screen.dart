@@ -338,9 +338,12 @@ Future<void> showTickets(BuildContext context, List<Json> tickets) => Navigator.
 /// charged. A processor (PayPal, Square, BTCPay): open its page in the
 /// browser, then "I've paid" asks EduOS to check with the processor.
 class PaySheet extends StatefulWidget {
-  const PaySheet({super.key, required this.payment, required this.api});
+  const PaySheet({super.key, required this.payment, required this.api, this.confirmPath});
   final Json payment;
   final ApiClient api;
+
+  /// WATCH-01: a viewer confirms through /api/viewer/passes/:orderId/confirm instead.
+  final String? confirmPath;
 
   @override
   State<PaySheet> createState() => _PaySheetState();
@@ -358,7 +361,7 @@ class _PaySheetState extends State<PaySheet> {
     if (_busy) return;
     setState(() => _busy = true);
     try {
-      final r = obj((await widget.api.post('/api/commerce/payments/${str(widget.payment['id'])}/confirm', {if (outcome != null) 'testOutcome': outcome})).data);
+      final r = obj((await widget.api.post(widget.confirmPath ?? '/api/commerce/payments/${str(widget.payment['id'])}/confirm', {if (outcome != null) 'testOutcome': outcome})).data);
       if (!mounted) return;
       switch (str(r['status'])) {
         case 'succeeded':
@@ -366,7 +369,8 @@ class _PaySheetState extends State<PaySheet> {
           final navigator = Navigator.of(context);
           navigator.pop();
           toast(navigator.context, '${_sandbox ? 'Paid (sandbox)' : 'Paid'}. Receipt ${str(receipt['number'])}.');
-          await showTickets(navigator.context, objs(r['tickets']));
+          // A stream pass has no code to show at a gate.
+          if (objs(r['tickets']).isNotEmpty) await showTickets(navigator.context, objs(r['tickets']));
         case 'declined':
           setState(() {
             _done = true;
