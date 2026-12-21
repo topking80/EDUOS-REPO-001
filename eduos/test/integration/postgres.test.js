@@ -139,6 +139,16 @@ describe("EduOS against real PostgreSQL", { skip }, () => {
       "state_association_chairs", "state_association_audit_events",
       // ATH-14 state associations slice 2 (db/356): district links and the association's overseen games and rosters, definers only.
       "district_association_links", "state_association_games", "state_association_rosters"];
+    // COX-01 (migration 358): cross-district exchange is accessible only through guarded definers.
+    const exchangeTables = ["classroom_exchange_schools", "classroom_exchange_lots",
+      "classroom_exchange_claims", "classroom_exchange_events"];
+    definerOnly.push(...exchangeTables);
+    for (const table of exchangeTables) {
+      for (const privilege of ["SELECT", "INSERT", "UPDATE", "REFERENCES"])
+        assert.equal((await sql("SELECT has_any_column_privilege($1,$2,$3) AS ok", [db.names.app, table, privilege])).rows[0].ok, false, `${table} ${privilege}`);
+      for (const privilege of ["DELETE", "TRUNCATE", "TRIGGER"])
+        assert.equal((await sql("SELECT has_table_privilege($1,$2,$3) AS ok", [db.names.app, table, privilege])).rows[0].ok, false, `${table} ${privilege}`);
+    }
     assert.deepEqual(r.rows.map(x => x.tablename).filter(t => !definerOnly.includes(t)), []);
     for (const fn of ["eduos_webhook_slot_acquire(integer,integer)", "eduos_webhook_slot_release(uuid)", "eduos_webhook_slots_free(integer)"])
       assert.ok((await sql("SELECT has_function_privilege($1,$2,'EXECUTE') AS ok", [db.names.app, fn])).rows[0].ok, fn);
