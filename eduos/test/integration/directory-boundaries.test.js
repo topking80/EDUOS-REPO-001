@@ -23,7 +23,9 @@ test("DIR-06D stores versioned boundaries with scoped identities and owner-only 
   await insert(r2,d1);
   await assert.rejects(insert(r1,d1),{code:"23505"});
   await assert.rejects(release(d1,"e"),{code:"23505"});
-  await assert.rejects(insert(r1,d2),{code:"23503"});
+  // Use a free primary key so the release foreign key, not the duplicate
+  // boundary constraint, is the reason PostgreSQL rejects this row.
+  await assert.rejects(insert(r1,d2,"AL","secondary"),{code:"23503"});
   await assert.rejects(insert(r1,d1,"AK","elementary"),{code:"23503"});
   await assert.rejects(insert(r1,d1,"AL","elementary",geometry,0,2,0,2,"0100002"),{code:"23503"});
   await assert.rejects(insert(r1,d1,"AL","administrative"),{code:"23514"});
