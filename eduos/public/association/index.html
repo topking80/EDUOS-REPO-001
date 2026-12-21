@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>State athletic associations · EduOS</title>
+<link rel="stylesheet" href="association.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<main id="main">
+  <header class="top">
+    <h1>State athletic associations</h1>
+    <p class="sub">Each association's page in EduOS: its sports, its staff by the titles it uses, and its district chairs. No student appears here.</p>
+  </header>
+  <section id="list" class="card" aria-labelledby="listh" hidden>
+    <h2 id="listh">Associations</h2>
+    <div id="assocList"></div>
+    <p id="noAssoc" class="note" hidden>No association has an active page yet.</p>
+  </section>
+  <section id="page" class="card" aria-labelledby="pageh" tabindex="-1" hidden>
+    <h2 id="pageh"></h2>
+    <div id="pageBody"></div>
+    <a id="pageBack" class="button secondary" href="#">All associations</a>
+  </section>
+  <section id="signin" class="card" aria-labelledby="signinh" tabindex="-1" hidden>
+    <h2 id="signinh">Association staff: sign in</h2>
+    <p>Use the account whose email your association invited. EduOS gets only your name and the email address it has checked.</p>
+    <p class="note">After signing in with Google, Apple or Microsoft you land on the School events page. Come back to this page to see your association.</p>
+    <p id="school" class="note" hidden>You're signed in to a school account on this browser. Signing in here signs it out.</p>
+    <div id="providers" class="stack"></div>
+    <button id="passkeySignIn" type="button" class="secondary" hidden>Sign in with a passkey</button>
+  </section>
+  <section id="account" class="card" aria-labelledby="accounth" tabindex="-1" hidden>
+    <h2 id="accounth">You're signed in</h2>
+    <dl>
+      <dt>Name</dt><dd id="name"></dd>
+      <dt>Email</dt><dd id="email"></dd>
+    </dl>
+    <button id="signout" type="button" class="secondary">Sign out</button>
+  </section>
+  <section id="invites" class="card" aria-labelledby="invitesh" hidden>
+    <h2 id="invitesh">Invitations</h2>
+    <ul id="inviteList" class="list"></ul>
+  </section>
+  <div id="memberships"></div>
+  <p id="noMembership" class="note" hidden>Your email isn't on an active association's staff yet. Ask its administrator to invite this email.</p>
+  <p id="status" class="note" role="status" aria-live="polite"></p>
+</main>
+<script src="association.js" type="module"></script>
+</body>
+</html>

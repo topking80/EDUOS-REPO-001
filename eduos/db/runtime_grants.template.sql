@@ -2020,3 +2020,22 @@ GRANT EXECUTE ON FUNCTION eduos_athletic_home_cards() TO eduos_app;
 -- 354 (WATCH-01 slice 5): a viewer's phone sign-in (native handoff), definers only like 336.
 GRANT EXECUTE ON FUNCTION eduos_viewer_begin_login(text,text,text,text,integer,text,text), eduos_viewer_native_handoff(text,text,text,text,text,text,text,integer),
   eduos_viewer_native_redeem(text,text,text,text,integer,integer) TO eduos_app;
+
+-- ATH-14 state association accounts, slice 1 (db/355). Outside every district
+-- tenant and definer-only, like WATCH-01 viewer accounts: no table access.
+-- The public page and list need no session; the district definers check the
+-- caller is a superintendent or district IT; the staff definers take the
+-- viewer's id. The helpers run only inside the definers.
+REVOKE ALL ON state_associations, state_association_vouches, state_association_titles, state_association_staff,
+  state_association_chairs, state_association_audit_events FROM eduos_app;
+REVOKE ALL ON FUNCTION eduos_state_association_audit_fixed(), eduos_state_association_log(uuid,text,uuid,text,text),
+  eduos_state_association_district_leader(), eduos_state_association_member(uuid,uuid), eduos_state_association_require_admin(uuid,uuid),
+  eduos_state_association_keep_admin(uuid) FROM eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_state_associations_public(), eduos_state_association_page(uuid), eduos_state_associations_district(),
+  eduos_state_association_propose(text,text,text,text,text,text[],text,text), eduos_state_association_vouch(uuid),
+  eduos_state_association_viewer(uuid), eduos_state_association_accept(uuid,uuid), eduos_state_association_admin(uuid,uuid),
+  eduos_state_association_set_page(uuid,uuid,text,text,date,text[]), eduos_state_association_title_add(uuid,uuid,text,text),
+  eduos_state_association_title_set(uuid,uuid,uuid,text,text), eduos_state_association_staff_add(uuid,uuid,text,text,uuid),
+  eduos_state_association_staff_remove(uuid,uuid,uuid,text), eduos_state_association_chair_add(uuid,uuid,uuid,text,text),
+  eduos_state_association_chair_remove(uuid,uuid,uuid), eduos_state_association_my_contact(uuid,uuid),
+  eduos_state_association_set_my_contact(uuid,uuid,boolean,boolean,boolean,text,text) TO eduos_app;

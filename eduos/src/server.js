@@ -78,6 +78,7 @@ import { registerAthleticParticipationReportRoutes } from "./athletic-participat
 import { registerAthleticContestRoutes } from "./athletic-contest-routes.js";
 import { registerAthleticChallengeRoutes } from "./athletic-challenge-routes.js";
 import { registerDistrictSportsSlipRoutes } from "./district-sports-slip-routes.js";
+import { registerStateAssociationRoutes } from "./state-association-routes.js";
 import { registerAthleticMedicalCardRoutes } from "./athletic-medical-card-routes.js";
 import { registerHomeschoolRoutes } from "./homeschool-routes.js";
 import { registerHomeschoolLearningRoutes } from "./homeschool-learning-routes.js";
@@ -2321,6 +2322,7 @@ registerAthleticTeamRegistrationRoutes(app);
 registerAthleticContestRoutes(app);
 registerAthleticChallengeRoutes(app);
 registerDistrictSportsSlipRoutes(app); // ATH-14 part C: the district sports slip (db/348)
+registerStateAssociationRoutes(app); // ATH-14: state association accounts, vouching and page (db/355)
 registerAthleticMedicalCardRoutes(app); // ATH-14 part C: medical action cards for traveling teams (db/349)
 registerAthleticChampionshipRoutes(app);
 registerAthleticNationalChampionshipRoutes(app);
