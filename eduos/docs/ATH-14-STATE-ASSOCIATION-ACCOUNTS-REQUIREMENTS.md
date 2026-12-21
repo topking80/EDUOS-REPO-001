@@ -100,15 +100,38 @@ Slice 1 (server): `db/355_ath14_state_associations.sql`, `src/state-association-
 2. **Two associations in one state:** one page each (UIL and TAPPS), since both
    run events.
 3. **Eligibility group:** the owner said states can see district and student
-   information. Which student fields is still open: the suggestion is name,
-   school, grade and eligible, only for athletes whose guardian signed the
-   district sports slip. No athlete data reaches an association until this is
-   settled.
+   information, and then chose the fields (20 December 2026, "Name, school,
+   grade, eligible"): each athlete's name, school, grade and whether they are
+   eligible, and nothing else, only for athletes whose guardian signed the
+   season's district sports slip. Never the reason an athlete is not eligible.
 4. **Page:** a public side (name, state, website, sports, member schools, staff
    titles, opted-in contacts) and a private administration side for its staff.
 5. **District chairs:** now, in slice 1.
 6. **Onboarding:** associations already have offices; the work is getting them
    to adopt EduOS, so the setup has to be something their office can do.
+
+## 7a. Slice 2 plan: state-overseen games and the eligibility roster
+
+Defaults the build takes from the owner's answers (each can be changed):
+
+1. **A district joins an association in setup.** The superintendent links the
+   district to an active association (off by default; more than one allowed).
+   Unlinking stops every send at once and deletes the association's copies of
+   that district's rosters (ATH-14 answer 4).
+2. **The host marks a game state-overseen.** For a scheduled game between two
+   districts, the host school's athletic director marks it as overseen by an
+   association that both districts are linked to. The association can't create
+   games in this slice and can't see games nobody marked.
+3. **The roster the association reads.** For an overseen game, each district
+   sends its own team's roster as a signed exchange message: each athlete as
+   exactly {name, school, grade, eligible}, only athletes whose guardian signed
+   the open district sports slip, pending athletes left out. It is the district's
+   own send, not the association reading district tables. Only the association's
+   Eligibility and admin groups read it, and only for that game. It is deleted
+   the day after the game, or when the district unlinks.
+4. **Later slices:** the association's own officials list and assigning them to
+   playoff games (answer 6); state oversight replacing the two superintendents'
+   approvals (answer 1); association-created playoff games.
 
 ## 8. Original open questions
 
