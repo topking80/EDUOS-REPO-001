@@ -2,6 +2,8 @@
 // IT list pending and active associations with how many districts vouched,
 // vouch for one (a short confirmation first) and propose one with its first
 // admin. A teacher and a principal get no way in and send no request.
+// Slice 2: the superintendent alone links the district to an active
+// association and unlinks one with a reason; district IT keeps the slice 1 view.
 import 'dart:convert';
 
 import 'package:eduos_mobile_branding/ui/screens/state_associations_screen.dart';
@@ -9,10 +11,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 
-import 'operations_screens_test.dart' show FakeServer, Handler, launch, openTab;
+import 'operations_screens_test.dart' show FakeServer, Handler, launch, now, openTab;
 
 void main() {
   const path = '/api/district/associations';
+  const links = '/api/district/association-links';
   Map<String, Object?> uil() => {'id': 'sa1', 'name': 'University Interscholastic League', 'shortName': 'UIL', 'state': 'TX', 'status': 'pending', 'vouches': 2,
       'vouchedByUs': false, 'proposedByUs': false};
   Map<String, Object?> tapps() => {'id': 'sa2', 'name': 'Texas Association of Private and Parochial Schools', 'shortName': 'TAPPS', 'state': 'TX', 'status': 'pending',
@@ -25,6 +28,7 @@ void main() {
         'GET /api/apps': (_) => {'data': []},
         'GET /api/app-requests': (_) => {'data': []},
         'GET $path': (_) => {'data': [uil(), tapps(), chsaa()]},
+        'GET $links': (_) => {'data': []},
       };
 
   Finder screenList() => find.descendant(of: find.byType(StateAssociationsScreen), matching: find.byType(Scrollable)).first;
@@ -146,4 +150,75 @@ void main() {
       expect(fake.sent('GET', path), isEmpty);
     });
   }
+
+  testWidgets('the superintendent links the district to an active association', (tester) async {
+    final fake = FakeServer({
+      ...server(),
+      'POST $links': (_) => {'data': {'associationId': 'sa3', 'linkedAt': now}},
+    }, role: 'superintendent');
+    await launch(tester, fake);
+    await openScreen(tester);
+    expect(fake.sent('GET', links), hasLength(1));
+    await tester.scrollUntilVisible(find.text('Link'), 300, scrollable: screenList());
+    expect(find.text('Linked to your district'), findsOneWidget);
+    expect(find.text('Your district isn\'t linked to an association.'), findsOneWidget);
+    // Only the active association gets a Link button; pending ones wait for vouches.
+    expect(find.text('Link'), findsOneWidget);
+    await tapIt(tester, find.text('Link'));
+    expect(find.text('Link your district to Colorado High School Activities Association?'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, 'Link').last);
+    await tester.pumpAndSettle();
+    expect(jsonDecode(fake.sent('POST', links).single.body), {'associationId': 'sa3'});
+    expect(find.text('Linked to CHSAA.'), findsOneWidget);
+    expect(fake.sent('GET', links), hasLength(2), reason: 'the list reloads');
+  });
+
+  testWidgets('unlinking says the rosters are deleted at once and posts the reason', (tester) async {
+    final fake = FakeServer({
+      ...server(),
+      'GET $links': (_) => {'data': [{'associationId': 'sa3', 'name': 'Colorado High School Activities Association', 'shortName': 'CHSAA', 'state': 'CO', 'linkedAt': now}]},
+      'POST $links/sa3/remove': (_) => {'data': {'removedRosters': 2}},
+    }, role: 'superintendent');
+    await launch(tester, fake);
+    await openScreen(tester);
+    await tester.scrollUntilVisible(find.text('Unlink'), 300, scrollable: screenList());
+    expect(find.text('Link'), findsNothing, reason: 'the district is already linked to it');
+    await tapIt(tester, find.text('Unlink'));
+    expect(find.text('Unlink from CHSAA?'), findsOneWidget);
+    expect(find.textContaining('deletes CHSAA\'s copies of your district\'s rosters at once'), findsOneWidget);
+    // No reason: nothing is sent.
+    await tester.tap(find.widgetWithText(FilledButton, 'Unlink'));
+    await tester.pumpAndSettle();
+    expect(fake.sent('POST', '$links/sa3/remove'), isEmpty);
+    await tester.enterText(find.widgetWithText(TextField, 'Reason'), '  We left the association  ');
+    await tester.tap(find.widgetWithText(FilledButton, 'Unlink'));
+    await tester.pumpAndSettle();
+    expect(jsonDecode(fake.sent('POST', '$links/sa3/remove').single.body), {'reason': 'We left the association'});
+    expect(find.text('Unlinked. Deleted 2 rosters from CHSAA.'), findsOneWidget);
+  });
+
+  testWidgets('district IT keeps the slice 1 view: no links and no links request', (tester) async {
+    final fake = FakeServer(server(), role: 'it_admin');
+    await launch(tester, fake);
+    await openTab(tester, 'Apps');
+    await openScreen(tester);
+    await tester.drag(screenList(), const Offset(0, -20000));
+    await tester.pumpAndSettle();
+    expect(find.text('CHSAA · CO · 3 of 3 districts vouched'), findsOneWidget);
+    expect(find.text('Linked to your district'), findsNothing);
+    expect(find.text('Link'), findsNothing);
+    expect(find.text('Unlink'), findsNothing);
+    expect(fake.sent('GET', links), isEmpty);
+  });
+
+  testWidgets('a principal sees no Link and sends no links request', (tester) async {
+    final fake = FakeServer(server(), role: 'principal');
+    await launch(tester, fake);
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, -20000));
+    await tester.pumpAndSettle();
+    expect(find.text('Link'), findsNothing);
+    expect(find.text('Linked to your district'), findsNothing);
+    expect(fake.sent('GET', links), isEmpty);
+    expect(fake.sent('POST', links), isEmpty);
+  });
 }

@@ -58,6 +58,9 @@ const _errors = {
   'contest_host_ineligible': 'That game is for another team or outside its season.',
   'athletic_contest_event_current': 'That calendar game already has a contest.',
   'reason_code_required': 'Choose a reason.',
+  'not_scheduled': 'Only a scheduled game can be overseen. Pull down to refresh.',
+  'not_linked': 'Both districts link to that association first. Their superintendents do it.',
+  'not_overseen': 'No state association oversees this game. Pull down to refresh.',
 };
 
 /// A date-only value ("2027-06-30") or a timestamp, as "Wed, Jun 30, 2027".
@@ -150,11 +153,13 @@ class _Data {
     required this.events,
     required this.teams,
     required this.rosters,
+    required this.oversight,
   });
   final bool director, enabled, signingReady;
   final List<Json> challenges, board, games, regs, events;
   final Map<String, String> teams; // activity id -> team name
   final Map<String, Json> rosters; // agreed game id -> the other team's roster
+  final Map<String, Json> oversight; // scheduled game id -> {overseenBy, choices}
 }
 
 bool _agreed(Json g) =>
@@ -172,6 +177,11 @@ bool _agreed(Json g) =>
 /// agreed game the athletic director reads the other team's roster, each
 /// athlete as a name and Eligible or Not eligible, when the other district
 /// shares it (/cross-district-games/:id/roster); sharing is on the web.
+/// ATH-14 state associations slice 2: on a scheduled game the host athletic
+/// director marks a state association both districts link to as overseeing it
+/// (/oversight); on an overseen game each side's athletic director sends its
+/// own team's roster to that association (/send-association-roster). Writes
+/// are never queued offline.
 class CrossDistrictGamesScreen extends StatefulWidget {
   const CrossDistrictGamesScreen({super.key});
 
@@ -194,13 +204,20 @@ class _CrossDistrictGamesScreenState extends State<CrossDistrictGamesScreen> {
     final director = mine['director'] == true, enabled = mine['enabled'] == true;
     var board = const <Json>[], regs = const <Json>[], events = const <Json>[];
     var teams = const <String, String>{};
-    final rosters = <String, Json>{};
+    final rosters = <String, Json>{}, oversight = <String, Json>{};
     if (director) {
       for (final g in games.where(_agreed)) {
         try {
           rosters[str(g['id'])] = obj((await app.api.get('/api/athletics/cross-district-games/${str(g['id'])}/roster'))['data']);
         } on ApiException catch (e) {
           if (e.isUnauthorized) rethrow; // without it, the game shows no roster
+        }
+      }
+      for (final g in games.where((g) => str(g['status']) == 'scheduled')) {
+        try {
+          oversight[str(g['id'])] = obj((await app.api.get('/api/athletics/cross-district-games/${str(g['id'])}/oversight'))['data']);
+        } on ApiException catch (e) {
+          if (e.isUnauthorized) rethrow; // without it, the game shows no oversight
         }
       }
     }
@@ -227,15 +244,16 @@ class _CrossDistrictGamesScreenState extends State<CrossDistrictGamesScreen> {
       events: events,
       teams: teams,
       rosters: rosters,
+      oversight: oversight,
     );
   }
 
-  Future<void> _post(String path, Map<String, Object?> body, String done, String failed) async {
+  Future<void> _post(String path, Map<String, Object?> body, String done, String failed, {String Function(Json data)? doneWith}) async {
     setState(() => _busy = true);
     try {
-      await AppScope.read(context).api.post(path, body);
+      final r = await AppScope.read(context).api.post(path, body);
       if (!mounted) return;
-      toast(context, done);
+      toast(context, doneWith?.call(obj(r.data)) ?? done);
       setState(() => _key = UniqueKey());
     } on ApiException catch (e) {
       if (mounted) toast(context, _errors[e.error] ?? (e.isOffline ? 'You\'re offline. Nothing was changed.' : failed));
@@ -277,6 +295,70 @@ class _CrossDistrictGamesScreenState extends State<CrossDistrictGamesScreen> {
     final body = await showDialog<Map<String, Object?>>(context: context, builder: (_) => _ScheduleDialog(events: sameDay));
     if (!mounted || body == null) return;
     await _post('/api/athletics/cross-district-games/${str(g['id'])}/schedule', body, 'Scheduled. It\'s on your sanctioned schedule.', 'Couldn\'t schedule it.');
+  }
+
+  static String _assoc(Json a) => [str(a['name']), if (str(a['shortName']).isNotEmpty) '(${str(a['shortName'])})'].join(' ');
+  static String _short(Json a) => str(a['shortName']).isEmpty ? str(a['name']) : str(a['shortName']);
+
+  Future<void> _mark(String id, Json a) async {
+    final ok = await confirm(context,
+        title: 'Mark as overseen by ${_short(a)}?',
+        text: '${_assoc(a)} oversees this game. Each district then chooses whether to send it the team\'s roster. This can\'t be undone here.',
+        action: 'Mark');
+    if (!ok || !mounted) return;
+    await _post('/api/athletics/cross-district-games/$id/oversight', {'associationId': str(a['associationId'])}, 'Marked. ${_short(a)} oversees this game.',
+        'Couldn\'t mark it.');
+  }
+
+  Future<void> _sendRoster(String id, Json a) async {
+    final ok = await confirm(context,
+        title: 'Send your roster to ${_short(a)}?',
+        text: 'Sends each athlete\'s name, school, grade and whether they\'re eligible, only for athletes whose guardian signed the district sports slip. '
+            'It never says why an athlete isn\'t eligible, and it\'s deleted the day after the game.',
+        action: 'Send roster');
+    if (!ok || !mounted) return;
+    await _post('/api/athletics/cross-district-games/$id/send-association-roster', {}, 'Sent.', 'Couldn\'t send the roster.', doneWith: (r) {
+      final n = integer(r['sent']);
+      return 'Sent $n ${n == 1 ? 'athlete' : 'athletes'} to ${_short(a)}.';
+    });
+  }
+
+  /// State oversight on a scheduled game: the host marks it, either side sends its roster.
+  List<Widget> _oversight(Json g, Json o) {
+    final id = str(g['id']);
+    final by = o['overseenBy'] is Map ? obj(o['overseenBy']) : null;
+    final choices = objs(o['choices']);
+    return [
+      const SizedBox(height: 8),
+      Semantics(header: true, child: Text('State oversight', style: Theme.of(context).textTheme.titleSmall)),
+      if (by != null) ...[
+        Text('Overseen by ${_assoc(by)}.'),
+        const Text('Send it your team\'s roster: name, school, grade and eligible, only for athletes whose guardian signed the district sports slip.'),
+        const SizedBox(height: 8),
+        OutlinedButton(
+          onPressed: _busy ? null : () => _sendRoster(id, by),
+          child: Text('Send roster to the association', semanticsLabel: 'Send roster to ${_assoc(by)}: ${str(g['sport'])} with ${str(g['otherSchoolName'])}'),
+        ),
+      ] else if (g['isHost'] != true)
+        const Text('Not overseen. The host school\'s athletic director marks it.')
+      else if (choices.isEmpty)
+        const Text('Not overseen. Both districts\' superintendents link to the same state association first.')
+      else ...[
+        const Text('Not overseen. Mark the state association that oversees it:'),
+        for (final c in choices)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Row(children: [
+              Expanded(child: Text(_assoc(c))),
+              const SizedBox(width: 8),
+              OutlinedButton(
+                onPressed: _busy ? null : () => _mark(id, c),
+                child: Text('Mark', semanticsLabel: 'Mark as overseen by ${str(c['name'])}'),
+              ),
+            ]),
+          ),
+      ],
+    ];
   }
 
   Widget _challenge(Json c, _Data d) {
@@ -374,6 +456,7 @@ class _CrossDistrictGamesScreenState extends State<CrossDistrictGamesScreen> {
           ),
         ]),
       ],
+      if (d.director && str(g['status']) == 'scheduled' && d.oversight[id] != null) ..._oversight(g, d.oversight[id]!),
     ]);
   }
 

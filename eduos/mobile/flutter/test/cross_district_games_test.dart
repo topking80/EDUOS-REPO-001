@@ -3,7 +3,10 @@
 // challenge with a date and time, confirms, declines and schedules a game;
 // the principal only reads; a teacher who isn't the athletic director, and a
 // parent, get no way in. Slice 3: the athletic director reads the other team's
-// roster for an agreed game as names with Eligible or Not eligible.
+// roster for an agreed game as names with Eligible or Not eligible. State
+// associations slice 2: on a scheduled game the host athletic director marks
+// state oversight; the other side never sees Mark; on an overseen game each
+// side's athletic director sends its own roster to the association.
 import 'dart:convert';
 
 import 'package:eduos_mobile_branding/ui/screens/cross_district_games_screen.dart';
@@ -208,5 +211,88 @@ void main() {
     expect(fake.sent('GET', challenges), isEmpty);
     expect(fake.sent('GET', games), isEmpty);
     expect(fake.sent('GET', board), isEmpty);
+  });
+
+  Map<String, Object?> scheduled(String id, {required bool host}) => {...game(id, agreed: true), 'status': 'scheduled', 'isHost': host, 'contestId': 'k1'};
+  Map<String, Object?> uil() => {'associationId': 'sa1', 'name': 'University Interscholastic League', 'shortName': 'UIL'};
+
+  testWidgets('the host athletic director marks a scheduled game as state-overseen', (tester) async {
+    final fake = FakeServer({
+      ...server(director: true),
+      'GET $games': (_) => {'data': [scheduled('g5', host: true)]},
+      'GET $games/g5/oversight': (_) => {'data': {'overseenBy': null, 'choices': [uil()]}},
+      'POST $games/g5/oversight': (_) => {'data': {'overseenBy': uil()}},
+    }, role: 'teacher');
+    await launch(tester, fake);
+    await openScreen(tester);
+    await tester.scrollUntilVisible(find.text('Mark'), 300, scrollable: screenList());
+    expect(find.text('State oversight'), findsOneWidget);
+    expect(find.text('University Interscholastic League (UIL)'), findsOneWidget);
+    expect(find.text('Send roster to the association'), findsNothing, reason: 'not overseen yet');
+    await tester.ensureVisible(find.text('Mark'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Mark'));
+    await tester.pumpAndSettle();
+    expect(find.text('Mark as overseen by UIL?'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, 'Mark'));
+    await tester.pumpAndSettle();
+    expect(jsonDecode(fake.sent('POST', '$games/g5/oversight').single.body), {'associationId': 'sa1'});
+    expect(find.text('Marked. UIL oversees this game.'), findsOneWidget);
+    expect(fake.sent('GET', '$games/g5/oversight'), hasLength(2), reason: 'the games reload');
+  });
+
+  testWidgets('the other side never sees Mark', (tester) async {
+    final fake = FakeServer({
+      ...server(director: true),
+      'GET $games': (_) => {'data': [scheduled('g6', host: false)]},
+      'GET $games/g6/oversight': (_) => {'data': {'overseenBy': null, 'choices': [uil()]}},
+    }, role: 'teacher');
+    await launch(tester, fake);
+    await openScreen(tester);
+    await tester.scrollUntilVisible(find.text('Not overseen. The host school\'s athletic director marks it.'), 300, scrollable: screenList());
+    expect(find.text('Mark'), findsNothing);
+    expect(find.text('Send roster to the association'), findsNothing);
+    expect(fake.sent('POST', '$games/g6/oversight'), isEmpty);
+  });
+
+  testWidgets('each side sends its own roster for an overseen game to the right path', (tester) async {
+    final fake = FakeServer({
+      ...server(director: true),
+      'GET $games': (_) => {'data': [scheduled('g7', host: false)]},
+      'GET $games/g7/oversight': (_) => {'data': {'overseenBy': uil(), 'choices': [uil()]}},
+      'POST $games/g7/send-association-roster': (_) => {'data': {'sent': 14}},
+    }, role: 'teacher');
+    await launch(tester, fake);
+    await openScreen(tester);
+    await tester.scrollUntilVisible(find.text('Send roster to the association'), 300, scrollable: screenList());
+    expect(find.text('Overseen by University Interscholastic League (UIL).'), findsOneWidget);
+    expect(find.text('Mark'), findsNothing);
+    await tester.ensureVisible(find.text('Send roster to the association'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Send roster to the association'));
+    await tester.pumpAndSettle();
+    expect(find.text('Send your roster to UIL?'), findsOneWidget);
+    expect(find.textContaining('name, school, grade and whether they\'re eligible, only for athletes whose guardian signed the district sports slip'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(fake.sent('POST', '$games/g7/send-association-roster'), isEmpty);
+
+    await tester.tap(find.text('Send roster to the association'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Send roster'));
+    await tester.pumpAndSettle();
+    expect(jsonDecode(fake.sent('POST', '$games/g7/send-association-roster').single.body), <String, Object?>{});
+    expect(find.text('Sent 14 athletes to UIL.'), findsOneWidget);
+  });
+
+  testWidgets('the principal sees no state oversight and sends no oversight request', (tester) async {
+    final fake = FakeServer({
+      ...server(director: false),
+      'GET $games': (_) => {'data': [scheduled('g8', host: true)]},
+    }, role: 'principal');
+    await launch(tester, fake);
+    await openScreen(tester);
+    expect(find.text('State oversight'), findsNothing);
+    expect(fake.sent('GET', '$games/g8/oversight'), isEmpty);
   });
 }

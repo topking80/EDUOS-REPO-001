@@ -359,6 +359,13 @@ as the web app.
   superintendent's District overview and district IT's Apps tab, and by no one else. Lists pending and active state
   associations with how many districts vouched ("2 of 3 districts"), vouches after a short confirmation and proposes one
   with its first admin (`/api/district/associations`); never queued. Association staff run its page on the web.
+- **State-overseen games (ATH-14 state association accounts, slice 2, phone):** in `state_associations_screen.dart` the
+  superintendent alone links the district to active associations and unlinks one with a reason, which deletes that
+  association's copies of the district's rosters at once (`/api/district/association-links`); district IT keeps the slice 1
+  view. In `cross_district_games_screen.dart`, on a scheduled game the host athletic director marks a state association
+  both districts link to (`/cross-district-games/:id/oversight`; the other side never sees Mark), and on an overseen game
+  each side's athletic director sends its own roster (name, school, grade, eligible; signed district sports slip only) to
+  it (`/send-association-roster`). Never queued.
 - **Traveling teams (ATH-14 part C):** `travel_cards_screen.dart`, the athletic trainer's tab. The trainer the host
   athletic director assigned to a game reads the visiting team's medical action cards and marks an athlete treated
   (never queued); under "Our athletes" it reads its own school's athletes' shared action cards. Sending cards, assigning the trainer and the nurse's log update are on the web; the guardian signs

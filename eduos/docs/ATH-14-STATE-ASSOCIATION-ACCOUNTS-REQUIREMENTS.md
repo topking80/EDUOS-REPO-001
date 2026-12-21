@@ -93,6 +93,14 @@ Slice 1 (server): `db/355_ath14_state_associations.sql`, `src/state-association-
   `state_associations_screen.dart`; association staff use the web page, and a
   teacher or principal gets no way in (`test/state_associations_test.dart`).
 
+Slice 2 (phone): in `state_associations_screen.dart` the superintendent links the district to active associations and
+unlinks one with a reason (the screen says unlinking deletes the association's copies of the district's rosters at once),
+while district IT keeps the slice 1 view; in `cross_district_games_screen.dart` the host athletic director marks a
+scheduled game as overseen by an association both districts link to, the other side never sees Mark, and on an overseen
+game each side's athletic director sends its own roster (name, school, grade, eligible, only for athletes whose guardian
+signed the district sports slip), never queued offline (`test/state_associations_test.dart`,
+`test/cross_district_games_test.dart`).
+
 ## 7. Owner's answers (20 December 2026)
 
 1. **Who confirms an account:** an EduOS platform admin, or admins from three
