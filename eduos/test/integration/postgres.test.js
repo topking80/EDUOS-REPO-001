@@ -131,7 +131,9 @@ describe("EduOS against real PostgreSQL", { skip }, () => {
       // ATH-14 part C (migrations 348/349): sports slips and traveling medical cards are definer-only, like the Health Office.
       "district_sports_slips", "district_sports_slip_signatures", "athletic_game_trainers", "athletic_sent_medical_cards", "athletic_received_medical_cards",
       // WATCH-01 slice 3 (db/350): written by the runtime role (INSERT only), read through eduos_viewer_pass_orders.
-      "viewer_pass_orders"];
+      "viewer_pass_orders",
+      // WATCH-01 slice 5 (db/352): phone sign-in handoffs, definers only.
+      "viewer_native_handoffs"];
     assert.deepEqual(r.rows.map(x => x.tablename).filter(t => !definerOnly.includes(t)), []);
     for (const fn of ["eduos_webhook_slot_acquire(integer,integer)", "eduos_webhook_slot_release(uuid)", "eduos_webhook_slots_free(integer)"])
       assert.ok((await sql("SELECT has_function_privilege($1,$2,'EXECUTE') AS ok", [db.names.app, fn])).rows[0].ok, fn);
