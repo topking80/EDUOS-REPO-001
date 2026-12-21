@@ -1,3 +1,4 @@
+import {boundaryMapControls} from "./boundary-map-controls.js";
 // FED-03 Master Control console shell. Builds the page from the API; no
 // HTML strings, so nothing a user types is ever parsed as markup.
 const h = (tag, attrs = {}, ...kids) => {
@@ -352,7 +353,8 @@ function geographicDirectoryCard() {
         const r = await api("POST", "/directory/geographic-candidates", q);
         if (r?.releaseId !== q.releaseId || !Array.isArray(r.candidates)) throw Error("Invalid response");
         status.replaceChildren(h("p", {}, r.candidates.length ? "Possible districts. Verify independently using the directory below." : "No geographic match. Search the directory below."),
-          h("ul", {}, r.candidates.map(c => h("li", {}, `${c.ncesLeaId} · ${c.jurisdiction} · ${c.boundaryKind}${c.onBoundary ? " · on boundary" : ""}`))));
+          h("ul", {}, r.candidates.map(c => h("li", {}, `${c.ncesLeaId} · ${c.jurisdiction} · ${c.boundaryKind}${c.onBoundary ? " · on boundary" : ""}`))),
+          Array.isArray(r.preview) ? boundaryMapControls(r.preview) : h("p", {}, "Map preview unavailable; use the candidate list."));
       } catch (err) {
         status.replaceChildren(h("p", {}, err.status === 503 ? "Boundary data is not available. Search the directory below." : "Geographic lookup failed. Search the directory below or try again."));
       } finally {
