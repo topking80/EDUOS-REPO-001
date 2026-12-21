@@ -7594,6 +7594,10 @@ VIEWS.courses = async () => {
   if (STAFF_ROLES.includes(role)) {
     const finder = role === "teacher" ? await stateStandardFinder() : null, questions = ["teacher", "principal"].includes(role) ? await questionBankCard() : null;
     return [h("div", { class: "row" }, h("h2", { class: "grow" }, "My courses"), role === "teacher" ? h("button", { class: "btn", type: "button", onclick: () => go("roster") }, icon("people"), "My roster") : null),
+      role === "teacher" ? h("section", { class: "card", "aria-label": "Lesson Studio" },
+        h("h3", {}, "Lesson Studio"),
+        h("p", { class: "small muted" }, "Build an editable lesson from teaching sources, then preview and download the handout. Nothing is assigned."),
+        h("a", { class: "btn", href: "/api/learning/lesson-studio" }, "Open Lesson Studio")) : null,
       r.courses.length ? r.courses.map(c => h("section", { class: "card", "aria-label": c.title },
         h("h3", {}, c.title), h("p", { class: "small muted" }, `${c.term} · ${c.students} learners · ${c.lessons} lessons${role !== "teacher" ? ` · ${c.teacher_name}` : ""}`),
         h("div", { class: "btns" }, c.to_review ? chip("expected", `${c.to_review} quiz${c.to_review > 1 ? "zes" : ""} to review`) : null, c.to_grade ? chip("expected", `${c.to_grade} to grade`) : null),
