@@ -276,3 +276,39 @@ summary {
   color: white;
   margin-inline-start: auto;
 }
+
+.activity-model {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 12px;
+  margin: 12px 0;
+}
+.activity-tiles {
+  display: flex;
+  max-width: 25rem;
+  gap: 3px;
+  margin: 0 0 12px;
+}
+.activity-tiles span {
+  flex: 1;
+  min-width: 0;
+  text-align: center;
+  border: 1px solid var(--deep);
+  border-radius: 3px;
+}
+.activity-model h4 {
+  margin: 12px 0 4px;
+}
+
+.activity-orbit {
+  display: block;
+  width: 100%;
+  max-width: 24rem;
+  margin: auto;
+}
+
+.activity-bands meter {
+  display: block;
+  width: min(100%, 18rem);
+  height: 16px;
+}
