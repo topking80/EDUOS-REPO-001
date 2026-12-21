@@ -271,6 +271,11 @@ installs on a phone from `/app/`.
   scheduled game as overseen by an association both districts link to (`/oversight`), and each side's athletic
   director sends its own roster (`/send-association-roster`). On `/association/`, the Eligibility and admin groups
   read each overseen game's rosters as name, school, grade and eligible (`overseen-games`). Not in Flutter.
+- **Playoff officials (ATH-14 state associations, slice 3):** the host athletic director's Mark adds a "This is a
+  playoff game" checkbox (`playoff` on `/oversight`), and on an overseen game both sides' athletic directors read the
+  association's assigned officials, name and role (`/association-officials`). On `/association/`, the Officials and
+  admin groups keep the association's officials (`/api/viewer/associations/:id/officials`, retire with a reason) and
+  assign them to the playoff games it oversees (`playoff-games/:gameRef/assignments`, remove with a reason). Not in Flutter.
 
 `public/index.html` and the `eduos-vision.*` files are the older landing and vision pages.
 

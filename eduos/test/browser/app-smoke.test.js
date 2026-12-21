@@ -176,6 +176,7 @@ let ath14 = false, dashSent = [];
 // (slice 3: the other school shared its roster as name and eligible).
 let ath14b = false, xdSent = [];
 // ATH-14 slice 2: with ath14b, "host" or "other" makes xg1 a scheduled game on that side; the other side's is already overseen by UIL.
+// Slice 3: the other side's is a playoff game; the host's is one once marked so. UIL's assigned official reaches both sides.
 let xdOversight = null;
 // ATH-14 part C: when set, the nurse has a game away (xg2) and a treated athlete to log, the host has two cards on xg1 and a
 // trainer to assign, the district has a sports slip and a guardian has one to sign. mcTrail lists who asked for any of it.
@@ -439,8 +440,10 @@ function mockApi(role, pathname, failWebhookLoads = false) {
     case "/api/athletics/cross-district-games/xg1/oversight": {
       const choices = [{ associationId: "sa2", name: "University Interscholastic League", shortName: "UIL" }, { associationId: "sa5", name: "Texas Association of Private and Parochial Schools", shortName: "TAPPS" }];
       const marked = xdSent.find(x => x.path === "/api/athletics/cross-district-games/xg1/oversight");
-      return { data: xdOversight === "other" ? { overseenBy: choices[0], choices: [] } : { overseenBy: marked ? choices.find(c => c.associationId === marked.associationId) || null : null, choices } };
+      return { data: xdOversight === "other" ? { overseenBy: choices[0], playoff: true, choices: [] }
+        : { overseenBy: marked ? choices.find(c => c.associationId === marked.associationId) || null : null, playoff: marked?.playoff === true, choices } };
     }
+    case "/api/athletics/cross-district-games/xg1/association-officials": return { data: [{ name: "Dana Cole", role: "referee", assignedAt: now }] };
     case "/api/athletics/cross-district-games/xg1/roster": return { data: { shared: true, canShare: true, asOf: now,
       athletes: [{ name: "Ana Ruiz", eligible: true }, { name: "Ben Okafor", eligible: false }] } };
     case "/api/district/athletic-exchange": return { data: { configured: false, enabled: false, stateModel: null, closedRetentionDays: null, stateRuleReference: null, shareEligibility: false, changedAt: null,
@@ -2710,7 +2713,8 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
   // eligible, as words) and shares their own; the superintendent turns the exchange and eligibility sharing on and
   // approves a game; the principal only reads; a coach (a teacher who isn't the director) and a parent see nothing.
   // Slice 2: on a scheduled game the host marks it overseen by an association and sends the roster; the other side
-  // sees no Mark, only the send. All pass axe.
+  // sees no Mark, only the send. Slice 3: the host marks it a playoff game (playoff true) and both sides read the officials
+  // the association assigned, told the association assigns them; the other side sees no playoff checkbox. All pass axe.
   {
     let page;
     const waitFor = async js => { for (let i = 0; i < 100; i++) { if (await page.eval(js)) return true; await new Promise(r => setTimeout(r, 100)); } return false; };
@@ -2803,13 +2807,18 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       await page.mainText();
       if (!(await waitFor(`!!document.getElementById("xo-xg1")`))) failures.push("host athletic director: no association to pick for state oversight");
       if (!(await page.eval(`(${card}?.innerText || "").includes("State oversight")`))) failures.push("host athletic director: no State oversight");
+      if (!(await page.eval(`document.querySelector('label[for="xo-xg1-playoff"]')?.textContent === "This is a playoff game" && document.getElementById("xo-xg1-playoff")?.checked === false`)))
+        failures.push("host athletic director: no unticked playoff checkbox with its label");
       await axeScan(page, "host athletic director: state oversight", a11y);
-      await page.eval(`(() => { const s = document.getElementById("xo-xg1"); if (!s) return; s.value = "sa5"; document.querySelector(${jsLiteral(`button[aria-label="${markLabel}"]`)}).click(); })()`);
+      await page.eval(`(() => { const s = document.getElementById("xo-xg1"); if (!s) return; s.value = "sa5"; document.getElementById("xo-xg1-playoff").checked = true;
+        document.querySelector(${jsLiteral(`button[aria-label="${markLabel}"]`)}).click(); })()`);
       await sentCount(1);
-      if (JSON.stringify(xdSent[0]) !== JSON.stringify({ path: "/api/athletics/cross-district-games/xg1/oversight", associationId: "sa5" })) failures.push(`host mark oversight: ${JSON.stringify(xdSent[0])}`);
+      if (JSON.stringify(xdSent[0]) !== JSON.stringify({ path: "/api/athletics/cross-district-games/xg1/oversight", associationId: "sa5", playoff: true })) failures.push(`host mark oversight: ${JSON.stringify(xdSent[0])}`);
       if (!(await waitFor(`!!document.querySelector(${jsLiteral(`button[aria-label="${sendLabel}"]`)})`))) failures.push("host athletic director: no roster send once overseen");
+      if (!(await waitFor(`(${card}?.innerText || "").includes("Dana Cole, Referee")`))) failures.push("host athletic director: no officials from the association");
       const ov = await page.eval(`${card}?.innerText || ""`);
-      for (const w of ["Overseen by Texas Association of Private and Parochial Schools (TAPPS)", "name, school, grade and eligible", "guardian signed the district sports slip"])
+      for (const w of ["Overseen by Texas Association of Private and Parochial Schools (TAPPS)", "name, school, grade and eligible", "guardian signed the district sports slip",
+        "Playoff", "Officials from the association", "playoff game, so Texas Association of Private and Parochial Schools (TAPPS) assigns the officials"])
         if (!ov.includes(w)) failures.push(`host state oversight: "${w}" is missing`);
       await axeScan(page, "host athletic director: overseen game", a11y);
       await page.eval(`document.querySelector(${jsLiteral(`button[aria-label="${sendLabel}"]`)})?.click()`);
@@ -2823,8 +2832,12 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/activities` });
       await page.mainText();
       if (!(await waitFor(`!!document.querySelector(${jsLiteral(`button[aria-label="${sendLabel}"]`)})`))) failures.push("visiting athletic director: no roster send on an overseen game");
-      if (await page.eval(`!!document.getElementById("xo-xg1") || !!document.querySelector(${jsLiteral(`button[aria-label="${markLabel}"]`)})`)) failures.push("visiting athletic director: sees Mark");
+      if (await page.eval(`!!document.getElementById("xo-xg1") || !!document.getElementById("xo-xg1-playoff") || !!document.querySelector(${jsLiteral(`button[aria-label="${markLabel}"]`)})`))
+        failures.push("visiting athletic director: sees Mark or the playoff checkbox");
       if (!(await page.eval(`(${card}?.innerText || "").includes("Overseen by University Interscholastic League (UIL)")`))) failures.push("visiting athletic director: doesn't see who oversees the game");
+      if (!(await waitFor(`(${card}?.innerText || "").includes("Dana Cole, Referee")`))) failures.push("visiting athletic director: no officials from the association");
+      if (!(await page.eval(`(${card}?.innerText || "").includes("playoff game, so University Interscholastic League (UIL) assigns the officials")`)))
+        failures.push("visiting athletic director: isn't told the association assigns the playoff officials");
       await axeScan(page, "visiting athletic director: overseen game", a11y);
       await page.eval(`document.querySelector(${jsLiteral(`button[aria-label="${sendLabel}"]`)})?.click()`);
       await sentCount(1);

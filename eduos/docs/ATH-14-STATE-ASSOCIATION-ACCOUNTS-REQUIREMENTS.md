@@ -90,6 +90,12 @@ So EduOS can't hard-code one list. Plan:
   athletic director marks the overseeing association and each side's athletic director sends its roster; on
   `/association/` the Eligibility and admin groups see each overseen game with its rosters as name, school, grade and
   Eligible or Not eligible, and nothing else.
+- **Slice 3 (web):** when the host athletic director marks a game state-overseen, a "This is a playoff game" checkbox
+  sends the playoff mark; on an overseen game each side's athletic director sees "Playoff" when it is one and the
+  officials the association assigned (name and role), told plainly that on a playoff game the state association
+  assigns the officials. On `/association/` the Officials and admin groups keep the officials list (name,
+  registration number, sports, certified dates; retire with a reason) and, for each playoff game the association
+  oversees, assign an active official with a role and remove one with a reason; other groups don't see these sections.
 
 Slice 1 (server): `db/355_ath14_state_associations.sql`, `src/state-association-routes.js` and `scripts/activate-state-association.js` build the accounts, three-district vouching (or the operator's activation), the public page with opt-in contacts, title-to-group mapping, staff invites to a viewer's verified email, district chairs and the audit trail, tested in `test/integration/state-associations.test.js`; officials, oversight and eligibility reading are later slices.
 
