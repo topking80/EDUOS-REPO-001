@@ -1,7 +1,8 @@
 // WATCH-01 slice 1: the viewer page at /watch/ under the production Content
 // Security Policy, against a small mock API: signed out it offers the sign-in
 // options that are on; signed in it shows the viewer and signs out with the
-// CSRF token, and lists and removes passkeys. Both states pass axe (WCAG 2.2 A/AA) at phone and desktop width.
+// CSRF token, lists and removes passkeys, buys a pass in the sandbox and opens a stream.
+// Every state passes axe (WCAG 2.2 A/AA) at phone and desktop width.
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -28,7 +29,16 @@ function startServer(state) {
     if (pathname === "/api/viewer/passkeys") return json(res, 200, { data: state.removed ? [] : [{ id: "p1", name: "Gran's phone", createdAt: "2026-12-20T00:00:00Z", lastUsedAt: null }] });
     if (pathname === "/api/viewer/passkeys/p1/remove" && req.method === "POST") { state.removeCsrf = req.headers["x-csrf-token"]; state.removed = true; res.writeHead(204); return res.end(); }
     if (pathname === "/api/viewer/events") return json(res, 200, { data: [{ eventId: "e1", title: "Fall musical", kind: "play", school: "Maple High", startsAt: "2026-12-21T23:00:00Z",
-      endsAt: "2026-12-22T01:00:00Z", live: true, access: "paid_pass", passes: [{ kind: "stream_pass", priceCents: 500, currency: "USD" }] }] });
+      endsAt: "2026-12-22T01:00:00Z", live: true, access: "paid_pass", passes: [{ ticketTypeId: "t1", kind: "stream_pass", priceCents: 500, currency: "USD" }] }] });
+    const body = () => new Promise(r => { let b = ""; req.on("data", c => { b += c; }); req.on("end", () => r(b ? JSON.parse(b) : {})); });
+    if (pathname === "/api/viewer/passes" && req.method === "GET") return json(res, 200, { data: state.bought ? [{ orderId: "o1", status: "paid", passKind: "stream_pass", eventId: "e1",
+      title: "Fall musical", school: "Maple High", startsAt: "2026-12-21T23:00:00Z", totalCents: 500, currency: "USD", paymentId: "pay1", paymentStatus: "succeeded" }] : [] });
+    if (pathname === "/api/viewer/passes" && req.method === "POST") return body().then(b => { state.buy = { csrf: req.headers["x-csrf-token"], ...b };
+      json(res, 201, { data: { order: { id: "o1", status: "payment_pending", totalCents: 500, currency: "USD" }, payment: { id: "pay1", status: "requires_confirmation", sandbox: true, redirectUrl: null }, replayed: false } }); });
+    if (pathname === "/api/viewer/passes/o1/confirm" && req.method === "POST") return body().then(b => { state.confirm = b; state.bought = true;
+      json(res, 200, { data: { status: "succeeded", receipt: { number: "R-20261220-0123456789" } } }); });
+    if (pathname === "/api/viewer/events/e1/access" && req.method === "POST") { state.watchCsrf = req.headers["x-csrf-token"];
+      return json(res, 200, { data: { playbackEnabled: true, eventId: "e1", accessMode: "paid_pass", token: "t.s", expiresAt: new Date(Date.now() + 900e3).toISOString() } }); }
     if (pathname === "/api/csrf") return json(res, 200, { csrfToken: "csrf-1" });
     if (pathname === "/auth/logout" && req.method === "POST") { state.logoutCsrf = req.headers["x-csrf-token"]; state.signedIn = false; res.writeHead(204); return res.end(); }
     const file = new URL(pathname.endsWith("/") ? `${pathname.slice(1)}index.html` : pathname.slice(1), PUBLIC);
@@ -79,6 +89,22 @@ test("the viewer page signs in and out, under the CSP, and passes axe", { skip: 
   assert.match(await page.eval(`document.querySelector("#eventList li").textContent`), /Fall musical.*Maple High.*\$5\.00.*Live now/);
   assert.equal(await page.eval(`document.querySelector("#passkeyList li span").textContent`), "Gran's phone");
   await axe("signed in");
+  assert.match(await page.eval(`document.getElementById("noPasses").textContent`), /haven't bought a pass/);
+
+  await page.eval(`document.querySelector('button[aria-label$="for Fall musical"][aria-label^="Buy event pass"]').click()`);
+  await waitFor(`!document.getElementById("checkout").hidden`, "the checkout card");
+  assert.deepEqual([state.buy.csrf, state.buy.ticketTypeId], ["csrf-1", "t1"]);
+  assert.match(state.buy.idempotencyKey, /^watch-[0-9a-f-]{36}$/);
+  assert.equal(await page.eval(`document.activeElement?.id`), "checkout", "focus moves to the checkout card");
+  await axe("checkout");
+  await page.eval(`document.getElementById("payTest").click()`);
+  await waitFor(`document.getElementById("status").textContent === "Paid. Receipt R-20261220-0123456789."`, "paying");
+  assert.deepEqual(state.confirm, { testOutcome: "sandbox_success" });
+  await waitFor(`(document.querySelector("#passList li")?.textContent || "").includes("Paid")`, "the pass listed as paid");
+  await page.eval(`document.querySelector('button[aria-label="Watch Fall musical"]').click()`);
+  await waitFor(`!document.getElementById("player").hidden`, "the player card");
+  assert.equal(state.watchCsrf, "csrf-1", "opening a stream sends the CSRF token");
+  await axe("watching");
   await page.eval(`document.querySelector("#passkeyList button").click()`);
   await waitFor(`document.getElementById("status").textContent === "Removed Gran's phone."`, "removing a passkey");
   assert.equal(state.removeCsrf, "csrf-1", "removing sends the CSRF token");
