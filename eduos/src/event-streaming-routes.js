@@ -5,6 +5,7 @@ import { config } from "./config.js";
 import { audit, rows, one, validId, cleanText, HttpError, sendError } from "./role-app-util.js";
 import { EVENT_KINDS, STREAM_ACCESS_MODES, STREAM_PROVIDER_CHOICES, canPublishEvents, eventSchoolAllowed, hashStreamSecret, signStreamToken, verifyStreamToken, evaluateStreamAccess } from "./event-streaming.js";
 import { sealSecrets, SecretsKeyMissing } from "./commerce/secrets.js";
+import { playbackFor } from "./stream-playback.js";
 
 const DISTRICT = role => ["superintendent", "it_admin"].includes(role);
 const LEAD = role => ["superintendent", "principal"].includes(role);
@@ -29,7 +30,7 @@ function safeStream(s) {
     id: s.id, eventId: s.event_id, schoolId: s.school_id, status: s.status, audience: s.audience,
     accessMode: s.access_mode, liveEnabled: Boolean(s.live_enabled), streamSeasonId: s.stream_season_id || null,
     mediaConsentRequired: Boolean(s.media_consent_required), unconsentedMinorsMasked: Boolean(s.unconsented_minors_masked),
-    startsAt: s.starts_at, endsAt: s.ends_at, recordingAllowed: Boolean(s.recording_allowed),
+    startsAt: s.starts_at, endsAt: s.ends_at, recordingAllowed: Boolean(s.recording_allowed), playbackId: s.provider_event_ref || null,
     provider: s.provider || null, hasStreamSecret: Boolean(s.has_stream_secret)
   };
 }
@@ -180,6 +181,12 @@ export function registerEventStreamingRoutes(app) {
     if (b.streamSeasonId !== undefined && b.streamSeasonId !== null && !validId(b.streamSeasonId)) {
       return res.status(400).json({ error: "invalid_stream_season_id" });
     }
+    // WATCH-01 slice 6: the streaming service's playback ID for this event (not a secret: it plays only with a signed token).
+    // undefined keeps it, null or "" clears it.
+    if (b.playbackId !== undefined && b.playbackId !== null && b.playbackId !== "" && !/^[A-Za-z0-9]{1,128}$/.test(b.playbackId)) {
+      return res.status(400).json({ error: "invalid_stream_playback_id" });
+    }
+    const playbackId = b.playbackId === undefined ? undefined : (b.playbackId || null);
     // An empty time keeps the event's own.
     if ((b.startsAt && !isDate(b.startsAt)) || (b.endsAt && !isDate(b.endsAt))) return res.status(400).json({ error: "invalid_stream_schedule" });
     let secretHash = undefined;
@@ -210,19 +217,20 @@ export function registerEventStreamingRoutes(app) {
         if (cur) {
           r = await one(c, `UPDATE event_streams SET status=$2,audience=$3,access_mode=$4,live_enabled=$5,stream_season_id=$6,
               media_consent_required=$7,unconsented_minors_masked=$8,starts_at=$9,ends_at=$10,provider=$11,
-              stream_secret_hash=coalesce($12, stream_secret_hash),approved_by=$13
+              stream_secret_hash=coalesce($12, stream_secret_hash),approved_by=$13,provider_event_ref=$14
             WHERE id=$1 RETURNING id,event_id,school_id,status,audience,access_mode,live_enabled,stream_season_id,
-              media_consent_required,unconsented_minors_masked,starts_at,ends_at,recording_allowed,provider,(stream_secret_hash IS NOT NULL) AS has_stream_secret`,
+              media_consent_required,unconsented_minors_masked,starts_at,ends_at,recording_allowed,provider,provider_event_ref,(stream_secret_hash IS NOT NULL) AS has_stream_secret`,
             [cur.id, status, audience, accessMode, liveEnabled, b.streamSeasonId || null,
-             mediaConsentRequired, unconsentedMasked, startsAt, endsAt, b.provider ?? cur.provider, secretHash ?? null, a.userId]);
+             mediaConsentRequired, unconsentedMasked, startsAt, endsAt, b.provider ?? cur.provider, secretHash ?? null, a.userId,
+             playbackId === undefined ? cur.provider_event_ref : playbackId]);
         } else {
           r = await one(c, `INSERT INTO event_streams(district_id,school_id,event_id,status,audience,access_mode,live_enabled,stream_season_id,
-              media_consent_required,unconsented_minors_masked,starts_at,ends_at,recording_allowed,provider,stream_secret_hash,approved_by,created_by)
-            VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,false,$13,$14,$15,$15)
+              media_consent_required,unconsented_minors_masked,starts_at,ends_at,recording_allowed,provider,stream_secret_hash,approved_by,created_by,provider_event_ref)
+            VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,false,$13,$14,$15,$15,$16)
             RETURNING id,event_id,school_id,status,audience,access_mode,live_enabled,stream_season_id,
-              media_consent_required,unconsented_minors_masked,starts_at,ends_at,recording_allowed,provider,(stream_secret_hash IS NOT NULL) AS has_stream_secret`,
+              media_consent_required,unconsented_minors_masked,starts_at,ends_at,recording_allowed,provider,provider_event_ref,(stream_secret_hash IS NOT NULL) AS has_stream_secret`,
             [a.districtId, event.school_id, event.id, status, audience, accessMode, liveEnabled, b.streamSeasonId || null,
-             mediaConsentRequired, unconsentedMasked, startsAt, endsAt, b.provider || null, secretHash || null, a.userId]);
+             mediaConsentRequired, unconsentedMasked, startsAt, endsAt, b.provider || null, secretHash || null, a.userId, playbackId || null]);
         }
         await audit(c, req, "configure", "event_stream", r.id, `audience=${r.audience};access=${r.access_mode};live=${r.live_enabled};masked=${r.unconsented_minors_masked}`);
         return safeStream(r);
@@ -264,8 +272,11 @@ export function registerEventStreamingRoutes(app) {
           accessMode: stream.access_mode, masked: gate.unconsentedExcludedOrBlurred
         }, signingSecret());
         await audit(c, req, "stream_access", "event_stream", stream.id, `granted=1;masked=${gate.unconsentedExcludedOrBlurred ? 1 : 0}`);
+        const { playback, reason: playbackReason } = await playbackFor(c, stream, issued.expiresAt);
         return {
           playbackEnabled: true,
+          playback,
+          playbackReason,
           streamId: stream.id,
           eventId: event.id,
           accessMode: stream.access_mode,
@@ -283,7 +294,7 @@ export function registerEventStreamingRoutes(app) {
     } catch (e) { sendError(res, next, e); }
   });
 
-  // District livestream provider (choice only; credentials write-only; no live calls).
+  // District livestream provider. Credentials are write-only here; Mux's signing key signs playback addresses (src/stream-playback.js), with no call to the service.
   const streamProviderOut = r => ({ provider: r?.provider || "none", hasCredentials: Boolean(r?.has_credentials), updatedAt: r?.updated_at || null,
     publicStreamsAllowed: Boolean(r?.public_streams_allowed) });
   app.get("/api/stream-provider", requireSession, wrap(async (c, req) => {
@@ -318,7 +329,7 @@ export function registerEventStreamingRoutes(app) {
     let replaceSecrets = clear, sealed = null;
     if (!clear && b.credentials && typeof b.credentials === "object" && !Array.isArray(b.credentials)) {
       const entries = Object.entries(b.credentials).filter(([, v]) => typeof v === "string" && v.trim());
-      if (entries.length > 8 || entries.some(([k, v]) => !/^[A-Za-z0-9_]{1,40}$/.test(k) || v.length > 500)) {
+      if (entries.length > 8 || entries.some(([k, v]) => !/^[A-Za-z0-9_]{1,40}$/.test(k) || v.length > 4000)) {
         return res.status(400).json({ error: "invalid_stream_credentials" });
       }
       if (entries.length) {

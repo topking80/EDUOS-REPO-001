@@ -2040,7 +2040,7 @@ GRANT EXECUTE ON FUNCTION eduos_state_associations_public(), eduos_state_associa
   eduos_state_association_chair_remove(uuid,uuid,uuid), eduos_state_association_my_contact(uuid,uuid),
   eduos_state_association_set_my_contact(uuid,uuid,boolean,boolean,boolean,text,text) TO eduos_app;
 
--- ATH-14 state associations, slice 2 (db/356): district links, state-overseen
+-- ATH-14 state associations, slice 2 (db/357): district links, state-overseen
 -- games and the association's roster. Definer-only: no table access, and the
 -- runtime role can't set a game's overseen_by (no column grant). The district
 -- definers check the superintendent or the game's athletic director; the
@@ -2053,3 +2053,5 @@ REVOKE ALL ON FUNCTION eduos_district_association_superintendent(), eduos_athlet
 GRANT EXECUTE ON FUNCTION eduos_district_association_links(), eduos_district_association_link(uuid), eduos_district_association_unlink(uuid),
   eduos_athletic_association_oversight(uuid), eduos_athletic_association_oversee(uuid,uuid), eduos_athletic_association_roster_athletes(uuid),
   eduos_athletic_association_roster_deliver(uuid,jsonb,text), eduos_state_association_overseen_games(uuid,uuid) TO eduos_app;
+-- 356 (WATCH-01 slice 6): the livestream credentials of one live stream in the caller's district, to sign its playback address.
+GRANT EXECUTE ON FUNCTION eduos_stream_playback_secret(uuid) TO eduos_app;
