@@ -81,6 +81,8 @@ So EduOS can't hard-code one list. Plan:
   user reads any district table directly.
 - The page shows no personal contact unless the person turned it on.
 
+Slice 1 (server): `db/355_ath14_state_associations.sql`, `src/state-association-routes.js` and `scripts/activate-state-association.js` build the accounts, three-district vouching (or the operator's activation), the public page with opt-in contacts, title-to-group mapping, staff invites to a viewer's verified email, district chairs and the audit trail, tested in `test/integration/state-associations.test.js`; officials, oversight and eligibility reading are later slices.
+
 ## 7. Owner's answers (20 December 2026)
 
 1. **Who confirms an account:** an EduOS platform admin, or admins from three
