@@ -2055,3 +2055,11 @@ GRANT EXECUTE ON FUNCTION eduos_district_association_links(), eduos_district_ass
   eduos_athletic_association_roster_deliver(uuid,jsonb,text), eduos_state_association_overseen_games(uuid,uuid) TO eduos_app;
 -- 356 (WATCH-01 slice 6): the livestream credentials of one live stream in the caller's district, to sign its playback address.
 GRANT EXECUTE ON FUNCTION eduos_stream_playback_secret(uuid) TO eduos_app;
+
+-- COX-01 (db/358): no raw table grants; only role-scoped projections and commands.
+REVOKE ALL ON classroom_exchange_schools, classroom_exchange_lots,
+  classroom_exchange_claims, classroom_exchange_events FROM eduos_app;
+REVOKE ALL ON FUNCTION eduos_cox_actor(), eduos_cox_enabled(uuid,uuid),
+  eduos_cox_sync_school(), eduos_cox_network_label(text), eduos_cox_pair(uuid,uuid,uuid,uuid,text) FROM eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_cox_dashboard(), eduos_cox_set_school(uuid,boolean,boolean),
+  eduos_cox_command(text,uuid,uuid,jsonb) TO eduos_app;

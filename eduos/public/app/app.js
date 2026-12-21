@@ -240,7 +240,10 @@ function renderTop() {
 // A vice principal acts with the principal's authority (except assigning
 // roles): the principal's screens, plus their operations queue.
 const isVP = () => state.me?.membershipRole === "vice_principal";
-const tabsFor = () => isVP() ? [...ROLE_TABS.vice_principal, ...ROLE_TABS.principal] : ROLE_TABS[state.me?.role] || [];
+const tabsFor = () => isVP() ? [...ROLE_TABS.vice_principal, ...ROLE_TABS.principal] : [
+  ...(ROLE_TABS[state.me?.role] || []),
+  ...(["teacher", "principal", "superintendent"].includes(state.me?.role) ? [["classroomexchange", "Classroom Exchange", "book"]] : [])
+];
 const roleName = () => APP_NAME[isVP() ? "vice_principal" : state.me?.role] || state.me?.role;
 // UI-03: on a phone the bar shows at most five items: the role's four everyday
 // tabs, then "More" for the rest. The desktop rail still lists every tab.
@@ -8585,6 +8588,149 @@ VIEWS.edal = async () => {
 
 // SAFE-06: administrative calendar notices are separate from emergency alerts.
 const SCHOOL_NOTICE_LABEL = { snow_day: "Snow day", in_service: "Teacher in-service day" };
+// COX-01: school pickup only. The server supplies permitted actions.
+const EXCHANGE_CATEGORIES = { books: "Books", supplies: "Classroom supplies", furniture: "Classroom furniture" };
+const EXCHANGE_CONDITIONS = { new: "New", good: "Good", fair: "Fair" };
+const EXCHANGE_OWNERS = { school: "School-owned", teacher: "Teacher-owned" };
+const EXCHANGE_NETWORK = {
+  books: { reading_books: "Reading books", reference_books: "Reference books" },
+  supplies: { paper: "Paper", art_supplies: "Art supplies", math_manipulatives: "Math manipulatives", classroom_supplies: "Classroom supplies" },
+  furniture: { desks: "Desks", chairs: "Chairs", shelving: "Shelving" }
+};
+const EXCHANGE_STATUS = { draft: "Draft", review: "In review", available: "Available", rejected: "Needs changes",
+  withdrawn: "Withdrawn", requested: "Requested", reserved: "Reserved", expired: "Expired", cancelled: "Cancelled",
+  closed: "Closed", transferred: "Picked up" };
+
+VIEWS.classroomexchange = async () => {
+  const base = "/api/classroom-exchange", actor = state.me, view = h("div", {});
+  let data, selected = "Browse", category = "", edit = null, busy = false;
+  const active = () => state.me === actor && state.tab === "classroomexchange";
+  const load = async () => {
+    try { data = (await api.get(base)).data; }
+    catch { data = null; }
+    if (active()) render();
+  };
+  const command = async (path, body = {}, method = "post", success = "Saved.") => {
+    if (!active() || busy) return;
+    busy = true;
+    // Keep controls in place while the request is pending.
+    for (const control of view.querySelectorAll("button, input, select")) control.disabled = true;
+    try {
+      await api[method](base + path, method === "post" ? { commandId: crypto.randomUUID(), ...body } : body);
+      if (active()) { toast(success); edit = null; await load(); }
+    } catch (e) {
+      if (active()) {
+        toast(e.status === 409 ? "That item or request changed. Check its current status."
+          : e.status === 400 ? "Enter an item name and quantity. Leave out contact details and links."
+          : "Couldn’t save. Check that your school still participates.", "error");
+        if (e.status === 409 || e.status === 403 || e.status === 404) await load();
+      }
+    } finally {
+      busy = false;
+      if (active()) for (const control of view.querySelectorAll("button, input, select")) control.disabled = false;
+    }
+  };
+  const btn = (label, f, primary = false, extra = {}) => h("button", {
+    type: "button", class: primary ? "btn primary" : "btn", onclick: f, ...extra
+  }, label);
+  const controls = (...items) => h("div", { class: "btns" }, items.filter(Boolean));
+  const card = (title, ...content) => h("section", { class: "card" }, h("h3", {}, title), ...content.filter(Boolean));
+  const row = (title, ...content) => h("li", {}, h("h3", {}, title), ...content.filter(Boolean));
+  const list = (items, empty) => items.length ? h("ul", { class: "list" }, items) : h("p", { class: "muted" }, empty);
+  const meta = lot => h("p", { class: "muted" }, `${lot.quantity} items · ${EXCHANGE_CATEGORIES[lot.category]} · ${EXCHANGE_CONDITIONS[lot.condition]} · ${EXCHANGE_OWNERS[lot.ownership]}`);
+  const lotAction = (lot, action, label, success) => btn(label, () => command(`/lots/${lot.id}/${action}`, {}, "post", success));
+  const claimAction = (claim, action, label, success) => btn(label, () => command(`/claims/${claim.id}/${action}`, {}, "post", success));
+  const select = (name, label, choices, current) => h("label", {}, label,
+    h("select", { name }, Object.entries(choices).map(([value, label]) => h("option", { value, selected: value === current }, label))));
+  function draftForm() {
+    const form = h("form", { class: "form", onsubmit: async e => {
+      e.preventDefault();
+      const f = form.elements, current = edit;
+      await command(current ? `/lots/${current.id}/edit` : "/lots", { lot: {
+        title: f.title.value.trim(), category: f.category.value, condition: f.condition.value,
+        ownership: f.ownership.value, quantity: Number(f.quantity.value), authorized: f.authorized.checked, networkKind: f.networkKind.value || null
+      } }, "post", "Draft saved. Send it for review when it’s ready.");
+    } },
+    h("label", {}, "Item name", h("input", { name: "title", required: true, minlength: 3, maxlength: 100, value: edit?.title ?? "",
+      placeholder: "Example: Grade 4 classroom book set" })),
+    select("category", "Category", EXCHANGE_CATEGORIES, edit?.category ?? "books"),
+    select("condition", "Condition", EXCHANGE_CONDITIONS, edit?.condition ?? "good"),
+    select("ownership", "Ownership", EXCHANGE_OWNERS, edit?.ownership ?? "school"),
+    h("div", { class: "stack", id: "exchange-network-type" }),
+    h("label", {}, "Quantity in the lot", h("input", { name: "quantity", type: "number", required: true, min: 1, max: 500, value: edit?.quantity ?? 1 })),
+    h("label", { class: "row" }, h("input", { name: "authorized", type: "checkbox", required: true }),
+      "I have permission to offer these safe items. The title has no student names, contact details or links."),
+    controls(h("button", { class: "btn primary", type: "submit" }, edit ? "Save changes" : "Save draft"),
+      edit && btn("Cancel edit", () => { edit = null; render(); })));
+    const populateNetwork = current => form.querySelector("#exchange-network-type").replaceChildren(
+      select("networkKind", "Cross-district sharing", { "": "Keep in this district", ...EXCHANGE_NETWORK[form.elements.category.value] }, current),
+      h("p", { class: "muted" }, "Across districts, only the selected resource type is shared, not your item title. Both schools must opt in. No student information."));
+    populateNetwork(edit?.networkKind ?? "");
+    form.elements.category.addEventListener("change", () => populateNetwork(""));
+    return card(edit ? "Edit draft" : "List an item", h("p", { class: "muted" }, "The whole lot is free. A principal who didn’t create the listing must review it before anyone can request it."), form);
+  }
+  function render(focus) {
+    view.replaceChildren(h("h2", {}, "Classroom Exchange"),
+      h("p", { class: "muted" }, "Exchange free books, supplies and furniture. Across districts, both schools must opt in and only approved resource details are shown. Pickup is at the offering school."));
+    const add = (...children) => view.append(...children);
+    if (!data) return add(card("Exchange couldn’t load", btn("Try again", load)));
+    if (data.manage) return add(card("School participation", h("p", {}, "Schools are off by default. To share resource listings across districts, enable that option separately for each school."),
+      list(data.schools.map(school => row(school.name, h("p", { class: "muted" }, school.networkEnabled ? "Cross-district enabled" : school.enabled ? "Within district only" : "Off"), controls(
+        btn(school.enabled ? "Pause participation" : "Enable participation", async () => {
+          if (!await ask({ title: school.enabled ? "Pause this school?" : "Enable this school?",
+            text: school.enabled ? "Its listings and requests will be unavailable while paused." : "Eligible staff can list and request free goods within the district.",
+            confirm: school.enabled ? "Pause school" : "Enable school" })) return;
+          await command(`/schools/${school.id}`, { enabled: !school.enabled, networkEnabled: false }, "put");
+        }, false, { "aria-label": `${school.enabled ? "Pause" : "Enable"} participation for ${school.name}` }),
+        school.enabled && btn(school.networkEnabled ? "Stop cross-district sharing" : "Allow cross-district sharing", async () => {
+          if (!await ask({ title: school.networkEnabled ? "Stop cross-district sharing?" : "Allow cross-district sharing?",
+            text: school.networkEnabled ? "Other districts will lose access to this school’s resource listings and exchanges. Within-district exchanges stay available."
+              : "Other opted-in schools can see approved resources only. Local listing titles and student information are not shared.",
+            confirm: school.networkEnabled ? "Stop sharing" : "Allow sharing" })) return;
+          await command(`/schools/${school.id}`, { enabled: true, networkEnabled: !school.networkEnabled }, "put");
+        }, false, { "aria-label": `${school.networkEnabled ? "Stop" : "Allow"} cross-district sharing for ${school.name}` })))), "No schools in this district.")));
+    if (!data.enabled) return add(card("Your school isn’t participating", h("p", {}, "Ask your district office whether it plans to enable Classroom Exchange.")));
+
+    const tabs = ["Browse", "My listings", "Requests", ...(actor.role === "principal" ? ["Review"] : [])];
+    add(h("nav", { class: "row wrap", "aria-label": "Classroom Exchange sections" }, tabs.map(t =>
+      btn(t, () => { selected = t; edit = null; render(t); }, t === selected, { "aria-pressed": String(t === selected), "data-exchange-tab": t }))));
+    if (focus) [...view.querySelectorAll("[data-exchange-tab]")].find(b => b.dataset.exchangeTab === focus)?.focus();
+    if (selected === "Browse") {
+      const cat = select("filter", "Filter by category", { "": "All categories", ...EXCHANGE_CATEGORIES }, category);
+      cat.querySelector("select").addEventListener("change", e => { category = e.target.value; render(); view.querySelector('[name="filter"]')?.focus(); });
+      return add(card("Available lots", cat, list(data.catalog.filter(l => !category || l.category === category).map(l =>
+        row(l.title, meta(l), h("p", {}, `Pickup: ${l.school}${l.district ? " · " + l.district : ""}`), l.canRequest ? lotAction(l, "request", "Request lot", "Request sent. The lot is not reserved yet.") : h("p", {}, "Already requested."))),
+      "No available items match this category.")));
+    }
+    if (selected === "My listings") return add(draftForm(), card("Your listings", list(data.listings.filter(l => l.mine).map(l =>
+      row(l.title, meta(l), h("p", {}, EXCHANGE_STATUS[l.status]), controls(
+        ["draft", "rejected"].includes(l.status) && btn("Edit draft", () => { edit = l; render(); view.querySelector('[name="title"]')?.focus(); }),
+        l.status === "draft" && lotAction(l, "submit", "Send for review", "Sent for school review."),
+        l.canWithdraw && lotAction(l, "withdraw", "Withdraw lot", "Listing withdrawn.")))),
+    "You haven’t listed any items yet.")));
+    if (selected === "Review") return add(card("Listings to review", h("p", {}, "Confirm that the items may leave your school and that the listing contains no student or contact information."),
+      list(data.listings.filter(l => l.canReview).map(l => row(l.title, meta(l),
+        l.networkKind && h("p", {}, `Cross-district label: ${EXCHANGE_NETWORK[l.category]?.[l.networkKind]}`), controls(
+        lotAction(l, "approve", "Publish free lot", "Listing published."),
+        lotAction(l, "reject", "Return for changes", "Returned to the owner.")))), "No listings are waiting for your review.")),
+      card("Available and reserved school lots", list(data.listings.filter(l => !l.mine && ["available", "reserved"].includes(l.status)).map(l =>
+        row(l.title, meta(l), h("p", {}, EXCHANGE_STATUS[l.status]),
+          l.canWithdraw && lotAction(l, "withdraw", "Withdraw lot", "Listing withdrawn."))), "No listed lots from other staff.")));
+    add(card("Requests and school pickup", list(data.requests.map(c => row(c.title,
+      h("p", {}, `${EXCHANGE_STATUS[c.status]} · ${c.quantity} items · ${c.outgoing ? "Pickup at " + c.pickupSchool : "Requested by " + c.receivingSchool}`),
+      c.status === "reserved" && h("p", { class: "muted" }, c.expiresAt ? "Arrange pickup with the offering school within 48 hours of reservation. Both schools confirm after pickup." :
+        "One side has confirmed pickup. The lot stays reserved until the other side confirms."),
+      controls(c.canReserve && claimAction(c, "reserve", "Reserve requested lot", "Lot reserved for 48 hours."),
+        c.canCancel && claimAction(c, "cancel", "Cancel request", "Request cancelled."),
+        c.canAcknowledge && btn("Confirm pickup", async () => {
+          if (await ask({ title: "Confirm school pickup?", text: "Only confirm after the goods have changed hands.", confirm: "Confirm pickup" }))
+            await command(`/claims/${c.id}/acknowledge`, {}, "post", "Pickup confirmation saved.");
+        })))), "No requests to show.")));
+  }
+  await load();
+  return view;
+};
+
 VIEWS.schoolnotices = async () => {
   const title = h("h2", {}, titleIcon("school-notices"), "School notices");
   if (!tabsFor().some(([id]) => id === "schoolnotices")) {
