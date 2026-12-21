@@ -20,6 +20,12 @@
 //   GET  /api/viewer/associations/:id/admin      and the admin group's POSTs: page, titles, staff, chairs
 //   GET/POST /api/viewer/associations/:id/my-contact   any active staff member, own entry only
 //   GET  /api/viewer/associations/:id/overseen-games    Eligibility and admin groups: overseen games and the rosters sent (slice 2)
+// Officials and admin groups (slice 3, db/359):
+//   GET/POST /api/viewer/associations/:id/officials     the association's officials (name, registration, sports, certified dates)
+//   POST /api/viewer/associations/:id/officials/:officialId/retire  {reason}
+//   GET  /api/viewer/associations/:id/playoff-games     the playoff games it oversees, with their assignments
+//   POST /api/viewer/associations/:id/playoff-games/:gameRef/assignments  {officialId, role}; signed to both districts
+//   POST /api/viewer/associations/:id/playoff-games/:gameRef/assignments/:assignmentId/remove  {reason}; signed to both districts
 //
 // Input is checked here first; who may do what is checked again in the definers.
 import rateLimit from "express-rate-limit";
@@ -27,6 +33,9 @@ import { requireSession, requireCsrf } from "./auth.js";
 import { pool, withTenantTransaction } from "./db.js";
 import { audit, HttpError, keysOnly, sendError, validId } from "./role-app-util.js";
 import { JURISDICTIONS } from "./state-index-data.js";
+import { exchangeKeys } from "./federation/exchange.js";
+import { CHALLENGE_FORMAT, OFFICIAL_ROLES, signChallengeMessage, verifyChallengeMessage } from "./federation/challenge.js";
+import { exchangeSecret } from "./exchange-routes.js";
 
 export const ROLE_GROUPS = ["admin", "athletics", "officials", "eligibility", "staff"];
 export const STATES = [...JURISDICTIONS.map(([code]) => code), "AS", "GU", "MP", "PR", "VI"];
@@ -97,6 +106,23 @@ export function parseLink(b) {
   return b.associationId;
 }
 const none = b => { if (!keysOnly(b, [])) bad("invalid_body"); return null; };
+// Slice 3: an association official (an adult; no contact details) and an assignment.
+export function parseOfficial(b) {
+  if (!keysOnly(b, ["name", "registrationRef", "sports", "certifiedFrom", "certifiedTo"])) bad("invalid_official");
+  const v = { name: text(b.name, 200), registrationRef: text(b.registrationRef, 100), sports: sports(b.sports),
+    certifiedFrom: day(b.certifiedFrom), certifiedTo: day(b.certifiedTo) };
+  if (Object.values(v).some(x => x === null) || !v.sports.length || v.certifiedTo < v.certifiedFrom) bad("invalid_official");
+  return v;
+}
+export function parseOfficialAssignment(b) {
+  if (!keysOnly(b, ["officialId", "role"]) || !validId(b.officialId) || !OFFICIAL_ROLES.includes(b.role)) bad("invalid_assignment");
+  return { officialId: b.officialId.toLowerCase(), role: b.role };
+}
+export function parseReason(b) {
+  const r = parseRemoval(b);
+  if ([...r].length < 3) bad("reason_required");
+  return r;
+}
 
 const listOut = a => ({ id: a.id, name: a.name, shortName: a.short_name, state: a.state, website: a.website });
 const linkOut = l => ({ associationId: l.association_id, name: l.name, shortName: l.short_name, state: l.state, linkedAt: l.linked_at });
@@ -110,7 +136,7 @@ function answerError(res, next, e) {
   sendError(res, next, e);
 }
 
-export function registerStateAssociationRoutes(app) {
+export function registerStateAssociationRoutes(app, { keys = () => exchangeKeys(exchangeSecret()) } = {}) {
   const limiter = rateLimit({ windowMs: 60_000, limit: 60, standardHeaders: true, legacyHeaders: false,
     keyGenerator: req => `state-association:${req.actor.userId || req.actor.viewerId}` });
   const ids = req => Object.values(req.params).every(validId);
@@ -214,6 +240,43 @@ export function registerStateAssociationRoutes(app) {
   }));
   app.get("/api/viewer/associations/:id/overseen-games", requireSession, limiter, viewer(() => null, async (v, p) =>
     (await call("SELECT eduos_state_association_overseen_games($1,$2) AS r", [v, p.id])) ?? []));
+
+  // ---- Officials and admin groups: officials and playoff assignments (slice 3) ----
+  const officials = (v, p) => call("SELECT eduos_state_association_officials($1,$2) AS r", [v, p.id]);
+  const playoffGames = async (v, p) => (await call("SELECT eduos_state_association_playoff_games($1,$2) AS r", [v, p.id])) ?? [];
+  // One signed association_official message for both districts of the game.
+  const signChange = (p, officialName, role, change) => {
+    const k = keys();
+    if (!k) throw new HttpError(503, "exchange_signing_not_configured");
+    const signed = signChallengeMessage({ format: CHALLENGE_FORMAT, kind: "association_official", gameRef: p.gameRef.toLowerCase(),
+      associationId: p.id.toLowerCase(), sentAt: new Date().toISOString(), officialName, role, change }, k);
+    if (!verifyChallengeMessage(signed, k.public, "association_official").ok) throw new HttpError(500, "message_check_failed");
+    return signed;
+  };
+  app.get("/api/viewer/associations/:id/officials", requireSession, limiter, viewer(() => null, async (v, p) => (await officials(v, p)) ?? []));
+  app.post("/api/viewer/associations/:id/officials", requireSession, limiter, requireCsrf, viewer(parseOfficial, async (v, p, b) =>
+    ({ id: await call("SELECT eduos_state_association_official_add($1,$2,$3,$4,$5,$6,$7) AS r",
+      [v, p.id, b.name, b.registrationRef, b.sports, b.certifiedFrom, b.certifiedTo]) }), 201));
+  app.post("/api/viewer/associations/:id/officials/:officialId/retire", requireSession, limiter, requireCsrf, viewer(parseReason, async (v, p, reason) => {
+    await call("SELECT eduos_state_association_official_retire($1,$2,$3,$4) AS r", [v, p.id, p.officialId, reason]);
+    return done;
+  }));
+  app.get("/api/viewer/associations/:id/playoff-games", requireSession, limiter, viewer(() => null, playoffGames));
+  app.post("/api/viewer/associations/:id/playoff-games/:gameRef/assignments", requireSession, limiter, requireCsrf, viewer(parseOfficialAssignment, async (v, p, b) => {
+    const o = ((await officials(v, p)) ?? []).find(x => x.id === b.officialId);
+    if (!o) throw new HttpError(404, "official_not_found");
+    const signed = signChange(p, o.name, b.role, "assigned");
+    return { id: await call("SELECT eduos_state_association_official_assign($1,$2,$3,$4,$5,$6) AS r", [v, p.id, p.gameRef, b.officialId, b.role, signed]) };
+  }, 201));
+  app.post("/api/viewer/associations/:id/playoff-games/:gameRef/assignments/:assignmentId/remove", requireSession, limiter, requireCsrf,
+    viewer(parseReason, async (v, p, reason) => {
+      const g = (await playoffGames(v, p)).find(x => x.gameRef === p.gameRef.toLowerCase());
+      const a = g?.assignments.find(x => x.id === p.assignmentId.toLowerCase());
+      if (!a) throw new HttpError(404, "assignment_not_found");
+      const signed = signChange(p, a.name, a.role, "removed");
+      await call("SELECT eduos_state_association_official_unassign($1,$2,$3,$4,$5,$6) AS r", [v, p.id, p.gameRef, p.assignmentId, reason, signed]);
+      return done;
+    }));
   app.get("/api/viewer/associations/:id/my-contact", requireSession, limiter, viewer(() => null, (v, p) =>
     call("SELECT eduos_state_association_my_contact($1,$2) AS r", [v, p.id])));
   app.post("/api/viewer/associations/:id/my-contact", requireSession, limiter, requireCsrf, viewer(parseContact, async (v, p, b) => {
