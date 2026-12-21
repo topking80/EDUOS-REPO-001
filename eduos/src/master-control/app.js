@@ -13,6 +13,7 @@ import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { registerServiceCatalog } from "./service-catalog.js";
 import { registerDirectory } from "./directory.js";
+import { registerGeographicDirectory } from "./geographic-directory.js";
 import { registerSigningKey, freezingIncident, securityAlerts, KeyRevokedError } from "./security.js";
 import { metricsMiddleware, metricsHandler } from "../federation/prometheus.js";
 import { federationGauges, cachedGauges } from "./metrics.js";
@@ -1085,6 +1086,7 @@ export function createApp({ cfg, db, providers }) {
 
   registerServiceCatalog(app, { db, requireOperator, platformDecision, HttpError, id, text });
   registerDirectory(app, { db, requireOperator, platformDecision, policyKeys });
+  registerGeographicDirectory(app, { db, requireOperator, platformDecision });
 
   // ---- console -------------------------------------------------------------
   app.use("/mc", express.static(fileURLToPath(new URL("./console/", import.meta.url)), { index: "index.html", maxAge: 0 }));
