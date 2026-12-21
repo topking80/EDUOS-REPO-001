@@ -77,7 +77,7 @@ export async function beginViewerLogin(req, res, next) {
     console.error("Viewer sign-in provider unavailable", { requestId: req.requestId, provider: provider.name, message: error.message });
     return page(res.set("Retry-After", "60"), 503, "Sign-in is temporarily unavailable", `EduOS could not reach ${LABELS[provider.name]}. Please try again in a minute.`);
   }
-  // Slice 5 (db/352): the phone app signs in through the system browser with its own PKCE challenge, as for a district (db/037).
+  // Slice 5 (db/353): the phone app signs in through the system browser with its own PKCE challenge, as for a district (db/037).
   let native = null;
   if (req.query.next === "native") {
     native = nativeLoginRequest(req.query);

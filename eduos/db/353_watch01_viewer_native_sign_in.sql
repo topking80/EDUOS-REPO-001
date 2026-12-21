@@ -1,4 +1,4 @@
--- WATCH-01 slice 5 (db/352): a viewer signs in to the phone app. As for a
+-- WATCH-01 slice 5 (db/353): a viewer signs in to the phone app. As for a
 -- district sign-in on the phone (db/037, RFC 8252), the app opens the system
 -- browser to /auth/viewer/:provider/login?next=native with a PKCE challenge
 -- of its own and a registered redirect. After the provider sign-in the

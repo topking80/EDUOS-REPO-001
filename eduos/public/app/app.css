@@ -39,6 +39,7 @@ h3 { font-size: 16px; margin: 0 0 4px; }
 p { margin: 0 0 8px; }
 .muted { color: var(--muted); }
 .small { font-size: 13px; }
+.pre-wrap { white-space: pre-wrap; }
 
 /* inline icons never grow beyond their slot */
 main svg:not(.ring svg) { width: 22px; height: 22px; flex: none; }

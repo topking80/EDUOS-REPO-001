@@ -186,7 +186,7 @@ All were answered on 19 December 2026 (sections 10 and 11).
 
 ## 18. Slice 5 (phone) part 1 as built: viewer sign-in for the phone app
 
-- **Where:** `db/352_watch01_viewer_native_sign_in.sql`, `src/viewer-auth.js`, and `test/integration/viewer-native.test.js`. The owner chose the phone app's own sign-in on 21 December 2026 ("Own sign-in").
+- **Where:** `db/353_watch01_viewer_native_sign_in.sql`, `src/viewer-auth.js`, and `test/integration/viewer-native.test.js`. The owner chose the phone app's own sign-in on 21 December 2026 ("Own sign-in").
 - **How:** the same pattern as a district sign-in on the phone (db/037, RFC 8252). The app opens the system browser to `/auth/viewer/:provider/login?next=native` with its own PKCE challenge and a redirect listed in `NATIVE_APP_REDIRECT_URIS`. After Google, Apple or Microsoft, the server opens the account if it's new and sends the app a single-use code that lasts 60 seconds, with no browser session and no cookie. The app redeems it at `POST /auth/viewer/native/token` with its verifier. One definer consumes the code, checks the verifier, the expiry and that the account is on, and starts the viewer session in the same statement. The app then sends the session as `Authorization: Bearer`, with the session's CSRF token on writes, and it reaches only the viewer routes, like a browser viewer session.
 - **Refused:** an unregistered redirect, a malformed challenge, a wrong verifier, a second redemption, an expired code, a viewer code at the district exchange, and everything while `NATIVE_APP_REDIRECT_URIS` is empty.
 - **Not yet:** the phone app's screens (the next pull request). Passkeys on the phone.
