@@ -1,0 +1,283 @@
+// ATH-14 state association accounts, slice 1: the association's page. Public side:
+// active associations by state and one association's page (GET /api/associations).
+// Private side, for association staff signed in with a viewer account (WATCH-01):
+// accept an invitation, keep the page, its titles, staff and district chairs (admin
+// group only), and choose what of your own contact the public page shows. No student
+// data. State stays in memory.
+const $ = id => document.getElementById(id);
+const hasPasskeys = typeof window.PublicKeyCredential === "function" && !!navigator.credentials;
+const bytes = s => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(s.length / 4) * 4, "=")), c => c.charCodeAt(0));
+const b64 = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const get = path => fetch(path, { credentials: "same-origin", headers: { accept: "application/json" } });
+const getData = async path => { const r = await get(path); return r.ok ? (await r.json()).data : null; };
+const csrf = async () => { const t = await get("/api/csrf"); return t.ok ? (await t.json()).csrfToken : ""; };
+const send = async (path, body, token) => {
+  const r = await fetch(path, { method: "POST", credentials: "same-origin", headers: { "content-type": "application/json", ...(token ? { "X-CSRF-Token": token } : {}) }, body: JSON.stringify(body) });
+  return { status: r.status, body: await r.json().catch(() => ({})) };
+};
+const say = text => { $("status").textContent = text; };
+// Builds an element; text is always set as text, and null/false children are skipped.
+function el(tag, attrs = {}, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (v === false || v == null) continue;
+    if (k.startsWith("on") && typeof v === "function") e.addEventListener(k.slice(2), v);
+    else if (k === "checked" || k === "selected") e[k] = Boolean(v);
+    else e.setAttribute(k, v === true ? "" : String(v));
+  }
+  for (const kid of kids.flat(Infinity)) if (kid != null && kid !== false) e.append(kid instanceof Node ? kid : String(kid));
+  return e;
+}
+const enc = encodeURIComponent;
+const STATES = { AL: "Alabama", AK: "Alaska", AZ: "Arizona", AR: "Arkansas", CA: "California", CO: "Colorado", CT: "Connecticut", DE: "Delaware", DC: "District of Columbia",
+  FL: "Florida", GA: "Georgia", HI: "Hawaii", ID: "Idaho", IL: "Illinois", IN: "Indiana", IA: "Iowa", KS: "Kansas", KY: "Kentucky", LA: "Louisiana", ME: "Maine", MD: "Maryland",
+  MA: "Massachusetts", MI: "Michigan", MN: "Minnesota", MS: "Mississippi", MO: "Missouri", MT: "Montana", NE: "Nebraska", NV: "Nevada", NH: "New Hampshire", NJ: "New Jersey",
+  NM: "New Mexico", NY: "New York", NC: "North Carolina", ND: "North Dakota", OH: "Ohio", OK: "Oklahoma", OR: "Oregon", PA: "Pennsylvania", RI: "Rhode Island", SC: "South Carolina",
+  SD: "South Dakota", TN: "Tennessee", TX: "Texas", UT: "Utah", VT: "Vermont", VA: "Virginia", WA: "Washington", WV: "West Virginia", WI: "Wisconsin", WY: "Wyoming",
+  AS: "American Samoa", GU: "Guam", MP: "Northern Mariana Islands", PR: "Puerto Rico", VI: "U.S. Virgin Islands" };
+const stateName = code => STATES[code] || code;
+const GROUPS = { admin: "Association admin", athletics: "Athletics", officials: "Officials", eligibility: "Eligibility", staff: "Staff (listed only)" };
+const STAFF_STATUS = { invited: "Invited", active: "Active", removed: "Removed" };
+const ERRORS = { last_admin: "The association needs at least one active admin. Make someone else an admin first.", association_not_found: "That association's page isn't open.",
+  forbidden: "Only the association's admins can do this.", invite_not_found: "That invitation isn't for the email you signed in with." };
+const refused = (res, fallback) => ERRORS[res.body?.error] || fallback;
+const https = v => /^https:\/\/[^\s]+$/i.test(v);
+const outLink = (href, text) => https(href || "") ? el("a", { href, target: "_blank", rel: "noopener noreferrer nofollow" }, text, el("span", { class: "sr" }, " (opens in a new tab)")) : null;
+const day = d => d ? new Date(/^\d{4}-\d{2}-\d{2}$/.test(d) ? `${d}T12:00:00` : d).toLocaleDateString(undefined, { dateStyle: "medium" }) : "";
+const sportsText = list => (list || []).join(", ");
+const sportsList = v => v.split(",").map(s => s.trim()).filter(Boolean);
+
+// ---------- public side ----------
+async function showList() {
+  const list = await getData("/api/associations");
+  if (!list) { say("Couldn't load the associations. Try again."); return; }
+  // The server orders by state, then name: one heading per state.
+  const byState = new Map();
+  for (const a of list) byState.set(a.state, [...(byState.get(a.state) || []), a]);
+  $("assocList").replaceChildren(...[...byState].map(([code, items]) => [el("h3", {}, stateName(code)),
+    el("ul", { class: "list" }, items.map(a => el("li", {}, el("a", { href: `#${enc(a.id)}` }, `${a.name} (${a.shortName})`))))]).flat());
+  $("noAssoc").hidden = list.length > 0;
+  $("page").hidden = true; $("list").hidden = false;
+}
+
+async function showPage(id) {
+  const r = await get(`/api/associations/${enc(id)}`);
+  if (!r.ok) { say(r.status === 404 ? "That association's page isn't open. Pick one from the list." : "Couldn't load the page. Try again."); await showList(); return; }
+  const a = (await r.json()).data;
+  $("pageh").textContent = `${a.name} (${a.shortName})`;
+  const contact = s => [s.name, s.email, s.phone].filter(Boolean).join(" · ");
+  $("pageBody").replaceChildren(
+    el("dl", {}, el("dt", {}, "State"), el("dd", {}, stateName(a.state)), a.website ? [el("dt", {}, "Website"), el("dd", {}, outLink(a.website, a.website))] : null,
+      a.sports?.length ? [el("dt", {}, "Sports"), el("dd", {}, sportsText(a.sports))] : null),
+    el("h3", {}, "Staff"),
+    a.staff?.length ? el("ul", { class: "list" }, a.staff.map(s => el("li", {}, el("strong", {}, s.title), contact(s) ? el("span", { class: "when" }, contact(s)) : null))) : el("p", { class: "note" }, "No staff listed yet."),
+    a.staffPageUrl ? el("p", { class: "note" }, "Titles as the association lists them on ", outLink(a.staffPageUrl, "its staff page"), a.staffPageReadOn ? `, read on ${day(a.staffPageReadOn)}.` : ".") : null,
+    el("h3", {}, "District chairs"),
+    a.chairs?.length ? el("ul", { class: "list" }, a.chairs.map(c => el("li", {}, el("strong", {}, `${c.sport}, ${c.grouping}`), el("span", { class: "when" }, c.name || "Name not shown")))) : el("p", { class: "note" }, "No district chairs listed yet."),
+    el("p", { class: "note" }, "A name, email or phone shows only when that person chose to show it. Links open the association's own site in a new tab."));
+  $("list").hidden = true; $("page").hidden = false; $("page").focus();
+}
+
+const route = () => { let id = ""; try { id = decodeURIComponent(location.hash.slice(1)); } catch { /* a malformed hash shows the list */ } return id ? showPage(id) : showList(); };
+window.addEventListener("hashchange", () => { route().catch(() => say("You're offline. EduOS needs a connection to show this page.")); });
+
+// ---------- sign-in (the WATCH-01 viewer sign-in, as /watch/ starts it) ----------
+async function showSignIn(schoolAccount) {
+  $("school").hidden = !schoolAccount;
+  const list = (await getData("/api/viewer/providers")) || [];
+  const links = list.map(p => el("a", { class: "button", href: `/auth/viewer/${enc(p.id)}/login` }, `Continue with ${p.label}`));
+  $("providers").replaceChildren(...(links.length ? links : [el("p", {}, "Sign-in isn't turned on yet. Check back soon.")]));
+  $("passkeySignIn").hidden = !hasPasskeys;
+  for (const id of ["account", "invites", "noMembership"]) $(id).hidden = true;
+  $("memberships").replaceChildren();
+  $("signin").hidden = false;
+}
+
+// ---------- private side ----------
+async function showStaff() {
+  const d = await getData("/api/viewer/associations");
+  if (!d) { say("Couldn't load your associations. Try again."); return; }
+  $("inviteList").replaceChildren(...d.invites.map(i => el("li", {}, el("span", {}, el("strong", {}, i.name), el("span", { class: "when" }, i.title)),
+    el("button", { type: "button", "aria-label": `Accept the invitation from ${i.name}`, onclick: e => accept(i, e.currentTarget) }, "Accept"))));
+  $("invites").hidden = d.invites.length === 0;
+  $("memberships").replaceChildren(...d.memberships.map((m, n) => membership(m, `m${n}`)));
+  $("noMembership").hidden = d.memberships.length > 0 || d.invites.length > 0;
+}
+
+async function accept(i, b) {
+  b.disabled = true;
+  try {
+    const res = await send(`/api/viewer/associations/invites/${enc(i.staffId)}/accept`, {}, await csrf());
+    if (res.status !== 200) { say(refused(res, "Couldn't accept the invitation. Try again.")); return; }
+    say(`You're on ${i.name}'s staff.`);
+    await showStaff();
+  } catch { say("You're offline. Try again when you're connected."); }
+  finally { b.disabled = false; }
+}
+
+function membership(m, p) {
+  const section = el("section", { class: "card", "aria-labelledby": `${p}-h` },
+    el("h2", { id: `${p}-h` }, `${m.name} (${m.shortName})`),
+    el("p", { class: "note" }, `${m.title} · ${GROUPS[m.roleGroup] || m.roleGroup} · ${stateName(m.state)}`));
+  const admin = m.admin ? el("div", { id: `${p}-admin`, tabindex: "-1" }) : null;
+  const contact = el("div", { id: `${p}-contact` });
+  section.append(...[admin, contact].filter(Boolean));
+  if (admin) adminArea(admin, m, p).catch(() => say("You're offline. Try again when you're connected."));
+  myContact(contact, m, p).catch(() => say("You're offline. Try again when you're connected."));
+  return section;
+}
+
+// One POST from the admin area: says what happened, then redraws the area.
+async function adminPost(box, m, p, path, body, done, failed) {
+  try {
+    const res = await send(`/api/viewer/associations/${enc(m.associationId)}${path}`, body, await csrf());
+    if (res.status !== 200 && res.status !== 201) { say(refused(res, failed)); return false; }
+    say(done);
+    await adminArea(box, m, p); box.focus();
+    return true;
+  } catch { say("You're offline. Try again when you're connected."); return false; }
+}
+const field = (id, label, input) => [el("label", { for: id }, label), input];
+const groupSelect = (id, value, label) => el("select", { id, ...(label ? { "aria-label": label } : {}) },
+  Object.entries(GROUPS).map(([v, t]) => el("option", { value: v, selected: v === value }, t)));
+const submitting = handler => async e => { e.preventDefault(); const b = e.currentTarget.querySelector("button[type=submit]"); if (b) b.disabled = true;
+  try { await handler(e); } finally { if (b?.isConnected) b.disabled = false; } };
+// The same inline step as the app's reasonForm: the button's slot turns into a short form until confirmed or cancelled.
+function inlineConfirm(slot, { label, reason, confirm }, onConfirm) {
+  const back = [...slot.childNodes];
+  const input = reason ? el("input", { "aria-label": label, required: true, minlength: 1, maxlength: 500, placeholder: label }) : null;
+  slot.replaceChildren(el("form", { class: "row", onsubmit: submitting(async () => { if (input && !input.value.trim()) return input.focus(); await onConfirm(input?.value.trim()); }) },
+    input || el("span", {}, label), el("button", { type: "submit" }, confirm), el("button", { type: "button", class: "secondary", onclick: () => { slot.replaceChildren(...back); back[0]?.focus?.(); } }, "Cancel")));
+  (input || slot.querySelector("button[type=submit]")).focus();
+}
+
+async function adminArea(box, m, p) {
+  const d = await getData(`/api/viewer/associations/${enc(m.associationId)}/admin`);
+  if (!d) { box.replaceChildren(el("p", { class: "note" }, "Couldn't load the administration area.")); return; }
+  const post = (path, body, done, failed) => adminPost(box, m, p, path, body, done, failed);
+  const a = d.association;
+
+  const pg = { website: el("input", { id: `${p}-web`, type: "url", inputmode: "url", required: true, maxlength: 2000, value: a.website || "" }),
+    staffPage: el("input", { id: `${p}-sp`, type: "url", inputmode: "url", required: true, maxlength: 2000, value: a.staffPageUrl || "" }),
+    readOn: el("input", { id: `${p}-read`, type: "date", required: true, value: a.staffPageReadOn || "" }),
+    sports: el("input", { id: `${p}-sports`, maxlength: 2000, value: sportsText(a.sports), "aria-describedby": `${p}-sports-help` }) };
+  const pageForm = el("form", { class: "stack", onsubmit: submitting(async () => {
+      if (!https(pg.website.value.trim()) || !https(pg.staffPage.value.trim())) return say("Both addresses must start with https://.");
+      const sports = sportsList(pg.sports.value);
+      if (sports.length > 30) return say("List at most 30 sports.");
+      await post("/page", { website: pg.website.value.trim(), staffPageUrl: pg.staffPage.value.trim(), staffPageReadOn: pg.readOn.value, sports }, "Saved the page.", "Couldn't save the page. Check the fields.");
+    }) },
+    el("h3", {}, "The page"), field(`${p}-web`, "Website", pg.website), field(`${p}-sp`, "Staff page address", pg.staffPage),
+    field(`${p}-read`, "Date you read the staff page", pg.readOn), field(`${p}-sports`, "Sports", pg.sports),
+    el("p", { id: `${p}-sports-help`, class: "note" }, "Separate them with commas, like Football, Soccer, Track."), el("button", { type: "submit" }, "Save the page"));
+
+  const titleRow = (t, n) => {
+    const name = el("input", { id: `${p}-t${n}`, required: true, maxlength: 120, value: t.title });
+    const group = groupSelect(`${p}-t${n}-g`, t.roleGroup);
+    return el("li", { class: "block" }, el("form", { class: "stack", onsubmit: submitting(() => post(`/titles/${enc(t.id)}`, { title: name.value.trim(), roleGroup: group.value }, `Saved ${name.value.trim()}.`, "Couldn't save the title.")) },
+      field(`${p}-t${n}`, "Title", name), field(`${p}-t${n}-g`, `What ${t.title} can do in EduOS`, group), el("button", { type: "submit", "aria-label": `Save title ${t.title}` }, "Save")));
+  };
+  const nt = { title: el("input", { id: `${p}-nt`, required: true, maxlength: 120 }), group: groupSelect(`${p}-nt-g`, "staff") };
+  const titles = el("div", { class: "stack" }, el("h3", {}, "Titles"),
+    el("p", { class: "note" }, "Use the titles from your own staff page. Each title does one kind of EduOS work; Staff (listed only) appears on the page with no EduOS access."),
+    d.titles.length ? el("ul", { class: "list" }, d.titles.map(titleRow)) : el("p", { class: "note" }, "No titles yet."),
+    el("form", { class: "stack", onsubmit: submitting(() => post("/titles", { title: nt.title.value.trim(), roleGroup: nt.group.value }, `Added ${nt.title.value.trim()}.`, "Couldn't add the title.")) },
+      el("h4", {}, "Add a title"), field(`${p}-nt`, "Title", nt.title), field(`${p}-nt-g`, "What it can do in EduOS", nt.group), el("button", { type: "submit" }, "Add title")));
+
+  const staffRow = s => el("li", {}, el("span", {}, el("strong", {}, s.displayName), el("span", { class: "when" }, [s.title, GROUPS[s.roleGroup] || s.roleGroup, s.email, STAFF_STATUS[s.status] || s.status].filter(Boolean).join(" · "))),
+    s.status === "removed" ? null : el("span", {}, el("button", { type: "button", class: "secondary", "aria-label": `Remove ${s.displayName}`,
+      onclick: e => inlineConfirm(e.currentTarget.parentNode, { label: `Why remove ${s.displayName}?`, reason: true, confirm: "Remove" },
+        reason => post(`/staff/${enc(s.id)}/remove`, { reason }, `Removed ${s.displayName}.`, `Couldn't remove ${s.displayName}.`)) }, "Remove")));
+  const ns = { name: el("input", { id: `${p}-ns`, required: true, maxlength: 160, autocomplete: "off" }), email: el("input", { id: `${p}-ns-e`, type: "email", required: true, maxlength: 320, autocomplete: "off" }),
+    title: el("select", { id: `${p}-ns-t`, required: true }, d.titles.map(t => el("option", { value: t.id }, `${t.title} (${GROUPS[t.roleGroup] || t.roleGroup})`))) };
+  const staff = el("div", { class: "stack" }, el("h3", {}, "Staff"),
+    d.staff.length ? el("ul", { class: "list" }, d.staff.map(staffRow)) : el("p", { class: "note" }, "No staff yet."),
+    d.titles.length ? el("form", { class: "stack", onsubmit: submitting(() => post("/staff", { displayName: ns.name.value.trim(), email: ns.email.value.trim().toLowerCase(), titleId: ns.title.value },
+        `Invited ${ns.name.value.trim()}. They sign in on this page with that email and accept.`, "Couldn't send the invitation. Check the fields.")) },
+      el("h4", {}, "Invite staff"), field(`${p}-ns`, "Name", ns.name), field(`${p}-ns-e`, "Work email they sign in with", ns.email), field(`${p}-ns-t`, "Title", ns.title),
+      el("button", { type: "submit" }, "Invite")) : el("p", { class: "note" }, "Add a title before you invite staff."));
+
+  const active = d.staff.filter(s => s.status === "active");
+  const chairRow = c => el("li", {}, el("span", {}, el("strong", {}, `${c.sport}, ${c.grouping}`), el("span", { class: "when" }, c.name)),
+    el("span", {}, el("button", { type: "button", class: "secondary", "aria-label": `Remove chair ${c.sport}, ${c.grouping}`,
+      onclick: e => inlineConfirm(e.currentTarget.parentNode, { label: `Remove ${c.name} as chair?`, confirm: "Remove" },
+        () => post(`/chairs/${enc(c.id)}/remove`, {}, "Removed the chair.", "Couldn't remove the chair.")) }, "Remove")));
+  const nc = { staff: el("select", { id: `${p}-nc`, required: true }, active.map(s => el("option", { value: s.id }, s.displayName))),
+    sport: el("input", { id: `${p}-nc-s`, required: true, maxlength: 60 }), grouping: el("input", { id: `${p}-nc-g`, required: true, maxlength: 80, placeholder: "District 12-5A" }) };
+  const chairs = el("div", { class: "stack" }, el("h3", {}, "District chairs"),
+    el("p", { class: "note" }, "A chair holds one sport for one district grouping."),
+    d.chairs.length ? el("ul", { class: "list" }, d.chairs.map(chairRow)) : el("p", { class: "note" }, "No chairs yet."),
+    active.length ? el("form", { class: "stack", onsubmit: submitting(() => post("/chairs", { staffId: nc.staff.value, sport: nc.sport.value.trim(), grouping: nc.grouping.value.trim() }, "Added the chair.", "Couldn't add the chair. Check the fields.")) },
+      el("h4", {}, "Add a chair"), field(`${p}-nc`, "Staff member", nc.staff), field(`${p}-nc-s`, "Sport", nc.sport), field(`${p}-nc-g`, "District grouping", nc.grouping),
+      el("button", { type: "submit" }, "Add chair")) : null);
+
+  box.replaceChildren(el("h3", { class: "area" }, "Administration"), pageForm, titles, staff, chairs);
+}
+
+async function myContact(box, m, p) {
+  const c = (await getData(`/api/viewer/associations/${enc(m.associationId)}/my-contact`)) || {};
+  const check = (id, label, on) => { const i = el("input", { id, type: "checkbox", checked: on }); return [i, el("div", { class: "check" }, i, el("label", { for: id }, label))]; };
+  const [showName, nameRow] = check(`${p}-c-name`, "Show my name", c.showName), [showEmail, emailRow] = check(`${p}-c-email`, "Show my work email", c.showEmail),
+    [showPhone, phoneRow] = check(`${p}-c-phone`, "Show my work phone", c.showPhone);
+  const workEmail = el("input", { id: `${p}-c-we`, type: "email", maxlength: 320, autocomplete: "email", value: c.workEmail || "" });
+  const workPhone = el("input", { id: `${p}-c-wp`, type: "tel", maxlength: 30, autocomplete: "tel", value: c.workPhone || "" });
+  box.replaceChildren(el("form", { class: "stack", onsubmit: submitting(async () => {
+      if (showEmail.checked && !workEmail.value.trim()) { say("Type a work email to show it."); return workEmail.focus(); }
+      if (showPhone.checked && !workPhone.value.trim()) { say("Type a work phone to show it."); return workPhone.focus(); }
+      try {
+        const res = await send(`/api/viewer/associations/${enc(m.associationId)}/my-contact`, { showName: showName.checked, showEmail: showEmail.checked, showPhone: showPhone.checked,
+          workEmail: workEmail.value.trim().toLowerCase() || null, workPhone: workPhone.value.trim() || null }, await csrf());
+        say(res.status === 200 ? "Saved. The public page shows only what you turned on." : refused(res, "Couldn't save your contact. Check the fields."));
+      } catch { say("You're offline. Try again when you're connected."); }
+    }) },
+    el("h3", {}, "My contact on the public page"),
+    el("p", { class: "note" }, `The page always shows your title, ${m.title}. Your name, work email and work phone show only if you turn them on. Only you can change this.`),
+    nameRow, field(`${p}-c-we`, "Work email", workEmail), emailRow, field(`${p}-c-wp`, "Work phone", workPhone), phoneRow,
+    el("button", { type: "submit" }, "Save my contact")));
+}
+
+async function load() {
+  try {
+    await route();
+    const r = await get("/api/viewer/me");
+    if (r.status === 200) {
+      const { data } = await r.json();
+      $("name").textContent = data.displayName; $("email").textContent = data.email;
+      $("signin").hidden = true; $("account").hidden = false;
+      await showStaff();
+      return;
+    }
+    await showSignIn(r.status === 403);
+  } catch { say("You're offline. EduOS needs a connection to show this page."); }
+}
+
+$("signout").addEventListener("click", async () => {
+  const button = $("signout"); button.disabled = true;
+  try {
+    const token = await csrf();
+    const r = await fetch("/auth/logout", { method: "POST", credentials: "same-origin", headers: { "X-CSRF-Token": token || "" } });
+    if (r.status !== 204 && r.status !== 401) { say("Couldn't sign out. Try again."); return; }
+    await showSignIn(false);
+    say("Signed out.");
+    $("signin").focus();
+  } catch { say("You're offline. Try again when you're connected."); }
+  finally { button.disabled = false; }
+});
+
+$("passkeySignIn").addEventListener("click", async () => {
+  const button = $("passkeySignIn"); button.disabled = true;
+  try {
+    const opts = await send("/auth/viewer/passkey/options", {});
+    if (opts.status !== 200) { say("Couldn't start passkey sign-in. Try again."); return; }
+    const o = opts.body.data;
+    const cred = await navigator.credentials.get({ publicKey: { challenge: bytes(o.challenge), rpId: o.rpId, timeout: o.timeout, userVerification: o.userVerification } });
+    const r = cred.response;
+    const res = await send("/auth/viewer/passkey", { credential: { id: cred.id, rawId: b64(cred.rawId), type: cred.type, response: {
+      clientDataJSON: b64(r.clientDataJSON), authenticatorData: b64(r.authenticatorData), signature: b64(r.signature), ...(r.userHandle ? { userHandle: b64(r.userHandle) } : {}) } } });
+    if (res.status !== 200) { say("That passkey didn't sign you in. Try another way."); return; }
+    await load(); say("Signed in."); $("account").focus();
+  } catch (e) { say(e?.name === "NotAllowedError" ? "Passkey sign-in was cancelled." : "Couldn't sign in with a passkey. Try another way."); }
+  finally { button.disabled = false; }
+});
+
+load();

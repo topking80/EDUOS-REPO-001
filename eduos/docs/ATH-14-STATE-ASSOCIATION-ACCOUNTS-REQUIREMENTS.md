@@ -80,6 +80,11 @@ So EduOS can't hard-code one list. Plan:
   name and eligible; another state's association sees nothing; no association
   user reads any district table directly.
 - The page shows no personal contact unless the person turned it on.
+- **Slice 1 (web):** the superintendent and district IT propose and vouch for associations in a State associations
+  card on Data links; the association's page at `/association/` has the public side (active associations by
+  state, one association's sports, staff titles, opted-in contacts and district chairs) and, for its staff signed
+  in with a viewer account, invitations, the admin area (page, titles mapped to role groups, staff invites and
+  removal with a reason, chairs) and each member's own contact choice. Member schools on the page wait for a later slice.
 
 ## 7. Owner's answers (20 December 2026)
 
