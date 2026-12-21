@@ -10,6 +10,7 @@ import '../../core/api_client.dart';
 import '../../core/format.dart';
 import '../../core/models.dart';
 import '../widgets.dart';
+import 'state_associations_screen.dart';
 import 'web_fallback_screen.dart';
 
 const _offline = 'You\'re offline. Nothing was changed.';
@@ -114,6 +115,7 @@ class _ItAppsScreenState extends State<ItAppsScreen> with _ItWrites<ItAppsScreen
               const SizedBox(height: 8),
               webLink('Open the app catalog', 'apps'),
             ]),
+            const StateAssociationsEntry(),
           ]),
         ),
       );

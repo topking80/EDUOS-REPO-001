@@ -346,6 +346,10 @@ as the web app.
   superintendent's setup and approval are on the web, in a Games with other districts card on Clubs & Sports and on
   the superintendent's Data links. For an agreed game the athletic director also reads the other team's roster (name and
   "Eligible" or "Not eligible"); sharing their own roster is on the web.
+- **State associations (ATH-14 state association accounts, slice 1):** `state_associations_screen.dart`, reached from the
+  superintendent's District overview and district IT's Apps tab, and by no one else. Lists pending and active state
+  associations with how many districts vouched ("2 of 3 districts"), vouches after a short confirmation and proposes one
+  with its first admin (`/api/district/associations`); never queued. Association staff run its page on the web.
 - **Traveling teams (ATH-14 part C):** `travel_cards_screen.dart`, the athletic trainer's tab. The trainer the host
   athletic director assigned to a game reads the visiting team's medical action cards and marks an athlete treated
   (never queued); under "Our athletes" it reads its own school's athletes' shared action cards. Sending cards, assigning the trainer and the nurse's log update are on the web; the guardian signs

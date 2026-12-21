@@ -80,6 +80,10 @@ So EduOS can't hard-code one list. Plan:
   name and eligible; another state's association sees nothing; no association
   user reads any district table directly.
 - The page shows no personal contact unless the person turned it on.
+- Slice 1 (phone): the superintendent and district IT list pending and active
+  associations with their vouches, vouch for one and propose one in
+  `state_associations_screen.dart`; association staff use the web page, and a
+  teacher or principal gets no way in (`test/state_associations_test.dart`).
 
 ## 7. Owner's answers (20 December 2026)
 
