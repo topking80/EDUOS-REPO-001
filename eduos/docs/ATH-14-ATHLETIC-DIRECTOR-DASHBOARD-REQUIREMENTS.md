@@ -245,7 +245,7 @@ Owner's answers (Mathew, 20 December 2026):
 | 5 | How long it's kept | "the day after unless treatment is needed then it is retained until the primary school updates the medical log" | Deleted the day after the game. If the host records that an athlete was treated, that athlete's card stays until the home school's nurse marks the Health Office log updated; then it is deleted. |
 
 Build notes (defaults the owner can change):
-- A new `athletic_trainer` school membership role. It sees action cards for its own school's athletes on the teams it covers and, at a host school, the cards sent for the games it is assigned to. It is never a Health Office reader for anything else.
+- A new `athletic_trainer` school membership role. It sees action cards for its own school's athletes on the teams it covers and, at a host school, the cards sent for the games it is assigned to. It is never a Health Office reader for anything else. (Home side built in 7e, db/353: EduOS has no trainer-to-team assignment, so "the teams it covers" is every active sports roster at its school.)
 - Every read of a sent card, at home and at the host, goes in the Health Office read log, as HO-02 reads do.
 - "Treated" is a yes/no mark with a time, set by the host trainer or athletic director. The home nurse gets an in-app notice that names no condition and no health detail, only that an athlete from the game needs a log update.
 - The signup statement is the district's own wording, shown to the guardian at signup and stored with the signup.
@@ -300,6 +300,16 @@ What each role does:
   athletic trainer from the school's active trainers (or none), reads the
   visiting team's cards and marks an athlete treated, on the web (Clubs &
   Sports, Games with other districts).
+- **Athletic trainer at its own school** (db/353; owner, Mathew, 20 December
+  2026: "Fix their cards to see their home school also"). Reads the HO-02
+  action cards of its own school's athletes under "Our athletes", on the web
+  (Traveling teams) and the phone: the same four plain fields, never the
+  clinical text, only active cards shared with staff, only for learners on an
+  active roster of a published sport at that school, and only while the
+  trainer holds an active athletic trainer membership there (a session that
+  outlives the membership reads nothing). No signed sports slip is needed at
+  home: the slip governs what leaves the district. Read only; each read is
+  logged.
 - **Host athletic trainer** (the one assigned to that game). Reads the cards
   and marks an athlete treated, on the web and the phone (Traveling teams).
   Any other trainer at the school reads nothing.
@@ -318,13 +328,16 @@ Web only: writing and closing the slip, sending cards, assigning the trainer,
 the host athletic director's reading, and the nurse's Log updated. The phone
 has the guardian's signature and the host trainer's reading and Mark treated.
 
-Not built: build note 1's home-side reading (a trainer sees no card text for
-its own school's athletes; it sends them from the team list), and any card
-change after it was sent (a new send replaces it).
+Built later (migration `353_ath14c_home_athlete_cards.sql`, route
+`GET /api/athletics/medical-cards/home`): build note 1's home-side reading, as
+above. Not built: any card change after it was sent (a new send replaces it).
 
 Tests: `test/integration/athletic-trainer-role.test.js`,
 `district-sports-slips.test.js` and `athletic-medical-cards.test.js` (two
-districts in two states, as the runtime role); the browser smoke test (nurse
+districts in two states, as the runtime role; the home reading's negatives: a
+trainer at another school or district, a trainer whose membership ended, a
+coach, teacher, nurse, principal, parent or superintendent, a learner on no
+roster, an inactive roster or a club only, and an unshared or draft card); the browser smoke test (nurse
 send and log update, host athletic director assign, read and treated, trainer
 read and treated, superintendent writes the slip, guardian signs, axe on each,
 no clinical text, a host principal and a coach see and ask for no cards);
