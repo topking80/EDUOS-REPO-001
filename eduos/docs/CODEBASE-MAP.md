@@ -16,7 +16,7 @@ and desktop app, and a Roku TV channel. Everything that runs lives in `eduos/`. 
 school through one sign-in: districts, homeschool families and private schools. The database keeps each one
 apart. People outside all three (a grandparent watching a school stream) get a viewer account (WATCH-01,
 `src/viewer-auth.js`): they sign in with Google, Apple or Microsoft, or a passkey (`src/webauthn.js`), at `/watch/`, and a viewer
-session reaches only `/api/viewer`. A viewer buys stream passes through the district's own checkout (`src/viewer-passes.js`, db/350).
+session reaches only `/api/viewer`. A viewer buys stream passes through the district's own checkout (`src/viewer-passes.js`, db/350) and watches with it through the district's own stream gate (`src/viewer-watch.js`, db/351), both from the same `/watch/` page.
 
 | Part | Where | What it does |
 | --- | --- | --- |
@@ -123,7 +123,7 @@ Migration `304_ath12_national_championships.sql` checks ATH-11 qualification, ac
 `athletic-challenge-routes.js` handles open challenges and games with other districts on the same deployment (ATH-14 part B); `federation/challenge.js` signs and checks each message between districts.
 Migration `345_ath14b_cross_district_challenges.sql` keeps each district's challenges and games under its own RLS, delivers signed messages only between opted-in districts and holds no student data.
 Migration `346_ath14b_cross_district_rosters.sql` (slice 3) adds the superintendent's eligibility-sharing switch and the latest roster another district sent for an agreed game, each athlete as only `name` and `eligible`, readable by the receiving school's athletic director alone; `POST`/`GET /api/athletics/cross-district-games/:id/roster` send and read it.
-`district-sports-slip-routes.js` and `athletic-medical-card-routes.js` handle ATH-14 part C. Migration `347_ath14c_athletic_trainer_role.sql` adds the `athletic_trainer` school role, closed by default; `348_ath14c_district_sports_slips.sql` holds the superintendent's season district sports slip and each guardian's signature per child (definer-only); `349_ath14c_traveling_medical_cards.sql` lets the traveling school's nurse or trainer send the HO-02 action card's four plain fields (signed kind `medical_card`) for an agreed game, only for athletes with a signed slip, to the host athletic director and the trainer that director assigns, deleted the day after the game unless marked treated, then when the home nurse marks the log updated.
+`district-sports-slip-routes.js` and `athletic-medical-card-routes.js` handle ATH-14 part C. Migration `347_ath14c_athletic_trainer_role.sql` adds the `athletic_trainer` school role, closed by default; `348_ath14c_district_sports_slips.sql` holds the superintendent's season district sports slip and each guardian's signature per child (definer-only); `349_ath14c_traveling_medical_cards.sql` lets the traveling school's nurse or trainer send the HO-02 action card's four plain fields (signed kind `medical_card`) for an agreed game, only for athletes with a signed slip, to the host athletic director and the trainer that director assigns, deleted the day after the game unless marked treated, then when the home nurse marks the log updated. `353_ath14c_home_athlete_cards.sql` lets a trainer read the same four fields of its own school's athletes' shared cards (active sports rosters there, active trainer membership; `GET /api/athletics/medical-cards/home`, logged).
 `athletic-participation-report-routes.js` reads existing athletics records under runtime RLS and returns school and district aggregates with participant suppression.
 `learning-standards-mapping-routes.js` handles state standards sets, independent mapping approval and district coverage.
 Migration `305_lrn02_state_standards_mapping.sql` links the state catalog to the district catalog from migration 014.
@@ -246,7 +246,11 @@ installs on a phone from `/app/`.
   through `/api/finance/controls/:id/decision`, cancel one's own, add the vendor's quote, link the school budget
   line (requester only), issue the purchase order and record vendor invoices. The requester sees no approve
   control on their own request; the server's refusals (such as 409 `purchase_order_requires_budget_line`) show
-  in plain words. Nothing here pays a vendor or calls a payment provider.
+  in plain words. The request read carries its linked `budgetLine`, so the screens show it and hide the link
+  control. Each invoice's FIN-13 `vendor_payment` is approved or rejected, marked paid and reconciled through
+  `/api/finance/controls/:id/decision|execution|reconciliation`; the invoice read carries `approvedBy` and
+  `executedBy`, so the recorder sees no approve and the recorder or approver no reconcile. These only record in
+  EduOS: nothing here pays a vendor, moves money or calls a payment provider.
 
 `public/index.html` and the `eduos-vision.*` files are the older landing and vision pages.
 
@@ -306,7 +310,9 @@ as the web app.
 - **Routes and stops (TRN-01):** `route_stops_screen.dart`, from the Transport tab, lets a principal (a vice principal
   acts as one) or the superintendent add, rename and retire routes, add, edit, reorder (Move up / Move down) and retire
   stops, and read a route's history. The web Transport tab has the same "Routes and stops" card. Stops show place
-  names and times only; no rider is named and no location is asked for.
+  names and times only; no rider is named and no location is asked for. A route or stop change can carry a staff
+  comment, kept in the history row (`db/352`: the API sets `app.route_change_comment` for the transaction and the
+  history triggers copy it); retiring a route needs one, the reason.
 - **Progress measures (LRN-08):** `support_plan_measures.dart`, inside each plan on the student support screen,
   shows a plan's measures with baseline, target and dated values and records a value. On the web each Student support
   plan also adds measures and retires one with a reason. The server decides who reads; a refused read hides it.
@@ -342,7 +348,7 @@ as the web app.
   "Eligible" or "Not eligible"); sharing their own roster is on the web.
 - **Traveling teams (ATH-14 part C):** `travel_cards_screen.dart`, the athletic trainer's tab. The trainer the host
   athletic director assigned to a game reads the visiting team's medical action cards and marks an athlete treated
-  (never queued). Sending cards, assigning the trainer and the nurse's log update are on the web; the guardian signs
+  (never queued); under "Our athletes" it reads its own school's athletes' shared action cards. Sending cards, assigning the trainer and the nurse's log update are on the web; the guardian signs
   the district sports slip in `family_forms_screen.dart`.
 - **Screens:** `lib/ui/screens/`, such as `safety_screen.dart`, `library_desk_screen.dart` and
   `facility_parts_screen.dart`. District IT's Apps, Classroom devices and Data links tabs are in

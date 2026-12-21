@@ -1,7 +1,8 @@
 // ATH-14 part C: medical action cards for traveling teams on the phone. The
 // trainer the host athletic director assigned reads the visiting team's cards
 // (the four plain fields only) and marks an athlete treated, never offline; a
-// trainer whose own team travels gets no cards here and is sent to the web; a
+// trainer whose own team travels sends its cards on the web, and reads its own
+// school's athletes' shared cards under "Our athletes" (db/353); a
 // guardian signs the district sports slip in Family Forms, and a learner is
 // never asked for it.
 import 'dart:convert';
@@ -18,6 +19,7 @@ import 'family_forms_test.dart' show pumpForms;
 import 'operations_screens_test.dart' show FakeServer, Handler, now, server;
 
 const _games = '/api/athletics/medical-cards/games';
+const _home = '/api/athletics/medical-cards/home';
 
 Map<String, Object?> _game(String id, String side) => {
       'id': id,
@@ -67,6 +69,7 @@ void main() {
     var treated = false;
     final fake = await _pump(tester, {
       'GET $_games': (_) => {'data': [_game('xg1', 'receive')]},
+      'GET $_home': (_) => {'data': []},
       'GET /api/athletics/cross-district-games/xg1/medical-cards': (_) => {
             'data': [_card('mc1', 'Dee Park', 'Asthma', treated: true), _card('mc2', 'Eli Moss', 'Bee sting allergy', treated: treated)]
           },
@@ -84,6 +87,7 @@ void main() {
     expect(find.textContaining('CLINICAL-SECRET'), findsNothing);
     expect(find.text('Treated'), findsOneWidget);
     expect(find.text('Mark Dee Park treated'), findsNothing, reason: 'already treated');
+    expect(find.text('No shared action cards for your school\'s athletes.'), findsOneWidget);
 
     await tester.tap(find.text('Mark Eli Moss treated'));
     await tester.pumpAndSettle();
@@ -93,15 +97,43 @@ void main() {
     expect(find.text('Mark Eli Moss treated'), findsNothing);
   });
 
-  testWidgets('a trainer whose own team travels gets no cards here and is sent to the web', (tester) async {
+  testWidgets('a trainer whose own team travels sends on the web and reads its own athletes\' cards here', (tester) async {
     final fake = await _pump(tester, {
       'GET $_games': (_) => {'data': [_game('xg2', 'send')]},
+      'GET $_home': (_) => {
+            'data': [
+              {
+                'id': 'hc1',
+                'studentId': 'k1',
+                'athleteName': 'Gia Hart',
+                'teams': ['Falcons Soccer', 'Track'],
+                'conditionName': 'Peanut allergy',
+                'whatToDo': 'Use her EpiPen and call 911.',
+                'medicineLocation': 'Front office',
+                'whoToCall': null,
+                'updatedAt': now,
+                // Never sent by the API; the screen must not show a field outside the four.
+                'clinicalText': 'CLINICAL-SECRET diagnosis',
+              }
+            ]
+          },
     });
     expect(find.text('No games assigned to you right now.'), findsOneWidget);
     expect(find.text('Your own team has 1 game away in another district. Send its cards on the web.'), findsOneWidget);
-    expect(fake.requests.where((r) => r.url.path.contains('/medical-cards') && r.url.path != _games), isEmpty,
-        reason: 'the traveling side never reads cards');
-    expect(find.textContaining('Mark '), findsNothing);
+    expect(fake.requests.where((r) => r.url.path.contains('/cross-district-games/')), isEmpty,
+        reason: 'the traveling side never reads the visiting cards');
+    final ours = find.text('Gia Hart: Peanut allergy');
+    await tester.ensureVisible(ours);
+    await tester.pumpAndSettle();
+    expect(find.text('Our athletes'), findsOneWidget);
+    expect(ours, findsOneWidget);
+    expect(find.text('Falcons Soccer, Track'), findsOneWidget);
+    expect(find.text('What to do: Use her EpiPen and call 911.'), findsOneWidget);
+    expect(find.text('Medicine: Front office'), findsOneWidget);
+    expect(find.textContaining('Who to call'), findsNothing);
+    expect(find.textContaining('CLINICAL-SECRET'), findsNothing);
+    expect(fake.sent('GET', _home), hasLength(1));
+    expect(find.textContaining('Mark '), findsNothing, reason: 'nothing to mark at home');
   });
 
   testWidgets('a guardian signs the district sports slip in Family Forms', (tester) async {

@@ -5566,6 +5566,8 @@ const PURCHASE_ERR = {
   invalid_purchase_order_invoice: "Check the invoice number and amount.",
   invalid_purchase_budget_link: "Pick a budget line.",
   invalid_cancellation: "Give a reason of at least 3 characters.",
+  invalid_execution: "Enter the payment reference, up to 160 characters.",
+  invalid_reconciliation: "Enter where you checked the payment, up to 160 characters.",
   purchasing_conflict: "This couldn't be saved as it stands. It may already be done, or the budget line or order may not have enough left."
 };
 const purchaseErr = (e, fallback) => PURCHASE_ERR[e?.body?.error] || fallback;
@@ -5731,6 +5733,9 @@ async function purchaseDetail(id, { me, form, refresh, whoAsked }) {
 
   // FIN-04: only the requester links a budget line, while no order exists yet.
   const budgetCard = () => {
+    const linked = r.budgetLine;
+    if (linked) return h("section", { class: "card", "aria-label": "Budget line" }, h("h4", {}, "Budget line"),
+      h("p", {}, linked.lineNo == null ? "A school budget line is linked." : `Linked to line ${linked.lineNo} · ${linked.category} · ${money(linked.amountCents, "USD")}`));
     if (!mine || !r.schoolId || order || !["submitted", "approved"].includes(status)) return null;
     const slot = h("div", { class: "stack" });
     const open = async () => {
@@ -5752,7 +5757,7 @@ async function purchaseDetail(id, { me, form, refresh, whoAsked }) {
     };
     slot.append(h("button", { class: "btn", type: "button", onclick: open }, "Choose a budget line"));
     return h("section", { class: "card", "aria-label": "Budget line" }, h("h4", {}, "Budget line"),
-      h("p", { class: "muted small" }, "A school purchase order needs an approved budget line from the same school. Skip this if you've already linked one."), slot);
+      h("p", { class: "muted small" }, "A school purchase order needs an approved budget line from the same school."), slot);
   };
 
   const orderCard = () => {
@@ -5769,14 +5774,59 @@ async function purchaseDetail(id, { me, form, refresh, whoAsked }) {
       }));
   };
 
+  // FIN-13 vendor payment: the recorder can't approve it, and neither the
+  // recorder nor the approver can reconcile it. Anyone in scope marks it paid.
+  const invoicePayment = i => {
+    const pay = `/api/finance/controls/${encodeURIComponent(i.financialControlId)}`, label = `invoice ${i.invoiceNumber}`;
+    const send = async (step, body, done) => {
+      try { await api.post(`${pay}/${step}`, body); await refresh(done); }
+      catch (ex) {
+        toast(ex?.body?.error === "financial_control_forbidden"
+          ? "EduOS refused this. The person who recorded an invoice can't approve its payment, and whoever recorded or approved it can't reconcile it."
+          : purchaseErr(ex, "Couldn't save that. Reload to see where the payment stands."));
+      }
+    };
+    const recorded = i.receivedBy === me.userId, approved = i.approvedBy === me.userId;
+    if (i.controlStatus === "submitted") {
+      if (recorded) return h("p", { class: "small" }, "You recorded this invoice, so another school or district leader must approve its payment.");
+      const slot = h("div", { class: "btns" },
+        h("button", { class: "btn primary small", type: "button", "aria-label": `Approve payment for ${label}`, onclick: async () => {
+          if (await ask({ title: "Approve this payment?", text: `Invoice ${i.invoiceNumber} · ${money(i.amountCents, i.currency)}. An approval can't be undone. It doesn't pay the vendor.`, confirm: "Approve payment" }))
+            await send("decision", { approve: true }, "Payment approved.");
+        } }, "Approve payment"),
+        h("button", { class: "btn small", type: "button", "aria-label": `Reject payment for ${label}`, onclick: e => reasonForm(slot, "Why reject this payment?",
+          why => send("decision", { approve: false, reason: why }, "Payment rejected."), 500, e.currentTarget) }, "Reject payment"));
+      return slot;
+    }
+    if (i.controlStatus === "approved") return h("div", { class: "btns" },
+      h("button", { class: "btn small", type: "button", "aria-label": `Mark paid, ${label}`, onclick: async () => {
+        const ref = await ask({ title: "Mark this invoice paid?", text: `Do this only after the district has paid ${money(i.amountCents, i.currency)} through its finance system. EduOS doesn't send money. Don't enter bank account or card numbers.`,
+          label: "Payment reference (cheque or finance-system number)", maxlength: 160, confirm: "Mark paid" });
+        if (ref) await send("execution", { externalReference: ref }, "Marked paid.");
+      } }, "Mark paid"));
+    if (i.controlStatus === "executed") {
+      if (recorded || approved) return h("p", { class: "small" }, `You ${recorded ? "recorded this invoice" : "approved this payment"}, so a third leader must reconcile it.`);
+      return h("div", { class: "btns" },
+        h("button", { class: "btn small", type: "button", "aria-label": `Reconcile ${label}`, onclick: async () => {
+          const ref = await ask({ title: "Reconcile this payment?", text: "Check the payment against the bank statement or ledger first. Don't enter bank account or card numbers.",
+            label: "Where you checked it (statement or ledger reference)", maxlength: 160, confirm: "Reconcile" });
+          if (ref) await send("reconciliation", { evidence: { reference: ref } }, "Payment reconciled.");
+        } }, "Reconcile"));
+    }
+    return null;
+  };
+
   const invoiceCard = () => {
     if (!invoices) return null;
     const number = h("input", { id: "pi-number", maxlength: 160 }), amount = h("input", { id: "pi-amount", inputmode: "decimal", placeholder: "0.00" });
     const key = cmKey();
     return h("section", { class: "card", "aria-label": "Vendor invoices" }, h("h4", {}, "Vendor invoices"),
       h("p", {}, `Invoiced ${money(invoices.invoicedCents, invoices.currency)} of ${money(invoices.totalCents, invoices.currency)} · ${money(invoices.remainingCents, invoices.currency)} left`),
-      invoices.invoices.length ? h("ul", { class: "list" }, invoices.invoices.map(i => h("li", { class: "row wrap" },
-        h("span", { class: "grow" }, `Invoice ${i.invoiceNumber} · ${money(i.amountCents, i.currency)} · received ${fmtDay(i.receivedAt)}`), purchaseChip(i.controlStatus))))
+      invoices.invoices.length ? [
+        h("p", { class: "notice" }, "These buttons only record decisions in EduOS. They don't pay the vendor, move money or contact a bank or payment provider. Pay through the district's finance system first, then record it here."),
+        h("ul", { class: "list" }, invoices.invoices.map(i => h("li", { class: "stack" },
+          h("div", { class: "row wrap" }, h("span", { class: "grow" }, `Invoice ${i.invoiceNumber} · ${money(i.amountCents, i.currency)} · received ${fmtDay(i.receivedAt)}`), purchaseChip(i.controlStatus)),
+          invoicePayment(i))))]
         : empty("No invoices recorded yet."),
       invoices.remainingCents > 0 ? form("Record invoice", [
         h("p", { class: "muted small" }, "Recording an invoice asks for payment approval. The person who records it can't approve it."),
@@ -5800,6 +5850,7 @@ async function purchaseDetail(id, { me, form, refresh, whoAsked }) {
 // TRN-01 (4.1): a principal (a vice principal acts as one) or the superintendent creates a route, renames it,
 // retires it, and adds, edits, reorders and retires its stops, with the route's history (db/265, db/285).
 // Stops carry place names and times only: no rider is named here and no location is asked for.
+// A change can carry a staff comment, shown in the history; retiring a route needs one (db/352).
 // The API and the database decide every rule; this only asks.
 const ROUTE_EDIT_ERRORS = {
   route_name_taken: "Another route at this school already has that name.",
@@ -5813,8 +5864,16 @@ const ROUTE_EDIT_ERRORS = {
   route_has_riders: "This route still has riders. Move them to another route first.",
   invalid_route: "Check the route's name and bus, then try again.",
   invalid_stop: "Check the stop's name and time, then try again.",
-  invalid_stop_order: "The route's stops changed while you were saving. Reload and try again."
+  invalid_stop_order: "The route's stops changed while you were saving. Reload and try again.",
+  retire_reason_required: "Say why the route is being retired, in up to 500 characters."
 };
+const ROUTE_COMMENT_HINT = "A note for staff about the route. Don't name riders or students.";
+// An optional comment box for a route or stop change; the body gets a comment only when one is typed.
+function routeCommentField(id) {
+  const input = h("textarea", { id, maxlength: 500, rows: 2, "aria-describedby": `${id}-hint` });
+  return { input, body: () => (input.value.trim() ? { comment: input.value.trim() } : {}),
+    field: [h("label", { for: id }, "Comment (optional)"), h("p", { id: `${id}-hint`, class: "small muted" }, ROUTE_COMMENT_HINT), input] };
+}
 const routeEditError = (e, fallback) => ROUTE_EDIT_ERRORS[e.body?.error] || fallback;
 const changeTime = t => (t ? String(t).slice(0, 5) : "no time");
 function routeChangeText(c, stopName) {
@@ -5855,6 +5914,7 @@ async function routeStopsPanel() {
     const stopName = new Map(stops.map(s => [s.id, s.name]));
     const historyOut = h("div", { "aria-live": "polite" }, state.trnHistory ? (state.trnHistory.length ? h("ul", { class: "list" }, state.trnHistory.map(c => h("li", {},
       h("p", {}, routeChangeText(c, stopName.get(c.stopId))),
+      c.comment ? h("p", { class: "pre-wrap" }, `Comment: ${c.comment}`) : null,
       h("p", { class: "small muted" }, `${fmtDay(c.changedAt)} ${fmtTime(c.changedAt)} · ${c.changedBy || "EduOS"}`)))) : empty("No changes yet.")) : null);
     const showHistory = h("button", { class: "btn small", type: "button", onclick: async () => {
       try { state.trnHistory = (await api.get(`/api/transport/routes/${open.id}/history`)).data; refresh(); }
@@ -5869,10 +5929,11 @@ async function routeStopsPanel() {
       };
       const name = h("input", { id: "trn-name", maxlength: 80, required: true, value: open.name });
       const bus = h("input", { id: "trn-bus", maxlength: 40, required: true, value: open.bus_label });
+      const routeNote = routeCommentField("trn-comment");
       const rename = h("form", { class: "stack", "aria-label": "Route name and bus", onsubmit: e => {
         e.preventDefault();
-        write(() => api.patch(`/api/transport/routes/${open.id}`, { name: name.value.trim(), busLabel: bus.value.trim() }), "Route saved.", "Couldn't save the route. Try again.");
-      } }, h("label", { for: "trn-name" }, "Route name"), name, h("label", { for: "trn-bus" }, "Bus"), bus, h("button", { class: "btn", type: "submit" }, "Save route"));
+        write(() => api.patch(`/api/transport/routes/${open.id}`, { name: name.value.trim(), busLabel: bus.value.trim(), ...routeNote.body() }), "Route saved.", "Couldn't save the route. Try again.");
+      } }, h("label", { for: "trn-name" }, "Route name"), name, h("label", { for: "trn-bus" }, "Bus"), bus, ...routeNote.field, h("button", { class: "btn", type: "submit" }, "Save route"));
 
       // Move a stop one place, then put focus back on the same stop's button so the keyboard stays in place.
       const move = async (i, by) => {
@@ -5887,11 +5948,12 @@ async function routeStopsPanel() {
         if (state.trnStopId === s.id) {
           const sName = h("input", { id: `trn-sn-${s.id}`, maxlength: 120, required: true, value: s.name });
           const sTime = h("input", { id: `trn-st-${s.id}`, type: "time", value: s.time || "" });
+          const stopNote = routeCommentField(`trn-sc-${s.id}`);
           return h("li", {}, h("form", { class: "stack", "aria-label": `Edit stop ${s.name}`, onsubmit: e => {
             e.preventDefault();
             state.trnStopId = null;
-            write(() => api.patch(`/api/transport/routes/${open.id}/stops/${s.id}`, { name: sName.value.trim(), time: sTime.value || null }), "Stop saved.", "Couldn't save the stop. Try again.");
-          } }, h("label", { for: sName.id }, "Stop name"), sName, h("label", { for: sTime.id }, "Time (optional)"), sTime,
+            write(() => api.patch(`/api/transport/routes/${open.id}/stops/${s.id}`, { name: sName.value.trim(), time: sTime.value || null, ...stopNote.body() }), "Stop saved.", "Couldn't save the stop. Try again.");
+          } }, h("label", { for: sName.id }, "Stop name"), sName, h("label", { for: sTime.id }, "Time (optional)"), sTime, ...stopNote.field,
             h("div", { class: "btns wrap" }, h("button", { class: "btn primary", type: "submit" }, "Save stop"),
               h("button", { class: "btn", type: "button", onclick: () => { state.trnStopId = null; refresh(); } }, "Cancel"))));
         }
@@ -5908,14 +5970,17 @@ async function routeStopsPanel() {
       };
       const addName = h("input", { id: "trn-add-name", maxlength: 120, required: true });
       const addTime = h("input", { id: "trn-add-time", type: "time" });
+      const addNote = routeCommentField("trn-add-comment");
       const addStop = h("form", { class: "stack", "aria-label": "Add a stop", onsubmit: e => {
         e.preventDefault();
-        write(() => api.post(`/api/transport/routes/${open.id}/stops`, { name: addName.value.trim(), ...(addTime.value ? { time: addTime.value } : {}) }), "Stop added.", "Couldn't add the stop. Try again.");
+        write(() => api.post(`/api/transport/routes/${open.id}/stops`, { name: addName.value.trim(), ...(addTime.value ? { time: addTime.value } : {}), ...addNote.body() }), "Stop added.", "Couldn't add the stop. Try again.");
       } }, h("h3", {}, "Add a stop"), h("p", { class: "small muted" }, "A new stop goes at the end. Move it up after adding it."),
-        h("label", { for: "trn-add-name" }, "Stop name"), addName, h("label", { for: "trn-add-time" }, "Time (optional)"), addTime, h("button", { class: "btn primary", type: "submit" }, "Add stop"));
+        h("label", { for: "trn-add-name" }, "Stop name"), addName, h("label", { for: "trn-add-time" }, "Time (optional)"), addTime, ...addNote.field, h("button", { class: "btn primary", type: "submit" }, "Add stop"));
       const retire = h("button", { class: "btn danger", type: "button", onclick: async () => {
-        if (!(await ask({ title: `Retire ${label(open)}?`, text: "The route stops running and can't be changed again. Its history stays. A route that still has riders can't be retired.", confirm: "Retire route", danger: true }))) return;
-        if (await write(() => api.post(`/api/transport/routes/${open.id}/retire`, {}), "Route retired.", "Couldn't retire the route. Try again.")) state.trnHistory = null;
+        const reason = await ask({ title: `Retire ${label(open)}?`, text: `The route stops running and can't be changed again. Its history stays. A route that still has riders can't be retired. ${ROUTE_COMMENT_HINT}`,
+          label: "Why is it being retired?", confirm: "Retire route", danger: true, maxlength: 500 });
+        if (!reason) return;
+        if (await write(() => api.post(`/api/transport/routes/${open.id}/retire`, { comment: reason }), "Route retired.", "Couldn't retire the route. Try again.")) state.trnHistory = null;
       } }, "Retire route");
       editor = h("div", { class: "stack" },
         h("h3", {}, `Editing ${label(open)}`), rename,
@@ -10261,7 +10326,22 @@ async function travelCardsCard() {
         try { await api.post(`/api/athletics/medical-cards/${f.id}/log-updated`, {}); toast("Done. The host's copy is deleted."); go(state.tab, { push: false }); }
         catch { toast("Couldn't save it."); } } }, "Log updated"))))] : null);
 }
-VIEWS.travel = async () => [(await travelCardsCard()) || h("section", { class: "card" }, h("h2", {}, "Traveling teams"), empty("No games with other districts for you right now."))];
+// The athletic trainer's own school (db/353): its athletes' shared action cards, the four plain fields only. Each read is logged.
+async function homeAthleteCardsCard() {
+  const r = await safe(api.get("/api/athletics/medical-cards/home"));
+  return h("section", { class: "card", "aria-label": "Our athletes" }, h("h2", {}, "Our athletes"),
+    h("p", { class: "small muted" }, "Action cards the families shared, for athletes on this school's active sports rosters. Never the clinical details; the school nurse keeps those."),
+    !r || !Array.isArray(r.data) ? h("p", { class: "small muted" }, "Couldn't load the action cards.")
+      : r.data.length ? h("ul", { class: "list" }, r.data.map(c => h("li", { class: "stack" },
+        h("b", {}, `${c.athleteName}: ${c.conditionName}`),
+        actList(c.teams).length ? h("p", { class: "small muted" }, c.teams.join(", ")) : null,
+        h("p", {}, h("b", {}, "What to do: "), c.whatToDo),
+        c.medicineLocation ? h("p", {}, h("b", {}, "Medicine: "), c.medicineLocation) : null,
+        c.whoToCall ? h("p", {}, h("b", {}, "Who to call: "), c.whoToCall) : null)))
+      : empty("No shared action cards for this school's athletes."));
+}
+VIEWS.travel = async () => [(await travelCardsCard()) || h("section", { class: "card" }, h("h2", {}, "Traveling teams"), empty("No games with other districts for you right now.")),
+  ...(state.me.role === "athletic_trainer" ? [await homeAthleteCardsCard()] : [])];
 async function districtCrossDistrictGamesCard() {
   const d = (await safe(api.get("/api/district/athletic-exchange")))?.data;
   if (!d) return null;
@@ -13722,7 +13802,8 @@ SUBVIEWS.push("tickets", "receipt", "commerce", "payments");
 const money = (c, cur = "USD") => `${c < 0 ? "-" : ""}${cur === "USD" ? "$" : cur + " "}${(Math.abs(Number(c)) / 100).toFixed(2)}`;
 const CM_LINE = { gross: "Paid", processing_fee: "Payment processing", sales_tax: "Sales tax", network_fee: "EduOS network fee", school_share: "School",
   district_share: "District", state_share: "State fund", marketplace_fee: "Marketplace fee", vendor_payable: "Vendor" };
-const CM_ERR = { paid_ticketing_not_configured: "Paid tickets aren't turned on for your district.", guardian_payment_required: "A parent or guardian has to pay for tickets.",
+const CM_ERR = { public_streams_not_allowed: "The district hasn't turned on public streams.", public_stream_title_names_student: "A public stream's title can't name a student. Reword the title.",
+  paid_ticketing_not_configured: "Paid tickets aren't turned on for your district.", guardian_payment_required: "A parent or guardian has to pay for tickets.",
   ticket_capacity_exceeded: "Not enough tickets left.", guardian_school_link_required: "Tickets are for families of this school.", price_below_fees: "The price is lower than the fees.",
   ticket_already_used: "A ticket on this order was already scanned at the gate.", payment_not_refundable: "This payment can't be refunded.",
   split_must_total_100_percent: "The split must add up to 100%.", invalid_rate: "Check the rates.", listing_not_priced: "Set a price for this listing first.",
@@ -14007,7 +14088,9 @@ VIEWS.commerce = async () => {
         h("button", { class: "btn primary", type: "submit" }, "Add tickets"))));
 
     const ev3 = evPick("cm-st-ev"), stAud = h("select", { id: "cm-st-aud" },
-      h("option", { value: "ticket_holders" }, "Ticket / pass holders"), h("option", { value: "school" }, "School"), h("option", { value: "district" }, "District")),
+      h("option", { value: "ticket_holders" }, "Ticket / pass holders"), h("option", { value: "school" }, "School"), h("option", { value: "district" }, "District"),
+      // WATCH-01 (db/340): viewers outside the district, once the district allows it.
+      h("option", { value: "public" }, "Public: anyone with a viewer account")),
       stMode = h("select", { id: "cm-st-mode" }, h("option", { value: "paid_pass" }, "Paid pass required"), h("option", { value: "free" }, "Free")),
       stSs = h("select", { id: "cm-st-ss" }, h("option", { value: "" }, "No season pass"), seasonList.map(x => h("option", { value: x.id }, `${x.title} (${x.school_year})`))),
       stLive = h("input", { id: "cm-st-live", type: "checkbox", class: "check", checked: false }),
@@ -14032,7 +14115,9 @@ VIEWS.commerce = async () => {
           unconsentedMinorsMasked: stMask.checked, streamSecret: stSec.value || undefined });
           toast("Livestream settings saved"); reload(); } catch (err) { cmErr(err, "Couldn't save stream settings."); }
       } }, h("label", { for: "cm-st-ev" }, "Event"), ev3, h("label", { for: "cm-st-mode" }, "Access"), stMode,
-        h("label", { for: "cm-st-aud" }, "Audience"), stAud, h("label", { for: "cm-st-ss" }, "Season pass link"), stSs,
+        h("label", { for: "cm-st-aud" }, "Audience"), stAud,
+        h("p", { class: "small muted" }, "Public streams reach grandparents, former students and anyone else with a viewer account, once the district allows it. A title that names a student can't be public."),
+        h("label", { for: "cm-st-ss" }, "Season pass link"), stSs,
         h("label", { class: "row" }, stLive, h("span", {}, "Live stream enabled (kill switch, off by default)")),
         h("label", { class: "row" }, stMask, h("span", {}, "Unconsented minors excluded or blurred on stream")),
         h("label", { for: "cm-st-sec" }, "Stream secret (write-only)"), stSec,
@@ -14059,6 +14144,16 @@ VIEWS.commerce = async () => {
       } }, h("label", { for: "cm-sp-prov" }, "Provider"), prov, h("label", { for: "cm-sp-cred" }, "API token (write-only)"), cred,
         h("p", { class: "small muted" }, sp.hasCredentials ? "Credentials are on file." : "No credentials stored."),
         h("button", { class: "btn primary", type: "submit" }, "Save provider"))));
+    // WATCH-01 (db/340): the district decides whether its schools may stream to viewers outside the district.
+    const pub = h("input", { id: "cm-sp-public", type: "checkbox", class: "check", checked: Boolean(sp.publicStreamsAllowed) });
+    out.push(h("section", { class: "card", "aria-label": "Public streams" }, h("h2", {}, "Public streams"),
+      h("p", { class: "small muted" }, "When this is on, a principal can open an event's stream to viewers outside the district, such as grandparents and former students. They see only the event's title, school and times, and pay through the district's checkout."),
+      h("form", { class: "stack", onsubmit: async e => {
+        e.preventDefault();
+        try { await api.put("/api/stream-provider/public-streams", { allowed: pub.checked });
+          toast(pub.checked ? "Public streams turned on" : "Public streams turned off"); reload(); } catch (err) { cmErr(err, "Couldn't save the public streams setting."); }
+      } }, h("label", { class: "row" }, pub, h("span", {}, "Let schools stream to viewers outside the district")),
+        h("button", { class: "btn primary", type: "submit" }, "Save"))));
   }
 
   // Create standalone live event (play, concert, assembly, ceremony, etc.) + stream season.

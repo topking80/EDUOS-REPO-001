@@ -1,6 +1,8 @@
 // WATCH-01 slice 1: the viewer's page. Sign in with Google, Apple or Microsoft
 // (src/viewer-auth.js), see who you're signed in as, and sign out. Slice 1b:
-// passkeys (add, remove, sign in with one). State stays in memory.
+// passkeys (add, remove, sign in with one). Slice 5: buy a pass, see your
+// passes and open a stream (src/viewer-passes.js, src/viewer-watch.js).
+// State stays in memory.
 const $ = id => document.getElementById(id);
 const hasPasskeys = typeof window.PublicKeyCredential === "function" && !!navigator.credentials;
 const bytes = s => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(s.length / 4) * 4, "=")), c => c.charCodeAt(0));
@@ -24,10 +26,30 @@ async function showSignIn(schoolAccount) {
   });
   $("providers").replaceChildren(...(links.length ? links : [Object.assign(document.createElement("p"), { textContent: "Sign-in isn't turned on yet. Check back soon." })]));
   $("passkeySignIn").hidden = !hasPasskeys;
-  $("account").hidden = true; $("events").hidden = true; $("passkeys").hidden = true; $("signin").hidden = false;
+  for (const id of ["account", "events", "mypasses", "checkout", "player", "passkeys"]) $(id).hidden = true;
+  $("signin").hidden = false;
 }
 
 const money = (cents, currency) => new Intl.NumberFormat(undefined, { style: "currency", currency }).format(cents / 100);
+const PASS_NAMES = { stream_pass: "Event pass", season_stream_pass: "Season pass" };
+const STATUS = { paid: "Paid", payment_pending: "Waiting for payment", refunded: "Refunded", refund_pending: "Refund in progress", cancelled: "Not paid" };
+const REFUSED = {
+  stream_pass_required: "You need a pass to watch this event.",
+  stream_live_kill_switch_off: "The school hasn't started this stream yet. Try again closer to the start.",
+  media_consent_masking_required: "The school is still getting this stream ready. Try again soon.",
+  stream_not_found: "This stream isn't open to viewers right now.",
+  pass_not_available: "That pass isn't on sale right now.",
+  ticket_capacity_exceeded: "That pass is sold out.",
+  paid_ticketing_not_configured: "This school isn't selling passes online yet.",
+  price_below_fees: "This school isn't selling passes online yet."
+};
+const refused = (body, fallback) => REFUSED[body?.error] || fallback;
+const button = (text, label, onClick, cls) => {
+  const b = document.createElement("button"); b.type = "button"; b.textContent = text; if (cls) b.className = cls;
+  b.setAttribute("aria-label", label); b.addEventListener("click", () => onClick(b)); return b;
+};
+let pending = null;
+
 async function showEvents() {
   const r = await get("/api/viewer/events");
   const list = r.ok ? (await r.json()).data : [];
@@ -39,10 +61,98 @@ async function showEvents() {
     when.textContent = `${e.school} · ${new Date(e.startsAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })} · ${price}`;
     li.append(title, when);
     if (e.live) { const live = document.createElement("span"); live.className = "live"; live.textContent = "Live now"; li.append(live); }
+    const actions = document.createElement("div"); actions.className = "actions";
+    actions.append(button("Watch", `Watch ${e.title}`, b => watch(e, b)));
+    for (const p of e.passes) {
+      const name = PASS_NAMES[p.kind] || "Pass", cost = money(p.priceCents, p.currency);
+      const text = `Buy ${name.toLowerCase()}, ${cost}`;
+      actions.append(button(text, `${text}, for ${e.title}`, b => buy(e, p, b), "secondary"));
+    }
+    li.append(actions);
     return li;
   }));
   $("noEvents").hidden = list.length > 0;
   $("events").hidden = false;
+}
+
+async function showPasses() {
+  const r = await get("/api/viewer/passes");
+  const list = r.ok ? (await r.json()).data : [];
+  $("passList").replaceChildren(...list.map(p => {
+    const li = document.createElement("li");
+    const title = document.createElement("strong"); title.textContent = p.title;
+    const when = document.createElement("span"); when.className = "when";
+    when.textContent = `${PASS_NAMES[p.passKind] || "Pass"} · ${p.school} · ${money(p.totalCents, p.currency)} · ${STATUS[p.status] || p.status}`;
+    li.append(title, when);
+    return li;
+  }));
+  $("noPasses").hidden = list.length > 0;
+  $("mypasses").hidden = false;
+  return list;
+}
+
+async function buy(e, p, b) {
+  b.disabled = true;
+  try {
+    // A new key per press; a retry of the same press would reuse it, but nothing here retries.
+    const res = await send("/api/viewer/passes", { ticketTypeId: p.ticketTypeId, idempotencyKey: `watch-${crypto.randomUUID()}` }, await csrf());
+    if (res.status !== 201) { say(refused(res.body, "Couldn't start buying the pass. Try again.")); return; }
+    const pay = res.body.data.payment;
+    // A hosted payment page (PayPal, Square, Bitcoin) sends the viewer back here with ?commerce_return=.
+    if (pay?.redirectUrl) { location.assign(pay.redirectUrl); return; }
+    if (!pay?.sandbox) { say("Couldn't open the payment page. Try again."); return; }
+    pending = { orderId: res.body.data.order.id, title: e.title };
+    $("checkoutWhat").textContent = `${PASS_NAMES[p.kind] || "Pass"} for ${e.title}: ${money(p.priceCents, p.currency)}.`;
+    $("checkout").hidden = false; $("checkout").focus();
+  } catch { say("You're offline. Try again when you're connected."); }
+  finally { b.disabled = false; }
+}
+
+async function confirmPass(orderId, body) {
+  const res = await send(`/api/viewer/passes/${encodeURIComponent(orderId)}/confirm`, body, await csrf());
+  const status = res.body?.data?.status;
+  if (status === "succeeded") return `Paid. Receipt ${res.body.data.receipt.number}.`;
+  if (status === "pending") return "The payment is still going through. Check Your passes in a minute.";
+  if (status === "declined") return "The payment didn't go through. Nothing was charged.";
+  if (status === "expired") return res.body.data.reason || "The pass was held for a few minutes and has been released. Start again to buy.";
+  return "Couldn't finish the payment. Try again.";
+}
+
+async function watch(e, b) {
+  b.disabled = true;
+  try {
+    const res = await send(`/api/viewer/events/${encodeURIComponent(e.eventId)}/access`, {}, await csrf());
+    if (res.status !== 200) { say(refused(res.body, "Couldn't open the stream. Try again.")); return; }
+    const until = new Date(res.body.data.expiresAt).toLocaleTimeString(undefined, { timeStyle: "short" });
+    $("playerWhat").textContent = `${e.title}, ${e.school}. This view is good until ${until}; it renews while you watch.`;
+    $("player").hidden = false; $("player").focus();
+  } catch { say("You're offline. Try again when you're connected."); }
+  finally { b.disabled = false; }
+}
+
+$("payTest").addEventListener("click", async () => {
+  if (!pending) return;
+  const b = $("payTest"); b.disabled = true;
+  try {
+    say(await confirmPass(pending.orderId, { testOutcome: "sandbox_success" }));
+    pending = null; $("checkout").hidden = true;
+    await showPasses(); $("mypasses").scrollIntoView({ block: "nearest" });
+  } catch { say("You're offline. Try again when you're connected."); }
+  finally { b.disabled = false; }
+});
+$("payCancel").addEventListener("click", () => { pending = null; $("checkout").hidden = true; say("Not bought. The pass is released in a few minutes."); });
+$("playerClose").addEventListener("click", () => { $("player").hidden = true; $("events").scrollIntoView({ block: "nearest" }); });
+
+/** Back from a hosted payment page: confirm that payment, then show the passes. */
+async function finishReturn(passes) {
+  const q = new URLSearchParams(location.search), paymentId = q.get("commerce_return");
+  if (!paymentId) return;
+  history.replaceState(null, "", location.pathname);
+  const pass = passes.find(p => p.paymentId === paymentId);
+  if (!pass || pass.status !== "payment_pending") return;
+  if (q.get("commerce_cancel")) { say("Payment cancelled. Nothing was charged."); return; }
+  say(await confirmPass(pass.orderId, {}));
+  await showPasses();
 }
 
 async function showPasskeys() {
@@ -73,7 +183,8 @@ async function load() {
       const { data } = await r.json();
       $("name").textContent = data.displayName; $("email").textContent = data.email; $("via").textContent = data.signedInWith || "";
       $("signin").hidden = true; $("account").hidden = false;
-      await Promise.all([showEvents(), showPasskeys()]);
+      const [, passes] = await Promise.all([showEvents(), showPasses(), showPasskeys()]);
+      await finishReturn(passes);
       return;
     }
     await showSignIn(r.status === 403);

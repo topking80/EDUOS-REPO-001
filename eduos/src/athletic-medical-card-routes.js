@@ -13,6 +13,8 @@
 //   POST /api/athletics/medical-cards/:id/treated                  the athlete was treated: kept until the home nurse updates the log
 // The host school's athletic director:
 //   GET/PUT /api/athletics/cross-district-games/:id/trainer        {trainerId | null}
+// An athletic trainer at its own school (db/353):
+//   GET  /api/athletics/medical-cards/home                         its school's athletes' shared action cards (logged)
 // The traveling school's nurse:
 //   GET  /api/athletics/medical-cards/follow-ups                   treated athletes waiting for a log update (logged)
 //   POST /api/athletics/medical-cards/:id/log-updated              deletes the card on both sides
@@ -45,6 +47,10 @@ const none = b => { if (!keysOnly(b, [])) throw new HttpError(400, "invalid_body
 export const cardOut = c => ({ id: c.id, athleteName: c.athlete_name, conditionName: c.condition_name, whatToDo: c.what_to_do,
   medicineLocation: c.medicine_location, whoToCall: c.who_to_call, receivedAt: c.received_at, expiresAt: c.expires_at,
   treatedAt: c.treated_at, treatedBy: c.treated_by });
+
+/** A home athlete's card, rebuilt from the four card fields only. */
+export const homeCardOut = c => ({ id: c.id, studentId: c.student_id, athleteName: c.athlete_name, teams: c.teams, conditionName: c.condition_name,
+  whatToDo: c.what_to_do, medicineLocation: c.medicine_location, whoToCall: c.who_to_call, updatedAt: c.updated_at });
 
 export function registerAthleticMedicalCardRoutes(app, { keys = () => exchangeKeys(exchangeSecret()) } = {}) {
   const limiter = rateLimit({ windowMs: 60_000, limit: 60, standardHeaders: true, legacyHeaders: false, keyGenerator: req => `amc:${req.actor.userId}` });
@@ -128,6 +134,11 @@ export function registerAthleticMedicalCardRoutes(app, { keys = () => exchangeKe
     await c.query("SELECT eduos_athletic_game_trainer_set($1,$2)", [req.params.id, trainerId]);
     await audit(c, req, trainerId ? "assign_trainer" : "clear_trainer", "athletic_cross_district_game", req.params.id, trainerId ? `trainer=${trainerId}` : null);
     return (await one(c, "SELECT eduos_athletic_game_trainer($1) AS t", [req.params.id])).t;
+  }));
+
+  app.get("/api/athletics/medical-cards/home", requireSession, limiter, run(() => null, async (c, req) => {
+    if (req.actor.role !== "athletic_trainer" || !req.actor.schoolId) throw new HttpError(403, "trainers_only");
+    return (await rows(c, "SELECT * FROM eduos_athletic_home_cards()")).map(homeCardOut);
   }));
 
   app.get("/api/athletics/medical-cards/follow-ups", requireSession, limiter, run(() => null, async (c, req) => {

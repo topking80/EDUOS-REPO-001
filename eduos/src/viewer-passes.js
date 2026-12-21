@@ -13,12 +13,12 @@ import { runAfterCommit } from "./commerce/phases.js";
 import { confirmPayment, pendingCheckout, replayTicketCheckout, startTicketCheckout } from "./commerce/service.js";
 import { HttpError, keysOnly, one, rows, sendError, validId } from "./role-app-util.js";
 
-const buyerActor = (v, userId, place) => ({ viewerId: v.viewerId, userId, districtId: place.district_id, schoolId: place.school_id,
+export const buyerActor = (v, userId, place) => ({ viewerId: v.viewerId, userId, districtId: place.district_id, schoolId: place.school_id,
   role: "viewer", membershipRole: "viewer", sessionId: null });
 const viewerReq = (req, actor) => ({ actor, requestId: req.requestId, body: req.body });
 const orderOut = o => ({ id: o.id, status: o.status, totalCents: o.total_cents, currency: o.currency, holdExpiresAt: o.hold_expires_at || null });
 
-async function buyerUser(viewerId) {
+export async function buyerUser(viewerId) {
   const u = (await pool.query("SELECT eduos_viewer_buyer_user($1) AS id", [viewerId])).rows[0].id;
   if (!u) throw new HttpError(403, "viewer_account_disabled");
   return u;
@@ -80,17 +80,17 @@ async function myPasses(req) {
     const ids = mine.filter(m => m.district_id === place.district_id && m.school_id === place.school_id).map(m => m.order_id);
     out.push(...await withTenantTransaction(buyerActor(v, userId, place), c => rows(c, `
       SELECT o.id, o.status, o.refund_pending, o.total_cents, o.currency, o.created_at, o.paid_at, o.refunded_at, t.pass_kind,
-             e.id AS event_id, e.title, e.starts_at, sc.name AS school_name, p.status AS payment_status
+             e.id AS event_id, e.title, e.starts_at, sc.name AS school_name, p.id AS payment_id, p.status AS payment_status
         FROM event_ticket_orders o
         JOIN event_ticket_types t ON t.id=o.ticket_type_id
         JOIN school_events e ON e.id=o.event_id
         JOIN schools sc ON sc.id=o.school_id
-        LEFT JOIN LATERAL (SELECT status FROM commerce_payments x WHERE x.ticket_order_id=o.id ORDER BY x.created_at DESC LIMIT 1) p ON true
+        LEFT JOIN LATERAL (SELECT id, status FROM commerce_payments x WHERE x.ticket_order_id=o.id ORDER BY x.created_at DESC LIMIT 1) p ON true
        WHERE o.id = ANY($1::uuid[]) AND o.buyer_user_id=$2`, [ids, userId])));
   }
   return out.sort((a, b) => b.created_at - a.created_at).map(o => ({ orderId: o.id, status: o.refund_pending ? "refund_pending" : o.status,
     passKind: o.pass_kind, eventId: o.event_id, title: o.title, school: o.school_name, startsAt: o.starts_at, totalCents: o.total_cents,
-    currency: o.currency, paymentStatus: o.payment_status || null, paidAt: o.paid_at, refundedAt: o.refunded_at }));
+    currency: o.currency, paymentId: o.payment_id || null, paymentStatus: o.payment_status || null, paidAt: o.paid_at, refundedAt: o.refunded_at }));
 }
 
 // The checkout answer without ticket codes (a stream pass is never scanned at a door).

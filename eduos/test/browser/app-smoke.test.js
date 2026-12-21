@@ -270,9 +270,20 @@ function mockApi(role, pathname, failWebhookLoads = false) {
   if (ops07) {
     const pr = (id, title, requestedBy, controlStatus) => ({ id, schoolId: "s1", requestedBy, title, vendorName: "Maple Supplies", vendorId: "v1",
       justification: "Worn out", amountCents: 12500, currency: "USD", financialControlId: `fc-${id}`, controlStatus, createdAt: now });
-    const list = [pr("pr1", "Classroom chairs", "u1", "submitted"), pr("pr2", "Science kits", "u9", "submitted"), pr("pr3", "Library shelves", "u9", "approved")];
+    const list = [pr("pr1", "Classroom chairs", "u1", "submitted"), pr("pr2", "Science kits", "u9", "submitted"), pr("pr3", "Library shelves", "u9", "approved"),
+      { ...pr("pr4", "Art supplies", "u1", "approved"), budgetLine: { id: "bl3", lineNo: 3, category: "instruction", amountCents: 400000 } },
+      { ...pr("pr5", "Gym mats", "u9", "approved"), amountCents: 50000, budgetLine: { id: "bl4", lineNo: 4, category: "athletics", amountCents: 900000 } }];
     const one = list.find(r => pathname === `/api/purchasing/requests/${r.id}`);
     if (one) return { data: one };
+    if (pathname === "/api/purchasing/requests/pr5/purchase-order") return { data: { id: "po5", orderNumber: "PO-0000000005AB", requestId: "pr5", quoteId: "q5", vendorId: "v1",
+      financialControlId: "fc-pr5", currency: "USD", totalCents: 50000, issuedBy: "u9", issuedAt: now, lineItems: [] } };
+    if (pathname === "/api/purchasing/requests/pr5/invoices") {
+      const inv = (n, controlStatus, receivedBy, approvedBy) => ({ id: `i${n}`, purchaseOrderId: "po5", invoiceNumber: `INV-${n}`, amountCents: 10000, currency: "USD",
+        receivedBy, receivedAt: now, financialControlId: `fc-i${n}`, controlStatus, ...(approvedBy ? { approvedBy } : {}) });
+      // The smoke user recorded INV-1 and approved INV-4, so neither offers them the next step.
+      return { data: { purchaseOrderId: "po5", orderNumber: "PO-0000000005AB", currency: "USD", totalCents: 50000, invoicedCents: 50000, remainingCents: 0,
+        invoices: [inv(1, "submitted", "u1"), inv(2, "submitted", "u9"), inv(3, "approved", "u9", "u8"), inv(4, "executed", "u9", "u1"), inv(5, "executed", "u9", "u8")] } };
+    }
     if (pathname === "/api/purchasing/requests/pr3/quote") return { data: { id: "q3", requestId: "pr3", vendorId: "v1", currency: "USD", totalCents: 12500, capturedAt: now,
       lineItems: [{ position: 1, description: "Shelf", quantity: 5, unitPriceCents: 2500, lineTotalCents: 12500 }] } };
     if (/^\/api\/purchasing\/requests\/pr\d\/(quote|purchase-order)$/.test(pathname)) return null;
@@ -291,7 +302,7 @@ function mockApi(role, pathname, failWebhookLoads = false) {
     case "/api/schools": return { data: [{ id: "s1", name: "Maple", status: "active" }, { id: "s2", name: "Oak", status: "active" }] };
     case "/api/transport/routes/rt1/history": return { data: [
       { id: "c2", kind: "stops_reordered", stopId: "sp2", changes: { position: { from: 3, to: 2 } }, changedAt: now, changedBy: "Smoke Test" },
-      { id: "c1", kind: "route_edited", stopId: null, changes: { name: { from: "Northside", to: "North" } }, changedAt: now, changedBy: "Smoke Test" }] };
+      { id: "c1", kind: "route_edited", stopId: null, changes: { name: { from: "Northside", to: "North" } }, comment: "Matches the new subdivision", changedAt: now, changedBy: "Smoke Test" }] };
   }
   if (lrn13) switch (pathname) {
     case "/api/staff/continuing-education/me": return { data: { totals: [{ school_year: "2026-2027", credit_type: "contact_hours", credit_type_label: "Contact hours", credit_amount: "3" }], completions: [
@@ -384,6 +395,8 @@ function mockApi(role, pathname, failWebhookLoads = false) {
       statement: "When your child travels to a game in another district, their action card goes to the host school's athletic director and trainer." };
     switch (pathname) {
       case "/api/athletics/medical-cards/games": return { data: role === "nurse" ? [game("xg2", "send")] : role === "athletic_trainer" ? [game("xg1", "receive")] : [] };
+      case "/api/athletics/medical-cards/home": return { data: role !== "athletic_trainer" ? [] : [{ id: "hc1", studentId: MC_ANA, athleteName: "Gia Hart", teams: ["Falcons Soccer"],
+        conditionName: "Peanut allergy", whatToDo: "Use her EpiPen and call 911.", medicineLocation: "Front office", whoToCall: null, updatedAt: now, clinicalText: "CLINICAL-SECRET diagnosis" }] };
       case "/api/athletics/medical-cards/follow-ups": return { data: role !== "nurse" || sent("/api/athletics/medical-cards/mc9/log-updated") ? []
         : [{ id: "mc9", studentId: MC_ANA, athleteName: "Ana Ruiz", gameId: "xg2", otherSchoolName: "Lakeside High", startsAt: now, treatedAt: now }] };
       case "/api/athletics/cross-district-games/xg2/medical-cards/athletes": return { data: [
@@ -3603,6 +3616,8 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
   }
   // OPS-07 / FIN-04: a principal sees no approve control on their own purchase request, rejects another leader's with a
   // reason, sees the server refuse a purchase order without a budget line in plain words, and asks to buy something.
+  // It shows a linked budget line without the link control, and offers invoice payment steps only to someone FIN-13
+  // lets take them: no approve on an invoice the user recorded, no reconcile on one they approved.
   // A teacher and a nurse see no purchasing. Passes axe.
   {
     let page;
@@ -3672,6 +3687,42 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
           || made.amountCents !== 4050 || "vendorName" in made || "schoolId" in made || !/^[0-9a-f]{32}$/.test(made.idempotencyKey || ""))
           failures.push(`principal new purchase request: ${JSON.stringify(made)}`);
         if (await page.eval(`[...document.querySelectorAll("#pr-vendor option")].some(o => o.textContent === "Old Vendor")`)) failures.push("principal: a suspended vendor can be picked");
+
+        // FIN-04: a linked budget line shows, and the link control is gone.
+        await waitFor(`!!${view("Art supplies")}`);
+        await page.eval(`${view("Art supplies")}.click()`);
+        if (!(await waitFor(`(${detail}?.innerText || "").includes("Linked to line 3 · instruction")`))) failures.push("principal: linked budget line isn't shown");
+        else if (await page.eval(hasButton("Choose a budget line"))) failures.push("principal: can link a second budget line");
+
+        // FIN-13 vendor payment: no approve on an invoice the smoke user recorded, no reconcile on one they approved.
+        await page.eval(`${view("Gym mats")}.click()`);
+        const payButton = label => `document.querySelector(${jsLiteral(`#purchase-detail button[aria-label="${label}"]`)})`;
+        if (!(await waitFor(`!!${payButton("Approve payment for invoice INV-2")}`))) failures.push("principal: another leader's invoice has no Approve payment");
+        else {
+          const pay = await page.eval(`${detail}.innerText`);
+          if (!pay.includes("don't pay the vendor, move money or contact a bank or payment provider")) failures.push("principal: payment controls don't say EduOS moves no money");
+          if (!pay.includes("You recorded this invoice, so another school or district leader must approve its payment.")) failures.push("principal: own invoice doesn't say someone else approves it");
+          if (await page.eval(`!!${payButton("Approve payment for invoice INV-1")} || !!${payButton("Reject payment for invoice INV-1")}`)) failures.push("principal: can approve the payment of an invoice they recorded");
+          if (await page.eval(`!!${payButton("Reconcile invoice INV-4")}`)) failures.push("principal: can reconcile a payment they approved");
+          if (!pay.includes("You approved this payment, so a third leader must reconcile it.")) failures.push("principal: approved payment doesn't say a third leader reconciles it");
+          if (!(await page.eval(`!!${payButton("Reconcile invoice INV-5")}`))) failures.push("principal: another leader's paid invoice has no Reconcile");
+          await axeScan(page, "principal: vendor invoice payments", a11y);
+          await page.eval(`${payButton("Approve payment for invoice INV-2")}.click()`);
+          await waitFor(`!!document.querySelector("dialog[open]")`);
+          await page.eval(`document.querySelector("dialog[open] button[type=submit]").click()`);
+          await sentCount(4);
+          if (JSON.stringify(purchaseSent[3]) !== JSON.stringify({ path: "/api/finance/controls/fc-i2/decision", approve: true }))
+            failures.push(`principal approve payment: ${JSON.stringify(purchaseSent[3])}`);
+          if (!(await waitFor(`!!${payButton("Mark paid, invoice INV-3")}`))) failures.push("principal: approved invoice has no Mark paid");
+          else {
+            await page.eval(`${payButton("Mark paid, invoice INV-3")}.click()`);
+            await waitFor(`!!document.querySelector("dialog[open] textarea")`);
+            await page.eval(`(() => { document.querySelector("dialog[open] textarea").value = "CHQ-2041"; document.querySelector("dialog[open] button[type=submit]").click(); })()`);
+            await sentCount(5);
+            if (JSON.stringify(purchaseSent[4]) !== JSON.stringify({ path: "/api/finance/controls/fc-i3/execution", externalReference: "CHQ-2041" }))
+              failures.push(`principal mark paid: ${JSON.stringify(purchaseSent[4])}`);
+          }
+        }
       }
       if (page.errors.length) failures.push(`principal purchasing: ${page.errors[0].split("\n")[0]}`);
     } finally { page?.close(); ops07 = false; }
@@ -3747,6 +3798,12 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       for (const w of ["Games you're the trainer for", "Dee Park: Asthma", "Treated", "What to do: Use the EpiPen"]) if (!tt.includes(w)) failures.push(`athletic trainer cards: "${w}" is missing`);
       if (tt.includes("CLINICAL-SECRET")) failures.push("athletic trainer: clinical text is shown");
       if (await page.eval(`!!document.querySelector('button[aria-label^="Mark treated: Dee Park"]')`)) failures.push("athletic trainer: can mark an already treated athlete");
+      // Its own school's athletes (db/353): the four card fields, never the clinical text.
+      const ours = `document.querySelector('main section[aria-label="Our athletes"]')`;
+      if (!(await waitFor(`(${ours}?.innerText || "").includes("Gia Hart: Peanut allergy")`))) failures.push("athletic trainer: no own-school cards");
+      const ot = await page.eval(`${ours}?.innerText || ""`);
+      for (const w of ["Falcons Soccer", "What to do: Use her EpiPen", "Medicine: Front office"]) if (!ot.includes(w)) failures.push(`athletic trainer own athletes: "${w}" is missing`);
+      if (ot.includes("CLINICAL-SECRET") || ot.includes("Who to call")) failures.push("athletic trainer own athletes: shows a field it shouldn't");
       await axeScan(page, "athletic trainer: traveling teams", a11y);
       await page.eval(`document.querySelector('button[aria-label^="Mark treated: Eli Moss"]').click()`);
       await sentCount(5);
@@ -3803,8 +3860,8 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       if (page.errors.length) failures.push(`guardian sports slip: ${page.errors[0].split("\n")[0]}`);
     } finally { page?.close(); ath14c = false; ath03 = false; ath14b = false; mockSchool = "s1"; mcSent = []; mcTrail = []; }
   }
-  // TRN-01: a principal reorders, renames, adds, edits and retires stops, reads the route's history, retires the route and
-  // adds one; no rider is named. The superintendent picks the school for a new route. A crew member on bus status sees
+  // TRN-01: a principal reorders, renames (with a comment), adds, edits and retires stops, reads the route's history and its
+  // comments, retires the route with a reason and adds one; no rider is named. The superintendent picks the school for a new route. A crew member on bus status sees
   // no route editing. Passes axe.
   {
     let page;
@@ -3834,7 +3891,7 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
         if (!(await waitFor(`!!document.getElementById("trn-name")`))) failures.push("principal: the route editor didn't open");
         else {
           const t = await page.eval(`${card}.innerText`);
-          for (const w of ["1. Oak St", "2. Elm Ave", "No time", "3. Maple School", "07:45 · School"]) if (!t.includes(w)) failures.push(`principal route editor: "${w}" is missing`);
+          for (const w of ["1. Oak St", "2. Elm Ave", "No time", "3. Maple School", "07:45 · School", "Comment (optional)", "Don't name riders or students."]) if (!t.includes(w)) failures.push(`principal route editor: "${w}" is missing`);
           if (t.includes("Alice A")) failures.push("principal route editor: a rider is named");
           if (await page.eval(`!document.getElementById("trn-up-sp1").disabled || !document.getElementById("trn-down-sp3").disabled`)) failures.push("principal route editor: the first stop can move up or the last down");
           await axeScan(page, "principal: route editor", a11y);
@@ -3843,8 +3900,9 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
           expectSent(0, { method: "PUT", path: "/api/transport/routes/rt1/stops/order", stopIds: ["sp2", "sp1", "sp3"] }, "reorder");
           if (!(await waitFor(`document.activeElement?.id === "trn-down-sp1"`))) failures.push("principal reorder: focus didn't return to the stop's Move down button");
 
-          await act(`(() => { const n = document.getElementById("trn-name"); n.value = "North Loop"; n.form.querySelector("button[type=submit]").click(); })()`, 2);
-          expectSent(1, { method: "PATCH", path: "/api/transport/routes/rt1", name: "North Loop", busLabel: "Bus 12" }, "rename route");
+          await act(`(() => { const n = document.getElementById("trn-name"); n.value = "North Loop"; document.getElementById("trn-comment").value = " Longer loop for the new houses ";
+            n.form.querySelector("button[type=submit]").click(); })()`, 2);
+          expectSent(1, { method: "PATCH", path: "/api/transport/routes/rt1", name: "North Loop", busLabel: "Bus 12", comment: "Longer loop for the new houses" }, "rename route");
 
           await act(`(() => { document.getElementById("trn-add-name").value = "Pine Rd"; document.getElementById("trn-add-time").value = "07:30";
             document.getElementById("trn-add-name").form.querySelector("button[type=submit]").click(); })()`, 3);
@@ -3870,12 +3928,16 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
           if (!(await waitFor(`(${card}?.innerText || "").includes("Stop Elm Ave moved from position 3 to 2")`))) failures.push("principal: the route history didn't show");
           else {
             if (!(await page.eval(`${card}.innerText.includes("Route renamed from Northside to North")`))) failures.push("principal route history: the rename is missing");
+            if (!(await page.eval(`${card}.innerText.includes("Comment: Matches the new subdivision")`))) failures.push("principal route history: the comment is missing");
             await axeScan(page, "principal: route history", a11y);
           }
 
           await page.eval(`[...${card}.querySelectorAll("button")].find(b => b.textContent === "Retire route").click()`);
-          if (await waitFor(`!!document.querySelector("dialog[open]")`)) await act(confirmDialog, 6);
-          expectSent(5, { method: "POST", path: "/api/transport/routes/rt1/retire" }, "retire route");
+          if (await waitFor(`!!document.querySelector("dialog[open] textarea")`)) {
+            await axeScan(page, "principal: retire route dialog", a11y);
+            await act(`(() => { document.querySelector("dialog[open] textarea").value = "Replaced by the East route"; ${confirmDialog}; })()`, 6);
+          } else failures.push("principal: the retire route dialog asks no reason");
+          expectSent(5, { method: "POST", path: "/api/transport/routes/rt1/retire", comment: "Replaced by the East route" }, "retire route");
         }
         await act(`(() => { for (const [id, v] of [["trn-new-name", "East"], ["trn-new-bus", "Bus 7"], ["trn-new-dir", "pm"], ["trn-new-stop", "Cedar Ln"]]) document.getElementById(id).value = v;
           document.getElementById("trn-new-name").form.querySelector("button[type=submit]").click(); })()`, 7);

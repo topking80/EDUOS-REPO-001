@@ -106,7 +106,7 @@ describe("WATCH-01 viewers buy stream passes", { skip }, () => {
     assert.deepEqual(Object.keys(conf.body.data).sort(), ["order", "payment", "receipt", "status"], "no ticket codes");
     const mine = (await as(gran)("GET", "/api/viewer/passes")).body.data;
     assert.equal(mine.length, 1);
-    assert.deepEqual(Object.keys(mine[0]).sort(), ["currency", "eventId", "orderId", "paidAt", "passKind", "paymentStatus", "refundedAt", "school", "startsAt", "status", "title", "totalCents"]);
+    assert.deepEqual(Object.keys(mine[0]).sort(), ["currency", "eventId", "orderId", "paidAt", "passKind", "paymentId", "paymentStatus", "refundedAt", "school", "startsAt", "status", "title", "totalCents"]);
     assert.equal(mine[0].status, "paid"); assert.equal(mine[0].passKind, "stream_pass"); assert.equal(mine[0].title, "Spring musical"); assert.equal(mine[0].paymentStatus, "succeeded");
 
     // The buyer is the viewer's own users row: no district membership, an issuer no identity provider uses.
