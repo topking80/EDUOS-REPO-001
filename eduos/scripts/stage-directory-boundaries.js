@@ -1,6 +1,7 @@
 // Offline only. A boundary is a geographic hint, never an enrollment or access decision.
 import {createHash} from "node:crypto";
 import {stageDirectory} from "./stage-nces-directory.js";
+import {validateBoundaryTopology} from "./directory-boundary-topology.js";
 export const boundarySource="https://nces.ed.gov/programs/edge/Geographic/DistrictBoundaries";
 const sha=b=>createHash("sha256").update(b).digest("hex");
 const decode=b=>new TextDecoder("utf-8",{fatal:true}).decode(b);
@@ -42,12 +43,12 @@ export function stageBoundaries({federalBytes,boundaryBytes,sourceUrl,expectedFe
   const key=p.ncesLeaId+":"+p.boundaryKind;
   if(seen.has(key))throw Error("Duplicate district boundary; combine parts as MultiPolygon");
   seen.add(key);
-  polygons(feature.geometry);
+  validateBoundaryTopology(polygons(feature.geometry));
   features.push({type:"Feature",properties:{ncesLeaId:p.ncesLeaId,jurisdiction:p.jurisdiction,boundaryKind:p.boundaryKind},geometry:{type:feature.geometry.type,coordinates:feature.geometry.coordinates}});
  }
  features.sort((a,b)=>(a.properties.ncesLeaId+":"+a.properties.boundaryKind).localeCompare(b.properties.ncesLeaId+":"+b.properties.boundaryKind));
  const mapped=new Set(features.map(f=>f.properties.ncesLeaId));
- return {type:"FeatureCollection",reportingYear:federal.reportingYear,sourceUrl,inputSha256:{federal:expectedFederalSha256,boundaries:expectedBoundarySha256},features,withoutBoundary:federal.records.filter(r=>!mapped.has(r.ncesLeaId)).map(r=>({ncesLeaId:r.ncesLeaId,jurisdiction:r.jurisdiction})),topologyVerified:false,sourceCompletenessVerified:false,productionAuthorized:false};
+ return {type:"FeatureCollection",reportingYear:federal.reportingYear,sourceUrl,inputSha256:{federal:expectedFederalSha256,boundaries:expectedBoundarySha256},features,withoutBoundary:federal.records.filter(r=>!mapped.has(r.ncesLeaId)).map(r=>({ncesLeaId:r.ncesLeaId,jurisdiction:r.jurisdiction})),topologyChecksPassed:true,topologyPolicy:"conservative-planar-v1",topologyVerified:false,sourceCompletenessVerified:false,productionAuthorized:false};
 }
 // 0 outside, 1 inside, 2 on boundary. Preserve all overlapping candidates.
 function ringLocation(ring,x,y){
