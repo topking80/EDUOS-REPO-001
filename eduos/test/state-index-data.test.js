@@ -27,7 +27,8 @@ test("every curated link is https, sourced, dated, in a known category and a kno
     const stateAgencyHost = {
       AK: "education.alaska.gov", AL: "www.alabamaachieves.org", AR: "myschoolinfo.arkansas.gov",
       AZ: "www.azed.gov", CA: "www.cde.ca.gov", CT: "portal.ct.gov",
-      GA: "goews.georgia.gov", IL: "irc.isbe.net", MA: "www.doe.mass.edu", OH: "education.ohio.gov",
+      FL: "edudata.fldoe.org", GA: "goews.georgia.gov", IL: "irc.isbe.net", MA: "www.doe.mass.edu",
+      NY: "datasupport.nysed.gov", OH: "education.ohio.gov", TX: "tea.texas.gov",
       ME: "www.maine.gov", WV: "wvde.us"
     }[code];
     if (e.category === "agency" && stateAgencyHost) allowedSourceHosts.push(stateAgencyHost);

@@ -1,7 +1,7 @@
 // WATCH-01 slice 6: the address a player opens once the stream gate lets
 // someone in. EduOS makes no call to the streaming service: it signs the
 // service's own short-lived playback token with the district's signing key
-// (db/156 credentials, read through db/355), so the service sees only its
+// (db/156 credentials, read through db/356), so the service sees only its
 // playback ID and an expiry, never who is watching or any student data.
 import { createPrivateKey, sign } from "node:crypto";
 import { config } from "./config.js";

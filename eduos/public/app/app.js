@@ -10369,6 +10369,62 @@ async function districtCrossDistrictGamesCard() {
     d.signingReady ? null : h("p", { class: "notice" }, XD_ERRORS.exchange_signing_not_configured), form,
     crossDistrictGamesPanel(h("div", { class: "stack", "aria-live": "polite" })));
 }
+// ATH-14 state association accounts, slice 1: the superintendent and district IT propose a state athletic
+// association and vouch for it. Three districts' vouches make it active. No student data reaches it.
+const SA_STATUS = { pending: ["pending", "Waiting for vouches"], active: ["present", "Active"] };
+const SA_ERRORS = { already_vouched: "Your district already vouched for it.", not_pending: "It is already active, so it needs no more vouches.", association_not_found: "That association wasn't found. Reload to see the list.",
+  forbidden: "Only the superintendent or district IT can do this." };
+const SA_STATES = [...DISTRICT_PICK_STATES, { code: "DC", name: "District of Columbia" }].sort((a, b) => a.name.localeCompare(b.name));
+const SA_STATE_NAME = Object.fromEntries(SA_STATES.map(s => [s.code, s.name]));
+function stateAssociationsPanel(box) {
+  const err = (e, fallback) => toast(SA_ERRORS[e?.body?.error] || fallback);
+  const vouch = async a => {
+    const ok = await ask({ title: `Vouch for ${a.name}?`, text: `You confirm that this is the real ${a.shortName || a.name} for ${SA_STATE_NAME[a.state] || a.state}. Its account opens when three districts vouch.`, confirm: "Vouch" });
+    if (!ok) return;
+    try { const r = await api.post(`/api/district/associations/${a.id}/vouch`);
+      toast(r?.data?.status === "active" ? "Vouched. The association's account is now active." : "Vouched. It needs three districts in all."); load(); }
+    catch (e) { err(e, "Couldn't vouch. Try again."); }
+  };
+  const item = a => { const label = `${a.name} (${a.shortName}), ${SA_STATE_NAME[a.state] || a.state}`;
+    return h("li", {}, h("div", { class: "row wrap" }, h("b", { class: "grow" }, label), chip(...(SA_STATUS[a.status] || ["expected", a.status]))),
+      h("p", { class: "small muted" }, [`${a.vouches} of 3 districts`, a.vouchedByUs ? "We vouched" : null, a.proposedByUs ? "We proposed it" : null].filter(Boolean).join(" · ")),
+      a.status === "pending" && !a.vouchedByUs ? h("div", { class: "btns" }, h("button", { class: "btn small", type: "button", "aria-label": `Vouch for ${label}`, onclick: () => vouch(a) }, "Vouch")) : null); };
+  const proposeForm = () => {
+    const f = { name: h("input", { id: "sa-name", required: true, maxlength: 160 }), short: h("input", { id: "sa-short", required: true, maxlength: 20 }),
+      state: h("select", { id: "sa-state", required: true }, h("option", { value: "" }, "Choose a state or territory"), SA_STATES.map(s => h("option", { value: s.code }, s.name))),
+      website: h("input", { id: "sa-website", type: "url", inputmode: "url", required: true, maxlength: 2000, placeholder: "https://" }),
+      staffPage: h("input", { id: "sa-staff", type: "url", inputmode: "url", required: true, maxlength: 2000, placeholder: "https://" }),
+      sports: h("input", { id: "sa-sports", maxlength: 2000, "aria-describedby": "sa-sports-help" }),
+      adminName: h("input", { id: "sa-admin-name", required: true, maxlength: 160, autocomplete: "off" }), adminEmail: h("input", { id: "sa-admin-email", type: "email", required: true, maxlength: 320, autocomplete: "off" }) };
+    const https = v => /^https:\/\/[^\s]+$/i.test(v);
+    return h("form", { class: "stack", onsubmit: async e => { e.preventDefault();
+        const website = f.website.value.trim(), staffPageUrl = f.staffPage.value.trim();
+        if (!https(website) || !https(staffPageUrl)) return toast("Both addresses must start with https://.");
+        const sports = f.sports.value.split(",").map(s => s.trim()).filter(Boolean);
+        if (sports.length > 30) return toast("List at most 30 sports.");
+        try { await api.post("/api/district/associations", { name: f.name.value.trim(), shortName: f.short.value.trim(), state: f.state.value, website, staffPageUrl, sports,
+            firstAdminName: f.adminName.value.trim(), firstAdminEmail: f.adminEmail.value.trim().toLowerCase() });
+          toast("Proposed. It opens when three districts vouch. Your district can vouch for it too."); load(); }
+        catch (err2) { err(err2, "Couldn't propose it. Check the fields."); } } },
+      h("h4", {}, "Propose an association"), h("label", { for: "sa-name" }, "Name"), f.name, h("label", { for: "sa-short" }, "Short name, like UIL"), f.short,
+      h("label", { for: "sa-state" }, "State or territory"), f.state, h("label", { for: "sa-website" }, "Website"), f.website,
+      h("label", { for: "sa-staff" }, "Staff page address (where its titles are listed)"), f.staffPage,
+      h("label", { for: "sa-sports" }, "Sports it runs (optional)"), f.sports, h("p", { id: "sa-sports-help", class: "small muted" }, "Separate them with commas, like Football, Soccer, Track."),
+      h("label", { for: "sa-admin-name" }, "First administrator's name"), f.adminName, h("label", { for: "sa-admin-email" }, "First administrator's work email"), f.adminEmail,
+      h("p", { class: "small muted" }, "They get the title Executive Director and sign in at the association page with Google, Apple or Microsoft using this email. They can rename the title."),
+      h("button", { class: "btn", type: "submit" }, "Propose"));
+  };
+  const load = async () => {
+    const r = await safe(api.get("/api/district/associations"));
+    if (!r || !Array.isArray(r.data)) return box.replaceChildren(h("p", { class: "small muted" }, "Couldn't load state associations."));
+    box.replaceChildren(r.data.length ? h("ul", { class: "list" }, r.data.map(item)) : empty("No state associations yet. Propose one below."), proposeForm());
+  };
+  load();
+  return box;
+}
+const districtStateAssociationsCard = () => h("section", { class: "card", "aria-label": "State associations" }, h("h2", {}, "State associations"),
+  h("p", { class: "small muted" }, "A state athletic association, like UIL or FHSAA, gets its own page in EduOS. Its account opens when superintendents or district IT from three different districts vouch for it. It never reads your district's records."),
+  stateAssociationsPanel(h("div", { class: "stack", "aria-live": "polite" })));
 VIEWS.integrations = async () => {
   const r = await api.get("/api/integrations/connectors");
   const { enabled, connectors = [], schools = [], teachers = [] } = r.data;
@@ -10393,6 +10449,7 @@ VIEWS.integrations = async () => {
     state.me.role === "superintendent" ? await districtNationalChampionshipsCard() : null,
     state.me.role === "superintendent" ? participationReportCard({ district: true }) : null,
     state.me.role === "superintendent" ? await districtCrossDistrictGamesCard() : null,
+    ["superintendent", "it_admin"].includes(state.me.role) ? districtStateAssociationsCard() : null,
     state.me.role === "superintendent" && !state.me.schoolId ? await districtSportsSlipCard() : null];
   if (!enabled) return [...out, h("p", { class: "notice" }, "Data links are off on this server. District IT turns them on by setting INTEGRATIONS_KEY.")];
   const results = new Map(); // connector id -> last preview/apply result (this page view)

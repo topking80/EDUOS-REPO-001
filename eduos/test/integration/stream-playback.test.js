@@ -2,7 +2,7 @@
 // as the runtime role. With Mux chosen and its URL signing key on file, a
 // family member or viewer the stream gate lets in gets Mux's signed playback
 // address; the address names only the playback ID and an expiry. The key
-// stays unreadable to the runtime role, and the one reader (db/355) answers
+// stays unreadable to the runtime role, and the one reader (db/356) answers
 // only for a live stream in the caller's own district.
 // A key pair made here stands in for Mux; no call leaves the test.
 // Run: EDUOS_TEST_PG_URL=postgres://postgres@127.0.0.1:5432/postgres node --test test/integration/stream-playback.test.js

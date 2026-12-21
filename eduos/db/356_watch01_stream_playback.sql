@@ -1,4 +1,4 @@
--- WATCH-01 slice 6: the streaming service connection. The district's
+-- WATCH-01 slice 6 (db/356): the streaming service connection. The district's
 -- livestream credentials (db/156, sealed; db/195 made them write-only) are
 -- now read to sign a playback address for someone the stream gate has just
 -- let in. This one definer is the only reader: it returns the district's
