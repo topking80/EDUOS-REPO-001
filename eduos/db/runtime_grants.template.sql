@@ -2009,3 +2009,5 @@ GRANT EXECUTE ON FUNCTION eduos_athletic_medical_card_games(), eduos_athletic_me
   eduos_athletic_medical_card_prepare(uuid, uuid), eduos_athletic_medical_card_deliver(uuid, uuid, uuid, jsonb, text, text),
   eduos_athletic_medical_cards(uuid), eduos_athletic_medical_card_treated(uuid), eduos_athletic_medical_card_follow_ups(),
   eduos_athletic_medical_card_log_updated(uuid), eduos_athletic_game_trainer(uuid), eduos_athletic_game_trainer_set(uuid, uuid) TO eduos_app;
+-- 351 (WATCH-01 slice 4): where a viewer can watch an event (its district and school, while its stream is public).
+GRANT EXECUTE ON FUNCTION eduos_viewer_event_place(uuid,uuid) TO eduos_app;

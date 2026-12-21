@@ -1,6 +1,6 @@
 # WATCH-01: school event streams for viewers outside the district (ENG-04 brief)
 
-Status: **owner answered all questions on 19 December 2026 (sections 10 and 11). Ready for implementation, slice by slice.** Slices 1, 1b, 2 and 3 are built: viewer accounts with Google, Apple and Microsoft sign-in (section 12), passkeys (section 13), public streams with the viewer catalog (section 14), and buying passes (section 15). The owner asked for this on 19 December 2026: "Create a app that let's people purchase live event or recorded show to watch like sports, musicals and other events that the school decides to stream this app should not be restricted to people with kids in the system since it could be grandparents or former students".
+Status: **owner answered all questions on 19 December 2026 (sections 10 and 11). Ready for implementation, slice by slice.** Slices 1, 1b, 2, 3 and 4 are built: viewer accounts with Google, Apple and Microsoft sign-in (section 12), passkeys (section 13), public streams with the viewer catalog (section 14), buying passes (section 15), and the access check for viewers (section 16). The owner asked for this on 19 December 2026: "Create a app that let's people purchase live event or recorded show to watch like sports, musicals and other events that the school decides to stream this app should not be restricted to people with kids in the system since it could be grandparents or former students".
 
 WATCH-01 is a proposed roadmap ID. It builds on OPS-12 (events, tickets and stream passes, `db/051`, `db/156`) and FIN-08 (event tickets).
 
@@ -164,4 +164,11 @@ All were answered on 19 December 2026 (sections 10 and 11).
 - **Limits the database keeps:** the `viewer` role can order one stream pass or season stream pass at a time and nothing else (a restrictive policy on `event_ticket_orders`). The existing "own orders only" policies show a viewer only their own orders, payments and receipts.
 - **Refunds:** staff refund a viewer's payment the existing way (`POST /api/commerce/payments/:id/refund`). The order and its pass become refunded, and the viewer's list shows it.
 - **What staff see:** a principal or superintendent sees the sale in the commerce report with the viewer's display name, as for any buyer.
-- **Not yet:** watching (slice 4: the access gate for viewers). Free passes aren't offered to viewers. Hosted processors (PayPal, Square, BTCPay) send the viewer back to `/watch/`, which doesn't yet confirm on return; the sandbox is tested and the screens come in slice 5.
+- **Not yet:** free passes aren't offered to viewers. Hosted processors (PayPal, Square, BTCPay) send the viewer back to `/watch/`, which doesn't yet confirm on return; the sandbox is tested and the screens come in slice 5.
+
+## 16. Slice 4 as built: the access check for viewers
+
+- **Where:** `db/351_watch01_viewer_watch.sql`, `src/viewer-watch.js`, and `test/integration/viewer-watch.test.js`.
+- **Asking to watch:** `POST /api/viewer/events/:id/access`. EduOS first finds the event's district and school, only while its latest stream is public, not over, in a district that allows public streams (`eduos_viewer_event_place`). Anything else, a school-only stream included, is "not found". Then the district's own gate runs in that district and school as the viewer's buyer row: the kill switch, then media consent, then the pass (`evaluateStreamAccess`, `userHasStreamPass`). A free public stream needs no pass. A paid one needs the viewer's own paid, unrefunded stream pass or season pass. Grants and refusals are audited with `viewer=1`.
+- **The token:** 15 minutes, naming the event, the stream, the district, the buyer row and the viewer. `GET /api/viewer/events/:id/stream/verify?token=` checks it against the signed-in viewer, then runs the whole check again, so the kill switch, a media-consent change, the district switch, the school taking the stream back from the public, or a refund ends access at once. Another viewer's token, or a token for another event, is refused.
+- **Not yet:** the video itself. No streaming service is connected yet (slice 6), so the token is what a player will present. The screens come in slice 5.
