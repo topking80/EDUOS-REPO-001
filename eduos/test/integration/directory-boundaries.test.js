@@ -10,7 +10,7 @@ test("DIR-06D stores versioned boundaries with scoped identities and owner-only 
  try{
   await owner.connect();
   await owner.query("CREATE SCHEMA master_control");
-  for(const file of ["009_national_district_directory.sql","013_directory_boundaries.sql"])
+  for(const file of ["009_national_district_directory.sql","013_directory_boundaries.sql","014_boundary_publication.sql"])
    await owner.query(await readFile(new URL("../../db/master-control/"+file,import.meta.url),"utf8"));
   const directory=async digest=>(await owner.query("INSERT INTO master_control.district_directory_releases(reporting_year,source_url,source_sha256) VALUES ('2024-2025','https://nces.ed.gov/fixture.zip',$1) RETURNING id",[digest.repeat(64)])).rows[0].id;
   const d1=await directory("a"),d2=await directory("b");
@@ -40,9 +40,16 @@ test("DIR-06D stores versioned boundaries with scoped identities and owner-only 
   const {rows:rls}=await owner.query("SELECT relrowsecurity,relforcerowsecurity FROM pg_class WHERE oid IN ('master_control.district_boundary_features'::regclass,'master_control.district_boundary_releases'::regclass)");
   assert.equal(rls.length,2);
   assert.ok(rls.every(x=>x.relrowsecurity&&x.relforcerowsecurity));
+  const publish=(id,hash="a",validation="b".repeat(64))=>owner.query("INSERT INTO master_control.district_boundary_publications(boundary_release_id,validation_sha256,approval_sha256,change_reference) VALUES ($1,$2,$3,'fixture review')",[id,validation,hash.repeat(64)]);
+  await publish(r1);
+  await assert.rejects(publish(r2,"a"),{code:"23505"});
+  await assert.rejects(publish(r2,"c","invalid"),{code:"23514"});
+  await assert.rejects(publish("00000000-0000-4000-8000-000000000001","c"),{code:"23503"});
+  await assert.rejects(owner.query("UPDATE master_control.district_boundary_publications SET withdrawn_at=clock_timestamp() WHERE boundary_release_id=$1",[r1]),{code:"23514"});
+  await owner.query("UPDATE master_control.district_boundary_publications SET withdrawn_at=clock_timestamp(),withdrawal_reason='fixture withdrawal' WHERE boundary_release_id=$1",[r1]);
   await app.connect();
   await owner.query("GRANT USAGE ON SCHEMA master_control TO "+db.names.app);
-  for(const table of ["district_boundary_releases","district_boundary_features"]){
+  for(const table of ["district_boundary_releases","district_boundary_features","district_boundary_publications"]){
    await assert.rejects(app.query("SELECT * FROM master_control."+table),{code:"42501"});
    await owner.query("GRANT SELECT ON master_control."+table+" TO "+db.names.app);
    assert.equal((await app.query("SELECT * FROM master_control."+table)).rowCount,0);
