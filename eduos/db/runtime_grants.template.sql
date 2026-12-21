@@ -149,6 +149,8 @@ REVOKE UPDATE (active, seq) ON transport_stops FROM eduos_app;
 GRANT SELECT ON transport_route_changes TO eduos_app;
 REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON transport_route_changes FROM eduos_app;
 REVOKE ALL ON FUNCTION eduos_transport_route_edit_guard(), eduos_transport_stop_edit_guard(), eduos_transport_route_history() FROM eduos_app;
+-- TRN-01 (352): the route guard, as the caller, reads the transaction's change comment through this helper.
+GRANT EXECUTE ON FUNCTION eduos_transport_change_comment() TO eduos_app;
 GRANT SELECT, INSERT ON transport_checkins TO eduos_app;
 GRANT SELECT, INSERT ON transport_vehicle_inspections TO eduos_app;
 REVOKE UPDATE, DELETE, TRUNCATE ON transport_vehicle_inspections FROM eduos_app;

@@ -18,9 +18,9 @@ DATABASE_URL=<owner url> npm run db:migrate
 The runner's historical fixed list ends at
 `050_restore_safe_generated_columns.sql`. It discovers every later numbered
 migration with `shippedMigrations()` and applies the discovered files in
-filename order. The checkout through ATH-14 part C and WATCH-01 slice 4
-contains **342 numbered migration files**, with the highest prefix at 351
-(`351_watch01_viewer_watch.sql`). Prefixes 335–351 are contiguous.
+filename order. The checkout through ATH-14 part C, WATCH-01 slice 4 and TRN-01
+route change comments contains **343 numbered migration files**, with the highest
+prefix at 352 (`352_trn01_route_change_comments.sql`). Prefixes 335–352 are contiguous.
 Prefixes 084 and 141–149 are
 intentionally unused. Prefixes 083 and 086 each have two historical files;
 do not rename, renumber, fill gaps, or edit an already-applied migration.
@@ -174,6 +174,7 @@ The post-37.7.4 migration additions on this checkout are:
 | `349_ath14c_traveling_medical_cards.sql` | ATH-14 part C step C. Medical action cards for traveling teams: the host athletic director's per-game trainer assignment, the traveling school's record of which card went to which game (no card text), and the host's received cards (athlete name and the four HO-02 card fields, a treated mark and an expiry at midnight after the game day in the host school's time). Definer-only under forced RLS. Definers let the traveling school's nurse or athletic trainer send (checking the agreed game, both districts opted in, the signed district sports slip and an active shared card), the host athletic director or assigned trainer read and mark treated, and the home nurse mark the log updated, which deletes both sides. Extends `ho_read_log`'s record types; every read is logged. Adds the `eduos_retention_feature_medical_cards` purge to the nightly retention run. No backfill. Apply the runtime grants template with the migration. |
 | `350_watch01_viewer_passes.sql` | WATCH-01 slice 3. A viewer buys a stream pass or season stream pass through the district's own checkout: each viewer who buys gets one buyer row in `users` (issuer `urn:eduos:viewer`, no sign-in) that a trigger keeps out of every district, family and private school; a restrictive policy lets the `viewer` role order one stream pass at a time and nothing else; the payment and settlement policies accept `viewer` beside `parent`; `viewer_pass_orders` records where each order lives; the catalog names each pass's ticket type. Apply the runtime grants template with the migration. |
 | `351_watch01_viewer_watch.sql` | WATCH-01 slice 4. One definer, `eduos_viewer_event_place`, that gives a viewer's access check the event's district and school only while its latest stream is public, not over, in a district that allows public streams. The district's existing stream gate (kill switch, media consent, pass) then runs as the viewer's buyer row. No table, no backfill. Apply the runtime grants template with the migration. |
+| `352_trn01_route_change_comments.sql` | TRN-01 slice 3. Adds an optional staff `comment` (1 to 500 characters) to `transport_route_changes`; the route and stop history triggers copy it from the transaction's `app.route_change_comment` setting, and the route guard refuses retiring a route without one. Who reads the history is unchanged. Existing history rows keep a null comment. Apply the runtime grants template with the migration (one new helper function). |
 
 These migration names describe schema changes, not proof that every associated
 client workflow or production integration is enabled. In particular, migrations
