@@ -144,7 +144,7 @@ district's own view is unchanged.
 Decided (Mathew, 19 December 2026): build the signed exchange first; the shared
 table waits for its own security review.
 
-Still open: how a state association is represented in EduOS for playoff
+Planned in [state association accounts](ATH-14-STATE-ASSOCIATION-ACCOUNTS-REQUIREMENTS.md) (owner's review): how a state association is represented in EduOS for playoff
 officials and for state-overseen games (EduOS has no state-association account
 today). The shared table's security review is done
 ([ATH-14 shared table security review](ATH-14-SHARED-TABLE-SECURITY-REVIEW.md),
