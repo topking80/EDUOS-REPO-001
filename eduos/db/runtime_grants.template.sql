@@ -2039,3 +2039,5 @@ GRANT EXECUTE ON FUNCTION eduos_state_associations_public(), eduos_state_associa
   eduos_state_association_staff_remove(uuid,uuid,uuid,text), eduos_state_association_chair_add(uuid,uuid,uuid,text,text),
   eduos_state_association_chair_remove(uuid,uuid,uuid), eduos_state_association_my_contact(uuid,uuid),
   eduos_state_association_set_my_contact(uuid,uuid,boolean,boolean,boolean,text,text) TO eduos_app;
+-- 356 (WATCH-01 slice 6): the livestream credentials of one live stream in the caller's district, to sign its playback address.
+GRANT EXECUTE ON FUNCTION eduos_stream_playback_secret(uuid) TO eduos_app;

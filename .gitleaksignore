@@ -28,3 +28,5 @@ aff32e74aadeb1b467f4e82f319bde52077bb699:eduos/test/integration/purchase-request
 # FIN-04 slice 2: deterministic integration-test idempotency values; these are not credentials.
 e46434832a736c6d235e2ddbde1e5069660e1936:eduos/test/integration/purchase-budget-lines.test.js:generic-api-key:262
 e46434832a736c6d235e2ddbde1e5069660e1936:eduos/test/integration/purchase-budget-lines.test.js:generic-api-key:268
+# WATCH-01 slice 6: the base64 of "not a key" in the playback unit test's first commit (PR #791), since built at runtime.
+e1e2142a619d6a35d8f4d5172bec6e9bdd711303:eduos/test/stream-playback.test.js:generic-api-key:40
