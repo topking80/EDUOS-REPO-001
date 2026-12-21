@@ -101,6 +101,8 @@ Slice 1 (server): `db/355_ath14_state_associations.sql`, `src/state-association-
 
 Slice 2 (server): `db/357_ath14_association_oversight.sql`, `src/state-association-routes.js` and `src/athletic-challenge-routes.js` build the superintendent's links to associations, the host athletic director's oversight mark on a scheduled game both districts' associations share, each district's signed `association_roster` (name, school, grade, eligible; slip-granted athletes only, pending left out, never a reason), the Eligibility and admin groups' read, deletion on unlink and the day-after-game purge, tested in `test/integration/state-association-oversight.test.js`.
 
+Slice 3 (server): `db/359_ath14_association_officials.sql`, `src/state-association-routes.js`, `src/athletic-challenge-routes.js` and `src/federation/challenge.js` build the playoff mark on the oversight (default false), the association's officials list (name, registration number, sports, certified dates; retire with a reason) kept by its Officials and admin groups, assignment of an active official certified on the game day to a playoff game it oversees (one per official per game; removal with a reason), each change signed as `association_official` (game, name, role, assigned or removed) to both districts and read by either side's athletic director, principal or superintendent, and the ATH-08 guard refusing the district's own assignment on such a game, tested in `test/integration/state-association-officials.test.js`.
+
 - Slice 1 (phone): the superintendent and district IT list pending and active
   associations with their vouches, vouch for one and propose one in
   `state_associations_screen.dart`; association staff use the web page, and a
@@ -159,6 +161,19 @@ Defaults the build takes from the owner's answers (each can be changed):
 4. **Later slices:** the association's own officials list and assigning them to
    playoff games (answer 6); state oversight replacing the two superintendents'
    approvals (answer 1); association-created playoff games.
+
+## 7b. Slice 3: officials for playoff games
+
+Owner's answer 6: "the host school handles the officials unless it is a playoff match then the state association handles
+it". When the host athletic director marks a game state-overseen, it also says whether it's a playoff game (default no).
+On a playoff game the association's Officials and admin groups assign officials from its own list (adults: name,
+registration number, sports and certified dates; no contact details): only an active official certified on the game day,
+each with a role (referee, umpire, judge, line, other), at most once per game, and removed with a reason that stays with
+the association. Each assignment and removal reaches both districts as a signed message holding only the game, the
+official's name, the role and whether they were assigned or removed; either side's athletic director, its principal and
+its superintendent read the current list. On that game the district's own ATH-08 assignment for its contest is refused;
+every other game keeps ATH-08 as it is. The association's assignments, and the districts' copies, go with its game: when
+a district unlinks, or the day after the game.
 
 ## 8. Original open questions
 
