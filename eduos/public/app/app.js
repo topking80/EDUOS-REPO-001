@@ -5566,6 +5566,8 @@ const PURCHASE_ERR = {
   invalid_purchase_order_invoice: "Check the invoice number and amount.",
   invalid_purchase_budget_link: "Pick a budget line.",
   invalid_cancellation: "Give a reason of at least 3 characters.",
+  invalid_execution: "Enter the payment reference, up to 160 characters.",
+  invalid_reconciliation: "Enter where you checked the payment, up to 160 characters.",
   purchasing_conflict: "This couldn't be saved as it stands. It may already be done, or the budget line or order may not have enough left."
 };
 const purchaseErr = (e, fallback) => PURCHASE_ERR[e?.body?.error] || fallback;
@@ -5731,6 +5733,9 @@ async function purchaseDetail(id, { me, form, refresh, whoAsked }) {
 
   // FIN-04: only the requester links a budget line, while no order exists yet.
   const budgetCard = () => {
+    const linked = r.budgetLine;
+    if (linked) return h("section", { class: "card", "aria-label": "Budget line" }, h("h4", {}, "Budget line"),
+      h("p", {}, linked.lineNo == null ? "A school budget line is linked." : `Linked to line ${linked.lineNo} · ${linked.category} · ${money(linked.amountCents, "USD")}`));
     if (!mine || !r.schoolId || order || !["submitted", "approved"].includes(status)) return null;
     const slot = h("div", { class: "stack" });
     const open = async () => {
@@ -5752,7 +5757,7 @@ async function purchaseDetail(id, { me, form, refresh, whoAsked }) {
     };
     slot.append(h("button", { class: "btn", type: "button", onclick: open }, "Choose a budget line"));
     return h("section", { class: "card", "aria-label": "Budget line" }, h("h4", {}, "Budget line"),
-      h("p", { class: "muted small" }, "A school purchase order needs an approved budget line from the same school. Skip this if you've already linked one."), slot);
+      h("p", { class: "muted small" }, "A school purchase order needs an approved budget line from the same school."), slot);
   };
 
   const orderCard = () => {
@@ -5769,14 +5774,59 @@ async function purchaseDetail(id, { me, form, refresh, whoAsked }) {
       }));
   };
 
+  // FIN-13 vendor payment: the recorder can't approve it, and neither the
+  // recorder nor the approver can reconcile it. Anyone in scope marks it paid.
+  const invoicePayment = i => {
+    const pay = `/api/finance/controls/${encodeURIComponent(i.financialControlId)}`, label = `invoice ${i.invoiceNumber}`;
+    const send = async (step, body, done) => {
+      try { await api.post(`${pay}/${step}`, body); await refresh(done); }
+      catch (ex) {
+        toast(ex?.body?.error === "financial_control_forbidden"
+          ? "EduOS refused this. The person who recorded an invoice can't approve its payment, and whoever recorded or approved it can't reconcile it."
+          : purchaseErr(ex, "Couldn't save that. Reload to see where the payment stands."));
+      }
+    };
+    const recorded = i.receivedBy === me.userId, approved = i.approvedBy === me.userId;
+    if (i.controlStatus === "submitted") {
+      if (recorded) return h("p", { class: "small" }, "You recorded this invoice, so another school or district leader must approve its payment.");
+      const slot = h("div", { class: "btns" },
+        h("button", { class: "btn primary small", type: "button", "aria-label": `Approve payment for ${label}`, onclick: async () => {
+          if (await ask({ title: "Approve this payment?", text: `Invoice ${i.invoiceNumber} · ${money(i.amountCents, i.currency)}. An approval can't be undone. It doesn't pay the vendor.`, confirm: "Approve payment" }))
+            await send("decision", { approve: true }, "Payment approved.");
+        } }, "Approve payment"),
+        h("button", { class: "btn small", type: "button", "aria-label": `Reject payment for ${label}`, onclick: e => reasonForm(slot, "Why reject this payment?",
+          why => send("decision", { approve: false, reason: why }, "Payment rejected."), 500, e.currentTarget) }, "Reject payment"));
+      return slot;
+    }
+    if (i.controlStatus === "approved") return h("div", { class: "btns" },
+      h("button", { class: "btn small", type: "button", "aria-label": `Mark paid, ${label}`, onclick: async () => {
+        const ref = await ask({ title: "Mark this invoice paid?", text: `Do this only after the district has paid ${money(i.amountCents, i.currency)} through its finance system. EduOS doesn't send money. Don't enter bank account or card numbers.`,
+          label: "Payment reference (cheque or finance-system number)", maxlength: 160, confirm: "Mark paid" });
+        if (ref) await send("execution", { externalReference: ref }, "Marked paid.");
+      } }, "Mark paid"));
+    if (i.controlStatus === "executed") {
+      if (recorded || approved) return h("p", { class: "small" }, `You ${recorded ? "recorded this invoice" : "approved this payment"}, so a third leader must reconcile it.`);
+      return h("div", { class: "btns" },
+        h("button", { class: "btn small", type: "button", "aria-label": `Reconcile ${label}`, onclick: async () => {
+          const ref = await ask({ title: "Reconcile this payment?", text: "Check the payment against the bank statement or ledger first. Don't enter bank account or card numbers.",
+            label: "Where you checked it (statement or ledger reference)", maxlength: 160, confirm: "Reconcile" });
+          if (ref) await send("reconciliation", { evidence: { reference: ref } }, "Payment reconciled.");
+        } }, "Reconcile"));
+    }
+    return null;
+  };
+
   const invoiceCard = () => {
     if (!invoices) return null;
     const number = h("input", { id: "pi-number", maxlength: 160 }), amount = h("input", { id: "pi-amount", inputmode: "decimal", placeholder: "0.00" });
     const key = cmKey();
     return h("section", { class: "card", "aria-label": "Vendor invoices" }, h("h4", {}, "Vendor invoices"),
       h("p", {}, `Invoiced ${money(invoices.invoicedCents, invoices.currency)} of ${money(invoices.totalCents, invoices.currency)} · ${money(invoices.remainingCents, invoices.currency)} left`),
-      invoices.invoices.length ? h("ul", { class: "list" }, invoices.invoices.map(i => h("li", { class: "row wrap" },
-        h("span", { class: "grow" }, `Invoice ${i.invoiceNumber} · ${money(i.amountCents, i.currency)} · received ${fmtDay(i.receivedAt)}`), purchaseChip(i.controlStatus))))
+      invoices.invoices.length ? [
+        h("p", { class: "notice" }, "These buttons only record decisions in EduOS. They don't pay the vendor, move money or contact a bank or payment provider. Pay through the district's finance system first, then record it here."),
+        h("ul", { class: "list" }, invoices.invoices.map(i => h("li", { class: "stack" },
+          h("div", { class: "row wrap" }, h("span", { class: "grow" }, `Invoice ${i.invoiceNumber} · ${money(i.amountCents, i.currency)} · received ${fmtDay(i.receivedAt)}`), purchaseChip(i.controlStatus)),
+          invoicePayment(i))))]
         : empty("No invoices recorded yet."),
       invoices.remainingCents > 0 ? form("Record invoice", [
         h("p", { class: "muted small" }, "Recording an invoice asks for payment approval. The person who records it can't approve it."),

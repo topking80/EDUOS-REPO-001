@@ -70,6 +70,7 @@ describe("FIN-04 purchase budget lines", { skip }, () => {
     line.nine = await addLine(9, 100000);
     line.ten = await addLine(10, 100000);
     line.eleven = await addLine(11, 100000);
+    line.twelve = await addLine(12, 100000);
     ok(await as("p1")("POST", `${B}/${budget.id}/submit`, {}));
     ok(await as("supt1")("POST", `${B}/${budget.id}/decision`, { approve: true }));
     vendor = ok(await as("p1")("POST", V, { name: "FIN-04 Slice 2 Vendor" }), 201);
@@ -179,6 +180,29 @@ describe("FIN-04 purchase budget lines", { skip }, () => {
     const districtWide = ok(await as("supt1")("POST", R, { ...payload(10000, "fin04-district-request-01"), schoolId: undefined }), 201);
     assert.equal(districtWide.schoolId, null, "the request is district-level");
     assert.equal((await link("supt1", districtWide.id, line.four.id)).status, 403, "a district-level request is refused");
+  });
+
+  it("shows the linked budget line on the request read to its school and district only", async () => {
+    const request = await newRequest(10000, "fin04-read-linked-000001");
+    const unlinked = await newRequest(10000, "fin04-read-unlinked-0001");
+    ok(await link("p1", request.id, line.twelve.id), 201);
+    const expected = { id: line.twelve.id, lineNo: 12, category: "instruction", amountCents: 100000 };
+    for (const who of ["p1", "vp1", "supt1"]) {
+      assert.deepEqual(ok(await as(who)("GET", `${R}/${request.id}`)).budgetLine, expected, `${who} sees the linked line`);
+      const listed = ok(await as(who)("GET", R));
+      assert.deepEqual(listed.find(r => r.id === request.id)?.budgetLine, expected, `${who} sees it in the list`);
+      assert.equal("budgetLine" in listed.find(r => r.id === unlinked.id), false, "an unlinked request has none");
+    }
+    for (const who of ["p2", "supt2"]) {
+      assert.equal((await as(who)("GET", `${R}/${request.id}`)).status, 404, `${who} cannot read the request`);
+      const listed = ok(await as(who)("GET", R));
+      assert.equal(listed.some(r => r.id === request.id || r.budgetLine?.id === line.twelve.id), false,
+        `${who} sees neither the request nor its line`);
+    }
+    for (const who of ["t1", "pa", "pu"]) {
+      assert.equal((await as(who)("GET", `${R}/${request.id}`)).status, 403, `${who} has no purchasing role`);
+      assert.equal((await as(who)("GET", R)).status, 403, `${who} gets no list`);
+    }
   });
 
   it("refuses line availability to a same-school teacher and parent and to another school's principal", async () => {

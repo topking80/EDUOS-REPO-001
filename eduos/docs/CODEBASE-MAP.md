@@ -246,7 +246,11 @@ installs on a phone from `/app/`.
   through `/api/finance/controls/:id/decision`, cancel one's own, add the vendor's quote, link the school budget
   line (requester only), issue the purchase order and record vendor invoices. The requester sees no approve
   control on their own request; the server's refusals (such as 409 `purchase_order_requires_budget_line`) show
-  in plain words. Nothing here pays a vendor or calls a payment provider.
+  in plain words. The request read carries its linked `budgetLine`, so the screens show it and hide the link
+  control. Each invoice's FIN-13 `vendor_payment` is approved or rejected, marked paid and reconciled through
+  `/api/finance/controls/:id/decision|execution|reconciliation`; the invoice read carries `approvedBy` and
+  `executedBy`, so the recorder sees no approve and the recorder or approver no reconcile. These only record in
+  EduOS: nothing here pays a vendor, moves money or calls a payment provider.
 
 `public/index.html` and the `eduos-vision.*` files are the older landing and vision pages.
 

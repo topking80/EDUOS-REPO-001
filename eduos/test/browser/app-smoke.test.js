@@ -270,9 +270,20 @@ function mockApi(role, pathname, failWebhookLoads = false) {
   if (ops07) {
     const pr = (id, title, requestedBy, controlStatus) => ({ id, schoolId: "s1", requestedBy, title, vendorName: "Maple Supplies", vendorId: "v1",
       justification: "Worn out", amountCents: 12500, currency: "USD", financialControlId: `fc-${id}`, controlStatus, createdAt: now });
-    const list = [pr("pr1", "Classroom chairs", "u1", "submitted"), pr("pr2", "Science kits", "u9", "submitted"), pr("pr3", "Library shelves", "u9", "approved")];
+    const list = [pr("pr1", "Classroom chairs", "u1", "submitted"), pr("pr2", "Science kits", "u9", "submitted"), pr("pr3", "Library shelves", "u9", "approved"),
+      { ...pr("pr4", "Art supplies", "u1", "approved"), budgetLine: { id: "bl3", lineNo: 3, category: "instruction", amountCents: 400000 } },
+      { ...pr("pr5", "Gym mats", "u9", "approved"), amountCents: 50000, budgetLine: { id: "bl4", lineNo: 4, category: "athletics", amountCents: 900000 } }];
     const one = list.find(r => pathname === `/api/purchasing/requests/${r.id}`);
     if (one) return { data: one };
+    if (pathname === "/api/purchasing/requests/pr5/purchase-order") return { data: { id: "po5", orderNumber: "PO-0000000005AB", requestId: "pr5", quoteId: "q5", vendorId: "v1",
+      financialControlId: "fc-pr5", currency: "USD", totalCents: 50000, issuedBy: "u9", issuedAt: now, lineItems: [] } };
+    if (pathname === "/api/purchasing/requests/pr5/invoices") {
+      const inv = (n, controlStatus, receivedBy, approvedBy) => ({ id: `i${n}`, purchaseOrderId: "po5", invoiceNumber: `INV-${n}`, amountCents: 10000, currency: "USD",
+        receivedBy, receivedAt: now, financialControlId: `fc-i${n}`, controlStatus, ...(approvedBy ? { approvedBy } : {}) });
+      // The smoke user recorded INV-1 and approved INV-4, so neither offers them the next step.
+      return { data: { purchaseOrderId: "po5", orderNumber: "PO-0000000005AB", currency: "USD", totalCents: 50000, invoicedCents: 50000, remainingCents: 0,
+        invoices: [inv(1, "submitted", "u1"), inv(2, "submitted", "u9"), inv(3, "approved", "u9", "u8"), inv(4, "executed", "u9", "u1"), inv(5, "executed", "u9", "u8")] } };
+    }
     if (pathname === "/api/purchasing/requests/pr3/quote") return { data: { id: "q3", requestId: "pr3", vendorId: "v1", currency: "USD", totalCents: 12500, capturedAt: now,
       lineItems: [{ position: 1, description: "Shelf", quantity: 5, unitPriceCents: 2500, lineTotalCents: 12500 }] } };
     if (/^\/api\/purchasing\/requests\/pr\d\/(quote|purchase-order)$/.test(pathname)) return null;
@@ -3605,6 +3616,8 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
   }
   // OPS-07 / FIN-04: a principal sees no approve control on their own purchase request, rejects another leader's with a
   // reason, sees the server refuse a purchase order without a budget line in plain words, and asks to buy something.
+  // It shows a linked budget line without the link control, and offers invoice payment steps only to someone FIN-13
+  // lets take them: no approve on an invoice the user recorded, no reconcile on one they approved.
   // A teacher and a nurse see no purchasing. Passes axe.
   {
     let page;
@@ -3674,6 +3687,42 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
           || made.amountCents !== 4050 || "vendorName" in made || "schoolId" in made || !/^[0-9a-f]{32}$/.test(made.idempotencyKey || ""))
           failures.push(`principal new purchase request: ${JSON.stringify(made)}`);
         if (await page.eval(`[...document.querySelectorAll("#pr-vendor option")].some(o => o.textContent === "Old Vendor")`)) failures.push("principal: a suspended vendor can be picked");
+
+        // FIN-04: a linked budget line shows, and the link control is gone.
+        await waitFor(`!!${view("Art supplies")}`);
+        await page.eval(`${view("Art supplies")}.click()`);
+        if (!(await waitFor(`(${detail}?.innerText || "").includes("Linked to line 3 · instruction")`))) failures.push("principal: linked budget line isn't shown");
+        else if (await page.eval(hasButton("Choose a budget line"))) failures.push("principal: can link a second budget line");
+
+        // FIN-13 vendor payment: no approve on an invoice the smoke user recorded, no reconcile on one they approved.
+        await page.eval(`${view("Gym mats")}.click()`);
+        const payButton = label => `document.querySelector(${jsLiteral(`#purchase-detail button[aria-label="${label}"]`)})`;
+        if (!(await waitFor(`!!${payButton("Approve payment for invoice INV-2")}`))) failures.push("principal: another leader's invoice has no Approve payment");
+        else {
+          const pay = await page.eval(`${detail}.innerText`);
+          if (!pay.includes("don't pay the vendor, move money or contact a bank or payment provider")) failures.push("principal: payment controls don't say EduOS moves no money");
+          if (!pay.includes("You recorded this invoice, so another school or district leader must approve its payment.")) failures.push("principal: own invoice doesn't say someone else approves it");
+          if (await page.eval(`!!${payButton("Approve payment for invoice INV-1")} || !!${payButton("Reject payment for invoice INV-1")}`)) failures.push("principal: can approve the payment of an invoice they recorded");
+          if (await page.eval(`!!${payButton("Reconcile invoice INV-4")}`)) failures.push("principal: can reconcile a payment they approved");
+          if (!pay.includes("You approved this payment, so a third leader must reconcile it.")) failures.push("principal: approved payment doesn't say a third leader reconciles it");
+          if (!(await page.eval(`!!${payButton("Reconcile invoice INV-5")}`))) failures.push("principal: another leader's paid invoice has no Reconcile");
+          await axeScan(page, "principal: vendor invoice payments", a11y);
+          await page.eval(`${payButton("Approve payment for invoice INV-2")}.click()`);
+          await waitFor(`!!document.querySelector("dialog[open]")`);
+          await page.eval(`document.querySelector("dialog[open] button[type=submit]").click()`);
+          await sentCount(4);
+          if (JSON.stringify(purchaseSent[3]) !== JSON.stringify({ path: "/api/finance/controls/fc-i2/decision", approve: true }))
+            failures.push(`principal approve payment: ${JSON.stringify(purchaseSent[3])}`);
+          if (!(await waitFor(`!!${payButton("Mark paid, invoice INV-3")}`))) failures.push("principal: approved invoice has no Mark paid");
+          else {
+            await page.eval(`${payButton("Mark paid, invoice INV-3")}.click()`);
+            await waitFor(`!!document.querySelector("dialog[open] textarea")`);
+            await page.eval(`(() => { document.querySelector("dialog[open] textarea").value = "CHQ-2041"; document.querySelector("dialog[open] button[type=submit]").click(); })()`);
+            await sentCount(5);
+            if (JSON.stringify(purchaseSent[4]) !== JSON.stringify({ path: "/api/finance/controls/fc-i3/execution", externalReference: "CHQ-2041" }))
+              failures.push(`principal mark paid: ${JSON.stringify(purchaseSent[4])}`);
+          }
+        }
       }
       if (page.errors.length) failures.push(`principal purchasing: ${page.errors[0].split("\n")[0]}`);
     } finally { page?.close(); ops07 = false; }

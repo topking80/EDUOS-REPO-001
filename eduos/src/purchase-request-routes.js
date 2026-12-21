@@ -14,13 +14,21 @@ const shape = r => ({
   justification: r.justification, amountCents: Number(r.amount_cents),
   currency: r.currency, financialControlId: r.financial_control_id,
   ...(r.linked_vendor_id ? { vendorId: r.linked_vendor_id } : {}),
+  // FIN-04: the linked budget line. Its number, category and amount come only
+  // when the caller may also read the school budget (FIN-02 RLS).
+  ...(r.budget_line_id ? { budgetLine: { id: r.budget_line_id,
+    ...(r.budget_line_no == null ? {} : { lineNo: r.budget_line_no, category: r.budget_line_category,
+      amountCents: Number(r.budget_line_amount) }) } } : {}),
   controlStatus: r.control_status, createdAt: r.created_at
 });
 const invoiceShape = r => ({
   id: r.id, purchaseOrderId: r.purchase_order_id, invoiceNumber: r.invoice_number,
   amountCents: Number(r.amount_cents), currency: r.currency, receivedBy: r.received_by,
   receivedAt: r.received_at, financialControlId: r.financial_control_id,
-  controlStatus: r.control_status ?? "submitted"
+  controlStatus: r.control_status ?? "submitted",
+  // FIN-13 payment actors, so the screens hide controls the database would refuse.
+  ...(r.approved_by ? { approvedBy: r.approved_by } : {}),
+  ...(r.executed_by ? { executedBy: r.executed_by } : {})
 });
 
 export function registerPurchaseRequestRoutes(app) {
@@ -43,19 +51,26 @@ export function registerPurchaseRequestRoutes(app) {
   };
 
   app.get(base, requireSession, limiter, run(async c => {
-    const list = await rows(c, `SELECT p.*, a.status AS control_status, l.vendor_id AS linked_vendor_id
+    const list = await rows(c, `SELECT p.*, a.status AS control_status, l.vendor_id AS linked_vendor_id,
+        bl.budget_line_id, sl.line_no AS budget_line_no, sl.category AS budget_line_category, sl.amount_cents AS budget_line_amount
       FROM purchase_requests p JOIN financial_control_actions a
         ON a.district_id=p.district_id AND a.id=p.financial_control_id
       LEFT JOIN purchase_request_vendor_links l ON l.district_id=p.district_id AND l.request_id=p.id
+      LEFT JOIN purchase_request_budget_lines bl ON bl.district_id=p.district_id AND bl.request_id=p.id
+      LEFT JOIN school_budget_lines sl ON sl.district_id=bl.district_id AND sl.id=bl.budget_line_id
       ORDER BY p.created_at DESC LIMIT 200`);
     return list.map(shape);
   }));
   app.get(`${base}/:id`, requireSession, limiter, run(async (c, req) => {
     if (!validId(req.params.id)) throw new HttpError(400, "invalid_purchase_request_id");
-    const r = await one(c, `SELECT p.*, a.status AS control_status, l.vendor_id AS linked_vendor_id
+    const r = await one(c, `SELECT p.*, a.status AS control_status, l.vendor_id AS linked_vendor_id,
+        bl.budget_line_id, sl.line_no AS budget_line_no, sl.category AS budget_line_category, sl.amount_cents AS budget_line_amount
       FROM purchase_requests p JOIN financial_control_actions a
         ON a.district_id=p.district_id AND a.id=p.financial_control_id
-      LEFT JOIN purchase_request_vendor_links l ON l.district_id=p.district_id AND l.request_id=p.id WHERE p.id=$1`, [req.params.id]);
+      LEFT JOIN purchase_request_vendor_links l ON l.district_id=p.district_id AND l.request_id=p.id
+      LEFT JOIN purchase_request_budget_lines bl ON bl.district_id=p.district_id AND bl.request_id=p.id
+      LEFT JOIN school_budget_lines sl ON sl.district_id=bl.district_id AND sl.id=bl.budget_line_id
+      WHERE p.id=$1`, [req.params.id]);
     if (!r) throw new HttpError(404, "purchase_request_not_found");
     return shape(r);
   }));
@@ -275,7 +290,7 @@ export function registerPurchaseRequestRoutes(app) {
       FROM purchase_orders o JOIN purchase_requests p ON p.district_id=o.district_id AND p.id=o.request_id
       WHERE o.request_id=$1`, [req.params.id]);
     if (!order) throw new HttpError(404, "purchase_order_not_found");
-    const invoices = await rows(c, `SELECT i.*, a.status AS control_status
+    const invoices = await rows(c, `SELECT i.*, a.status AS control_status, a.approved_by, a.executed_by
       FROM purchase_order_invoices i JOIN financial_control_actions a
         ON a.district_id=i.district_id AND a.id=i.financial_control_id
       WHERE i.purchase_order_id=$1 ORDER BY i.received_at, i.id`, [order.id]);

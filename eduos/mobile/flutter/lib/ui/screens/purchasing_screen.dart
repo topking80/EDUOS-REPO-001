@@ -47,6 +47,8 @@ const purchaseErrorMessages = {
   'invalid_purchase_order_invoice': 'Check the invoice number and amount.',
   'invalid_purchase_budget_link': 'Pick a budget line.',
   'invalid_cancellation': 'Give a reason of at least 3 characters.',
+  'invalid_execution': 'Enter the payment reference, up to 160 characters.',
+  'invalid_reconciliation': 'Enter where you checked the payment, up to 160 characters.',
   'purchasing_conflict': "This couldn't be saved as it stands. It may already be done, or the budget line or order may not have enough left.",
 };
 
@@ -328,7 +330,10 @@ class _PurchasingScreenState extends State<PurchasingScreen> {
           ]),
       ]),
       _quoteCard(r, quote, path, currency),
-      if (mine && r['schoolId'] != null && order == null && (status == 'submitted' || status == 'approved')) _budgetCard(r, path),
+      if (r['budgetLine'] != null)
+        _linkedLineCard(obj(r['budgetLine']))
+      else if (mine && r['schoolId'] != null && order == null && (status == 'submitted' || status == 'approved'))
+        _budgetCard(r, path),
       if (order != null)
         SectionCard(title: 'Purchase order ${str(order['orderNumber'])}', children: [
           Text('${money(order['totalCents'], str(order['currency'], currency))} · issued ${fmtDay(date(order['issuedAt']))} by ${order['issuedBy'] == userId ? 'you' : 'another leader'}'),
@@ -350,7 +355,7 @@ class _PurchasingScreenState extends State<PurchasingScreen> {
             child: const Text('Issue purchase order'),
           ),
         ]),
-      if (invoices != null) _invoiceCard(invoices, path, id),
+      if (invoices != null) _invoiceCard(invoices, path, id, userId),
     ]);
   }
 
@@ -402,11 +407,17 @@ class _PurchasingScreenState extends State<PurchasingScreen> {
     ]);
   }
 
+  Widget _linkedLineCard(Json line) => SectionCard(title: 'Budget line', children: [
+        Text(line['lineNo'] == null
+            ? 'A school budget line is linked.'
+            : 'Linked to line ${integer(line['lineNo'])} · ${str(line['category'])} · ${money(line['amountCents'])}'),
+      ]);
+
   // FIN-04: only the requester links a budget line, while no order exists yet.
   Widget _budgetCard(Json r, String path) {
     final lines = _budgetLines;
     return SectionCard(title: 'Budget line', children: [
-      const Text("A school purchase order needs an approved budget line from the same school. Skip this if you've already linked one."),
+      const Text('A school purchase order needs an approved budget line from the same school.'),
       const SizedBox(height: 8),
       if (lines == null)
         OutlinedButton(
@@ -456,18 +467,90 @@ class _PurchasingScreenState extends State<PurchasingScreen> {
     ]);
   }
 
-  Widget _invoiceCard(Json inv, String path, String id) {
+  /// FIN-13 vendor payment: the recorder can't approve it, and neither the
+  /// recorder nor the approver can reconcile it. Anyone in scope marks it paid.
+  Widget? _payment(Json i, String requestId, String userId, String currency) {
+    final actionId = Uri.encodeComponent(str(i['financialControlId']));
+    final control = '/api/finance/controls/$actionId';
+    final number = str(i['invoiceNumber']), amount = money(i['amountCents'], str(i['currency'], currency));
+    final recorded = i['receivedBy'] == userId, approved = i['approvedBy'] == userId;
+    Future<void> send(String path, Json body, String done) async {
+      final ok = await _send(path, body, done: done, failed: "Couldn't save that. Pull down to see where the payment stands.");
+      if (ok) {
+        _open(requestId);
+      } else if (mounted && _error == purchaseErrorMessages['financial_control_forbidden']) {
+        setState(() => _error = "EduOS refused this. The person who recorded an invoice can't approve its payment, "
+            "and whoever recorded or approved it can't reconcile it.");
+      }
+    }
+
+    switch (str(i['controlStatus'])) {
+      case 'submitted':
+        if (recorded) return const Text('You recorded this invoice, so another school or district leader must approve its payment.');
+        return Wrap(spacing: 8, runSpacing: 8, children: [
+          FilledButton(
+            onPressed: _busy ? null : () async {
+              if (!await confirm(context, title: 'Approve this payment?',
+                  text: "Invoice $number · $amount. An approval can't be undone. It doesn't pay the vendor.", action: 'Approve payment')) {
+                return;
+              }
+              if (mounted) await send('$control/decision', {'approve': true}, 'Payment approved.');
+            },
+            child: Text('Approve payment', semanticsLabel: 'Approve payment for invoice $number'),
+          ),
+          OutlinedButton(
+            onPressed: _busy ? null : () async {
+              final why = await promptText(context, title: 'Reject this payment?', label: 'Why reject this payment?', action: 'Reject payment');
+              if (why != null && mounted) await send('$control/decision', {'approve': false, 'reason': why}, 'Payment rejected.');
+            },
+            child: Text('Reject payment', semanticsLabel: 'Reject payment for invoice $number'),
+          ),
+        ]);
+      case 'approved':
+        return OutlinedButton(
+          onPressed: _busy ? null : () async {
+            final ref = await promptText(context, title: 'Mark this invoice paid?',
+                text: "Do this only after the district has paid $amount through its finance system. EduOS doesn't send money. "
+                    "Don't enter bank account or card numbers.",
+                label: 'Payment reference (cheque or finance-system number)', action: 'Mark paid', maxLength: 160);
+            if (ref != null && mounted) await send('$control/execution', {'externalReference': ref}, 'Marked paid.');
+          },
+          child: Text('Mark paid', semanticsLabel: 'Mark paid, invoice $number'),
+        );
+      case 'executed':
+        if (recorded || approved) {
+          return Text('You ${recorded ? 'recorded this invoice' : 'approved this payment'}, so a third leader must reconcile it.');
+        }
+        return OutlinedButton(
+          onPressed: _busy ? null : () async {
+            final ref = await promptText(context, title: 'Reconcile this payment?',
+                text: "Check the payment against the bank statement or ledger first. Don't enter bank account or card numbers.",
+                label: 'Where you checked it (statement or ledger reference)', action: 'Reconcile', maxLength: 160);
+            if (ref != null && mounted) await send('$control/reconciliation', {'evidence': {'reference': ref}}, 'Payment reconciled.');
+          },
+          child: Text('Reconcile', semanticsLabel: 'Reconcile invoice $number'),
+        );
+    }
+    return null;
+  }
+
+  Widget _invoiceCard(Json inv, String path, String id, String userId) {
     final currency = str(inv['currency'], 'USD'), list = objs(inv['invoices']);
     return SectionCard(title: 'Vendor invoices', children: [
       Text('Invoiced ${money(inv['invoicedCents'], currency)} of ${money(inv['totalCents'], currency)} · ${money(inv['remainingCents'], currency)} left'),
       if (list.isEmpty) const EmptyState('No invoices recorded yet.'),
-      for (final i in list)
+      if (list.isNotEmpty)
+        const Notice("These buttons only record decisions in EduOS. They don't pay the vendor, move money or contact a bank or payment provider. "
+            'Pay through the district\'s finance system first, then record it here.'),
+      for (final i in list) ...[
         ListTile(
           contentPadding: EdgeInsets.zero,
           title: Text('Invoice ${str(i['invoiceNumber'])} · ${money(i['amountCents'], str(i['currency'], currency))}'),
           subtitle: Text('Received ${fmtDay(date(i['receivedAt']))}'),
           trailing: StatusChip(str(i['controlStatus']), text: _statusText[str(i['controlStatus'])]),
         ),
+        if (_payment(i, id, userId, currency) case final payment?) payment,
+      ],
       if (integer(inv['remainingCents']) > 0) ...[
         const Text("Recording an invoice asks for payment approval. The person who records it can't approve it."),
         TextField(controller: _invoiceNumber, maxLength: 160, decoration: const InputDecoration(labelText: 'Invoice number')),

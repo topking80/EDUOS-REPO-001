@@ -19,7 +19,15 @@ final requests = [
   request('pr1', 'Classroom chairs', 'u1', 'submitted'),
   request('pr2', 'Science kits', 'u9', 'submitted'),
   request('pr3', 'Library shelves', 'u9', 'approved'),
+  {...request('pr4', 'Art supplies', 'u1', 'submitted'), 'budgetLine': {'id': 'bl3', 'lineNo': 3, 'category': 'instruction', 'amountCents': 400000}},
+  {...request('pr5', 'Gym mats', 'u9', 'approved'), 'amountCents': 50000},
 ];
+
+Map<String, Object?> invoice(int n, String status, String receivedBy, [String? approvedBy]) => {
+      'id': 'i$n', 'purchaseOrderId': 'po5', 'invoiceNumber': 'INV-$n', 'amountCents': 10000, 'currency': 'USD',
+      'receivedBy': receivedBy, 'receivedAt': '2026-12-18T17:00:00Z', 'financialControlId': 'fc-i$n', 'controlStatus': status,
+      if (approvedBy != null) 'approvedBy': approvedBy,
+    };
 
 Map<String, Object? Function(http.Request)> routes() => {
       'GET $listPath': (_) => {'data': requests},
@@ -32,7 +40,26 @@ Map<String, Object? Function(http.Request)> routes() => {
             'id': 'q3', 'requestId': 'pr3', 'vendorId': 'v1', 'currency': 'USD', 'totalCents': 12500, 'capturedAt': '2026-12-18T16:00:00Z',
             'lineItems': [{'position': 1, 'description': 'Shelf', 'quantity': 5, 'unitPriceCents': 2500, 'lineTotalCents': 12500}],
           }},
+      'GET $listPath/pr5/purchase-order': (_) => {'data': {
+            'id': 'po5', 'orderNumber': 'PO-0000000005AB', 'requestId': 'pr5', 'quoteId': 'q5', 'vendorId': 'v1', 'financialControlId': 'fc-pr5',
+            'currency': 'USD', 'totalCents': 50000, 'issuedBy': 'u9', 'issuedAt': '2026-12-18T16:30:00Z', 'lineItems': [],
+          }},
+      // The signed-in principal (u1) recorded INV-1 and approved INV-4.
+      'GET $listPath/pr5/invoices': (_) => {'data': {
+            'purchaseOrderId': 'po5', 'orderNumber': 'PO-0000000005AB', 'currency': 'USD', 'totalCents': 50000, 'invoicedCents': 50000, 'remainingCents': 0,
+            'invoices': [
+              invoice(1, 'submitted', 'u1'), invoice(2, 'submitted', 'u9'), invoice(3, 'approved', 'u9', 'u8'),
+              invoice(4, 'executed', 'u9', 'u1'), invoice(5, 'executed', 'u9', 'u8'),
+            ],
+          }},
     };
+
+/// A tall screen so the whole detail list is built without scrolling.
+void tallView(WidgetTester tester) {
+  tester.view.physicalSize = const Size(800, 4000);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+}
 
 Future<void> tapText(WidgetTester tester, String text) async {
   final finder = find.text(text).last;
@@ -121,6 +148,65 @@ void main() {
     expect(sent, hasLength(1));
     final body = jsonDecode(sent.single.body) as Map<String, dynamic>;
     expect(body..remove('idempotencyKey'), {'title': 'Paper', 'justification': 'Term start', 'amountCents': 4050, 'vendorId': 'v1'});
+  });
+
+  testWidgets('a linked budget line shows and the link control is gone', (tester) async {
+    final fake = FakeServer(routes(), role: 'principal');
+    await launch(tester, fake);
+    await openTab(tester, 'Purchasing');
+    await tapText(tester, 'Art supplies');
+
+    expect(find.text('Linked to line 3 · instruction · \$4000.00'), findsOneWidget);
+    expect(find.text('Choose a budget line'), findsNothing);
+  });
+
+  testWidgets('the recorder gets no approve on their own invoice payment, and the approver no reconcile', (tester) async {
+    tallView(tester);
+    final fake = FakeServer({
+      ...routes(),
+      'POST /api/finance/controls/fc-i2/decision': (_) => {'data': {'id': 'fc-i2', 'status': 'approved'}},
+    }, role: 'principal');
+    await launch(tester, fake);
+    await openTab(tester, 'Purchasing');
+    await tapText(tester, 'Gym mats');
+
+    expect(find.textContaining("They don't pay the vendor, move money or contact a bank or payment provider."), findsOneWidget);
+    expect(find.text('You recorded this invoice, so another school or district leader must approve its payment.'), findsOneWidget);
+    expect(find.text('Approve payment'), findsOneWidget, reason: 'only INV-2, which another leader recorded');
+    expect(find.bySemanticsLabel('Approve payment for invoice INV-1'), findsNothing);
+    expect(find.bySemanticsLabel('Approve payment for invoice INV-2'), findsOneWidget);
+    expect(find.text('You approved this payment, so a third leader must reconcile it.'), findsOneWidget);
+    expect(find.text('Reconcile'), findsOneWidget, reason: 'only INV-5, which someone else approved');
+    expect(find.bySemanticsLabel('Reconcile invoice INV-5'), findsOneWidget);
+    expect(find.text('Mark paid'), findsOneWidget);
+
+    await tapText(tester, 'Approve payment');
+    await tester.tap(inDialog('Approve payment'));
+    await tester.pumpAndSettle();
+    final sent = fake.sent('POST', '/api/finance/controls/fc-i2/decision');
+    expect(sent, hasLength(1));
+    expect(jsonDecode(sent.single.body), {'approve': true});
+    expect(fake.sent('POST', '/api/finance/controls/fc-i1/decision'), isEmpty);
+  });
+
+  testWidgets('an approved invoice is marked paid with a payment reference', (tester) async {
+    tallView(tester);
+    final fake = FakeServer({
+      ...routes(),
+      'POST /api/finance/controls/fc-i3/execution': (_) => {'data': {'id': 'fc-i3', 'status': 'executed'}},
+    }, role: 'principal');
+    await launch(tester, fake);
+    await openTab(tester, 'Purchasing');
+    await tapText(tester, 'Gym mats');
+
+    await tapText(tester, 'Mark paid');
+    expect(find.descendant(of: find.byType(AlertDialog), matching: find.textContaining("EduOS doesn't send money.")), findsOneWidget);
+    await tester.enterText(find.descendant(of: find.byType(AlertDialog), matching: find.byType(TextField)), 'CHQ-2041');
+    await tester.tap(inDialog('Mark paid'));
+    await tester.pumpAndSettle();
+    final sent = fake.sent('POST', '/api/finance/controls/fc-i3/execution');
+    expect(sent, hasLength(1));
+    expect(jsonDecode(sent.single.body), {'externalReference': 'CHQ-2041'});
   });
 
   testWidgets('a teacher gets no purchasing tab', (tester) async {
