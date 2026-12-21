@@ -212,7 +212,7 @@ class AppController extends ChangeNotifier {
     unawaited(flushQueue());
   }
 
-  /// WATCH-01 (db/353): sign in as a viewer with Google, Apple or Microsoft.
+  /// WATCH-01 (db/354): sign in as a viewer with Google, Apple or Microsoft.
   Future<void> signInViewer(String provider) async {
     final target = server;
     if (target == null) return _setStage(AppStage.needsServer);
@@ -227,7 +227,7 @@ class AppController extends ChangeNotifier {
   /// The viewer sign-in options this server offers (none: the screen shows only school sign-in).
   Future<List<({String id, String label})>> viewerProviders() async {
     final target = server;
-    return target == null ? const [] : _auth.viewerProviders(target);
+    return target == null ? const [] : await _auth.viewerProviders(target);
   }
 
   Future<void> _startViewer() async {

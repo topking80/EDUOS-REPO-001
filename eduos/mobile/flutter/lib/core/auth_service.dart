@@ -42,7 +42,7 @@ class AuthService {
 
   static Uri loginUrl(Uri server, Pkce pkce) => server.resolve('/auth/login').replace(queryParameters: _native(pkce));
 
-  /// WATCH-01 (db/353): a viewer signs in with Google, Apple or Microsoft the same way.
+  /// WATCH-01 (db/354): a viewer signs in with Google, Apple or Microsoft the same way.
   static Uri viewerLoginUrl(Uri server, String provider, Pkce pkce) =>
       server.resolve('/auth/viewer/${Uri.encodeComponent(provider)}/login').replace(queryParameters: _native(pkce));
 

@@ -1,5 +1,5 @@
 // WATCH-01 slice 5: viewer accounts in the phone app. A viewer signs in with
-// Google, Apple or Microsoft through the system browser (db/353), sees only
+// Google, Apple or Microsoft through the system browser (db/354), sees only
 // the events schools opened to the public, buys a pass in the sandbox and
 // asks to watch. The app never calls district routes for a viewer.
 import 'dart:convert';
