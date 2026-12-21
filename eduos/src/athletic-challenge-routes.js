@@ -13,6 +13,9 @@
 //   POST /api/athletics/cross-district-games/:id/confirm | decline {reasonCode} | schedule {eventId, contestKind}
 //   POST /api/athletics/cross-district-games/:id/roster  share this team's roster (name and eligible) for an agreed game
 //   GET  /api/athletics/cross-district-games/:id/roster  the other team's roster, or {shared:false}
+//   GET  /api/athletics/cross-district-games/:id/oversight  the overseeing state association and the choices both districts link to
+//   POST /api/athletics/cross-district-games/:id/oversight  {associationId} the host side marks a scheduled game state-overseen
+//   POST /api/athletics/cross-district-games/:id/send-association-roster  this team's roster to that association
 //
 // A challenge holds no student data. Every change that reaches the other
 // district is a message signed with this deployment's exchange key and
@@ -23,6 +26,10 @@
 // {name, eligible}, only while the sending district's superintendent shares
 // eligibility, and only its receiving school's athletic director reads it.
 // Pending athletes (not enough records) are left out.
+//
+// State association slice 2 (db/356): the association overseeing a game gets
+// each district's own roster, each athlete as {name, school, grade, eligible},
+// only athletes whose guardian granted the district sports slip, never a reason.
 import crypto from "node:crypto";
 import rateLimit from "express-rate-limit";
 import { requireSession, requireCsrf } from "./auth.js";
@@ -56,7 +63,8 @@ const errorStatus = {
 };
 const deliverStatus = { game_not_found: 404, exchange_not_enabled: 409, challenge_not_open: 409, game_outside_window: 400,
   game_host_mismatch: 400, game_registration_ineligible: 400, already_delivered: 409, game_not_proposed: 409, message_mismatch: 409,
-  game_not_agreed: 409, eligibility_sharing_off: 409 };
+  game_not_agreed: 409, eligibility_sharing_off: 409, host_only: 403, not_scheduled: 409, not_linked: 409, already_overseen: 409,
+  game_over: 409, not_overseen: 409 };
 
 // ---- Input (checked before any database call) ------------------------------
 export function parseSettings(b) {
@@ -103,6 +111,11 @@ export const parseReason = list => b => {
 export function parseSchedule(b) {
   if (!keysOnly(b, ["eventId", "contestKind"]) || !validId(b.eventId) || !CONTEST_KINDS.includes(b.contestKind)) throw new HttpError(400, "invalid_schedule");
   return { eventId: b.eventId, contestKind: b.contestKind };
+}
+
+export function parseOversight(b) {
+  if (!keysOnly(b, ["associationId"]) || !validId(b.associationId)) throw new HttpError(400, "invalid_oversight");
+  return b.associationId;
 }
 
 const none = () => null;
@@ -379,5 +392,41 @@ export function registerAthleticChallengeRoutes(app, { keys = () => exchangeKeys
     }
     // Rebuilt from the two allowed keys, whatever is stored.
     return { shared: true, canShare, asOf: r.as_of, athletes: r.athletes.map(a => ({ name: a.name, eligible: a.eligible === true })) };
+  }));
+
+  // ---- State-overseen games and the association roster (state association slice 2) ----
+  const answer = out => { if (out.error) throw new HttpError(deliverStatus[out.error] || 409, out.error); return out; };
+  const emptyBody = b => { if (!keysOnly(b, [])) throw new HttpError(400, "invalid_body"); return null; };
+
+  app.get("/api/athletics/cross-district-games/:id/oversight", requireSession, limiter, run(none, async (c, req) => {
+    await needDirector(c, req.actor);
+    return answer((await one(c, "SELECT eduos_athletic_association_oversight($1) AS out", [req.params.id])).out);
+  }));
+
+  app.post("/api/athletics/cross-district-games/:id/oversight", requireSession, limiter, requireCsrf, run(parseOversight, async (c, req, associationId) => {
+    await needDirector(c, req.actor);
+    const out = answer((await one(c, "SELECT eduos_athletic_association_oversee($1,$2) AS out", [req.params.id, associationId])).out);
+    await audit(c, req, "association_oversight", "athletic_cross_district_game", req.params.id, `association=${associationId}`);
+    return { overseenBy: out.overseenBy };
+  }));
+
+  app.post("/api/athletics/cross-district-games/:id/send-association-roster", requireSession, limiter, requireCsrf, run(emptyBody, async (c, req) => {
+    const g = await directorsGame(c, req);
+    const k = signer();
+    const granted = answer((await one(c, "SELECT eduos_athletic_association_roster_athletes($1) AS out", [g.id])).out);
+    const ids = new Map(granted.athletes.map(a => [a.studentId, a]));
+    // The same rules as the home view; pending athletes and those without a granted slip are left out. Never a reason.
+    const team = evaluateTeam((await one(c, "SELECT eduos_sports_eligibility_inputs($1) AS j", [g.activity_id])).j);
+    const athletes = team.students.filter(st => ids.has(st.studentId) && (st.status === "eligible" || st.status === "not_eligible"))
+      .map(st => { const a = ids.get(st.studentId); return { name: a.name, school: a.school, grade: a.grade?.trim() || null, eligible: st.status === "eligible" }; })
+      .sort((a, b) => a.name.localeCompare(b.name));
+    const signed = signChallengeMessage({ format: CHALLENGE_FORMAT, kind: "association_roster", gameRef: g.game_ref, fromDistrictId: req.actor.districtId,
+      associationId: granted.associationId, sentAt: new Date().toISOString(), school: granted.school, athletes }, k);
+    const v = verifyChallengeMessage(signed, k.public, "association_roster");
+    if (!v.ok) throw new HttpError(500, "message_check_failed");
+    const out = answer((await one(c, "SELECT eduos_athletic_association_roster_deliver($1,$2,$3) AS out", [g.id, signed, v.sha256])).out);
+    await audit(c, req, "send_association_roster", "athletic_cross_district_game", g.id,
+      `association=${granted.associationId};athletes=${out.sent};sha256=${v.sha256}`);
+    return { sent: out.sent };
   }));
 }

@@ -88,6 +88,8 @@ So EduOS can't hard-code one list. Plan:
 
 Slice 1 (server): `db/355_ath14_state_associations.sql`, `src/state-association-routes.js` and `scripts/activate-state-association.js` build the accounts, three-district vouching (or the operator's activation), the public page with opt-in contacts, title-to-group mapping, staff invites to a viewer's verified email, district chairs and the audit trail, tested in `test/integration/state-associations.test.js`; officials, oversight and eligibility reading are later slices.
 
+Slice 2 (server): `db/356_ath14_association_oversight.sql`, `src/state-association-routes.js` and `src/athletic-challenge-routes.js` build the superintendent's links to associations, the host athletic director's oversight mark on a scheduled game both districts' associations share, each district's signed `association_roster` (name, school, grade, eligible; slip-granted athletes only, pending left out, never a reason), the Eligibility and admin groups' read, deletion on unlink and the day-after-game purge, tested in `test/integration/state-association-oversight.test.js`.
+
 - Slice 1 (phone): the superintendent and district IT list pending and active
   associations with their vouches, vouch for one and propose one in
   `state_associations_screen.dart`; association staff use the web page, and a

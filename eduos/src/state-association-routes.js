@@ -10,17 +10,22 @@
 //   GET  /api/district/associations              pending and active, with vouch counts
 //   POST /api/district/associations              propose one (pending) with its first admin's invite
 //   POST /api/district/associations/:id/vouch    one vouch per district; the third district activates it
+// The district's superintendent only (slice 2, db/356):
+//   GET  /api/district/association-links         the associations this district links to
+//   POST /api/district/association-links         {associationId} link to an active association
+//   POST /api/district/association-links/:associationId/remove  {reason} unlink; the association's copies of this district's rosters go at once
 // Association staff, signed in as viewer accounts (src/viewer-auth.js):
 //   GET  /api/viewer/associations                memberships and invites to the viewer's verified email
 //   POST /api/viewer/associations/invites/:staffId/accept
 //   GET  /api/viewer/associations/:id/admin      and the admin group's POSTs: page, titles, staff, chairs
 //   GET/POST /api/viewer/associations/:id/my-contact   any active staff member, own entry only
+//   GET  /api/viewer/associations/:id/overseen-games    Eligibility and admin groups: overseen games and the rosters sent (slice 2)
 //
 // Input is checked here first; who may do what is checked again in the definers.
 import rateLimit from "express-rate-limit";
 import { requireSession, requireCsrf } from "./auth.js";
 import { pool, withTenantTransaction } from "./db.js";
-import { HttpError, keysOnly, sendError, validId } from "./role-app-util.js";
+import { audit, HttpError, keysOnly, sendError, validId } from "./role-app-util.js";
 import { JURISDICTIONS } from "./state-index-data.js";
 
 export const ROLE_GROUPS = ["admin", "athletics", "officials", "eligibility", "staff"];
@@ -87,9 +92,14 @@ export function parseContact(b) {
   return { showName: b.showName, showEmail: b.showEmail, showPhone: b.showPhone,
     workEmail: b.workEmail == null ? null : email(b.workEmail), workPhone: b.workPhone == null ? null : b.workPhone.trim() };
 }
+export function parseLink(b) {
+  if (!keysOnly(b, ["associationId"]) || !validId(b.associationId)) bad("invalid_link");
+  return b.associationId;
+}
 const none = b => { if (!keysOnly(b, [])) bad("invalid_body"); return null; };
 
 const listOut = a => ({ id: a.id, name: a.name, shortName: a.short_name, state: a.state, website: a.website });
+const linkOut = l => ({ associationId: l.association_id, name: l.name, shortName: l.short_name, state: l.state, linkedAt: l.linked_at });
 const districtOut = a => ({ id: a.id, name: a.name, shortName: a.short_name, state: a.state, status: a.status, vouches: a.vouches,
   vouchedByUs: a.vouched_by_us, proposedByUs: a.proposed_by_us });
 
@@ -139,6 +149,29 @@ export function registerStateAssociationRoutes(app) {
   app.post("/api/district/associations/:id/vouch", requireSession, limiter, requireCsrf, district(none, async (c, req) =>
     (await c.query("SELECT eduos_state_association_vouch($1) AS r", [req.params.id])).rows[0].r));
 
+  // ---- District: the superintendent's links (slice 2) -------------------------
+  const superintendent = (parse, handle, status = 200) => async (req, res, next) => {
+    try {
+      const a = req.actor;
+      if (a.tenantKind !== "district" || a.role !== "superintendent" || a.schoolId) throw new HttpError(403, "district_superintendent_only");
+      if (!ids(req)) throw new HttpError(404, "association_not_found");
+      const input = parse(req.body ?? {});
+      res.status(status).json({ data: await withTenantTransaction(a, c => handle(c, req, input)) });
+    } catch (e) { answerError(res, next, e); }
+  };
+  const links = async c => (await c.query("SELECT * FROM eduos_district_association_links()")).rows.map(linkOut);
+  app.get("/api/district/association-links", requireSession, limiter, superintendent(() => null, links));
+  app.post("/api/district/association-links", requireSession, limiter, requireCsrf, superintendent(parseLink, async (c, req, id) => {
+    await c.query("SELECT eduos_district_association_link($1)", [id]);
+    await audit(c, req, "association_linked", "state_association", id, null);
+    return (await links(c)).find(l => l.associationId === id);
+  }, 201));
+  app.post("/api/district/association-links/:associationId/remove", requireSession, limiter, requireCsrf, superintendent(parseRemoval, async (c, req, reason) => {
+    const n = (await c.query("SELECT eduos_district_association_unlink($1) AS n", [req.params.associationId])).rows[0].n;
+    await audit(c, req, "association_unlinked", "state_association", req.params.associationId, `rosters_removed=${n};reason=${reason}`);
+    return { removedRosters: n };
+  }));
+
   // ---- Association staff (viewer accounts) ----------------------------------
   const viewer = (parse, handle, status = 200) => async (req, res, next) => {
     try {
@@ -179,6 +212,8 @@ export function registerStateAssociationRoutes(app) {
     await call("SELECT eduos_state_association_chair_remove($1,$2,$3) AS r", [v, p.id, p.chairId]);
     return done;
   }));
+  app.get("/api/viewer/associations/:id/overseen-games", requireSession, limiter, viewer(() => null, async (v, p) =>
+    (await call("SELECT eduos_state_association_overseen_games($1,$2) AS r", [v, p.id])) ?? []));
   app.get("/api/viewer/associations/:id/my-contact", requireSession, limiter, viewer(() => null, (v, p) =>
     call("SELECT eduos_state_association_my_contact($1,$2) AS r", [v, p.id])));
   app.post("/api/viewer/associations/:id/my-contact", requireSession, limiter, requireCsrf, viewer(parseContact, async (v, p, b) => {

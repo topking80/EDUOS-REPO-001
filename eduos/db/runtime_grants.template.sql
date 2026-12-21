@@ -2039,3 +2039,17 @@ GRANT EXECUTE ON FUNCTION eduos_state_associations_public(), eduos_state_associa
   eduos_state_association_staff_remove(uuid,uuid,uuid,text), eduos_state_association_chair_add(uuid,uuid,uuid,text,text),
   eduos_state_association_chair_remove(uuid,uuid,uuid), eduos_state_association_my_contact(uuid,uuid),
   eduos_state_association_set_my_contact(uuid,uuid,boolean,boolean,boolean,text,text) TO eduos_app;
+
+-- ATH-14 state associations, slice 2 (db/356): district links, state-overseen
+-- games and the association's roster. Definer-only: no table access, and the
+-- runtime role can't set a game's overseen_by (no column grant). The district
+-- definers check the superintendent or the game's athletic director; the
+-- staff definer takes the viewer's id. The helpers and the purge run only
+-- inside the definers or as the owner.
+REVOKE ALL ON district_association_links, state_association_games, state_association_rosters FROM eduos_app;
+REVOKE ALL ON FUNCTION eduos_district_association_superintendent(), eduos_athletic_association_shared(uuid,uuid,uuid),
+  eduos_athletic_association_send_refusal(athletic_cross_district_games), eduos_athletic_association_granted(athletic_cross_district_games),
+  eduos_retention_feature_association_rosters(jsonb) FROM eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_district_association_links(), eduos_district_association_link(uuid), eduos_district_association_unlink(uuid),
+  eduos_athletic_association_oversight(uuid), eduos_athletic_association_oversee(uuid,uuid), eduos_athletic_association_roster_athletes(uuid),
+  eduos_athletic_association_roster_deliver(uuid,jsonb,text), eduos_state_association_overseen_games(uuid,uuid) TO eduos_app;
