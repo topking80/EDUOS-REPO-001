@@ -1,0 +1,208 @@
+import { after, before, describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import pg from "pg";
+import { PG_URL, ID, USERS, baseEnv, run, createDatabase, seed, startIdp, startServer, login, client } from "./harness.js";
+import { CHROME, Page, startChrome } from "../browser/cdp.js";
+
+const BASE = "/api/classroom-exchange";
+const lotData = { title: "Classroom book set", category: "books", condition: "good", ownership: "school", quantity: 25, authorized: true };
+const t2 = "a0000000-0000-4000-8000-0000000002a1";
+const t3 = "a0000000-0000-4000-8000-0000000002a2";
+const s3 = "53000000-0000-4000-8000-0000000002a3";
+const outside = "a0000000-0000-4000-8000-0000000002a4";
+const ok = (r, status = 200) => { assert.equal(r.status, status, JSON.stringify(r.body)); return r.body.data; };
+
+describe("COX-01 Classroom Exchange", { skip: !PG_URL, concurrency: false }, () => {
+  let db, idp, server, admin;
+  const sessions = {};
+  const as = who => client(server.base, sessions[who]);
+  const home = async who => ok(await as(who)("GET", BASE));
+  const command = (who, suffix, extras = {}) => as(who)("POST", BASE + suffix, { commandId: randomUUID(), ...extras });
+  const make = (who = "t1", lot = lotData) => command(who, "/lots", { lot });
+  const advance = (who, lot, action, extra) => command(who, `/lots/${lot}/${action}`, extra);
+  const claim = (who, id, action) => command(who, `/claims/${id}/${action}`);
+  const setup = (who, school, enabled = true) => as(who)("PUT", `${BASE}/schools/${school}`, { enabled });
+  async function publish(title) {
+    const { id } = ok(await make("t1", { ...lotData, title }), 201);
+    ok(await advance("t1", id, "submit"));
+    ok(await advance("p1", id, "approve"));
+    return id;
+  }
+  function get(data, key, id) { return data[key].find(r => r.id === id); }
+
+  before(async () => {
+    db = await createDatabase();
+    idp = await startIdp();
+    const env = baseEnv({ OIDC_ISSUER: idp.issuer, EDUOS_APP_ROLE: db.names.app });
+    const m = await run(["src/migrate.js"], { ...env, DATABASE_URL: db.ownerUrl });
+    assert.equal(m.code, 0, m.out);
+    await seed(db.adminUrl, idp.issuer);
+    admin = new pg.Client(db.adminUrl); await admin.connect();
+    await admin.query("INSERT INTO schools(id,district_id,name) VALUES($1,$2,'River School')",[s3,ID.d1]);
+    for (const [key, id, district, school] of [["t2",t2,ID.d1,ID.s2],["t3",t3,ID.d1,s3],["outside",outside,ID.d2,ID.sd2]]) {
+      await admin.query("INSERT INTO users(id,oidc_issuer,oidc_subject,display_name,email) VALUES($1,$2,$3,$3,$4)",[id,idp.issuer,key,`${key}@test.invalid`]);
+      await admin.query("INSERT INTO memberships(user_id,district_id,school_id,role,is_default) VALUES($1,$2,$3,'teacher',true)",[id,district,school]);
+    }
+    server = await startServer({ ...env, DATABASE_URL: db.appUrl });
+    for (const name of ["supt1","supt2","p1","p2","t1","pa","pu","vp1","t2","t3","outside"]) {
+      sessions[name] = await login(server.base,idp,name, { email: USERS[name]?.[2] ?? `${name}@test.invalid`, email_verified:true });
+      assert.equal(sessions[name].status,303,name);
+    }
+  });
+  after(async () => { await server?.stop(); await admin?.end(); await idp?.close(); await db?.drop(); });
+
+  it("defaults off and only a live district superintendent can enable their own schools", async () => {
+    assert.deepEqual(await home("t1"),{enabled:false});
+    for (const who of ["pa","pu","vp1"]) assert.equal((await as(who)("GET",BASE)).status,403);
+    assert.equal((await fetch(server.base+BASE)).status,401);
+    assert.equal((await make()).status,403);
+    assert.equal((await setup("p1",ID.s1)).status,403);
+    assert.equal((await setup("supt1",ID.sd2)).status,404);
+    assert.ok((await home("supt1")).schools.every(s => !s.enabled));
+    ok(await setup("supt1",ID.s1)); ok(await setup("supt1",ID.s2)); ok(await setup("supt1",s3)); ok(await setup("supt2",ID.sd2));
+    const cs = await fetch(server.base+BASE+"/lots", { method:"POST", headers:{ cookie:sessions.t1.cookie, "content-type":"application/json" },
+      body:JSON.stringify({ commandId:randomUUID(), lot:lotData }) });
+    assert.equal(cs.status,403);
+  });
+
+  it("requires independent school review; browse exposes no person IDs or other districts’ lots", async () => {
+    for (const invalid of [{price:3},{title:"https://example.test"},{title:"Student records"},{category:"chemicals"},{quantity:501},{authorized:false}])
+      assert.equal((await make("t1",{...lotData,...invalid})).status,400,JSON.stringify(invalid));
+    const key = randomUUID();
+    const created = ok(await make("t1"),201).id;
+    assert.equal(get(await home("t2"),"catalog",created),undefined);
+    assert.equal((await advance("t2",created,"request")).status,404);
+    ok(await advance("t1",created,"submit",{commandId:key}));
+    ok(await advance("t1",created,"submit",{commandId:key}));
+    assert.equal((await advance("t1",created,"withdraw",{commandId:key})).status,409);
+    assert.equal((await advance("t1",created,"approve")).status,409);
+    assert.equal((await advance("p2",created,"approve")).status,404);
+    ok(await advance("p1",created,"reject"));
+    assert.equal(get(await home("t2"),"catalog",created),undefined);
+    ok(await advance("t1",created,"edit",{lot:{...lotData,title:"Updated classroom book set"}}));
+    ok(await advance("t1",created,"submit"));
+    ok(await advance("p1",created,"approve"));
+    const visible=get(await home("t2"),"catalog",created);
+    assert.equal(visible.title,"Updated classroom book set");
+    assert.deepEqual(Object.keys(visible).sort(),["canRequest","category","condition","id","ownership","quantity","school","title"]);
+    assert.equal(get(await home("outside"),"catalog",created),undefined);
+    assert.equal((await advance("outside",created,"request")).status,404);
+    const own = ok(await make("p1"),201).id;
+    ok(await advance("p1",own,"submit"));
+    assert.equal((await advance("p1",own,"approve")).status,409);
+    const events=await admin.query("SELECT action FROM classroom_exchange_events WHERE result_id=$1 ORDER BY id",[created]);
+    assert.deepEqual(events.rows.map(e=>e.action),["create","submit","reject","edit","submit","approve"]);
+  });
+
+  it("serializes competing reservations and requires two distinct pickup acknowledgments", async () => {
+    const item = await publish("Two school book request");
+    const reqA = ok(await advance("t2",item,"request"),201).id, reqB = ok(await advance("t3",item,"request"),201).id;
+    assert.equal((await advance("p2",item,"request")).status,409,"one open request per receiving school");
+    assert.equal((await claim("p2",reqA,"reserve")).status,404);
+    const results = await Promise.all([claim("p1",reqA,"reserve"),claim("p1",reqB,"reserve")]);
+    assert.deepEqual(results.map(r=>r.status).sort(),[200,409]);
+    const [winning, who, losing] = results[0].status===200 ? [reqA,"t2",reqB] : [reqB,"t3",reqA];
+    assert.equal(get(await home("t2"),"catalog",item),undefined);
+    assert.equal((await claim("outside",winning,"acknowledge")).status,404);
+    ok(await claim("p1",winning,"acknowledge"));
+    assert.equal(get(await home(who),"requests",winning).status,"reserved");
+    assert.equal(get(await home(who),"requests",winning).expiresAt,null,"a partly acknowledged pickup must not expire");
+    assert.equal((await claim("p1",winning,"acknowledge")).status,409);
+    assert.equal((await claim(who,winning,"cancel")).status,409);
+    ok(await claim(who,winning,"acknowledge"));
+    assert.equal(get(await home(who),"requests",winning).status,"transferred");
+    assert.equal((await claim("p1",losing,"reserve")).status,409);
+    const row=(await admin.query("SELECT sender_ack,receiver_ack FROM classroom_exchange_claims WHERE id=$1",[winning])).rows[0];
+    assert.notEqual(row.sender_ack,row.receiver_ack);
+  });
+
+  it("releases unconfirmed expired or cancelled reservations, and denies paused or revoked staff", async () => {
+    const item=await publish("Reusable classroom furniture");
+    const a=ok(await advance("t2",item,"request"),201).id;
+    ok(await claim("p1",a,"reserve"));
+    await admin.query("UPDATE classroom_exchange_claims SET expires_at=now()-interval '1 second' WHERE id=$1",[a]);
+    assert.equal(get(await home("t2"),"requests",a).status,"expired");
+    assert.equal((await claim("t2",a,"acknowledge")).status,409);
+    assert.equal(get(await home("t3"),"catalog",item).canRequest,true);
+    const b=ok(await advance("t2",item,"request"),201).id;
+    ok(await claim("p1",b,"reserve")); ok(await claim("t2",b,"cancel"));
+    assert.equal(get(await home("t3"),"catalog",item).canRequest,true);
+    ok(await setup("supt1",ID.s1,false));
+    assert.equal(get(await home("t2"),"catalog",item),undefined);
+    assert.equal((await advance("t2",item,"request")).status,404);
+    ok(await setup("supt1",ID.s1));
+    await admin.query("UPDATE memberships SET status='disabled' WHERE user_id=$1 AND school_id=$2",[t3,s3]);
+    try {
+      assert.ok([401,403].includes((await advance("t3",item,"request")).status));
+    } finally { await admin.query("UPDATE memberships SET status='active' WHERE user_id=$1 AND school_id=$2",[t3,s3]); }
+    await admin.query("UPDATE schools SET status='inactive' WHERE id=$1",[s3]);
+    try {
+      assert.deepEqual(await home("t3"),{enabled:false});
+      assert.equal((await setup("supt1",s3)).status,404);
+    } finally { await admin.query("UPDATE schools SET status='active' WHERE id=$1",[s3]); }
+    const runtime=new pg.Client(db.appUrl); await runtime.connect();
+    try {
+      for (const table of ["classroom_exchange_schools","classroom_exchange_lots","classroom_exchange_claims","classroom_exchange_events"])
+        await assert.rejects(runtime.query(`SELECT * FROM ${table}`),{code:"42501"});
+      await assert.rejects(runtime.query("SELECT eduos_cox_command('create',NULL,gen_random_uuid(),NULL)"),{code:"42501"});
+    } finally { await runtime.end(); }
+  });
+
+  it("web: draft, publish, request, reserve and confirm from actual signed-in role views", { skip: !CHROME }, async t => {
+    const chrome = await startChrome(t);
+    const page = await Page.open(chrome.port); t.after(() => page.close());
+    await page.send("Network.enable");
+    await page.send("Emulation.setDeviceMetricsOverride",{width:390,height:844,deviceScaleFactor:1,mobile:true});
+    const root=server.base+"/app/#/classroomexchange";
+    const wait=async (needle, title = null) => {
+      for (let i=0;i<120;i++) {
+        const text = await page.callFunction("function(title){const e=title?[...document.querySelectorAll('#main li')].find(li=>li.querySelector('h3')?.textContent===title):document.querySelector('#main');return e?.innerText||'';}", title);
+        if (text.includes(needle)) return;
+        await new Promise(r=>setTimeout(r,100));
+      }
+      assert.fail(`${needle} not visible: ${await page.mainText()}`);
+    };
+    const open=async who=>{
+      await page.send("Page.navigate",{url:"about:blank"});
+      const value=sessions[who].cookie.slice("eduos_session=".length);
+      const c=await page.send("Network.setCookie",{ name:"eduos_session", value, url:server.base, path:"/", httpOnly:true });
+      assert.equal(c.result.success,true);
+      await page.send("Page.navigate",{url:root});
+      await wait("Classroom Exchange");
+    };
+    const click=async (name, scope="#main")=>{
+      for (let i=0;i<100;i++) {
+        const found=await page.callFunction("function(name,scope){const b=[...document.querySelectorAll(scope+' button')].find(b=>b.textContent.trim()===name&&!b.disabled);if(!b)return false;b.click();return true}",name,scope);
+        if(found)return;
+        await new Promise(r=>setTimeout(r,100));
+      }
+      assert.fail(`Missing control: ${name}: ${await page.mainText()}`);
+    };
+    await open("t1"); await click("My listings"); await wait("List an item");
+    await page.eval(`(() => { const f = document.querySelector('#main form'); f.elements.title.value = 'Fictional Atlas Book Set'; f.elements.quantity.value = 4; f.elements.authorized.checked = true; })()`);
+    await click("Save draft"); await wait("Fictional Atlas Book Set");
+    const record=await admin.query("SELECT id FROM classroom_exchange_lots WHERE title='Fictional Atlas Book Set'");
+    const item=record.rows[0].id;
+    // Target only the seeded browser lot, not other test cases' existing listings.
+    const inRow=async(name,title="Fictional Atlas Book Set")=>{
+      const found=await page.callFunction("function(name,title){const li=[...document.querySelectorAll('#main li')].find(e=>e.querySelector('h3')?.textContent===title);const b=[...(li?.querySelectorAll('button')||[])].find(b=>b.textContent.trim()===name&&!b.disabled);if(!b)return false;b.click();return true}",name,title);
+      assert.ok(found,`${name} not found for ${title}`);
+    };
+    await inRow("Send for review"); await wait("In review");
+    await open("p1"); await click("Review"); await wait("Fictional Atlas Book Set");
+    await inRow("Publish free lot"); await wait("No listings are waiting");
+    await open("t2"); await wait("Fictional Atlas Book Set"); await inRow("Request lot");
+    await wait("Already requested.");
+    await open("p1"); await click("Requests"); await wait("Fictional Atlas Book Set");
+    await inRow("Reserve requested lot"); await wait("within 48 hours");
+    await inRow("Confirm pickup"); await click("Confirm pickup","dialog[open]");
+    await wait("One side has confirmed pickup");
+    await open("t2"); await click("Requests"); await wait("Fictional Atlas Book Set");
+    await inRow("Confirm pickup"); await click("Confirm pickup","dialog[open]");
+    await wait("Picked up", "Fictional Atlas Book Set");
+    assert.equal((await admin.query("SELECT status FROM classroom_exchange_lots WHERE id=$1",[item])).rows[0].status,"transferred");
+    assert.equal(await page.eval("document.documentElement.scrollWidth <= innerWidth"),true);
+    assert.deepEqual(page.errors,[]);
+  });
+});
