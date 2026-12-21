@@ -10093,7 +10093,8 @@ const XD_ERRORS = { exchange_not_enabled: "Games with other districts are off in
   game_outside_window: "Pick a date inside the challenge's dates.", game_host_mismatch: "That doesn't match who hosts.", host_required: "Choose which school hosts.", game_start_past: "Pick a time in the future.",
   invalid_acceptance: "Check the date and time.", game_not_found: "That game wasn't found. Reload to see it.", game_not_proposed: "It was already changed. Reload to see it.",
   game_not_agreed: "Both athletic directors confirm and both superintendents approve before it's scheduled.", already_confirmed: "You already confirmed it.", already_approved: "You already approved it.",
-  game_contest_mismatch: "Pick this team's game on the agreed day.", contest_event_not_found: "That game wasn't found on your calendar.", contest_host_ineligible: "That game is for another team or outside its season.",
+  not_scheduled: "Schedule the game before marking it state-overseen.", not_linked: "Both districts must link to that association first. The superintendents link them in Data links.",
+  not_overseen: "No state association oversees this game yet. The host athletic director marks it.", game_contest_mismatch: "Pick this team's game on the agreed day.", contest_event_not_found: "That game wasn't found on your calendar.", contest_host_ineligible: "That game is for another team or outside its season.",
   athletic_contest_event_current: "That calendar game already has a contest.", reason_code_required: "Choose a reason.",
   eligibility_sharing_off: "Your district doesn't share eligibility with other districts. The superintendent turns it on." };
 const xdErr = (e, fallback) => toast(XD_ERRORS[e?.body?.error] || fallback);
@@ -10183,6 +10184,26 @@ function crossDistrictGamesPanel(box, { director = false, teams = [] } = {}) {
           : h("p", { class: "small muted" }, "Not shared. Their district decides whether to share eligibility."),
         r.canShare ? h("div", { class: "btns" }, h("button", { class: "btn small", type: "button", "aria-label": `Share roster: ${label}`,
           onclick: () => post(`/api/athletics/cross-district-games/${g.id}/roster`, {}, "Shared. Their athletic director sees each athlete's name and whether they're eligible.", "Couldn't share the roster.") }, "Share roster")) : null); };
+    // ATH-14 slice 2: for a scheduled game, the association overseeing it (marked by the host) and each side's roster send.
+    const oversight = new Map(director ? await Promise.all(games.data.filter(g => g.status === "scheduled")
+      .map(async g => [g.id, (await safe(api.get(`/api/athletics/cross-district-games/${g.id}/oversight`)))?.data])) : []);
+    const oversightBlock = (g, label) => { const o = oversight.get(g.id);
+      if (!o) return null;
+      const by = o.overseenBy, choices = actList(o.choices), p = `xo-${g.id.slice(0, 8)}`;
+      const pick = g.isHost && !by && choices.length ? h("select", { id: p }, choices.map(c => h("option", { value: c.associationId }, `${c.name} (${c.shortName})`))) : null;
+      return h("div", { class: "stack" }, h("h5", {}, "State oversight"),
+        by ? [h("p", { class: "small" }, `Overseen by ${by.name} (${by.shortName}).`),
+          h("p", { class: "small muted" }, `Sends ${by.shortName} your team's roster for this game: each athlete's name, school, grade and eligible or not, only for athletes whose guardian signed the district sports slip. Nothing else. It's deleted the day after the game.`),
+          h("div", { class: "btns" }, h("button", { class: "btn small", type: "button", "aria-label": `Send roster to the association: ${label}`, onclick: async () => {
+            try { const n = (await api.post(`/api/athletics/cross-district-games/${g.id}/send-association-roster`, {})).data?.sent ?? 0;
+              toast(`Sent ${n} athlete${n === 1 ? "" : "s"} to ${by.shortName}.`); }
+            catch (err) { xdErr(err, "Couldn't send the roster."); } } }, "Send roster to the association"))]
+        : pick ? h("div", { class: "row wrap" }, h("label", { for: p }, "Association to oversee this game"), pick,
+          h("button", { class: "btn small", type: "button", "aria-label": `Mark state-overseen: ${label}`,
+            onclick: () => post(`/api/athletics/cross-district-games/${g.id}/oversight`, { associationId: pick.value }, "Marked. Each athletic director can now send it their roster.", "Couldn't mark it.") }, "Mark"))
+        : h("p", { class: "small muted" }, g.isHost ? "No association that both districts link to. The superintendents link their districts in Data links."
+          : "No state association oversees this game. The host school's athletic director marks it."));
+    };
     const challengeItem = c => { const label = `${c.sport}, ${TEAM_LEVELS[c.level] || c.level}, ${XD_GENDER[c.genderDivision] || c.genderDivision}`;
       return h("li", {}, h("div", { class: "row wrap" }, h("b", { class: "grow" }, label), chip(...(XD_CHALLENGE[c.status] || ["expected", c.status]))),
         h("p", { class: "small muted" }, [`${fullDay(c.windowFrom)} to ${fullDay(c.windowTo)}`, XD_HOME[c.homeAway], c.groupingName, xdContact(c.contact)].filter(Boolean).join(" · ")),
@@ -10212,7 +10233,7 @@ function crossDistrictGamesPanel(box, { director = false, teams = [] } = {}) {
           director && agreed ? h("span", {}, h("button", { class: "btn small", type: "button", "aria-label": `Schedule: ${label}`, onclick: e => scheduleForm(e.target.parentNode, g, events) }, "Schedule")) : null,
           director ? h("span", {}, h("button", { class: "btn small", type: "button", "aria-label": `Decline: ${label}`,
             onclick: e => reasonCodeForm(e.target.parentNode, "Why decline this game?", XD_DECLINE, reasonCode => post(`/api/athletics/cross-district-games/${g.id}/decline`, { reasonCode }, "Declined. The other school is told.", "Couldn't decline it.")) }, "Decline")) : null) : null,
-        rosterBlock(g, label),
+        rosterBlock(g, label), oversightBlock(g, label),
         // ATH-14 part C: at the host, the athletic director assigns the trainer and reads the visiting team's medical cards.
         director && g.isHost && agreed ? [gameTrainerPicker(h("div", { class: "stack" }), g, label), hostMedicalCards(h("div", { class: "stack", "aria-live": "polite" }), g, label)] : null); };
     // replaceChildren would print null and arrays as text, so flatten and drop the empty parts first.
@@ -10373,11 +10394,30 @@ async function districtCrossDistrictGamesCard() {
 // association and vouch for it. Three districts' vouches make it active. No student data reaches it.
 const SA_STATUS = { pending: ["pending", "Waiting for vouches"], active: ["present", "Active"] };
 const SA_ERRORS = { already_vouched: "Your district already vouched for it.", not_pending: "It is already active, so it needs no more vouches.", association_not_found: "That association wasn't found. Reload to see the list.",
-  forbidden: "Only the superintendent or district IT can do this." };
+  forbidden: "Only the superintendent or district IT can do this.", already_linked: "Your district is already linked to it." };
+// Slice 2: only the superintendent links and unlinks.
+const SA_LINK_ERRORS = { ...SA_ERRORS, forbidden: "Only the superintendent can link or unlink the district." };
 const SA_STATES = [...DISTRICT_PICK_STATES, { code: "DC", name: "District of Columbia" }].sort((a, b) => a.name.localeCompare(b.name));
 const SA_STATE_NAME = Object.fromEntries(SA_STATES.map(s => [s.code, s.name]));
 function stateAssociationsPanel(box) {
   const err = (e, fallback) => toast(SA_ERRORS[e?.body?.error] || fallback);
+  const supt = state.me.role === "superintendent";
+  let linked = null; // the ids of linked associations; null until the links load
+  // Slice 2: the superintendent links the district to an active association, so its athletic directors can have it oversee games.
+  const link = async a => {
+    const ok = await ask({ title: `Link your district to ${a.name}?`, text: `Your athletic directors can then have ${a.shortName || a.name} oversee a game with another district that links to it too, and send it that game's roster: each athlete's name, school, grade and whether they are eligible, only for athletes whose guardian signed the district sports slip.`, confirm: "Link" });
+    if (!ok) return;
+    try { await api.post("/api/district/association-links", { associationId: a.id }); toast(`Linked to ${a.shortName || a.name}.`); load(); }
+    catch (e) { toast(SA_LINK_ERRORS[e?.body?.error] || "Couldn't link. Try again."); }
+  };
+  const linkItem = l => { const label = `${l.name} (${l.shortName}), ${SA_STATE_NAME[l.state] || l.state}`;
+    return h("li", {}, h("div", { class: "row wrap" }, h("b", { class: "grow" }, label), chip("present", "Linked")),
+      h("p", { class: "small muted" }, `Linked ${fullDay(l.linkedAt)}`),
+      h("div", { class: "btns" }, h("span", {}, h("button", { class: "btn small", type: "button", "aria-label": `Unlink ${label}`,
+        onclick: e => reasonForm(e.target.parentNode, `Why unlink ${l.shortName || l.name}?`, async reason => {
+          try { const r = await api.post(`/api/district/association-links/${l.associationId}/remove`, { reason }); const n = r?.data?.removedRosters ?? 0;
+            toast(`Unlinked. ${n} roster cop${n === 1 ? "y" : "ies"} deleted from ${l.shortName || l.name}.`); load(); }
+          catch (e2) { toast(SA_LINK_ERRORS[e2?.body?.error] || "Couldn't unlink. Try again."); } }) }, "Unlink")))); };
   const vouch = async a => {
     const ok = await ask({ title: `Vouch for ${a.name}?`, text: `You confirm that this is the real ${a.shortName || a.name} for ${SA_STATE_NAME[a.state] || a.state}. Its account opens when three districts vouch.`, confirm: "Vouch" });
     if (!ok) return;
@@ -10388,7 +10428,8 @@ function stateAssociationsPanel(box) {
   const item = a => { const label = `${a.name} (${a.shortName}), ${SA_STATE_NAME[a.state] || a.state}`;
     return h("li", {}, h("div", { class: "row wrap" }, h("b", { class: "grow" }, label), chip(...(SA_STATUS[a.status] || ["expected", a.status]))),
       h("p", { class: "small muted" }, [`${a.vouches} of 3 districts`, a.vouchedByUs ? "We vouched" : null, a.proposedByUs ? "We proposed it" : null].filter(Boolean).join(" · ")),
-      a.status === "pending" && !a.vouchedByUs ? h("div", { class: "btns" }, h("button", { class: "btn small", type: "button", "aria-label": `Vouch for ${label}`, onclick: () => vouch(a) }, "Vouch")) : null); };
+      a.status === "pending" && !a.vouchedByUs ? h("div", { class: "btns" }, h("button", { class: "btn small", type: "button", "aria-label": `Vouch for ${label}`, onclick: () => vouch(a) }, "Vouch")) : null,
+      supt && linked && a.status === "active" && !linked.has(a.id) ? h("div", { class: "btns" }, h("button", { class: "btn small", type: "button", "aria-label": `Link ${label}`, onclick: () => link(a) }, "Link")) : null); };
   const proposeForm = () => {
     const f = { name: h("input", { id: "sa-name", required: true, maxlength: 160 }), short: h("input", { id: "sa-short", required: true, maxlength: 20 }),
       state: h("select", { id: "sa-state", required: true }, h("option", { value: "" }, "Choose a state or territory"), SA_STATES.map(s => h("option", { value: s.code }, s.name))),
@@ -10415,9 +10456,16 @@ function stateAssociationsPanel(box) {
       h("button", { class: "btn", type: "submit" }, "Propose"));
   };
   const load = async () => {
-    const r = await safe(api.get("/api/district/associations"));
+    const [r, l] = await Promise.all([safe(api.get("/api/district/associations")), supt ? safe(api.get("/api/district/association-links")) : null]);
     if (!r || !Array.isArray(r.data)) return box.replaceChildren(h("p", { class: "small muted" }, "Couldn't load state associations."));
-    box.replaceChildren(r.data.length ? h("ul", { class: "list" }, r.data.map(item)) : empty("No state associations yet. Propose one below."), proposeForm());
+    const links = actList(l?.data);
+    linked = l ? new Set(links.map(x => x.associationId)) : null;
+    box.replaceChildren(...[
+      supt ? h("h3", {}, "Linked to your district") : null,
+      supt ? h("p", { class: "small muted" }, "Off until you link one. A linked association can oversee a game with another district only when the host athletic director marks it, and reads only the rosters your athletic directors send it. Unlinking deletes the association's copies of your rosters at once and stops every send.") : null,
+      supt ? (!l ? h("p", { class: "small muted" }, "Couldn't load your district's links.") : links.length ? h("ul", { class: "list" }, links.map(linkItem)) : empty("Not linked to any association. Link an active one below.")) : null,
+      supt ? h("h3", {}, "All associations") : null,
+      r.data.length ? h("ul", { class: "list" }, r.data.map(item)) : empty("No state associations yet. Propose one below."), proposeForm()].filter(x => x != null && x !== false));
   };
   load();
   return box;
