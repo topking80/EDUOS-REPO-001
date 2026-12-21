@@ -2,8 +2,9 @@
 // active associations by state and one association's page (GET /api/associations).
 // Private side, for association staff signed in with a viewer account (WATCH-01):
 // accept an invitation, keep the page, its titles, staff and district chairs (admin
-// group only), and choose what of your own contact the public page shows. No student
-// data. State stays in memory.
+// group only), and choose what of your own contact the public page shows. Slice 2: the
+// Eligibility and admin groups read the rosters districts sent for games the association
+// oversees (name, school, grade, eligible; nothing else). State stays in memory.
 const $ = id => document.getElementById(id);
 const hasPasskeys = typeof window.PublicKeyCredential === "function" && !!navigator.credentials;
 const bytes = s => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(s.length / 4) * 4, "=")), c => c.charCodeAt(0));
@@ -46,6 +47,10 @@ const outLink = (href, text) => https(href || "") ? el("a", { href, target: "_bl
 const day = d => d ? new Date(/^\d{4}-\d{2}-\d{2}$/.test(d) ? `${d}T12:00:00` : d).toLocaleDateString(undefined, { dateStyle: "medium" }) : "";
 const sportsText = list => (list || []).join(", ");
 const sportsList = v => v.split(",").map(s => s.trim()).filter(Boolean);
+const LEVELS = { varsity: "Varsity", junior_varsity: "Junior varsity", freshman: "Freshman", middle_school: "Middle school" };
+const when = d => d ? new Date(d).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "";
+// Slice 2: the groups that read overseen games' rosters.
+const ROSTER_GROUPS = new Set(["eligibility", "admin"]);
 
 // ---------- public side ----------
 async function showList() {
@@ -120,11 +125,31 @@ function membership(m, p) {
     el("h2", { id: `${p}-h` }, `${m.name} (${m.shortName})`),
     el("p", { class: "note" }, `${m.title} · ${GROUPS[m.roleGroup] || m.roleGroup} · ${stateName(m.state)}`));
   const admin = m.admin ? el("div", { id: `${p}-admin`, tabindex: "-1" }) : null;
+  const games = ROSTER_GROUPS.has(m.roleGroup) ? el("div", { id: `${p}-games` }) : null;
   const contact = el("div", { id: `${p}-contact` });
-  section.append(...[admin, contact].filter(Boolean));
+  section.append(...[games, admin, contact].filter(Boolean));
+  if (games) overseenGames(games, m, p).catch(() => say("You're offline. Try again when you're connected."));
   if (admin) adminArea(admin, m, p).catch(() => say("You're offline. Try again when you're connected."));
   myContact(contact, m, p).catch(() => say("You're offline. Try again when you're connected."));
   return section;
+}
+
+// The rosters districts sent for games this association oversees: four fields per athlete, nothing else.
+async function overseenGames(box, m, p) {
+  const list = await getData(`/api/viewer/associations/${enc(m.associationId)}/overseen-games`);
+  const roster = r => el("table", {},
+    el("caption", {}, r.school, el("span", { class: "when" }, `Sent ${when(r.sentAt)}`)),
+    el("thead", {}, el("tr", {}, ["Name", "School", "Grade", "Eligible"].map(t => el("th", { scope: "col" }, t)))),
+    el("tbody", {}, (r.athletes || []).length ? r.athletes.map(a => el("tr", {}, el("td", {}, a.name), el("td", {}, a.school), el("td", {}, a.grade ?? ""), el("td", {}, a.eligible ? "Eligible" : "Not eligible")))
+      : el("tr", {}, el("td", { colspan: 4 }, "No athletes on this roster."))));
+  box.replaceChildren(el("h3", { id: `${p}-games-h` }, "Overseen games"),
+    el("p", { class: "note" }, "Games your association oversees and the rosters each district sent: each athlete's name, school, grade and whether they're eligible, for athletes whose guardian signed the district sports slip. Each roster is deleted the day after the game, or at once if the district unlinks."),
+    !list ? el("p", { class: "note" }, "Couldn't load the overseen games.")
+      : list.length ? el("ul", { class: "list" }, list.map(g => el("li", { class: "block" },
+        el("h4", {}, `${g.sport}, ${LEVELS[g.level] || g.level}`),
+        el("p", { class: "when" }, `${when(g.startsAt)} · ${g.hostSchool} hosts ${g.otherSchool}`),
+        (g.rosters || []).length ? g.rosters.map(roster) : el("p", { class: "note" }, "No roster sent yet."))))
+        : el("p", { class: "note" }, "No overseen games. A host school's athletic director marks a game between districts for your association to oversee."));
 }
 
 // One POST from the admin area: says what happened, then redraws the area.

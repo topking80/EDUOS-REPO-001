@@ -7,7 +7,9 @@
 // slice 3's eligibility_roster: each athlete as exactly {name, eligible}, and
 // part C's medical_card: one athlete's name and their HO-02 action card (the
 // condition's plain name, what to do, where the medicine is, who to call) and
-// nothing else: never the clinical text.
+// nothing else: never the clinical text; and the state association slice 2's
+// association_roster, from a district to the association overseeing a game:
+// each athlete as exactly {name, school, grade, eligible}.
 import crypto from "node:crypto";
 import { canonical, sha256, parsePublicKey } from "./policy-bundle.js";
 
@@ -23,6 +25,7 @@ export const KINDS = {
   district_approval: [[...ROUTE], []],
   eligibility_roster: [[...ROUTE, "asOf", "athletes"], []],
   medical_card: [[...ROUTE, "cardRef", "athleteName", "conditionName", "whatToDo"], ["medicineLocation", "whoToCall"]],
+  association_roster: [["format", "kind", "gameRef", "fromDistrictId", "associationId", "sentAt", "school", "athletes"], []],
 };
 /** Each medical_card text field and its longest length (the HO-02 card's own limits). */
 export const CARD_TEXT = { athleteName: 200, conditionName: 80, whatToDo: 1500, medicineLocation: 200, whoToCall: 200 };
@@ -31,6 +34,11 @@ export const ATHLETE_KEYS = ["eligible", "name"];
 const validAthlete = a => a !== null && typeof a === "object" && !Array.isArray(a)
   && Object.keys(a).sort().join() === ATHLETE_KEYS.join() && typeof a.name === "string" && a.name.trim().length > 0
   && a.name.length <= 200 && typeof a.eligible === "boolean";
+export const ASSOCIATION_ATHLETE_KEYS = ["eligible", "grade", "name", "school"];
+const text = (v, max) => typeof v === "string" && v.trim().length > 0 && v.length <= max;
+const validAssociationAthlete = a => a !== null && typeof a === "object" && !Array.isArray(a)
+  && Object.keys(a).sort().join() === ASSOCIATION_ATHLETE_KEYS.join() && text(a.name, 200) && text(a.school, 200)
+  && (a.grade === null || text(a.grade, 40)) && typeof a.eligible === "boolean";
 
 /** Null when the body has exactly the keys its kind allows, else the reason. */
 export function shapeError(body, kind) {
@@ -46,11 +54,12 @@ export function shapeError(body, kind) {
   }
   if (Object.hasOwn(body, "athletes")) {
     if (!Array.isArray(body.athletes) || body.athletes.length > 500) return "malformed";
-    if (!body.athletes.every(validAthlete)) return "field_not_allowed";
+    if (!body.athletes.every(body.kind === "association_roster" ? validAssociationAthlete : validAthlete)) return "field_not_allowed";
   }
   for (const [k, v] of Object.entries(body)) if (k !== "contact" && k !== "athletes" && v !== null && typeof v === "object") return "malformed";
   if (body.kind === "medical_card" && Object.entries(CARD_TEXT).some(([k, max]) => Object.hasOwn(body, k)
       && (typeof body[k] !== "string" || body[k].trim().length === 0 || body[k].length > max))) return "malformed";
+  if (body.kind === "association_roster" && (typeof body.school !== "string" || body.school.trim().length === 0 || body.school.length > 200)) return "malformed";
   if (body.kind === "decision" && !["confirm", "decline"].includes(body.decision)) return "malformed";
   return null;
 }

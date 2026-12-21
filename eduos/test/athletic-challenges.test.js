@@ -10,7 +10,7 @@ process.env.OIDC_ISSUER ||= "https://idp.example.test";
 process.env.OIDC_CLIENT_ID ||= "eduos-test";
 process.env.OIDC_CLIENT_SECRET ||= "test-secret";
 process.env.OIDC_REDIRECT_URI ||= "http://localhost/auth/callback";
-const { parseSettings, parseChallenge, parseAcceptance, parseReason, parseSchedule, WITHDRAW_REASONS, BOARD_FIELDS }
+const { parseSettings, parseChallenge, parseAcceptance, parseReason, parseSchedule, parseOversight, WITHDRAW_REASONS, BOARD_FIELDS }
   = await import("../src/athletic-challenge-routes.js");
 
 const keys = exchangeKeys("unit-test-exchange-secret-0123456789abcdef");
@@ -52,9 +52,9 @@ test("a message of the wrong kind or format is refused", () => {
   assert.throws(() => signChallengeMessage({ ...route, kind: "decision", decision: "maybe" }, keys), /malformed/);
   assert.equal(verifyChallengeMessage(signChallengeMessage({ ...route, kind: "decision", decision: "decline", reasonCode: "other" }, keys), keys.public, "decision").ok, true);
   assert.equal(verifyChallengeMessage(signChallengeMessage({ ...route, kind: "district_approval" }, keys), keys.public, "district_approval").ok, true);
-  // Only slice 3's roster and part C's medical card name athletes; every other kind carries no student field.
+  // Only slice 3's roster, part C's medical card and the association roster name athletes; every other kind carries no student field.
   for (const [kind, [required, optional]] of Object.entries(KINDS)) {
-    if (!["eligibility_roster", "medical_card"].includes(kind)) assert.ok(![...required, ...optional].some(k => /student|athlete|roster|eligib|result|score/i.test(k)), kind);
+    if (!["eligibility_roster", "medical_card", "association_roster"].includes(kind)) assert.ok(![...required, ...optional].some(k => /student|athlete|roster|eligib|result|score/i.test(k)), kind);
   }
 });
 
@@ -80,6 +80,30 @@ test("a roster carries each athlete as exactly name and eligible, and nothing el
   assert.throws(() => signChallengeMessage({ ...roster, athletes: undefined }, keys), /missing_field/);
   // Athletes belong to the roster kind only.
   assert.throws(() => signChallengeMessage({ ...acceptance, athletes: roster.athletes }, keys), /field_not_allowed/);
+});
+
+test("an association roster carries each athlete as exactly name, school, grade and eligible, and nothing else", () => {
+  const roster = { format: CHALLENGE_FORMAT, kind: "association_roster", gameRef: id, fromDistrictId: id, associationId: id, sentAt: "2026-12-21T12:00:00.000Z",
+    school: "North High", athletes: [{ name: "Alice A", school: "North High", grade: "10", eligible: true }, { name: "Bob B", school: "North High", grade: null, eligible: false }] };
+  assert.deepEqual(KINDS.association_roster, [["format", "kind", "gameRef", "fromDistrictId", "associationId", "sentAt", "school", "athletes"], []]);
+  const signed = signChallengeMessage(roster, keys);
+  assert.equal(verifyChallengeMessage(signed, keys.public, "association_roster").ok, true);
+  assert.equal(verifyChallengeMessage({ ...signed, athletes: [{ ...roster.athletes[0], eligible: false }, roster.athletes[1]] }, keys.public).reason, "altered");
+  for (const extra of [{ toDistrictId: id }, { reasons: [] }, { challengeRef: id }]) assert.throws(() => signChallengeMessage({ ...roster, ...extra }, keys), /field_not_allowed/);
+  for (const fifth of [{ reason: "attendance" }, { studentId: id }, { status: "eligible" }, { jersey: 4 }]) {
+    const athletes = [{ ...roster.athletes[0], ...fifth }];
+    assert.throws(() => signChallengeMessage({ ...roster, athletes }, keys), /field_not_allowed/);
+    assert.equal(verifyChallengeMessage({ ...signed, athletes }, keys.public).reason, "field_not_allowed");
+  }
+  for (const athletes of [[{ name: "Alice A", school: "North High", eligible: true }], [{ name: "Alice A", school: "", grade: "9", eligible: true }],
+    [{ name: "Alice A", school: "North High", grade: 9, eligible: true }], [{ name: "Alice A", school: "North High", grade: "9", eligible: "yes" }],
+    [{ name: "Alice A", eligible: true }]]) assert.throws(() => signChallengeMessage({ ...roster, athletes }, keys), /field_not_allowed/);
+  assert.throws(() => signChallengeMessage({ ...roster, school: "" }, keys), /malformed/);
+  // Two-key athletes stay slice 3's; four-key athletes stay the association's.
+  assert.throws(() => signChallengeMessage({ ...route, kind: "eligibility_roster", asOf: roster.sentAt, athletes: roster.athletes }, keys), /field_not_allowed/);
+  assert.throws(() => signChallengeMessage({ ...roster, athletes: [{ name: "Alice A", eligible: true }] }, keys), /field_not_allowed/);
+  assert.equal(parseOversight({ associationId: id }), id);
+  for (const b of [{}, { associationId: "UIL" }, { associationId: id, extra: 1 }]) bad(() => parseOversight(b));
 });
 
 test("setup takes a state model and a retention, and only the signed exchange can be turned on", () => {

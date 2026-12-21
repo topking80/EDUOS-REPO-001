@@ -136,7 +136,9 @@ describe("EduOS against real PostgreSQL", { skip }, () => {
       "viewer_native_handoffs",
       // ATH-14 state associations (db/355): outside every district, reached only through eduos_state_association* definers.
       "state_associations", "state_association_vouches", "state_association_titles", "state_association_staff",
-      "state_association_chairs", "state_association_audit_events"];
+      "state_association_chairs", "state_association_audit_events",
+      // ATH-14 state associations slice 2 (db/356): district links and the association's overseen games and rosters, definers only.
+      "district_association_links", "state_association_games", "state_association_rosters"];
     assert.deepEqual(r.rows.map(x => x.tablename).filter(t => !definerOnly.includes(t)), []);
     for (const fn of ["eduos_webhook_slot_acquire(integer,integer)", "eduos_webhook_slot_release(uuid)", "eduos_webhook_slots_free(integer)"])
       assert.ok((await sql("SELECT has_function_privilege($1,$2,'EXECUTE') AS ok", [db.names.app, fn])).rows[0].ok, fn);

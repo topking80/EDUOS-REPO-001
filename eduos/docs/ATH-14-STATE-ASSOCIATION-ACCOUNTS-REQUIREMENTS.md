@@ -85,13 +85,28 @@ So EduOS can't hard-code one list. Plan:
   state, one association's sports, staff titles, opted-in contacts and district chairs) and, for its staff signed
   in with a viewer account, invitations, the admin area (page, titles mapped to role groups, staff invites and
   removal with a reason, chairs) and each member's own contact choice. Member schools on the page wait for a later slice.
+- **Slice 2 (web):** the superintendent links the district to an active association and unlinks it with a reason in
+  the State associations card (district IT keeps the slice 1 view); on a scheduled game between districts the host
+  athletic director marks the overseeing association and each side's athletic director sends its roster; on
+  `/association/` the Eligibility and admin groups see each overseen game with its rosters as name, school, grade and
+  Eligible or Not eligible, and nothing else.
 
 Slice 1 (server): `db/355_ath14_state_associations.sql`, `src/state-association-routes.js` and `scripts/activate-state-association.js` build the accounts, three-district vouching (or the operator's activation), the public page with opt-in contacts, title-to-group mapping, staff invites to a viewer's verified email, district chairs and the audit trail, tested in `test/integration/state-associations.test.js`; officials, oversight and eligibility reading are later slices.
+
+Slice 2 (server): `db/357_ath14_association_oversight.sql`, `src/state-association-routes.js` and `src/athletic-challenge-routes.js` build the superintendent's links to associations, the host athletic director's oversight mark on a scheduled game both districts' associations share, each district's signed `association_roster` (name, school, grade, eligible; slip-granted athletes only, pending left out, never a reason), the Eligibility and admin groups' read, deletion on unlink and the day-after-game purge, tested in `test/integration/state-association-oversight.test.js`.
 
 - Slice 1 (phone): the superintendent and district IT list pending and active
   associations with their vouches, vouch for one and propose one in
   `state_associations_screen.dart`; association staff use the web page, and a
   teacher or principal gets no way in (`test/state_associations_test.dart`).
+
+Slice 2 (phone): in `state_associations_screen.dart` the superintendent links the district to active associations and
+unlinks one with a reason (the screen says unlinking deletes the association's copies of the district's rosters at once),
+while district IT keeps the slice 1 view; in `cross_district_games_screen.dart` the host athletic director marks a
+scheduled game as overseen by an association both districts link to, the other side never sees Mark, and on an overseen
+game each side's athletic director sends its own roster (name, school, grade, eligible, only for athletes whose guardian
+signed the district sports slip), never queued offline (`test/state_associations_test.dart`,
+`test/cross_district_games_test.dart`).
 
 ## 7. Owner's answers (20 December 2026)
 
@@ -100,15 +115,38 @@ Slice 1 (server): `db/355_ath14_state_associations.sql`, `src/state-association-
 2. **Two associations in one state:** one page each (UIL and TAPPS), since both
    run events.
 3. **Eligibility group:** the owner said states can see district and student
-   information. Which student fields is still open: the suggestion is name,
-   school, grade and eligible, only for athletes whose guardian signed the
-   district sports slip. No athlete data reaches an association until this is
-   settled.
+   information, and then chose the fields (20 December 2026, "Name, school,
+   grade, eligible"): each athlete's name, school, grade and whether they are
+   eligible, and nothing else, only for athletes whose guardian signed the
+   season's district sports slip. Never the reason an athlete is not eligible.
 4. **Page:** a public side (name, state, website, sports, member schools, staff
    titles, opted-in contacts) and a private administration side for its staff.
 5. **District chairs:** now, in slice 1.
 6. **Onboarding:** associations already have offices; the work is getting them
    to adopt EduOS, so the setup has to be something their office can do.
+
+## 7a. Slice 2 plan: state-overseen games and the eligibility roster
+
+Defaults the build takes from the owner's answers (each can be changed):
+
+1. **A district joins an association in setup.** The superintendent links the
+   district to an active association (off by default; more than one allowed).
+   Unlinking stops every send at once and deletes the association's copies of
+   that district's rosters (ATH-14 answer 4).
+2. **The host marks a game state-overseen.** For a scheduled game between two
+   districts, the host school's athletic director marks it as overseen by an
+   association that both districts are linked to. The association can't create
+   games in this slice and can't see games nobody marked.
+3. **The roster the association reads.** For an overseen game, each district
+   sends its own team's roster as a signed exchange message: each athlete as
+   exactly {name, school, grade, eligible}, only athletes whose guardian signed
+   the open district sports slip, pending athletes left out. It is the district's
+   own send, not the association reading district tables. Only the association's
+   Eligibility and admin groups read it, and only for that game. It is deleted
+   the day after the game, or when the district unlinks.
+4. **Later slices:** the association's own officials list and assigning them to
+   playoff games (answer 6); state oversight replacing the two superintendents'
+   approvals (answer 1); association-created playoff games.
 
 ## 8. Original open questions
 

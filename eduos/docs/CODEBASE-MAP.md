@@ -126,6 +126,8 @@ Migration `346_ath14b_cross_district_rosters.sql` (slice 3) adds the superintend
 `district-sports-slip-routes.js` and `athletic-medical-card-routes.js` handle ATH-14 part C. Migration `347_ath14c_athletic_trainer_role.sql` adds the `athletic_trainer` school role, closed by default; `348_ath14c_district_sports_slips.sql` holds the superintendent's season district sports slip and each guardian's signature per child (definer-only); `349_ath14c_traveling_medical_cards.sql` lets the traveling school's nurse or trainer send the HO-02 action card's four plain fields (signed kind `medical_card`) for an agreed game, only for athletes with a signed slip, to the host athletic director and the trainer that director assigns, deleted the day after the game unless marked treated, then when the home nurse marks the log updated. `353_ath14c_home_athlete_cards.sql` lets a trainer read the same four fields of its own school's athletes' shared cards (active sports rosters there, active trainer membership; `GET /api/athletics/medical-cards/home`, logged).
 
 `state-association-routes.js` handles ATH-14 state association accounts (slice 1). Migration `355_ath14_state_associations.sql` keeps associations (UIL, TAPPS...) outside every district tenant in owner-only tables reached only through `eduos_state_association*` definers: a district's superintendent or district IT proposes one (`/api/district/associations`) and vouches, the third district's vouch or `scripts/activate-state-association.js` (run as the owner) activates it, its staff are viewer accounts under `/api/viewer/associations` (admin group: page, titles mapped to the fixed role groups, staff invites, district chairs), and the public page (`/api/associations/:id`) shows a contact only once that person turns it on. No student data.
+
+Slice 2 (`357_ath14_association_oversight.sql`, the same routes file and `athletic-challenge-routes.js`) adds state-overseen games: the superintendent links the district to active associations (`/api/district/association-links`, district-tenant `district_association_links`; unlinking deletes the association's copies of that district's rosters at once), the host school's athletic director marks a scheduled game between districts overseen by an association both link to (`/api/athletics/cross-district-games/:id/oversight`, `overseen_by` on both game rows), and each side's athletic director sends its own team's roster (`.../send-association-roster`) as the signed kind `association_roster`: each athlete exactly name, school, grade and eligible, only athletes whose guardian granted the district sports slip (db/348), pending ones left out. The association keeps them in owner-only `state_association_games` and `state_association_rosters`; its Eligibility and admin groups read them (`/api/viewer/associations/:id/overseen-games`), and `eduos_retention_feature_association_rosters` deletes them the day after the game.
 `athletic-participation-report-routes.js` reads existing athletics records under runtime RLS and returns school and district aggregates with participant suppression.
 `learning-standards-mapping-routes.js` handles state standards sets, independent mapping approval and district coverage.
 Migration `305_lrn02_state_standards_mapping.sql` links the state catalog to the district catalog from migration 014.
@@ -260,6 +262,13 @@ installs on a phone from `/app/`.
   reads `/api/associations`, and its staff, signed in with a WATCH-01 viewer account, accept invitations, keep the
   page, titles, staff and district chairs (admin group only) and choose their own public contact through
   `/api/viewer/associations`. Not in Flutter.
+- **State-overseen games (ATH-14 state associations, slice 2):** the superintendent's State associations card
+  lists the district's links (`/api/district/association-links`), links an active association after a plain
+  confirmation and unlinks with a reason (which deletes the association's copies of the district's rosters at once);
+  district IT keeps the slice 1 view. In the games-between-districts panel, the host athletic director marks a
+  scheduled game as overseen by an association both districts link to (`/oversight`), and each side's athletic
+  director sends its own roster (`/send-association-roster`). On `/association/`, the Eligibility and admin groups
+  read each overseen game's rosters as name, school, grade and eligible (`overseen-games`). Not in Flutter.
 
 `public/index.html` and the `eduos-vision.*` files are the older landing and vision pages.
 
@@ -359,6 +368,13 @@ as the web app.
   superintendent's District overview and district IT's Apps tab, and by no one else. Lists pending and active state
   associations with how many districts vouched ("2 of 3 districts"), vouches after a short confirmation and proposes one
   with its first admin (`/api/district/associations`); never queued. Association staff run its page on the web.
+- **State-overseen games (ATH-14 state association accounts, slice 2, phone):** in `state_associations_screen.dart` the
+  superintendent alone links the district to active associations and unlinks one with a reason, which deletes that
+  association's copies of the district's rosters at once (`/api/district/association-links`); district IT keeps the slice 1
+  view. In `cross_district_games_screen.dart`, on a scheduled game the host athletic director marks a state association
+  both districts link to (`/cross-district-games/:id/oversight`; the other side never sees Mark), and on an overseen game
+  each side's athletic director sends its own roster (name, school, grade, eligible; signed district sports slip only) to
+  it (`/send-association-roster`). Never queued.
 - **Traveling teams (ATH-14 part C):** `travel_cards_screen.dart`, the athletic trainer's tab. The trainer the host
   athletic director assigned to a game reads the visiting team's medical action cards and marks an athlete treated
   (never queued); under "Our athletes" it reads its own school's athletes' shared action cards. Sending cards, assigning the trainer and the nurse's log update are on the web; the guardian signs
