@@ -1,6 +1,6 @@
 import rateLimit from "express-rate-limit";
 import {loadModel} from "./model.js";
-import {geographicCandidates} from "../../scripts/stage-directory-boundaries.js";
+import {geographicCandidates} from "../federation/directory-geography.js";
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export function geographicQuery(body){
  if(!body||typeof body!=="object"||Array.isArray(body)||Object.keys(body).sort().join(",")!=="latitude,longitude,releaseId"||
