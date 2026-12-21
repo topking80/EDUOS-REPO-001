@@ -1,6 +1,5 @@
 // Headless Chrome over the DevTools protocol (Node's own WebSocket, no extra
 // dependencies), shared by the browser tests. Not a test file itself.
-import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -34,9 +33,31 @@ export async function startChrome(t) {
   });
   process.once("exit", () => { kill(); remove(); });
   const portFile = path.join(dir, "DevToolsActivePort");
-  for (let i = 0; i < 300 && !fs.existsSync(portFile) && proc.exitCode === null; i++) await sleep(100);
-  assert.ok(fs.existsSync(portFile), `Chrome didn't start within 30 s (exit code ${proc.exitCode})`);
-  return { port: Number(fs.readFileSync(portFile, "utf8").split("\n")[0]) };
+  // The port file can precede HTTP readiness. Require a live DevTools endpoint
+  // before handing the port to Page.open; never retry application assertions.
+  return { port: await waitForDevTools(portFile, proc) };
+}
+
+// Exported for deterministic tests using a local HTTP server and fake port file.
+export async function waitForDevTools(portFile, proc, timeoutMs = 30000) {
+  const end = Date.now() + timeoutMs;
+  let lastError = "DevToolsActivePort not available";
+  while (Date.now() < end) {
+    if (proc.exitCode !== null || proc.signalCode !== null)
+      throw new Error(`Chrome exited before DevTools became ready (code ${proc.exitCode}, signal ${proc.signalCode})`);
+    try {
+      const port = Number(fs.readFileSync(portFile, "utf8").split("\n")[0]);
+      if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("Invalid DevTools port");
+      const response = await fetch(`http://127.0.0.1:${port}/json/version`, { signal: AbortSignal.timeout(Math.max(1, Math.min(1000, end - Date.now()))) });
+      if (!response.ok) throw new Error(`DevTools HTTP ${response.status}`);
+      const version = await response.json();
+      if (typeof version.webSocketDebuggerUrl !== "string" || !version.webSocketDebuggerUrl.startsWith("ws://"))
+        throw new Error("DevTools debugger URL missing");
+      return port;
+    } catch (error) { lastError = error.cause?.code || error.message; }
+    await sleep(Math.min(100, Math.max(0, end - Date.now())));
+  }
+  throw new Error(`Chrome DevTools not ready within ${timeoutMs} ms: ${lastError}`);
 }
 
 export const withTimeout = (promise, ms, what) => Promise.race([promise, sleep(ms, undefined, { ref: false }).then(() => { throw new Error(`timed out: ${what}`); })]);
@@ -50,7 +71,12 @@ function evaluationResult(r) {
 
 export class Page {
   static async open(chromePort) {
-    const target = await withTimeout(fetch(`http://127.0.0.1:${chromePort}/json/new?about:blank`, { method: "PUT" }).then(r => r.json()), 15000, "open a tab");
+    const target = await withTimeout(fetch(`http://127.0.0.1:${chromePort}/json/new?about:blank`, { method: "PUT", signal: AbortSignal.timeout(15000) }).then(async r => {
+      if (!r.ok) throw new Error(`DevTools tab creation HTTP ${r.status}`);
+      const target = await r.json();
+      if (typeof target.webSocketDebuggerUrl !== "string") throw new Error("DevTools tab debugger URL missing");
+      return target;
+    }).catch(error => { throw new Error(`Chrome tab creation failed: ${error.cause?.code || error.message}`, { cause: error }); }), 15000, "open a tab");
     const page = new Page(new WebSocket(target.webSocketDebuggerUrl));
     await withTimeout(new Promise((resolve, reject) => { page.ws.onopen = resolve; page.ws.onerror = reject; }), 15000, "connect to the tab");
     await page.send("Runtime.enable");
