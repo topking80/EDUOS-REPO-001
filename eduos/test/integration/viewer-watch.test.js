@@ -93,7 +93,7 @@ describe("WATCH-01 viewers watch public streams", { skip }, () => {
     await buyAndPay(gran, musicalPass, 1);
     const ok = await watch(gran, musical);
     assert.equal(ok.status, 200, JSON.stringify(ok.body)); assert.match(ok.body.data.token, /\./);
-    assert.deepEqual(Object.keys(ok.body.data).sort(), ["accessMode", "eventId", "expiresAt", "mediaPolicy", "playbackEnabled", "token"], "no stream, school or student details");
+    assert.deepEqual(Object.keys(ok.body.data).sort(), ["accessMode", "eventId", "expiresAt", "mediaPolicy", "playback", "playbackEnabled", "playbackReason", "token"], "no stream, school or student details");
     assert.equal((await watch(aunt, musical)).body.error, "stream_pass_required", "another viewer's pass doesn't count");
 
     const v = await check(gran, musical, ok.body.data.token);

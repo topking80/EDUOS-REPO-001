@@ -2020,3 +2020,5 @@ GRANT EXECUTE ON FUNCTION eduos_athletic_home_cards() TO eduos_app;
 -- 354 (WATCH-01 slice 5): a viewer's phone sign-in (native handoff), definers only like 336.
 GRANT EXECUTE ON FUNCTION eduos_viewer_begin_login(text,text,text,text,integer,text,text), eduos_viewer_native_handoff(text,text,text,text,text,text,text,integer),
   eduos_viewer_native_redeem(text,text,text,text,integer,integer) TO eduos_app;
+-- 355 (WATCH-01 slice 6): the livestream credentials of one live stream in the caller's district, to sign its playback address.
+GRANT EXECUTE ON FUNCTION eduos_stream_playback_secret(uuid) TO eduos_app;

@@ -13802,7 +13802,8 @@ SUBVIEWS.push("tickets", "receipt", "commerce", "payments");
 const money = (c, cur = "USD") => `${c < 0 ? "-" : ""}${cur === "USD" ? "$" : cur + " "}${(Math.abs(Number(c)) / 100).toFixed(2)}`;
 const CM_LINE = { gross: "Paid", processing_fee: "Payment processing", sales_tax: "Sales tax", network_fee: "EduOS network fee", school_share: "School",
   district_share: "District", state_share: "State fund", marketplace_fee: "Marketplace fee", vendor_payable: "Vendor" };
-const CM_ERR = { public_streams_not_allowed: "The district hasn't turned on public streams.", public_stream_title_names_student: "A public stream's title can't name a student. Reword the title.",
+const CM_ERR = { invalid_stream_playback_id: "A playback ID has only letters and numbers.", invalid_stream_credentials: "That key is too long or has an unexpected name.",
+  public_streams_not_allowed: "The district hasn't turned on public streams.", public_stream_title_names_student: "A public stream's title can't name a student. Reword the title.",
   paid_ticketing_not_configured: "Paid tickets aren't turned on for your district.", guardian_payment_required: "A parent or guardian has to pay for tickets.",
   ticket_capacity_exceeded: "Not enough tickets left.", guardian_school_link_required: "Tickets are for families of this school.", price_below_fees: "The price is lower than the fees.",
   ticket_already_used: "A ticket on this order was already scanned at the gate.", payment_not_refundable: "This payment can't be refunded.",
@@ -14096,6 +14097,8 @@ VIEWS.commerce = async () => {
       stLive = h("input", { id: "cm-st-live", type: "checkbox", class: "check", checked: false }),
       stMask = h("input", { id: "cm-st-mask", type: "checkbox", class: "check", checked: false }),
       stSec = h("input", { id: "cm-st-sec", type: "password", autocomplete: "new-password", placeholder: "Optional write-only stream key" }),
+      // WATCH-01 slice 6: the streaming service's playback ID for this event (it plays only with the address EduOS signs).
+      stPid = h("input", { id: "cm-st-pid", type: "text", autocomplete: "off", spellcheck: "false", maxlength: "128" }),
       stSave = h("button", { class: "btn primary", type: "submit" }, "Save livestream");
     // Start from the event's saved settings, so saving one change doesn't switch the stream off or unmask minors.
     const loadStream = async () => {
@@ -14104,6 +14107,7 @@ VIEWS.commerce = async () => {
       if (ev3.value !== eventId) return;
       stAud.value = cur?.audience || "ticket_holders"; stMode.value = cur?.accessMode || "paid_pass";
       stSs.value = cur?.streamSeasonId || ""; stLive.checked = Boolean(cur?.liveEnabled); stMask.checked = Boolean(cur?.unconsentedMinorsMasked);
+      stPid.value = cur?.playbackId || "";
       stSave.disabled = false;
     };
     ev3.addEventListener("change", loadStream); loadStream();
@@ -14112,7 +14116,7 @@ VIEWS.commerce = async () => {
         e.preventDefault();
         try { await api.put(`/api/events/${ev3.value}/stream`, { audience: stAud.value, accessMode: stMode.value,
           streamSeasonId: stSs.value || null, liveEnabled: stLive.checked, mediaConsentRequired: true,
-          unconsentedMinorsMasked: stMask.checked, streamSecret: stSec.value || undefined });
+          unconsentedMinorsMasked: stMask.checked, streamSecret: stSec.value || undefined, playbackId: stPid.value.trim() });
           toast("Livestream settings saved"); reload(); } catch (err) { cmErr(err, "Couldn't save stream settings."); }
       } }, h("label", { for: "cm-st-ev" }, "Event"), ev3, h("label", { for: "cm-st-mode" }, "Access"), stMode,
         h("label", { for: "cm-st-aud" }, "Audience"), stAud,
@@ -14121,6 +14125,8 @@ VIEWS.commerce = async () => {
         h("label", { class: "row" }, stLive, h("span", {}, "Live stream enabled (kill switch, off by default)")),
         h("label", { class: "row" }, stMask, h("span", {}, "Unconsented minors excluded or blurred on stream")),
         h("label", { for: "cm-st-sec" }, "Stream secret (write-only)"), stSec,
+        h("label", { for: "cm-st-pid" }, "Playback ID from the streaming service"), stPid,
+        h("p", { class: "small muted" }, "Copy it from the live stream you set up in the district's streaming service, with signed playback on. Leave it empty until then."),
         stSave)));
   }
 
@@ -14129,19 +14135,25 @@ VIEWS.commerce = async () => {
     const prov = h("select", { id: "cm-sp-prov" },
       [["none", "None"], ["mux", "Mux"], ["cloudflare_stream", "Cloudflare Stream"], ["vimeo", "Vimeo"], ["other", "Other"]]
         .map(([v, lbl]) => h("option", { value: v, selected: sp.provider === v }, lbl)));
-    const cred = h("input", { id: "cm-sp-cred", type: "password", autocomplete: "new-password", placeholder: sp.hasCredentials ? "Credentials on file (write-only)" : "Optional API token (write-only)" });
+    // WATCH-01 slice 6: Mux's URL signing key signs each viewer's playback address; EduOS makes no call to the service.
+    const keyId = h("input", { id: "cm-sp-keyid", type: "text", autocomplete: "off", spellcheck: "false", maxlength: "200" });
+    const cred = h("textarea", { id: "cm-sp-cred", rows: "3", autocomplete: "off", spellcheck: "false", placeholder: sp.hasCredentials ? "Credentials on file (write-only)" : "" });
     out.push(h("section", { class: "card", "aria-label": "Livestream provider" }, h("h2", {}, "Livestream provider"),
-      h("p", { class: "small muted" }, "The district chooses the service. Credentials are stored encrypted and never shown again. This does not turn on a live connection."),
+      h("p", { class: "small muted" }, "The district chooses the service. Credentials are stored encrypted and never shown again. Video plays in EduOS with Mux for now: create a URL signing key in Mux and paste its ID and private key here."),
       h("form", { class: "stack", onsubmit: async e => {
         e.preventDefault();
         try {
           const body = { provider: prov.value };
-          if (cred.value.trim()) body.credentials = { apiToken: cred.value.trim() };
+          if (keyId.value.trim() || cred.value.trim()) {
+            if (!keyId.value.trim() || !cred.value.trim()) { toast("Enter both the signing key ID and the private key."); return; }
+            body.credentials = { signingKeyId: keyId.value.trim(), signingPrivateKey: cred.value.trim() };
+          }
           if (prov.value === "none") body.clearCredentials = true;
           await api.put("/api/stream-provider", body);
           toast("Livestream provider saved"); reload();
         } catch (err) { cmErr(err, "Couldn't save the livestream provider."); }
-      } }, h("label", { for: "cm-sp-prov" }, "Provider"), prov, h("label", { for: "cm-sp-cred" }, "API token (write-only)"), cred,
+      } }, h("label", { for: "cm-sp-prov" }, "Provider"), prov,
+        h("label", { for: "cm-sp-keyid" }, "Signing key ID"), keyId, h("label", { for: "cm-sp-cred" }, "Signing private key (write-only)"), cred,
         h("p", { class: "small muted" }, sp.hasCredentials ? "Credentials are on file." : "No credentials stored."),
         h("button", { class: "btn primary", type: "submit" }, "Save provider"))));
     // WATCH-01 (db/340): the district decides whether its schools may stream to viewers outside the district.

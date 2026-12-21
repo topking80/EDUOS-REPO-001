@@ -339,7 +339,7 @@ export function registerClubsSportsRoutes(app) {
   if(!["superintendent","it_admin","principal","teacher","parent","pupil"].includes(a.role))
    throw new HttpError(403,"stream_schedule_access_forbidden");
   const r=await one(c,`SELECT s.id,s.event_id,s.school_id,s.status,s.audience,s.access_mode,s.live_enabled,s.stream_season_id,
-    s.media_consent_required,s.unconsented_minors_masked,s.starts_at,s.ends_at,s.recording_allowed,s.provider
+    s.media_consent_required,s.unconsented_minors_masked,s.starts_at,s.ends_at,s.recording_allowed,s.provider,s.provider_event_ref
    FROM event_streams s JOIN school_events e ON e.id=s.event_id AND e.district_id=s.district_id
    WHERE s.event_id=$1 AND s.district_id=$2 AND (s.school_id=$3 OR $4) AND e.status='published'
    ORDER BY s.created_at DESC LIMIT 1`,
@@ -356,7 +356,9 @@ export function registerClubsSportsRoutes(app) {
      [a.districtId,a.userId,r.event_id,r.stream_season_id||null]);
    if(!ticket&&!LEAD(a.role))throw new HttpError(403,r.access_mode==="paid_pass"?"stream_pass_required":"stream_ticket_holder_required");
   }
-  return {...r,accessMode:r.access_mode,liveEnabled:Boolean(r.live_enabled),streamSeasonId:r.stream_season_id||null,
+  // WATCH-01 slice 6: school leads see the streaming service's playback ID they set; others get it only inside a signed address.
+  const {provider_event_ref:playbackId,...rest}=r;
+  return {...rest,...(LEAD(a.role)?{playbackId:playbackId||null}:{}),accessMode:r.access_mode,liveEnabled:Boolean(r.live_enabled),streamSeasonId:r.stream_season_id||null,
    unconsentedMinorsMasked:Boolean(r.unconsented_minors_masked),
    playbackEnabled:false,reason:r.live_enabled?"use_stream_access_endpoint":"stream_provider_not_connected"};
  }));

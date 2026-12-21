@@ -11,6 +11,7 @@ import { requireCsrf } from "./auth.js";
 import { evaluateStreamAccess, signStreamToken, verifyStreamToken } from "./event-streaming.js";
 import { countUnconsentedParticipants, signingSecret, userHasStreamPass } from "./event-streaming-routes.js";
 import { buyerActor, buyerUser } from "./viewer-passes.js";
+import { playbackFor } from "./stream-playback.js";
 import { HttpError, audit, one, sendError, validId } from "./role-app-util.js";
 
 /** The event's district and school while its stream is public, else 404. */
@@ -44,7 +45,8 @@ async function access(req) {
     const issued = signStreamToken({ streamId: stream.id, eventId: req.params.id, districtId: actor.districtId, userId: actor.userId,
       viewerId: v.viewerId, accessMode: stream.access_mode, masked: gate.unconsentedExcludedOrBlurred }, signingSecret());
     await audit(c, areq, "stream_access", "event_stream", stream.id, `granted=1;viewer=1;masked=${gate.unconsentedExcludedOrBlurred ? 1 : 0}`);
-    return { playbackEnabled: true, eventId: req.params.id, accessMode: stream.access_mode, token: issued.token, expiresAt: issued.expiresAt,
+    const { playback, reason: playbackReason } = await playbackFor(c, stream, issued.expiresAt);
+    return { playbackEnabled: true, playback, playbackReason, eventId: req.params.id, accessMode: stream.access_mode, token: issued.token, expiresAt: issued.expiresAt,
       mediaPolicy: { unconsentedExcludedOrBlurred: gate.unconsentedExcludedOrBlurred } };
   });
   if (out.denied) throw new HttpError(out.denied.status, out.denied.reason);
