@@ -206,3 +206,10 @@ All were answered on 19 December 2026 (sections 10 and 11).
 - **Kept the same:** the gate decides first (kill switch, then media consent, then the pass), so a refused request gets no address. The runtime role still can't read the credentials: one definer returns them, only for a live stream in the caller's own district.
 - **Without a connection:** `playback` is null and `playbackReason` says why (no playback ID, no service, a service EduOS can't sign for yet, missing or unreadable key).
 - **Not yet:** a video player on the web and the phone (part 2, which needs a player for HLS video); Cloudflare Stream, Vimeo and "other" (Cloudflare's docs don't yet confirm which ID a signed live token names); renewing the address while someone keeps watching.
+
+## 21. Slice 6 part 2 as built: the web video player
+
+- **Where:** `public/watch/` (the viewer page), the family Tickets page's Watch stream card in `public/app/app.js`, `src/csp.js` and `Caddyfile`, and `test/browser/watch-page.test.js`. The owner said to start the players on 21 December 2026 ("Start them now"), web first.
+- **How:** Watch puts the signed address from section 20 into the browser's own video player, with no new package. Playback starts when the person presses play. About a minute before the address runs out, the page asks the stream check again. If it says no (a refund, the stream switched off, or closed to the public), the video stops and the page says why. A video that fails asks again, at most every 30 seconds. The Content Security Policy now lets video load from Mux (`media-src https://*.mux.com`, as Mux documents), and nothing else changes.
+- **Browsers:** Safari, iPhone, Android and newer Chrome play the stream. A browser that can't (Firefox) gets a note to use another browser or the EduOS app.
+- **Not yet:** the phone app's player (the next pull request, with Flutter's `video_player`).

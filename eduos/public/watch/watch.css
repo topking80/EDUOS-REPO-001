@@ -15,6 +15,7 @@ input{width:100%;min-height:44px;font:1rem/1.2 inherit;color:var(--ink);backgrou
 input:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
 button{margin-top:10px}.list{list-style:none;padding:0;margin:8px 0}.list li{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:1px solid var(--soft)}
 .events li{display:block}.events .actions{display:flex;flex-wrap:wrap;gap:8px}.events .actions button{margin-top:6px}.events .when{color:var(--muted);font-size:.95rem;display:block}.events .live{font-weight:700}
+video{display:block;width:100%;max-height:60vh;background:#000;border-radius:12px;margin:8px 0}video[hidden]{display:none}
 dl{display:grid;grid-template-columns:max-content 1fr;gap:4px 12px;margin:8px 0 0}dt{color:var(--muted)}dd{margin:0;font-weight:600;word-break:break-word}
 .skip{position:absolute;left:-999px;top:8px;background:var(--card);color:var(--ink);padding:10px 14px;border-radius:14px}.skip:focus{left:8px}
 @media (forced-colors:active){.card,a.button,button{border:1px solid CanvasText}}
