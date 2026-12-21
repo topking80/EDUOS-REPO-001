@@ -4,7 +4,10 @@ Status: Part B slices 1 and 3 are built and in review (sections 7b and 7c), and
 so is Part C, medical action cards for traveling teams (sections 7d and 7e);
 the rest is a plan. Part A can be built from merged APIs. Part B (open challenges and games
 against other districts) has the owner's answers in section 7a; two items
-there are still open.
+there are still open. The shared table's security review is done
+([ATH-14 shared table security review](ATH-14-SHARED-TABLE-SECURITY-REVIEW.md)):
+no-go for a table districts share, and a conditional go only for a facts-only
+state hub, which waits on the owner's answers there.
 
 ## 1. Problem
 
@@ -68,7 +71,7 @@ table that two districts both read.
 | Option | How it works | Trade-off |
 |---|---|---|
 | 1. Signed exchange (recommended) | Each district keeps its own challenges. A district that opts in publishes its open challenges to a directory signed with its district key; an accepting district sends a signed acceptance, and each side writes its own contest. | Keeps row-level security as it is. Needs a small directory service and key handling, like the history transfers. |
-| 2. Shared regional table | A new table outside one district (for example per state association) that athletic directors in member districts read and write. | Simplest to build, but it is a new tenancy level and weakens the one-district rule. Needs separate security review. |
+| 2. Shared regional table | A new table outside one district (for example per state association) that athletic directors in member districts read and write. | Simplest to build, but it is a new tenancy level and weakens the one-district rule. Reviewed: no-go; at most a per-state hub holding no athletes ([security review](ATH-14-SHARED-TABLE-SECURITY-REVIEW.md)). |
 | 3. In-district only for now | Open challenges are visible only inside the district; other-district games stay "outside school by name". | No new boundary. Doesn't give cross-district or cross-state play. |
 
 ## 5. Acceptance criteria (Part B, once the questions are answered)
@@ -91,7 +94,10 @@ table that two districts both read.
 
 No student data crosses districts beyond an athlete's name and a yes-or-no eligibility flag, which the owner allowed for other districts' athletic directors and districts. No vendor access. No automatic transfers.
 Row-level security stays as it is under options 1 and 3; option 2 needs its
-own review before it could be chosen.
+own review before it could be chosen. That review
+([ATH-14 shared table security review](ATH-14-SHARED-TABLE-SECURITY-REVIEW.md))
+found it can't be built without weakening forced RLS, and that athletes' names
+can't sit on any store no district owns.
 
 ## 7. Open questions for the owner
 
@@ -138,9 +144,15 @@ district's own view is unchanged.
 Decided (Mathew, 19 December 2026): build the signed exchange first; the shared
 table waits for its own security review.
 
-Still open: how a state association is represented in EduOS for playoff
+Planned in [state association accounts](ATH-14-STATE-ASSOCIATION-ACCOUNTS-REQUIREMENTS.md) (owner's review): how a state association is represented in EduOS for playoff
 officials and for state-overseen games (EduOS has no state-association account
-today), and the security review the shared table needs.
+today). The shared table's security review is done
+([ATH-14 shared table security review](ATH-14-SHARED-TABLE-SECURITY-REVIEW.md),
+20 December 2026): no-go for a table districts read and write, and for any shared
+store holding athletes; a conditional go for a per-state hub outside the district
+database that holds challenge facts and game agreements only. The hub waits on
+the owner's answers in its section 9 and belongs with slice 4. The database and
+the setup route still refuse turning the shared table on.
 
 ## 7b. Part B slice 1 (built)
 
@@ -181,7 +193,9 @@ Left for later slices:
 - Slice 3: the cross-district roster of `name` and `eligible` (decided below;
   built, section 7c).
 - Slice 4: districts on other EduOS deployments.
-- The shared table (needs its own security review), state-association
+- The shared table (reviewed: no-go as a shared table; at most a facts-only
+  state hub with slice 4, see the
+  [security review](ATH-14-SHARED-TABLE-SECURITY-REVIEW.md)), state-association
   accounts, and private-school links.
 
 Decided (Mathew, 20 December 2026), on whether another district may see an
