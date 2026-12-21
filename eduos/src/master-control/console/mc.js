@@ -76,7 +76,7 @@ async function nodePanel(id) {
   if (n.kind === "district") out.push(await bundlesCard(n, await can("policy.set")));
   if (n.kind !== "school") out.push(await exchangeCard(n, await can("exchange.share")));
   if (await can("security.incident.coordinate")) out.push(await incidentsCard(n));
-  if (n.kind === "platform" && await can("platform.config.manage")) out.push(await securityCard(), await servicesCard());
+  if (n.kind === "platform" && await can("platform.config.manage")) out.push(await securityCard(), await servicesCard(), geographicDirectoryCard());
   if (await can("audit.view")) out.push(await auditCard(n));
   return out;
 }
@@ -324,3 +324,55 @@ async function servicesCard() {
 }
 function alertCard(text) { const el = h("p", { class: "bad", role: "alert" }, text); main.prepend(el); setTimeout(() => el.remove(), 8000); }
 boot();
+
+
+ // DIR-06F1: explicit coordinate lookup and independent manual directory search.
+function geographicDirectoryCard() {
+  const release = h("input", { required: true, autocomplete: "off", pattern: "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}" });
+  const latitude = h("input", { type: "number", min: "-90", max: "90", step: "any", required: true, autocomplete: "off" });
+  const longitude = h("input", { type: "number", min: "-180", max: "180", step: "any", required: true, autocomplete: "off" });
+  const status = h("div", { role: "status" });
+  const manual = h("div", { role: "status" });
+  const search = h("input", { required: true, maxlength: "120", autocomplete: "off" });
+  const submit = h("button", { type: "submit" }, "Find geographic candidates");
+  const searchButton = h("button", { type: "submit" }, "Search directory");
+  const clear = () => status.replaceChildren();
+  for (const input of [release, latitude, longitude]) input.addEventListener("input", clear);
+  return h("section", { class: "card", "aria-label": "District geographic discovery" },
+    h("h3", {}, "District geographic discovery"),
+    h("p", {}, "Enter coordinates and a reviewed boundary release ID. No device location is requested. A geographic match does not establish enrollment eligibility or district ownership."),
+    h("form", { onsubmit: async e => {
+      e.preventDefault();
+      if (submit.disabled) return;
+      const q = { releaseId: release.value, latitude: latitude.valueAsNumber, longitude: longitude.valueAsNumber };
+      submit.disabled = true;
+      for (const input of [release, latitude, longitude]) input.disabled = true;
+      status.replaceChildren(h("p", {}, "Checking geographic candidates…"));
+      try {
+        const r = await api("POST", "/directory/geographic-candidates", q);
+        if (r?.releaseId !== q.releaseId || !Array.isArray(r.candidates)) throw Error("Invalid response");
+        status.replaceChildren(h("p", {}, r.candidates.length ? "Possible districts. Verify independently using the directory below." : "No geographic match. Search the directory below."),
+          h("ul", {}, r.candidates.map(c => h("li", {}, `${c.ncesLeaId} · ${c.jurisdiction} · ${c.boundaryKind}${c.onBoundary ? " · on boundary" : ""}`))));
+      } catch (err) {
+        status.replaceChildren(h("p", {}, err.status === 503 ? "Boundary data is not available. Search the directory below." : "Geographic lookup failed. Search the directory below or try again."));
+      } finally {
+        latitude.value = ""; longitude.value = "";
+        for (const input of [release, latitude, longitude]) input.disabled = false;
+        submit.disabled = false;
+      }
+    } }, field("Boundary release ID", release), field("Latitude", latitude), field("Longitude", longitude), submit), status,
+    h("h4", {}, "Manual district search"),
+    h("form", { onsubmit: async e => {
+      e.preventDefault();
+      if (searchButton.disabled) return;
+      searchButton.disabled = true; search.disabled = true;
+      manual.replaceChildren(h("p", {}, "Searching…"));
+      try {
+        const r = await api("GET", "/directory/districts?q=" + encodeURIComponent(search.value.trim()) + "&limit=25");
+        manual.replaceChildren(h("p", {}, r.records.length ? "Directory records for independent verification. No district is assigned." : "No matching directory records."),
+          h("ul", {}, r.records.map(d => h("li", {}, `${d.name} · ${d.jurisdiction} · NCES ${d.nces_lea_id}`))),
+          r.nextCursor ? h("p", {}, "More records exist. Refine your search.") : null);
+      } catch { manual.replaceChildren(h("p", {}, "Directory search unavailable. Try again.")); }
+      finally { searchButton.disabled = false; search.disabled = false; }
+    } }, field("District name or ID", search), searchButton), manual);
+}
