@@ -1,7 +1,7 @@
 // OPS-07 / FIN-04: the Purchasing tab. The server and FIN-13 decide who may do
 // what; this checks only school and district leaders get the tab, amounts parse
-// to whole cents, and the screen has no control that executes or reconciles a
-// payment (it records inside EduOS and moves no money).
+// to whole cents, the request itself is never executed or reconciled here, and
+// invoice payment steps hide what FIN-13 refuses and say no money moves.
 import { it } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -28,10 +28,17 @@ it("amounts parse to whole cents, and nothing else does", () => {
   for (const bad of ["", "1.234", "-5", "1,000", "abc", "1e3"]) assert.equal(purchaseCents(bad), null, bad);
 });
 
-it("decisions go through FIN-13 and the screen never executes or reconciles a payment", () => {
+it("decisions go through FIN-13 and only invoice payments are marked paid or reconciled", () => {
   assert.match(viewSrc, /\$\{controlPath\}\/decision/);
   assert.match(viewSrc, /\$\{controlPath\}\/cancel/);
-  assert.doesNotMatch(viewSrc, /\/execution|\/reconciliation/);
+  assert.doesNotMatch(viewSrc, /\$\{controlPath\}\/(execution|reconciliation)/, "the purchase request itself is never executed here");
+  // Invoice vendor payments: the recorder gets no approve, the recorder or approver no reconcile.
+  const pay = viewSrc.slice(viewSrc.indexOf("const invoicePayment ="), viewSrc.indexOf("const invoiceCard ="));
+  assert.match(pay, /send\("execution"/);
+  assert.match(pay, /send\("reconciliation"/);
+  assert.match(pay, /if \(recorded\) return [^;]*another school or district leader must approve its payment/);
+  assert.match(pay, /if \(recorded \|\| approved\) return [^;]*a third leader must reconcile it/);
+  assert.match(viewSrc, /They don't pay the vendor, move money or contact a bank or payment provider\./);
   // The requester gets the plain-words note in place of the approve and reject buttons.
   assert.match(viewSrc, /if \(mine\) \{[\s\S]*?another school or district leader must approve it/);
 });
