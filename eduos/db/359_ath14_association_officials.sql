@@ -241,11 +241,12 @@ END $$;
 -- The signed association_official message carries exactly the change and nothing else.
 CREATE FUNCTION eduos_state_association_official_message_ok(p_envelope jsonb, p_association uuid, p_game uuid, p_name text, p_role text, p_change text)
 RETURNS boolean LANGUAGE sql IMMUTABLE SET search_path = public, pg_temp AS $$
-  SELECT p_envelope - ARRAY['format','kind','gameRef','associationId','sentAt','officialName','role','change','signature'] = '{}'::jsonb
-     AND p_envelope->>'format' IS NOT DISTINCT FROM 'eduos-athletic-challenge-1' AND p_envelope->>'kind' IS NOT DISTINCT FROM 'association_official'
-     AND p_envelope->>'gameRef' IS NOT DISTINCT FROM p_game::text AND p_envelope->>'associationId' IS NOT DISTINCT FROM p_association::text
-     AND p_envelope->>'officialName' IS NOT DISTINCT FROM p_name AND p_envelope->>'role' IS NOT DISTINCT FROM p_role
-     AND p_envelope->>'change' IS NOT DISTINCT FROM p_change AND coalesce(p_envelope->'signature'->>'sha256', '') ~ '^[0-9a-f]{64}$'
+  -- A missing key reads as null, and null is false here.
+  SELECT coalesce(p_envelope - ARRAY['format','kind','gameRef','associationId','sentAt','officialName','role','change','signature'] = '{}'::jsonb
+     AND p_envelope->>'format' = 'eduos-athletic-challenge-1' AND p_envelope->>'kind' = 'association_official'
+     AND p_envelope->>'gameRef' = p_game::text AND p_envelope->>'associationId' = p_association::text
+     AND p_envelope->>'officialName' = p_name AND p_envelope->>'role' = p_role
+     AND p_envelope->>'change' = p_change AND p_envelope->'signature'->>'sha256' ~ '^[0-9a-f]{64}$', false)
 $$;
 
 CREATE FUNCTION eduos_state_association_officials(p_viewer uuid, p_association uuid) RETURNS jsonb
@@ -318,7 +319,8 @@ BEGIN
   EXCEPTION WHEN unique_violation THEN RAISE EXCEPTION 'already_assigned' USING ERRCODE = 'P0001';
   END;
   INSERT INTO athletic_association_officials_received(district_id, assignment_ref, game_ref, official_name, role, assigned_envelope, assigned_sha256)
-    SELECT d, aid, p_game, o.name, p_role, p_envelope, p_envelope->'signature'->>'sha256' FROM unnest(ARRAY[g.host_district_id, g.other_district_id]) d;
+    VALUES (g.host_district_id, aid, p_game, o.name, p_role, p_envelope, p_envelope->'signature'->>'sha256'),
+           (g.other_district_id, aid, p_game, o.name, p_role, p_envelope, p_envelope->'signature'->>'sha256');
   PERFORM eduos_state_association_log(p_association, 'viewer', p_viewer, 'official_assigned',
     format('game=%s;official=%s;role=%s;sha256=%s', p_game, p_official, p_role, p_envelope->'signature'->>'sha256'));
   RETURN aid;
