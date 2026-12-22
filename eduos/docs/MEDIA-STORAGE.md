@@ -125,6 +125,25 @@ upload enrollment documents: the upload is refused (`scanning_not_configured`
 or `scanning_unavailable`) and nothing is stored. An infected file is refused
 with `file_failed_virus_scan` and the refusal is audited.
 
+Each stored document records when it passed ClamAV (`scanned_at`,
+`db/369_enrollment_document_scanned_at.sql`). Documents stored before uploads
+were scanned have no `scanned_at`, and none is backfilled: the first time
+someone opens one (`GET /api/enrollment/documents/:id`, after the usual access
+check, so a caller who can't see it triggers no scan), its stored bytes are
+scanned first, with the same results as an upload:
+
+- clean: it opens, and when a school leader opened it `scanned_at` is set, so
+  it opens without a scan from then on (a family opening its own document is
+  scanned each time, because only the school's leaders may update the row);
+- infected: refused with `file_failed_virus_scan` and audited (`blocked`,
+  `enrollment_document`, outcome failure). The document, its review status and
+  `scanned_at` are left as they are; the district decides what to do with it;
+- ClamAV unreachable or not configured: refused with `scanning_unavailable` or
+  `scanning_not_configured`, and nothing changes, so it opens once a scan
+  passes.
+
+Documents that have `scanned_at` open without ClamAV.
+
 ### Turning photos on
 
 The superintendent sets, under Student history → Photos in student history:

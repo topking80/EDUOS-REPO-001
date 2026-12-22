@@ -10,7 +10,10 @@
 // (RETENTION_ENROLLMENT_DOCUMENT_DAYS, default 90, after the decision).
 // ClamAV (MEDIA-01) must pass every document before it is stored: an infected
 // file is refused, and with ClamAV unreachable or not configured nothing is
-// stored (fails closed, as Class Share uploads do).
+// stored (fails closed, as Class Share uploads do). scanned_at (db/369) marks
+// a document that passed; one stored before uploads were scanned has none and
+// is scanned before it opens (the same refusals; an infected one is audited and
+// left as it is for the district to deal with).
 import crypto from "node:crypto";
 import express from "express";
 import rateLimit from "express-rate-limit";
@@ -19,7 +22,7 @@ import { requirePermission } from "./policy.js";
 import { withTenantTransaction } from "./db.js";
 import { historyMedia } from "./history-media-routes.js";
 import { enqueueNotifications, registerNotificationKind } from "./notify.js";
-import { audit, rows, one, validId, HttpError } from "./role-app-util.js";
+import { audit, rows, one, validId, HttpError, sendError } from "./role-app-util.js";
 import { wrap, created, need, str, isoDate } from "./route-helpers.js";
 import * as M from "./enrollment-model.js";
 
@@ -251,8 +254,8 @@ export function registerEnrollmentRoutes(app, providers = historyMedia()) {
         throw new HttpError(scan.verdict === "infected" ? 422 : 503, scan.verdict === "infected" ? "file_failed_virus_scan" : "scanning_unavailable");
       }
       const sha = crypto.createHash("sha256").update(buf).digest("hex");
-      const r = await one(client, `INSERT INTO enrollment_documents(district_id,school_id,application_id,kind,filename,mime,bytes,sha256,content,uploaded_by)
-          VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`, [req.actor.districtId, a.school_id, a.id, kind, filename, sniffed, buf.byteLength, sha, buf, req.actor.userId]);
+      const r = await one(client, `INSERT INTO enrollment_documents(district_id,school_id,application_id,kind,filename,mime,bytes,sha256,content,uploaded_by,scanned_at)
+          VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,now()) RETURNING id`, [req.actor.districtId, a.school_id, a.id, kind, filename, sniffed, buf.byteLength, sha, buf, req.actor.userId]);
       await audit(client, req, "upload", "enrollment_document", r.id, `${kind} ${buf.byteLength}B`);
       return created({ id: r.id, filename, mime: sniffed, bytes: buf.byteLength, sha256: sha });
     }));
@@ -260,8 +263,23 @@ export function registerEnrollmentRoutes(app, providers = historyMedia()) {
     try {
       if (!validId(req.params.id)) return res.status(400).json({ error: "invalid_document_id" });
       const d = await withTenantTransaction(req.actor, async client => {
-        const doc = await one(client, `SELECT id,filename,mime,content FROM enrollment_documents WHERE id=$1`, [req.params.id]);
-        if (doc) await audit(client, req, "download", "enrollment_document", doc.id);
+        const doc = await one(client, `SELECT id,filename,mime,content,scanned_at FROM enrollment_documents WHERE id=$1`, [req.params.id]);
+        if (!doc) return null;
+        if (!doc.scanned_at) {
+          // Stored before uploads were scanned: scan first, as an upload is. shortcut: same pooled-connection hold as the upload.
+          const { scanner } = providers;
+          need(scanner, 503, "scanning_not_configured");
+          const scan = await scanner.scan(doc.content);
+          if (scan.verdict !== "clean") {
+            // Its own transaction: the refusal below rolls this one back. The document itself is left as it is.
+            await withTenantTransaction(req.actor, c2 => audit(c2, req, "blocked", "enrollment_document", doc.id,
+              `on_open;verdict=${scan.verdict}`, "failure"));
+            throw new HttpError(scan.verdict === "infected" ? 422 : 503, scan.verdict === "infected" ? "file_failed_virus_scan" : "scanning_unavailable");
+          }
+          // Only the school's leaders pass scope_update (db/062); a family's open is scanned every time until a leader opens it.
+          await client.query(`UPDATE enrollment_documents SET scanned_at=now() WHERE id=$1 AND scanned_at IS NULL`, [doc.id]);
+        }
+        await audit(client, req, "download", "enrollment_document", doc.id);
         return doc;
       });
       if (!d) return res.status(404).json({ error: "not_found" });
@@ -271,7 +289,7 @@ export function registerEnrollmentRoutes(app, providers = historyMedia()) {
       res.setHeader("Content-Security-Policy", "default-src 'none'; sandbox");
       res.setHeader("Cache-Control", "no-store");
       res.end(d.content);
-    } catch (e) { next(e); }
+    } catch (e) { sendError(res, next, e); }
   });
   app.post("/api/enrollment/documents/:id/review", limiter, requireSession, requireCsrf, requirePermission("enrollment", "manage"), wrap(async (client, req) => {
     need(validId(req.params.id), 400, "invalid_document_id");
