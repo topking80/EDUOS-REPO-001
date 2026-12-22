@@ -2082,8 +2082,23 @@ REVOKE ALL ON FUNCTION eduos_athletic_sanction_history_fixed(), eduos_athletic_s
 GRANT EXECUTE ON FUNCTION eduos_district_association_members_preview(uuid,text),
   eduos_district_association_members_send(uuid,text,jsonb), eduos_athletic_association_notices(), eduos_state_association_sanctions(uuid,uuid),
   eduos_state_association_sanction_issue(uuid,uuid,uuid,uuid,text,uuid,uuid,text,text,jsonb,jsonb),
-  eduos_state_association_sanction_amend(uuid,uuid,uuid,jsonb,text,jsonb),
+  eduos_state_association_sanction_amend(uuid,uuid,uuid,jsonb,text,jsonb,jsonb),
   eduos_state_association_sanction_change(uuid,uuid,uuid,text,text,jsonb) TO eduos_app;
+-- ATH-13 appeals, slice 2 (db/370): each appeal and its history on the association's side
+-- (owner-only) and on the district's (district tenant, definer-only). No table access.
+-- The district definers check the superintendent or the sanctioned school's principal
+-- (filing and withdrawing) and answer every other reader through slice 1's notices rule;
+-- the staff definers take the viewer's id and check the athletics or admin group
+-- (hearing date) or the admin group, never the version's issuer (decision). db/370
+-- replaces the slice 1 amend with one more argument (the superseded appeal's message).
+REVOKE ALL ON state_association_sanction_appeals, state_association_sanction_appeal_events,
+  athletic_sanction_appeals, athletic_sanction_appeal_messages FROM eduos_app;
+REVOKE ALL ON FUNCTION eduos_athletic_sanction_appeal_filer(uuid), eduos_athletic_sanction_appeal_message(uuid,uuid,text,text),
+  eduos_athletic_sanction_appeal_target(uuid), eduos_athletic_sanction_appeal_send(uuid,text,text,jsonb),
+  eduos_state_association_appeal_message(uuid,text,text), eduos_state_association_appeal_deliver(uuid,uuid,text,text,jsonb,uuid) FROM eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_athletic_sanction_appeal_file(uuid,uuid,text,jsonb), eduos_athletic_sanction_appeal_withdraw(uuid,text,jsonb),
+  eduos_athletic_sanction_appeals(), eduos_state_association_appeals(uuid,uuid), eduos_state_association_appeal_hearing(uuid,uuid,uuid,date,jsonb),
+  eduos_state_association_appeal_decide(uuid,uuid,uuid,text,text,jsonb,jsonb,jsonb) TO eduos_app;
 -- 356 (WATCH-01 slice 6): the livestream credentials of one live stream in the caller's district, to sign its playback address.
 GRANT EXECUTE ON FUNCTION eduos_stream_playback_secret(uuid) TO eduos_app;
 

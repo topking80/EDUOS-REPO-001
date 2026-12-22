@@ -36,6 +36,17 @@
 //   POST /api/viewer/associations/:id/sanctions/:sanctionId/rescind  {reason}
 //   POST /api/viewer/associations/:id/sanctions/:sanctionId/close    {reason}
 //   POST /api/viewer/associations/:id/sanctions/:sanctionId/fine     {mark: paid|waived, reason}  a record only; no money moves
+// ATH-13 appeals, slice 2 (db/370):
+//   GET  /api/athletics/association-notices      each notice now carries its appeals, canAppeal and canWithdraw
+//   POST /api/athletics/association-notices/:sanctionRef/appeal           {grounds}  superintendent, or the sanctioned school's principal,
+//                                                by the version's appealBy day; signed to the association
+//   POST /api/athletics/association-notices/:sanctionRef/appeal/withdraw  {reason}   the open appeal; signed to the association
+//   GET  /api/viewer/associations/:id/sanctions  each sanction now carries its appeals (grounds, hearing, decision, history, canDecide)
+//   POST /api/viewer/associations/:id/appeals/:appealId/hearing  {hearingOn}  athletics and admin groups; signed to the district
+//   POST /api/viewer/associations/:id/appeals/:appealId/decide   {decision: upheld|reduced|overturned, reason, terms (reduced only)}
+//                                                the admin group, never the appealed version's issuer; reduced amends and overturned
+//                                                rescinds the sanction through slice 1's paths, each signed to the district
+//   An amendment closes an open appeal as superseded (signed to the district).
 //
 // Input is checked here first; who may do what is checked again in the definers.
 import rateLimit from "express-rate-limit";
@@ -45,7 +56,8 @@ import { audit, HttpError, keysOnly, sendError, validId } from "./role-app-util.
 import { JURISDICTIONS } from "./state-index-data.js";
 import { exchangeKeys } from "./federation/exchange.js";
 import { randomUUID } from "node:crypto";
-import { CHALLENGE_FORMAT, OFFICIAL_ROLES, SANCTION_KINDS, SANCTION_REASONS, SANCTION_TARGETS, signChallengeMessage, verifyChallengeMessage } from "./federation/challenge.js";
+import { APPEAL_DECISIONS, CHALLENGE_FORMAT, OFFICIAL_ROLES, SANCTION_KINDS, SANCTION_REASONS, SANCTION_TARGETS, signChallengeMessage,
+  verifyChallengeMessage } from "./federation/challenge.js";
 import { exchangeSecret } from "./exchange-routes.js";
 
 export const ROLE_GROUPS = ["admin", "athletics", "officials", "eligibility", "staff"];
@@ -199,6 +211,32 @@ export function sanctionMessage(s, change, note) {
   return { ...out, sentAt: new Date().toISOString() };
 }
 
+// ATH-13 slice 2: an appeal's grounds, a hearing date and a decision.
+export function parseAppeal(b) {
+  const grounds = keysOnly(b, ["grounds"]) ? text(b.grounds, 2000) : null;
+  if (!grounds || [...grounds].length < 3) bad("invalid_appeal");
+  return grounds;
+}
+export function parseHearing(b) {
+  if (!keysOnly(b, ["hearingOn"]) || !day(b.hearingOn)) bad("invalid_hearing");
+  return b.hearingOn;
+}
+export function parseDecision(b) {
+  if (!keysOnly(b, ["decision", "reason", "terms"]) || !APPEAL_DECISIONS.includes(b.decision) || (b.decision === "reduced") !== (b.terms != null)) bad("invalid_decision");
+  return { decision: b.decision, reason: parseReason({ reason: b.reason }), terms: b.decision === "reduced" ? parseTerms(b.terms) : null };
+}
+/** The district's association_appeal message: filed with its grounds, or withdrawn with a reason. */
+export function appealMessage(a, change, { grounds, note } = {}) {
+  return { format: CHALLENGE_FORMAT, kind: "association_appeal", appealRef: a.appealRef, sanctionRef: a.sanctionRef, associationId: a.associationId,
+    fromDistrictId: a.fromDistrictId, version: a.version, change, ...(grounds ? { grounds } : {}), ...(note ? { note } : {}), sentAt: new Date().toISOString() };
+}
+/** The association's association_appeal_update message, as eduos_state_association_appeal_message builds it (nulls left out). */
+export function appealUpdateMessage(a, change, note) {
+  return { format: CHALLENGE_FORMAT, kind: "association_appeal_update", appealRef: a.id, sanctionRef: a.sanctionId, associationId: a.associationId,
+    toDistrictId: a.districtId, version: a.version, change, ...(a.hearingOn ? { hearingOn: a.hearingOn } : {}), ...(a.decision ? { decision: a.decision } : {}),
+    ...(note ? { note } : {}), sentAt: new Date().toISOString() };
+}
+
 const listOut = a => ({ id: a.id, name: a.name, shortName: a.short_name, state: a.state, website: a.website });
 const linkOut = l => ({ associationId: l.association_id, name: l.name, shortName: l.short_name, state: l.state, linkedAt: l.linked_at,
   membersRef: l.members_ref, membersSentAt: l.members_sent_at });
@@ -288,13 +326,60 @@ export function registerStateAssociationRoutes(app, { keys = () => exchangeKeys(
     return out;
   }));
   // Every district role may ask; the definer answers each with what it may read, and nothing for the rest.
+  // Slice 2: each notice carries its appeals and whether this reader may file or withdraw one.
+  const notices = async c => {
+    const list = (await c.query("SELECT eduos_athletic_association_notices() AS r")).rows[0].r;
+    const appeals = new Map((await c.query("SELECT eduos_athletic_sanction_appeals() AS r")).rows[0].r.map(a => [a.sanctionRef, a]));
+    return list.map(n => {
+      const a = appeals.get(n.sanctionRef);
+      return { ...n, appeals: a?.appeals ?? [], canAppeal: a?.canAppeal ?? false, canWithdraw: a?.canWithdraw ?? false };
+    });
+  };
   app.get("/api/athletics/association-notices", requireSession, limiter, async (req, res, next) => {
     try {
       if (req.actor.tenantKind !== "district" || !req.actor.districtId) throw new HttpError(403, "district_membership_required");
       res.setHeader("Cache-Control", "no-store");
-      res.json({ data: await withTenantTransaction(req.actor, async c => (await c.query("SELECT eduos_athletic_association_notices() AS r")).rows[0].r) });
+      res.json({ data: await withTenantTransaction(req.actor, notices) });
     } catch (e) { answerError(res, next, e); }
   });
+  // Slice 2: the superintendent, or the sanctioned school's principal, files and withdraws; the definers check both again.
+  const filer = (parse, handle, status = 200) => async (req, res, next) => {
+    try {
+      const a = req.actor;
+      if (a.tenantKind !== "district" || !a.districtId || !["superintendent", "principal"].includes(a.role)) throw new HttpError(403, "appeal_filer_required");
+      if (!ids(req)) throw new HttpError(404, "sanction_not_found");
+      const input = parse(req.body ?? {});
+      const k = keys();
+      if (!k) throw new HttpError(503, "exchange_signing_not_configured");
+      res.status(status).json({ data: await withTenantTransaction(a, async c => {
+        const n = (await notices(c)).find(x => x.sanctionRef === req.params.sanctionRef.toLowerCase());
+        if (!n) throw new HttpError(404, "sanction_not_found");
+        const sign = body => {
+          const signed = signChallengeMessage(body, k);
+          if (!verifyChallengeMessage(signed, k.public, "association_appeal").ok) throw new HttpError(500, "message_check_failed");
+          return signed;
+        };
+        return handle(c, req, input, n, sign);
+      }) });
+    } catch (e) { answerError(res, next, e); }
+  };
+  const ref = (req, n, appealRef, version) => ({ appealRef, sanctionRef: n.sanctionRef, associationId: n.associationId,
+    fromDistrictId: req.actor.districtId.toLowerCase(), version });
+  app.post("/api/athletics/association-notices/:sanctionRef/appeal", requireSession, limiter, requireCsrf, filer(parseAppeal, async (c, req, grounds, n, sign) => {
+    const appealRef = randomUUID();
+    const signed = sign(appealMessage(ref(req, n, appealRef, n.version), "filed", { grounds }));
+    const out = (await c.query("SELECT eduos_athletic_sanction_appeal_file($1,$2,$3,$4) AS r", [appealRef, n.sanctionRef, grounds, signed])).rows[0].r;
+    await audit(c, req, "association_appeal_filed", "association_sanction", n.sanctionRef, `appeal=${appealRef};version=${n.version};sha256=${signed.signature.sha256}`);
+    return out;
+  }, 201));
+  app.post("/api/athletics/association-notices/:sanctionRef/appeal/withdraw", requireSession, limiter, requireCsrf, filer(parseReason, async (c, req, note, n, sign) => {
+    const open = n.appeals.find(x => x.status === "open");
+    if (!open) throw new HttpError(409, "appeal_not_open");
+    const signed = sign(appealMessage(ref(req, n, open.appealRef, open.version), "withdrawn", { note }));
+    const out = (await c.query("SELECT eduos_athletic_sanction_appeal_withdraw($1,$2,$3) AS r", [open.appealRef, note, signed])).rows[0].r;
+    await audit(c, req, "association_appeal_withdrawn", "association_sanction", n.sanctionRef, `appeal=${open.appealRef};sha256=${signed.signature.sha256}`);
+    return out;
+  }));
 
   // ---- Association staff (viewer accounts) ----------------------------------
   const viewer = (parse, handle, status = 200) => async (req, res, next) => {
@@ -376,13 +461,31 @@ export function registerStateAssociationRoutes(app, { keys = () => exchangeKeys(
       return done;
     }));
   // ---- Athletics and admin groups: sanctions (ATH-13 slice 1) -----------------
-  const sanctions = (v, p) => call("SELECT eduos_state_association_sanctions($1,$2) AS r", [v, p.id]);
+  // Slice 2: each sanction carries its appeals.
+  const appealsOf = async (v, p) => (await call("SELECT eduos_state_association_appeals($1,$2) AS r", [v, p.id])) ?? [];
+  const sanctions = async (v, p) => {
+    const r = await call("SELECT eduos_state_association_sanctions($1,$2) AS r", [v, p.id]);
+    if (!r) return r;
+    const appeals = await appealsOf(v, p);
+    return { ...r, sanctions: r.sanctions.map(s => ({ ...s, appeals: appeals.filter(a => a.sanctionId === s.id) })) };
+  };
+  const signAppeal = (a, p, change, note) => {
+    const k = keys();
+    if (!k) throw new HttpError(503, "exchange_signing_not_configured");
+    const signed = signChallengeMessage(appealUpdateMessage({ ...a, associationId: p.id.toLowerCase() }, change, note), k);
+    if (!verifyChallengeMessage(signed, k.public, "association_appeal_update").ok) throw new HttpError(500, "message_check_failed");
+    return signed;
+  };
   const signSanction = (body, change, note) => {
     const k = keys();
     if (!k) throw new HttpError(503, "exchange_signing_not_configured");
     const signed = signChallengeMessage(sanctionMessage(body, change, note), k);
     if (!verifyChallengeMessage(signed, k.public, "association_sanction").ok) throw new HttpError(500, "message_check_failed");
     return signed;
+  };
+  const amended = (s, terms, reason) => {
+    const kept = Object.fromEntries(Object.entries(s).filter(([k]) => !TERM_KEYS.includes(k)));
+    return signSanction({ ...kept, ...terms, version: s.version + 1 }, "amended", reason);
   };
   const current = async (v, p) => {
     const s = ((await sanctions(v, p))?.sanctions ?? []).find(x => x.id === p.sanctionId.toLowerCase());
@@ -407,9 +510,11 @@ export function registerStateAssociationRoutes(app, { keys = () => exchangeKeys(
     const s = await current(v, p);
     if (!termsFit(s.sanctionKind, b.terms)) throw new HttpError(400, "invalid_terms");
     if (s.status !== "in_force") throw new HttpError(409, "not_in_force");
-    const kept = Object.fromEntries(Object.entries(s).filter(([k]) => !TERM_KEYS.includes(k)));
-    const signed = signSanction({ ...kept, ...b.terms, version: s.version + 1 }, "amended", b.reason);
-    return call("SELECT eduos_state_association_sanction_amend($1,$2,$3,$4,$5,$6) AS r", [v, p.id, s.id, b.terms, b.reason, signed]);
+    const signed = amended(s, b.terms, b.reason);
+    // An open appeal on this version is closed as superseded, with its own signed message.
+    const open = s.appeals.find(a => a.status === "open" && a.version === s.version);
+    return call("SELECT eduos_state_association_sanction_amend($1,$2,$3,$4,$5,$6,$7) AS r",
+      [v, p.id, s.id, b.terms, b.reason, signed, open ? signAppeal(open, p, "superseded", null) : null]);
   }));
   for (const [path, change] of [["rescind", "rescinded"], ["close", "closed"]])
     app.post(`/api/viewer/associations/:id/sanctions/:sanctionId/${path}`, requireSession, limiter, requireCsrf, viewer(parseReason, async (v, p, reason) => {
@@ -422,6 +527,27 @@ export function registerStateAssociationRoutes(app, { keys = () => exchangeKeys(
     const change = `fine_${b.mark}`;
     const signed = signSanction({ ...s, fineStatus: s.sanctionKind === "fine" ? b.mark : s.fineStatus }, change, b.reason);
     return call("SELECT eduos_state_association_sanction_change($1,$2,$3,$4,$5,$6) AS r", [v, p.id, s.id, change, b.reason, signed]);
+  }));
+  // ---- Appeals (ATH-13 slice 2): hearing date by the athletics and admin groups; decision by the admin group only ----
+  const appeal = async (v, p) => {
+    const a = (await appealsOf(v, p)).find(x => x.id === p.appealId.toLowerCase());
+    if (!a) throw new HttpError(404, "appeal_not_found");
+    return a;
+  };
+  app.post("/api/viewer/associations/:id/appeals/:appealId/hearing", requireSession, limiter, requireCsrf, viewer(parseHearing, async (v, p, hearingOn) => {
+    const a = await appeal(v, p);
+    return call("SELECT eduos_state_association_appeal_hearing($1,$2,$3,$4,$5) AS r", [v, p.id, a.id, hearingOn, signAppeal({ ...a, hearingOn }, p, "hearing_set", null)]);
+  }));
+  app.post("/api/viewer/associations/:id/appeals/:appealId/decide", requireSession, limiter, requireCsrf, viewer(parseDecision, async (v, p, b) => {
+    const a = await appeal(v, p);
+    if (a.status !== "open") throw new HttpError(409, a.status === "decided" ? "already_decided" : "appeal_not_open");
+    // The definer refuses other groups and the issuer; answer them before signing anything.
+    if (!a.canDecide) throw new HttpError(403, a.issuedByYou ? "issuer_cannot_decide" : "admin_group_required");
+    const s = await current(v, { ...p, sanctionId: a.sanctionId });
+    if (b.decision === "reduced" && !termsFit(s.sanctionKind, b.terms)) throw new HttpError(400, "invalid_terms");
+    const sanction = b.decision === "reduced" ? amended(s, b.terms, b.reason) : b.decision === "overturned" ? signSanction({ ...s }, "rescinded", b.reason) : null;
+    return call("SELECT eduos_state_association_appeal_decide($1,$2,$3,$4,$5,$6,$7,$8) AS r",
+      [v, p.id, a.id, b.decision, b.reason, b.terms, signAppeal({ ...a, decision: b.decision }, p, "decided", b.reason), sanction]);
   }));
   app.get("/api/viewer/associations/:id/my-contact", requireSession, limiter, viewer(() => null, (v, p) =>
     call("SELECT eduos_state_association_my_contact($1,$2) AS r", [v, p.id])));
