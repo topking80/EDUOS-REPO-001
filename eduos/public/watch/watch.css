@@ -12,9 +12,9 @@ a:focus-visible,button:focus-visible,[tabindex]:focus-visible{outline:3px solid 
 button:disabled{opacity:.55;cursor:not-allowed}
 label{display:block;font-weight:600;margin:12px 0 4px}
 input{width:100%;min-height:44px;font:inherit;line-height:1.2;color:var(--ink);background:var(--card);border:1px solid #8a94a6;border-radius:12px;padding:8px 12px}
-input:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+input:focus-visible,select:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
 button{margin-top:10px}.list{list-style:none;padding:0;margin:8px 0}.list li{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:1px solid var(--soft)}
-.events li{display:block}.events .actions{display:flex;flex-wrap:wrap;gap:8px}.events .actions button{margin-top:6px}.events .when{color:var(--muted);font-size:.95rem;display:block}.events .live{font-weight:700}.events select.rate{min-height:44px;font:inherit;margin-top:6px;padding:0 8px;border-radius:8px}
+.events li{display:block}.events .actions{display:flex;flex-wrap:wrap;gap:8px}.events .actions button{margin-top:6px}.events .when{color:var(--muted);font-size:.95rem;display:block}.events .live{font-weight:700}.events select.rate{min-height:44px;font:inherit;margin-top:6px;padding:0 10px;border-radius:12px;border:1px solid var(--muted);background:var(--card);color:var(--ink)}
 /* The checkout and player cards open inside the event they belong to; the message stays in view at the bottom. */
 .events .card{background:var(--bg);box-shadow:none;margin:12px -8px 6px;padding:12px}
 #status{position:sticky;bottom:12px;z-index:1;margin:0;color:var(--ink)}
@@ -25,5 +25,5 @@ button{margin-top:10px}.list{list-style:none;padding:0;margin:8px 0}.list li{dis
 video{display:block;width:100%;max-height:60vh;background:#000;border-radius:12px;margin:8px 0}video[hidden]{display:none}
 dl{display:grid;grid-template-columns:max-content 1fr;gap:4px 12px;margin:8px 0 0}dt{color:var(--muted)}dd{margin:0;font-weight:600;word-break:break-word}
 .skip{position:absolute;left:-999px;top:8px;background:var(--card);color:var(--ink);padding:10px 14px;border-radius:14px}.skip:focus{left:8px}
-@media (forced-colors:active){.card,a.button,button{border:1px solid CanvasText}}
+@media (forced-colors:active){.card,a.button,button,select{border:1px solid CanvasText}}
 @media print{#status{position:static}.skip,button,a.button{display:none}.card{box-shadow:none;border:1px solid #000}}
