@@ -147,6 +147,19 @@ describe("COX-01 Classroom Exchange", { skip: !PG_URL, concurrency: false }, () 
       crossDistrict:false, participationPaused:false});
     assert.ok(!(await home("supt2")).pickupReview.some(x=>x.claimId===winning));
     assert.equal((await home(who)).pickupReview,undefined);
+    const review = (actor, id, decision, commandId=randomUUID()) =>
+      command(actor, `/pickup-reviews/${id}`, {decision,commandId});
+    const reviewKey = randomUUID();
+    assert.equal((await review("p1",winning,"disputed")).status,403);
+    assert.equal((await review("supt2",winning,"disputed")).status,404);
+    assert.equal((await review("supt1",winning,"release_lot")).status,400);
+    ok(await review("supt1",winning,"disputed",reviewKey));
+    ok(await review("supt1",winning,"disputed",reviewKey));
+    assert.equal((await review("supt1",winning,"awaiting_evidence",reviewKey)).status,409);
+    assert.equal((await review("supt1",losing,"disputed")).status,409);
+    const reviewEvents = (await admin.query("SELECT action FROM classroom_exchange_events WHERE target_id=$1 AND action LIKE 'pickup_review_%'",[winning])).rows;
+    assert.deepEqual(reviewEvents,[{action:"pickup_review_disputed"}]);
+    assert.equal(get(await home(who),"requests",winning).status,"reserved");
     assert.equal(get(await home("supt2"),"schools",ID.s1),undefined);
     assert.equal((await home("t2")).schools,undefined);
 
@@ -157,6 +170,7 @@ describe("COX-01 Classroom Exchange", { skip: !PG_URL, concurrency: false }, () 
     ok(await claim(who,winning,"acknowledge"));
     assert.equal(get(await home(who),"requests",winning).status,"transferred");
     assert.ok(!(await home("supt1")).pickupReview.some(x=>x.claimId===winning));
+    assert.equal((await review("supt1",winning,"awaiting_evidence")).status,409);
     assert.equal((await claim("p1",losing,"reserve")).status,409);
     const row=(await admin.query("SELECT sender_ack,receiver_ack FROM classroom_exchange_claims WHERE id=$1",[winning])).rows[0];
     assert.notEqual(row.sender_ack,row.receiver_ack);
@@ -235,6 +249,14 @@ describe("COX-01 Classroom Exchange", { skip: !PG_URL, concurrency: false }, () 
       ok(await toggle("supt2",ID.sd2));
       ok(await claim("p1",requested,"reserve"));
       ok(await claim("outside",requested,"acknowledge"));
+      ok(await toggle("supt2",ID.sd2,false));
+      try {
+        for (const actor of ["supt1","supt2"])
+          ok(await command(actor,`/pickup-reviews/${requested}`,{decision:"awaiting_evidence"}));
+        const reviews=(await admin.query("SELECT district_id,action FROM classroom_exchange_events WHERE target_id=$1 AND action='pickup_review_awaiting_evidence'",[requested])).rows;
+        assert.deepEqual(reviews.map(r=>r.district_id).sort(),[ID.d1,ID.d2].sort());
+        assert.equal((await admin.query("SELECT status FROM classroom_exchange_claims WHERE id=$1",[requested])).rows[0].status,"reserved");
+      } finally { await toggle("supt2",ID.sd2); }
       assert.equal(get(await home("p1"),"requests",requested).status,"reserved");
       ok(await claim("p1",requested,"acknowledge"));
       assert.equal(get(await home("outside"),"requests",requested).status,"transferred");

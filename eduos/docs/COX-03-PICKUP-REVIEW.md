@@ -1,0 +1,5 @@
+# COX-03C1 — District pickup review decisions
+
+A live superintendent of either participating district can record a fixed review decision for a partly acknowledged pickup, including after participation pauses. POST /api/classroom-exchange/pickup-reviews/:id accepts commandId and decision (contact_schools, disputed, awaiting_evidence). These are district-local audit events, not a shared conversation or adjudication. No free text, new table, attachments or actor identifiers are exposed. The command uses the existing idempotency namespace and lot lock; unrelated districts and non-superintendents are denied. An unconfirmed or completed pickup cannot receive a new review event.
+
+The decision does not change a claim, release a lot, override either school acknowledgment, suspend normal acknowledgments or certify physical custody. A dispute is a review record, not a freeze. Final dispute disposition, cross-district independent agreement, review history projection and staff screens remain separately scoped. Do not use a review decision as authorization to relist or transfer a lot. No production rollout is authorized by this slice.
