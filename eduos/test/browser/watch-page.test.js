@@ -37,6 +37,7 @@ function startServer(state) {
       json(res, 201, { data: { order: { id: "o1", status: "payment_pending", totalCents: 500, currency: "USD" }, payment: { id: "pay1", status: "requires_confirmation", sandbox: true, redirectUrl: null }, replayed: false } }); });
     if (pathname === "/api/viewer/passes/o1/confirm" && req.method === "POST") return body().then(b => { state.confirm = b; state.bought = true;
       json(res, 200, { data: { status: "succeeded", receipt: { number: "R-20261220-0123456789" } } }); });
+    if (pathname === "/api/viewer/events/e1/access" && req.method === "POST" && !state.bought) return json(res, 403, { error: "stream_pass_required" });
     if (pathname === "/api/viewer/events/e1/access" && req.method === "POST") { state.watchCsrf = req.headers["x-csrf-token"];
       const expiresAt = new Date(Date.now() + 900e3).toISOString();
       return json(res, 200, { data: { playbackEnabled: true, eventId: "e1", accessMode: "paid_pass", token: "t.s", expiresAt,
@@ -66,6 +67,7 @@ test("the viewer page signs in and out, under the CSP, and passes axe", { skip: 
   const waitFor = async (expr, what) => { for (let i = 0; i < 100; i++) { if (await page.eval(expr).catch(() => false)) return; await sleep(100); } assert.fail(`timed out: ${what}`); };
   const axe = async label => {
     if (!AXE_SOURCE) return;
+    await waitFor("document.getAnimations().length === 0", `${label}: motion finished`);
     for (const width of [390, 1280]) {
       await page.send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: width < 768 });
       if (!(await page.eval("Boolean(window.axe)"))) await page.send("Runtime.evaluate", { expression: AXE_SOURCE });
@@ -93,14 +95,33 @@ test("the viewer page signs in and out, under the CSP, and passes axe", { skip: 
   await axe("signed in");
   assert.match(await page.eval(`document.getElementById("noPasses").textContent`), /haven't bought a pass/);
 
+  // On a short phone screen the answer to a press shows where the viewer is looking, not at the end of the page.
+  await page.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 600, deviceScaleFactor: 1, mobile: true });
+  const inView = id => page.eval(`(() => { const r = document.getElementById("${id}").getBoundingClientRect(); return r.height > 0 && r.top >= 0 && r.bottom <= innerHeight; })()`);
+  const focusOn = () => page.eval(`document.activeElement?.getAttribute("aria-label")`);
+  assert.equal(await page.eval(`getComputedStyle(document.querySelector("#eventList button")).fontSize`), "16px", "buttons use the page's text size");
+  await page.eval(`document.querySelector('button[aria-label="Watch Fall musical"]').scrollIntoView(); document.querySelector('button[aria-label="Watch Fall musical"]').click()`);
+  await waitFor(`document.getElementById("status").textContent === "You need a pass to watch this event."`, "the refusal without a pass");
+  await waitFor("document.getAnimations().length === 0", "the message settled");
+  assert.ok(await page.eval("document.documentElement.scrollHeight > innerHeight * 1.5"), "the page is long enough to test this");
+  assert.ok(await inView("status"), "the refusal is in view");
+  await axe("refused");
+
   await page.eval(`document.querySelector('button[aria-label$="for Fall musical"][aria-label^="Buy event pass"]').click()`);
   await waitFor(`!document.getElementById("checkout").hidden`, "the checkout card");
   assert.deepEqual([state.buy.csrf, state.buy.ticketTypeId], ["csrf-1", "t1"]);
   assert.match(state.buy.idempotencyKey, /^watch-[0-9a-f-]{36}$/);
   assert.equal(await page.eval(`document.activeElement?.id`), "checkout", "focus moves to the checkout card");
+  assert.ok(await page.eval(`document.querySelector("#eventList li").contains(document.getElementById("checkout"))`), "the checkout opens inside its event");
+  assert.equal(await page.eval(`document.getElementById("status").textContent`), "", "the next press clears the last message");
+  await page.eval(`document.getElementById("payCancel").click()`);
+  assert.equal(await focusOn(), "Watch Fall musical", "Not now goes back to the event");
+  await page.eval(`document.querySelector('button[aria-label^="Buy event pass"]').click()`);
+  await waitFor(`!document.getElementById("checkout").hidden`, "the checkout card again");
   await axe("checkout");
   await page.eval(`document.getElementById("payTest").click()`);
   await waitFor(`document.getElementById("status").textContent === "Paid. Receipt R-20261220-0123456789."`, "paying");
+  assert.equal(await focusOn(), "Watch Fall musical", "paying goes back to the event");
   assert.deepEqual(state.confirm, { testOutcome: "sandbox_success" });
   await waitFor(`(document.querySelector("#passList li")?.textContent || "").includes("Paid")`, "the pass listed as paid");
   // Headless Chrome may not play HLS itself; stand in for a browser that does (Safari, newer Chrome).
@@ -109,6 +130,7 @@ test("the viewer page signs in and out, under the CSP, and passes axe", { skip: 
   await waitFor(`!document.getElementById("player").hidden`, "the player card");
   assert.equal(state.watchCsrf, "csrf-1", "opening a stream sends the CSRF token");
   assert.equal(await page.eval(`document.getElementById("video").hidden`), false, "the video player shows");
+  assert.ok(await page.eval(`document.querySelector("#eventList li").contains(document.getElementById("player"))`), "the player opens inside its event");
   assert.equal(await page.eval(`document.getElementById("video").getAttribute("src")`), "https://stream.mux.com/fallMusical01.m3u8?token=a.b.c");
   await axe("watching");
   await page.eval(`HTMLMediaElement.prototype.canPlayType = () => "";`);
@@ -117,6 +139,13 @@ test("the viewer page signs in and out, under the CSP, and passes axe", { skip: 
   assert.equal(await page.eval(`document.getElementById("video").hidden`), true);
   await page.eval(`HTMLMediaElement.prototype.canPlayType = window.__realCanPlay; document.getElementById("playerClose").click()`);
   assert.equal(await page.eval(`document.getElementById("video").getAttribute("src")`), null, "closing stops the video");
+  assert.equal(await focusOn(), "Watch Fall musical", "closing goes back to the event");
+  const motion = () => page.eval(`(() => { const c = document.getElementById("checkout"); c.hidden = false; const n = getComputedStyle(c).animationName; c.hidden = true; return n; })()`);
+  await page.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] });
+  assert.equal(await motion(), "open", "the card moves as it opens");
+  await page.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
+  assert.equal(await motion(), "none", "nothing moves under reduced motion");
+  await page.send("Emulation.setEmulatedMedia", { features: [] });
   await page.eval(`document.querySelector("#passkeyList button").click()`);
   await waitFor(`document.getElementById("status").textContent === "Removed Gran's phone."`, "removing a passkey");
   assert.equal(state.removeCsrf, "csrf-1", "removing sends the CSRF token");
