@@ -277,7 +277,8 @@ export function registerEventStreamingRoutes(app) {
   });
 
   // Server-side paywall, kill switch, and media consent gate issuing a short-lived playback token.
-  app.post("/api/events/:id/stream/access", requireSession, requireCsrf, async (req, res, next) => {
+  // The recorded show (db/361) goes through the same gate, as if live, with the recording's playback ID.
+  const streamAccess = recorded => async (req, res, next) => {
     const a = req.actor;
     if (!validId(req.params.id)) return res.status(400).json({ error: "invalid_event_id" });
     if (!["superintendent", "it_admin", "principal", "vice_principal", "teacher", "parent", "pupil"].includes(a.role)) {
@@ -288,10 +289,15 @@ export function registerEventStreamingRoutes(app) {
         const event = await one(c, `SELECT id,school_id,activity_id,status FROM school_events
             WHERE id=$1 AND district_id=$2 AND ($3::uuid IS NULL OR school_id=$3)`,
           [req.params.id, a.districtId, DISTRICT(a.role) ? null : a.schoolId]);
-        if (!event || (event.status !== "published" && !LEAD(a.role))) throw new HttpError(404, "event_not_found");
-        const stream = await one(c, `SELECT * FROM event_streams WHERE event_id=$1 AND district_id=$2 ORDER BY created_at DESC LIMIT 1`,
+        if (!event || (!(event.status === "published" || (recorded && event.status === "completed")) && !LEAD(a.role))) throw new HttpError(404, "event_not_found");
+        let stream = await one(c, `SELECT * FROM event_streams WHERE event_id=$1 AND district_id=$2 ORDER BY created_at DESC LIMIT 1`,
           [event.id, a.districtId]);
         if (!stream) throw new HttpError(404, "stream_not_found");
+        if (recorded) {
+          const rec = await one(c, "SELECT * FROM eduos_stream_recording_available($1)", [event.id]);
+          if (!rec || rec.stream_id !== stream.id) throw new HttpError(404, "recording_not_found");
+          stream = { ...stream, live_enabled: true, provider_event_ref: rec.playback_id };
+        }
         if (stream.audience === "district" && !DISTRICT(a.role)) throw new HttpError(403, "district_stream_audience_required");
         const hasPass = await userHasStreamPass(c, a.districtId, a.userId, stream);
         const unconsentedCount = await countUnconsentedParticipants(c, a.districtId, event);
@@ -324,6 +330,52 @@ export function registerEventStreamingRoutes(app) {
         };
       });
       if (data.denied) return res.status(data.denied.status).json({ error: data.denied.reason });
+      res.json({ data });
+    } catch (e) { sendError(res, next, e); }
+  };
+  app.post("/api/events/:id/stream/access", requireSession, requireCsrf, streamAccess(false));
+  app.post("/api/events/:id/recording/access", requireSession, requireCsrf, streamAccess(true));
+
+  // WATCH-01 slice 7 (db/361): the recorded show. The school's principal or the superintendent offers it once
+  // the event is over and media consent is handled, and can withdraw it; the video stays with the service.
+  const RECORDING_REFUSALS = { event_not_found: 404, stream_not_found: 404, recording_not_found: 404, not_allowed: 403,
+    event_not_over: 409, media_consent_masking_required: 409 };
+  const recordingOut = r => ({ playbackId: r.playback_id, availableUntil: r.available_until, publishedAt: r.published_at, withdrawnAt: r.withdrawn_at });
+  app.get("/api/events/:id/stream/recording", requireSession, async (req, res, next) => {
+    if (!validId(req.params.id)) return res.status(400).json({ error: "invalid_event_id" });
+    try {
+      const data = await withTenantTransaction(req.actor, async c => (await rows(c, "SELECT * FROM eduos_stream_recording_history($1)", [req.params.id])).map(recordingOut));
+      res.setHeader("Cache-Control", "no-store");
+      res.json({ data });
+    } catch (e) { sendError(res, next, e?.code === "42501" ? new HttpError(403, "school_lead_required") : e?.code === "P0002" ? new HttpError(404, "event_not_found") : e); }
+  });
+  app.put("/api/events/:id/stream/recording", requireSession, requireCsrf, async (req, res, next) => {
+    const b = req.body || {};
+    const until = b.availableUntil == null ? null : new Date(b.availableUntil);
+    if (!validId(req.params.id) || typeof b.playbackId !== "string" || !/^[A-Za-z0-9]{1,128}$/.test(b.playbackId)
+        || (until && (Number.isNaN(until.getTime()) || until.getTime() <= Date.now()))
+        || Object.keys(b).some(k => !["playbackId", "availableUntil"].includes(k))) {
+      return res.status(400).json({ error: "invalid_recording" });
+    }
+    try {
+      const data = await withTenantTransaction(req.actor, async c => {
+        const r = (await one(c, "SELECT eduos_stream_recording_publish($1,$2,$3) AS r", [req.params.id, b.playbackId, until && until.toISOString()])).r;
+        if (r !== "ok") throw new HttpError(RECORDING_REFUSALS[r] || 400, r === "not_allowed" ? "school_lead_required" : r);
+        await audit(c, req, "publish", "event_stream_recording", req.params.id, until ? `until=${until.toISOString()}` : "until=school");
+        return { playbackId: b.playbackId, availableUntil: until && until.toISOString() };
+      });
+      res.json({ data });
+    } catch (e) { sendError(res, next, e); }
+  });
+  app.post("/api/events/:id/stream/recording/withdraw", requireSession, requireCsrf, async (req, res, next) => {
+    if (!validId(req.params.id)) return res.status(400).json({ error: "invalid_event_id" });
+    try {
+      const data = await withTenantTransaction(req.actor, async c => {
+        const r = (await one(c, "SELECT eduos_stream_recording_withdraw($1) AS r", [req.params.id])).r;
+        if (r !== "ok") throw new HttpError(RECORDING_REFUSALS[r] || 400, r === "not_allowed" ? "school_lead_required" : r);
+        await audit(c, req, "withdraw", "event_stream_recording", req.params.id, "");
+        return { withdrawn: true };
+      });
       res.json({ data });
     } catch (e) { sendError(res, next, e); }
   });

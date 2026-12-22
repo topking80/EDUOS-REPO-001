@@ -227,4 +227,14 @@ All were answered on 19 December 2026 (sections 10 and 11).
 - **Flags:** the school's principal or the superintendent flags a student of the event's school (`PUT /api/events/:id/stream/blur`, `{ studentId, blur }`). No reason is taken or stored. Each flag and each removal is in the audit log.
 - **The crew's list:** `GET /api/events/:id/stream/blur-list` gives each student to blur, and why: the school's flag, media consent not approved for the event or its activity, or both. The crew is the event's school's principals and vice principals, the superintendent, whoever created the event, and the coaches and advisors of the event's activity. Families, students, other teachers, other schools, other districts and viewers can't read it. The runtime role has no access to the table; the definers decide.
 - **By hand:** the crew blurs these students or keeps them out of shot in their own streaming software. EduOS never looks at faces or images.
-- **Not yet:** the list on the phone app; recorded shows (part 2).
+- **Not yet:** the list on the phone app.
+
+## 24. Slice 7 part 2 as built: recorded shows (server)
+
+- **Where:** `db/361_watch01_stream_recordings.sql`, routes in `src/event-streaming-routes.js` and `src/viewer-watch.js`, and `test/integration/stream-recordings.test.js`. The owner said to start on 21 December 2026 ("Start it").
+- **Publishing:** once the event and its stream are over, the school's principal or the superintendent pastes the streaming service's playback ID for its recording (`PUT /api/events/:id/stream/recording`, `{ playbackId, availableUntil? }`). With no last day it stays up as long as the school allows (answer 7). Publishing is refused while the stream's media consent rule would refuse the live stream: participants without approved consent and the crew not hiding them. Publishing again replaces the recording; `POST /api/events/:id/stream/recording/withdraw` takes it down. Both are in the audit log. Teachers, families, students, other schools and other districts can't publish, withdraw or see it.
+- **Watching:** `POST /api/events/:id/recording/access` (families and staff) and `POST /api/viewer/events/:id/recording/access` (viewers) run the live stream's own gate, as if live: media consent each time, then the same event or season pass. Mux signs the recording's playback ID with the district's key (db/356's reader now also answers for a published recording). Withdrawing it, or its last day passing, ends access at once.
+- **Viewers:** `GET /api/viewer/recordings` lists public recorded shows with their passes, and a viewer can buy a pass for one after the event. The live stream of an ended event stays closed.
+- **Not stored:** the video. It stays with the streaming service; EduOS keeps only the playback ID. No downloads, and nothing reads images.
+- **Not yet:** the web and phone screens (the next pull request).
+
