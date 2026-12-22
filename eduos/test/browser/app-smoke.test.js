@@ -195,7 +195,8 @@ const AT13_SUSPENSION = { ...AT13_FINE, sanctionRef: "sn2", kind: "coach_suspens
   reasonCode: "conduct", summary: "Conduct toward an official.", fineAmountCents: null, fineDueOn: null, fineStatus: null, startsOn: "2099-02-01", games: 2 };
 const ath13Notices = role => role === "superintendent" || role === "principal" ? [AT13_FINE, AT13_SUSPENSION] : role === "coach" ? [AT13_SUSPENSION] : [];
 const MC_ANA = "a1111111-0000-4000-8000-000000000001", MC_BEN = "b2222222-0000-4000-8000-000000000002", MC_CARA = "c3333333-0000-4000-8000-000000000003";
-const MC_TRAINER = "d4444444-0000-4000-8000-000000000004", SS_ID = "5a000001-0000-4000-8000-000000000005", SS_CHILD = "c1000001-0000-4000-8000-000000000006";
+const MC_TRAINER = "d4444444-0000-4000-8000-000000000004", SS_ID = "5a000001-0000-4000-8000-000000000005", SS_CHILD = "c1000001-0000-4000-8000-000000000006",
+  SS_PROOF = "5f000001-0000-4000-8000-000000000007";
 // FIN-02: the district budget screen reads the school list; most screens don't ask for it.
 let withSchools = false;
 // UI-02: the school theme the app receives; the light pass switches its appearance.
@@ -1355,6 +1356,13 @@ function startServer() {
         let raw = ""; req.on("data", c => { raw += c; });
         return req.on("end", () => { standardsSent.push({ path: pathname, ...JSON.parse(raw || "{}") });
           res.writeHead(201, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify({ data: { id: "x7" } })); });
+      }
+      // SIGN-01: the mock sign-in sends the guardian straight back to the app with a proof, as the district's provider would.
+      if (ath14c && pathname === "/api/signing/verifications" && req.method === "POST") {
+        let raw = ""; req.on("data", c => { raw += c; });
+        return req.on("end", () => { mcSent.push({ path: pathname, method: req.method, ...JSON.parse(raw || "{}") });
+          res.writeHead(201, { "content-type": "application/json", "cache-control": "no-store" });
+          res.end(JSON.stringify({ data: { authorizeUrl: `http://${req.headers.host}/app/index.html?verification=${SS_PROOF}#/activities`, expiresAt: new Date(Date.now() + 600_000).toISOString() } })); });
       }
       if (ath14c && /medical-cards|\/trainer$|sports-slips/.test(pathname) && req.method !== "GET") {
         let raw = ""; req.on("data", c => { raw += c; });
@@ -4006,7 +4014,8 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
   // ATH-14 part C: the traveling school's nurse ticks only athletes with a signed district sports slip and a shared card and
   // sends their action cards; the host athletic director assigns the game's trainer, reads the cards and marks one treated;
   // that trainer reads them on Traveling teams and marks another treated; the nurse marks the log updated; the district
-  // office's superintendent writes the season's slip; a guardian signs it for a child. No clinical text is shown; a host
+  // office's superintendent writes the season's slip; a guardian signs it for a child after a fresh sign-in (SIGN-01: the
+  // first press asks for the sign-in, the second sends the proof with the signature). No clinical text is shown; a host
   // principal and a coach see no cards and ask for none. All pass axe.
   {
     let page;
@@ -4128,11 +4137,19 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       const gt = await page.eval(`${slipCard}?.innerText || ""`);
       for (const w of ["Fall 2099: Alice A", "Not answered yet", "their action card goes to the host school"]) if (!gt.includes(w)) failures.push(`guardian sports slip: "${w}" is missing`);
       await axeScan(page, "guardian: district sports slip", a11y);
-      await page.eval(`(() => { document.getElementById("${sp}-name").value = "Pat Parent"; document.getElementById("${sp}-ok").checked = true;
+      await page.eval(`(() => { window.beforeSignIn = true; document.getElementById("${sp}-name").value = "Pat Parent"; document.getElementById("${sp}-ok").checked = true;
         document.querySelector('button[aria-label="Sign for Alice A"]').click(); })()`);
       await sentCount(7);
-      same(mcSent[6], { path: `/api/family/sports-slips/${SS_ID}/sign`, method: "POST", studentId: SS_CHILD, decision: "granted", signedName: "Pat Parent", consent: true,
-        statementSha256: "b".repeat(64) }, "guardian sign slip");
+      same(mcSent[6], { path: "/api/signing/verifications", method: "POST", kind: "district_sports_slip", subject: { slipId: SS_ID, studentId: SS_CHILD }, next: "/app/" },
+        "guardian asks for a fresh sign-in");
+      // Back from the sign-in with the proof: the same screen, ready for the second press.
+      if (!(await waitFor(`!window.beforeSignIn && !location.search && !!document.getElementById("${sp}-name")`))) failures.push("guardian: didn't come back to the sports slip after the sign-in");
+      if (mcSent.length !== 7) failures.push("guardian: the signature went before the fresh sign-in");
+      await page.eval(`(() => { document.getElementById("${sp}-name").value = "Pat Parent"; document.getElementById("${sp}-ok").checked = true;
+        document.querySelector('button[aria-label="Sign for Alice A"]').click(); })()`);
+      await sentCount(8);
+      same(mcSent[7], { path: `/api/family/sports-slips/${SS_ID}/sign`, method: "POST", studentId: SS_CHILD, decision: "granted", signedName: "Pat Parent", consent: true,
+        statementSha256: "b".repeat(64), verificationId: SS_PROOF }, "guardian sign slip");
       if (page.errors.length) failures.push(`guardian sports slip: ${page.errors[0].split("\n")[0]}`);
     } finally { page?.close(); ath14c = false; ath03 = false; ath14b = false; mockSchool = "s1"; mcSent = []; mcTrail = []; }
   }
