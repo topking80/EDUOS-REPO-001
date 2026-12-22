@@ -86,3 +86,22 @@ export function evaluateTeam(inputs, now = new Date()) {
       ...evaluateStudent(st, policy, now, inputs.today ? ymd(inputs.today) : ymd(now)) }))
   };
 }
+
+export function validPhysicalCutoff(month, day) {
+  if (month === undefined && day === undefined || month === null && day === null) return true;
+  return Number.isInteger(month) && month >= 1 && month <= 12 && Number.isInteger(day)
+    && day >= 1 && day <= new Date(Date.UTC(2000, month, 0)).getUTCDate();
+}
+
+export function physicalExpiry(clearedOn, { days = 365, month, day } = {}) {
+  if (!month) return addDays(clearedOn, days);
+  const year = Number(clearedOn.slice(0, 4));
+  const cutoff = y => {
+    const date = new Date(clearedOn);
+    date.setUTCFullYear(y, month - 1, day);
+    if (date.getUTCMonth() !== month - 1) date.setUTCDate(0);
+    return ymd(date);
+  };
+  const first = cutoff(year);
+  return first >= clearedOn ? first : cutoff(year + 1);
+}

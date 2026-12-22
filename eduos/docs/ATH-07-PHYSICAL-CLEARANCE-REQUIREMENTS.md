@@ -1,6 +1,6 @@
 # ATH-07 physical and medical clearance: requirements (ENG-04)
 
-Status: **requirements agreed (22 December 2026).** The owner chose every suggested default in the open questions ("Yes, use all 12", covering this brief and ATH-13). Slice 1 is built; slice 2 is next.
+Status: **requirements agreed (22 December 2026).** The owner chose every suggested default in the open questions ("Yes, use all 12", covering this brief and ATH-13). Slices 1 and 2 are built. Slice 3 covers form uploads.
 
 ## 1. Problem
 
@@ -42,13 +42,10 @@ scope, as in ATH-14).
   `student_physical_clearances` holds `cleared_on`, `expires_on` (at most 800
   days later), who recorded it and when. Append-only; the latest row is the
   answer. "Never medical details." Forced RLS with a school scope.
-  - Record (`eduos_can_record_physical`): the principal or VP, the athletic
-    director, or a nurse at that school.
-  - Read (`eduos_can_read_physical`): anyone who can record, a coach of a team
-    the learner is on, and the learner's own family.
-  - The athletic trainer can do neither: db/347 closes every table to it, and
-    `test/integration/athletic-trainer-role.test.js` checks that
-    `student_physical_clearances` stays closed.
+  - Migration 370 limits recording to active nurses and trainers at the school.
+    Trainers use scoped functions for active athletes on published sports teams.
+    Raw tables stay closed. School leaders, directors, assigned coaches and
+    linked families retain status access. Superintendents see school counts.
 - **Routes.** `src/activity-operations-routes.js`:
   `GET /api/activities/:id/physicals` (team list, statuses `cleared`,
   `expiring` within 30 days, `expired`, `missing`, audited as counts),
@@ -56,9 +53,9 @@ scope, as in ATH-14).
   carries only the expiry, per SEC-05/06 and `db/198`),
   `GET /api/students/:id/physical-clearance` (family view). Status logic is
   `physicalStatus()` in `src/activity-operations.js`.
-- **Screens.** Web `physicalsPanel()` in `public/app/app.js` (Clubs & Sports;
-  the record form shows for the principal, superintendent and athletic
-  director, not for the nurse even though the API allows the nurse). Flutter
+- **Screens.** Web `physicalsPanel()` shows the record form only in Health
+  office for nurses and Traveling teams for trainers. Clubs & Sports shows
+  status only. Flutter
   coach view in `mobile/flutter/lib/ui/screens/activity_ops_screens.dart`.
   Tests: `test/activity-operations.test.js`,
   `test/integration/activity-operations.test.js`.
@@ -168,7 +165,7 @@ or district.
 |---|---|---|---|---|---|---|---|---|
 | Upload a physical form | Own child, as waiting for review | No | Yes | Yes | No | No | No | No |
 | Open the form file | No (they hold the paper) | No | Yes, logged | Yes, logged | No | No | No | No |
-| Record or correct clearance dates | No | No | Yes | Yes | No (today yes; see Q1) | No | No (today yes; see Q1) | No |
+| Record or correct clearance dates | No | No | Yes | Yes | No | No | No | No |
 | See status and expiry date | Own child | Own | Yes | Yes | School's athletes | Own teams' athletes | School's athletes | Counts per school only |
 | Place a return-to-play hold | No | No | Yes | Yes | No | "Removed from play, needs a check", no notes | No | No |
 | See why a hold exists (reason, steps, notes) | Plain step list only | No | Yes, logged | Yes, logged | No | No | No | No |
@@ -332,12 +329,14 @@ the PR reports what was run locally separately.
    (Data links, "Sports eligibility" card) by the superintendent only. The
    length fills in the expiry when a recorder leaves it empty; recorded
    expiries never change. Words: "No physical on file", "Physical expired",
-   "Physical expires on 3 Mar 2027" (a warning within 30 days). The fixed end
-   date option in Q2 (such as 30 June) is not built.
-2. **Trainer and recorder rules.** The athletic trainer reads and records
-   clearance dates at its school; the record form shows for the nurse on the
-   web; the recorder set changes per Q1. District rule for how long a physical
-   lasts (Q2).
+   "Physical expires on 3 Mar 2027" (a warning within 30 days).
+2. **Trainer and recorder rules (built, db/370).** The school list at
+   `GET /api/sports/physical-teams` feeds the nurse and trainer views.
+   The superintendent can set `physicalExpiryMonth` and `physicalExpiryDay`
+   together through `PATCH /api/sports/eligibility/policy`. Omission preserves
+   the rule. Two nulls restore days. The first cutoff on or after clearance
+   applies, with February 29 falling on February 28 in non-leap years.
+   Explicit expiries and existing records are preserved.
 3. **The form.** Upload (nurse, trainer; guardian as waiting for review),
    ClamAV, private storage, one-use link, `ho_read_log`, retention setting and
    purge. Web first; status on the phone.
@@ -356,8 +355,6 @@ One slice per PR, branched from `main`.
 - The district sports slip signature (`POST /api/family/sports-slips/:id/sign`,
   db/348) takes a typed name but no SIGN-01 verification, although SIGN-01 says
   every signing, including later ones, needs it. Worth an ATH-14 follow-up.
-- The nurse may record physical dates through the API but the web form does not
-  show for the nurse.
 
 ## Owner's answers (22 December 2026)
 
