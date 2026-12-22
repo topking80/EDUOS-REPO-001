@@ -9494,7 +9494,8 @@ const OFFICIAL_ERRORS = { official_not_found: "That official wasn't found. Reloa
   invalid_official_assignment_transition: "It was already changed. Reload to see it.",
   invalid_official: "Check the fields: an id like us-tx-uil, the registration number, the name, at least one team, the dates and the evidence.",
   athletic_director_only: "Only the school's athletic director can ask for an official.", district_superintendent_only: "Only the superintendent can record or retire an official.",
-  official_assignment_action_forbidden: "You can't change this assignment." };
+  official_assignment_action_forbidden: "You can't change this assignment.",
+  playoff_officials_by_association: "This is a playoff game, so the state association assigns its officials." };
 const offErr = (e, fallback) => toast(OFFICIAL_ERRORS[e?.body?.error] || fallback);
 const gameLabel = e => `${e.title} · ${new Date(e.starts_at).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}${e.school_name ? ` · ${e.school_name}` : ""}`;
 function officialAssignmentsPanel(box, game, officials, { director = false } = {}) {
@@ -10256,7 +10257,8 @@ const XD_ERRORS = { exchange_not_enabled: "Games with other districts are off in
   not_scheduled: "Schedule the game before marking it state-overseen.", not_linked: "Both districts must link to that association first. The superintendents link them in Data links.",
   not_overseen: "No state association oversees this game yet. The host athletic director marks it.", game_contest_mismatch: "Pick this team's game on the agreed day.", contest_event_not_found: "That game wasn't found on your calendar.", contest_host_ineligible: "That game is for another team or outside its season.",
   athletic_contest_event_current: "That calendar game already has a contest.", reason_code_required: "Choose a reason.",
-  eligibility_sharing_off: "Your district doesn't share eligibility with other districts. The superintendent turns it on." };
+  eligibility_sharing_off: "Your district doesn't share eligibility with other districts. The superintendent turns it on.",
+  invalid_oversight: "Choose an association, and whether it's a playoff game." };
 const xdErr = (e, fallback) => toast(XD_ERRORS[e?.body?.error] || fallback);
 const xdContact = c => [c?.email, c?.phone].filter(Boolean).join(" · ") || "No contact shared";
 const xdDay = d => { const x = new Date(d); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, "0")}-${String(x.getDate()).padStart(2, "0")}`; };
@@ -10347,20 +10349,33 @@ function crossDistrictGamesPanel(box, { director = false, teams = [] } = {}) {
     // ATH-14 slice 2: for a scheduled game, the association overseeing it (marked by the host) and each side's roster send.
     const oversight = new Map(director ? await Promise.all(games.data.filter(g => g.status === "scheduled")
       .map(async g => [g.id, (await safe(api.get(`/api/athletics/cross-district-games/${g.id}/oversight`)))?.data])) : []);
+    // ATH-14 slice 3: the officials the overseeing association assigned (name and role), as both districts received them.
+    const assocOfficials = new Map(await Promise.all([...oversight].filter(([, o]) => o?.overseenBy)
+      .map(async ([id]) => [id, actList((await safe(api.get(`/api/athletics/cross-district-games/${id}/association-officials`)))?.data)])));
+    const officialsBlock = (g, o) => { const list = assocOfficials.get(g.id) || [], by = o.overseenBy;
+      if (!o.playoff && !list.length) return h("p", { class: "small muted" }, "Not a playoff game, so the host school handles the officials.");
+      return h("div", { class: "stack" }, h("h5", {}, "Officials from the association"),
+        o.playoff ? h("p", { class: "small" }, `This is a playoff game, so ${by.name} (${by.shortName}) assigns the officials, not the host school.`) : null,
+        list.length ? h("ul", { class: "list" }, list.map(x => h("li", {}, `${x.name}, ${OFFICIAL_ROLES[x.role] || x.role}`))) : empty(`${by.shortName} hasn't assigned officials yet.`)); };
     const oversightBlock = (g, label) => { const o = oversight.get(g.id);
       if (!o) return null;
       const by = o.overseenBy, choices = actList(o.choices), p = `xo-${g.id.slice(0, 8)}`;
       const pick = g.isHost && !by && choices.length ? h("select", { id: p }, choices.map(c => h("option", { value: c.associationId }, `${c.name} (${c.shortName})`))) : null;
+      const playoff = pick ? h("input", { id: `${p}-playoff`, type: "checkbox" }) : null;
       return h("div", { class: "stack" }, h("h5", {}, "State oversight"),
-        by ? [h("p", { class: "small" }, `Overseen by ${by.name} (${by.shortName}).`),
+        by ? [h("div", { class: "row wrap" }, h("p", { class: "small grow" }, `Overseen by ${by.name} (${by.shortName}).`), o.playoff ? chip("expected", "Playoff") : null),
           h("p", { class: "small muted" }, `Sends ${by.shortName} your team's roster for this game: each athlete's name, school, grade and eligible or not, only for athletes whose guardian signed the district sports slip. Nothing else. It's deleted the day after the game.`),
           h("div", { class: "btns" }, h("button", { class: "btn small", type: "button", "aria-label": `Send roster to the association: ${label}`, onclick: async () => {
             try { const n = (await api.post(`/api/athletics/cross-district-games/${g.id}/send-association-roster`, {})).data?.sent ?? 0;
               toast(`Sent ${n} athlete${n === 1 ? "" : "s"} to ${by.shortName}.`); }
-            catch (err) { xdErr(err, "Couldn't send the roster."); } } }, "Send roster to the association"))]
-        : pick ? h("div", { class: "row wrap" }, h("label", { for: p }, "Association to oversee this game"), pick,
-          h("button", { class: "btn small", type: "button", "aria-label": `Mark state-overseen: ${label}`,
-            onclick: () => post(`/api/athletics/cross-district-games/${g.id}/oversight`, { associationId: pick.value }, "Marked. Each athletic director can now send it their roster.", "Couldn't mark it.") }, "Mark"))
+            catch (err) { xdErr(err, "Couldn't send the roster."); } } }, "Send roster to the association")), officialsBlock(g, o)]
+        : pick ? h("div", { class: "stack" }, h("div", { class: "row wrap" }, h("label", { for: p }, "Association to oversee this game"), pick),
+          h("div", { class: "row" }, playoff, h("label", { for: `${p}-playoff` }, "This is a playoff game")),
+          h("p", { class: "small muted" }, "On a playoff game the association assigns the officials. On any other game your school does."),
+          h("div", { class: "btns" }, h("button", { class: "btn small", type: "button", "aria-label": `Mark state-overseen: ${label}`,
+            onclick: () => post(`/api/athletics/cross-district-games/${g.id}/oversight`, { associationId: pick.value, playoff: playoff.checked },
+              playoff.checked ? "Marked as a playoff game. The association assigns its officials, and each athletic director can now send it their roster."
+                : "Marked. Each athletic director can now send it their roster.", "Couldn't mark it.") }, "Mark")))
         : h("p", { class: "small muted" }, g.isHost ? "No association that both districts link to. The superintendents link their districts in Data links."
           : "No state association oversees this game. The host school's athletic director marks it."));
     };
@@ -14206,14 +14221,26 @@ VIEWS.tickets = async () => {
   };
   const KIND_LBL = { sport: "Sports", play: "Play", concert: "Concert", recital: "Recital", assembly: "Assembly", ceremony: "Ceremony", club_showcase: "Club showcase", other: "Live event" };
   const PASS_LBL = { admission: "Admission", stream_pass: "Livestream pass", season_stream_pass: "Season stream pass" };
-  const watchStream = async ev => {
+  // WATCH-01 slice 6: the browser's own player plays the streaming service's signed address, asked for again before it runs out.
+  let streamRenew = null;
+  const watchStream = async (ev, video) => {
+    clearTimeout(streamRenew);
     try {
       const r = (await api.post(`/api/events/${ev.id}/stream/access`, {})).data;
-      area.replaceChildren(h("section", { class: "card", "aria-label": "Livestream access" },
-        h("h3", {}, `${ev.title} — Livestream`),
-        h("p", { class: "small" }, r.mediaPolicy?.unconsentedExcludedOrBlurred ? "Media consent enforced: students without consent are excluded or blurred." : "Access verified."),
-        h("p", { class: "code small" }, `Token expires ${fmtTime(r.expiresAt)}`)));
+      const hls = r.playback?.hlsUrl, v = video || h("video", { controls: true, playsinline: true, preload: "none", "aria-label": `${ev.title} video`, class: "stream-video" });
+      const canPlay = Boolean(hls && v.canPlayType("application/vnd.apple.mpegurl"));
+      if (canPlay && (!video || v.error || !v.getAttribute("src"))) v.src = hls;
+      if (!video) {
+        v.addEventListener("error", () => { if (v.isConnected) watchStream(ev, v); }, { once: true });
+        area.replaceChildren(h("section", { class: "card", "aria-label": "Livestream access" },
+          h("h3", {}, `${ev.title} — Livestream`),
+          h("p", { class: "small" }, r.mediaPolicy?.unconsentedExcludedOrBlurred ? "Media consent enforced: students without consent are excluded or blurred." : "Access verified."),
+          canPlay ? v : h("p", { class: "small muted" }, hls ? "This browser can't play the stream. Try Safari or Chrome, or the EduOS app." : "The video plays here once the school connects its streaming service."),
+          h("p", { class: "code small" }, `Token expires ${fmtTime(r.expiresAt)}`)));
+      }
+      if (canPlay) streamRenew = setTimeout(() => { if (v.isConnected) watchStream(ev, v); }, Math.max(30_000, Date.parse(r.expiresAt) - Date.now() - 60_000));
     } catch (e) {
+      if (video) { video.pause(); video.removeAttribute("src"); video.load(); }
       const msg = { stream_live_kill_switch_off: "Livestream is turned off right now.", stream_pass_required: "A paid stream pass or season pass is required.", media_consent_masking_required: "Stream paused until unconsented students are masked." }[e?.body?.error];
       toast(msg || "Stream unavailable.");
     }

@@ -9,7 +9,9 @@
 // condition's plain name, what to do, where the medicine is, who to call) and
 // nothing else: never the clinical text; and the state association slice 2's
 // association_roster, from a district to the association overseeing a game:
-// each athlete as exactly {name, school, grade, eligible}.
+// each athlete as exactly {name, school, grade, eligible}; and slice 3's
+// association_official, from the association to both districts of a playoff
+// game it oversees: one official's name, role, and assigned or removed.
 import crypto from "node:crypto";
 import { canonical, sha256, parsePublicKey } from "./policy-bundle.js";
 
@@ -26,7 +28,10 @@ export const KINDS = {
   eligibility_roster: [[...ROUTE, "asOf", "athletes"], []],
   medical_card: [[...ROUTE, "cardRef", "athleteName", "conditionName", "whatToDo"], ["medicineLocation", "whoToCall"]],
   association_roster: [["format", "kind", "gameRef", "fromDistrictId", "associationId", "sentAt", "school", "athletes"], []],
+  association_official: [["format", "kind", "gameRef", "associationId", "sentAt", "officialName", "role", "change"], []],
 };
+export const OFFICIAL_ROLES = ["referee", "umpire", "judge", "line", "other"];
+export const OFFICIAL_CHANGES = ["assigned", "removed"];
 /** Each medical_card text field and its longest length (the HO-02 card's own limits). */
 export const CARD_TEXT = { athleteName: 200, conditionName: 80, whatToDo: 1500, medicineLocation: 200, whoToCall: 200 };
 const CONTACT_KEYS = ["email", "phone"];
@@ -60,6 +65,8 @@ export function shapeError(body, kind) {
   if (body.kind === "medical_card" && Object.entries(CARD_TEXT).some(([k, max]) => Object.hasOwn(body, k)
       && (typeof body[k] !== "string" || body[k].trim().length === 0 || body[k].length > max))) return "malformed";
   if (body.kind === "association_roster" && (typeof body.school !== "string" || body.school.trim().length === 0 || body.school.length > 200)) return "malformed";
+  if (body.kind === "association_official" && (!text(body.officialName, 200) || !OFFICIAL_ROLES.includes(body.role)
+      || !OFFICIAL_CHANGES.includes(body.change))) return "malformed";
   if (body.kind === "decision" && !["confirm", "decline"].includes(body.decision)) return "malformed";
   return null;
 }

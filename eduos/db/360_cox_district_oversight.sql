@@ -1,4 +1,4 @@
--- COX-02A: aggregate offering-school activity; no new grants or foreign district details.
+-- COX-02: aggregate offering-school activity; no new grants or foreign district details.
 CREATE OR REPLACE FUNCTION eduos_cox_dashboard() RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
 DECLARE

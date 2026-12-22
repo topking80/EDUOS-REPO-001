@@ -102,8 +102,26 @@ test("an association roster carries each athlete as exactly name, school, grade 
   // Two-key athletes stay slice 3's; four-key athletes stay the association's.
   assert.throws(() => signChallengeMessage({ ...route, kind: "eligibility_roster", asOf: roster.sentAt, athletes: roster.athletes }, keys), /field_not_allowed/);
   assert.throws(() => signChallengeMessage({ ...roster, athletes: [{ name: "Alice A", eligible: true }] }, keys), /field_not_allowed/);
-  assert.equal(parseOversight({ associationId: id }), id);
-  for (const b of [{}, { associationId: "UIL" }, { associationId: id, extra: 1 }]) bad(() => parseOversight(b));
+  assert.deepEqual(parseOversight({ associationId: id }), { associationId: id, playoff: false }, "slice 2 callers send no playoff");
+  assert.deepEqual(parseOversight({ associationId: id, playoff: true }), { associationId: id, playoff: true });
+  for (const b of [{}, { associationId: "UIL" }, { associationId: id, extra: 1 }, { associationId: id, playoff: "yes" }, { associationId: id, playoff: null }])
+    bad(() => parseOversight(b));
+});
+
+test("an association official change carries the game, the official's name, the role and assigned or removed, and nothing else", () => {
+  const change = { format: CHALLENGE_FORMAT, kind: "association_official", gameRef: id, associationId: id, sentAt: "2026-12-21T12:00:00.000Z",
+    officialName: "Pat Referee", role: "referee", change: "assigned" };
+  assert.deepEqual(KINDS.association_official, [["format", "kind", "gameRef", "associationId", "sentAt", "officialName", "role", "change"], []]);
+  const signed = signChallengeMessage(change, keys);
+  assert.equal(verifyChallengeMessage(signed, keys.public, "association_official").ok, true);
+  assert.equal(verifyChallengeMessage({ ...signed, role: "umpire" }, keys.public).reason, "altered");
+  assert.equal(verifyChallengeMessage(signed, keys.public, "association_roster").reason, "wrong_kind");
+  assert.ok(signChallengeMessage({ ...change, change: "removed", role: "line" }, keys));
+  for (const extra of [{ reason: "Sick" }, { officialId: id }, { registrationRef: "TX-1" }, { email: "x@y.test" }, { toDistrictId: id }, { fromDistrictId: id }])
+    assert.throws(() => signChallengeMessage({ ...change, ...extra }, keys), /field_not_allowed/);
+  for (const k of ["officialName", "role", "change", "gameRef"]) assert.throws(() => signChallengeMessage({ ...change, [k]: undefined }, keys), /missing_field/);
+  for (const bad of [{ role: "coach" }, { change: "moved" }, { officialName: " " }, { officialName: "x".repeat(201) }, { officialName: ["Pat"] }])
+    assert.throws(() => signChallengeMessage({ ...change, ...bad }, keys), /malformed/);
 });
 
 test("setup takes a state model and a retention, and only the signed exchange can be turned on", () => {

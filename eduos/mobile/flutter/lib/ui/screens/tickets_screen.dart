@@ -7,6 +7,7 @@ import '../../app/app_scope.dart';
 import '../../core/api_client.dart';
 import '../../core/format.dart';
 import '../../core/models.dart';
+import '../stream_player.dart';
 import '../widgets.dart';
 
 /// 37.7.0 commerce. School event tickets for families
@@ -255,8 +256,8 @@ class _TicketTypeRowState extends State<_TicketTypeRow> {
 }
 
 /// "Watch stream": EduOS checks the pass, the district's livestream switch and
-/// media consent. The app shows the answer; it plays no video itself, because
-/// EduOS doesn't connect to a streaming service yet (no live provider calls).
+/// media consent, and the app plays the streaming service's signed address
+/// (WATCH-01 slice 6, StreamWatchSheet) once the district connects one.
 class _WatchStream extends StatefulWidget {
   const _WatchStream({required this.event});
   final Json event;
@@ -270,29 +271,15 @@ class _WatchStreamState extends State<_WatchStream> {
 
   Future<void> _watch() async {
     final api = AppScope.read(context).api, ev = widget.event;
+    Future<Json> ask() async => obj((await api.post('/api/events/${str(ev['id'])}/stream/access', const {})).data);
     setState(() => _busy = true);
     try {
-      final r = obj((await api.post('/api/events/${str(ev['id'])}/stream/access', const {})).data);
+      final first = await ask();
       if (!mounted) return;
-      final masked = boolean(obj(r['mediaPolicy'])['unconsentedExcludedOrBlurred']);
       await showModalBottomSheet<void>(
         context: context,
-        builder: (sheet) => SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.all(20),
-            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('${str(ev['title'], 'School event')}: livestream', style: Theme.of(sheet).textTheme.titleLarge),
-              const SizedBox(height: 12),
-              const Text('You can watch this stream.'),
-              if (masked) const Text('Students without media consent are hidden from the video.'),
-              const SizedBox(height: 8),
-              Text('Your access lasts until ${fmtTime(date(r['expiresAt']))}. Video isn\'t shown in the app yet.',
-                  style: Theme.of(sheet).textTheme.bodySmall),
-              const SizedBox(height: 12),
-              Align(alignment: Alignment.centerRight, child: TextButton(onPressed: () => Navigator.pop(sheet), child: const Text('Done'))),
-            ]),
-          ),
-        ),
+        isScrollControlled: true,
+        builder: (_) => StreamWatchSheet(title: '${str(ev['title'], 'School event')}: livestream', first: first, again: ask, errorText: streamError),
       );
     } on ApiException catch (e) {
       if (mounted) toast(context, streamError(e));

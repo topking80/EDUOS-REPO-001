@@ -16,7 +16,7 @@ and desktop app, and a Roku TV channel. Everything that runs lives in `eduos/`. 
 school through one sign-in: districts, homeschool families and private schools. The database keeps each one
 apart. People outside all three (a grandparent watching a school stream) get a viewer account (WATCH-01,
 `src/viewer-auth.js`): they sign in with Google, Apple or Microsoft, or a passkey (`src/webauthn.js`), at `/watch/`, and a viewer
-session reaches only `/api/viewer`. A viewer buys stream passes through the district's own checkout (`src/viewer-passes.js`, db/350) and watches with it through the district's own stream gate (`src/viewer-watch.js`, db/351), both from the same `/watch/` page. The phone app signs a viewer in through the system browser and a single-use handoff (db/354), then shows the same events, passes and Watch in `mobile/flutter/lib/ui/viewer_home_screen.dart`. When the district connects Mux, the stream gate's answer carries Mux's signed playback address (`src/stream-playback.js`, db/356), for families and viewers alike.
+session reaches only `/api/viewer`. A viewer buys stream passes through the district's own checkout (`src/viewer-passes.js`, db/350) and watches with it through the district's own stream gate (`src/viewer-watch.js`, db/351), both from the same `/watch/` page. The phone app signs a viewer in through the system browser and a single-use handoff (db/354), then shows the same events, passes and Watch in `mobile/flutter/lib/ui/viewer_home_screen.dart`. When the district connects Mux, the stream gate's answer carries Mux's signed playback address (`src/stream-playback.js`, db/356), for families and viewers alike, and the web pages play it in the browser's own video player, the phone app with `video_player` (`mobile/flutter/lib/ui/stream_player.dart`).
 
 | Part | Where | What it does |
 | --- | --- | --- |
@@ -129,6 +129,7 @@ Migration `346_ath14b_cross_district_rosters.sql` (slice 3) adds the superintend
 
 Slice 2 (`357_ath14_association_oversight.sql`, the same routes file and `athletic-challenge-routes.js`) adds state-overseen games: the superintendent links the district to active associations (`/api/district/association-links`, district-tenant `district_association_links`; unlinking deletes the association's copies of that district's rosters at once), the host school's athletic director marks a scheduled game between districts overseen by an association both link to (`/api/athletics/cross-district-games/:id/oversight`, `overseen_by` on both game rows), and each side's athletic director sends its own team's roster (`.../send-association-roster`) as the signed kind `association_roster`: each athlete exactly name, school, grade and eligible, only athletes whose guardian granted the district sports slip (db/348), pending ones left out. The association keeps them in owner-only `state_association_games` and `state_association_rosters`; its Eligibility and admin groups read them (`/api/viewer/associations/:id/overseen-games`), and `eduos_retention_feature_association_rosters` deletes them the day after the game.
 
+Slice 3 (`359_ath14_association_officials.sql`, the same two routes files and `federation/challenge.js`) adds playoff officials: the host's oversight mark takes `playoff` (default false; `playoff` on both game rows and on `state_association_games`), the association's Officials and admin groups keep its officials in owner-only `state_association_officials` (`/api/viewer/associations/:id/officials`, retire with a reason) and assign active officials certified on the game day to the playoff games it oversees (`.../playoff-games`, `.../playoff-games/:gameRef/assignments`, remove with a reason; owner-only `state_association_official_assignments`). Each change goes to both districts as the signed kind `association_official` (game, official's name, role, assigned or removed), kept in each district's definer-only `athletic_association_officials_received` and read by either side's athletic director, principal or superintendent (`/api/athletics/cross-district-games/:id/association-officials`). On such a game the ATH-08 assignment guard refuses the district's own request or approval for its contest (`playoff_officials_by_association`, via `eduos_official_contest_playoff`). Assignments and both copies go with the association's game (unlink, or the day-after-game purge).
 Lesson Studio media: `public/app/lesson-media/` holds original classroom samples; see [offline authoring](../scripts/lesson-media/README.md). Python tools are not used at runtime.
 
 Classroom Exchange (COX-01): `src/classroom-exchange-routes.js`, `db/358_classroom_exchange.sql`, and the teacher, principal and superintendent browser views in `public/app/app.js`. Separate from vendor apps in `marketplace-routes.js`. Free physical lots are local to opted-in schools by default. Cross-district exchange requires both schools to opt in and uses fixed resource labels, never local titles or student information. See [COX-01](COX-01-CLASSROOM-EXCHANGE.md).
@@ -273,6 +274,11 @@ installs on a phone from `/app/`.
   scheduled game as overseen by an association both districts link to (`/oversight`), and each side's athletic
   director sends its own roster (`/send-association-roster`). On `/association/`, the Eligibility and admin groups
   read each overseen game's rosters as name, school, grade and eligible (`overseen-games`). Not in Flutter.
+- **Playoff officials (ATH-14 state associations, slice 3):** the host athletic director's Mark adds a "This is a
+  playoff game" checkbox (`playoff` on `/oversight`), and on an overseen game both sides' athletic directors read the
+  association's assigned officials, name and role (`/association-officials`). On `/association/`, the Officials and
+  admin groups keep the association's officials (`/api/viewer/associations/:id/officials`, retire with a reason) and
+  assign them to the playoff games it oversees (`playoff-games/:gameRef/assignments`, remove with a reason). Not in Flutter.
 
 `public/index.html` and the `eduos-vision.*` files are the older landing and vision pages.
 
@@ -379,6 +385,11 @@ as the web app.
   both districts link to (`/cross-district-games/:id/oversight`; the other side never sees Mark), and on an overseen game
   each side's athletic director sends its own roster (name, school, grade, eligible; signed district sports slip only) to
   it (`/send-association-roster`). Never queued.
+- **Association officials (ATH-14 state association accounts, slice 3, phone):** in `cross_district_games_screen.dart` the
+  host athletic director marks oversight with a "This is a playoff game" switch (`playoff` on `/oversight`); on an overseen
+  playoff game each side's athletic director sees "Playoff", a line that the association assigns the officials, and the
+  association's officials as name and role (`/cross-district-games/:id/association-officials`). Association staff manage
+  officials and assignments on the web page. Never queued.
 - **Traveling teams (ATH-14 part C):** `travel_cards_screen.dart`, the athletic trainer's tab. The trainer the host
   athletic director assigned to a game reads the visiting team's medical action cards and marks an athlete treated
   (never queued); under "Our athletes" it reads its own school's athletes' shared action cards. Sending cards, assigning the trainer and the nurse's log update are on the web; the guardian signs
@@ -438,6 +449,7 @@ The rules for changing the code sit at the top of the repo, and the plan for wha
 | `AGENTS.md` | The working rules for people and coding agents: what never gets cut, the smallest complete change, patterns that have caused bugs before, how to review |
 | `DESIGN.md` | Colours, type, 44px tap targets, words and the UI checklist |
 | `eduos/docs/MASTER-ROADMAP.md` | The one roadmap, Phases 0 to 9, with status |
+| `eduos/docs/COX-DIR-ROADMAP.md` | Classroom Exchange (COX) and National District Directory (DIR) slices, with status |
 | `eduos/docs/MASTER-ROADMAP-PR-BACKLOG.md` | The remaining work as one pull request per row, with dependencies and tests |
 | `eduos/docs/ENG-04` to `ENG-07` | Requirements, roadmap delivery, reproduce-first bug diagnosis, release evidence |
 | `skills/` | Eight optional agent skills: accessibility, API work, architecture audit, CI repair, Flutter, release readiness, security review, UI design |

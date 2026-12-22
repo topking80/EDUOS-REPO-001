@@ -45,7 +45,8 @@
   <section id="player" class="card" aria-labelledby="playerh" tabindex="-1" hidden>
     <h2 id="playerh">Watching</h2>
     <p id="playerWhat"></p>
-    <p class="note">Your pass works. The video plays here once the school connects its streaming service.</p>
+    <video id="video" controls playsinline preload="none" aria-label="School event video" hidden></video>
+    <p id="playerNote" class="note" aria-live="polite"></p>
     <button id="playerClose" type="button" class="secondary">Close</button>
   </section>
   <section id="mypasses" class="card" aria-labelledby="mypassesh" hidden>

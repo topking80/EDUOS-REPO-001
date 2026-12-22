@@ -2051,8 +2051,22 @@ REVOKE ALL ON FUNCTION eduos_district_association_superintendent(), eduos_athlet
   eduos_athletic_association_send_refusal(athletic_cross_district_games), eduos_athletic_association_granted(athletic_cross_district_games),
   eduos_retention_feature_association_rosters(jsonb) FROM eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_district_association_links(), eduos_district_association_link(uuid), eduos_district_association_unlink(uuid),
-  eduos_athletic_association_oversight(uuid), eduos_athletic_association_oversee(uuid,uuid), eduos_athletic_association_roster_athletes(uuid),
+  eduos_athletic_association_oversight(uuid), eduos_athletic_association_oversee(uuid,uuid,boolean), eduos_athletic_association_roster_athletes(uuid),
   eduos_athletic_association_roster_deliver(uuid,jsonb,text), eduos_state_association_overseen_games(uuid,uuid) TO eduos_app;
+
+-- ATH-14 state associations, slice 3 (db/359): the association's officials and
+-- their playoff assignments (owner-only), and each district's received copies
+-- (district tenant, definer-only). No table access and no column grant on the
+-- playoff mark. The staff definers take the viewer's id and check the Officials
+-- or admin group; the district reader checks the game's own school.
+REVOKE ALL ON state_association_officials, state_association_official_assignments, athletic_association_officials_received FROM eduos_app;
+REVOKE ALL ON FUNCTION eduos_state_association_require_officials(uuid,uuid),
+  eduos_state_association_official_message_ok(jsonb,uuid,uuid,text,text,text) FROM eduos_app;
+-- The ATH-08 assignment guard runs as the caller and asks this definer whether the contest is an overseen playoff game.
+GRANT EXECUTE ON FUNCTION eduos_official_contest_playoff(uuid), eduos_athletic_association_officials(uuid), eduos_state_association_officials(uuid,uuid),
+  eduos_state_association_official_add(uuid,uuid,text,text,text[],date,date), eduos_state_association_official_retire(uuid,uuid,uuid,text),
+  eduos_state_association_playoff_games(uuid,uuid), eduos_state_association_official_assign(uuid,uuid,uuid,uuid,text,jsonb),
+  eduos_state_association_official_unassign(uuid,uuid,uuid,uuid,text,jsonb) TO eduos_app;
 -- 356 (WATCH-01 slice 6): the livestream credentials of one live stream in the caller's district, to sign its playback address.
 GRANT EXECUTE ON FUNCTION eduos_stream_playback_secret(uuid) TO eduos_app;
 

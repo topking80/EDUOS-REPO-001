@@ -14,7 +14,8 @@
 //   POST /api/athletics/cross-district-games/:id/roster  share this team's roster (name and eligible) for an agreed game
 //   GET  /api/athletics/cross-district-games/:id/roster  the other team's roster, or {shared:false}
 //   GET  /api/athletics/cross-district-games/:id/oversight  the overseeing state association and the choices both districts link to
-//   POST /api/athletics/cross-district-games/:id/oversight  {associationId} the host side marks a scheduled game state-overseen
+//   POST /api/athletics/cross-district-games/:id/oversight  {associationId, playoff} the host side marks a scheduled game state-overseen (playoff defaults to false)
+//   GET  /api/athletics/cross-district-games/:id/association-officials  the officials the association assigned to this playoff game (name, role, assignedAt)
 //   POST /api/athletics/cross-district-games/:id/send-association-roster  this team's roster to that association
 //
 // A challenge holds no student data. Every change that reaches the other
@@ -30,6 +31,9 @@
 // State association slice 2 (db/356): the association overseeing a game gets
 // each district's own roster, each athlete as {name, school, grade, eligible},
 // only athletes whose guardian granted the district sports slip, never a reason.
+// Slice 3 (db/359): the host marks whether the overseen game is a playoff game;
+// on one, the association assigns the officials and both districts receive
+// each change (name, role) as a signed association_official message.
 import crypto from "node:crypto";
 import rateLimit from "express-rate-limit";
 import { requireSession, requireCsrf } from "./auth.js";
@@ -114,8 +118,11 @@ export function parseSchedule(b) {
 }
 
 export function parseOversight(b) {
-  if (!keysOnly(b, ["associationId"]) || !validId(b.associationId)) throw new HttpError(400, "invalid_oversight");
-  return b.associationId;
+  if (!keysOnly(b, ["associationId", "playoff"]) || !validId(b.associationId) || (b.playoff !== undefined && typeof b.playoff !== "boolean")) {
+    throw new HttpError(400, "invalid_oversight");
+  }
+  // Left out means not a playoff game, so slice 2 callers keep working.
+  return { associationId: b.associationId, playoff: b.playoff === true };
 }
 
 const none = () => null;
@@ -403,11 +410,17 @@ export function registerAthleticChallengeRoutes(app, { keys = () => exchangeKeys
     return answer((await one(c, "SELECT eduos_athletic_association_oversight($1) AS out", [req.params.id])).out);
   }));
 
-  app.post("/api/athletics/cross-district-games/:id/oversight", requireSession, limiter, requireCsrf, run(parseOversight, async (c, req, associationId) => {
+  app.post("/api/athletics/cross-district-games/:id/oversight", requireSession, limiter, requireCsrf, run(parseOversight, async (c, req, v) => {
     await needDirector(c, req.actor);
-    const out = answer((await one(c, "SELECT eduos_athletic_association_oversee($1,$2) AS out", [req.params.id, associationId])).out);
-    await audit(c, req, "association_oversight", "athletic_cross_district_game", req.params.id, `association=${associationId}`);
-    return { overseenBy: out.overseenBy };
+    const out = answer((await one(c, "SELECT eduos_athletic_association_oversee($1,$2,$3) AS out", [req.params.id, v.associationId, v.playoff])).out);
+    await audit(c, req, "association_oversight", "athletic_cross_district_game", req.params.id, `association=${v.associationId};playoff=${v.playoff}`);
+    return { overseenBy: out.overseenBy, playoff: out.playoff };
+  }));
+
+  // State association slice 3: the officials the association assigned to a playoff game it oversees, as this district received them.
+  app.get("/api/athletics/cross-district-games/:id/association-officials", requireSession, limiter, run(none, async (c, req) => {
+    if (!await reader(c, req.actor)) throw new HttpError(403, "game_read_forbidden");
+    return answer((await one(c, "SELECT eduos_athletic_association_officials($1) AS out", [req.params.id])).out).officials;
   }));
 
   app.post("/api/athletics/cross-district-games/:id/send-association-roster", requireSession, limiter, requireCsrf, run(emptyBody, async (c, req) => {
