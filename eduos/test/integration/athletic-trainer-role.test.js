@@ -53,7 +53,7 @@ describe("ATH-14C athletic trainer role", { skip, concurrency: false }, () => {
         AND EXISTS (SELECT 1 FROM pg_policies p WHERE p.schemaname='public' AND p.tablename=k.relname AND p.policyname='no_athletic_trainer' AND p.permissive='RESTRICTIVE' AND p.cmd='ALL')
       ORDER BY 1`, [db.names.app])).rows.map(r => r.name);
     assert.ok(tables.length > 100, "the whole schema, not a sample");
-    for (const t of ["students", "student_physical_clearances", "activity_roster_entries", "athletic_cross_district_games"]) assert.ok(tables.includes(t), `${t} is closed`);
+    for (const t of ["students", "school_activities", "student_physical_clearances", "activity_roster_entries", "athletic_cross_district_games"]) assert.ok(tables.includes(t), `${t} is closed`);
     const leaks = [];
     for (const t of tables) if ((await asRole(A, `SELECT 1 FROM "${t}" LIMIT 1`)).rowCount) leaks.push(t);
     assert.deepEqual(leaks, [], "no table with row security returns a row to a trainer");
@@ -71,13 +71,14 @@ describe("ATH-14C athletic trainer role", { skip, concurrency: false }, () => {
     assert.deepEqual((await asRole(A, "SELECT eduos_ho_school_students() AS s")).rows[0].s, [], "no school roster");
   });
 
-  it("signs in to its own notifications and nothing else", async () => {
+  it("signs in to notifications and the scoped sports list, never the general directory", async () => {
     const session = await login(server.base, idp, "at1", { email_verified: true, email: "at1@d1.test" });
     assert.equal(session.status, 303, JSON.stringify(session));
     const me = client(server.base, session);
     const who = await me("GET", "/api/me");
     assert.equal(who.body.role, "athletic_trainer", JSON.stringify(who.body));
     assert.equal((await me("GET", "/api/notifications")).status, 200);
+    assert.equal((await me("GET", "/api/sports/physical-teams")).status, 200);
     for (const path of ["/api/students", "/api/health/visits", "/api/health/school/cards", "/api/activities", "/api/athletics/cross-district-games"]) {
       const r = await me("GET", path);
       assert.ok([403, 404].includes(r.status) || (r.status === 200 && (r.body.data ?? []).length === 0), `${path}: ${r.status} ${JSON.stringify(r.body).slice(0, 200)}`);

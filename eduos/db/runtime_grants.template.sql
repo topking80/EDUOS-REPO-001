@@ -960,6 +960,7 @@ GRANT SELECT, INSERT ON activity_event_attendance, student_physical_clearances T
 GRANT UPDATE (status, marked_by, marked_at) ON activity_event_attendance TO eduos_app;
 REVOKE DELETE, TRUNCATE ON activity_event_attendance, student_physical_clearances FROM eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_can_record_physical(uuid), eduos_can_read_physical(uuid, uuid), eduos_guardian_of_member(uuid) TO eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_school_physical_counts(uuid), eduos_physical_teams(), eduos_physical_status(uuid), eduos_team_physicals(uuid), eduos_physical_length(), eduos_record_physical(uuid,date,date) TO eduos_app;
 
 -- Classrooms operations (155): bell schedules (school lead writes, school reads)
 -- and course seating charts (managed by course teacher / school lead).

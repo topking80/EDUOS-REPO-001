@@ -742,6 +742,8 @@ function mockApi(role, pathname, failWebhookLoads = false) {
       unmatchedTeachers: [{ externalId: "tch-2", reason: "no_matching_eduos_teacher", name: "New Hire", email: "new.hire@d1.test" }] } };
     // 37.7.0 commerce (sandbox) screens.
     // COACH-01: a team the teacher coaches; the coach workspace; its staff list.
+    case "/api/sports/physical-teams": return { data: [{ id: "a1", title: "Falcons Soccer" }] };
+    case "/api/activities/a1/physicals": return { data: { students: [{ studentId: "s1", name: "Gia Hart", status: "missing" }], summary: { missing: 1 } } };
     case "/api/activities": return { data: [{ id: "a1", school_id: "s1", schoolId: "s1", kind: "sport", title: "Falcons Soccer", description: "", grade_min: null, grade_max: null, meeting_details: "Mon/Wed 3:30", status: "published", member_count: 2, school_name: "Maple", ...(role === "pupil" ? { myStatus: "active" } : {}) }] };
     // Student app Phase D: a learner's own loans for the Today card.
     // APP-09 (1.2a, 1.2b): the desk's holds, overdue books and the notices sent.
@@ -1361,7 +1363,7 @@ function startServer() {
           res.writeHead(pathname.endsWith("/vouch") ? 200 : 201, { "content-type": "application/json", "cache-control": "no-store" });
           res.end(JSON.stringify({ data: pathname.endsWith("/vouch") ? { status: "pending", vouches: 2 } : { id: "sa3", status: "pending" } })); });
       }
-      if (pathname === "/api/sports/eligibility-policy" && req.method === "PUT") {
+      if (pathname === "/api/sports/eligibility/policy" && req.method === "PATCH") {
         let raw = ""; req.on("data", c => { raw += c; });
         return req.on("end", () => { physSent.push(JSON.parse(raw || "{}"));
           res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify({ data: { ...JSON.parse(raw || "{}"), set: true } })); });
@@ -2813,9 +2815,10 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
         await axeScan(page, "superintendent: sports eligibility physical rule", a11y);
         physSent = [];
         await page.eval(`(() => { document.getElementById("se-physical-rule").value = "warn"; document.getElementById("se-physical-days").value = "400";
+          document.getElementById("se-physical-month").value = "6"; document.getElementById("se-physical-day").value = "30";
           document.getElementById("se-physical-days").form.querySelector("button[type=submit]").click(); })()`);
         for (let i = 0; i < 50 && !physSent.length; i++) await new Promise(r => setTimeout(r, 100));
-        if (JSON.stringify(physSent[0]) !== JSON.stringify({ minCoursePercent: 60, minAttendancePercent: 90, windowDays: 30, minRecords: 5, physicalRule: "warn", physicalDays: 400 }))
+        if (JSON.stringify(physSent[0]) !== JSON.stringify({ physicalRule: "warn", physicalDays: 400, physicalExpiryMonth: 6, physicalExpiryDay: 30 }))
           failures.push(`superintendent physical rule: ${JSON.stringify(physSent[0])}`);
       }
       if (page.errors.length) failures.push(`superintendent games with other districts: ${page.errors[0].split("\n")[0]}`);
@@ -5747,4 +5750,34 @@ test("Lesson Studio storyboard is teacher-authored, reorderable, timed and print
   })()`));
   assert.deepEqual([...violations],[]);
   assert.deepEqual(page.errors,[]);
+});
+
+test("ATH-07B: only nurses and trainers get the recording controls", { skip: !CHROME && !required }, async t => {
+  appearance = "light";
+  t.after(() => { appearance = "dark"; });
+  const { server, state, port } = await startServer();
+  t.after(() => { server.closeAllConnections?.(); server.close(); });
+  const chrome = await startChrome(t), issues = [];
+  for (const [role, tab] of [["nurse", "healthoffice"], ["athletic_trainer", "travel"], ["principal", "activities"]]) {
+    state.role = role;
+    const page = await Page.open(chrome.port);
+    t.after(() => page.close());
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/${tab}` });
+    await page.mainText();
+    const label = role === "principal" ? "Physicals" : "Falcons Soccer";
+    await page.eval(`[...document.querySelectorAll("main button")].find(b => b.textContent === "${label}").click()`);
+    for (let i = 0; i < 50 && !await page.eval('document.querySelector("main").innerText.includes("Gia Hart")'); i++)
+      await new Promise(r => setTimeout(r, 50));
+    assert.equal(await page.eval('document.querySelector("main").innerText.includes("Gia Hart")'), true, role);
+    assert.equal(await page.eval('!!document.querySelector(\'button[aria-label="Record dates for Gia Hart"]\')'), role !== "principal", role);
+    await axeScan(page, role, issues);
+    await layoutScan(page, role, issues);
+    await motionScan(page, role, issues);
+    await page.eval('Object.assign(document.documentElement.dataset, { text: "larger", contrast: "more", spacing: "more", motion: "reduce" }); true');
+    await page.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+    await axeScan(page, role + " large text", issues);
+    await page.send("Emulation.setEmulatedMedia", { features: [{ name: "forced-colors", value: "active" }] });
+    await focusScan(page, role, issues);
+  }
+  assert.deepEqual([...issues], []);
 });
