@@ -106,7 +106,7 @@ describe("WATCH-01 recorded shows", { skip }, () => {
     const list = await as(gran)("GET", "/api/viewer/recordings");
     assert.equal(list.status, 200, JSON.stringify(list.body));
     assert.deepEqual(list.body.data.map(e => e.title), ["Spring musical"]);
-    assert.deepEqual(Object.keys(list.body.data[0]).sort(), ["access", "availableUntil", "eventId", "kind", "passes", "school", "startsAt", "title"]);
+    assert.deepEqual(Object.keys(list.body.data[0]).sort(), ["access", "availableUntil", "eventId", "kind", "passes", "rating", "school", "startsAt", "title"]);
     assert.equal((await as(gran)("POST", `/api/viewer/events/${musical}/access`)).body.error, "stream_not_found", "the live stream is over");
     assert.equal((await viewerWatch()).body.error, "stream_pass_required");
     const order = await as(gran)("POST", "/api/viewer/passes", { ticketTypeId: pass, idempotencyKey: key(1), paymentMethod: "sandbox" });

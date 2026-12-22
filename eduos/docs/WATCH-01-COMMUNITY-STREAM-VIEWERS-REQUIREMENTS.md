@@ -246,3 +246,11 @@ All were answered on 19 December 2026 (sections 10 and 11).
 - **Checks:** the browser test watches a recording on `/watch/` under the production CSP and axe; the Flutter tests watch one as a viewer and as a family. State stays in memory.
 - **Not yet:** a family buying a pass after the event (the family ticket route still sells only for upcoming events). A family who bought one for the live stream watches the recording with it.
 
+## 26. Slice 8 as built: star ratings and the New and Popular lists (server)
+
+- **Where:** `db/365_watch01_show_ratings.sql`, routes in `src/viewer-watch.js`, `src/viewer-auth.js` and `src/event-streaming-routes.js`, and `test/integration/show-ratings.test.js`. The owner said to start on 22 December 2026 ("Start it").
+- **Rating:** whoever holds a stream pass for the show or its season (paid or free of charge, not refunded) gives it 1 to 5 stars and can change them: viewers with `PUT /api/viewer/events/:id/rating`, parents and pupils with `PUT /api/events/:id/rating`, each `{ stars }`. `GET` on the same path gives their own stars. One rating each, changed in place; only the number is kept, so there are no written reviews. Staff can't rate. Each rating is in the audit log. A free show has no pass, so it can't be rated yet.
+- **What viewers see:** `GET /api/viewer/events` and `GET /api/viewer/recordings` carry each show's `rating: { average, count }`, never who rated.
+- **The lists:** `GET /api/viewer/shows` gives `new` (recorded shows, newest published first) and `popular` (shows with stream passes sold in the last 30 days, most first). Up to 10 each. Sales only set the order: no number is returned, and nothing is counted per person.
+- **Not yet:** the screens (stars and the two lists on `/watch/` and the phone).
+

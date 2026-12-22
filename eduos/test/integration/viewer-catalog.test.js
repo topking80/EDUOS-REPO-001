@@ -107,7 +107,7 @@ describe("WATCH-01 public streams and the viewer catalog", { skip }, () => {
     assert.ok(ids.includes(shown));
     for (const hidden of [schoolOnly, draft, cancelled, past]) assert.ok(!ids.includes(hidden), `${hidden} must not be listed`);
     const item = list.find(e => e.eventId === shown);
-    assert.deepEqual(Object.keys(item).sort(), ["access", "endsAt", "eventId", "kind", "live", "passes", "school", "startsAt", "title"]);
+    assert.deepEqual(Object.keys(item).sort(), ["access", "endsAt", "eventId", "kind", "live", "passes", "rating", "school", "startsAt", "title"]);
     assert.equal(item.school, "S1"); assert.equal(item.kind, "concert"); assert.equal(item.live, false); assert.equal(item.access, "paid_pass");
     assert.deepEqual(item.passes.map(({ ticketTypeId, ...p }) => (assert.match(ticketTypeId, /^[0-9a-f-]{36}$/), p)),
       [{ kind: "stream_pass", priceCents: 500, currency: "USD" }], "open stream passes only; no admission or closed sales, no names");
