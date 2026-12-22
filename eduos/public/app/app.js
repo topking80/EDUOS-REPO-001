@@ -14072,7 +14072,8 @@ SUBVIEWS.push("tickets", "receipt", "commerce", "payments");
 const money = (c, cur = "USD") => `${c < 0 ? "-" : ""}${cur === "USD" ? "$" : cur + " "}${(Math.abs(Number(c)) / 100).toFixed(2)}`;
 const CM_LINE = { gross: "Paid", processing_fee: "Payment processing", sales_tax: "Sales tax", network_fee: "EduOS network fee", school_share: "School",
   district_share: "District", state_share: "State fund", marketplace_fee: "Marketplace fee", vendor_payable: "Vendor" };
-const CM_ERR = { invalid_stream_playback_id: "A playback ID has only letters and numbers.", invalid_stream_credentials: "That key is too long or has an unexpected name.",
+const CM_ERR = { student_not_at_school: "That student isn't at this event's school.", stream_crew_required: "Only this event's crew sees the list.",
+  invalid_stream_playback_id: "A playback ID has only letters and numbers.", invalid_stream_credentials: "That key is too long or has an unexpected name.",
   public_streams_not_allowed: "The district hasn't turned on public streams.", public_stream_title_names_student: "A public stream's title can't name a student. Reword the title.",
   paid_ticketing_not_configured: "Paid tickets aren't turned on for your district.", guardian_payment_required: "A parent or guardian has to pay for tickets.",
   ticket_capacity_exceeded: "Not enough tickets left.", guardian_school_link_required: "Tickets are for families of this school.", price_below_fees: "The price is lower than the fees.",
@@ -14410,6 +14411,51 @@ VIEWS.commerce = async () => {
         h("label", { for: "cm-st-pid" }, "Playback ID from the streaming service"), stPid,
         h("p", { class: "small muted" }, "Copy it from the live stream you set up in the district's streaming service, with signed playback on. Leave it empty until then."),
         stSave)));
+
+    // WATCH-01 slice 7 (db/360): the crew's blur list. A principal or the superintendent flags students to blur or keep
+    // off camera; the event's crew sees them, with anyone whose media consent isn't approved. EduOS never looks at faces.
+    const blurLead = ["principal", "superintendent"].includes(state.me.role);
+    const blEv = evPick("cm-bl-ev"), blList = h("ul", { class: "list", "aria-live": "polite" }), blNote = h("p", { class: "small muted" });
+    const blQ = h("input", { id: "cm-bl-q", type: "search", autocomplete: "off", placeholder: "Student name or number" }),
+      blPick = h("select", { id: "cm-bl-pick", "aria-label": "Student to flag" });
+    const loadBlur = async () => {
+      const eventId = blEv.value;
+      let rows;
+      try { rows = (await api.get(`/api/events/${eventId}/stream/blur-list`)).data; }
+      catch (err) {
+        if (blEv.value !== eventId) return;
+        blList.replaceChildren(); blNote.textContent = err?.status === 403 ? "Only this event's crew sees the list." : "Couldn't load the list."; return;
+      }
+      if (blEv.value !== eventId) return;
+      blNote.textContent = rows.length ? "Blur these students or keep them out of shot in your streaming software." : "No students to blur for this event.";
+      blList.replaceChildren(...rows.map(r => h("li", { class: "row wrap" },
+        h("span", { class: "grow" }, h("b", {}, r.name), r.grade ? ` · Grade ${r.grade}` : "",
+          h("span", { class: "small muted" }, ` · ${[r.schoolFlag ? "Flagged by the school" : null, r.consentMissing ? "Media consent not approved" : null].filter(Boolean).join(" and ")}`)),
+        blurLead && r.schoolFlag ? h("button", { class: "btn small", type: "button", "aria-label": `Remove the flag for ${r.name}`, onclick: async () => {
+          try { await api.put(`/api/events/${eventId}/stream/blur`, { studentId: r.studentId, blur: false }); toast("Flag removed"); loadBlur(); }
+          catch (err) { cmErr(err, "Couldn't remove the flag."); }
+        } }, "Remove") : null)));
+    };
+    blEv.addEventListener("change", loadBlur); loadBlur();
+    out.push(h("section", { class: "card", "aria-label": "Students to blur" }, h("h2", {}, "Students to blur or keep off camera"),
+      h("p", { class: "small muted" }, "The crew blurs these students or keeps them out of shot by hand. EduOS never looks at faces."),
+      h("label", { for: "cm-bl-ev" }, "Event"), blEv, blNote, blList,
+      blurLead ? h("form", { class: "stack", onsubmit: async e => {
+        e.preventDefault();
+        if (!blPick.value) return toast("Find a student first.");
+        try { await api.put(`/api/events/${blEv.value}/stream/blur`, { studentId: blPick.value, blur: true });
+          toast("Student flagged"); blPick.replaceChildren(); blQ.value = ""; loadBlur(); }
+        catch (err) { cmErr(err, "Couldn't flag the student."); }
+      } }, h("label", { for: "cm-bl-q" }, "Find a student"), blQ,
+        h("button", { class: "btn", type: "button", onclick: async () => {
+          const q = blQ.value.trim();
+          if (!q) return toast("Type a student's name or number.");
+          const found = (await safe(api.get(`/api/students?q=${encodeURIComponent(q)}&limit=20`), { data: [] })).data || [];
+          blPick.replaceChildren(...found.map(x => h("option", { value: x.id }, `${x.display_name}${x.grade_level ? ` · Grade ${x.grade_level}` : ""}`)));
+          if (!found.length) toast("No student found.");
+        } }, "Find"),
+        h("label", { for: "cm-bl-pick" }, "Student"), blPick,
+        h("button", { class: "btn primary", type: "submit" }, "Flag student")) : null));
   }
 
   if (supt || state.me.role === "it_admin") {
