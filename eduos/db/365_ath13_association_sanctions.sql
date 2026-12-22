@@ -291,12 +291,26 @@ BEGIN
   RETURN n;
 END $$;
 
+-- ---------------------------------------------------------------- the one coach a suspension names
+-- The team's active coach whose name matches the suspension, only when exactly
+-- one does. Two coaches with the same name on the team match neither, so
+-- neither reads the other's suspension; the superintendent still reads it.
+-- shortcut: matched by name on the team's active coaching staff; upgrade to a
+-- district-confirmed user when slice 2 lets the district act on a notice.
+CREATE FUNCTION eduos_athletic_sanction_coach(p_district uuid, p_team uuid, p_name text) RETURNS uuid
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+  SELECT CASE WHEN count(DISTINCT st.user_id) = 1 THEN min(st.user_id::text)::uuid END
+    FROM athletic_team_registrations t JOIN activity_staff st ON st.district_id = t.district_id AND st.activity_id = t.activity_id
+    JOIN users u ON u.id = st.user_id
+   WHERE t.id = p_team AND t.district_id = p_district AND st.staff_role = 'coach' AND st.ended_at IS NULL
+     AND lower(btrim(u.display_name)) = lower(btrim(p_name))
+$$;
+
 -- ---------------------------------------------------------------- district: reading the notices
 -- The superintendent reads every sanction in the district; the sanctioned
 -- school's principal and athletic director that school's; a coach only a
--- suspension naming them (name match) on a team they coach at this school.
--- shortcut: the coach is matched by name on the team's active coaching staff;
--- upgrade to a district-confirmed user when slice 2 lets the district act on a notice.
+-- suspension naming them on a team they coach at this school, when exactly one
+-- coach on that team has the name (eduos_athletic_sanction_coach).
 CREATE FUNCTION eduos_athletic_association_notices() RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
 DECLARE d uuid := eduos_ctx_district(); r text := coalesce(eduos_ctx_role(), ''); sch uuid := eduos_ctx_school(); supt boolean; lead boolean;
@@ -319,11 +333,8 @@ BEGIN
       ORDER BY x.received_at DESC, x.sanction_ref)
     FROM athletic_sanctions_received x
    WHERE x.district_id = d AND (supt OR (lead AND x.school_id = sch)
-      OR (x.kind = 'coach_suspension' AND r IN ('teacher','coach') AND x.school_id = sch AND EXISTS (
-        SELECT 1 FROM athletic_team_registrations t JOIN activity_staff st ON st.district_id = t.district_id AND st.activity_id = t.activity_id
-          JOIN users u ON u.id = st.user_id
-         WHERE t.id = x.team_registration_id AND t.district_id = d AND st.user_id = eduos_ctx_user() AND st.school_id = sch
-           AND st.staff_role = 'coach' AND st.ended_at IS NULL AND lower(btrim(u.display_name)) = lower(btrim(x.coach_name)))))), '[]'::jsonb);
+      OR (x.kind = 'coach_suspension' AND r IN ('teacher','coach') AND x.school_id = sch
+        AND eduos_athletic_sanction_coach(d, x.team_registration_id, x.coach_name) = eduos_ctx_user()))), '[]'::jsonb);
 END $$;
 
 -- ---------------------------------------------------------------- ATH-10: a forfeit correction names its sanction
@@ -395,12 +406,9 @@ BEGIN
           UNION SELECT a.user_id FROM school_athletic_directors a WHERE a.district_id = s.district_id AND a.school_id = s.school_id AND a.revoked_at IS NULL) r;
   IF s.kind = 'coach_suspension' THEN
     INSERT INTO notification_outbox(district_id, school_id, recipient_user_id, channel, kind, title, body, ref_type, ref_id, status, delivered_at)
-    SELECT DISTINCT s.district_id, s.school_id, st.user_id, 'in_app', 'athletics', 'State association notice',
+    SELECT s.district_id, s.school_id, c, 'in_app', 'athletics', 'State association notice',
         'Your state association sent a notice for you. Open EduOS to read it.', 'association_sanction', s.sanction_ref, 'delivered', now()
-      FROM athletic_team_registrations t JOIN activity_staff st ON st.district_id = t.district_id AND st.activity_id = t.activity_id
-      JOIN users us ON us.id = st.user_id
-     WHERE t.id = s.team_registration_id AND t.district_id = s.district_id AND st.staff_role = 'coach' AND st.ended_at IS NULL
-       AND lower(btrim(us.display_name)) = lower(btrim(s.coach_name));
+      FROM (SELECT eduos_athletic_sanction_coach(s.district_id, s.team_registration_id, s.coach_name) AS c) one WHERE c IS NOT NULL;
   END IF;
   PERFORM set_config('app.district_id', was_district, true), set_config('app.school_id', was_school, true);
   RETURN NULL;

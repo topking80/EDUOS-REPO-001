@@ -2075,7 +2075,7 @@ GRANT EXECUTE ON FUNCTION eduos_official_contest_playoff(uuid), eduos_athletic_a
 -- inside the definers or as the owner.
 REVOKE ALL ON state_association_members, state_association_sanctions, state_association_sanction_versions, state_association_sanction_events,
   athletic_sanctions_received, athletic_sanction_messages_received FROM eduos_app;
-REVOKE ALL ON FUNCTION eduos_athletic_sanction_history_fixed(), eduos_district_association_member_schools(uuid,text),
+REVOKE ALL ON FUNCTION eduos_athletic_sanction_history_fixed(), eduos_athletic_sanction_coach(uuid,uuid,text), eduos_district_association_member_schools(uuid,text),
   eduos_athletic_contest_result_sanction_guard(), eduos_athletic_sanction_notify(), eduos_state_association_require_athletics(uuid,uuid),
   eduos_state_association_sanction_message(uuid,text,text), eduos_state_association_sanction_version_add(uuid,uuid,integer,text,jsonb,uuid),
   eduos_state_association_sanction_deliver(uuid,uuid,text,text,jsonb,uuid) FROM eduos_app;

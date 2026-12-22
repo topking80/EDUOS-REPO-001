@@ -298,7 +298,8 @@ Gaps found while reading, for the build to settle:
    `/association/` (`/api/viewer/associations/:id/sanctions`); the district reads them
    (`GET /api/athletics/association-notices`) on Data links, Clubs & Sports, My teams and the
    phone; an ATH-10 correction carries `sanctionRef`. Shortcuts: a coach is matched by name on
-   the team's coaching staff, and notices are in-app only. Integration test:
+   the team's coaching staff, and only when exactly one coach there has that name (two with the
+   same name both see nothing; the superintendent still does); notices are in-app only. Integration test:
    `test/integration/athletic-sanctions.test.js`.
 2. **Slice 2: appeals.** Filing and withdrawing, hearing date, decision with
    the issuer rule, amendment closing an open appeal, both histories.

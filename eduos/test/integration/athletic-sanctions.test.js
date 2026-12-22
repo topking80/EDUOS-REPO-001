@@ -254,6 +254,20 @@ describe("ATH-13 association sanctions (slice 1)", { skip, concurrency: false },
     for (const a of audit) assert.ok(!/Played|ineligible player|Conduct/.test(a.detail), a.detail);
   });
 
+  it("two coaches with the suspended coach's name on the team: neither reads it, the superintendent still does", async () => {
+    const coachB = uid("coachB");
+    const was = (await admin.query("SELECT display_name FROM users WHERE id=$1", [coachB])).rows[0].display_name;
+    await admin.query("UPDATE users SET display_name='Casey Coach' WHERE id=$1", [coachB]);
+    try {
+      for (const n of ["coachA", "coachB"]) assert.deepEqual(await ok(as(n)("GET", notices)), [], n);
+      assert.ok((await ok(as("supt1")("GET", notices))).some(x => x.sanctionRef === suspension));
+      assert.equal((await admin.query("SELECT eduos_athletic_sanction_coach($1,$2,'Casey Coach') AS c", [ID.d1, T1.registration])).rows[0].c, null);
+    } finally {
+      await admin.query("UPDATE users SET display_name=$2 WHERE id=$1", [coachB, was]);
+    }
+    assert.deepEqual((await ok(as("coachA")("GET", notices))).map(x => x.sanctionRef), [suspension], "one match again");
+  });
+
   it("amends as a new version, rescinds, closes and marks a fine; repeats change nothing; history is append-only", async () => {
     const amend = (who, id, body, assoc) => as(who)("POST", `${base(assoc)}/sanctions/${id}/amend`, body);
     await err(amend("ath-a", probation, { terms: terms({ startsOn: "2026-02-01", endsOn: "2026-08-01" }), reason: "no" }), 400, "reason_required");
