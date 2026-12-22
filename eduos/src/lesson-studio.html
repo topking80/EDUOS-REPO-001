@@ -110,6 +110,31 @@
                 <label id="activity-choice-label" hidden>Starting example<select id="activityChoice" name="activityChoice"></select></label>
               </div>
             </section>
+            <section class="sep" aria-labelledby="practice-title" id="practiceEditor">
+              <h3 id="practice-title">Reusable practice</h3>
+              <p class="fine">Optional. Write a prompt and three items. Students can check their work in the preview without saving a grade.</p>
+              <label>Practice type
+                <select id="practiceKind">
+                  <option value="">No practice</option>
+                  <option value="evidence">Sort evidence and interpretation</option>
+                  <option value="sequence">Put steps in order</option>
+                  <option value="compare">Compare three options</option>
+                </select>
+              </label>
+              <div class="practice-response" id="practiceFields" hidden>
+                <div><button type="button" id="practiceSample">Use a blank-draft example</button></div>
+                <label>Practice prompt<textarea id="practicePrompt" maxlength="320"></textarea></label>
+                <label>Item A<input class="practice-item" maxlength="180" /></label>
+                <label>Item B<input class="practice-item" maxlength="180" /></label>
+                <label>Item C<input class="practice-item" maxlength="180" /></label>
+                <fieldset class="practice-response">
+                  <legend>Correct answer (teacher only)</legend>
+                  <p class="fine">Changing the practice type clears the answer settings, but keeps the prompt and items.</p>
+                  <div id="practiceAnswers" class="practice-response"></div>
+                </fieldset>
+                <label>Explanation shown after a correct response<textarea id="practiceExplanation" maxlength="420"></textarea></label>
+              </div>
+            </section>
             <div class="buttons sep">
               <button class="primary" type="button" id="showPreview">Preview student handout</button
               ><button type="button" id="save">Keep a checkpoint</button

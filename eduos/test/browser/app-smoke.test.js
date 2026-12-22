@@ -5292,3 +5292,123 @@ test("Lesson Studio opens from teacher Courses and keeps the key out of the stud
   assert.ok(media.unmatched);
   assert.deepEqual(page.errors, []);
 });
+
+test("Lesson Studio practice can be authored, checked, printed and restored", {
+  skip: !CHROME && !required && "Chrome not installed", timeout: 30000,
+}, async t => {
+  const { server, state, port } = await startServer();
+  t.after(() => { server.closeAllConnections?.(); server.close(); });
+  const chrome = await startChrome(t);
+  const page = await Page.open(chrome.port);
+  t.after(() => page.close());
+  state.role = "teacher";
+  await page.send("Page.navigate", {url: `http://127.0.0.1:${port}/app/index.html#/courses`});
+  assert.match(await page.mainText(), /Lesson Studio/);
+  await page.eval("document.querySelector('a[href=\"/api/learning/lesson-studio\"]').click()");
+  await page.send("Emulation.setDeviceMetricsOverride", {width: 390, height: 800, deviceScaleFactor: 1, mobile: true});
+  for (let i = 0; i < 100 && !await page.eval("Boolean(document.querySelector('#catalog button'))"); i++) {
+    await new Promise(resolve => setTimeout(resolve, 50));
+  }
+  const author = await page.eval(`(() => {
+    const q = s => document.querySelector(s);
+    const change = (s,v) => { q(s).value=v; q(s).dispatchEvent(new Event('change')); };
+    q('#editor [name=title]').value='A report about books';
+    q('#editor [name=student]').value='Use the short practice.';
+    change('#practiceKind','evidence');
+    q('#showPreview').click();
+    const invalidBlocked=q('#preview').hidden && q('#feedback').textContent.includes('three different items');
+    q('#practiceSample').click();
+    q('#practicePrompt').value='Use the library report to check each claim.';
+    q('#practiceSample').click();
+    const editedKept=q('#practicePrompt').value.startsWith('Use the library');
+    q('#practiceExplanation').value='TEACHER CHOSEN FEEDBACK';
+    q('#save').click();
+    return {invalidBlocked,editedKept};
+  })()`);
+  assert.deepEqual(author, {invalidBlocked:true,editedKept:true});
+  const violations = [];
+  await axeScan(page, "Lesson Studio practice authoring", violations);
+  const result = await page.eval(`(async () => {
+    const q = s => document.querySelector(s);
+    const choices = () => [...document.querySelectorAll('#handout .practice-response select')];
+    const makeAnswer = answers => choices().forEach((node,i) => {
+      node.value=answers[i];
+      node.dispatchEvent(new Event('change'));
+    });
+    const check = () => {
+      q('#handout .practice-response button').click();
+      return q('#handout .practice-response [role=status]').textContent;
+    };
+    let downloaded;
+    URL.createObjectURL = blob => { downloaded=blob; return "blob:"+location.origin+"/test"; };
+    HTMLAnchorElement.prototype.click = function () {};
+    q('#exportTeacher').click();
+    const teacher=await downloaded.text();
+    q('#showPreview').click();
+    const before=q('#handout').textContent;
+    makeAnswer(['interpretation','interpretation','evidence']);
+    const wrong=check();
+    makeAnswer(['evidence','interpretation','evidence']);
+    const right=check();
+    q('#exportStudent').click();
+    const student=await downloaded.text();
+    return {before,wrong,right,teacher,student};
+  })()`);
+  assert.match(result.before, /Use the library report/);
+  assert.doesNotMatch(result.before, /TEACHER CHOSEN FEEDBACK/);
+  assert.match(result.wrong, /Not yet/);
+  assert.doesNotMatch(result.wrong, /TEACHER CHOSEN FEEDBACK/);
+  assert.match(result.right, /Correct\. TEACHER CHOSEN FEEDBACK/);
+  assert.match(result.teacher, /Practice answer \(teacher only\)/);
+  assert.match(result.teacher, /TEACHER CHOSEN FEEDBACK/);
+  assert.doesNotMatch(result.student, /teacher only|TEACHER CHOSEN FEEDBACK/);
+  assert.match(result.student, /Mark each item as direct evidence or interpretation/);
+  await axeScan(page, "Lesson Studio practice preview", violations);
+  assert.deepEqual([...violations], []);
+  const focus = [];
+  await focusScan(page, "Lesson Studio practice preview", focus);
+  assert.deepEqual(focus, []);
+  for (const width of [320,390,1280]) {
+    await page.send("Emulation.setDeviceMetricsOverride", {width,height:800,deviceScaleFactor:1,mobile:width<768});
+    assert.ok(await page.eval("document.documentElement.scrollWidth <= document.documentElement.clientWidth"), width);
+  }
+  await page.send("Emulation.setEmulatedMedia", {media:"print"});
+  assert.equal(await page.eval("getComputedStyle(document.querySelector('.practice-paper')).display"), "block");
+  assert.doesNotMatch(await page.eval("document.querySelector('#handout').innerText"), /Check practice|TEACHER CHOSEN FEEDBACK/);
+  await page.send("Emulation.setEmulatedMedia", {media:""});
+  const others = await page.eval(`(() => {
+    const q=s=>document.querySelector(s);
+    const preview=(kind,key)=> {
+      q('#back').click();
+      q('#practiceKind').value=kind;
+      q('#practiceKind').dispatchEvent(new Event('change'));
+      [...document.querySelectorAll('#practiceAnswers select')].forEach((el,i)=>{ el.value=key[i]; });
+      q('#showPreview').click();
+    };
+    const check=answers=>{
+      [...document.querySelectorAll('#handout .practice-response select')].forEach((el,i)=>{ el.value=answers[i]; });
+      q('#handout .practice-response button').click();
+      return q('#handout .practice-response [role=status]').textContent;
+    };
+    preview('sequence',['2','0','1']);
+    const duplicate=check(['2','2','1']);
+    const order=check(['2','0','1']);
+    preview('compare',['1']);
+    const comparison=check(['1']);
+    return {duplicate,order,comparison};
+  })()`);
+  assert.match(others.duplicate, /different item/);
+  assert.match(others.order, /Correct/);
+  assert.match(others.comparison, /Correct/);
+  assert.ok(await page.eval(`(() => {
+    const q = s => document.querySelector(s);
+    q('#back').click();
+    q('#practicePrompt').value='Unsaved changes';
+    window.confirm=()=>true;
+    q('#saved button').click();
+    const restored=q('#practiceKind').value==='evidence' && q('#practicePrompt').value.startsWith('Use the library');
+    window.dispatchEvent(new Event('pagehide'));
+    return restored && !q('#practiceKind').value && !q('#practiceExplanation').value && !q('#saved button') && !q('#handout').textContent;
+  })()`));
+  assert.deepEqual(page.errors, []);
+});
