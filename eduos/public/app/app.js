@@ -8604,10 +8604,10 @@ const EXCHANGE_STATUS = { draft: "Draft", review: "In review", available: "Avail
 // COX-02: counts of lots this school offers; the district sees no titles, people or other districts here.
 const EXCHANGE_ACTIVITY = [["pendingReviews", "in review"], ["draftLots", "draft"], ["unreservedLots", "available"],
   ["activeReservations", "reserved"], ["awaitingConfirmation", "waiting for the other school to confirm pickup"],
-  ["expiredReservations", "reservation expired"], ["completedTransfers", "picked up"]];
+  ["expiredReservations", "expired reservation events"], ["completedTransfers", "picked up"]];
 const exchangeActivity = school => {
   const parts = EXCHANGE_ACTIVITY.filter(([key]) => Number(school[key]) > 0).map(([key, label]) => `${school[key]} ${label}`);
-  return parts.length ? h("p", { "data-exchange-activity": school.id }, "Offered lots: " + parts.join(" · ")) : null;
+  return parts.length ? h("p", { "data-exchange-activity": school.id }, "Offering-school activity: " + parts.join(" · ")) : null;
 };
 
 VIEWS.classroomexchange = async () => {
