@@ -36,7 +36,7 @@
 //   POST /api/viewer/associations/:id/sanctions/:sanctionId/rescind  {reason}
 //   POST /api/viewer/associations/:id/sanctions/:sanctionId/close    {reason}
 //   POST /api/viewer/associations/:id/sanctions/:sanctionId/fine     {mark: paid|waived, reason}  a record only; no money moves
-// ATH-13 appeals, slice 2 (db/370):
+// ATH-13 appeals, slice 2 (db/372):
 //   GET  /api/athletics/association-notices      each notice now carries its appeals, canAppeal and canWithdraw
 //   POST /api/athletics/association-notices/:sanctionRef/appeal           {grounds}  superintendent, or the sanctioned school's principal,
 //                                                by the version's appealBy day; signed to the association
