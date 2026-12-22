@@ -5,7 +5,7 @@ Owner roadmap recorded 21 December 2026. IDs are permanent and follow the rules 
 Every slice is one pull request branched from `main`, with least-privilege authorization, migration
 compatibility, regression tests and green CI before merge (`AGENTS.md`, ENG-01 to ENG-05).
 
-Status values here: **Merged** (the PR is on `main`), **Next**, **Planned**, and **Needs approval**
+Status values here: **Merged** (the PR is on `main`), **In review**, **Next**, **Planned**, and **Needs approval**
 (outside the approved scope; not built until the owner approves it separately). A merged slice is not
 production enablement: Classroom Exchange stays off until a superintendent enables schools, and no
 boundary release is published to production until DIR-06F5G to DIR-06F9 are complete.
@@ -17,7 +17,7 @@ Pilot scope and data rules: [COX-01](COX-01-CLASSROOM-EXCHANGE.md).
 | ID | Slice | Status |
 |---|---|---|
 | COX-01 | Free physical goods exchange (browser pilot, off by default) | Merged #807 |
-| COX-02 | District oversight dashboard | Next |
+| COX-02 | District oversight dashboard | In review [#815](https://github.com/topking80/EDUOS-REPO-001/pull/815). Branch migration number `360` conflicts with WATCH-01 on main. |
 | COX-03 | Disputed and stalled pickup resolution | Planned |
 | COX-04 | Staff notifications and reminders | Planned |
 | COX-05 | Search, categories and filters | Planned |
@@ -74,8 +74,8 @@ Master Control (`db/master-control/013_directory_boundaries.sql`, `015_boundary_
 | DIR-06F5D | PostgreSQL importer tests | Merged #805 |
 | DIR-06F5E | Immutable boundary releases | Merged #806 |
 | DIR-06F5F1 | Archive integrity | Merged #809 |
-| DIR-06F5F2 | Shapefile conversion verification | Next |
-| DIR-06F5F3 | Source completeness verification | Planned |
+| DIR-06F5F2 | Shapefile conversion verification | Merged [#812](https://github.com/topking80/EDUOS-REPO-001/pull/812); Alaska antimeridian split-ring handling remains unsupported. |
+| DIR-06F5F3 | Source completeness verification | Next |
 | DIR-06F5F4 | Archive verifier and CI integration | Planned |
 | DIR-06F5F5 | Publication concurrency and backfill tests | Planned |
 | DIR-06F5G | Controlled signed publication | Planned |
