@@ -8624,7 +8624,7 @@ const exchangeActivity = school => {
 
 VIEWS.classroomexchange = async () => {
   const base = "/api/classroom-exchange", actor = state.me, view = h("div", {});
-  let data, selected = "Browse", category = "", edit = null, busy = false;
+  let data, selected = "Browse", category = "", condition = "", search = "", edit = null, busy = false;
   const active = () => state.me === actor && state.tab === "classroomexchange";
   const load = async () => {
     try { data = (await api.get(base)).data; }
@@ -8759,10 +8759,33 @@ VIEWS.classroomexchange = async () => {
     if (focus) [...view.querySelectorAll("[data-exchange-tab]")].find(b => b.dataset.exchangeTab === focus)?.focus();
     if (selected === "Browse") {
       const cat = select("filter", "Filter by category", { "": "All categories", ...EXCHANGE_CATEGORIES }, category);
-      cat.querySelector("select").addEventListener("change", e => { category = e.target.value; render(); view.querySelector('[name="filter"]')?.focus(); });
-      return add(card("Available lots", cat, list(data.catalog.filter(l => !category || l.category === category).map(l =>
-        row(l.title, meta(l), h("p", {}, `Pickup: ${l.school}${l.district ? " · " + l.district : ""}`), l.canRequest ? lotAction(l, "request", "Request lot", "Request sent. The lot is not reserved yet.") : h("p", {}, "Already requested."))),
-      "No available items match this category.")));
+      const cond = select("conditionFilter", "Filter by condition", { "": "All conditions", ...EXCHANGE_CONDITIONS }, condition);
+      const input = h("input", { name: "exchangeSearch", type: "search", maxlength: 100, value: search });
+      const count = h("p", { role: "status", "aria-live": "polite" });
+      const results = h("div", {});
+      const update = () => {
+        // Search only the authorized, already projected catalog fields. Never query hidden titles.
+        const query = search.trim().toLowerCase();
+        const matches = data.catalog.filter(l => (!category || l.category === category) &&
+          (!condition || l.condition === condition) &&
+          (!query || [l.title, l.school, l.district].some(v => String(v ?? "").toLowerCase().includes(query))));
+        count.textContent = matches.length + " of " + data.catalog.length + " loaded lots";
+        results.replaceChildren(list(matches.map(l =>
+          row(l.title, meta(l), h("p", {}, `Pickup: ${l.school}${l.district ? " · " + l.district : ""}`),
+            l.canRequest ? lotAction(l, "request", "Request lot", "Request sent. The lot is not reserved yet.") : h("p", {}, "Already requested."))),
+          "No available items match these filters."));
+      };
+      input.addEventListener("input", () => { search = input.value; update(); });
+      cat.querySelector("select").addEventListener("change", e => { category = e.target.value; update(); });
+      cond.querySelector("select").addEventListener("change", e => { condition = e.target.value; update(); });
+      const clear = btn("Clear filters", () => {
+        search = category = condition = "";
+        input.value = cat.querySelector("select").value = cond.querySelector("select").value = "";
+        update(); input.focus();
+      });
+      update();
+      return add(card("Available lots", h("label", {}, "Search loaded lots by item or school", input), cat, cond, clear,
+        h("p", { class: "muted" }, "Filters apply only to the loaded catalog."), count, results));
     }
     if (selected === "My listings") return add(draftForm(), card("Your listings", list(data.listings.filter(l => l.mine).map(l =>
       row(l.title, meta(l), h("p", {}, EXCHANGE_STATUS[l.status]), controls(
