@@ -36,3 +36,51 @@ The matching fractions or 440 Hz preset shows an optional player in preview.
 Nothing autoplays. Text in the player and the existing printable alternative
 cover the same concepts. Media is not included in text downloads, assigned to
 classes, cached for offline browsing, or published to a third-party host.
+
+## Review a local media staging manifest (dry run only)
+
+Before copying new public or original learning assets into the repository, a
+maintainer can check an isolated local staging directory against a materialized
+review manifest. Do not use this on student, staff, or district recordings,
+untrusted live directories or production file stores. The manifest has the
+following shape (the hash is a placeholder: replace it with the SHA-256 of the
+reviewed bytes):
+
+```json
+{
+  "version": 1,
+  "assets": [
+    {
+      "id": "sample",
+      "path": "media/sample.png",
+      "sha256": "REPLACE_WITH_64_LOWERCASE_HEX_CHARACTERS",
+      "rights": "original",
+      "sourceUrl": null,
+      "attribution": "Original EduOS illustration",
+      "reviewReference": "Maintainer review ticket or evidence reference"
+    }
+  ]
+}
+```
+
+For externally authored assets the source must be a credential-free HTTPS URL,
+and the recorded rights must be `public-domain`, `CC0-1.0`, `CC-BY-4.0` or
+`CC-BY-SA-4.0`. This deliberately narrow policy is for a draft staging check,
+not a finding that the particular content can legally be distributed. Keep
+specific license evidence and attribution separately, and obtain independent
+review before copying or publishing. Link-only resources must stay links,
+rather than being placed in this file manifest.
+
+```sh
+node eduos/scripts/verify-lesson-asset-manifest.js /canonical/path/to/staging /canonical/path/to/manifest.json
+node --test eduos/test/lesson-asset-manifest.test.js
+```
+
+The command reads only explicitly listed, bounded regular files (20 MiB each,
+128 MiB total, 100 files maximum); refuses duplicate IDs/paths, traversal,
+symlinks (including ancestor aliases), hard-linked files, unsupported media extensions, missing rights metadata and changed
+hashes; emits nothing to stdout on failure. It does not fetch sources, modify
+or delete files, decode media, detect malicious payloads, approve a license,
+create catalog records or authorize publication. Any success is byte-integrity
+evidence only. Use canonical absolute paths and keep the staging directory immutable during review. The checks do not provide isolation against concurrent filesystem mutation. The existing
+district catalog, content controls and authorization remain authoritative.
