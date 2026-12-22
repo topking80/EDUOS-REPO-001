@@ -14150,7 +14150,9 @@ SUBVIEWS.push("tickets", "receipt", "commerce", "payments");
 const money = (c, cur = "USD") => `${c < 0 ? "-" : ""}${cur === "USD" ? "$" : cur + " "}${(Math.abs(Number(c)) / 100).toFixed(2)}`;
 const CM_LINE = { gross: "Paid", processing_fee: "Payment processing", sales_tax: "Sales tax", network_fee: "EduOS network fee", school_share: "School",
   district_share: "District", state_share: "State fund", marketplace_fee: "Marketplace fee", vendor_payable: "Vendor" };
-const CM_ERR = { student_not_at_school: "That student isn't at this event's school.", stream_crew_required: "Only this event's crew sees the list.",
+const CM_ERR = { refund_helper_not_eligible: "Only a vice principal, teacher or school secretary at this school can be named.",
+  refund_helper_expiry_invalid: "Pick a day within the next 90 days.", refund_already_requested: "A refund is already waiting for the principal.",
+  refund_confirm_not_allowed: "You can't confirm this request.", refund_request_not_found: "That request was already decided.", student_not_at_school: "That student isn't at this event's school.", stream_crew_required: "Only this event's crew sees the list.",
   event_not_over: "The event isn't over yet. Offer the recording after it ends.", recording_not_found: "The school has taken this recording down.",
   invalid_recording: "Check the playback ID (letters and numbers only) and the last day.",
   media_consent_masking_required: "Some students in it don't have media consent. Hide them in the recording, then tick that they're hidden.",
@@ -14428,6 +14430,11 @@ VIEWS.commerce = async () => {
       report.payments.length ? h("ul", { class: "list" }, report.payments.map(p => h("li", { class: "row wrap" },
         h("span", { class: "grow" }, `${p.title || "Purchase"}${p.quantity ? ` × ${p.quantity}` : ""} · ${money(p.amountCents, p.currency)}`, h("span", { class: "small muted" }, ` · ${p.payer} · ${fmtDay(p.createdAt)}`)),
         chip(p.status === "succeeded" ? "present" : "expected", p.status),
+        // WATCH-01 answer 5: each sale's own breakdown record, from its ledger lines.
+        p.breakdown?.length ? h("details", { class: "small" }, h("summary", {}, "Breakdown"),
+          h("ul", { class: "list" }, p.breakdown.filter(l => l.line !== "gross").map(l => h("li", { class: "row" },
+            h("span", { class: "grow" }, `${l.kind === "refund" ? "Refund: " : ""}${l.line === "state_share" ? set.stateFundLabel : CM_LINE[l.line] || l.line.replace(/_/g, " ")}`),
+            h("span", {}, money(l.amountCents, p.currency)))))) : null,
         p.refundable ? h("button", { class: "btn", type: "button", onclick: async () => {
           if (!(await ask({ title: "Refund this payment?", text: `Refund ${money(p.amountCents, p.currency)} to ${p.payer}? Their tickets stop working.`, confirm: "Refund", danger: true }))) return;
           try { const rr = (await api.post(`/api/commerce/payments/${p.id}/refund`, {})).data;
@@ -14593,6 +14600,80 @@ VIEWS.commerce = async () => {
         h("label", { for: "cm-rc-until" }, "Last day to watch (optional)"), rcUntil,
         h("label", { class: "row" }, rcMask, h("span", {}, "Students without media consent are hidden in this recording")),
         h("button", { class: "btn primary", type: "submit" }, "Offer recording"), rcOff)));
+  }
+
+  // WATCH-01 slice 9 (db/368): refund helpers for viewer passes. The owner chose "Helper asks, principal confirms".
+  if (["principal", "superintendent"].includes(state.me.role)) {
+    const schools = supt ? ((await safe(api.get("/api/schools")))?.data || []).filter(x => x.status !== "inactive") : [];
+    const rhSchool = supt ? h("select", { id: "cm-rh-school", "aria-label": "School" }, schools.map(x => h("option", { value: x.id }, x.name))) : null;
+    const qs = () => supt ? `?schoolId=${encodeURIComponent(rhSchool.value)}` : "";
+    const body = b => supt ? { ...b, schoolId: rhSchool.value } : b;
+    const rhList = h("ul", { class: "list", "aria-live": "polite" }), rqList = h("ul", { class: "list", "aria-live": "polite" });
+    const rhQ = h("input", { id: "cm-rh-q", type: "search", autocomplete: "off", placeholder: "Staff name or email" });
+    const rhPick = h("select", { id: "cm-rh-pick", "aria-label": "Staff member to name" });
+    const rhUntil = h("input", { id: "cm-rh-until", type: "date", required: true,
+      min: localDay(1), max: localDay(89) });
+    const loadHelpers = async () => {
+      const [helpers, queue] = await Promise.all([safe(api.get(`/api/commerce/viewer-refund-helpers${qs()}`), { data: [] }),
+        safe(api.get(`/api/commerce/viewer-refund-requests${qs()}`), { data: [] })]);
+      rhList.replaceChildren(...(helpers.data || []).map(x => h("li", { class: "row wrap" },
+        h("span", { class: "grow" }, h("b", {}, x.name), h("span", { class: "small muted" }, ` · until ${fmtDay(x.expiresAt)}`)),
+        h("button", { class: "btn small", type: "button", "aria-label": `Remove ${x.name} as a refund helper`, onclick: async () => {
+          try { await api.post("/api/commerce/viewer-refund-helpers/remove", body({ userId: x.userId })); toast("Helper removed"); loadHelpers(); }
+          catch (err) { cmErr(err, "Couldn't remove the helper."); }
+        } }, "Remove"))));
+      if (!(helpers.data || []).length) rhList.replaceChildren(h("li", { class: "small muted" }, "No refund helpers named."));
+      rqList.replaceChildren(...(queue.data || []).map(x => h("li", { class: "row wrap" },
+        h("span", { class: "grow" }, `${x.title} · ${money(x.amountCents, x.currency)} · ${x.payer}`,
+          h("span", { class: "small muted" }, ` · asked by ${x.requestedBy}, ${fmtDay(x.requestedAt)}`)),
+        h("button", { class: "btn small primary", type: "button", "aria-label": `Refund ${x.payer} for ${x.title}`, onclick: async () => {
+          if (!(await ask({ title: "Refund this pass?", text: `Refund ${money(x.amountCents, x.currency)} to ${x.payer}? Their pass stops working.`, confirm: "Refund", danger: true }))) return;
+          try { await api.post(`/api/commerce/viewer-refund-requests/${x.id}/decision`, { decision: "approved" }); toast("Refunded"); reload(); }
+          catch (err) { cmErr(err, "Couldn't refund."); }
+        } }, "Refund"),
+        h("button", { class: "btn small", type: "button", "aria-label": `Decline the refund for ${x.payer}`, onclick: async () => {
+          try { await api.post(`/api/commerce/viewer-refund-requests/${x.id}/decision`, { decision: "declined" }); toast("Request declined"); loadHelpers(); }
+          catch (err) { cmErr(err, "Couldn't decline the request."); }
+        } }, "Decline"))));
+      if (!(queue.data || []).length) rqList.replaceChildren(h("li", { class: "small muted" }, "No refund requests waiting."));
+    };
+    rhSchool?.addEventListener("change", loadHelpers);
+    loadHelpers();
+    out.push(h("section", { class: "card", "aria-label": "Viewer refund helpers" }, h("h2", {}, "Viewer refunds"),
+      h("p", { class: "small muted" }, "Staff you name can ask for a viewer's stream pass to be refunded. You confirm each refund here."),
+      rhSchool ? [h("label", { for: "cm-rh-school" }, "School"), rhSchool] : null,
+      h("h3", {}, "Waiting for you"), rqList,
+      h("h3", {}, "Helpers"), rhList,
+      h("form", { class: "stack", onsubmit: async e => {
+        e.preventDefault();
+        if (!rhPick.value) return toast("Find a staff member first.");
+        try { await api.put("/api/commerce/viewer-refund-helpers", body({ userId: rhPick.value, expiresAt: new Date(`${rhUntil.value}T23:59:59`).toISOString() }));
+          toast("Helper named"); rhPick.replaceChildren(); rhQ.value = ""; loadHelpers(); }
+        catch (err) { cmErr(err, "Couldn't name the helper."); }
+      } }, h("label", { for: "cm-rh-q" }, "Find a vice principal, teacher or school secretary"), rhQ,
+        h("button", { class: "btn", type: "button", onclick: async () => {
+          const q = rhQ.value.trim();
+          if (!q) return toast("Type a name or email.");
+          const school = supt ? rhSchool.value : state.me.schoolId;
+          const found = ((await safe(api.get(`/api/users?q=${encodeURIComponent(q)}${supt ? `&schoolId=${encodeURIComponent(school)}` : ""}`), { data: [] })).data || [])
+            .filter(u => (u.memberships || []).some(m => ["vice_principal", "teacher", "school_secretary"].includes(m.role) && (!school || m.schoolId === school)));
+          rhPick.replaceChildren(...found.map(u => h("option", { value: u.id }, u.displayName)));
+          if (!found.length) toast("No staff member found.");
+        } }, "Find"),
+        h("label", { for: "cm-rh-pick" }, "Staff member"), rhPick,
+        h("label", { for: "cm-rh-until" }, "Until (90 days at most)"), rhUntil,
+        h("button", { class: "btn primary", type: "submit" }, "Name helper"))));
+  } else if (["vice_principal", "teacher", "school_secretary"].includes(state.me.role)) {
+    // A named helper sees this school's viewer sales and asks for refunds; anyone else sees nothing here.
+    const sales = await safe(api.get("/api/commerce/viewer-sales"));
+    if (sales?.data) out.push(h("section", { class: "card", "aria-label": "Viewer refunds" }, h("h2", {}, "Viewer refunds"),
+      h("p", { class: "small muted" }, "Ask for a viewer's stream pass to be refunded. Your principal confirms each one."),
+      sales.data.length ? h("ul", { class: "list" }, sales.data.map(x => h("li", { class: "row wrap" },
+        h("span", { class: "grow" }, `${x.title} · ${money(x.amountCents, x.currency)} · ${x.payer}`, h("span", { class: "small muted" }, ` · ${fmtDay(x.createdAt)}`)),
+        x.canRequest ? h("button", { class: "btn small", type: "button", "aria-label": `Ask to refund ${x.payer} for ${x.title}`, onclick: async () => {
+          try { await api.post(`/api/commerce/viewer-sales/${x.paymentId}/refund-request`, {}); toast("Refund requested"); reload(); }
+          catch (err) { cmErr(err, "Couldn't ask for the refund."); }
+        } }, "Ask for refund") : chip("expected", x.refundRequested ? "Requested" : x.status === "succeeded" ? "Pass used" : x.status.replace(/_/g, " "))))) : empty("No viewer sales yet.")));
   }
 
   if (supt || state.me.role === "it_admin") {

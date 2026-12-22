@@ -12,6 +12,19 @@ The [master roadmap](MASTER-ROADMAP.md) says *what* EduOS must do and how far ea
 
 **The sequence numbers are not GitHub PR numbers.** Several rows need their own source audit before a branch is created; "Missing" in the roadmap means "not found", not "proven absent". Historical baseline: `main` at `34f148fc` (merge #480), 7 December 2026 at 07:14 Eastern. Current-main marker: `origin/main` at `a1f8b313` (merge #562), 10 December 2026; reconciled through #562.
 
+## Next execution queue — 22 December 2026
+
+Status of the 21 December queue, checked against `main` at `f88b44eb` (merge #848); scope and evidence are in [Current priorities](MASTER-ROADMAP.md#current-priorities--22-december-2026). The order below keeps the 21 December queue's rows. A longer 30-item order proposed in the owner's 22 December audit is not adopted here, since it hasn't been approved.
+
+| Order | Row | Done since 21 December | Next reviewable outcome |
+|---|---|---|---|
+| 1 | WATCH-01 | [#823](https://github.com/topking80/EDUOS-REPO-001/pull/823), [#836](https://github.com/topking80/EDUOS-REPO-001/pull/836), [#843](https://github.com/topking80/EDUOS-REPO-001/pull/843), [#844](https://github.com/topking80/EDUOS-REPO-001/pull/844), [#845](https://github.com/topking80/EDUOS-REPO-001/pull/845) merged. | Provider, consent, purchase and device acceptance with real streams. |
+| 2 | COX-02 / COX-03 | COX-02 [#815](https://github.com/topking80/EDUOS-REPO-001/pull/815), COX-03A [#827](https://github.com/topking80/EDUOS-REPO-001/pull/827), COX-03B [#834](https://github.com/topking80/EDUOS-REPO-001/pull/834) merged. | Resolution itself, after COX-03C1 [#846](https://github.com/topking80/EDUOS-REPO-001/pull/846) merged. |
+| 3 | DIR-06F5F3 to DIR-06F5G | [#825](https://github.com/topking80/EDUOS-REPO-001/pull/825), [#828](https://github.com/topking80/EDUOS-REPO-001/pull/828), [#829](https://github.com/topking80/EDUOS-REPO-001/pull/829), [#835](https://github.com/topking80/EDUOS-REPO-001/pull/835) merged. | G3 publication under lock, then G4 security tests; G2 [#848](https://github.com/topking80/EDUOS-REPO-001/pull/848) merged. |
+| 4 | APP-03 / Lesson Studio | [#830](https://github.com/topking80/EDUOS-REPO-001/pull/830), [#832](https://github.com/topking80/EDUOS-REPO-001/pull/832), [#833](https://github.com/topking80/EDUOS-REPO-001/pull/833), [#838](https://github.com/topking80/EDUOS-REPO-001/pull/838) merged. | Rights-labeled source collections; assignment stays out until separately scoped. |
+| 5 | HD-01 | Nothing merged. | One synthetic web walkthrough from [#821](https://github.com/topking80/EDUOS-REPO-001/pull/821) before any provider work. |
+| Release gate | Phase 9 | Nothing merged. | One-school, web-only private rehearsal when a host and operator are available. |
+
 ## Next execution queue — 21 December 2026
 
 Scope and evidence are pinned in [Current priorities](MASTER-ROADMAP.md#current-priorities--21-december-2026-1004-pm-eastern). This small queue supersedes stale status labels in older checkpoints below; it does not rename any roadmap ID.
@@ -687,7 +700,7 @@ the project is correctly waiting on the owner decisions and UI work listed here.
 | #693 | SAFE-06 | Merged | Neutral notices when a district alert starts (`db/328`). | Broader owner-approved scope. |
 | #692 / #690 / #685 / #635 / #633 | PHOTO-01 | Merged | Slices 6 / 5 / 4 / 3 / 2. | Wider all-person profile and display scope. |
 | #689 / #686 / #683 / #680 | ART-2 | Merged | State and territory artwork sheets and linking. | — |
-| #688 / #734 / #737 | WATCH-01 | Merged | Requirements, viewer accounts (`db/336`), passkeys (`db/337`); slice 2 (public streams and catalog, `db/340`, #744) merged; slice 3 (viewer purchase, `db/350`, #760) merged; slice 4 (access check for viewers, `db/351`, #775) merged; slice 5 web screens (#779) merged; phone sign-in for viewers (`db/354`, #782) merged; Flutter viewer screens (#789) merged; slice 6 signed playback (`db/356`, #791) merged; web video player (#813) merged; phone video player (#817) merged; slice 7 crew blur flag (`db/360`, #819) merged; slice 7 recorded shows (`db/361`, #822, screens #836) merged; slice 8 star ratings and the New and Popular lists (`db/365`, #843) merged; its screens in review. | Recorded shows, slices 8 and 9. |
+| #688 / #734 / #737 | WATCH-01 | Merged | Requirements, viewer accounts (`db/336`), passkeys (`db/337`); slice 2 (public streams and catalog, `db/340`, #744) merged; slice 3 (viewer purchase, `db/350`, #760) merged; slice 4 (access check for viewers, `db/351`, #775) merged; slice 5 web screens (#779) merged; phone sign-in for viewers (`db/354`, #782) merged; Flutter viewer screens (#789) merged; slice 6 signed playback (`db/356`, #791) merged; web video player (#813) merged; phone video player (#817) merged; slice 7 crew blur flag (`db/360`, #819) merged; slice 7 recorded shows (`db/361`, #822, screens #836) merged; slice 8 star ratings and the New and Popular lists (`db/365`, #843, screens #844) merged; slice 9 per-sale breakdown record (#849) and refund helpers (`db/368`, helper asks, principal confirms) in review. | Recorded shows, slices 8 and 9. |
 | #641 / #644 / #560 | FIN-13c / FIN-13a/b | Merged | FIN-13c slices and FIN-13a/b foundation. | Earlier "not merged" statements obsolete. |
 | #620, #616-#619, #622-#624, #587-#589 | ATH-03, APP-14, TRN-05, SAFE-08, SAFE-10, FED-09, TRN-09, OPS-16, APP-13, TRN-08 | Merged | Screens older rows called "in review". | — |
 | #515 | Reporting UI | Merged | Print-layout fix. | Earlier "open" statements obsolete. |

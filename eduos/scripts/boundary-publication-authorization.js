@@ -1,5 +1,6 @@
 import {createHash,createPublicKey,verify} from "node:crypto";
 import {targetFingerprint} from "./nces-import-authorization.js";
+import {preflightBoundaryRelease} from "./boundary-release-preflight.js";
 const hex=/^[a-f0-9]{64}$/;
 const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 const sha=b=>createHash("sha256").update(b).digest("hex");
@@ -24,4 +25,32 @@ export function verifyBoundaryPublication({approvalBytes,publicKey,databaseUrl,e
  if(typeof p.changeId!=="string"||!p.changeId.trim()||p.changeId.length>200)throw Error("Invalid change reference");
  if(!Number.isSafeInteger(p.issuedAt)||!Number.isSafeInteger(p.expiresAt)||p.issuedAt>now||p.expiresAt<=now||p.expiresAt<=p.issuedAt||p.expiresAt-p.issuedAt>86400000)throw Error("Invalid validity window");
  return {scope:p,approvalSha256:sha(Buffer.concat([payload,signature]))};
+}
+
+// DIR-06F5G2: the verifier output from prepare-tiger-boundary-stage.js must
+// describe the same inputs as the persisted release before its hash is trusted.
+const MAX_STAGE=1024*1024*1024;
+export function publicationExpectation(evidence,stageBytes){
+ if(!stageBytes?.length||stageBytes.length>MAX_STAGE)throw Error("Validation evidence required");
+ const v=decode(stageBytes),i=v?.inputSha256,proof=v?.inventoryEvidence;
+ if(v?.archiveIntegrityVerified!==true||v.conversionVerified!==true||v.sourceInventoryMatchVerified!==true||
+    v.sourceCompletenessVerified!==false||v.sourceAuthenticityVerified!==false||v.productionAuthorized!==false||
+    proof?.archiveIntegrityVerified!==true||proof.conversionVerified!==true||proof.sourceInventoryMatchVerified!==true||
+    proof.archiveSha256!==i?.archive||proof.exportSha256!==i?.export)
+  throw Error("Validation evidence is incomplete");
+ if(v.sourceUrl!==evidence.sourceUrl||v.reportingYear!==evidence.reportingYear||i.federal!==evidence.federalSha256||
+    i.archive!==evidence.archiveSha256||i.crosswalk!==evidence.crosswalkSha256||v.normalizedSha256!==evidence.normalizedSha256||
+    !Array.isArray(v.unmatchedGeoids)||v.unmatchedGeoids.length||v.mappedCount!==evidence.featureCount)
+  throw Error("Validation evidence does not match the persisted release");
+ return {boundaryReleaseId:evidence.boundaryReleaseId,directoryReleaseId:evidence.directoryReleaseId,sourceUrl:evidence.sourceUrl,
+  archiveSha256:evidence.archiveSha256,crosswalkSha256:evidence.crosswalkSha256,normalizedSha256:evidence.normalizedSha256,
+  validationSha256:sha(stageBytes),preflightSha256:evidence.preflightSha256};
+}
+// Derives every expected value from the database snapshot and evidence bytes,
+// never from the caller. Checks only; DIR-06F5G3 rechecks under lock and publishes.
+export async function bindBoundaryPublication(client,{boundaryReleaseId,stageBytes,approvalBytes,publicKey,databaseUrl,now=Date.now()}){
+ const evidence=await preflightBoundaryRelease(client,boundaryReleaseId);
+ const expected=publicationExpectation(evidence,stageBytes);
+ const {scope,approvalSha256}=verifyBoundaryPublication({approvalBytes,publicKey,databaseUrl,expected,now});
+ return {...expected,approvalSha256,changeReference:scope.changeId,expiresAt:scope.expiresAt,published:false,productionAuthorized:false};
 }
