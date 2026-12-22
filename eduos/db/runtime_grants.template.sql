@@ -1997,7 +1997,7 @@ REVOKE ALL ON district_sports_slips, district_sports_slip_signatures FROM eduos_
 REVOKE ALL ON FUNCTION eduos_sports_slip_guard(), eduos_sports_slip_granted(uuid, uuid, date) FROM eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_sports_slip_write(text, date, date, text), eduos_sports_slip_close(uuid), eduos_sports_slips(),
   eduos_sports_slip_family(), eduos_sports_slip_sign(uuid, uuid, text, text, text, uuid) TO eduos_app;
--- 368 (SIGN-01): a guardian's yes on the slip needs a fresh sign-in proof (db/371 replaces
+-- 368 (SIGN-01): a guardian's yes on the slip needs a fresh sign-in proof (db/372 replaces
 -- the unsigned eduos_sports_slip_sign). The hash is the signing route's, for its own child only.
 GRANT EXECUTE ON FUNCTION eduos_sports_slip_signing_sha256(uuid, uuid) TO eduos_app;
 
