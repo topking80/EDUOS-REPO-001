@@ -141,7 +141,7 @@ describe("EduOS against real PostgreSQL", { skip }, () => {
       "district_association_links", "state_association_games", "state_association_rosters",
       // ATH-14 state associations slice 3 (db/359): the association's officials and assignments, and each district's received copies, definers only.
       "state_association_officials", "state_association_official_assignments", "athletic_association_officials_received",
-      // ATH-13 sanctions slice 1 (db/365): member lists and sanctions, and each district's received copies, definers only.
+      // ATH-13 sanctions slice 1 (db/366): member lists and sanctions, and each district's received copies, definers only.
       "state_association_members", "state_association_sanctions", "state_association_sanction_versions", "state_association_sanction_events",
       "athletic_sanctions_received", "athletic_sanction_messages_received",
       // WATCH-01 slice 7 (db/360): the crew's blur flags, set and read only through eduos_stream_blur_* definers.

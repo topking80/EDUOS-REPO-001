@@ -26,7 +26,7 @@
 //   GET  /api/viewer/associations/:id/playoff-games     the playoff games it oversees, with their assignments
 //   POST /api/viewer/associations/:id/playoff-games/:gameRef/assignments  {officialId, role}; signed to both districts
 //   POST /api/viewer/associations/:id/playoff-games/:gameRef/assignments/:assignmentId/remove  {reason}; signed to both districts
-// ATH-13 sanctions, slice 1 (db/365):
+// ATH-13 sanctions, slice 1 (db/366):
 //   POST /api/district/association-links/:associationId/members  {associationRef} superintendent: the signed member list (schools, sports, teams; names only)
 //   GET  /api/athletics/association-notices      the district's received sanctions: superintendent all; the school's principal and athletic
 //                                                director that school's; a coach only a suspension naming them; everyone else none

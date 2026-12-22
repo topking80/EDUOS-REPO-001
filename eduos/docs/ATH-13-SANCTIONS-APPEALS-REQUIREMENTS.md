@@ -2,7 +2,7 @@
 
 Status: requirements agreed, 22 December 2026. The owner chose every suggested
 default in section 10 ("Yes, use all 12", covering this brief and ATH-07).
-Slice 1 is built (db/365); slices 2 and 3 are not.
+Slice 1 is built (db/366); slices 2 and 3 are not.
 
 A state athletic association sanctions a member school, a team or an adult
 (a coach). The district or school can appeal. The appeal gets a hearing date,
@@ -291,7 +291,7 @@ Gaps found while reading, for the build to settle:
    issue, amend, rescind, close and fine marks; delivery to the district's
    copy; district reading on web and phone; the forfeit through ATH-10 with
    the sanction's reference. One migration, server and web, then Flutter.
-   Slice 1 line (built, `365_ath13_association_sanctions.sql`): the superintendent sends the
+   Slice 1 line (built, `366_ath13_association_sanctions.sql`): the superintendent sends the
    member list from the link (`POST /api/district/association-links/:associationId/members`,
    with the ATH-03 `association_ref`; resent by hand, not yet on each membership change); the
    athletics and admin groups issue, amend, rescind and close sanctions and mark fines on
