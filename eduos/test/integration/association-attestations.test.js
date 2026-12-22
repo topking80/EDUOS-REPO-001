@@ -42,6 +42,9 @@ describe("SPORT-05 eligibility attestations for an athletic association", { skip
       await admin.query("INSERT INTO attendance_events(district_id,student_id,event_date,status) VALUES($1,$2,current_date-$3::int,'present')", [ID.d1, ID.alice, i]);
       await admin.query("INSERT INTO attendance_events(district_id,student_id,event_date,status) VALUES($1,$2,current_date-$3::int,$4)", [ID.d1, ID.bob, i, i <= 5 ? "absent" : "present"]);
     }
+    // ATH-07: both have a current physical (block is the default).
+    for (const st of [ID.alice, ID.bob])
+      await admin.query("INSERT INTO student_physical_clearances(district_id,school_id,student_id,cleared_on,expires_on,recorded_by) VALUES($1,$2,$3,current_date-10,current_date+300,$4)", [ID.d1, ID.s1, st, USERS.p1[0]]);
   });
   after(async () => { await server?.stop(); await admin?.end(); await idp?.close(); await db?.drop(); });
 

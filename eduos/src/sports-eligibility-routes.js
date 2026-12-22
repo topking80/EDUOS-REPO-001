@@ -4,7 +4,7 @@
 import { requireSession, requireCsrf } from "./auth.js";
 import { withTenantTransaction } from "./db.js";
 import { audit, rows, one, validId, cleanText, HttpError, sendError, dayIn } from "./role-app-util.js";
-import { evaluateTeam } from "./sports-eligibility.js";
+import { evaluateTeam, PHYSICAL_RULES } from "./sports-eligibility.js";
 
 const STAFF = ["superintendent", "it_admin", "principal", "vice_principal", "teacher"];
 const AD_ROLES = ["teacher", "vice_principal", "principal"];
@@ -17,8 +17,9 @@ const write = (fn, status = 200) => async (req, res, next) => {
   catch (e) { sendError(res, next, e); }
 };
 const isLead = (a, schoolId) => a.role === "superintendent" || (a.role === "principal" && a.schoolId === schoolId);
-const policyOut = r => ({ minCoursePercent: Number(r.min_course_percent), minAttendancePercent: Number(r.min_attendance_percent), windowDays: r.window_days, minRecords: r.min_records });
-const DEFAULT_POLICY = { minCoursePercent: 60, minAttendancePercent: 90, windowDays: 30, minRecords: 5 };
+const policyOut = r => ({ minCoursePercent: Number(r.min_course_percent), minAttendancePercent: Number(r.min_attendance_percent), windowDays: r.window_days, minRecords: r.min_records,
+  physicalRule: r.physical_rule, physicalDays: r.physical_days });
+const DEFAULT_POLICY = { minCoursePercent: 60, minAttendancePercent: 90, windowDays: 30, minRecords: 5, physicalRule: "block", physicalDays: 365 };
 const slipOut = s => ({ id: s.id, activityId: s.activity_id, eventId: s.event_id, title: s.title, body: s.body, bodySha256: s.body_sha256, dueOn: s.due_on, status: s.status, createdAt: s.created_at });
 const ymd = v => v instanceof Date ? v.toISOString().slice(0, 10) : v;
 
@@ -46,20 +47,26 @@ export function registerSportsEligibilityRoutes(app) {
   app.get("/api/sports/eligibility-policy", requireSession, wrap(async (c, req) => {
     if (!STAFF.includes(req.actor.role)) throw new HttpError(403, "staff_only");
     const r = await one(c, "SELECT * FROM sports_eligibility_policy WHERE district_id=$1", [req.actor.districtId]);
-    return { ...(r ? policyOut(r) : DEFAULT_POLICY), set: Boolean(r), updatedAt: r?.updated_at || null };
+    // ATH-07: a district with no row yet starts on its own rule (warn for districts already on EduOS at db/364).
+    const start = r ? null : (await one(c, "SELECT physical_rule_start FROM districts WHERE id=$1", [req.actor.districtId]))?.physical_rule_start;
+    return { ...(r ? policyOut(r) : { ...DEFAULT_POLICY, physicalRule: start || DEFAULT_POLICY.physicalRule }), set: Boolean(r), updatedAt: r?.updated_at || null };
   }));
   app.put("/api/sports/eligibility-policy", requireSession, requireCsrf, write(async (c, req) => {
     const a = req.actor, b = req.body || {};
     if (a.role !== "superintendent") throw new HttpError(403, "superintendent_required");
     const n = (v, lo, hi, int = false) => typeof v === "number" && Number.isFinite(v) && v >= lo && v <= hi && (!int || Number.isInteger(v));
-    if (!n(b.minCoursePercent, 0, 100) || !n(b.minAttendancePercent, 0, 100) || !n(b.windowDays, 7, 120, true) || !n(b.minRecords, 1, 60, true))
+    // ATH-07: the physical rule and length are optional; left out, they keep their current (or default) value.
+    if (!n(b.minCoursePercent, 0, 100) || !n(b.minAttendancePercent, 0, 100) || !n(b.windowDays, 7, 120, true) || !n(b.minRecords, 1, 60, true)
+      || (b.physicalRule !== undefined && !PHYSICAL_RULES.includes(b.physicalRule)) || (b.physicalDays !== undefined && !n(b.physicalDays, 30, 800, true)))
       throw new HttpError(400, "invalid_eligibility_policy");
-    const r = await one(c, `INSERT INTO sports_eligibility_policy(district_id,min_course_percent,min_attendance_percent,window_days,min_records,updated_by)
-      VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(district_id) DO UPDATE SET min_course_percent=EXCLUDED.min_course_percent,
+    const r = await one(c, `INSERT INTO sports_eligibility_policy(district_id,min_course_percent,min_attendance_percent,window_days,min_records,updated_by,physical_rule,physical_days)
+      VALUES($1,$2,$3,$4,$5,$6,coalesce($7,(SELECT physical_rule_start FROM districts WHERE id=$1),'block'),coalesce($8,365)) ON CONFLICT(district_id) DO UPDATE SET min_course_percent=EXCLUDED.min_course_percent,
       min_attendance_percent=EXCLUDED.min_attendance_percent,window_days=EXCLUDED.window_days,min_records=EXCLUDED.min_records,
+      physical_rule=coalesce($7,sports_eligibility_policy.physical_rule),physical_days=coalesce($8::int,sports_eligibility_policy.physical_days),
       updated_by=EXCLUDED.updated_by,updated_at=now() RETURNING *`,
-      [a.districtId, b.minCoursePercent, b.minAttendancePercent, b.windowDays, b.minRecords, a.userId]);
-    await audit(c, req, "update", "sports_eligibility_policy", a.districtId, `course=${b.minCoursePercent};attendance=${b.minAttendancePercent};window=${b.windowDays};records=${b.minRecords}`);
+      [a.districtId, b.minCoursePercent, b.minAttendancePercent, b.windowDays, b.minRecords, a.userId, b.physicalRule ?? null, b.physicalDays ?? null]);
+    await audit(c, req, "update", "sports_eligibility_policy", a.districtId,
+      `course=${b.minCoursePercent};attendance=${b.minAttendancePercent};window=${b.windowDays};records=${b.minRecords};physical=${r.physical_rule};physical_days=${r.physical_days}`);
     return { ...policyOut(r), set: true, updatedAt: r.updated_at };
   }));
 

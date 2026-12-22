@@ -174,7 +174,7 @@ let lrn11 = false, readinessSent = [], readinessQueries = [];
 let ath14 = false, dashSent = [];
 // ATH-14: when set (with ath03), the school has an open challenge, another district has one on the board, and one game is agreed
 // (slice 3: the other school shared its roster as name and eligible).
-let ath14b = false, xdSent = [];
+let ath14b = false, xdSent = [], physSent = [];
 // ATH-14 slice 2: with ath14b, "host" or "other" makes xg1 a scheduled game on that side; the other side's is already overseen by UIL.
 // Slice 3: the other side's is a playoff game; the host's is one once marked so. UIL's assigned official reaches both sides.
 let xdOversight = null;
@@ -213,8 +213,8 @@ function mockApi(role, pathname, failWebhookLoads = false) {
   if (ath14) switch (pathname) {
     case "/api/athletics/official-assignments": return { data: [{ id: "oa1", contestId: "e1", officialId: "o1", role: "referee", status: "approved" }, { id: "oa2", contestId: "e1", officialId: "o2", role: "line", status: "requested" }] };
     case "/api/activities/a1/eligibility": return { data: { policy: { minCoursePercent: 70, minAttendancePercent: 90, windowDays: 30 }, note: "Computed now from district rules. Not stored, not a score.", students: [
-      { studentId: "st1", name: "Alice A", grade: "8", status: "eligible", reasons: [] },
-      { studentId: "st2", name: "Ben B", grade: "8", status: "not_eligible", reasons: [{ rule: "attendance", text: "Attendance below the district minimum in the last 30 days" }] }] } };
+      { studentId: "st1", name: "Alice A", grade: "8", status: "eligible", reasons: [], warnings: [{ rule: "physical", text: "Physical expires on 3 Mar 2027" }] },
+      { studentId: "st2", name: "Ben B", grade: "8", status: "not_eligible", reasons: [{ rule: "attendance", text: "Attendance below the district minimum in the last 30 days" }], warnings: [] }] } };
   }
   if (lrn09) switch (pathname) {
     case "/api/learning/reading-programs": return { data: [
@@ -446,6 +446,8 @@ function mockApi(role, pathname, failWebhookLoads = false) {
     case "/api/athletics/cross-district-games/xg1/association-officials": return { data: [{ name: "Dana Cole", role: "referee", assignedAt: now }] };
     case "/api/athletics/cross-district-games/xg1/roster": return { data: { shared: true, canShare: true, asOf: now,
       athletes: [{ name: "Ana Ruiz", eligible: true }, { name: "Ben Okafor", eligible: false }] } };
+    case "/api/sports/eligibility-policy": return role === "superintendent" ? { data: { minCoursePercent: 60, minAttendancePercent: 90, windowDays: 30, minRecords: 5,
+      physicalRule: "block", physicalDays: 365, set: false, updatedAt: null } } : undefined;
     case "/api/district/athletic-exchange": return { data: { configured: false, enabled: false, stateModel: null, closedRetentionDays: null, stateRuleReference: null, shareEligibility: false, changedAt: null,
       signingReady: true, keyFingerprint: "0123456789abcdef0123456789abcdef", stateModels: ["signed_exchange", "shared_table"] } };
   }
@@ -1358,6 +1360,11 @@ function startServer() {
         return req.on("end", () => { saSent.push({ path: pathname, ...JSON.parse(raw || "{}") });
           res.writeHead(pathname.endsWith("/vouch") ? 200 : 201, { "content-type": "application/json", "cache-control": "no-store" });
           res.end(JSON.stringify({ data: pathname.endsWith("/vouch") ? { status: "pending", vouches: 2 } : { id: "sa3", status: "pending" } })); });
+      }
+      if (pathname === "/api/sports/eligibility-policy" && req.method === "PUT") {
+        let raw = ""; req.on("data", c => { raw += c; });
+        return req.on("end", () => { physSent.push(JSON.parse(raw || "{}"));
+          res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify({ data: { ...JSON.parse(raw || "{}"), set: true } })); });
       }
       if ((/^\/api\/athletics\/(challenge|cross-district-games)/.test(pathname) && req.method === "POST") || (pathname === "/api/district/athletic-exchange" && req.method === "PUT")) {
         let raw = ""; req.on("data", c => { raw += c; });
@@ -2799,8 +2806,26 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       await page.eval(`document.querySelector('button[aria-label="Approve: Falcons Soccer with Lakeside High (Lakeside)"]').click()`);
       await sentCount(7);
       if (JSON.stringify(xdSent[6]) !== JSON.stringify({ path: "/api/athletics/cross-district-games/xg1/approve" })) failures.push(`superintendent approve: ${JSON.stringify(xdSent[6])}`);
+      // ATH-07 slice 1: the superintendent's physical rule and length, next to the other district sports settings.
+      const physCard = `document.querySelector('main section[aria-label="Sports eligibility"]')`;
+      if (!(await waitFor(`!!${physCard}?.querySelector("#se-physical-rule")`))) failures.push("superintendent: no sports eligibility physical rule");
+      else {
+        await axeScan(page, "superintendent: sports eligibility physical rule", a11y);
+        physSent = [];
+        await page.eval(`(() => { document.getElementById("se-physical-rule").value = "warn"; document.getElementById("se-physical-days").value = "400";
+          document.getElementById("se-physical-days").form.querySelector("button[type=submit]").click(); })()`);
+        for (let i = 0; i < 50 && !physSent.length; i++) await new Promise(r => setTimeout(r, 100));
+        if (JSON.stringify(physSent[0]) !== JSON.stringify({ minCoursePercent: 60, minAttendancePercent: 90, windowDays: 30, minRecords: 5, physicalRule: "warn", physicalDays: 400 }))
+          failures.push(`superintendent physical rule: ${JSON.stringify(physSent[0])}`);
+      }
       if (page.errors.length) failures.push(`superintendent games with other districts: ${page.errors[0].split("\n")[0]}`);
       page.close(); mockSchool = "s1";
+      // Negative: a coach (a teacher) never gets the physical rule, even on the same page.
+      state.role = "teacher"; page = await Page.open(chrome.port);
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/integrations` });
+      await page.mainText();
+      if (await page.eval(`!!document.querySelector('main section[aria-label="Sports eligibility"], #se-physical-rule')`)) failures.push("teacher: sees the superintendent's physical rule");
+      page.close();
 
       // Slice 2: state oversight of the now scheduled game.
       const sendLabel = "Send roster to the association: Falcons Soccer with Lakeside High (Lakeside)", markLabel = "Mark state-overseen: Falcons Soccer with Lakeside High (Lakeside)";
@@ -3388,6 +3413,7 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
         await page.eval(`document.querySelector('button[aria-label="Eligibility for Falcons Soccer"]').click()`);
         if (!(await waitFor(`(${card}.innerText || "").includes("1 eligible · 1 not eligible · 0 not enough records")`))) failures.push("athletic director: eligibility didn't load");
         else if (!(await page.eval(`${card}.innerText.includes("Attendance below the district minimum")`))) failures.push("athletic director eligibility: the reason is missing");
+        else if (!(await page.eval(`${card}.innerText.includes("Physical expires on 3 Mar 2027")`))) failures.push("athletic director eligibility: the ATH-07 physical warning is missing");
         await axeScan(page, "athletic director: dashboard", a11y);
         await page.eval(`document.querySelector('button[aria-label="Add a game or event for Falcons Soccer"]').click()`);
         await waitFor(`!!document.getElementById("ad-title-a1")`);
