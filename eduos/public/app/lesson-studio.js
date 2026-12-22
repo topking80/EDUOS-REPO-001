@@ -57,6 +57,73 @@ const C = [
     policy: "https://www.ted.com/about/our-organization/our-policies-terms/ted-talks-usage-policy",
     description: "Connect Earth’s axial tilt to differences in sunlight and seasons.",
   },
+  // Additional subject links and policy pages reviewed 2026-12-22; no reuse grant implied.
+  {
+    id: "spanish",
+    title: "Diccionario de la lengua española",
+    org: "Real Academia Española",
+    subject: "World languages",
+    kind: "Dictionary",
+    rights: "Link only · definitions not copied",
+    url: "https://dle.rae.es/",
+    policy: "https://www.rae.es/aviso-legal",
+    description: "Compare meanings and choose the one that fits an original Spanish sentence.",
+  },
+  {
+    id: "csf",
+    title: "Computer Science Fundamentals",
+    org: "Code.org / CodeAI",
+    subject: "Computer science",
+    kind: "Teacher curriculum reference",
+    rights: "Link only · no account or import through EduOS",
+    url: "https://code.org/en-US/curriculum/computer-science-fundamentals",
+    policy: "https://code.org/en-US/terms-of-service",
+    description: "Plan an original unplugged activity about sequencing and finding errors.",
+  },
+  {
+    id: "jukebox",
+    title: "National Jukebox: popular music",
+    org: "Library of Congress · Citizen DJ",
+    subject: "Music",
+    kind: "Historical audio collection",
+    rights: "Link only · review each recording before class",
+    url: "https://citizen-dj.labs.loc.gov/loc-jukebox-popular/use/",
+    policy: "https://www.loc.gov/collections/national-jukebox/about-this-collection/rights-and-access/",
+    description: "Compare rhythmic patterns in a teacher-selected, age-appropriate recording.",
+  },
+  {
+    id: "movement",
+    title: "Classroom Physical Activity",
+    org: "Centers for Disease Control and Prevention",
+    subject: "Physical education",
+    kind: "Teacher planning guide",
+    rights: "Link only · free at CDC · no CDC endorsement of EduOS",
+    url: "https://www.cdc.gov/physical-activity-education/physical-activity-plan/classroom-physical-activity.html",
+    policy: "https://www.cdc.gov/other/agencymaterials.html",
+    description: "Design an inclusive movement break with teacher-approved adaptations.",
+  },
+  {
+    id: "healthinfo",
+    title: "Evaluating Health Information",
+    org: "MedlinePlus · National Library of Medicine",
+    subject: "Health",
+    kind: "Information literacy guide",
+    rights: "Link only · review source and linked material rights",
+    url: "https://medlineplus.gov/evaluatinghealthinformation.html",
+    policy: "https://medlineplus.gov/about/using/usingcontent/",
+    description: "Compare the evidence and purpose behind fictional health information claims.",
+  },
+  {
+    id: "careers",
+    title: "Occupational Outlook Handbook",
+    org: "U.S. Bureau of Labor Statistics",
+    subject: "Career and technical education",
+    kind: "Career reference",
+    rights: "Link only · review third-party photos separately",
+    url: "https://www.bls.gov/ooh/",
+    policy: "https://www.bls.gov/ooh/about/ooh-developer-info.htm",
+    description: "Compare training paths and work activities for teacher-selected occupations.",
+  },
 ];
 const samples = {
   magi: {
@@ -108,6 +175,60 @@ const samples = {
       "After viewing the video, sketch Earth at two orbital positions about six months apart. Keep the axis pointed in the same direction on both sketches. Mark which hemisphere receives more direct sunlight in each position.",
     exit: "When the Northern Hemisphere is tilted toward the Sun, which hemisphere has winter, and why?",
     key: "The Southern Hemisphere has winter. It tilts away, receives less direct sunlight, and has shorter days. Credit a correctly labeled sketch and an explanation tied to tilt, not Earth–Sun distance.",
+  },
+  spanish: {
+    title: "One word, two meanings",
+    grade: "8",
+    objective: "Use context to choose an appropriate meaning of a Spanish word.",
+    plan: "5 min: Introduce context clues. 10 min: Model a dictionary search. 20 min: Students investigate two teacher-selected words and write original sentences. 10 min: Share and check meaning.",
+    student: "Look up banco and planta in the linked dictionary. Write two original Spanish sentences for each word that make different meanings clear. Explain one clue in each sentence. Do not copy dictionary entries.",
+    exit: "Write a new sentence with banco that clearly indicates a financial institution rather than a seat.",
+    key: "Accept an original sentence where the context indicates money, savings or another banking activity. Check that the Spanish is comprehensible and context resolves the meaning.",
+  },
+  csf: {
+    title: "Give a robot clear instructions",
+    grade: "5",
+    objective: "Predict the result of an ordered set of commands and correct one error.",
+    plan: "5 min: Show a grid. 10 min: Model how to follow instructions. 20 min: Partners test paper command sequences. 10 min: Debug and compare.",
+    student: "Draw a 4-by-4 grid. Start in the bottom-left square facing up. Write instructions to reach the top-right square using forward one square, turn right and turn left. Swap with a partner who follows your commands on paper, then revise one unclear instruction.",
+    exit: "From the starting square, describe the moves to reach the square two rows above and one column to the right.",
+    key: "Forward twice, turn right, forward once. Credit any equivalent legal route with unambiguous orientation. No outside account or code execution is needed.",
+  },
+  jukebox: {
+    title: "Hear a pattern repeat",
+    grade: "7",
+    objective: "Identify a repeated rhythm and describe a deliberate variation.",
+    plan: "5 min: Clap a steady beat. 10 min: Listen to a teacher-selected excerpt or a teacher-made rhythm. 20 min: Make two four-beat patterns. 10 min: Compare and explain.",
+    student: "Listen to the excerpt the teacher has selected. Mark four beats on paper, then place a tap or rest on each. Create a second pattern by changing one beat. Perform or indicate the two patterns and explain the difference.",
+    exit: "Which beat did you change, and how did it affect the pattern?",
+    key: "Credit a four-beat pattern, one identifiable change, and an accurate explanation. Offer a visual or tactile beat alternative. Review historical recording content before any use.",
+  },
+  movement: {
+    title: "Design a movement break for everyone",
+    grade: "6",
+    objective: "Explain how a movement activity can be adjusted for safe and inclusive participation.",
+    plan: "5 min: Discuss safety and space. 10 min: Review the teacher-approved guide. 20 min: Groups plan and demonstrate one approved accessible movement break or a seated alternative. 10 min: Reflect.",
+    student: "Design a brief, low-intensity movement break for a fictional classroom. Include a clear start, stop signal, and an accessible alternative. Your teacher approves the plan before anyone practices it. You may describe the movements instead of doing them.",
+    exit: "Name one adaptation that helps a classmate participate without requiring them to explain any personal needs.",
+    key: "Credit an appropriate alternative, clear stop signal, and a reason it supports participation. No fitness scores or personal health information needed.",
+  },
+  healthinfo: {
+    title: "Check a health claim before sharing",
+    grade: "8",
+    objective: "Explain how the author, purpose, evidence and date affect the reliability of information.",
+    plan: "5 min: Introduce source evaluation. 10 min: Review the linked guide. 20 min: Compare two fictional information cards. 10 min: Write a justified choice.",
+    student: "Card A is an unsigned advertisement with no sources or date. Card B names its organization, gives a review date and links evidence. Compare both. Write two checks you would make before trusting either one. Do not provide personal health information.",
+    exit: "Which feature of Card B makes it easier to verify, and what remains unknown?",
+    key: "Named authorship, dated review and source links make verification easier but do not establish accuracy by themselves. Credit an additional check of evidence or expertise. This is information literacy, not medical advice.",
+  },
+  careers: {
+    title: "Compare two career pathways",
+    grade: "9",
+    objective: "Identify differences in duties and education or training using a dated career reference.",
+    plan: "5 min: Introduce workplace duties and training. 10 min: Model the handbook search. 20 min: Compare two teacher-selected occupations. 10 min: Discuss tradeoffs and submit.",
+    student: "Open two occupation descriptions your teacher selected. Make a comparison chart for typical duties, training or education, and one question about the work. Record the date you consulted the source. Do not provide personal information.",
+    exit: "Explain one difference in training requirements and one additional question you would research.",
+    key: "Credit two accurate source-based comparisons, a date and a reasonable unanswered question. Do not infer a guarantee of wages, employment or admission.",
   },
 };
 const patterns = {
@@ -230,7 +351,7 @@ function anchor(label, url) {
   const el = node("a", label);
   el.href = href;
   el.target = "_blank";
-  el.rel = "noopener noreferrer";
+  el.rel = "noopener noreferrer nofollow";
   return el;
 }
 function notice(message, error = false) {

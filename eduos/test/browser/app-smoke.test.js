@@ -5309,6 +5309,71 @@ test("Lesson Studio opens from teacher Courses and keeps the key out of the stud
   assert.deepEqual(page.errors, []);
 });
 
+test("Lesson Studio has reviewed link-only starters for the six additional subjects", { skip: !CHROME && !required && "Chrome not installed", timeout: 30000 }, async t => {
+  const { server, state, port } = await startServer();
+  t.after(() => { server.closeAllConnections?.(); server.close(); });
+  const chrome = await startChrome(t);
+  state.role = "teacher";
+  const page = await Page.open(chrome.port);
+  t.after(() => page.close());
+  await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/courses` });
+  assert.match(await page.mainText(), /Lesson Studio/);
+  await page.eval("document.querySelector('a[href=\"/api/learning/lesson-studio\"]').click()");
+  await page.send("Emulation.setDeviceMetricsOverride", { width: 320, height: 800, deviceScaleFactor: 1, mobile: true });
+  for (let i = 0; i < 100 && !await page.eval("Boolean(document.querySelector('#catalog button'))"); i++) await new Promise(r => setTimeout(r, 50));
+  assert.equal(await page.eval("document.querySelectorAll('#catalog li').length"), 11);
+  const expected = [{"subject":"World languages","title":"Diccionario de la lengua española","url":"https://dle.rae.es/","sampleTitle":"One word, two meanings"},{"subject":"Computer science","title":"Computer Science Fundamentals","url":"https://code.org/en-US/curriculum/computer-science-fundamentals","sampleTitle":"Give a robot clear instructions"},{"subject":"Music","title":"National Jukebox: popular music","url":"https://citizen-dj.labs.loc.gov/loc-jukebox-popular/use/","sampleTitle":"Hear a pattern repeat"},{"subject":"Physical education","title":"Classroom Physical Activity","url":"https://www.cdc.gov/physical-activity-education/physical-activity-plan/classroom-physical-activity.html","sampleTitle":"Design a movement break for everyone"},{"subject":"Health","title":"Evaluating Health Information","url":"https://medlineplus.gov/evaluatinghealthinformation.html","sampleTitle":"Check a health claim before sharing"},{"subject":"Career and technical education","title":"Occupational Outlook Handbook","url":"https://www.bls.gov/ooh/","sampleTitle":"Compare two career pathways"}];
+  for (const item of expected) {
+    const out = await page.eval(`(async () => {
+      const item = ${JSON.stringify(item)};
+      const q = s => document.querySelector(s);
+      const select = (id, value) => { const f = q(id); f.value = value; f.dispatchEvent(new Event('change')); };
+      select('#filter', item.subject);
+      const card = q('#catalog li');
+      const links = Array.from(card.querySelectorAll('a'), a => ({href: a.href, rel: a.rel, target: a.target}));
+      const text = card.textContent;
+      card.querySelector('button').click();
+      select('#subject', item.subject);
+      q('[name=objective]').value = 'TEACHER CHOSEN OBJECTIVE';
+      q('#example').click();
+      const title = q('#editor [name=title]').value;
+      const key = q('[name=key]').value;
+      const preserved = q('[name=objective]').value;
+      q('#showPreview').click();
+      const handout = q('#handout').textContent;
+      const visible = !q('#preview').hidden;
+      let blob;
+      const create = URL.createObjectURL, click = HTMLAnchorElement.prototype.click;
+      try {
+        URL.createObjectURL = b => { blob = b; return 'blob:' + location.origin + '/source-test'; };
+        HTMLAnchorElement.prototype.click = function () {};
+        q('#exportStudent').click();
+      } finally { URL.createObjectURL = create; HTMLAnchorElement.prototype.click = click; }
+      const exported = await blob.text();
+      q('#back').click(); q('#attached button').click(); q('#editor').reset();
+      return {text, links, title, key, preserved, handout, visible, exported};
+    })()`);
+    assert.match(out.text, /Link only/);
+    assert.ok(out.text.includes(item.title));
+    assert.equal(out.links[0].href, item.url);
+    assert.equal(new URL(out.links[1].href).protocol, "https:");
+    assert.ok(out.links.every(a => a.target === "_blank" && a.rel.includes("noreferrer") && a.rel.includes("noopener")));
+    assert.equal(out.title, item.sampleTitle);
+    assert.ok(out.key.trim());
+    assert.equal(out.preserved, "TEACHER CHOSEN OBJECTIVE");
+    assert.equal(out.visible, true);
+    assert.ok(out.handout.includes(item.sampleTitle));
+    assert.ok(out.exported.includes(item.url));
+    assert.ok(out.exported.includes("Link only"));
+    assert.ok(!out.handout.includes(out.key));
+    assert.ok(!out.exported.includes(out.key));
+  }
+  assert.equal(await page.eval("document.documentElement.scrollWidth"), 320);
+  const violations = [];
+  await axeScan(page, "Lesson Studio expanded source library", violations);
+  assert.deepEqual([...violations], []);
+});
+
 test("Lesson Studio practice can be authored, checked, printed and restored", {
   skip: !CHROME && !required && "Chrome not installed", timeout: 30000,
 }, async t => {
