@@ -3455,7 +3455,8 @@ VIEWS.teams = async () => {
       : h("p", { class: "small muted" }, "Plans you write are yours: drills, plays and notes. Share them with coaches across the district, or write one together."),
     h("div", { class: "btns" }, h("button", { class: "btn primary", type: "button", onclick: () => openView("coachplan", { coachPlanId: null, coachPlanEdit: null }) }, "New plan"),
       h("button", { class: "btn", type: "button", onclick: () => go("coachlib") }, "Coaching library")));
-  return [isTab ? null : back("activities", "Clubs & Sports"), h("h2", {}, "My teams"), planCard,
+  const notices = d.teams.length ? await associationNoticesCard({ mine: true }) : null;
+  return [isTab ? null : back("activities", "Clubs & Sports"), h("h2", {}, "My teams"), notices, planCard,
     d.teams.length ? null : h("section", { class: "card" }, empty(d.elsewhere.length ? "You don't coach a team at this school." : "You aren't a coach or advisor yet. A principal assigns coaches.")),
     elsewhere.length ? h("div", { class: "stack" }, elsewhere) : null,
     d.teams.map(t => h("section", { class: "card", "aria-label": t.title },
@@ -3525,6 +3526,7 @@ async function activitiesLiveView() {
     my.athleticDirector ? h("p", { class: "notice" }, "You're this school's athletic director.") : null,
     (role === "principal" || my.athleticDirector) && state.me.schoolId ? await athleticDashboardCard(activities.filter(a => a.kind === "sport"), Boolean(my.athleticDirector)) : null,
     role === "teacher" && coachOf.size ? h("button", { class: "btn primary block", type: "button", onclick: () => go("teams") }, icon("trophy"), "My teams") : null,
+    ["principal", "teacher"].includes(role) && state.me.schoolId ? await associationNoticesCard({ mine: role === "teacher" && !my.athleticDirector }) : null,
     family ? familySlipsCard(actList(slips?.data), role === "parent") : null,
     role === "parent" ? await familySportsSlipCard() : null,
     family ? familyClubApprovalsCard(actList(clubApprovals?.data), role === "parent") : null,
@@ -9687,21 +9689,28 @@ const CONTEST_ERRORS = { contest_not_found: "That game wasn't found. Reload to s
   contest_event_not_ended: "Report the score once the game has ended.", contest_result_not_reported: "It was already verified or corrected. Reload to see it.",
   contest_result_not_current: "That result was already corrected. Reload to see it.", contest_self_verification: "Someone other than the person who reported it verifies a result.",
   invalid_contest: "Check the fields: the event, your team, the opponent and the kind of game.", invalid_contest_result: "Scores are whole numbers from 0 to 999.",
-  contest_action_forbidden: "You can't change this game." };
+  contest_action_forbidden: "You can't change this game.",
+  contest_sanction_not_found: "That state association notice isn't an in-force forfeit. Reload to see it.", contest_sanction_mismatch: "That notice names another game or team.",
+  contest_sanction_outcome: "Choose the forfeit by the sanctioned team as the outcome." };
 const conErr = (e, fallback) => toast(CONTEST_ERRORS[e?.body?.error] || fallback);
 function contestsPanel(box, { teams = new Map(), writer = false } = {}) {
   const supt = state.me.role === "superintendent", path = "/api/athletics/contests", results = "/api/athletics/contest-results";
   const post = async (url, body, done, failed) => { try { await api.post(url, body); toast(done); load(); } catch (err) { conErr(err, failed); } };
-  const scoreForm = (id, label, onSend, withReason) => {
+  // ATH-13: a correction can apply an in-force state association forfeit (the server checks the game and the outcome).
+  const scoreForm = (id, label, onSend, withReason, forfeits = []) => {
     const f = { home: h("input", { id: `${id}-home`, type: "number", min: 0, max: 999, required: true }), away: h("input", { id: `${id}-away`, type: "number", min: 0, max: 999, required: true }),
       outcome: h("select", { id: `${id}-outcome` }, Object.entries(CONTEST_OUTCOMES).map(([v, t]) => h("option", { value: v }, t))),
-      reason: withReason ? h("input", { id: `${id}-reason`, required: true, minlength: 3, maxlength: 500 }) : null };
+      reason: withReason ? h("input", { id: `${id}-reason`, required: true, minlength: 3, maxlength: 500 }) : null,
+      sanction: withReason && forfeits.length ? h("select", { id: `${id}-sanction` }, h("option", { value: "" }, "None"),
+        forfeits.map(n => h("option", { value: n.sanctionRef }, `${n.associationName}: ${sanctionTarget(n)}, game on ${fullDay(n.gameOn)}`))) : null };
     return h("form", { class: "stack", onsubmit: e => { e.preventDefault();
-        const homeScore = Number(f.home.value), awayScore = Number(f.away.value);
+        const homeScore = Number(f.home.value), awayScore = Number(f.away.value), sanctionRef = f.sanction?.value || null;
         if (![homeScore, awayScore].every(n => Number.isInteger(n) && n >= 0 && n <= 999)) return toast("Scores are whole numbers from 0 to 999.");
-        onSend({ homeScore, awayScore, outcome: f.outcome.value, ...(withReason ? { reason: f.reason.value.trim() } : {}) }); } },
+        if (sanctionRef && !f.outcome.value.startsWith("forfeit_")) return toast("A state association forfeit needs a forfeit outcome.");
+        onSend({ homeScore, awayScore, outcome: f.outcome.value, ...(withReason ? { reason: f.reason.value.trim() } : {}), ...(sanctionRef ? { sanctionRef } : {}) }); } },
       h("h4", {}, label), h("label", { for: `${id}-home` }, "Host team's score"), f.home, h("label", { for: `${id}-away` }, "Opponent's score"), f.away,
       h("label", { for: `${id}-outcome` }, "Outcome"), f.outcome, withReason ? [h("label", { for: `${id}-reason` }, "Why correct it"), f.reason] : null,
+      f.sanction ? [h("label", { for: `${id}-sanction` }, "State association forfeit it applies (optional)"), f.sanction] : null,
       h("button", { class: "btn small", type: "submit" }, label));
   };
   const scheduleForm = (events, regs) => {
@@ -9717,7 +9726,9 @@ function contestsPanel(box, { teams = new Map(), writer = false } = {}) {
       h("label", { for: "ct-opponent" }, "Opponent"), f.opponent, h("label", { for: "ct-kind" }, "Kind of game"), f.kind, h("button", { class: "btn", type: "submit" }, "Schedule game"));
   };
   const load = async () => {
-    const [r, ev, rg] = await Promise.all([safe(api.get(path)), safe(api.get("/api/events?kind=sport"), { data: [] }), safe(api.get("/api/athletics/team-registrations"), { data: [] })]);
+    const [r, ev, rg, no] = await Promise.all([safe(api.get(path)), safe(api.get("/api/events?kind=sport"), { data: [] }), safe(api.get("/api/athletics/team-registrations"), { data: [] }),
+      writer ? safe(api.get("/api/athletics/association-notices"), { data: [] }) : null]);
+    const forfeits = actList(no?.data).filter(n => n.kind === "forfeit" && n.status === "in_force");
     if (!r || !Array.isArray(r.data)) return box.replaceChildren(h("p", { class: "muted small" }, "Couldn't load games and results."));
     const events = actList(ev?.data), regs = actList(rg?.data), eventById = new Map(events.map(e => [e.id, e])), regById = new Map(regs.map(x => [x.id, x]));
     const item = g => { const ev = eventById.get(g.eventId), host = teams.get(regById.get(g.hostRegistrationId)?.activityId) || "The host team";
@@ -9733,7 +9744,7 @@ function contestsPanel(box, { teams = new Map(), writer = false } = {}) {
             onclick: e => reasonForm(e.target.parentNode, "Verification evidence (official scorebook or report)", text => post(`${results}/${x.id}/verify`, { verificationEvidence: text }, "Verified.", "Couldn't verify it.")) }, "Verify")) : null))) : null,
         g.status === "scheduled" && (supt || writer) && current?.status !== "verified" ? h("div", { class: "btns" }, h("span", {}, h("button", { class: "btn small", type: "button", "aria-label": `Cancel game: ${title}`,
           onclick: e => reasonForm(e.target.parentNode, "Why cancel this game?", reason => post(`${path}/${g.id}/cancel`, { reason }, "Cancelled.", "Couldn't cancel it.")) }, "Cancel game"))) : null,
-        g.status === "scheduled" && writer ? (current ? scoreForm(sid, "Correct the score", v => post(`${results}/${current.id}/correct`, v, "Corrected.", "Couldn't correct it."), true)
+        g.status === "scheduled" && writer ? (current ? scoreForm(sid, "Correct the score", v => post(`${results}/${current.id}/correct`, v, "Corrected.", "Couldn't correct it."), true, forfeits)
           : ev && new Date(ev.ends_at) <= new Date() ? scoreForm(sid, "Report the score", v => post(`${path}/${g.id}/results`, v, "Reported. The superintendent verifies it.", "Couldn't report it."), false) : null) : null); };
     box.replaceChildren(r.data.length ? h("ul", { class: "list" }, r.data.map(item)) : empty("No games scheduled yet."), writer ? scheduleForm(events, regs) : null);
   };
@@ -10587,7 +10598,9 @@ const SA_STATUS = { pending: ["pending", "Waiting for vouches"], active: ["prese
 const SA_ERRORS = { already_vouched: "Your district already vouched for it.", not_pending: "It is already active, so it needs no more vouches.", association_not_found: "That association wasn't found. Reload to see the list.",
   forbidden: "Only the superintendent or district IT can do this.", already_linked: "Your district is already linked to it." };
 // Slice 2: only the superintendent links and unlinks.
-const SA_LINK_ERRORS = { ...SA_ERRORS, forbidden: "Only the superintendent can link or unlink the district." };
+const SA_LINK_ERRORS = { ...SA_ERRORS, forbidden: "Only the superintendent can link or unlink the district.",
+  invalid_members: "Use the reference from your school memberships: lowercase letters, numbers and dashes.", link_not_found: "Your district isn't linked to it any more. Reload to see the list.",
+  exchange_signing_not_configured: "This server has no signing key (EXCHANGE_SIGNING_SECRET), so nothing can be sent." };
 const SA_STATES = [...DISTRICT_PICK_STATES, { code: "DC", name: "District of Columbia" }].sort((a, b) => a.name.localeCompare(b.name));
 const SA_STATE_NAME = Object.fromEntries(SA_STATES.map(s => [s.code, s.name]));
 function stateAssociationsPanel(box) {
@@ -10604,7 +10617,13 @@ function stateAssociationsPanel(box) {
   const linkItem = l => { const label = `${l.name} (${l.shortName}), ${SA_STATE_NAME[l.state] || l.state}`;
     return h("li", {}, h("div", { class: "row wrap" }, h("b", { class: "grow" }, label), chip("present", "Linked")),
       h("p", { class: "small muted" }, `Linked ${fullDay(l.linkedAt)}`),
-      h("div", { class: "btns" }, h("span", {}, h("button", { class: "btn small", type: "button", "aria-label": `Unlink ${label}`,
+      h("p", { class: "small muted" }, l.membersSentAt ? `Member list sent ${fullDay(l.membersSentAt)} for ${l.membersRef}` : "No member list sent yet. Without one it can't record sanctions for your schools."),
+      h("div", { class: "btns" }, h("span", {}, h("button", { class: "btn small", type: "button", "aria-label": `Send member list to ${label}`,
+        onclick: e => reasonForm(e.target.parentNode, "Its reference in your school memberships, like us-tx-uil", async ref => {
+          try { const r = (await api.post(`/api/district/association-links/${l.associationId}/members`, { associationRef: ref })).data;
+            toast(`Sent ${r.schools} school${r.schools === 1 ? "" : "s"} and ${r.teams} team${r.teams === 1 ? "" : "s"}: names only.`); load(); }
+          catch (e2) { toast(SA_LINK_ERRORS[e2?.body?.error] || "Couldn't send the member list. Try again."); } }, 80) }, l.membersSentAt ? "Send member list again" : "Send member list")),
+        h("span", {}, h("button", { class: "btn small", type: "button", "aria-label": `Unlink ${label}`,
         onclick: e => reasonForm(e.target.parentNode, `Why unlink ${l.shortName || l.name}?`, async reason => {
           try { const r = await api.post(`/api/district/association-links/${l.associationId}/remove`, { reason }); const n = r?.data?.removedRosters ?? 0;
             toast(`Unlinked. ${n} roster cop${n === 1 ? "y" : "ies"} deleted from ${l.shortName || l.name}.`); load(); }
@@ -10664,6 +10683,37 @@ function stateAssociationsPanel(box) {
 const districtStateAssociationsCard = () => h("section", { class: "card", "aria-label": "State associations" }, h("h2", {}, "State associations"),
   h("p", { class: "small muted" }, "A state athletic association, like UIL or FHSAA, gets its own page in EduOS. Its account opens when superintendents or district IT from three different districts vouch for it. It never reads your district's records."),
   stateAssociationsPanel(h("div", { class: "stack", "aria-live": "polite" })));
+// ATH-13 slice 1: the district's state association notices (sanctions). The server answers each reader with what they may
+// read: the superintendent every one, the school's principal and athletic director their school's, a coach only a
+// suspension naming them. Everyone else gets none, so the card isn't shown. Record only: nothing here changes eligibility.
+const SANCTION_KIND = { warning: "Warning", fine: "Fine", probation: "Probation", forfeit: "Forfeit", postseason_ban: "Postseason ban", coach_suspension: "Coach suspension" };
+const SANCTION_REASON = { ineligible_participant: "Ineligible participant", conduct: "Conduct", rule_violation: "Rule violation", administrative: "Administrative", other: "Other" };
+const SANCTION_STATUS = { in_force: ["expected", "In force"], rescinded: ["absent", "Rescinded"], closed: ["present", "Closed"] };
+const SANCTION_CHANGE = { issued: "Issued", amended: "Amended", rescinded: "Rescinded", closed: "Closed", fine_paid: "Fine marked paid", fine_waived: "Fine waived" };
+const FINE_STATUS = { unpaid: "not paid", paid: "paid", waived: "waived" };
+const sanctionMoney = cents => (cents / 100).toLocaleString(undefined, { style: "currency", currency: "USD" });
+const sanctionTarget = n => n.targetKind === "coach" ? `${n.coachName}, ${n.teamSport} ${TEAM_LEVELS[n.teamLevel] || n.teamLevel}, ${n.schoolName}`
+  : n.targetKind === "team" ? `${n.schoolName} ${n.teamSport}, ${TEAM_LEVELS[n.teamLevel] || n.teamLevel}` : n.schoolName;
+const sanctionLabel = n => `${SANCTION_KIND[n.kind] || n.kind}: ${sanctionTarget(n)}`;
+const sanctionTerms = n => [n.startsOn ? `From ${fullDay(n.startsOn)}` : null, n.endsOn ? `to ${fullDay(n.endsOn)}` : null, n.games ? `${n.games} game${n.games === 1 ? "" : "s"}` : null,
+  n.kind === "fine" ? `${sanctionMoney(n.fineAmountCents)} due ${fullDay(n.fineDueOn)}, ${FINE_STATUS[n.fineStatus] || n.fineStatus}` : null,
+  n.gameOn ? `Game on ${fullDay(n.gameOn)} against ${n.gameOpponent}` : null].filter(Boolean).join(" · ");
+async function associationNoticesCard({ mine = false } = {}) {
+  const list = actList((await safe(api.get("/api/athletics/association-notices")))?.data);
+  if (!list.length) return null;
+  const correction = n => n.resultCorrection ? `Result corrected to ${CONTEST_OUTCOMES[n.resultCorrection.outcome] || n.resultCorrection.outcome}${n.resultCorrection.status === "verified" ? ", verified." : ", waiting for the superintendent to verify."}`
+    : "To apply it, the school corrects the game's score under Games and results and chooses this notice. The superintendent verifies it.";
+  return h("section", { class: "card", "aria-label": "State association notices" }, h("h2", {}, mine ? "Your state association notices" : "State association notices"),
+    h("p", { class: "small muted" }, "Sanctions your state association recorded. EduOS only records them: nothing here changes eligibility, rosters or entries."),
+    list.some(n => n.kind === "fine") ? h("p", { class: "notice" }, "A fine is recorded only. Pay the association directly.") : null,
+    h("ul", { class: "list" }, list.map(n => h("li", {},
+      h("div", { class: "row wrap" }, h("b", { class: "grow" }, sanctionLabel(n)), chip(...(SANCTION_STATUS[n.status] || ["expected", n.status]))),
+      h("p", { class: "small muted" }, [n.associationName, SANCTION_REASON[n.reasonCode] || n.reasonCode, `Version ${n.version}`, `Appeal by ${fullDay(n.appealBy)}`].join(" · ")),
+      h("p", {}, n.summary), sanctionTerms(n) ? h("p", { class: "small" }, sanctionTerms(n)) : null,
+      n.kind === "forfeit" && !mine ? h("p", { class: "small muted" }, correction(n)) : null,
+      h("ul", { class: "list small", "aria-label": `History: ${sanctionLabel(n)}` }, actList(n.history).map(x =>
+        h("li", {}, `${SANCTION_CHANGE[x.change] || x.change}, version ${x.version}, ${fullDay(x.receivedAt)}${x.note ? `: ${x.note}` : ""}`)))))));
+}
 VIEWS.integrations = async () => {
   const r = await api.get("/api/integrations/connectors");
   const { enabled, connectors = [], schools = [], teachers = [] } = r.data;
@@ -10689,6 +10739,7 @@ VIEWS.integrations = async () => {
     state.me.role === "superintendent" ? participationReportCard({ district: true }) : null,
     state.me.role === "superintendent" ? await districtCrossDistrictGamesCard() : null,
     ["superintendent", "it_admin"].includes(state.me.role) ? districtStateAssociationsCard() : null,
+    state.me.role === "superintendent" ? await associationNoticesCard() : null,
     state.me.role === "superintendent" && !state.me.schoolId ? await districtSportsSlipCard() : null];
   if (!enabled) return [...out, h("p", { class: "notice" }, "Data links are off on this server. District IT turns them on by setting INTEGRATIONS_KEY.")];
   const results = new Map(); // connector id -> last preview/apply result (this page view)

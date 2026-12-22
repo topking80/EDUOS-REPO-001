@@ -184,6 +184,16 @@ let ath14c = false, mcSent = [], mcTrail = [];
 // ATH-14 state associations: when set, the district sees a pending association (one vouch, not ours), an active one it proposed
 // and is linked to (slice 2), and another active one it isn't linked to.
 let ath14sa = false, saSent = [];
+// ATH-13 sanctions (slice 1): when set, the district has a recorded fine on S1 and a coach's suspension. The superintendent
+// and the principal read both, a coach only their own suspension, and a teacher who isn't named reads none.
+let ath13 = false;
+const AT13_FINE = { sanctionRef: "sn1", associationId: "sa2", associationName: "University Interscholastic League", status: "in_force", version: 1, kind: "fine", targetKind: "school",
+  schoolName: "Maple Elementary", teamSport: null, teamLevel: null, coachName: null, reasonCode: "administrative", summary: "Late entry forms for the region meet.",
+  startsOn: null, endsOn: null, games: null, fineAmountCents: 25000, fineDueOn: "2099-02-01", fineStatus: "unpaid", gameOn: null, gameOpponent: null, appealBy: "2099-01-31",
+  receivedAt: "2026-12-20T15:00:00Z", updatedAt: "2026-12-20T15:00:00Z", history: [{ version: 1, change: "issued", note: null, receivedAt: "2026-12-20T15:00:00Z" }], resultCorrection: null };
+const AT13_SUSPENSION = { ...AT13_FINE, sanctionRef: "sn2", kind: "coach_suspension", targetKind: "coach", teamSport: "Falcons Soccer", teamLevel: "varsity", coachName: "Casey Coach",
+  reasonCode: "conduct", summary: "Conduct toward an official.", fineAmountCents: null, fineDueOn: null, fineStatus: null, startsOn: "2099-02-01", games: 2 };
+const ath13Notices = role => role === "superintendent" || role === "principal" ? [AT13_FINE, AT13_SUSPENSION] : role === "coach" ? [AT13_SUSPENSION] : [];
 const MC_ANA = "a1111111-0000-4000-8000-000000000001", MC_BEN = "b2222222-0000-4000-8000-000000000002", MC_CARA = "c3333333-0000-4000-8000-000000000003";
 const MC_TRAINER = "d4444444-0000-4000-8000-000000000004", SS_ID = "5a000001-0000-4000-8000-000000000005", SS_CHILD = "c1000001-0000-4000-8000-000000000006";
 // FIN-02: the district budget screen reads the school list; most screens don't ask for it.
@@ -418,6 +428,7 @@ function mockApi(role, pathname, failWebhookLoads = false) {
       case "/api/family/sports-slips": return { data: [{ ...slip, studentId: SS_CHILD, studentName: "Alice A", decision: null, signedName: null, signedAt: null, signedByMe: false }] };
     }
   }
+  if (ath13 && pathname === "/api/athletics/association-notices") return { data: ath13Notices(role) };
   if (ath14sa && pathname === "/api/district/associations") return { data: [
     { id: "sa1", name: "Florida High School Athletic Association", shortName: "FHSAA", state: "FL", status: "pending", vouches: 1, vouchedByUs: false, proposedByUs: false },
     { id: "sa2", name: "University Interscholastic League", shortName: "UIL", state: "TX", status: "active", vouches: 3, vouchedByUs: true, proposedByUs: true },
@@ -1350,8 +1361,9 @@ function startServer() {
       if (pathname.startsWith("/api/district/association-links") && req.method === "POST") {
         let raw = ""; req.on("data", c => { raw += c; });
         return req.on("end", () => { saSent.push({ path: pathname, ...JSON.parse(raw || "{}") });
-          const removed = pathname.endsWith("/remove");
-          res.writeHead(removed ? 200 : 201, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify({ data: removed ? { removedRosters: 2 } : {} })); });
+          const removed = pathname.endsWith("/remove"), members = pathname.endsWith("/members");
+          res.writeHead(removed || members ? 200 : 201, { "content-type": "application/json", "cache-control": "no-store" });
+          res.end(JSON.stringify({ data: removed ? { removedRosters: 2 } : members ? { schools: 2, teams: 3 } : {} })); });
       }
       if (pathname.startsWith("/api/district/associations") && req.method === "POST") {
         let raw = ""; req.on("data", c => { raw += c; });
@@ -2937,6 +2949,66 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       }
       if (saSent.length !== 4) failures.push(`state associations: ${saSent.length} writes sent, expected 4`);
     } finally { page?.close(); ath14sa = false; mockSchool = "s1"; }
+  }
+  // ATH-13 sanctions (slice 1): the superintendent reads the district's notices (a recorded fine says to pay the
+  // association directly) and sends the member list to a linked association with its reference; the principal reads
+  // the school's; a coach reads only their own suspension on My teams; a teacher who isn't named sees no card. All pass axe.
+  {
+    let page;
+    const waitFor = async js => { for (let i = 0; i < 100; i++) { if (await page.eval(js)) return true; await new Promise(r => setTimeout(r, 100)); } return false; };
+    const card = `document.querySelector('main section[aria-label="State association notices"]')`;
+    const sendLabel = "Send member list to University Interscholastic League (UIL), Texas";
+    ath13 = true; ath14sa = true; saSent = [];
+    try {
+      state.role = "superintendent"; mockSchool = null; page = await Page.open(chrome.port);
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/integrations` });
+      await page.mainText();
+      if (!(await waitFor(`(${card}?.innerText || "").includes("Coach suspension")`))) failures.push("superintendent: no state association notices card");
+      const t = await page.eval(`${card}?.innerText || ""`);
+      for (const w of ["Fine: Maple Elementary", "Pay the association directly", "$250.00 due", "not paid", "Appeal by", "Coach suspension: Casey Coach, Falcons Soccer Varsity",
+        "2 games", "Issued, version 1", "nothing here changes eligibility"])
+        if (!t.includes(w)) failures.push(`superintendent notices: "${w}" is missing`);
+      await axeScan(page, "superintendent: state association notices", a11y);
+      if (!(await waitFor(`!!document.querySelector(${jsLiteral(`button[aria-label="${sendLabel}"]`)})`))) failures.push("superintendent: no Send member list on a link");
+      if (!(await page.eval(`(document.querySelector('main section[aria-label="State associations"]')?.innerText || "").includes("No member list sent yet")`)))
+        failures.push("superintendent: the link doesn't say no member list was sent");
+      await page.eval(`document.querySelector(${jsLiteral(`button[aria-label="${sendLabel}"]`)})?.click()`);
+      const refLabel = "Its reference in your school memberships, like us-tx-uil";
+      if (!(await waitFor(`!!document.querySelector(${jsLiteral(`input[aria-label="${refLabel}"]`)})`))) failures.push("superintendent: sending the member list asks for no reference");
+      await axeScan(page, "superintendent: member list reference", a11y);
+      await page.eval(confirmJs(refLabel, "us-tx-uil"));
+      for (let i = 0; i < 50 && !saSent.length; i++) await new Promise(r => setTimeout(r, 100));
+      if (JSON.stringify(saSent[0]) !== JSON.stringify({ path: "/api/district/association-links/sa2/members", associationRef: "us-tx-uil" })) failures.push(`superintendent member list: ${JSON.stringify(saSent[0])}`);
+      if (!(await waitFor(`(document.getElementById("toast")?.textContent || "").includes("Sent 2 schools and 3 teams")`))) failures.push("superintendent member list: no count sent");
+      if (page.errors.length) failures.push(`superintendent notices: ${page.errors[0].split("\n")[0]}`);
+      page.close(); mockSchool = "s1";
+
+      state.role = "principal"; page = await Page.open(chrome.port);
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/activities` });
+      await page.mainText();
+      if (!(await waitFor(`(${card}?.innerText || "").includes("Fine: Maple Elementary")`))) failures.push("principal: no state association notices on Clubs & Sports");
+      await axeScan(page, "principal: state association notices", a11y);
+      page.close();
+
+      state.role = "coach"; page = await Page.open(chrome.port);
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/teams` });
+      await page.mainText();
+      if (!(await waitFor(`(${card}?.innerText || "").includes("Coach suspension: Casey Coach")`))) failures.push("coach: no own suspension on My teams");
+      if ((await page.eval(`${card}?.innerText || ""`)).includes("Fine:")) failures.push("coach: reads a school's fine");
+      if (!(await page.eval(`(${card}?.innerText || "").includes("Your state association notices")`))) failures.push("coach: the card isn't headed as their own");
+      await axeScan(page, "coach: own suspension", a11y);
+      page.close();
+
+      for (const [role, view] of [["teacher", "activities"], ["parent", "activities"]]) {
+        state.role = role; page = await Page.open(chrome.port);
+        await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/${view}` });
+        await page.mainText();
+        await new Promise(r => setTimeout(r, 500));
+        if (await page.eval(`!!${card}`)) failures.push(`${role}: sees state association notices`);
+        page.close();
+      }
+      if (saSent.length !== 1) failures.push(`state association notices: ${saSent.length} writes sent, expected 1`);
+    } finally { page?.close(); ath13 = false; ath14sa = false; mockSchool = "s1"; }
   }
   // ATH-11: the athletic director enters a team in a state championship; the superintendent records a championship,
   // confirms the entry and cancels the championship; a parent and a teacher who isn't the director see nothing. All pass axe.
