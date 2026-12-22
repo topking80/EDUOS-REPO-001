@@ -126,7 +126,7 @@ or `scanning_unavailable`) and nothing is stored. An infected file is refused
 with `file_failed_virus_scan` and the refusal is audited.
 
 Each stored document records when it passed ClamAV (`scanned_at`,
-`db/372_enrollment_document_scanned_at.sql`). Documents stored before uploads
+`db/373_enrollment_document_scanned_at.sql`). Documents stored before uploads
 were scanned have no `scanned_at`, and none is backfilled: the first time
 someone opens one (`GET /api/enrollment/documents/:id`, after the usual access
 check, so a caller who can't see it triggers no scan), its stored bytes are
