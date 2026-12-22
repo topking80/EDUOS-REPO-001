@@ -5610,3 +5610,115 @@ test("Lesson Studio alternatives require a teacher's explicit choice and never e
   assert.deepEqual([...violations], []);
   assert.deepEqual(page.errors, []);
 });
+
+test("Lesson Studio storyboard is teacher-authored, reorderable, timed and printable", {
+  skip: !CHROME && !required && "Chrome not installed", timeout: 40000,
+}, async t => {
+  const { server, state, port } = await startServer();
+  t.after(() => { server.closeAllConnections?.(); server.close(); });
+  const chrome = await startChrome(t);
+  state.role = "teacher";
+  const page = await Page.open(chrome.port);
+  t.after(() => page.close());
+  await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/courses` });
+  assert.match(await page.mainText(), /Lesson Studio/);
+  await page.eval("document.querySelector('a[href=\"/api/learning/lesson-studio\"]').click()");
+  for (let i = 0; i < 100 && !await page.eval("Boolean(document.querySelector('#catalog button'))"); i++) {
+    await new Promise(resolve => setTimeout(resolve, 50));
+  }
+  const setup = await page.eval(`(() => {
+    const q = s => document.querySelector(s);
+    const row = i => q('#storyboardScenes').children[i];
+    const fill = (i, values) => Object.entries(values).forEach(([key, val]) => {
+      const el = row(i).querySelector('[data-scene-field="' + key + '"]');
+      el.value = val; el.dispatchEvent(new Event('input', {bubbles:true}));
+    });
+    q('#editor [name=title]').value = 'Observe a pattern';
+    q('[name=student]').value = 'Read the captions';
+    q('[name=key]').value = 'PRIVATE KEY';
+    q('#storyboardEditor summary').click();
+    q('#addScene').click();
+    q('#showPreview').click();
+    const rejected = q('#preview').hidden && /scene 1/.test(q('#feedback').textContent);
+    fill(0, {title:'First', cue:'PRIVATE CUE', narration:'Notice the shape', caption:'<b>literal caption</b>', seconds:'3'});
+    q('#addScene').click();
+    fill(1, {title:'Second', cue:'PRIVATE CUE 2', narration:'Compare the shape', caption:'Compare', seconds:'3'});
+    row(1).querySelector('button').click();
+    const reordered = row(0).querySelector('[data-scene-field=title]').value === 'Second';
+    for(let i=2;i<8;i++) q('#addScene').click();
+    const limit = q('#addScene').disabled && q('#storyboardScenes').children.length === 8;
+    for(let i=7;i>=2;i--) row(i).querySelector('button:last-child').click();
+    const removed = q('#storyboardScenes').children.length === 2 && !q('#addScene').disabled;
+    fill(0, {seconds:'61'});
+    q('#showPreview').click();
+    const badDuration = q('#preview').hidden && /scene 1/.test(q('#feedback').textContent);
+    fill(0, {seconds:'3'});
+    q('#save').click();
+    q('#showPreview').click();
+    const preview = q('#handout').textContent;
+    return { rejected, reordered, limit, removed, badDuration, preview, shown:!q('#preview').hidden, feedback:q('#feedback').textContent, invalid:[...document.querySelectorAll(':invalid')].map(x=>[x.tagName,x.value,x.validationMessage]), rows:[...q('#storyboardScenes').children].map(x=>[...x.querySelectorAll('input,textarea')].map(x=>x.value)) };
+  })()`);
+  for (const key of ["rejected","reordered","limit","removed","badDuration","shown"]) assert.equal(setup[key], true, key + " " + JSON.stringify(setup));
+  assert.match(setup.preview, /Second[\s\S]*Complete transcript[\s\S]*Second[\s\S]*First/);
+  assert.match(setup.preview, /<b>literal caption<\/b>/);
+  assert.doesNotMatch(setup.preview, /PRIVATE CUE|PRIVATE KEY/);
+  const position = () => page.eval("document.querySelector('.storyboard-preview .story-scene .fine').textContent");
+  const click = i => page.eval(`document.querySelectorAll('.storyboard-preview .buttons button')[${i}].click()`);
+  assert.match(await position(), /Scene 1 of 2/);
+  await click(1); await click(1);
+  await new Promise(r => setTimeout(r, 3300));
+  assert.match(await position(), /Scene 1 of 2/);
+  await click(1);
+  await new Promise(r => setTimeout(r, 3300));
+  assert.match(await position(), /Scene 2 of 2/);
+  await page.send("Emulation.setEmulatedMedia", { features: [{name:"prefers-reduced-motion",value:"reduce"}] });
+  assert.ok(await page.eval("document.querySelectorAll('.storyboard-preview .buttons button')[1].disabled"));
+  await click(0);
+  assert.match(await position(), /Scene 1 of 2/);
+  const violations = [];
+  for (const width of [320,1280]) {
+    await page.send("Emulation.setDeviceMetricsOverride", {width,height:800,deviceScaleFactor:1,mobile:width<768});
+    assert.ok(await page.eval("document.documentElement.scrollWidth <= document.documentElement.clientWidth"));
+    await axeScan(page, "Storyboard student preview " + width, violations);
+  }
+  await page.send("Emulation.setEmulatedMedia", { media:"print", features:[] });
+  assert.ok(await page.eval("getComputedStyle(document.querySelector('.storyboard-preview .story-scene')).display === 'none' && getComputedStyle(document.querySelector('.storyboard-preview ol')).display !== 'none'"));
+  await page.send("Emulation.setEmulatedMedia", { media:"screen", features:[] });
+  const result = await page.eval(`(async () => {
+    const q = s => document.querySelector(s);
+    let blob;
+    const create = URL.createObjectURL, click = HTMLAnchorElement.prototype.click;
+    try {
+      URL.createObjectURL = b => { blob=b; return 'blob:' + location.origin + '/storyboard-test'; };
+      HTMLAnchorElement.prototype.click = function () {};
+      q('#exportStudent').click();
+      const student = await blob.text();
+      q('#back').click();
+      q('#exportTeacher').click();
+      const teacher = await blob.text();
+      q('#storyboardScenes fieldset button:last-child').click();
+      const orig = window.confirm;
+      window.confirm = () => true;
+      try { q('#saved button').click(); } finally { window.confirm = orig; }
+      const restored = q('#storyboardScenes').children.length === 2 &&
+        q('#storyboardScenes [data-scene-field=title]').value === 'Second';
+      return { student, teacher, restored };
+    } finally { URL.createObjectURL=create; HTMLAnchorElement.prototype.click=click; }
+  })()`);
+  assert.match(result.teacher, /PRIVATE CUE/);
+  assert.match(result.student, /Scene 1 · Second[\s\S]*Scene 2 · First/);
+  assert.doesNotMatch(result.student, /PRIVATE CUE|PRIVATE KEY/);
+  assert.equal(result.restored,true);
+  for (const width of [320,1280]) {
+    await page.send("Emulation.setDeviceMetricsOverride", {width,height:800,deviceScaleFactor:1,mobile:width<768});
+    assert.ok(await page.eval("document.documentElement.scrollWidth <= document.documentElement.clientWidth"));
+    await axeScan(page, "Storyboard teacher editor " + width, violations);
+  }
+  assert.ok(await page.eval(`(() => {
+    window.dispatchEvent(new Event('pagehide'));
+    return !document.querySelector('#storyboardScenes').children.length &&
+      !document.querySelector('#storyboardEditor').open && !document.querySelector('#handout').textContent;
+  })()`));
+  assert.deepEqual([...violations],[]);
+  assert.deepEqual(page.errors,[]);
+});
