@@ -213,3 +213,9 @@ All were answered on 19 December 2026 (sections 10 and 11).
 - **How:** Watch puts the signed address from section 20 into the browser's own video player, with no new package. Playback starts when the person presses play. About a minute before the address runs out, the page asks the stream check again. If it says no (a refund, the stream switched off, or closed to the public), the video stops and the page says why. A video that fails asks again, at most every 30 seconds. The Content Security Policy now lets video load from Mux (`media-src https://*.mux.com`, as Mux documents), and nothing else changes.
 - **Browsers:** Safari, iPhone, Android and newer Chrome play the stream. A browser that can't (Firefox) gets a note to use another browser or the EduOS app.
 - **Not yet:** the phone app's player (the next pull request, with Flutter's `video_player`).
+
+## 22. Slice 6 part 3 as built: the phone video player
+
+- **Where:** `mobile/flutter/lib/ui/stream_player.dart`, used by the viewer screen (`viewer_home_screen.dart`) and the family Tickets screen (`screens/tickets_screen.dart`), and `test/viewer_home_test.dart` and `test/commerce_tickets_test.dart`. The owner approved Flutter's `video_player` package on 21 December 2026 ("Start them now", answering the question that named it).
+- **How:** Watch opens a sheet that plays the signed address from section 20 with `video_player` (`2.9.5`, the newest that runs on the app's Flutter 3.24). Nothing plays until the person presses Play. About a minute before the address runs out, the app asks the stream check again. If it says no (a refund, the stream switched off, closed to the public), the video stops and the sheet says why. A video that fails asks again, at most every 30 seconds. Without a connected service, the sheet says the video comes once the school connects one.
+- **Not yet:** passkeys on the phone; recordings and the crew's blur flag (slice 7).

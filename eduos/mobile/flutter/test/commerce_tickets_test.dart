@@ -180,7 +180,7 @@ void streamTests() {
     expect(find.text('Pay \$25.00'), findsOneWidget);
   });
 
-  testWidgets('with a pass, Watch stream confirms access and says video isn\'t in the app yet', (tester) async {
+  testWidgets('with a pass, Watch stream confirms access and says the video waits for the school\'s streaming service', (tester) async {
     final fake = await pumpTickets(tester, 'parent', {
       ...streamShop(),
       'POST /api/events/e2/stream/access': (_) => {'data': {'playbackEnabled': true, 'streamId': 's1', 'eventId': 'e2', 'accessMode': 'paid_pass',
@@ -189,9 +189,9 @@ void streamTests() {
     await tester.tap(find.text('Watch stream'));
     await tester.pumpAndSettle();
     expect(fake.sent('POST', '/api/events/e2/stream/access'), hasLength(1));
-    expect(find.text('You can watch this stream.'), findsOneWidget);
+    expect(find.text('Your pass works. The video plays here once the school connects its streaming service.'), findsOneWidget);
     expect(find.text('Students without media consent are hidden from the video.'), findsOneWidget);
-    expect(find.textContaining('Video isn\'t shown in the app yet.'), findsOneWidget);
+    expect(find.textContaining('It renews while you watch.'), findsOneWidget);
     expect(find.textContaining('secret-token'), findsNothing, reason: 'the playback token is never shown');
   });
 
@@ -204,7 +204,7 @@ void streamTests() {
     await tester.tap(find.text('Watch stream'));
     await tester.pumpAndSettle();
     expect(find.text('This stream needs a livestream pass or a season pass.'), findsOneWidget);
-    expect(find.text('You can watch this stream.'), findsNothing);
+    expect(find.textContaining('Your pass works.'), findsNothing);
     reply = 'media_consent_masking_required';
     ScaffoldMessenger.of(tester.element(find.byType(TicketsBody))).removeCurrentSnackBar();
     await tester.pumpAndSettle();
@@ -229,6 +229,6 @@ void streamTests() {
     expect(find.text('Livestream pass · Ask a parent or guardian to buy this.'), findsOneWidget);
     await tester.tap(find.text('Watch stream'));
     await tester.pumpAndSettle();
-    expect(find.text('You can watch this stream.'), findsOneWidget);
+    expect(find.textContaining('Your pass works.'), findsOneWidget);
   });
 }

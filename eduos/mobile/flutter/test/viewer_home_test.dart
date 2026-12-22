@@ -10,6 +10,7 @@ import 'package:eduos_mobile_branding/core/key_value_store.dart';
 import 'package:eduos_mobile_branding/core/pkce.dart';
 import 'package:eduos_mobile_branding/core/session.dart';
 import 'package:eduos_mobile_branding/main.dart';
+import 'package:eduos_mobile_branding/ui/stream_player.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -163,8 +164,34 @@ void main() {
     await tester.pumpAndSettle(const Duration(seconds: 5));
     await tester.tap(find.text('Watch'));
     await tester.pumpAndSettle();
-    expect(find.text('Your pass works for this stream.'), findsOneWidget);
+    expect(find.text('Your pass works. The video plays here once the school connects its streaming service.'), findsOneWidget);
     expect(fake.sent('POST', '/api/viewer/events/e1/access'), hasLength(2));
+  });
+
+  testWidgets('Watch plays the signed address, and a refund stops it when the view renews', (tester) async {
+    final played = <String>[];
+    StreamWatchSheet.player = (url, onError) {
+      played.add('$url');
+      return Text('Playing $url');
+    };
+    addTearDown(() => StreamWatchSheet.player = (url, onError) => StreamVideo(url: url, onError: onError));
+    var refunded = false;
+    final (_, fake) = await launchViewer(tester, {
+      'POST /api/viewer/events/e1/access': (_) => refunded
+          ? http.Response('{"error":"stream_pass_required"}', 403)
+          : {'data': {'playbackEnabled': true, 'eventId': 'e1', 'accessMode': 'paid_pass', 'token': 'x', 'expiresAt': later,
+              'playback': {'provider': 'mux', 'hlsUrl': 'https://stream.mux.com/concert01.m3u8?token=a.b.c', 'expiresAt': later}, 'playbackReason': null}},
+    });
+    await tester.tap(find.text('Watch'));
+    await tester.pumpAndSettle();
+    expect(played, ['https://stream.mux.com/concert01.m3u8?token=a.b.c']);
+    expect(find.textContaining('It renews while you watch.'), findsOneWidget);
+    refunded = true;
+    await tester.pump(const Duration(minutes: 15));
+    await tester.pumpAndSettle();
+    expect(fake.sent('POST', '/api/viewer/events/e1/access'), hasLength(2), reason: 'the view asked the school again before it ran out');
+    expect(find.text('You need a pass to watch this event.'), findsOneWidget);
+    expect(find.textContaining('Playing'), findsNothing, reason: 'the video stops');
   });
 
   testWidgets('signing out ends the viewer session on the server and on the phone', (tester) async {
