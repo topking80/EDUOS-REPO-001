@@ -73,11 +73,13 @@ describe("WATCH-01 recorded shows", { skip }, () => {
        VALUES($1,$2,$3,'video','events/musical.mp4','video/mp4',1024,$4) RETURNING id`, [ID.d1, ID.s1, musical, USERS.p1[0]])).rows[0].id;
     await admin.query(`INSERT INTO activity_media_participants(district_id,school_id,media_asset_id,student_id,consent_status,added_by)
        VALUES($1,$2,$3,$4,'pending',$5)`, [ID.d1, ID.s1, asset, ID.alice, USERS.p1[0]]);
-    await admin.query("UPDATE event_streams SET media_consent_required=true, unconsented_minors_masked=false WHERE event_id=$1", [musical]);
+    // The live stream hid them; the recording has to say so on its own.
+    await admin.query("UPDATE event_streams SET media_consent_required=true, unconsented_minors_masked=true WHERE event_id=$1", [musical]);
     assert.equal((await publish("p1", { playbackId: "recMusical01" })).body.error, "media_consent_masking_required");
-    await admin.query("UPDATE event_streams SET unconsented_minors_masked=true WHERE event_id=$1", [musical]);
-    const ok = await publish("p1", { playbackId: "recMusical01" });
-    assert.equal(ok.status, 200, JSON.stringify(ok.body)); assert.deepEqual(ok.body.data, { playbackId: "recMusical01", availableUntil: null });
+    assert.equal((await publish("p1", { playbackId: "recMusical01", unconsentedMinorsMasked: "yes" })).body.error, "invalid_recording");
+    const ok = await publish("p1", { playbackId: "recMusical01", unconsentedMinorsMasked: true });
+    assert.equal(ok.status, 200, JSON.stringify(ok.body));
+    assert.deepEqual(ok.body.data, { playbackId: "recMusical01", availableUntil: null, unconsentedMinorsMasked: true });
     const hist = await as("p1")("GET", `/api/events/${musical}/stream/recording`);
     assert.equal(hist.status, 200); assert.equal(hist.body.data[0].playbackId, "recMusical01"); assert.equal(hist.body.data[0].withdrawnAt, null);
   });
@@ -132,7 +134,7 @@ describe("WATCH-01 recorded shows", { skip }, () => {
     assert.deepEqual((await as(gran)("GET", "/api/viewer/recordings")).body.data, []);
     assert.equal((await withdraw("p1")).body.error, "recording_not_found");
 
-    assert.equal((await publish("supt1", { playbackId: "recMusical02", availableUntil: hours(24) })).status, 200);
+    assert.equal((await publish("supt1", { playbackId: "recMusical02", availableUntil: hours(24), unconsentedMinorsMasked: true })).status, 200);
     assert.equal(new URL((await viewerWatch()).body.data.playback.hlsUrl).pathname, "/recMusical02.m3u8");
     await admin.query(`UPDATE event_stream_recordings SET published_at=now()-interval '2 days', available_until=now()-interval '1 hour'
        WHERE event_id=$1 AND withdrawn_at IS NULL`, [musical]);

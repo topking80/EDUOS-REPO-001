@@ -30,7 +30,7 @@ async function gateFor(c, actor, eventId, recorded = false) {
   if (recorded) {
     const rec = await one(c, "SELECT * FROM eduos_stream_recording_available($1)", [event.id]);
     if (!rec || rec.stream_id !== stream.id) return { stream, gate: { allowed: false, status: 404, reason: "recording_not_found" } };
-    stream = { ...stream, live_enabled: true, provider_event_ref: rec.playback_id };
+    stream = { ...stream, live_enabled: true, provider_event_ref: rec.playback_id, unconsented_minors_masked: rec.unconsented_minors_masked };
   }
   const hasPass = await userHasStreamPass(c, actor.districtId, actor.userId, stream);
   const unconsentedCount = await countUnconsentedParticipants(c, actor.districtId, event);

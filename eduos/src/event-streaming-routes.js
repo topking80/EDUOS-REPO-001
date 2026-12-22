@@ -296,7 +296,7 @@ export function registerEventStreamingRoutes(app) {
         if (recorded) {
           const rec = await one(c, "SELECT * FROM eduos_stream_recording_available($1)", [event.id]);
           if (!rec || rec.stream_id !== stream.id) throw new HttpError(404, "recording_not_found");
-          stream = { ...stream, live_enabled: true, provider_event_ref: rec.playback_id };
+          stream = { ...stream, live_enabled: true, provider_event_ref: rec.playback_id, unconsented_minors_masked: rec.unconsented_minors_masked };
         }
         if (stream.audience === "district" && !DISTRICT(a.role)) throw new HttpError(403, "district_stream_audience_required");
         const hasPass = await userHasStreamPass(c, a.districtId, a.userId, stream);
@@ -340,7 +340,8 @@ export function registerEventStreamingRoutes(app) {
   // the event is over and media consent is handled, and can withdraw it; the video stays with the service.
   const RECORDING_REFUSALS = { event_not_found: 404, stream_not_found: 404, recording_not_found: 404, not_allowed: 403,
     event_not_over: 409, media_consent_masking_required: 409 };
-  const recordingOut = r => ({ playbackId: r.playback_id, availableUntil: r.available_until, publishedAt: r.published_at, withdrawnAt: r.withdrawn_at });
+  const recordingOut = r => ({ playbackId: r.playback_id, availableUntil: r.available_until, unconsentedMinorsMasked: r.unconsented_minors_masked,
+    publishedAt: r.published_at, withdrawnAt: r.withdrawn_at });
   app.get("/api/events/:id/stream/recording", requireSession, async (req, res, next) => {
     if (!validId(req.params.id)) return res.status(400).json({ error: "invalid_event_id" });
     try {
@@ -354,15 +355,17 @@ export function registerEventStreamingRoutes(app) {
     const until = b.availableUntil == null ? null : new Date(b.availableUntil);
     if (!validId(req.params.id) || typeof b.playbackId !== "string" || !/^[A-Za-z0-9]{1,128}$/.test(b.playbackId)
         || (until && (Number.isNaN(until.getTime()) || until.getTime() <= Date.now()))
-        || Object.keys(b).some(k => !["playbackId", "availableUntil"].includes(k))) {
+        || (b.unconsentedMinorsMasked !== undefined && typeof b.unconsentedMinorsMasked !== "boolean")
+        || Object.keys(b).some(k => !["playbackId", "availableUntil", "unconsentedMinorsMasked"].includes(k))) {
       return res.status(400).json({ error: "invalid_recording" });
     }
     try {
       const data = await withTenantTransaction(req.actor, async c => {
-        const r = (await one(c, "SELECT eduos_stream_recording_publish($1,$2,$3) AS r", [req.params.id, b.playbackId, until && until.toISOString()])).r;
+        const masked = b.unconsentedMinorsMasked === true;
+        const r = (await one(c, "SELECT eduos_stream_recording_publish($1,$2,$3,$4) AS r", [req.params.id, b.playbackId, until && until.toISOString(), masked])).r;
         if (r !== "ok") throw new HttpError(RECORDING_REFUSALS[r] || 400, r === "not_allowed" ? "school_lead_required" : r);
-        await audit(c, req, "publish", "event_stream_recording", req.params.id, until ? `until=${until.toISOString()}` : "until=school");
-        return { playbackId: b.playbackId, availableUntil: until && until.toISOString() };
+        await audit(c, req, "publish", "event_stream_recording", req.params.id, `until=${until ? until.toISOString() : "school"};masked=${masked}`);
+        return { playbackId: b.playbackId, availableUntil: until && until.toISOString(), unconsentedMinorsMasked: masked };
       });
       res.json({ data });
     } catch (e) { sendError(res, next, e); }

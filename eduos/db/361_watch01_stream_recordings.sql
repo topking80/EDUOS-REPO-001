@@ -2,8 +2,8 @@
 -- After an event ends, its school's principal (or the superintendent) can offer the recording the
 -- streaming service made of it: they paste the recording's playback ID, and may set a last day
 -- ("as long as the school allows"). Publishing is refused until the school has handled media consent
--- the same way the live stream gate does (every participant consented, or the crew hides those who
--- haven't). A recording is watched with the same passes as the live event, through the same gate,
+-- the same way the live stream gate does (every participant consented, or the lead says those who
+-- haven't are hidden in this recording). A recording is watched with the same passes as the live event, through the same gate,
 -- and withdrawing it, or its last day passing, ends access. EduOS stores only the playback ID: the
 -- video stays with the streaming service, and nothing here reads images. No downloads.
 --
@@ -17,6 +17,8 @@ CREATE TABLE event_stream_recordings (
   stream_id uuid NOT NULL REFERENCES event_streams(id) ON DELETE CASCADE,
   playback_id text NOT NULL CHECK (playback_id ~ '^[A-Za-z0-9]{1,128}$'),
   available_until timestamptz,
+  -- The lead says the students without media consent are hidden in this recording (the live stream's own flag doesn't carry over).
+  unconsented_minors_masked boolean NOT NULL DEFAULT false,
   published_by uuid NOT NULL REFERENCES users(id),
   published_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   withdrawn_by uuid REFERENCES users(id),
@@ -40,16 +42,17 @@ END $$;
 
 -- The event's recording that can be watched now, in the caller's district.
 CREATE FUNCTION eduos_stream_recording_available(p_event uuid)
-RETURNS TABLE(recording_id uuid, stream_id uuid, playback_id text, available_until timestamptz, published_at timestamptz)
+RETURNS TABLE(recording_id uuid, stream_id uuid, playback_id text, available_until timestamptz, published_at timestamptz,
+              unconsented_minors_masked boolean)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
-  SELECT r.id, r.stream_id, r.playback_id, r.available_until, r.published_at FROM event_stream_recordings r
+  SELECT r.id, r.stream_id, r.playback_id, r.available_until, r.published_at, r.unconsented_minors_masked FROM event_stream_recordings r
    WHERE r.event_id = p_event AND r.district_id = eduos_ctx_district() AND r.withdrawn_at IS NULL
      AND (r.available_until IS NULL OR r.available_until > now())
 $$;
 
 -- Publishes (or replaces) the event's recording. Answers ok, event_not_found, not_allowed, event_not_over,
 -- stream_not_found or media_consent_masking_required.
-CREATE FUNCTION eduos_stream_recording_publish(p_event uuid, p_playback text, p_until timestamptz) RETURNS text
+CREATE FUNCTION eduos_stream_recording_publish(p_event uuid, p_playback text, p_until timestamptz, p_masked boolean) RETURNS text
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
 DECLARE d uuid := eduos_ctx_district(); e record; s record;
 BEGIN
@@ -60,14 +63,14 @@ BEGIN
   SELECT * INTO s FROM event_streams x WHERE x.event_id = e.id AND x.district_id = d ORDER BY x.created_at DESC, x.id DESC LIMIT 1;
   IF NOT FOUND THEN RETURN 'stream_not_found'; END IF;
   IF greatest(e.ends_at, s.ends_at) > now() THEN RETURN 'event_not_over'; END IF;
-  -- The live gate's consent rule (src/event-streaming.js evaluateStreamAccess), checked once more for the recording.
-  IF s.media_consent_required AND NOT s.unconsented_minors_masked AND eduos_media_unconsented_count(e.school_id, e.id, e.activity_id) > 0 THEN
+  -- The live gate's consent rule (src/event-streaming.js evaluateStreamAccess), for the recording's own masking.
+  IF s.media_consent_required AND NOT coalesce(p_masked, false) AND eduos_media_unconsented_count(e.school_id, e.id, e.activity_id) > 0 THEN
     RETURN 'media_consent_masking_required';
   END IF;
   UPDATE event_stream_recordings SET withdrawn_at = clock_timestamp(), withdrawn_by = eduos_ctx_user()
    WHERE event_id = e.id AND district_id = d AND withdrawn_at IS NULL;
-  INSERT INTO event_stream_recordings(district_id, school_id, event_id, stream_id, playback_id, available_until, published_by)
-    VALUES (d, e.school_id, e.id, s.id, p_playback, p_until, eduos_ctx_user());
+  INSERT INTO event_stream_recordings(district_id, school_id, event_id, stream_id, playback_id, available_until, unconsented_minors_masked, published_by)
+    VALUES (d, e.school_id, e.id, s.id, p_playback, p_until, coalesce(p_masked, false), eduos_ctx_user());
   RETURN 'ok';
 END; $$;
 
@@ -87,7 +90,7 @@ END; $$;
 
 -- The school lead's view of the event's recordings (current and withdrawn).
 CREATE FUNCTION eduos_stream_recording_history(p_event uuid)
-RETURNS TABLE(playback_id text, available_until timestamptz, published_at timestamptz, withdrawn_at timestamptz)
+RETURNS TABLE(playback_id text, available_until timestamptz, unconsented_minors_masked boolean, published_at timestamptz, withdrawn_at timestamptz)
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
 DECLARE d uuid := eduos_ctx_district(); e record;
 BEGIN
@@ -95,7 +98,7 @@ BEGIN
   SELECT id, school_id INTO e FROM school_events WHERE id = p_event AND district_id = d;
   IF NOT FOUND THEN RAISE EXCEPTION 'event not found' USING ERRCODE = 'P0002'; END IF;
   IF NOT eduos_stream_blur_lead(e.school_id) THEN RAISE EXCEPTION 'not a school lead' USING ERRCODE = '42501'; END IF;
-  RETURN QUERY SELECT r.playback_id, r.available_until, r.published_at, r.withdrawn_at FROM event_stream_recordings r
+  RETURN QUERY SELECT r.playback_id, r.available_until, r.unconsented_minors_masked, r.published_at, r.withdrawn_at FROM event_stream_recordings r
     WHERE r.event_id = e.id AND r.district_id = d ORDER BY r.published_at DESC LIMIT 20;
 END; $$;
 
@@ -212,6 +215,6 @@ BEGIN
           set_config('app.school_id', coalesce(prev_school, ''), true);
 END $$;
 
-REVOKE ALL ON FUNCTION eduos_stream_recording_available(uuid), eduos_stream_recording_publish(uuid, text, timestamptz),
+REVOKE ALL ON FUNCTION eduos_stream_recording_available(uuid), eduos_stream_recording_publish(uuid, text, timestamptz, boolean),
   eduos_stream_recording_withdraw(uuid), eduos_stream_recording_history(uuid), eduos_viewer_recording_catalog_rows(),
   eduos_viewer_recording_catalog(integer), eduos_viewer_recording_place(uuid, uuid) FROM PUBLIC;
