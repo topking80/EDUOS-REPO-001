@@ -75,6 +75,17 @@ export function registerClassroomExchangeRoutes(app) {
     return { id };
   }));
 
+  app.post(BASE + "/pickup-reviews/:id/resolve", requireSession, permitted, limit, requireCsrf, run(async (c, req) => {
+    if (req.actor.membershipRole !== "superintendent") throw new HttpError(403, "exchange_forbidden");
+    const { commandId, resolution } = req.body ?? {};
+    if (!validId(req.params.id) || !validId(commandId) || !keysOnly(req.body, ["commandId","resolution"]) ||
+      !["release_lot", "withdraw_lot"].includes(resolution)) {
+      throw new HttpError(400, "invalid_exchange_input");
+    }
+    const { id } = await one(c, "SELECT eduos_cox_resolve_pickup($1,$2,$3) AS id", [req.params.id,commandId,resolution]);
+    return { id };
+  }));
+
   app.post(BASE + "/lots", requireSession, permitted, limit, requireCsrf, command("create"));
   app.post(BASE + "/lots/:id/:action", requireSession, permitted, limit, requireCsrf, command(null, LOT_ACTIONS));
   app.post(BASE + "/claims/:id/:action", requireSession, permitted, limit, requireCsrf, command(null, CLAIM_ACTIONS));
