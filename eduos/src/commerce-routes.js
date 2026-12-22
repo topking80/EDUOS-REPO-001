@@ -178,6 +178,82 @@ export function registerCommerceRoutes(app) {
     return refundPayment(c, req, req.params.id);
   }));
 
+  // WATCH-01 slice 9 (db/368): refund helpers for viewer passes. The owner chose "Helper asks, principal confirms":
+  // a principal or the superintendent names staff at a school as helpers; a helper asks for a viewer sale's refund,
+  // and the principal or superintendent confirms it, which runs the existing refund as them. Two people on each refund.
+  const helperLimiter = rateLimit({ windowMs: 15 * 60_000, limit: 60, standardHeaders: true, legacyHeaders: false, keyGenerator: req => `viewer-refund:${req.actor.userId}` });
+  const leadSchool = (req, given) => {
+    if (req.actor.role === "principal") return req.actor.schoolId;
+    need(validId(given), 400, "invalid_school_id");
+    return given;
+  };
+  const leadOnly = fn => wrap(async (c, req) => {
+    try { return await fn(c, req); }
+    catch (e) { if (e?.code === "42501") need(false, 403, "school_lead_required"); if (e?.code === "P0002") need(false, 404, "refund_request_not_found"); throw e; }
+  });
+  app.get("/api/commerce/viewer-refund-helpers", requireSession, requirePermission("commerce", "refund"), leadOnly(async (c, req) =>
+    (await rows(c, "SELECT * FROM eduos_viewer_refund_delegates($1)", [leadSchool(req, req.query.schoolId)]))
+      .map(h => ({ userId: h.user_id, name: h.display_name, namedAt: h.named_at, expiresAt: h.expires_at }))));
+  app.put("/api/commerce/viewer-refund-helpers", requireSession, requireCsrf, requirePermission("commerce", "refund"), leadOnly(async (c, req) => {
+    const b = req.body || {};
+    need(validId(b.userId) && typeof b.expiresAt === "string" && Number.isFinite(Date.parse(b.expiresAt))
+      && Object.keys(b).every(k => ["userId", "expiresAt", "schoolId"].includes(k)), 400, "invalid_refund_helper");
+    const school = leadSchool(req, b.schoolId);
+    const r = (await one(c, "SELECT eduos_viewer_refund_delegate_set($1,$2,$3,true) AS r", [school, b.userId, new Date(b.expiresAt).toISOString()])).r;
+    need(r !== "not_allowed", 403, "school_lead_required");
+    need(r !== "user_not_eligible", 400, "refund_helper_not_eligible");
+    need(r !== "invalid_expiry", 400, "refund_helper_expiry_invalid");
+    await audit(c, req, "name_refund_helper", "viewer_refund_helper", b.userId, `school=${school};until=${new Date(b.expiresAt).toISOString()}`);
+    return { userId: b.userId, expiresAt: new Date(b.expiresAt).toISOString() };
+  }));
+  app.post("/api/commerce/viewer-refund-helpers/remove", requireSession, requireCsrf, requirePermission("commerce", "refund"), leadOnly(async (c, req) => {
+    const b = req.body || {};
+    need(validId(b.userId) && Object.keys(b).every(k => ["userId", "schoolId"].includes(k)), 400, "invalid_refund_helper");
+    const school = leadSchool(req, b.schoolId);
+    const r = (await one(c, "SELECT eduos_viewer_refund_delegate_set($1,$2,null,false) AS r", [school, b.userId])).r;
+    need(r !== "not_allowed", 403, "school_lead_required");
+    need(r === "ok", 404, "refund_helper_not_found");
+    await audit(c, req, "remove_refund_helper", "viewer_refund_helper", b.userId, `school=${school}`);
+    return { removed: true };
+  }));
+  // Viewer sales at a school: its lead, or a helper there (their own school only).
+  app.get("/api/commerce/viewer-sales", requireSession, helperLimiter, wrap(async (c, req) => {
+    const school = req.actor.role === "superintendent" ? req.query.schoolId : req.actor.schoolId;
+    need(validId(school), 400, "invalid_school_id");
+    let list;
+    try { list = await rows(c, "SELECT * FROM eduos_viewer_sales($1)", [school]); }
+    catch (e) { if (e?.code === "42501") need(false, 403, "refund_helper_required"); throw e; }
+    await audit(c, req, "read", "viewer_sales", school, `count=${list.length}`);
+    return list.map(x => ({ paymentId: x.payment_id, title: x.event_title, payer: x.payer_name, amountCents: x.amount_cents, currency: x.currency,
+      status: x.status, createdAt: x.created_at, refundRequested: x.refund_requested,
+      canRequest: x.status === "succeeded" && !x.checked_in && !x.refund_requested }));
+  }));
+  app.post("/api/commerce/viewer-sales/:id/refund-request", requireSession, requireCsrf, helperLimiter, wrap(async (c, req) => {
+    need(validId(req.params.id), 400, "invalid_payment_id");
+    const r = (await one(c, "SELECT eduos_viewer_refund_request($1) AS r", [req.params.id])).r;
+    need(r !== "not_allowed", 403, "refund_helper_required");
+    need(r !== "payment_not_found", 404, "payment_not_found");
+    need(r !== "payment_not_refundable", 409, "payment_not_refundable");
+    need(r !== "already_requested", 409, "refund_already_requested");
+    await audit(c, req, "request_refund", "commerce_payment", req.params.id, "viewer=1");
+    return { __status: 201, data: { paymentId: req.params.id, requested: true } };
+  }));
+  app.get("/api/commerce/viewer-refund-requests", requireSession, requirePermission("commerce", "refund"), leadOnly(async (c, req) =>
+    (await rows(c, "SELECT * FROM eduos_viewer_refund_requests($1)", [leadSchool(req, req.query.schoolId)]))
+      .map(r => ({ id: r.request_id, paymentId: r.payment_id, title: r.event_title, payer: r.payer_name, amountCents: r.amount_cents,
+        currency: r.currency, requestedBy: r.requested_by_name, requestedAt: r.requested_at }))));
+  // Confirming runs the district's own refund as the principal or superintendent; a refusal there rolls the decision back.
+  app.post("/api/commerce/viewer-refund-requests/:id/decision", limiter, requireSession, requireCsrf, requirePermission("commerce", "refund"), phased(async (c, req) => {
+    const b = req.body || {};
+    need(validId(req.params.id) && ["approved", "declined"].includes(b.decision) && Object.keys(b).every(k => k === "decision"), 400, "invalid_decision");
+    let paymentId;
+    try { paymentId = (await one(c, "SELECT eduos_viewer_refund_decide($1,$2) AS p", [req.params.id, b.decision === "approved"])).p; }
+    catch (e) { if (e?.code === "42501") need(false, 403, "refund_confirm_not_allowed"); if (e?.code === "P0002") need(false, 404, "refund_request_not_found"); throw e; }
+    await audit(c, req, b.decision === "approved" ? "confirm_refund_request" : "decline_refund_request", "viewer_refund_request", req.params.id, `payment=${paymentId}`);
+    if (b.decision === "declined") return { declined: true };
+    return refundPayment(c, req, paymentId);
+  }));
+
   // Leaders: revenue by line and recent payments (principal: own school).
   app.get("/api/commerce/report", requireSession, requirePermission("commerce", "report"), wrap(async (c, req) => {
     const a = req.actor, from = req.query.from, to = req.query.to;
