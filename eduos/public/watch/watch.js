@@ -8,15 +8,15 @@ const $ = id => document.getElementById(id);
 const hasPasskeys = typeof window.PublicKeyCredential === "function" && !!navigator.credentials;
 const bytes = s => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(s.length / 4) * 4, "=")), c => c.charCodeAt(0));
 const b64 = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-const csrf = async () => { const t = await get("/api/csrf"); return t.ok ? (await t.json()).csrfToken : ""; };
-const send = async (path, body, token, method = "POST") => {
-  const r = await fetch(path, { method, credentials: "same-origin", headers: { "content-type": "application/json", ...(token ? { "X-CSRF-Token": token } : {}) }, body: JSON.stringify(body) });
+const csrf = async signal => { const t = await get("/api/csrf", { signal }); return t.ok ? (await t.json()).csrfToken : ""; };
+const send = async (path, body, token, signal, method = "POST") => {
+  const r = await fetch(path, { signal, method, credentials: "same-origin", headers: { "content-type": "application/json", ...(token ? { "X-CSRF-Token": token } : {}) }, body: JSON.stringify(body) });
   return { status: r.status, body: await r.json().catch(() => ({})) };
 };
 const say = text => { $("status").textContent = text; };
 // A message stays until the next press, so it never covers the page for long.
 document.addEventListener("click", e => { if (e.target.closest("button")) say(""); }, true);
-const get = path => fetch(path, { credentials: "same-origin", headers: { accept: "application/json" } });
+const get = (path, opts) => fetch(path, { ...opts, credentials: "same-origin", headers: { accept: "application/json" } });
 
 async function showSignIn(schoolAccount) {
   stopPlayer();
@@ -123,7 +123,7 @@ async function offerRatings(passes) {
     pick.addEventListener("change", async () => {
       if (!pick.value) return;
       try {
-        const res = await send(`/api/viewer/events/${encodeURIComponent(li.dataset.event)}/rating`, { stars: Number(pick.value) }, await csrf(), "PUT");
+        const res = await send(`/api/viewer/events/${encodeURIComponent(li.dataset.event)}/rating`, { stars: Number(pick.value) }, await csrf(), undefined, "PUT");
         say(res.status === 200 ? `Thanks. You gave ${title} ${pick.value} of 5 stars.` : refused(res.body, "Couldn't save your rating. Try again."));
       } catch { say("You're offline. Try again when you're connected."); }
     });
@@ -177,6 +177,8 @@ async function confirmPass(orderId, body) {
 const NO_SERVICE = "Your pass works. The video plays here once the school connects its streaming service.";
 // HLS plays natively in Safari, on iPhone and Android, and in newer Chrome; Firefox needs another browser.
 const NO_HLS = "Your pass works, but this browser can't play the stream. Try Safari or Chrome, or the EduOS app.";
+let streamGen = 0, streamAbort = null;
+const selectionKey = e => e ? `${e.eventId}:${e.recorded ? "recording" : "live"}` : null;
 let current = null, renew = null, lastRetry = 0;
 
 /** Hides the video and stops it: a hidden video keeps playing its sound. */
@@ -185,6 +187,9 @@ function hideVideo() {
 }
 
 function stopPlayer() {
+  streamGen++;
+  streamAbort?.abort();
+  streamAbort = null;
   clearTimeout(renew); renew = null; current = null;
   hideVideo();
 }
@@ -201,7 +206,21 @@ function showVideo(playback, keepPlaying) {
 
 /** Asks the school's stream check again; a refusal (refund, stream off, closed to the public) stops the video. */
 async function openStream(e, renewing) {
-  const res = await send(`/api/viewer/events/${encodeURIComponent(e.eventId)}/${e.recorded ? "recording/" : ""}access`, {}, await csrf());
+  if (!renewing) stopPlayer();
+  streamAbort?.abort();
+  const controller = streamAbort = new AbortController();
+  const gen = streamGen, key = selectionKey(e);
+  const isStale = () => gen !== streamGen || controller.signal.aborted || (renewing && selectionKey(current) !== key);
+  let res;
+  try {
+    const token = await csrf(controller.signal);
+    if (isStale()) return null;
+    res = await send(`/api/viewer/events/${encodeURIComponent(e.eventId)}/${e.recorded ? "recording/" : ""}access`, {}, token, controller.signal);
+    if (isStale()) return null;
+  } catch (err) {
+    if (err.name === "AbortError" || isStale()) return null;
+    throw err;
+  }
   if (res.status !== 200) {
     if (renewing) { stopPlayer(); $("playerNote").textContent = refused(res.body, "The stream has stopped."); }
     else say(refused(res.body, "Couldn't open the stream. Try again."));
@@ -212,14 +231,17 @@ async function openStream(e, renewing) {
   $("playerWhat").textContent = `${e.recorded ? "Recording of " : ""}${e.title}, ${e.school}. This view is good until ${until}; it renews while you watch.`;
   showVideo(d.playback, renewing);
   clearTimeout(renew);
-  renew = setTimeout(() => openStream(e, true).catch(() => {}), Math.max(30_000, Date.parse(d.expiresAt) - Date.now() - 60_000));
+  if (isStale()) return null;
+  renew = setTimeout(() => {
+    if (gen === streamGen && selectionKey(current) === key) openStream(e, true).catch(() => {});
+  }, Math.max(30_000, Date.parse(d.expiresAt) - Date.now() - 60_000));
   return d;
 }
 
 async function watch(e, b) {
   b.disabled = true;
   try {
-    if (!await openStream(e, false)) return;
+    if (!await openStream(e, false) || selectionKey(current) !== selectionKey(e)) return;
     openUnder($("player"), b);
   } catch { say("You're offline. Try again when you're connected."); }
   finally { b.disabled = false; }
@@ -295,6 +317,7 @@ async function load() {
 }
 
 $("signout").addEventListener("click", async () => {
+  stopPlayer();
   const button = $("signout"); button.disabled = true;
   try {
     const t = await get("/api/csrf");

@@ -1,4 +1,5 @@
 import 'package:flutter/widgets.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:rive/rive.dart';
 
@@ -93,8 +94,8 @@ class _EduOsAgentAvatarState extends State<EduOsAgentAvatar>
     final id = ++_loadId;
     final spec = eduOsAgentSpecFor(widget.agent);
     try {
-      final file = await RiveFile.asset(spec.asset,
-          bundle: _bundle, loadCdnAssets: false);
+      final bytes = await (_bundle ?? rootBundle).load(spec.asset);
+      final file = RiveFile.import(bytes, loadCdnAssets: false);
       if (!mounted || id != _loadId) return;
       final board = file.artboardByName(spec.artboard) ?? file.mainArtboard;
       final machine = StateMachineController.fromArtboard(

@@ -26,7 +26,7 @@ void main() {
               {'id': 'oa2', 'contestId': 'e1', 'status': 'requested'},
             ]},
         'GET /api/activities/a1/eligibility': (_) => {'data': {'students': [
-              {'studentId': 'st1', 'name': 'Alice A', 'status': 'eligible', 'reasons': []},
+              {'studentId': 'st1', 'name': 'Alice A', 'status': 'eligible', 'reasons': [], 'warnings': [{'rule': 'physical', 'text': 'Physical expires on 3 Mar 2027'}]},
               {'studentId': 'st2', 'name': 'Ben B', 'status': 'not_eligible', 'reasons': [{'rule': 'attendance', 'text': 'Attendance below the district minimum'}]},
             ]}},
       };
@@ -49,6 +49,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('1 eligible · 1 not eligible · 0 not enough records'), findsOneWidget);
     expect(find.text('Attendance below the district minimum'), findsOneWidget);
+    expect(find.text('Physical expires on 3 Mar 2027'), findsOneWidget, reason: 'ATH-07: the physical warning shows, in plain words');
     expect(fake.requests.where((r) => r.method == 'POST'), isEmpty);
   });
 

@@ -1,6 +1,6 @@
 # ATH-07 physical and medical clearance: requirements (ENG-04)
 
-Status: **requirements agreed (22 December 2026).** The owner chose every suggested default in the open questions ("Yes, use all 12", covering this brief and ATH-13). Slice 1 is next.
+Status: **requirements agreed (22 December 2026).** The owner chose every suggested default in the open questions ("Yes, use all 12", covering this brief and ATH-13). Slice 1 is built; slice 2 is next.
 
 ## 1. Problem
 
@@ -326,6 +326,14 @@ the PR reports what was run locally separately.
    The coach, athletic director and principal see it in the views they already
    have. No new table of health data. Shows the effect on cross-district and
    association rosters in tests.
+   **Slice 1 (built):** `db/364_ath07_physical_in_eligibility.sql` adds
+   `physical_rule` (block, warn or off; block for new districts, and warn for districts already on EduOS at the upgrade, owner 22 December 2026: "Start on warn") and `physical_days`
+   (default 365, 30 to 800) to `sports_eligibility_policy`, set on the web
+   (Data links, "Sports eligibility" card) by the superintendent only. The
+   length fills in the expiry when a recorder leaves it empty; recorded
+   expiries never change. Words: "No physical on file", "Physical expired",
+   "Physical expires on 3 Mar 2027" (a warning within 30 days). The fixed end
+   date option in Q2 (such as 30 June) is not built.
 2. **Trainer and recorder rules.** The athletic trainer reads and records
    clearance dates at its school; the record form shows for the nurse on the
    web; the recorder set changes per Q1. District rule for how long a physical

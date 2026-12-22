@@ -56,6 +56,9 @@ describe("37.6.0 sports eligibility, athletic directors and permission slips aga
       await admin.query("INSERT INTO attendance_events(district_id,student_id,event_date,status) VALUES($1,$2,current_date-$3::int,'present')", [ID.d1, ID.alice, i]);
       await admin.query("INSERT INTO attendance_events(district_id,student_id,event_date,status) VALUES($1,$2,current_date-$3::int,$4)", [ID.d1, ID.bob, i, i <= 5 ? "absent" : "present"]);
     }
+    // ATH-07: both have a current physical, so these cases are about grades and attendance (block is the default).
+    for (const st of [ID.alice, ID.bob])
+      await admin.query("INSERT INTO student_physical_clearances(district_id,school_id,student_id,cleared_on,expires_on,recorded_by) VALUES($1,$2,$3,current_date-10,current_date+300,$4)", [ID.d1, ID.s1, st, USERS.p1[0]]);
   });
   after(async () => { await server?.stop(); await admin?.end(); await idp?.close(); await db?.drop(); });
 
@@ -66,7 +69,7 @@ describe("37.6.0 sports eligibility, athletic directors and permission slips aga
     assert.equal(byName["Alice A"].status, "eligible");
     assert.equal(byName["Bob B"].status, "not_eligible");
     assert.deepEqual(byName["Bob B"].reasons.map(x => x.rule).sort(), ["attendance", "grades"]);
-    for (const st of r.body.data.students) assert.deepEqual(Object.keys(st).sort(), ["grade", "jersey", "name", "reasons", "status", "studentId"]);
+    for (const st of r.body.data.students) assert.deepEqual(Object.keys(st).sort(), ["grade", "jersey", "name", "reasons", "status", "studentId", "warnings"]);
     assert.doesNotMatch(JSON.stringify(r.body.data.students), /\b(95|40|50)\b/, "no percentages or scores leave the server");
     const a = await admin.query("SELECT detail FROM audit_events WHERE action='view' AND resource_type='sports_eligibility' ORDER BY occurred_at DESC LIMIT 1");
     assert.match(String(a.rows[0].detail), /eligible=1;not_eligible=1/);
@@ -115,6 +118,79 @@ describe("37.6.0 sports eligibility, athletic directors and permission slips aga
     const bob = (await as("t1")("GET", `/api/activities/${team.id}/eligibility`)).body.data.students.find(x => x.name === "Bob B");
     assert.deepEqual(bob.reasons.map(x => x.rule), ["grades"], "attendance now meets the district rule");
     await assert.rejects(asApp("principal", USERS.p1[0], ID.s1, c => c.query("UPDATE sports_eligibility_policy SET min_records=1")).then(r => { if (r.rowCount === 0) throw new Error("row-level security"); }), /row-level security/);
+  });
+
+  describe("ATH-07 slice 1: the physical counts in eligibility", () => {
+    const view = async () => (await as("t1")("GET", `/api/activities/${team.id}/eligibility`)).body.data;
+    const alice = async () => (await view()).students.find(x => x.name === "Alice A");
+    const policy = extra => ({ minCoursePercent: 60, minAttendancePercent: 40, windowDays: 30, minRecords: 5, ...extra });
+    const physical = (from, to) => admin.query(`INSERT INTO student_physical_clearances(district_id,school_id,student_id,cleared_on,expires_on,recorded_by)
+      VALUES($1,$2,$3,current_date+$4::int,current_date+$5::int,$6)`, [ID.d1, ID.s1, ID.alice, from, to, USERS.p1[0]]);
+
+    it("only the superintendent sets the physical rule and length; a coach, teacher or principal can't", async () => {
+      const before = (await as("t1")("GET", "/api/sports/eligibility-policy")).body.data;
+      assert.deepEqual([before.physicalRule, before.physicalDays], ["block", 365], "the owner's defaults");
+      for (const who of ["t1", "t2", "p1", "vp1", "pa"]) assert.equal((await as(who)("PUT", "/api/sports/eligibility-policy", policy({ physicalRule: "off" }))).status, 403, who);
+      for (const bad of [{ physicalRule: "sometimes" }, { physicalDays: 29 }, { physicalDays: 801 }, { physicalDays: 365.5 }])
+        assert.equal((await as("supt1")("PUT", "/api/sports/eligibility-policy", policy(bad))).status, 400, JSON.stringify(bad));
+      await assert.rejects(asApp("teacher", USERS.t1[0], ID.s1, c => c.query("UPDATE sports_eligibility_policy SET physical_rule='off'")).then(r => { if (r.rowCount === 0) throw new Error("row-level security"); }), /row-level security/);
+      await assert.rejects(asApp("superintendent", USERS.supt1[0], null, c => c.query("UPDATE sports_eligibility_policy SET physical_days=10")), /check constraint/);
+      assert.equal((await as("t1")("GET", "/api/sports/eligibility-policy")).body.data.physicalRule, "block");
+    });
+
+    it("block, warn and off change the coach's result; the words name no condition", async () => {
+      await physical(-400, -1);
+      let a = await alice();
+      assert.deepEqual([a.status, a.reasons, a.warnings], ["not_eligible", [{ rule: "physical", text: "Physical expired" }], []]);
+      const audit = await admin.query("SELECT detail FROM audit_events WHERE action='view' AND resource_type='sports_eligibility' ORDER BY occurred_at DESC LIMIT 1");
+      assert.doesNotMatch(String(audit.rows[0].detail), /physical|expired/i, "the audit keeps counts only");
+      const ws = (await as("t1")("GET", "/api/coach/teams")).body.data.teams.find(t => t.id === team.id);
+      assert.equal(ws.roster.find(r => r.studentId === ID.alice).eligibility, "not_eligible", "the coach workspace uses the same rule");
+      assert.equal((await as("supt1")("PUT", "/api/sports/eligibility-policy", policy({ physicalRule: "warn" }))).status, 200);
+      a = await alice();
+      assert.deepEqual([a.status, a.reasons, a.warnings], ["eligible", [], [{ rule: "physical", text: "Physical expired" }]]);
+      assert.equal((await as("supt1")("PUT", "/api/sports/eligibility-policy", policy({ physicalRule: "off" }))).status, 200);
+      a = await alice();
+      assert.deepEqual([a.status, a.reasons, a.warnings], ["eligible", [], []]);
+      // Back to block; a physical expiring within 30 days warns and still lets the athlete play.
+      assert.equal((await as("supt1")("PUT", "/api/sports/eligibility-policy", policy({ physicalRule: "block" }))).status, 200);
+      await physical(-300, 20);
+      a = await alice();
+      assert.equal(a.status, "eligible");
+      assert.equal(a.warnings.length, 1);
+      assert.match(a.warnings[0].text, /^Physical expires on \d{1,2} [A-Z][a-z]{2} \d{4}$/);
+      assert.doesNotMatch(JSON.stringify(await view()), /injur|concuss|diagnos|condition|cleared_on|clearedOn|recorded_by/i);
+      const d = await admin.query("SELECT detail FROM audit_events WHERE resource_type='sports_eligibility_policy' ORDER BY occurred_at DESC LIMIT 1");
+      assert.match(String(d.rows[0].detail), /;physical=block;physical_days=365$/);
+    });
+
+    it("a recorder who leaves the expiry empty gets the district's physical length", async () => {
+      assert.equal((await as("supt1")("PUT", "/api/sports/eligibility-policy", policy({ physicalDays: 400 }))).status, 200);
+      assert.equal((await as("t1")("GET", "/api/sports/eligibility-policy")).body.data.physicalRule, "block", "left out keeps the rule");
+      const day = (await admin.query("SELECT (current_date-5)::text AS d, (current_date-5+400)::text AS e")).rows[0];
+      const r = await as("p1")("POST", `/api/students/${ID.alice}/physical-clearance`, { clearedOn: day.d });
+      assert.equal(r.status, 201, JSON.stringify(r.body));
+      assert.equal(r.body.data.expiresOn, day.e);
+      assert.equal((await as("p1")("POST", `/api/students/${ID.alice}/physical-clearance`, { clearedOn: day.d, expiresOn: "not-a-day" })).status, 400);
+      assert.equal((await as("t1")("POST", `/api/students/${ID.alice}/physical-clearance`, { clearedOn: day.d })).status, 403, "a coach doesn't record");
+      assert.equal((await alice()).warnings.length, 0);
+      assert.equal((await as("supt1")("PUT", "/api/sports/eligibility-policy", policy({ physicalDays: 365 }))).status, 200);
+    });
+
+    it("a district already on EduOS at the upgrade starts on warn; a new district starts on block", async () => {
+      const fresh = (await admin.query("INSERT INTO districts(name) VALUES('Fresh district') RETURNING physical_rule_start")).rows[0];
+      assert.equal(fresh.physical_rule_start, "block", "districts made after db/364 block");
+      const saved = (await admin.query("DELETE FROM sports_eligibility_policy WHERE district_id=$1 RETURNING *", [ID.d1])).rows[0];
+      await admin.query("UPDATE districts SET physical_rule_start='warn' WHERE id=$1", [ID.d1]);
+      try {
+        const read = (await as("t1")("GET", "/api/sports/eligibility-policy")).body.data;
+        assert.deepEqual([read.physicalRule, read.set], ["warn", false]);
+        assert.equal((await as("supt1")("PUT", "/api/sports/eligibility-policy", policy())).body.data.physicalRule, "warn", "saving other rules keeps warn");
+      } finally {
+        await admin.query("UPDATE districts SET physical_rule_start='block' WHERE id=$1", [ID.d1]);
+        await admin.query("UPDATE sports_eligibility_policy SET physical_rule=$2 WHERE district_id=$1", [ID.d1, saved?.physical_rule || "block"]);
+      }
+    });
   });
 
   it("roster rows are scoped in the database, not only in the routes", async () => {

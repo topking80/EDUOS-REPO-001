@@ -61,6 +61,77 @@ export async function userHasStreamPass(c, districtId, userId, stream) {
   return Boolean(row);
 }
 
+const canWatch = a => ["superintendent", "it_admin", "principal", "vice_principal", "teacher", "parent", "pupil"].includes(a.role);
+const publishedAt = rec => rec.published_at ? new Date(rec.published_at).toISOString() : null;
+
+async function evaluateEventStreamGate(c, a, eventId, recorded, nowMs) {
+  const event = await one(c, `SELECT id,school_id,activity_id,status FROM school_events
+      WHERE id=$1 AND district_id=$2 AND ($3::uuid IS NULL OR school_id=$3)`,
+    [eventId, a.districtId, DISTRICT(a.role) ? null : a.schoolId]);
+  if (!event || (!(event.status === "published" || (recorded && event.status === "completed")) && !LEAD(a.role))) throw new HttpError(404, "event_not_found");
+  const stream = await one(c, `SELECT * FROM event_streams WHERE event_id=$1 AND district_id=$2 ORDER BY created_at DESC LIMIT 1`,
+    [event.id, a.districtId]);
+  if (!stream) throw new HttpError(404, "stream_not_found");
+  return streamGate(c, a, event, stream, recorded, nowMs);
+}
+
+export async function streamGate(c, actor, event, stream, recorded, nowMs = Date.now()) {
+  let recording = null;
+  if (recorded) {
+    recording = await one(c, "SELECT * FROM eduos_stream_recording_available($1)", [event.id]);
+    const until = recording?.available_until;
+    const available = until == null || new Date(until).getTime() - nowMs >= 1000;
+    if (!recording || recording.stream_id !== stream.id || !available) {
+      return { stream, gate: { allowed: false, status: 404, reason: "recording_not_found" } };
+    }
+    stream = { ...stream, live_enabled: true, provider_event_ref: recording.playback_id, unconsented_minors_masked: recording.unconsented_minors_masked };
+  }
+  if (stream.audience === "district" && !DISTRICT(actor.role)) throw new HttpError(403, "district_stream_audience_required");
+  const hasPass = await userHasStreamPass(c, actor.districtId, actor.userId, stream);
+  const unconsentedCount = await countUnconsentedParticipants(c, actor.districtId, event);
+  return { stream, recording, gate: evaluateStreamAccess({ stream, hasPass, isLead: LEAD(actor.role), unconsentedCount }) };
+}
+
+export function issueStreamAccess(actor, stream, recording, gate) {
+  try {
+    return signStreamToken({
+      streamId: stream.id, eventId: stream.event_id, districtId: actor.districtId, userId: actor.userId,
+      viewerId: actor.viewerId, accessMode: stream.access_mode, masked: gate.unconsentedExcludedOrBlurred,
+      tokenType: recording ? "recording" : "live",
+      ...(recording && { recordingId: recording.recording_id, recordingPublishedAt: publishedAt(recording) })
+    }, signingSecret(), 900, { maxExpiresAt: recording?.available_until });
+  } catch (e) {
+    if (e.message === "stream_token_window_expired") throw new HttpError(404, "recording_not_found");
+    throw e;
+  }
+}
+
+export function streamClaims(token, expected, expectedType, nowMs) {
+  const check = verifyStreamToken(token, signingSecret(), expected, { nowMs });
+  if (!check.ok) throw new HttpError(403, check.reason);
+  const { tokenType } = check.claims;
+  if (!["live", "recording"].includes(tokenType) || (expectedType !== undefined && expectedType !== tokenType)) {
+    throw new HttpError(403, "stream_token_scope_mismatch");
+  }
+  return check.claims;
+}
+
+export function verifiedStream(claims, { stream, recording, gate }) {
+  if (!gate.allowed) throw new HttpError(gate.status, gate.reason);
+  if (stream.id !== claims.streamId || (recording &&
+      (recording.recording_id !== claims.recordingId || publishedAt(recording) !== claims.recordingPublishedAt))) {
+    throw new HttpError(403, "stream_token_scope_mismatch");
+  }
+  return { valid: true, streamId: stream.id, eventId: claims.eventId, tokenType: claims.tokenType,
+    ...(recording && { recordingId: recording.recording_id }), accessMode: stream.access_mode, masked: gate.unconsentedExcludedOrBlurred };
+}
+
+export async function verifyEventStreamAccess(c, actor, eventId, token, { expectedType, nowMs } = {}) {
+  if (!canWatch(actor)) throw new HttpError(403, "stream_access_forbidden");
+  const claims = streamClaims(token, { eventId, districtId: actor.districtId, userId: actor.userId }, expectedType, nowMs);
+  return verifiedStream(claims, await evaluateEventStreamGate(c, actor, eventId, claims.tokenType === "recording", nowMs));
+}
+
 export function registerEventStreamingRoutes(app) {
   // Standalone live events (plays, concerts, assemblies, ceremonies, club showcases, etc.).
   app.post("/api/events", requireSession, requireCsrf, async (req, res, next) => {
@@ -281,36 +352,18 @@ export function registerEventStreamingRoutes(app) {
   const streamAccess = recorded => async (req, res, next) => {
     const a = req.actor;
     if (!validId(req.params.id)) return res.status(400).json({ error: "invalid_event_id" });
-    if (!["superintendent", "it_admin", "principal", "vice_principal", "teacher", "parent", "pupil"].includes(a.role)) {
+    if (!canWatch(a)) {
       return res.status(403).json({ error: "stream_access_forbidden" });
     }
     try {
       const data = await withTenantTransaction(a, async c => {
-        const event = await one(c, `SELECT id,school_id,activity_id,status FROM school_events
-            WHERE id=$1 AND district_id=$2 AND ($3::uuid IS NULL OR school_id=$3)`,
-          [req.params.id, a.districtId, DISTRICT(a.role) ? null : a.schoolId]);
-        if (!event || (!(event.status === "published" || (recorded && event.status === "completed")) && !LEAD(a.role))) throw new HttpError(404, "event_not_found");
-        let stream = await one(c, `SELECT * FROM event_streams WHERE event_id=$1 AND district_id=$2 ORDER BY created_at DESC LIMIT 1`,
-          [event.id, a.districtId]);
-        if (!stream) throw new HttpError(404, "stream_not_found");
-        if (recorded) {
-          const rec = await one(c, "SELECT * FROM eduos_stream_recording_available($1)", [event.id]);
-          if (!rec || rec.stream_id !== stream.id) throw new HttpError(404, "recording_not_found");
-          stream = { ...stream, live_enabled: true, provider_event_ref: rec.playback_id, unconsented_minors_masked: rec.unconsented_minors_masked };
-        }
-        if (stream.audience === "district" && !DISTRICT(a.role)) throw new HttpError(403, "district_stream_audience_required");
-        const hasPass = await userHasStreamPass(c, a.districtId, a.userId, stream);
-        const unconsentedCount = await countUnconsentedParticipants(c, a.districtId, event);
-        const gate = evaluateStreamAccess({ stream, hasPass, isLead: LEAD(a.role), unconsentedCount });
+        const { stream, recording, gate } = await evaluateEventStreamGate(c, a, req.params.id, recorded);
         // Return the denial so the transaction commits its audit row (a throw would roll it back).
         if (!gate.allowed) {
           await audit(c, req, "stream_access_denied", "event_stream", stream.id, `reason=${gate.reason}`, "failure");
           return { denied: gate };
         }
-        const issued = signStreamToken({
-          streamId: stream.id, eventId: event.id, districtId: a.districtId, userId: a.userId,
-          accessMode: stream.access_mode, masked: gate.unconsentedExcludedOrBlurred
-        }, signingSecret());
+        const issued = issueStreamAccess(a, stream, recording, gate);
         await audit(c, req, "stream_access", "event_stream", stream.id, `granted=1;masked=${gate.unconsentedExcludedOrBlurred ? 1 : 0}`);
         const { playback, reason: playbackReason } = await playbackFor(c, stream, issued.expiresAt);
         return {
@@ -318,7 +371,7 @@ export function registerEventStreamingRoutes(app) {
           playback,
           playbackReason,
           streamId: stream.id,
-          eventId: event.id,
+          eventId: req.params.id,
           accessMode: stream.access_mode,
           token: issued.token,
           expiresAt: issued.expiresAt,
@@ -474,13 +527,7 @@ export function registerEventStreamingRoutes(app) {
   });
 
   app.get("/api/events/:id/stream/verify", requireSession, wrap(async (c, req) => {
-    const a = req.actor, token = req.query.token;
     if (!validId(req.params.id)) throw new HttpError(400, "invalid_event_id");
-    const check = verifyStreamToken(token, signingSecret(), { eventId: req.params.id, districtId: a.districtId, userId: a.userId });
-    if (!check.ok) throw new HttpError(403, check.reason);
-    const stream = await one(c, "SELECT id,live_enabled,access_mode,unconsented_minors_masked FROM event_streams WHERE id=$1 AND event_id=$2 AND district_id=$3",
-      [check.claims.streamId, req.params.id, a.districtId]);
-    if (!stream || !stream.live_enabled) throw new HttpError(403, "stream_live_kill_switch_off");
-    return { valid: true, streamId: stream.id, eventId: req.params.id, accessMode: stream.access_mode, masked: Boolean(check.claims.masked) };
+    return verifyEventStreamAccess(c, req.actor, req.params.id, req.query.token, { expectedType: req.query.type });
   }));
 }
