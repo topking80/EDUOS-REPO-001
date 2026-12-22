@@ -20,8 +20,8 @@ The runner's historical fixed list ends at
 migration with `shippedMigrations()` and applies the discovered files in
 filename order. The checkout through ATH-14 part C (with its home-school
 cards follow-up), WATCH-01 phone sign-in and playback, TRN-01 route change comments and ATH-14 state
-association accounts (slices 1 and 2), and Classroom Exchange contains **349 numbered migration files**, with the highest
-prefix at 358 (`358_classroom_exchange.sql`). Prefixes 335–358 are contiguous.
+association accounts (slices 1 and 2), and Classroom Exchange (COX-01 and the COX-02A oversight counts) contains **350 numbered migration files**, with the highest
+prefix at 359 (`359_cox_district_oversight.sql`). Prefixes 335–359 are contiguous.
 Prefixes 084 and 141–149 are
 intentionally unused. Prefixes 083 and 086 each have two historical files;
 do not rename, renumber, fill gaps, or edit an already-applied migration.
@@ -182,6 +182,7 @@ The post-37.7.4 migration additions on this checkout are:
 | `356_watch01_stream_playback.sql` | WATCH-01 slice 6, the streaming service connection. One definer, `eduos_stream_playback_secret`, the only reader of the district's sealed livestream credentials: it answers for one live stream in the caller's own district, so the API can sign the provider's playback address (Mux) for someone the stream gate has just let in. The credentials stay unreadable to the runtime role. No table, no backfill. Apply the runtime grants template with the migration. |
 | `357_ath14_association_oversight.sql` | ATH-14 state association accounts, slice 2. A district-tenant `district_association_links` table (forced row security, `tenant_isolation`, definer-only, chief-of-staff closure) for the superintendent's links to active associations; `overseen_by` on `athletic_cross_district_games`, set only by a definer; and two owner-only tables outside every district tenant, `state_association_games` (an overseen game's sport, level, start and the two school names) and `state_association_rosters` (each district's latest signed `association_roster`, each athlete exactly name, school, grade and eligible by a CHECK). Definers let the superintendent link and unlink (unlinking deletes the association's copies of that district's rosters at once), the host school's athletic director mark a scheduled game overseen by an association both districts link to, each side's athletic director send only athletes whose guardian granted the district sports slip, and the association's Eligibility and admin groups read them. Adds the `eduos_retention_feature_association_rosters` purge to the nightly retention run (the day after the game). No backfill. Apply the runtime grants template with the migration. |
 | `358_classroom_exchange.sql` | COX-01. Definer-only, forced-RLS school participation, free physical lots, claims and audit events. Off by default; no backfill. Cross-district resource projections require both schools to opt in. Apply the runtime grants template before starting the API. |
+| `359_cox_district_oversight.sql` | COX-02A. Replaces `eduos_cox_dashboard()` so the superintendent's school list also carries per-school counts (pending reviews, drafts, unreserved lots, active and partly confirmed reservations, completed transfers, expired reservations) for lots the school offers. Counts only; no identifiers, titles or other districts' details. No new table, grant or backfill. |
 
 These migration names describe schema changes, not proof that every associated
 client workflow or production integration is enabled. In particular, migrations
