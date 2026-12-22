@@ -197,11 +197,15 @@ export function registerCommerceRoutes(app) {
         LEFT JOIN marketplace_listings l ON l.id=m.listing_id
        WHERE ($1::uuid IS NULL OR p.school_id=$1) AND p.created_at >= $2::date AND p.created_at < $3::date + 1
          AND p.status IN ('succeeded','refund_pending','refunded') ORDER BY p.created_at DESC LIMIT 200`, args);
+    // WATCH-01 answer 5: every sale's own breakdown record for the district and school, from its ledger lines (db/065).
+    const ledger = payments.length ? await rows(c, `SELECT payment_id, entry_kind, line, recipient, amount_cents FROM commerce_ledger_entries
+       WHERE payment_id = ANY($1::uuid[]) ORDER BY entry_kind DESC, line`, [payments.map(p => p.id)]) : [];
+    const breakdownOf = id => ledger.filter(l => l.payment_id === id).map(l => ({ kind: l.entry_kind, line: l.line, recipient: l.recipient, amountCents: Number(l.amount_cents) }));
     const s = await commerceStatus(c, a.districtId);
     await audit(c, req, "report", "commerce", null, `school=${school || "all"};payments=${payments.length}`);
     return { scope: school ? "school" : "district", status: { provider: s.provider, enabled: s.enabled, settings: s.settings }, totals, bySchool,
       districtTotals: school ? null : summarize(lines.filter(l => l.school_id === null).map(l => ({ line: l.line, amount: Number(l.amount_cents) }))),
-      payments: payments.map(p => paymentOut(p, { payer: p.payer_name, title: p.event_title || p.listing_name, quantity: p.quantity ?? null,
+      payments: payments.map(p => paymentOut(p, { payer: p.payer_name, title: p.event_title || p.listing_name, quantity: p.quantity ?? null, breakdown: breakdownOf(p.id),
         refundable: p.status === "succeeded" && !p.checked_in && (a.role === "superintendent" || p.purpose === "event_tickets") })) };
   }));
 

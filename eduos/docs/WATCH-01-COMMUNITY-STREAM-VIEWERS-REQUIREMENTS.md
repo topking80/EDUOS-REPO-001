@@ -261,3 +261,9 @@ All were answered on 19 December 2026 (sections 10 and 11).
 - **Checks:** the browser test rates a show on `/watch/` under the production CSP and axe; the Flutter tests rate as a viewer and as a family.
 - **Not yet:** a Rate choice for a season-pass holder on the shows of that season other than the one it was bought from (the server already accepts it).
 
+## 28. Slice 9, part 1 as built: each sale's breakdown record
+
+- **Where:** `GET /api/commerce/report` in `src/commerce-routes.js`, the Payments card on the web Ticketing & revenue page, and `test/integration/viewer-passes.test.js`. The owner said to start on 22 December 2026 ("Start refunds").
+- **What it shows:** each payment in the school's report (principal) and the district's (superintendent) carries `breakdown`, its own ledger lines (db/065): the school, district and state shares, sales tax and fees, and a refund's lines when there is one. Every viewer sale has had these lines since slice 3 (db/350); this makes each one readable as a record, under Breakdown on the payment. The ledger's read rules decide who sees them, unchanged.
+- **Not yet:** refund helpers (part 2), waiting on the owner's choice of whether a helper refunds alone or the principal confirms.
+

@@ -14404,6 +14404,11 @@ VIEWS.commerce = async () => {
       report.payments.length ? h("ul", { class: "list" }, report.payments.map(p => h("li", { class: "row wrap" },
         h("span", { class: "grow" }, `${p.title || "Purchase"}${p.quantity ? ` × ${p.quantity}` : ""} · ${money(p.amountCents, p.currency)}`, h("span", { class: "small muted" }, ` · ${p.payer} · ${fmtDay(p.createdAt)}`)),
         chip(p.status === "succeeded" ? "present" : "expected", p.status),
+        // WATCH-01 answer 5: each sale's own breakdown record, from its ledger lines.
+        p.breakdown?.length ? h("details", { class: "small" }, h("summary", {}, "Breakdown"),
+          h("ul", { class: "list" }, p.breakdown.filter(l => l.line !== "gross").map(l => h("li", { class: "row" },
+            h("span", { class: "grow" }, `${l.kind === "refund" ? "Refund: " : ""}${l.line === "state_share" ? set.stateFundLabel : CM_LINE[l.line] || l.line.replace(/_/g, " ")}`),
+            h("span", {}, money(l.amountCents, p.currency)))))) : null,
         p.refundable ? h("button", { class: "btn", type: "button", onclick: async () => {
           if (!(await ask({ title: "Refund this payment?", text: `Refund ${money(p.amountCents, p.currency)} to ${p.payer}? Their tickets stop working.`, confirm: "Refund", danger: true }))) return;
           try { const rr = (await api.post(`/api/commerce/payments/${p.id}/refund`, {})).data;
