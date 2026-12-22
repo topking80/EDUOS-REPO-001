@@ -581,7 +581,7 @@ BEGIN
   RETURN jsonb_build_object('id', s.id, 'version', s.version, 'delivered', sent);
 END $$;
 
-REVOKE ALL ON FUNCTION eduos_athletic_sanction_history_fixed(),
+REVOKE ALL ON FUNCTION eduos_athletic_sanction_history_fixed(), eduos_athletic_sanction_coach(uuid,uuid,text),
   eduos_district_association_member_schools(uuid,text), eduos_district_association_members_preview(uuid,text),
   eduos_district_association_members_send(uuid,text,jsonb), eduos_district_association_links(), eduos_athletic_association_notices(),
   eduos_athletic_contest_result_sanction_guard(), eduos_athletic_sanction_notify(), eduos_state_association_require_athletics(uuid,uuid),
