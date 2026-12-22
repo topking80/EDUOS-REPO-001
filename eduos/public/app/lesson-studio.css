@@ -358,3 +358,19 @@ summary {
     display: block;
   }
 }
+
+.story-scene {
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 12px;
+  margin: 12px 0;
+  overflow-wrap: anywhere;
+}
+.story-scene label {
+  margin-bottom: 8px;
+}
+.storyboard-preview p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

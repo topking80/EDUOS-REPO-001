@@ -1,3 +1,4 @@
+import { storyboardEditor, storyboardCopy, renderStoryboard, stopStoryboard, disposeStoryboard } from "./lesson-storyboard.js";
 import { practiceCopy, practiceEditor, renderPractice } from "./lesson-practice.js";
 import { activities, activityText, renderActivity, stopActivityAudio } from "./lesson-activities.js";
 const C = [
@@ -365,6 +366,7 @@ function draft() {
     activity: F("activity").value,
     activityChoice: F("activityChoice").value,
     practice: practice.read(),
+    storyboard: storyboard.read(),
     sources: sources.map((s) => ({ ...s })),
   };
 }
@@ -501,6 +503,7 @@ function loadDraft(d) {
   F("activity").value = activityText(d?.activity, d?.activityChoice) ? d.activity : "";
   updateActivityChoices(d?.activityChoice);
   practice.load(d?.practice);
+  storyboard.load(d?.storyboard);
   for (const k of fields) if (typeof d?.[k] === "string") F(k).value = d[k];
   sources = Array.isArray(d?.sources)
     ? d.sources.filter((s) => s && safeUrl(s.url) && typeof s.title === "string").map((s) => ({ ...s }))
@@ -585,6 +588,8 @@ function makeHandout(d) {
     }
   const activity = activityText(d.activity, d.activityChoice);
   if (activity) div.append(renderActivity(d.activity, d.activityChoice, activity));
+  const scenePreview = renderStoryboard(d.storyboard);
+  if (scenePreview) div.append(scenePreview);
   const exercise = renderPractice(d.practice);
   if (exercise) div.append(exercise);
   if (d.sources.length) {
@@ -623,6 +628,8 @@ function download(d, teacher) {
   for (const [lab, k] of parts) if (d[k].trim()) body.push(lab + "\n" + d[k]);
   const activity = activityText(d.activity, d.activityChoice);
   if (activity) body.push([activity.title, activity.directions, "On paper: " + activity.print].join("\n"));
+  const transcript = storyboardCopy(d.storyboard, teacher);
+  if (transcript) body.push(transcript);
   const exercise = practiceCopy(d.practice, teacher);
   if (exercise) body.push(exercise);
   if (d.sources.length)
@@ -647,6 +654,7 @@ function download(d, teacher) {
 }
 function editView(focus) {
   clearAlternativeChoice();
+  disposeStoryboard();
   stopActivityAudio();
   by("studio").hidden = false;
   by("preview").hidden = true;
@@ -730,8 +738,10 @@ for (const [id, template] of Object.entries(activities)) {
 }
 F("activity").onchange = () => updateActivityChoices();
 const practice = practiceEditor(by("practiceEditor"), notice);
+const storyboard = storyboardEditor(by("storyboardEditor"), notice);
+document.addEventListener("visibilitychange", () => { if (document.hidden) stopStoryboard(); });
 by("showPreview").onclick = () => {
-  if (!form.reportValidity() || !practice.validate()) return;
+  if (!storyboard.validate() || !form.reportValidity() || !practice.validate()) return;
   if (!F("title").value.trim() || !F("student").value.trim()) {
     notice("Add a title and student directions before previewing.", true);
     F(!F("title").value.trim() ? "title" : "student").focus();
@@ -747,7 +757,7 @@ by("showPreview").onclick = () => {
 };
 by("back").onclick = () => editView("showPreview");
 by("save").onclick = () => {
-  if (!form.reportValidity() || !practice.validate()) return;
+  if (!storyboard.validate() || !form.reportValidity() || !practice.validate()) return;
   if (!F("title").value.trim()) {
     notice("Add a title before saving a version.", true);
     F("title").focus();
@@ -769,7 +779,7 @@ by("fresh").onclick = () => {
   by("draft-title").focus();
 };
 by("exportTeacher").onclick = () => {
-  if (practice.validate()) download(draft(), true);
+  if (practice.validate() && storyboard.validate()) download(draft(), true);
 };
 by("exportStudent").onclick = () => {
   if (reviewed) download(reviewed, false);
