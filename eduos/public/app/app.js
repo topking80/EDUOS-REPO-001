@@ -8683,7 +8683,22 @@ VIEWS.classroomexchange = async () => {
       h("p", { class: "muted" }, "Exchange free books, supplies and furniture. Across districts, both schools must opt in and only approved resource details are shown. Pickup is at the offering school."));
     const add = (...children) => view.append(...children);
     if (!data) return add(card("Exchange couldn’t load", btn("Try again", load)));
-    if (data.manage) return add(card("School participation", h("p", {}, "Schools are off by default. To share resource listings across districts, enable that option separately for each school."),
+    if (data.manage) {
+      const schools = new Map(data.schools.map(school => [school.id, school.name]));
+      const localName = id => id ? (schools.get(id) || "Local school (inactive or unavailable)") : "Other district school";
+      const pending = Array.isArray(data.pickupReview) ? data.pickupReview : null;
+      add(card("Pending pickup review",
+        h("p", {}, "One side has confirmed pickup. Review with the schools before taking any action; a pending confirmation is not proof of a dispute."),
+        pending === null ? h("p", {}, "Pickup review is unavailable. Try refreshing.") :
+          list(pending.map(item => row("Pickup awaiting confirmation",
+            h("p", {}, "Offering: " + localName(item.offeringSchoolId)),
+            h("p", {}, "Receiving: " + localName(item.receivingSchoolId)),
+            h("p", {}, item.confirmedSide === "offering" ? "Offering school confirmed" : "Receiving school confirmed"),
+            h("p", {}, item.crossDistrict ? "Cross-district exchange" : "Within-district exchange"),
+            item.participationPaused && h("p", {}, "Participation paused — district review needed"))), "No pickups awaiting confirmation."),
+        pending?.length === 100 && h("p", {}, "Showing up to 100 pickups. Additional records may exist."),
+        btn("Refresh pickup review", load)));
+      return add(card("School participation", h("p", {}, "Schools are off by default. To share resource listings across districts, enable that option separately for each school."),
       list(data.schools.map(school => row(school.name, h("p", { class: "muted" }, school.networkEnabled ? "Cross-district enabled" : school.enabled ? "Within district only" : "Off"),
         exchangeActivity(school), controls(
         btn(school.enabled ? "Pause participation" : "Enable participation", async () => {
@@ -8699,6 +8714,7 @@ VIEWS.classroomexchange = async () => {
             confirm: school.networkEnabled ? "Stop sharing" : "Allow sharing" })) return;
           await command(`/schools/${school.id}`, { enabled: true, networkEnabled: !school.networkEnabled }, "put");
         }, false, { "aria-label": `${school.networkEnabled ? "Stop" : "Allow"} cross-district sharing for ${school.name}` })))), "No schools in this district.")));
+    }
     if (!data.enabled) return add(card("Your school isn’t participating", h("p", {}, "Ask your district office whether it plans to enable Classroom Exchange.")));
 
     const tabs = ["Browse", "My listings", "Requests", ...(actor.role === "principal" ? ["Review"] : [])];
