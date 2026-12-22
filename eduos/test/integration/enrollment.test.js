@@ -2,26 +2,38 @@
 // applies, uploads a document, the principal reviews, offers within capacity,
 // waitlists the next family, the family accepts, and enrollment creates the
 // student and the guardian link. Scope, the status machine, document checks
-// and the FERPA purge are checked along the way.
+// and the FERPA purge are checked along the way. A ClamAV stand-in checks
+// that every document is scanned before it is stored (fails closed).
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
+import crypto from "node:crypto";
+import net from "node:net";
 import pg from "pg";
 import { PG_URL, ID, USERS, startIdp, baseEnv, run, createDatabase, seed, startServer, login, client } from "./harness.js";
 
 const skip = PG_URL ? false : "set EDUOS_TEST_PG_URL to a PostgreSQL 15+ superuser URL to run";
 const YEAR = "2027-28";
 const PDF = Buffer.from("%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n");
+// Passes the PDF magic-byte check, so only ClamAV can stop it.
+const EICAR_PDF = Buffer.from("%PDF-1.4\nX5O!P%@AP[4\\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*\n%%EOF\n");
+const sha = b => crypto.createHash("sha256").update(b).digest("hex");
 
 describe("37.6.0 enrollment funnel against real PostgreSQL", { skip }, () => {
-  let db, idp, server, admin, s = {}, appA, appB;
+  let db, idp, server, admin, s = {}, appA, appB, clam, clamUp = true, env;
+  const scanned = [];
   const as = name => client(server.base, s[name]);
   const upload = (who, id, body, type = "application/pdf", kind = "proof_of_residence") => fetch(`${server.base}/api/enrollment/applications/${id}/documents?kind=${kind}&filename=lease.pdf`, {
     method: "POST", headers: { cookie: s[who].cookie, "x-csrf-token": s[who].csrf, "content-type": type }, body }).then(async r => ({ status: r.status, body: await r.json().catch(() => null) }));
 
   before(async () => {
+    clam = net.createServer(sock => { let buf = Buffer.alloc(0);
+      sock.on("data", d => { buf = Buffer.concat([buf, d]); if (buf.length >= 14 && buf.subarray(-4).equals(Buffer.alloc(4))) {
+        scanned.push(buf);
+        sock.end(!clamUp ? "INSTREAM size limit exceeded. ERROR\0" : buf.includes("EICAR-STANDARD-ANTIVIRUS-TEST-FILE") ? "stream: Eicar-Signature FOUND\0" : "stream: OK\0"); } }); });
+    await new Promise(r => clam.listen(0, "127.0.0.1", r));
     db = await createDatabase();
     idp = await startIdp();
-    const env = baseEnv({ OIDC_ISSUER: idp.issuer, EDUOS_APP_ROLE: db.names.app });
+    env = baseEnv({ OIDC_ISSUER: idp.issuer, EDUOS_APP_ROLE: db.names.app, CLAMAV_HOST: "127.0.0.1", CLAMAV_PORT: String(clam.address().port) });
     const migrated = await run(["src/migrate.js"], { ...env, DATABASE_URL: db.ownerUrl });
     assert.equal(migrated.code, 0, migrated.out);
     await seed(db.adminUrl, idp.issuer);
@@ -29,7 +41,7 @@ describe("37.6.0 enrollment funnel against real PostgreSQL", { skip }, () => {
     server = await startServer({ ...env, DATABASE_URL: db.appUrl });
     for (const name of ["p1", "p2", "t1", "pa", "pb", "pu", "supt1", "supt2"]) s[name] = await login(server.base, idp, name, { email_verified: true });
   });
-  after(async () => { await server?.stop(); await admin?.end(); await idp?.close(); await db?.drop(); });
+  after(async () => { await server?.stop(); await admin?.end(); await idp?.close(); await db?.drop(); clam?.close(); });
 
   it("only families apply and only school leaders run the board", async () => {
     assert.equal((await as("pa")("GET", "/api/enrollment/options")).status, 200);
@@ -50,6 +62,7 @@ describe("37.6.0 enrollment funnel against real PostgreSQL", { skip }, () => {
     assert.equal((await upload("pb", appA, PDF)).status, 404, "another family");
     const up = await upload("pa", appA, PDF);
     assert.equal(up.status, 201, JSON.stringify(up.body));
+    assert.ok(scanned.some(b => b.includes(PDF)), "ClamAV scanned the document before it was stored");
     assert.equal(up.body.data.filename, "lease.pdf");
     const doc = await fetch(`${server.base}/api/enrollment/documents/${up.body.data.id}`, { headers: { cookie: s.p1.cookie } });
     assert.equal(doc.status, 200);
@@ -62,6 +75,36 @@ describe("37.6.0 enrollment funnel against real PostgreSQL", { skip }, () => {
     const mine = await as("pa")("GET", "/api/enrollment/mine");
     assert.equal(mine.body.data.applications[0].files.length, 1);
     assert.equal((await as("pb")("GET", "/api/enrollment/mine")).body.data.applications.length, 0);
+  });
+
+  it("ClamAV must pass every document: infected or unscanned files are never stored", async () => {
+    const stored = async b => (await admin.query("SELECT count(*)::int AS n FROM enrollment_documents WHERE sha256=$1", [sha(b)])).rows[0].n;
+    const blocked = async () => (await admin.query("SELECT count(*)::int AS n FROM audit_events WHERE action='blocked' AND resource_type='enrollment_document' AND outcome='failure'")).rows[0].n;
+    const infected = await upload("pa", appA, EICAR_PDF);
+    assert.equal(infected.status, 422, JSON.stringify(infected.body));
+    assert.equal(infected.body.error, "file_failed_virus_scan");
+    assert.equal(await stored(EICAR_PDF), 0, "the infected file was not stored");
+    assert.equal(await blocked(), 1, "the refusal is audited");
+    clamUp = false;
+    const other = Buffer.concat([PDF, Buffer.from("% unscanned\n")]);
+    try {
+      const down = await upload("pa", appA, other);
+      assert.equal(down.status, 503, JSON.stringify(down.body));
+      assert.equal(down.body.error, "scanning_unavailable");
+    } finally { clamUp = true; }
+    assert.equal(await stored(other), 0, "no scan, no file");
+    assert.equal(await blocked(), 2);
+    // A server with no ClamAV configured refuses documents instead of storing them unscanned.
+    const bare = await startServer({ ...env, CLAMAV_HOST: "", DATABASE_URL: db.appUrl });
+    try {
+      const pa = await login(bare.base, idp, "pa", { email_verified: true });
+      const r = await fetch(`${bare.base}/api/enrollment/applications/${appA}/documents?kind=other&filename=note.pdf`, {
+        method: "POST", headers: { cookie: pa.cookie, "x-csrf-token": pa.csrf, "content-type": "application/pdf" }, body: other });
+      assert.equal(r.status, 503);
+      assert.equal((await r.json()).error, "scanning_not_configured");
+    } finally { await bare.stop(); }
+    assert.equal(await stored(other), 0);
+    assert.equal((await as("pa")("GET", "/api/enrollment/mine")).body.data.applications[0].files.length, 1);
   });
 
   it("the status machine: families can't offer themselves a seat; staff move it through review", async () => {
