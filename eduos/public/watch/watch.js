@@ -1,7 +1,8 @@
 // WATCH-01 slice 1: the viewer's page. Sign in with Google, Apple or Microsoft
 // (src/viewer-auth.js), see who you're signed in as, and sign out. Slice 1b:
 // passkeys (add, remove, sign in with one). Slice 5: buy a pass, see your
-// passes and open a stream (src/viewer-passes.js, src/viewer-watch.js).
+// passes and open a stream (src/viewer-passes.js, src/viewer-watch.js). Slice 6: play the
+// streaming service's signed address in the browser's own video player, renewed while watching.
 // State stays in memory.
 const $ = id => document.getElementById(id);
 const hasPasskeys = typeof window.PublicKeyCredential === "function" && !!navigator.credentials;
@@ -118,17 +119,58 @@ async function confirmPass(orderId, body) {
   return "Couldn't finish the payment. Try again.";
 }
 
+const NO_SERVICE = "Your pass works. The video plays here once the school connects its streaming service.";
+// HLS plays natively in Safari, on iPhone and Android, and in newer Chrome; Firefox needs another browser.
+const NO_HLS = "Your pass works, but this browser can't play the stream. Try Safari or Chrome, or the EduOS app.";
+let current = null, renew = null, lastRetry = 0;
+
+function stopPlayer() {
+  clearTimeout(renew); renew = null; current = null;
+  const v = $("video"); v.pause(); v.removeAttribute("src"); v.load(); v.hidden = true;
+}
+
+function showVideo(playback, keepPlaying) {
+  const v = $("video");
+  if (!playback?.hlsUrl) { v.hidden = true; v.removeAttribute("src"); $("playerNote").textContent = NO_SERVICE; return; }
+  if (!v.canPlayType("application/vnd.apple.mpegurl")) { v.hidden = true; $("playerNote").textContent = NO_HLS; return; }
+  $("playerNote").textContent = "";
+  v.hidden = false;
+  // A renewal leaves a playing video alone; the new address is used if it stops.
+  if (!keepPlaying || v.error || !v.getAttribute("src")) v.src = playback.hlsUrl;
+}
+
+/** Asks the school's stream check again; a refusal (refund, stream off, closed to the public) stops the video. */
+async function openStream(e, renewing) {
+  const res = await send(`/api/viewer/events/${encodeURIComponent(e.eventId)}/access`, {}, await csrf());
+  if (res.status !== 200) {
+    if (renewing) { stopPlayer(); $("playerNote").textContent = refused(res.body, "The stream has stopped."); }
+    else say(refused(res.body, "Couldn't open the stream. Try again."));
+    return null;
+  }
+  const d = res.body.data, until = new Date(d.expiresAt).toLocaleTimeString(undefined, { timeStyle: "short" });
+  current = e;
+  $("playerWhat").textContent = `${e.title}, ${e.school}. This view is good until ${until}; it renews while you watch.`;
+  showVideo(d.playback, renewing);
+  clearTimeout(renew);
+  renew = setTimeout(() => openStream(e, true).catch(() => {}), Math.max(30_000, Date.parse(d.expiresAt) - Date.now() - 60_000));
+  return d;
+}
+
 async function watch(e, b) {
   b.disabled = true;
   try {
-    const res = await send(`/api/viewer/events/${encodeURIComponent(e.eventId)}/access`, {}, await csrf());
-    if (res.status !== 200) { say(refused(res.body, "Couldn't open the stream. Try again.")); return; }
-    const until = new Date(res.body.data.expiresAt).toLocaleTimeString(undefined, { timeStyle: "short" });
-    $("playerWhat").textContent = `${e.title}, ${e.school}. This view is good until ${until}; it renews while you watch.`;
+    if (!await openStream(e, false)) return;
     $("player").hidden = false; $("player").focus();
   } catch { say("You're offline. Try again when you're connected."); }
   finally { b.disabled = false; }
 }
+
+$("video").addEventListener("error", () => {
+  // An expired or refused address: ask once more, at most every 30 seconds.
+  if (!current || Date.now() - lastRetry < 30_000) return;
+  lastRetry = Date.now();
+  openStream(current, true).catch(() => {});
+});
 
 $("payTest").addEventListener("click", async () => {
   if (!pending) return;
@@ -141,7 +183,7 @@ $("payTest").addEventListener("click", async () => {
   finally { b.disabled = false; }
 });
 $("payCancel").addEventListener("click", () => { pending = null; $("checkout").hidden = true; say("Not bought. The pass is released in a few minutes."); });
-$("playerClose").addEventListener("click", () => { $("player").hidden = true; $("events").scrollIntoView({ block: "nearest" }); });
+$("playerClose").addEventListener("click", () => { stopPlayer(); $("player").hidden = true; $("events").scrollIntoView({ block: "nearest" }); });
 
 /** Back from a hosted payment page: confirm that payment, then show the passes. */
 async function finishReturn(passes) {

@@ -38,7 +38,9 @@ function startServer(state) {
     if (pathname === "/api/viewer/passes/o1/confirm" && req.method === "POST") return body().then(b => { state.confirm = b; state.bought = true;
       json(res, 200, { data: { status: "succeeded", receipt: { number: "R-20261220-0123456789" } } }); });
     if (pathname === "/api/viewer/events/e1/access" && req.method === "POST") { state.watchCsrf = req.headers["x-csrf-token"];
-      return json(res, 200, { data: { playbackEnabled: true, eventId: "e1", accessMode: "paid_pass", token: "t.s", expiresAt: new Date(Date.now() + 900e3).toISOString() } }); }
+      const expiresAt = new Date(Date.now() + 900e3).toISOString();
+      return json(res, 200, { data: { playbackEnabled: true, eventId: "e1", accessMode: "paid_pass", token: "t.s", expiresAt,
+        playback: { provider: "mux", hlsUrl: "https://stream.mux.com/fallMusical01.m3u8?token=a.b.c", expiresAt }, playbackReason: null } }); }
     if (pathname === "/api/csrf") return json(res, 200, { csrfToken: "csrf-1" });
     if (pathname === "/auth/logout" && req.method === "POST") { state.logoutCsrf = req.headers["x-csrf-token"]; state.signedIn = false; res.writeHead(204); return res.end(); }
     const file = new URL(pathname.endsWith("/") ? `${pathname.slice(1)}index.html` : pathname.slice(1), PUBLIC);
@@ -101,10 +103,20 @@ test("the viewer page signs in and out, under the CSP, and passes axe", { skip: 
   await waitFor(`document.getElementById("status").textContent === "Paid. Receipt R-20261220-0123456789."`, "paying");
   assert.deepEqual(state.confirm, { testOutcome: "sandbox_success" });
   await waitFor(`(document.querySelector("#passList li")?.textContent || "").includes("Paid")`, "the pass listed as paid");
+  // Headless Chrome may not play HLS itself; stand in for a browser that does (Safari, newer Chrome).
+  await page.eval(`window.__realCanPlay = HTMLMediaElement.prototype.canPlayType; HTMLMediaElement.prototype.canPlayType = t => t === "application/vnd.apple.mpegurl" ? "maybe" : "";`);
   await page.eval(`document.querySelector('button[aria-label="Watch Fall musical"]').click()`);
   await waitFor(`!document.getElementById("player").hidden`, "the player card");
   assert.equal(state.watchCsrf, "csrf-1", "opening a stream sends the CSRF token");
+  assert.equal(await page.eval(`document.getElementById("video").hidden`), false, "the video player shows");
+  assert.equal(await page.eval(`document.getElementById("video").getAttribute("src")`), "https://stream.mux.com/fallMusical01.m3u8?token=a.b.c");
   await axe("watching");
+  await page.eval(`HTMLMediaElement.prototype.canPlayType = () => "";`);
+  await page.eval(`document.querySelector('button[aria-label="Watch Fall musical"]').click()`);
+  await waitFor(`document.getElementById("playerNote").textContent.includes("this browser can't play the stream")`, "the note for a browser without HLS");
+  assert.equal(await page.eval(`document.getElementById("video").hidden`), true);
+  await page.eval(`HTMLMediaElement.prototype.canPlayType = window.__realCanPlay; document.getElementById("playerClose").click()`);
+  assert.equal(await page.eval(`document.getElementById("video").getAttribute("src")`), null, "closing stops the video");
   await page.eval(`document.querySelector("#passkeyList button").click()`);
   await waitFor(`document.getElementById("status").textContent === "Removed Gran's phone."`, "removing a passkey");
   assert.equal(state.removeCsrf, "csrf-1", "removing sends the CSRF token");

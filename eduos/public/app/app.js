@@ -14196,14 +14196,26 @@ VIEWS.tickets = async () => {
   };
   const KIND_LBL = { sport: "Sports", play: "Play", concert: "Concert", recital: "Recital", assembly: "Assembly", ceremony: "Ceremony", club_showcase: "Club showcase", other: "Live event" };
   const PASS_LBL = { admission: "Admission", stream_pass: "Livestream pass", season_stream_pass: "Season stream pass" };
-  const watchStream = async ev => {
+  // WATCH-01 slice 6: the browser's own player plays the streaming service's signed address, asked for again before it runs out.
+  let streamRenew = null;
+  const watchStream = async (ev, video) => {
+    clearTimeout(streamRenew);
     try {
       const r = (await api.post(`/api/events/${ev.id}/stream/access`, {})).data;
-      area.replaceChildren(h("section", { class: "card", "aria-label": "Livestream access" },
-        h("h3", {}, `${ev.title} — Livestream`),
-        h("p", { class: "small" }, r.mediaPolicy?.unconsentedExcludedOrBlurred ? "Media consent enforced: students without consent are excluded or blurred." : "Access verified."),
-        h("p", { class: "code small" }, `Token expires ${fmtTime(r.expiresAt)}`)));
+      const hls = r.playback?.hlsUrl, v = video || h("video", { controls: true, playsinline: true, preload: "none", "aria-label": `${ev.title} video`, class: "stream-video" });
+      const canPlay = Boolean(hls && v.canPlayType("application/vnd.apple.mpegurl"));
+      if (canPlay && (!video || v.error || !v.getAttribute("src"))) v.src = hls;
+      if (!video) {
+        v.addEventListener("error", () => { if (v.isConnected) watchStream(ev, v); }, { once: true });
+        area.replaceChildren(h("section", { class: "card", "aria-label": "Livestream access" },
+          h("h3", {}, `${ev.title} — Livestream`),
+          h("p", { class: "small" }, r.mediaPolicy?.unconsentedExcludedOrBlurred ? "Media consent enforced: students without consent are excluded or blurred." : "Access verified."),
+          canPlay ? v : h("p", { class: "small muted" }, hls ? "This browser can't play the stream. Try Safari or Chrome, or the EduOS app." : "The video plays here once the school connects its streaming service."),
+          h("p", { class: "code small" }, `Token expires ${fmtTime(r.expiresAt)}`)));
+      }
+      if (canPlay) streamRenew = setTimeout(() => { if (v.isConnected) watchStream(ev, v); }, Math.max(30_000, Date.parse(r.expiresAt) - Date.now() - 60_000));
     } catch (e) {
+      if (video) { video.pause(); video.removeAttribute("src"); video.load(); }
       const msg = { stream_live_kill_switch_off: "Livestream is turned off right now.", stream_pass_required: "A paid stream pass or season pass is required.", media_consent_masking_required: "Stream paused until unconsented students are masked." }[e?.body?.error];
       toast(msg || "Stream unavailable.");
     }
