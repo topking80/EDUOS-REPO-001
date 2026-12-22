@@ -264,6 +264,10 @@ describe("ATH-14 part B: challenges and games between districts", { skip }, () =
           [ID.d1, ID.alice, i, ID.bob]);
         await admin.query("INSERT INTO attendance_events(district_id,student_id,event_date,status) VALUES ($1,$2,current_date-$3::int,'present')", [ID.d2, ID.xavier, i]);
       }
+      // ATH-07: all three have a current physical (block is the default), so the outcome is about records.
+      for (const st of [ID.alice, ID.bob, dana])
+        await admin.query("INSERT INTO student_physical_clearances(district_id,school_id,student_id,cleared_on,expires_on,recorded_by) VALUES ($1,$2,$3,current_date-10,current_date+300,$4)",
+          [ID.d1, ID.s1, st, uid("p1")]);
       homeView = await home();
       assert.deepEqual(homeView.students.map(x => [x.name, x.status]), [["Alice A", "eligible"], ["Bob B", "not_eligible"], ["Dana D", "not_enough_records"]]);
       declined = (await ok(as("ad1")("GET", games))).find(g => g.status === "declined").id;
@@ -338,6 +342,21 @@ describe("ATH-14 part B: challenges and games between districts", { skip }, () =
       assert.deepEqual((await ok(as("ad2")("GET", roster(gameB)))).athletes,
         [{ name: "Alice A", eligible: true }, { name: "Bob B", eligible: false }, { name: "Dana D", eligible: true }]);
       assert.equal(await count("SELECT count(*)::int AS n FROM athletic_cross_district_rosters"), 1);
+    });
+
+    it("ATH-07: an expired physical crosses only as eligible false, with no reason, date or word about it", async () => {
+      await admin.query("INSERT INTO student_physical_clearances(district_id,school_id,student_id,cleared_on,expires_on,recorded_by) VALUES ($1,$2,$3,current_date-400,current_date-1,$4)",
+        [ID.d1, ID.s1, ID.alice, uid("p1")]);
+      const mine = (await home()).students.find(x => x.name === "Alice A");
+      assert.deepEqual([mine.status, mine.reasons.map(r => r.text)], ["not_eligible", ["Physical expired"]], "the home athletic director sees why");
+      ok(await as("ad1")("POST", roster(gameA), {}), 201);
+      const got = await ok(as("ad2")("GET", roster(gameB)));
+      assert.deepEqual(got.athletes, [{ name: "Alice A", eligible: false }, { name: "Bob B", eligible: false }, { name: "Dana D", eligible: true }]);
+      for (const a of got.athletes) assert.deepEqual(Object.keys(a).sort(), KEYS);
+      const stored = JSON.stringify((await admin.query("SELECT athletes, envelope FROM athletic_cross_district_rosters")).rows);
+      for (const text of [JSON.stringify(got), stored]) assert.doesNotMatch(text, /physical|expire|clear|reason|medical/i);
+      await admin.query("INSERT INTO student_physical_clearances(district_id,school_id,student_id,cleared_on,expires_on,recorded_by) VALUES ($1,$2,$3,current_date-10,current_date+300,$4)",
+        [ID.d1, ID.s1, ID.alice, uid("p1")]);
     });
 
     it("turning sharing off removes what was sent and stops new sends", async () => {

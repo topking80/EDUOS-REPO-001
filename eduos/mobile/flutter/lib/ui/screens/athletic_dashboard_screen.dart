@@ -153,7 +153,8 @@ class _AthleticDashboardScreenState extends State<AthleticDashboardScreen> {
                   for (final s in students)
                     Builder(builder: (context) {
                       final (chip, label) = _eligibility[str(s['status'])] ?? ('expected', str(s['status']));
-                      final reasons = objs(s['reasons']).map((r) => str(r['text'])).where((t) => t.isNotEmpty).join(' · ');
+                      // ATH-07: physical warnings ("Physical expires on 3 Mar 2027") follow the reasons.
+                      final reasons = [...objs(s['reasons']), ...objs(s['warnings'])].map((r) => str(r['text'])).where((t) => t.isNotEmpty).join(' · ');
                       return ListTile(
                         dense: true,
                         contentPadding: EdgeInsets.zero,

@@ -117,6 +117,9 @@ describe("ATH-14 state-overseen games and the association roster", { skip, concu
       await admin.query("INSERT INTO attendance_events(district_id,student_id,event_date,status) VALUES ($1,$2,current_date-$3::int,'absent')", [ID.d1, ID.bob, i]);
       await admin.query("INSERT INTO attendance_events(district_id,student_id,event_date,status) VALUES ($1,$2,current_date-$3::int,'present')", [ID.d2, ID.xavier, i]);
     }
+    // ATH-07: everyone has a current physical (block is the default), so the outcome is about records and slips.
+    for (const [d, school, st, by] of [...[ID.alice, ID.bob, dana, eve, finn].map(st => [ID.d1, ID.s1, st, uid("p1")]), [ID.d2, ID.sd2, ID.xavier, uid("supt2")]])
+      await admin.query("INSERT INTO student_physical_clearances(district_id,school_id,student_id,cleared_on,expires_on,recorded_by) VALUES ($1,$2,$3,current_date-10,current_date+300,$4)", [d, school, st, by]);
     const slip1 = await slip(ID.d1, uid("supt1")), slip2 = await slip(ID.d2, uid("supt2"));
     for (const st of [ID.alice, ID.bob, dana]) await sign(ID.d1, slip1, st, uid("pa"), "granted");
     // Eve's guardian granted, then declined: the latest answer counts.
@@ -266,6 +269,21 @@ describe("ATH-14 state-overseen games and the association roster", { skip, concu
     for (const n of ["supt1", "ad2"]) await err(overseen(n), 403);
     await err(as("elig-a")("GET", `/api/viewer/associations/not-a-uuid/overseen-games`), 404);
     assert.ok(await count("SELECT count(*)::int AS n FROM state_association_audit_events WHERE association_id=$1 AND action='rosters_read'", [A]) >= 2);
+  });
+
+  it("ATH-07: an expired physical reaches the association only as eligible false, with no reason, date or word about it", async () => {
+    const physical = (from, to) => admin.query(`INSERT INTO student_physical_clearances(district_id,school_id,student_id,cleared_on,expires_on,recorded_by)
+      VALUES ($1,$2,$3,current_date+$4::int,current_date+$5::int,$6)`, [ID.d1, ID.s1, ID.alice, from, to, uid("p1")]);
+    await physical(-400, -1);
+    assert.deepEqual(await ok(send("ad1", awayGame)), { sent: 2 });
+    const [g] = await ok(overseen("elig-a"));
+    assert.deepEqual(g.rosters.find(r => r.school === "S1").athletes,
+      [{ name: "Alice A", school: "S1", grade: "3", eligible: false }, { name: "Bob B", school: "S1", grade: "3", eligible: false }]);
+    const stored = JSON.stringify((await admin.query("SELECT athletes, envelope FROM state_association_rosters")).rows);
+    for (const text of [JSON.stringify(g), stored]) assert.doesNotMatch(text, /physical|expire|clear|reason|medical/i);
+    await physical(-10, 300);
+    assert.deepEqual(await ok(send("ad1", awayGame)), { sent: 2 });
+    assert.equal((await ok(overseen("elig-a")))[0].rosters.find(r => r.school === "S1").athletes[0].eligible, true);
   });
 
   it("no association function returns any other district row, and the runtime role reaches no table", async () => {
