@@ -383,6 +383,33 @@ export function registerEventStreamingRoutes(app) {
     } catch (e) { sendError(res, next, e); }
   });
 
+  // WATCH-01 slice 8 (db/365): a family member who holds a pass for a show gives it 1 to 5 stars, and can change them.
+  app.get("/api/events/:id/rating", requireSession, async (req, res, next) => {
+    if (!validId(req.params.id)) return res.status(400).json({ error: "invalid_event_id" });
+    try {
+      const data = await withTenantTransaction(req.actor, async c => ({ stars: (await one(c, "SELECT eduos_show_my_rating($1) AS s", [req.params.id])).s }));
+      res.setHeader("Cache-Control", "no-store");
+      res.json({ data });
+    } catch (e) { sendError(res, next, e); }
+  });
+  app.put("/api/events/:id/rating", requireSession, requireCsrf, async (req, res, next) => {
+    const b = req.body || {};
+    if (!validId(req.params.id) || !Number.isInteger(b.stars) || b.stars < 1 || b.stars > 5 || Object.keys(b).some(k => k !== "stars")) {
+      return res.status(400).json({ error: "invalid_rating" });
+    }
+    try {
+      const data = await withTenantTransaction(req.actor, async c => {
+        const r = (await one(c, "SELECT eduos_show_rate($1,$2) AS r", [req.params.id, b.stars])).r;
+        if (r === "not_allowed") throw new HttpError(403, "rating_role_required");
+        if (r === "stream_pass_required") throw new HttpError(403, "stream_pass_required");
+        if (r !== "ok") throw new HttpError(404, "event_not_found");
+        await audit(c, req, "rate", "event_show", req.params.id, `stars=${b.stars}`);
+        return { stars: b.stars };
+      });
+      res.json({ data });
+    } catch (e) { sendError(res, next, e); }
+  });
+
   // District livestream provider. Credentials are write-only here; Mux's signing key signs playback addresses (src/stream-playback.js), with no call to the service.
   const streamProviderOut = r => ({ provider: r?.provider || "none", hasCredentials: Boolean(r?.has_credentials), updatedAt: r?.updated_at || null,
     publicStreamsAllowed: Boolean(r?.public_streams_allowed) });

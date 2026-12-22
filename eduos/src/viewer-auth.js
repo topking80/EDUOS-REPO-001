@@ -17,6 +17,7 @@ import { pool } from "./db.js";
 import { getProviderMetadata, randomSecret, sha256, verifiedEmailFromClaims, verifyProviderIdToken } from "./oidc.js";
 import { NATIVE_HANDOFF_TTL_MS, csrfTokenFor, evictSession, nativeLoginRequest, requireCsrf, safeEqual } from "./auth.js";
 import { COSE_ALGS, clientChallenge, verifyAssertion, verifyRegistration } from "./webauthn.js";
+import { ratingOf, showStats } from "./viewer-watch.js";
 
 const PENDING_TTL_SECONDS = 300;
 export const VIEWER_HOME = "/watch/";
@@ -288,9 +289,9 @@ export function registerViewerRoutes(app, { loginLimiter, requireSession }) {
   // WATCH-01 slice 2 (db/340): events schools have opened to viewers. Listing fields only.
   app.get("/api/viewer/events", requireSession, async (req, res, next) => {
     try {
-      const r = await pool.query("SELECT * FROM eduos_viewer_event_catalog($1)", [100]);
+      const [r, stats] = await Promise.all([pool.query("SELECT * FROM eduos_viewer_event_catalog($1)", [100]), showStats()]);
       res.json({ data: r.rows.map(e => ({ eventId: e.event_id, title: e.title, kind: e.event_kind, school: e.school_name, startsAt: e.starts_at,
-        endsAt: e.ends_at, live: e.stream_status === "live", access: e.access_mode, passes: e.passes })) });
+        endsAt: e.ends_at, live: e.stream_status === "live", access: e.access_mode, passes: e.passes, rating: ratingOf(stats.get(e.event_id)) })) });
     } catch (error) { next(error); }
   });
   app.get("/api/viewer/passkeys", requireSession, async (req, res, next) => {

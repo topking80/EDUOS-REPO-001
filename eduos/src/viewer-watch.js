@@ -58,11 +58,59 @@ const access = recorded => async req => {
   return out;
 };
 
-/** Public recorded shows, listing fields only (db/361). */
-async function recordings() {
+/** Each public show's stars and recent sales (db/365), by event. */
+export async function showStats() {
+  const r = await pool.query("SELECT * FROM eduos_viewer_show_stats()");
+  return new Map(r.rows.map(x => [x.event_id, x]));
+}
+export const ratingOf = st => ({ average: st?.rating_avg == null ? null : Number(st.rating_avg), count: st?.rating_count || 0 });
+
+/** Public recorded shows, listing fields only (db/361), with their stars (db/365). */
+async function recordingList(stats) {
   const r = await pool.query("SELECT * FROM eduos_viewer_recording_catalog($1)", [100]);
   return r.rows.map(e => ({ eventId: e.event_id, title: e.title, kind: e.event_kind, school: e.school_name, startsAt: e.starts_at,
-    availableUntil: e.available_until, access: e.access_mode, passes: e.passes }));
+    availableUntil: e.available_until, access: e.access_mode, passes: e.passes, rating: ratingOf(stats.get(e.event_id)) }));
+}
+const recordings = async () => recordingList(await showStats());
+
+/** The New list (recordings, newest published first) and the Popular list (most passes sold in 30 days, no counts shown). */
+async function shows() {
+  const stats = await showStats();
+  const live = (await pool.query("SELECT * FROM eduos_viewer_event_catalog($1)", [100])).rows.map(e => ({ eventId: e.event_id, title: e.title,
+    kind: e.event_kind, school: e.school_name, startsAt: e.starts_at, endsAt: e.ends_at, live: e.stream_status === "live", access: e.access_mode,
+    passes: e.passes, recorded: false, rating: ratingOf(stats.get(e.event_id)) }));
+  const recorded = (await recordingList(stats)).map(e => ({ ...e, recorded: true }));
+  const published = id => stats.get(id)?.recording_published_at || 0;
+  const sold = e => stats.get(e.eventId)?.sold_recent || 0;
+  return {
+    new: [...recorded].sort((a, b) => new Date(published(b.eventId)) - new Date(published(a.eventId))).slice(0, 10),
+    popular: [...live, ...recorded].filter(e => sold(e) > 0).sort((a, b) => sold(b) - sold(a) || new Date(b.startsAt) - new Date(a.startsAt)).slice(0, 10)
+  };
+}
+
+/** A viewer's stars for a show they hold a pass for, live or recorded (db/365). */
+async function placeOfShow(viewerId, eventId) {
+  if (!validId(eventId)) throw new HttpError(400, "invalid_event_id");
+  for (const fn of ["eduos_viewer_event_place", "eduos_viewer_recording_place"]) {
+    const place = (await pool.query(`SELECT * FROM ${fn}($1,$2)`, [viewerId, eventId])).rows[0];
+    if (place) return place;
+  }
+  throw new HttpError(404, "event_not_found");
+}
+async function myRating(req) {
+  const v = req.actor, actor = buyerActor(v, await buyerUser(v.viewerId), await placeOfShow(v.viewerId, req.params.id));
+  return withTenantTransaction(actor, async c => ({ stars: (await one(c, "SELECT eduos_show_my_rating($1) AS s", [req.params.id])).s }));
+}
+async function rate(req) {
+  const b = req.body || {};
+  if (!Number.isInteger(b.stars) || b.stars < 1 || b.stars > 5 || Object.keys(b).some(k => k !== "stars")) throw new HttpError(400, "invalid_rating");
+  const v = req.actor, actor = buyerActor(v, await buyerUser(v.viewerId), await placeOfShow(v.viewerId, req.params.id));
+  return withTenantTransaction(actor, async c => {
+    const r = (await one(c, "SELECT eduos_show_rate($1,$2) AS r", [req.params.id, b.stars])).r;
+    if (r !== "ok") throw new HttpError(r === "stream_pass_required" ? 403 : 404, r === "stream_pass_required" ? r : "event_not_found");
+    await audit(c, { actor, requestId: req.requestId }, "rate", "event_show", req.params.id, `stars=${b.stars};viewer=1`);
+    return { stars: b.stars };
+  });
 }
 
 async function verify(req) {
@@ -90,5 +138,8 @@ export function registerViewerWatchRoutes(app, { requireSession }) {
   app.post("/api/viewer/events/:id/access", requireSession, requireCsrf, limiter, answer(access(false)));
   app.post("/api/viewer/events/:id/recording/access", requireSession, requireCsrf, limiter, answer(access(true)));
   app.get("/api/viewer/recordings", requireSession, limiter, answer(recordings));
+  app.get("/api/viewer/shows", requireSession, limiter, answer(shows));
+  app.get("/api/viewer/events/:id/rating", requireSession, limiter, answer(myRating));
+  app.put("/api/viewer/events/:id/rating", requireSession, requireCsrf, limiter, answer(rate));
   app.get("/api/viewer/events/:id/stream/verify", requireSession, limiter, answer(verify));
 }
