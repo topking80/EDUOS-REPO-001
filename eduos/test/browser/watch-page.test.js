@@ -12,7 +12,7 @@ import { cspDirectives } from "../../src/csp.js";
 import { CHROME, startChrome, Page, sleep } from "./cdp.js";
 
 const PUBLIC = new URL("../../public/", import.meta.url);
-const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css" };
+const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".wav": "audio/wav" };
 const kebab = k => k.replace(/[A-Z]/g, c => `-${c.toLowerCase()}`);
 const CSP = Object.entries(cspDirectives).map(([k, v]) => `${kebab(k)} ${v.join(" ")}`).join("; ");
 const AXE_PATH = process.env.EDUOS_AXE_PATH && fs.existsSync(process.env.EDUOS_AXE_PATH) ? process.env.EDUOS_AXE_PATH : null;
@@ -41,7 +41,7 @@ function startServer(state) {
     if (pathname === "/api/viewer/events/e1/access" && req.method === "POST") { state.watchCsrf = req.headers["x-csrf-token"];
       const expiresAt = new Date(Date.now() + 900e3).toISOString();
       return json(res, 200, { data: { playbackEnabled: true, eventId: "e1", accessMode: "paid_pass", token: "t.s", expiresAt,
-        playback: { provider: "mux", hlsUrl: "https://stream.mux.com/fallMusical01.m3u8?token=a.b.c", expiresAt }, playbackReason: null } }); }
+        playback: state.noService ? null : { provider: "mux", hlsUrl: "https://stream.mux.com/fallMusical01.m3u8?token=a.b.c", expiresAt }, playbackReason: null } }); }
     if (pathname === "/api/csrf") return json(res, 200, { csrfToken: "csrf-1" });
     if (pathname === "/auth/logout" && req.method === "POST") { state.logoutCsrf = req.headers["x-csrf-token"]; state.signedIn = false; res.writeHead(204); return res.end(); }
     const file = new URL(pathname.endsWith("/") ? `${pathname.slice(1)}index.html` : pathname.slice(1), PUBLIC);
@@ -156,4 +156,40 @@ test("the viewer page signs in and out, under the CSP, and passes axe", { skip: 
 
   assert.deepEqual(await page.eval("window.__csp"), [], "the policy blocked something");
   assert.deepEqual(page.errors, [], "uncaught errors");
+});
+
+test("the viewer page's video stops when the player is hidden", { skip: !CHROME && !required && "Chrome not installed (set EDUOS_REQUIRE_BROWSER=1 to require it)", timeout: 90000 }, async t => {
+  assert.ok(CHROME, "EDUOS_REQUIRE_BROWSER=1 but no Chrome found (set CHROME_PATH)");
+  const state = { signedIn: true, bought: true };
+  const { server, port } = await startServer(state);
+  t.after(() => { server.closeAllConnections?.(); server.close(); });
+  const chrome = await startChrome(t);
+  const page = await Page.open(chrome.port);
+  t.after(() => page.close());
+  const waitFor = async (expr, what) => { for (let i = 0; i < 100; i++) { if (await page.eval(expr).catch(() => false)) return; await sleep(100); } assert.fail(`timed out: ${what}`); };
+  const watch = `document.querySelector('button[aria-label="Watch Fall musical"]').click()`;
+  // A real clip stands in for the stream, so the browser itself says whether it is playing. Muted only so Chrome lets it start without a tap.
+  const playing = async () => {
+    state.signedIn = true; state.noService = false;
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/watch/` });
+    await waitFor(`Boolean(document.querySelector('button[aria-label="Watch Fall musical"]'))`, "the event");
+    await page.eval(`HTMLMediaElement.prototype.canPlayType = () => "maybe"; ${watch}`);
+    await waitFor(`!document.getElementById("player").hidden`, "the player card");
+    await page.eval(`(() => { const v = document.getElementById("video"); v.muted = v.loop = true; v.src = "/app/lesson-media/tone-base.wav"; return v.play().then(() => true); })()`);
+    assert.equal(await page.eval(`document.getElementById("video").paused`), false, "the clip is playing");
+  };
+
+  await t.test("signing out", async () => {
+    await playing();
+    await page.eval(`document.getElementById("signout").click()`);
+    await waitFor(`document.getElementById("status").textContent === "Signed out."`, "signing out");
+    assert.equal(await page.eval(`document.getElementById("video").paused`), true, "the video stops");
+  });
+  await t.test("opening an event whose school has no streaming service", async () => {
+    await playing();
+    state.noService = true;
+    await page.eval(watch);
+    await waitFor(`document.getElementById("video").hidden`, "the note in place of the video");
+    assert.equal(await page.eval(`document.getElementById("video").paused`), true, "the earlier video stops");
+  });
 });
