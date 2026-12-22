@@ -10,6 +10,8 @@ EduOS will have a **separate, dedicated Help Desk Agent**. It is not an extensio
 
 The two agents must have distinct names, entry points, instructions, telemetry, permissions, and accountability. The Help Desk Agent may link a user to Christie for a general learning or productivity task, but must not silently hand a support conversation or its private context to Christie. Any handoff requires an explicit user action and a clear summary preview.
 
+The [supervised assistance architecture](HD-06A-SUPERVISED-ASSISTANCE.md) specifies the proposed walkthrough interaction and the provider gate. It does not expand the agent's authority.
+
 ## User experience
 
 - A clearly labelled **Help Desk Agent** entry appears inside the Help Desk, separate from the Christie AI entry point.
