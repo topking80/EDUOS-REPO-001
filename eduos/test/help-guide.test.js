@@ -75,15 +75,15 @@ test("HD-01 rejects unknown catalog IDs and treats instructions as text", () => 
 
 test("HD-01 queued callbacks cannot cross pause, stop or restart", async () => {
   const { buttons, click, status } = fixture();
-  const latePause = Promise.resolve().then(buttons.get("Pause").onclick);
+  const latePause = assert.doesNotReject(Promise.resolve().then(buttons.get("Pause").onclick));
   click("Pause");
-  const lateResume = Promise.resolve().then(buttons.get("Resume").onclick);
+  const lateResume = assert.doesNotReject(Promise.resolve().then(buttons.get("Resume").onclick));
   click("Stop");
   await Promise.all([latePause, lateResume]);
   assert.equal(status.textContent, "");
   click("Help");
   click("Find accessibility settings");
-  const oldStop = Promise.resolve().then(buttons.get("Stop").onclick);
+  const oldStop = assert.doesNotReject(Promise.resolve().then(buttons.get("Stop").onclick));
   click("Help");
   click("Find accessibility settings");
   await oldStop;
@@ -94,7 +94,7 @@ test("HD-01 discards pending work on sign-out, role, school, district, route or 
   for (const change of [s => s.me = null, s => s.me.role = "pupil", s => s.me.membershipRole = null,
     s => s.me.schoolId = "s2", s => s.me.districtId = "d2", s => s.tab = "more", s => s.me.helpGuideVersion++]) {
     const { state, buttons, click, controls, panel, status } = fixture();
-    const late = Promise.resolve().then(buttons.get("Pause").onclick);
+    const late = assert.doesNotReject(Promise.resolve().then(buttons.get("Pause").onclick));
     change(state);
     click("Help");
     assert.equal(panel.isConnected, false);
