@@ -336,7 +336,7 @@ const sportsSlipSignOnWeb = 'To sign, open EduOS on the web. Signing needs a fre
 /// ATH-14 part C: the district's sports slip for the season, one per child.
 /// Signing lets the school send the child's action card to the host school of
 /// a game in another district. Needs the server; never queued offline.
-/// A yes is a signing (SIGN-01, db/370): the server takes it only with a fresh
+/// A yes is a signing (SIGN-01, db/371): the server takes it only with a fresh
 /// sign-in made for it, and this app can't make one yet, so the yes happens on
 /// the web. Declining never waits on a sign-in, so it works here.
 class _SportsSlip extends StatefulWidget {

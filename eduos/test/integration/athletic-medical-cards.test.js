@@ -30,7 +30,7 @@ describe("ATH-14C medical action cards for traveling teams", { skip, concurrency
     nurse2: [randomUUID(), "d2", "sd2", "nurse"], parent2: [randomUUID(), "d2", "sd2", "parent"], chief2: [randomUUID(), "d2", null, "chief_of_staff"],
   };
   const uid = n => extra[n]?.[0] ?? USERS[n][0];
-  // SIGN-01 (db/370): a guardian's yes on the district sports slip carries a fresh sign-in made for it.
+  // SIGN-01 (db/371): a guardian's yes on the district sports slip carries a fresh sign-in made for it.
   const slipProof = async (who, studentId) => (await verifySigning(server.base, idp, s[who], who, { kind: "district_sports_slip", subject: { slipId: slip.id, studentId } })).id;
   const as = n => async (...a) => { const r = await client(server.base, s[n])(...a); bodies.push(JSON.stringify(r.body)); return r; };
   const ok = async (p, code = 200) => { const r = await p; assert.equal(r.status, code, JSON.stringify(r.body)); return r.body.data; };
