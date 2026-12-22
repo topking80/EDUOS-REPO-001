@@ -72,6 +72,33 @@ The slice labels in parentheses are descriptive, not new permanent IDs. Reuse th
 
 Before any external dependency proposal record exact repository/revision, maintenance/security, SBOM and license (including generated assets and model/data rights), data flow, role/tenant boundaries, required hardware and ongoing costs, no-egress/default-disabled behavior and rollback. Prefer original code and existing packages. No source, credentials or identifiable school information to external models/tools. No replacement SIS, marketplace, identity, authorization, emergency, or finance system. Release gates are unchanged.
 
+### Saraev clips follow-up — 22 December 2026, 07:19 Eastern
+
+Reviewed 30 loaded captions from [saraev.clips](https://www.tiktok.com/@saraev.clips),
+not the entire account or full video transcripts. The following dispositions
+refine the existing queue; they are not new permanent roadmap IDs or permission
+to install third-party code. #831 is merged at `7bdc6623`; #832 (asset
+manifest) and #833 (teacher alternatives) were open at this check. #834–#836
+are other active slices, not work to duplicate.
+
+| Existing family | Candidate / disposition | Next bounded outcome and proof |
+|---|---|---|
+| ENG-06 / HD-01 | [NOCA](https://github.com/NVIDIA/NOCA) and [security design](https://research.nvidia.com/ai-security/five-controls-help-keep-computer-use-agents-within-scope). Adapt isolated targets, stale-observation checks, reconciliation and exact approval, independent evidence. | Apply updated [.agent verification playbook](../../.agent/skills/verification/SKILL.md) to one synthetic Help/settings journey. Prove changed role/revision is refused, uncertain write does not duplicate, missing postcondition is unverified. No production access, deployment or new agent framework. |
+| LRN-01 / LRN-04 | [Microsoft MarkItDown](https://github.com/microsoft/markitdown/blob/main/README.md#security-considerations), local document-to-text extraction candidate. | Compare a synthetic/public-domain PDF, DOCX or PPTX golden fixture with normalized text, retained original/provenance, headings, tables and explicit omissions. Restrict file paths, size/time/memory, parser permissions, no plugin discovery, network, archives or hosted image/audio processing. Teacher reviews before curriculum handoff; link-only if rights uncertain. Measure fidelity and token cost instead of repeating promotional numbers. Audit existing catalog and dependencies first. |
+| APP-03 | [HyperFrames](https://github.com/heygen-com/hyperframes) frame-clock rendering reference; retain existing offline Manim/FFmpeg as default. | After #833 and storyboard, render one teacher-reviewed curriculum sample twice with matching frame/timing manifest, transcript/captions, still alternative, size budget and #832 provenance. No media copying, account access, telemetry, external services or unreviewed dependency. Evaluate renderer only after a measured gap. |
+| ENG-06 / APP-03 | [Anthropic agent workflow guide](https://www.anthropic.com/research/building-effective-agents): bounded workers and evaluator feedback. | Reuse existing verification/arena skills and #826 scoring, not a second orchestration system. Record goal, pinned input and revision, allowed paths, actual check result, limitations and independent review; no worker may publish student materials. |
+| LRN-01 | [AI-learning resources clip](https://www.tiktok.com/@saraev.clips/video/7718717731956133142): candidate high-school/CTE AI literacy sources. | Separately validate official course links, license, age/grade suitability, accessibility, no student account/data requirement; use teacher-curated resource links only. No imported lessons without rights. |
+| STATE-01 / LRN-01 | [Knowledge consistency clip](https://www.tiktok.com/@saraev.clips/video/7716993880805133590): provenance and conflicting sources. | Extend existing source-review practice with jurisdiction, authority, checked date, source revision and conflict status. A newer source alone never overrides authoritative evidence; show unresolved conflicts. No private memory export or new knowledge store. |
+| APP-03 | [Editable SVG clip](https://www.tiktok.com/@saraev.clips/video/7717290821896228118): defer generated vector assets until a real need. | Prefer existing deterministic vector work; if a gap is proved, test one teacher-owned diagram for labels, geometry, rights, active SVG/remote references and accessible text. No unreviewed model installation. |
+
+Skip tools that weaken consent/safety, route private source or secrets to
+unapproved providers, automate social publishing, clone identities, or read
+unrestricted chat history. The first four rows have primary project or
+research references; the last three are candidate directions, not validated
+components. No external tool, license, accuracy, performance or commercial
+use approval is asserted. The existing staging and security gates remain
+unchanged.
+
 ## What every PR must carry
 
 | Area | Evidence |
