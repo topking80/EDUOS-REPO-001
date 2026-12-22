@@ -1,6 +1,6 @@
 import {createHash,createPublicKey,verify} from "node:crypto";
 import {targetFingerprint} from "./nces-import-authorization.js";
-import {preflightBoundaryRelease} from "./boundary-release-preflight.js";
+import {preflightBoundaryRelease,readReleaseEvidence} from "./boundary-release-preflight.js";
 const hex=/^[a-f0-9]{64}$/;
 const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 const sha=b=>createHash("sha256").update(b).digest("hex");
@@ -53,4 +53,23 @@ export async function bindBoundaryPublication(client,{boundaryReleaseId,stageByt
  const expected=publicationExpectation(evidence,stageBytes);
  const {scope,approvalSha256}=verifyBoundaryPublication({approvalBytes,publicKey,databaseUrl,expected,now});
  return {...expected,approvalSha256,changeReference:scope.changeId,expiresAt:scope.expiresAt,published:false,productionAuthorized:false};
+}
+
+// DIR-06F5G3: publish one release. The release row lock blocks feature inserts
+// (their guard updates that row), so the evidence is rebuilt from what is locked
+// and the approval must still match it. The publication row seals the release
+// (db/master-control/015); its keys refuse a second publication or a reused approval.
+export async function publishBoundaryRelease(client,{boundaryReleaseId,stageBytes,approvalBytes,publicKey,databaseUrl,now=Date.now()}){
+ if(typeof boundaryReleaseId!=="string"||!uuid.test(boundaryReleaseId))throw Error("Explicit boundary release required");
+ await client.query("BEGIN");
+ try{
+  const {rowCount}=await client.query("SELECT 1 FROM master_control.district_boundary_releases WHERE id=$1 FOR UPDATE",[boundaryReleaseId]);
+  if(!rowCount)throw Error("Boundary release not found");
+  const expected=publicationExpectation(await readReleaseEvidence(client,boundaryReleaseId),stageBytes);
+  const {scope,approvalSha256}=verifyBoundaryPublication({approvalBytes,publicKey,databaseUrl,expected,now});
+  const {rows:[row]}=await client.query("INSERT INTO master_control.district_boundary_publications(boundary_release_id,validation_sha256,approval_sha256,change_reference) VALUES ($1,$2,$3,$4) RETURNING published_at",
+   [boundaryReleaseId,expected.validationSha256,approvalSha256,scope.changeId]);
+  await client.query("COMMIT");
+  return {...expected,approvalSha256,changeReference:scope.changeId,publishedAt:row.published_at,published:true,productionAuthorized:false};
+ }catch(e){await client.query("ROLLBACK");throw e;}
 }
