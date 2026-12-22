@@ -1,3 +1,5 @@
+import { addLessonMedia, pauseLessonMedia } from "./lesson-media.js";
+
 const comparisons = {
   halves: ["1/2", "2/4", "Which fraction has the larger pieces? Are the total shaded lengths different?"],
   thirds: ["2/3", "4/6", "How many sixths fit in each third? Explain why the total shaded length stays the same."],
@@ -115,6 +117,10 @@ function seasons(out, start) {
 }
 let soundContext;
 export function stopActivityAudio() {
+  pauseLessonMedia();
+  stopSyntheticTone();
+}
+function stopSyntheticTone() {
   if (!soundContext) return;
   void soundContext.close().catch(() => {});
   soundContext = null;
@@ -192,5 +198,7 @@ export function renderActivity(id, choice, text) {
   if (id === "fractions") fractions(interactive, text.data);
   if (id === "seasons") seasons(interactive, choice);
   if (id === "sound") sound(interactive, text.data);
+  addLessonMedia(interactive, id, choice);
+  interactive.addEventListener("play", stopSyntheticTone, true);
   return section;
 }
