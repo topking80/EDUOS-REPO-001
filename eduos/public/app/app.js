@@ -8692,6 +8692,25 @@ VIEWS.classroomexchange = async () => {
       const schools = new Map(data.schools.map(school => [school.id, school.name]));
       const localName = id => id ? (schools.get(id) || "Local school (inactive or unavailable)") : "Other district school";
       const pending = Array.isArray(data.pickupReview) ? data.pickupReview : null;
+      const decisions = { contact_schools: "Contact schools", disputed: "Mark disputed", awaiting_evidence: "Awaiting evidence" };
+      const resolutions = { release_lot: "Release lot", withdraw_lot: "Withdraw lot" };
+      const pickupAction = (item, choice) => {
+        const resolve = Object.hasOwn(resolutions, choice);
+        const label = resolve ? resolutions[choice] : decisions[choice];
+        const schools = localName(item.offeringSchoolId) + " to " + localName(item.receivingSchoolId);
+        return btn(label, async () => {
+          const effect = choice === "release_lot" ? "Cancel the reservation and make the lot available again."
+            : "Cancel the reservation and remove the lot from the catalog.";
+          const text = resolve ? effect + (item.crossDistrict ? " This takes effect only when both districts agree." : "")
+            : "Record this decision for your district. The reservation stays in place.";
+          if (await ask({ title: label + "?", text: schools + ". " + text, confirm: label })) {
+            await command(`/pickup-reviews/${item.claimId}` + (resolve ? "/resolve" : ""),
+              resolve ? { resolution: choice } : { decision: choice });
+            if (active()) (view.querySelector(`[data-pickup="${item.claimId}"]`) || view.querySelector("[data-refresh-pickups]"))?.focus();
+          }
+        }, false, { "aria-label": label + " for pickup from " + schools,
+          "data-pickup": item.claimId });
+      };
       add(card("Pending pickup review",
         h("p", {}, "One side has confirmed pickup. Review with the schools before taking any action; a pending confirmation is not proof of a dispute."),
         pending === null ? h("p", {}, "Pickup review is unavailable. Try refreshing.") :
@@ -8700,9 +8719,14 @@ VIEWS.classroomexchange = async () => {
             h("p", {}, "Receiving: " + localName(item.receivingSchoolId)),
             h("p", {}, item.confirmedSide === "offering" ? "Offering school confirmed" : "Receiving school confirmed"),
             h("p", {}, item.crossDistrict ? "Cross-district exchange" : "Within-district exchange"),
-            item.participationPaused && h("p", {}, "Participation paused — district review needed"))), "No pickups awaiting confirmation."),
+            item.participationPaused && h("p", {}, "Participation paused — district review needed"),
+            item.latestDecision && h("p", {}, "Your district’s decision: " + (item.latestDecision === "disputed" ? "Disputed" : decisions[item.latestDecision])),
+            item.ownResolution && h("p", {}, "Your district’s choice: " + resolutions[item.ownResolution] +
+              (item.awaitingOtherDistrict ? ". Waiting for the other district to agree." : ".")),
+            controls(...Object.keys(decisions).map(choice => pickupAction(item, choice))),
+            item.latestDecision === "disputed" && controls(...Object.keys(resolutions).map(choice => pickupAction(item, choice))))), "No pickups awaiting confirmation."),
         pending?.length === 100 && h("p", {}, "Showing up to 100 pickups. Additional records may exist."),
-        btn("Refresh pickup review", load)));
+        btn("Refresh pickup review", load, false, { "data-refresh-pickups": true })));
       return add(card("School participation", h("p", {}, "Schools are off by default. To share resource listings across districts, enable that option separately for each school."),
       list(data.schools.map(school => row(school.name, h("p", { class: "muted" }, school.networkEnabled ? "Cross-district enabled" : school.enabled ? "Within district only" : "Off"),
         exchangeActivity(school), controls(
