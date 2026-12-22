@@ -2111,3 +2111,9 @@ GRANT EXECUTE ON FUNCTION eduos_stream_recording_available(uuid), eduos_stream_r
 REVOKE ALL ON event_show_ratings FROM eduos_app;
 REVOKE ALL ON FUNCTION eduos_show_rating_pass(uuid), eduos_viewer_show_stats_rows() FROM eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_show_rate(uuid, integer), eduos_show_my_rating(uuid), eduos_viewer_show_stats() TO eduos_app;
+-- 368 (WATCH-01 slice 9): refund helpers. Definer-only tables; the lead names helpers and decides, a helper asks.
+REVOKE ALL ON viewer_refund_delegates, viewer_refund_requests FROM eduos_app;
+REVOKE ALL ON FUNCTION eduos_viewer_refund_helper() FROM eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_viewer_refund_delegate_set(uuid, uuid, timestamptz, boolean), eduos_viewer_refund_delegates(uuid),
+  eduos_viewer_sales(uuid), eduos_viewer_refund_request(uuid), eduos_viewer_refund_requests(uuid),
+  eduos_viewer_refund_decide(uuid, boolean) TO eduos_app;

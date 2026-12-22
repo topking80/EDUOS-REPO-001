@@ -145,7 +145,7 @@ describe("EduOS against real PostgreSQL", { skip }, () => {
       "state_association_members", "state_association_sanctions", "state_association_sanction_versions", "state_association_sanction_events",
       "athletic_sanctions_received", "athletic_sanction_messages_received",
       // WATCH-01 slice 7 (db/360): the crew's blur flags, set and read only through eduos_stream_blur_* definers.
-      "event_stream_blur_flags", "event_stream_recordings", "event_show_ratings"];
+      "event_stream_blur_flags", "event_stream_recordings", "event_show_ratings", "viewer_refund_delegates", "viewer_refund_requests"];
     // COX-01 (migration 358): cross-district exchange is accessible only through guarded definers.
     const exchangeTables = ["classroom_exchange_schools", "classroom_exchange_lots",
       "classroom_exchange_claims", "classroom_exchange_events"];

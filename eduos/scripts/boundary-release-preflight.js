@@ -23,7 +23,7 @@ export function releaseEvidence(release,features){
  });
  return {boundaryReleaseId:release.id,directoryReleaseId:release.directory_release_id,
   sourceUrl:release.source_url,archiveSha256:release.archive_sha256,crosswalkSha256:release.crosswalk_sha256,
-  normalizedSha256:release.normalized_sha256,featureCount:ordered.length,
+  normalizedSha256:release.normalized_sha256,reportingYear:release.reporting_year,federalSha256:release.federal_sha256,featureCount:ordered.length,
   preflightSha256:sha(canonical({version:1,release,features:ordered})),productionAuthorized:false};
 }
 // Dedicated connected owner client; caller must not have an active transaction.
