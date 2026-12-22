@@ -325,3 +325,30 @@ summary {
 .lesson-media video {
   aspect-ratio: 16 / 9;
 }
+
+.practice-response {
+  display: grid;
+  min-width: 0;
+  gap: 8px;
+  margin-top: 10px;
+  overflow-wrap: anywhere;
+}
+.practice-response fieldset {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  margin-inline: 0;
+}
+.practice-response button {
+  justify-self: start;
+}
+.practice-paper {
+  display: none;
+}
+#handout ol {
+  overflow-wrap: anywhere;
+}
+@media print {
+  .practice-paper {
+    display: block;
+  }
+}

@@ -1,3 +1,4 @@
+import { practiceCopy, practiceEditor, renderPractice } from "./lesson-practice.js";
 import { activities, activityText, renderActivity, stopActivityAudio } from "./lesson-activities.js";
 const C = [
   {
@@ -242,6 +243,7 @@ function draft() {
     ...Object.fromEntries(fields.map((k) => [k, F(k).value])),
     activity: F("activity").value,
     activityChoice: F("activityChoice").value,
+    practice: practice.read(),
     sources: sources.map((s) => ({ ...s })),
   };
 }
@@ -340,6 +342,7 @@ function loadDraft(d) {
   form.reset();
   F("activity").value = activityText(d?.activity, d?.activityChoice) ? d.activity : "";
   updateActivityChoices(d?.activityChoice);
+  practice.load(d?.practice);
   for (const k of fields) if (typeof d?.[k] === "string") F(k).value = d[k];
   sources = Array.isArray(d?.sources)
     ? d.sources.filter((s) => s && safeUrl(s.url) && typeof s.title === "string").map((s) => ({ ...s }))
@@ -424,6 +427,8 @@ function makeHandout(d) {
     }
   const activity = activityText(d.activity, d.activityChoice);
   if (activity) div.append(renderActivity(d.activity, d.activityChoice, activity));
+  const exercise = renderPractice(d.practice);
+  if (exercise) div.append(exercise);
   if (d.sources.length) {
     const section = node("section"),
       list = node("ul");
@@ -460,6 +465,8 @@ function download(d, teacher) {
   for (const [lab, k] of parts) if (d[k].trim()) body.push(lab + "\n" + d[k]);
   const activity = activityText(d.activity, d.activityChoice);
   if (activity) body.push([activity.title, activity.directions, "On paper: " + activity.print].join("\n"));
+  const exercise = practiceCopy(d.practice, teacher);
+  if (exercise) body.push(exercise);
   if (d.sources.length)
     body.push(
       "Sources\n" +
@@ -542,8 +549,9 @@ for (const [id, template] of Object.entries(activities)) {
   F("activity").add(new Option(template.title + " · " + template.label, id));
 }
 F("activity").onchange = () => updateActivityChoices();
+const practice = practiceEditor(by("practiceEditor"), notice);
 by("showPreview").onclick = () => {
-  if (!form.reportValidity()) return;
+  if (!form.reportValidity() || !practice.validate()) return;
   if (!F("title").value.trim() || !F("student").value.trim()) {
     notice("Add a title and student directions before previewing.", true);
     F(!F("title").value.trim() ? "title" : "student").focus();
@@ -558,7 +566,7 @@ by("showPreview").onclick = () => {
 };
 by("back").onclick = () => editView("showPreview");
 by("save").onclick = () => {
-  if (!form.reportValidity()) return;
+  if (!form.reportValidity() || !practice.validate()) return;
   if (!F("title").value.trim()) {
     notice("Add a title before saving a version.", true);
     F("title").focus();
@@ -579,7 +587,9 @@ by("fresh").onclick = () => {
   notice("Started a blank lesson.");
   by("draft-title").focus();
 };
-by("exportTeacher").onclick = () => download(draft(), true);
+by("exportTeacher").onclick = () => {
+  if (practice.validate()) download(draft(), true);
+};
 by("exportStudent").onclick = () => {
   if (reviewed) download(reviewed, false);
 };
