@@ -2082,3 +2082,9 @@ GRANT EXECUTE ON FUNCTION eduos_cox_dashboard(), eduos_cox_set_school(uuid,boole
 REVOKE ALL ON event_stream_blur_flags FROM eduos_app;
 REVOKE ALL ON FUNCTION eduos_stream_blur_lead(uuid), eduos_stream_blur_crew(uuid) FROM eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_stream_blur_set(uuid, uuid, boolean), eduos_stream_blur_list(uuid) TO eduos_app;
+-- 361 (WATCH-01 slice 7): recorded shows. Definer-only table; the lead publishes and withdraws, the gate reads what can be watched.
+REVOKE ALL ON event_stream_recordings FROM eduos_app;
+REVOKE ALL ON FUNCTION eduos_viewer_recording_catalog_rows() FROM eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_stream_recording_available(uuid), eduos_stream_recording_publish(uuid, text, timestamptz, boolean),
+  eduos_stream_recording_withdraw(uuid), eduos_stream_recording_history(uuid), eduos_viewer_recording_catalog(integer),
+  eduos_viewer_recording_place(uuid, uuid) TO eduos_app;
