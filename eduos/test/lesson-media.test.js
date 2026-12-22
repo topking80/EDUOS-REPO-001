@@ -24,3 +24,10 @@ test("both one-second WAV samples and measured frequency bands are included", ()
   assert.deepEqual(measuredHarmonics.base.map(row => row.percent), [100, 0, 0, 0]);
   assert.deepEqual(measuredHarmonics.layered.map(row => row.percent), [100, 50, 25, 12.5]);
 });
+
+test("quarters video has fast-start H.264 video and no sound track", () => {
+  const clip = asset("motion-sample/quarters.mp4");
+  assert.ok(clip.indexOf("moov") > 0 && clip.indexOf("moov") < clip.indexOf("mdat"));
+  assert.ok(clip.includes("avc1") && clip.includes("vide"));
+  assert.ok(!clip.includes("soun"));
+});
