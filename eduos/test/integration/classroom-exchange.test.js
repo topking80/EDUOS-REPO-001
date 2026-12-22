@@ -140,6 +140,13 @@ describe("COX-01 Classroom Exchange", { skip: !PG_URL, concurrency: false }, () 
     const oversight = get(await home("supt1"),"schools",ID.s1);
     assert.equal(oversight.awaitingConfirmation,1);
     assert.equal(oversight.activeReservations,0);
+    const queue = (await home("supt1")).pickupReview;
+    const pending = queue.find(x => x.claimId === winning);
+    assert.deepEqual(pending, {claimId:winning, offeringSchoolId:ID.s1,
+      receivingSchoolId:who==="t2"?ID.s2:s3, confirmedSide:"offering",
+      crossDistrict:false, participationPaused:false});
+    assert.ok(!(await home("supt2")).pickupReview.some(x=>x.claimId===winning));
+    assert.equal((await home(who)).pickupReview,undefined);
     assert.equal(get(await home("supt2"),"schools",ID.s1),undefined);
     assert.equal((await home("t2")).schools,undefined);
 
@@ -149,6 +156,7 @@ describe("COX-01 Classroom Exchange", { skip: !PG_URL, concurrency: false }, () 
     assert.equal((await claim(who,winning,"cancel")).status,409);
     ok(await claim(who,winning,"acknowledge"));
     assert.equal(get(await home(who),"requests",winning).status,"transferred");
+    assert.ok(!(await home("supt1")).pickupReview.some(x=>x.claimId===winning));
     assert.equal((await claim("p1",losing,"reserve")).status,409);
     const row=(await admin.query("SELECT sender_ack,receiver_ack FROM classroom_exchange_claims WHERE id=$1",[winning])).rows[0];
     assert.notEqual(row.sender_ack,row.receiver_ack);
