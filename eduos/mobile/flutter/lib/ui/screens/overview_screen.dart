@@ -132,6 +132,7 @@ class _OverviewScreenState extends State<OverviewScreen> {
           const ReadinessEntry(),
           const CrossDistrictGamesEntry(),
           const StateAssociationsEntry(),
+          const AssociationNoticesEntry(),
         ]);
       },
     );
