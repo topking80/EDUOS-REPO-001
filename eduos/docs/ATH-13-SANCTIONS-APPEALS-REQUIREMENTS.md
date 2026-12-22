@@ -1,7 +1,8 @@
 # ATH-13 — Sanctions and appeals (requirements, ENG-04)
 
-Status: requirements in review, 22 December 2026. Nothing here is built. The
-defaults below are proposals. Section 10 lists what only the owner can decide.
+Status: requirements agreed, 22 December 2026. The owner chose every suggested
+default in section 10 ("Yes, use all 12", covering this brief and ATH-07).
+Nothing here is built yet.
 
 A state athletic association sanctions a member school, a team or an adult
 (a coach). The district or school can appeal. The appeal gets a hearing date,
@@ -297,6 +298,10 @@ Gaps found while reading, for the build to settle:
    entries; a coach suspension shown on the team's staff list).
 4. **Held:** student sanctions and ejections, until the owner answers and
    OPS-13's discipline decisions are settled.
+
+## Owner's answers (22 December 2026)
+
+The owner answered "Yes, use all 12": every suggested default in the open questions below is decided as written. The questions stay below as the record of what was asked.
 
 ## 10. Open questions for the owner
 
