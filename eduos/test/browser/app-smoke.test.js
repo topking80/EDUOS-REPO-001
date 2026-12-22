@@ -2683,12 +2683,15 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       await axeScan(page, "superintendent: games and results", a11y);
       await page.eval(`document.querySelector('button[aria-label="Verify: Falcons Soccer (Maple) vs Hawks"]').click()`);
       await waitFor(`!!document.querySelector('input[aria-label="Verification evidence (official scorebook or report)"]')`);
+      // Verification reloads the games panel asynchronously. Mark the old cancel button
+      // so the next action cannot open a form on a panel about to be replaced.
+      await page.eval(`document.querySelector('button[aria-label="Cancel game: Falcons Soccer (Maple) vs Hawks"]').dataset.beforeVerify = "true"`);
       await page.eval(confirm("Verification evidence (official scorebook or report)", "Official scorebook"));
       await sentCount(3);
       if (JSON.stringify(contestSent[2]) !== JSON.stringify({ path: "/api/athletics/contest-results/r1/verify", verificationEvidence: "Official scorebook" })) failures.push(`superintendent verify: ${JSON.stringify(contestSent[2])}`);
-      await waitFor(`!!document.querySelector('button[aria-label="Cancel game: Falcons Soccer (Maple) vs Hawks"]')`);
+      assert.ok(await waitFor(`!!document.querySelector('button[aria-label="Cancel game: Falcons Soccer (Maple) vs Hawks"]:not([data-before-verify])')`), "games panel did not reload after verification");
       await page.eval(`document.querySelector('button[aria-label="Cancel game: Falcons Soccer (Maple) vs Hawks"]').click()`);
-      await waitFor(`!!document.querySelector('input[aria-label="Why cancel this game?"]')`);
+      assert.ok(await waitFor(`!!document.querySelector('input[aria-label="Why cancel this game?"]')`), "cancel reason form did not open");
       await page.eval(confirm("Why cancel this game?", "Field flooded"));
       await sentCount(4);
       if (JSON.stringify(contestSent[3]) !== JSON.stringify({ path: "/api/athletics/contests/c1/cancel", reason: "Field flooded" })) failures.push(`superintendent cancel: ${JSON.stringify(contestSent[3])}`);
