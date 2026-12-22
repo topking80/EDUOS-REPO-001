@@ -64,6 +64,11 @@ describe("ATH-14C district sports slip", { skip, concurrency: false }, () => {
     assert.deepEqual(await ok(as("supt2")("GET", "/api/district/sports-slips")), []);
   });
 
+  it("REPRO: a signature without a fresh sign-in is refused (SIGN-01)", async () => {
+    const r = await as("pa")("POST", `/api/family/sports-slips/${slip.id}/sign`, sign(ID.alice));
+    assert.notEqual(r.status, 201, `accepted without a fresh sign-in: ${JSON.stringify(r.body)}`);
+  });
+
   it("a guardian signs for their own child only; teachers, coaches and learners can't", async () => {
     const mine = await ok(as("pa")("GET", "/api/family/sports-slips"));
     assert.deepEqual(mine.map(x => [x.studentName, x.decision, x.version]), [["Alice A", "pending", 1]]);
