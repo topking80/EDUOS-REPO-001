@@ -4,7 +4,8 @@
 // accept an invitation, keep the page, its titles, staff and district chairs (admin
 // group only), and choose what of your own contact the public page shows. Slice 2: the
 // Eligibility and admin groups read the rosters districts sent for games the association
-// oversees (name, school, grade, eligible; nothing else). State stays in memory.
+// oversees (name, school, grade, eligible; nothing else). Slice 3: the Officials and admin groups keep the
+// association's officials list and assign them to the playoff games it oversees. State stays in memory.
 const $ = id => document.getElementById(id);
 const hasPasskeys = typeof window.PublicKeyCredential === "function" && !!navigator.credentials;
 const bytes = s => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(s.length / 4) * 4, "=")), c => c.charCodeAt(0));
@@ -40,7 +41,10 @@ const stateName = code => STATES[code] || code;
 const GROUPS = { admin: "Association admin", athletics: "Athletics", officials: "Officials", eligibility: "Eligibility", staff: "Staff (listed only)" };
 const STAFF_STATUS = { invited: "Invited", active: "Active", removed: "Removed" };
 const ERRORS = { last_admin: "The association needs at least one active admin. Make someone else an admin first.", association_not_found: "That association's page isn't open.",
-  forbidden: "Only the association's admins can do this.", invite_not_found: "That invitation isn't for the email you signed in with." };
+  forbidden: "Only the association's admins can do this.", invite_not_found: "That invitation isn't for the email you signed in with.",
+  not_playoff: "That game isn't a playoff game any more, so the host school assigns its officials.",
+  official_not_certified: "That official isn't active and certified on the game's day. Check their certified dates.",
+  already_assigned: "That official is already assigned to this game." };
 const refused = (res, fallback) => ERRORS[res.body?.error] || fallback;
 const https = v => /^https:\/\/[^\s]+$/i.test(v);
 const outLink = (href, text) => https(href || "") ? el("a", { href, target: "_blank", rel: "noopener noreferrer nofollow" }, text, el("span", { class: "sr" }, " (opens in a new tab)")) : null;
@@ -51,6 +55,10 @@ const LEVELS = { varsity: "Varsity", junior_varsity: "Junior varsity", freshman:
 const when = d => d ? new Date(d).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "";
 // Slice 2: the groups that read overseen games' rosters.
 const ROSTER_GROUPS = new Set(["eligibility", "admin"]);
+// Slice 3: the groups that keep the officials list and assign officials to playoff games.
+const OFFICIALS_GROUPS = new Set(["officials", "admin"]);
+const ROLES = { referee: "Referee", umpire: "Umpire", judge: "Judge", line: "Line judge", other: "Other" };
+const OFFICIAL_STATUS = { active: "Active", retired: "Retired" };
 
 // ---------- public side ----------
 async function showList() {
@@ -126,9 +134,11 @@ function membership(m, p) {
     el("p", { class: "note" }, `${m.title} · ${GROUPS[m.roleGroup] || m.roleGroup} · ${stateName(m.state)}`));
   const admin = m.admin ? el("div", { id: `${p}-admin`, tabindex: "-1" }) : null;
   const games = ROSTER_GROUPS.has(m.roleGroup) ? el("div", { id: `${p}-games` }) : null;
+  const officials = OFFICIALS_GROUPS.has(m.roleGroup) ? el("div", { id: `${p}-officials`, tabindex: "-1" }) : null;
   const contact = el("div", { id: `${p}-contact` });
-  section.append(...[games, admin, contact].filter(Boolean));
+  section.append(...[games, officials, admin, contact].filter(Boolean));
   if (games) overseenGames(games, m, p).catch(() => say("You're offline. Try again when you're connected."));
+  if (officials) officialsArea(officials, m, p).catch(() => say("You're offline. Try again when you're connected."));
   if (admin) adminArea(admin, m, p).catch(() => say("You're offline. Try again when you're connected."));
   myContact(contact, m, p).catch(() => say("You're offline. Try again when you're connected."));
   return section;
@@ -152,13 +162,13 @@ async function overseenGames(box, m, p) {
         : el("p", { class: "note" }, "No overseen games. A host school's athletic director marks a game between districts for your association to oversee."));
 }
 
-// One POST from the admin area: says what happened, then redraws the area.
-async function adminPost(box, m, p, path, body, done, failed) {
+// One POST from the admin (or officials) area: says what happened, then redraws the area.
+async function adminPost(box, m, p, path, body, done, failed, redraw = adminArea) {
   try {
     const res = await send(`/api/viewer/associations/${enc(m.associationId)}${path}`, body, await csrf());
     if (res.status !== 200 && res.status !== 201) { say(refused(res, failed)); return false; }
     say(done);
-    await adminArea(box, m, p); box.focus();
+    await redraw(box, m, p); box.focus();
     return true;
   } catch { say("You're offline. Try again when you're connected."); return false; }
 }
@@ -237,6 +247,70 @@ async function adminArea(box, m, p) {
       el("button", { type: "submit" }, "Add chair")) : null);
 
   box.replaceChildren(el("h3", { class: "area" }, "Administration"), pageForm, titles, staff, chairs);
+}
+
+// Slice 3: the association's officials (adults: name, registration number, sports, certified dates; no contact details)
+// and the playoff games it oversees, where it assigns them. The host school handles every other game's officials.
+async function officialsArea(box, m, p) {
+  const base = `/api/viewer/associations/${enc(m.associationId)}`;
+  const [list, games] = await Promise.all([getData(`${base}/officials`), getData(`${base}/playoff-games`)]);
+  const post = (path, body, done, failed) => adminPost(box, m, p, path, body, done, failed, officialsArea);
+  const withReason = (slot, label, confirm, onReason) => inlineConfirm(slot, { label, reason: true, confirm }, reason => {
+    if (reason.length < 3) { say("Give a reason of at least 3 characters."); return undefined; }
+    return onReason(reason);
+  });
+
+  const officialRow = o => el("li", {}, el("span", {}, el("strong", {}, o.name),
+      el("span", { class: "when" }, [`Registration ${o.registrationRef}`, sportsText(o.sports), `Certified ${day(o.certifiedFrom)} to ${day(o.certifiedTo)}`, OFFICIAL_STATUS[o.status] || o.status].join(" · "))),
+    o.status === "active" ? el("span", {}, el("button", { type: "button", class: "secondary", "aria-label": `Retire ${o.name}`,
+      onclick: e => withReason(e.currentTarget.parentNode, `Why retire ${o.name}?`, "Retire",
+        reason => post(`/officials/${enc(o.id)}/retire`, { reason }, `Retired ${o.name}.`, `Couldn't retire ${o.name}.`)) }, "Retire")) : null);
+  const no = { name: el("input", { id: `${p}-no`, required: true, maxlength: 200, autocomplete: "off" }),
+    ref: el("input", { id: `${p}-no-r`, required: true, maxlength: 100, autocomplete: "off" }),
+    sports: el("input", { id: `${p}-no-s`, required: true, maxlength: 2000, "aria-describedby": `${p}-no-s-help` }),
+    from: el("input", { id: `${p}-no-f`, type: "date", required: true }), to: el("input", { id: `${p}-no-t`, type: "date", required: true }) };
+  const addForm = el("form", { class: "stack", onsubmit: submitting(async () => {
+      const sports = sportsList(no.sports.value);
+      if (!sports.length || sports.length > 30 || sports.some(s => s.length > 60)) return say("List 1 to 30 sports, each up to 60 characters.");
+      if (no.to.value < no.from.value) return say("The certified-to date can't be before the certified-from date.");
+      await post("/officials", { name: no.name.value.trim(), registrationRef: no.ref.value.trim(), sports, certifiedFrom: no.from.value, certifiedTo: no.to.value },
+        `Added ${no.name.value.trim()}.`, "Couldn't add the official. Check the fields.");
+    }) },
+    el("h4", {}, "Add an official"), field(`${p}-no`, "Name", no.name), field(`${p}-no-r`, "Registration number", no.ref), field(`${p}-no-s`, "Sports", no.sports),
+    el("p", { id: `${p}-no-s-help`, class: "note" }, "Separate them with commas, like Football, Soccer."),
+    field(`${p}-no-f`, "Certified from", no.from), field(`${p}-no-t`, "Certified to", no.to), el("button", { type: "submit" }, "Add official"));
+
+  const active = (list || []).filter(o => o.status === "active");
+  const gameItem = (g, n) => {
+    const q = `${p}-pg${n}`, label = `${g.sport}, ${g.hostSchool} hosts ${g.otherSchool}`;
+    const who = el("select", { id: q, required: true }, active.map(o => el("option", { value: o.id }, `${o.name} (${o.registrationRef}), certified to ${day(o.certifiedTo)}`)));
+    const role = el("select", { id: `${q}-role` }, Object.entries(ROLES).map(([v, t]) => el("option", { value: v }, t)));
+    const path = `/playoff-games/${enc(g.gameRef)}/assignments`;
+    return el("li", { class: "block" }, el("h4", {}, `${g.sport}, ${LEVELS[g.level] || g.level}`),
+      el("p", { class: "when" }, `${when(g.startsAt)} · ${g.hostSchool} hosts ${g.otherSchool}`),
+      (g.assignments || []).length ? el("ul", { class: "list" }, g.assignments.map(a => el("li", {},
+        el("span", {}, el("strong", {}, a.name), el("span", { class: "when" }, ROLES[a.role] || a.role)),
+        el("span", {}, el("button", { type: "button", class: "secondary", "aria-label": `Remove ${a.name} from ${label}`,
+          onclick: e => withReason(e.currentTarget.parentNode, `Why remove ${a.name}?`, "Remove",
+            reason => post(`${path}/${enc(a.id)}/remove`, { reason }, `Removed ${a.name}. Both districts are told.`, `Couldn't remove ${a.name}.`)) }, "Remove")))))
+        : el("p", { class: "note" }, "No officials assigned yet."),
+      active.length ? el("form", { class: "stack", onsubmit: submitting(() => {
+          const name = active.find(o => o.id === who.value)?.name || "the official";
+          return post(path, { officialId: who.value, role: role.value }, `Assigned ${name} as ${ROLES[role.value]}. Both districts are told.`, "Couldn't assign the official.");
+        }) },
+        field(q, "Official", who), field(`${q}-role`, "Role", role), el("button", { type: "submit", "aria-label": `Assign an official to ${label}` }, "Assign"))
+        : el("p", { class: "note" }, "Add an active official above to assign one."));
+  };
+
+  box.replaceChildren(el("h3", {}, "Officials"),
+    el("p", { class: "note" }, "Your association's officials, all adults: name, registration number, sports and certified dates. No contact details are kept."),
+    !list ? el("p", { class: "note" }, "Couldn't load the officials.") : list.length ? el("ul", { class: "list" }, list.map(officialRow)) : el("p", { class: "note" }, "No officials yet. Add one below."),
+    addForm,
+    el("h3", {}, "Playoff games"),
+    el("p", { class: "note" }, "Playoff games your association oversees. You assign their officials; the host school handles every other game's. Each change is sent to both districts with the official's name and role only."),
+    !games ? el("p", { class: "note" }, "Couldn't load the playoff games.")
+      : games.length ? el("ul", { class: "list" }, games.map(gameItem))
+        : el("p", { class: "note" }, "No playoff games. A host school's athletic director marks a game between districts as a playoff game your association oversees."));
 }
 
 async function myContact(box, m, p) {
