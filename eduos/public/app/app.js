@@ -3191,22 +3191,32 @@ function attendancePanel(activity) {
   return h("section", { class: "card" }, h("h3", {}, `Attendance · ${activity.title}`), box);
 }
 const PHYS_TEXT = { cleared: ["present", "Physical on file", "cleared"], expiring: ["expected", "Physical expiring", "expiring-soon"], expired: ["absent", "Physical expired", "expired"], missing: ["absent", "No physical on file", "action-required"] };
-function physicalsPanel(activity, canRecord) {
+async function schoolPhysicalsCard() {
+  const result = await safe(api.get("/api/sports/physical-teams"));
+  const detail = h("div", { class: "stack", "aria-live": "polite" });
+  return h("section", { class: "card stack" }, h("h2", {}, "Sports physicals"),
+    !result ? empty("Couldn't load teams.") : result.data.length ? result.data.map(team =>
+      h("button", { class: "btn", type: "button", onclick: () => detail.replaceChildren(physicalsPanel(team)) }, team.title))
+      : empty("No published sports teams."), detail);
+}
+
+function physicalsPanel(activity) {
+  const canRecord = ["nurse", "athletic_trainer"].includes(state.me.role);
   const box = h("div", { class: "stack" }, h("p", { class: "muted small" }, "Loading physicals…"));
   const load = () => api.get(`/api/activities/${activity.id}/physicals`).then(r => {
     const d = r.data || {}, sm = d.summary || {};
     box.replaceChildren(
       h("p", { class: "small muted" }, `${sm.cleared ?? 0} on file · ${sm.expiring ?? 0} expiring in 30 days · ${sm.expired ?? 0} expired · ${sm.missing ?? 0} missing. Dates only; no medical details are kept.`),
-      actList(d.students).length ? h("ul", { class: "list" }, actList(d.students).map(st => {
-        const cleared = h("input", { type: "date", "aria-label": `Cleared on: ${st.name}` }), expires = h("input", { type: "date", "aria-label": `Expires on (optional, the district's length if empty): ${st.name}` });
+      d.countsOnly ? h("p", {}, "Counts cover the whole school.") : actList(d.students).length ? h("ul", { class: "list" }, actList(d.students).map(st => {
+        const cleared = h("input", { type: "date", "aria-label": `Cleared on: ${st.name}` }), expires = h("input", { type: "date", "aria-label": `Expires on (optional, use district rule if empty): ${st.name}` });
         const record = async () => {
           try { await api.post(`/api/students/${st.studentId}/physical-clearance`, { clearedOn: cleared.value, ...(expires.value ? { expiresOn: expires.value } : {}) }); toast("Physical dates recorded."); load(); }
           catch { toast("Check the dates: cleared on must be today or earlier and before the expiry."); }
         };
         return h("li", { class: "stack" }, h("div", { class: "row wrap" }, h("span", { class: "grow" }, h("b", {}, st.name), st.expiresOn ? h("span", { class: "small muted" }, ` · expires ${st.expiresOn}`) : null), chip(...PHYS_TEXT[st.status])),
-          canRecord ? h("div", { class: "row wrap" }, cleared, expires, h("button", { class: "btn small", type: "button", onclick: record }, "Record")) : null);
+          canRecord ? h("div", { class: "row wrap" }, h("label", {}, "Cleared on", cleared), h("label", {}, "Expires on (optional)", expires), h("button", { class: "btn", type: "button", "aria-label": `Record dates for ${st.name}`, onclick: record }, "Record")) : null);
       })) : h("p", { class: "muted" }, "No one is on the active roster yet."));
-  }).catch(() => box.replaceChildren(h("p", { class: "muted small" }, "Physicals are visible to the coach, the athletic director and school leaders.")));
+  }).catch(() => box.replaceChildren(h("p", { class: "muted small" }, "Couldn't load physicals.")));
   load();
   return h("section", { class: "card" }, h("h3", {}, `Physicals · ${activity.title}`), box);
 }
@@ -3480,7 +3490,7 @@ VIEWS.teams = async () => {
         t.kind === "sport" ? h("button", { class: "btn", type: "button", "aria-label": `Eligibility: ${t.title}`, onclick: e => e.target.closest("section").append(eligibilityPanel({ id: t.id, title: t.title, kind: t.kind })) }, "Eligibility") : null,
         h("button", { class: "btn", type: "button", "aria-label": `Permission slips: ${t.title}`, onclick: e => e.target.closest("section").append(staffSlipsPanel({ id: t.id, title: t.title, kind: t.kind })) }, "Permission slips"),
         h("button", { class: "btn", type: "button", "aria-label": `Attendance: ${t.title}`, onclick: e => e.target.closest("section").append(attendancePanel({ id: t.id, title: t.title, kind: t.kind })) }, "Attendance"),
-        t.kind === "sport" ? h("button", { class: "btn", type: "button", "aria-label": `Physicals: ${t.title}`, onclick: e => e.target.closest("section").append(physicalsPanel({ id: t.id, title: t.title, kind: t.kind }, false)) }, "Physicals") : null),
+        t.kind === "sport" ? h("button", { class: "btn", type: "button", "aria-label": `Physicals: ${t.title}`, onclick: e => e.target.closest("section").append(physicalsPanel({ id: t.id, title: t.title, kind: t.kind })) }, "Physicals") : null),
       t.kind === "sport" ? h("p", { class: "small muted" }, "Eligibility is worked out now from the district's rules and isn't stored. Only you and the athletic director see it.") : null))];
 };
 // Game scheduling and officials assigning happen in Arbiter, which many
@@ -3508,8 +3518,7 @@ async function activitiesLiveView() {
   const canSeeEligibility = a => a.kind === "sport" && (coachOf.has(a.id) || my.athleticDirector);
   const canRunSlips = a => role === "principal" || role === "superintendent" || coachOf.has(a.id) || (my.athleticDirector && a.kind === "sport");
   const detail = h("div", { class: "stack", id: "activity-detail" });
-  const canRecordPhysicals = role === "principal" || role === "superintendent" || Boolean(my.athleticDirector);
-  const open = (a, what) => detail.replaceChildren(what === "eligibility" ? eligibilityPanel(a) : what === "attendance" ? attendancePanel(a) : what === "physicals" ? physicalsPanel(a, canRecordPhysicals) : staffSlipsPanel(a));
+  const open = (a, what) => detail.replaceChildren(what === "eligibility" ? eligibilityPanel(a) : what === "attendance" ? attendancePanel(a) : what === "physicals" ? physicalsPanel(a) : staffSlipsPanel(a));
   const card = a => h("article", { class: "card", "aria-label": a.title },
     h("div", { class: "row" }, h("span", { class: "grow" }, h("span", { class: "small muted" }, a.kind === "sport" ? "SPORT" : "CLUB"), h("h3", {}, a.title)), h("span", { "aria-hidden": "true" }, a.kind === "sport" ? "🏅" : "🎨")),
     a.description ? h("p", { class: "muted small" }, a.description) : null,
@@ -3519,7 +3528,7 @@ async function activitiesLiveView() {
     canSeeEligibility(a) ? h("button", { class: "btn block", type: "button", onclick: () => open(a, "eligibility") }, "Eligibility") : null,
     staff && canRunSlips(a) ? h("button", { class: "btn block", type: "button", onclick: () => open(a, "slips") }, "Permission slips") : null,
     staff && canRunSlips(a) ? h("button", { class: "btn block", type: "button", "aria-label": `Attendance: ${a.title}`, onclick: () => open(a, "attendance") }, "Attendance") : null,
-    staff && a.kind === "sport" && (canRunSlips(a) || canRecordPhysicals) ? h("button", { class: "btn block", type: "button", "aria-label": `Physicals: ${a.title}`, onclick: () => open(a, "physicals") }, "Physicals") : null,
+    staff && a.kind === "sport" && canRunSlips(a) ? h("button", { class: "btn block", type: "button", "aria-label": `Physicals: ${a.title}`, onclick: () => open(a, "physicals") }, "Physicals") : null,
     ["principal", "superintendent"].includes(role) ? h("button", { class: "btn block", type: "button", "aria-label": `${a.kind === "sport" ? "Coaches" : "Advisors"}: ${a.title}`, onclick: () => manageCoaches(a) }, a.kind === "sport" ? "Coaches" : "Advisors") : null,
     a.kind === "sport" ? h("button", { class: "btn block", type: "button", "aria-label": `MaxPreps & Hudl: ${a.title}`,
       onclick: () => sportsShareDialog(a, role === "principal" || role === "vice_principal" || coachOf.has(a.id)) }, "MaxPreps & Hudl") : null);
@@ -8617,7 +8626,7 @@ const exchangeActivity = school => {
 
 VIEWS.classroomexchange = async () => {
   const base = "/api/classroom-exchange", actor = state.me, view = h("div", {});
-  let data, selected = "Browse", category = "", edit = null, busy = false;
+  let data, selected = "Browse", category = "", condition = "", search = "", edit = null, busy = false;
   const active = () => state.me === actor && state.tab === "classroomexchange";
   const load = async () => {
     try { data = (await api.get(base)).data; }
@@ -8752,10 +8761,33 @@ VIEWS.classroomexchange = async () => {
     if (focus) [...view.querySelectorAll("[data-exchange-tab]")].find(b => b.dataset.exchangeTab === focus)?.focus();
     if (selected === "Browse") {
       const cat = select("filter", "Filter by category", { "": "All categories", ...EXCHANGE_CATEGORIES }, category);
-      cat.querySelector("select").addEventListener("change", e => { category = e.target.value; render(); view.querySelector('[name="filter"]')?.focus(); });
-      return add(card("Available lots", cat, list(data.catalog.filter(l => !category || l.category === category).map(l =>
-        row(l.title, meta(l), h("p", {}, `Pickup: ${l.school}${l.district ? " · " + l.district : ""}`), l.canRequest ? lotAction(l, "request", "Request lot", "Request sent. The lot is not reserved yet.") : h("p", {}, "Already requested."))),
-      "No available items match this category.")));
+      const cond = select("conditionFilter", "Filter by condition", { "": "All conditions", ...EXCHANGE_CONDITIONS }, condition);
+      const input = h("input", { name: "exchangeSearch", type: "search", maxlength: 100, value: search });
+      const count = h("p", { role: "status", "aria-live": "polite" });
+      const results = h("div", {});
+      const update = () => {
+        // Search only the authorized, already projected catalog fields. Never query hidden titles.
+        const query = search.trim().toLowerCase();
+        const matches = data.catalog.filter(l => (!category || l.category === category) &&
+          (!condition || l.condition === condition) &&
+          (!query || [l.title, l.school, l.district].some(v => String(v ?? "").toLowerCase().includes(query))));
+        count.textContent = matches.length + " of " + data.catalog.length + " loaded lots";
+        results.replaceChildren(list(matches.map(l =>
+          row(l.title, meta(l), h("p", {}, `Pickup: ${l.school}${l.district ? " · " + l.district : ""}`),
+            l.canRequest ? lotAction(l, "request", "Request lot", "Request sent. The lot is not reserved yet.") : h("p", {}, "Already requested."))),
+          "No available items match these filters."));
+      };
+      input.addEventListener("input", () => { search = input.value; update(); });
+      cat.querySelector("select").addEventListener("change", e => { category = e.target.value; update(); });
+      cond.querySelector("select").addEventListener("change", e => { condition = e.target.value; update(); });
+      const clear = btn("Clear filters", () => {
+        search = category = condition = "";
+        input.value = cat.querySelector("select").value = cond.querySelector("select").value = "";
+        update(); input.focus();
+      });
+      update();
+      return add(card("Available lots", h("label", {}, "Search loaded lots by item or school", input), cat, cond, clear,
+        h("p", { class: "muted" }, "Filters apply only to the loaded catalog."), count, results));
     }
     if (selected === "My listings") return add(draftForm(), card("Your listings", list(data.listings.filter(l => l.mine).map(l =>
       row(l.title, meta(l), h("p", {}, EXCHANGE_STATUS[l.status]), controls(
@@ -10591,7 +10623,7 @@ async function homeAthleteCardsCard() {
       : empty("No shared action cards for this school's athletes."));
 }
 VIEWS.travel = async () => [(await travelCardsCard()) || h("section", { class: "card" }, h("h2", {}, "Traveling teams"), empty("No games with other districts for you right now.")),
-  ...(state.me.role === "athletic_trainer" ? [await homeAthleteCardsCard()] : [])];
+  ...(state.me.role === "athletic_trainer" ? [await schoolPhysicalsCard(), await homeAthleteCardsCard()] : [])];
 // ATH-07 slice 1: the superintendent's physical rule (block, warn or off) and
 // how long a physical lasts. The other district rules are kept as they are.
 async function districtSportsEligibilityCard() {
@@ -10599,17 +10631,25 @@ async function districtSportsEligibilityCard() {
   if (!d) return null;
   const f = { rule: h("select", { id: "se-physical-rule" }, h("option", { value: "block" }, "Block: not eligible without a current physical"),
       h("option", { value: "warn" }, "Warn: eligible, with a warning to the coach"), h("option", { value: "off" }, "Off: physicals don't count")),
+    month: h("input", { id: "se-physical-month", type: "number", min: 1, max: 12, value: d.physicalExpiryMonth ?? "" }),
+    day: h("input", { id: "se-physical-day", type: "number", min: 1, max: 31, value: d.physicalExpiryDay ?? "" }),
     days: h("input", { id: "se-physical-days", type: "number", min: 30, max: 800, step: 1, required: true, value: d.physicalDays ?? 365 }) };
   f.rule.value = d.physicalRule || "block";
   const form = h("form", { class: "stack", onsubmit: async e => { e.preventDefault();
       const days = Number(f.days.value);
       if (!Number.isInteger(days) || days < 30 || days > 800) return toast("Type a whole number of days from 30 to 800.");
-      try { await api.put("/api/sports/eligibility-policy", { minCoursePercent: d.minCoursePercent, minAttendancePercent: d.minAttendancePercent, windowDays: d.windowDays,
-          minRecords: d.minRecords, physicalRule: f.rule.value, physicalDays: days });
+      const month = Number(f.month.value), day = Number(f.day.value);
+      if ((month || day) && (!month || !day || day > new Date(Date.UTC(2000, month, 0)).getUTCDate()))
+        return toast("Enter a valid month and day, or leave both blank.");
+      try { await api.patch("/api/sports/eligibility/policy", { physicalRule: f.rule.value, physicalDays: days,
+          ...(month || d.physicalExpiryMonth ? { physicalExpiryMonth: month || null, physicalExpiryDay: day || null } : {}) });
         toast("Saved. Eligibility uses the new physical rule now."); go(state.tab, { push: false }); }
       catch { toast("Couldn't save. Check the values."); } } },
     h("label", { for: "se-physical-rule" }, "When an athlete's physical is missing or expired"), f.rule,
     h("label", { for: "se-physical-days" }, "How long a physical lasts, in days (when the recorder gives no expiry date)"), f.days,
+    h("p", {}, "To use an annual expiry instead of days, enter both numbers. Leave both blank to use days. February 29 becomes February 28 in other years."),
+    h("label", { for: "se-physical-month" }, "Expiry month (1 to 12)"), f.month,
+    h("label", { for: "se-physical-day" }, "Day of month (1 to 31)"), f.day,
     h("p", { class: "small muted" }, "A physical that expires within 30 days shows as a warning either way. Coaches and athletic directors see only the result and the expiry date, never a medical detail. EduOS starts at 365 days and doesn't say what your state's rule is."),
     h("button", { class: "btn", type: "submit" }, "Save physical rule"));
   return h("section", { class: "card", "aria-label": "Sports eligibility" }, h("h2", {}, "Sports eligibility"),
@@ -11415,7 +11455,7 @@ async function healthVisitsSection() {
   return [card];
 }
 VIEWS.healthoffice = async () => state.me.role === "nurse"
-  ? [...await healthVisitsSection(), await healthEmergencyReviewCard(), await travelCardsCard(), ...[await specializedOpsView()].flat()].filter(Boolean) : specializedOpsView();
+  ? [...await healthVisitsSection(), await healthEmergencyReviewCard(), await schoolPhysicalsCard(), await travelCardsCard(), ...[await specializedOpsView()].flat()].filter(Boolean) : specializedOpsView();
 VIEWS.facilities = specializedOpsView;
 VIEWS.meals = specializedOpsView;
 // ----- 37.6.0 Well-being check-ins (opt-in) and crisis support -----

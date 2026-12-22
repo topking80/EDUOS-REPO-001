@@ -183,3 +183,11 @@ test("over HTTP: answers without a session, refused or not, are no-store", async
     }
   } finally { server.close(); }
 });
+
+test("physical recording is session-bound, CSRF protected and account limited", () => {
+  const record = unique.get("POST /api/students/:id/physical-clearance");
+  assert.deepEqual(record.guards.slice(0, 3), ["requireSession", "requireCsrf", "rateLimit"]);
+  for (const route of ["GET /api/sports/physical-teams", "GET /api/activities/:id/physicals",
+    "GET /api/students/:id/physical-clearance", "PATCH /api/sports/eligibility/policy"])
+    assert.ok(sessionGuarded(unique.get(route)), route);
+});

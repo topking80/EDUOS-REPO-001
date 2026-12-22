@@ -11,7 +11,7 @@ import { PG_URL, ID, USERS, startIdp, baseEnv, run, createDatabase, seed, startS
 const skip = PG_URL ? false : "set EDUOS_TEST_PG_URL to a PostgreSQL 15+ superuser URL to run";
 
 describe("37.6.0 sports eligibility, athletic directors and permission slips against real PostgreSQL", { skip }, () => {
-  let db, idp, server, admin, s = {}, team, t2Id, slip;
+  let db, idp, server, admin, s = {}, team, t2Id, nurseId, slip;
   const as = name => client(server.base, s[name]);
   const asApp = async (role, user, school, fn) => {
     const app = new pg.Client(db.appUrl); await app.connect();
@@ -34,6 +34,10 @@ describe("37.6.0 sports eligibility, athletic directors and permission slips aga
     await admin.query("INSERT INTO memberships(user_id,district_id,school_id,role,is_default) VALUES($1,$2,$3,'teacher',true)", [t2Id, ID.d1, ID.s1]);
     server = await startServer({ ...env, DATABASE_URL: db.appUrl });
     for (const name of ["p1", "p2", "t1", "t2", "vp1", "pa", "pb", "pu", "supt1"]) s[name] = await login(server.base, idp, name, { email_verified: true, ...(name === "t2" ? { email: "t2@d1.test" } : {}) });
+    const nurse = await as("p1")("POST", "/api/users", { displayName: "Nurse", email: "ns1@d1.test", oidcSubject: "ns1", role: "nurse", schoolId: ID.s1 });
+    assert.equal(nurse.status, 201);
+    nurseId = nurse.body.data.id;
+    s.ns1 = await login(server.base, idp, "ns1", { email_verified: true, email: "ns1@d1.test" });
 
     // A published sport with t1 as coach; Alice (via her pupil account) joins and is rostered.
     team = (await as("p1")("POST", "/api/activities", { kind: "sport", title: "Falcons Basketball", status: "published" })).body.data;
@@ -58,7 +62,7 @@ describe("37.6.0 sports eligibility, athletic directors and permission slips aga
     }
     // ATH-07: both have a current physical, so these cases are about grades and attendance (block is the default).
     for (const st of [ID.alice, ID.bob])
-      await admin.query("INSERT INTO student_physical_clearances(district_id,school_id,student_id,cleared_on,expires_on,recorded_by) VALUES($1,$2,$3,current_date-10,current_date+300,$4)", [ID.d1, ID.s1, st, USERS.p1[0]]);
+      await admin.query("INSERT INTO student_physical_clearances(district_id,school_id,student_id,cleared_on,expires_on,recorded_by) VALUES($1,$2,$3,current_date-10,current_date+300,$4)", [ID.d1, ID.s1, st, nurseId]);
   });
   after(async () => { await server?.stop(); await admin?.end(); await idp?.close(); await db?.drop(); });
 
@@ -125,7 +129,7 @@ describe("37.6.0 sports eligibility, athletic directors and permission slips aga
     const alice = async () => (await view()).students.find(x => x.name === "Alice A");
     const policy = extra => ({ minCoursePercent: 60, minAttendancePercent: 40, windowDays: 30, minRecords: 5, ...extra });
     const physical = (from, to) => admin.query(`INSERT INTO student_physical_clearances(district_id,school_id,student_id,cleared_on,expires_on,recorded_by)
-      VALUES($1,$2,$3,current_date+$4::int,current_date+$5::int,$6)`, [ID.d1, ID.s1, ID.alice, from, to, USERS.p1[0]]);
+      VALUES($1,$2,$3,current_date+$4::int,current_date+$5::int,$6)`, [ID.d1, ID.s1, ID.alice, from, to, nurseId]);
 
     it("only the superintendent sets the physical rule and length; a coach, teacher or principal can't", async () => {
       const before = (await as("t1")("GET", "/api/sports/eligibility-policy")).body.data;
@@ -168,10 +172,10 @@ describe("37.6.0 sports eligibility, athletic directors and permission slips aga
       assert.equal((await as("supt1")("PUT", "/api/sports/eligibility-policy", policy({ physicalDays: 400 }))).status, 200);
       assert.equal((await as("t1")("GET", "/api/sports/eligibility-policy")).body.data.physicalRule, "block", "left out keeps the rule");
       const day = (await admin.query("SELECT (current_date-5)::text AS d, (current_date-5+400)::text AS e")).rows[0];
-      const r = await as("p1")("POST", `/api/students/${ID.alice}/physical-clearance`, { clearedOn: day.d });
+      const r = await as("ns1")("POST", `/api/students/${ID.alice}/physical-clearance`, { clearedOn: day.d });
       assert.equal(r.status, 201, JSON.stringify(r.body));
       assert.equal(r.body.data.expiresOn, day.e);
-      assert.equal((await as("p1")("POST", `/api/students/${ID.alice}/physical-clearance`, { clearedOn: day.d, expiresOn: "not-a-day" })).status, 400);
+      assert.equal((await as("ns1")("POST", `/api/students/${ID.alice}/physical-clearance`, { clearedOn: day.d, expiresOn: "not-a-day" })).status, 400);
       assert.equal((await as("t1")("POST", `/api/students/${ID.alice}/physical-clearance`, { clearedOn: day.d })).status, 403, "a coach doesn't record");
       assert.equal((await alice()).warnings.length, 0);
       assert.equal((await as("supt1")("PUT", "/api/sports/eligibility-policy", policy({ physicalDays: 365 }))).status, 200);
