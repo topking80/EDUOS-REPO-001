@@ -327,7 +327,7 @@ the PR reports what was run locally separately.
    have. No new table of health data. Shows the effect on cross-district and
    association rosters in tests.
    **Slice 1 (built):** `db/364_ath07_physical_in_eligibility.sql` adds
-   `physical_rule` (block, warn or off; default block) and `physical_days`
+   `physical_rule` (block, warn or off; block for new districts, and warn for districts already on EduOS at the upgrade, owner 22 December 2026: "Start on warn") and `physical_days`
    (default 365, 30 to 800) to `sports_eligibility_policy`, set on the web
    (Data links, "Sports eligibility" card) by the superintendent only. The
    length fills in the expiry when a recorder leaves it empty; recorded

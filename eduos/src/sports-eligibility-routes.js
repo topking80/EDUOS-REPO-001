@@ -47,7 +47,9 @@ export function registerSportsEligibilityRoutes(app) {
   app.get("/api/sports/eligibility-policy", requireSession, wrap(async (c, req) => {
     if (!STAFF.includes(req.actor.role)) throw new HttpError(403, "staff_only");
     const r = await one(c, "SELECT * FROM sports_eligibility_policy WHERE district_id=$1", [req.actor.districtId]);
-    return { ...(r ? policyOut(r) : DEFAULT_POLICY), set: Boolean(r), updatedAt: r?.updated_at || null };
+    // ATH-07: a district with no row yet starts on its own rule (warn for districts already on EduOS at db/364).
+    const start = r ? null : (await one(c, "SELECT physical_rule_start FROM districts WHERE id=$1", [req.actor.districtId]))?.physical_rule_start;
+    return { ...(r ? policyOut(r) : { ...DEFAULT_POLICY, physicalRule: start || DEFAULT_POLICY.physicalRule }), set: Boolean(r), updatedAt: r?.updated_at || null };
   }));
   app.put("/api/sports/eligibility-policy", requireSession, requireCsrf, write(async (c, req) => {
     const a = req.actor, b = req.body || {};
@@ -58,7 +60,7 @@ export function registerSportsEligibilityRoutes(app) {
       || (b.physicalRule !== undefined && !PHYSICAL_RULES.includes(b.physicalRule)) || (b.physicalDays !== undefined && !n(b.physicalDays, 30, 800, true)))
       throw new HttpError(400, "invalid_eligibility_policy");
     const r = await one(c, `INSERT INTO sports_eligibility_policy(district_id,min_course_percent,min_attendance_percent,window_days,min_records,updated_by,physical_rule,physical_days)
-      VALUES($1,$2,$3,$4,$5,$6,coalesce($7,'block'),coalesce($8,365)) ON CONFLICT(district_id) DO UPDATE SET min_course_percent=EXCLUDED.min_course_percent,
+      VALUES($1,$2,$3,$4,$5,$6,coalesce($7,(SELECT physical_rule_start FROM districts WHERE id=$1),'block'),coalesce($8,365)) ON CONFLICT(district_id) DO UPDATE SET min_course_percent=EXCLUDED.min_course_percent,
       min_attendance_percent=EXCLUDED.min_attendance_percent,window_days=EXCLUDED.window_days,min_records=EXCLUDED.min_records,
       physical_rule=coalesce($7,sports_eligibility_policy.physical_rule),physical_days=coalesce($8::int,sports_eligibility_policy.physical_days),
       updated_by=EXCLUDED.updated_by,updated_at=now() RETURNING *`,

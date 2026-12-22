@@ -68,7 +68,10 @@ test("the physical rule changes the attestation rule version; the length does no
 
 test("db/364 adds the setting to the superintendent's table and the dates to the inputs, with no new table", async () => {
   const sql = await readFile(new URL("db/364_ath07_physical_in_eligibility.sql", root), "utf8");
-  assert.match(sql, /ADD COLUMN physical_rule text NOT NULL DEFAULT 'block' CHECK \(physical_rule IN \('block','warn','off'\)\)/);
+  // Existing rows and districts start on warn (owner, "Start on warn"); new ones block.
+  assert.match(sql, /ADD COLUMN physical_rule text NOT NULL DEFAULT 'warn' CHECK \(physical_rule IN \('block','warn','off'\)\)/);
+  assert.match(sql, /ALTER COLUMN physical_rule SET DEFAULT 'block'/);
+  assert.match(sql, /ALTER TABLE districts ALTER COLUMN physical_rule_start SET DEFAULT 'block'/);
   assert.match(sql, /ADD COLUMN physical_days integer NOT NULL DEFAULT 365 CHECK \(physical_days BETWEEN 30 AND 800\)/);
   assert.match(sql, /SECURITY DEFINER SET search_path = public, pg_temp/);
   assert.match(sql, /IF NOT eduos_can_see_eligibility\(p_activity\)/);

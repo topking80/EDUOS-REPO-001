@@ -2,7 +2,8 @@
 -- answers 22 December 2026): the latest physical clearance counts in sports
 -- eligibility.
 -- * sports_eligibility_policy (db/060, superintendent-only writes, forced RLS)
---   gains the physical rule (block, warn or off; default block, Q3) and how
+--   gains the physical rule (block, warn or off; block for new districts, Q3;
+--   warn for districts already on EduOS at this upgrade) and how
 --   long a physical lasts in days (365 to start, Q2; the 800-day cap matches
 --   student_physical_clearances' CHECK). The length fills in the expiry when a
 --   recorder gives none; recorded expiries are never changed.
@@ -11,9 +12,17 @@
 --   school's today, so "expiring within 30 days" uses the school's calendar.
 -- No new table, no grant change (the function keeps its db/060 grant).
 
+-- Owner, 22 December 2026 ("Start on warn"): districts already on EduOS start on
+-- warn until their superintendent switches to block; new districts block. The
+-- column is added with 'warn' so existing rows get it, then new rows get 'block'.
 ALTER TABLE sports_eligibility_policy
-  ADD COLUMN physical_rule text NOT NULL DEFAULT 'block' CHECK (physical_rule IN ('block','warn','off')),
+  ADD COLUMN physical_rule text NOT NULL DEFAULT 'warn' CHECK (physical_rule IN ('block','warn','off')),
   ADD COLUMN physical_days integer NOT NULL DEFAULT 365 CHECK (physical_days BETWEEN 30 AND 800);
+ALTER TABLE sports_eligibility_policy ALTER COLUMN physical_rule SET DEFAULT 'block';
+-- A district with no policy row yet uses this starting rule: 'warn' for those
+-- that existed at this upgrade, 'block' for districts made after it.
+ALTER TABLE districts ADD COLUMN physical_rule_start text NOT NULL DEFAULT 'warn' CHECK (physical_rule_start IN ('block','warn'));
+ALTER TABLE districts ALTER COLUMN physical_rule_start SET DEFAULT 'block';
 
 CREATE OR REPLACE FUNCTION eduos_sports_eligibility_inputs(p_activity uuid) RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
@@ -25,7 +34,8 @@ BEGIN
   SELECT * INTO pol FROM sports_eligibility_policy WHERE district_id=d;
   IF pol.district_id IS NULL THEN
     pol.min_course_percent := 60; pol.min_attendance_percent := 90; pol.window_days := 30; pol.min_records := 5;
-    pol.physical_rule := 'block'; pol.physical_days := 365;
+    pol.physical_days := 365;
+    SELECT physical_rule_start INTO pol.physical_rule FROM districts WHERE id=d;
   END IF;
   since := current_date - pol.window_days;
   RETURN jsonb_build_object(

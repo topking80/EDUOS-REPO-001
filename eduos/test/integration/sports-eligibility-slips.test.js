@@ -176,6 +176,21 @@ describe("37.6.0 sports eligibility, athletic directors and permission slips aga
       assert.equal((await alice()).warnings.length, 0);
       assert.equal((await as("supt1")("PUT", "/api/sports/eligibility-policy", policy({ physicalDays: 365 }))).status, 200);
     });
+
+    it("a district already on EduOS at the upgrade starts on warn; a new district starts on block", async () => {
+      const fresh = (await admin.query("INSERT INTO districts(name) VALUES('Fresh district') RETURNING physical_rule_start")).rows[0];
+      assert.equal(fresh.physical_rule_start, "block", "districts made after db/364 block");
+      const saved = (await admin.query("DELETE FROM sports_eligibility_policy WHERE district_id=$1 RETURNING *", [ID.d1])).rows[0];
+      await admin.query("UPDATE districts SET physical_rule_start='warn' WHERE id=$1", [ID.d1]);
+      try {
+        const read = (await as("t1")("GET", "/api/sports/eligibility-policy")).body.data;
+        assert.deepEqual([read.physicalRule, read.set], ["warn", false]);
+        assert.equal((await as("supt1")("PUT", "/api/sports/eligibility-policy", policy())).body.data.physicalRule, "warn", "saving other rules keeps warn");
+      } finally {
+        await admin.query("UPDATE districts SET physical_rule_start='block' WHERE id=$1", [ID.d1]);
+        await admin.query("UPDATE sports_eligibility_policy SET physical_rule=$2 WHERE district_id=$1", [ID.d1, saved?.physical_rule || "block"]);
+      }
+    });
   });
 
   it("roster rows are scoped in the database, not only in the routes", async () => {
