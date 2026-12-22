@@ -265,5 +265,14 @@ All were answered on 19 December 2026 (sections 10 and 11).
 
 - **Where:** `GET /api/commerce/report` in `src/commerce-routes.js`, the Payments card on the web Ticketing & revenue page, and `test/integration/viewer-passes.test.js`. The owner said to start on 22 December 2026 ("Start refunds").
 - **What it shows:** each payment in the school's report (principal) and the district's (superintendent) carries `breakdown`, its own ledger lines (db/065): the school, district and state shares, sales tax and fees, and a refund's lines when there is one. Every viewer sale has had these lines since slice 3 (db/350); this makes each one readable as a record, under Breakdown on the payment. The ledger's read rules decide who sees them, unchanged.
-- **Not yet:** refund helpers (part 2), waiting on the owner's choice of whether a helper refunds alone or the principal confirms.
+- **Not yet:** refund helpers (section 29).
+
+## 29. Slice 9, part 2 as built: refund helpers
+
+- **Where:** `db/368_watch01_viewer_refund_helpers.sql`, routes in `src/commerce-routes.js`, the Viewer refunds card on the web Ticketing & revenue page, and `test/integration/viewer-refund-helpers.test.js`. The owner chose on 22 December 2026: "Helper asks, principal confirms".
+- **Naming:** a school's principal, or the superintendent for any school, names a vice principal, teacher or school secretary at that school as a helper, until a day within 90 days (`PUT /api/commerce/viewer-refund-helpers`), and can remove them. Nobody names themselves.
+- **Asking:** a helper sees that school's viewer sales only (`GET /api/commerce/viewer-sales`), never a family's sale or another school's, and asks for a refund (`POST /api/commerce/viewer-sales/:id/refund-request`), once per sale while it waits.
+- **Confirming:** the principal or superintendent sees the waiting requests (`GET /api/commerce/viewer-refund-requests`) and refunds or declines each one. A refund runs the district's own refund as them, so the payment, ticket and ledger rules are unchanged, the sale is refunded once, and its refund lines join its breakdown. Nobody confirms their own request. A helper gets no report and can't confirm.
+- **Logged:** naming, removing, asking, confirming and declining are each in the audit log.
+- **Not yet:** helpers and requests on the phone app.
 
