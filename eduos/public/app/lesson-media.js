@@ -1,4 +1,5 @@
 import { measuredHarmonics } from "./lesson-media/harmonics-data.js";
+import { quarters } from "./lesson-media/quarters.js";
 
 const folder = "/app/lesson-media/";
 const clip = "equivalent-fractions.mp4";
@@ -23,7 +24,7 @@ function player(type, filename, label, panel) {
     });
   });
   media.addEventListener("error", () => {
-    feedback.textContent = "Media unavailable. Use the explanation below.";
+    feedback.textContent = "Media unavailable. Use the text explanation.";
   });
   panel.addEventListener("toggle", () => {
     if (!panel.open) media.pause();
@@ -35,9 +36,32 @@ function player(type, filename, label, panel) {
 export function addLessonMedia(out, activity, choice) {
   const fraction = activity === "fractions" && choice === "halves";
   const harmonic = activity === "sound" && choice === "high";
-  if (!fraction && !harmonic) return;
+  const motion = activity === "fractions" && choice === "quarters";
+  if (!fraction && !harmonic && !motion) return;
   const panel = element("details");
-  panel.className = "lesson-media";
+  panel.className = "lesson-media no-print";
+  if (motion) {
+    const sample = "motion-sample/";
+    const [video, feedback] = player("video", sample + "quarters.mp4", "Three quarters and six eighths", panel);
+    const track = element("track");
+    Object.assign(track, { kind: "captions", srclang: "en", label: "English", default: true,
+      src: folder + sample + "captions.vtt" });
+    video.append(track);
+    panel.append(element("summary", "Optional animation · Silent, no audio track"), video, feedback);
+    const transcript = element("section");
+    transcript.className = "lesson-stills";
+    transcript.append(element("h4", "Still images and transcript"));
+    for (const [i, scene] of quarters.entries()) {
+      const image = element("img");
+      image.src = folder + sample + "stills/scene-0" + (i + 1) + ".png";
+      image.alt = "";
+      transcript.append(element("h5", scene.title + " · " + scene.seconds + " seconds"), image,
+        element("p", scene.narration), element("p", "Caption: " + scene.caption));
+    }
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) out.append(transcript, panel);
+    else out.append(panel, transcript);
+    return;
+  }
   if (fraction) {
     panel.append(element("summary", "Worked example: one half is two fourths"),
       ...player("video", clip, "Silent fraction demonstration", panel),

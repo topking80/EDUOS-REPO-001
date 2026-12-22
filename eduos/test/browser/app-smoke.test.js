@@ -122,7 +122,7 @@ const roleTabs = (() => {
   return out;
 })();
 
-const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".mp4": "video/mp4", ".wav": "audio/wav", ".webmanifest": "application/manifest+json" };
+const TYPES = { ".png": "image/png", ".vtt": "text/vtt", ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".mp4": "video/mp4", ".wav": "audio/wav", ".webmanifest": "application/manifest+json" };
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
 
 // LTI-02: when set, the course list holds one course whose assignment has a tool link.
@@ -5289,6 +5289,15 @@ test("Lesson Studio opens from teacher Courses and keeps the key out of the stud
     window.dispatchEvent(new Event('pagehide'));
     return restored && !document.querySelector('#activity').value && !document.querySelector('[name=key]').value && !document.querySelector('#saved button');
   })()`), true);
+  await page.send("Emulation.setEmulatedMedia", {features: [{name: "prefers-reduced-motion", value: "reduce"}]});
+  const external = [];
+  await page.send("Network.enable");
+  page.ws.addEventListener("message", ({data}) => {
+    const event = JSON.parse(data);
+    if (event.method !== "Network.requestWillBeSent") return;
+    const url = new URL(event.params.request.url);
+    if (url.protocol !== "data:" && url.origin !== origin) external.push(url.origin);
+  });
   const media = await page.eval(`(async () => {
     const select = (id, choice) => {
       const activity = document.querySelector('#activity');
@@ -5322,7 +5331,15 @@ test("Lesson Studio opens from teacher Courses and keeps the key out of the stud
     const fallback = document.querySelector('.lesson-media [role=status]').textContent;
     document.querySelector('#back').click();
     select('fractions','thirds');
-    return {video, audio, fallback, unmatched: !document.querySelector('.lesson-media')};
+    const unmatched = !document.querySelector('.lesson-media');
+    document.querySelector('#back').click();
+    select('fractions','quarters');
+    const sample = await open('video');
+    const player = document.querySelector('.lesson-media video');
+    const images = [...document.querySelectorAll('.lesson-stills img')];
+    await Promise.all(images.map(img => img.decode()));
+    return {video, audio, fallback, unmatched, sample, controls: player.controls && player.paused,
+      stills: images.length, first: !!document.querySelector('.lesson-stills + .lesson-media')};
   })()`);
   assert.ok(media.video.idle && media.video.sameOrigin);
   assert.ok(media.video.metadata[0] > 8 && media.video.metadata[0] < 15, JSON.stringify(media.video));
@@ -5332,6 +5349,34 @@ test("Lesson Studio opens from teacher Courses and keeps the key out of the stud
   assert.match(media.audio.text, /1760 Hz: 12.5%/);
   assert.match(media.fallback, /Media unavailable/);
   assert.ok(media.unmatched);
+  assert.ok(media.sample.idle && media.sample.sameOrigin && media.controls && media.first);
+  assert.deepEqual(media.sample.metadata, [11]);
+  assert.match(media.sample.text, /Silent, no audio track/);
+  assert.equal(media.stills, 2);
+  assert.deepEqual(await page.eval(`(async () => {
+    const video = document.querySelector('.lesson-media video');
+    await video.play();
+    video.pause();
+    return [...video.querySelector('track[kind=captions]').track.cues].map(c => [c.startTime, c.endTime]);
+  })()`), [[0, 5], [5, 11]]);
+  for (const width of [320, 390, 1280]) {
+    await page.send("Emulation.setDeviceMetricsOverride", {width, height: 800, deviceScaleFactor: 1, mobile: width < 768});
+    assert.ok(await page.eval("document.documentElement.scrollWidth <= document.documentElement.clientWidth"));
+    await axeScan(page, "Silent fractions " + width, a11y);
+  }
+  assert.deepEqual([...a11y], []);
+  await page.send("Emulation.setEmulatedMedia", { features: [
+    {name: "forced-colors", value: "active"}, {name: "prefers-color-scheme", value: "dark"},
+    {name: "prefers-reduced-motion", value: "reduce"}
+  ] });
+  await focusScan(page, "Silent fractions", focus);
+  assert.deepEqual(focus, []);
+  await page.send("Emulation.setEmulatedMedia", {media: "print"});
+  const printed = await page.eval("document.querySelector('#handout').innerText");
+  assert.match(printed, /3\/4 equals 6\/8/);
+  assert.match(printed, /Caption: Six eighths cover the same length/);
+  assert.doesNotMatch(printed, /Optional animation/);
+  assert.deepEqual(external, []);
   assert.deepEqual(page.errors, []);
 });
 
