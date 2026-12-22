@@ -8601,6 +8601,15 @@ const EXCHANGE_STATUS = { draft: "Draft", review: "In review", available: "Avail
   withdrawn: "Withdrawn", requested: "Requested", reserved: "Reserved", expired: "Expired", cancelled: "Cancelled",
   closed: "Closed", transferred: "Picked up" };
 
+// COX-02: counts of lots this school offers; the district sees no titles, people or other districts here.
+const EXCHANGE_ACTIVITY = [["pendingReviews", "in review"], ["draftLots", "draft"], ["unreservedLots", "available"],
+  ["activeReservations", "reserved"], ["awaitingConfirmation", "waiting for the other school to confirm pickup"],
+  ["expiredReservations", "reservation expired"], ["completedTransfers", "picked up"]];
+const exchangeActivity = school => {
+  const parts = EXCHANGE_ACTIVITY.filter(([key]) => Number(school[key]) > 0).map(([key, label]) => `${school[key]} ${label}`);
+  return parts.length ? h("p", { "data-exchange-activity": school.id }, "Offered lots: " + parts.join(" · ")) : null;
+};
+
 VIEWS.classroomexchange = async () => {
   const base = "/api/classroom-exchange", actor = state.me, view = h("div", {});
   let data, selected = "Browse", category = "", edit = null, busy = false;
@@ -8675,7 +8684,8 @@ VIEWS.classroomexchange = async () => {
     const add = (...children) => view.append(...children);
     if (!data) return add(card("Exchange couldn’t load", btn("Try again", load)));
     if (data.manage) return add(card("School participation", h("p", {}, "Schools are off by default. To share resource listings across districts, enable that option separately for each school."),
-      list(data.schools.map(school => row(school.name, h("p", { class: "muted" }, school.networkEnabled ? "Cross-district enabled" : school.enabled ? "Within district only" : "Off"), controls(
+      list(data.schools.map(school => row(school.name, h("p", { class: "muted" }, school.networkEnabled ? "Cross-district enabled" : school.enabled ? "Within district only" : "Off"),
+        exchangeActivity(school), controls(
         btn(school.enabled ? "Pause participation" : "Enable participation", async () => {
           if (!await ask({ title: school.enabled ? "Pause this school?" : "Enable this school?",
             text: school.enabled ? "Its listings and requests will be unavailable while paused." : "Eligible staff can list and request free goods within the district.",

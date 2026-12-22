@@ -268,6 +268,8 @@ describe("COX-01 Classroom Exchange", { skip: !PG_URL, concurrency: false }, () 
     await inRow("Confirm pickup","Reference books"); await click("Confirm pickup","dialog[open]");
     await wait("Picked up","Reference books");
     assert.equal((await admin.query("SELECT status FROM classroom_exchange_lots WHERE id=$1",[item])).rows[0].status,"transferred");
+    await open("supt1"); await wait("Offered lots: 1 picked up");
+    assert.doesNotMatch(await page.mainText(),/Fictional Atlas Book Set/);
     assert.equal(await page.eval("document.documentElement.scrollWidth <= innerWidth"),true);
     assert.deepEqual(page.errors,[]);
   });
