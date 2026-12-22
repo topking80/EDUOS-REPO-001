@@ -2080,6 +2080,7 @@ GRANT EXECUTE ON FUNCTION eduos_cox_dashboard(), eduos_cox_set_school(uuid,boole
   eduos_cox_command(text,uuid,uuid,jsonb) TO eduos_app;
 -- COX-03C1: only the guarded district review command; no raw access.
 GRANT EXECUTE ON FUNCTION eduos_cox_review_pickup(uuid,uuid,text) TO eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_cox_resolve_pickup(uuid,uuid,text) TO eduos_app;
 
 -- 360 (WATCH-01 slice 7): the crew's blur flag. Definer-only table; the lead sets flags, the event's crew reads the list.
 REVOKE ALL ON event_stream_blur_flags FROM eduos_app;
