@@ -12,6 +12,19 @@ The [master roadmap](MASTER-ROADMAP.md) says *what* EduOS must do and how far ea
 
 **The sequence numbers are not GitHub PR numbers.** Several rows need their own source audit before a branch is created; "Missing" in the roadmap means "not found", not "proven absent". Historical baseline: `main` at `34f148fc` (merge #480), 7 December 2026 at 07:14 Eastern. Current-main marker: `origin/main` at `a1f8b313` (merge #562), 10 December 2026; reconciled through #562.
 
+## Next execution queue — 22 December 2026
+
+Status of the 21 December queue, checked against `main` at `7b9bef13` (merge #844); scope and evidence are in [Current priorities](MASTER-ROADMAP.md#current-priorities--22-december-2026). The order below keeps the 21 December queue's rows. A longer 30-item order proposed in the owner's 22 December audit is not adopted here, since it hasn't been approved.
+
+| Order | Row | Done since 21 December | Next reviewable outcome |
+|---|---|---|---|
+| 1 | WATCH-01 | [#823](https://github.com/topking80/EDUOS-REPO-001/pull/823), [#836](https://github.com/topking80/EDUOS-REPO-001/pull/836), [#843](https://github.com/topking80/EDUOS-REPO-001/pull/843), [#844](https://github.com/topking80/EDUOS-REPO-001/pull/844), [#845](https://github.com/topking80/EDUOS-REPO-001/pull/845) merged. | Provider, consent, purchase and device acceptance with real streams. |
+| 2 | COX-02 / COX-03 | COX-02 [#815](https://github.com/topking80/EDUOS-REPO-001/pull/815), COX-03A [#827](https://github.com/topking80/EDUOS-REPO-001/pull/827), COX-03B [#834](https://github.com/topking80/EDUOS-REPO-001/pull/834) merged. | COX-03C1 guarded review decisions [#846](https://github.com/topking80/EDUOS-REPO-001/pull/846) (in review); then the resolution itself. |
+| 3 | DIR-06F5F3 to DIR-06F5G | [#825](https://github.com/topking80/EDUOS-REPO-001/pull/825), [#828](https://github.com/topking80/EDUOS-REPO-001/pull/828), [#829](https://github.com/topking80/EDUOS-REPO-001/pull/829), [#835](https://github.com/topking80/EDUOS-REPO-001/pull/835) merged. | DIR-06F5G2 [#848](https://github.com/topking80/EDUOS-REPO-001/pull/848) (in review); then G3 publication under lock and G4 security tests. |
+| 4 | APP-03 / Lesson Studio | [#830](https://github.com/topking80/EDUOS-REPO-001/pull/830), [#832](https://github.com/topking80/EDUOS-REPO-001/pull/832), [#833](https://github.com/topking80/EDUOS-REPO-001/pull/833), [#838](https://github.com/topking80/EDUOS-REPO-001/pull/838) merged. | Rights-labeled source collections; assignment stays out until separately scoped. |
+| 5 | HD-01 | Nothing merged. | One synthetic web walkthrough from [#821](https://github.com/topking80/EDUOS-REPO-001/pull/821) before any provider work. |
+| Release gate | Phase 9 | Nothing merged. | One-school, web-only private rehearsal when a host and operator are available. |
+
 ## Next execution queue — 21 December 2026
 
 Scope and evidence are pinned in [Current priorities](MASTER-ROADMAP.md#current-priorities--21-december-2026-1004-pm-eastern). This small queue supersedes stale status labels in older checkpoints below; it does not rename any roadmap ID.
