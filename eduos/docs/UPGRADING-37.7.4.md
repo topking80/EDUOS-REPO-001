@@ -20,8 +20,8 @@ The runner's historical fixed list ends at
 migration with `shippedMigrations()` and applies the discovered files in
 filename order. The checkout through ATH-14 part C (with its home-school
 cards follow-up), WATCH-01 phone sign-in and playback, TRN-01 route change comments and ATH-14 state
-association accounts (slices 1 to 3), Classroom Exchange, the WATCH-01 crew blur flag and recorded shows, and ATH-07 slice 1 contains **355 numbered migration files**, with the highest
-prefix at 364 (`364_ath07_physical_in_eligibility.sql`). Prefixes 335–364 are contiguous.
+association accounts (slices 1 to 3), Classroom Exchange, the WATCH-01 crew blur flag, recorded shows, star ratings and ATH-07 slice 1 contains **356 numbered migration files**, with the highest
+prefix at 365 (`365_watch01_show_ratings.sql`). Prefixes 335–365 are contiguous.
 Prefixes 084 and 141–149 are
 intentionally unused. Prefixes 083 and 086 each have two historical files;
 do not rename, renumber, fill gaps, or edit an already-applied migration.
@@ -188,6 +188,7 @@ The post-37.7.4 migration additions on this checkout are:
 | `362_cox_district_oversight.sql` | COX-02. Replaces `eduos_cox_dashboard()` so the superintendent's school list also carries per-school counts (pending reviews, drafts, unreserved lots, active and partly confirmed reservations, completed transfers, expired reservations) for lots the school offers. Counts only; no identifiers, titles or other districts' details. No new table, grant or backfill. |
 | `363_cox_pickup_review.sql` | COX-03A. Adds a superintendent-only read projection for partially confirmed pickups involving the district. No staff identities, titles, other district school IDs, new grants, or mutation actions. No backfill. |
 | `364_ath07_physical_in_eligibility.sql` | ATH-07 slice 1. Adds `physical_rule` (`block`, `warn` or `off`): existing policy rows and districts start on `warn` and new ones on `block`, the owner's answers; `districts.physical_rule_start` holds the starting rule for a district with no policy row yet and `physical_days` (30 to 800; default 365) to the superintendent-only `sports_eligibility_policy`, and replaces `eduos_sports_eligibility_inputs()` so it also returns each athlete's latest physical clearance dates (db/152, dates only) and the school's today. **Behaviour change on upgrade:** in every district, an athlete with no physical on file or an expired one becomes not eligible (in the team view, the coach workspace, association attestations and the cross-district and association rosters, which still carry only `eligible: false`) until the dates are recorded or the superintendent chooses `warn` or `off`. No new table, grant or backfill. |
+| `365_watch01_show_ratings.sql` | WATCH-01 slice 8, star ratings and the New and Popular lists. One definer-only table, `event_show_ratings` (one row per show and person: 1 to 5 stars and when, with no text), under forced RLS with no runtime access. Definers let a viewer, parent or pupil who holds a stream pass for the show (or its season) set and change their own stars, read their own, and give viewers each public show's average, count and the passes sold in the last 30 days, which only orders the Popular list. No backfill. Apply the runtime grants template with the migration. |
 
 These migration names describe schema changes, not proof that every associated
 client workflow or production integration is enabled. In particular, migrations

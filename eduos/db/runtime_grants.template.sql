@@ -2088,3 +2088,7 @@ REVOKE ALL ON FUNCTION eduos_viewer_recording_catalog_rows() FROM eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_stream_recording_available(uuid), eduos_stream_recording_publish(uuid, text, timestamptz, boolean),
   eduos_stream_recording_withdraw(uuid), eduos_stream_recording_history(uuid), eduos_viewer_recording_catalog(integer),
   eduos_viewer_recording_place(uuid, uuid) TO eduos_app;
+-- 365 (WATCH-01 slice 8): star ratings and show stats. Definer-only table; a pass holder sets their own stars, viewers read totals.
+REVOKE ALL ON event_show_ratings FROM eduos_app;
+REVOKE ALL ON FUNCTION eduos_show_rating_pass(uuid), eduos_viewer_show_stats_rows() FROM eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_show_rate(uuid, integer), eduos_show_my_rating(uuid), eduos_viewer_show_stats() TO eduos_app;
