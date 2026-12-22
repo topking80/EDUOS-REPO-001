@@ -69,6 +69,7 @@ const api = {
     let res;
     try { res = await fetch(path, { method, headers, credentials: "same-origin", body: body === undefined ? undefined : JSON.stringify(body) }); }
     catch (e) { if (queueable) { await OQ.enqueue(path, body, headers); return { queued: true, data: null }; } throw e; }
+    if (res.status === 401 || res.status === 403) state.discardGuide?.();
     if (queueable && [502, 503, 504].includes(res.status)) { await OQ.enqueue(path, body, headers); return { queued: true, data: null }; }
     const text = await res.text(); let json = null; try { json = text ? JSON.parse(text) : null; } catch { json = null; }
     if (!res.ok) throw new ApiError(res.status, json);
@@ -1085,6 +1086,7 @@ async function switchProfile(m) {
   catch { toast("Couldn't switch profile."); }
 }
 function openProfiles() {
+  state.discardGuide?.();
   const dlg = h("dialog", { class: "dialog", "aria-labelledby": "prof-t" });
   const close = () => { dlg.close(); dlg.remove(); };
   dlg.append(h("h2", { id: "prof-t" }, "Switch profile"),
@@ -1096,6 +1098,7 @@ function openProfiles() {
   (dlg.querySelector("button.profile") || dlg.querySelector("button")).focus();
 }
 async function useMembership(m, message) {
+  state.discardGuide?.();
   const r = await api.post("/api/session/membership", { membershipId: m.id });
   api.csrf = r.csrfToken;
   toast(message);
@@ -1190,6 +1193,7 @@ function viewFromHash(hash) {
   return tab;
 }
 async function go(tab, { push = true } = {}) {
+  state.discardGuide?.();
   const profile = state.me;
   state.navSeq = (state.navSeq || 0) + 1;
   const navSeq = state.navSeq;
@@ -1241,6 +1245,7 @@ async function checkSafety({ rerender = true } = {}) {
   const r = await safe(api.get("/api/safety/status"));
   if (!r) return;
   state.safety = r.data.incidents || [];
+  if (liveIncidents().length) state.discardGuide?.();
   state.safetyCaps = { canInitiate: r.data.canInitiate, canLead: r.data.canLead };
   // SAFE-04: National Weather Service warnings waiting for a leader's decision.
   const wx = r.data.weather || [], wsig = wx.map(w => w.id).join("|");
@@ -12065,11 +12070,7 @@ async function reminderSettingsCard() {
       h("p", { class: "small muted" }, "In quiet hours, at each school's own time, nothing goes to email, text or push; students see it in the app."),
       h("button", { class: "btn primary", type: "submit" }, "Save")));
 }
-VIEWS.help = async () => {
-  const [wb, courses, resources] = await Promise.all([safe(api.get("/api/wellbeing/status")), safe(api.get("/api/learning/courses")), safe(api.get("/api/resources"))]);
-  const crisis = wb?.data?.crisis;
-  const teachers = [...new Map((courses?.data?.courses || []).map(c => [c.teacher_name, c.title])).entries()];
-  const res = Array.isArray(resources?.data) ? resources.data.slice(0, 6) : [];
+function displaySettings() {
   const p = state.brand?.preferences || {};
   const size = ["standard", "large", "larger"].map(v => h("input", { type: "radio", name: "pref-size", id: `pref-size-${v}`, value: v, checked: (p.textSize || "standard") === v }));
   const contrast = h("input", { type: "checkbox", id: "pref-contrast", checked: p.theme === "high_contrast" });
@@ -12085,6 +12086,23 @@ VIEWS.help = async () => {
       applyDisplayPrefs(r); toast("Saved. These settings follow you to every device you sign in on.");
     } catch { toast("Couldn't save your settings."); }
   };
+  return h("section", { class: "card", "aria-label": "Make EduOS easier to read" }, h("h3", {}, "Make EduOS easier to read"),
+      h("form", { class: "stack", onsubmit: save },
+        h("fieldset", {}, h("legend", {}, "Text size"), h("div", { class: "row wrap" }, size.map((x, i) => h("label", { class: "inline", for: x.id }, x, ` ${["Standard", "Large", "Larger"][i]}`)))),
+        h("label", { class: "inline", for: contrast.id }, contrast, " High contrast"),
+        h("label", { class: "inline", for: motion.id }, motion, " Reduce motion"),
+        h("label", { class: "inline", for: spacing.id }, spacing, " More space between lines and letters"),
+        h("label", { class: "inline", for: aloud.id }, aloud, " Show Read aloud buttons"),
+        h("p", { class: "small muted" }, "Read aloud uses a voice on this device only. What it reads is never sent anywhere."),
+        h("p", { class: "small muted" }, "Saved with your account, so they follow you to every device. Your device's own reduce-motion and contrast settings are respected too."),
+        h("button", { class: "btn primary", type: "submit" }, "Save settings")));
+}
+
+VIEWS.help = async () => {
+  const [wb, courses, resources] = await Promise.all([safe(api.get("/api/wellbeing/status")), safe(api.get("/api/learning/courses")), safe(api.get("/api/resources"))]);
+  const crisis = wb?.data?.crisis;
+  const teachers = [...new Map((courses?.data?.courses || []).map(c => [c.teacher_name, c.title])).entries()];
+  const res = Array.isArray(resources?.data) ? resources.data.slice(0, 6) : [];
   return [h("h2", {}, "Help"),
     h("section", { class: "card", "aria-label": "If you need help right now" }, h("h3", {}, "If you need help right now"),
       h("ul", { class: "list help-list" }, h("li", {}, "Tell a teacher, a counselor or any adult at school straight away."), h("li", {}, "If someone is in danger, call 911.")),
@@ -12106,16 +12124,7 @@ VIEWS.help = async () => {
         h("a", { class: "btn small secondary", href: r.source.url, target: "_blank", rel: "noopener noreferrer", "aria-label": `Open: ${r.title}` }, "Open")))) : h("p", { class: "small muted" }, "Your school hasn't chosen digital resources yet."),
       h("button", { class: "btn", type: "button", onclick: () => go("library") }, icon("book"), "My library")),
     await remindersCard(),
-    h("section", { class: "card", "aria-label": "Make EduOS easier to read" }, h("h3", {}, "Make EduOS easier to read"),
-      h("form", { class: "stack", onsubmit: save },
-        h("fieldset", {}, h("legend", {}, "Text size"), h("div", { class: "row wrap" }, size.map((x, i) => h("label", { class: "inline", for: x.id }, x, ` ${["Standard", "Large", "Larger"][i]}`)))),
-        h("label", { class: "inline", for: contrast.id }, contrast, " High contrast"),
-        h("label", { class: "inline", for: motion.id }, motion, " Reduce motion"),
-        h("label", { class: "inline", for: spacing.id }, spacing, " More space between lines and letters"),
-        h("label", { class: "inline", for: aloud.id }, aloud, " Show Read aloud buttons"),
-        h("p", { class: "small muted" }, "Read aloud uses a voice on this device only. What it reads is never sent anywhere."),
-        h("p", { class: "small muted" }, "Saved with your account, so they follow you to every device. Your device's own reduce-motion and contrast settings are respected too."),
-        h("button", { class: "btn primary", type: "submit" }, "Save settings"))),
+    displaySettings(),
     h("p", { class: "notice" }, "There's no student-to-student messaging in EduOS. If anything here worries you, tell an adult at school.")];
 };
 
@@ -12350,10 +12359,120 @@ async function cosMineCard() {
     h("p", { class: "small muted" }, "Assigned by the superintendent's office."),
     h("button", { class: "btn block", type: "button", onclick: () => go("followups") }, icon("check"), "Open my follow-ups"));
 }
+// HD-01: only the synthetic /api/me fixture supplies this catalog version.
+const accessibilityGuide = {
+  id: "accessibility", version: 1,
+  steps: [
+    { id: "open-help", target: "help", text: "Open Help in Account." },
+    { id: "open-display", target: "display", text: "Choose Display to find text size, contrast and motion settings." }
+  ]
+};
+let sessionGeneration = 0;
+
+function staffHelp() {
+  const { me } = state;
+  if (!me?.helpGuideVersion) return null;
+  const { schoolId, districtId } = me;
+  const allowed = () => state.tab === "me" && state.me === me && me.role === "teacher" &&
+    me.membershipRole === "teacher" && schoolId && me.schoolId === schoolId && districtId && me.districtId === districtId &&
+    me.helpGuideVersion === accessibilityGuide.version && !liveIncidents().length;
+  return allowed() ? guidePanel(allowed) : null;
+}
+
+function guidePanel(allowed) {
+  let guideId = null, stepId = null;
+  const status = h("div", { role: "status", "aria-live": "polite" });
+  const controls = h("div", { class: "row guide-controls" });
+  const settings = h("div", { hidden: true }, displaySettings());
+  const display = h("button", { class: "btn", type: "button", "aria-expanded": "false", onclick: () => {
+    settings.hidden = !settings.hidden;
+    display.setAttribute("aria-expanded", String(!settings.hidden));
+    if (!settings.hidden && stepId === "open-display") show("complete");
+  } }, "Display");
+  const start = h("button", { class: "btn", type: "button", onclick: () => {
+    if (!start.isConnected) return;
+    if (!allowed()) return state.discardGuide?.();
+    settings.hidden = true;
+    display.setAttribute("aria-expanded", "false");
+    menu.hidden = true;
+    help.setAttribute("aria-expanded", "false");
+    guideId = "accessibility";
+    show("open-help");
+  } }, "Find accessibility settings");
+  const menu = h("div", { hidden: true }, display,
+    h("details", {}, h("summary", { class: "btn" }, "Show me how"), start), settings);
+  const help = h("button", { class: "btn", type: "button", "aria-expanded": "false", onclick: () => {
+    menu.hidden = !menu.hidden;
+    help.setAttribute("aria-expanded", String(!menu.hidden));
+    if (!menu.hidden && stepId === "open-help") show("open-display");
+    else if (menu.hidden && stepId === "open-display") show("open-help");
+  } }, "Help");
+  const targets = new Map([["help", help], ["display", display]]);
+  const panel = h("section", { class: "card", "aria-label": "Help", tabindex: "-1" }, status, help, menu);
+  const escape = e => { if (e.key === "Escape") stop(); };
+  function clear() {
+    sessionGeneration++;
+    controls.replaceChildren();
+    status.replaceChildren();
+    for (const target of targets.values()) target.classList.remove("guide-target");
+    document.removeEventListener("keydown", escape);
+  }
+  function stop() {
+    clear();
+    guideId = stepId = null;
+    (help.isConnected ? help : panel).focus();
+  }
+  state.discardGuide = () => {
+    clear();
+    guideId = stepId = null;
+    panel.remove();
+    controls.remove();
+    delete state.discardGuide;
+  };
+  function show(id) {
+    const { steps } = accessibilityGuide;
+    const paused = id.startsWith("paused-");
+    const index = steps.findIndex(step => step.id === (paused ? id.slice(7) : id));
+    const step = steps[index];
+    if (!allowed() || guideId !== accessibilityGuide.id || (id !== "complete" && !targets.has(step?.target))) {
+      return state.discardGuide?.();
+    }
+    clear();
+    stepId = id;
+    const generation = sessionGeneration;
+    document.addEventListener("keydown", escape);
+    const cancel = h("button", { class: "btn", type: "button", onclick: () => {
+      if (generation === sessionGeneration) stop();
+    } }, "Stop");
+    controls.append(cancel);
+    if (id === "complete") {
+      status.textContent = "Guide complete. Display is open.";
+      cancel.focus();
+      return;
+    }
+    const toggle = h("button", { class: "btn", type: "button", onclick: () => {
+      if (generation !== sessionGeneration) return;
+      if (paused) show(menu.hidden ? "open-help" : "open-display");
+      else show("paused-" + id);
+    } }, paused ? "Resume" : "Pause");
+    controls.append(toggle);
+    status.textContent = (paused ? "Paused. " : "") + `Step ${index + 1} of ${steps.length}. ${step.text}`;
+    const target = targets.get(step.target);
+    if (!target.isConnected || matchMedia("(prefers-reduced-motion: reduce)").matches || document.documentElement.dataset.motion === "reduce") {
+      status.append(h("ol", {}, steps.map(s => h("li", { text: s.text }))));
+    } else if (!paused) target.classList.add("guide-target");
+    (paused ? toggle : target.isConnected ? target : cancel).focus();
+  }
+  return [controls, panel];
+}
+
 VIEWS.me = async () => {
+  const navSeq = state.navSeq;
   await loadProfiles();
+  if (navSeq !== state.navSeq) return [];
   const memberships = state.profiles;
   return [h("h2", {}, "Account"), h("section", { class: "card" }, h("h3", {}, state.me.displayName), h("p", { class: "muted" }, `${roleName()} · ${state.brand?.school?.name || state.brand?.districtName || ""}`)),
+    staffHelp(),
     memberships.length > 1 ? h("section", { class: "card", "aria-label": "Switch profile" }, h("h3", {}, "Switch profile"), profileList(switchProfile)) : null,
     await districtPlaceCard(),
     await languageCard(),
@@ -12374,6 +12493,7 @@ VIEWS.me = async () => {
     ["superintendent", "principal"].includes(state.me.role) ? h("button", { class: "btn block", type: "button", onclick: () => go("licenses") }, icon("people"), "Staff licenses") : null,
     h("a", { class: "btn block", href: "/" }, "Open the full EduOS site"),
     h("button", { class: "btn danger block", type: "button", onclick: async () => { if (OQ.count && !(await ask({ title: "Sign out with unsent changes?", text: `${OQ.count} saved change${OQ.count > 1 ? "s have" : " has"} not been sent yet. Signing out deletes them from this phone.`, confirm: "Sign out and delete", danger: true }))) return;
+      state.discardGuide?.();
       await safe(api.post("/auth/logout")); await OQ.clear(); api.csrf = null; renderSignIn(); } }, "Sign out"),
     h("p", { class: "notice" }, "EduOS Mobile keeps school data on the server. This phone stores only the app's design files and your school's colours and logo so it opens quickly, plus, while you're offline, up to 200 encrypted roll call, bus check-in or attendance marks for at most 24 hours. Signing out deletes them.")];
 };
@@ -13974,6 +14094,7 @@ window.addEventListener("online", () => { renderNetBar(); OQ.flush(); });
 window.addEventListener("offline", renderNetBar);
 
 function renderSignIn() {
+  state.discardGuide?.();
   document.getElementById("top").replaceChildren();
   document.getElementById("tabs").replaceChildren();
   put(h("section", { class: "signin" }, h("div", {}, h("div", { class: "logo", "aria-hidden": "true" }), h("h1", {}, "EduOS Mobile"),
@@ -14958,6 +15079,7 @@ async function webhookOperations() {
 }
 
 async function boot() {
+  state.discardGuide?.();
   try {
     state.me = await api.get("/api/me");
   } catch (e) { if (e.status === 401) { await OQ.clear().catch(() => {}); return renderSignIn(); } put(empty(navigator.onLine ? "EduOS is unavailable right now." : "You're offline.")); return; }
@@ -15010,7 +15132,9 @@ window.addEventListener("popstate", () => {
   const t = viewFromHash(location.hash);
   if (t) go(t, { push: false });
 });
+window.addEventListener("pagehide", () => state.discardGuide?.());
 window.addEventListener("hashchange", () => {
+  state.discardGuide?.();
   if (takeScanLink() && state.me) return go("scan", { push: false });
   if (!state.me) return;
   const previous = viewHash(state.tab);

@@ -1,0 +1,107 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import vm from "node:vm";
+
+const app = readFileSync(new URL("../public/app/app.js", import.meta.url), "utf8");
+const player = app.slice(app.indexOf("// HD-01:"), app.indexOf("VIEWS.me ="));
+
+function fixture(profile = {}, edit = () => {}) {
+  const state = { tab: "me", me: { role: "teacher", membershipRole: "teacher", schoolId: "s1", districtId: "d1", helpGuideVersion: 1, ...profile } };
+  const buttons = new Map();
+  const document = { documentElement: { dataset: {} }, addEventListener() {}, removeEventListener() {} };
+  function h(tag, attrs, ...children) {
+    const node = {
+      ...attrs, children, isConnected: true, classList: { add() {}, remove() {} },
+      setAttribute() {}, focus() { document.activeElement = this; },
+      remove() { this.isConnected = false; },
+      replaceChildren() { this.children = []; this.textContent = ""; },
+      append(child) { this.children.push(child); }
+    };
+    if (tag === "button") buttons.set(children[0], node);
+    return node;
+  }
+  const context = { state, document, h, liveIncidents: () => [], displaySettings: () => null, matchMedia: () => ({ matches: false }) };
+  const guide = vm.runInNewContext(player + "\naccessibilityGuide", context);
+  edit(guide);
+  const view = context.staffHelp();
+  if (!view) return null;
+  const [controls, panel] = view;
+  const click = name => buttons.get(name).onclick();
+  click("Help");
+  click("Find accessibility settings");
+  return { state, controls, panel, click, buttons, document, status: panel.children[0] };
+}
+
+test("HD-01 requires an enabled teacher profile and preserves pupil safety Help", () => {
+  for (const profile of [{ role: "pupil" }, { role: "parent" }, { membershipRole: "pupil" }, { schoolId: null },
+    { districtId: null }, { helpGuideVersion: undefined }, { helpGuideVersion: 2 }]) assert.equal(fixture(profile), null);
+  const pupil = app.slice(app.indexOf("VIEWS.help ="), app.indexOf("// ---- Apps in the app"));
+  assert.match(pupil, /call 911/);
+  assert.match(pupil, /call or text 988/);
+  assert.match(pupil, /api\/resources/);
+  assert.match(pupil, /href: r.source.url/);
+  assert.doesNotMatch(pupil, /staffHelp/);
+});
+
+test("HD-01 pauses, resumes, and advances only through Help and Display", () => {
+  const { click, status, document, buttons } = fixture();
+  assert.match(status.textContent, /Step 1/);
+  click("Pause");
+  click("Help");
+  assert.match(status.textContent, /Paused/);
+  click("Resume");
+  assert.match(status.textContent, /Step 2/);
+  click("Display");
+  assert.match(status.textContent, /complete/);
+  click("Stop");
+  assert.equal(status.textContent, "");
+  assert.equal(document.activeElement, buttons.get("Help"));
+  assert.doesNotMatch(player, /fetch|api\.|querySelector|\.click\(|dispatchEvent|href|innerHTML|storage|indexedDB|cookie|clipboard|mediaDevices|attendance|grading|health|custody|finance|emergency|messaging|monitoring/i);
+});
+
+test("HD-01 rejects unknown catalog IDs and treats instructions as text", () => {
+  for (const edit of [g => g.id = "other", g => g.steps[0].id = "other", g => g.steps[0].target = "#anything",
+    g => g.version++]) {
+    const view = fixture({}, edit);
+    assert.ok(!view || !view.panel.isConnected);
+  }
+  const payload = '<a href="https://invalid.example" onclick="click()">#other</a>';
+  const { status, document, buttons } = fixture({}, g => g.steps[0].text = payload);
+  assert.ok(status.textContent.endsWith(payload));
+  assert.equal(document.activeElement, buttons.get("Help"));
+  assert.deepEqual(status.children, []);
+});
+
+test("HD-01 queued callbacks cannot cross pause, stop or restart", async () => {
+  const { buttons, click, status } = fixture();
+  const latePause = Promise.resolve().then(buttons.get("Pause").onclick);
+  click("Pause");
+  const lateResume = Promise.resolve().then(buttons.get("Resume").onclick);
+  click("Stop");
+  await Promise.all([latePause, lateResume]);
+  assert.equal(status.textContent, "");
+  click("Help");
+  click("Find accessibility settings");
+  const oldStop = Promise.resolve().then(buttons.get("Stop").onclick);
+  click("Help");
+  click("Find accessibility settings");
+  await oldStop;
+  assert.match(status.textContent, /Step 1/);
+});
+
+test("HD-01 discards pending work on sign-out, role, school, district, route or release change", async () => {
+  for (const change of [s => s.me = null, s => s.me.role = "pupil", s => s.me.membershipRole = null,
+    s => s.me.schoolId = "s2", s => s.me.districtId = "d2", s => s.tab = "more", s => s.me.helpGuideVersion++]) {
+    const { state, buttons, click, controls, panel, status } = fixture();
+    const late = Promise.resolve().then(buttons.get("Pause").onclick);
+    change(state);
+    click("Help");
+    assert.equal(panel.isConnected, false);
+    await late;
+    assert.equal(status.textContent, "");
+    assert.equal(controls.children.length, 0);
+  }
+  for (const name of ["go", "useMembership", "renderSignIn", "boot"])
+    assert.match(app, new RegExp(`function ${name}\\([^\\n]*\\) \\{\\s*state\\.discardGuide\\?\\.\\(\\)`));
+});
