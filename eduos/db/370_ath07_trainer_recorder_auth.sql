@@ -18,15 +18,14 @@ $$;
 CREATE OR REPLACE FUNCTION eduos_can_read_physical(p_school uuid, p_student uuid) RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
   SELECT EXISTS (SELECT FROM students s WHERE s.district_id=eduos_ctx_district() AND s.school_id=p_school AND s.id=p_student)
-    AND p_school=eduos_ctx_school() AND (
+    AND (eduos_is_linked_student(p_student) OR (p_school=eduos_ctx_school() AND (
       eduos_ctx_role() IN ('principal','vice_principal') OR eduos_is_athletic_director(p_school)
-      OR eduos_is_linked_student(p_student)
       OR (eduos_ctx_role()='nurse' AND eduos_can_record_physical(p_school))
       OR EXISTS (SELECT FROM activity_roster_entries r JOIN school_activities a
         ON a.id=r.activity_id AND a.district_id=r.district_id AND a.school_id=r.school_id
         WHERE r.district_id=eduos_ctx_district() AND r.school_id=p_school AND r.student_id=p_student AND r.status='active'
           AND (eduos_is_activity_staff(a.id, ARRAY['coach']) OR
-            (eduos_ctx_role()='athletic_trainer' AND eduos_can_record_physical(p_school) AND a.kind='sport' AND a.status='published'))))
+            (eduos_ctx_role()='athletic_trainer' AND eduos_can_record_physical(p_school) AND a.kind='sport' AND a.status='published'))))))
 $$;
 
 -- The student FK alone does not bind the learner to the supplied school.
@@ -42,11 +41,11 @@ $$;
 
 CREATE FUNCTION eduos_physical_status(p_student uuid) RETURNS TABLE(cleared_on date, expires_on date)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
-  SELECT p.cleared_on,p.expires_on FROM (SELECT eduos_ctx_school() AS school_id) s
+  SELECT p.cleared_on,p.expires_on FROM students s
     LEFT JOIN LATERAL (SELECT x.cleared_on,x.expires_on FROM student_physical_clearances x
       WHERE x.district_id=eduos_ctx_district() AND x.school_id=s.school_id AND x.student_id=p_student
       ORDER BY x.recorded_at DESC LIMIT 1) p ON true
-    WHERE eduos_can_read_physical(s.school_id,p_student)
+    WHERE s.district_id=eduos_ctx_district() AND s.id=p_student AND eduos_can_read_physical(s.school_id,p_student)
 $$;
 
 CREATE FUNCTION eduos_team_physicals(p_team uuid)

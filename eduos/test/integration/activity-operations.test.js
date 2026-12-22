@@ -129,6 +129,19 @@ describe("clubs & sports attendance and physicals against real PostgreSQL", { sk
     await assert.rejects(admin.query("UPDATE student_physical_clearances SET expires_on=expires_on+1"), /append-only/);
   });
 
+  it("physical reads follow family links across schools while staff stay school-scoped", async () => {
+    for (const school of [null, ID.s2]) {
+      await asApp("parent", USERS.pa[0], school, async c => {
+        const access = await c.query("SELECT eduos_can_read_physical($1,$2) AS linked, eduos_can_read_physical($3,$2) AS mismatched", [ID.s1, ID.alice, ID.s2]);
+        assert.deepEqual(access.rows[0], { linked: true, mismatched: false });
+        assert.equal((await c.query("SELECT * FROM eduos_physical_status($1)", [ID.alice])).rowCount, 1);
+        assert.equal((await c.query("SELECT * FROM eduos_physical_status($1)", [ID.bob])).rowCount, 0);
+      });
+    }
+    const other = await asApp("principal", USERS.p1[0], ID.s2, c => c.query("SELECT * FROM eduos_physical_status($1)", [ID.alice]));
+    assert.equal(other.rowCount, 0);
+  });
+
   it("the teacher dashboard shows my clubs and teams with attendance still due", async () => {
     const r = await as("t1")("GET", "/api/teacher/dashboard");
     assert.equal(r.status, 200, JSON.stringify(r.body));
