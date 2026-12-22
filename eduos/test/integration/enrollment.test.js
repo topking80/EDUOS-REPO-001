@@ -107,6 +107,81 @@ describe("37.6.0 enrollment funnel against real PostgreSQL", { skip }, () => {
     assert.equal((await as("pa")("GET", "/api/enrollment/mine")).body.data.applications[0].files.length, 1);
   });
 
+  it("documents stored before scanning are scanned before anyone opens them (fails closed)", async () => {
+    // Rows written before uploads were scanned have no scanned_at. Insert them as the owner, as they stand after the migration.
+    let n = 0;
+    const old = async (body = Buffer.concat([PDF, Buffer.from(`% stored before scanning ${++n}\n`)])) => (await admin.query(
+      `INSERT INTO enrollment_documents(district_id,school_id,application_id,kind,filename,mime,bytes,sha256,content,uploaded_by)
+       SELECT district_id,school_id,id,'other','old.pdf','application/pdf',$2,$3,$4,$5 FROM enrollment_applications WHERE id=$1 RETURNING id`,
+      [appA, body.byteLength, sha(body), body, USERS.pa[0]])).rows[0].id;
+    const row = async id => (await admin.query("SELECT status,review_note,reviewed_at,scanned_at,sha256,content FROM enrollment_documents WHERE id=$1", [id])).rows[0];
+    const open = (who, id, base = server.base, sess = s[who]) => fetch(`${base}/api/enrollment/documents/${id}`, { headers: { cookie: sess.cookie } })
+      .then(async r => ({ status: r.status, type: r.headers.get("content-type"), body: Buffer.from(await r.arrayBuffer()) }));
+    const scansOf = body => scanned.filter(b => b.includes(body)).length;
+
+    // A new upload is marked scanned when it is stored.
+    assert.ok((await admin.query("SELECT scanned_at FROM enrollment_documents WHERE sha256=$1", [sha(PDF)])).rows[0].scanned_at, "new uploads carry scanned_at");
+
+    // Clean old document: scanned, marked, then served; the next open doesn't scan again.
+    const clean = await old(), cleanBody = (await row(clean)).content;
+    assert.equal((await row(clean)).scanned_at, null);
+    const first = await open("p1", clean);
+    assert.equal(first.status, 200);
+    assert.deepEqual(first.body, cleanBody);
+    assert.equal(scansOf(cleanBody), 1, "scanned before it was served");
+    assert.ok((await row(clean)).scanned_at, "marked scanned");
+    assert.equal((await open("p1", clean)).status, 200);
+    assert.equal(scansOf(cleanBody), 1, "a scanned document is not scanned again");
+
+    // Nobody outside the application gets it, and nobody outside it triggers a scan.
+    const unscanned = await old(), unscannedBody = (await row(unscanned)).content;
+    for (const who of ["pb", "p2", "supt2", "t1", "pu"]) assert.equal((await open(who, unscanned)).status, ["t1", "pu"].includes(who) ? 403 : 404, who);
+    assert.equal(scansOf(unscannedBody), 0, "no scan for callers who can't see it");
+    assert.equal((await row(unscanned)).scanned_at, null);
+
+    // Infected old document: refused with the upload's code, audited, left exactly as it was.
+    const bad = await old(EICAR_PDF), before = await row(bad);
+    const refused = await open("p1", bad);
+    assert.equal(refused.status, 422);
+    assert.equal(JSON.parse(refused.body).error, "file_failed_virus_scan");
+    assert.deepEqual(await row(bad), before, "file, review status and scanned_at unchanged");
+    const audited = await admin.query("SELECT outcome FROM audit_events WHERE action='blocked' AND resource_type='enrollment_document' AND resource_id=$1", [bad]);
+    assert.deepEqual(audited.rows.map(r => r.outcome), ["failure"], "the refusal is audited");
+    assert.equal((await admin.query("SELECT count(*)::int AS n FROM audit_events WHERE action='download' AND resource_id=$1", [bad])).rows[0].n, 0, "no download recorded");
+    assert.equal((await open("pa", bad)).status, 422, "the family can't open it either");
+
+    // ClamAV unreachable: stays closed and unchanged, then opens once a scan passes.
+    clamUp = false;
+    try {
+      const down = await open("p1", unscanned);
+      assert.equal(down.status, 503);
+      assert.equal(JSON.parse(down.body).error, "scanning_unavailable");
+    } finally { clamUp = true; }
+    assert.equal((await row(unscanned)).scanned_at, null, "unchanged while ClamAV is down");
+
+    // No ClamAV configured: closed, unchanged.
+    const bare = await startServer({ ...env, CLAMAV_HOST: "", DATABASE_URL: db.appUrl });
+    try {
+      const p1 = await login(bare.base, idp, "p1", { email_verified: true });
+      const r = await open("p1", unscanned, bare.base, p1);
+      assert.equal(r.status, 503);
+      assert.equal(JSON.parse(r.body).error, "scanning_not_configured");
+      assert.equal((await open("p1", clean, bare.base, p1)).status, 200, "a scanned document still opens without ClamAV");
+    } finally { await bare.stop(); }
+    assert.equal((await row(unscanned)).scanned_at, null, "unchanged without ClamAV");
+
+    const after = await open("p1", unscanned);
+    assert.equal(after.status, 200);
+    assert.deepEqual(after.body, unscannedBody);
+    assert.ok((await row(unscanned)).scanned_at, "opens and is marked once a scan passes");
+
+    // The family's own old document is scanned before it opens; only school leaders can mark it scanned.
+    const fam = await old(), famBody = (await row(fam)).content;
+    assert.equal((await open("pa", fam)).status, 200);
+    assert.equal(scansOf(famBody), 1);
+    assert.equal((await row(fam)).scanned_at, null, "a family can't set scanned_at");
+  });
+
   it("the status machine: families can't offer themselves a seat; staff move it through review", async () => {
     assert.equal((await as("pa")("POST", `/api/enrollment/applications/${appA}/status`, { to: "offered" })).status, 409);
     assert.equal((await as("p1")("POST", `/api/enrollment/applications/${appA}/status`, { to: "enrolled" })).status, 400);
