@@ -2,6 +2,7 @@ import rateLimit from "express-rate-limit";
 import { requireCsrf, requireSession } from "./auth.js";
 import { withTenantTransaction } from "./db.js";
 import { one, validId, keysOnly, sendError, HttpError } from "./role-app-util.js";
+import { notifyCoxCommand } from "./cox-reminders.js";
 
 const BASE = "/api/classroom-exchange";
 const FIELDS = ["title", "category", "condition", "ownership", "quantity", "authorized", "networkKind"];
@@ -59,7 +60,7 @@ export function registerClassroomExchangeRoutes(app) {
       (detail && !validLot(lot))) return res.status(400).json({ error: "invalid_exchange_input" });
     return run(async c => {
       const { id } = await one(c, "SELECT eduos_cox_command($1,$2,$3,$4) AS id", [action, target, commandId, detail ? JSON.stringify(lot) : null]);
-      // The database records exactly one append-only event per successful command.
+      await notifyCoxCommand(c, req.actor, commandId);
       return { id };
     }, action === "create" || action === "request" ? 201 : 200)(req, res, next);
   };
@@ -72,6 +73,7 @@ export function registerClassroomExchangeRoutes(app) {
       throw new HttpError(400, "invalid_exchange_input");
     }
     const { id } = await one(c, "SELECT eduos_cox_review_pickup($1,$2,$3) AS id", [req.params.id,commandId,decision]);
+    await notifyCoxCommand(c, req.actor, commandId);
     return { id };
   }));
 
@@ -83,6 +85,7 @@ export function registerClassroomExchangeRoutes(app) {
       throw new HttpError(400, "invalid_exchange_input");
     }
     const { id } = await one(c, "SELECT eduos_cox_resolve_pickup($1,$2,$3) AS id", [req.params.id,commandId,resolution]);
+    await notifyCoxCommand(c, req.actor, commandId);
     return { id };
   }));
 

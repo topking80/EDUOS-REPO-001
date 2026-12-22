@@ -201,6 +201,9 @@ the list published as https.
 Some work runs as jobs, not routes, started by `package.json` scripts: database migrations, retention,
 webhook delivery, SIS sync, donation charges, arrival escalations and history preservation.
 
+The API starts `src/cox-reminders.js` for Classroom Exchange. It also queues command notices from
+`src/classroom-exchange-routes.js`. Migration 371 selects active recipients and records reminder delivery.
+
 ## The database
 
 - **Substitute bus drivers (TRN-04).** `db/344_trn04_substitute_driver_handoff.sql` links an assigned coverage shift to a route. `src/transport-routes.js` serves the handoff, manifest and run endpoints.

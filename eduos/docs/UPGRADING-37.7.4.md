@@ -20,8 +20,8 @@ The runner's historical fixed list ends at
 migration with `shippedMigrations()` and applies the discovered files in
 filename order. The checkout through ATH-14 part C (with its home-school
 cards follow-up), WATCH-01 phone sign-in and playback, TRN-01 route change comments and ATH-14 state
-association accounts (slices 1 to 3), Classroom Exchange, the WATCH-01 crew blur flag, recorded shows, star ratings, ATH-07 slices 1 and 2, COX-03C1, COX-03C2 and WATCH-01 refund helpers contains **360 numbered migration files**, with the highest
-prefix at 370 (`370_ath07_trainer_recorder_auth.sql`). Prefixes 335–368 are contiguous. Open PR #847 reserves 369.
+association accounts (slices 1 to 3), Classroom Exchange, the WATCH-01 crew blur flag, recorded shows, star ratings, ATH-07 slices 1 and 2, COX-03C1, COX-03C2, WATCH-01 refund helpers and COX-04 contains **361 numbered migration files**, with the highest
+prefix at 371 (`371_cox_notifications_reminders.sql`). Prefixes 335–368 are contiguous. Open PR #847 reserves 369.
 Prefixes 084 and 141–149 are
 intentionally unused. Prefixes 083 and 086 each have two historical files;
 do not rename, renumber, fill gaps, or edit an already-applied migration.
@@ -193,6 +193,7 @@ The post-37.7.4 migration additions on this checkout are:
 | `367_cox_pickup_dispute_resolution.sql` | COX-03C2. Adds superintendent dispute resolution, a district and target event index and local review status. Cross-district cancellation requires matching choices. Apply the runtime grants template. |
 | `368_watch01_viewer_refund_helpers.sql` | WATCH-01 slice 9, refund helpers for viewer passes (the owner chose "Helper asks, principal confirms"). Two definer-only tables, `viewer_refund_delegates` (staff a school's principal or the superintendent names, for up to 90 days) and `viewer_refund_requests` (a helper's request and the lead's decision), under forced RLS with no runtime access. Definers let the lead name and remove helpers (a vice principal, teacher or school secretary at that school, never themselves), let a helper list that school's viewer sales and ask for a refund once per sale, and let the lead see and decide requests (never their own). Confirming runs the existing refund as the lead, so no payment, ticket or ledger rule changes. No backfill. Apply the runtime grants template with the migration. |
 | `370_ath07_trainer_recorder_auth.sql` | ATH-07B. Only active school nurses and athletic trainers record dates. Trainers use scoped functions for active athletes on published school teams. Optional annual cutoffs apply to new records only. Apply the runtime grants template with the migration. |
+| `371_cox_notifications_reminders.sql` | COX-04. Apply the runtime grants template before starting the API. New commands queue neutral staff notices. Existing reservations qualify for reminders during their last 12 hours or after 24 hours with one confirmation. Set `COX_REMINDER_INTERVAL_SECONDS` (default 3600, 0 disables scheduled runs). Each run stamps up to 200 recipient and stage combinations in the outbox transaction. |
 
 These migration names describe schema changes, not proof that every associated
 client workflow or production integration is enabled. In particular, migrations

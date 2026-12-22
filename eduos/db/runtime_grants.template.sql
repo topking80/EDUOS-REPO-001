@@ -2102,3 +2102,8 @@ REVOKE ALL ON FUNCTION eduos_viewer_refund_helper() FROM eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_viewer_refund_delegate_set(uuid, uuid, timestamptz, boolean), eduos_viewer_refund_delegates(uuid),
   eduos_viewer_sales(uuid), eduos_viewer_refund_request(uuid), eduos_viewer_refund_requests(uuid),
   eduos_viewer_refund_decide(uuid, boolean) TO eduos_app;
+
+-- COX-04 dispatch runs without a signed-in actor. Only the owner accesses stamps.
+REVOKE ALL ON classroom_exchange_reminders FROM eduos_app;
+REVOKE ALL ON FUNCTION eduos_cox_staff(uuid,uuid,uuid) FROM eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_cox_event_notices(uuid,uuid,uuid), eduos_cox_stage_reminders(timestamptz) TO eduos_app;
