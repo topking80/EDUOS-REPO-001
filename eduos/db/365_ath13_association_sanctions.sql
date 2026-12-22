@@ -380,8 +380,12 @@ END $$;
 CREATE FUNCTION eduos_athletic_sanction_notify() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
 DECLARE s athletic_sanctions_received; v_school text;
+  was_district text := coalesce(current_setting('app.district_id', true), ''); was_school text := coalesce(current_setting('app.school_id', true), '');
 BEGIN
   SELECT * INTO s FROM athletic_sanctions_received WHERE district_id = NEW.district_id AND sanction_ref = NEW.sanction_ref;
+  -- The district's schools, memberships, coaching staff and outbox are read and written in the school's
+  -- own context (their policies have no owner exception); the caller's context comes back after.
+  PERFORM set_config('app.district_id', s.district_id::text, true), set_config('app.school_id', s.school_id::text, true);
   SELECT name INTO v_school FROM schools WHERE id = s.school_id AND district_id = s.district_id;
   INSERT INTO notification_outbox(district_id, school_id, recipient_user_id, channel, kind, title, body, ref_type, ref_id, status, delivered_at)
   SELECT DISTINCT s.district_id, s.school_id, u, 'in_app', 'athletics', 'State association notice',
@@ -398,6 +402,7 @@ BEGIN
      WHERE t.id = s.team_registration_id AND t.district_id = s.district_id AND st.staff_role = 'coach' AND st.ended_at IS NULL
        AND lower(btrim(us.display_name)) = lower(btrim(s.coach_name));
   END IF;
+  PERFORM set_config('app.district_id', was_district, true), set_config('app.school_id', was_school, true);
   RETURN NULL;
 END $$;
 CREATE TRIGGER athletic_sanction_messages_received_notify AFTER INSERT ON athletic_sanction_messages_received
