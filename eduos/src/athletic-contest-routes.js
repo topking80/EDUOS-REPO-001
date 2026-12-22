@@ -39,12 +39,16 @@ export function parseContestFilter(query) {
 
 export function parseContestResult(body, correction = false) {
   const keys = ["homeScore", "awayScore", "outcome"];
-  if (correction) keys.push("reason");
+  // ATH-13: a correction may name the state association sanction (a forfeit) it applies; db/365 checks it.
+  if (correction) keys.push("reason", "sanctionRef");
   if (!keysOnly(body, keys) || !validScore(body.homeScore) || !validScore(body.awayScore)
-      || !outcomes.includes(body.outcome) || (correction && !validText(body.reason, 500, 3))) {
+      || !outcomes.includes(body.outcome) || (correction && !validText(body.reason, 500, 3))
+      || (body.sanctionRef !== undefined && (!validId(body.sanctionRef) || !body.outcome.startsWith("forfeit_")))) {
     throw new HttpError(400, "invalid_contest_result");
   }
-  return correction ? { ...body, reason: body.reason.trim() } : body;
+  if (!correction) return body;
+  const { sanctionRef, ...rest } = body;
+  return { ...rest, reason: body.reason.trim(), ...(sanctionRef ? { sanctionRef: sanctionRef.toLowerCase() } : {}) };
 }
 
 const parseAction = field => body => {
@@ -67,6 +71,7 @@ const resultOut = r => ({
   status: r.status, reportedBy: r.reported_by, reportedAt: r.reported_at,
   ...(r.verified_by === null ? {} : { verifiedBy: r.verified_by, verifiedAt: r.verified_at, verificationEvidence: r.verification_evidence }),
   ...(r.supersedes_id === null ? {} : { supersedesId: r.supersedes_id, correctionReason: r.correction_reason }),
+  ...(r.sanction_ref == null ? {} : { sanctionRef: r.sanction_ref }),
 });
 
 export const contestErrorStatus = {
@@ -76,6 +81,7 @@ export const contestErrorStatus = {
   athletic_contest_event_current: 409, athletic_contest_result_current: 409,
   contest_not_scheduled: 409, contest_verified: 409, contest_event_not_ended: 409,
   contest_result_not_reported: 409, contest_result_not_current: 409, contest_self_verification: 403,
+  contest_sanction_not_found: 404, contest_sanction_mismatch: 400, contest_sanction_outcome: 400,
 };
 
 const run = (parse, handle, status = 200) => async (req, res, next) => {
@@ -118,11 +124,11 @@ async function report(c, req, contest, value, supersedes = null) {
     throw new HttpError(409, "contest_event_not_ended");
   }
   const r = await one(c, `INSERT INTO athletic_contest_results
-    (district_id, school_id, contest_id, home_score, away_score, outcome, reported_by, supersedes_id, correction_reason)
-    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
+    (district_id, school_id, contest_id, home_score, away_score, outcome, reported_by, supersedes_id, correction_reason, sanction_ref)
+    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,
   [contest.district_id, contest.school_id, contest.id, value.homeScore, value.awayScore, value.outcome,
-    req.actor.userId, supersedes, value.reason ?? null]);
-  await audit(c, req, supersedes ? "correct" : "report", "athletic_contest_result", r.id);
+    req.actor.userId, supersedes, value.reason ?? null, value.sanctionRef ?? null]);
+  await audit(c, req, supersedes ? "correct" : "report", "athletic_contest_result", r.id, value.sanctionRef ? `sanction=${value.sanctionRef}` : undefined);
   return resultOut(r);
 }
 
