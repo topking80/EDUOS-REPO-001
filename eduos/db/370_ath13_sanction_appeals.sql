@@ -166,7 +166,8 @@ LANGUAGE sql STABLE SET search_path = public, pg_temp AS $$
 $$;
 
 -- The checks both district steps share: the caller may act for the sanctioned school, and the district still
--- links to the active association. Returns the district's copy of the sanction, locked.
+-- links to the active association. Returns the district's copy of the sanction, locked. Every appeal step locks
+-- the association's sanction row first (then the district's rows), as the amend does, so no two steps deadlock.
 CREATE FUNCTION eduos_athletic_sanction_appeal_target(p_sanction uuid) RETURNS athletic_sanctions_received
 LANGUAGE plpgsql VOLATILE SET search_path = public, pg_temp AS $$
 DECLARE r athletic_sanctions_received;
@@ -174,13 +175,15 @@ BEGIN
   IF NOT (eduos_district_association_superintendent() OR coalesce(eduos_ctx_role(), '') = 'principal') THEN
     RAISE EXCEPTION 'appeal_filer_required' USING ERRCODE = '42501';
   END IF;
-  SELECT * INTO r FROM athletic_sanctions_received WHERE district_id = eduos_ctx_district() AND sanction_ref = p_sanction FOR UPDATE;
+  SELECT * INTO r FROM athletic_sanctions_received WHERE district_id = eduos_ctx_district() AND sanction_ref = p_sanction;
   -- A principal of another school learns nothing about this sanction.
   IF r.sanction_ref IS NULL OR NOT eduos_athletic_sanction_appeal_filer(r.school_id) THEN RAISE EXCEPTION 'sanction_not_found' USING ERRCODE = 'P0002'; END IF;
   IF NOT EXISTS (SELECT 1 FROM district_association_links l JOIN state_associations a ON a.id = l.association_id AND a.status = 'active'
       WHERE l.district_id = r.district_id AND l.association_id = r.association_id) THEN
     RAISE EXCEPTION 'link_not_found' USING ERRCODE = 'P0002';
   END IF;
+  PERFORM 1 FROM state_association_sanctions WHERE id = r.sanction_ref AND association_id = r.association_id FOR UPDATE;
+  SELECT * INTO r FROM athletic_sanctions_received WHERE district_id = r.district_id AND sanction_ref = r.sanction_ref FOR UPDATE;
   RETURN r;
 END $$;
 
@@ -341,6 +344,8 @@ LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = public, pg_temp AS 
 DECLARE staff uuid; a state_association_sanction_appeals; sent boolean;
 BEGIN
   staff := eduos_state_association_require_athletics(p_viewer, p_association);
+  PERFORM 1 FROM state_association_sanctions s JOIN state_association_sanction_appeals x ON x.sanction_id = s.id
+   WHERE x.id = p_appeal AND x.association_id = p_association FOR UPDATE OF s;
   SELECT * INTO a FROM state_association_sanction_appeals WHERE id = p_appeal AND association_id = p_association FOR UPDATE;
   IF a.id IS NULL THEN RAISE EXCEPTION 'appeal_not_found' USING ERRCODE = 'P0002'; END IF;
   IF a.status <> 'open' THEN RAISE EXCEPTION 'appeal_not_open' USING ERRCODE = 'P0001'; END IF;
@@ -362,6 +367,8 @@ BEGIN
   SELECT * INTO m FROM eduos_state_association_member(p_viewer, p_association);
   IF m.staff_id IS NULL THEN RAISE EXCEPTION 'association_not_found' USING ERRCODE = 'P0002'; END IF;
   IF m.role_group <> 'admin' THEN RAISE EXCEPTION 'admin_group_required' USING ERRCODE = '42501'; END IF;
+  PERFORM 1 FROM state_association_sanctions s JOIN state_association_sanction_appeals x ON x.sanction_id = s.id
+   WHERE x.id = p_appeal AND x.association_id = p_association FOR UPDATE OF s;
   SELECT * INTO a FROM state_association_sanction_appeals WHERE id = p_appeal AND association_id = p_association FOR UPDATE;
   IF a.id IS NULL THEN RAISE EXCEPTION 'appeal_not_found' USING ERRCODE = 'P0002'; END IF;
   IF a.status = 'decided' THEN RAISE EXCEPTION 'already_decided' USING ERRCODE = 'P0001'; END IF;

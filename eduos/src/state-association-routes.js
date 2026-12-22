@@ -346,7 +346,8 @@ export function registerStateAssociationRoutes(app, { keys = () => exchangeKeys(
   const filer = (parse, handle, status = 200) => async (req, res, next) => {
     try {
       const a = req.actor;
-      if (a.tenantKind !== "district" || !a.districtId || !["superintendent", "principal"].includes(a.role)) throw new HttpError(403, "appeal_filer_required");
+      // A vice principal acts with the principal's authority elsewhere, but files no appeal (membershipRole, not role).
+      if (a.tenantKind !== "district" || !a.districtId || !["superintendent", "principal"].includes(a.membershipRole || a.role)) throw new HttpError(403, "appeal_filer_required");
       if (!ids(req)) throw new HttpError(404, "sanction_not_found");
       const input = parse(req.body ?? {});
       const k = keys();
@@ -539,10 +540,8 @@ export function registerStateAssociationRoutes(app, { keys = () => exchangeKeys(
     return call("SELECT eduos_state_association_appeal_hearing($1,$2,$3,$4,$5) AS r", [v, p.id, a.id, hearingOn, signAppeal({ ...a, hearingOn }, p, "hearing_set", null)]);
   }));
   app.post("/api/viewer/associations/:id/appeals/:appealId/decide", requireSession, limiter, requireCsrf, viewer(parseDecision, async (v, p, b) => {
+    // The definer refuses other groups, the version's issuer and a closed appeal; nothing is kept when it does.
     const a = await appeal(v, p);
-    if (a.status !== "open") throw new HttpError(409, a.status === "decided" ? "already_decided" : "appeal_not_open");
-    // The definer refuses other groups and the issuer; answer them before signing anything.
-    if (!a.canDecide) throw new HttpError(403, a.issuedByYou ? "issuer_cannot_decide" : "admin_group_required");
     const s = await current(v, { ...p, sanctionId: a.sanctionId });
     if (b.decision === "reduced" && !termsFit(s.sanctionKind, b.terms)) throw new HttpError(400, "invalid_terms");
     const sanction = b.decision === "reduced" ? amended(s, b.terms, b.reason) : b.decision === "overturned" ? signSanction({ ...s }, "rescinded", b.reason) : null;

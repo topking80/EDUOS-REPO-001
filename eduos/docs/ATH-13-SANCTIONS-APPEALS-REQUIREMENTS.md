@@ -2,7 +2,7 @@
 
 Status: requirements agreed, 22 December 2026. The owner chose every suggested
 default in section 10 ("Yes, use all 12", covering this brief and ATH-07).
-Slice 1 is built (db/367); slices 2 and 3 are not.
+Slices 1 (db/367) and 2 (db/370) are built; slice 3 is not.
 
 A state athletic association sanctions a member school, a team or an adult
 (a coach). The district or school can appeal. The appeal gets a hearing date,
@@ -303,6 +303,24 @@ Gaps found while reading, for the build to settle:
    `test/integration/athletic-sanctions.test.js`.
 2. **Slice 2: appeals.** Filing and withdrawing, hearing date, decision with
    the issuer rule, amendment closing an open appeal, both histories.
+   Slice 2 line (built, `370_ath13_sanction_appeals.sql`): the superintendent, or the sanctioned school's principal, files
+   one appeal per sanction version with its grounds (3 to 2,000 characters, one line) by the version's appeal date in the
+   school's time zone (`POST /api/athletics/association-notices/:sanctionRef/appeal`) and withdraws it with a reason
+   (`.../appeal/withdraw`), while the district still links to the association; a vice principal, the athletic director
+   and the coach read it only. The association's athletics and admin groups set or move the hearing date
+   (`POST /api/viewer/associations/:id/appeals/:appealId/hearing`); only the admin group decides (`.../decide`: upheld,
+   reduced with new terms, or overturned), never the staff member who issued that version. Reduced amends and overturned
+   rescinds the sanction through slice 1's definers, each with its own signed `association_sanction` message; upheld
+   changes nothing. An amendment closes an open appeal as superseded. Every step travels as a signed
+   `association_appeal` (district to association) or `association_appeal_update` (back) message, kept in the district's
+   `athletic_sanction_appeals` and append-only `athletic_sanction_appeal_messages` and in the association's owner-only
+   `state_association_sanction_appeals` and append-only events. After the district unlinks, the association still records
+   the outcome (shown as no longer reaching the district), and the district can't file or withdraw. Notices are in-app only
+   with the school's name. Web: the notices card (file and withdraw, read for the rest) and `/association/` (hearing
+   and decision); phone: the same read with file and withdraw. Shortcuts: one appeal per version whatever became of it
+   (a withdrawn appeal can't be refiled on that version); rescinding or closing a sanction leaves its open appeal open for
+   the association to decide (only "upheld" then applies); no notice to association staff when a district files.
+   Integration test: `test/integration/athletic-sanction-appeals.test.js`.
 3. **Slice 3 (after the owner):** what the public page shows, and any
    enforcement the owner wants (a postseason ban warning or block on ATH-11
    entries; a coach suspension shown on the team's staff list).
