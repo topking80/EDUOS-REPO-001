@@ -2,7 +2,7 @@
 
 Status: requirements agreed, 22 December 2026. The owner chose every suggested
 default in section 10 ("Yes, use all 12", covering this brief and ATH-07).
-Slices 1 (db/367) and 2 (db/373) are built; slice 3 is not.
+Slices 1 (db/367) and 2 (db/374) are built; slice 3 is not.
 
 A state athletic association sanctions a member school, a team or an adult
 (a coach). The district or school can appeal. The appeal gets a hearing date,
@@ -303,7 +303,7 @@ Gaps found while reading, for the build to settle:
    `test/integration/athletic-sanctions.test.js`.
 2. **Slice 2: appeals.** Filing and withdrawing, hearing date, decision with
    the issuer rule, amendment closing an open appeal, both histories.
-   Slice 2 line (built, `373_ath13_sanction_appeals.sql`): the superintendent, or the sanctioned school's principal, files
+   Slice 2 line (built, `374_ath13_sanction_appeals.sql`): the superintendent, or the sanctioned school's principal, files
    one appeal per sanction version with its grounds (3 to 2,000 characters, one line) by the version's appeal date in the
    school's time zone (`POST /api/athletics/association-notices/:sanctionRef/appeal`) and withdraws it with a reason
    (`.../appeal/withdraw`), while the district still links to the association; a vice principal, the athletic director
