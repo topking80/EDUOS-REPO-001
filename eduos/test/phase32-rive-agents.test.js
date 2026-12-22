@@ -46,7 +46,7 @@ for layer in sys.argv[2:]:
 
 test('Flutter binds local agent inputs and respects motion and semantics', () => {
   includesAll(dart, [
-    "eduOsAgentStateMachine = 'Agent_Controller'", 'RiveFile.asset(',
+    "eduOsAgentStateMachine = 'Agent_Controller'", 'RiveFile.import(',
     'loadCdnAssets: false', 'SvgPicture.asset(', 'file.artboardByName(',
     'file.mainArtboard', 'StateMachineController.fromArtboard(',
     'MediaQuery.maybeOf(context)', 'disableAnimations', 'accessibleNavigation',
