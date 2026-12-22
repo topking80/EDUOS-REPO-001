@@ -1792,7 +1792,7 @@ GRANT INSERT (district_id, school_id, event_id, host_registration_id, opponent_r
   opponent_name, contest_kind, scheduled_by, championship_id) ON athletic_contests TO eduos_app;
 GRANT UPDATE (status, cancelled_by, cancel_reason) ON athletic_contests TO eduos_app;
 GRANT INSERT (district_id, school_id, contest_id, home_score, away_score, outcome, reported_by,
-  supersedes_id, correction_reason) ON athletic_contest_results TO eduos_app;
+  supersedes_id, correction_reason, sanction_ref) ON athletic_contest_results TO eduos_app;
 GRANT UPDATE (status, verified_by, verification_evidence) ON athletic_contest_results TO eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_contest_host_writer(uuid),
   eduos_contest_schedule_error(uuid,uuid,uuid,uuid,uuid), eduos_athletic_contest_guard() TO eduos_app;
@@ -2067,6 +2067,23 @@ GRANT EXECUTE ON FUNCTION eduos_official_contest_playoff(uuid), eduos_athletic_a
   eduos_state_association_official_add(uuid,uuid,text,text,text[],date,date), eduos_state_association_official_retire(uuid,uuid,uuid,text),
   eduos_state_association_playoff_games(uuid,uuid), eduos_state_association_official_assign(uuid,uuid,uuid,uuid,text,jsonb),
   eduos_state_association_official_unassign(uuid,uuid,uuid,uuid,text,jsonb) TO eduos_app;
+-- ATH-13 sanctions, slice 1 (db/366): the member list and sanctions (owner-only),
+-- and each district's received copies (district tenant, definer-only). No table
+-- access. The district definers check the superintendent, the school's principal
+-- or athletic director, or the named coach; the staff definers take the viewer's
+-- id and check the athletics or admin group. The helpers and triggers run only
+-- inside the definers or as the owner.
+REVOKE ALL ON state_association_members, state_association_sanctions, state_association_sanction_versions, state_association_sanction_events,
+  athletic_sanctions_received, athletic_sanction_messages_received FROM eduos_app;
+REVOKE ALL ON FUNCTION eduos_athletic_sanction_history_fixed(), eduos_athletic_sanction_coach(uuid,uuid,text), eduos_district_association_member_schools(uuid,text),
+  eduos_athletic_contest_result_sanction_guard(), eduos_athletic_sanction_notify(), eduos_state_association_require_athletics(uuid,uuid),
+  eduos_state_association_sanction_message(uuid,text,text), eduos_state_association_sanction_version_add(uuid,uuid,integer,text,jsonb,uuid),
+  eduos_state_association_sanction_deliver(uuid,uuid,text,text,jsonb,uuid) FROM eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_district_association_members_preview(uuid,text),
+  eduos_district_association_members_send(uuid,text,jsonb), eduos_athletic_association_notices(), eduos_state_association_sanctions(uuid,uuid),
+  eduos_state_association_sanction_issue(uuid,uuid,uuid,uuid,text,uuid,uuid,text,text,jsonb,jsonb),
+  eduos_state_association_sanction_amend(uuid,uuid,uuid,jsonb,text,jsonb),
+  eduos_state_association_sanction_change(uuid,uuid,uuid,text,text,jsonb) TO eduos_app;
 -- 356 (WATCH-01 slice 6): the livestream credentials of one live stream in the caller's district, to sign its playback address.
 GRANT EXECUTE ON FUNCTION eduos_stream_playback_secret(uuid) TO eduos_app;
 

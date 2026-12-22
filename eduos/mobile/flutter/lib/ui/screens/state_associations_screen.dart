@@ -302,3 +302,120 @@ class _ProposeDialogState extends State<_ProposeDialog> {
         ],
       );
 }
+
+const _sanctionKinds = {
+  'warning': 'Warning',
+  'fine': 'Fine',
+  'probation': 'Probation',
+  'forfeit': 'Forfeit',
+  'postseason_ban': 'Postseason ban',
+  'coach_suspension': 'Coach suspension',
+};
+const _sanctionReasons = {
+  'ineligible_participant': 'Ineligible participant',
+  'conduct': 'Conduct',
+  'rule_violation': 'Rule violation',
+  'administrative': 'Administrative',
+  'other': 'Other',
+};
+const _sanctionStatus = {'in_force': ('expected', 'In force'), 'rescinded': ('absent', 'Rescinded'), 'closed': ('present', 'Closed')};
+const _sanctionChanges = {
+  'issued': 'Issued',
+  'amended': 'Amended',
+  'rescinded': 'Rescinded',
+  'closed': 'Closed',
+  'fine_paid': 'Fine marked paid',
+  'fine_waived': 'Fine waived',
+};
+const _levels = {'varsity': 'Varsity', 'junior_varsity': 'Junior varsity', 'freshman': 'Freshman', 'middle_school': 'Middle school'};
+const _fineStatus = {'unpaid': 'not paid', 'paid': 'paid', 'waived': 'waived'};
+
+/// ATH-13 sanctions, slice 1 (GET /api/athletics/association-notices): the
+/// district's state association notices, read only. The server answers each
+/// reader with what they may read: the superintendent every notice, the
+/// school's principal and athletic director their school's, a coach only a
+/// suspension naming them. Everyone else gets none, so nothing shows. Nothing
+/// is written from the phone and nothing goes in the offline queue.
+class AssociationNoticesEntry extends StatefulWidget {
+  const AssociationNoticesEntry({super.key});
+
+  @override
+  State<AssociationNoticesEntry> createState() => _AssociationNoticesEntryState();
+}
+
+class _AssociationNoticesEntryState extends State<AssociationNoticesEntry> {
+  Future<List<Json>>? _notices;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _notices ??= _load();
+  }
+
+  Future<List<Json>> _load() async {
+    final app = AppScope.read(context);
+    if (app.me == null || !app.me!.inDistrict) return const [];
+    try {
+      return objs((await app.api.get('/api/athletics/association-notices'))['data']);
+    } on ApiException {
+      return const [];
+    }
+  }
+
+  static String _day(Object? v) {
+    final d = DateTime.tryParse(str(v));
+    return d == null ? '' : '${fmtDay(d)}, ${d.year}';
+  }
+
+  static String _target(Json n) {
+    final level = _levels[str(n['teamLevel'])] ?? str(n['teamLevel']);
+    return switch (str(n['targetKind'])) {
+      'coach' => '${str(n['coachName'])}, ${str(n['teamSport'])} $level, ${str(n['schoolName'])}',
+      'team' => '${str(n['schoolName'])} ${str(n['teamSport'])}, $level',
+      _ => str(n['schoolName']),
+    };
+  }
+
+  static String _terms(Json n) => [
+        if (n['startsOn'] != null) 'From ${_day(n['startsOn'])}',
+        if (n['endsOn'] != null) 'to ${_day(n['endsOn'])}',
+        if (n['games'] != null) '${integer(n['games'])} ${integer(n['games']) == 1 ? 'game' : 'games'}',
+        if (str(n['kind']) == 'fine')
+          '\$${(integer(n['fineAmountCents']) / 100).toStringAsFixed(2)} due ${_day(n['fineDueOn'])}, ${_fineStatus[str(n['fineStatus'])] ?? str(n['fineStatus'])}',
+        if (n['gameOn'] != null) 'Game on ${_day(n['gameOn'])} against ${str(n['gameOpponent'])}',
+      ].join(' · ');
+
+  Widget _notice(BuildContext context, Json n) {
+    final (chip, chipText) = _sanctionStatus[str(n['status'])] ?? ('expected', str(n['status']));
+    final small = Theme.of(context).textTheme.bodySmall;
+    final terms = _terms(n);
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text('${_sanctionKinds[str(n['kind'])] ?? str(n['kind'])}: ${_target(n)}', style: Theme.of(context).textTheme.titleSmall),
+        Align(alignment: Alignment.centerLeft, child: StatusChip(chip, text: chipText)),
+        Text([str(n['associationName']), _sanctionReasons[str(n['reasonCode'])] ?? str(n['reasonCode']), 'Version ${integer(n['version'])}', 'Appeal by ${_day(n['appealBy'])}'].join(' · '),
+            style: small),
+        Text(str(n['summary'])),
+        if (terms.isNotEmpty) Text(terms, style: small),
+        for (final h in objs(n['history']))
+          Text('${_sanctionChanges[str(h['change'])] ?? str(h['change'])}, version ${integer(h['version'])}, ${_day(h['receivedAt'])}'
+              '${h['note'] == null ? '' : ': ${str(h['note'])}'}', style: small),
+      ]),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<List<Json>>(
+        future: _notices,
+        builder: (context, snap) {
+          final list = snap.data ?? const [];
+          if (list.isEmpty) return const SizedBox.shrink();
+          return SectionCard(title: 'State association notices', children: [
+            const Text('Sanctions your state association recorded. EduOS only records them: nothing here changes eligibility, rosters or entries.'),
+            if (list.any((n) => str(n['kind']) == 'fine')) const Text('A fine is recorded only. Pay the association directly.'),
+            for (final n in list) _notice(context, n),
+          ]);
+        },
+      );
+}
