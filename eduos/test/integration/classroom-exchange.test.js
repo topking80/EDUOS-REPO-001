@@ -106,6 +106,12 @@ describe("COX-01 Classroom Exchange", { skip: !PG_URL, concurrency: false }, () 
     assert.equal(get(await home("t2"),"catalog",item),undefined);
     assert.equal((await claim("outside",winning,"acknowledge")).status,404);
     ok(await claim("p1",winning,"acknowledge"));
+    const oversight = get(await home("supt1"),"schools",ID.s1);
+    assert.equal(oversight.awaitingConfirmation,1);
+    assert.equal(oversight.activeReservations,0);
+    assert.equal(get(await home("supt2"),"schools",ID.s1),undefined);
+    assert.equal((await home("t2")).schools,undefined);
+
     assert.equal(get(await home(who),"requests",winning).status,"reserved");
     assert.equal(get(await home(who),"requests",winning).expiresAt,null,"a partly acknowledged pickup must not expire");
     assert.equal((await claim("p1",winning,"acknowledge")).status,409);
