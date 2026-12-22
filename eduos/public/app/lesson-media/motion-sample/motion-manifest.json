@@ -1,0 +1,37 @@
+{
+  "version": 1,
+  "fixtureId": "quarters",
+  "fps": 12,
+  "width": 480,
+  "height": 270,
+  "audioMode": "silent",
+  "totalDurationSeconds": 11,
+  "totalFrames": 132,
+  "scenes": [
+    {
+      "startSeconds": 0,
+      "endSeconds": 5,
+      "startFrame": 0,
+      "endFrame": 60,
+      "title": "Shade three quarters",
+      "caption": "Three of four equal parts are shaded.",
+      "narration": "Divide a bar into four equal parts. Shade three of them. One quarter is still unshaded.",
+      "stillPath": "stills/scene-01.png"
+    },
+    {
+      "startSeconds": 5,
+      "endSeconds": 11,
+      "startFrame": 60,
+      "endFrame": 132,
+      "title": "Split each quarter in two",
+      "caption": "Six eighths cover the same length as three quarters.",
+      "narration": "Copy the bar below and split each quarter in half. Six of eight parts are shaded. The shaded ends line up, so 3/4 equals 6/8.",
+      "stillPath": "stills/scene-02.png"
+    }
+  ],
+  "captionsPath": "captions.vtt",
+  "transcriptPath": "transcript.txt",
+  "videoPath": "quarters.mp4",
+  "sizeBudgetBytes": 204800,
+  "timingSha256": "d329118a5d71ce7abf41b4b70ddc23028d88a738cade74941f3f103b3527a4fe"
+}

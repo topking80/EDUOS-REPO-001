@@ -26,14 +26,19 @@ export function releaseEvidence(release,features){
   normalizedSha256:release.normalized_sha256,reportingYear:release.reporting_year,federalSha256:release.federal_sha256,featureCount:ordered.length,
   preflightSha256:sha(canonical({version:1,release,features:ordered})),productionAuthorized:false};
 }
+// Reads inside the caller's transaction; the caller picks the snapshot or lock.
+export async function readReleaseEvidence(client,id){
+ if(typeof id!=="string"||!uuid.test(id))throw Error("Explicit boundary release required");
+ const {rows:[release]}=await client.query("SELECT r.id,r.directory_release_id,r.source_url,r.archive_sha256,r.crosswalk_sha256,r.normalized_sha256,r.sealed,d.reporting_year,d.source_sha256 AS federal_sha256,EXISTS(SELECT 1 FROM master_control.district_boundary_publications p WHERE p.boundary_release_id=r.id) AS published FROM master_control.district_boundary_releases r JOIN master_control.district_directory_releases d ON d.id=r.directory_release_id WHERE r.id=$1",[id]);
+ const {rows:features}=await client.query("SELECT boundary_release_id,directory_release_id,nces_lea_id,jurisdiction,boundary_kind,geometry,west,east,south,north FROM master_control.district_boundary_features WHERE boundary_release_id=$1",[id]);
+ return releaseEvidence(release,features);
+}
 // Dedicated connected owner client; caller must not have an active transaction.
 export async function preflightBoundaryRelease(client,id){
  if(typeof id!=="string"||!uuid.test(id))throw Error("Explicit boundary release required");
  await client.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
  try{
-  const {rows:[release]}=await client.query("SELECT r.id,r.directory_release_id,r.source_url,r.archive_sha256,r.crosswalk_sha256,r.normalized_sha256,r.sealed,d.reporting_year,d.source_sha256 AS federal_sha256,EXISTS(SELECT 1 FROM master_control.district_boundary_publications p WHERE p.boundary_release_id=r.id) AS published FROM master_control.district_boundary_releases r JOIN master_control.district_directory_releases d ON d.id=r.directory_release_id WHERE r.id=$1",[id]);
-  const {rows:features}=await client.query("SELECT boundary_release_id,directory_release_id,nces_lea_id,jurisdiction,boundary_kind,geometry,west,east,south,north FROM master_control.district_boundary_features WHERE boundary_release_id=$1",[id]);
-  const evidence=releaseEvidence(release,features);
+  const evidence=await readReleaseEvidence(client,id);
   await client.query("COMMIT");
   return evidence;
  }catch(e){await client.query("ROLLBACK");throw e;}
