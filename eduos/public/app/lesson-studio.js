@@ -459,8 +459,45 @@ function updateActivityChoices(choice) {
   target.disabled = !id;
   if (activityText(id, choice)) target.value = choice;
 }
+let pendingAlternative = null;
+const alternativeLabels = { student: "Student directions", plan: "Teacher plan", exit: "Exit ticket" };
+function clearAlternativeChoice() {
+  pendingAlternative = null;
+  by("alternativeReview").hidden = true;
+  by("alternativeReviewText").textContent = "";
+}
+function copyAlternative({ target, option, value }) {
+  clearAlternativeChoice();
+  F(target).value = value;
+  notice("Alternative " + option + " copied to " + alternativeLabels[target].toLowerCase() + ".");
+  F(target).focus();
+}
+function useAlternative(option) {
+  clearAlternativeChoice();
+  const target = by("alternativeTarget").value;
+  if (!Object.hasOwn(alternativeLabels, target)) return;
+  const source = by("alternative" + option),
+    destination = F(target),
+    value = source.value;
+  if (!value.trim() || value.length > destination.maxLength) {
+    notice("Write an alternative of at most " + destination.maxLength + " characters.", true);
+    source.focus();
+    return;
+  }
+  if (destination.value && destination.value !== value) {
+    pendingAlternative = { target, option, value, original: destination.value };
+    by("alternativeReviewText").textContent =
+      "Replace the current " + alternativeLabels[target].toLowerCase() + " with alternative " + option + "?";
+    by("alternativeReview").hidden = false;
+    by("cancelAlternative").focus();
+    return;
+  }
+  copyAlternative({ target, option, value });
+}
 function loadDraft(d) {
   form.reset();
+  clearAlternativeChoice();
+  by("alternatives").open = false;
   F("activity").value = activityText(d?.activity, d?.activityChoice) ? d.activity : "";
   updateActivityChoices(d?.activityChoice);
   practice.load(d?.practice);
@@ -609,6 +646,7 @@ function download(d, teacher) {
   setTimeout(() => URL.revokeObjectURL(url), 1500);
 }
 function editView(focus) {
+  clearAlternativeChoice();
   stopActivityAudio();
   by("studio").hidden = false;
   by("preview").hidden = true;
@@ -665,6 +703,27 @@ by("template").onclick = () => {
   );
 };
 by("example").onclick = fillSample;
+by("useAlternativeA").onclick = () => useAlternative("A");
+by("useAlternativeB").onclick = () => useAlternative("B");
+by("cancelAlternative").onclick = () => {
+  const option = pendingAlternative?.option;
+  clearAlternativeChoice();
+  notice("No change made to the lesson.");
+  if (option) by("useAlternative" + option).focus();
+};
+by("replaceAlternative").onclick = () => {
+  const choice = pendingAlternative;
+  if (!choice) return;
+  if (by("alternativeTarget").value !== choice.target ||
+      by("alternative" + choice.option).value !== choice.value ||
+      F(choice.target).value !== choice.original) {
+    clearAlternativeChoice();
+    notice("The draft or alternative changed. Choose the option again.", true);
+    by("useAlternative" + choice.option).focus();
+    return;
+  }
+  copyAlternative(choice);
+};
 F("activity").add(new Option("No activity", ""));
 for (const [id, template] of Object.entries(activities)) {
   F("activity").add(new Option(template.title + " · " + template.label, id));
@@ -678,6 +737,7 @@ by("showPreview").onclick = () => {
     F(!F("title").value.trim() ? "title" : "student").focus();
     return;
   }
+  clearAlternativeChoice();
   reviewed = draft();
   makeHandout(reviewed);
   by("preview").hidden = false;

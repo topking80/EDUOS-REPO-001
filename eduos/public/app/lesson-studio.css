@@ -326,6 +326,12 @@ summary {
   aspect-ratio: 16 / 9;
 }
 
+.alternative-grid {
+  margin: 10px 0;
+}
+.alternative-grid button {
+  margin-top: 8px;
+}
 .practice-response {
   display: grid;
   min-width: 0;

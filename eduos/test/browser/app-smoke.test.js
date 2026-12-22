@@ -5493,3 +5493,120 @@ test("Lesson Studio practice can be authored, checked, printed and restored", {
   })()`));
   assert.deepEqual(page.errors, []);
 });
+
+test("Lesson Studio alternatives require a teacher's explicit choice and never expose the unselected text", {
+  skip: !CHROME && !required && "Chrome not installed", timeout: 30000,
+}, async t => {
+  const { server, state, port } = await startServer();
+  t.after(() => { server.closeAllConnections?.(); server.close(); });
+  const chrome = await startChrome(t);
+  state.role = "teacher";
+  const page = await Page.open(chrome.port);
+  t.after(() => page.close());
+  await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/courses` });
+  assert.match(await page.mainText(), /Lesson Studio/);
+  await page.eval("document.querySelector('a[href=\"/api/learning/lesson-studio\"]').click()");
+  for (let i = 0; i < 100 && !await page.eval("Boolean(document.querySelector('#catalog button'))"); i++) {
+    await new Promise(resolve => setTimeout(resolve, 50));
+  }
+  assert.equal(await page.eval("location.pathname"), "/api/learning/lesson-studio");
+  const compare = await page.eval(`(() => {
+    const q = s => document.querySelector(s);
+    q('#catalog button').click();
+    q('#editor [name=title]').value = 'Read the story';
+    q('[name=objective]').value = 'Keep the objective';
+    q('[name=student]').value = 'Original directions';
+    q('[name=plan]').value = 'Teacher plan remains';
+    q('[name=key]').value = 'TEACHER ONLY KEY';
+    q('#alternatives summary').click();
+    q('#useAlternativeA').click();
+    const blank = q('#feedback').textContent.includes('Write an alternative') && q('[name=student]').value === 'Original directions';
+    q('#alternativeA').value = 'First teacher option';
+    q('#alternativeB').value = 'Unchosen alternative';
+    q('#useAlternativeA').click();
+    const asked = q('#alternativeReviewText').textContent.includes('student directions') &&
+      q('#alternativeReviewText').textContent.includes('A') && !q('#alternativeReview').hidden &&
+      document.activeElement === q('#cancelAlternative');
+    q('#cancelAlternative').click();
+    const cancelled = q('[name=student]').value === 'Original directions' &&
+      q('#feedback').textContent.includes('No change') && q('#alternativeReview').hidden &&
+      document.activeElement === q('#useAlternativeA');
+    q('#useAlternativeA').click();
+    q('[name=student]').value = 'Edited original';
+    q('#replaceAlternative').click();
+    const stale = q('[name=student]').value === 'Edited original' &&
+      q('#feedback').textContent.includes('changed') && q('#alternativeReview').hidden;
+    q('#useAlternativeA').click();
+    q('#replaceAlternative').click();
+    const chosen = q('[name=student]').value;
+    const focus = document.activeElement === q('[name=student]');
+    q('#alternativeTarget').value = 'exit';
+    q('#alternativeB').value = 'X'.repeat(4001);
+    q('#useAlternativeB').click();
+    const tooLong = q('#feedback').textContent.includes('4000') && !q('[name=exit]').value;
+    const preserved = q('[name=objective]').value === 'Keep the objective' &&
+      q('[name=plan]').value === 'Teacher plan remains' && q('[name=key]').value === 'TEACHER ONLY KEY' &&
+      q('#attached a').href === 'https://www.gutenberg.org/ebooks/7256';
+    q('#alternativeB').value = 'Teacher chosen exit question';
+    q('#useAlternativeB').click();
+    const exit = q('[name=exit]').value;
+    q('#alternativeTarget').value = 'plan';
+    q('#alternativeB').value = 'TEACHER CHOSEN PLAN';
+    q('#useAlternativeB').click();
+    q('#replaceAlternative').click();
+    const plan = q('[name=plan]').value;
+    q('#alternativeB').value = 'Unchosen alternative';
+    q('#alternativeTarget').value = 'student';
+    q('#save').click();
+    return { blank, cancelled, asked, stale, chosen, focus, tooLong, preserved, exit, plan };
+  })()`);
+  assert.deepEqual(compare, {blank:true, cancelled:true, asked:true, stale:true, chosen:"First teacher option", focus:true, tooLong:true, preserved:true, exit:"Teacher chosen exit question", plan:"TEACHER CHOSEN PLAN"});
+  await page.eval("document.querySelector('#useAlternativeB').click()");
+  const violations = [];
+  for (const width of [320, 1280]) {
+    await page.send("Emulation.setDeviceMetricsOverride", {width, height:800, deviceScaleFactor:1, mobile:width<768});
+    assert.ok(await page.eval("document.documentElement.scrollWidth <= document.documentElement.clientWidth"), width);
+    await axeScan(page, "Lesson Studio comparison " + width, violations);
+  }
+  assert.ok(await page.eval("document.querySelector('#alternativeA').getBoundingClientRect().right <= document.querySelector('#alternativeB').getBoundingClientRect().left"));
+  await page.eval("document.querySelector('#cancelAlternative').click()");
+  const output = await page.eval(`(async () => {
+    const q = s => document.querySelector(s);
+    let blob;
+    const create = URL.createObjectURL, click = HTMLAnchorElement.prototype.click;
+    try {
+      URL.createObjectURL = b => { blob=b; return 'blob:' + location.origin + '/alternative-test'; };
+      HTMLAnchorElement.prototype.click = function () {};
+      q('#exportTeacher').click();
+      const teacher = await blob.text();
+      q('#showPreview').click();
+      const preview = q('#handout').textContent;
+      q('#exportStudent').click();
+      const student = await blob.text();
+      q('#back').click();
+      q('#alternativeA').value = 'Unsaved candidate';
+      const oldConfirm = window.confirm;
+      window.confirm = () => true;
+      try { q('#saved button').click(); } finally { window.confirm = oldConfirm; }
+      const restored = q('[name=student]').value === 'First teacher option' &&
+        !q('#alternativeA').value && !q('#alternativeB').value && !q('#alternatives').open;
+      q('#alternatives').open = true;
+      q('#alternativeB').value = 'Discard on leave';
+      window.dispatchEvent(new Event('pagehide'));
+      const cleared = !q('#alternativeB').value && !q('#alternatives').open && !q('#saved button');
+      return { teacher, preview, student, restored, cleared };
+    } finally { URL.createObjectURL = create; HTMLAnchorElement.prototype.click = click; }
+  })()`);
+  for (const text of [output.preview, output.student, output.teacher]) {
+    assert.match(text, /First teacher option/);
+    assert.match(text, /Teacher chosen exit question/);
+    assert.doesNotMatch(text, /Unchosen alternative|Original directions/);
+  }
+  assert.match(output.teacher, /TEACHER ONLY KEY/);
+  assert.match(output.teacher, /TEACHER CHOSEN PLAN/);
+  assert.doesNotMatch(output.preview + output.student, /TEACHER ONLY KEY|TEACHER CHOSEN PLAN/);
+  assert.equal(output.restored, true);
+  assert.equal(output.cleared, true);
+  assert.deepEqual([...violations], []);
+  assert.deepEqual(page.errors, []);
+});
