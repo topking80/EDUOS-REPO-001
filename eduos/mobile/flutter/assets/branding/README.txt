@@ -1,3 +1,3 @@
-Place the approved EduOS mascot runtime asset here as eduos_mascot.riv.
-Do not commit an invented or placeholder binary. The Flutter widget falls back
-cleanly until the approved Rive file is supplied.
+Flutter bundles eduos_elizabeth.riv, eduos_leo.riv and eduos_mascot.riv locally.
+Their SVG fallbacks are elizabeth-agent.svg, leo-agent.svg and eduos_mascot.svg,
+respectively.

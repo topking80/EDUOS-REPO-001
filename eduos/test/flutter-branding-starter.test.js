@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, existsSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
 
@@ -25,5 +25,21 @@ test('Flutter starter has a no-asset fallback and explicit rigging contract', ()
   for (const token of ['Root', 'Hip', 'Look_Target', 'Base_Body', 'Face_Expressions', 'Eye_Blink', 'Eye_Tracking']) {
     assert.ok(guide.includes(token), `missing rigging contract ${token}`);
   }
-  assert.equal(existsSync(new URL('../mobile/flutter/assets/branding/eduos_mascot.riv', import.meta.url)), false);
 });
+
+const agentInputs = ['onActivate', 'onComplete', 'intensity', 'lookX', 'lookY'];
+for (const [file, artboard, machine, inputs] of [
+  ['eduos_elizabeth.riv', 'EduOS_Elizabeth', 'Agent_Controller', agentInputs],
+  ['eduos_leo.riv', 'EduOS_Leo', 'Agent_Controller', agentInputs],
+  ['eduos_mascot.riv', 'EduOS_Mascot', 'Character_Controller',
+    ['onGreet', 'onSuccess', 'onError', 'mood', 'lookX', 'lookY']],
+]) {
+  test(`${file} has the expected Rive header and legacy contract`, () => {
+    const bytes = readFileSync(new URL(`../mobile/flutter/assets/branding/${file}`, import.meta.url));
+    assert.deepEqual(bytes.subarray(0, 4), Buffer.from('RIVE'));
+    for (const name of [artboard, machine, ...inputs]) {
+      // These short ASCII names have a one-byte length prefix in Rive.
+      assert.ok(bytes.includes(String.fromCharCode(name.length) + name), `missing ${name}`);
+    }
+  });
+}
