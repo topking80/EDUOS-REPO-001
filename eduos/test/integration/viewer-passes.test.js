@@ -122,6 +122,14 @@ describe("WATCH-01 viewers buy stream passes", { skip }, () => {
         (SELECT count(*)::int FROM commerce_receipts r JOIN commerce_payments p ON p.id=r.payment_id WHERE p.ticket_order_id=$2 AND r.payer_user_id=$1) AS receipts,
         (SELECT array_agg(DISTINCT actor_role) FROM audit_events WHERE actor_user_id=$1) AS roles`, [buyer.buyer_user_id, order.id])).rows[0];
     assert.equal(books.edal, 1); assert.equal(books.split, 800); assert.equal(books.receipts, 1); assert.deepEqual(books.roles, ["viewer"]);
+    // WATCH-01 answer 5: the school's and the district's report give this sale its own breakdown record.
+    for (const lead of [principal, supt]) {
+      const sale = (await as(lead)("GET", "/api/commerce/report")).body.data.payments.find(p => p.payer === "Gran");
+      const settled = sale.breakdown.filter(l => l.kind === "settlement");
+      assert.deepEqual(settled.find(l => l.line === "gross"), { kind: "settlement", line: "gross", recipient: "payer", amountCents: 800 });
+      assert.equal(settled.filter(l => l.line !== "gross").reduce((n, l) => n + l.amountCents, 0), 800, "the parts add up to the sale");
+      assert.ok(settled.some(l => l.recipient === "school") && settled.some(l => l.recipient === "district"), "the school and district shares are named");
+    }
   });
 
   it("a season pass is bought the same way; another viewer sees none of it and can't confirm it", async () => {
