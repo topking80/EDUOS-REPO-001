@@ -191,10 +191,10 @@ describe("ATH-14 state-overseen games and the association roster", { skip, concu
 
   it("the host's athletic director marks a scheduled game overseen only by an association both districts link to", async () => {
     await err(mark("ad2", hostGame, A), 409, "not_linked");
-    assert.deepEqual(await ok(as("ad2")("GET", `${games}/${hostGame}/oversight`)), { overseenBy: null, choices: [] });
+    assert.deepEqual(await ok(as("ad2")("GET", `${games}/${hostGame}/oversight`)), { overseenBy: null, playoff: false, choices: [] });
     await ok(as("supt2")("POST", links, { associationId: A }), 201);
     assert.deepEqual(await ok(as("ad2")("GET", `${games}/${hostGame}/oversight`)),
-      { overseenBy: null, choices: [{ associationId: A, name: "University Interscholastic League", shortName: "UIL" }] }, "TAPPS only one side links");
+      { overseenBy: null, playoff: false, choices: [{ associationId: A, name: "University Interscholastic League", shortName: "UIL" }] }, "TAPPS only one side links");
     await err(mark("ad2", hostGame, B), 409, "not_linked");
     await err(mark("ad2", hostGame2, A), 409, "not_scheduled");
     await err(mark("ad1", awayGame, A), 403, "host_only");
@@ -202,7 +202,7 @@ describe("ATH-14 state-overseen games and the association roster", { skip, concu
     await err(mark("ad1", hostGame, A), 404, "game_not_found");
     await err(as("ad2")("POST", `${games}/${hostGame}/oversight`, { associationId: A, sport: "x" }), 400, "invalid_oversight");
     await err(send("ad2", hostGame), 409, "not_overseen");
-    const want = { overseenBy: { associationId: A, name: "University Interscholastic League", shortName: "UIL" } };
+    const want = { overseenBy: { associationId: A, name: "University Interscholastic League", shortName: "UIL" }, playoff: false };
     assert.deepEqual(await ok(mark("ad2", hostGame, A)), want);
     assert.deepEqual(await ok(mark("ad2", hostGame, A)), want, "marking again changes nothing");
     assert.equal((await ok(as("ad1")("GET", `${games}/${awayGame}/oversight`))).overseenBy.associationId, A, "both sides' rows");

@@ -58,6 +58,8 @@ const errorStatus = {
   official_activity_uncertified: 400, official_certification_outside_period: 400, official_contest_past: 400,
   official_staff_conflict: 400, official_assignment_overlap: 409, invalid_official_transition: 409,
   invalid_official_assignment_transition: 409,
+  // ATH-14 state associations slice 3 (db/359): on an overseen playoff game the association assigns the officials.
+  playoff_officials_by_association: 409,
 };
 const inputError = code => new HttpError(errorStatus[code], code);
 
