@@ -3095,6 +3095,8 @@ async function withSigning(kind, subject, view, send) {
 }
 const actList = v => Array.isArray(v) ? v : [];
 const ELIG_LABEL = { eligible: "Eligible", not_eligible: "Not eligible", not_enough_records: "Not enough records" };
+// ATH-07 slice 1: what the district's physical rule means, in the reader's words.
+const PHYS_RULE_TEXT = { block: "A current physical is needed to play.", warn: "A missing or expired physical shows as a warning only.", off: "Physicals don't count here." };
 function slipDecision(d) { return { granted: "✅ Permission given", declined: "❌ Declined", pending: "⏳ Waiting for a guardian" }[d] || d; }
 
 function eligibilityPanel(activity) {
@@ -3102,11 +3104,12 @@ function eligibilityPanel(activity) {
   api.get(`/api/activities/${activity.id}/eligibility`).then(r => {
     const d = r.data || {}; const pol = d.policy || {};
     box.replaceChildren(
-      h("p", { class: "small muted" }, `District rules: at least ${pol.minCoursePercent}% in every active course and ${pol.minAttendancePercent}% attendance over the last ${pol.windowDays} days. Computed now, not stored, not a score.`),
+      h("p", { class: "small muted" }, `District rules: at least ${pol.minCoursePercent}% in every active course and ${pol.minAttendancePercent}% attendance over the last ${pol.windowDays} days. ${PHYS_RULE_TEXT[pol.physicalRule] || ""} Computed now, not stored, not a score.`),
       actList(d.students).length ? h("ul", { class: "list" }, actList(d.students).map(s => h("li", {},
         h("div", { class: "row" }, h("span", { class: "grow" }, h("b", {}, s.name), s.jersey != null ? h("span", { class: "small muted" }, ` · #${s.jersey}`) : null),
           h("span", { class: "small" }, ELIG_LABEL[s.status] || s.status)),
-        actList(s.reasons).map(x => h("p", { class: "small muted" }, x.text))))) : h("p", { class: "muted" }, "No one is on the active roster yet."));
+        actList(s.reasons).map(x => h("p", { class: "small muted" }, x.text)),
+        actList(s.warnings).map(x => h("p", { class: "small" }, chip("expected", x.text)))))) : h("p", { class: "muted" }, "No one is on the active roster yet."));
   }).catch(() => box.replaceChildren(h("p", { class: "muted small" }, "Eligibility is visible to the team's coach and the athletic director only.")));
   const certify = h("div", { class: "stack" });
   attestationPanel(activity, certify);
@@ -3195,9 +3198,9 @@ function physicalsPanel(activity, canRecord) {
     box.replaceChildren(
       h("p", { class: "small muted" }, `${sm.cleared ?? 0} on file · ${sm.expiring ?? 0} expiring in 30 days · ${sm.expired ?? 0} expired · ${sm.missing ?? 0} missing. Dates only; no medical details are kept.`),
       actList(d.students).length ? h("ul", { class: "list" }, actList(d.students).map(st => {
-        const cleared = h("input", { type: "date", "aria-label": `Cleared on: ${st.name}` }), expires = h("input", { type: "date", "aria-label": `Expires on: ${st.name}` });
+        const cleared = h("input", { type: "date", "aria-label": `Cleared on: ${st.name}` }), expires = h("input", { type: "date", "aria-label": `Expires on (optional, the district's length if empty): ${st.name}` });
         const record = async () => {
-          try { await api.post(`/api/students/${st.studentId}/physical-clearance`, { clearedOn: cleared.value, expiresOn: expires.value }); toast("Physical dates recorded."); load(); }
+          try { await api.post(`/api/students/${st.studentId}/physical-clearance`, { clearedOn: cleared.value, ...(expires.value ? { expiresOn: expires.value } : {}) }); toast("Physical dates recorded."); load(); }
           catch { toast("Check the dates: cleared on must be today or earlier and before the expiry."); }
         };
         return h("li", { class: "stack" }, h("div", { class: "row wrap" }, h("span", { class: "grow" }, h("b", {}, st.name), st.expiresOn ? h("span", { class: "small muted" }, ` · expires ${st.expiresOn}`) : null), chip(...PHYS_TEXT[st.status])),
@@ -9238,7 +9241,7 @@ async function athleticDashboardCard(sports, director) {
     const counts = d.students.reduce((m, st) => (m[st.status] = (m[st.status] || 0) + 1, m), {});
     slot.replaceChildren(h("p", { class: "small" }, `${counts.eligible || 0} eligible · ${counts.not_eligible || 0} not eligible · ${counts.not_enough_records || 0} not enough records`),
       d.students.length ? h("ul", { class: "list" }, d.students.map(st => { const [tone, label] = ELIG_STATUS[st.status] || ["expected", st.status];
-        return h("li", { class: "row wrap" }, h("span", { class: "grow" }, st.name, st.reasons?.length ? h("span", { class: "muted small" }, h("br"), st.reasons.map(r => r.text).join(" · ")) : null), chip(tone, label)); })) : empty("No athletes on the roster."),
+        return h("li", { class: "row wrap" }, h("span", { class: "grow" }, st.name, [...(st.reasons || []), ...(st.warnings || [])].length ? h("span", { class: "muted small" }, h("br"), [...(st.reasons || []), ...(st.warnings || [])].map(r => r.text).join(" · ")) : null), chip(tone, label)); })) : empty("No athletes on the roster."),
       h("p", { class: "small muted" }, d.note || "Computed now from district rules."));
   };
   const addForm = a => {
@@ -10554,6 +10557,30 @@ async function homeAthleteCardsCard() {
 }
 VIEWS.travel = async () => [(await travelCardsCard()) || h("section", { class: "card" }, h("h2", {}, "Traveling teams"), empty("No games with other districts for you right now.")),
   ...(state.me.role === "athletic_trainer" ? [await homeAthleteCardsCard()] : [])];
+// ATH-07 slice 1: the superintendent's physical rule (block, warn or off) and
+// how long a physical lasts. The other district rules are kept as they are.
+async function districtSportsEligibilityCard() {
+  const d = (await safe(api.get("/api/sports/eligibility-policy")))?.data;
+  if (!d) return null;
+  const f = { rule: h("select", { id: "se-physical-rule" }, h("option", { value: "block" }, "Block: not eligible without a current physical"),
+      h("option", { value: "warn" }, "Warn: eligible, with a warning to the coach"), h("option", { value: "off" }, "Off: physicals don't count")),
+    days: h("input", { id: "se-physical-days", type: "number", min: 30, max: 800, step: 1, required: true, value: d.physicalDays ?? 365 }) };
+  f.rule.value = d.physicalRule || "block";
+  const form = h("form", { class: "stack", onsubmit: async e => { e.preventDefault();
+      const days = Number(f.days.value);
+      if (!Number.isInteger(days) || days < 30 || days > 800) return toast("Type a whole number of days from 30 to 800.");
+      try { await api.put("/api/sports/eligibility-policy", { minCoursePercent: d.minCoursePercent, minAttendancePercent: d.minAttendancePercent, windowDays: d.windowDays,
+          minRecords: d.minRecords, physicalRule: f.rule.value, physicalDays: days });
+        toast("Saved. Eligibility uses the new physical rule now."); go(state.tab, { push: false }); }
+      catch { toast("Couldn't save. Check the values."); } } },
+    h("label", { for: "se-physical-rule" }, "When an athlete's physical is missing or expired"), f.rule,
+    h("label", { for: "se-physical-days" }, "How long a physical lasts, in days (when the recorder gives no expiry date)"), f.days,
+    h("p", { class: "small muted" }, "A physical that expires within 30 days shows as a warning either way. Coaches and athletic directors see only the result and the expiry date, never a medical detail. EduOS starts at 365 days and doesn't say what your state's rule is."),
+    h("button", { class: "btn", type: "submit" }, "Save physical rule"));
+  return h("section", { class: "card", "aria-label": "Sports eligibility" }, h("h2", {}, "Sports eligibility"),
+    h("p", { class: "small muted" }, `District rules: at least ${d.minCoursePercent}% in every active course and ${d.minAttendancePercent}% attendance over the last ${d.windowDays} days.`),
+    form);
+}
 async function districtCrossDistrictGamesCard() {
   const d = (await safe(api.get("/api/district/athletic-exchange")))?.data;
   if (!d) return null;
@@ -10687,6 +10714,7 @@ VIEWS.integrations = async () => {
     state.me.role === "superintendent" ? await districtChampionshipsCard() : null,
     state.me.role === "superintendent" ? await districtNationalChampionshipsCard() : null,
     state.me.role === "superintendent" ? participationReportCard({ district: true }) : null,
+    state.me.role === "superintendent" ? await districtSportsEligibilityCard() : null,
     state.me.role === "superintendent" ? await districtCrossDistrictGamesCard() : null,
     ["superintendent", "it_admin"].includes(state.me.role) ? districtStateAssociationsCard() : null,
     state.me.role === "superintendent" && !state.me.schoolId ? await districtSportsSlipCard() : null];
