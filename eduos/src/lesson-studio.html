@@ -102,6 +102,35 @@
                 >Answer key or rubric (teacher only)<textarea name="key" maxlength="8000"></textarea>
               </label>
             </div>
+            <details id="alternatives" class="sep">
+              <summary>Compare two lesson alternatives</summary>
+              <p class="fine">Write two possible explanations, instructions or exit questions. No AI is used. Only the option you choose becomes part of the lesson.</p>
+              <label>Copy into
+                <select id="alternativeTarget">
+                  <option value="student">Student directions</option>
+                  <option value="plan">Teacher plan</option>
+                  <option value="exit">Exit ticket</option>
+                </select>
+              </label>
+              <div class="grid alternative-grid">
+                <div>
+                  <label>Alternative A<textarea id="alternativeA" maxlength="8000" rows="6"></textarea></label>
+                  <button type="button" id="useAlternativeA">Use alternative A</button>
+                </div>
+                <div>
+                  <label>Alternative B<textarea id="alternativeB" maxlength="8000" rows="6"></textarea></label>
+                  <button type="button" id="useAlternativeB">Use alternative B</button>
+                </div>
+              </div>
+              <div id="alternativeReview" hidden>
+                <p id="alternativeReviewText" aria-live="polite"></p>
+                <div class="buttons">
+                  <button type="button" id="cancelAlternative" aria-describedby="alternativeReviewText">Keep original</button>
+                  <button type="button" id="replaceAlternative" aria-describedby="alternativeReviewText">Replace text</button>
+                </div>
+              </div>
+              <p class="fine">Unselected alternatives are not included in checkpoints or downloads. You can keep writing after choosing.</p>
+            </details>
             <section class="sep" aria-labelledby="activity-title">
               <h3 id="activity-title">Lesson activity</h3>
               <p class="fine">Optional. Pick a model, choose an example, and try it in the student preview. Print and download include a paper alternative.</p>
