@@ -16,7 +16,8 @@ import '../widgets.dart';
 /// is never queued offline. Parents also answer club sign-ups (under grade 9),
 /// third-party sharing (MaxPreps and Hudl rosters; the athletic association's
 /// eligibility checks), well-being check-in consent and the district sports slip
-/// (ATH-14 part C: GET /api/family/sports-slips, POST /api/family/sports-slips/:id/sign).
+/// (ATH-14 part C: GET /api/family/sports-slips, POST /api/family/sports-slips/:id/sign; a yes
+/// needs a fresh sign-in, SIGN-01, so it is signed on the web and the phone only declines).
 /// Learners see slips only.
 class FamilyFormsScreen extends StatelessWidget {
   const FamilyFormsScreen({super.key});
@@ -329,9 +330,15 @@ class _Wellbeing extends StatelessWidget {
   }
 }
 
+// shortcut: no native SIGN-01 return yet (docs/SIGN-01-SIGNING-VERIFICATION.md), so the phone sends only a no; add Sign when the native return is built.
+const sportsSlipSignOnWeb = 'To sign, open EduOS on the web. Signing needs a fresh sign-in, which this app can\'t do yet. You can decline here.';
+
 /// ATH-14 part C: the district's sports slip for the season, one per child.
 /// Signing lets the school send the child's action card to the host school of
 /// a game in another district. Needs the server; never queued offline.
+/// A yes is a signing (SIGN-01, db/368): the server takes it only with a fresh
+/// sign-in made for it, and this app can't make one yet, so the yes happens on
+/// the web. Declining never waits on a sign-in, so it works here.
 class _SportsSlip extends StatefulWidget {
   const _SportsSlip({super.key, required this.slip, required this.onChanged});
   final Json slip;
@@ -351,30 +358,30 @@ class _SportsSlipState extends State<_SportsSlip> {
     super.dispose();
   }
 
-  Future<void> _sign(String decision) async {
+  Future<void> _decline() async {
     final s = widget.slip;
     if (_name.text.trim().length < 2 || !_read) {
-      toast(context, 'Type your full name and tick the box to sign.');
+      toast(context, 'Type your full name and tick the box to decline.');
       return;
     }
     setState(() => _busy = true);
     try {
       await AppScope.read(context).api.post('/api/family/sports-slips/${Uri.encodeComponent(str(s['id']))}/sign', {
         'studentId': str(s['studentId']),
-        'decision': decision,
+        'decision': 'declined',
         'signedName': _name.text.trim(),
         'consent': true,
         'statementSha256': str(s['statementSha256']),
       });
       if (!mounted) return;
-      toast(context, decision == 'granted' ? 'Signed.' : 'Declined.');
+      toast(context, 'Declined.');
       await widget.onChanged();
     } on ApiException catch (e) {
       if (!mounted) return;
       toast(
           context,
           e.isOffline
-              ? 'You\'re offline. Connect to sign.'
+              ? 'You\'re offline. Connect to answer.'
               : (e.error == 'sports_slip_text_changed' || e.error == 'sports_slip_closed')
                   ? 'The district changed this slip. Read it again.'
                   : 'Couldn\'t save your answer. Please try again.');
@@ -402,7 +409,7 @@ class _SportsSlipState extends State<_SportsSlip> {
         maxLength: 120,
         autofillHints: const [AutofillHints.name],
         textCapitalization: TextCapitalization.words,
-        decoration: const InputDecoration(labelText: 'Type your full name to sign'),
+        decoration: const InputDecoration(labelText: 'Type your full name to decline'),
       ),
       CheckboxListTile(
         contentPadding: EdgeInsets.zero,
@@ -411,10 +418,8 @@ class _SportsSlipState extends State<_SportsSlip> {
         onChanged: (v) => setState(() => _read = v ?? false),
         title: const Text('I have read this and I am this learner\'s parent or guardian.'),
       ),
-      Wrap(spacing: 8, children: [
-        FilledButton(onPressed: _busy ? null : () => _sign('granted'), child: const Text('Sign')),
-        OutlinedButton(onPressed: _busy ? null : () => _sign('declined'), child: const Text('Decline')),
-      ]),
+      const Notice(sportsSlipSignOnWeb),
+      OutlinedButton(onPressed: _busy ? null : _decline, child: const Text('Decline')),
     ]);
   }
 }

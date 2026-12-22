@@ -180,6 +180,7 @@ SIGN-01 is now a permanent roadmap ID (added in the master roadmap Phase 2 table
 | 2 | Field-trip permission answers | **#444 merged** | Remaining OPS-11 trip screens must use verification |
 | 3 | Club, sport and classroom media consent approvals | **#445 merged** | Remaining signing routes and UI migration |
 | 4 | Wellbeing, athlete-sharing and association consent approvals | **#446 merged** | Native-app return |
+| — | District sports slip (ATH-14 part C, `db/348`): a guardian's yes | `db/368`, this branch | Native-app return (the phone declines only until then) |
 
 The rule is asymmetric: granting/approving a consent requires fresh verification; denying or withdrawing consent never waits on it. See `docs/SIGN-01-SIGNING-VERIFICATION.md`. Each additional signing kind must be enforced by the database, not only by a client check.
 
