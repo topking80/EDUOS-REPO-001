@@ -9,6 +9,7 @@ import tempfile
 import zipfile
 import io
 from verify_tiger_archive import verify_archive
+from verify_tiger_conversion import verify_conversion
 
 def validate_export(data, stem):
     obj = json.loads(data)
@@ -67,6 +68,8 @@ def convert_archive(data, expected_sha256, stem, *, executable):
             raise ValueError("Converted output exceeds limit")
         converted = output.read_bytes()
         count = validate_export(converted, stem)
+    # Compare the output with the shapefile itself, not only its own shape.
+    evidence = verify_conversion(data, expected_sha256, stem, converted)
     return converted, {**evidence, "converterVersion": version,
                        "exportSha256": hashlib.sha256(converted).hexdigest(),
                        "featureCount": count, "conversionExecuted": True,

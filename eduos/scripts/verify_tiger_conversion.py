@@ -104,6 +104,7 @@ def _export_rings(geometry):
 def _same(a, b):
     return all(abs(p[0] - q[0]) <= TOLERANCE and abs(p[1] - q[1]) <= TOLERANCE for p, q in zip(a, b))
 
+# shortcut: RFC 7946 output splits rings that cross the antimeridian (Aleutian districts), so those fail closed here; add split-ring matching before importing Alaska.
 def _match(source, exported):
     # Every source ring must equal one unused export ring, in either orientation (RFC 7946 may reverse it).
     if len(source) != len(exported):
