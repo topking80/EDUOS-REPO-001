@@ -11,7 +11,8 @@ test('Flutter starter pins the Rive legacy input contract', () => {
   for (const input of ['onGreet', 'onSuccess', 'onError', 'mood', 'lookX', 'lookY']) {
     assert.ok(mascot.includes(`'${input}'`), `missing Rive input ${input}`);
   }
-  assert.match(mascot, /RiveFile\.asset\(eduOsMascotAsset\)/);
+  assert.match(mascot, /rootBundle\.load\(eduOsMascotAsset\)/);
+  assert.match(mascot, /RiveFile\.import\(bytes, loadCdnAssets: false\)/);
   assert.match(mascot, /actionSequence/);
   assert.match(mascot, /EduMascotAction\.help/);
   assert.match(mascot, /_artboard\?\.pause\(\)/);

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:rive/rive.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'dart:async';
@@ -106,9 +107,10 @@ class _EduOsMascotState extends State<EduOsMascot>
 
   Future<void> _loadBundledArt() async {
     try {
-      // rive 0.13: RiveFile.asset returns a non-null RiveFile (it throws if the
-      // asset can't be read) and RiveFile has no dispose(); the controller does.
-      final file = await RiveFile.asset(eduOsMascotAsset);
+      // Local vector art needs no CDN or fonts. Import directly to skip
+      // rive_common 0.4.15's unguarded Font.initialize FFI call in headless tests.
+      final bytes = await rootBundle.load(eduOsMascotAsset);
+      final file = RiveFile.import(bytes, loadCdnAssets: false);
       if (!mounted) return;
 
       final artboard = file.artboardByName(eduOsMascotArtboard) ??
