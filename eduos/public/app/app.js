@@ -14032,7 +14032,7 @@ SUBVIEWS.push("enroll", "enrollboard", "enrollapp");
 const ENR_GRADE = g => g === "K" ? "Kindergarten" : g === "PK" ? "Pre-K" : `Grade ${g}`;
 const ENR_ACTION = { applied: "Submit application", documents: "Ask for documents", review: "Send to review", offered: "Offer a seat", waitlisted: "Waitlist",
   accepted: "Accept the offer", declined: "Decline", withdrawn: "Withdraw" };
-// A document stored before uploads were scanned is scanned when it is first opened (db/371).
+// A document stored before uploads were scanned is scanned when it is first opened (db/372).
 const ENR_OPEN_ERRORS = {
   file_failed_virus_scan: "This document failed the virus check, so it can't be opened. Ask the family for a new copy.",
   scanning_unavailable: "This document can't open until it has been scanned for viruses, and the virus check isn't available right now. Try again later.",

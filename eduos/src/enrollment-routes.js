@@ -10,7 +10,7 @@
 // (RETENTION_ENROLLMENT_DOCUMENT_DAYS, default 90, after the decision).
 // ClamAV (MEDIA-01) must pass every document before it is stored: an infected
 // file is refused, and with ClamAV unreachable or not configured nothing is
-// stored (fails closed, as Class Share uploads do). scanned_at (db/371) marks
+// stored (fails closed, as Class Share uploads do). scanned_at (db/372) marks
 // a document that passed; one stored before uploads were scanned has none and
 // is scanned before it opens (the same refusals; an infected one is audited and
 // left as it is for the district to deal with).
