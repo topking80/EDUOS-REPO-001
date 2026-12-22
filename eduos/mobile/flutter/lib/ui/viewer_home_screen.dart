@@ -7,6 +7,7 @@ import '../core/api_client.dart';
 import '../core/format.dart';
 import '../core/models.dart';
 import 'screens/tickets_screen.dart' show PaySheet;
+import 'stream_player.dart';
 import 'widgets.dart';
 
 /// WATCH-01 slice 5: the phone screens for a viewer account (someone outside
@@ -14,8 +15,8 @@ import 'widgets.dart';
 /// (GET /api/viewer/events), buying a pass (POST /api/viewer/passes, then the
 /// shared PaySheet confirms through /api/viewer/passes/:id/confirm), the
 /// viewer's passes (GET /api/viewer/passes) and Watch
-/// (POST /api/viewer/events/:id/access). Video isn't played yet: no streaming
-/// service is connected.
+/// (POST /api/viewer/events/:id/access), which plays the video once the
+/// school connects its streaming service (StreamWatchSheet).
 class ViewerHomeScreen extends StatelessWidget {
   const ViewerHomeScreen({super.key});
 
@@ -154,26 +155,15 @@ class _EventRowState extends State<_EventRow> {
       });
 
   Future<void> _watch() => _run((api) async {
-        final ev = widget.event;
-        final r = obj((await api.post('/api/viewer/events/${Uri.encodeComponent(str(ev['eventId']))}/access', const {})).data);
+        final ev = widget.event, path = '/api/viewer/events/${Uri.encodeComponent(str(ev['eventId']))}/access';
+        Future<Json> ask() async => obj((await api.post(path, const {})).data);
+        final first = await ask();
         if (!mounted) return;
         await showModalBottomSheet<void>(
           context: context,
-          builder: (sheet) => SafeArea(
-            child: Padding(
-              padding: const EdgeInsets.all(20),
-              child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text('${str(ev['title'], 'School event')}, ${str(ev['school'])}', style: Theme.of(sheet).textTheme.titleLarge),
-                const SizedBox(height: 12),
-                const Text('Your pass works for this stream.'),
-                const SizedBox(height: 8),
-                Text('This view is good until ${fmtTime(date(r['expiresAt']))}. Video isn\'t shown in the app yet.',
-                    style: Theme.of(sheet).textTheme.bodySmall),
-                const SizedBox(height: 12),
-                Align(alignment: Alignment.centerRight, child: TextButton(onPressed: () => Navigator.pop(sheet), child: const Text('Done'))),
-              ]),
-            ),
-          ),
+          isScrollControlled: true,
+          builder: (_) => StreamWatchSheet(
+              title: '${str(ev['title'], 'School event')}, ${str(ev['school'])}', first: first, again: ask, errorText: viewerError),
         );
       });
 

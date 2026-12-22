@@ -17,6 +17,8 @@ dependencies:
   flutter_secure_storage: ^9.2.2
   flutter_web_auth_2: ^4.0.1
   url_launcher: ^6.3.1
+  # WATCH-01 slice 6: plays the school's livestream (Flutter team's own package; the owner approved it 21 Dec 2026).
+  video_player: ^2.9.5
 
 dev_dependencies:
   flutter_test:
