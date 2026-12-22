@@ -1,7 +1,6 @@
 # ATH-07 physical and medical clearance: requirements (ENG-04)
 
-Status: **requirements in review (22 December 2026). Nothing new here is built.**
-The defaults below are proposals. The owner's answers to the open questions at the end decide them.
+Status: **requirements agreed (22 December 2026).** The owner chose every suggested default in the open questions ("Yes, use all 12", covering this brief and ATH-13). Slice 1 is next.
 
 ## 1. Problem
 
@@ -351,6 +350,10 @@ One slice per PR, branched from `main`.
   every signing, including later ones, needs it. Worth an ATH-14 follow-up.
 - The nurse may record physical dates through the API but the web form does not
   show for the nurse.
+
+## Owner's answers (22 December 2026)
+
+The owner answered "Yes, use all 12": every suggested default in the open questions below is decided as written. The questions stay below as the record of what was asked.
 
 ## Open questions for the owner
 
