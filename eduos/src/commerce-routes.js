@@ -127,7 +127,14 @@ export function registerCommerceRoutes(app) {
       events.get(r.id).ticketTypes.push({ id: r.type_id, name: r.type_name, priceCents: r.price_cents, currency: r.currency,
         passKind: r.pass_kind, streamSeasonId: r.stream_season_id || null, streamSeasonTitle: r.stream_season_title || null, available: r.available });
     }
-    return { events: [...events.values()] };
+    // WATCH-01 (db/361): recorded shows the family can watch with a pass they hold, or for free.
+    const recordings = await rows(c, `SELECT e.id, e.event_kind, e.title, e.starts_at, sc.name AS school_name, r.available_until,
+        (SELECT es.access_mode FROM event_streams es WHERE es.event_id=e.id AND es.district_id=e.district_id ORDER BY es.created_at DESC LIMIT 1) AS stream_access_mode
+      FROM (SELECT * FROM school_events WHERE status IN ('published','completed') AND ends_at < now() ORDER BY starts_at DESC LIMIT 200) e
+      JOIN schools sc ON sc.id=e.school_id CROSS JOIN LATERAL eduos_stream_recording_available(e.id) r
+      ORDER BY e.starts_at DESC LIMIT 50`);
+    return { events: [...events.values()], recordings: recordings.map(r => ({ id: r.id, eventKind: r.event_kind, title: r.title, startsAt: r.starts_at,
+      school: r.school_name, availableUntil: r.available_until, streamAccessMode: r.stream_access_mode || null })) };
   }));
 
   // The payer's own payments and receipts.

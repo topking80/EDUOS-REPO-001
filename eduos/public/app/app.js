@@ -14099,6 +14099,10 @@ const money = (c, cur = "USD") => `${c < 0 ? "-" : ""}${cur === "USD" ? "$" : cu
 const CM_LINE = { gross: "Paid", processing_fee: "Payment processing", sales_tax: "Sales tax", network_fee: "EduOS network fee", school_share: "School",
   district_share: "District", state_share: "State fund", marketplace_fee: "Marketplace fee", vendor_payable: "Vendor" };
 const CM_ERR = { student_not_at_school: "That student isn't at this event's school.", stream_crew_required: "Only this event's crew sees the list.",
+  event_not_over: "The event isn't over yet. Offer the recording after it ends.", recording_not_found: "The school has taken this recording down.",
+  invalid_recording: "Check the playback ID (letters and numbers only) and the last day.",
+  media_consent_masking_required: "Some students in it don't have media consent. Hide them in the recording, then tick that they're hidden.",
+  school_lead_required: "Only the school's principal or the superintendent can do this.",
   invalid_stream_playback_id: "A playback ID has only letters and numbers.", invalid_stream_credentials: "That key is too long or has an unexpected name.",
   public_streams_not_allowed: "The district hasn't turned on public streams.", public_stream_title_names_student: "A public stream's title can't name a student. Reword the title.",
   paid_ticketing_not_configured: "Paid tickets aren't turned on for your district.", guardian_payment_required: "A parent or guardian has to pay for tickets.",
@@ -14243,14 +14247,15 @@ VIEWS.tickets = async () => {
   const watchStream = async (ev, video) => {
     clearTimeout(streamRenew);
     try {
-      const r = (await api.post(`/api/events/${ev.id}/stream/access`, {})).data;
+      // A recorded show (db/361) goes through the same check as the live stream.
+      const r = (await api.post(`/api/events/${ev.id}/${ev.recorded ? "recording" : "stream"}/access`, {})).data;
       const hls = r.playback?.hlsUrl, v = video || h("video", { controls: true, playsinline: true, preload: "none", "aria-label": `${ev.title} video`, class: "stream-video" });
       const canPlay = Boolean(hls && v.canPlayType("application/vnd.apple.mpegurl"));
       if (canPlay && (!video || v.error || !v.getAttribute("src"))) v.src = hls;
       if (!video) {
         v.addEventListener("error", () => { if (v.isConnected) watchStream(ev, v); }, { once: true });
         area.replaceChildren(h("section", { class: "card", "aria-label": "Livestream access" },
-          h("h3", {}, `${ev.title} — Livestream`),
+          h("h3", {}, `${ev.title} — ${ev.recorded ? "Recording" : "Livestream"}`),
           h("p", { class: "small" }, r.mediaPolicy?.unconsentedExcludedOrBlurred ? "Media consent enforced: students without consent are excluded or blurred." : "Access verified."),
           canPlay ? v : h("p", { class: "small muted" }, hls ? "This browser can't play the stream. Try Safari or Chrome, or the EduOS app." : "The video plays here once the school connects its streaming service."),
           h("p", { class: "code small" }, `Token expires ${fmtTime(r.expiresAt)}`)));
@@ -14258,7 +14263,8 @@ VIEWS.tickets = async () => {
       if (canPlay) streamRenew = setTimeout(() => { if (v.isConnected) watchStream(ev, v); }, Math.max(30_000, Date.parse(r.expiresAt) - Date.now() - 60_000));
     } catch (e) {
       if (video) { video.pause(); video.removeAttribute("src"); video.load(); }
-      const msg = { stream_live_kill_switch_off: "Livestream is turned off right now.", stream_pass_required: "A paid stream pass or season pass is required.", media_consent_masking_required: "Stream paused until unconsented students are masked." }[e?.body?.error];
+      const msg = { stream_live_kill_switch_off: "Livestream is turned off right now.", stream_pass_required: "A paid stream pass or season pass is required.", media_consent_masking_required: "Stream paused until unconsented students are masked.",
+        recording_not_found: "The school has taken this recording down." }[e?.body?.error];
       toast(msg || "Stream unavailable.");
     }
   };
@@ -14280,6 +14286,12 @@ VIEWS.tickets = async () => {
         ev.hasStream ? h("button", { class: "btn small", type: "button", onclick: () => watchStream(ev) }, ev.streamAccessMode === "paid_pass" ? "Watch paid stream" : "Watch stream") : null),
       h("p", { class: "small muted" }, `${fmtDay(ev.startsAt)} ${fmtTime(ev.startsAt)}${ev.venue ? ` · ${ev.venue}` : ""} · ${ev.school}`),
       h("ul", { class: "list" }, ev.ticketTypes.map(t => typeRow(ev, t))))) : h("section", { class: "card" }, empty("No tickets on sale right now.")),
+    shop?.data?.recordings?.length ? h("section", { class: "card", "aria-label": "Recorded shows" }, h("h3", {}, "Recorded shows"),
+      h("p", { class: "small muted" }, "Watch with the pass you bought for the event, or for free where the school allows."),
+      h("ul", { class: "list" }, shop.data.recordings.map(ev => h("li", { class: "row wrap" },
+        h("span", { class: "grow" }, h("b", {}, ev.title), h("span", { class: "small muted" },
+          ` · ${ev.school} · Recorded ${fmtDay(ev.startsAt)}${ev.availableUntil ? ` · Watch until ${fmtDay(ev.availableUntil)}` : ""}`)),
+        h("button", { class: "btn small", type: "button", "aria-label": `Watch the recording of ${ev.title}`, onclick: () => watchStream({ ...ev, recorded: true }) }, "Watch recording"))))) : null,
     area,
     h("section", { class: "card", "aria-label": "My tickets" }, h("h2", {}, "My tickets"),
       (my?.data || []).length ? h("ul", { class: "list" }, my.data.map(t => h("li", { class: "row" }, h("span", { class: "grow" }, t.event_title, h("span", { class: "small muted" }, ` · ${fmtDay(t.starts_at)}`)),
@@ -14482,6 +14494,46 @@ VIEWS.commerce = async () => {
         } }, "Find"),
         h("label", { for: "cm-bl-pick" }, "Student"), blPick,
         h("button", { class: "btn primary", type: "submit" }, "Flag student")) : null));
+  }
+
+  // WATCH-01 slice 7 (db/361): after an event, the school's principal or the superintendent offers the streaming
+  // service's recording of it, once media consent is handled; families and viewers watch it with the same passes.
+  const ended = (evs?.data || []).filter(e => new Date(e.ends_at || e.starts_at) < new Date()).reverse().slice(0, 100);
+  if (["principal", "superintendent"].includes(state.me.role) && ended.length) {
+    const rcEv = h("select", { id: "cm-rc-ev", "aria-label": "Event" }, ended.map(e => h("option", { value: e.id }, `${e.title} · ${fmtDay(e.starts_at)}`)));
+    const rcPid = h("input", { id: "cm-rc-pid", type: "text", autocomplete: "off", spellcheck: "false", maxlength: "128", required: true });
+    const rcUntil = h("input", { id: "cm-rc-until", type: "date" });
+    const rcMask = h("input", { id: "cm-rc-mask", type: "checkbox", class: "check" });
+    const rcNow = h("p", { class: "small", role: "status" }), rcOff = h("button", { class: "btn", type: "button", hidden: true }, "Take the recording down");
+    const loadRec = async () => {
+      const eventId = rcEv.value;
+      const cur = ((await safe(api.get(`/api/events/${eventId}/stream/recording`), { data: [] })).data || []).find(r => !r.withdrawnAt);
+      if (rcEv.value !== eventId) return;
+      rcNow.textContent = cur ? `Families and viewers can watch it${cur.availableUntil ? ` until ${fmtDay(cur.availableUntil)}` : " until you take it down"}.` : "No recording is offered for this event.";
+      rcOff.hidden = !cur; rcPid.value = cur?.playbackId || ""; rcMask.checked = Boolean(cur?.unconsentedMinorsMasked);
+    };
+    rcOff.onclick = async () => {
+      if (!(await ask({ title: "Take the recording down?", text: "Families and viewers stop being able to watch it right away. Their passes aren't refunded.", confirm: "Take it down", danger: true }))) return;
+      try { await api.post(`/api/events/${rcEv.value}/stream/recording/withdraw`, {}); toast("Recording taken down"); loadRec(); }
+      catch (err) { cmErr(err, "Couldn't take the recording down."); }
+    };
+    rcEv.addEventListener("change", loadRec); loadRec();
+    out.push(h("section", { class: "card", "aria-label": "Recorded show" }, h("h2", {}, "Recorded show"),
+      h("p", { class: "small muted" }, "After the event, offer the recording your streaming service made. Families and viewers watch it with the same passes. Students without media consent must be hidden in the recording itself."),
+      h("form", { class: "stack", onsubmit: async e => {
+        e.preventDefault();
+        // The last day, as the end of that day in the school's time here.
+        const until = rcUntil.value ? new Date(`${rcUntil.value}T23:59:59`).toISOString() : null;
+        try { await api.put(`/api/events/${rcEv.value}/stream/recording`, { playbackId: rcPid.value.trim(), availableUntil: until,
+          unconsentedMinorsMasked: rcMask.checked });
+          toast("Recording offered"); rcUntil.value = ""; loadRec(); }
+        catch (err) { cmErr(err, "Couldn't offer the recording."); }
+      } }, h("label", { for: "cm-rc-ev" }, "Event"), rcEv, rcNow,
+        h("label", { for: "cm-rc-pid" }, "Playback ID of the recording"), rcPid,
+        h("p", { class: "small muted" }, "Copy it from the recording in the district's streaming service, with signed playback on."),
+        h("label", { for: "cm-rc-until" }, "Last day to watch (optional)"), rcUntil,
+        h("label", { class: "row" }, rcMask, h("span", {}, "Students without media consent are hidden in this recording")),
+        h("button", { class: "btn primary", type: "submit" }, "Offer recording"), rcOff)));
   }
 
   if (supt || state.me.role === "it_admin") {

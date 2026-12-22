@@ -33,12 +33,15 @@ class TicketsScreen extends StatelessWidget {
 }
 
 class TicketsData {
-  TicketsData({required this.status, required this.events, required this.tickets, required this.payments})
+  TicketsData({required this.status, required this.events, required this.tickets, required this.payments, this.recordings = const []})
       : method = ValueNotifier<String?>(str(status['defaultMethod']).isEmpty ? null : str(status['defaultMethod']));
   final Json status;
   final List<Json> events;
   final List<Json> tickets;
   final List<Json> payments;
+
+  /// Recorded shows (WATCH-01 db/361), watched with the pass the family holds.
+  final List<Json> recordings;
 
   /// The family's "Pay with" choice (the district's default to start).
   final ValueNotifier<String?> method;
@@ -76,6 +79,7 @@ String streamError(ApiException e) => switch (e.error) {
       'media_consent_masking_required' => 'The stream is paused until students without media consent are hidden.',
       'district_stream_audience_required' => 'This stream is for district staff only.',
       'stream_not_found' || 'event_not_found' => 'There\'s no stream for this event.',
+      'recording_not_found' => 'The school has taken this recording down.',
       _ when e.isOffline => 'You\'re offline. Connect to watch.',
       _ => 'The stream isn\'t available. Please try again.',
     };
@@ -95,6 +99,7 @@ class TicketsBody extends StatelessWidget {
       events: objs(obj(results[1]['data'])['events']),
       tickets: objs(results[2]['data']),
       payments: parent ? objs(obj(results[3]['data'])['payments']) : const [],
+      recordings: objs(obj(results[1]['data'])['recordings']),
     );
   }
 
@@ -121,6 +126,10 @@ class TicketsBody extends StatelessWidget {
                 if (boolean(ev['hasStream'])) _WatchStream(event: ev),
                 for (final t in objs(ev['ticketTypes'])) _TicketTypeRow(event: ev, type: t, data: d, onChanged: reload),
               ]),
+          if (d.recordings.isNotEmpty)
+            SectionCard(title: 'Recorded shows', children: [
+              for (final ev in d.recordings) _WatchStream(event: ev, recorded: true),
+            ]),
           SectionCard(title: 'My tickets', children: [
             if (d.tickets.isEmpty) const EmptyState('No tickets yet.'),
             for (final t in d.tickets)
@@ -259,8 +268,9 @@ class _TicketTypeRowState extends State<_TicketTypeRow> {
 /// media consent, and the app plays the streaming service's signed address
 /// (WATCH-01 slice 6, StreamWatchSheet) once the district connects one.
 class _WatchStream extends StatefulWidget {
-  const _WatchStream({required this.event});
+  const _WatchStream({required this.event, this.recorded = false});
   final Json event;
+  final bool recorded;
 
   @override
   State<_WatchStream> createState() => _WatchStreamState();
@@ -271,7 +281,8 @@ class _WatchStreamState extends State<_WatchStream> {
 
   Future<void> _watch() async {
     final api = AppScope.read(context).api, ev = widget.event;
-    Future<Json> ask() async => obj((await api.post('/api/events/${str(ev['id'])}/stream/access', const {})).data);
+    final path = widget.recorded ? '/api/events/${str(ev['id'])}/recording/access' : '/api/events/${str(ev['id'])}/stream/access';
+    Future<Json> ask() async => obj((await api.post(path, const {})).data);
     setState(() => _busy = true);
     try {
       final first = await ask();
@@ -279,7 +290,11 @@ class _WatchStreamState extends State<_WatchStream> {
       await showModalBottomSheet<void>(
         context: context,
         isScrollControlled: true,
-        builder: (_) => StreamWatchSheet(title: '${str(ev['title'], 'School event')}: livestream', first: first, again: ask, errorText: streamError),
+        builder: (_) => StreamWatchSheet(
+            title: '${str(ev['title'], 'School event')}: ${widget.recorded ? 'recording' : 'livestream'}',
+            first: first,
+            again: ask,
+            errorText: streamError),
       );
     } on ApiException catch (e) {
       if (mounted) toast(context, streamError(e));
@@ -290,6 +305,22 @@ class _WatchStreamState extends State<_WatchStream> {
 
   @override
   Widget build(BuildContext context) {
+    final ev = widget.event;
+    if (widget.recorded) {
+      final title = str(ev['title'], 'School event');
+      return ListTile(
+        contentPadding: EdgeInsets.zero,
+        leading: const Icon(Icons.video_library_outlined),
+        title: Text(title),
+        subtitle: Text([
+          str(ev['school']),
+          'Recorded ${fmtDay(date(ev['startsAt']))}',
+          if (date(ev['availableUntil']) != null) 'Watch until ${fmtDay(date(ev['availableUntil']))}',
+        ].where((v) => v.isNotEmpty).join(' · ')),
+        trailing: OutlinedButton(
+            onPressed: _busy ? null : _watch, child: Text('Watch recording', semanticsLabel: 'Watch the recording of $title')),
+      );
+    }
     if (!boolean(widget.event['streamLiveEnabled'])) {
       return const ListTile(contentPadding: EdgeInsets.zero, leading: Icon(Icons.live_tv_outlined), title: Text('Livestream'), subtitle: Text('Off right now'));
     }

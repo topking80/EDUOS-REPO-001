@@ -236,5 +236,13 @@ All were answered on 19 December 2026 (sections 10 and 11).
 - **Watching:** `POST /api/events/:id/recording/access` (families and staff) and `POST /api/viewer/events/:id/recording/access` (viewers) run the live stream's own gate, as if live: media consent each time, then the same event or season pass. Mux signs the recording's playback ID with the district's key (db/356's reader now also answers for a published recording). Withdrawing it, or its last day passing, ends access at once.
 - **Viewers:** `GET /api/viewer/recordings` lists public recorded shows with their passes, and a viewer can buy a pass for one after the event. The live stream of an ended event stays closed.
 - **Not stored:** the video. It stays with the streaming service; EduOS keeps only the playback ID. No downloads, and nothing reads images.
-- **Not yet:** the web and phone screens (the next pull request).
+- **Not yet:** the screens (section 25).
+
+## 25. Slice 7 part 2 as built: recorded-show screens
+
+- **Staff (web):** the Ticketing & revenue page gets a Recorded show card for a school's principal or the superintendent. They pick an event that has ended, paste the recording's playback ID, can set a last day, and tick that students without media consent are hidden in the recording. The card says whether a recording is offered and until when, and Take the recording down asks first. Refusals have plain messages (not over yet, consent not handled, playback ID).
+- **Families:** `GET /api/commerce/shop` also lists the recorded shows the family's schools offer (`recordings`). The web Tickets page and the phone app's Tickets screen show them under Recorded shows, with Watch recording, which plays through `POST /api/events/:id/recording/access`.
+- **Viewers:** `/watch/` and the phone app's viewer screen get a Recorded shows list from `GET /api/viewer/recordings`, with Watch and Buy as for upcoming events. The player says "Recording of" the event and renews the same way.
+- **Checks:** the browser test watches a recording on `/watch/` under the production CSP and axe; the Flutter tests watch one as a viewer and as a family. State stays in memory.
+- **Not yet:** a family buying a pass after the event (the family ticket route still sells only for upcoming events). A family who bought one for the live stream watches the recording with it.
 
