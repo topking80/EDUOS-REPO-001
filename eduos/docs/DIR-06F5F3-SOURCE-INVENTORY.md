@@ -55,3 +55,31 @@ conversion and inventory tests. The inventory cases use fictional geometry and
 GEOIDs; they include matching count but wrong identity and an archive/export that
 both omit the same feature. The official service schema is a design reference,
 not proof that its real state responses have been exercised.
+
+
+## DIR-06F5F4 — Prepare an unpublished staging candidate
+
+From the repository root, run the integrated gate with the retained original
+files and reviewed manifest:
+
+```sh
+node eduos/scripts/prepare-tiger-boundary-stage.js \
+  manifest.json federal.csv layer.zip converted.geojson crosswalk.csv features.json count.json
+```
+
+The manifest uses the existing TIGER adapter fields (`jurisdiction`, `kind`,
+`sourceUrl`, `reportingYear`, `reviewReference` and `hashes` for federal, archive,
+export and crosswalk) plus `inventorySourceUrl` and the separately reviewed
+`hashes.inventory` and `hashes.count`. All six hashes refer to the exact input
+bytes. The command runs the Python verifier itself, matches its evidence to
+the same hashes and scope, then runs the existing NCES crosswalk and topology
+adapter. On refusal it emits no staging candidate. A successful result remains
+unpublished and carries the original inventory evidence; source authenticity,
+national completeness and production authorization are still false.
+
+CI runs the synthetic archive, actual GDAL conversion and cross-language
+staging tests in the `directory-boundary-verifier` job. Ubuntu's signed
+package repositories supply the CI-only converter; the version is logged.
+This is not a pinned production toolchain, acquisition approval, or evidence
+from a real state. The standalone lower-level adapter remains available for
+legacy draft-only workflows; do not treat its output as proof of conversion.

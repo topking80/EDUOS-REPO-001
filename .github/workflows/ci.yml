@@ -421,6 +421,24 @@ jobs:
       - name: Run snapshot builder safety tests
         run: python -m unittest discover -s eduos/tools/graphify-snapshot -p "test_*.py" -v
 
+  # DIR-06F5F4: synthetic files only; no external geography download or database.
+  directory-boundary-verifier:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with: { node-version: 22 }
+      - name: Install and identify the CI-only GDAL converter
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends gdal-bin
+          command -v ogr2ogr
+          ogr2ogr --version
+      - name: Verify TIGER archive, conversion, inventory and offline staging
+        run: PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s scripts -p 'test_*tiger*.py' -v
+
   # B1: enforce EduOS-specific security invariants on every pull request.
   eduos-semgrep-gates:
     name: EduOS Semgrep security gates

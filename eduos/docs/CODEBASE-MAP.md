@@ -430,6 +430,7 @@ the owner. That's what catches a row policy that's too open. How to run them loc
 | flutter-mobile | `mobile/flutter/test/` | `flutter analyze` and `flutter test` |
 | edge, roku-channel | `edge-platform/`, `clients/roku/` | The school device OS (enrollment, update agents, container images) and the Roku channel |
 | ios-simulator | CI only | Runs only when iOS files change |
+| directory-boundary-verifier | CI only | Synthetic TIGER archive, conversion, inventory and offline staging tests; no release publication |
 | security | `source-and-container-security`, `dependency-security`, `eduos-semgrep-gates`, `codeql.yml` | Code scanning, dependency audit, container checks |
 | prometheus-rules | `monitoring/` | Monitoring alert and SLO rules |
 
