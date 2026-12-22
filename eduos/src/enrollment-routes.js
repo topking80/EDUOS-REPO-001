@@ -8,12 +8,16 @@
 // (magic bytes checked), at most 2 MB, readable only by the applying guardian
 // and that school's leaders, and purged on the retention schedule
 // (RETENTION_ENROLLMENT_DOCUMENT_DAYS, default 90, after the decision).
+// ClamAV (MEDIA-01) must pass every document before it is stored: an infected
+// file is refused, and with ClamAV unreachable or not configured nothing is
+// stored (fails closed, as Class Share uploads do).
 import crypto from "node:crypto";
 import express from "express";
 import rateLimit from "express-rate-limit";
 import { requireSession, requireCsrf } from "./auth.js";
 import { requirePermission } from "./policy.js";
 import { withTenantTransaction } from "./db.js";
+import { historyMedia } from "./history-media-routes.js";
 import { enqueueNotifications, registerNotificationKind } from "./notify.js";
 import { audit, rows, one, validId, HttpError } from "./role-app-util.js";
 import { wrap, created, need, str, isoDate } from "./route-helpers.js";
@@ -91,7 +95,7 @@ async function transition(client, req, a, to, note) {
   await audit(client, req, `status.${to}`, "enrollment_application", a.id, `${a.status}->${to}`);
 }
 
-export function registerEnrollmentRoutes(app) {
+export function registerEnrollmentRoutes(app, providers = historyMedia()) {
   const limiter = rateLimit({ windowMs: 60_000, limit: ENROLLMENT_RATE_LIMIT, standardHeaders: true, legacyHeaders: false });
   const docBody = express.raw({ type: () => true, limit: M.DOC_MAX_BYTES });
   const familyOrLead = (req, res, next) => (req.actor && (req.actor.role === "parent" || LEADS.includes(req.actor.role))) ? next() : res.status(403).json({ error: "forbidden" });
@@ -235,6 +239,17 @@ export function registerEnrollmentRoutes(app) {
       const declared = String(req.headers["content-type"] || "").split(";")[0].trim().toLowerCase();
       need(sniffed && sniffed === declared, 415, "pdf_png_or_jpeg_only");
       const filename = M.safeFilename(String(req.query.filename || kind), sniffed);
+      // shortcut: the scan runs inside the request's transaction, holding a pooled connection for up to
+      // ClamAV's 30 s timeout (as Class Share does); move it before the transaction if upload volume grows.
+      const { scanner } = providers;
+      need(scanner, 503, "scanning_not_configured");
+      const scan = await scanner.scan(buf);
+      if (scan.verdict !== "clean") {
+        // Its own transaction: the refusal below rolls this one back.
+        await withTenantTransaction(req.actor, c2 => audit(c2, req, "blocked", "enrollment_document", null,
+          `application=${a.id};verdict=${scan.verdict}`, "failure"));
+        throw new HttpError(scan.verdict === "infected" ? 422 : 503, scan.verdict === "infected" ? "file_failed_virus_scan" : "scanning_unavailable");
+      }
       const sha = crypto.createHash("sha256").update(buf).digest("hex");
       const r = await one(client, `INSERT INTO enrollment_documents(district_id,school_id,application_id,kind,filename,mime,bytes,sha256,content,uploaded_by)
           VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`, [req.actor.districtId, a.school_id, a.id, kind, filename, sniffed, buf.byteLength, sha, buf, req.actor.userId]);

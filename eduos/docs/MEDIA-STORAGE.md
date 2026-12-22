@@ -118,6 +118,13 @@ for signature updates; the database network stays internal). Then set:
 `clamd`'s default `StreamMaxLength` (25 MB) is above the largest photo EduOS
 accepts (20 MB).
 
+The same scanner checks enrollment documents (`src/enrollment-routes.js`,
+PDF, PNG or JPEG up to 2 MB), which stay in the database rather than the
+bucket. Without `CLAMAV_HOST`, or with ClamAV unreachable, families can't
+upload enrollment documents: the upload is refused (`scanning_not_configured`
+or `scanning_unavailable`) and nothing is stored. An infected file is refused
+with `file_failed_virus_scan` and the refusal is audited.
+
 ### Turning photos on
 
 The superintendent sets, under Student history → Photos in student history:

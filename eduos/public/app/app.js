@@ -14064,7 +14064,9 @@ VIEWS.enroll = async () => {
       ["inquiry", "applied", "documents", "review"].includes(a.status) ? h("form", { class: "stack", onsubmit: async e => { e.preventDefault();
         if (!file.files[0]) return toast("Choose a file.");
         try { await enrollUpload(a.id, kind.value, file.files[0]); toast("Uploaded"); go("enroll", { push: false }); }
-        catch (err) { toast({ file_too_large: "Files must be 2 MB or less.", unsupported_document_type: "Use a PDF, PNG or JPEG." }[err.body?.error] || "Couldn't upload."); } } },
+        catch (err) { toast({ file_too_large: "Files must be 2 MB or less.", unsupported_document_type: "Use a PDF, PNG or JPEG.",
+          file_failed_virus_scan: "That file failed the virus check and wasn't uploaded.", scanning_unavailable: "The virus check isn't available right now, so nothing was uploaded. Try again later.",
+          scanning_not_configured: "Your district hasn't set up file checking, so documents can't be uploaded yet." }[err.body?.error] || "Couldn't upload."); } } },
         h("label", { for: kind.id }, "Add a document"), kind, file, h("button", { class: "btn", type: "submit" }, "Upload")) : null,
       a.nextActions.length ? h("div", { class: "row wrap" }, a.nextActions.map(to => enrollMove(a.id, to, "enroll"))) : null);
   });

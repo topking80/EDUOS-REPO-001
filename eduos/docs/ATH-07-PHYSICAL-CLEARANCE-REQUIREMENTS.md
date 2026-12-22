@@ -91,8 +91,8 @@ scope, as in ATH-14).
   kept, it goes to the private bucket from `historyMedia()`
   (`src/history-media-routes.js`), and it is read through a one-minute,
   one-use link. No camera anywhere. (Enrollment documents in
-  `src/enrollment-routes.js` are stored in the database with no ClamAV scan,
-  so they are not the pattern to copy.)
+  `src/enrollment-routes.js` are now ClamAV-scanned but stored in the
+  database, so they are not the pattern to copy.)
 - **Signing.** SIGN-01 (`docs/SIGN-01-SIGNING-VERIFICATION.md`, db/249) needs a
   fresh sign-in for every guardian signing. ATH-07 adds no e-signature: the
   clinician signs on paper.
