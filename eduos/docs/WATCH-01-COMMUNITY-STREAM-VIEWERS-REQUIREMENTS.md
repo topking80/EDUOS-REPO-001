@@ -252,5 +252,12 @@ All were answered on 19 December 2026 (sections 10 and 11).
 - **Rating:** whoever holds a stream pass for the show or its season (paid or free of charge, not refunded) gives it 1 to 5 stars and can change them: viewers with `PUT /api/viewer/events/:id/rating`, parents and pupils with `PUT /api/events/:id/rating`, each `{ stars }`. `GET` on the same path gives their own stars. One rating each, changed in place; only the number is kept, so there are no written reviews. Staff can't rate. Each rating is in the audit log. A free show has no pass, so it can't be rated yet.
 - **What viewers see:** `GET /api/viewer/events` and `GET /api/viewer/recordings` carry each show's `rating: { average, count }`, never who rated.
 - **The lists:** `GET /api/viewer/shows` gives `new` (recorded shows, newest published first) and `popular` (shows with stream passes sold in the last 30 days, most first). Up to 10 each. Sales only set the order: no number is returned, and nothing is counted per person.
-- **Not yet:** the screens (stars and the two lists on `/watch/` and the phone).
+- **Not yet:** the screens (section 27).
+
+## 27. Slice 8 as built: rating and list screens
+
+- **Viewers (`/watch/` and the phone):** each show's line gives its stars and how many ratings ("★ 4.5 (2 ratings)"). Popular this month and New recordings sit under Coming up, each hidden when empty, with Watch and Buy as elsewhere. A show the viewer holds a paid pass for gets a Rate list on the web and five star buttons on the phone; nobody else gets one.
+- **Families:** each recorded show on the web Tickets page and the phone Tickets screen has a Rate choice. Without a pass for the show the answer says only someone with a pass can rate it.
+- **Checks:** the browser test rates a show on `/watch/` under the production CSP and axe; the Flutter tests rate as a viewer and as a family.
+- **Not yet:** a Rate choice for a season-pass holder on the shows of that season other than the one it was bought from (the server already accepts it).
 

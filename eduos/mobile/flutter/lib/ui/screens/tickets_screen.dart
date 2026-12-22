@@ -303,6 +303,16 @@ class _WatchStreamState extends State<_WatchStream> {
     }
   }
 
+  Future<void> _rate(int stars) async {
+    final api = AppScope.read(context).api, ev = widget.event;
+    try {
+      await api.put('/api/events/${str(ev['id'])}/rating', {'stars': stars});
+      if (mounted) toast(context, 'Thanks. You gave ${str(ev['title'], 'this show')} $stars of 5 stars.');
+    } on ApiException catch (e) {
+      if (mounted) toast(context, e.error == 'stream_pass_required' ? 'Only someone with a pass for this show can rate it.' : streamError(e));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final ev = widget.event;
@@ -317,8 +327,17 @@ class _WatchStreamState extends State<_WatchStream> {
           'Recorded ${fmtDay(date(ev['startsAt']))}',
           if (date(ev['availableUntil']) != null) 'Watch until ${fmtDay(date(ev['availableUntil']))}',
         ].where((v) => v.isNotEmpty).join(' · ')),
-        trailing: OutlinedButton(
-            onPressed: _busy ? null : _watch, child: Text('Watch recording', semanticsLabel: 'Watch the recording of $title')),
+        trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+          // WATCH-01 (db/365): whoever holds a pass for the show gives it 1 to 5 stars.
+          PopupMenuButton<int>(
+            tooltip: 'Rate $title',
+            icon: const Icon(Icons.star_border),
+            onSelected: _rate,
+            itemBuilder: (_) => [for (var n = 5; n >= 1; n--) PopupMenuItem(value: n, child: Text('${'★' * n} $n of 5'))],
+          ),
+          OutlinedButton(
+              onPressed: _busy ? null : _watch, child: Text('Watch recording', semanticsLabel: 'Watch the recording of $title')),
+        ]),
       );
     }
     if (!boolean(widget.event['streamLiveEnabled'])) {

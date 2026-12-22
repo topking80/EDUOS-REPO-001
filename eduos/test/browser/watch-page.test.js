@@ -29,7 +29,10 @@ function startServer(state) {
     if (pathname === "/api/viewer/passkeys") return json(res, 200, { data: state.removed ? [] : [{ id: "p1", name: "Gran's phone", createdAt: "2026-12-20T00:00:00Z", lastUsedAt: null }] });
     if (pathname === "/api/viewer/passkeys/p1/remove" && req.method === "POST") { state.removeCsrf = req.headers["x-csrf-token"]; state.removed = true; res.writeHead(204); return res.end(); }
     if (pathname === "/api/viewer/events") return json(res, 200, { data: [{ eventId: "e1", title: "Fall musical", kind: "play", school: "Maple High", startsAt: "2026-12-21T23:00:00Z",
-      endsAt: "2026-12-22T01:00:00Z", live: true, access: "paid_pass", passes: [{ ticketTypeId: "t1", kind: "stream_pass", priceCents: 500, currency: "USD" }] }] });
+      endsAt: "2026-12-22T01:00:00Z", live: true, access: "paid_pass", passes: [{ ticketTypeId: "t1", kind: "stream_pass", priceCents: 500, currency: "USD" }],
+      rating: { average: 4.5, count: 2 } }] });
+    if (pathname === "/api/viewer/shows") return json(res, 200, { data: { new: [], popular: [{ eventId: "e1", title: "Fall musical", kind: "play", school: "Maple High",
+      startsAt: "2026-12-21T23:00:00Z", endsAt: "2026-12-22T01:00:00Z", live: true, access: "paid_pass", passes: [], recorded: false, rating: { average: 4.5, count: 2 } }] } });
     if (pathname === "/api/viewer/recordings") return json(res, 200, { data: [{ eventId: "r1", title: "Winter concert", kind: "concert", school: "Maple High", startsAt: "2026-12-18T23:00:00Z",
       availableUntil: "2027-01-31T00:00:00Z", access: "free", passes: [] }] });
     if (pathname === "/api/viewer/events/r1/recording/access" && req.method === "POST") { state.recordingCsrf = req.headers["x-csrf-token"];
@@ -37,6 +40,7 @@ function startServer(state) {
       return json(res, 200, { data: { playbackEnabled: true, eventId: "r1", accessMode: "free", token: "t.s", expiresAt,
         playback: { provider: "mux", hlsUrl: "https://stream.mux.com/winterConcertRec01.m3u8?token=a.b.c", expiresAt }, playbackReason: null } }); }
     const body = () => new Promise(r => { let b = ""; req.on("data", c => { b += c; }); req.on("end", () => r(b ? JSON.parse(b) : {})); });
+    if (pathname === "/api/viewer/events/e1/rating" && req.method === "PUT") return body().then(b => { state.rating = { csrf: req.headers["x-csrf-token"], ...b }; json(res, 200, { data: b }); });
     if (pathname === "/api/viewer/passes" && req.method === "GET") return json(res, 200, { data: state.bought ? [{ orderId: "o1", status: "paid", passKind: "stream_pass", eventId: "e1",
       title: "Fall musical", school: "Maple High", startsAt: "2026-12-21T23:00:00Z", totalCents: 500, currency: "USD", paymentId: "pay1", paymentStatus: "succeeded" }] : [] });
     if (pathname === "/api/viewer/passes" && req.method === "POST") return body().then(b => { state.buy = { csrf: req.headers["x-csrf-token"], ...b };
@@ -96,7 +100,10 @@ test("the viewer page signs in and out, under the CSP, and passes axe", { skip: 
   await waitFor(`!document.getElementById("account").hidden`, "the signed-in view");
   assert.equal(await page.eval(`document.getElementById("name").textContent`), "Grace Gran");
   await waitFor(`!document.getElementById("passkeys").hidden && !document.getElementById("events").hidden`, "the events and passkeys cards");
-  assert.match(await page.eval(`document.querySelector("#eventList li").textContent`), /Fall musical.*Maple High.*\$5\.00.*Live now/);
+  assert.match(await page.eval(`document.querySelector("#eventList li").textContent`), /Fall musical.*Maple High.*\$5\.00 · ★ 4\.5 \(2 ratings\).*Live now/);
+  assert.equal(await page.eval(`document.getElementById("popular").hidden`), false, "the Popular list shows");
+  assert.equal(await page.eval(`document.getElementById("newShows").hidden`), true, "an empty New list stays hidden");
+  assert.equal(await page.eval(`document.querySelector("select.rate")`), null, "no Rate list without a pass");
   assert.equal(await page.eval(`document.querySelector("#passkeyList li span").textContent`), "Gran's phone");
   await axe("signed in");
   assert.match(await page.eval(`document.getElementById("noPasses").textContent`), /haven't bought a pass/);
@@ -130,6 +137,11 @@ test("the viewer page signs in and out, under the CSP, and passes axe", { skip: 
   assert.equal(await focusOn(), "Watch Fall musical", "paying goes back to the event");
   assert.deepEqual(state.confirm, { testOutcome: "sandbox_success" });
   await waitFor(`(document.querySelector("#passList li")?.textContent || "").includes("Paid")`, "the pass listed as paid");
+  // With a paid pass the viewer can rate the show (db/365).
+  await waitFor(`Boolean(document.querySelector('#eventList select[aria-label="Your stars for Fall musical"]'))`, "the Rate list");
+  await page.eval(`(() => { const s = document.querySelector('#eventList select.rate'); s.value = "5"; s.dispatchEvent(new Event("change")); })()`);
+  await waitFor(`document.getElementById("status").textContent === "Thanks. You gave Fall musical 5 of 5 stars."`, "rating the show");
+  assert.deepEqual(state.rating, { csrf: "csrf-1", stars: 5 });
   // Headless Chrome may not play HLS itself; stand in for a browser that does (Safari, newer Chrome).
   await page.eval(`window.__realCanPlay = HTMLMediaElement.prototype.canPlayType; HTMLMediaElement.prototype.canPlayType = t => t === "application/vnd.apple.mpegurl" ? "maybe" : "";`);
   await page.eval(`document.querySelector('button[aria-label="Watch Fall musical"]').click()`);

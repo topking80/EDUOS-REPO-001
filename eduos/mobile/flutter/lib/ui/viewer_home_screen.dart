@@ -33,10 +33,15 @@ class ViewerHomeScreen extends StatelessWidget {
 }
 
 class ViewerData {
-  const ViewerData(this.events, this.passes, [this.recordings = const []]);
+  const ViewerData(this.events, this.passes, [this.recordings = const [], this.popular = const [], this.newShows = const []]);
   final List<Json> events;
   final List<Json> passes;
   final List<Json> recordings;
+  final List<Json> popular;
+  final List<Json> newShows;
+
+  /// Shows the viewer holds a paid pass for, who alone can rate them (db/365).
+  Set<String> get rateable => {for (final p in passes) if (str(p['status']) == 'paid') str(p['eventId'])};
 }
 
 const viewerPassNames = {'stream_pass': 'Event pass', 'season_stream_pass': 'Season pass'};
@@ -66,8 +71,14 @@ class ViewerBody extends StatelessWidget {
   const ViewerBody({super.key});
 
   static Future<ViewerData> load(ApiClient api) async {
-    final r = await Future.wait([api.get('/api/viewer/events'), api.get('/api/viewer/passes'), api.get('/api/viewer/recordings')]);
-    return ViewerData(objs(r[0]['data']), objs(r[1]['data']), objs(r[2]['data']));
+    final r = await Future.wait([
+      api.get('/api/viewer/events'),
+      api.get('/api/viewer/passes'),
+      api.get('/api/viewer/recordings'),
+      api.get('/api/viewer/shows'),
+    ]);
+    final shows = obj(r[3]['data']);
+    return ViewerData(objs(r[0]['data']), objs(r[1]['data']), objs(r[2]['data']), objs(shows['popular']), objs(shows['new']));
   }
 
   @override
@@ -89,12 +100,21 @@ class ViewerBody extends StatelessWidget {
           const Notice('You see only the school events that schools open to the public. No student records are shown here.'),
           SectionCard(title: 'Upcoming events', children: [
             if (d.events.isEmpty) const EmptyState('No public school events right now.'),
-            for (final e in d.events) _EventRow(event: e, onChanged: reload),
+            for (final e in d.events) _EventRow(event: e, onChanged: reload, rateable: d.rateable),
           ]),
+          // WATCH-01 (db/365): the most passes sold in 30 days, and the newest recordings.
+          if (d.popular.isNotEmpty)
+            SectionCard(title: 'Popular this month', children: [
+              for (final e in d.popular) _EventRow(event: e, onChanged: reload, recorded: boolean(e['recorded']), rateable: d.rateable),
+            ]),
+          if (d.newShows.isNotEmpty)
+            SectionCard(title: 'New recordings', children: [
+              for (final e in d.newShows) _EventRow(event: e, onChanged: reload, recorded: true, rateable: d.rateable),
+            ]),
           // WATCH-01 (db/361): recordings the schools offer after an event, watched with the same passes.
           if (d.recordings.isNotEmpty)
             SectionCard(title: 'Recorded shows', children: [
-              for (final e in d.recordings) _EventRow(event: e, onChanged: reload, recorded: true),
+              for (final e in d.recordings) _EventRow(event: e, onChanged: reload, recorded: true, rateable: d.rateable),
             ]),
           SectionCard(title: 'Your passes', children: [
             if (d.passes.isEmpty) const EmptyState('No passes yet.'),
@@ -119,10 +139,11 @@ class ViewerBody extends StatelessWidget {
 }
 
 class _EventRow extends StatefulWidget {
-  const _EventRow({required this.event, required this.onChanged, this.recorded = false});
+  const _EventRow({required this.event, required this.onChanged, this.recorded = false, this.rateable = const {}});
   final Json event;
   final Future<void> Function() onChanged;
   final bool recorded;
+  final Set<String> rateable;
 
   @override
   State<_EventRow> createState() => _EventRowState();
@@ -179,6 +200,18 @@ class _EventRowState extends State<_EventRow> {
         );
       });
 
+  Future<void> _rate(int stars) => _run((api) async {
+        await api.put('/api/viewer/events/${Uri.encodeComponent(str(widget.event['eventId']))}/rating', {'stars': stars});
+        if (mounted) toast(context, 'Thanks. You gave ${str(widget.event['title'], 'this show')} $stars of 5 stars.');
+        await widget.onChanged();
+      });
+
+  static String _stars(Json r) {
+    final count = integer(r['count']);
+    if (count == 0) return '';
+    return '★ ${(r['average'] as num).toStringAsFixed(1)} ($count ${count == 1 ? 'rating' : 'ratings'})';
+  }
+
   static String _buyText(Json p) =>
       'Buy ${(viewerPassNames[str(p['kind'])] ?? 'pass').toLowerCase()}, ${money(p['priceCents'], str(p['currency'], 'USD'))}';
 
@@ -205,8 +238,9 @@ class _EventRowState extends State<_EventRow> {
                         'Recorded ${fmtDay(date(e['startsAt']))}',
                         if (date(e['availableUntil']) != null) 'Watch until ${fmtDay(date(e['availableUntil']))}',
                         price,
+                        _stars(obj(e['rating'])),
                       ]
-                    : [str(e['school']), fmtDay(date(e['startsAt'])), fmtTime(date(e['startsAt'])), price])
+                    : [str(e['school']), fmtDay(date(e['startsAt'])), fmtTime(date(e['startsAt'])), price, _stars(obj(e['rating']))])
                 .where((v) => v.isNotEmpty)
                 .join(' · '),
             style: Theme.of(context).textTheme.bodySmall),
@@ -220,6 +254,16 @@ class _EventRowState extends State<_EventRow> {
           for (final p in passes)
             OutlinedButton(onPressed: _busy ? null : () => _buy(p), child: Text(_buyText(p), semanticsLabel: '${_buyText(p)}, for $title')),
         ]),
+        if (widget.rateable.contains(str(e['eventId'])))
+          Row(children: [
+            Text('Rate it', style: Theme.of(context).textTheme.bodySmall),
+            for (var n = 1; n <= 5; n++)
+              IconButton(
+                onPressed: _busy ? null : () => _rate(n),
+                icon: const Icon(Icons.star_border),
+                tooltip: '$n of 5 stars for $title',
+              ),
+          ]),
       ]),
     );
   }
