@@ -93,8 +93,9 @@ export function registerActivityOperationsRoutes(app) {
   // School lead or athletic director records the dates from a signed physical form.
   app.post("/api/students/:id/physical-clearance", requireSession, requireCsrf, async (req, res, next) => {
     const a = req.actor, b = req.body || {};
-    if (!validId(req.params.id) || !DATE.test(b.clearedOn || "") || !DATE.test(b.expiresOn || "")) return res.status(400).json({ error: "invalid_physical_clearance" });
-    if (b.expiresOn <= b.clearedOn) return res.status(400).json({ error: "invalid_physical_clearance" });
+    // ATH-07: expiresOn may be left out; the district's physical length (365 days to start) fills it in.
+    if (!validId(req.params.id) || !DATE.test(b.clearedOn || "") || (b.expiresOn != null && !DATE.test(b.expiresOn))) return res.status(400).json({ error: "invalid_physical_clearance" });
+    if (b.expiresOn != null && b.expiresOn <= b.clearedOn) return res.status(400).json({ error: "invalid_physical_clearance" });
     try {
       const data = await withTenantTransaction(a, async c => {
         const st = await one(c, "SELECT id,school_id FROM students WHERE id=$1 AND district_id=$2 AND school_id=$3", [req.params.id, a.districtId, a.schoolId]);
@@ -103,10 +104,11 @@ export function registerActivityOperationsRoutes(app) {
         if (!ok?.ok) throw new HttpError(403, "physical_recorder_required");
         if (b.clearedOn > dayIn((await one(c, "SELECT timezone FROM schools WHERE id=$1", [st.school_id]))?.timezone)) throw new HttpError(400, "cleared_on_in_future");
         const r = await one(c, `INSERT INTO student_physical_clearances(district_id,school_id,student_id,cleared_on,expires_on,recorded_by)
-            VALUES($1,$2,$3,$4,$5,$6) RETURNING id,cleared_on,expires_on`, [a.districtId, st.school_id, st.id, b.clearedOn, b.expiresOn, a.userId]);
+            VALUES($1,$2,$3,$4,coalesce($5::date,$4::date+coalesce((SELECT physical_days FROM sports_eligibility_policy WHERE district_id=$1),365)),$6)
+            RETURNING id,cleared_on,expires_on`, [a.districtId, st.school_id, st.id, b.clearedOn, b.expiresOn ?? null, a.userId]);
         // The event names the clearance record, which only clearance readers can tie to a learner;
         // the audit log itself carries no student ID (2026-11-29 audit).
-        await audit(c, req, "record", "physical_clearance", r.id, `expires=${b.expiresOn}`);
+        await audit(c, req, "record", "physical_clearance", r.id, `expires=${physicalStatus(r).expiresOn}`);
         return { id: r.id, studentId: st.id, ...physicalStatus(r) };
       });
       res.status(201).json({ data });

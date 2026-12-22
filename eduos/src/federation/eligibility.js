@@ -30,7 +30,8 @@ export function athleteRef(secret, agreementId, studentId) {
 
 /** The district rule set the statuses come from, as a short version string. */
 export function ruleVersion(policy) {
-  const p = { minCoursePercent: Number(policy.minCoursePercent), minAttendancePercent: Number(policy.minAttendancePercent), windowDays: Number(policy.windowDays), minRecords: Number(policy.minRecords || 5) };
+  const p = { minCoursePercent: Number(policy.minCoursePercent), minAttendancePercent: Number(policy.minAttendancePercent), windowDays: Number(policy.windowDays), minRecords: Number(policy.minRecords || 5),
+    physicalRule: ["block", "warn", "off"].includes(policy.physicalRule) ? policy.physicalRule : "block" }; // ATH-07: the physical rule changes outcomes, so it changes the version
   return `district-${sha256(canonical(p)).slice(0, 16)}`;
 }
 
@@ -48,7 +49,7 @@ export function buildAttestation({ id, agreement, district, school, activity, te
     agreement: { id: agreement.id, association_ref: agreement.association_ref, association_name: agreement.association_name, purpose: agreement.purpose },
     district: { tenant_ref: district.id, name: district.name }, school: { name: school.name }, activity: { title: activity.title },
     as_of: asOf, expires_on: addDays(asOf, validDays),
-    rule: { version: ruleVersion(policy), basis: "The district's academic and attendance eligibility rules on the date above. Association rules are applied by the association." },
+    rule: { version: ruleVersion(policy), basis: "The district's academic, attendance and physical clearance eligibility rules on the date above. Association rules are applied by the association." },
     athletes: shared.map(s => ({ athlete_ref: athleteRef(secret, agreement.id, s.studentId), name: s.name, grade: s.grade ?? null, status: statusOf(s.status) }))
       .sort((a, b) => a.name.localeCompare(b.name) || a.athlete_ref.localeCompare(b.athlete_ref)),
     withheld: team.students.length - shared.length,

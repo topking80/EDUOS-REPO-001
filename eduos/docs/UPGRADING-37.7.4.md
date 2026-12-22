@@ -20,8 +20,8 @@ The runner's historical fixed list ends at
 migration with `shippedMigrations()` and applies the discovered files in
 filename order. The checkout through ATH-14 part C (with its home-school
 cards follow-up), WATCH-01 phone sign-in and playback, TRN-01 route change comments and ATH-14 state
-association accounts (slices 1 to 3), Classroom Exchange, the WATCH-01 crew blur flag and recorded shows contains **354 numbered migration files**, with the highest
-prefix at 363 (`363_cox_pickup_review.sql`). Prefixes 335–363 are contiguous.
+association accounts (slices 1 to 3), Classroom Exchange, the WATCH-01 crew blur flag and recorded shows, and ATH-07 slice 1 contains **355 numbered migration files**, with the highest
+prefix at 364 (`364_ath07_physical_in_eligibility.sql`). Prefixes 335–364 are contiguous.
 Prefixes 084 and 141–149 are
 intentionally unused. Prefixes 083 and 086 each have two historical files;
 do not rename, renumber, fill gaps, or edit an already-applied migration.
@@ -187,6 +187,7 @@ The post-37.7.4 migration additions on this checkout are:
 | `361_watch01_stream_recordings.sql` | WATCH-01 slice 7, recorded shows. One definer-only table, `event_stream_recordings` (an event's recording as the streaming service's playback ID, an optional last day, and who published or withdrew it), under forced RLS with no runtime access. Definers let the school's principal or the superintendent publish a recording only once the event is over and its media consent is handled (every participant consented, or the lead says those who haven't are hidden in the recording), and withdraw it. The livestream credentials reader (db/356) also signs a published recording's address, and viewers get a catalog of public recorded shows and can buy their passes after the event (db/350's pass place is replaced). The video stays with the service; nothing reads images. No backfill. Apply the runtime grants template with the migration. |
 | `362_cox_district_oversight.sql` | COX-02. Replaces `eduos_cox_dashboard()` so the superintendent's school list also carries per-school counts (pending reviews, drafts, unreserved lots, active and partly confirmed reservations, completed transfers, expired reservations) for lots the school offers. Counts only; no identifiers, titles or other districts' details. No new table, grant or backfill. |
 | `363_cox_pickup_review.sql` | COX-03A. Adds a superintendent-only read projection for partially confirmed pickups involving the district. No staff identities, titles, other district school IDs, new grants, or mutation actions. No backfill. |
+| `364_ath07_physical_in_eligibility.sql` | ATH-07 slice 1. Adds `physical_rule` (`block`, `warn` or `off`; default `block`, the owner's answer) and `physical_days` (30 to 800; default 365) to the superintendent-only `sports_eligibility_policy`, and replaces `eduos_sports_eligibility_inputs()` so it also returns each athlete's latest physical clearance dates (db/152, dates only) and the school's today. **Behaviour change on upgrade:** in every district, an athlete with no physical on file or an expired one becomes not eligible (in the team view, the coach workspace, association attestations and the cross-district and association rosters, which still carry only `eligible: false`) until the dates are recorded or the superintendent chooses `warn` or `off`. No new table, grant or backfill. |
 
 These migration names describe schema changes, not proof that every associated
 client workflow or production integration is enabled. In particular, migrations
