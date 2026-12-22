@@ -121,6 +121,10 @@ describe("WATCH-01 recorded shows", { skip }, () => {
   });
 
   it("a family member needs the same pass; the school's lead watches without one", async () => {
+    const shop = await as("pa")("GET", "/api/commerce/shop");
+    assert.equal(shop.status, 200, JSON.stringify(shop.body));
+    assert.deepEqual(shop.body.data.recordings.map(r => [r.title, r.streamAccessMode, r.availableUntil]), [["Spring musical", "paid_pass", null]],
+      "the family's Tickets page lists the recorded show");
     assert.equal((await familyWatch("pa")).body.error, "stream_pass_required");
     const lead = await familyWatch("p1");
     assert.equal(lead.status, 200, JSON.stringify(lead.body)); assert.equal(new URL(lead.body.data.playback.hlsUrl).pathname, "/recMusical01.m3u8");
@@ -132,6 +136,7 @@ describe("WATCH-01 recorded shows", { skip }, () => {
     assert.equal((await viewerWatch()).body.error, "recording_not_found");
     assert.equal((await familyWatch("p1")).body.error, "recording_not_found");
     assert.deepEqual((await as(gran)("GET", "/api/viewer/recordings")).body.data, []);
+    assert.deepEqual((await as("pa")("GET", "/api/commerce/shop")).body.data.recordings, [], "and from the family's list");
     assert.equal((await withdraw("p1")).body.error, "recording_not_found");
 
     assert.equal((await publish("supt1", { playbackId: "recMusical02", availableUntil: hours(24), unconsentedMinorsMasked: true })).status, 200);

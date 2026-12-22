@@ -28,6 +28,7 @@ Map<String, Handler> viewerRoutes() => {
               'passes': [{'ticketTypeId': 't1', 'kind': 'stream_pass', 'priceCents': 500, 'currency': 'USD'}]},
           ]},
       'GET /api/viewer/passes': (_) => {'data': []},
+      'GET /api/viewer/recordings': (_) => {'data': []},
     };
 
 Future<(AppController, FakeServer)> launchViewer(WidgetTester tester, Map<String, Handler> extra) async {
@@ -192,6 +193,32 @@ void main() {
     expect(fake.sent('POST', '/api/viewer/events/e1/access'), hasLength(2), reason: 'the view asked the school again before it ran out');
     expect(find.text('You need a pass to watch this event.'), findsOneWidget);
     expect(find.textContaining('Playing'), findsNothing, reason: 'the video stops');
+  });
+
+  testWidgets('a recorded show plays through its own access check', (tester) async {
+    final played = <String>[];
+    StreamWatchSheet.player = (url, onError) {
+      played.add('$url');
+      return Text('Playing $url');
+    };
+    addTearDown(() => StreamWatchSheet.player = (url, onError) => StreamVideo(url: url, onError: onError));
+    final (_, fake) = await launchViewer(tester, {
+      'GET /api/viewer/recordings': (_) => {'data': [
+            {'eventId': 'r1', 'title': 'Winter Play', 'kind': 'play', 'school': 'Maple High', 'startsAt': '2026-12-18T23:00:00Z',
+              'availableUntil': '2027-01-31T00:00:00Z', 'access': 'free', 'passes': []},
+          ]},
+      'POST /api/viewer/events/r1/recording/access': (_) => {'data': {'playbackEnabled': true, 'eventId': 'r1', 'accessMode': 'free', 'token': 'x',
+            'expiresAt': later, 'playback': {'provider': 'mux', 'hlsUrl': 'https://stream.mux.com/winterPlayRec01.m3u8?token=a.b.c', 'expiresAt': later},
+            'playbackReason': null}},
+    });
+    expect(find.text('Recorded shows'), findsOneWidget);
+    expect(find.textContaining('Recorded '), findsWidgets);
+    await tester.tap(find.text('Watch recording'));
+    await tester.pumpAndSettle();
+    expect(played, ['https://stream.mux.com/winterPlayRec01.m3u8?token=a.b.c']);
+    expect(find.textContaining('Recording of Winter Play'), findsOneWidget);
+    expect(fake.sent('POST', '/api/viewer/events/r1/recording/access'), hasLength(1));
+    expect(fake.sent('POST', '/api/viewer/events/r1/access'), isEmpty, reason: 'a recording never asks for the live stream');
   });
 
   testWidgets('signing out ends the viewer session on the server and on the phone', (tester) async {

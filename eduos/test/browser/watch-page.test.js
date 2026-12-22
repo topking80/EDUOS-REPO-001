@@ -30,6 +30,12 @@ function startServer(state) {
     if (pathname === "/api/viewer/passkeys/p1/remove" && req.method === "POST") { state.removeCsrf = req.headers["x-csrf-token"]; state.removed = true; res.writeHead(204); return res.end(); }
     if (pathname === "/api/viewer/events") return json(res, 200, { data: [{ eventId: "e1", title: "Fall musical", kind: "play", school: "Maple High", startsAt: "2026-12-21T23:00:00Z",
       endsAt: "2026-12-22T01:00:00Z", live: true, access: "paid_pass", passes: [{ ticketTypeId: "t1", kind: "stream_pass", priceCents: 500, currency: "USD" }] }] });
+    if (pathname === "/api/viewer/recordings") return json(res, 200, { data: [{ eventId: "r1", title: "Winter concert", kind: "concert", school: "Maple High", startsAt: "2026-12-18T23:00:00Z",
+      availableUntil: "2027-01-31T00:00:00Z", access: "free", passes: [] }] });
+    if (pathname === "/api/viewer/events/r1/recording/access" && req.method === "POST") { state.recordingCsrf = req.headers["x-csrf-token"];
+      const expiresAt = new Date(Date.now() + 900e3).toISOString();
+      return json(res, 200, { data: { playbackEnabled: true, eventId: "r1", accessMode: "free", token: "t.s", expiresAt,
+        playback: { provider: "mux", hlsUrl: "https://stream.mux.com/winterConcertRec01.m3u8?token=a.b.c", expiresAt }, playbackReason: null } }); }
     const body = () => new Promise(r => { let b = ""; req.on("data", c => { b += c; }); req.on("end", () => r(b ? JSON.parse(b) : {})); });
     if (pathname === "/api/viewer/passes" && req.method === "GET") return json(res, 200, { data: state.bought ? [{ orderId: "o1", status: "paid", passKind: "stream_pass", eventId: "e1",
       title: "Fall musical", school: "Maple High", startsAt: "2026-12-21T23:00:00Z", totalCents: 500, currency: "USD", paymentId: "pay1", paymentStatus: "succeeded" }] : [] });
@@ -140,6 +146,18 @@ test("the viewer page signs in and out, under the CSP, and passes axe", { skip: 
   await page.eval(`HTMLMediaElement.prototype.canPlayType = window.__realCanPlay; document.getElementById("playerClose").click()`);
   assert.equal(await page.eval(`document.getElementById("video").getAttribute("src")`), null, "closing stops the video");
   assert.equal(await focusOn(), "Watch Fall musical", "closing goes back to the event");
+  // A recorded show (db/361) opens the same player through its own access check.
+  assert.match(await page.eval(`document.querySelector("#recordingList li").textContent`), /Winter concert.*Maple High.*Recorded.*Watch until.*Free/);
+  await page.eval(`HTMLMediaElement.prototype.canPlayType = t => t === "application/vnd.apple.mpegurl" ? "maybe" : "";`);
+  await page.eval(`document.querySelector('button[aria-label="Watch the recording of Winter concert"]').click()`);
+  await waitFor(`!document.getElementById("player").hidden`, "the player card for the recording");
+  assert.equal(state.recordingCsrf, "csrf-1", "opening a recording sends the CSRF token");
+  assert.ok(await page.eval(`document.querySelector("#recordingList li").contains(document.getElementById("player"))`), "the player opens inside the recording");
+  assert.match(await page.eval(`document.getElementById("playerWhat").textContent`), /^Recording of Winter concert, Maple High\./);
+  assert.equal(await page.eval(`document.getElementById("video").getAttribute("src")`), "https://stream.mux.com/winterConcertRec01.m3u8?token=a.b.c");
+  await axe("watching a recording");
+  await page.eval(`HTMLMediaElement.prototype.canPlayType = window.__realCanPlay; document.getElementById("playerClose").click()`);
+  assert.equal(await focusOn(), "Watch the recording of Winter concert", "closing goes back to the recording");
   const motion = () => page.eval(`(() => { const c = document.getElementById("checkout"); c.hidden = false; const n = getComputedStyle(c).animationName; c.hidden = true; return n; })()`);
   await page.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] });
   assert.equal(await motion(), "open", "the card moves as it opens");

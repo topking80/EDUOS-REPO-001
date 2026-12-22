@@ -30,7 +30,7 @@ async function showSignIn(schoolAccount) {
   });
   $("providers").replaceChildren(...(links.length ? links : [Object.assign(document.createElement("p"), { textContent: "Sign-in isn't turned on yet. Check back soon." })]));
   $("passkeySignIn").hidden = !hasPasskeys;
-  for (const id of ["account", "events", "mypasses", "checkout", "player", "passkeys"]) $(id).hidden = true;
+  for (const id of ["account", "events", "recordings", "mypasses", "checkout", "player", "passkeys"]) $(id).hidden = true;
   $("signin").hidden = false;
 }
 
@@ -42,6 +42,7 @@ const REFUSED = {
   stream_live_kill_switch_off: "The school hasn't started this stream yet. Try again closer to the start.",
   media_consent_masking_required: "The school is still getting this stream ready. Try again soon.",
   stream_not_found: "This stream isn't open to viewers right now.",
+  recording_not_found: "The school has taken this recording down.",
   pass_not_available: "That pass isn't on sale right now.",
   ticket_capacity_exceeded: "That pass is sold out.",
   paid_ticketing_not_configured: "This school isn't selling passes online yet.",
@@ -59,21 +60,26 @@ const openUnder = (card, b) => { b.closest("li").append(card); card.hidden = fal
 /** Closes that card and puts focus back on its event (the first button, Watch). */
 const closeCard = card => { card.hidden = true; card.closest("li").querySelector("button").focus(); };
 
-async function showEvents() {
-  const r = await get("/api/viewer/events");
-  const list = r.ok ? (await r.json()).data : [];
+const day = d => new Date(d).toLocaleDateString(undefined, { dateStyle: "medium" });
+
+/** Upcoming events, or with recorded true the recorded shows (WATCH-01 db/361), each with Watch and its passes. */
+async function showEvents(recorded = false) {
+  const r = await get(recorded ? "/api/viewer/recordings" : "/api/viewer/events");
+  const list = r.ok ? (await r.json()).data.map(e => ({ ...e, recorded })) : [];
   // The two cards may sit inside an old list item: keep them in the page.
   $("events").after($("checkout"), $("player"));
-  $("eventList").replaceChildren(...list.map(e => {
+  $(recorded ? "recordingList" : "eventList").replaceChildren(...list.map(e => {
     const li = document.createElement("li");
     const title = document.createElement("strong"); title.textContent = e.title;
     const when = document.createElement("span"); when.className = "when";
     const price = e.passes.length ? `Pass from ${money(Math.min(...e.passes.map(p => p.priceCents)), e.passes[0].currency)}` : e.access === "free" ? "Free" : "Passes not on sale yet";
-    when.textContent = `${e.school} · ${new Date(e.startsAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })} · ${price}`;
+    when.textContent = recorded
+      ? `${e.school} · Recorded ${day(e.startsAt)}${e.availableUntil ? ` · Watch until ${day(e.availableUntil)}` : ""} · ${price}`
+      : `${e.school} · ${new Date(e.startsAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })} · ${price}`;
     li.append(title, when);
     if (e.live) { const live = document.createElement("span"); live.className = "live"; live.textContent = "Live now"; li.append(live); }
     const actions = document.createElement("div"); actions.className = "actions";
-    actions.append(button("Watch", `Watch ${e.title}`, b => watch(e, b)));
+    actions.append(button("Watch", `Watch ${recorded ? "the recording of " : ""}${e.title}`, b => watch(e, b)));
     for (const p of e.passes) {
       const name = PASS_NAMES[p.kind] || "Pass", cost = money(p.priceCents, p.currency);
       const text = `Buy ${name.toLowerCase()}, ${cost}`;
@@ -82,8 +88,8 @@ async function showEvents() {
     li.append(actions);
     return li;
   }));
-  $("noEvents").hidden = list.length > 0;
-  $("events").hidden = false;
+  $(recorded ? "noRecordings" : "noEvents").hidden = list.length > 0;
+  $(recorded ? "recordings" : "events").hidden = false;
 }
 
 async function showPasses() {
@@ -156,7 +162,7 @@ function showVideo(playback, keepPlaying) {
 
 /** Asks the school's stream check again; a refusal (refund, stream off, closed to the public) stops the video. */
 async function openStream(e, renewing) {
-  const res = await send(`/api/viewer/events/${encodeURIComponent(e.eventId)}/access`, {}, await csrf());
+  const res = await send(`/api/viewer/events/${encodeURIComponent(e.eventId)}/${e.recorded ? "recording/" : ""}access`, {}, await csrf());
   if (res.status !== 200) {
     if (renewing) { stopPlayer(); $("playerNote").textContent = refused(res.body, "The stream has stopped."); }
     else say(refused(res.body, "Couldn't open the stream. Try again."));
@@ -164,7 +170,7 @@ async function openStream(e, renewing) {
   }
   const d = res.body.data, until = new Date(d.expiresAt).toLocaleTimeString(undefined, { timeStyle: "short" });
   current = e;
-  $("playerWhat").textContent = `${e.title}, ${e.school}. This view is good until ${until}; it renews while you watch.`;
+  $("playerWhat").textContent = `${e.recorded ? "Recording of " : ""}${e.title}, ${e.school}. This view is good until ${until}; it renews while you watch.`;
   showVideo(d.playback, renewing);
   clearTimeout(renew);
   renew = setTimeout(() => openStream(e, true).catch(() => {}), Math.max(30_000, Date.parse(d.expiresAt) - Date.now() - 60_000));
@@ -240,7 +246,7 @@ async function load() {
       const { data } = await r.json();
       $("name").textContent = data.displayName; $("email").textContent = data.email; $("via").textContent = data.signedInWith || "";
       $("signin").hidden = true; $("account").hidden = false;
-      const [, passes] = await Promise.all([showEvents(), showPasses(), showPasskeys()]);
+      const [, passes] = await Promise.all([showEvents(), showPasses(), showPasskeys(), showEvents(true)]);
       await finishReturn(passes);
       return;
     }

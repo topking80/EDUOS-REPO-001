@@ -195,6 +195,23 @@ void streamTests() {
     expect(find.textContaining('secret-token'), findsNothing, reason: 'the playback token is never shown');
   });
 
+  testWidgets('a recorded show is listed and watched through its own access check (db/361)', (tester) async {
+    final fake = await pumpTickets(tester, 'parent', {
+      'GET /api/commerce/shop': (_) => {'data': {'events': [], 'recordings': [
+        {'id': 'r1', 'eventKind': 'play', 'title': 'Winter Play', 'startsAt': '2026-12-18T23:00:00Z', 'school': 'Maple High',
+          'availableUntil': null, 'streamAccessMode': 'paid_pass'},
+      ]}},
+      'POST /api/events/r1/recording/access': (_) => {'data': {'playbackEnabled': true, 'eventId': 'r1', 'accessMode': 'paid_pass',
+        'token': 'x', 'expiresAt': future, 'mediaPolicy': {'unconsentedExcludedOrBlurred': false}}},
+    }, enabled: true);
+    expect(find.text('Recorded shows'), findsOneWidget);
+    await tester.tap(find.text('Watch recording'));
+    await tester.pumpAndSettle();
+    expect(fake.sent('POST', '/api/events/r1/recording/access'), hasLength(1));
+    expect(fake.sent('POST', '/api/events/r1/stream/access'), isEmpty);
+    expect(find.text('Winter Play: recording'), findsOneWidget);
+  });
+
   testWidgets('without a pass, or when paused for media consent, Watch stream says why', (tester) async {
     var reply = 'stream_pass_required';
     await pumpTickets(tester, 'parent', {

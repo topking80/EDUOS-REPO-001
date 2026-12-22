@@ -33,9 +33,10 @@ class ViewerHomeScreen extends StatelessWidget {
 }
 
 class ViewerData {
-  const ViewerData(this.events, this.passes);
+  const ViewerData(this.events, this.passes, [this.recordings = const []]);
   final List<Json> events;
   final List<Json> passes;
+  final List<Json> recordings;
 }
 
 const viewerPassNames = {'stream_pass': 'Event pass', 'season_stream_pass': 'Season pass'};
@@ -53,6 +54,7 @@ String viewerError(ApiException e) => switch (e.error) {
       'stream_live_kill_switch_off' => 'The school hasn\'t started this stream yet. Try again closer to the start.',
       'media_consent_masking_required' => 'The school is still getting this stream ready. Try again soon.',
       'stream_not_found' => 'This stream isn\'t open to viewers right now.',
+      'recording_not_found' => 'The school has taken this recording down.',
       'pass_not_available' => 'That pass isn\'t on sale right now.',
       'ticket_capacity_exceeded' => 'That pass is sold out.',
       'paid_ticketing_not_configured' || 'price_below_fees' => 'This school isn\'t selling passes online yet.',
@@ -64,8 +66,8 @@ class ViewerBody extends StatelessWidget {
   const ViewerBody({super.key});
 
   static Future<ViewerData> load(ApiClient api) async {
-    final r = await Future.wait([api.get('/api/viewer/events'), api.get('/api/viewer/passes')]);
-    return ViewerData(objs(r[0]['data']), objs(r[1]['data']));
+    final r = await Future.wait([api.get('/api/viewer/events'), api.get('/api/viewer/passes'), api.get('/api/viewer/recordings')]);
+    return ViewerData(objs(r[0]['data']), objs(r[1]['data']), objs(r[2]['data']));
   }
 
   @override
@@ -89,6 +91,11 @@ class ViewerBody extends StatelessWidget {
             if (d.events.isEmpty) const EmptyState('No public school events right now.'),
             for (final e in d.events) _EventRow(event: e, onChanged: reload),
           ]),
+          // WATCH-01 (db/361): recordings the schools offer after an event, watched with the same passes.
+          if (d.recordings.isNotEmpty)
+            SectionCard(title: 'Recorded shows', children: [
+              for (final e in d.recordings) _EventRow(event: e, onChanged: reload, recorded: true),
+            ]),
           SectionCard(title: 'Your passes', children: [
             if (d.passes.isEmpty) const EmptyState('No passes yet.'),
             for (final p in d.passes)
@@ -112,9 +119,10 @@ class ViewerBody extends StatelessWidget {
 }
 
 class _EventRow extends StatefulWidget {
-  const _EventRow({required this.event, required this.onChanged});
+  const _EventRow({required this.event, required this.onChanged, this.recorded = false});
   final Json event;
   final Future<void> Function() onChanged;
+  final bool recorded;
 
   @override
   State<_EventRow> createState() => _EventRowState();
@@ -155,7 +163,8 @@ class _EventRowState extends State<_EventRow> {
       });
 
   Future<void> _watch() => _run((api) async {
-        final ev = widget.event, path = '/api/viewer/events/${Uri.encodeComponent(str(ev['eventId']))}/access';
+        final ev = widget.event, id = Uri.encodeComponent(str(ev['eventId']));
+        final path = widget.recorded ? '/api/viewer/events/$id/recording/access' : '/api/viewer/events/$id/access';
         Future<Json> ask() async => obj((await api.post(path, const {})).data);
         final first = await ask();
         if (!mounted) return;
@@ -163,7 +172,10 @@ class _EventRowState extends State<_EventRow> {
           context: context,
           isScrollControlled: true,
           builder: (_) => StreamWatchSheet(
-              title: '${str(ev['title'], 'School event')}, ${str(ev['school'])}', first: first, again: ask, errorText: viewerError),
+              title: '${widget.recorded ? 'Recording of ' : ''}${str(ev['title'], 'School event')}, ${str(ev['school'])}',
+              first: first,
+              again: ask,
+              errorText: viewerError),
         );
       });
 
@@ -186,11 +198,25 @@ class _EventRowState extends State<_EventRow> {
           Expanded(child: Text(title, style: Theme.of(context).textTheme.titleMedium)),
           if (boolean(e['live'])) const StatusChip('live', text: 'Live now', tone: ChipTone.info),
         ]),
-        Text([str(e['school']), fmtDay(date(e['startsAt'])), fmtTime(date(e['startsAt'])), price].where((v) => v.isNotEmpty).join(' · '),
+        Text(
+            (widget.recorded
+                    ? [
+                        str(e['school']),
+                        'Recorded ${fmtDay(date(e['startsAt']))}',
+                        if (date(e['availableUntil']) != null) 'Watch until ${fmtDay(date(e['availableUntil']))}',
+                        price,
+                      ]
+                    : [str(e['school']), fmtDay(date(e['startsAt'])), fmtTime(date(e['startsAt'])), price])
+                .where((v) => v.isNotEmpty)
+                .join(' · '),
             style: Theme.of(context).textTheme.bodySmall),
         const SizedBox(height: 8),
         Wrap(spacing: 8, runSpacing: 8, children: [
-          FilledButton(onPressed: _busy ? null : _watch, child: Text('Watch', semanticsLabel: 'Watch $title')),
+          FilledButton(
+              onPressed: _busy ? null : _watch,
+              child: widget.recorded
+                  ? Text('Watch recording', semanticsLabel: 'Watch the recording of $title')
+                  : Text('Watch', semanticsLabel: 'Watch $title')),
           for (final p in passes)
             OutlinedButton(onPressed: _busy ? null : () => _buy(p), child: Text(_buyText(p), semanticsLabel: '${_buyText(p)}, for $title')),
         ]),
