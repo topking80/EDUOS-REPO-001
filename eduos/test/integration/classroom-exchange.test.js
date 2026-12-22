@@ -66,6 +66,37 @@ describe("COX-01 Classroom Exchange", { skip: !PG_URL, concurrency: false }, () 
     assert.equal(cs.status,403);
   });
 
+  it("COX-02 reports every offering-school metric through the full lot lifecycle", async () => {
+    const snapshot = async () => get(await home("supt1"),"schools",ID.s1);
+    const keys = ["draftLots","pendingReviews","unreservedLots","activeReservations","awaitingConfirmation","completedTransfers","expiredReservations"];
+    const baseline = await snapshot();
+    const check = async (...delta) => {
+      const current = await snapshot();
+      for (const [i,key] of keys.entries()) assert.equal(current[key],baseline[key]+delta[i],key);
+    };
+    const item = ok(await make("t1"),201).id;
+    await check(1,0,0,0,0,0,0);
+    ok(await advance("t1",item,"submit"));
+    await check(0,1,0,0,0,0,0);
+    ok(await advance("p1",item,"approve"));
+    await check(0,0,1,0,0,0,0);
+    const a = ok(await advance("t2",item,"request"),201).id;
+    ok(await claim("p1",a,"reserve"));
+    await check(0,0,0,1,0,0,0);
+    await admin.query("UPDATE classroom_exchange_claims SET expires_at=now()-interval '1 second' WHERE id=$1",[a]);
+    await check(0,0,1,0,0,0,1);
+    const b = ok(await advance("t2",item,"request"),201).id;
+    ok(await claim("p1",b,"reserve"));
+    await check(0,0,0,1,0,0,1);
+    ok(await claim("p1",b,"acknowledge"));
+    await check(0,0,0,0,1,0,1);
+    ok(await claim("t2",b,"acknowledge"));
+    await check(0,0,0,0,0,1,1);
+    ok(await setup("supt1",ID.s1,false));
+    try { await check(0,0,0,0,0,1,1); }
+    finally { ok(await setup("supt1",ID.s1)); }
+  });
+
   it("requires independent school review; browse exposes no person IDs or other districts’ lots", async () => {
     for (const invalid of [{price:3},{title:"https://example.test"},{title:"Student records"},{category:"chemicals"},{quantity:501},{authorized:false}])
       assert.equal((await make("t1",{...lotData,...invalid})).status,400,JSON.stringify(invalid));
@@ -106,6 +137,12 @@ describe("COX-01 Classroom Exchange", { skip: !PG_URL, concurrency: false }, () 
     assert.equal(get(await home("t2"),"catalog",item),undefined);
     assert.equal((await claim("outside",winning,"acknowledge")).status,404);
     ok(await claim("p1",winning,"acknowledge"));
+    const oversight = get(await home("supt1"),"schools",ID.s1);
+    assert.equal(oversight.awaitingConfirmation,1);
+    assert.equal(oversight.activeReservations,0);
+    assert.equal(get(await home("supt2"),"schools",ID.s1),undefined);
+    assert.equal((await home("t2")).schools,undefined);
+
     assert.equal(get(await home(who),"requests",winning).status,"reserved");
     assert.equal(get(await home(who),"requests",winning).expiresAt,null,"a partly acknowledged pickup must not expire");
     assert.equal((await claim("p1",winning,"acknowledge")).status,409);
@@ -262,6 +299,9 @@ describe("COX-01 Classroom Exchange", { skip: !PG_URL, concurrency: false }, () 
     await inRow("Confirm pickup","Reference books"); await click("Confirm pickup","dialog[open]");
     await wait("Picked up","Reference books");
     assert.equal((await admin.query("SELECT status FROM classroom_exchange_lots WHERE id=$1",[item])).rows[0].status,"transferred");
+    const s1=(await admin.query("SELECT name FROM schools WHERE id=$1",[ID.s1])).rows[0].name;
+    await open("supt1"); await wait("picked up",s1);
+    assert.doesNotMatch(await page.mainText(),/Fictional Atlas Book Set/);
     assert.equal(await page.eval("document.documentElement.scrollWidth <= innerWidth"),true);
     assert.deepEqual(page.errors,[]);
   });
