@@ -140,7 +140,9 @@ describe("EduOS against real PostgreSQL", { skip }, () => {
       // ATH-14 state associations slice 2 (db/356): district links and the association's overseen games and rosters, definers only.
       "district_association_links", "state_association_games", "state_association_rosters",
       // ATH-14 state associations slice 3 (db/359): the association's officials and assignments, and each district's received copies, definers only.
-      "state_association_officials", "state_association_official_assignments", "athletic_association_officials_received"];
+      "state_association_officials", "state_association_official_assignments", "athletic_association_officials_received",
+      // WATCH-01 slice 7 (db/360): the crew's blur flags, set and read only through eduos_stream_blur_* definers.
+      "event_stream_blur_flags", "event_stream_recordings"];
     // COX-01 (migration 358): cross-district exchange is accessible only through guarded definers.
     const exchangeTables = ["classroom_exchange_schools", "classroom_exchange_lots",
       "classroom_exchange_claims", "classroom_exchange_events"];

@@ -12,6 +12,19 @@ The [master roadmap](MASTER-ROADMAP.md) says *what* EduOS must do and how far ea
 
 **The sequence numbers are not GitHub PR numbers.** Several rows need their own source audit before a branch is created; "Missing" in the roadmap means "not found", not "proven absent". Historical baseline: `main` at `34f148fc` (merge #480), 7 December 2026 at 07:14 Eastern. Current-main marker: `origin/main` at `a1f8b313` (merge #562), 10 December 2026; reconciled through #562.
 
+## Next execution queue — 21 December 2026
+
+Scope and evidence are pinned in [Current priorities](MASTER-ROADMAP.md#current-priorities--21-december-2026-1004-pm-eastern). This small queue supersedes stale status labels in older checkpoints below; it does not rename any roadmap ID.
+
+| Order | Row | Next reviewable outcome | Evidence before calling it done |
+|---|---|---|---|
+| 1 | WATCH-01 | Finish web playback-stop regression [#823](https://github.com/topking80/EDUOS-REPO-001/pull/823); then build recorded-show screens on [#822](https://github.com/topking80/EDUOS-REPO-001/pull/822). | Browser covers sign-out and unavailable playback. Recordings: publish, view with a valid pass, and refuse when consent/masking or pass requirements are not met, or access is withdrawn/expired. Flutter coverage separately. |
+| 2 | COX-02 | Resolve the duplicate `360` prefix in [#815](https://github.com/topking80/EDUOS-REPO-001/pull/815), update documented migration inventory, then review oversight. | Migration collision and upgrade-guide checks; synthetic sign-in verifies one school's counts, superintendent-only access, no listing titles and another district denied. |
+| 3 | DIR-06F5F3 | Verify source completeness after [#812](https://github.com/topking80/EDUOS-REPO-001/pull/812). | Match expected state and district identity to retained source evidence; reject omissions and keep publication closed. |
+| 4 | APP-03 / Lesson Studio | Plan rights-labeled source collections; keep publishing and assignment out of this slice. | Published source/rights label validation, blocked unsafe links, and student materials omit teacher-only answers. |
+| 5 | HD-01 | Exercise one synthetic web walkthrough from [#821](https://github.com/topking80/EDUOS-REPO-001/pull/821) before any provider work. | Keyboard, visible Stop, stale callback/role-change negatives, no media capture or external calls. |
+| Release gate | Phase 9 | Run a one-school, web-only private rehearsal when an isolated host and operator are available. | Verify role sign-in, two-district separation, database upgrade and restore. No launch on CI evidence alone. |
+
 ## What every PR must carry
 
 | Area | Evidence |
@@ -81,7 +94,7 @@ The [master roadmap](MASTER-ROADMAP.md) says *what* EduOS must do and how far ea
 | 2.12 | OPS-12 | School events and activities | — | integration test | **#435 merged**: API, DB, web and Flutter audit; two event-route bugs fixed. Production rollout evidence remains |
 | 2.13 | OPS-15 | District budgets and financial reporting | FIN-02 | `district-budget-report.test.js` | Agent (API: slice 1 — read-only district budget report for one fiscal year, district-wide superintendent only; web and Flutter screens remain), Owner (screens) |
 | 2.14 | OPS-16 | School operational analytics (aggregates only, no individual profiling) | — | `operations-analytics.test.js` | Agent (API: facilities and meal-service counts **#483**, supply-request counts **#526**, school-set minimum **#535**; web and Flutter screens for principals, vice principals and the superintendent merged in **#624**; more queues and sources next) |
-| 2.15 | WATCH-01 | School event streams and recorded shows for viewers outside the district (grandparents, former students): viewer accounts, a public stream audience the school chooses, passes, playback, recordings | 2.12, FIN-08 | integration tests | ENG-04 brief: `docs/WATCH-01-COMMUNITY-STREAM-VIEWERS-REQUIREMENTS.md` (owner asked and answered 19 Dec 2026). Slices 1, 1b and 2 merged (#734, #737, #744); slice 3 (viewer purchase, `db/350`, #760) merged; slice 4 (access check for viewers, `db/351`, #775) merged; slice 5 web screens (#779) merged; phone sign-in for viewers (`db/354`, #782) merged; Flutter viewer screens (#789) merged; slice 6 signed playback (`db/356`, #791) merged; web video player (#813) merged; phone video player in review |
+| 2.15 | WATCH-01 | School event streams and recorded shows for viewers outside the district (grandparents, former students): viewer accounts, a public stream audience the school chooses, passes, playback, recordings | 2.12, FIN-08 | integration tests | ENG-04 brief: `docs/WATCH-01-COMMUNITY-STREAM-VIEWERS-REQUIREMENTS.md` (owner asked and answered 19 Dec 2026). Slices 1, 1b and 2 merged (#734, #737, #744); slice 3 (viewer purchase, `db/350`, #760) merged; slice 4 (access check for viewers, `db/351`, #775) merged; slice 5 web screens (#779) merged; phone sign-in for viewers (`db/354`, #782) merged; Flutter viewer screens (#789) merged; slice 6 signed playback (`db/356`, #791) merged; web video player (#813) merged; phone video player (#817) merged; slice 7 crew blur flag (`db/360`, [#819](https://github.com/topking80/EDUOS-REPO-001/pull/819)) merged; recorded shows server/API (`db/361`, [#822](https://github.com/topking80/EDUOS-REPO-001/pull/822)) merged; recording screens remain |
 
 ## Cross-cutting signing security: SIGN-01
 
@@ -600,7 +613,7 @@ the project is correctly waiting on the owner decisions and UI work listed here.
 | #693 | SAFE-06 | Merged | Neutral notices when a district alert starts (`db/328`). | Broader owner-approved scope. |
 | #692 / #690 / #685 / #635 / #633 | PHOTO-01 | Merged | Slices 6 / 5 / 4 / 3 / 2. | Wider all-person profile and display scope. |
 | #689 / #686 / #683 / #680 | ART-2 | Merged | State and territory artwork sheets and linking. | — |
-| #688 / #734 / #737 | WATCH-01 | Merged | Requirements, viewer accounts (`db/336`), passkeys (`db/337`); slice 2 (public streams and catalog, `db/340`, #744) merged; slice 3 (viewer purchase, `db/350`, #760) merged; slice 4 (access check for viewers, `db/351`, #775) merged; slice 5 web screens (#779) merged; phone sign-in for viewers (`db/354`, #782) merged; Flutter viewer screens (#789) merged; slice 6 signed playback (`db/356`, #791) merged; web video player (#813) merged; phone video player in review. | Slices 7 to 9. |
+| #688 / #734 / #737 | WATCH-01 | Merged | Requirements, viewer accounts (`db/336`), passkeys (`db/337`); slice 2 (public streams and catalog, `db/340`, #744) merged; slice 3 (viewer purchase, `db/350`, #760) merged; slice 4 (access check for viewers, `db/351`, #775) merged; slice 5 web screens (#779) merged; phone sign-in for viewers (`db/354`, #782) merged; Flutter viewer screens (#789) merged; slice 6 signed playback (`db/356`, #791) merged; web video player (#813) merged; phone video player (#817) merged; slice 7 crew blur flag (`db/360`, #819) merged; slice 7 recorded shows, server side (`db/361`), in review. | Recorded shows, slices 8 and 9. |
 | #641 / #644 / #560 | FIN-13c / FIN-13a/b | Merged | FIN-13c slices and FIN-13a/b foundation. | Earlier "not merged" statements obsolete. |
 | #620, #616-#619, #622-#624, #587-#589 | ATH-03, APP-14, TRN-05, SAFE-08, SAFE-10, FED-09, TRN-09, OPS-16, APP-13, TRN-08 | Merged | Screens older rows called "in review". | — |
 | #515 | Reporting UI | Merged | Print-layout fix. | Earlier "open" statements obsolete. |

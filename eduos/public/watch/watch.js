@@ -14,9 +14,12 @@ const send = async (path, body, token) => {
   return { status: r.status, body: await r.json().catch(() => ({})) };
 };
 const say = text => { $("status").textContent = text; };
+// A message stays until the next press, so it never covers the page for long.
+document.addEventListener("click", e => { if (e.target.closest("button")) say(""); }, true);
 const get = path => fetch(path, { credentials: "same-origin", headers: { accept: "application/json" } });
 
 async function showSignIn(schoolAccount) {
+  stopPlayer();
   $("school").hidden = !schoolAccount;
   const r = await get("/api/viewer/providers");
   const list = r.ok ? (await r.json()).data : [];
@@ -51,9 +54,16 @@ const button = (text, label, onClick, cls) => {
 };
 let pending = null;
 
+/** Opens the checkout or player card inside the event whose button was pressed. */
+const openUnder = (card, b) => { b.closest("li").append(card); card.hidden = false; card.focus(); };
+/** Closes that card and puts focus back on its event (the first button, Watch). */
+const closeCard = card => { card.hidden = true; card.closest("li").querySelector("button").focus(); };
+
 async function showEvents() {
   const r = await get("/api/viewer/events");
   const list = r.ok ? (await r.json()).data : [];
+  // The two cards may sit inside an old list item: keep them in the page.
+  $("events").after($("checkout"), $("player"));
   $("eventList").replaceChildren(...list.map(e => {
     const li = document.createElement("li");
     const title = document.createElement("strong"); title.textContent = e.title;
@@ -104,7 +114,7 @@ async function buy(e, p, b) {
     if (!pay?.sandbox) { say("Couldn't open the payment page. Try again."); return; }
     pending = { orderId: res.body.data.order.id, title: e.title };
     $("checkoutWhat").textContent = `${PASS_NAMES[p.kind] || "Pass"} for ${e.title}: ${money(p.priceCents, p.currency)}.`;
-    $("checkout").hidden = false; $("checkout").focus();
+    openUnder($("checkout"), b);
   } catch { say("You're offline. Try again when you're connected."); }
   finally { b.disabled = false; }
 }
@@ -124,15 +134,20 @@ const NO_SERVICE = "Your pass works. The video plays here once the school connec
 const NO_HLS = "Your pass works, but this browser can't play the stream. Try Safari or Chrome, or the EduOS app.";
 let current = null, renew = null, lastRetry = 0;
 
+/** Hides the video and stops it: a hidden video keeps playing its sound. */
+function hideVideo() {
+  const v = $("video"); v.pause(); v.removeAttribute("src"); v.load(); v.hidden = true;
+}
+
 function stopPlayer() {
   clearTimeout(renew); renew = null; current = null;
-  const v = $("video"); v.pause(); v.removeAttribute("src"); v.load(); v.hidden = true;
+  hideVideo();
 }
 
 function showVideo(playback, keepPlaying) {
   const v = $("video");
-  if (!playback?.hlsUrl) { v.hidden = true; v.removeAttribute("src"); $("playerNote").textContent = NO_SERVICE; return; }
-  if (!v.canPlayType("application/vnd.apple.mpegurl")) { v.hidden = true; $("playerNote").textContent = NO_HLS; return; }
+  if (!playback?.hlsUrl) { hideVideo(); $("playerNote").textContent = NO_SERVICE; return; }
+  if (!v.canPlayType("application/vnd.apple.mpegurl")) { hideVideo(); $("playerNote").textContent = NO_HLS; return; }
   $("playerNote").textContent = "";
   v.hidden = false;
   // A renewal leaves a playing video alone; the new address is used if it stops.
@@ -160,7 +175,7 @@ async function watch(e, b) {
   b.disabled = true;
   try {
     if (!await openStream(e, false)) return;
-    $("player").hidden = false; $("player").focus();
+    openUnder($("player"), b);
   } catch { say("You're offline. Try again when you're connected."); }
   finally { b.disabled = false; }
 }
@@ -177,13 +192,13 @@ $("payTest").addEventListener("click", async () => {
   const b = $("payTest"); b.disabled = true;
   try {
     say(await confirmPass(pending.orderId, { testOutcome: "sandbox_success" }));
-    pending = null; $("checkout").hidden = true;
-    await showPasses(); $("mypasses").scrollIntoView({ block: "nearest" });
+    pending = null; closeCard($("checkout"));
+    await showPasses();
   } catch { say("You're offline. Try again when you're connected."); }
   finally { b.disabled = false; }
 });
-$("payCancel").addEventListener("click", () => { pending = null; $("checkout").hidden = true; say("Not bought. The pass is released in a few minutes."); });
-$("playerClose").addEventListener("click", () => { stopPlayer(); $("player").hidden = true; $("events").scrollIntoView({ block: "nearest" }); });
+$("payCancel").addEventListener("click", () => { pending = null; closeCard($("checkout")); say("Not bought. The pass is released in a few minutes."); });
+$("playerClose").addEventListener("click", () => { stopPlayer(); closeCard($("player")); });
 
 /** Back from a hosted payment page: confirm that payment, then show the passes. */
 async function finishReturn(passes) {
