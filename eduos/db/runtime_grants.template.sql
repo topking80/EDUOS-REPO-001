@@ -2067,7 +2067,7 @@ GRANT EXECUTE ON FUNCTION eduos_official_contest_playoff(uuid), eduos_athletic_a
   eduos_state_association_official_add(uuid,uuid,text,text,text[],date,date), eduos_state_association_official_retire(uuid,uuid,uuid,text),
   eduos_state_association_playoff_games(uuid,uuid), eduos_state_association_official_assign(uuid,uuid,uuid,uuid,text,jsonb),
   eduos_state_association_official_unassign(uuid,uuid,uuid,uuid,text,jsonb) TO eduos_app;
--- ATH-13 sanctions, slice 1 (db/366): the member list and sanctions (owner-only),
+-- ATH-13 sanctions, slice 1 (db/367): the member list and sanctions (owner-only),
 -- and each district's received copies (district tenant, definer-only). No table
 -- access. The district definers check the superintendent, the school's principal
 -- or athletic director, or the named coach; the staff definers take the viewer's

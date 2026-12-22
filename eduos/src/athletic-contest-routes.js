@@ -39,7 +39,7 @@ export function parseContestFilter(query) {
 
 export function parseContestResult(body, correction = false) {
   const keys = ["homeScore", "awayScore", "outcome"];
-  // ATH-13: a correction may name the state association sanction (a forfeit) it applies; db/366 checks it.
+  // ATH-13: a correction may name the state association sanction (a forfeit) it applies; db/367 checks it.
   if (correction) keys.push("reason", "sanctionRef");
   if (!keysOnly(body, keys) || !validScore(body.homeScore) || !validScore(body.awayScore)
       || !outcomes.includes(body.outcome) || (correction && !validText(body.reason, 500, 3))

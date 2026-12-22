@@ -1,4 +1,4 @@
-// ATH-13 sanctions, slice 1 (db/366), against real PostgreSQL as the runtime
+// ATH-13 sanctions, slice 1 (db/367), against real PostgreSQL as the runtime
 // role. A linked district's superintendent sends the member list (schools,
 // sports, teams; names only); the association's athletics or admin group
 // issues, amends, rescinds and closes sanctions against a member school, team
