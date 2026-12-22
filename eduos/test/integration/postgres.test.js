@@ -148,7 +148,9 @@ describe("EduOS against real PostgreSQL", { skip }, () => {
       "event_stream_blur_flags", "event_stream_recordings", "event_show_ratings", "viewer_refund_delegates", "viewer_refund_requests"];
     // COX-01 (migration 358): cross-district exchange is accessible only through guarded definers.
     const exchangeTables = ["classroom_exchange_schools", "classroom_exchange_lots",
-      "classroom_exchange_claims", "classroom_exchange_events"];
+      "classroom_exchange_claims", "classroom_exchange_events",
+      // COX-04 (migration 371): reminder stamps, definer/owner only.
+      "classroom_exchange_reminders"];
     definerOnly.push(...exchangeTables);
     for (const table of exchangeTables) {
       for (const privilege of ["SELECT", "INSERT", "UPDATE", "REFERENCES"])

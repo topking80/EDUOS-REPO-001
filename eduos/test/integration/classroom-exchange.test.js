@@ -43,7 +43,7 @@ describe("COX-01 Classroom Exchange", { skip: !PG_URL, concurrency: false }, () 
   before(async () => {
     db = await createDatabase();
     idp = await startIdp();
-    const env = baseEnv({ OIDC_ISSUER: idp.issuer, EDUOS_APP_ROLE: db.names.app });
+    const env = baseEnv({ COX_REMINDER_INTERVAL_SECONDS: "0", OIDC_ISSUER: idp.issuer, EDUOS_APP_ROLE: db.names.app });
     const m = await run(["src/migrate.js"], { ...env, DATABASE_URL: db.ownerUrl });
     assert.equal(m.code, 0, m.out);
     await seed(db.adminUrl, idp.issuer);
@@ -73,6 +73,107 @@ describe("COX-01 Classroom Exchange", { skip: !PG_URL, concurrency: false }, () 
     const cs = await fetch(server.base+BASE+"/lots", { method:"POST", headers:{ cookie:sessions.t1.cookie, "content-type":"application/json" },
       body:JSON.stringify({ commandId:randomUUID(), lot:lotData }) });
     assert.equal(cs.status,403);
+  });
+
+  it("COX-04 routes once per command and reminds only eligible staff at each threshold", async () => {
+    Object.assign(process.env, baseEnv({ DATABASE_URL: db.appUrl }));
+    const { runCoxReminders } = await import("../../src/cox-reminders.js");
+    const runtime = new pg.Pool({ connectionString: db.appUrl });
+    const runAt = asOf => runCoxReminders({ db: runtime, asOf });
+    const notices = async () => (await admin.query(`SELECT district_id,school_id,recipient_user_id,title,body,ref_id
+      FROM notification_outbox WHERE ref_type='classroom_exchange' AND channel='in_app' ORDER BY created_at,id`)).rows;
+    let seen = 0;
+    async function expectRecipients(...ids) {
+      const rows = (await notices()).slice(seen);
+      seen += rows.length;
+      assert.deepEqual(rows.map(r => r.recipient_user_id).sort(), ids.sort());
+      for (const r of rows) {
+        const remote = [outside,USERS.supt2[0]].includes(r.recipient_user_id);
+        assert.equal(r.district_id, remote ? ID.d2 : ID.d1);
+        assert.equal(r.school_id, idsOfLeaders.includes(r.recipient_user_id) ? null : remote ? ID.sd2 : ID.s1);
+        assert.equal(r.title, "Classroom Exchange");
+        assert.equal(r.body, "Open Classroom Exchange in EduOS for an update.");
+        assert.equal(r.ref_id, null);
+      }
+    }
+    const idsOfLeaders = [USERS.supt1[0],USERS.supt1b[0],USERS.supt2[0]];
+    const principal = USERS.p1[0];
+    try {
+      ok(await toggle("supt1",ID.s1)); ok(await toggle("supt2",ID.sd2));
+      const lot = ok(await make("t1",{ ...lotData, title: "Private local title", networkKind: "reading_books" }),201).id;
+      const commandId = randomUUID();
+      for (const result of await Promise.all([1,2].map(() => advance("t1",lot,"submit",{ commandId })))) ok(result);
+      await expectRecipients(principal);
+      ok(await advance("p1",lot,"approve"));
+      await expectRecipients(USERS.t1[0]);
+      const id = ok(await advance("outside",lot,"request"),201).id;
+      await expectRecipients(principal);
+      ok(await claim("p1",id,"reserve"));
+      await expectRecipients(outside);
+      const expiry = new Date("2040-01-03T00:00:00Z");
+      await admin.query("UPDATE classroom_exchange_claims SET expires_at=$2 WHERE id=$1",[id,expiry]);
+      const due = new Date(+expiry - 12*3600000);
+      await runAt(new Date(+due-1)); await runAt(expiry);
+      ok(await toggle("supt2",ID.sd2,false));
+      await runAt(due);
+      await expectRecipients();
+      ok(await toggle("supt2",ID.sd2));
+      await Promise.all([runAt(due),runAt(due)]);
+      await runAt(due);
+      await expectRecipients(principal,outside);
+      ok(await claim("p1",id,"acknowledge"));
+      await expectRecipients(outside,...idsOfLeaders);
+      const { rows: [ack] } = await admin.query(`SELECT ceil(extract(epoch FROM at)*1000)::bigint AS ms
+        FROM classroom_exchange_events WHERE target_id=$1 AND action='acknowledge'`,[id]);
+      const stalled = Number(ack.ms)+24*3600000;
+      await runAt(new Date(stalled-1));
+      await expectRecipients();
+      ok(await review("supt1",id,"contact_schools"));
+      await expectRecipients(principal);
+      await admin.query("UPDATE memberships SET status='disabled' WHERE user_id=$1",[outside]);
+      try {
+        await runAt(new Date(stalled));
+        await expectRecipients(USERS.supt2[0]);
+      } finally { await admin.query("UPDATE memberships SET status='active' WHERE user_id=$1",[outside]); }
+      await runAt(new Date(stalled)); await runAt(new Date(stalled));
+      await expectRecipients(outside);
+      ok(await claim("outside",id,"acknowledge"));
+      await expectRecipients(principal);
+      await runAt(expiry);
+      await expectRecipients();
+
+      const second = await publish("More books","reading_books");
+      const request = ok(await advance("outside",second,"request"),201).id;
+      ok(await claim("p1",request,"reserve"));
+      await expectRecipients(principal,USERS.t1[0],principal,outside);
+      ok(await claim("outside",request,"cancel"));
+      await expectRecipients(principal);
+      const { rows: [cancelled] } = await admin.query("SELECT expires_at FROM classroom_exchange_claims WHERE id=$1",[request]);
+      await runAt(new Date(+cancelled.expires_at-3600000));
+      await expectRecipients();
+      ok(await advance("outside",second,"request"),201);
+      ok(await advance("p1",second,"withdraw"));
+      await expectRecipients(principal,USERS.t1[0],outside);
+    } finally {
+      await runtime.end();
+      ok(await toggle("supt1",ID.s1,false)); ok(await toggle("supt2",ID.sd2,false));
+    }
+  });
+
+  it("COX-04 denies direct runtime access to stamps, dispatch and staff lookup", async () => {
+    const runtime = new pg.Client(db.appUrl);
+    await runtime.connect();
+    try {
+      for (const name of ["pu","pa","supt2","p1"]) {
+        await runtime.query("SELECT set_config('app.role',$1,false),set_config('app.user_id',$2,false),set_config('app.district_id',$3,false)",
+          [USERS[name][3][0][2],USERS[name][0],name==="supt2" ? ID.d2 : ID.d1]);
+        for (const sql of ["SELECT * FROM classroom_exchange_reminders","INSERT INTO classroom_exchange_reminders DEFAULT VALUES",
+          "SELECT * FROM eduos_cox_staff(NULL,NULL,NULL)", "SELECT * FROM eduos_cox_stage_reminders(now())",
+          "SELECT * FROM eduos_cox_event_notices(NULL,NULL,NULL)"]) {
+          await assert.rejects(runtime.query(sql),{ code: "42501" });
+        }
+      }
+    } finally { await runtime.end(); }
   });
 
   it("COX-02 reports every offering-school metric through the full lot lifecycle", async () => {
