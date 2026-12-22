@@ -19,6 +19,7 @@ document.addEventListener("click", e => { if (e.target.closest("button")) say(""
 const get = path => fetch(path, { credentials: "same-origin", headers: { accept: "application/json" } });
 
 async function showSignIn(schoolAccount) {
+  stopPlayer();
   $("school").hidden = !schoolAccount;
   const r = await get("/api/viewer/providers");
   const list = r.ok ? (await r.json()).data : [];
@@ -133,15 +134,20 @@ const NO_SERVICE = "Your pass works. The video plays here once the school connec
 const NO_HLS = "Your pass works, but this browser can't play the stream. Try Safari or Chrome, or the EduOS app.";
 let current = null, renew = null, lastRetry = 0;
 
+/** Hides the video and stops it: a hidden video keeps playing its sound. */
+function hideVideo() {
+  const v = $("video"); v.pause(); v.removeAttribute("src"); v.load(); v.hidden = true;
+}
+
 function stopPlayer() {
   clearTimeout(renew); renew = null; current = null;
-  const v = $("video"); v.pause(); v.removeAttribute("src"); v.load(); v.hidden = true;
+  hideVideo();
 }
 
 function showVideo(playback, keepPlaying) {
   const v = $("video");
-  if (!playback?.hlsUrl) { v.hidden = true; v.removeAttribute("src"); $("playerNote").textContent = NO_SERVICE; return; }
-  if (!v.canPlayType("application/vnd.apple.mpegurl")) { v.hidden = true; $("playerNote").textContent = NO_HLS; return; }
+  if (!playback?.hlsUrl) { hideVideo(); $("playerNote").textContent = NO_SERVICE; return; }
+  if (!v.canPlayType("application/vnd.apple.mpegurl")) { hideVideo(); $("playerNote").textContent = NO_HLS; return; }
   $("playerNote").textContent = "";
   v.hidden = false;
   // A renewal leaves a playing video alone; the new address is used if it stops.
