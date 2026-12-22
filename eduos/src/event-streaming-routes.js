@@ -242,6 +242,40 @@ export function registerEventStreamingRoutes(app) {
     }
   });
 
+  // WATCH-01 slice 7 (db/360): the crew's blur flag. A principal or the superintendent flags students to
+  // blur or keep off camera; the event's crew (its principals, creator, coaches and advisors) reads the
+  // list, with the students whose media consent isn't approved. EduOS never looks at faces: the crew does it by hand.
+  const blurRefusal = e => e?.code === "42501" ? new HttpError(403, "stream_crew_required") : e?.code === "P0002" ? new HttpError(404, "event_not_found") : e;
+  app.get("/api/events/:id/stream/blur-list", requireSession, async (req, res, next) => {
+    if (!validId(req.params.id)) return res.status(400).json({ error: "invalid_event_id" });
+    try {
+      const data = await withTenantTransaction(req.actor, async c => {
+        const list = await rows(c, "SELECT * FROM eduos_stream_blur_list($1)", [req.params.id]);
+        await audit(c, req, "read", "event_stream_blur_list", req.params.id, `count=${list.length}`);
+        return list.map(r => ({ studentId: r.student_id, name: r.display_name, grade: r.grade_level, schoolFlag: r.school_flag, consentMissing: r.consent_missing }));
+      });
+      res.setHeader("Cache-Control", "no-store");
+      res.json({ data });
+    } catch (e) { sendError(res, next, blurRefusal(e)); }
+  });
+  app.put("/api/events/:id/stream/blur", requireSession, requireCsrf, async (req, res, next) => {
+    const b = req.body || {};
+    if (!validId(req.params.id) || !validId(b.studentId) || typeof b.blur !== "boolean" || Object.keys(b).some(k => !["studentId", "blur"].includes(k))) {
+      return res.status(400).json({ error: "invalid_blur_flag" });
+    }
+    try {
+      const data = await withTenantTransaction(req.actor, async c => {
+        const r = (await one(c, "SELECT eduos_stream_blur_set($1,$2,$3) AS r", [req.params.id, b.studentId, b.blur])).r;
+        if (r === "event_not_found") throw new HttpError(404, "event_not_found");
+        if (r === "not_allowed") throw new HttpError(403, "school_lead_required");
+        if (r === "student_not_at_school") throw new HttpError(400, "student_not_at_school");
+        await audit(c, req, b.blur ? "flag" : "unflag", "event_stream_blur", req.params.id, `student=${b.studentId}`);
+        return { studentId: b.studentId, blur: b.blur };
+      });
+      res.json({ data });
+    } catch (e) { sendError(res, next, blurRefusal(e)); }
+  });
+
   // Server-side paywall, kill switch, and media consent gate issuing a short-lived playback token.
   app.post("/api/events/:id/stream/access", requireSession, requireCsrf, async (req, res, next) => {
     const a = req.actor;

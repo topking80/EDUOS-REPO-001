@@ -2077,3 +2077,8 @@ REVOKE ALL ON FUNCTION eduos_cox_actor(), eduos_cox_enabled(uuid,uuid),
   eduos_cox_sync_school(), eduos_cox_network_label(text), eduos_cox_pair(uuid,uuid,uuid,uuid,text) FROM eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_cox_dashboard(), eduos_cox_set_school(uuid,boolean,boolean),
   eduos_cox_command(text,uuid,uuid,jsonb) TO eduos_app;
+
+-- 360 (WATCH-01 slice 7): the crew's blur flag. Definer-only table; the lead sets flags, the event's crew reads the list.
+REVOKE ALL ON event_stream_blur_flags FROM eduos_app;
+REVOKE ALL ON FUNCTION eduos_stream_blur_lead(uuid), eduos_stream_blur_crew(uuid) FROM eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_stream_blur_set(uuid, uuid, boolean), eduos_stream_blur_list(uuid) TO eduos_app;
