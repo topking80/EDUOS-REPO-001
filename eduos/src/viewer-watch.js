@@ -8,8 +8,7 @@
 import rateLimit from "express-rate-limit";
 import { pool, withTenantTransaction } from "./db.js";
 import { requireCsrf } from "./auth.js";
-import { evaluateStreamAccess, signStreamToken, verifyStreamToken } from "./event-streaming.js";
-import { countUnconsentedParticipants, signingSecret, userHasStreamPass } from "./event-streaming-routes.js";
+import { issueStreamAccess, streamClaims, streamGate, verifiedStream } from "./event-streaming-routes.js";
 import { buyerActor, buyerUser } from "./viewer-passes.js";
 import { playbackFor } from "./stream-playback.js";
 import { HttpError, audit, one, sendError, validId } from "./role-app-util.js";
@@ -25,30 +24,22 @@ async function placeOfEvent(viewerId, eventId, recorded = false) {
 /** The gate for this viewer, in the event's own district and school. A recorded show passes the same gate, as if live. */
 async function gateFor(c, actor, eventId, recorded = false) {
   const event = await one(c, `SELECT id,school_id,activity_id FROM school_events WHERE id=$1 AND district_id=$2 AND status IN ('published'${recorded ? ",'completed'" : ""})`, [eventId, actor.districtId]);
-  let stream = event && await one(c, "SELECT * FROM event_streams WHERE event_id=$1 AND district_id=$2 ORDER BY created_at DESC, id DESC LIMIT 1", [event.id, actor.districtId]);
+  const stream = event && await one(c, "SELECT * FROM event_streams WHERE event_id=$1 AND district_id=$2 ORDER BY created_at DESC, id DESC LIMIT 1", [event.id, actor.districtId]);
   if (!stream || stream.audience !== "public") return { stream, gate: { allowed: false, status: 404, reason: "stream_not_found" } };
-  if (recorded) {
-    const rec = await one(c, "SELECT * FROM eduos_stream_recording_available($1)", [event.id]);
-    if (!rec || rec.stream_id !== stream.id) return { stream, gate: { allowed: false, status: 404, reason: "recording_not_found" } };
-    stream = { ...stream, live_enabled: true, provider_event_ref: rec.playback_id, unconsented_minors_masked: rec.unconsented_minors_masked };
-  }
-  const hasPass = await userHasStreamPass(c, actor.districtId, actor.userId, stream);
-  const unconsentedCount = await countUnconsentedParticipants(c, actor.districtId, event);
-  return { stream, gate: evaluateStreamAccess({ stream, hasPass, isLead: false, unconsentedCount }) };
+  return streamGate(c, actor, event, stream, recorded);
 }
 
 const access = recorded => async req => {
   const v = req.actor, place = await placeOfEvent(v.viewerId, req.params.id, recorded);
   const actor = buyerActor(v, await buyerUser(v.viewerId), place), areq = { actor, requestId: req.requestId };
   const out = await withTenantTransaction(actor, async c => {
-    const { stream, gate } = await gateFor(c, actor, req.params.id, recorded);
+    const { stream, recording, gate } = await gateFor(c, actor, req.params.id, recorded);
     // The denial is returned, not thrown, so its audit row commits.
     if (!gate.allowed) {
       if (stream) await audit(c, areq, "stream_access_denied", "event_stream", stream.id, `reason=${gate.reason};viewer=1`, "failure");
       return { denied: gate };
     }
-    const issued = signStreamToken({ streamId: stream.id, eventId: req.params.id, districtId: actor.districtId, userId: actor.userId,
-      viewerId: v.viewerId, accessMode: stream.access_mode, masked: gate.unconsentedExcludedOrBlurred }, signingSecret());
+    const issued = issueStreamAccess(actor, stream, recording, gate);
     await audit(c, areq, "stream_access", "event_stream", stream.id, `granted=1;viewer=1;masked=${gate.unconsentedExcludedOrBlurred ? 1 : 0}`);
     const { playback, reason: playbackReason } = await playbackFor(c, stream, issued.expiresAt);
     return { playbackEnabled: true, playback, playbackReason, eventId: req.params.id, accessMode: stream.access_mode, token: issued.token, expiresAt: issued.expiresAt,
@@ -114,16 +105,15 @@ async function rate(req) {
 }
 
 async function verify(req) {
-  const v = req.actor, check = verifyStreamToken(req.query.token, signingSecret(), { eventId: req.params.id, viewerId: v.viewerId });
-  if (!check.ok) throw new HttpError(403, check.reason);
-  const place = await placeOfEvent(v.viewerId, req.params.id);
+  const v = req.actor;
+  const claims = streamClaims(req.query.token, { eventId: req.params.id, viewerId: v.viewerId }, req.query.type);
+  const recorded = claims.tokenType === "recording";
+  const place = await placeOfEvent(v.viewerId, req.params.id, recorded);
   const actor = buyerActor(v, await buyerUser(v.viewerId), place);
-  if (check.claims.districtId !== actor.districtId || check.claims.userId !== actor.userId) throw new HttpError(403, "stream_token_scope_mismatch");
+  if (claims.districtId !== actor.districtId || claims.userId !== actor.userId) throw new HttpError(403, "stream_token_scope_mismatch");
   return withTenantTransaction(actor, async c => {
-    const { stream, gate } = await gateFor(c, actor, req.params.id);
-    if (!gate.allowed) throw new HttpError(gate.status, gate.reason);
-    if (stream.id !== check.claims.streamId) throw new HttpError(403, "stream_token_scope_mismatch");
-    return { valid: true, eventId: req.params.id, accessMode: stream.access_mode, masked: Boolean(check.claims.masked) };
+    const { valid, eventId, accessMode, masked } = verifiedStream(claims, await gateFor(c, actor, req.params.id, recorded));
+    return { valid, eventId, accessMode, masked };
   });
 }
 

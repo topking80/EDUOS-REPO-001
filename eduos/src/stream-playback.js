@@ -14,11 +14,15 @@ export const PLAYBACK_PROVIDERS = Object.freeze(["mux"]);
 
 const b64 = value => Buffer.from(typeof value === "string" ? value : JSON.stringify(value)).toString("base64url");
 
+// Stateless provider URLs survive withdrawal until the capped exp unless the district rotates its key. Withdrawal blocks new grants and verification.
+const playbackExpiry = expiresAt => Math.floor(Date.parse(expiresAt) / 1000);
+
 /** Mux signed playback (docs.mux.com, "Signing JWTs"): RS256, claims sub = playback ID, aud "v", exp and kid. */
 export function muxPlayback({ playbackId, signingKeyId, signingPrivateKey }, expiresAt) {
+  const exp = playbackExpiry(expiresAt);
+  if (!(exp > Date.now() / 1000)) throw new Error("stream_token_expired");
   const pem = signingPrivateKey.trim().startsWith("-----BEGIN") ? signingPrivateKey : Buffer.from(signingPrivateKey, "base64").toString("utf8");
   const key = createPrivateKey(pem);
-  const exp = Math.floor(Date.parse(expiresAt) / 1000);
   const input = `${b64({ alg: "RS256", typ: "JWT" })}.${b64({ sub: playbackId, aud: "v", exp, kid: signingKeyId })}`;
   const token = `${input}.${sign("sha256", Buffer.from(input), key).toString("base64url")}`;
   return { provider: "mux", hlsUrl: `https://stream.mux.com/${encodeURIComponent(playbackId)}.m3u8?token=${token}`, expiresAt };
@@ -30,6 +34,7 @@ export function muxPlayback({ playbackId, signingKeyId, signingPrivateKey }, exp
  * Runs inside the caller's tenant transaction.
  */
 export async function playbackFor(c, stream, expiresAt) {
+  if (!(playbackExpiry(expiresAt) > Date.now() / 1000)) return { playback: null, reason: "stream_token_expired" };
   if (!stream.provider_event_ref) return { playback: null, reason: "stream_playback_id_missing" };
   const s = await one(c, "SELECT * FROM eduos_stream_playback_secret($1)", [stream.id]);
   if (!s?.provider || s.provider === "none") return { playback: null, reason: "stream_provider_not_connected" };
@@ -39,7 +44,8 @@ export async function playbackFor(c, stream, expiresAt) {
     const secrets = openSecrets(config.commerceSecretsKey, stream.district_id, "stream", s.secrets_enc);
     if (!secrets.signingKeyId || !secrets.signingPrivateKey) return { playback: null, reason: "stream_provider_credentials_missing" };
     return { playback: muxPlayback({ playbackId: stream.provider_event_ref, ...secrets }, expiresAt), reason: null };
-  } catch {
+  } catch (e) {
+    if (e.message === "stream_token_expired") return { playback: null, reason: e.message };
     // A key that won't open or parse: say so without detail (the key itself never reaches a log).
     return { playback: null, reason: "stream_provider_credentials_unreadable" };
   }
