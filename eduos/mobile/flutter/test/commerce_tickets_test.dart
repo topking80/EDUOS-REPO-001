@@ -212,6 +212,22 @@ void streamTests() {
     expect(find.text('Winter Play: recording'), findsOneWidget);
   });
 
+  testWidgets('a family member rates a recorded show (db/365)', (tester) async {
+    final fake = await pumpTickets(tester, 'parent', {
+      'GET /api/commerce/shop': (_) => {'data': {'events': [], 'recordings': [
+        {'id': 'r1', 'eventKind': 'play', 'title': 'Winter Play', 'startsAt': '2026-12-18T23:00:00Z', 'school': 'Maple High',
+          'availableUntil': null, 'streamAccessMode': 'paid_pass'},
+      ]}},
+      'PUT /api/events/r1/rating': (_) => {'data': {'stars': 4}},
+    }, enabled: true);
+    await tester.tap(find.byTooltip('Rate Winter Play'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('★★★★ 4 of 5'));
+    await tester.pumpAndSettle();
+    expect(jsonDecode(fake.sent('PUT', '/api/events/r1/rating').single.body), {'stars': 4});
+    expect(find.text('Thanks. You gave Winter Play 4 of 5 stars.'), findsOneWidget);
+  });
+
   testWidgets('without a pass, or when paused for media consent, Watch stream says why', (tester) async {
     var reply = 'stream_pass_required';
     await pumpTickets(tester, 'parent', {

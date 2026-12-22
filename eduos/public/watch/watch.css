@@ -14,7 +14,7 @@ label{display:block;font-weight:600;margin:12px 0 4px}
 input{width:100%;min-height:44px;font:inherit;line-height:1.2;color:var(--ink);background:var(--card);border:1px solid #8a94a6;border-radius:12px;padding:8px 12px}
 input:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
 button{margin-top:10px}.list{list-style:none;padding:0;margin:8px 0}.list li{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:1px solid var(--soft)}
-.events li{display:block}.events .actions{display:flex;flex-wrap:wrap;gap:8px}.events .actions button{margin-top:6px}.events .when{color:var(--muted);font-size:.95rem;display:block}.events .live{font-weight:700}
+.events li{display:block}.events .actions{display:flex;flex-wrap:wrap;gap:8px}.events .actions button{margin-top:6px}.events .when{color:var(--muted);font-size:.95rem;display:block}.events .live{font-weight:700}.events select.rate{min-height:44px;font:inherit;margin-top:6px;padding:0 8px;border-radius:8px}
 /* The checkout and player cards open inside the event they belong to; the message stays in view at the bottom. */
 .events .card{background:var(--bg);box-shadow:none;margin:12px -8px 6px;padding:12px}
 #status{position:sticky;bottom:12px;z-index:1;margin:0;color:var(--ink)}

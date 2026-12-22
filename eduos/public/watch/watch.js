@@ -9,8 +9,8 @@ const hasPasskeys = typeof window.PublicKeyCredential === "function" && !!naviga
 const bytes = s => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(s.length / 4) * 4, "=")), c => c.charCodeAt(0));
 const b64 = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 const csrf = async () => { const t = await get("/api/csrf"); return t.ok ? (await t.json()).csrfToken : ""; };
-const send = async (path, body, token) => {
-  const r = await fetch(path, { method: "POST", credentials: "same-origin", headers: { "content-type": "application/json", ...(token ? { "X-CSRF-Token": token } : {}) }, body: JSON.stringify(body) });
+const send = async (path, body, token, method = "POST") => {
+  const r = await fetch(path, { method, credentials: "same-origin", headers: { "content-type": "application/json", ...(token ? { "X-CSRF-Token": token } : {}) }, body: JSON.stringify(body) });
   return { status: r.status, body: await r.json().catch(() => ({})) };
 };
 const say = text => { $("status").textContent = text; };
@@ -30,7 +30,7 @@ async function showSignIn(schoolAccount) {
   });
   $("providers").replaceChildren(...(links.length ? links : [Object.assign(document.createElement("p"), { textContent: "Sign-in isn't turned on yet. Check back soon." })]));
   $("passkeySignIn").hidden = !hasPasskeys;
-  for (const id of ["account", "events", "recordings", "mypasses", "checkout", "player", "passkeys"]) $(id).hidden = true;
+  for (const id of ["account", "events", "recordings", "popular", "newShows", "mypasses", "checkout", "player", "passkeys"]) $(id).hidden = true;
   $("signin").hidden = false;
 }
 
@@ -43,6 +43,7 @@ const REFUSED = {
   media_consent_masking_required: "The school is still getting this stream ready. Try again soon.",
   stream_not_found: "This stream isn't open to viewers right now.",
   recording_not_found: "The school has taken this recording down.",
+  invalid_rating: "Pick from 1 to 5 stars.",
   pass_not_available: "That pass isn't on sale right now.",
   ticket_capacity_exceeded: "That pass is sold out.",
   paid_ticketing_not_configured: "This school isn't selling passes online yet.",
@@ -62,20 +63,20 @@ const closeCard = card => { card.hidden = true; card.closest("li").querySelector
 
 const day = d => new Date(d).toLocaleDateString(undefined, { dateStyle: "medium" });
 
-/** Upcoming events, or with recorded true the recorded shows (WATCH-01 db/361), each with Watch and its passes. */
-async function showEvents(recorded = false) {
-  const r = await get(recorded ? "/api/viewer/recordings" : "/api/viewer/events");
-  const list = r.ok ? (await r.json()).data.map(e => ({ ...e, recorded })) : [];
-  // The two cards may sit inside an old list item: keep them in the page.
-  $("events").after($("checkout"), $("player"));
-  $(recorded ? "recordingList" : "eventList").replaceChildren(...list.map(e => {
-    const li = document.createElement("li");
+const stars = r => r?.count ? ` · ★ ${r.average.toFixed(1)} (${r.count} ${r.count === 1 ? "rating" : "ratings"})` : "";
+
+/** One show: its title, when, price and stars (db/365), Watch and its passes. */
+function row(e) {
+  const recorded = e.recorded;
+  {
+    const li = document.createElement("li"); li.dataset.event = e.eventId;
     const title = document.createElement("strong"); title.textContent = e.title;
     const when = document.createElement("span"); when.className = "when";
     const price = e.passes.length ? `Pass from ${money(Math.min(...e.passes.map(p => p.priceCents)), e.passes[0].currency)}` : e.access === "free" ? "Free" : "Passes not on sale yet";
     when.textContent = recorded
       ? `${e.school} · Recorded ${day(e.startsAt)}${e.availableUntil ? ` · Watch until ${day(e.availableUntil)}` : ""} · ${price}`
       : `${e.school} · ${new Date(e.startsAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })} · ${price}`;
+    when.textContent += stars(e.rating);
     li.append(title, when);
     if (e.live) { const live = document.createElement("span"); live.className = "live"; live.textContent = "Live now"; li.append(live); }
     const actions = document.createElement("div"); actions.className = "actions";
@@ -87,9 +88,47 @@ async function showEvents(recorded = false) {
     }
     li.append(actions);
     return li;
-  }));
+  }
+}
+
+/** Upcoming events, or with recorded true the recorded shows (WATCH-01 db/361). */
+async function showEvents(recorded = false) {
+  const r = await get(recorded ? "/api/viewer/recordings" : "/api/viewer/events");
+  const list = r.ok ? (await r.json()).data.map(e => ({ ...e, recorded })) : [];
+  // The two cards may sit inside an old list item: keep them in the page.
+  $("events").after($("checkout"), $("player"));
+  $(recorded ? "recordingList" : "eventList").replaceChildren(...list.map(row));
   $(recorded ? "noRecordings" : "noEvents").hidden = list.length > 0;
   $(recorded ? "recordings" : "events").hidden = false;
+}
+
+/** The Popular and New lists (db/365); a list with nothing in it stays hidden. */
+async function showShows() {
+  const r = await get("/api/viewer/shows");
+  const d = r.ok ? (await r.json()).data : { popular: [], new: [] };
+  for (const [id, items] of [["popular", d.popular], ["newShows", d.new]]) {
+    $(`${id}List`).replaceChildren(...items.map(row));
+    $(id).hidden = items.length === 0;
+  }
+}
+
+/** A Rate list on each show the viewer holds a paid pass for; only pass holders can rate (db/365). */
+async function offerRatings(passes) {
+  const held = new Set(passes.filter(p => p.status === "paid").map(p => p.eventId));
+  for (const li of document.querySelectorAll(".events li[data-event]")) {
+    if (!held.has(li.dataset.event) || li.querySelector("select.rate")) continue;
+    const title = li.querySelector("strong").textContent;
+    const pick = document.createElement("select"); pick.className = "rate"; pick.setAttribute("aria-label", `Your stars for ${title}`);
+    pick.append(new Option("Rate this show", ""), ...[5, 4, 3, 2, 1].map(n => new Option(`${"★".repeat(n)} ${n} of 5`, String(n))));
+    pick.addEventListener("change", async () => {
+      if (!pick.value) return;
+      try {
+        const res = await send(`/api/viewer/events/${encodeURIComponent(li.dataset.event)}/rating`, { stars: Number(pick.value) }, await csrf(), "PUT");
+        say(res.status === 200 ? `Thanks. You gave ${title} ${pick.value} of 5 stars.` : refused(res.body, "Couldn't save your rating. Try again."));
+      } catch { say("You're offline. Try again when you're connected."); }
+    });
+    li.querySelector(".actions").append(pick);
+  }
 }
 
 async function showPasses() {
@@ -199,7 +238,7 @@ $("payTest").addEventListener("click", async () => {
   try {
     say(await confirmPass(pending.orderId, { testOutcome: "sandbox_success" }));
     pending = null; closeCard($("checkout"));
-    await showPasses();
+    await offerRatings(await showPasses());
   } catch { say("You're offline. Try again when you're connected."); }
   finally { b.disabled = false; }
 });
@@ -215,7 +254,7 @@ async function finishReturn(passes) {
   if (!pass || pass.status !== "payment_pending") return;
   if (q.get("commerce_cancel")) { say("Payment cancelled. Nothing was charged."); return; }
   say(await confirmPass(pass.orderId, {}));
-  await showPasses();
+  await offerRatings(await showPasses());
 }
 
 async function showPasskeys() {
@@ -246,7 +285,8 @@ async function load() {
       const { data } = await r.json();
       $("name").textContent = data.displayName; $("email").textContent = data.email; $("via").textContent = data.signedInWith || "";
       $("signin").hidden = true; $("account").hidden = false;
-      const [, passes] = await Promise.all([showEvents(), showPasses(), showPasskeys(), showEvents(true)]);
+      const [, passes] = await Promise.all([showEvents(), showPasses(), showPasskeys(), showEvents(true), showShows()]);
+      await offerRatings(passes);
       await finishReturn(passes);
       return;
     }

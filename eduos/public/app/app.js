@@ -14291,7 +14291,14 @@ VIEWS.tickets = async () => {
       h("ul", { class: "list" }, shop.data.recordings.map(ev => h("li", { class: "row wrap" },
         h("span", { class: "grow" }, h("b", {}, ev.title), h("span", { class: "small muted" },
           ` · ${ev.school} · Recorded ${fmtDay(ev.startsAt)}${ev.availableUntil ? ` · Watch until ${fmtDay(ev.availableUntil)}` : ""}`)),
-        h("button", { class: "btn small", type: "button", "aria-label": `Watch the recording of ${ev.title}`, onclick: () => watchStream({ ...ev, recorded: true }) }, "Watch recording"))))) : null,
+        h("button", { class: "btn small", type: "button", "aria-label": `Watch the recording of ${ev.title}`, onclick: () => watchStream({ ...ev, recorded: true }) }, "Watch recording"),
+        // WATCH-01 (db/365): whoever holds a pass for the show gives it 1 to 5 stars, and can change them.
+        h("select", { "aria-label": `Your stars for ${ev.title}`, onchange: async e => {
+          const stars = Number(e.target.value);
+          if (!stars) return;
+          try { await api.put(`/api/events/${ev.id}/rating`, { stars }); toast(`Thanks. You gave ${ev.title} ${stars} of 5 stars.`); }
+          catch (err) { toast({ stream_pass_required: "Only someone with a pass for this show can rate it." }[err?.body?.error] || "Couldn't save your rating."); }
+        } }, h("option", { value: "" }, "Rate this show"), [5, 4, 3, 2, 1].map(n => h("option", { value: n }, `${"★".repeat(n)} ${n} of 5`))))))) : null,
     area,
     h("section", { class: "card", "aria-label": "My tickets" }, h("h2", {}, "My tickets"),
       (my?.data || []).length ? h("ul", { class: "list" }, my.data.map(t => h("li", { class: "row" }, h("span", { class: "grow" }, t.event_title, h("span", { class: "small muted" }, ` · ${fmtDay(t.starts_at)}`)),

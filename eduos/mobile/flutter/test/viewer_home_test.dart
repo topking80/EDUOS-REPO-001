@@ -29,6 +29,7 @@ Map<String, Handler> viewerRoutes() => {
           ]},
       'GET /api/viewer/passes': (_) => {'data': []},
       'GET /api/viewer/recordings': (_) => {'data': []},
+      'GET /api/viewer/shows': (_) => {'data': {'popular': [], 'new': []}},
     };
 
 Future<(AppController, FakeServer)> launchViewer(WidgetTester tester, Map<String, Handler> extra) async {
@@ -219,6 +220,32 @@ void main() {
     expect(find.textContaining('Recording of Winter Play'), findsOneWidget);
     expect(fake.sent('POST', '/api/viewer/events/r1/recording/access'), hasLength(1));
     expect(fake.sent('POST', '/api/viewer/events/r1/access'), isEmpty, reason: 'a recording never asks for the live stream');
+  });
+
+  testWidgets('a pass holder rates a show; everyone sees the stars and the Popular list (db/365)', (tester) async {
+    final event = {'eventId': 'e1', 'title': 'Spring Concert', 'kind': 'concert', 'school': 'Maple High', 'startsAt': soon, 'live': false,
+      'access': 'paid_pass', 'passes': [], 'rating': {'average': 4.5, 'count': 2}};
+    final (_, fake) = await launchViewer(tester, {
+      'GET /api/viewer/events': (_) => {'data': [event]},
+      'GET /api/viewer/shows': (_) => {'data': {'popular': [{...event, 'recorded': false}], 'new': []}},
+      'GET /api/viewer/passes': (_) => {'data': [
+            {'orderId': 'o1', 'status': 'paid', 'passKind': 'stream_pass', 'eventId': 'e1', 'title': 'Spring Concert', 'school': 'Maple High',
+              'startsAt': soon, 'totalCents': 500, 'currency': 'USD'},
+          ]},
+      'PUT /api/viewer/events/e1/rating': (_) => {'data': {'stars': 5}},
+    });
+    expect(find.text('Popular this month'), findsOneWidget);
+    expect(find.textContaining('★ 4.5 (2 ratings)'), findsWidgets);
+    await tester.tap(find.byTooltip('5 of 5 stars for Spring Concert').first);
+    await tester.pumpAndSettle();
+    expect(jsonDecode(fake.sent('PUT', '/api/viewer/events/e1/rating').single.body), {'stars': 5});
+    expect(find.text('Thanks. You gave Spring Concert 5 of 5 stars.'), findsOneWidget);
+  });
+
+  testWidgets('without a paid pass there is nothing to rate', (tester) async {
+    await launchViewer(tester, {});
+    expect(find.byIcon(Icons.star_border), findsNothing);
+    expect(find.text('Popular this month'), findsNothing);
   });
 
   testWidgets('signing out ends the viewer session on the server and on the phone', (tester) async {
