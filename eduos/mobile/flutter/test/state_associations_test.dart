@@ -4,6 +4,10 @@
 // admin. A teacher and a principal get no way in and send no request.
 // Slice 2: the superintendent alone links the district to an active
 // association and unlinks one with a reason; district IT keeps the slice 1 view.
+// ATH-13 slice 1: the district's state association notices, read only: the
+// superintendent and the school's principal read them, a coach only a
+// suspension naming them on My teams; a teacher the server answers with none
+// sees no card. Nothing is written.
 import 'dart:convert';
 
 import 'package:eduos_mobile_branding/ui/screens/state_associations_screen.dart';
@@ -220,5 +224,47 @@ void main() {
     expect(find.text('Linked to your district'), findsNothing);
     expect(fake.sent('GET', links), isEmpty);
     expect(fake.sent('POST', links), isEmpty);
+  });
+
+  const noticesPath = '/api/athletics/association-notices';
+  Map<String, Object?> fine() => {'sanctionRef': 'sn1', 'associationName': 'University Interscholastic League', 'status': 'in_force', 'version': 1, 'kind': 'fine',
+      'targetKind': 'school', 'schoolName': 'Maple Elementary', 'reasonCode': 'administrative', 'summary': 'Late entry forms for the region meet.',
+      'fineAmountCents': 25000, 'fineDueOn': '2099-02-01', 'fineStatus': 'unpaid', 'appealBy': '2099-01-31',
+      'history': [{'version': 1, 'change': 'issued', 'note': null, 'receivedAt': '2026-12-20T15:00:00Z'}]};
+  Map<String, Object?> suspension() => {...fine(), 'sanctionRef': 'sn2', 'kind': 'coach_suspension', 'targetKind': 'coach', 'teamSport': 'Soccer', 'teamLevel': 'varsity',
+      'coachName': 'Casey Coach', 'reasonCode': 'conduct', 'summary': 'Conduct toward an official.', 'fineAmountCents': null, 'fineDueOn': null, 'fineStatus': null,
+      'startsOn': '2099-02-01', 'games': 2};
+
+  testWidgets('the superintendent reads the district\'s notices; a fine is recorded only', (tester) async {
+    final fake = FakeServer({...server(), 'GET $noticesPath': (_) => {'data': [fine(), suspension()]}}, role: 'superintendent');
+    await launch(tester, fake);
+    await tester.scrollUntilVisible(find.text('State association notices'), 300, scrollable: find.byType(Scrollable).first);
+    expect(find.text('Fine: Maple Elementary'), findsOneWidget);
+    expect(find.text('A fine is recorded only. Pay the association directly.'), findsOneWidget);
+    expect(find.text('Coach suspension: Casey Coach, Soccer Varsity, Maple Elementary'), findsOneWidget);
+    expect(find.textContaining('\$250.00 due'), findsOneWidget);
+    expect(find.textContaining('2 games'), findsOneWidget);
+    expect(fake.requests.where((r) => r.method != 'GET'), isEmpty, reason: 'reading writes nothing');
+  });
+
+  testWidgets('a coach reads only their own suspension on My teams', (tester) async {
+    final fake = FakeServer({
+      'GET /api/coach/teams': (_) => {'data': {'teams': [{'id': 'a1', 'kind': 'sport', 'title': 'Soccer', 'role': 'coach', 'events': [], 'results': [], 'roster': []}], 'elsewhere': []}},
+      'GET $noticesPath': (_) => {'data': [suspension()]},
+    }, role: 'coach');
+    await launch(tester, fake);
+    await tester.pumpAndSettle();
+    expect(find.text('State association notices'), findsOneWidget);
+    expect(find.text('Coach suspension: Casey Coach, Soccer Varsity, Maple Elementary'), findsOneWidget);
+    expect(find.textContaining('Fine:'), findsNothing);
+    expect(find.textContaining('Pay the association directly'), findsNothing);
+  });
+
+  testWidgets('a teacher the server answers with no notices sees no card', (tester) async {
+    final fake = FakeServer({...server(), 'GET $noticesPath': (_) => {'data': []}}, role: 'teacher');
+    await launch(tester, fake);
+    await tester.pumpAndSettle();
+    expect(find.text('State association notices'), findsNothing);
+    expect(find.textContaining('Casey Coach'), findsNothing);
   });
 }
