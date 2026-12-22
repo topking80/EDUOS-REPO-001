@@ -2,7 +2,7 @@
 
 Status: requirements agreed, 22 December 2026. The owner chose every suggested
 default in section 10 ("Yes, use all 12", covering this brief and ATH-07).
-Slices 1 (db/367) and 2 (db/372) are built; slice 3 is not.
+Slices 1 (db/367) and 2 (db/373) are built; slice 3 is not.
 
 A state athletic association sanctions a member school, a team or an adult
 (a coach). The district or school can appeal. The appeal gets a hearing date,

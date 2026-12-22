@@ -1,4 +1,4 @@
-// ATH-13 appeals, slice 2 (db/372), against real PostgreSQL as the runtime
+// ATH-13 appeals, slice 2 (db/373), against real PostgreSQL as the runtime
 // role. The sanctioned district's superintendent, or the sanctioned school's
 // principal, files an appeal with its grounds by the version's appealBy day and
 // may withdraw it; the association's athletics and admin groups set the hearing
