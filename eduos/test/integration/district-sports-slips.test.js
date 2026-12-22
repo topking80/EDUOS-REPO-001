@@ -2,7 +2,7 @@
 // PostgreSQL as the runtime role. Only the district office's superintendent
 // writes a season's slip; a guardian signs it for their own child only; each
 // signature keeps the statement, its version and hash; a yes needs a fresh
-// sign-in made for that slip and child (SIGN-01, db/368), a no never waits on
+// sign-in made for that slip and child (SIGN-01, db/370), a no never waits on
 // one; the runtime role can't read or write the tables directly.
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";

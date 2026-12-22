@@ -7,7 +7,7 @@
 //   POST /api/district/sports-slips/:id/close    superintendent
 //   GET  /api/family/sports-slips                a parent or guardian: open slips for each of their children
 //   POST /api/family/sports-slips/:id/sign       a parent or guardian {studentId, decision, signedName, consent, statementSha256, verificationId?}
-//     (SIGN-01, db/368: a yes carries verificationId, the fresh sign-in made for this slip and child; a no never waits on one)
+//     (SIGN-01, db/370: a yes carries verificationId, the fresh sign-in made for this slip and child; a no never waits on one)
 //
 // Every check happens in the definers too; the routes check the input first.
 import rateLimit from "express-rate-limit";

@@ -60,7 +60,7 @@ test("a district sports slip has a season of at most a year and a real statement
     { ...slip, seasonName: "W" }, { ...slip, version: 3 }]) bad(() => parseSlip(b));
   const sig = { studentId: id, decision: "granted", signedName: "Parent A", consent: true, statementSha256: "a".repeat(64), verificationId: id };
   assert.equal(parseSignature(sig).signedName, "Parent A");
-  // SIGN-01 (db/368): a yes carries the fresh sign-in; a no carries none.
+  // SIGN-01 (db/370): a yes carries the fresh sign-in; a no carries none.
   assert.equal(parseSignature(sig).verificationId, id);
   const { verificationId, ...no } = { ...sig, decision: "declined" };
   assert.equal(parseSignature(no).verificationId, null);
