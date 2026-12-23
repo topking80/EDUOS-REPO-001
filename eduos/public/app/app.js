@@ -3195,7 +3195,7 @@ function attendancePanel(activity) {
   load();
   return h("section", { class: "card" }, h("h3", {}, `Attendance · ${activity.title}`), box);
 }
-const PHYS_TEXT = { cleared: ["present", "Physical on file", "cleared"], expiring: ["expected", "Physical expiring", "expiring-soon"], expired: ["absent", "Physical expired", "expired"], missing: ["absent", "No physical on file", "action-required"] };
+const PHYS_TEXT = { cleared: ["present", "Physical on file", "cleared"], expiring: ["expected", "Physical expiring", "expiring-soon"], expired: ["absent", "Physical expired", "expired"], missing: ["absent", "No physical on file", "action-required"], not_cleared: ["absent", "Not cleared", "on-hold"] };
 async function schoolPhysicalsCard() {
   const result = await safe(api.get("/api/sports/physical-teams"));
   const detail = h("div", { class: "stack", "aria-live": "polite" });
@@ -3255,13 +3255,99 @@ function physicalFiles(st, review) {
     list, physicalUpload(st.studentId, st.name, load));
 }
 
-function physicalsPanel(activity) {
+// ATH-07 slice 4: return-to-play holds. Reasons and steps show only here, for the nurse and trainer.
+const RTP_REASON = { injury: "Injury", concussion: "Concussion", illness: "Illness", removed_by_coach: "Removed from play by a coach" };
+const RTP_REFUSED = { hold_open: "A hold for this reason is already open.", one_step_a_day: "Only one step a day. Pick a later date.",
+  invalid_step_date: "Pick a date from the day the hold started to today.", steps_complete: "Every step is already recorded.",
+  steps_incomplete: "Record every step before lifting this hold.", credential_not_allowed: "The district doesn't accept that credential.",
+  trainer_cannot_clear_concussion: "A concussion needs a clinician's note, not an athletic trainer's.",
+  retention_not_set: "The district must set how long to keep forms first.", file_failed_virus_scan: "The file failed the virus scan.",
+  file_type_not_allowed: "Use a PDF, PNG or JPEG.", file_too_large: "Use a file up to 10 MB." };
+const rtpRefused = (code, fallback) => toast(RTP_REFUSED[code] || fallback);
+function rtpLift(hold, name, credentials, done) {
+  const file = h("input", { type: "file", required: true, accept: ".pdf,.png,.jpg,.jpeg", "aria-label": `Clearance note for ${name}` });
+  const credential = h("select", { required: true, "aria-label": `Clearing clinician's credential for ${name}` },
+    credentials.map(v => h("option", { value: v }, v)));
+  const save = h("button", { class: "btn", type: "submit" }, "Lift hold");
+  return h("form", { class: "stack", onsubmit: async e => {
+    e.preventDefault();
+    save.disabled = true;
+    try {
+      if (!api.csrf) api.csrf = (await api.req("GET", "/api/csrf")).csrfToken;
+      const res = await fetch(`/api/return-to-play/${hold.id}/lift`, { method: "POST", body: file.files[0],
+        headers: { "content-type": "application/octet-stream", "x-csrf-token": api.csrf, "X-Clinician-Credential": credential.value } });
+      const result = await res.json().catch(() => ({}));
+      if (!res.ok) return rtpRefused(result.error, res.status === 503 ? "Uploads are unavailable. Try again later." : "Couldn't lift the hold.");
+      toast("Hold lifted.");
+      done();
+    } catch { toast("Couldn't lift the hold. Check your connection."); }
+    finally { save.disabled = false; }
+  } }, h("label", {}, "Clinician's clearance note (PDF, PNG or JPEG, up to 10 MB)", file), h("label", {}, "Credential", credential), save);
+}
+function rtpHold(hold, st, rules, reload) {
+  const open = !hold.liftedAt, when = d => new Date(d).toLocaleDateString();
+  const day = h("input", { type: "date", "aria-label": `Step date for ${st.name}` });
+  const record = async () => {
+    try { const r = await api.post(`/api/return-to-play/${hold.id}/steps`, { doneOn: day.value }); toast(`Step ${r.data.step} of ${r.data.total} recorded.`); reload(); }
+    catch (e) { rtpRefused(e.body?.error, "Couldn't record the step. Check the date."); }
+  };
+  const openNote = async () => {
+    try { window.location.assign((await api.post(`/api/return-to-play/${hold.id}/note-link`, {})).data.url); }
+    catch { toast("Couldn't open the note. Request a new link."); }
+  };
+  return h("li", { class: "stack" },
+    h("p", {}, h("b", {}, RTP_REASON[hold.reason] || hold.reason), ` · placed ${when(hold.placedAt)} by ${hold.placedBy}`,
+      open ? null : ` · lifted ${when(hold.liftedAt)} by ${hold.liftedBy} (${hold.credential} note)`),
+    hold.reason === "concussion" ? h("ol", { class: "small" }, rules.steps.map((name, i) => {
+      const done = hold.steps.find(x => x.stepNo === i + 1);
+      return h("li", {}, `${done?.name || name}: ${done ? `done ${done.doneOn}` : "not yet"}`);
+    })) : null,
+    open && hold.reason === "concussion" && hold.steps.length < rules.steps.length ? h("div", { class: "row wrap" }, h("label", {}, "Next step done on", day),
+      h("button", { class: "btn", type: "button", "aria-label": `Record step for ${st.name}`, onclick: record }, "Record step")) : null,
+    open ? rtpLift(hold, st.name, rules.credentials, reload) : null,
+    !open ? h("button", { class: "btn", type: "button", "aria-label": `Open clearance note for ${st.name}`, onclick: openNote }, "Open clearance note") : null);
+}
+function returnToPlay(st, refresh) {
+  const box = h("div", { class: "stack", "aria-live": "polite" });
+  const reason = h("select", { "aria-label": `Hold reason for ${st.name}` },
+    ["injury", "concussion", "illness"].map(v => h("option", { value: v }, RTP_REASON[v])));
+  const load = async () => {
+    const r = (await safe(api.get(`/api/students/${st.studentId}/return-to-play`)))?.data;
+    if (!r?.holds) return box.replaceChildren(h("p", {}, "Couldn't load holds. Try again."));
+    box.replaceChildren(r.holds.length ? h("ul", { class: "list" }, r.holds.map(x => rtpHold(x, st, r, () => { load(); refresh?.(); })))
+      : h("p", { class: "small muted" }, "No return-to-play holds."));
+  };
+  const place = async () => {
+    try { await api.post(`/api/students/${st.studentId}/return-to-play`, { reason: reason.value }); toast("Hold placed. Not cleared to play."); load(); refresh?.(); }
+    catch (e) { rtpRefused(e.body?.error, "Couldn't place the hold."); }
+  };
+  return h("div", { class: "stack" }, h("div", { class: "row wrap" }, h("label", {}, "Return-to-play hold", reason),
+    h("button", { class: "btn", type: "button", "aria-label": `Place hold for ${st.name}`, onclick: place }, "Place hold"),
+    h("button", { class: "btn", type: "button", "aria-label": `Show holds for ${st.name}`, onclick: load }, "Show holds")), box);
+}
+// A coach marks an athlete on their own team; no reason or notes are asked or shown.
+function removedFromPlay(st, refresh) {
+  return h("button", { class: "btn", type: "button", "aria-label": `Removed from play: ${st.name}`, onclick: async () => {
+    try { await api.post(`/api/students/${st.studentId}/return-to-play`, { reason: "removed_by_coach" }); toast(`${st.name} is not cleared to play until the nurse or athletic trainer checks.`); refresh(); }
+    catch (e) { toast(e.body?.error === "hold_open" ? "Already marked." : "Couldn't mark this athlete."); }
+  } }, "Removed from play");
+}
+async function familyClearance(kid) {
+  const r = (await safe(api.get(`/api/students/${kid.id}/return-to-play`)))?.data;
+  if (r?.cleared !== false) return null;
+  const steps = (r.holds || []).flatMap(x => x.steps);
+  return h("div", { class: "stack" }, h("p", {}, chip("absent", "Not cleared", "on-hold"), " The school nurse or athletic trainer will tell you when your child may play."),
+    steps.length ? h("ol", { class: "small", "aria-label": `Return-to-play steps for ${kid.display_name}` },
+      steps.map(x => h("li", {}, `${x.name}: ${x.doneOn ? `done ${x.doneOn}` : "not yet"}`))) : null);
+}
+
+function physicalsPanel(activity, coach = false) {
   const canRecord = ["nurse", "athletic_trainer"].includes(state.me.role);
   const box = h("div", { class: "stack" }, h("p", { class: "muted small" }, "Loading physicals…"));
   const load = () => api.get(`/api/activities/${activity.id}/physicals`).then(r => {
     const d = r.data || {}, sm = d.summary || {};
     box.replaceChildren(
-      h("p", { class: "small muted" }, `${sm.cleared ?? 0} on file · ${sm.expiring ?? 0} expiring in 30 days · ${sm.expired ?? 0} expired · ${sm.missing ?? 0} missing.`),
+      h("p", { class: "small muted" }, `${sm.cleared ?? 0} on file · ${sm.expiring ?? 0} expiring in 30 days · ${sm.expired ?? 0} expired · ${sm.missing ?? 0} missing${sm.not_cleared ? ` · ${sm.not_cleared} not cleared` : ""}.`),
       d.countsOnly ? h("p", {}, "Counts cover the whole school.") : actList(d.students).length ? h("ul", { class: "list" }, actList(d.students).map(st => {
         const cleared = h("input", { type: "date", "aria-label": `Cleared on: ${st.name}` }), expires = h("input", { type: "date", "aria-label": `Expires on (optional, use district rule if empty): ${st.name}` });
         const review = h("select", { "aria-label": `Form reviewed for ${st.name}` }, h("option", { value: "" }, "Record dates only"));
@@ -3271,6 +3357,7 @@ function physicalsPanel(activity) {
         };
         return h("li", { class: "stack" }, h("div", { class: "row wrap" }, h("span", { class: "grow" }, h("b", {}, st.name), st.expiresOn ? h("span", { class: "small muted" }, ` · expires ${st.expiresOn}`) : null), chip(...PHYS_TEXT[st.status])),
           canRecord ? physicalFiles(st, review) : null,
+          canRecord ? returnToPlay(st, load) : coach && st.status !== "not_cleared" ? removedFromPlay(st, load) : null,
           canRecord ? h("div", { class: "row wrap" }, h("label", {}, "Form reviewed", review), h("label", {}, "Cleared on", cleared), h("label", {}, "Expires on (optional)", expires), h("button", { class: "btn", type: "button", "aria-label": `Record dates for ${st.name}`, onclick: record }, "Record")) : null);
       })) : h("p", { class: "muted" }, "No one is on the active roster yet."));
   }).catch(() => box.replaceChildren(h("p", { class: "muted small" }, "Couldn't load physicals.")));
@@ -3553,7 +3640,7 @@ VIEWS.teams = async () => {
         t.kind === "sport" ? h("button", { class: "btn", type: "button", "aria-label": `Eligibility: ${t.title}`, onclick: e => e.target.closest("section").append(eligibilityPanel({ id: t.id, title: t.title, kind: t.kind })) }, "Eligibility") : null,
         h("button", { class: "btn", type: "button", "aria-label": `Permission slips: ${t.title}`, onclick: e => e.target.closest("section").append(staffSlipsPanel({ id: t.id, title: t.title, kind: t.kind })) }, "Permission slips"),
         h("button", { class: "btn", type: "button", "aria-label": `Attendance: ${t.title}`, onclick: e => e.target.closest("section").append(attendancePanel({ id: t.id, title: t.title, kind: t.kind })) }, "Attendance"),
-        t.kind === "sport" ? h("button", { class: "btn", type: "button", "aria-label": `Physicals: ${t.title}`, onclick: e => e.target.closest("section").append(physicalsPanel({ id: t.id, title: t.title, kind: t.kind })) }, "Physicals") : null),
+        t.kind === "sport" ? h("button", { class: "btn", type: "button", "aria-label": `Physicals: ${t.title}`, onclick: e => e.target.closest("section").append(physicalsPanel({ id: t.id, title: t.title, kind: t.kind }, true)) }, "Physicals") : null),
       t.kind === "sport" ? h("p", { class: "small muted" }, "Eligibility is worked out now from the district's rules and isn't stored. Only you and the athletic director see it.") : null))];
 };
 // Game scheduling and officials assigning happen in Arbiter, which many
@@ -3581,7 +3668,7 @@ async function activitiesLiveView() {
   const canSeeEligibility = a => a.kind === "sport" && (coachOf.has(a.id) || my.athleticDirector);
   const canRunSlips = a => role === "principal" || role === "superintendent" || coachOf.has(a.id) || (my.athleticDirector && a.kind === "sport");
   const detail = h("div", { class: "stack", id: "activity-detail" });
-  const open = (a, what) => detail.replaceChildren(what === "eligibility" ? eligibilityPanel(a) : what === "attendance" ? attendancePanel(a) : what === "physicals" ? physicalsPanel(a) : staffSlipsPanel(a));
+  const open = (a, what) => detail.replaceChildren(what === "eligibility" ? eligibilityPanel(a) : what === "attendance" ? attendancePanel(a) : what === "physicals" ? physicalsPanel(a, coachOf.has(a.id)) : staffSlipsPanel(a));
   const card = a => h("article", { class: "card", "aria-label": a.title },
     h("div", { class: "row" }, h("span", { class: "grow" }, h("span", { class: "small muted" }, a.kind === "sport" ? "SPORT" : "CLUB"), h("h3", {}, a.title)), h("span", { "aria-hidden": "true" }, a.kind === "sport" ? "🏅" : "🎨")),
     a.description ? h("p", { class: "muted small" }, a.description) : null,
@@ -3603,8 +3690,8 @@ async function activitiesLiveView() {
     role === "teacher" && coachOf.size ? h("button", { class: "btn primary block", type: "button", onclick: () => go("teams") }, icon("trophy"), "My teams") : null,
     ["principal", "teacher"].includes(role) && state.me.schoolId ? await associationNoticesCard({ mine: role === "teacher" && !my.athleticDirector }) : null,
     family ? familySlipsCard(actList(slips?.data), role === "parent") : null,
-    role === "parent" ? state.family?.kids.map(k => h("section", { class: "card" },
-      h("h3", {}, `Sports physical · ${k.display_name}`), physicalUpload(k.id, k.display_name))) : null,
+    role === "parent" ? await Promise.all((state.family?.kids || []).map(async k => h("section", { class: "card" },
+      h("h3", {}, `Sports physical · ${k.display_name}`), await familyClearance(k), physicalUpload(k.id, k.display_name)))) : null,
     role === "parent" ? await familySportsSlipCard() : null,
     family ? familyClubApprovalsCard(actList(clubApprovals?.data), role === "parent") : null,
     role === "parent" ? await familySharingCard() : null,
@@ -8005,6 +8092,21 @@ async function classShareLearnerCard(c) {
 }
 // The superintendent's Class Share rules (LSV-00).
 // HO-01: the superintendent sets how long visits are kept (required before any is recorded) and when families hear.
+// ATH-07 slice 4: the district's concussion steps (one a day, in order) and the credentials that may clear a hold.
+function returnToPlayRulesForm(r) {
+  const steps = h("textarea", { id: "hos-rtp-steps", rows: 5, required: true }, (r.concussionSteps || []).join("\n"));
+  const creds = h("input", { id: "hos-rtp-creds", required: true, value: (r.clearanceCredentials || []).join(", "), autocomplete: "off" });
+  return h("form", { class: "stack", onsubmit: async e => {
+    e.preventDefault();
+    try {
+      await api.req("PUT", "/api/health/settings/return-to-play", { concussionSteps: steps.value.split("\n").map(v => v.trim()).filter(Boolean),
+        clearanceCredentials: creds.value.split(",").map(v => v.trim().toUpperCase()).filter(Boolean) });
+      toast("Return-to-play rules saved.");
+    } catch { toast("Couldn't save. Use 1 to 10 steps of up to 80 characters, and credentials such as MD, DO, NP, PA."); }
+  } }, h("label", { for: steps.id }, "Concussion return-to-play steps, one per line"), steps,
+    h("label", { for: creds.id }, "Credentials that may clear a hold, separated by commas (AT never clears a concussion)"), creds,
+    h("button", { type: "submit", class: "btn" }, "Save return-to-play rules"));
+}
 async function healthSettingsCard() {
   if (state.me.role !== "superintendent") return null;
   const r = (await safe(api.get("/api/health/settings")))?.data;
@@ -8022,6 +8124,7 @@ async function healthSettingsCard() {
       } catch { toast("Couldn't save. Enter 30 to 36,500 days."); }
     } }, h("label", { for: forms.id }, "Days to keep sports physical forms after upload"), forms,
       h("button", { type: "submit", class: "btn" }, "Save physical form retention")),
+    returnToPlayRulesForm(r),
     r.retentionSet ? null : h("p", { class: "notice" }, "Nurses can't record visits until you set how long they're kept. Check your state's requirements and district policy."),
     h("form", { class: "stack", onsubmit: async e => { e.preventDefault();
       try { await api.req("PUT", "/api/health/settings", { visitRetentionDays: Number(days.value), notifyGuardians: notify.value, reasonCategories: r.reasonCategories });

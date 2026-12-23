@@ -119,7 +119,7 @@ describe("clubs & sports attendance and physicals against real PostgreSQL", { sk
     const team1 = await as("t1")("GET", `/api/activities/${team.id}/physicals`);
     assert.equal(team1.status, 200, JSON.stringify(team1.body));
     assert.ok(team1.body.data.students.every(st => !("clearedOn" in st)));
-    assert.deepEqual(team1.body.data.summary, { cleared: 2, expiring: 0, expired: 0, missing: 0 });
+    assert.deepEqual(team1.body.data.summary, { cleared: 2, expiring: 0, expired: 0, missing: 0, not_cleared: 0 });
     assert.equal((await as("t1")("GET", `/api/activities/${club.id}/physicals`)).status, 400);
     assert.equal((await as("pa")("GET", `/api/activities/${team.id}/physicals`)).status, 404);
     const mine = await as("pa")("GET", `/api/students/${ID.alice}/physical-clearance`);

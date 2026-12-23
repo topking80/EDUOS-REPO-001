@@ -2186,3 +2186,9 @@ GRANT EXECUTE ON FUNCTION eduos_purchase_order_receipt_record(uuid,integer,integ
 -- 380 (HD-04): the support queue. resolved_at is set only by the guard trigger.
 GRANT UPDATE (priority, assignee_user_id, escalated_at) ON support_requests TO eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_support_staff(uuid, timestamptz) TO eduos_app;
+
+-- 384 (ATH-07D): return-to-play holds. The ho_rtp_* tables have no grants; these definers are the only way in.
+GRANT EXECUTE ON FUNCTION eduos_rtp_rules(), eduos_rtp_save_rules(text[],text[]), eduos_rtp_place(uuid,text), eduos_rtp_holds(uuid),
+  eduos_rtp_family(uuid), eduos_rtp_held(uuid), eduos_rtp_step(uuid,date), eduos_rtp_lift(uuid,text,text,integer,text),
+  eduos_rtp_note_link(uuid,text), eduos_open_rtp_note(text), eduos_rtp_notice_targets(uuid) TO eduos_app;
+REVOKE ALL ON FUNCTION eduos_rtp_guard(), eduos_rtp_coach_of(uuid), eduos_retention_feature_rtp_holds(jsonb) FROM eduos_app;
