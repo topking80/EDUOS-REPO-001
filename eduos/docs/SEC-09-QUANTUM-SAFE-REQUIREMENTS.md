@@ -1,6 +1,6 @@
 # SEC-09: quantum-safe cryptography requirements and plan
 
-ENG-04 brief with an ENG-05 plan. **Status: approved by the owner on 23 December 2026 ("Use all 8", section 9). Slices 1, 2 and 4 are built; slices 3 and 9 wait for the owner's own OK before they merge.** Inventory taken from `main` at `2917e3f` on 23 December 2026. It continues #400, which moved the web edge to quantum-safe key exchange and noted "App-level X25519/Ed25519/RS256 not yet migrated".
+ENG-04 brief with an ENG-05 plan. **Status: approved by the owner on 23 December 2026 ("Use all 8", section 9). Slices 1, 2, 4 and 5 are built; slices 3 and 9 wait for the owner's own OK before they merge.** Inventory taken from `main` at `2917e3f` on 23 December 2026. It continues #400, which moved the web edge to quantum-safe key exchange and noted "App-level X25519/Ed25519/RS256 not yet migrated".
 
 ## 1. The problem
 
@@ -163,7 +163,7 @@ One PR each, from `main`, in this order. Migration numbers are taken when each P
 | 2. Flutter upgrade (**built**) | Phone, tablet and Windows apps use quantum-safe key exchange. A CI step connects the app's own HTTP client to a server that accepts nothing else | Independent | None | Previous version pin |
 | 3. School nodes | Items 1 and 12 | 1 | Wider key columns on `eden_nodes` | Nodes enrol again on the old version |
 | 4. Master Control signing (**built**) | Items 2, 3 and 4, and the shared functions | 1 | Wider `signing_keys.public_key` in Master Control | Older versions ignore the new field |
-| 5. District signing | Items 5, 6 and 7 | 4 | None found | Same as 4 |
+| 5. District signing (**built**) | Items 5, 6 and 7 | 4 | None found | Same as 4 |
 | 6. History and teacher files | Items 8, 9 and 13. May split in two if the diff is large | 4 | Wider columns on `portfolio_packages` and `storage_devices` | Same as 4; new drive files need the new version |
 | 7. Passkeys and import approvals | ML-DSA passkeys accepted; item 10 | 1 | `db/337` algorithm and key-type checks | Viewers fall back to an older passkey or provider sign-in |
 | 8. Wallet record check | Item 11 | Independent | One function returns three more fields | Previous function |

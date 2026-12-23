@@ -587,7 +587,13 @@ describe("FED-03 Master Control against real PostgreSQL", { skip }, () => {
     const next = exchangeKeys(crypto.randomBytes(24).toString("hex"));
     assert.equal((await as("tea")("POST", `/exchange-agreements/${ids.xconsent}/rotate-key`, { publicKey: next.public, reason: "planned rotation" })).status, 403, "only the producer's sharer");
     assert.equal((await as("sup1")("POST", `/exchange-agreements/${ids.xconsent}/rotate-key`, { publicKey: ids.xkeys.public, reason: "same key" })).status, 422);
-    ok(await as("sup1")("POST", `/exchange-agreements/${ids.xconsent}/rotate-key`, { publicKey: next.public, reason: "planned yearly rotation" }));
+    const rotate = (publicKey, reason) => as("sup1")("POST", `/exchange-agreements/${ids.xconsent}/rotate-key`, { publicKey, reason });
+    const old = next.public.split(".")[0];
+    ok(await rotate(old, "planned yearly rotation"));
+    ok(await rotate(next.public, "SEC-09: add the quantum-safe half"));
+    assert.equal((await rotate(old, "take it away again")).status, 422);
+    const oneSignature = resign(ids.xenv(), { agreement_id: ids.xconsent }, next); delete oneSignature.signature.pq;
+    assert.equal((await as("sup1")("POST", `/exchange-agreements/${ids.xconsent}/deliveries`, oneSignature)).body.error, "missing_quantum_safe_signature");
     assert.equal((await as("sup1")("POST", `/exchange-agreements/${ids.xconsent}/deliveries`, resign(ids.xenv(), { agreement_id: ids.xconsent }, ids.xkeys))).body.error, "wrong_key");
     ids.xdnew = ok(await as("sup1")("POST", `/exchange-agreements/${ids.xconsent}/deliveries`, resign(ids.xenv(), { agreement_id: ids.xconsent }, next)), 201).id;
     ids.xnext = next;
