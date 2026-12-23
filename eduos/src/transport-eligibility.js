@@ -57,3 +57,39 @@ export function normalizeHomeAddress(body) {
   if (!street || !city || !postalCode || (!blank(body.unit) && !unit)) return null;
   return { street, unit, city, postalCode };
 }
+
+// TRN-06 slice 3: guardian requests and the one second look (db/389 holds the same rules). A note is up to 500
+// characters; line breaks are allowed, no other control characters.
+const note = v => {
+  if (typeof v !== "string") return null;
+  const t = v.trim();
+  return t.length >= 1 && t.length <= 500 && /^(?:[^\p{Cc}]|\n)+$/u.test(t) ? t : null;
+};
+const SCHOOL_YEAR = v => typeof v === "string" && /^\d{4}-\d{4}$/.test(v) && Number(v.slice(0, 4)) + 1 === Number(v.slice(5));
+
+/** A request: the school year, the home address, an optional program and an optional note; or { error }. */
+export function normalizeBusRequest(body) {
+  if (!keysOnly(body, ["schoolYear", "address", "program", "note"])) return { error: "invalid_request" };
+  if (!SCHOOL_YEAR(body.schoolYear)) return { error: "invalid_school_year" };
+  const address = normalizeHomeAddress(body.address);
+  if (!address) return { error: "invalid_address" };
+  const blank = v => v === undefined || v === null || (typeof v === "string" && v.trim() === "");
+  const program = blank(body.program) ? null : name(body.program), text = blank(body.note) ? null : note(body.note);
+  if ((!blank(body.program) && !program) || (!blank(body.note) && !text)) return { error: "invalid_request" };
+  return { schoolYear: body.schoolYear, address, program, note: text };
+}
+
+/** A second look's note (required), or null. */
+export function normalizeSecondLook(body) {
+  return keysOnly(body, ["note"]) ? note(body.note) : null;
+}
+
+/** The answer and its basis in plain words, for the family (requirements section 8, "User experience"). */
+export function answerWords({ outcome, basis, name: basisName, limitMiles, schoolYear }) {
+  if (outcome === "not_eligible") return "Not eligible for the bus.";
+  if (basis === "courtesy") return `Courtesy seat for ${schoolYear.slice(0, 5)}${schoolYear.slice(7)}.`;
+  const why = basis === "distance" ? (limitMiles == null ? "lives too far from school to walk" : `lives more than ${Number(limitMiles)} miles from school`)
+    : basis === "hazard" ? `the walk crosses ${basisName}`
+    : `attends ${/^the\s/i.test(basisName) ? basisName : `the ${basisName}`}`;
+  return `Eligible for the bus: ${why}.`;
+}
