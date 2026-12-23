@@ -100,6 +100,11 @@ describe("HD-02 support requests", { skip, concurrency: false }, () => {
     await assert.rejects(asRole(T1, insert, [ID.d1, ID.s1, USERS.p1[0]]), e => e.code === "42501", "another requester");
     await assert.rejects(asRole(T1, insert, [ID.d1, ID.s2, USERS.t1[0]]), e => e.code === "42501", "another school");
     await assert.rejects(asRole(T1, "UPDATE support_requests SET status='resolved' WHERE id=$1", [open]), e => e.code === "23514");
+    for (const [column, value] of [["status", "resolved"], ["reference", "HD-FORGED"], ["created_at", "2000-01-01"]])
+      await assert.rejects(asRole(T1, insert.replace("description)", `description,${column})`).replace("'d')", "'d',$4)"), [ID.d1, ID.s1, USERS.t1[0], value]), e => e.code === "42501", column);
+    await assert.rejects(asRole(T1, "INSERT INTO support_request_replies(district_id,request_id,author_user_id,body,created_at) VALUES($1,$2,$3,'x','2000-01-01')", [ID.d1, open, USERS.t1[0]]), e => e.code === "42501", "a backdated reply");
+    await as("t1")("POST", `/api/support/requests/${open}/close`, {});
+    await assert.rejects(asRole(T1, "UPDATE support_requests SET status='new' WHERE id=$1", [open]), e => e.code === "23514", "no reopening");
     for (const sql of ["UPDATE support_requests SET subject='y'", "DELETE FROM support_requests",
       "UPDATE support_request_replies SET body='y'", "DELETE FROM support_request_replies"])
       await assert.rejects(asRole(T1, sql), e => e.code === "42501", sql);

@@ -2149,5 +2149,8 @@ GRANT EXECUTE ON FUNCTION eduos_course_group_teacher(uuid), eduos_course_group_r
 -- 375 (HD-02): support requests. A requester writes their own, then only closes
 -- one or replies to it; nothing is edited or deleted.
 REVOKE ALL ON support_requests, support_request_replies FROM eduos_app;
-GRANT SELECT, INSERT ON support_requests, support_request_replies TO eduos_app;
+GRANT SELECT ON support_requests, support_request_replies TO eduos_app;
+-- By column: status, reference and times are always the database's own on insert.
+GRANT INSERT (district_id, school_id, requester_user_id, category, impact, subject, description) ON support_requests TO eduos_app;
+GRANT INSERT (district_id, request_id, author_user_id, body) ON support_request_replies TO eduos_app;
 GRANT UPDATE (status, updated_at) ON support_requests TO eduos_app;
