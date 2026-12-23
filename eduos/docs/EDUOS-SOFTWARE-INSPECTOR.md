@@ -133,7 +133,7 @@ Each slice must be separately scoped to the current main branch and must not beg
 
 ## Dependencies and open decisions
 
-- Confirm the existing Node 22 dependency inventory before selecting parsers; prefer already-installed packages and avoid a new dependency for trivial parsing.
+- Confirm the existing Node 24 dependency inventory before selecting parsers; prefer already-installed packages and avoid a new dependency for trivial parsing.
 - Agree on a bounded default inventory budget and supported file-size limits during INF-18A.
 - Decide whether remote Git repository support is worth a separate authorization and credential design; it is not part of the initial release.
 - A later MCP interface is optional and requires evidence that maintainers need agent-discoverable tools beyond the CLI.
