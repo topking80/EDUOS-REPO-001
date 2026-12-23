@@ -549,7 +549,7 @@ Every money movement keeps initiate, approve and reconcile with different people
 | 10.15 | INF-13 | Independent penetration test | Owner (tester) |
 | 10.16 | INF-14 | Independent architecture review | Owner (reviewer) |
 | 10.17 | INF-15 | Incident-response exercises | Owner |
-| 10.18 | INF-18 | Read-only source inspection tooling | Agent. Slices A (inventory), B (import map) and C (routes and SQL) built; D–E remain |
+| 10.18 | INF-18 | Read-only source inspection tooling | Agent. Slices A (inventory), B (import map), C (routes and SQL) and D (feature report) built; E remains |
 
 ## Order
 

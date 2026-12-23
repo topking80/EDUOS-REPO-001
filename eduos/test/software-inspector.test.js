@@ -124,7 +124,7 @@ describe("software inspector inventory", () => {
 
   it("maps routes and their gates, row security and grants, and keeps references as inferences", () => {
     const tree = {
-      "src/r.js": 'const write = [requireSession, saveLimit];\nconst more = [...write, requireCsrf];\napp.put("/api/kept", ...more, h);\napp.get("/api/things/:id", requireSession, limiter, run(async () => {\n  only(x);\n}));\napp.post(\n  "/api/open", requireCsrf, async (req) => {});\n// app.get("/api/gone", requireSession);\n',
+      "src/r.js": 'const write = [requireSession, saveLimit];\nconst more = [...write, requireCsrf];\napp.put("/api/kept", ...more, h);\napp.get("/api/things/:id", requireSession, limiter, run(async () => {\n  only(x);\n}));\napp.post(\n  "/api/open", requireCsrf, async (req) => {});\n// app.get("/api/gone", requireSession);\napp.delete(`/api/kept/${verb}`, requireSession, h);\n',
       "db/1.sql": "CREATE TABLE things (id int);\nALTER TABLE things ENABLE ROW LEVEL SECURITY; ALTER TABLE things FORCE ROW LEVEL SECURITY;\nCREATE POLICY own ON things\n  USING (true);\n-- GRANT ALL ON things TO nobody;\nGRANT SELECT,\n  INSERT ON things TO app;\nEXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', t);\n",
       "public/app.js": "api(`/api/things/${id}`);\n", "test/r.test.js": 'get("/api/things/7"); app.get("/api/fake", h);\n',
     };
@@ -134,7 +134,8 @@ describe("software inspector inventory", () => {
     const found = architecture(files, contents);
     const of = type => found.filter(f => f.type === type);
     assert.deepEqual(of("route").map(f => [f.statement, f.gates, f.evidence.lines[0]]),
-      [["PUT /api/kept", ["requireCsrf", "requireSession", "saveLimit"], 3], ["GET /api/things/:id", ["requireSession", "limiter"], 4], ["POST /api/open", ["requireCsrf"], 7]]);
+      [["PUT /api/kept", ["requireCsrf", "requireSession", "saveLimit"], 3], ["GET /api/things/:id", ["requireSession", "limiter"], 4], ["POST /api/open", ["requireCsrf"], 7], ["DELETE /api/kept/${verb}", ["requireSession"], 10]]);
+    assert.deepEqual(of("route").filter(f => f.status === "unknown").map(f => f.route), ["/api/kept/${verb}"]);
     assert.deepEqual(of("gate-unknown").map(f => [f.route, f.status]), [["/api/open", "unknown"]]);
     assert.deepEqual(["table", "rls", "policy"].map(t => of(t)[0].object), ["things", "things", "things"]);
     assert.deepEqual(of("rls").map(f => f.statement.split(" ")[3]), ["ENABLE", "FORCE"], "both statements on one line");
@@ -143,11 +144,30 @@ describe("software inspector inventory", () => {
     assert.deepEqual([...of("caller"), ...of("test-reference")].map(f => [f.evidence.path, f.status]), [["public/app.js", "inferred"], ["test/r.test.js", "inferred"]]);
   });
 
+  it("traces one feature with a location on every fact and asks about what it did not find", () => {
+    const tree = {
+      "src/pets.js": 'app.get("/api/pets", requireSession, async () => {});\napp.post("/api/pets/:id", requireSession, requireCsrf, async () => {});\n',
+      "db/1_pets.sql": "CREATE TABLE pets (id int);\nALTER TABLE pets ENABLE ROW LEVEL SECURITY;\nCREATE TABLE cars (id int);\n",
+      "db/grants.sql": "GRANT SELECT ON cars, pets TO app;\nGRANT SELECT ON cars TO app;\n", "test/pets.test.js": 'get("/api/pets");\n',
+    };
+    for (const [rel, text] of Object.entries(tree)) put(`feature/${rel}`, text);
+    const out = path.join(base, "traced");
+    execFileSync(process.execPath, [CLI, path.join(base, "feature"), "--out", out, "--feature", "Pets"]);
+    const t = JSON.parse(fs.readFileSync(path.join(out, "feature.json"), "utf8"));
+    assert.deepEqual(t.data.map(f => `${f.type} ${f.evidence.path}:${f.evidence.lines[0]}`), ["table db/1_pets.sql:1", "rls db/1_pets.sql:2", "grant db/grants.sql:1"]);
+    assert.deepEqual(t.routes.map(f => f.route), ["/api/pets", "/api/pets/:id"]);
+    assert.deepEqual(t.tests.map(f => [f.evidence.path, f.status]), [["test/pets.test.js", "inferred"]]);
+    assert.deepEqual(t.questions, ["pets: no literal statement to FORCE row-level security was found; it may be applied by name at run time.", "/api/pets/:id: no test file names this path."]);
+    for (const f of [...t.data, ...t.routes, ...t.callers, ...t.tests, ...t.imports, ...t.unknowns]) assert.ok(f.evidence.path && f.evidence.lines[0] > 0);
+    assert.match(fs.readFileSync(path.join(out, "feature.md"), "utf8"), /## 7\. Open questions/);
+    assert.equal(spawnSync(process.execPath, [CLI, path.join(base, "feature"), "--out", out, "--feature", "ab"]).status, 2);
+  });
+
   it("imports nothing that could reach a network or run a program", () => {
-    for (const file of ["cli.js", "inventory.js", "sourcemap.js", "architecture.js"]) {
+    for (const file of ["cli.js", "inventory.js", "sourcemap.js", "architecture.js", "trace.js"]) {
       const source = fs.readFileSync(new URL(`../tools/software-inspector/${file}`, import.meta.url), "utf8");
       const imports = [...source.matchAll(/from "([^"]+)"/g)].map(m => m[1]);
-      for (const from of imports) assert.ok(["node:crypto", "node:fs", "node:path", "node:util", "./inventory.js", "./sourcemap.js", "./architecture.js"].includes(from), `${file}: ${from}`);
+      for (const from of imports) assert.ok(["node:crypto", "node:fs", "node:path", "node:util", "./inventory.js", "./sourcemap.js", "./architecture.js", "./trace.js"].includes(from), `${file}: ${from}`);
       assert.ok(!/\bimport\("|\brequire\("|\bfetch\(|\beval\(|getBuiltinModule/.test(source), file);
     }
   });

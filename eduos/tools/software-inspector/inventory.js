@@ -116,7 +116,7 @@ export function inventory(target, limits = {}, contents = null) {
 }
 
 // A file name from the target must not be able to add lines or markup to the report.
-const code = s => `\`${String(s).replace(/[\x00-\x1f\x7f`]/g, "?")}\``;
+export const code = s => `\`${String(s).replace(/[\x00-\x1f\x7f`]/g, "?")}\``;
 const table = (title, rows) => [`## ${title}`, "", "| Item | Count |", "|---|---|", ...Object.entries(rows).map(([k, v]) => `| ${k} | ${v} |`), ""];
 const list = (title, items) => [`## ${title}`, "", ...(items.length ? items.map(i => `- ${i}`) : ["None."]), ""];
 
@@ -135,7 +135,7 @@ export function toMarkdown(r) {
 }
 
 // Reports go outside the target, so inspecting never changes it.
-export function writeReports(report, out) {
+export function writeReports(report, out, extra = []) {
   const wanted = path.resolve(out);
   let existing = wanted;
   while (!fs.existsSync(existing)) existing = path.dirname(existing);
@@ -143,7 +143,7 @@ export function writeReports(report, out) {
   const inside = path.relative(report.target.root, real);
   if (inside !== ".." && !inside.startsWith(`..${path.sep}`) && !path.isAbsolute(inside)) throw new Error("the report directory must be outside the target");
   fs.mkdirSync(real, { recursive: true });
-  return [["report.json", `${JSON.stringify(report, null, 2)}\n`], ["report.md", toMarkdown(report)]].map(([name, text]) => {
+  return [["report.json", `${JSON.stringify(report, null, 2)}\n`], ["report.md", toMarkdown(report)], ...extra].map(([name, text]) => {
     const file = path.join(real, name);
     fs.rmSync(file, { force: true });      // removes a link itself, never what it points to
     fs.writeFileSync(file, text, { flag: "wx" });
