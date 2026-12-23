@@ -345,7 +345,7 @@ describe("ATH-14 part B: challenges and games between districts", { skip }, () =
     });
 
     it("ATH-07: an expired physical crosses only as eligible false, with no reason, date or word about it", async () => {
-      await admin.query("INSERT INTO student_physical_clearances(district_id,school_id,student_id,cleared_on,expires_on,recorded_by) VALUES ($1,$2,$3,current_date-400,current_date-1,$4)",
+      await admin.query("INSERT INTO student_physical_clearances(district_id,school_id,student_id,cleared_on,expires_on,recorded_by) VALUES ($1,$2,$3,current_date-400,current_date-2,$4)",
         [ID.d1, ID.s1, ID.alice, uid("p1")]);
       const mine = (await home()).students.find(x => x.name === "Alice A");
       assert.deepEqual([mine.status, mine.reasons.map(r => r.text)], ["not_eligible", ["Physical expired"]], "the home athletic director sees why");
