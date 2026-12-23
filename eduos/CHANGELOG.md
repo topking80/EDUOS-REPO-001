@@ -10,6 +10,7 @@ and Flutter app versions remain 37.7.4 and 37.7.4+370704 respectively.
 ### Added
 
 - LRN-01 lets district catalog managers import four proposed National Archives resources as drafts. Staff and learners can see the agent source check, rights page and proposed use on resources already visible to them on the web and in Flutter. Transcripts show “Rights not stated (link only)” and the images show “Public domain”. District licence reviews stay private to catalog managers.
+- OPS-09 brings the meal register to Flutter. Lunch staff can find learners, record meals and void mistakes. School and district leaders can review daily counts.
 - FIN-05 slice 4 adds a private-school tuition receivables aging API and CSV export for finance staff and school administrators. Both report open balances by billing account as of a school-local date.
 - TRN-04 slice 1 adds audited route handoffs for assigned substitute drivers. Migration 344 limits substitute access to the service day and preserves permanent driver and GPS assignments.
 - FIN-11 slice 2. Principals, vice principals and district superintendents can review grants and record active grant spending on the web and in Flutter. Principals and district superintendents can create drafts. Only a district superintendent can activate another person's draft or close an active grant.

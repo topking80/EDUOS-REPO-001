@@ -271,6 +271,9 @@ installs on a phone from `/app/`.
 - **Operations counts (OPS-16):** `VIEWS.opsanalytics`, opened from the School and District overview, and
   `operations_analytics_screen.dart` in Flutter show principals, vice principals and the superintendent the
   counts `GET /api/operations-analytics` returns, and nothing more.
+- **Meal service (OPS-09):** Web `VIEWS.meals` and Flutter `cafeteria_screen.dart` use `src/meal-service-routes.js`.
+  Lunch staff record and void meals at their school and can open the existing operations queue.
+  Principals (including vice principals), superintendents and IT administrators see daily counts only.
 - **Payables (FIN-05):** `VIEWS.payables` in the principal and superintendent tabs shows the accounts-payable
   aging report with an as-of date, per-currency bucket totals and a CSV download. `payables_screen.dart` in
   Flutter shows the same report and points CSV download to the web app.
