@@ -3,6 +3,7 @@ import rateLimit from "express-rate-limit";
 import { requireSession, requireCsrf } from "./auth.js";
 import { withTenantTransaction } from "./db.js";
 import { config } from "./config.js";
+import { audit } from "./role-app-util.js";
 import { createTwilioClient, isE164 } from "./notify-twilio.js";
 
 const twilio = createTwilioClient();
@@ -44,24 +45,21 @@ export function registerNotificationRoutes(app) {
           const phone = await client.query("SELECT phone_verified_at FROM user_preferences WHERE user_id=$1 AND district_id=$2", [req.actor.userId, req.actor.districtId]);
           if (!phone.rows[0]?.phone_verified_at) return null;
         }
-        const result = await client.query(
+        // UPDATE then INSERT: an upsert checks its proposed row (no verified phone) before the conflict.
+        const values = [req.actor.userId, req.actor.districtId, body.emailEnabled ?? null, body.smsEnabled ?? null];
+        const returning = " RETURNING email_notifications_enabled,email_notifications_consented_at,sms_notifications_enabled,sms_notifications_consented_at,phone_e164,phone_verified_at";
+        let result = await client.query(
+          "UPDATE user_preferences SET email_notifications_enabled=coalesce($3,email_notifications_enabled), " +
+          "email_notifications_consented_at=CASE WHEN $3 IS TRUE THEN now() ELSE email_notifications_consented_at END, " +
+          "sms_notifications_enabled=coalesce($4,sms_notifications_enabled), " +
+          "sms_notifications_consented_at=CASE WHEN $4 IS TRUE THEN now() ELSE sms_notifications_consented_at END, updated_at=now() " +
+          "WHERE user_id=$1 AND district_id=$2" + returning, values);
+        if (!result.rowCount) result = await client.query(
           "INSERT INTO user_preferences(user_id,district_id,email_notifications_enabled,email_notifications_consented_at,sms_notifications_enabled,sms_notifications_consented_at) " +
-          "VALUES($1,$2,coalesce($3,false),CASE WHEN $3 THEN now() END,coalesce($4,false),CASE WHEN $4 THEN now() END) " +
-          "ON CONFLICT(user_id,district_id) DO UPDATE SET " +
-          "email_notifications_enabled=coalesce($3,user_preferences.email_notifications_enabled), " +
-          "email_notifications_consented_at=CASE WHEN $3 IS TRUE THEN now() ELSE user_preferences.email_notifications_consented_at END, " +
-          "sms_notifications_enabled=coalesce($4,user_preferences.sms_notifications_enabled), " +
-          "sms_notifications_consented_at=CASE WHEN $4 IS TRUE THEN now() ELSE user_preferences.sms_notifications_consented_at END, updated_at=now() " +
-          "RETURNING email_notifications_enabled,email_notifications_consented_at,sms_notifications_enabled,sms_notifications_consented_at,phone_e164,phone_verified_at",
-          [req.actor.userId, req.actor.districtId, body.emailEnabled ?? null, body.smsEnabled ?? null]
-        );
+          "VALUES($1,$2,coalesce($3,false),CASE WHEN $3 THEN now() END,coalesce($4,false),CASE WHEN $4 THEN now() END)" + returning, values);
         const row = result.rows[0];
-        await client.query(
-          "INSERT INTO audit_events(district_id,actor_user_id,actor_role,action,resource_type,resource_id,outcome,detail,request_id) " +
-          "VALUES($1,$2,$3,'notification.preference.update','notification_preference',$2,'success',$4,$5)",
-          [req.actor.districtId, req.actor.userId, req.actor.role,
-            JSON.stringify({ emailEnabled: row.email_notifications_enabled, smsEnabled: row.sms_notifications_enabled }), req.requestId]
-        );
+        await audit(client, req, "notification.preference.update", "notification_preference", req.actor.userId,
+          JSON.stringify({ emailEnabled: row.email_notifications_enabled, smsEnabled: row.sms_notifications_enabled }));
         return { emailEnabled: row.email_notifications_enabled, emailConsentedAt: row.email_notifications_consented_at,
           smsEnabled: row.sms_notifications_enabled, smsConsentedAt: row.sms_notifications_consented_at,
           phoneE164: row.phone_e164, phoneVerifiedAt: row.phone_verified_at };
@@ -106,12 +104,8 @@ export function registerNotificationRoutes(app) {
           [req.actor.userId, req.actor.districtId, phone]
         );
         const row = saved.rows[0];
-        await client.query(
-          "INSERT INTO audit_events(district_id,actor_user_id,actor_role,action,resource_type,resource_id,outcome,detail,request_id) " +
-          "VALUES($1,$2,$3,'notification.phone.verify','notification_preference',$2,'success',$4,$5)",
-          [req.actor.districtId, req.actor.userId, req.actor.role,
-            JSON.stringify({ phoneLast4: phone.slice(-4), smsEnabled: row.sms_notifications_enabled }), req.requestId]
-        );
+        await audit(client, req, "notification.phone.verify", "notification_preference", req.actor.userId,
+          JSON.stringify({ phoneLast4: phone.slice(-4), smsEnabled: row.sms_notifications_enabled }));
         return { phoneE164: row.phone_e164, phoneVerifiedAt: row.phone_verified_at, smsEnabled: row.sms_notifications_enabled };
       });
       res.setHeader("Cache-Control", "no-store");

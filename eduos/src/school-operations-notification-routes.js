@@ -1,4 +1,5 @@
 // 36.7.0: in-app reminders for assigned school operations work.
+import crypto from "node:crypto";
 import { requireSession, requireCsrf } from "./auth.js";
 import { withTenantTransaction } from "./db.js";
 const LEADS=["principal","vice_principal","superintendent","it_admin"];
@@ -32,8 +33,8 @@ export function registerSchoolOperationsNotificationRoutes(app){
      if(p&&(!p.in_app_enabled||(type==="overdue"&&!p.overdue_enabled)||(type==="due_soon"&&!p.due_soon_enabled)||(type==="escalation"&&!p.escalation_enabled))){skipped++;continue;}
      const claim=await c.query(`INSERT INTO school_ops_notification_ledger(district_id,school_id,work_id,recipient_user_id,notice_type) VALUES($1,$2,$3,$4,$5) ON CONFLICT(work_id,recipient_user_id,notice_type) DO NOTHING RETURNING id`,[a.districtId,w.school_id,w.id,uid,type]);
      if(!claim.rowCount){skipped++;continue;}
-     const notification=await c.query(`INSERT INTO notification_outbox(district_id,school_id,recipient_user_id,channel,kind,title,body,ref_type,ref_id,status,delivered_at) VALUES($1,$2,$3,'in_app','school_operations',$4,$5,'school_service_work',$6,'delivered',now()) RETURNING id`,[a.districtId,w.school_id,uid,type==="escalation"?"School operations escalation":type==="overdue"?"School task overdue":"School task due soon",`An assigned school operations task requires attention. Priority: ${w.priority}.`,w.id]);
-     await c.query(`UPDATE school_ops_notification_ledger SET notification_id=$2 WHERE id=$1`,[claim.rows[0].id,notification.rows[0].id]);created++;
+     const noticeId=crypto.randomUUID();await c.query(`INSERT INTO notification_outbox(id,district_id,school_id,recipient_user_id,channel,kind,title,body,ref_type,ref_id,status,delivered_at) VALUES($7,$1,$2,$3,'in_app','school_operations',$4,$5,'school_service_work',$6,'delivered',now())`,[a.districtId,w.school_id,uid,type==="escalation"?"School operations escalation":type==="overdue"?"School task overdue":"School task due soon",`An assigned school operations task requires attention. Priority: ${w.priority}.`,w.id,noticeId]);
+     await c.query(`UPDATE school_ops_notification_ledger SET notification_id=$2 WHERE id=$1`,[claim.rows[0].id,noticeId]);created++;
     }
    }
    await c.query(`INSERT INTO audit_events(district_id,actor_user_id,actor_role,action,resource_type,outcome,detail,request_id) VALUES($1,$2,$3,'dispatch','school_operations_notifications','success',$4,$5)`,[a.districtId,a.userId,a.role,`created=${created}; skipped=${skipped}`,req.requestId]);
