@@ -166,6 +166,8 @@ Migration `374_lrn06_course_groups.sql` adds `course_groups`, `course_group_memb
 `counselor-interventions-routes.js` handles MTSS teams, referrals, support plans, session logs and progress monitoring.
 Migration `310_lrn08_intervention_progress_monitoring.sql` links measurable goals and dated observations to the plans from migration 219.
 
+`support-request-routes.js` (HD-02) holds a person's own Help Desk requests and replies (`/api/support/requests`), text only and with no screens yet. Migration `375_hd02_support_requests.sql` limits both tables to the requester in the school context the request was made in; the support staff queue is HD-04.
+
 `cte-program-routes.js` handles district CTE programs, their ordered course sequences and student participation.
 Migration `311_lrn10_cte_programs_of_study.sql` links programs to existing courses and preserves publication and retirement history.
 Migration `312_lrn10_cte_student_participation.sql` retains school-scoped participation and counts sequenced courses with posted final grades.
