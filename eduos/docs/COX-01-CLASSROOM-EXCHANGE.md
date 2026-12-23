@@ -16,6 +16,12 @@ Classroom Exchange helps participating schools on one EdOS installation transfer
 
 There is no description or media field. The item title accepts plain text with restrictive syntax and blocks basic contact/link and prohibited-item indicators. That check is not a content classifier. Before publishing, the approver verifies the actual item is safe, eligible and free of private information. Never list a recalled or unsafe item, weapon, chemical, medicine, food, student record or data-bearing/controlled device. Do not use the title or audit trail as a contact directory. Use the offering school's existing staff channels for pickup.
 
+## Favorites and saved search
+
+Teachers and principals can save up to 100 favorites and one search per district account across sessions. The search holds up to 100 characters of trimmed text, a category and a condition. Leave out personal details. Restoring a search filters only the loaded catalog.
+
+Migration `378_cox_saved.sql` keeps these preferences private to the account. The current active school membership and participation determine access each time. A favorite stores only a lot ID alongside the account and district. It disappears when the lot leaves the current catalog and reappears if the lot returns. Hidden favorites still count toward the limit. Active participants can remove their own favorites by lot ID even while hidden. DELETE returns the same 200 response with no lot information whether or not the favorite existed. Preferences use the existing account references without cascading deletion and stay out of student records exports.
+
 ## Pilot check
 
 From `eduos/`, run `EDUOS_TEST_PG_URL=… node --test test/integration/classroom-exchange.test.js` against a disposable PostgreSQL superuser connection. The harness creates isolated databases and signed-in synthetic users. It exercises opt-in, draft/review and safe projection, competing reservations, confirmation and expiry/cancellation, permission changes, direct runtime-role denial, and (when Chrome is available) the signed-in web workflow at phone width. Before enabling a real school, review scope and data retention, nominate a district support owner, and exercise the school's normal asset-release process. Disable the schools to stop access without destroying evidence; do not drop the new tables to roll back a pilot.
