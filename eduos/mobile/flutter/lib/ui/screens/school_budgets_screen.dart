@@ -102,6 +102,7 @@ class _BudgetsScreenState extends State<BudgetsScreen> {
   final Map<String, _Availability> _availability = {};
   Map<String, _Availability> _shownAvailability = const {};
   List<Json>? _schools;
+  Json? _report;
   String? _identity;
   int? _visits;
   int _generation = 0;
@@ -171,6 +172,7 @@ class _BudgetsScreenState extends State<BudgetsScreen> {
     _shownAvailability = const {};
     _editingLineId = null;
     _schools = null;
+    _report = null;
   }
 
   void _newLoader() {
@@ -213,6 +215,20 @@ class _BudgetsScreenState extends State<BudgetsScreen> {
           final payload = (await app.api.get('/api/schools'))['data'];
           if (generation != _generation) return const _BudgetData();
           if (payload is List) _schools = objs(payload);
+        } on ApiException catch (e) {
+          if (e.isUnauthorized) rethrow;
+        } catch (_) {}
+      }
+      // OPS-15: the district-wide rollup, for the year in the filter.
+      if (districtWide && _appliedYear.isNotEmpty && _report?['fiscalYear'] != _appliedYear) {
+        _report = null;
+        try {
+          final report = obj((await app.api.get(Uri(
+            path: '/api/finance/district-budget-report',
+            queryParameters: {'fiscalYear': _appliedYear},
+          ).toString()))['data']);
+          if (generation != _generation) return const _BudgetData();
+          _report = report;
         } on ApiException catch (e) {
           if (e.isUnauthorized) rethrow;
         } catch (_) {}
@@ -634,6 +650,7 @@ class _BudgetsScreenState extends State<BudgetsScreen> {
                 filled: true,
               ),
             ]),
+          if (canDecide) _districtCard(),
           SectionCard(title: 'Budgets', children: [
             if (list.isEmpty)
               EmptyState(_appliedYear.isEmpty ? 'No budgets yet.' : 'No budgets for $_appliedYear.')
@@ -671,6 +688,38 @@ class _BudgetsScreenState extends State<BudgetsScreen> {
         ]);
       },
     );
+  }
+
+  Widget _districtCard() {
+    final report = _report;
+    String amounts(Json row) => 'Budgeted ${money(row['budgetedCents'])} · Committed ${money(row['committedCents'])} · '
+        'Invoiced ${money(row['invoicedCents'])} · Remaining ${money(row['remainingCents'])}';
+    String counts(Json row) {
+      final found = obj(row['budgetStatusCounts']).entries.where((e) => integer(e.value) > 0);
+      return found.isEmpty ? 'No budget' : found.map((e) => '${integer(e.value)} ${e.key}').join(', ');
+    }
+
+    return SectionCard(title: 'District report', children: [
+      if (_appliedYear.isEmpty)
+        const Text('Enter a fiscal year above to compare every school.')
+      else if (report == null)
+        const EmptyState("Couldn't load the district report. Try again.")
+      else if (objs(report['schools']).isEmpty)
+        const EmptyState('No schools in this district yet.')
+      else ...[
+        for (final school in objs(report['schools']))
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text(str(school['schoolName'])),
+            subtitle: Text('${amounts(school)}\n${counts(school)}'),
+          ),
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('District total'),
+          subtitle: Text(amounts(obj(report['districtTotal']))),
+        ),
+      ],
+    ]);
   }
 
   Widget _budgetRow(Json budget, bool showSchool) {
