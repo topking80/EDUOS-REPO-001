@@ -55,10 +55,10 @@ main svg:not(.ring svg) { width: 22px; height: 22px; flex: none; }
 .list { list-style: none; margin: 0; padding: 0; }
 .list > li { border-top: 1px solid var(--line); padding: 12px 0; }
 .list > li:first-child { border-top: 0; }
-.stats { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin-bottom: 12px; }
+.stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-bottom: 12px; }
 .stat { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 12px 14px; }
 .stat b { display: block; font-size: 26px; line-height: 1.1; }
-.stat span { font-size: 13px; color: var(--muted); }
+.stat span { font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
 .stat.alert b { color: var(--warn); }
 
 /* COS-01 district snapshot: existing theme surfaces, no animated safety states. */
@@ -186,7 +186,7 @@ textarea { min-height: 88px; resize: vertical; }
 .young .btn.big { min-height: 64px; font-size: 20px; }
 .young .bubble { font-size: 19px; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
-@media (min-width: 700px) { .stats { grid-template-columns: repeat(4, 1fr); } }
+@media (min-width: 700px) { .stats { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 
 /* ---- 32.5.0: in-app dialogs ---- */
 .dialog { border: 1px solid var(--line); border-radius: 20px; background: var(--surface); color: var(--text); padding: 20px; width: min(92vw, 460px); }
