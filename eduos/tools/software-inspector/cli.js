@@ -3,11 +3,16 @@
 // Exit: 0 complete, 3 partial coverage (see the report's warnings), 2 refused.
 import { parseArgs } from "node:util";
 import { inventory, writeReports } from "./inventory.js";
+import { sourceMap } from "./sourcemap.js";
 
 try {
   const { values, positionals } = parseArgs({ allowPositionals: true, options: { out: { type: "string" } } });
   if (positionals.length !== 1 || !values.out) throw new Error("usage: cli.js <repository> --out <report directory>");
-  const report = inventory(positionals[0]);
+  const contents = new Map();
+  const report = inventory(positionals[0], {}, contents);
+  report.sourceMap = sourceMap(report.files, contents);
+  report.coverage.analyzers.push("source-map");
+  report.coverage.notAnalyzed = "Imports are matched by line pattern; routes, SQL and tests are not analyzed. Nothing here is evidence of runtime behaviour or of security.";
   for (const file of writeReports(report, values.out)) console.log(file);
   process.exitCode = report.coverage.status === "complete" ? 0 : 3;
 } catch (e) {

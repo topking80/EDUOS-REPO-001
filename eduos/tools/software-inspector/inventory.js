@@ -48,7 +48,8 @@ function commitOf(root) {
   return /^[0-9a-f]{40,64}$/.test(value ?? "") ? value : null;
 }
 
-export function inventory(target, limits = {}) {
+// `contents`, when given, is filled with path → bytes for the analyzers; it never enters the report.
+export function inventory(target, limits = {}, contents = null) {
   const max = { ...LIMITS, ...limits };
   const root = fs.realpathSync(target);
   if (!fs.statSync(root).isDirectory()) throw new Error("target is not a directory");
@@ -87,6 +88,7 @@ export function inventory(target, limits = {}) {
         else if (bytes + read.data.length > max.maxTotalBytes) { full = true; reached.add("maxTotalBytes"); }
         else {
           bytes += read.data.length;
+          contents?.set(rel, read.data);
           files.push({ path: rel, bytes: read.data.length, language: LANGUAGES[path.extname(e.name).toLowerCase()] ?? "other", sha256: sha256(read.data) });
         }
       }
@@ -125,6 +127,10 @@ export function toMarkdown(r) {
     ...table("Files by language", r.totals.languages),
     ...table("Excluded paths", r.excluded),
     ...list("Manifests", r.manifests.map(code)),
+    ...(r.sourceMap ? [
+      ...table("Source map findings", r.sourceMap.findings.reduce((n, f) => ({ ...n, [f.type]: (n[f.type] ?? 0) + 1 }), {})),
+      ...list("Unresolved (first 100)", r.sourceMap.findings.filter(f => f.status === "unknown").slice(0, 100).map(f => `${code(`${f.evidence.path}:${f.evidence.lines[0]}`)} ${code(f.statement)}`)),
+    ] : []),
     ...list("Warnings", r.warnings)].join("\n");
 }
 

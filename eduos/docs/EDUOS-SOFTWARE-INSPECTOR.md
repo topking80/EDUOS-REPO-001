@@ -141,6 +141,7 @@ Each slice must be separately scoped to the current main branch and must not beg
 ## As built
 
 - **INF-18A** (23 December 2026): `tools/software-inspector/`, documented in [its README](../tools/software-inspector/README.md). Default budget: 20,000 files, 1 MiB a file, 256 MiB in all, depth 32.
+- **INF-18B:** `sourcemap.js`, JavaScript, Dart and Python imports with line evidence.
 
 ## Completion evidence
 
