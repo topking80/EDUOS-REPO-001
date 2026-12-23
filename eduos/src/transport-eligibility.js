@@ -39,3 +39,21 @@ export function normalizeEligibilityDecision(body) {
   if (basis === "distance" && distanceMiles === null) return { error: "invalid_distance" };
   return { schoolYear, outcome, basis, name: basisName, distanceMiles };
 }
+
+// TRN-06 slice 2: the learner's home address (db/388 holds the same rules). One line per field, no control
+// characters, no markup; no coordinates or any other key. Nothing geocodes it or measures from it.
+const line = (v, max) => {
+  if (typeof v !== "string") return null;
+  const t = v.trim();
+  return t.length >= 1 && t.length <= max && /^[^\p{Cc}<>]+$/u.test(t) ? t : null;
+};
+
+/** Street, optional unit, city and postal code, or null. */
+export function normalizeHomeAddress(body) {
+  if (!keysOnly(body, ["street", "unit", "city", "postalCode"])) return null;
+  const blank = v => v === undefined || v === null || (typeof v === "string" && v.trim() === "");
+  const street = line(body.street, 120), city = line(body.city, 80), unit = blank(body.unit) ? null : line(body.unit, 40);
+  const postalCode = typeof body.postalCode === "string" && /^[A-Za-z0-9 -]{2,12}$/.test(body.postalCode.trim()) ? body.postalCode.trim() : null;
+  if (!street || !city || !postalCode || (!blank(body.unit) && !unit)) return null;
+  return { street, unit, city, postalCode };
+}
