@@ -534,7 +534,7 @@ Every money movement keeps initiate, approve and reconcile with different people
 | # | ID | PR scope | Who |
 |---|---|---|---|
 | 10.1 | INF-05 | Synthetic [restore rehearsal](MIGRATIONS.md#restore-rehearsal-inf-05) delivered, real-environment drill pending | Owner (environment and evidence) |
-| 10.2 | INF-16 | Deployment rollback procedure and test | Agent (scripts), Owner (environment) |
+| 10.2 | INF-16 | Deployment rollback procedure and test: script and `docs/ROLLBACK.md` built; a rehearsal on the real environment remains | Agent (scripts), Owner (environment) |
 | 10.3 | INF-11 | Performance and load tests | Agent |
 | 10.4 | INF-17 | Monitoring and SLOs completion | Agent |
 | 10.5 | INF-04 | Disaster recovery verification | Owner |

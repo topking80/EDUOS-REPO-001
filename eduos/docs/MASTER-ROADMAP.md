@@ -594,7 +594,7 @@ Commerce tables are definer-only with RLS not forced (`db/078`), a reviewed exce
 | INF-13 | Security penetration testing | Planned / Missing (unverified) | — |
 | INF-14 | Independent architecture review | Planned / Missing (unverified) | — |
 | INF-15 | Incident response exercises | Planned / Missing (unverified) | — |
-| INF-16 | Deployment rollback | Planned / Missing (unverified) | — |
+| INF-16 | Deployment rollback | Partial: procedure and schema-compatibility rehearsal; not yet exercised on a real deployment | `docs/ROLLBACK.md`, `test/integration/rollback.test.js` (`npm run rollback:rehearsal`) |
 | INF-17 | Production monitoring and service-level objectives | Partial | `eduos/monitoring/` |
 | INF-18 | Read-only source inspection and feature reconstruction tooling | Partial | Slices A–D: `eduos/tools/software-inspector/` (read-only inventory, import map, route and SQL map, feature report), `eduos/test/software-inspector.test.js`. Slice E not built. Scope: `eduos/docs/EDUOS-SOFTWARE-INSPECTOR.md` |
 
