@@ -3407,7 +3407,7 @@ async function districtSportsSlipCard() {
 async function athleticDirectorsCard(schoolId) {
   const r = await safe(api.get(`/api/schools/${schoolId}/athletic-directors`));
   const d = r?.data; if (!d || !Array.isArray(d.directors)) return null;
-  const pick = h("select", {}, h("option", { value: "" }, "Choose a staff member"), actList(d.candidates).filter(c => !d.directors.some(x => x.userId === c.userId)).map(c => h("option", { value: c.userId }, `${c.name} (${c.role.replaceAll("_", " ")})`)));
+  const pick = h("select", { "aria-label": "Staff member to name as athletic director" }, h("option", { value: "" }, "Choose a staff member"), actList(d.candidates).filter(c => !d.directors.some(x => x.userId === c.userId)).map(c => h("option", { value: c.userId }, `${c.name} (${c.role.replaceAll("_", " ")})`)));
   return h("section", { class: "card" }, h("h3", {}, "Athletic directors"),
     h("p", { class: "small muted" }, "Athletic directors manage this school's teams and, with each team's coach, are the only people who see eligibility."),
     d.directors.length ? h("ul", { class: "list" }, d.directors.map(x => h("li", { class: "row" }, h("span", { class: "grow" }, x.name),
