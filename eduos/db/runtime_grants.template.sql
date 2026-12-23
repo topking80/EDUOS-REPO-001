@@ -2145,3 +2145,6 @@ REVOKE ALL ON FUNCTION eduos_assignment_current_version(uuid, uuid), eduos_quiz_
 GRANT EXECUTE ON FUNCTION eduos_course_group_teacher(uuid), eduos_course_group_reader(uuid), eduos_course_group_member_ok(uuid, uuid, uuid),
   eduos_assignment_version_group_ok(uuid, uuid), eduos_attempt_item_version(uuid), eduos_learner_version_of(uuid, uuid, boolean),
   eduos_quiz_item_visible(uuid, uuid), eduos_assignment_version_has_work(uuid), eduos_assignment_version_remove(uuid, boolean) TO eduos_app;
+
+-- 375 (LRN-06 follow-ups): a course's learners' own version due dates in one query, for the gradebook.
+GRANT EXECUTE ON FUNCTION eduos_course_version_dues(uuid, uuid[]) TO eduos_app;

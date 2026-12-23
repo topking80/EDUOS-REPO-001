@@ -11,6 +11,11 @@ import { PG_URL, ID, USERS, startIdp, baseEnv, run, createDatabase, seed, startS
 const skip = PG_URL ? false : "set EDUOS_TEST_PG_URL to a PostgreSQL 15+ superuser URL to run";
 const DAY = 86_400_000;
 const iso = days => new Date(Date.now() + days * DAY).toISOString();
+// The per-learner, per-assignment query courseGradeData ran before db/375.
+const OLD_DUES = `SELECT x.id AS assignment_id,s.id AS student_id,v.due_at FROM unnest($1::uuid[]) x(id) CROSS JOIN unnest($2::uuid[]) s(id)
+  CROSS JOIN LATERAL eduos_learner_version_of(x.id,s.id,false) v WHERE v.due_at IS NOT NULL`;
+const NEW_DUES = "SELECT assignment_id,student_id,due_at FROM eduos_course_version_dues($1,$2::uuid[])";
+const key = rows => rows.map(r => `${r.assignment_id}:${r.student_id}:${new Date(r.due_at).toISOString()}`).sort();
 
 describe("LRN-06 follow-ups against real PostgreSQL", { skip }, () => {
   let db, idp, server, admin, appDb, s = {};
@@ -123,5 +128,86 @@ describe("LRN-06 follow-ups against real PostgreSQL", { skip }, () => {
     assert.ok(!JSON.stringify(bob).includes("Short reading A"));
     // Another school's principal gets no export.
     assert.equal((await as("p2")("POST", `/api/students/${ID.alice}/records-export`, {})).status, 404);
+  });
+
+  it("the gradebook's set-based due dates are the same as the per-learner function's, for every role", async () => {
+    // More variety: a quiz whose group B version moves its due date, work whose A version does, a draft.
+    const quiz2 = ok(await as("t1")("POST", "/api/learning/assignments", { courseId: course.id, kind: "quiz", title: "Exit ticket", dueAt: baseDue, items: [
+      { kind: "mc", prompt: "Q", choices: ["a", "b"], key: { index: 0 } }] }), 201);
+    ok(await as("t1")("POST", `/api/learning/assignments/${quiz2.id}/versions`, { groupId: groupB.id, dueAt: iso(5) }), 201);
+    const work2 = ok(await as("t1")("POST", "/api/learning/assignments", { courseId: course.id, title: "Poem", instructions: "Write a poem", dueAt: iso(-2), pointsPossible: 5 }), 201);
+    ok(await as("t1")("POST", `/api/learning/assignments/${work2.id}/versions`, { groupId: groupB.id, dueAt: iso(4) }), 201);
+    const groupC = ok(await as("t1")("POST", `/api/learning/courses/${course.id}/groups`, { name: "Third" }), 201);
+    ok(await as("t1")("PUT", `/api/learning/groups/${groupC.id}/members`, { studentIds: [ID.bob] }));
+    const ids = (await admin.query("SELECT id FROM assignments WHERE course_id=$1 AND status IN ('published','closed')", [course.id])).rows.map(r => r.id);
+    const learners = [ID.alice, ID.bob, ID.carol];
+    const roles = [["teacher", USERS.t1[0], ID.s1], ["principal", USERS.p1[0], ID.s1], ["superintendent", USERS.supt1[0], null], ["pupil", USERS.pu[0], ID.s1],
+      ["parent", USERS.pa[0], ID.s1], ["parent", USERS.pb[0], ID.s1], ["teacher", USERS.tp[0], ID.s1], ["principal", USERS.p2[0], ID.s2], ["superintendent", USERS.supt2[0], null, ID.d2]];
+    let nonEmpty = 0;
+    for (const [role, user, school, district] of roles) {
+      const before = key(await asRole(role, user, school, OLD_DUES, [ids, learners], district));
+      const now = key(await asRole(role, user, school, NEW_DUES, [course.id, learners], district));
+      assert.deepEqual(now, before, `${role} ${user}`);
+      if (before.length) nonEmpty++;
+    }
+    assert.ok(nonEmpty >= 4, "staff and families get due dates; the test isn't comparing empty sets");
+    assert.deepEqual(key(await asRole("pupil", USERS.pu[0], ID.s1, NEW_DUES, [course.id, [ID.bob]])), [], "a learner never gets a classmate's due dates");
+    assert.deepEqual(key(await asRole("teacher", USERS.tp[0], ID.s1, NEW_DUES, [course.id, learners])), [], "another course's teacher gets nothing");
+    // The gradebook itself: every cell's due date is the old function's, or the base assignment's.
+    const old = new Map((await asRole("teacher", USERS.t1[0], ID.s1, OLD_DUES, [ids, [ID.alice, ID.bob]])).map(r => [`${r.assignment_id}:${r.student_id}`, new Date(r.due_at).toISOString()]));
+    const base = new Map((await admin.query("SELECT id,due_at FROM assignments WHERE course_id=$1", [course.id])).rows.map(r => [r.id, r.due_at && r.due_at.toISOString()]));
+    const gb = ok(await as("t1")("GET", `/api/learning/courses/${course.id}/gradebook`));
+    let cells = 0;
+    for (const st of gb.students) for (const c of st.cells) {
+      cells++;
+      assert.equal(c.dueAt && new Date(c.dueAt).toISOString(), old.get(`${c.assignmentId}:${st.id}`) ?? base.get(c.assignmentId), `${st.id} ${c.assignmentId}`);
+    }
+    assert.ok(cells >= 8);
+    const bobPoem = gb.students.find(x => x.id === ID.bob).cells.find(c => c.assignmentId === work2.id);
+    assert.equal(bobPoem.missing, true, "Bob's group C has no version: the base date has passed");
+    const prog = ok(await as("pa")("GET", `/api/learning/progress?studentId=${ID.alice}`));
+    const alicePoem = prog.courses.find(c => c.id === course.id).work.find(x => x.id === work2.id);
+    assert.equal(new Date(alicePoem.dueAt).toISOString(), old.get(`${work2.id}:${ID.alice}`), "Alice is in B: B's later date, for her family too");
+    assert.notEqual(old.get(`${work2.id}:${ID.alice}`), base.get(work2.id));
+  });
+
+  it("on a course of 30 learners and 40 assignments the set-based query matches, and is timed", async t => {
+    const big = ok(await as("t1")("POST", "/api/learning/courses", { title: "Big class", subject: "Math", gradeLevel: "3" }), 201);
+    await admin.query("BEGIN");
+    await admin.query("SELECT set_config('app.district_id',$1,true)", [ID.d1]);   // the submission stamp reads the district's groups
+    const kids = (await admin.query(`INSERT INTO students(district_id,school_id,local_student_number,display_name,grade_level)
+        SELECT $1,$2,'BIG-'||n,'Learner '||n,'3' FROM generate_series(1,30) n RETURNING id`, [ID.d1, ID.s1])).rows.map(r => r.id);
+    await admin.query("INSERT INTO course_enrollments(course_id,district_id,student_id) SELECT $1,$2,unnest($3::uuid[])", [big.id, ID.d1, kids]);
+    const groups = (await admin.query("INSERT INTO course_groups(district_id,course_id,name,created_by) SELECT $1,$2,'G'||n,$3 FROM generate_series(1,3) n RETURNING id",
+      [ID.d1, big.id, USERS.t1[0]])).rows.map(r => r.id);
+    // 10 learners in each group.
+    await admin.query("INSERT INTO course_group_members(course_id,student_id,group_id,district_id,added_by) SELECT $1,k,($2::uuid[])[1 + (i % 3)],$3,$4 FROM unnest($5::uuid[]) WITH ORDINALITY x(k,i)",
+      [big.id, groups, ID.d1, USERS.t1[0], kids]);
+    const work = (await admin.query(`INSERT INTO assignments(district_id,school_id,created_by,title,instructions,due_at,status,course_id,kind,points_possible)
+        SELECT $1,$2,$3,'Task '||n,'Do task '||n,now() + (n - 20) * interval '1 day','published',$4,CASE WHEN n % 4 = 0 THEN 'quiz' ELSE 'work' END,10
+          FROM generate_series(1,40) n RETURNING id,kind`, [ID.d1, ID.s1, USERS.t1[0], big.id])).rows;
+    // Two of three groups get a version with its own due date on each assignment.
+    await admin.query(`INSERT INTO assignment_versions(district_id,assignment_id,group_id,due_at,created_by)
+        SELECT $1,a,g,now() + (gi * 3) * interval '1 day',$2 FROM unnest($3::uuid[]) a CROSS JOIN unnest($4::uuid[]) WITH ORDINALITY y(g,gi) WHERE gi <= 2`,
+      [ID.d1, USERS.t1[0], work.map(w => w.id), groups]);
+    // A third of the learners submitted half the classwork, then a tenth of them moved group.
+    const workIds = work.filter(w => w.kind === "work").map(w => w.id);
+    await admin.query("INSERT INTO assignment_submissions(district_id,assignment_id,student_id,response_text) SELECT $1,a,k,'done' FROM unnest($2::uuid[]) a CROSS JOIN unnest($3::uuid[]) k",
+      [ID.d1, workIds.slice(0, workIds.length / 2), kids.slice(0, 10)]);
+    await admin.query("UPDATE course_group_members SET group_id=$1 WHERE course_id=$2 AND student_id=ANY($3::uuid[])", [groups[2], big.id, kids.slice(0, 3)]);
+    await admin.query("COMMIT");
+
+    const ids = work.map(w => w.id);
+    const before = key(await asRole("teacher", USERS.t1[0], ID.s1, OLD_DUES, [ids, kids]));
+    assert.deepEqual(key(await asRole("teacher", USERS.t1[0], ID.s1, NEW_DUES, [big.id, kids])), before);
+    assert.ok(before.length > 500, `due dates to compare: ${before.length}`);
+    const time = async (sql, params, runs = 5) => {
+      const ms = [];
+      for (let i = 0; i < runs; i++) { const t0 = process.hrtime.bigint(); await asRole("teacher", USERS.t1[0], ID.s1, sql, params); ms.push(Number(process.hrtime.bigint() - t0) / 1e6); }
+      return ms.sort((x, y) => x - y)[Math.floor(runs / 2)].toFixed(1);
+    };
+    const oldMs = await time(OLD_DUES, [ids, kids]), newMs = await time(NEW_DUES, [big.id, kids]);
+    const t0 = Date.now(); ok(await as("t1")("GET", `/api/learning/courses/${big.id}/gradebook`)); const gbMs = Date.now() - t0;
+    t.diagnostic(`30 learners x 40 assignments: per-learner function ${oldMs} ms, set-based ${newMs} ms (median of 5); gradebook request ${gbMs} ms`);
   });
 });
