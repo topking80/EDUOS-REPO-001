@@ -20,6 +20,12 @@ const _months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 
 
 String fmtDay(DateTime? d) => d == null ? '' : '${_weekdays[d.weekday - 1]}, ${_months[d.month - 1]} ${d.day}';
 
+/// A day or timestamp as "12 Aug 2027" (the sports clearance wording, ATH-07).
+String fmtDate(Object? v) {
+  final d = date(v);
+  return d == null ? '' : '${d.day} ${_months[d.month - 1]} ${d.year}';
+}
+
 String fmtTime(DateTime? d) {
   if (d == null) return '';
   final h = d.hour % 12 == 0 ? 12 : d.hour % 12;

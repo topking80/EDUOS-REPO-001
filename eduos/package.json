@@ -12,6 +12,8 @@
     "test": "node --test",
     "db:migrate": "node src/migrate.js",
     "db:restore-drill": "node scripts/restore-drill.js",
+    "test:load": "EDUOS_LOAD=1 node --test test/integration/load.test.js",
+    "rollback:rehearsal": "node --test test/integration/rollback.test.js",
     "db:retention": "node src/retention.js",
     "history:preserve": "node src/history-preservation.js",
     "donations:charge": "node src/donation-schedules.js",

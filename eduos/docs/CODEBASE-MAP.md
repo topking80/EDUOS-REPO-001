@@ -130,6 +130,8 @@ ATH-07 slice 2 (`370_ath07_trainer_recorder_auth.sql`) scopes clearance recordin
 ATH-07 slice 3 (`373_ath07c_physical_form_files.sql`) keeps scanned forms and one-use links in definer-only Health Office tables. `activity-operations-routes.js` handles upload, review and logged download. `health-office-routes.js` sets retention. The feature sweep in `retention.js` commits purges before draining `storage_deletions`.
 
 ATH-07 slice 4 (`384_ath07d_return_to_play_holds.sql`) keeps return-to-play holds, concussion steps and clearance notes in definer-only Health Office tables. `activity-operations-routes.js` places, reads, steps and lifts holds (the lift reuses slice 3's scan and storage path) and sends the plain notices; `health-office-routes.js` sets the district's steps and credentials; `sports-eligibility.js` counts an open hold as "Not medically cleared".
+
+ATH-07 slice 5 (Flutter): `mobile/flutter/lib/ui/screens/activity_ops_screens.dart` holds the team physicals list (the coach's "Removed from play"), the nurse's and trainer's team list and `ReturnToPlayScreen` (place a hold, record a step; lifting is web only), and the guardian's `SportsClearanceCard`, shown in Health office, Traveling teams and Family Forms.
 `athletic-challenge-routes.js` handles open challenges and games with other districts on the same deployment (ATH-14 part B); `federation/challenge.js` signs and checks each message between districts.
 Migration `345_ath14b_cross_district_challenges.sql` keeps each district's challenges and games under its own RLS, delivers signed messages only between opted-in districts and holds no student data.
 Migration `346_ath14b_cross_district_rosters.sql` (slice 3) adds the superintendent's eligibility-sharing switch and the latest roster another district sent for an agreed game, each athlete as only `name` and `eligible`, readable by the receiving school's athletic director alone; `POST`/`GET /api/athletics/cross-district-games/:id/roster` send and read it.
@@ -203,6 +205,8 @@ Migration
 `322_fin05_vendor_invoices.sql` and the same route file record accounts-payable vendor invoices against an
 issued purchase order, creating the matching FIN-13 `vendor_payment` action and refusing invoices whose
 live total exceeds the order total.
+Migration `379_fin05_purchase_order_receipts.sql` adds line receipts and reasoned reversals. The same routes
+report net received value and invoice coverage without changing FIN-13 decisions.
 `grants-routes.js` and `330_fin11_grants_administration.sql` handle district and school grants,
 independent approval, expenditure limits and closure. The Grants tab in `public/app/app.js`
 and `mobile/flutter/lib/ui/screens/grants_screen.dart` uses those routes for school and district leaders.
@@ -218,7 +222,9 @@ uploads it; every state's Select a District screen lists and searches that state
 the list published as https.
 
 Some work runs as jobs, not routes, started by `package.json` scripts: database migrations, the synthetic
-[restore rehearsal](MIGRATIONS.md#restore-rehearsal-inf-05) (`scripts/restore-drill.js`), retention,
+[restore rehearsal](MIGRATIONS.md#restore-rehearsal-inf-05) (`scripts/restore-drill.js`), the [rollback rehearsal](ROLLBACK.md)
+(`test/integration/rollback.test.js`, skipped unless given the previous release's commit), the
+[load run](PERFORMANCE.md#load-many-sessions-at-once) (`test/integration/load.test.js`, skipped unless asked for), retention,
 webhook delivery, SIS sync, donation charges, arrival escalations and history preservation.
 
 The API starts `src/cox-reminders.js` for Classroom Exchange. It also queues command notices from

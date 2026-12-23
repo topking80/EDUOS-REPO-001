@@ -1,6 +1,6 @@
 # ATH-07 physical and medical clearance: requirements (ENG-04)
 
-Status: **requirements agreed (22 December 2026).** The owner chose every suggested default in the open questions ("Yes, use all 12", covering this brief and ATH-13). Slices 1 to 4 are built.
+Status: **requirements agreed (22 December 2026).** The owner chose every suggested default in the open questions ("Yes, use all 12", covering this brief and ATH-13). Slices 1 to 5 are built (slice 5 without the learner's own phone view).
 
 ## 1. Problem
 
@@ -372,6 +372,20 @@ the PR reports what was run locally separately.
    Phone screens are slice 5.
 5. **Phone screens** for the trainer's holds and the guardian's view, and any
    web-only parts left.
+   **Slice 5 (built, Flutter only):** `lib/ui/screens/activity_ops_screens.dart`.
+   The coach's team physicals show "Not cleared" for a held athlete and
+   "Expires on 12 Aug 2027", and a "Removed from play" button (after a
+   confirmation) for their own athletes who aren't already not cleared; no
+   reason, steps or place button. The nurse (Health office) and the trainer
+   (Traveling teams) get "Sports physicals and return to play": a team's
+   physicals, then an athlete's holds with the concussion step list, Place
+   hold (injury, concussion, illness) and Record step with a date. Lifting
+   needs the clinician's note file, so the phone points to the web. A
+   guardian's Forms tab shows each athlete's status, expiry and, while a hold
+   is open, the plain step list. Writes are never queued offline. Not built:
+   the learner's own status, because the phone has no way to learn its own
+   student ID (`/api/me` carries none and there is no self route); it needs a
+   server change.
 
 One slice per PR, branched from `main`.
 
