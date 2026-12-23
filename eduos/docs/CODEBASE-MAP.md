@@ -27,6 +27,7 @@ session reaches only `/api/viewer`. A viewer buys stream passes through the dist
 | Roku channel | `eduos/clients/roku/` | Look-only TV app for Time Capsules |
 | School node (EDEN) | `eduos/src/eden/`, `eduos/deploy/school-node/` | A full EduOS for one school that keeps working offline |
 | Master Control | `eduos/src/master-control/` | Separate server that runs the federation across districts |
+| Private staging | `eduos/docker-compose.staging.yml`, `eduos/scripts/private-staging-preflight.js` | Opt-in loopback-only synthetic rehearsal; [operator guide](PRIVATE-STAGING.md) |
 | School device OS | `eduos/edge-platform/eduos/` | Fedora CoreOS-based OS for school devices: enrollment, update and health agents |
 | Tests and CI | `eduos/test/`, `.github/workflows/` | Unit, integration on real PostgreSQL, browser, Flutter and security checks |
 | Rules and plans | `AGENTS.md`, `DESIGN.md`, `eduos/docs/`, `skills/` | How work is done and what comes next |
