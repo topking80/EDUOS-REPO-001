@@ -8195,7 +8195,8 @@ function quizQuestionsEditor(prefix, initial = []) {
 // co-teachers read them. The server decides who reads them; for anyone else the card isn't drawn.
 async function courseGroupsCard(c) {
   const r = (await safe(api.get(`/api/learning/courses/${c.id}/groups`)))?.data;
-  if (!r) return null;
+  // An answer without a groups list (a role the route doesn't serve) draws no card, and never stops the course page.
+  if (!r || !Array.isArray(r.groups)) return null;
   const refresh = () => go("course", { push: false });
   const act = async (fn, ok) => { try { await fn(); toast(ok); refresh(); } catch (e) { toast(lrn06Error(e, "Couldn't save that.")); } };
   const students = c.students || [];
