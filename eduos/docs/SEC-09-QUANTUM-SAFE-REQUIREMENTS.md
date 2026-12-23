@@ -1,6 +1,6 @@
 # SEC-09: quantum-safe cryptography requirements and plan
 
-ENG-04 brief with an ENG-05 plan. **Status: planned, waiting for the owner's answers in section 9.** No crypto code, schema, dependency or key has changed. Inventory taken from `main` at `2917e3f` on 23 December 2026. It continues #400, which moved the web edge to quantum-safe key exchange and noted "App-level X25519/Ed25519/RS256 not yet migrated".
+ENG-04 brief with an ENG-05 plan. **Status: approved by the owner on 23 December 2026 ("Use all 8", section 9). Slice 1 is built; slices 3 and 9 wait for the owner's own OK before they merge.** Inventory taken from `main` at `2917e3f` on 23 December 2026. It continues #400, which moved the web edge to quantum-safe key exchange and noted "App-level X25519/Ed25519/RS256 not yet migrated".
 
 ## 1. The problem
 
@@ -79,7 +79,7 @@ All of these except passkeys are signatures that last minutes to an hour, so a f
 | Use | Where | State |
 |---|---|---|
 | Browser to server | Caddy 2.10 in `docker-compose.yml`, `deploy/school-node/compose.yml`, `edge-platform/eduos/quadlet/eduos-school-edge.container` | **Key exchange already quantum-safe** when the browser supports it: X25519MLKEM768 is on by default [7] and `dev/smoke.mjs` proves the edge offers it. Older browsers still get the old kind |
-| Server and node outgoing HTTPS | Node 22 | **Already offers it.** A default Node 22.24 client connected to a test server that accepts only X25519MLKEM768. Whether it's used depends on the other side |
+| Server and node outgoing HTTPS | Node | **Already offers it.** Default Node 22.24 and 24.24 clients connected to a test server that accepts only X25519MLKEM768. Whether it's used depends on the other side |
 | **Phone, tablet and Windows app to server** | `mobile/flutter/lib/core/api_client.dart` (Dart's own HTTP client), Flutter pinned to 3.24.5 in three workflows | **Not quantum-safe.** Dart turned it on by default in 3.13.7 [8], which ships with Flutter 3.47.8 and later. This carries children's records every day, so it's the largest gap in this list. Slice 2 |
 | Server to a remote database | `src/db.js` | The default setup keeps the database on a private network with no TLS. For a remote one, PostgreSQL 16 allows a single curve; PostgreSQL 18 accepts a list, which needs setting [9]. Hosting's choice |
 | Website certificates | Caddy and Let's Encrypt | Waits for the certificate authority. Let's Encrypt aims to offer quantum-safe certificates in early February 2027, with no firm date [10] |
@@ -114,12 +114,12 @@ Measured here, on Node 24.24.0 with OpenSSL 3.5.10:
 
 | | Result |
 |---|---|
-| Node 22.24.0 (what EduOS runs) | **Refuses** `ml-dsa-65` and `ml-kem-768` key types, though its OpenSSL is the same version |
+| Node 22.24.0 (what EduOS ran before slice 1) | **Refuses** `ml-dsa-65` and `ml-kem-768` key types, though its OpenSSL is the same version |
 | Node 24.24.0 | Makes, signs, checks, seals and opens with both. No package needed |
 | Same 32-character secret, new label | Gives the same ML-DSA-65 key every time, so EduOS still stores no private key and **no new secret has to be set** |
 | Speed | About 0.8 ms to sign, 0.15 ms to check |
 | Size in base64 | Signature 4,412 characters (Ed25519: 88); public key 2,632 (60); ML-KEM public key 1,608 (60) |
-| Existing tests | 15 crypto test files, 75 tests, pass on both Node versions with no change |
+| Existing tests | All 1,744 unit tests give the same result on both (1,743 pass, 1 is skipped) |
 
 Node 22 support ends on 30 April 2027 whatever happens here. Node 24 runs to 30 April 2028 and Node 26 to 30 April 2029 [16].
 
@@ -155,11 +155,11 @@ Node 22 support ends on 30 April 2027 whatever happens here. Node 24 runs to 30 
 
 ## 7. Slices
 
-One PR each, from `main`, in this order. Migration numbers are taken when each PR opens, because #921 already holds 385 and its follow-up expects 386.
+One PR each, from `main`, in this order. Migration numbers are taken when each PR opens, because other PRs are adding migrations at the same time.
 
 | Slice | Outcome | Blocked by | Database | Rollback |
 |---|---|---|---|---|
-| 1. Node 24 | Server, Master Control, nodes and CI run Node 24. `Dockerfile` digests, `package.json` engines, seven workflow entries, `AGENTS.md` and the docs that name Node 22. No crypto change | Your approval | None | Previous image |
+| 1. Node 24 (**built**) | Server, Master Control, nodes and CI run Node 24. `Dockerfile` digests, `package.json` engines, seven workflow entries, `AGENTS.md` and the docs that name Node 22. No crypto change | Nothing | None | Previous image |
 | 2. Flutter upgrade | Phone, tablet and Windows apps use quantum-safe key exchange. A CI step connects the app's own HTTP client to a server that accepts nothing else | Independent | None | Previous version pin |
 | 3. School nodes | Items 1 and 12 | 1 | Wider key columns on `eden_nodes` | Nodes enrol again on the old version |
 | 4. Master Control signing | Items 2, 3 and 4, and the shared functions | 1 | Wider `signing_keys.public_key` in Master Control | Older versions ignore the new field |
@@ -171,7 +171,7 @@ One PR each, from `main`, in this order. Migration numbers are taken when each P
 
 Slices 1 and 2 are toolchain moves and carry the most regression risk, so each lands alone. A merge isn't a rollout: Master Control's operator still has to publish the new key pair and districts still have to add it, using the FED-08 rotation steps that already exist.
 
-The roadmap and backlog rows go in with slice 1, because four open PRs are editing those files now.
+The roadmap row goes in with slice 1.
 
 ## 8. Acceptance and verification
 
@@ -190,7 +190,11 @@ The roadmap and backlog rows go in with slice 1, because four open PRs are editi
 
 Governance: forced row-level security, tenant boundaries and least privilege are untouched. No data goes to anyone new. Logs and audit events keep carrying fingerprints and never keys or contents. None of the blocked capabilities is involved.
 
-## 9. Questions for the owner
+## 9. Owner's answers (23 December 2026)
+
+The owner answered "Use all 8", which takes the suggested answer to each question below. Slice 3 (school nodes) and slice 9 (cut-off) still wait for the owner's OK before they merge.
+
+The questions as asked:
 
 1. **Which Node version?** Node 24 (suggested): the smallest step, tested here, supported to April 2028. Or Node 26: supported a year longer, but a bigger jump that hasn't been tested.
 2. **Old and new methods together, or only the new?** Together (suggested), for the reasons in section 4.
@@ -203,8 +207,7 @@ Governance: forced row-level security, tenant boundaries and least privilege are
 
 ## 10. Not verified
 
-- The full test suite on Node 24. The repo's packages aren't installed here, so only the crypto test files that need none were run. Four sports test files couldn't start for that reason, on either version.
-- Flutter, browser, Docker and the `verify-eduos` skill weren't run.
+- Flutter, browser, Docker and the `verify-eduos` skill weren't run here. Each slice's PR says what ran for it.
 - The Dart default was read in the `main` branch changelog. The stable branch's changelog doesn't show the line, so slice 2 has to prove it by connecting.
 - The NSA advisory itself couldn't be opened. Its content here comes from the NSA's press release and two independent readings [2][3][4].
 - Whether any district, node or signed file exists in real use (question 5).

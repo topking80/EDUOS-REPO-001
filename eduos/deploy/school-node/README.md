@@ -28,7 +28,7 @@ three containers as Quadlet units (`eduos-school-db`, `eduos-school-node`,
 
 Not tested on real hardware in 32.7.0. This build host has no buildx/QEMU, so
 no arm64 image was built. Nothing in the image is architecture-specific
-(node:22-alpine and postgres:16-alpine are multi-arch, the npm dependencies
+(node:24-alpine and postgres:16-alpine are multi-arch, the npm dependencies
 are pure JavaScript), and the memory caps above were chosen for a 4-8 GB board,
 but treat Pi support as a plan until a pilot confirms it. Measured in the local
 simulation (x86_64): each node used about 35 MB RSS when idle and its database 60-70 MB.
