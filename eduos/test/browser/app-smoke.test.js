@@ -5485,7 +5485,15 @@ test("COS-01 district morning brief renders authorized counts, unavailable count
   await layoutScan(page, "COS morning brief", a11y);
   await focusScan(page, "COS morning brief", a11y);
   await motionScan(page, "COS morning brief", a11y);
-  await page.eval('Object.assign(document.documentElement.dataset, { appearance: "light", contrast: "more", text: "larger", spacing: "more", motion: "reduce" })');
+  // Branding recalculates the accent for light surfaces. Setting the dataset alone skips that.
+  const reloadBrief = async () => {
+    await page.eval('document.getElementById("main").replaceChildren()'); // Keep mainText from matching the previous page.
+    await page.send("Page.reload");
+    await page.mainText();
+  };
+  appearance = "light";
+  try { await reloadBrief(); } finally { appearance = "dark"; }
+  await page.eval('Object.assign(document.documentElement.dataset, { contrast: "more", text: "larger", spacing: "more", motion: "reduce" })');
   await axeScan(page, "COS morning brief light/accessibility", a11y);
   await page.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
   assert.equal(await page.eval('document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1'), true);
@@ -5493,7 +5501,8 @@ test("COS-01 district morning brief renders authorized counts, unavailable count
   assert.match(await brief(), /Active safety alerts/);
   await page.send("Emulation.setEmulatedMedia", { features: [] });
   await page.send("Emulation.clearDeviceMetricsOverride");
-  await page.eval('Object.assign(document.documentElement.dataset, { appearance: "dark", contrast: "normal", text: "normal", spacing: "normal", motion: "reduce" })');
+  await reloadBrief();
+  await page.eval('Object.assign(document.documentElement.dataset, { contrast: "normal", text: "normal", spacing: "normal", motion: "reduce" })');
   const waitForBrief = async expression => {
     for (let i = 0; i < 60; i++) { if (await page.eval(expression)) return; await new Promise(resolve => setTimeout(resolve, 100)); }
     assert.fail(`Timed out: ${expression}`);
