@@ -35,3 +35,7 @@ GRANT EXECUTE ON FUNCTION master_control.service_platform_operator() TO mc_app;
 
 -- DIR-03C: directory read access is additionally constrained by RLS.
 GRANT SELECT ON master_control.district_directory_releases, master_control.district_directory_agencies TO mc_app;
+
+-- DIR-06F6: RLS limits operator reads to published boundaries.
+GRANT SELECT ON master_control.district_boundary_releases, master_control.district_boundary_features,
+  master_control.district_boundary_publications TO mc_app;
