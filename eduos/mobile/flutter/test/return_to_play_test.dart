@@ -13,6 +13,7 @@ import 'package:eduos_mobile_branding/core/key_value_store.dart';
 import 'package:eduos_mobile_branding/core/offline_queue.dart';
 import 'package:eduos_mobile_branding/core/session.dart';
 import 'package:eduos_mobile_branding/ui/screens/activity_ops_screens.dart';
+import 'package:eduos_mobile_branding/ui/widgets.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -117,7 +118,7 @@ void main() {
     }
   });
 
-  testWidgets('a viewer who isn't marked as this team's coach gets no Removed from play button', (tester) async {
+  testWidgets("a viewer who isn't marked as this team's coach gets no Removed from play button", (tester) async {
     await _pump(tester, 'teacher', const ActivityPhysicalsScreen(activityId: 'a1', title: 'S2 Soccer'), {'GET $_physicals': (_) => _list()});
     expect(find.text('Not cleared'), findsOneWidget);
     expect(find.text('Removed from play'), findsNothing);
