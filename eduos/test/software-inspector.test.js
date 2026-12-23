@@ -7,6 +7,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { inventory, toMarkdown, writeReports } from "../tools/software-inspector/inventory.js";
+import { sourceMap } from "../tools/software-inspector/sourcemap.js";
 
 const CLI = new URL("../tools/software-inspector/cli.js", import.meta.url).pathname;
 const SECRET = "sk-live-do-not-print-0123456789";
@@ -95,12 +96,37 @@ describe("software inspector inventory", () => {
       assert.equal(spawnSync(process.execPath, [CLI, ...args]).status, 2, args.join(" "));
   });
 
+  it("links a file to what it names, with the line, and says when it cannot", () => {
+    const tree = {
+      "web/a.js": 'import x from "./b.js";\nimport {\n  y,\n} from "./lib";\nimport "express";\n// import z from "./gone.js";\nawait import(name);\nrequire("./nope");\n',
+      "web/b.js": "", "web/lib/index.js": "",
+      "app/pubspec.yaml": "name: eduos\n", "app/lib/main.dart": "import 'package:eduos/x.dart';\nimport 'dart:io';\nimport 'package:http/http.dart';\n", "app/lib/x.dart": "",
+      "py/main.py": "import helper, os\nfrom .missing import thing\n", "py/helper.py": "",
+    };
+    for (const [rel, text] of Object.entries(tree)) put(`map/${rel}`, text);
+    const contents = new Map();
+    const { files } = inventory(path.join(base, "map"), {}, contents);
+    const { findings, coverage } = sourceMap(files, contents);
+    const got = findings.map(f => `${f.type} ${f.evidence.path}:${f.evidence.lines[0]} ${f.target ?? ""}`.trim()).sort();
+    assert.deepEqual(got, [
+      "dynamic web/a.js:7",
+      "external app/lib/main.dart:2 dart:io", "external app/lib/main.dart:3 http",
+      "external py/main.py:1 os", "external web/a.js:5 express",
+      "import app/lib/main.dart:1 app/lib/x.dart", "import py/main.py:1 py/helper.py",
+      "import web/a.js:1 web/b.js", "import web/a.js:4 web/lib/index.js",
+      "unresolved py/main.py:2 .missing", "unresolved web/a.js:8 ./nope",
+    ]);
+    assert.ok(findings.every(f => (f.status === "unknown") === ["dynamic", "unresolved"].includes(f.type)));
+    assert.equal(new Set(findings.map(f => f.id)).size, findings.length);
+    assert.equal(coverage.notCovered.yaml, 1);
+  });
+
   it("imports nothing that could reach a network or run a program", () => {
-    for (const file of ["cli.js", "inventory.js"]) {
+    for (const file of ["cli.js", "inventory.js", "sourcemap.js"]) {
       const source = fs.readFileSync(new URL(`../tools/software-inspector/${file}`, import.meta.url), "utf8");
       const imports = [...source.matchAll(/from "([^"]+)"/g)].map(m => m[1]);
-      for (const from of imports) assert.ok(["node:crypto", "node:fs", "node:path", "node:util", "./inventory.js"].includes(from), `${file}: ${from}`);
-      assert.ok(!/\bimport\(|\brequire\(|\bfetch\(|\beval\(|getBuiltinModule/.test(source), file);
+      for (const from of imports) assert.ok(["node:crypto", "node:fs", "node:path", "node:util", "./inventory.js", "./sourcemap.js"].includes(from), `${file}: ${from}`);
+      assert.ok(!/\bimport\("|\brequire\("|\bfetch\(|\beval\(|getBuiltinModule/.test(source), file);
     }
   });
 });
