@@ -797,7 +797,7 @@ fresh per-ID source or acceptance audit. A merge is not production rollout evide
 |---|---|---|---|
 | HD-00 | Role-aware Help Desk, searchable approved articles, guided walkthroughs and phased support workflow | **Open requirements PR #573** | Documentation-only; preserve the existing pupil Help safety guidance. Merge and then build HD-01. |
 | HD-01 | Help home, article catalogue/search and walkthrough player (web + Flutter) | Planned | Requires HD-00; preserve age-appropriate pupil help and approved resource boundaries. |
-| HD-02–HD-05 | Ticket API/persistence, requester clients, school/district queues, notifications and operational controls | Partial: HD-02 and HD-04 server only (`db/375`, `db/380`, `test/integration/support-*.test.js`); no screens or notifications | Separate bounded PRs with forced RLS, tenant negatives, privacy-safe notifications and retention evidence. |
+| HD-02–HD-05 | Ticket API/persistence, requester clients, school/district queues, notifications and operational controls | Partial: HD-02 and HD-04 server only (`db/375`, `db/380`, `test/integration/support-*.test.js`), HD-05 notices and counts (`db/381`); no screens, retention or holds | Separate bounded PRs with forced RLS, tenant negatives, privacy-safe notifications and retention evidence. |
 | HD-06 | Dedicated Help Desk Agent, separate from Christie AI | **Open specification PR #574** | Plan-only. Distinct identity, tools, UI and audit; no consequential writes or unrestricted student-data access. |
 | HD-06A–F | Threat/data-flow review, read-only knowledge gateway, web/Flutter agent UI, ticket escalation and controlled rollout | Planned / gated | No model-provider integration until security, privacy, residency, retention and data-flow approvals are explicit. |
 
