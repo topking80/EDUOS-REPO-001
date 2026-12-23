@@ -19,6 +19,7 @@
 // Everyone, within their school and audience:
 //   GET   /api/resources?q&subject&grade&type            published resources in the school's chosen collections
 //   GET   /api/resources/:id
+import { resourceManifest } from "./resource-manifest.js";
 import rateLimit from "express-rate-limit";
 import { requireSession, requireCsrf } from "./auth.js";
 import { withTenantTransaction } from "./db.js";
@@ -38,6 +39,7 @@ const resourceOut = (r, manager) => ({
   license: { name: r.license_name, url: r.license_url, ...(manager ? { status: r.license_status, reviewedAt: r.license_reviewed_at, note: r.license_note } : {}) },
   language: r.language, grades: [r.grade_min, r.grade_max], subjects: r.subjects, standards: r.standards, audience: r.audience, version: r.version,
   sha256: r.sha256, sizeBytes: r.size_bytes == null ? null : Number(r.size_bytes), status: r.status,
+  ...(r.provenance ? { provenance: { manifestId: r.manifest_id, id: r.entry_id, ...r.provenance } } : {}),
   ...(manager ? { createdAt: r.created_at, publishedAt: r.published_at, retiredAt: r.retired_at, retireReason: r.retire_reason, yours: r.yours,
     missing: r.status === "draft" ? [r.license_status !== "approved" && "licence approval", !r.sha256 && "checksum"].filter(Boolean) : [] } : {}),
 });
@@ -117,6 +119,30 @@ export function registerLearningResourceRoutes(app) {
       FROM learning_resource_collections k ORDER BY k.status='retired', k.name`);
     return { resources, collections: collections.map(k => ({ id: k.id, name: k.name, description: k.description, reviewBy: ymd(k.review_by), status: k.status, items: k.items, schools: k.schools })),
       notice: "Metadata only for now: files are provisioned to schools in a later step. Nothing is published without an approved licence and a checksum." };
+  }));
+  app.post("/api/resources/manifests/import", requireSession, limiter, requireCsrf, run(async (c, req) => {
+    manager(req);
+    const entries = resourceManifest(req.body);
+    const { manifestId } = req.body;
+    const result = { created: [], skipped: [], changed: [] };
+    for (const { id, provenance: p } of entries) {
+      const params = [req.actor.districtId, manifestId, id, p];
+      const added = await one(c, `INSERT INTO learning_resources
+        (district_id, manifest_id, entry_id, provenance, created_by, title, resource_type, source_name, source_url,
+         license_name, license_url, grade_min, grade_max, subjects, version)
+        VALUES ($1,$2,$3,$4,$5,$6,'reference',$7,$8,$9,$10,'k','12',ARRAY[$11],$12)
+        ON CONFLICT (district_id, manifest_id, entry_id) DO NOTHING RETURNING id`,
+      [...params, req.actor.userId, p.title, p.source, p.url, p.license, p.rightsUrl, p.subject, `Checked ${p.checked}`]);
+      if (added) result.created.push(id);
+      else {
+        const existing = await one(c, `SELECT provenance = $4::jsonb AS same FROM learning_resources
+          WHERE district_id=$1 AND manifest_id=$2 AND entry_id=$3`, params);
+        result[existing.same ? "skipped" : "changed"].push(id);
+      }
+    }
+    await audit(c, req, "import", "learning_resource_manifest", null,
+      `${manifestId};created=${result.created.length};skipped=${result.skipped.length};changed=${result.changed.length}`);
+    return result;
   }));
   app.post("/api/resources", requireSession, limiter, requireCsrf, run(async (c, req) => {
     manager(req);
@@ -245,7 +271,7 @@ export function registerLearningResourceRoutes(app) {
     WHERE st.id=$1 AND s.status='published'`, [req.params.id]);
     if (!result) throw new HttpError(404, "published_state_standard_not_found");
     return result.resources.map(r => {
-      const resource = resourceOut(r, false);
+      const { provenance, ...resource } = resourceOut(r, false);
       return omitNull({ ...resource, license: omitNull(resource.license) });
     });
   }));
