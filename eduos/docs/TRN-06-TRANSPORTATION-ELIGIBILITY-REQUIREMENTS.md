@@ -355,6 +355,18 @@ One slice per PR, branched from `main`.
 4. **Web screens.** Managers' Transport eligibility card (rules, requests,
    decisions, the list, and assigning or revoking riders through the existing
    TRN-03 routes); the family's "Ask for the bus" and answer.
+   **Built (web only, no server change):** `busEligibilityPanel()` in `public/app/app.js`, in the Transport view for
+   the principal, vice principal and superintendent: the district rules (the superintendent edits them; managers read
+   them), waiting requests with Answer, the riding without current eligibility list (the superintendent's counts per
+   school, then one school's list) with Open and Take off the bus, a learner search, and one learner's decisions with
+   Record decision, home address, requests, paper request entry and Put on a bus, which shows the district's warning or
+   refusal in plain words. The superintendent also sees second looks waiting, with Decide for the reviewed decision's
+   school year. `familyBusCard()` in the family's Arrival view: per child, Received or the answer in plain words with
+   the measured walk, Ask for a second look on a "not eligible" answer, and Ask for the bus (school year without an open
+   request, address, optional program and note). A child the API refuses (a custody restriction, no district bus) gets
+   no card. Drivers and every other role see nothing new. The family can't read the district's program list, so the
+   program is typed and checked by the API (`program_not_listed`). Acceptance: the TRN-06 slice 4 block in
+   `test/browser/app-smoke.test.js`, with axe.
 5. **Flutter screens.** The guardian's request and answer; the manager's read
    view.
 
