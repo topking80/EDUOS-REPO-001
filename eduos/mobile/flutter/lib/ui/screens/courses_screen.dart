@@ -434,9 +434,9 @@ class _AttemptScreenState extends State<AttemptScreen> {
 
   void _tick() {
     final s = _end!.difference(DateTime.now()).inSeconds.clamp(0, 1 << 30);
-    if (s != _left && (s == 300 || s == 60)) SemanticsService.announce('${s ~/ 60} minute${s > 60 ? 's' : ''} left.', TextDirection.ltr);
+    if (s != _left && (s == 300 || s == 60)) SemanticsService.sendAnnouncement(View.of(context), '${s ~/ 60} minute${s > 60 ? 's' : ''} left.', TextDirection.ltr);
     if (s == 0 && _left != 0) {
-      SemanticsService.announce('Time is up. Submit your quiz now.', TextDirection.ltr);
+      SemanticsService.sendAnnouncement(View.of(context), 'Time is up. Submit your quiz now.', TextDirection.ltr);
       _timer?.cancel();
     }
     if (mounted) setState(() => _left = s);
@@ -524,20 +524,18 @@ class _AttemptScreenState extends State<AttemptScreen> {
       ],
       const SizedBox(height: 6),
       if (it.kind == 'mc')
-        for (final (i, c) in it.choices.indexed)
-          RadioListTile<String>(
-            contentPadding: EdgeInsets.zero,
-            value: '$i',
-            groupValue: _choice[it.id],
-            title: Text(c),
-            onChanged: live
-                ? (v) {
-                    if (v == null) return;
-                    setState(() => _choice[it.id] = v);
-                    _save(it.id, v);
-                  }
-                : null,
-          )
+        RadioGroup<String>(
+          groupValue: _choice[it.id],
+          onChanged: (v) {
+            if (v == null) return;
+            setState(() => _choice[it.id] = v);
+            _save(it.id, v);
+          },
+          child: Column(children: [
+            for (final (i, c) in it.choices.indexed)
+              RadioListTile<String>(contentPadding: EdgeInsets.zero, value: '$i', enabled: live, title: Text(c)),
+          ]),
+        )
       else
         Focus(
           onFocusChange: (has) {

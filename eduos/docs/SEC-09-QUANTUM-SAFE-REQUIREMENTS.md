@@ -1,6 +1,6 @@
 # SEC-09: quantum-safe cryptography requirements and plan
 
-ENG-04 brief with an ENG-05 plan. **Status: approved by the owner on 23 December 2026 ("Use all 8", section 9). Slice 1 is built; slices 3 and 9 wait for the owner's own OK before they merge.** Inventory taken from `main` at `2917e3f` on 23 December 2026. It continues #400, which moved the web edge to quantum-safe key exchange and noted "App-level X25519/Ed25519/RS256 not yet migrated".
+ENG-04 brief with an ENG-05 plan. **Status: approved by the owner on 23 December 2026 ("Use all 8", section 9). Slices 1 and 2 are built; slices 3 and 9 wait for the owner's own OK before they merge.** Inventory taken from `main` at `2917e3f` on 23 December 2026. It continues #400, which moved the web edge to quantum-safe key exchange and noted "App-level X25519/Ed25519/RS256 not yet migrated".
 
 ## 1. The problem
 
@@ -80,7 +80,7 @@ All of these except passkeys are signatures that last minutes to an hour, so a f
 |---|---|---|
 | Browser to server | Caddy 2.10 in `docker-compose.yml`, `deploy/school-node/compose.yml`, `edge-platform/eduos/quadlet/eduos-school-edge.container` | **Key exchange already quantum-safe** when the browser supports it: X25519MLKEM768 is on by default [7] and `dev/smoke.mjs` proves the edge offers it. Older browsers still get the old kind |
 | Server and node outgoing HTTPS | Node | **Already offers it.** Default Node 22.24 and 24.24 clients connected to a test server that accepts only X25519MLKEM768. Whether it's used depends on the other side |
-| **Phone, tablet and Windows app to server** | `mobile/flutter/lib/core/api_client.dart` (Dart's own HTTP client), Flutter pinned to 3.24.5 in three workflows | **Not quantum-safe.** Dart turned it on by default in 3.13.7 [8], which ships with Flutter 3.47.8 and later. This carries children's records every day, so it's the largest gap in this list. Slice 2 |
+| **Phone, tablet and Windows app to server** | `mobile/flutter/lib/core/api_client.dart` (Dart's own HTTP client), Flutter pinned in three workflows | **Closed by slice 2.** With Flutter 3.24.5 (Dart 3.5.4) the app was refused by a test server that accepts only X25519MLKEM768; with 3.47.9 (Dart 3.13.7 [8]) it connects. App versions installed before the upgrade still use the old kind |
 | Server to a remote database | `src/db.js` | The default setup keeps the database on a private network with no TLS. For a remote one, PostgreSQL 16 allows a single curve; PostgreSQL 18 accepts a list, which needs setting [9]. Hosting's choice |
 | Website certificates | Caddy and Let's Encrypt | Waits for the certificate authority. Let's Encrypt aims to offer quantum-safe certificates in early February 2027, with no firm date [10] |
 | Remote maintenance (SSH) | `edge-platform/eduos/butane/*.bu`, `scripts/eduos-edge-config.py` | Key exchange is quantum-safe by default from OpenSSH 10.0. OpenSSH's own page lists no quantum-safe login keys yet [11] |
@@ -160,7 +160,7 @@ One PR each, from `main`, in this order. Migration numbers are taken when each P
 | Slice | Outcome | Blocked by | Database | Rollback |
 |---|---|---|---|---|
 | 1. Node 24 (**built**) | Server, Master Control, nodes and CI run Node 24. `Dockerfile` digests, `package.json` engines, seven workflow entries, `AGENTS.md` and the docs that name Node 22. No crypto change | Nothing | None | Previous image |
-| 2. Flutter upgrade | Phone, tablet and Windows apps use quantum-safe key exchange. A CI step connects the app's own HTTP client to a server that accepts nothing else | Independent | None | Previous version pin |
+| 2. Flutter upgrade (**built**) | Phone, tablet and Windows apps use quantum-safe key exchange. A CI step connects the app's own HTTP client to a server that accepts nothing else | Independent | None | Previous version pin |
 | 3. School nodes | Items 1 and 12 | 1 | Wider key columns on `eden_nodes` | Nodes enrol again on the old version |
 | 4. Master Control signing | Items 2, 3 and 4, and the shared functions | 1 | Wider `signing_keys.public_key` in Master Control | Older versions ignore the new field |
 | 5. District signing | Items 5, 6 and 7 | 4 | None found | Same as 4 |
@@ -208,7 +208,7 @@ The questions as asked:
 ## 10. Not verified
 
 - Flutter, browser, Docker and the `verify-eduos` skill weren't run here. Each slice's PR says what ran for it.
-- The Dart default was read in the `main` branch changelog. The stable branch's changelog doesn't show the line, so slice 2 has to prove it by connecting.
+- Slice 2: the iOS and Windows builds. CI compiles Android only, and the iOS simulator job is switched off.
 - The NSA advisory itself couldn't be opened. Its content here comes from the NSA's press release and two independent readings [2][3][4].
 - Whether any district, node or signed file exists in real use (question 5).
 - What 1EdTech, Apple, Google and Mux plan.

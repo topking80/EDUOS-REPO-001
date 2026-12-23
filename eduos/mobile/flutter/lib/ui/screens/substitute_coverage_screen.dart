@@ -281,7 +281,7 @@ class _SubstituteCoverageScreenState extends State<SubstituteCoverageScreen> {
                 children: [
                   if (district)
                     DropdownButtonFormField<String>(
-                        value: _school,
+                        initialValue: _school,
                         decoration: const InputDecoration(labelText: 'School'),
                         items: [
                           for (final s in schoolOptions)
@@ -295,7 +295,7 @@ class _SubstituteCoverageScreenState extends State<SubstituteCoverageScreen> {
                             })),
                   if (lead)
                     DropdownButtonFormField<String>(
-                        value: _absentUser,
+                        initialValue: _absentUser,
                         decoration:
                             const InputDecoration(labelText: 'Staff member'),
                         items: [
@@ -320,7 +320,7 @@ class _SubstituteCoverageScreenState extends State<SubstituteCoverageScreen> {
                       icon: const Icon(Icons.event),
                       label: Text('Date: ${fmtDay(_day)}')),
                   DropdownButtonFormField<String>(
-                      value: _window,
+                      initialValue: _window,
                       decoration:
                           const InputDecoration(labelText: 'Shift window'),
                       items: [
@@ -353,7 +353,7 @@ class _SubstituteCoverageScreenState extends State<SubstituteCoverageScreen> {
                           child: Text('End: ${_customEnd.format(context)}')),
                     ]),
                   DropdownButtonFormField<String>(
-                      value: _role,
+                      initialValue: _role,
                       decoration:
                           const InputDecoration(labelText: 'Role needed'),
                       items: [

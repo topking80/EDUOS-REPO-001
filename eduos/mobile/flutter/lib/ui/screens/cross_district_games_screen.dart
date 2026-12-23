@@ -560,7 +560,7 @@ class _ReasonDialogState extends State<_ReasonDialog> {
         content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
           const Text('The other school sees the reason.'),
           DropdownButtonFormField<String>(
-            value: _code,
+            initialValue: _code,
             isExpanded: true,
             decoration: const InputDecoration(labelText: 'Reason'),
             items: [for (final e in widget.reasons.entries) DropdownMenuItem(value: e.key, child: Text(e.value))],
@@ -642,7 +642,7 @@ class _AcceptDialogState extends State<_AcceptDialog> {
         content: SingleChildScrollView(
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
             DropdownButtonFormField<String>(
-              value: _team,
+              initialValue: _team,
               isExpanded: true,
               decoration: const InputDecoration(labelText: 'Our team'),
               items: [for (final e in widget.teams.entries) DropdownMenuItem(value: e.key, child: Text(e.value, overflow: TextOverflow.ellipsis))],
@@ -652,7 +652,7 @@ class _AcceptDialogState extends State<_AcceptDialog> {
             TextField(controller: _time, keyboardType: TextInputType.datetime, decoration: const InputDecoration(labelText: 'Start time', hintText: 'HH:MM, 24-hour')),
             if (str(widget.challenge['homeAway']) == 'either')
               DropdownButtonFormField<bool>(
-                value: _weHost,
+                initialValue: _weHost,
                 decoration: const InputDecoration(labelText: 'Who hosts'),
                 items: const [DropdownMenuItem(value: true, child: Text('We host')), DropdownMenuItem(value: false, child: Text('They host'))],
                 onChanged: (v) => setState(() => _weHost = v ?? true),
@@ -693,7 +693,7 @@ class _ScheduleDialogState extends State<_ScheduleDialog> {
         title: const Text('Schedule this game'),
         content: Column(mainAxisSize: MainAxisSize.min, children: [
           DropdownButtonFormField<String>(
-            value: _event,
+            initialValue: _event,
             isExpanded: true,
             decoration: const InputDecoration(labelText: 'Calendar game'),
             items: [
@@ -703,7 +703,7 @@ class _ScheduleDialogState extends State<_ScheduleDialog> {
             onChanged: (v) => setState(() => _event = v ?? _event),
           ),
           DropdownButtonFormField<String>(
-            value: _kind,
+            initialValue: _kind,
             isExpanded: true,
             decoration: const InputDecoration(labelText: 'Kind of game'),
             items: [for (final e in _kinds.entries) DropdownMenuItem(value: e.key, child: Text(e.value))],

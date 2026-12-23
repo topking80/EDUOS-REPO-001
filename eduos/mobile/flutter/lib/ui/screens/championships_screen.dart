@@ -263,7 +263,7 @@ class _ChampionshipsScreenState extends State<ChampionshipsScreen> {
             if (d.championships.isNotEmpty) ...[
               const SizedBox(height: 12),
               DropdownButtonFormField<String>(
-                value: ch == null ? null : str(ch['id']),
+                initialValue: ch == null ? null : str(ch['id']),
                 isExpanded: true,
                 decoration: const InputDecoration(labelText: 'Championship'),
                 items: [

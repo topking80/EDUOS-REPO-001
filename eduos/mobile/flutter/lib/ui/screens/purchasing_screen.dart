@@ -229,7 +229,7 @@ class _PurchasingScreenState extends State<PurchasingScreen> {
           : 'The request is district-level, so it needs no school budget line. Someone other than you must approve it.'),
       TextField(controller: _title, maxLength: 160, decoration: const InputDecoration(labelText: 'What to buy')),
       DropdownButtonFormField<String?>(
-        value: vendorId,
+        initialValue: vendorId,
         isExpanded: true,
         decoration: const InputDecoration(labelText: 'Vendor'),
         items: [
@@ -450,7 +450,7 @@ class _PurchasingScreenState extends State<PurchasingScreen> {
         const EmptyState('Your school has no approved budget lines yet.')
       else ...[
         DropdownButtonFormField<String>(
-          value: _budgetLineId,
+          initialValue: _budgetLineId,
           isExpanded: true,
           decoration: const InputDecoration(labelText: 'Approved budget line'),
           items: [for (final l in lines) DropdownMenuItem(value: str(l['id']), child: Text(str(l['text'])))],

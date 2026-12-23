@@ -208,7 +208,7 @@ class _UnitEditorState extends State<_UnitEditor> {
         body: ListView(padding: const EdgeInsets.all(16), children: [
           if (widget.chooseKind)
             DropdownButtonFormField<String>(
-              value: _kind,
+              initialValue: _kind,
               decoration: const InputDecoration(labelText: 'What are you submitting?'),
               items: [for (final e in _kinds.entries) DropdownMenuItem(value: e.key, child: Text(e.value))],
               onChanged: (k) => setState(() => _kind = k ?? _kind),

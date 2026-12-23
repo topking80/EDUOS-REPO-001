@@ -238,7 +238,7 @@ class _TeamRegistrationsScreenState extends State<TeamRegistrationsScreen> {
     final placement = placements.any((p) => str(p['id']) == _placement) ? _placement : null;
     return SectionCard(title: 'Register a team', children: [
       DropdownButtonFormField<String>(
-        value: team,
+        initialValue: team,
         isExpanded: true,
         decoration: const InputDecoration(labelText: 'Team'),
         items: [for (final e in d.teams.entries) DropdownMenuItem(value: e.key, child: Text(e.value))],
@@ -248,14 +248,14 @@ class _TeamRegistrationsScreenState extends State<TeamRegistrationsScreen> {
         }),
       ),
       DropdownButtonFormField<String>(
-        value: membership,
+        initialValue: membership,
         isExpanded: true,
         decoration: const InputDecoration(labelText: 'Association membership'),
         items: [for (final m in d.memberships) DropdownMenuItem(value: str(m['id']), child: Text(str(m['associationName']), overflow: TextOverflow.ellipsis))],
         onChanged: (v) => setState(() => _membership = v),
       ),
       DropdownButtonFormField<String?>(
-        value: placement,
+        initialValue: placement,
         isExpanded: true,
         decoration: const InputDecoration(labelText: 'Conference or league placement (optional)'),
         items: [
@@ -265,7 +265,7 @@ class _TeamRegistrationsScreenState extends State<TeamRegistrationsScreen> {
         onChanged: (v) => setState(() => _placement = v),
       ),
       DropdownButtonFormField<String>(
-        value: _level,
+        initialValue: _level,
         decoration: const InputDecoration(labelText: 'Level'),
         items: [for (final e in _levels.entries) DropdownMenuItem(value: e.key, child: Text(e.value))],
         onChanged: (v) => setState(() => _level = v ?? 'varsity'),
