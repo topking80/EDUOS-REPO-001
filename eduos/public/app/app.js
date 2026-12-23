@@ -3389,7 +3389,7 @@ async function districtSportsSlipCard() {
       try { await api.post("/api/district/sports-slips", { seasonName: f.season.value, startsOn: f.from.value, endsOn: f.to.value, statement: f.text.value });
         toast("Written. Guardians see it in Clubs & Sports."); go(state.tab, { push: false }); }
       catch { toast("Couldn't write the slip. Give the season a name and at least 20 characters of statement, for at most a year."); } } },
-    h("h4", {}, "Write this season's slip"), h("label", { for: "ss-season" }, "Season"), f.season, h("label", { for: "ss-from" }, "Starts"), f.from,
+    h("h3", {}, "Write this season's slip"), h("label", { for: "ss-season" }, "Season"), f.season, h("label", { for: "ss-from" }, "Starts"), f.from,
     h("label", { for: "ss-to" }, "Ends"), f.to, h("label", { for: "ss-text" }, "Your district's sharing statement"), f.text,
     h("p", { class: "small muted" }, "Say what travels (the action card: the condition's plain name, what to do, where the medicine is, who to call), who sees it, and that it's deleted the day after the game. A new version replaces the old one for those days, and guardians answer again."),
     h("button", { class: "btn", type: "submit" }, "Write slip"));
@@ -3407,7 +3407,7 @@ async function districtSportsSlipCard() {
 async function athleticDirectorsCard(schoolId) {
   const r = await safe(api.get(`/api/schools/${schoolId}/athletic-directors`));
   const d = r?.data; if (!d || !Array.isArray(d.directors)) return null;
-  const pick = h("select", {}, h("option", { value: "" }, "Choose a staff member"), actList(d.candidates).filter(c => !d.directors.some(x => x.userId === c.userId)).map(c => h("option", { value: c.userId }, `${c.name} (${c.role.replaceAll("_", " ")})`)));
+  const pick = h("select", { "aria-label": "Staff member to name as athletic director" }, h("option", { value: "" }, "Choose a staff member"), actList(d.candidates).filter(c => !d.directors.some(x => x.userId === c.userId)).map(c => h("option", { value: c.userId }, `${c.name} (${c.role.replaceAll("_", " ")})`)));
   return h("section", { class: "card" }, h("h3", {}, "Athletic directors"),
     h("p", { class: "small muted" }, "Athletic directors manage this school's teams and, with each team's coach, are the only people who see eligibility."),
     d.directors.length ? h("ul", { class: "list" }, d.directors.map(x => h("li", { class: "row" }, h("span", { class: "grow" }, x.name),
@@ -10007,7 +10007,7 @@ async function districtOfficialsCard() {
           certifiedFrom: f.from.value, certifiedTo: f.to.value, certificationEvidence: f.evidence.value.trim() });
         toast("Recorded. Athletic directors can ask for this official."); go(state.tab, { push: false }); }
       catch (err) { offErr(err, "Couldn't record the official."); } } },
-    h("h4", {}, "Record an official"), h("label", { for: "of-ref" }, "Association id"), f.ref, h("label", { for: "of-reg" }, "Registration number"), f.reg,
+    h("h3", {}, "Record an official"), h("label", { for: "of-ref" }, "Association id"), f.ref, h("label", { for: "of-reg" }, "Registration number"), f.reg,
     h("label", { for: "of-name" }, "Name"), f.name, h("label", { for: "of-from" }, "Certified from"), f.from, h("label", { for: "of-to" }, "Certified until"), f.to,
     h("label", { for: "of-evidence" }, "Evidence (the association's registry entry or card)"), f.evidence,
     sports.length ? h("fieldset", {}, h("legend", {}, "Teams they may officiate"), sports.map((s, i) => h("label", { class: "check" }, f.picks[i], ` ${teamName.get(s.id)}`))) : h("p", { class: "small muted" }, "Add a sports team at a school first."),
@@ -10223,7 +10223,7 @@ function championshipsPanel(box, { teams = new Map(), writer = false, national =
         if (!Number.isInteger(entryLimit) || entryLimit < 1 || entryLimit > 512) return toast("The entry limit is a whole number from 1 to 512.");
         post(path, { associationRef: f.ref.value.trim(), activityTitle: f.sport.value.trim(), level: f.level.value, ...(f.cls.value.trim() ? { classification: f.cls.value.trim() } : {}),
           name: f.name.value.trim(), format: f.format.value, startsOn: f.from.value, endsOn: f.to.value, entryLimit, sourceEvidence: f.evidence.value.trim() }, "Recorded. Schools can enter teams.", "Couldn't record it."); } },
-      h("h4", {}, `Record a ${kind} championship`), h("label", { for: q("ch-ref") }, "Association id"), f.ref, h("label", { for: q("ch-sport") }, "Sport"), f.sport, h("label", { for: q("ch-level") }, "Level"), f.level,
+      h("h3", {}, `Record a ${kind} championship`), h("label", { for: q("ch-ref") }, "Association id"), f.ref, h("label", { for: q("ch-sport") }, "Sport"), f.sport, h("label", { for: q("ch-level") }, "Level"), f.level,
       h("label", { for: q("ch-class") }, "Classification (optional)"), f.cls, h("label", { for: q("ch-name") }, "Name"), f.name, h("label", { for: q("ch-format") }, "Format"), f.format,
       h("label", { for: q("ch-from") }, "Starts on"), f.from, h("label", { for: q("ch-to") }, "Ends on"), f.to, h("label", { for: q("ch-limit") }, "Entry limit"), f.limit,
       h("label", { for: q("ch-evidence") }, "Evidence (the association's published bracket or notice)"), f.evidence, h("button", { class: "btn", type: "submit" }, "Record championship"));
@@ -11106,7 +11106,7 @@ function stateAssociationsPanel(box) {
             firstAdminName: f.adminName.value.trim(), firstAdminEmail: f.adminEmail.value.trim().toLowerCase() });
           toast("Proposed. It opens when three districts vouch. Your district can vouch for it too."); load(); }
         catch (err2) { err(err2, "Couldn't propose it. Check the fields."); } } },
-      h("h4", {}, "Propose an association"), h("label", { for: "sa-name" }, "Name"), f.name, h("label", { for: "sa-short" }, "Short name, like UIL"), f.short,
+      h("h3", {}, "Propose an association"), h("label", { for: "sa-name" }, "Name"), f.name, h("label", { for: "sa-short" }, "Short name, like UIL"), f.short,
       h("label", { for: "sa-state" }, "State or territory"), f.state, h("label", { for: "sa-website" }, "Website"), f.website,
       h("label", { for: "sa-staff" }, "Staff page address (where its titles are listed)"), f.staffPage,
       h("label", { for: "sa-sports" }, "Sports it runs (optional)"), f.sports, h("p", { id: "sa-sports-help", class: "small muted" }, "Separate them with commas, like Football, Soccer, Track."),
@@ -12120,7 +12120,7 @@ async function libraryReadingCards(inventory) {
     const show = async s => { open.replaceChildren(await readingLogCard(s, { title: `${s.display_name}'s reading log`, canRecord: true, canRemove: () => true, inventory })); };
     out.push(h("section", { class: "card", "aria-label": "Reading log" }, h("h3", {}, "Reading log"),
       h("p", { class: "muted small" }, "Find a student to see and add the books they've finished. It counts books by each book's grade level and never scores the student."),
-      h("form", { class: "row wrap", role: "search", onsubmit: async e => { e.preventDefault();
+      h("form", { class: "row wrap", role: "search", "aria-label": "Find a student’s reading log", onsubmit: async e => { e.preventDefault();
         // The library's own search needs two characters or more.
         if (role === "librarian" && q.value.trim().length < 2) return toast("Type at least two letters of the name or number.");
         const list = (await safe(api.get(`${search}?q=${encodeURIComponent(q.value.trim())}&limit=20`)))?.data || [];
@@ -12421,7 +12421,7 @@ async function digitalResourcesCard() {
     box.replaceChildren(h("h3", {}, "Digital resources"),
       ...(["superintendent", "it_admin"].includes(role) ? await manage() : []),
       ...(["principal", "librarian"].includes(role) ? await choose() : []),
-      h("h4", {}, "What your school offers"), h("form", { class: "row wrap", role: "search", onsubmit: async e => { e.preventDefault(); results.replaceChildren(await browse(q.value.trim())); } }, q, h("button", { class: "btn small", type: "submit" }, "Search")), results,
+      h("h4", {}, "What your school offers"), h("form", { class: "row wrap", role: "search", "aria-label": "Search digital resources", onsubmit: async e => { e.preventDefault(); results.replaceChildren(await browse(q.value.trim())); } }, q, h("button", { class: "btn small", type: "submit" }, "Search")), results,
       ["parent", "pupil", "volunteer", "chief_of_staff"].includes(role) ? null : await stateStandardFinder());
   }
   await load();
@@ -14201,7 +14201,7 @@ const BASIS_TEXT = { age_18: "turned 18", postsecondary: "attends college", eman
 function recordsPrivacyCard() {
   const box = h("div", {});
   const q = h("input", { id: "rp-q", type: "search", maxlength: 100, placeholder: "Name or student number" });
-  return h("section", { class: "card", "aria-label": "Records and privacy" }, h("h3", {}, "Records & privacy"),
+  return h("section", { class: "card", "aria-label": "Records and privacy" }, h("h2", { class: "card-title" }, "Records & privacy"),
     h("p", { class: "small muted" }, "Custody restrictions, a student taking over their own record rights, what they share, emergency access, and who looked."),
     h("form", { class: "row wrap", onsubmit: async e => { e.preventDefault();
         const r = (await safe(api.get(`/api/students?q=${encodeURIComponent(q.value.trim())}&limit=10`)))?.data;

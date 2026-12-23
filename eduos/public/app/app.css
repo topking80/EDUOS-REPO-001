@@ -35,7 +35,7 @@ main { padding: 4px 16px 24px; max-width: 640px; margin: 0 auto; }
 main:focus { outline: none; }
 h2 { font-size: 17px; margin: 22px 0 10px; }
 h2:first-child { margin-top: 6px; }
-h3 { font-size: 16px; margin: 0 0 4px; }
+h3, h2.card-title { font-size: 16px; margin: 0 0 4px; }
 p { margin: 0 0 8px; }
 .muted { color: var(--muted); }
 .small { font-size: 13px; }
@@ -170,8 +170,8 @@ textarea { min-height: 88px; resize: vertical; }
 .rider { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-top: 1px solid var(--line); flex-wrap: wrap; }
 .rider .grow { flex: 1; min-width: 120px; }
 .onboard { font-size: 15px; font-weight: 800; letter-spacing: .02em; }
-.counter { display: flex; gap: 10px; }
-.counter .stat { flex: 1; text-align: center; }
+.counter { display: flex; flex-wrap: wrap; gap: 10px; }
+.counter .stat { flex: 1; text-align: center; color: var(--text); }
 .timeline { list-style: none; margin: 8px 0 0; padding: 0; }
 .timeline li { display: flex; gap: 10px; padding: 6px 0; }
 .timeline time { color: var(--muted); min-width: 64px; font-variant-numeric: tabular-nums; }
