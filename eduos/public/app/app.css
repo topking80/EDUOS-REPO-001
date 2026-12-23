@@ -260,6 +260,8 @@ pre.mono { background: var(--surface-2); padding: 10px; border-radius: 12px; mar
 /* 32.7.0: offline bar, EDEN nodes screens */
 .netbar { position: sticky; top: calc(64px + env(safe-area-inset-top)); z-index: 5; margin: 0 16px 8px; padding: 10px 14px; border-radius: 12px; background: #3a2a00; color: #ffe8a3; border: 1px solid #8a6500; font-size: 14px; font-weight: 600; }
 .netbar[hidden] { display: none; }
+/* label {display:block} would otherwise show a hidden label (the quiz question forms hide fields by kind). */
+label[hidden], fieldset[hidden] { display: none; }
 .card.alertcard { border-color: #b3261e; box-shadow: 0 0 0 1px #b3261e inset; }
 .card.hero.alertcard { background: #5c1410; }
 .card.hero.alertcard, .card.hero.alertcard .muted { color: #fff; }
