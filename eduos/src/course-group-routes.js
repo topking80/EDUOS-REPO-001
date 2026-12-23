@@ -17,12 +17,9 @@
 import rateLimit from "express-rate-limit";
 import { requireSession, requireCsrf } from "./auth.js";
 import { requirePermission } from "./policy.js";
-import { audit, rows, one, validId, cleanText, HttpError } from "./role-app-util.js";
+import { audit, rows, one, validId, HttpError } from "./role-app-util.js";
 import { wrap, created, assignmentFor, lockQuizContent, checkQuizItems, addQuizItems, standardsById } from "./learning-routes.js";
-
-const MAX_MEMBERS = 300;
-const validDue = v => v === null || (typeof v === "string" && !Number.isNaN(Date.parse(v)));
-const validInstructions = v => v === null || (typeof v === "string" && v.length <= 10000);
+import { validGroupName, validMemberIds, validVersionInput } from "./course-groups.js";
 
 async function groupCourse(client, courseId) {
   if (!validId(courseId)) throw new HttpError(400, "invalid_course_id");
@@ -78,7 +75,7 @@ export function registerCourseGroupRoutes(app) {
 
   app.post("/api/learning/courses/:id/groups", ...write, wrap(async (client, req) => {
     const name = req.body?.name;
-    if (!cleanText(name, 60)) throw new HttpError(400, "invalid_group");
+    if (!validGroupName(name)) throw new HttpError(400, "invalid_group");
     const c = await groupCourse(client, req.params.id);
     if (!c.places) throw new HttpError(403, "course_teacher_only");
     const g = await one(client, `INSERT INTO course_groups(district_id,course_id,name,created_by) VALUES($1,$2,$3,$4) RETURNING id,name,created_at`,
@@ -100,7 +97,7 @@ export function registerCourseGroupRoutes(app) {
 
   app.patch("/api/learning/groups/:id", ...write, wrap(async (client, req) => {
     const { name, archived } = req.body || {};
-    if ((name !== undefined && !cleanText(name, 60)) || (archived !== undefined && archived !== true) || (name === undefined) === (archived === undefined))
+    if ((name !== undefined && !validGroupName(name)) || (archived !== undefined && archived !== true) || (name === undefined) === (archived === undefined))
       throw new HttpError(400, "invalid_group_update", { hint: "Send a new name, or archived: true." });
     const g = await placedGroup(client, req.params.id);
     if (g.archived_at) throw new HttpError(409, "group_archived");
@@ -118,7 +115,7 @@ export function registerCourseGroupRoutes(app) {
 
   app.put("/api/learning/groups/:id/members", ...write, wrap(async (client, req) => {
     const ids = req.body?.studentIds;
-    if (!Array.isArray(ids) || ids.length > MAX_MEMBERS || !ids.every(validId) || new Set(ids).size !== ids.length) throw new HttpError(400, "invalid_student_ids");
+    if (!validMemberIds(ids)) throw new HttpError(400, "invalid_student_ids");
     const g = await placedGroup(client, req.params.id);
     if (g.archived_at) throw new HttpError(409, "group_archived");
     const enrolled = ids.length ? await rows(client, `SELECT student_id FROM course_enrollments WHERE course_id=$1 AND status='active' AND student_id=ANY($2::uuid[])`, [g.course_id, ids]) : [];
@@ -134,8 +131,8 @@ export function registerCourseGroupRoutes(app) {
   }));
 
   app.post("/api/learning/assignments/:id/versions", ...write, wrap(async (client, req) => {
-    const { groupId, instructions = null, dueAt = null, items } = req.body || {};
-    if (!validId(groupId) || !validInstructions(instructions) || !validDue(dueAt)) throw new HttpError(400, "invalid_version");
+    if (!validVersionInput(req.body, { creating: true })) throw new HttpError(400, "invalid_version");
+    const { groupId, instructions = null, dueAt = null, items } = req.body;
     const a = await assignmentFor(client, req.params.id);
     if (!a.can_manage) throw new HttpError(403, "not_your_assignment");
     if (!a.course_id) throw new HttpError(409, "not_course_work");
@@ -149,9 +146,8 @@ export function registerCourseGroupRoutes(app) {
   }));
 
   app.patch("/api/learning/versions/:id", ...write, wrap(async (client, req) => {
-    const b = req.body || {};
-    if ((b.instructions !== undefined && !validInstructions(b.instructions)) || (b.dueAt !== undefined && !validDue(b.dueAt)) ||
-        [b.instructions, b.dueAt, b.items].every(x => x === undefined)) throw new HttpError(400, "invalid_version_update");
+    if (!validVersionInput(req.body, { creating: false })) throw new HttpError(400, "invalid_version_update");
+    const b = req.body;
     const { v, a } = await managedVersion(client, req.params.id);
     // items: [] (or null) goes back to the base questions.
     if (b.items !== undefined) await checkVersionItems(client, a, b.items ?? []);
