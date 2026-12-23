@@ -18,6 +18,7 @@ This directory contains first-party, task-focused guidance for AI coding agents 
 |---|---|
 | [Architecture audit](eduos-architecture-audit/SKILL.md) | Reviewing boundaries, dependencies, data flows, and cross-app impact |
 | [Security review](eduos-security-review/SKILL.md) | Reviewing privacy, authorization, tenant isolation, and sensitive data |
+| [Castle defense](eduos-castle-defense/SKILL.md) | Authorized security-event investigation, passive deception proposals, independently reviewed defensive learning |
 | [Flutter mobile](eduos-flutter-mobile/SKILL.md) | Changing Flutter apps or shared mobile code |
 | [API development](eduos-api-development/SKILL.md) | Adding or changing backend routes, services, or contracts |
 | [CI repair](eduos-ci-repair/SKILL.md) | Diagnosing and fixing failing GitHub Actions checks |
@@ -35,7 +36,7 @@ Use the [EdOS prompt playbook](PROMPT-PLAYBOOK.md) to select original task brief
 These first-party skills are **opt-in**; adding files here does not cause every coding agent to load them automatically. From the repository root, install the skills you want into the current workspace with the [Vercel Skills CLI](https://github.com/vercel-labs/skills) (Node.js 22.20 or later):
 
 ```bash
-npx skills add ./skills --skill eduos-architecture-audit --skill eduos-security-review --skill eduos-flutter-mobile --skill eduos-api-development --skill eduos-ci-repair --skill eduos-accessibility --skill eduos-release-readiness --skill eduos-ui-ux-design --skill eduos-risk-review
+npx skills add ./skills --skill eduos-architecture-audit --skill eduos-security-review --skill eduos-flutter-mobile --skill eduos-api-development --skill eduos-ci-repair --skill eduos-accessibility --skill eduos-release-readiness --skill eduos-ui-ux-design --skill eduos-risk-review --skill eduos-castle-defense
 ```
 
 The CLI prompts for supported agents and installation targets. Select only the agents used in this workspace; do not use global installation on shared machines. To install one skill, pass only its name after `--skill`. To use a skill once without installing it, use `npx skills use ./skills --skill eduos-security-review` and pass the generated prompt to the intended agent. Check `npx skills --help` if the CLI options change.

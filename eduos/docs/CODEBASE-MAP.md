@@ -481,6 +481,9 @@ the owner. That's what catches a row policy that's too open. How to run them loc
 | security | `source-and-container-security`, `dependency-security`, `eduos-semgrep-gates`, `codeql.yml` | Code scanning, dependency audit, container checks |
 | prometheus-rules | `monitoring/` | Monitoring alert and SLO rules |
 
+`eduos/tools/software-inspector/` is a developer command-line tool (INF-18), outside the server: a read-only
+inventory of a source tree, written as reports outside it.
+
 Other workflows build the Android APK (`android-apk.yml`) and the Windows package (`windows-msix.yml`).
 
 For local work, `eduos/dev/` has `seed-demo.js` (demo data), `dev-idp.js` (a fake sign-in provider), the
@@ -501,7 +504,7 @@ The rules for changing the code sit at the top of the repo, and the plan for wha
 | `eduos/docs/MASTER-ROADMAP-PR-BACKLOG.md` | The remaining work as one pull request per row, with dependencies and tests |
 | `eduos/docs/ENG-04` to `ENG-07` | Requirements, roadmap delivery, reproduce-first bug diagnosis, release evidence |
 | `eduos/docs/ENG-06-AGENT-EVALUATION.md`, `eduos/scripts/score-agent-evaluation.js` | Offline comparison of synthetic school-agent behavior, requiring fixed safety invariants and independent human review |
-| `skills/` | Nine optional agent skills: accessibility, API work, architecture audit, CI repair, Flutter, release readiness, security review, UI design, risk review |
+| `skills/` | Ten optional agent skills: accessibility, API work, architecture audit, Castle defense, CI repair, Flutter, release readiness, security review, UI design, risk review |
 | `docs/` (top level) | Federation architecture, the Time Capsule roadmap and its threat model |
 
 Many files in `eduos/docs/` are feature write-ups and release notes kept as history. The `RELEASE-*`,

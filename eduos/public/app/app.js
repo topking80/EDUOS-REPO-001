@@ -14823,6 +14823,11 @@ SUBVIEWS.push("enroll", "enrollboard", "enrollapp");
 const ENR_GRADE = g => g === "K" ? "Kindergarten" : g === "PK" ? "Pre-K" : `Grade ${g}`;
 const ENR_ACTION = { applied: "Submit application", documents: "Ask for documents", review: "Send to review", offered: "Offer a seat", waitlisted: "Waitlist",
   accepted: "Accept the offer", declined: "Decline", withdrawn: "Withdraw" };
+// A document stored before uploads were scanned is scanned when it is first opened (db/382).
+const ENR_OPEN_ERRORS = {
+  file_failed_virus_scan: "This document failed the virus check, so it can't be opened. Ask the family for a new copy.",
+  scanning_unavailable: "This document can't open until it has been scanned for viruses, and the virus check isn't available right now. Try again later.",
+  scanning_not_configured: "This document can't open until it has been scanned for viruses. Ask your district to turn on scanning." };
 async function enrollUpload(appId, kind, file) {
   if (!api.csrf) api.csrf = (await api.req("GET", "/api/csrf")).csrfToken;
   const r = await fetch(`/api/enrollment/applications/${appId}/documents?kind=${encodeURIComponent(kind)}&filename=${encodeURIComponent(file.name)}`,
@@ -14855,7 +14860,9 @@ VIEWS.enroll = async () => {
       ["inquiry", "applied", "documents", "review"].includes(a.status) ? h("form", { class: "stack", onsubmit: async e => { e.preventDefault();
         if (!file.files[0]) return toast("Choose a file.");
         try { await enrollUpload(a.id, kind.value, file.files[0]); toast("Uploaded"); go("enroll", { push: false }); }
-        catch (err) { toast({ file_too_large: "Files must be 2 MB or less.", unsupported_document_type: "Use a PDF, PNG or JPEG." }[err.body?.error] || "Couldn't upload."); } } },
+        catch (err) { toast({ file_too_large: "Files must be 2 MB or less.", unsupported_document_type: "Use a PDF, PNG or JPEG.",
+          file_failed_virus_scan: "That file failed the virus check and wasn't uploaded.", scanning_unavailable: "The virus check isn't available right now, so nothing was uploaded. Try again later.",
+          scanning_not_configured: "Your district hasn't set up file checking, so documents can't be uploaded yet." }[err.body?.error] || "Couldn't upload."); } } },
         h("label", { for: kind.id }, "Add a document"), kind, file, h("button", { class: "btn", type: "submit" }, "Upload")) : null,
       a.nextActions.length ? h("div", { class: "row wrap" }, a.nextActions.map(to => enrollMove(a.id, to, "enroll"))) : null);
   });
@@ -14893,7 +14900,9 @@ VIEWS.enrollapp = async () => {
     h("section", { class: "card" }, h("ul", { class: "list" }, kv("Status", a.statusLabel), kv("School", a.schoolName), kv("Grade", ENR_GRADE(a.grade)), kv("Year", a.schoolYear),
       kv("Guardian", a.guardian.name), kv("Seats", a.seats?.seats == null ? "No limit set" : `${a.seats.committed} of ${a.seats.seats} committed`))),
     h("section", { class: "card", "aria-label": "Documents" }, h("h2", {}, "Documents"), a.files.length ? h("ul", { class: "list" }, a.files.map(f => h("li", { class: "row wrap" },
-      h("a", { class: "grow", href: `/api/enrollment/documents/${f.id}` }, f.filename), chip(f.status === "verified" ? "present" : f.status === "rejected" ? "absent" : "expected", f.status),
+      h("a", { class: "grow", href: `/api/enrollment/documents/${f.id}`, onclick: async e => { e.preventDefault();
+        try { await downloadFile(`/api/enrollment/documents/${f.id}`, f.filename); }
+        catch (err) { toast(ENR_OPEN_ERRORS[err.code] || "Couldn't open the document. Try again."); } } }, f.filename), chip(f.status === "verified" ? "present" : f.status === "rejected" ? "absent" : "expected", f.status),
       f.status === "pending" ? ["verified", "rejected"].map(st => h("button", { class: "btn", type: "button", onclick: async () => {
         try { await api.post(`/api/enrollment/documents/${f.id}/review`, { status: st }); go("enrollapp", { push: false }); } catch { toast("Couldn't save."); } } }, st === "verified" ? "Verify" : "Reject")) : null))) : empty("No documents yet.")),
     a.nextActions.length || a.status === "accepted" ? h("section", { class: "card", "aria-label": "Next step" }, h("div", { class: "row wrap" },
