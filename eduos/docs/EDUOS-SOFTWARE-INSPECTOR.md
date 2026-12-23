@@ -138,6 +138,10 @@ Each slice must be separately scoped to the current main branch and must not beg
 - Decide whether remote Git repository support is worth a separate authorization and credential design; it is not part of the initial release.
 - A later MCP interface is optional and requires evidence that maintainers need agent-discoverable tools beyond the CLI.
 
+## As built
+
+- **INF-18A** (23 December 2026): `tools/software-inspector/`, documented in [its README](../tools/software-inspector/README.md). Default budget: 20,000 files, 1 MiB a file, 256 MiB in all, depth 32.
+
 ## Completion evidence
 
 INF-18 is complete only when the required slices are merged, focused and CI tests pass, a maintainer can reproduce a feature trace from source references, output remains secret-safe and read-only, and the documented limitations are understood. A merged CLI or generated report alone is not completion.
