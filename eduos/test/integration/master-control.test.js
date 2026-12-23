@@ -78,7 +78,8 @@ describe("FED-03 Master Control against real PostgreSQL", { skip }, () => {
     env = { PATH: process.env.PATH, HOME: process.env.HOME, NODE_ENV: "development", MC_DATABASE_URL: mcUrl, MC_PUBLIC_ORIGIN: "http://localhost",
       MC_OIDC_ISSUER: idp.issuer, MC_OIDC_CLIENT_ID: "eduos-it", MC_OIDC_CLIENT_SECRET: "it-secret", MC_OIDC_REDIRECT_URI: "http://localhost/mc/auth/callback",
       MC_IDP_SECRET_TX: "it-secret", MC_IDP_SECRET_D1: "it-secret", MC_POLICY_SIGNING_SECRET: crypto.randomBytes(24).toString("hex"),
-      MC_METRICS_TOKEN: crypto.randomBytes(24).toString("hex") };
+      MC_METRICS_TOKEN: crypto.randomBytes(24).toString("hex"),
+      MC_RATE_LIMIT_PER_MINUTE: "600" }; // on a fast machine this suite passes the default 300 a minute
     const m = await run(["src/master-control/migrate.js"], { ...env, MC_MIGRATE_DATABASE_URL: db.ownerUrl, MC_APP_ROLE: mcRole });
     assert.equal(m.code, 0, m.out);
     const b = await run(["src/master-control/bootstrap.js", "--subject", "op", "--name", "Platform Operator", "--approval", "board-2026-01"], env);
@@ -130,14 +131,14 @@ describe("FED-03 Master Control against real PostgreSQL", { skip }, () => {
     const lookup=ok(await as("op")("GET","/directory/districts/6600002?releaseId="+release));
     assert.equal(lookup.record.jurisdiction,"GU");
     assert.equal((await as("op")("GET","/directory/districts?limit=101")).status,400);
-    // DIST-LINKS 03: the release as the signed file a district's superintendent uploads. One request only:
-    // this suite runs close to Master Control's per-address limit (MC_RATE_LIMIT_PER_MINUTE).
+    // DIST-LINKS 03: the release as the signed file a district's superintendent uploads.
     const fileRes=await as("op")("GET","/directory/releases/"+release+"/file");
     assert.equal(fileRes.status,200,JSON.stringify(fileRes.body));
     const checked=verifyDirectory(fileRes.body,parsePublicKey(bundleKeys(env.MC_POLICY_SIGNING_SECRET).public));
     assert.equal(checked.ok,true,checked.reason);
     assert.deepEqual(checked.body.records.map(r=>[r.nces_lea_id,r.jurisdiction]),[["0100001","AL"],["0100002","AL"],["6600002","GU"]]);
     assert.equal(checked.body.release.id,release);
+    ids.directoryRelease=release;
     const c=new pg.Client(mcUrl);await c.connect();
     try {
       assert.equal((await c.query("SELECT * FROM master_control.district_directory_agencies")).rowCount,0);
@@ -835,6 +836,8 @@ describe("FED-03 Master Control against real PostgreSQL", { skip }, () => {
     assert.equal(rv.stillConfigured, true); assert.ok(rv.bundlesSigned > 0);
     const rel = await as("tea")("POST", "/policy-releases", { nodeId: ids.tx, reason: "after revocation" });
     assert.equal(rel.status, 503); assert.equal(rel.body.error, "policy_key_revoked");
+    const list = await as("op")("GET", `/directory/releases/${ids.directoryRelease}/file`);
+    assert.deepEqual([list.status, list.body], [503, { error: "policy_key_revoked" }], "the district list file is refused too");
     const shown = (await as("op")("GET", "/policy-signing-key")).body.data;
     assert.deepEqual([shown.status, shown.publicKey, shown.fingerprint], ["revoked", configured.public, configured.fullFingerprint]);
     const alerts = ok(await as("op")("GET", "/security/alerts"));
