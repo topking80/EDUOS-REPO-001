@@ -2160,3 +2160,7 @@ GRANT INSERT (district_id, request_id, author_user_id, body) ON support_request_
 GRANT UPDATE (status, updated_at) ON support_requests TO eduos_app;
 -- 376 (LRN-06 follow-ups): a course's learners' own version due dates in one query, for the gradebook.
 GRANT EXECUTE ON FUNCTION eduos_course_version_dues(uuid, uuid[]) TO eduos_app;
+
+-- 380 (HD-04): the support queue. resolved_at is set only by the guard trigger.
+GRANT UPDATE (priority, assignee_user_id, escalated_at) ON support_requests TO eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_support_staff(uuid, timestamptz) TO eduos_app;

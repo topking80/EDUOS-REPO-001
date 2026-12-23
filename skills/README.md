@@ -26,6 +26,10 @@ This directory contains first-party, task-focused guidance for AI coding agents 
 | [Risk review](eduos-risk-review/SKILL.md) | Evidence-based negative cases, assumptions, pre-mortem, downstream impacts and comparison |
 | [UI/UX design](eduos-ui-ux-design/SKILL.md) | Designing and reviewing web and Flutter interfaces with EDUOS-specific accessibility, privacy, and child-safety constraints |
 
+## Reusable prompt templates
+
+Use the [EdOS prompt playbook](PROMPT-PLAYBOOK.md) to select original task briefs, verification and handoff prompts, plus role-scoped school-agent draft candidates. Templates supplement these skills and the existing authority and review contracts; they do not add another installed skill or change runtime behavior.
+
 ## Install and use this catalog
 
 These first-party skills are **opt-in**; adding files here does not cause every coding agent to load them automatically. From the repository root, install the skills you want into the current workspace with the [Vercel Skills CLI](https://github.com/vercel-labs/skills) (Node.js 22.20 or later):

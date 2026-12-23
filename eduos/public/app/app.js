@@ -12359,9 +12359,18 @@ async function questionBankCard() {
 async function digitalResourcesCard() {
   const role = state.me.role, box = h("section", { class: "card", "aria-label": "Digital resources" });
   const act = async (fn, okMsg) => { try { await fn(); toast(okMsg); load(); } catch (e) { toast(LR_ERRORS[e.body?.error] || (e.body?.fields ? `Check: ${e.body.fields.join(", ")}` : "That didn't work.")); } };
+  const provenance = r => {
+    const p = r.provenance;
+    if (!p) return null;
+    return h("span", { class: "small" }, h("br"),
+      `Proposed by an agent source check, not a district approval · ${p.source} · Checked ${p.checked} · ${p.use === "redistributable" ? "Redistributable" : "Link only"} · ${p.rights}`,
+      r.status === "draft" && r.license.status === "unreviewed" ? " · Pending district licence review" : "",
+      URL.canParse(p.rightsUrl) && new URL(p.rightsUrl).protocol === "https:" &&
+        h("a", { class: "btn small secondary", href: p.rightsUrl, target: "_blank", rel: "noopener noreferrer", "aria-label": `Rights page for ${r.title}` }, "Rights page"));
+  };
   const browse = async (q = "") => {
     const list = (await safe(api.get(`/api/resources${q ? `?q=${encodeURIComponent(q)}` : ""}`)))?.data || [];
-    return list.length ? h("ul", { class: "list" }, list.map(r => h("li", { class: "row wrap" }, h("span", { class: "grow" }, h("b", {}, r.title), h("br"), h("span", { class: "muted small" }, `${lrLine(r)} · ${r.source.name}`)),
+    return list.length ? h("ul", { class: "list" }, list.map(r => h("li", { class: "row wrap" }, h("span", { class: "grow" }, h("b", {}, r.title), h("br"), h("span", { class: "muted small" }, `${lrLine(r)} · ${r.source.name}`), provenance(r)),
       h("a", { class: "btn small secondary", href: r.source.url, target: "_blank", rel: "noopener noreferrer", "aria-label": `Open ${r.title}` }, "Open")))) : empty("No digital resources here yet.");
   };
   const manage = async () => {
@@ -12385,7 +12394,8 @@ async function digitalResourcesCard() {
       const stds = h("div", { class: "stack", "aria-live": "polite" });
       slot.append(h("button", { class: "btn small secondary", type: "button", "aria-expanded": "false", "aria-label": `Standards for ${r.title}`, onclick: async e => { const b = e.currentTarget, open = b.getAttribute("aria-expanded") === "true";
         b.setAttribute("aria-expanded", String(!open)); if (open) stds.replaceChildren(); else await resourceAlignmentsPanel(stds, r); } }, "Standards"));
-      return h("li", { class: "row wrap" }, h("span", { class: "grow" }, h("b", {}, r.title), h("br"), h("span", { class: "muted small" }, `${lrLine(r)} · licence ${r.license.status}${r.missing.length ? ` · needs ${r.missing.join(" and ")}` : ""}`)),
+      return h("li", { class: "row wrap" }, h("span", { class: "grow" }, h("b", {}, r.title), h("br"), h("span", { class: "muted small" }, `${lrLine(r)} · licence ${r.license.status}${r.missing.length ? ` · needs ${r.missing.join(" and ")}` : ""}`),
+        provenance(r)),
         chip(r.status === "published" ? "present" : r.status === "retired" ? "absent" : "expected", r.status[0].toUpperCase() + r.status.slice(1)), slot, stds); };
     const published = resources.filter(r => r.status !== "retired");
     const kRow = k => { const add = h("select", { class: "field", "aria-label": `Add a resource to ${k.name}` }, h("option", { value: "" }, "Add a resource…"), published.filter(r => !k.items.includes(r.id)).map(r => h("option", { value: r.id }, r.title)));
@@ -12789,24 +12799,71 @@ for (const v of ["apps", "courses"]) { const base = VIEWS[v];
 // ---------------- COS-01: Chief of Staff (coordination only) ----------------
 const COS_WAITING = { access_request: "Access requests", app_request: "App requests", enrollment_review: "Enrollment reviews", coverage_request: "Coverage requests", coverage_shift: "Open coverage shifts" };
 const COS_STATUS = { open: "Open", in_progress: "In progress", done: "Done", cancelled: "Cancelled" };
-const cosCount = n => (n === null || n === undefined ? "fewer than 5" : String(n));
+const cosCount = n => n === null ? "fewer than 5" : cosValidCount(n) ? String(n) : "unavailable";
 const cosWaiting = w => Object.entries(w || {}).map(([k, v]) => h("li", {}, `${COS_WAITING[k] || k}: ${v.count}${v.oldestDays ? ` (oldest ${v.oldestDays} day${v.oldestDays === 1 ? "" : "s"})` : ""}`));
+const COS_BRIEF_LABELS = { ...COS_WAITING, activeSafetyIncidents: "Active safety alerts", coverageNeeded: "Coverage needed",
+  openServiceWork: "Open work orders", overdueFollowups: "Overdue follow-ups", attendanceMarked: "Attendance marked", waiting: "Waiting counts", other_waiting: "Other waiting counts" };
+const cosValidCount = n => Number.isSafeInteger(n) && n >= 0;
+function cosMetric(n, label, alert = false) {
+  return h("div", { class: `stat${alert && cosValidCount(n) && n > 0 ? " alert" : ""}` },
+    h("b", {}, cosValidCount(n) ? n : "Unavailable"), h("span", {}, label));
+}
+function cosBriefRows(scope) {
+  const attention = (scope.attention || []).filter(x => Object.hasOwn(COS_BRIEF_LABELS, x.kind) && cosValidCount(x.count) && x.count > 0);
+  const unavailable = (scope.unavailable || []).map(k => Object.hasOwn(COS_BRIEF_LABELS, k) ? COS_BRIEF_LABELS[k] : "Other count");
+  return [
+    attention.length ? h("ul", { class: "cos-attention" }, attention.map(x => h("li", { class: x.kind === "activeSafetyIncidents" ? "cos-safety" : "" },
+      h("span", {}, COS_BRIEF_LABELS[x.kind]), h("b", {}, x.count)))) : h("p", { class: "small muted" }, "No positive review counts reported."),
+    unavailable.length ? h("p", { class: "small muted" }, `Not available: ${[...new Set(unavailable)].join(", ")}.`) : null
+  ];
+}
+function cosMorningBrief(o) {
+  const b = o.morningBrief;
+  const schools = new Map((o.schools || []).map(x => [x.schoolId, x.name]));
+  const validScope = x => x && Array.isArray(x.attention) && x.attention.every(row => row && typeof row.kind === "string") && Array.isArray(x.unavailable);
+  const ready = b && ["available", "partial"].includes(b.status) && validScope(b.district) && Array.isArray(b.schools) &&
+    b.schools.length === schools.size && b.schools.every(x => validScope(x) && schools.has(x.schoolId)) &&
+    new Set(b.schools.map(x => x.schoolId)).size === schools.size && Number.isFinite(Date.parse(b.generatedAt));
+  return h("section", { class: "card cos-brief", "aria-label": "Morning brief" },
+    h("div", { class: "cos-brief-heading" }, h("h3", {}, "Morning brief"),
+      h("button", { class: "btn small", type: "button", onclick: () => go("cos", { push: false }) }, "Refresh brief")),
+    !ready ? h("p", { class: "small muted", role: "status" }, "Morning brief unavailable. Refresh to try again; the detailed counts below are separate.") : [
+      h("p", { class: "small" }, b.status === "partial" ? "Partial snapshot: some counts are not available." : "Snapshot available.",
+        " Updated ", h("time", { datetime: b.generatedAt }, new Date(b.generatedAt).toLocaleString()), " (device time)."),
+      h("p", { class: "small muted" }, "Review counts may overlap. No positive count does not mean an all-clear. Follow SafetyOS for active incidents."),
+      b.schools.some(x => x.attention.some(row => row.kind === "activeSafetyIncidents" && cosValidCount(row.count) && row.count > 0)) ?
+        h("div", { class: "cos-safety-summary" }, h("strong", {}, "Active safety alerts"),
+          h("ul", { class: "cos-attention" }, b.schools.flatMap(x => x.attention.filter(row => row.kind === "activeSafetyIncidents" && cosValidCount(row.count) && row.count > 0)
+            .map(row => h("li", {}, h("span", {}, schools.get(x.schoolId)), h("b", {}, row.count)))))) : null,
+      h("div", { class: "cos-brief-grid" },
+        h("section", { class: "cos-brief-panel", "aria-label": "District review" }, h("h4", {}, "District review"), cosBriefRows(b.district)),
+        b.schools.map(x => h("section", { class: "cos-brief-panel", "aria-label": `${schools.get(x.schoolId)} morning brief` },
+          h("h4", {}, schools.get(x.schoolId)), h("p", { class: "small muted" }, fmtDay(x.day)),
+          h("p", { class: "cos-marked" }, h("b", {}, cosValidCount(x.attendanceMarked) && x.attendanceMarked >= 5 ? x.attendanceMarked : "Not available"), " Attendance marked"),
+          cosBriefRows(x))),
+      !b.schools.length ? h("p", { class: "small muted" }, "No schools are listed in this snapshot.") : null)
+    ]);
+}
 VIEWS.cos = async () => {
   const o = (await api.get("/api/cos/overview")).data;
   const f = o.followups;
   const district = cosWaiting(o.district?.waiting);
+  const overdueShare = cosValidCount(f.open) && f.open > 0 && cosValidCount(f.overdue) && f.overdue <= f.open;
   return [h("h2", {}, "District at a glance"),
     h("p", { class: "small muted" }, "Counts only. Attendance totals under 5 are withheld. Decisions stay with the superintendent and school leaders."),
-    h("section", { class: "card", "aria-label": "Follow-ups" }, h("h3", {}, "Follow-ups"),
-      h("div", { class: "stats" }, stat(f.open, "open"), stat(f.overdue, "overdue", true), stat(f.dueThisWeek, "due this week"), stat(f.doneThisWeek, "done this week")),
+    cosMorningBrief(o),
+    h("section", { class: "card cos-detail", "aria-label": "Follow-ups" }, h("h3", {}, "Follow-ups"),
+      h("div", { class: "stats" }, cosMetric(f.open, "open"), cosMetric(f.overdue, "overdue", true), cosMetric(f.dueThisWeek, "due this week"), cosMetric(f.doneThisWeek, "done this week")),
+      overdueShare ? h("div", { class: "cos-meter" }, h("p", { class: "small" }, `${f.overdue} of ${f.open} open follow-ups are overdue`),
+        h("meter", { min: 0, max: f.open, value: f.overdue, "aria-label": "Overdue share of open follow-ups" })) : null,
       h("button", { class: "btn block", type: "button", onclick: () => go("followups") }, icon("check"), "Open the follow-up tracker")),
     district.length ? h("section", { class: "card", "aria-label": "Waiting at the district" }, h("h3", {}, "Waiting for a decision at the district"), h("ul", {}, district)) : null,
     ...(o.schools || []).map(x => {
       const waiting = cosWaiting(x.waiting);
-      return h("section", { class: "card", "aria-label": x.name },
+      return h("section", { class: "card cos-detail", "aria-label": x.name },
         h("h3", {}, x.name),
-        h("div", { class: "stats" }, stat(x.activeSafetyIncidents, "active safety alerts", true), stat(x.openServiceWork, "open work orders"), stat(x.coverageNeeded, "coverage needed", true), stat(x.openReferrals, "open referrals"), stat(x.activeSupportPlans, "active support plans")),
-        h("p", { class: "small" }, `Attendance today: ${cosCount(x.attendance.marked)} marked · ${cosCount(x.attendance.present)} present · ${cosCount(x.attendance.absent)} absent · ${cosCount(x.attendance.tardy)} tardy`),
+        h("div", { class: "stats" }, cosMetric(x.activeSafetyIncidents, "active safety alerts", true), cosMetric(x.openServiceWork, "open work orders"), cosMetric(x.coverageNeeded, "coverage needed", true), cosMetric(x.openReferrals, "open referrals"), cosMetric(x.activeSupportPlans, "active support plans")),
+        h("p", { class: "small" }, `Attendance today: ${cosCount(x.attendance?.marked)} marked · ${cosCount(x.attendance?.present)} present · ${cosCount(x.attendance?.absent)} absent · ${cosCount(x.attendance?.tardy)} tardy`),
         waiting.length ? h("div", {}, h("h4", {}, "Waiting for a decision"), h("ul", {}, waiting)) : h("p", { class: "small muted" }, "Nothing waiting for a decision."));
     })];
 };

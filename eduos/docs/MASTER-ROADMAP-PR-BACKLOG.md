@@ -12,6 +12,118 @@ The [master roadmap](MASTER-ROADMAP.md) says *what* EduOS must do and how far ea
 
 **The sequence numbers are not GitHub PR numbers.** Several rows need their own source audit before a branch is created; "Missing" in the roadmap means "not found", not "proven absent". Historical baseline: `main` at `34f148fc` (merge #480), 7 December 2026 at 07:14 Eastern. Current-main marker: `origin/main` at `a1f8b313` (merge #562), 10 December 2026; reconciled through #562.
 
+
+## Mascot Wars / student arts — owner-requested planning track (23 December 2026)
+
+All rows planned; no implementation or CI evidence claimed. Leo owns arts education at every level; Anna coordinates displays, band and cheer; Plato supplies official mascot identity; David/Bia provide sports events, Juan/Rue assist. Original cartoon assets only. Rule 00: nobody ever dies, no permanent injury, blood or gore; complete recovery, comedy and embarrassment over harm. No administrator or agent override. Cartoon props are fictional, not realistic weapons. Preserve official scores. Teacher approval before public display; district policy, rights, privacy, tenant isolation, accessibility and emergency preemption are prerequisites to any applicable release, not deferred until later hardening rows. No public playback before MSW-51 and applicable safety gates pass. ENG-04 scope and source audit required before sensitive implementation. Existing execution queue unchanged.
+
+### Foundation and governance
+
+| ID | Scope | Status |
+|---|---|---|
+| MSW-01 | Cartoon constitution and Rule 00 | Planned |
+| MSW-02 | Leo and Anna responsibilities | Planned |
+| MSW-03 | Plato mascot identity | Planned |
+| MSW-04 | Character personalities and abilities | Planned |
+| MSW-05 | District policy and approval | Planned |
+| MSW-06 | Artwork rights and attribution | Planned |
+
+### Arts education
+
+| ID | Scope | Status |
+|---|---|---|
+| MSW-07 | Pre-K and kindergarten art | Planned |
+| MSW-08 | Elementary drawing and props | Planned |
+| MSW-09 | Middle school storyboard and 2D animation | Planned |
+| MSW-10 | High school 3D modeling and rigging | Planned |
+| MSW-11 | CTE production | Planned |
+| MSW-12 | College advanced animation | Planned |
+| MSW-13 | Teacher lessons and rubrics | Planned |
+| MSW-14 | Student portfolios and revisions | Planned |
+| MSW-15 | Collaborative projects | Planned |
+| MSW-16 | Teacher review and exhibition approval | Planned |
+
+### Animation engine
+
+| ID | Scope | Status |
+|---|---|---|
+| MSW-17 | 2D and 3D runtime | Planned |
+| MSW-18 | Toon physics and delayed gravity | Planned |
+| MSW-19 | Squash and stretch | Planned |
+| MSW-20 | Original fictional manufacturer | Planned |
+| MSW-21 | Cartoon prop library | Planned |
+| MSW-22 | Malfunction and backfire | Planned |
+| MSW-23 | Impossible portals | Planned |
+| MSW-24 | Immortality and recovery | Planned |
+| MSW-25 | Fourth-wall interaction | Planned |
+| MSW-26 | Procedural comedy | Planned |
+| MSW-27 | Signature moves | Planned |
+| MSW-28 | Mandatory scene validator | Planned |
+
+### Production studio
+
+| ID | Scope | Status |
+|---|---|---|
+| MSW-29 | Character editor | Planned |
+| MSW-30 | Equipment designer | Planned |
+| MSW-31 | Scene builder | Planned |
+| MSW-32 | Timeline and keyframes | Planned |
+| MSW-33 | Sound and music | Planned |
+| MSW-34 | Virtual cameras | Planned |
+| MSW-35 | Leo-assisted storyboards | Planned |
+| MSW-36 | School asset library | Planned |
+| MSW-37 | Approved interschool sharing | Planned |
+| MSW-38 | School branding | Planned |
+
+### Live events
+
+| ID | Scope | Status |
+|---|---|---|
+| MSW-39 | Cross-school sessions | Planned |
+| MSW-40 | David and Bia event integration | Planned |
+| MSW-41 | Juan and Rue coordination | Planned |
+| MSW-42 | Anna event dashboard | Planned |
+| MSW-43 | Band and cheer synchronization | Planned |
+| MSW-44 | Scoreboard renderer | Planned |
+| MSW-45 | Billboard renderer | Planned |
+| MSW-46 | Classroom displays | Planned |
+| MSW-47 | Multi-display synchronization | Planned |
+| MSW-48 | Pregame halftime postgame | Planned |
+| MSW-49 | Score-triggered sequences | Planned |
+| MSW-50 | Manual director controls | Planned |
+| MSW-51 | Emergency override | Planned |
+| MSW-52 | Offline recovery | Planned |
+
+### Exhibitions
+
+| ID | Scope | Status |
+|---|---|---|
+| MSW-53 | School competitions | Planned |
+| MSW-54 | District competitions | Planned |
+| MSW-55 | Regional competitions | Planned |
+| MSW-56 | State competitions | Planned |
+| MSW-57 | National competitions | Planned |
+| MSW-58 | Educational divisions | Planned |
+| MSW-59 | Independent judging | Planned |
+| MSW-60 | Exhibitions and festivals | Planned |
+| MSW-61 | Awards and credits | Planned |
+| MSW-62 | Interschool productions | Planned |
+
+### Production readiness
+
+| ID | Scope | Status |
+|---|---|---|
+| MSW-63 | Student privacy | Planned |
+| MSW-64 | Accessibility and reduced motion | Planned |
+| MSW-65 | Upload security and moderation | Planned |
+| MSW-66 | Tenant isolation | Planned |
+| MSW-67 | Web Flutter display clients | Planned |
+| MSW-68 | Rendering performance | Planned |
+| MSW-69 | Agent evaluation | Planned |
+| MSW-70 | End-to-end acceptance and reconciliation | Planned |
+
+Each row requires a separate scoped PR, dependency audit and named positive/negative acceptance tests before implementation; no status advancement without main CI evidence. MSW-01 is the first implementation prerequisite. Later safety rows consolidate verification, not permission to defer safeguards.
+
 ## Next execution queue — 22 December 2026
 
 Status of the 21 December queue, checked against `main` at `f88b44eb` (merge #848); scope and evidence are in [Current priorities](MASTER-ROADMAP.md#current-priorities--22-december-2026). The order below keeps the 21 December queue's rows. A longer 30-item order proposed in the owner's 22 December audit is not adopted here, since it hasn't been approved.
@@ -69,7 +181,7 @@ The slice labels in parentheses are descriptive, not new permanent IDs. Reuse th
 | P1 APP-03 (storyboard) | Add an editable timeline of short scenes: visual cue, narration text, caption and duration, with preview and transcript. | After teacher review slice; build on #808/#810/#814. | Preview ordered scenes and captions, legal duration bounds, edit/delete/reorder, accessible pause/reduced-motion/static alternative, no uploads, automatic narration provider or publication. Teacher controls the script. |
 | P2 APP-03 (offline motion export) | Produce one deterministic, rights-recorded animated lesson sample using the native offline media pipeline. | After storyboard; external renderer only if measured gap and separate dependency review. | Same fixture produces matching frame/timing manifest; captions/transcript, audio opt-out and 2D stills; file limits and media playback/accessibility tests, zero runtime network requests. No voice cloning or external APIs. |
 | P2 APP-03 (3D learning object) | One optimized offline 3D activity tied to a curriculum objective, with accurate labeled stills and text alternative. | After media sample; teacher/subject review and asset budget. | Synthetic public-domain or original asset, provenance/rights record, validated glTF with no remote resources, measured size and mobile rendering budget, keyboard/reduced-motion and fallback tests, no live generation or pupil imagery. |
-| P2 LRN-01 (source manifest) | Validate a reviewed manifest of public/open education resources for one subject; show source/date/rights and link-only vs redistributable status. | Can follow #830 separately after catalog audit; no duplicate identity or asset store. | Reject unsafe URL, unsupported license, duplicate ID and unknown source; preserve human review and provenance. Existing resource catalog/API integration and web/Flutter tests; no automated scraping, import of restricted content or upload of district records. |
+| P2 LRN-01 (source manifest) | Validate a reviewed manifest of public/open education resources for one subject; show source/date/rights and link-only vs redistributable status. | Social studies proposals import as catalog drafts. District review and checksums remain outstanding. | Reject unsafe URL, unsupported license, duplicate ID and unknown source; preserve human review and provenance. Existing resource catalog/API integration and web/Flutter tests; no automated scraping, import of restricted content or upload of district records. |
 | P2 LRN-04 (teacher handoff) | Save a reviewed lesson as an authorized curriculum draft using the existing curriculum-unit contract, not a parallel lesson store. | APP-03 review; `src/curriculum-unit-routes.js` and existing course/unit authority; ENG-04 confirmation of draft ownership/revision and retention. | Teacher author and principal/district review workflow retained; no automatic publish, no answer keys in pupil output, stale revision and cross-school/district negatives through runtime role, web/Flutter parity in existing workflow. |
 | P2 HD-01 (guided walkthrough preview) | Add **Preview steps** before explicit Start in the existing teacher accessibility-settings guide; use the same published steps, manual navigation, Cancel and Stop. | [#861](https://github.com/topking80/EDUOS-REPO-001/pull/861) merged as synthetic web prototype; [Help Desk preview slice](HELP-DESK-ROADMAP.md#hd-01-follow-up-preview-a-walkthrough-before-starting); [Freefall](https://github.com/walidboulanouar/freefall#safety) design reference only. | Desktop and 390px browser: matching preview and guide steps, cancel leaves state unchanged; stale role/school/district/version and live incidents deny Start; keyboard/axe, visible Stop/Escape, reduced-motion and missing-target fallback; no capture, provider, click simulation, background or desktop control, or writes. Preserve pupil safety Help. Flutter and production enablement separately gated. |
 | P3 HD-06B (citation retrieval) | Evaluate read-only retrieval of approved, versioned Help articles with source links and a verified no-answer case. | Gated by HD-01 and explicit HD-06A security/privacy approval before any provider flow; use HD-06B contract. | Tenant/role/version and withdrawn-source denial, prompt-injection fixture, no write/tool execution or external student data; an index is not authority, cited answer must link to approved article. Compare native search before considering WeKnora. |
@@ -141,6 +253,42 @@ The [AI-assist free-tools panel](https://www.tiktok.com/@aiassist8/photo/7707388
 | [World Bank Open Data](https://data.worldbank.org/) · [dataset usage terms](https://data.worldbank.org/summary-terms-of-use) | Statistics, geography, social studies and economics | Check each indicator's metadata, data provider, license and revision. Original graph/activity can use approved public aggregate data with attribution. No identifiable data or school-level student analytics. |
 
 Existing Gutenberg, Smithsonian, National Archives, Khan Academy and TED-Ed remain in Lesson Studio. Search indexes and paywalled pages are researcher discovery only; stock media requires per-asset review and a real educational use. Do not add unauthorized ebook repositories or bypass paywalls. The infographic's complete list was not individually vetted, and no source is cleared for content copying simply because it is labeled free. The existing pilot and release gates are unchanged.
+
+### 22 December late-evening follow-up — visual craft, Mascot Wars and role-specific agent tools
+
+Planning snapshot against main `cc4a3a37`. #537 (static School Avatar Creator specification), #539 (deterministic static avatar model), #841 (authored local Rive assets), #857 (offline lesson motion export), #867 (editable lesson/source exports), #869 (agent evaluation gate), #872 (closeout model), #873 (Morning Brief API), #874 (risk review skill) and #875 (evening roadmap) are merged. None of these establishes a deployed game, a live agent with new tools or a school-approved character rig. #878 is a separate dashboard PR; recheck its status and overlapping files before implementation. The owner's proposed **Mascot Wars** is scoped below as friendly school-spirit and curriculum challenge competition (working assumption; rules and eligibility need ENG-04 review). It is not a combat simulator or a requirement to share student records.
+
+#### Design and school character delivery queue
+
+| Priority / proposed slice | Smallest next PR and dependencies | Acceptance evidence / stop rules |
+|---|---|---|
+| P1 UI-03 / UI-EDOS-THEMES-01 — visual patterns | Borrow hierarchy from [Magic UI Bento Grid](https://magicui.design/docs/components/bento-grid), active tabs and cards from [Aceternity](https://ui.aceternity.com/components/tabs), restrained [Motion Primitives disclosure](https://motion-primitives.com/docs/disclosure) and [React Bits](https://reactbits.dev/) interactions. Inventory current web/Flutter views and owner-owned theme picker first; use `design-tokens/eduos-tokens.json`, generated theme tokens, existing semantic components, CSS and Flutter transitions. No React/Tailwind migration. | One real role workflow, before/after screenshots at 320, 390 and 1280 CSS px (and native Flutter equivalents), full keyboard/focus and 44px targets, axe, light/dark/high-contrast/forced-colors, large text/reading spacing and reduced motion. No hover-only information, layout shift, animated numbers hiding real data, or decorative motion in emergency/lockdown screens. Compare exact-head performance and bundle size. |
+| P1 UI-02 — school mascot authoring foundation | Audit `public/eduos-branding.js`, `public/eduos-school-avatar-model.js`, `src/branding-images.js`, `db/011_school_branding.sql` and #537/#539. Finish missing static avatar integration before building an explicitly separate, versioned school-approved pose pack (idle, greeting, celebrate, help, explain). Preserve the existing published school identity, colors, role-scoped draft/publish/restore and safe fallback. Use #841's local Rive/SVG runtime and `mobile/flutter/assets/branding/eduos_mascot.rig.json` as references; arbitrary uploaded artwork is not assumed riggable. | Synthetic school A/B and district default: rights/source, size/type, safe fixed asset schema, school-scoped editing, preview then publish, rejected draft/foreign asset, asset revocation/restore, static/reduced-motion mode and web/Flutter parity. No active SVG, remote fetch, faces, student likenesses, automatic rigging or third-party upload. Review Rive asset rights and watermark independently; no paid account required for the fallback. |
+| P2 APP-03 — character scene builder | Extend the existing teacher storyboard and #857 deterministic local media export with selected approved mascot poses, scene order, caption/narration text, duration, framing (wide/medium/close/overhead), timing/spacing, anticipation/easing, pause and printable stills. [Animation Mentor](https://www.animationmentor.com/resources/ebooks/), [Adobe animation principles](https://www.adobe.com/creativecloud/animation/discover/principles-of-animation.html), [Motion](https://motion.dev/docs), [Anime.js](https://animejs.com/documentation/), [Theatre.js](https://github.com/theatre-js/theatre) are workflow references; use existing native renderer first. | One teacher-reviewed original mascot lesson, deterministic frame/pose/asset/caption manifest, matching replay, content and age review, no answer-key leakage, accessible pause, transcript and printable alternative, no external runtime or automatic publishing. Compare at most one optional timeline library to the native implementation only if a measurable gap remains. No unlicensed book/media copies, voice cloning or classroom capture. |
+| P3 APP-03 — optional 3D lesson scene | Use [Spline glTF/GLB export](https://docs.spline.design/exporting-your-scene/files/exporting-as-gtlf-glb) and [scene optimization](https://docs.spline.design/exporting-your-scene/how-to-optimize-your-scene) as authoring references; existing offline asset manifest and roadmap 3D slice remain controlling. [FreeMoCap](https://github.com/freemocap/freemocap) is deferred offline production research only. | One original/rights-cleared static/animated lesson object without remote URLs or scripts, fixed model/texture size and measured mobile frame/load budget, no student imagery, tracking, motion capture or hosted embed; identical teaching information in annotated still/print alternative. |
+| P2 Mascot Wars — MW-01 (proposed feature identifier; requirements first) | Define optional school-controlled, age-appropriate mascot challenge mode for math, reading, science, trivia, creative projects and school-spirit events. First scope: one synthetic school, staff-selected challenge and age band, authored mascot preview, solo/team participation, deterministic scoring based only on challenge results, and teacher review. Mascot presentation is playful and non-injurious; no realistic violence, humiliation or chat. Existing school authorization and publication lifecycle govern the experience; no parallel identity store. | ENG-04 requirements and threat/data-flow review; specify age bands, staff moderation, opt-out, accommodations, fairness, scoring/ties/reset, anti-cheat, teacher approval and no financial incentives. Two identical synthetic runs have identical scores. No purchases, wagering, loot boxes, advertising, student names/photos/grades/attendance, hidden profiling, or points from real safety/discipline events. |
+| P2 Mascot Wars — MW-02 (local prototype) | After MW-01 and approved pose pack: playable school-local browser challenge with two fictional or approved school mascots, curriculum prompts, visible rules, clear progress, cooperative and solo options; accessible static mode; native Flutter parity in a separate slice. Use only teacher-approved questions/assets and a bounded deterministic rules engine; allow staff to preview, start, pause, end and retire the challenge. | Replay tests for valid/invalid answers, ties, duplicate submissions, timeouts, role/tenant denial, no score from AI narration, reduce-motion and keyboard tests, 320px phone and desktop. No new live student identity store, public leaderboard, automated enrollment, external AI or real-time chat. Prefer synthetic fixture; operational rollout requires separate review. |
+| P3 Mascot Wars — MW-03 (opt-in school rivalry) | Only after local accessibility, authorization and privacy evidence: consider school-v-school, teacher-moderated leagues and events with an explicit agreement by participating school/district authorities. Reuse the existing district federation governance; ENG-04 determines what aggregate challenge/team result can be released and whether federation is necessary. Not the Classroom Exchange, not a gradebook, not a real athletic official record. | Both schools opt in; withdraw/expire and deny unrelated school/district; server-authoritative scoring, replay/idempotence, approved mascot rights, safe display names, published challenge versions, minimum-cohort/suppression rules or fictional school-only totals; no individual results, identities, rosters or identifiable small groups leave the school. No public ranking by default. Pause on incident; staff-approved review and end-of-day evidence. No live inter-district exchange until separate approval. |
+
+#### ENG-06 / INF-07 — tools for all existing EdOS agents
+
+Do not confuse visual identity, a simulated routing event, a deterministic local answer and a deployed agent with tool authority. `src/agent-events.js` routes Christie/Aurora/Helios/Vulcan categories; `src/ai/gateway.js` gates the separate staff use cases; `src/ai/providers.js` names Elizabeth, Leo and Edison. `docs/ENG-06-AGENT-SUPERVISION.md` and `docs/HELP-DESK-AGENT.md` define stricter per-agent boundaries. Extend ENG-06's existing capability registry, independent verification and closeout adapters, not a second tool gateway or shared unrestricted memory. All rows below are proposed, not current permissions.
+
+| Agent / existing lane | Candidate tool workflow (ordered after inventory) | Evidence and explicit limits |
+|---|---|---|
+| Christie — universal intelligence / approved-content tutor | Approved curriculum and resource search, cited explanation/lesson-reference lookup, age-appropriate study practice and teacher review; route district questions only to authorized specialist context. | Separate pupil tutoring and staff role gates; cite approved source and refuse unavailable/foreign content, no learner profile, grade changes, answer-key exposure or raw transcript sharing. |
+| Leo — lesson design | Reuse `src/ai/leo.js` and `leo-template.js`, Lesson Studio's reviewed source collection, draft comparison, storyboard, offline render/export and mascot scene proposals. | Local deterministic draft first; provenance, existing school-leader approval and teacher review remain mandatory. No automatic assignment/publication or learner-specific predictions. |
+| Elizabeth — language analysis/writing feedback | Existing `writing_feedback` staff gateway; add rubric-aligned revision/draft comparison and accessible printable review through approved input. | De-identify writing, teacher verifies rubric and suggested edit; no auto-grading, authorship detector or student-record access. |
+| Edison — operations analysis | Existing `ops_brief` / `ops_trends`, `docs/LEO-EDISON.md`; read-only chart and exception summary from authorized aggregate snapshots; use Morning Brief references where allowed. | Preserve suppressed/null values, distinguish zero/unavailable, date and scope; no fabricated totals or individual inferences, no operational writes. |
+| Aurora — school operations | Authorized aggregate attendance/coverage and checklist review, exception queue and next-day school-local proposals using closeout model. | No automatic attendance edit, staff assignment, student names or incident status change; synthetic interrupted-run and cross-school negatives. |
+| Helios — infrastructure | Existing approved EDEN health/status and capacity evidence, software-inspector inventory, local diagnostic references and ticket draft. | Read-only allowlist, no remote desktop, network scan, credential disclosure, device/access/configuration change or live remediation. |
+| Vulcan — platform operations | Authorized work-order and release-evidence review, exact-build health/checklists, reconciliation and proposed follow-ups. | Independent outcome references, no automatic purchase, deployment, service change or privileged shell. |
+| Dedicated Help Desk Agent (HD-06) | Published knowledge search, allowed diagnostic lookup, preview/Start/Stop guidance, draft ticket and explicit human escalation. | Separate identity from Christie; preserve reviewed article links, exact role/context, manual interaction and explicit submit. No screen capture/control or unapproved conversation transfer. |
+| EDEN / local runtime (INF-07) | Candidate local provider bench on owner-approved Linux Dell: [Ollama](https://docs.ollama.com/faq), [Qwen3](https://github.com/QwenLM/Qwen3) 0.6B then 1.7B; inspect exact [model cards](https://huggingface.co/docs/hub/model-cards), license and checksum. Reuse existing local template fallbacks, tenant-isolated storage and governed network boundary. | Synthetic fixtures only; test memory, cold start, CPU latency, throughput, quality, stop/restart/egress and budget. Reject oversized/unapproved models, silent provider fallback, private data/model training, unbounded agent tools. No hardware/hosting or cost claim. |
+
+**Agent PR order:** (1) ENG-06 F: inventory each existing agent, exact entry points, permitted role/use case, input projection/output, applicable source and current tests. (2) Extend the existing pure evaluation gate (#869, `scripts/score-agent-evaluation.js`) to cover additional verified named staff agents only with an explicit scope and synthetic baseline/candidate fixtures; compare correctness, provenance, latency/cost and unchanged safety invariants. (3) One typed, read-only tool adapter at a time, deny unknown/foreign/stale scopes, recheck permissions and independently verify outcomes. (4) Per-agent bounded closeout (#872), human-reviewed next-day proposals and accessible role-scoped review surfaces; no stop of active safety response or ordinary pupil tutoring. (5) Only then evaluate a local optional model/runtime on private synthetic staging; separate permission, data-flow, retention, provider/license and rollout review. Existing funding, transport, safety, health and other role lanes use this same inventory process; do not invent a named agent or give an agent access simply because a feature exists.
+
+References: [Atlas Growth component panel](https://www.tiktok.com/@atlasgrowth.co/photo/7701444346159140129), [Jack Roberts motion/chart reference](https://www.tiktok.com/@jackroberts____/video/7706188024962420001), [camera framing reference](https://www.tiktok.com/@sferro21/video/7719601540780035350). Use references as design patterns rather than copied assets or third-party instructions. The above is a requirements queue only; source license and school approval are per item. No packages, live models, student data, shared game service or code execution are authorized by the roadmap itself.
 
 ## What every PR must carry
 
@@ -645,7 +793,9 @@ No other open PRs were returned by the repository's current open-PR listing at t
 | P1 | OPS-07f | Purchasing web and Flutter requester/approver/reconciler screens | OPS-07e and approved APIs | Browser/axe + Flutter tests; distinct actors; no self-approval; school/district negatives | Owner |
 | P1 | OPS-08 | Link supply requests to approved OPS-07 purchasing/cost flow | OPS-07e/f | school-supply-requests.test.js plus web/Flutter acceptance | Agent API/DB; Owner screens |
 | P1 | HD-01 | Help home, approved article search and guided walkthrough player | HD-00 | Web + Flutter tests, role/content filtering, accessibility and preserve pupil safety Help | Owner |
-| P1 | HD-02 | Support requests: own create, list, read, reply, close (server only) | HD-00 | **Built** (`db/375`, `test/integration/support-requests.test.js`). Nobody else reads a request until HD-04; screens are HD-03. | Agent API/DB |
+| P1 | HD-02 | Support requests: own create, list, read, reply, close (server only) | HD-00 | **Built** (`db/375`, `test/integration/support-requests.test.js`). Screens are HD-03. | Agent API/DB |
+| P1 | HD-04 | School and district support queue: triage, assign, reply, escalate, resolve (server only) | HD-02 | **Built** (`db/380`, `test/integration/support-queue.test.js`). No screens. | Agent API/DB |
+| P2 | HD-05 (slice 1) | Neutral support notices and queue counts | HD-04 | **Built** (`db/381`). Retention, legal holds, monitoring and runbook remain. | Agent API/DB |
 | P2 | HD-06B | Read-only knowledge retrieval and policy/tool gateway | HD-00, HD-06A, HD-01 contracts | Role/tenant/version filters, prompt-injection tests, tool allow-list, no write tools | Agent API/DB |
 | P2 | HD-06C/D | Separate Help Desk Agent web and Flutter interfaces | HD-06B | Source attribution, safe fallback, explicit human escalation, responsive/accessibility tests | Owner |
 | P2 | HD-06E | User-reviewed support-ticket draft and human escalation integration | HD-02 ticket contracts, HD-06B | Explicit consent, tenant routing, audit, transcript excluded by default | Agent API/DB; Owner UI |

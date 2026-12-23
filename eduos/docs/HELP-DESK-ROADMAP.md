@@ -70,7 +70,19 @@ The roadmap keeps HD-06A's provider/privacy review and the existing dedicated He
 
 `/api/support/requests` (`src/support-request-routes.js`, `db/375`, `test/integration/support-requests.test.js`): create, list, read, reply and close, for one's **own** requests in the school context they were made in. Category is `account`, `accessibility`, `teaching`, `family`, `school_operations`, `finance`, `technical` or `other`; impact is `blocked`, `degraded` or `question`. Every adult role except volunteer, chief of staff and athletic trainer (closed by default); never pupils. District accounts only: homeschool and private-school contexts are not covered. Text only; at most 200 replies a request and the newest 100 requests listed.
 
-Left for later slices: support staff reading and answering, statuses other than `new` and `closed`, and reopening a resolved request (HD-04); screens, including sending anyone who reports immediate danger to the emergency process (HD-03); notifications, retention and legal holds (HD-05). **Until HD-04, nobody but the requester can read a request, so do not offer it to users.**
+## HD-04 as built
+
+`/api/support/queue` (`db/380`, `test/integration/support-queue.test.js`): the school's principal and vice principal triage (with a priority of `low`, `normal`, `high` or `urgent`), assign, reply to, ask for clarification, resolve, reopen (with a reason the requester sees) and close their school's requests. The superintendent and IT admin work district staff's own requests, and a school's only once the school escalates it (one way). Closed is final. A requester's answer moves `waiting_on_requester` back to `in_progress`, and they can reopen for 14 days after it is resolved. Staff reads are audited. There are no internal staff notes.
+
+Defaults chosen here, open to the owner: escalation as the only route from a school to the district, and the 14-day reopen window.
+
+## HD-05 slice 1 as built
+
+In-app (and any configured external) notices of kind `support`: staff hear of a new request, a requester's answer or reopen (the assignee if one can still work it, else everyone who can), an assignment and an escalation; the requester hears of a staff reply and of `waiting_on_requester`, `resolved`, `closed` or a staff reopen. Titles are fixed and carry no request text, and nobody is told of their own action. `GET /api/support/queue/summary` gives counts by status and category of the caller's own queue, nothing else.
+
+Still to do in HD-05: retention and legal holds (needs the owner's retention period), monitoring and a runbook.
+
+Left for later slices: screens, including sending anyone who reports immediate danger to the emergency process (HD-03); retention and legal holds (HD-05).
 
 ## Support request lifecycle
 

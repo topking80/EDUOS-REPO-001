@@ -126,8 +126,11 @@ has another name, direct table, column, sequence or function grants to
 own-district visibility and cross-district denial under runtime session
 authorization. Fewer than two populated districts fails. Master Control
 archives stop before creation with instructions to run `npm run mc:after-restore`
-before serving a separately restored Master Control instance. Districts
-need no such step.
+before serving a separately restored Master Control instance. With migration
+017, recording a restore appends a clear to existing boundary selection history.
+A backup may predate a withdrawal or clear. Check current publication and
+withdrawal records before an operator selects again or uses an explicit
+release ID. Districts need no such step.
 
 Exit 0 means success, 1 failure, 2 bad usage. Restore writes JSON with
 `ok`, `created`, total `ms`, `checks` keyed by attempted step with `ok` and
