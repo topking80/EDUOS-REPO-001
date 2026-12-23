@@ -521,3 +521,23 @@ it("a saved-line refresh that lands after the user leaves Budgets does not repla
   assert.equal(replaceCalls, 0, "the late refresh must not replace the Payables screen");
   assert.ok(!toasts.includes("Line saved."), `the saved toast must stay on Budgets: ${JSON.stringify(toasts)}`);
 });
+
+it("OPS-15: only a district superintendent gets the district report, read from its data envelope", async () => {
+  const school = { schoolId: "s1", schoolName: "Lincoln", budgetedCents: 125050, committedCents: 0, invoicedCents: 0,
+    remainingCents: 125050, budgetStatusCounts: { draft: 0, submitted: 0, approved: 1, returned: 0 } };
+  const render = async me => {
+    const asked = [];
+    const api = { get: async path => { asked.push(path); return path.includes("district-budget-report")
+      ? { data: { fiscalYear: "2026-27", schools: [school], districtTotal: school } } : { data: [] }; } };
+    const { env, walkAll } = budgetViewHarness({ state: { me, budgetsYear: "2026-27", budgetId: null, prevTab: "budgets" }, api });
+    const view = await env.VIEWS.budgets();
+    const text = walkAll({ kids: view }, () => true).flatMap(n => (n.kids || []).filter(k => typeof k === "string"));
+    return { asked: asked.filter(p => p.includes("district-budget-report")), text };
+  };
+  const district = await render({ role: "superintendent", schoolId: null, userId: "u1" });
+  assert.deepEqual(district.asked, ["/api/finance/district-budget-report?fiscalYear=2026-27"]);
+  for (const cell of ["Lincoln", "125050", "1 approved", "District total"])
+    assert.ok(district.text.some(t => t.includes(cell)), `${cell} in ${JSON.stringify(district.text)}`);
+  for (const me of [{ role: "principal", schoolId: "s1", userId: "u2" }, { role: "superintendent", schoolId: "s1", userId: "u3" }])
+    assert.deepEqual((await render(me)).asked, [], `${me.role} of one school must not ask`);
+});
