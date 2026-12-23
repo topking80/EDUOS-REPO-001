@@ -141,13 +141,13 @@ class _SchoolAssetsScreenState extends State<SchoolAssetsScreen> {
             child: Column(mainAxisSize: MainAxisSize.min, children: [
               TextField(controller: location, maxLength: 80, decoration: const InputDecoration(labelText: 'Location (blank clears it)')),
               DropdownButtonFormField<String>(
-                value: condition,
+                initialValue: condition,
                 decoration: const InputDecoration(labelText: 'Condition'),
                 items: [for (final e in _assetConditions.entries) DropdownMenuItem(value: e.key, child: Text(e.value))],
                 onChanged: (v) => setDialogState(() => condition = v ?? condition),
               ),
               DropdownButtonFormField<String>(
-                value: status,
+                initialValue: status,
                 decoration: const InputDecoration(labelText: 'Status'),
                 items: [for (final e in _assetStatuses.entries) DropdownMenuItem(value: e.key, child: Text(e.value))],
                 onChanged: (v) => setDialogState(() => status = v ?? status),
@@ -219,14 +219,14 @@ class _SchoolAssetsScreenState extends State<SchoolAssetsScreen> {
                 TextField(controller: _tag, maxLength: 40, decoration: const InputDecoration(labelText: 'Asset tag')),
                 TextField(controller: _name, maxLength: 120, decoration: const InputDecoration(labelText: 'Asset name')),
                 DropdownButtonFormField<String>(
-                  value: _category,
+                  initialValue: _category,
                   decoration: const InputDecoration(labelText: 'Category'),
                   items: [for (final e in _assetCategories.entries) DropdownMenuItem(value: e.key, child: Text(e.value))],
                   onChanged: _busy ? null : (v) => setState(() => _category = v ?? _category),
                 ),
                 TextField(controller: _location, maxLength: 80, decoration: const InputDecoration(labelText: 'Location (optional)')),
                 DropdownButtonFormField<String>(
-                  value: _condition,
+                  initialValue: _condition,
                   decoration: const InputDecoration(labelText: 'Condition'),
                   items: [for (final e in _assetConditions.entries) DropdownMenuItem(value: e.key, child: Text(e.value))],
                   onChanged: _busy ? null : (v) => setState(() => _condition = v ?? _condition),

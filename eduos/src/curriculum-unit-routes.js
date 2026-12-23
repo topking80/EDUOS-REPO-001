@@ -18,9 +18,17 @@ const validContent = (body, required) => content.every(key => body[key] === unde
   ? !(required && key !== "summary") : validText(body[key], { title: 200, summary: 2000, body: 50000 }[key]));
 
 export function parseCurriculumUnitInput(action, body = {}) {
-  if (action === "from_lesson") {
-    const { omitted, ...unit } = lessonDraft(body);
-    return { ...parseCurriculumUnitInput("create", unit), omitted };
+  if (action === "from_lesson" || action === "edit_from_lesson") {
+    let input = body, revision;
+    if (action === "edit_from_lesson") {
+      if (!keysOnly(body, ["confirm", "kind", "lesson", "revision"]) || !KINDS.includes(body.kind) ||
+          typeof body.revision !== "string" || !/^\d{1,10}$/.test(body.revision) || Number(body.revision) > 4294967295)
+        throw new HttpError(400, "invalid_curriculum_unit_input");
+      ({ revision, ...input } = body);
+    }
+    const { omitted, ...unit } = lessonDraft(input);
+    const parsed = { ...parseCurriculumUnitInput("create", unit), omitted };
+    return action === "edit_from_lesson" ? { ...parsed, revision } : parsed;
   }
   const valid = action === "create"
     ? keysOnly(body, [...content, "kind"]) && validContent(body, true) && (body.kind === undefined || KINDS.includes(body.kind))
@@ -72,6 +80,7 @@ export function registerCurriculumUnitRoutes(app) {
       if (!req.actor.districtId) throw new HttpError(403, "forbidden");
       if (!validId(req.params.id)) throw new HttpError(400, "invalid_id");
       const body = action ? parseCurriculumUnitInput(action, req.body) : undefined;
+      if (action === "edit_from_lesson" && req.actor.role !== "teacher") throw new HttpError(403, "teachers_only");
       const data = await withTenantTransaction(req.actor, async client => {
         if (!await access(client, false)) throw new HttpError(403, "forbidden");
         const result = await handler(client, req, body);
@@ -106,7 +115,7 @@ export function registerCurriculumUnitRoutes(app) {
     }
     const unit = await one(client, `INSERT INTO curriculum_units
       (district_id, course_id, version, title, summary, body, authored_by, kind)
-      VALUES ($1,$2,1,$3,$4,$5,$6,$7) RETURNING *`,
+      VALUES ($1,$2,1,$3,$4,$5,$6,$7) RETURNING *${body.omitted ? ", xmin::text AS revision" : ""}`,
     [req.actor.districtId, course.id, body.title.trim(), body.summary?.trim() ?? null, body.body, req.actor.userId, body.kind ?? "unit"]);
     return body.omitted ? { ...unit, omitted: body.omitted } : unit;
   }
@@ -141,6 +150,28 @@ export function registerCurriculumUnitRoutes(app) {
     return one(client, `UPDATE curriculum_units SET title = $2, summary = $3, body = $4 WHERE id = $1 RETURNING *`,
       [unit.id, next.title, next.summary, next.body]);
   }, "edit"));
+
+  // Studio updates use the same server-side lesson transformation as creation.
+  // An opaque row revision from the create/update receipt protects only this
+  // short-lived working copy; ordinary Curriculum callers keep their contract.
+  app.patch(`${unitPath}/from-lesson`, ...write, wrap(async (client, req, body) => {
+    const unit = await one(client, "SELECT *, xmin::text AS revision FROM curriculum_units WHERE id = $1 FOR UPDATE", [req.params.id]);
+    if (!unit) throw new HttpError(404, "curriculum_unit_not_found");
+    if (unit.authored_by !== req.actor.userId) throw new HttpError(403, "author_only");
+    if (unit.status !== "draft") throw new HttpError(409, "curriculum_unit_not_draft");
+    if (!await one(client, "SELECT id FROM courses WHERE id = $1 AND eduos_can_manage_course(id)", [unit.course_id]))
+      throw new HttpError(404, "course_not_found");
+    if (body.revision !== unit.revision) throw new HttpError(409, "stale_curriculum_unit");
+    if (body.kind !== unit.kind) throw new HttpError(409, "curriculum_unit_kind_changed");
+    if (unit.kind !== "unit" && await fullUnitsRequired(client)) throw new HttpError(409, "full_units_required");
+    await client.query("SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))", [unit.course_id, req.actor.userId]);
+    if (await one(client, `SELECT id FROM curriculum_units WHERE course_id = $1 AND authored_by = $2
+        AND status IN ('draft','submitted') AND body = $3 AND id <> $4 LIMIT 1`,
+      [unit.course_id, req.actor.userId, body.body, unit.id])) throw new HttpError(409, "lesson_already_handed_off");
+    const updated = await one(client, `UPDATE curriculum_units SET title = $2, summary = $3, body = $4
+      WHERE id = $1 RETURNING *, xmin::text AS revision`, [unit.id, body.title.trim(), body.summary?.trim() ?? null, body.body]);
+    return { ...updated, omitted: body.omitted };
+  }, "edit_from_lesson"));
 
   const step = (action, check, sql, args = () => []) => wrap(async (client, req, body) => {
     const unit = await lockUnit(client, req.params.id);

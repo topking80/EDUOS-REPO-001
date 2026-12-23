@@ -22,10 +22,10 @@ const _reasons = {
 const _refused = 'You don’t have access to this action.';
 
 String _learner(Json row) {
-  final name = [row['displayName'], row['localStudentNumber']]
-      .whereType<String>()
-      .where((s) => s.isNotEmpty)
-      .join(' · ');
+  final name = [
+    row['displayName'] ?? row['display_name'],
+    row['localStudentNumber'] ?? row['school_name']
+  ].whereType<String>().where((s) => s.isNotEmpty).join(' · ');
   return name.isEmpty ? 'Learner unavailable' : name;
 }
 
@@ -52,41 +52,62 @@ class CafeteriaScreen extends StatefulWidget {
 }
 
 class _CafeteriaScreenState extends State<CafeteriaScreen> {
-  bool _operations = false;
+  bool _operations = false, _accounts = false;
   // Keep an unfinished work item when staff return to the register.
   OperationsScreen? _queue;
   @override
   Widget build(BuildContext context) {
     final role = AppScope.of(context).me?.role;
     final district = role == 'it_admin' || role == 'superintendent';
-    if (role != 'lunch_staff' && role != 'principal' && !district) {
+    final family = role == 'parent';
+    if (role != 'lunch_staff' && role != 'principal' && !district && !family) {
       return const EmptyState(_refused);
     }
-    if (role != 'lunch_staff') return _Register(district: district);
+
     // The shell keeps inactive tabs mounted. Drop learner data on every exit.
     final active = TabVisit.maybeOf(context)?.active ?? true;
+    if (family) {
+      return active
+          ? const _Register(accounts: true, family: true)
+          : const SizedBox.shrink();
+    }
     return Column(children: [
-      OutlinedButton(
-          onPressed: () => setState(() {
-                _queue ??= OperationsScreen(domain: opsTabDomains['meals']);
-                _operations = !_operations;
-              }),
-          child: Text(_operations ? 'Back to register' : 'Meal operations')),
+      if (!_operations)
+        OutlinedButton(
+            onPressed: () => setState(() => _accounts = !_accounts),
+            child: Text(_accounts ? 'Back to meal service' : 'Meal accounts')),
+      if (!_accounts && role == 'lunch_staff')
+        OutlinedButton(
+            onPressed: () => setState(() {
+                  _queue ??= OperationsScreen(domain: opsTabDomains['meals']);
+                  _operations = !_operations;
+                }),
+            child: Text(_operations ? 'Back to register' : 'Meal operations')),
       Expanded(
           child: Stack(fit: StackFit.expand, children: [
         if (_queue != null)
           Offstage(
               offstage: !_operations,
               child: ExcludeFocus(excluding: !_operations, child: _queue!)),
-        if (active && !_operations) const _Register(staff: true),
+        if (active && !_operations)
+          _Register(
+              key: ValueKey(_accounts),
+              staff: role == 'lunch_staff',
+              district: district,
+              accounts: _accounts),
       ])),
     ]);
   }
 }
 
 class _Register extends StatefulWidget {
-  const _Register({this.staff = false, this.district = false});
-  final bool staff, district;
+  const _Register(
+      {super.key,
+      this.staff = false,
+      this.district = false,
+      this.accounts = false,
+      this.family = false});
+  final bool staff, district, accounts, family;
   @override
   State<_Register> createState() => _RegisterState();
 }
@@ -105,13 +126,15 @@ class _RegisterState extends State<_Register> {
   @override
   void initState() {
     super.initState();
-    _run(_refresh);
+    _run(widget.accounts ? _loadChoices : _refresh);
   }
 
   @override
   void dispose() {
     _scroll.dispose();
     _search.dispose();
+    _amount.dispose();
+    _note.dispose();
     _date.dispose();
     super.dispose();
   }
@@ -125,7 +148,9 @@ class _RegisterState extends State<_Register> {
     try {
       await action();
     } on ApiException catch (e) {
-      _status = _message(e);
+      _status = widget.accounts && (e.status == 0 || e.status >= 500)
+          ? 'Could not verify the account. Check the latest entries before trying again.'
+          : _message(e);
     } finally {
       if (mounted) {
         setState(() => _busy = false);
@@ -174,18 +199,32 @@ class _RegisterState extends State<_Register> {
 
   void _find() => _run(() async {
         _results = [];
+        if (widget.accounts) {
+          _clearAccount();
+          if (widget.district && _school.isEmpty) {
+            _status = 'Choose a school.';
+            return;
+          }
+        }
         final q = _search.text.trim();
         if (q.isEmpty) {
           _status = 'Enter a learner name or school number.';
           return;
         }
-        final path =
-            Uri(path: '/api/meal-service/learners', queryParameters: {'q': q})
-                .toString();
+        final path = Uri(
+            path: widget.accounts
+                ? '/api/meal-service/account-learners'
+                : '/api/meal-service/learners',
+            queryParameters: {
+              'q': q,
+              if (widget.district) 'schoolId': _school
+            }).toString();
         _results = objs((await AppScope.read(context).api.get(path))['data']);
         _status = _results.isEmpty
             ? 'No match. Try another name or number.'
-            : 'Choose a learner to record the meal.';
+            : widget.accounts
+                ? 'Choose a learner.'
+                : 'Choose a learner to record the meal.';
       });
 
   void _save(String path, Json body, String message) => _run(() async {
@@ -208,7 +247,7 @@ class _RegisterState extends State<_Register> {
           ValueChanged<String> select) =>
       DropdownButtonFormField<String>(
         isExpanded: true,
-        value: value,
+        initialValue: value,
         decoration: InputDecoration(labelText: label),
         items: [
           for (final e in options.entries)
@@ -219,6 +258,231 @@ class _RegisterState extends State<_Register> {
         ],
         onChanged: _busy ? null : (v) => select(v!),
       );
+
+  final _amount = TextEditingController();
+  final _note = TextEditingController();
+  Json? _selected, _account;
+  List<Json>? _prices;
+  bool _correction = false;
+
+  void _clearAccount() {
+    _selected = _account = null;
+    _amount.clear();
+    _note.clear();
+    _correction = false;
+  }
+
+  Future<void> _loadChoices() async {
+    final api = AppScope.read(context).api;
+    if (widget.family) {
+      _results = objs((await api.get('/api/family/children'))['data']);
+      if (_results.isEmpty) {
+        _status = 'No linked learners. Contact your school for help.';
+      }
+    } else if (widget.district) {
+      _schools = objs((await api.get('/api/schools'))['data']);
+    }
+  }
+
+  String get _studentId => Uri.encodeComponent(str(_selected!['id']));
+  String get _path => '/api/meal-service/accounts/$_studentId';
+
+  Future<void> _loadAccount() async {
+    _account = null;
+    _account = obj((await AppScope.read(context).api.get(_path))['data']);
+  }
+
+  void _recordEntry() => _run(() async {
+        final input = _amount.text.trim();
+        final note = _note.text.trim();
+        final cents = RegExp(r'^-?[0-9]{1,4}(\.[0-9]{1,2})?$').hasMatch(input)
+            ? (double.parse(input) * 100).round()
+            : 0;
+        if (cents == 0 || cents.abs() > 100000 || (!_correction && cents < 0)) {
+          _status = _correction
+              ? 'Enter a nonzero amount from −1000 to 1000 dollars.'
+              : 'Enter a deposit from 0.01 to 1000 dollars.';
+          return;
+        }
+        if (_correction && note.isEmpty) {
+          _status = 'Enter a reason for the correction.';
+          return;
+        }
+        await AppScope.read(context)
+            .api
+            .post(_correction ? '$_path/corrections' : '$_path/deposits', {
+          'amountCents': cents,
+          if (_correction)
+            'reason': note
+          else if (note.isNotEmpty)
+            'note': note,
+        });
+        if (!mounted) return;
+        _amount.clear();
+        _note.clear();
+        _status = _correction ? 'Correction recorded.' : 'Deposit recorded.';
+        try {
+          await _loadAccount();
+        } on ApiException {
+          _status += ' Select the learner again to refresh the balance.';
+        }
+      });
+
+  Widget _accounts() {
+    const kinds = {
+      'charge': 'Meal charge',
+      'charge_void': 'Meal void',
+      'deposit': 'Deposit',
+      'correction': 'Correction'
+    };
+    final account = _account;
+    final entries = objs(account?['entries']);
+    return ListView(
+        controller: _scroll,
+        padding: const EdgeInsets.all(16),
+        children: [
+          SectionCard(title: 'Meal accounts', children: [
+            const Text('Meals are served regardless of the account balance.'),
+            if (_busy) const LinearProgressIndicator(),
+            if (_status.isNotEmpty)
+              Semantics(liveRegion: true, child: Text(_status)),
+            if (widget.district)
+              _choice(
+                  'School',
+                  {
+                    '': 'Choose a school',
+                    for (final s in _schools ?? <Json>[])
+                      str(s['id']): str(s['name'])
+                  },
+                  _school,
+                  (v) => setState(() {
+                        _school = v;
+                        _prices = null;
+                        _results = [];
+                        _status = '';
+                        _clearAccount();
+                      })),
+            if (!widget.family) ...[
+              TextField(
+                  controller: _search,
+                  enabled: !_busy,
+                  maxLength: 64,
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  decoration: const InputDecoration(
+                      label:
+                          Text('Learner name or school number', maxLines: 2)),
+                  onChanged: (_) => setState(() {
+                        _results = [];
+                        _status = '';
+                        _clearAccount();
+                      }),
+                  onSubmitted: (_) => _find()),
+              OutlinedButton(
+                  onPressed: _busy ? null : _find,
+                  child: const Text('Find account')),
+              OutlinedButton(
+                  onPressed: _busy
+                      ? null
+                      : () => _run(() async {
+                            if (widget.district && _school.isEmpty) {
+                              _status = 'Choose a school.';
+                              return;
+                            }
+                            final path = Uri(
+                                path: '/api/meal-service/prices',
+                                queryParameters: widget.district
+                                    ? {'schoolId': _school}
+                                    : null);
+                            final data = obj((await AppScope.read(context)
+                                .api
+                                .get(path.toString()))['data']);
+                            _prices = objs(data['current']);
+                          }),
+                  child: const Text('School meal prices')),
+              if (_prices?.isEmpty == true)
+                const Text('No prices set for this school.'),
+              for (final p in _prices ?? <Json>[])
+                Text(
+                    '${_services[p['service']]} · ${p['category']} · ${money(p['priceCents'])}'),
+            ],
+            if (account != null)
+              TextButton(
+                  onPressed: _busy
+                      ? null
+                      : () => setState(() {
+                            _clearAccount();
+                            _status = '';
+                          }),
+                  child: const Text('Choose another learner'))
+            else
+              for (final s in _results)
+                OutlinedButton(
+                    onPressed: _busy
+                        ? null
+                        : () => _run(() async {
+                              _clearAccount();
+                              _prices = null;
+                              _selected = s;
+                              await _loadAccount();
+                              if (_scroll.hasClients) _scroll.jumpTo(0);
+                            }),
+                    child: Text(_learner(s))),
+          ]),
+          if (account != null)
+            SectionCard(
+                title:
+                    '${_learner(_selected!)} · Balance ${money(account['balanceCents'])}',
+                children: [
+                  if (widget.staff || widget.district) ...[
+                    if (widget.district)
+                      _choice(
+                          'Entry type',
+                          const {
+                            'deposit': 'Deposit',
+                            'correction': 'Correction'
+                          },
+                          _correction ? 'correction' : 'deposit',
+                          (v) => setState(() {
+                                _correction = v == 'correction';
+                                _amount.clear();
+                                _note.clear();
+                              })),
+                    TextField(
+                        controller: _amount,
+                        enabled: !_busy,
+                        keyboardType: TextInputType.numberWithOptions(
+                            signed: _correction, decimal: true),
+                        decoration: InputDecoration(
+                            labelText: 'Amount in dollars',
+                            helperText:
+                                _correction ? 'Use − to subtract.' : null)),
+                    TextField(
+                        controller: _note,
+                        enabled: !_busy,
+                        maxLength: 200,
+                        autocorrect: false,
+                        enableSuggestions: false,
+                        decoration: InputDecoration(
+                            labelText:
+                                _correction ? 'Reason' : 'Note (optional)')),
+                    FilledButton(
+                        onPressed: _busy ? null : _recordEntry,
+                        child: Text(_correction
+                            ? 'Record correction'
+                            : 'Record deposit')),
+                  ],
+                  Semantics(
+                      header: true, child: const Text('Account activity')),
+                  if (entries.isEmpty)
+                    const Text(
+                        'No entries yet. Meals and payments will appear here.'),
+                  for (final e in entries)
+                    Text(
+                        '${kinds[e['kind']]} · ${money(e['amountCents'])} · ${fmtDay(date(e['recordedAt']))} ${fmtTime(date(e['recordedAt']))}'),
+                ]),
+        ]);
+  }
 
   Widget _meal(Json m) {
     final id = str(m['id']);
@@ -265,6 +529,7 @@ class _RegisterState extends State<_Register> {
 
   @override
   Widget build(BuildContext context) {
+    if (widget.accounts) return _accounts();
     return ListView.builder(
         controller: _scroll,
         padding: const EdgeInsets.all(16),

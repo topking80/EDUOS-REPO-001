@@ -143,7 +143,7 @@ class _ReadingLogCardState extends State<ReadingLogCard> {
                   decoration: InputDecoration(labelText: widget.inventory.isEmpty ? 'Book title' : 'Book barcode or title'),
                 ),
                 DropdownButtonFormField<int?>(
-                  value: _grade,
+                  initialValue: _grade,
                   decoration: const InputDecoration(labelText: 'Book\'s grade level, if it isn\'t a library book'),
                   items: [for (final g in <int?>[null, for (var i = 0; i <= 12; i++) i]) DropdownMenuItem(value: g, child: Text(readingGrade(g)))],
                   onChanged: (g) => setState(() => _grade = g),

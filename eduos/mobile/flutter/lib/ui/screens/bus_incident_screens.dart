@@ -96,7 +96,7 @@ class _BusIncidentReportScreenState extends State<BusIncidentReportScreen> {
           SectionCard(title: widget.routeLabel, children: [
             const Notice('Say what happened to the bus. Leave out student names, injuries and behaviour: tell your school about those directly.'),
             DropdownButtonFormField<String>(
-              value: _kind,
+              initialValue: _kind,
               decoration: const InputDecoration(labelText: 'What kind of incident'),
               items: [for (final e in busIncidentKinds.entries) DropdownMenuItem(value: e.key, child: Text(e.value))],
               onChanged: (v) => setState(() => _kind = v ?? _kind),

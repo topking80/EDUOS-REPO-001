@@ -66,7 +66,7 @@ class _LibraryDeskScreenState extends State<LibraryDeskScreen> {
       _status = msg;
       _ok = good;
     });
-    SemanticsService.announce(msg, TextDirection.ltr);
+    SemanticsService.sendAnnouncement(View.of(context), msg, TextDirection.ltr);
   }
 
   String _err(ApiException e, String fallback) => e.isOffline ? 'You\'re offline. The desk needs a connection.' : (e.error ?? fallback).replaceAll('_', ' ');
@@ -476,7 +476,7 @@ class _LibraryDeskScreenState extends State<LibraryDeskScreen> {
             Text('A book\'s grade level goes on the reading log each time a student finishes it.', style: Theme.of(context).textTheme.bodySmall),
             TextField(controller: _gradeBook, autocorrect: false, decoration: const InputDecoration(labelText: 'Book barcode for its grade level')),
             DropdownButtonFormField<int?>(
-              value: _bookGrade,
+              initialValue: _bookGrade,
               decoration: const InputDecoration(labelText: 'Grade level for this book'),
               items: [for (final g in <int?>[null, for (var i = 0; i <= 12; i++) i]) DropdownMenuItem(value: g, child: Text(g == null ? 'Not set' : readingGrade(g)))],
               onChanged: (g) => setState(() => _bookGrade = g),

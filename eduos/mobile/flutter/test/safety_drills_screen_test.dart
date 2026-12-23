@@ -61,7 +61,7 @@ void main() {
 
     expect(find.text('Mark done'), findsOneWidget, reason: 'only the lockdown has a closed drill run to name');
     expect(tester.getSemantics(find.bySemanticsLabel('Mark done: Lockdown drill')),
-        containsSemantics(isButton: true, isEnabled: true, hasTapAction: true));
+        isSemantics(isButton: true, isEnabled: true, hasTapAction: true));
     await tester.tap(find.text('Mark done'));
     await tester.pumpAndSettle();
     await tester.tap(find.textContaining('Closed '));
@@ -69,7 +69,7 @@ void main() {
     expect(jsonDecode(fake.sent('POST', '/api/safety/drills/dr1/complete').single.body), {'incidentId': 'inc9'});
 
     expect(tester.getSemantics(find.bySemanticsLabel(RegExp(r'^Cancel: Hold in rooms drill on '))),
-        containsSemantics(isButton: true, isEnabled: true, hasTapAction: true));
+        isSemantics(isButton: true, isEnabled: true, hasTapAction: true));
     await tester.tap(find.widgetWithText(OutlinedButton, 'Cancel').first); // the hold drill: the list runs by date
     await tester.pumpAndSettle();
     expect(find.text('Cancel this drill?'), findsOneWidget);
@@ -96,7 +96,7 @@ void main() {
     expect(find.text('No plan yet.'), findsNWidgets(2));
 
     expect(tester.getSemantics(find.bySemanticsLabel('Approve version 2 of the Lockdown plan')),
-        containsSemantics(isButton: true, isEnabled: true, hasTapAction: true));
+        isSemantics(isButton: true, isEnabled: true, hasTapAction: true));
     await tester.tap(find.widgetWithText(FilledButton, 'Approve'));
     await tester.pumpAndSettle();
     expect(find.text('Approve version 2?'), findsOneWidget);

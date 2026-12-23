@@ -2425,6 +2425,10 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
     const waitFor = async js => { for (let i = 0; i < 100; i++) { if (await page.eval(js)) return true; await new Promise(r => setTimeout(r, 100)); } return false; };
     const sentCount = async n => { for (let i = 0; i < 50 && membershipSent.length < n; i++) await new Promise(r => setTimeout(r, 100)); };
     const card = `document.querySelector('main section[aria-label="Athletic association memberships"]')`;
+    // The request/decision panels replace their contents after each write.
+    const markRefresh = async selector => assert.ok(await page.eval(`(() => { const el = document.querySelector(${jsLiteral(selector)}); if (!el) return false; el.dataset.stale = "1"; return true; })()`), `missing membership marker: ${selector}`);
+    const waitRefresh = async (selector, action) => assert.ok(await waitFor(`(() => { const el = document.querySelector(${jsLiteral(selector)}); return Boolean(el && !el.dataset.stale); })()`), `memberships not refreshed after ${action}`);
+    const requestMarker = "#am-ref", approveMarker = 'section[aria-label="School association memberships"] div[aria-live="polite"] > ul';
     const confirm = (label, text) => page.callFunction(`function (label, text) { const i = [...document.querySelectorAll("input")].find(el => el.getAttribute("aria-label") === label); i.value = text; i.form.querySelector("button[type=submit]").click(); }`, label, text);
     ath03 = true; membershipSent = [];
     try {
@@ -2437,16 +2441,22 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
         if (!t.includes(w)) failures.push(`athletic director memberships: "${w}" is missing`);
       if (await page.eval(`!!${card}?.querySelector('button[aria-label^="Approve"]')`)) failures.push("athletic director: sees Approve");
       await axeScan(page, "athletic director: association memberships", a11y);
+      await markRefresh(requestMarker);
       await page.eval(`(() => { for (const [id, v] of [["am-ref", "us-tx-uil"], ["am-name", "University Interscholastic League"], ["am-from", "2026-08-01"], ["am-to", "2027-06-30"]]) document.getElementById(id).value = v;
         ${card}.querySelector("fieldset input[type=checkbox]").checked = true; ${card}.querySelector("form button[type=submit]").click(); })()`);
       await sentCount(1);
+      assert.ok(membershipSent.length >= 1, "Missing request: request membership");
+      await waitRefresh(requestMarker, "request membership");
       if (JSON.stringify(membershipSent[0]) !== JSON.stringify({ path: "/api/athletics/association-memberships", schoolId: "s1", associationRef: "us-tx-uil", associationName: "University Interscholastic League",
         activityScope: ["a1"], effectiveFrom: "2026-08-01", effectiveTo: "2027-06-30" })) failures.push(`athletic director request: ${JSON.stringify(membershipSent[0])}`);
       await waitFor(`!!document.querySelector('button[aria-label="Withdraw: Texas Private Schools Association"]')`);
       await page.eval(`document.querySelector('button[aria-label="Withdraw: Texas Private Schools Association"]').click()`);
       await waitFor(`!!document.querySelector('input[aria-label="Why withdraw this membership?"]')`);
+      await markRefresh(requestMarker);
       await confirm("Why withdraw this membership?", "School left the association");
       await sentCount(2);
+      assert.ok(membershipSent.length >= 2, "Missing request: withdraw membership");
+      await waitRefresh(requestMarker, "withdraw membership");
       if (JSON.stringify(membershipSent[1]) !== JSON.stringify({ path: "/api/athletics/association-memberships/am2/withdraw", reason: "School left the association" })) failures.push(`athletic director withdraw: ${JSON.stringify(membershipSent[1])}`);
       if (page.errors.length) failures.push(`athletic director memberships: ${page.errors[0].split("\n")[0]}`);
       page.close();
@@ -2463,8 +2473,11 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       await axeScan(page, "superintendent: school association memberships", a11y);
       await page.eval(`document.querySelector('button[aria-label="Approve: University Interscholastic League"]').click()`);
       await waitFor(`!!document.querySelector('input[aria-label="Approval evidence (board minutes, letter or rule)"]')`);
+      await markRefresh(approveMarker);
       await confirm("Approval evidence (board minutes, letter or rule)", "Board minutes 43");
       await sentCount(3);
+      assert.ok(membershipSent.length >= 3, "Missing request: approve membership");
+      await waitRefresh(approveMarker, "approve membership");
       if (JSON.stringify(membershipSent[2]) !== JSON.stringify({ path: "/api/athletics/association-memberships/am1/approve", approvalEvidence: "Board minutes 43" })) failures.push(`superintendent approve: ${JSON.stringify(membershipSent[2])}`);
       if (page.errors.length) failures.push(`superintendent memberships: ${page.errors[0].split("\n")[0]}`);
       page.close();
@@ -2848,6 +2861,12 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
     const waitFor = async js => { for (let i = 0; i < 100; i++) { if (await page.eval(js)) return true; await new Promise(r => setTimeout(r, 100)); } return false; };
     const sentCount = async n => { for (let i = 0; i < 50 && xdSent.length < n; i++) await new Promise(r => setTimeout(r, 100)); };
     const card = `document.querySelector('main section[aria-label="Games with other districts"]')`;
+    // Each successful write asynchronously replaces the panel's children
+    // (or the whole district setup card). Existing controls aren't proof of completion.
+    const markRefresh = async selector => assert.ok(await page.eval(`(() => { const el = document.querySelector(${jsLiteral(selector)}); if (!el) return false; el.dataset.stale = "1"; return true; })()`), `missing refresh marker: ${selector}`);
+    const waitRefresh = async (selector, action) => assert.ok(await waitFor(`(() => { const el = document.querySelector(${jsLiteral(selector)}); return Boolean(el && !el.dataset.stale); })()`), `games panel not refreshed after ${action}`);
+    const directorMarker = "#xd-reg", setupMarker = "#xd-days";
+    const approveMarker = 'button[aria-label="Approve: Falcons Soccer with Lakeside High (Lakeside)"]';
     const pickCode = (label, value) => `(() => { const s = document.querySelector(${jsLiteral(`select[aria-label="${label}"]`)}); s.value = ${jsLiteral(value)}; s.form.querySelector("button[type=submit]").click(); })()`;
     ath03 = true; ath14b = true; xdSent = [];
     try {
@@ -2860,34 +2879,46 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
         "Falcons Soccer with Lakeside High (Lakeside)", "ad@lake.test", "Share my work email"]) if (!t.includes(w)) failures.push(`athletic director games with other districts: "${w}" is missing`);
       if (await page.eval(`!!${card}?.querySelector('button[aria-label^="Approve"]')`)) failures.push("athletic director: sees Approve on a game");
       await axeScan(page, "athletic director: games with other districts", a11y);
+      await markRefresh(directorMarker);
       await page.eval(`(() => { for (const [id, v] of [["xd-from", "2099-03-01"], ["xd-to", "2099-03-31"], ["xd-home", "away"], ["xd-gender", "boys"], ["xd-phone", "512-555-0101"]]) document.getElementById(id).value = v;
         document.getElementById("xd-email").checked = false; document.getElementById("xd-from").form.querySelector("button[type=submit]").click(); })()`);
       await sentCount(1);
+      assert.ok(xdSent.length >= 1, "Missing request: post challenge");
+      await waitRefresh(directorMarker, "post challenge");
       if (JSON.stringify(xdSent[0]) !== JSON.stringify({ path: "/api/athletics/challenges", registrationId: "tr2", genderDivision: "boys", windowFrom: "2099-03-01", windowTo: "2099-03-31",
         homeAway: "away", shareEmail: false, phone: "512-555-0101" })) failures.push(`athletic director post challenge: ${JSON.stringify(xdSent[0])}`);
       await waitFor(`!!document.querySelector('button[aria-label="Withdraw: Falcons Soccer, Varsity, Girls"]')`);
       await page.eval(`document.querySelector('button[aria-label="Withdraw: Falcons Soccer, Varsity, Girls"]').click()`);
       await waitFor(`!!document.querySelector('select[aria-label="Why withdraw this challenge?"]')`);
       await axeScan(page, "athletic director: withdraw a challenge", a11y);
+      await markRefresh(directorMarker);
       await page.eval(pickCode("Why withdraw this challenge?", "posted_in_error"));
       await sentCount(2);
+      assert.ok(xdSent.length >= 2, "Missing request: withdraw challenge");
+      await waitRefresh(directorMarker, "withdraw challenge");
       if (JSON.stringify(xdSent[1]) !== JSON.stringify({ path: "/api/athletics/challenges/ch1/withdraw", reasonCode: "posted_in_error" })) failures.push(`athletic director withdraw: ${JSON.stringify(xdSent[1])}`);
       if (!(await waitFor(`!!document.querySelector('button[aria-label="Accept: Lakeside High (Lakeside), Soccer"]')`)))
         failures.push(`athletic director: no Accept on the board after withdrawing; the card reads: ${JSON.stringify((await page.eval(`${card}?.innerText || "no card"`)).slice(0, 600))}`);
       await page.eval(`document.querySelector('button[aria-label="Accept: Lakeside High (Lakeside), Soccer"]')?.click()`);
       await waitFor(`!!document.getElementById("xa-cb1-at")`);
       await axeScan(page, "athletic director: accept a challenge", a11y);
+      await markRefresh(directorMarker);
       await page.eval(`(() => { if (!document.getElementById("xa-cb1-at")) return; document.getElementById("xa-cb1-at").value = "2099-02-06T17:30"; document.getElementById("xa-cb1-host").value = "them";
         document.getElementById("xa-cb1-at").form.querySelector("button[type=submit]").click(); })()`);
       await sentCount(3);
+      assert.ok(xdSent.length >= 3, "Missing request: accept challenge");
+      await waitRefresh(directorMarker, "accept challenge");
       const expectedAt = await page.eval(`new Date("2099-02-06T17:30").toISOString()`);
       if (JSON.stringify(xdSent[2]) !== JSON.stringify({ path: "/api/athletics/challenge-board/cb1/accept", registrationId: "tr2", startsAt: expectedAt, weHost: false, shareEmail: true }))
         failures.push(`athletic director accept: ${JSON.stringify(xdSent[2])}`);
       await waitFor(`!!document.querySelector('button[aria-label="Schedule: Falcons Soccer with Lakeside High (Lakeside)"]')`);
       await page.eval(`document.querySelector('button[aria-label="Schedule: Falcons Soccer with Lakeside High (Lakeside)"]')?.click()`);
       await waitFor(`!!document.getElementById("xs-xg1-event")`);
+      await markRefresh(directorMarker);
       await page.eval(`document.getElementById("xs-xg1-event")?.form.querySelector("button[type=submit]").click()`);
       await sentCount(4);
+      assert.ok(xdSent.length >= 4, "Missing request: schedule game");
+      await waitRefresh(directorMarker, "schedule game");
       if (JSON.stringify(xdSent[3]) !== JSON.stringify({ path: "/api/athletics/cross-district-games/xg1/schedule", eventId: "e1", contestKind: "non_conference" }))
         failures.push(`athletic director schedule: ${JSON.stringify(xdSent[3])}`);
       if (!(await waitFor(`(${card}?.innerText || "").includes("Ben Okafor: Not eligible")`))) failures.push("athletic director: the other team's roster is missing");
@@ -2895,8 +2926,11 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       for (const w of ["Their roster", "Ana Ruiz: Eligible", "Ben Okafor: Not eligible"]) if (!roster.includes(w)) failures.push(`athletic director roster: "${w}" is missing`);
       await waitFor(`!!document.querySelector('button[aria-label="Share roster: Falcons Soccer with Lakeside High (Lakeside)"]')`);
       await axeScan(page, "athletic director: the other team's roster", a11y);
+      await markRefresh(directorMarker);
       await page.eval(`document.querySelector('button[aria-label="Share roster: Falcons Soccer with Lakeside High (Lakeside)"]')?.click()`);
       await sentCount(5);
+      assert.ok(xdSent.length >= 5, "Missing request: share roster");
+      await waitRefresh(directorMarker, "share roster");
       if (JSON.stringify(xdSent[4]) !== JSON.stringify({ path: "/api/athletics/cross-district-games/xg1/roster" })) failures.push(`athletic director share roster: ${JSON.stringify(xdSent[4])}`);
       if (page.errors.length) failures.push(`athletic director games with other districts: ${page.errors[0].split("\n")[0]}`);
       page.close();
@@ -2915,14 +2949,20 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       if (!(await waitFor(`!!${card}?.querySelector("#xd-days")`))) failures.push("superintendent: no games with other districts setup");
       if (!(await page.eval(`(${card}?.innerText || "").includes("Share eligibility")`))) failures.push("superintendent: no eligibility sharing choice");
       await axeScan(page, "superintendent: games with other districts", a11y);
+      await markRefresh(setupMarker);
       await page.eval(`(() => { document.getElementById("xd-days").value = "365"; document.getElementById("xd-rule").value = "UIL 1206"; document.getElementById("xd-on").checked = true;
         document.getElementById("xd-share").checked = true; document.getElementById("xd-days").form.querySelector("button[type=submit]").click(); })()`);
       await sentCount(6);
+      assert.ok(xdSent.length >= 6, "Missing request: save district setup");
+      await waitRefresh(setupMarker, "save district setup");
       if (JSON.stringify(xdSent[5]) !== JSON.stringify({ path: "/api/district/athletic-exchange", enabled: true, stateModel: "signed_exchange", closedRetentionDays: 365, shareEligibility: true, stateRuleReference: "UIL 1206" }))
         failures.push(`superintendent setup: ${JSON.stringify(xdSent[5])}`);
       await waitFor(`!!document.querySelector('button[aria-label="Approve: Falcons Soccer with Lakeside High (Lakeside)"]')`);
+      await markRefresh(approveMarker);
       await page.eval(`document.querySelector('button[aria-label="Approve: Falcons Soccer with Lakeside High (Lakeside)"]').click()`);
       await sentCount(7);
+      assert.ok(xdSent.length >= 7, "Missing request: approve game");
+      await waitRefresh(approveMarker, "approve game");
       if (JSON.stringify(xdSent[6]) !== JSON.stringify({ path: "/api/athletics/cross-district-games/xg1/approve" })) failures.push(`superintendent approve: ${JSON.stringify(xdSent[6])}`);
       // ATH-07 slice 1: the superintendent's physical rule and length, next to the other district sports settings.
       const physCard = `document.querySelector('main section[aria-label="Sports eligibility"]')`;
@@ -3011,6 +3051,11 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
     const waitFor = async js => { for (let i = 0; i < 100; i++) { if (await page.eval(js)) return true; await new Promise(r => setTimeout(r, 100)); } return false; };
     const sentCount = async n => { for (let i = 0; i < 50 && saSent.length < n; i++) await new Promise(r => setTimeout(r, 100)); };
     const card = `document.querySelector('main section[aria-label="State associations"]')`;
+    // Each successful write reloads the panel asynchronously. Waiting for a
+    // pre-existing input or button alone can interact with the old DOM.
+    const markRefresh = () => page.eval(`document.getElementById("sa-name").dataset.stale = "1"`);
+    const waitRefresh = async action => assert.ok(await waitFor(`!!document.getElementById("sa-name") && !document.getElementById("sa-name").dataset.stale`),
+      `superintendent: association panel did not refresh after ${action}`);
     const vouchLabel = "Vouch for Florida High School Athletic Association (FHSAA), Florida";
     const linkLabel = "Link Arkansas Activities Association (AAA), Arkansas", unlinkLabel = "Unlink University Interscholastic League (UIL), Texas";
     ath14sa = true; saSent = [];
@@ -3027,14 +3072,18 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       await page.eval(`document.querySelector(${jsLiteral(`button[aria-label="${vouchLabel}"]`)})?.click()`);
       if (!(await waitFor(`!!document.querySelector("dialog[open]")`))) failures.push("superintendent: vouching asks for no confirmation");
       await axeScan(page, "superintendent: vouch confirmation", a11y);
+      await markRefresh();
       await page.eval(`document.querySelector("dialog[open] button[type=submit]")?.click()`);
       await sentCount(1);
+      await waitRefresh("vouch");
       if (JSON.stringify(saSent[0]) !== JSON.stringify({ path: "/api/district/associations/sa1/vouch" })) failures.push(`superintendent vouch: ${JSON.stringify(saSent[0])}`);
       await waitFor(`!!document.getElementById("sa-name")`);
+      await markRefresh();
       await page.eval(`(() => { for (const [id, v] of [["sa-name", "Texas Association of Private and Parochial Schools"], ["sa-short", "TAPPS"], ["sa-state", "TX"], ["sa-website", "https://www.tapps.biz"],
         ["sa-staff", "https://www.tapps.biz/staff"], ["sa-sports", "Football, Soccer ,"], ["sa-admin-name", "Pat Director"], ["sa-admin-email", "Pat@TAPPS.test"]]) document.getElementById(id).value = v;
         document.getElementById("sa-name").form.querySelector("button[type=submit]").click(); })()`);
       await sentCount(2);
+      await waitRefresh("propose");
       if (JSON.stringify(saSent[1]) !== JSON.stringify({ path: "/api/district/associations", name: "Texas Association of Private and Parochial Schools", shortName: "TAPPS", state: "TX",
         website: "https://www.tapps.biz", staffPageUrl: "https://www.tapps.biz/staff", sports: ["Football", "Soccer"], firstAdminName: "Pat Director", firstAdminEmail: "pat@tapps.test" }))
         failures.push(`superintendent propose: ${JSON.stringify(saSent[1])}`);
@@ -3047,8 +3096,10 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       await page.eval(`document.querySelector(${jsLiteral(`button[aria-label="${linkLabel}"]`)})?.click()`);
       if (!(await waitFor(`!!document.querySelector("dialog[open]")`))) failures.push("superintendent: linking asks for no confirmation");
       await axeScan(page, "superintendent: link confirmation", a11y);
+      await markRefresh();
       await page.eval(`document.querySelector("dialog[open] button[type=submit]")?.click()`);
       await sentCount(3);
+      await waitRefresh("link");
       if (JSON.stringify(saSent[2]) !== JSON.stringify({ path: "/api/district/association-links", associationId: "sa4" })) failures.push(`superintendent link: ${JSON.stringify(saSent[2])}`);
       await waitFor(`!!document.querySelector(${jsLiteral(`button[aria-label="${unlinkLabel}"]`)})`);
       await page.eval(`document.querySelector(${jsLiteral(`button[aria-label="${unlinkLabel}"]`)})?.click()`);
@@ -5514,6 +5565,92 @@ test("OPS-09: lunch staff search, serve and void while leaders see counts only",
       ["/api/meal-service/meals/m/void", { reason: "not_taken" }]
     ]);
     assert.deepEqual(page.errors, []);
+  }
+});
+
+test("OPS-10 meal accounts respect role boundaries and show signed activity", { skip: !CHROME && !required && "Chrome not installed" }, async t => {
+  const chrome = await startChrome(t);
+  for (const role of ["lunch_staff", "principal", "superintendent", "parent"]) {
+    const { server, state, port } = await startServer();
+    t.after(() => { server.closeAllConnections?.(); server.close(); });
+    state.role = role;
+    const page = await Page.open(chrome.port);
+    t.after(() => page.close());
+    appearance = role === "superintendent" ? "light" : "dark";
+    try {
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/${role === "parent" ? "mealaccounts" : "meals"}` });
+      assert.match(await page.mainText(), /Meal accounts/, role + JSON.stringify(page.errors));
+    } finally { appearance = "dark"; }
+    const view = await page.eval(`(async () => {
+      const original = window.fetch;
+      window.calls = [];
+      let balanceCents = -325;
+      window.fetch = async (path, init) => {
+        if (path === "/api/csrf") return Response.json({ csrfToken: "smoke" });
+        if (path === "/api/schools") return Response.json({ data: [{ id: "s1", name: "Maple" }] });
+        if (!path.startsWith("/api/meal-service/")) return original(path, init);
+        calls.push([path, init.body && JSON.parse(init.body)]);
+        if (path.includes("account-learners?")) return Response.json({ data: [{ id: "c1", displayName: "Alice A" }] });
+        if (path.includes("/prices?")) return Response.json({ data: { current: [{ service: "lunch", category: "paid", priceCents: 325 }] } });
+        if (init.method === "POST") {
+          if (!init.headers["x-csrf-token"]) throw Error("Missing CSRF");
+          balanceCents += JSON.parse(init.body).amountCents;
+        }
+        return Response.json({ data: { balanceCents, entries: [{ kind: "charge", amountCents: -325, recordedAt: "2026-01-01T12:00Z" }] } });
+      };
+      const button = label => [...document.querySelectorAll("main button")].find(b => b.textContent.includes(label));
+      const wait = async fn => {
+        for (let i = 0; i < 100; i++) { if (fn()) return; await new Promise(r => setTimeout(r, 20)); }
+        throw Error(document.querySelector("main").innerText);
+      };
+      if (${role !== "parent"}) {
+        await wait(() => button("Meal accounts"));
+        button("Meal accounts").click();
+        await wait(() => button("Find account"));
+        const school = document.querySelector("main select");
+        if (school) school.value = "s1";
+        button("School meal prices").click();
+        await wait(() => document.querySelector("main").innerText.includes("lunch · paid"));
+        document.querySelector("main input").value = "Alice";
+        button("Find account").click();
+      }
+      await wait(() => button("Alice A"));
+      button("Alice A").click();
+      await wait(() => document.querySelector("main").innerText.includes("Balance"));
+      return document.querySelector("main").innerText;
+    })()`);
+    assert.match(view, /Balance -\$3.25.*Meal charge · -\$3.25/s);
+    assert.equal(view.includes("Record deposit"), ["lunch_staff", "superintendent"].includes(role));
+    assert.equal(view.includes("Record correction"), role === "superintendent");
+    const checks = [];
+    await axeScan(page, role, checks);
+    await focusScan(page, role, checks);
+    await layoutScan(page, role, checks);
+    await page.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+    await page.eval('Object.assign(document.documentElement.dataset, { contrast: "more", text: "larger", spacing: "more", motion: "reduce" })');
+    await axeScan(page, role + " preferences", checks);
+    await page.send("Emulation.setEmulatedMedia", { features: [{ name: "forced-colors", value: "active" }] });
+    assert.equal(await page.eval("document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1"), true);
+    assert.deepEqual([...checks], []);
+    const correction = role === "superintendent";
+    if (role === "lunch_staff" || correction) {
+      await page.eval(`(async () => {
+        const form = [...document.querySelectorAll("main form")].at(-1);
+        form.elements[0].value = "${correction ? "-2.50" : "10.25"}";
+        form.elements[1].value = "Receipt";
+        form.requestSubmit();
+        for (let i = 0; i < 100 && form.closest("section")?.inert; i++) await new Promise(r => setTimeout(r, 10));
+      })()`);
+      const updated = await page.eval('document.querySelector("main").innerText');
+      assert.match(updated, /recorded\./);
+      assert.ok(updated.includes(correction ? "Balance -$5.75" : "Balance $7.00"));
+    }
+    const calls = await page.eval("calls");
+    assert.ok(calls.every(([path]) => !path.includes("eligibility")));
+    assert.deepEqual(calls.filter(([, body]) => body), correction ? [["/api/meal-service/accounts/c1/corrections", { amountCents: -250, reason: "Receipt" }]]
+      : role === "lunch_staff" ? [["/api/meal-service/accounts/c1/deposits", { amountCents: 1025, note: "Receipt" }]] : []);
+    assert.deepEqual(page.errors, []);
+    page.close();
   }
 });
 

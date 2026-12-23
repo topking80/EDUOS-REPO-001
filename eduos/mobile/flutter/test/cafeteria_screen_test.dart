@@ -61,6 +61,142 @@ Future<void> search(WidgetTester t) async {
 }
 
 void main() {
+  for (final role in ['parent', 'lunch_staff', 'principal', 'it_admin']) {
+    testWidgets('$role meal account access and signed amounts', (t) async {
+      final fake = server(role);
+      const path = '$base/accounts/u2';
+      fake.routes['GET /api/family/children'] = (_) => {
+            'data': [
+              {'id': 'u2', 'display_name': 'Sam Lee', 'school_name': 'Maple'}
+            ]
+          };
+      fake.routes['GET $base/account-learners'] = (_) => {
+            'data': [learner]
+          };
+      fake.routes['GET $base/prices'] = (_) => {
+            'data': {
+              'current': [
+                {'service': 'lunch', 'category': 'paid', 'priceCents': 325}
+              ]
+            }
+          };
+      fake.routes['GET $path'] = (_) => {
+            'data': {
+              'balanceCents': -325,
+              'entries': [
+                {
+                  'kind': 'charge',
+                  'amountCents': -325,
+                  'recordedAt': '2026-04-01T12:00:00Z'
+                }
+              ]
+            }
+          };
+      fake.routes['POST $path/deposits'] = (_) => empty;
+      fake.routes['POST $path/corrections'] = (_) => empty;
+      await launch(t, fake);
+      final district = role == 'it_admin';
+      if (role == 'parent') {
+        await openTab(t, 'Meal accounts');
+        expect(find.text('Find account'), findsNothing);
+        expect(find.text('School meal prices'), findsNothing);
+        await tap(t, 'Sam Lee · Maple');
+      } else {
+        if (role != 'lunch_staff') await openTab(t, 'Meal counts');
+        await tap(t, 'Meal accounts');
+        if (district) {
+          await tap(t, 'Choose a school');
+          await tap(t, 'Maple');
+        }
+        await tap(t, 'School meal prices');
+        expect(find.text(r'Lunch · paid · $3.25'), findsOneWidget);
+        await t.enterText(find.byType(TextField), 'Sam');
+        await tap(t, 'Find account');
+        expect(
+            fake
+                .sent('GET', '$base/account-learners')
+                .single
+                .url
+                .queryParameters,
+            {'q': 'Sam', if (district) 'schoolId': 's1'});
+        await tap(t, 'Sam Lee · 123');
+      }
+      expect(find.textContaining(r'Balance -$3.25'), findsOneWidget);
+      expect(find.textContaining(r'Meal charge · -$3.25'), findsOneWidget);
+      expect(fake.requests.where((r) => r.url.path.contains('/eligibility')),
+          isEmpty);
+      expect(find.text('Entry type'), district ? findsOneWidget : findsNothing);
+      if (!district && role != 'lunch_staff') {
+        expect(find.text('Record deposit'), findsNothing);
+        expect(find.text('Record correction'), findsNothing);
+        return;
+      }
+      if (district) {
+        await tap(t, 'Deposit');
+        await tap(t, 'Correction');
+      }
+      await t.enterText(
+          find.byType(TextField).at(1), district ? '-2.50' : '10.25');
+      if (district) {
+        await tap(t, 'Record correction');
+        expect(fake.sent('POST', '$path/corrections'), isEmpty);
+        await t.enterText(find.byType(TextField).last, 'Receipt');
+      }
+      await tap(t, district ? 'Record correction' : 'Record deposit');
+      final request = fake
+          .sent('POST', district ? '$path/corrections' : '$path/deposits')
+          .single;
+      expect(jsonDecode(request.body), {
+        'amountCents': district ? -250 : 1025,
+        if (district) 'reason': 'Receipt'
+      });
+      expect(fake.sent('GET', path), hasLength(2));
+    });
+  }
+
+  testWidgets(
+      'phone deposit keeps a confirmed write separate from a failed refresh',
+      (t) async {
+    final fake = server();
+    const path = '$base/accounts/u2';
+    fake.routes['GET $base/account-learners'] = (_) => {
+          'data': [learner]
+        };
+    fake.routes['GET $path'] = (_) => {
+          'data': {'balanceCents': 0, 'entries': []}
+        };
+    fake.routes['POST $path/deposits'] = (_) {
+      fake.routes['GET $path'] = (_) => http.Response('{}', 503);
+      return empty;
+    };
+    final app = await launch(t, fake);
+    t.view.physicalSize = const Size(390, 2600);
+    await t.pumpWidget(AppScope(
+        controller: app,
+        child: const MaterialApp(
+            home: MediaQuery(
+                data: MediaQueryData(
+                    textScaler: TextScaler.linear(2),
+                    highContrast: true,
+                    disableAnimations: true),
+                child: Scaffold(body: CafeteriaScreen())))));
+    await t.pumpAndSettle();
+    await tap(t, 'Meal accounts');
+    await t.enterText(find.byType(TextField), 'Sam');
+    await tap(t, 'Find account');
+    await tap(t, 'Sam Lee · 123');
+    await t.enterText(find.byType(TextField).at(1), '4.10');
+    await t.enterText(find.byType(TextField).last, 'Receipt 7');
+    await tap(t, 'Record deposit');
+    expect(jsonDecode(fake.sent('POST', '$path/deposits').single.body),
+        {'amountCents': 410, 'note': 'Receipt 7'});
+    expect(find.textContaining('Deposit recorded. Select the learner again'),
+        findsOneWidget);
+    expect(find.textContaining('Balance'), findsNothing);
+    expect(find.text('Record deposit'), findsNothing);
+    expect(t.takeException(), isNull);
+  });
+
   testWidgets('school day, labelled actions, one confirmed POST on double tap',
       (t) async {
     final fake = server();

@@ -782,7 +782,7 @@ export function registerTransportRoutes(app) {
         if (!student) throw new HttpError(404, "student_not_in_school");
         const stop = await one(client, `SELECT id FROM transport_stops WHERE id=$1 AND route_id=$2 AND active`, [stopId, route.id]);
         if (!stop) throw new HttpError(400, "stop_not_on_route");
-        // TRN-06 (db/385): without a current eligible decision, "require" refuses and "warn" answers with a warning.
+        // TRN-06 (db/386): without a current eligible decision, "require" refuses and "warn" answers with a warning.
         const check = (await one(client, "SELECT eduos_trn_elig_rider_check($1,$2) AS c", [studentId, route.school_id]))?.c;
         if (check === "require") throw new HttpError(409, "eligibility_required");
         const a = await one(client, `INSERT INTO transport_rider_assignments(district_id,school_id,route_id,stop_id,student_id,created_by)
@@ -816,7 +816,7 @@ export function registerTransportRoutes(app) {
     }
   });
 
-  // ---- TRN-06 slice 1: bus eligibility rules and decisions (db/385) ----
+  // ---- TRN-06 slice 1: bus eligibility rules and decisions (db/386) ----
   // Transport managers only: the principal or vice principal at the learner's school, the
   // superintendent at any school. Everyone else gets 404, and the definers return nothing to
   // them either. A decision never puts a learner on a route or takes one off (owner's answer 4).
@@ -913,7 +913,7 @@ export function registerTransportRoutes(app) {
     } catch (e) { sendError(res, next, e); }
   });
 
-  // ---- TRN-06 slice 2: the learner's home address, a closed record (db/386) ----
+  // ---- TRN-06 slice 2: the learner's home address, a closed record (db/388) ----
   // The linked parent or guardian (no custody restriction), the principal or vice principal at the
   // learner's school, and the superintendent. Everyone else gets 404. Audit rows carry IDs only.
   const addressOut = (studentId, a) => ({ studentId, address: a.street === null ? null
@@ -949,7 +949,7 @@ export function registerTransportRoutes(app) {
       });
       res.json({ data });
     } catch (e) {
-      if (e?.code === "23514") return res.status(400).json({ error: "invalid_address" }); // db/386's CHECKs, the same rules
+      if (e?.code === "23514") return res.status(400).json({ error: "invalid_address" }); // db/388's CHECKs, the same rules
       sendError(res, next, e);
     }
   });

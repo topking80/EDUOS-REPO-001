@@ -662,7 +662,7 @@ export function createApp({ cfg, db, providers }) {
     const k = policyKeys();
     if (!k) return { configured: false };
     const { rows: [r] } = await db.query("SELECT status FROM signing_keys WHERE fingerprint=$1", [k.fingerprint]);
-    return { configured: true, publicKey: k.public, fingerprint: k.fingerprint, status: r?.status || "unused" };
+    return { configured: true, publicKey: k.public, fingerprint: k.fullFingerprint, status: r?.status || "unused" };
   }));
 
   app.post("/mc/api/policy-releases", ...change("release_policies", "policy_release", async (req, m) => {
@@ -1085,7 +1085,7 @@ export function createApp({ cfg, db, providers }) {
   }));
 
   registerServiceCatalog(app, { db, requireOperator, platformDecision, HttpError, id, text });
-  registerDirectory(app, { db, requireOperator, platformDecision, policyKeys });
+  registerDirectory(app, { db, requireOperator, platformDecision, signingKeysFor });
   registerGeographicDirectory(app, { db, requireOperator, platformDecision, provider: authorizedBoundaryProvider });
 
   // ---- console -------------------------------------------------------------

@@ -76,6 +76,15 @@ The roadmap keeps HD-06A's provider/privacy review and the existing dedicated He
 
 Defaults chosen here, open to the owner: escalation as the only route from a school to the district, and the 14-day reopen window.
 
+## HD-03 as built
+
+Account → **Help requests** in the web app (`VIEWS.support` in `public/app/app.js`) and in the Flutter app
+(`lib/ui/screens/support_screen.dart`): a person lists their own requests, sends one, reads replies, answers,
+reopens a resolved one and closes it. The screen says it is not for emergencies and asks for no student, health,
+discipline or money details. Roles without a help desk (pupil, volunteer, chief of staff, athletic trainer) don't
+see it. A TV (view-only) session can read but not write. Nothing is queued offline: a failed send keeps the text
+on screen. Still to do: the staff queue screens (HD-04).
+
 ## HD-05 slice 1 as built
 
 In-app (and any configured external) notices of kind `support`: staff hear of a new request, a requester's answer or reopen (the assignee if one can still work it, else everyone who can), an assignment and an escalation; the requester hears of a staff reply and of `waiting_on_requester`, `resolved`, `closed` or a staff reopen. Titles are fixed and carry no request text, and nobody is told of their own action. `GET /api/support/queue/summary` gives counts by status and category of the caller's own queue, nothing else.

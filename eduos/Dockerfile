@@ -2,12 +2,12 @@
 #   target "app"      (default, production): API + static UI. Contains NO dev tooling.
 #   target "devtools" (local evaluation only): adds dev/ (local OIDC provider,
 #                     demo seed, webhook sink, smoke test). Never deploy it.
-FROM node:22-alpine@sha256:83d923b3c7447fd998cbada9d918d67f64efc7375a104f4ce681f0e8cd496400 AS deps
+FROM node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS deps
 WORKDIR /app
 COPY package.json package-lock.json* ./
 RUN npm ci --omit=dev && npm cache clean --force
 
-FROM node:22-alpine@sha256:83d923b3c7447fd998cbada9d918d67f64efc7375a104f4ce681f0e8cd496400 AS devtools
+FROM node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS devtools
 WORKDIR /app
 ENV NODE_ENV=development
 COPY --from=deps /app/node_modules ./node_modules
@@ -21,7 +21,7 @@ RUN addgroup -S eduos && adduser -S eduos -G eduos && chown -R eduos:eduos /app
 USER eduos
 CMD ["node","dev/dev-idp.js"]
 
-FROM node:22-alpine@sha256:83d923b3c7447fd998cbada9d918d67f64efc7375a104f4ce681f0e8cd496400 AS app
+FROM node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS app
 WORKDIR /app
 ENV NODE_ENV=production
 # Refresh the pinned Alpine base packages so security fixes published after

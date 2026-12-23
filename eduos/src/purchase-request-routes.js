@@ -281,24 +281,74 @@ export function registerPurchaseRequestRoutes(app) {
       issuedAt: created.issued_at };
   }, 201));
 
-  // FIN-05: accounts-payable invoices against the request's issued purchase
-  // order. Recording an invoice creates its FIN-13 vendor_payment action; the
-  // database locks the order total so live invoices cannot exceed it.
-  app.get(`${base}/:id/invoices`, requireSession, limiter, run(async (c, req) => {
+  const issuedOrder = async (c, req) => {
     if (!validId(req.params.id)) throw new HttpError(400, "invalid_purchase_request_id");
     const order = await one(c, `SELECT o.id,o.order_number,o.currency,o.total_cents
       FROM purchase_orders o JOIN purchase_requests p ON p.district_id=o.district_id AND p.id=o.request_id
       WHERE o.request_id=$1`, [req.params.id]);
     if (!order) throw new HttpError(404, "purchase_order_not_found");
+    return order;
+  };
+  const receiptShape = r => ({
+    id: r.id, purchaseOrderId: r.purchase_order_id, position: r.position,
+    quantity: r.quantity, amountCents: Number(r.amount_cents), recordedBy: r.recorded_by,
+    recordedAt: r.recorded_at, reversalOf: r.reversal_of, reason: r.reason
+  });
+  app.get(`${base}/:id/receipts`, requireSession, limiter, run(async (c, req) => {
+    const order = await issuedOrder(c, req);
+    const receipts = (await rows(c, `SELECT * FROM purchase_order_receipts
+      WHERE purchase_order_id=$1 ORDER BY recorded_at, id`, [order.id])).map(receiptShape);
+    return { purchaseOrderId: order.id, currency: order.currency, totalCents: Number(order.total_cents),
+      receivedCents: receipts.reduce((sum, r) => sum + r.amountCents, 0), receipts };
+  }));
+
+  const recordReceipt = run(async (c, req) => {
+    const b = req.body || {};
+    const { id, receiptId } = req.params;
+    const reversal = receiptId !== undefined;
+    const reason = reversal ? text(b.reason, 500) : null;
+    if (!validId(id) || !keysOnly(b, ["quantity", "idempotencyKey", ...(reversal ? ["reason"] : ["position"])])
+      || !Number.isInteger(b.quantity) || b.quantity < 1 || b.quantity > 1000000
+      || typeof b.idempotencyKey !== "string" || b.idempotencyKey.length < 16 || b.idempotencyKey.length > 128
+      || (reversal ? !validId(receiptId) || !reason || reason.length < 3
+        : !Number.isInteger(b.position) || b.position < 1 || b.position > 100)) {
+      throw new HttpError(400, "invalid_purchase_order_receipt");
+    }
+    const r = await one(c, "SELECT (receipt).*, replay FROM eduos_purchase_order_receipt_record($1,$2,$3,$4,$5,$6)",
+      [id, b.position, b.quantity, b.idempotencyKey, receiptId, reason]);
+    if (!r.replay) {
+      await audit(c, req, reversal ? "reverse_purchase_order_receipt" : "record_purchase_order_receipt",
+        "purchase_order_receipt", r.id, `request_id=${id};position=${r.position};quantity=${r.quantity};amount_cents=${r.amount_cents}`);
+    }
+    return receiptShape(r);
+  }, 201);
+  app.post(`${base}/:id/receipts`, requireSession, limiter, requireCsrf, recordReceipt);
+  app.post(`${base}/:id/receipts/:receiptId/reversal`, requireSession, limiter, requireCsrf, recordReceipt);
+
+  app.get(`${base}/:id/invoices`, requireSession, limiter, run(async (c, req) => {
+    const order = await issuedOrder(c, req);
+    const total = await one(c, `SELECT coalesce(sum(amount_cents),0) AS received
+      FROM purchase_order_receipts WHERE purchase_order_id=$1`, [order.id]);
+    const receivedCents = Number(total.received);
     const invoices = await rows(c, `SELECT i.*, a.status AS control_status, a.approved_by, a.executed_by
       FROM purchase_order_invoices i JOIN financial_control_actions a
         ON a.district_id=i.district_id AND a.id=i.financial_control_id
       WHERE i.purchase_order_id=$1 ORDER BY i.received_at, i.id`, [order.id]);
-    const invoiced = await one(c, "SELECT eduos_purchase_order_invoiced($1) AS invoiced", [order.id]);
-    const invoicedCents = Number(invoiced.invoiced);
+    let invoicedCents = 0;
+    const matched = invoices.map(invoiceShape);
+    for (const invoice of matched) {
+      if (["rejected", "cancelled"].includes(invoice.controlStatus)) {
+        invoice.matchStatus = "not_counted";
+        continue;
+      }
+      const available = receivedCents - invoicedCents;
+      invoice.matchStatus = available >= invoice.amountCents ? "matched"
+        : available > 0 ? "partly_received" : "not_received";
+      invoicedCents += invoice.amountCents;
+    }
     return { purchaseOrderId: order.id, orderNumber: order.order_number, currency: order.currency,
-      totalCents: Number(order.total_cents), invoicedCents,
-      remainingCents: Number(order.total_cents) - invoicedCents, invoices: invoices.map(invoiceShape) };
+      totalCents: Number(order.total_cents), invoicedCents, receivedCents,
+      remainingCents: Number(order.total_cents) - invoicedCents, invoices: matched };
   }));
 
   app.post(`${base}/:id/invoices`, requireSession, limiter, requireCsrf, run(async (c, req) => {

@@ -44,7 +44,7 @@ test("decisions: outcome, basis, a listed name for hazard or program, and a meas
 });
 
 test("migration 385: forced RLS on both tables, definers only, append-only decisions, no location, no upsert", () => {
-  const sql = fs.readFileSync(new URL("../db/385_trn06_eligibility_rules.sql", import.meta.url), "utf8");
+  const sql = fs.readFileSync(new URL("../db/386_trn06_eligibility_rules.sql", import.meta.url), "utf8");
   const ddl = sql.split("CREATE FUNCTION eduos_trn_elig_guard")[0].replace(/--.*$/gm, "");
   assert.ok(!/\b(latitude|longitude|lat|lng|geography|geometry|gps|coords|address)\b/i.test(ddl), "no location or address columns");
   const code = sql.replace(/--.*$/gm, "");
@@ -79,7 +79,7 @@ test("home address: street, optional unit, city and postal code, one line each, 
 });
 
 test("migration 386: one closed address table, definers only, delete on replace and on leaving, no location, grants in the template", () => {
-  const sql = fs.readFileSync(new URL("../db/386_trn06_home_addresses.sql", import.meta.url), "utf8");
+  const sql = fs.readFileSync(new URL("../db/388_trn06_home_addresses.sql", import.meta.url), "utf8");
   const code = sql.replace(/--.*$/gm, "");
   const ddl = code.split("CREATE FUNCTION")[0];
   assert.ok(!/\b(latitude|longitude|lat|lng|geography|geometry|gps|coords|distance)\b/i.test(ddl), "no location columns");

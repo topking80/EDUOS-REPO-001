@@ -1,12 +1,11 @@
 // DIST-LINKS 03: the federal (NCES) district list as a signed file from Master
 // Control to each district's EduOS (docs/product/dist-links-03-federal-district-list-on-picker.md).
 //
-// Master Control signs one directory release with the same Ed25519 key it signs
+// Master Control signs one directory release with the same keys it signs
 // policy bundles with (FED-05, MC_POLICY_SIGNING_SECRET); a district's EduOS
 // checks it against MC_POLICY_PUBLIC_KEY. The file is the same for every
 // district. Pure functions; no I/O.
-import crypto from "node:crypto";
-import { canonical, sha256 } from "./policy-bundle.js";
+import { signBody, checkBody } from "./policy-bundle.js";
 
 export const DIRECTORY_FORMAT = "eduos-district-directory-1";
 export const MAX_RECORDS = 25000;
@@ -18,8 +17,7 @@ const optText = (v, max) => v == null || (typeof v === "string" && v.length <= m
 export function signDirectory(body, keys) {
   if (body?.format !== DIRECTORY_FORMAT) throw new TypeError("not a district directory");
   if (!keys) throw new Error("policy_signing_not_configured");
-  const t = canonical(body);
-  return { ...body, signature: { alg: "Ed25519", keyFingerprint: keys.fingerprint, sha256: sha256(t), value: crypto.sign(null, Buffer.from(t), keys.private).toString("base64") } };
+  return signBody(body, keys);
 }
 
 function wellFormed(body) {
@@ -38,18 +36,11 @@ function wellFormed(body) {
 
 /**
  * Check a directory file against the trusted public key. Returns {ok, body, sha256}
- * or {ok:false, reason}: not_a_district_directory, malformed, altered, wrong_key, bad_signature.
+ * or {ok:false, reason}: not_a_district_directory, or checkBody's.
  * Same shape as verifyBundle, so verifyWithRing (key-ring.js) works with it.
  */
 export function verifyDirectory(pkg, trusted) {
   if (!pkg || typeof pkg !== "object" || pkg.format !== DIRECTORY_FORMAT) return { ok: false, reason: "not_a_district_directory" };
-  const { signature, ...body } = pkg;
-  if (!signature || signature.alg !== "Ed25519" || typeof signature.value !== "string" || typeof signature.sha256 !== "string") return { ok: false, reason: "malformed" };
-  let t; try { t = canonical(body); } catch { return { ok: false, reason: "malformed" }; }
-  if (sha256(t) !== signature.sha256) return { ok: false, reason: "altered" };
-  if (!trusted || signature.keyFingerprint !== trusted.fingerprint) return { ok: false, reason: "wrong_key" };
-  let good = false;
-  try { good = crypto.verify(null, Buffer.from(t), trusted.key, Buffer.from(signature.value, "base64")); } catch { good = false; }
-  if (!good) return { ok: false, reason: "bad_signature" };
-  return wellFormed(body) ? { ok: true, body, sha256: signature.sha256 } : { ok: false, reason: "malformed" };
+  const v = checkBody(pkg, trusted);
+  return v.ok && !wellFormed(v.body) ? { ok: false, reason: "malformed" } : v;
 }

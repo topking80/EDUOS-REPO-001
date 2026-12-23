@@ -8,7 +8,7 @@
 // identifier or a per-student row, and the checker refuses anything outside
 // the allow-list.
 import crypto from "node:crypto";
-import { canonical, sha256, fingerprintOf, parsePublicKey } from "./policy-bundle.js";
+import { canonical, sha256, fingerprintOf, parsePublicKey, signBody, checkBody } from "./policy-bundle.js";
 
 export const ENVELOPE_FORMAT = "eduos-exchange-1";
 export const TERMS_FORMAT = "eduos-exchange-terms-1";
@@ -131,12 +131,11 @@ export function checkEnvelope(pkg, agreement) {
 // FED-05). EduOS builds a report only from verified terms, so the fields,
 // purpose and minimum cell size are exactly what both sides approved.
 
-/** Sign terms with Master Control's policy keys ({private, fingerprint}). */
+/** Sign terms with Master Control's policy keys (bundleKeys). */
 export function signTerms(body, keys) {
   if (body?.format !== TERMS_FORMAT) throw new TypeError("not exchange terms");
   if (!keys) throw new Error("policy_signing_not_configured");
-  const text = canonical(body);
-  return { ...body, signature: { alg: "Ed25519", keyFingerprint: keys.fingerprint, sha256: sha256(text), value: crypto.sign(null, Buffer.from(text), keys.private).toString("base64") } };
+  return signBody(body, keys);
 }
 
 /**
@@ -145,13 +144,9 @@ export function signTerms(body, keys) {
  */
 export function verifyTerms(pkg, trusted, tenantRef, on) {
   if (!pkg || typeof pkg !== "object" || pkg.format !== TERMS_FORMAT) return { ok: false, reason: "not_exchange_terms" };
-  const { signature, ...body } = pkg;
-  if (!signature || signature.alg !== "Ed25519" || typeof signature.value !== "string") return { ok: false, reason: "malformed" };
-  let text; try { text = canonical(body); } catch { return { ok: false, reason: "malformed" }; }
-  if (sha256(text) !== signature.sha256) return { ok: false, reason: "altered" };
-  if (!trusted || signature.keyFingerprint !== trusted.fingerprint) return { ok: false, reason: "wrong_key" };
-  let good = false; try { good = crypto.verify(null, Buffer.from(text), trusted.key, Buffer.from(signature.value, "base64")); } catch { good = false; }
-  if (!good) return { ok: false, reason: "bad_signature" };
+  const v = checkBody(pkg, trusted);
+  if (!v.ok) return v;
+  const { body } = v;
   const ds = DATASETS[body.dataset];
   if (!ds || !Array.isArray(body.fields) || body.fields.some(f => !ds.fields.includes(f)) || ds.required.some(f => !body.fields.includes(f))
       || !PURPOSES[body.purpose] || !Number.isInteger(body.min_cell_size) || body.min_cell_size < MIN_CELL_FLOOR || !/^xa-[0-9a-f]{16}$/.test(body.agreement_id || "")

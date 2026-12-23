@@ -1500,7 +1500,9 @@ REVOKE ALL ON FUNCTION eduos_meal_price_guard() FROM eduos_app;
 -- 234 (OPS-10 slice 3a): meal accounts are an append-only ledger. Runtime
 -- inserts deposits and district corrections; charges come from the serve and
 -- void trigger. Nothing is updated or deleted at runtime.
-GRANT SELECT, INSERT ON meal_account_entries TO eduos_app;
+-- Internal notes are write-only for the runtime role, including family sessions.
+GRANT SELECT (id, district_id, school_id, student_id, kind, amount_cents, meal_record_id, recorded_by, recorded_at),
+  INSERT ON meal_account_entries TO eduos_app;
 REVOKE UPDATE, DELETE, TRUNCATE ON meal_account_entries FROM eduos_app;
 REVOKE ALL ON FUNCTION eduos_meal_account_guard(), eduos_meal_charge() FROM eduos_app;
 
@@ -2179,6 +2181,10 @@ GRANT UPDATE (status, updated_at) ON support_requests TO eduos_app;
 -- 376 (LRN-06 follow-ups): a course's learners' own version due dates in one query, for the gradebook.
 GRANT EXECUTE ON FUNCTION eduos_course_version_dues(uuid, uuid[]) TO eduos_app;
 
+-- 379 FIN-05 purchase order receiving
+GRANT SELECT ON purchase_order_receipts TO eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_purchase_order_receipt_record(uuid,integer,integer,text,uuid,text) TO eduos_app;
+
 -- 380 (HD-04): the support queue. resolved_at is set only by the guard trigger.
 GRANT UPDATE (priority, assignee_user_id, escalated_at) ON support_requests TO eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_support_staff(uuid, timestamptz) TO eduos_app;
@@ -2196,6 +2202,6 @@ GRANT EXECUTE ON FUNCTION eduos_trn_elig_learner(uuid), eduos_trn_elig_rules(), 
 REVOKE ALL ON FUNCTION eduos_trn_valid_limits(jsonb), eduos_trn_elig_guard(), eduos_trn_elig_manager(uuid), eduos_trn_elig_current(uuid,uuid),
   eduos_retention_feature_trn_eligibility(jsonb) FROM eduos_app;
 
--- 386 (TRN-06 slice 2): the learner's home address, a closed record. The table has no grants; these definers are the only way in.
+-- 388 (TRN-06 slice 2): the learner's home address, a closed record. The table has no grants; these definers are the only way in.
 GRANT EXECUTE ON FUNCTION eduos_trn_addr_get(uuid), eduos_trn_addr_set(uuid,text,text,text,text) TO eduos_app;
 REVOKE ALL ON FUNCTION eduos_trn_addr_school(uuid), eduos_trn_addr_on_leave() FROM eduos_app;

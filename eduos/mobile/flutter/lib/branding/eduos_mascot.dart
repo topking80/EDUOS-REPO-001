@@ -302,7 +302,7 @@ class _MascotFallback extends StatelessWidget {
             borderRadius: BorderRadius.circular(32),
             boxShadow: [
               BoxShadow(
-                color: brand.primary.withOpacity(0.18),
+                color: brand.primary.withValues(alpha: 0.18),
                 blurRadius: 24,
                 offset: const Offset(0, 10),
               ),

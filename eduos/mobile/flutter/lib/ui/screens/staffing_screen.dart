@@ -122,7 +122,7 @@ class _StaffingScreenState extends State<StaffingScreen> {
         final schoolNames = {for (final x in schools) str(x['id']): str(x['name'])};
         final schoolPicker = district
             ? DropdownButtonFormField<String>(
-                value: _school,
+                initialValue: _school,
                 isExpanded: true,
                 decoration: const InputDecoration(labelText: 'School'),
                 items: [for (final x in schools) DropdownMenuItem(value: str(x['id']), child: Text(str(x['name'])))],
@@ -233,7 +233,7 @@ class _StaffingScreenState extends State<StaffingScreen> {
               _dayButton('Last day', _to, (v) => _to = v),
             ]),
             DropdownButtonFormField<String>(
-              value: _reason,
+              initialValue: _reason,
               decoration: const InputDecoration(labelText: 'Category'),
               items: [for (final e in _reasons.entries) DropdownMenuItem(value: e.key, child: Text(e.value))],
               onChanged: (v) => setState(() => _reason = v ?? _reason),
@@ -291,7 +291,7 @@ class _StaffingScreenState extends State<StaffingScreen> {
               ]),
               TextField(controller: _role, maxLength: 100, decoration: const InputDecoration(labelText: 'Role needed (e.g. Substitute teacher)', counterText: '')),
               DropdownButtonFormField<String>(
-                value: _dept,
+                initialValue: _dept,
                 decoration: const InputDecoration(labelText: 'Department'),
                 items: [for (final v in _departments) DropdownMenuItem(value: v, child: Text(_words(v)))],
                 onChanged: (v) => setState(() => _dept = v ?? _dept),

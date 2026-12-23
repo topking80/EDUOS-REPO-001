@@ -1,4 +1,4 @@
-// TRN-06 slice 1: input checks for bus eligibility rules and decisions (db/385 holds the same rules).
+// TRN-06 slice 1: input checks for bus eligibility rules and decisions (db/386 holds the same rules).
 // No location is accepted anywhere: the distance is the walk a person measured, in miles.
 import { keysOnly } from "./role-app-util.js";
 
@@ -40,7 +40,7 @@ export function normalizeEligibilityDecision(body) {
   return { schoolYear, outcome, basis, name: basisName, distanceMiles };
 }
 
-// TRN-06 slice 2: the learner's home address (db/386 holds the same rules). One line per field, no control
+// TRN-06 slice 2: the learner's home address (db/388 holds the same rules). One line per field, no control
 // characters, no markup; no coordinates or any other key. Nothing geocodes it or measures from it.
 const line = (v, max) => {
   if (typeof v !== "string") return null;

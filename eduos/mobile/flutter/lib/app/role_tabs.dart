@@ -52,6 +52,7 @@ const roleTabs = <String, List<RoleTab>>{
     RoleTab('schedule', 'Schedule', Icons.calendar_today_outlined, native: true), // phase 4, first under More
     RoleTab('forms', 'Forms', Icons.assignment_outlined, native: true), // phase 7: permission slips
     RoleTab('library', 'Library books', Icons.menu_book, native: true),
+    RoleTab('meals', 'Meal accounts', Icons.restaurant, native: true),
     RoleTab('messages', 'Messages', Icons.chat_bubble_outline, native: true),
     RoleTab('alerts', 'Alerts', Icons.notifications_none, native: true),
     RoleTab('capsules', 'Time Capsules', Icons.hourglass_bottom, native: true),

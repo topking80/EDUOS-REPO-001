@@ -553,4 +553,41 @@ void main() {
     expect(calls.where((p) => p.endsWith('/l6/availability')).length, 1);
     expect(find.text('Committed: \$6.00'), findsOneWidget);
   });
+
+  testWidgets('a district superintendent compares schools for the filtered year', (tester) async {
+    const reportPath = '/api/finance/district-budget-report';
+    final school = {'schoolId': 's1', 'schoolName': 'Maple', 'budgetedCents': 125050, 'committedCents': 0,
+      'invoicedCents': 0, 'remainingCents': 125050, 'budgetStatusCounts': {'draft': 0, 'submitted': 0, 'approved': 1, 'returned': 0}};
+    final fake = FakeServer({
+      'GET /api/me': (_) => districtMe(),
+      'GET /api/schools': (_) => {'data': [{'id': 's1', 'name': 'Maple'}]},
+      'GET $budgetPath': (_) => {'data': <Object?>[]},
+      'GET $reportPath': (_) => {'data': {'fiscalYear': '2026-27', 'schools': [school], 'districtTotal': school}},
+    }, role: 'superintendent');
+    await launch(tester, fake);
+    await openTab(tester, 'Budgets');
+    expect(find.text('Enter a fiscal year above to compare every school.'), findsOneWidget);
+    expect(fake.sent('GET', reportPath), isEmpty);
+
+    await tester.enterText(find.byType(TextField).first, '2026-27');
+    await tester.tap(find.text('View budgets'));
+    await tester.pumpAndSettle();
+
+    expect(fake.sent('GET', reportPath).single.url.queryParameters, {'fiscalYear': '2026-27'});
+    await tester.scrollUntilVisible(find.text('District total'), 200, scrollable: find.byType(Scrollable).first);
+    expect(find.textContaining('Budgeted \$1250.50'), findsWidgets);
+    expect(find.textContaining('1 approved'), findsOneWidget);
+  });
+
+  testWidgets('a principal never asks for the district report', (tester) async {
+    final fake = FakeServer({'GET $budgetPath': (_) => {'data': <Object?>[]}}, role: 'principal');
+    await launch(tester, fake);
+    await openTab(tester, 'Budgets');
+    await tester.enterText(find.byType(TextField).first, '2026-27');
+    await tester.tap(find.text('View budgets'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('District report'), findsNothing);
+    expect(fake.sent('GET', '/api/finance/district-budget-report'), isEmpty);
+  });
 }

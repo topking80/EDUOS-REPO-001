@@ -132,6 +132,26 @@ describe("OPS-10 meal accounts", { skip: !PG_URL && "EDUOS_TEST_PG_URL not set",
     assert.equal(expect(await read("supt1", ID.alice), 200).balanceCents, 100);
   });
 
+  it("scopes account search and keeps transaction notes off family responses", async () => {
+    assert.ok(expect(await api("pa")("GET", "/api/family/children"), 200).some(s => s.id === ID.alice));
+    const path = `/api/meal-service/account-learners?q=Alice&schoolId=${ID.s1}`;
+    for (const name of ["ls1", "p1", "vp1", "supt1", "itAdmin"])
+      assert.deepEqual(expect(await api(name)("GET", path), 200).map(s => s.id), [ID.alice]);
+    for (const name of ["p2", "ls2", "pa", "t1"]) expect(await api(name)("GET", path), 403);
+    assert.deepEqual(expect(await api("supt2")("GET", path), 200), []);
+    const post = (name, action, fields) => api(name)("POST", `${ACCT(ID.alice)}/${action}`, { amountCents: 50, ...fields });
+    expect(await post("ls1", "deposits", { reason: "Wrong field" }), 400);
+    expect(await post("itAdmin", "corrections", { note: "Wrong field" }), 400);
+    expect(await post("ls1", "deposits", { note: "Receipt 1" }), 201);
+    expect(await post("itAdmin", "corrections", { reason: "Wrong amount" }), 201);
+    for (const reason of [" ", null, 1, "x".repeat(201)]) expect(await post("itAdmin", "corrections", { reason }), 400);
+    await rejects("pa", "SELECT note FROM meal_account_entries", [], "42501");
+    await rejects("ls1", "SELECT note FROM meal_account_entries", [], "42501");
+    assert.deepEqual((await admin.query("SELECT note FROM meal_account_entries ORDER BY kind")).rows,
+      [{ note: "Wrong amount" }, { note: "Receipt 1" }]);
+    assert.ok(expect(await read("pa", ID.alice), 200).entries.every(e => !("note" in e) && !("reason" in e)));
+  });
+
   it("strict amounts", async () => {
     for (const amountCents of [0, -1, 100001, 1.5, "100", null, undefined]) expect(await deposit("ls1", ID.alice, amountCents), 400, "invalid_deposit");
     for (const amountCents of [0, 100001, -100001, 2.5, "5"]) expect(await correct("supt1", ID.alice, amountCents), 400, "invalid_correction");

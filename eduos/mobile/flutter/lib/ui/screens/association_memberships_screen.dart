@@ -293,7 +293,7 @@ class _AssociationMembershipsScreenState extends State<AssociationMembershipsScr
           if (supt && d.schools.isNotEmpty) ...[
             const SizedBox(height: 12),
             DropdownButtonFormField<String>(
-              value: d.schoolId,
+              initialValue: d.schoolId,
               decoration: const InputDecoration(labelText: 'School'),
               items: [for (final s in d.schools) DropdownMenuItem(value: str(s['id']), child: Text(str(s['name'])))],
               onChanged: (v) => setState(() {

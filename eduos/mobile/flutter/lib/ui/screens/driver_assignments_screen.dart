@@ -234,7 +234,7 @@ class _DriverAssignmentsScreenState extends State<DriverAssignmentsScreen> {
                   subtitle: Text('${_when(r['direction'])} · ${strOrNull(r['driver_name']) == null ? 'no driver' : 'driven by ${str(r['driver_name'])}'}'),
                 ),
                 DropdownButtonFormField<String?>(
-                  value: _picked.containsKey(str(r['id'])) ? _picked[str(r['id'])] : strOrNull(r['driver_user_id']),
+                  initialValue: _picked.containsKey(str(r['id'])) ? _picked[str(r['id'])] : strOrNull(r['driver_user_id']),
                   decoration: InputDecoration(labelText: 'Driver for ${str(r['bus_label'])} · ${str(r['name'])}'),
                   items: [
                     const DropdownMenuItem<String?>(value: null, child: Text('No driver')),
@@ -284,7 +284,7 @@ class _DriverAssignmentsScreenState extends State<DriverAssignmentsScreen> {
             if (principal && planRoute != null)
               SectionCard(title: 'Propose a weekly plan', children: [
                 DropdownButtonFormField<String>(
-                  value: str(planRoute['id']),
+                  initialValue: str(planRoute['id']),
                   decoration: const InputDecoration(labelText: 'Route'),
                   items: [
                     for (final r in d.routes)
@@ -293,13 +293,13 @@ class _DriverAssignmentsScreenState extends State<DriverAssignmentsScreen> {
                   onChanged: _busy ? null : (v) => setState(() => _planRoute = v),
                 ),
                 DropdownButtonFormField<int>(
-                  value: _planDay,
+                  initialValue: _planDay,
                   decoration: const InputDecoration(labelText: 'Day'),
                   items: [for (var i = 0; i < 7; i++) DropdownMenuItem(value: i + 1, child: Text(_days[i]))],
                   onChanged: _busy ? null : (v) => setState(() => _planDay = v ?? _planDay),
                 ),
                 DropdownButtonFormField<String?>(
-                  value: _planDriver,
+                  initialValue: _planDriver,
                   decoration: const InputDecoration(labelText: 'Driver'),
                   items: [
                     const DropdownMenuItem<String?>(value: null, child: Text('Choose a driver')),
@@ -316,13 +316,13 @@ class _DriverAssignmentsScreenState extends State<DriverAssignmentsScreen> {
                 const Text('Counts only. No rider is named.'),
                 if (superintendent)
                   DropdownButtonFormField<String>(
-                    value: coverageSchool,
+                    initialValue: coverageSchool,
                     decoration: const InputDecoration(labelText: 'School'),
                     items: [for (final id in schools) DropdownMenuItem(value: id, child: Text(d.schools[id] ?? 'School'))],
                     onChanged: (v) => setState(() => _coverageSchool = v),
                   ),
                 DropdownButtonFormField<int>(
-                  value: _coverageDay,
+                  initialValue: _coverageDay,
                   decoration: const InputDecoration(labelText: 'Day to check'),
                   items: [for (var i = 0; i < 7; i++) DropdownMenuItem(value: i + 1, child: Text(_days[i]))],
                   onChanged: (v) => setState(() => _coverageDay = v ?? _coverageDay),
@@ -350,7 +350,7 @@ class _DriverAssignmentsScreenState extends State<DriverAssignmentsScreen> {
                   DropdownButtonFormField<String>(
                     isExpanded: true,
                     itemHeight: null,
-                    value: strOrNull(route?['id']),
+                    initialValue: strOrNull(route?['id']),
                     decoration: const InputDecoration(labelText: 'Route to cover'),
                     items: [for (final r in d.routes) DropdownMenuItem(value: str(r['id']), child: Text(routeLabel(r)))],
                     onChanged: _busy ? null : (id) => setState(() {
@@ -364,7 +364,7 @@ class _DriverAssignmentsScreenState extends State<DriverAssignmentsScreen> {
                       key: ValueKey(_handoffRoute),
                       isExpanded: true,
                       itemHeight: null,
-                      value: shiftId,
+                      initialValue: shiftId,
                       decoration: const InputDecoration(labelText: 'Assigned bus driver shift'),
                       items: [
                         for (final s in shifts)

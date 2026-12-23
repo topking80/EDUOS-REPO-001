@@ -7,7 +7,7 @@
 -- * Deleted when the learner leaves the school (their school changes) or their records are deleted (db/203's
 --   sweep covers the student_id column; the trigger below also covers records_deleted_at).
 -- * Nothing here takes or computes a location: no coordinates, no geocoding, no distance (question 3). The
---   manager still types the walking distance they measured on the decision (db/385).
+--   manager still types the walking distance they measured on the decision (db/386).
 -- * It never reaches the driver, the manifest, a notice, an export, an audit event or another district.
 CREATE TABLE transport_home_addresses (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -32,7 +32,7 @@ CREATE POLICY tenant_isolation ON transport_home_addresses USING (eduos_is_table
 CREATE POLICY definers_only ON transport_home_addresses AS RESTRICTIVE FOR ALL USING (eduos_is_table_owner()) WITH CHECK (eduos_is_table_owner());
 SELECT eduos_close_to_chief_of_staff('transport_home_addresses');
 
--- The learner's school when the caller may hold the address: a transport manager of that school (db/385), or
+-- The learner's school when the caller may hold the address: a transport manager of that school (db/386), or
 -- a parent or guardian with an active link and no custody restriction in force. NULL for everyone else.
 -- Roles are tested with eduos_ctx_role(); nothing here trusts the table owner.
 CREATE FUNCTION eduos_trn_addr_school(p_student uuid) RETURNS uuid

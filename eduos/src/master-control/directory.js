@@ -17,7 +17,7 @@ export function directoryQuery(query, allowed) {
   }
   return {releaseId:query.releaseId??null,jurisdiction:query.jurisdiction??null,q:query.q?.trim()||null,after:query.after??null,limit:Number(query.limit??25)};
 }
-export function registerDirectory(app,{db,requireOperator,platformDecision,policyKeys=()=>null}){
+export function registerDirectory(app,{db,requireOperator,platformDecision,signingKeysFor=()=>null}){
   const limiter=rateLimit({windowMs:60_000,limit:60,keyGenerator:req=>req.principal,standardHeaders:true,legacyHeaders:false});
   const route=(path,keys,handler)=>app.get("/mc/api/directory/"+path,requireOperator,limiter,async(req,res,next)=>{
     try{
@@ -63,13 +63,14 @@ export function registerDirectory(app,{db,requireOperator,platformDecision,polic
     return ok({release:selected,records,nextCursor:rows.length>f.limit?records.at(-1).nces_lea_id:null});
   });
   // DIST-LINKS 03: one release as the signed file each district's superintendent uploads
-  // (src/federal-directory-routes.js). Signed with the policy-bundle key.
+  // (src/federal-directory-routes.js). Signed with the policy-bundle key,
+  // which goes through the key registry like every other signature: a revoked one is refused.
   route("releases/:releaseId/file",[],async(c,f,req)=>{
     if(!uuid.test(req.params.releaseId))return {status:400,body:{error:"invalid_query"}};
-    let keys; try{keys=policyKeys();}catch{keys=null;}
-    if(!keys)return {status:503,body:{error:"policy_signing_not_configured"}};
     const selected=await release(c,req.params.releaseId);
     if(!selected)return notFound();
+    let keys; try{keys=await signingKeysFor(c);}catch(e){if(e.code&&e.code!=="policy_key_revoked")throw e; return {status:503,body:{error:e.code||"policy_signing_not_configured"}};}
+    if(!keys)return {status:503,body:{error:"policy_signing_not_configured"}};
     const {rows}=await c.query(`SELECT nces_lea_id,jurisdiction,name,physical_address->>'city' AS city,website FROM district_directory_agencies
       WHERE release_id=$1 ORDER BY nces_lea_id COLLATE "C"`,[selected.id]);
     return {status:200,body:signDirectory({format:DIRECTORY_FORMAT,issued_at:new Date().toISOString(),

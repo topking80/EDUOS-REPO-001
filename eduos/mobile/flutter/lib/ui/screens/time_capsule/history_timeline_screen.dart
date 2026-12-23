@@ -162,7 +162,7 @@ class _HistoryTimelineState extends State<HistoryTimeline> {
     Widget drop(String label, String? value, List<String> options, Map<String, String> names, void Function(String?) set) => SizedBox(
           width: 190,
           child: DropdownButtonFormField<String?>(
-            value: value,
+            initialValue: value,
             isExpanded: true,
             decoration: InputDecoration(labelText: label, isDense: true),
             items: [

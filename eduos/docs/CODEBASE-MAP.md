@@ -20,7 +20,7 @@ session reaches only `/api/viewer`. A viewer buys stream passes through the dist
 
 | Part | Where | What it does |
 | --- | --- | --- |
-| API server | `eduos/src/` | Node 22 and Express 5. Signs people in, checks roles, reads and writes the database |
+| API server | `eduos/src/` | Node 24 and Express 5. Signs people in, checks roles, reads and writes the database |
 | Database | `eduos/db/` | Numbered PostgreSQL migrations plus the grants template |
 | Web app | `eduos/public/app/` | Plain JavaScript, installable on a phone at `/app/`; includes artwork-backed state/territory picker, territory home and Select a District screens (sheets 132-144) routed to closest real pages |
 | Flutter app | `eduos/mobile/flutter/` | Native app for Android, iOS and Windows |
@@ -160,7 +160,7 @@ Migration `306_lrn01_resource_standard_alignments.sql` links catalog resources f
 Migration `307_lrn03_course_curriculum_alignments.sql` links courses to state standards sets and preserves independent approval and retirement history.
 
 `curriculum-unit-routes.js` handles course curriculum units: course managers write drafts, the school's principal can review or send them back, and the district curriculum lead has the final say: only they publish or retire, and publishing a new version retires the old one.
-Lesson Studio's reviewed preview posts to the course's `curriculum-units/from-lesson` route. `src/lesson-handoff.js` validates the snapshot and uses the teacher text exporter to create an ordinary curriculum draft. Checkpoints stay in the browser.
+Lesson Studio's reviewed preview posts to the course's `curriculum-units/from-lesson` route. `src/lesson-handoff.js` validates the snapshot and uses the teacher text exporter to create an ordinary curriculum draft. Checkpoints stay in the browser. During the same working session, the teacher can re-preview and confirm a revision-checked PATCH to `/api/learning/curriculum-units/:id/from-lesson` for that same draft. Student exports remain separate; a stale or submitted draft must be handled through Curriculum.
 Migrations `332_lrn04_curriculum_units.sql`, `334_lrn04_principal_curriculum_publishing.sql` `335_lrn04_curriculum_unit_standards.sql` (standards tags from the course's approved LRN-03 sets) and `341_lrn04_curriculum_syllabus_outlines.sql` (a syllabus or unit outline is enough unless the district asks for full units) keep every version, block deletes and edits after submission, and require a publisher other than the author.
 The web app's `VIEWS.curriculum` and the Flutter `curriculum_screen.dart` open from each course card: authors write units, tag them with standards from the course's approved sets and send them for review, principals approve them for the district, and the district publishes or retires them.
 
@@ -205,6 +205,8 @@ Migration
 `322_fin05_vendor_invoices.sql` and the same route file record accounts-payable vendor invoices against an
 issued purchase order, creating the matching FIN-13 `vendor_payment` action and refusing invoices whose
 live total exceeds the order total.
+Migration `379_fin05_purchase_order_receipts.sql` adds line receipts and reasoned reversals. The same routes
+report net received value and invoice coverage without changing FIN-13 decisions.
 `grants-routes.js` and `330_fin11_grants_administration.sql` handle district and school grants,
 independent approval, expenditure limits and closure. The Grants tab in `public/app/app.js`
 and `mobile/flutter/lib/ui/screens/grants_screen.dart` uses those routes for school and district leaders.
@@ -221,7 +223,8 @@ the list published as https.
 
 Some work runs as jobs, not routes, started by `package.json` scripts: database migrations, the synthetic
 [restore rehearsal](MIGRATIONS.md#restore-rehearsal-inf-05) (`scripts/restore-drill.js`), the [rollback rehearsal](ROLLBACK.md)
-(`test/integration/rollback.test.js`, skipped unless given the previous release's commit), retention,
+(`test/integration/rollback.test.js`, skipped unless given the previous release's commit), the
+[load run](PERFORMANCE.md#load-many-sessions-at-once) (`test/integration/load.test.js`, skipped unless asked for), retention,
 webhook delivery, SIS sync, donation charges, arrival escalations and history preservation.
 
 The API starts `src/cox-reminders.js` for Classroom Exchange. It also queues command notices from
@@ -230,8 +233,8 @@ The API starts `src/cox-reminders.js` for Classroom Exchange. It also queues com
 ## The database
 
 - **Substitute bus drivers (TRN-04).** `db/344_trn04_substitute_driver_handoff.sql` links an assigned coverage shift to a route. `src/transport-routes.js` serves the handoff, manifest and run endpoints.
-- **Bus eligibility (TRN-06 slice 1).** `db/385_trn06_eligibility_rules.sql` holds the district's rules and append-only decisions per learner and school year, behind definers; `src/transport-eligibility.js` checks the input and `src/transport-routes.js` serves `/api/transport/eligibility/*` and the warning or refusal at rider assignment.
-- **Bus eligibility home address (TRN-06 slice 2).** `db/386_trn06_home_addresses.sql` holds one closed home address per learner behind definers (the guardian, the school's principal or vice principal, the superintendent); `src/transport-eligibility.js` checks it and `src/transport-routes.js` serves `/api/transport/eligibility/students/:studentId/home-address`. A change of school or records deletion removes it; the records export leaves it out.
+- **Bus eligibility (TRN-06 slice 1).** `db/386_trn06_eligibility_rules.sql` holds the district's rules and append-only decisions per learner and school year, behind definers; `src/transport-eligibility.js` checks the input and `src/transport-routes.js` serves `/api/transport/eligibility/*` and the warning or refusal at rider assignment.
+- **Bus eligibility home address (TRN-06 slice 2).** `db/388_trn06_home_addresses.sql` holds one closed home address per learner behind definers (the guardian, the school's principal or vice principal, the superintendent); `src/transport-eligibility.js` checks it and `src/transport-routes.js` serves `/api/transport/eligibility/students/:studentId/home-address`. A change of school or records deletion removes it; the records export leaves it out.
 
 The database itself enforces who sees which rows, so a bug in a route can't leak another district's data.
 The migrations in `db/` run in number order, from `001_initial.sql` upward.
@@ -279,9 +282,11 @@ installs on a phone from `/app/`.
 - **Operations counts (OPS-16):** `VIEWS.opsanalytics`, opened from the School and District overview, and
   `operations_analytics_screen.dart` in Flutter show principals, vice principals and the superintendent the
   counts `GET /api/operations-analytics` returns, and nothing more.
-- **Meal service (OPS-09):** Web `VIEWS.meals` and Flutter `cafeteria_screen.dart` use `src/meal-service-routes.js`.
+- **Meal service (OPS-09 and OPS-10):** Web `VIEWS.meals` and Flutter `cafeteria_screen.dart` use `src/meal-service-routes.js`.
   Lunch staff record and void meals at their school and can open the existing operations queue.
-  Principals (including vice principals), superintendents and IT administrators see daily counts only.
+  Principals (including vice principals), superintendents and IT administrators see daily counts.
+  Web `VIEWS.mealaccounts` and the same Flutter screen show school prices and learner accounts.
+  Families see only linked accounts. Lunch staff and district leads can deposit, and only district leads can correct entries.
 - **Payables (FIN-05):** `VIEWS.payables` in the principal and superintendent tabs shows the accounts-payable
   aging report with an as-of date, per-currency bucket totals and a CSV download. `payables_screen.dart` in
   Flutter shows the same report and points CSV download to the web app.
@@ -485,7 +490,7 @@ the owner. That's what catches a row policy that's too open. How to run them loc
 | unit | `eduos/test/*.test.js` | Server logic, route inventory, limiter order, migration grants |
 | integration | `eduos/test/integration/` | Routes and row policies against real PostgreSQL |
 | e2e | `dev/browser-smoke.mjs`, `scripts/smoke.sh` | The whole stack in Docker, each role's screens in headless Chrome, accessibility (axe) and the security policy |
-| flutter-mobile | `mobile/flutter/test/` | `flutter analyze` and `flutter test` |
+| flutter-mobile | `mobile/flutter/test/`, `mobile/flutter/tool/` | `flutter analyze`, `flutter test`, that the app connects with quantum-safe key exchange, and the Android build |
 | edge, roku-channel | `edge-platform/`, `clients/roku/` | The school device OS (enrollment, update agents, container images) and the Roku channel |
 | ios-simulator | CI only | Runs only when iOS files change |
 | directory-boundary-verifier | CI only | Synthetic TIGER archive, conversion, inventory and offline staging tests; no release publication |

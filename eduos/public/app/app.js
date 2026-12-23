@@ -190,7 +190,7 @@ function applyBranding(b) {
 const ROLE_TABS = {
   pupil: [["home", "Home", "home"], ["schedule", "Schedule", "calendar"], ["progress", "Grades", "check"], ["portfolio", "My history", "book"], ["capsules", "Time Capsules", "spark"], ["library", "My library", "book"], ["courses", "Courses", "book"], ["christie", "Christie", "spark"], ["path", "My path", "path"], ["activities", "Clubs & Sports", "trophy"], ["news", "News", "news"], ["help", "Help", "shield"], ["schoolnotices", "School notices", "calendar"]],
   teacher: [["dashboard", "Dashboard", "home"], ["classes", "Classes", "grid"], ["schoolday", "School day", "bus"], ["staffing", "Staffing", "people"], ["courses", "Courses", "book"], ["contributions", "History items", "book"], ["grading", "Grading", "check"], ["copilot", "Christie", "spark"], ["activities", "Clubs & Sports", "trophy"], ["messages", "Messages", "chat"], ["network", "Colleagues", "people"], ["schoolnotices", "School notices", "calendar"]],
-  parent: [["children", "Children", "child"], ["capsules", "Time Capsules", "spark"], ["library", "Library books", "book"], ["arrival", "Arrival", "bus"], ["pickup", "Pick-up", "car"], ["activities", "Clubs & Sports", "trophy"], ["messages", "Messages", "chat"], ["alerts", "Alerts", "bell"], ["schoolnotices", "School notices", "calendar"]],
+  parent: [["children", "Children", "child"], ["mealaccounts", "Meal accounts", "utensils"], ["capsules", "Time Capsules", "spark"], ["library", "Library books", "book"], ["arrival", "Arrival", "bus"], ["pickup", "Pick-up", "car"], ["activities", "Clubs & Sports", "trophy"], ["messages", "Messages", "chat"], ["alerts", "Alerts", "bell"], ["schoolnotices", "School notices", "calendar"]],
   librarian: [["library", "Library desk", "book"], ["mediacenter", "Media center", "check"], ["messages", "Messages", "chat"], ["schoolnotices", "School notices", "calendar"]],
   // A vice principal gets this plus every principal tab (tabsFor).
   vice_principal: [["operations", "Operations", "grid"]],
@@ -1148,6 +1148,7 @@ const SUBVIEWS = ["staffing", "course", "lesson", "quiz", "attempt", "mastery", 
 function parentTab(tab) {
   if (!SUBVIEWS.includes(tab) || tabsFor().some(t => t[0] === tab)) return tab;
   if (["review", "rubric"].includes(tab)) return "grading";
+  if (tab === "mealaccounts") return "meals";
   if (tab === "history") return "history";
   if (tab === "capsule") return "capsules";
   if (tab === "draft") return "network";
@@ -5358,11 +5359,31 @@ VIEWS.budgets = async () => {
             })()))))))
         : empty(state.budgetsYear ? `No budgets for ${state.budgetsYear}.` : "No budgets yet."));
 
+    // OPS-15: the district-wide rollup, for the year in the filter.
+    let districtCard = null;
+    if (canDecide) {
+      const report = state.budgetsYear
+        ? (await safe(api.get(`/api/finance/district-budget-report?fiscalYear=${encodeURIComponent(state.budgetsYear)}`)))?.data : null;
+      const columns = [["Budgeted", "budgetedCents"], ["Committed", "committedCents"], ["Invoiced", "invoicedCents"], ["Remaining", "remainingCents"]];
+      const amounts = row => columns.map(([, key]) => h("td", {}, budgetMoney(row[key])));
+      districtCard = h("section", { class: "card", "aria-label": "District report" }, h("h3", {}, "District report"),
+        !state.budgetsYear ? h("p", { class: "muted" }, "Enter a fiscal year above to compare every school.")
+          : !report ? empty("Couldn't load the district report. Try again.")
+          : !report.schools.length ? empty("No schools in this district yet.")
+          : h("div", { class: "tablewrap", role: "region", "aria-label": `District budget ${report.fiscalYear}`, tabindex: 0 },
+            h("table", {}, h("caption", { class: "sr" }, `Budget by school for ${report.fiscalYear}`),
+              h("thead", {}, h("tr", {}, ["School", ...columns.map(([label]) => label), "Status"].map(x => h("th", { scope: "col" }, x)))),
+              h("tbody", {}, report.schools.map(r => h("tr", {}, h("th", { scope: "row" }, r.schoolName), amounts(r),
+                h("td", {}, Object.entries(r.budgetStatusCounts).filter(([, n]) => n).map(([status, n]) => `${n} ${status}`).join(", ") || "No budget")))),
+              h("tfoot", {}, h("tr", {}, h("th", { scope: "row" }, "District total"), amounts(report.districtTotal), h("td", {}))))));
+    }
+
     const nodes = [
       h("h2", {}, "Budgets"),
       h("p", { class: "muted" }, "School budgets by fiscal year. Amounts are shown in USD."),
       h("section", { class: "card", "aria-label": "Fiscal year filter" }, yearForm),
       createCard(),
+      districtCard,
       listCard
     ];
 
@@ -9611,6 +9632,7 @@ const XR_ERRORS = { exchange_signing_not_configured: "This server has no exchang
   malformed: "The terms file is damaged or not in the expected format.", not_for_this_district: "Those terms are for another district.",
   consent_reference_required: "The district's rules need a recorded consent or authorization, and this agreement has none. Approve it again in Master Control with one.",
   recipient_outside_residency: "The district's residency rule doesn't allow sending data to this recipient.",
+  missing_quantum_safe_signature: "The terms are missing Master Control's quantum-safe signature. Download them again from Master Control.",
   key_revoked: "The terms were signed with a Master Control key that has been revoked. Download them again from Master Control.",
   agreement_not_started: "This agreement hasn't started yet.", agreement_ended: "This agreement has ended." };
 async function exchangeCard() {
@@ -9642,6 +9664,7 @@ const PB_ERRORS = { not_a_policy_bundle: "That isn't a policy bundle file.", mal
   altered: "The file was changed after Master Control signed it.", wrong_key: "It wasn't signed with the key this server trusts.",
   bad_signature: "The signature doesn't check out.", not_for_this_district: "That bundle is for another district.",
   older_than_received: "A newer bundle has already been received.", policy_key_not_configured: "This server has no Master Control key (MC_POLICY_PUBLIC_KEY).",
+  missing_quantum_safe_signature: "It's missing Master Control's quantum-safe signature. Ask Master Control to issue it again.",
   key_revoked: "It was signed with a Master Control key that has been revoked (MC_POLICY_REVOKED_KEYS)." };
 // FED-07: the jurisdiction rules EduOS follows, from the newest policy bundle in effect.
 const RESIDENCY_SCOPE = { any: "No restriction", us: "In the United States", in_state: "In the district's state" };
@@ -10713,7 +10736,7 @@ async function masterControlPoliciesCard() {
   return h("section", { class: "card", "aria-label": "Policies from Master Control" }, h("h2", {}, "Policies from Master Control"),
     h("p", { class: "small muted" }, "Signed policy bundles issued for this district, kept as received. EduOS follows the jurisdiction rules in the newest one in effect (below); nothing else in the district's settings changes."),
     d.configured ? h("p", { class: "small" }, (d.fingerprints || [d.fingerprint]).length > 1 ? "Trusted signing key fingerprints (a rotation is under way) " : "Trusted signing key fingerprint ",
-        (d.fingerprints || [d.fingerprint]).map((f, i) => [i ? ", " : "", h("code", {}, f)]), ". Check they match what Master Control shows.",
+        (d.fingerprints || [d.fingerprint]).map((f, i) => [i ? ", " : "", h("code", { class: "wrap" }, f)]), ". Check they match what Master Control shows.",
         d.revokedFingerprints?.length ? [" Revoked: ", d.revokedFingerprints.map((f, i) => [i ? ", " : "", h("code", {}, f)]), "."] : null)
       : h("p", { class: "notice" }, PB_ERRORS.policy_key_not_configured),
     latest ? h("div", {}, h("h3", {}, `Version ${latest.version}${latest.kind === "rollback" ? " (rollback)" : ""}`),
@@ -11957,6 +11980,108 @@ VIEWS.healthoffice = async () => state.me.role === "nurse"
   ? [...await healthVisitsSection(), await healthEmergencyReviewCard(), await schoolPhysicalsCard(), await travelCardsCard(), ...[await specializedOpsView()].flat()].filter(Boolean) : specializedOpsView();
 VIEWS.facilities = specializedOpsView;
 
+SUBVIEWS.push("mealaccounts");
+VIEWS.mealaccounts = async () => {
+  const role = state.me.role, family = role === "parent", district = ["superintendent", "it_admin"].includes(role);
+  const base = "/api/meal-service";
+  const status = h("p", { role: "status", tabindex: -1 });
+  const results = h("div", { class: "btns" }), account = h("div", {}), prices = h("div", {});
+  const card = h("section", { class: "card", "aria-label": "Meal accounts" },
+    h("h2", {}, "Meal accounts"), h("p", {}, "Meals are served regardless of the account balance."));
+  const clear = () => { results.replaceChildren(); account.replaceChildren(); status.textContent = ""; };
+  const school = district ? h("select", { required: true, onchange: () => { clear(); prices.replaceChildren(); } },
+    h("option", { value: "" }, "Choose a school"),
+    (await api.get("/api/schools")).data.map(s => h("option", { value: s.id }, s.name))) : null;
+  const scope = () => school ? { schoolId: school.value } : {};
+
+  async function run(action) {
+    if (card.inert) return;
+    card.inert = true;
+    status.textContent = "";
+    try { await action(); }
+    catch (e) {
+      if (e.status === 401) return renderSignIn();
+      status.textContent = e.status === 400 ? "Check the details and try again." :
+        "Could not verify the account. Check the latest entries before trying again.";
+    } finally {
+      card.inert = false;
+      (status.textContent ? status : account.querySelector("h3") || results.firstChild || status).focus();
+    }
+  }
+
+  function choice(s) {
+    const name = [s.displayName || s.display_name, s.localStudentNumber || s.school_name].filter(Boolean).join(" · ");
+    const path = base + "/accounts/" + encodeURIComponent(s.id);
+    async function load() {
+      account.replaceChildren();
+      prices.replaceChildren();
+      const { data } = await api.get(path);
+      const kinds = { charge: "Meal charge", charge_void: "Meal void", deposit: "Deposit", correction: "Correction" };
+      account.append(h("h3", { tabindex: -1 }, name + " · Balance " + money(data.balanceCents)));
+      if (district || role === "lunch_staff") account.append(entry(false));
+      if (district) account.append(entry(true));
+      account.append(h("h3", {}, "Account activity"), data.entries.length ? h("ul", { class: "list" },
+        data.entries.map(e => h("li", {}, kinds[e.kind] + " · " + money(e.amountCents) + " · " +
+          new Date(e.recordedAt).toLocaleString()))) : empty("No entries yet. Meals and payments will appear here."));
+    }
+    function entry(correction) {
+      const label = correction ? "Correction" : "Deposit";
+      const amount = h("input", { type: "number", step: "0.01", min: correction ? -1000 : 0.01, max: 1000, required: true });
+      const note = h("input", { maxlength: 200, required: correction, autocomplete: "off" });
+      return h("form", { class: "row wrap", onsubmit: e => {
+        e.preventDefault();
+        run(async () => {
+          const amountCents = Math.round(amount.valueAsNumber * 100);
+          if (!amountCents || (correction && !note.value.trim())) {
+            status.textContent = "Enter a nonzero correction and a reason.";
+            return;
+          }
+          await api.post(path + (correction ? "/corrections" : "/deposits"),
+            { amountCents, [correction ? "reason" : "note"]: note.value.trim() || undefined });
+          status.textContent = label + " recorded.";
+          try { await load(); }
+          catch (error) {
+            if (error.status === 401) throw error;
+            status.textContent += " Select the learner again to refresh the balance.";
+          }
+        });
+      } }, h("label", {}, label + " in dollars" + (correction ? " (use − to subtract)" : ""), amount),
+      h("label", {}, correction ? "Reason" : "Note (optional)", note),
+      h("button", { class: "btn", type: "submit" }, "Record " + label.toLowerCase()));
+    }
+    return h("button", { class: "btn", onclick: () => run(load) }, name);
+  }
+
+  if (family) {
+    const { data } = await api.get("/api/family/children");
+    results.append(...data.map(choice));
+    if (!data.length) status.textContent = "No linked learners. Contact your school for help.";
+  } else {
+    const search = h("input", { type: "search", required: true, maxlength: 64, autocomplete: "off", oninput: clear });
+    if (school) card.append(h("label", {}, "School", school));
+    card.append(h("form", { class: "row wrap", onsubmit: e => {
+        e.preventDefault();
+        if (school && !school.reportValidity()) return;
+        clear();
+        run(async () => {
+          const { data } = await api.get(base + "/account-learners?" + new URLSearchParams({ q: search.value.trim(), ...scope() }));
+          results.append(...data.map(choice));
+          if (!data.length) status.textContent = "No match. Try another name or number.";
+        });
+      } }, h("label", {}, "Learner name or school number", search), h("button", { class: "btn" }, "Find account")),
+      h("button", { class: "btn", onclick: () => {
+        if (school && !school.reportValidity()) return;
+        run(async () => {
+          const { data } = await api.get(base + "/prices?" + new URLSearchParams(scope()));
+          prices.replaceChildren(h("h3", {}, "School meal prices"), ...data.current.map(p => h("p", {}, p.service + " · " + p.category + " · " + money(p.priceCents))));
+          status.textContent = data.current.length ? "Current prices loaded." : "No prices set for this school.";
+        });
+      } }, "School meal prices"));
+  }
+  card.append(status, prices, results, account);
+  return family ? card : [back("meals", "Meal service"), card];
+};
+
 async function mealServiceCard() {
   const staff = state.me.role === "lunch_staff";
   const district = ["superintendent", "it_admin"].includes(state.me.role);
@@ -11972,7 +12097,8 @@ async function mealServiceCard() {
   const results = h("div", { class: "btns" }), totals = h("div", {}), list = h("ul", { class: "list" });
   const status = h("p", { role: "status" });
   const card = h("section", { class: "card", "aria-label": "Meal service" },
-    h("h2", {}, staff ? "Meal register" : "Daily meal counts"));
+    h("h2", {}, staff ? "Meal register" : "Daily meal counts"),
+    h("button", { class: "btn", onclick: () => go("mealaccounts") }, "Meal accounts"));
   const learner = s => [s.displayName, s.localStudentNumber].filter(Boolean).join(" · ") || "Learner unavailable";
 
   async function refresh() {
@@ -13068,6 +13194,74 @@ async function cosMineCard() {
     h("p", { class: "small muted" }, "Assigned by the superintendent's office."),
     h("button", { class: "btn block", type: "button", onclick: () => go("followups") }, icon("check"), "Open my follow-ups"));
 }
+// HD-03: a person's own support requests (src/support-request-routes.js). The
+// server keeps them to this person and school; this only lays them out.
+const SUPPORT_CATEGORY = { account: "Signing in or my account", accessibility: "Accessibility", teaching: "Teaching", family: "Family",
+  school_operations: "School operations", finance: "Finance", technical: "Something is broken", other: "Something else" };
+const SUPPORT_IMPACT = { blocked: "I can't do my work", degraded: "I can, but with difficulty", question: "I have a question" };
+const SUPPORT_STATUS = { new: ["expected", "Sent"], triaged: ["expected", "Being looked at"], assigned: ["expected", "Assigned"],
+  in_progress: ["expected", "In progress"], waiting_on_requester: ["absent", "Waiting for your answer"], resolved: ["present", "Resolved"], closed: ["none", "Closed"] };
+const SUPPORT_NO_ACCESS = ["pupil", "volunteer", "chief_of_staff", "athletic_trainer"];
+const SUPPORT_ERR = { request_closed: "This request is closed. Start a new one if you still need help.", not_resolved: "Only a resolved request can be reopened.",
+  too_many_replies: "This request has too many replies. Start a new one.", request_not_found: "That request isn't here any more." };
+const supportError = e => SUPPORT_ERR[e.body?.error] || (e.status === 429 ? "Too many tries. Wait a minute." : e.status === 409 ? "That can't be done now. Reload to see the request." : "Couldn't save that. Try again.");
+
+VIEWS.support = async () => {
+  if (SUPPORT_NO_ACCESS.includes(state.me.membershipRole || state.me.role)) return (VIEWS[tabsFor()[0]?.[0]] || VIEWS.me)();
+  const show = supportId => openView("support", { supportId });
+  const statusChip = status => chip(...(SUPPORT_STATUS[status] || ["none", status]));
+  const send = async (path, body, message, then) => {
+    try { const r = await api.post(path, body); toast(message); then(r); }
+    catch (e) { toast(supportError(e)); }
+  };
+  const heading = [back("me", "Account"), h("h2", {}, "Help requests"),
+    h("p", { class: "notice" }, "This is not for emergencies. If someone is in danger, call 911 and follow your school's emergency plan.")];
+
+  if (state.supportId) {
+    const one = (await api.get(`/api/support/requests/${encodeURIComponent(state.supportId)}`)).data;
+    const path = `/api/support/requests/${one.id}`;
+    const reply = h("textarea", { id: "support-reply", rows: 4, maxlength: 4000, required: true });
+    return [...heading,
+      h("button", { class: "btn small", type: "button", onclick: () => show(null) }, "All my requests"),
+      h("section", { class: "card stack", "aria-label": "Request" }, h("h3", {}, one.subject),
+        h("p", { class: "small muted" }, `${one.reference} · ${SUPPORT_CATEGORY[one.category] || one.category} · sent ${fmtDay(one.createdAt)}`),
+        h("p", {}, statusChip(one.status)), h("p", {}, one.description)),
+      h("section", { class: "card stack", "aria-label": "Replies" }, h("h3", {}, "Replies"),
+        one.replies.length ? h("ul", { class: "list" }, one.replies.map(r => h("li", {}, h("b", {}, r.mine ? "You" : "Support"),
+          h("span", { class: "small muted" }, ` · ${fmtDay(r.createdAt)} ${fmtTime(r.createdAt)}`), h("p", {}, r.body)))) : empty("No replies yet."),
+        one.status === "closed" ? h("p", { class: "muted" }, "This request is closed.") : h("form", { class: "stack", onsubmit: e => {
+          e.preventDefault();
+          send(`${path}/replies`, { body: reply.value.trim() }, "Reply sent.", () => show(one.id));
+        } }, h("label", { for: "support-reply" }, "Your reply"), reply, h("button", { class: "btn primary", type: "submit" }, "Send reply"))),
+      one.status === "closed" ? null : h("div", { class: "row wrap" },
+        one.status === "resolved" ? h("button", { class: "btn", type: "button", onclick: () => send(`${path}/reopen`, {}, "Reopened.", () => show(one.id)) }, "Still not fixed: reopen") : null,
+        h("button", { class: "btn", type: "button", onclick: async () => {
+          if (await ask({ title: "Close this request?", text: "You can't reply to a closed request.", confirm: "Close request" })) send(`${path}/close`, {}, "Closed.", () => show(one.id));
+        } }, "Close request"))];
+  }
+
+  const list = (await api.get("/api/support/requests")).data;
+  const select = (id, options) => h("select", { id, required: true }, h("option", { value: "" }, "Choose one"),
+    Object.entries(options).map(([value, label]) => h("option", { value }, label)));
+  const category = select("support-category", SUPPORT_CATEGORY), impact = select("support-impact", SUPPORT_IMPACT);
+  const subject = h("input", { id: "support-subject", required: true, maxlength: 120 });
+  const description = h("textarea", { id: "support-description", rows: 5, required: true, maxlength: 4000 });
+  return [...heading,
+    h("section", { class: "card", "aria-label": "My requests" }, h("h3", {}, "My requests"),
+      list.length ? h("ul", { class: "list" }, list.map(item => h("li", {}, h("button", { class: "row linkrow", type: "button", onclick: () => show(item.id) },
+        h("span", { class: "grow" }, h("b", {}, item.subject), h("p", { class: "small muted" }, `${item.reference} · ${fmtDay(item.createdAt)}`)), statusChip(item.status)))))
+        : empty("You haven't asked for help yet.")),
+    h("section", { class: "card", "aria-label": "Ask for help" }, h("h3", {}, "Ask for help"),
+      h("p", { class: "small muted" }, "Don't include student names, health, discipline or money details."),
+      h("form", { class: "stack", onsubmit: e => {
+        e.preventDefault();
+        send("/api/support/requests", { category: category.value, impact: impact.value, subject: subject.value.trim(), description: description.value.trim() },
+          "Request sent.", r => show(r.data.id));
+      } }, h("label", { for: "support-category" }, "What is it about?"), category, h("label", { for: "support-impact" }, "How much does it stop you?"), impact,
+        h("label", { for: "support-subject" }, "Short title"), subject, h("label", { for: "support-description" }, "What happened?"), description,
+        h("button", { class: "btn primary", type: "submit" }, "Send request")))];
+};
+
 // HD-01: only the synthetic /api/me fixture supplies this catalog version.
 const accessibilityGuide = {
   id: "accessibility", version: 1,
@@ -13197,6 +13391,7 @@ VIEWS.me = async () => {
     ["principal", "superintendent"].includes(state.me.role) ? h("button", { class: "btn block", type: "button", onclick: () => go("portfolioreview") }, icon("check"), "Teachers' work: rights and transfers") : null,
     ["principal", "vice_principal", "superintendent"].includes(state.me.role) ? h("button", { class: "btn block", type: "button", onclick: () => openView("rankings", { rankSchool: null }) }, icon("grid"), "U.S. News indicators") : null,
     ["counselor", "nurse", "sro"].includes(state.me.role) ? h("button", { class: "btn block", type: "button", onclick: () => go("emergencyrecords") }, icon("shield"), "Emergency access to a student's records") : null,
+    SUPPORT_NO_ACCESS.includes(state.me.membershipRole || state.me.role) ? null : h("button", { class: "btn block", type: "button", onclick: () => openView("support", { supportId: null }) }, icon("chat"), "Help requests"),
     h("button", { class: "btn block", type: "button", onclick: () => go("districtpages") }, icon("book"), "District and school pages"),
     h("button", { class: "btn block", type: "button", onclick: () => go("states") }, icon("book"), "State index"),
     ["superintendent", "principal"].includes(state.me.role) ? h("button", { class: "btn block", type: "button", onclick: () => go("licenses") }, icon("people"), "Staff licenses") : null,
