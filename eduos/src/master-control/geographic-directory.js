@@ -30,6 +30,20 @@ export function candidatePreview(snapshot,query){
  }
  return {...result,preview:features};
 }
+// Undefined means no data is available. Null means only the requested release is unavailable.
+export async function authorizedBoundaryProvider(c,releaseId,query){
+ const active=`SELECT 1 FROM district_boundary_releases r
+  JOIN district_boundary_publications p ON p.boundary_release_id=r.id
+  WHERE r.sealed AND p.withdrawn_at IS NULL`;
+ if(!(await c.query(active+" AND r.id=$1",[releaseId])).rowCount){
+  return (await c.query(active+" LIMIT 1")).rowCount ? null : undefined;
+ }
+ const {rows:features}=await c.query(`SELECT geometry,
+  jsonb_build_object('ncesLeaId',nces_lea_id,'jurisdiction',jurisdiction,'boundaryKind',boundary_kind) AS properties
+  FROM district_boundary_features WHERE boundary_release_id=$1 AND bounds @> point($2, $3)
+  ORDER BY nces_lea_id COLLATE "C", boundary_kind`,[releaseId,query.longitude,query.latitude]);
+ return {releaseId,features};
+}
 // No production provider is configured by default. Never read owner staging tables
 // or collect coordinates in logs. Provider must supply a reviewed release snapshot.
 export function registerGeographicDirectory(app,{db,requireOperator,platformDecision,provider=null}){
@@ -43,8 +57,8 @@ export function registerGeographicDirectory(app,{db,requireOperator,platformDeci
     const {rows:[auth]}=await c.query("SELECT service_platform_operator() AS allowed");
     if(!auth?.allowed)return {status:403,body:{error:"not_authorized"}};
     let q;try{if(Object.keys(req.query).length)throw Error("invalid_query");q=geographicQuery(req.body);}catch{return {status:400,body:{error:"invalid_query"}};}
-    if(!provider)return {status:503,body:{error:"boundary_data_unavailable",manualSelectionRequired:true}};
-    const snapshot=await provider(c,q.releaseId);
+    const snapshot=await provider?.(c,q.releaseId,q);
+    if(snapshot===undefined)return {status:503,body:{error:"boundary_data_unavailable",manualSelectionRequired:true}};
     if(!snapshot)return {status:404,body:{error:"boundary_release_not_found",manualSelectionRequired:true}};
     return {status:200,body:{data:candidatePreview(snapshot,q)}};
    });
