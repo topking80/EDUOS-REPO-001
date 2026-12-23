@@ -5223,14 +5223,20 @@ test("OPS-09: lunch staff search, serve and void while leaders see counts only",
         }
         return Response.json({ data: served ? [{ ...student, id: "m", service: "snack", status: "served" }] : [] });
       };
-      const tick = () => new Promise(resolve => setTimeout(resolve, 0));
+      const waitForRegister = async () => {
+        for (let i = 0; i < 100; i++) {
+          await new Promise(resolve => setTimeout(resolve, 10));
+          if (!card.inert) return;
+        }
+        throw new Error("Meal register stayed busy");
+      };
       card.querySelector("select").value = "snack";
       const record = async () => {
         search.value = "A&1";
         search.form.requestSubmit();
-        await tick();
+        await waitForRegister();
         card.querySelector("button.primary").click();
-        await tick();
+        await waitForRegister();
         return card.textContent;
       };
       const first = await record(), duplicate = await record();
@@ -5239,12 +5245,12 @@ test("OPS-09: lunch staff search, serve and void while leaders see counts only",
       const required = !reason.checkValidity();
       reason.value = "not_taken";
       reason.form.requestSubmit();
-      await tick();
+      await waitForRegister();
       const last = card.textContent, errors = [];
       for (const query of ["bad", "denied"]) {
         search.value = query;
         search.form.requestSubmit();
-        await tick();
+        await waitForRegister();
         errors.push(card.querySelector('[role="status"]').textContent);
       }
       return { calls, first, duplicate, required, last, errors };
