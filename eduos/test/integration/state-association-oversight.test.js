@@ -274,7 +274,8 @@ describe("ATH-14 state-overseen games and the association roster", { skip, concu
   it("ATH-07: an expired physical reaches the association only as eligible false, with no reason, date or word about it", async () => {
     const physical = (from, to) => admin.query(`INSERT INTO student_physical_clearances(district_id,school_id,student_id,cleared_on,expires_on,recorded_by)
       VALUES ($1,$2,$3,current_date+$4::int,current_date+$5::int,$6)`, [ID.d1, ID.s1, ID.alice, from, to, uid("p1")]);
-    await physical(-400, -2);
+    // Three days past, not one: the database's current_date is UTC, and eligibility uses the district's own date, which can still be yesterday.
+    await physical(-400, -3);
     assert.deepEqual(await ok(send("ad1", awayGame)), { sent: 2 });
     const [g] = await ok(overseen("elig-a"));
     assert.deepEqual(g.rosters.find(r => r.school === "S1").athletes,

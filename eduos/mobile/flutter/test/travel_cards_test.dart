@@ -3,14 +3,16 @@
 // (the four plain fields only) and marks an athlete treated, never offline; a
 // trainer whose own team travels sends its cards on the web, and reads its own
 // school's athletes' shared cards under "Our athletes" (db/353); a
-// guardian signs the district sports slip in Family Forms, and a learner is
-// never asked for it.
+// guardian declines the district sports slip in Family Forms (a yes needs a
+// fresh sign-in, SIGN-01, so it is signed on the web), and a learner is never
+// asked for it.
 import 'dart:convert';
 
 import 'package:eduos_mobile_branding/app/app_controller.dart';
 import 'package:eduos_mobile_branding/app/app_scope.dart';
 import 'package:eduos_mobile_branding/core/key_value_store.dart';
 import 'package:eduos_mobile_branding/core/session.dart';
+import 'package:eduos_mobile_branding/ui/screens/family_forms_screen.dart' show sportsSlipSignOnWeb;
 import 'package:eduos_mobile_branding/ui/screens/travel_cards_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -136,8 +138,8 @@ void main() {
     expect(find.textContaining('Mark '), findsNothing, reason: 'nothing to mark at home');
   });
 
-  testWidgets('a guardian signs the district sports slip in Family Forms', (tester) async {
-    var signed = false;
+  testWidgets('a guardian declines the district sports slip in Family Forms; a yes is signed on the web (SIGN-01)', (tester) async {
+    var answered = false;
     Map<String, Object?> slip() => {
           'id': 'ss1',
           'version': 1,
@@ -148,32 +150,36 @@ void main() {
           'statementSha256': 'b' * 64,
           'studentId': 'k1',
           'studentName': 'Ava Lopez',
-          'decision': signed ? 'granted' : null,
-          'signedName': signed ? 'Maria Lopez' : null,
-          'signedAt': signed ? now : null,
-          'signedByMe': signed,
+          'decision': answered ? 'declined' : null,
+          'signedName': answered ? 'Maria Lopez' : null,
+          'signedAt': answered ? now : null,
+          'signedByMe': answered,
         };
     final routes = <String, Handler>{
       'GET /api/family/sports-slips': (_) => {'data': [slip()]},
       'POST /api/family/sports-slips/ss1/sign': (_) {
-        signed = true;
-        return {'data': {'id': 'sig1', 'decision': 'granted'}};
+        answered = true;
+        return {'data': {'id': 'sig1', 'decision': 'declined'}};
       },
     };
     final fake = await pumpForms(tester, routes);
-    final sign = find.widgetWithText(FilledButton, 'Sign');
-    await tester.scrollUntilVisible(sign, 300, scrollable: find.byType(Scrollable).first);
+    final decline = find.widgetWithText(OutlinedButton, 'Decline');
+    await tester.scrollUntilVisible(decline, 300, scrollable: find.byType(Scrollable).first);
     expect(find.text('District sports slip: Ava Lopez'), findsOneWidget);
     expect(find.text('Waiting for you'), findsOneWidget);
-    await tester.enterText(find.widgetWithText(TextField, 'Type your full name to sign'), 'Maria Lopez');
+    // The phone can't make the fresh sign-in a yes needs, so it offers no Sign and says where to sign.
+    expect(find.widgetWithText(FilledButton, 'Sign'), findsNothing);
+    expect(find.text(sportsSlipSignOnWeb), findsOneWidget);
+    await tester.enterText(find.widgetWithText(TextField, 'Type your full name to decline'), 'Maria Lopez');
     await tester.tap(find.text('I have read this and I am this learner\'s parent or guardian.'));
     await tester.pumpAndSettle();
-    await tester.tap(sign);
+    await tester.tap(decline);
     await tester.pumpAndSettle();
     final body = jsonDecode(fake.sent('POST', '/api/family/sports-slips/ss1/sign').single.body) as Map;
-    expect(body, {'studentId': 'k1', 'decision': 'granted', 'signedName': 'Maria Lopez', 'consent': true, 'statementSha256': 'b' * 64});
-    await tester.scrollUntilVisible(find.text('Signed'), 300, scrollable: find.byType(Scrollable).first);
-    expect(find.text('Signed'), findsOneWidget);
+    expect(body, {'studentId': 'k1', 'decision': 'declined', 'signedName': 'Maria Lopez', 'consent': true, 'statementSha256': 'b' * 64});
+    expect(fake.sent('POST', '/api/signing/verifications'), isEmpty);
+    await tester.scrollUntilVisible(find.text('Declined'), 300, scrollable: find.byType(Scrollable).first);
+    expect(find.text('Declined'), findsOneWidget);
   });
 
   testWidgets('a learner never asks for the district sports slip', (tester) async {
