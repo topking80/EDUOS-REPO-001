@@ -117,6 +117,9 @@ describe("LRN-06 follow-ups against real PostgreSQL", { skip }, () => {
       const t = JSON.stringify(out);
       for (const x of ["Extra support", "Stretch group", "Challenge essay B", vWorkA.id, vWorkB.id, vQuizA.id]) assert.ok(!t.includes(x), `${officer} export: leaks ${x}`);
       for (const x of [...out.submissions, ...out.quizAttempts]) assert.ok(!("assignment_version_id" in x) && !("group_id" in x));
+      // Owner, 23 Dec 2026 ("Leave them out"): an export can reach the family, so group memberships and their ids never go in it.
+      assert.ok(!("course_group_members" in (out.otherRecords || {})) && !("course_groups" in (out.otherRecords || {})), `${officer} export: group memberships`);
+      for (const x of [groupA.id, groupB.id]) assert.ok(!t.includes(x), `${officer} export: leaks a group id`);
     }
     // Bob's work, made on version B, which keeps the base due date.
     await admin.query("BEGIN");

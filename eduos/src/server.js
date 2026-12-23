@@ -1859,7 +1859,9 @@ const EXPORT_SHAPED=new Set(["attendance_events","assignment_submissions","stude
 // The district learner export skips private-school invoice lines, the billing
 // rows with a learner ID. It also skips clinical records, confidential counselor
 // notes, audit logs, redaction tokens, and staff continuing education completions.
-const EXPORT_NEVER=/^(ho_|audit_events$|family_audit_events$|private_school_audit_events$|ps_invoice_lines$|student_redact_tokens$|counselor_case_notes$|staff_continuing_education_completions$)/;
+// LRN-06 course group memberships stay out too: an export can reach the family, and
+// families never see a group or its id (owner, 23 December 2026, "Leave them out").
+const EXPORT_NEVER=/^(ho_|audit_events$|family_audit_events$|private_school_audit_events$|ps_invoice_lines$|student_redact_tokens$|counselor_case_notes$|staff_continuing_education_completions$|course_group_members$)/;
 const EXPORT_SECRET_COLUMN=/(hash|token|secret|password|storage_key|object_key)$/i;
 async function otherLearnerRecords(client,studentId){
   const cols=(await client.query(`SELECT c.table_name::text AS t,c.column_name::text AS col FROM information_schema.columns c
