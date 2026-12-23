@@ -5187,6 +5187,84 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
   assert.deepEqual(a11y.map(v => `${v.screen}: ${v.id} (${v.impact}) ${v.help} :: ${v.nodes.join(" | ")}`), [], "accessibility violations (WCAG 2.2 A/AA, axe-core)");
 });
 
+test("OPS-09: lunch staff search, serve and void while leaders see counts only", { skip: !CHROME && !required && "Chrome not installed" }, async t => {
+  const { server, state, port } = await startServer();
+  t.after(() => { server.closeAllConnections?.(); server.close(); });
+  const chrome = await startChrome(t);
+  for (const role of ["lunch_staff", "principal", "superintendent", "it_admin"]) {
+    state.role = role;
+    const page = await Page.open(chrome.port);
+    t.after(() => page.close());
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/meals` });
+    assert.match(await page.mainText(), /Lunch · 0 served/);
+    if (role !== "lunch_staff") {
+      assert.equal(await page.eval('!!document.querySelector("main input[type=search], main button[aria-label^=Void]")'), false);
+      assert.equal(await page.eval('!!document.querySelector("main select")'), role !== "principal");
+      continue;
+    }
+    const result = await page.eval(`(async () => {
+      const card = document.querySelector('section[aria-label="Meal service"]');
+      const search = card.querySelector('input[type=search]');
+      const calls = [], original = window.fetch;
+      const student = { id: "s", displayName: "<b>Alice</b>", localStudentNumber: "A1", category: "reduced", priceCents: 123 };
+      let served = false;
+      window.fetch = async (path, init) => {
+        if (path === "/api/csrf") return Response.json({ csrfToken: "smoke" });
+        if (!String(path).startsWith("/api/meal-service/")) return original(path, init);
+        calls.push([path, init.body && JSON.parse(init.body)]);
+        if (path.endsWith("q=bad")) return Response.json({ error: "invalid_search" }, { status: 400 });
+        if (path.endsWith("q=denied")) return Response.json({ error: "forbidden" }, { status: 403 });
+        if (path.endsWith("/learners?q=A%261")) return Response.json({ data: [student] });
+        if (path.endsWith("/counts")) return Response.json({ data: [{ service: "snack", served: +served, voided: 0 }] });
+        if (init.method === "POST") {
+          if (served && path.endsWith("/meals")) return Response.json({ error: "already_served" }, { status: 409 });
+          served = path.endsWith("/meals");
+          return Response.json({ data: {} });
+        }
+        return Response.json({ data: served ? [{ ...student, id: "m", service: "snack", status: "served" }] : [] });
+      };
+      const tick = () => new Promise(resolve => setTimeout(resolve, 0));
+      card.querySelector("select").value = "snack";
+      const record = async () => {
+        search.value = "A&1";
+        search.form.requestSubmit();
+        await tick();
+        card.querySelector("button.primary").click();
+        await tick();
+        return card.textContent;
+      };
+      const first = await record(), duplicate = await record();
+      card.querySelector('button[aria-label^=Void]').click();
+      const reason = document.querySelector("dialog select");
+      const required = !reason.checkValidity();
+      reason.value = "not_taken";
+      reason.form.requestSubmit();
+      await tick();
+      const last = card.textContent, errors = [];
+      for (const query of ["bad", "denied"]) {
+        search.value = query;
+        search.form.requestSubmit();
+        await tick();
+        errors.push(card.querySelector('[role="status"]').textContent);
+      }
+      return { calls, first, duplicate, required, last, errors };
+    })()`);
+    assert.match(result.first, /Snack · 1 served.*<b>Alice<\/b>/s);
+    assert.doesNotMatch(result.first, /reduced|123|price|eligibility/i);
+    assert.match(result.duplicate, /already received/);
+    assert.match(result.errors[0], /Check the details/);
+    assert.match(result.errors[1], /access/);
+    assert.ok(result.required);
+    assert.match(result.last, /Meal voided.*Snack · 0 served/s);
+    assert.deepEqual(result.calls.filter(([, body]) => body), [
+      ["/api/meal-service/meals", { service: "snack", studentId: "s" }],
+      ["/api/meal-service/meals", { service: "snack", studentId: "s" }],
+      ["/api/meal-service/meals/m/void", { reason: "not_taken" }]
+    ]);
+    assert.deepEqual(page.errors, []);
+  }
+});
+
 test("OPS-16: operations counts open for school and district leaders only, as the API returns them", { skip: !CHROME && !required && "Chrome not installed" }, async t => {
   const { server, state, port } = await startServer();
   t.after(() => { server.closeAllConnections?.(); server.close(); });

@@ -200,8 +200,8 @@ const ROLE_TABS = {
   lunch_staff: [["meals", "Meal service", "utensils"], ["staffing", "Staffing", "people"], ["messages", "Messages", "chat"], ["schoolnotices", "School notices", "calendar"]],
   // TC-13: gift accounts once the superintendent designates them (db/140).
   school_secretary: [["gifts", "Gift accounts", "check"], ["staffing", "Staffing", "people"], ["crew", "Dismissal", "car"], ["messages", "Messages", "chat"], ["schoolnotices", "School notices", "calendar"]],
-  principal: [["overview", "School", "grid"], ["apps", "Apps", "apps"], ["capsules", "Time Capsules", "spark"], ["history", "Student history", "book"], ["staffing", "Staffing", "people"], ["library", "Library", "book"], ["courses", "Courses", "book"], ["pickup", "Pick-up", "car"], ["transport", "Transport", "bus"], ["activities", "Clubs & Sports", "trophy"], ["budgets", "Budgets", "ledger"], ["payables", "Payables", "ledger"], ["grants", "Grants", "ledger"], ["purchasing", "Purchasing", "ledger"], ["messages", "Messages", "chat"], ["network", "Colleagues", "people"], ["devices", "Rooms & devices", "server"], ["alerts", "Alerts", "bell"], ["schoolnotices", "School notices", "calendar"]],
-  superintendent: [["overview", "District", "grid"], ["apps", "Apps", "apps"], ["capsules", "Time Capsules", "spark"], ["history", "Student history", "book"], ["staffing", "Staffing", "people"], ["library", "Library", "book"], ["alerts", "Alerts", "bell"], ["transport", "Transport", "bus"], ["budgets", "Budgets", "ledger"], ["payables", "Payables", "ledger"], ["grants", "Grants", "ledger"], ["purchasing", "Purchasing", "ledger"], ["standards", "Curriculum", "book"], ["nodes", "Nodes", "server"], ["integrations", "Data links", "link"], ["followups", "Follow-ups", "check"], ["schoolnotices", "School notices", "calendar"]],
+  principal: [["overview", "School", "grid"], ["apps", "Apps", "apps"], ["capsules", "Time Capsules", "spark"], ["history", "Student history", "book"], ["staffing", "Staffing", "people"], ["library", "Library", "book"], ["meals", "Meal counts", "utensils"], ["courses", "Courses", "book"], ["pickup", "Pick-up", "car"], ["transport", "Transport", "bus"], ["activities", "Clubs & Sports", "trophy"], ["budgets", "Budgets", "ledger"], ["payables", "Payables", "ledger"], ["grants", "Grants", "ledger"], ["purchasing", "Purchasing", "ledger"], ["messages", "Messages", "chat"], ["network", "Colleagues", "people"], ["devices", "Rooms & devices", "server"], ["alerts", "Alerts", "bell"], ["schoolnotices", "School notices", "calendar"]],
+  superintendent: [["overview", "District", "grid"], ["apps", "Apps", "apps"], ["capsules", "Time Capsules", "spark"], ["history", "Student history", "book"], ["staffing", "Staffing", "people"], ["library", "Library", "book"], ["meals", "Meal counts", "utensils"], ["alerts", "Alerts", "bell"], ["transport", "Transport", "bus"], ["budgets", "Budgets", "ledger"], ["payables", "Payables", "ledger"], ["grants", "Grants", "ledger"], ["purchasing", "Purchasing", "ledger"], ["standards", "Curriculum", "book"], ["nodes", "Nodes", "server"], ["integrations", "Data links", "link"], ["followups", "Follow-ups", "check"], ["schoolnotices", "School notices", "calendar"]],
   driver: [["route", "Route", "bus"], ["handoffs", "Handoffs", "people"], ["messages", "Messages", "chat"], ["alerts", "Alerts", "bell"], ["schoolnotices", "School notices", "calendar"]],
   sro: [["safety", "Safety", "shield"], ["reunification", "Handoffs", "people"], ["crew", "Dismissal", "car"], ["alerts", "Alerts", "bell"], ["schoolnotices", "School notices", "calendar"]],
   coach: [["teams", "My teams", "trophy"], ["alerts", "Alerts", "bell"], ["schoolnotices", "School notices", "calendar"]],
@@ -209,7 +209,7 @@ const ROLE_TABS = {
   athletic_trainer: [["travel", "Traveling teams", "heart-pulse"], ["alerts", "Alerts", "bell"]],
   // COS-01: the district Chief of Staff, coordination only (db/186).
   chief_of_staff: [["cos", "District", "grid"], ["followups", "Follow-ups", "check"], ["alerts", "Alerts", "bell"]],
-  it_admin: [["apps", "Apps", "apps"], ["devices", "Classroom devices", "server"], ["nodes", "Nodes", "server"], ["integrations", "Data links", "link"], ["staffing", "Staffing", "people"], ["library", "Library", "book"]]
+  it_admin: [["apps", "Apps", "apps"], ["devices", "Classroom devices", "server"], ["nodes", "Nodes", "server"], ["integrations", "Data links", "link"], ["staffing", "Staffing", "people"], ["library", "Library", "book"], ["meals", "Meal counts", "utensils"]]
 };
 const APP_NAME = { chief_of_staff: "Chief of Staff", coach: "Coach", pupil: "Student", teacher: "Teacher", parent: "Family", principal: "School leader", superintendent: "District leader", driver: "Driver", sro: "School Resource Officer", librarian: "Librarian", vice_principal: "Vice Principal", counselor: "Guidance Counselor", nurse: "School Nurse", maintenance: "Maintenance", lunch_staff: "Lunch Staff", school_secretary: "School Secretary", it_admin: "District IT" };
 const state = { me: null, brand: null, tab: null, prevTab: null, unread: 0, home: null, safety: [], safetySig: "", payablesAsOf: "", budgetsYear: "", budgetId: null, grantsYear: "", grantsStatus: "", grantId: null, purchaseId: null };
@@ -11558,7 +11558,114 @@ async function healthVisitsSection() {
 VIEWS.healthoffice = async () => state.me.role === "nurse"
   ? [...await healthVisitsSection(), await healthEmergencyReviewCard(), await schoolPhysicalsCard(), await travelCardsCard(), ...[await specializedOpsView()].flat()].filter(Boolean) : specializedOpsView();
 VIEWS.facilities = specializedOpsView;
-VIEWS.meals = specializedOpsView;
+
+async function mealServiceCard() {
+  const staff = state.me.role === "lunch_staff";
+  const district = ["superintendent", "it_admin"].includes(state.me.role);
+  const base = "/api/meal-service";
+  const services = { breakfast: "Breakfast", lunch: "Lunch", snack: "Snack", supper: "Supper" };
+  const options = labels => Object.entries(labels).map(([value, label]) => h("option", { value }, label));
+  const date = h("input", { type: "date", value: district ? localDay() : "", required: district });
+  const school = district ? h("select", {}, h("option", { value: "" }, "All schools"),
+    (await api.get("/api/schools")).data.map(s => h("option", { value: s.id }, s.name))) : null;
+  const service = h("select", {}, options(services));
+  service.value = "lunch";
+  const search = h("input", { type: "search", required: true, maxlength: 64, autocomplete: "off" });
+  const results = h("div", { class: "btns" }), totals = h("div", {}), list = h("ul", { class: "list" });
+  const status = h("p", { role: "status" });
+  const card = h("section", { class: "card", "aria-label": "Meal service" },
+    h("h2", {}, staff ? "Meal register" : "Daily meal counts"));
+  const learner = s => [s.displayName, s.localStudentNumber].filter(Boolean).join(" · ") || "Learner unavailable";
+
+  async function refresh() {
+    const query = new URLSearchParams();
+    if (date.value) query.set("date", date.value);
+    if (school?.value) query.set("schoolId", school.value);
+    const [counts, meals] = await Promise.all([api.get(base + "/counts" + (query.size ? "?" + query : "")),
+      staff ? api.get(base + "/meals") : null]);
+    totals.replaceChildren(...Object.entries(services).map(([key, label]) => {
+      const rows = counts.data.filter(r => r.service === key);
+      const sum = field => rows.reduce((n, r) => n + r[field], 0);
+      return h("p", {}, h("strong", {}, label), ` · ${sum("served")} served · ${sum("voided")} voided`);
+    }));
+    if (!staff) return;
+    const served = meals.data.filter(m => m.status === "served").reverse();
+    list.replaceChildren(...served.map(m => {
+      const label = `${learner(m)} · ${services[m.service]} · ${fmtTime(m.servedAt)}`;
+      return h("li", { class: "row wrap" }, h("span", { class: "grow" }, label),
+        h("button", { class: "btn", type: "button", "aria-label": "Void " + label, onclick: async () => {
+          const reason = await dialogForm("Void " + label, () => {
+            const select = h("select", { required: true }, options({ "": "Choose a reason", duplicate: "Duplicate",
+              wrong_learner: "Wrong learner", not_taken: "Meal not taken", other: "Other" }));
+            return { fields: [h("label", {}, "Reason", select)], value: () => select.value };
+          }, "Void meal");
+          if (reason) save("/meals/" + encodeURIComponent(m.id) + "/void", { reason }, "Meal voided.");
+        } }, "Void"));
+    }));
+    if (!served.length) list.append(h("li", {}, empty("No meals served today. Search for a learner to record one.")));
+  }
+
+  async function run(action) {
+    if (card.inert) return;
+    card.inert = true;
+    status.textContent = "";
+    try { await action(); }
+    catch (e) {
+      if (e.status === 401) {
+        if (!card.isConnected) throw e;
+        return renderSignIn();
+      }
+      status.textContent = ({ already_served: "This learner already received this meal today.",
+        already_voided: "This meal was already voided.", not_school_day: "Only today’s meals can be voided.",
+        learner_not_found: "Learner unavailable. Search again." })[e.message] ||
+        ({ 400: "Check the details and try again.", 403: "You don’t have access to this action.",
+          409: "The record changed. Refresh and check it.", 429: "Too many requests. Try again in a minute." })[e.status] ||
+        "Could not verify the register. Refresh before trying again.";
+    } finally { card.inert = false; }
+  }
+
+  function save(path, body, message) {
+    return run(async () => {
+      await api.post(base + path, body);
+      search.value = "";
+      results.replaceChildren();
+      status.textContent = message;
+      try { await refresh(); }
+      catch (e) {
+        totals.replaceChildren();
+        list.replaceChildren();
+        if (e.status === 401) throw e;
+        status.textContent += " Refresh to see updated totals and meals.";
+      }
+    }).then(() => search.focus());
+  }
+
+  if (staff) card.append(h("form", { class: "stack", onsubmit: e => {
+    e.preventDefault();
+    run(async () => {
+      results.replaceChildren();
+      const { data } = await api.get(base + "/learners?q=" + encodeURIComponent(search.value.trim()));
+      status.textContent = data.length ? "Choose a learner to record the meal." : "No match. Try another name or number.";
+      results.append(...data.map(s => h("button", { type: "button", class: "btn primary",
+        onclick: () => save("/meals", { service: service.value, studentId: s.id }, "Meal recorded.") },
+      "Record " + service.value + " for " + learner(s))));
+    }).then(() => (results.firstChild || search).focus());
+  }, oninput: () => { results.replaceChildren(); status.textContent = ""; } },
+  h("label", {}, "Meal service", service), h("label", {}, "Learner name or school number", search),
+  h("button", { class: "btn", type: "submit" }, "Search")), results, h("h3", {}, "Today’s counts"));
+  card.append(h("form", { class: "row wrap", onsubmit: e => {
+    e.preventDefault();
+    run(async () => { await refresh(); status.textContent = "Counts updated."; }).then(() => e.submitter?.focus());
+  }, oninput: () => { totals.replaceChildren(); status.textContent = ""; } },
+  school && h("label", { class: "grow" }, "School", school), !staff && h("label", {}, district ? "Date" : "Date (blank for today)", date),
+  h("button", { type: "submit", class: "btn" }, "Refresh counts")), status, totals);
+  if (staff) card.append(h("h3", {}, "Meals served today"), list);
+  await run(refresh);
+  return card;
+}
+
+VIEWS.meals = async () => state.me.role === "lunch_staff"
+  ? [await mealServiceCard(), ...await specializedOpsView()] : mealServiceCard();
 // ----- 37.6.0 Well-being check-ins (opt-in) and crisis support -----
 // Learners tell a counselor how they are doing; nothing is scored or ranked.
 // Crisis words always show the 988 Lifeline (here and in Christie).
