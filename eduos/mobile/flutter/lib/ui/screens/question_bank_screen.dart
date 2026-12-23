@@ -101,7 +101,7 @@ class _QuestionBankScreenState extends State<QuestionBankScreen> {
           const Text('Write questions and add approved ones to a quiz on the web.'),
           const SizedBox(height: 12),
           DropdownButtonFormField<String>(
-            value: _pick,
+            initialValue: _pick,
             isExpanded: true,
             decoration: const InputDecoration(labelText: 'Which questions'),
             items: [

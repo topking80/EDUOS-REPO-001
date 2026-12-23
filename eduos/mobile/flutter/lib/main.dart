@@ -56,7 +56,7 @@ class EduOsApp extends StatelessWidget {
               useMaterial3: true,
               // 10-foot UI: roomier controls and a strong focus highlight.
               visualDensity: tv ? VisualDensity.comfortable : null,
-              focusColor: tv ? scheme.primary.withOpacity(0.28) : null,
+              focusColor: tv ? scheme.primary.withValues(alpha: 0.28) : null,
             ), display.readingSpacing),
             builder: (context, child) {
               // TV: larger text. Everyone: their own display settings, on top of the device's.

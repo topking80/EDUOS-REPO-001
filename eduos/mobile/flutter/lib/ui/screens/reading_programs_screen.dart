@@ -144,7 +144,7 @@ class _ReadingResultsScreenState extends State<ReadingResultsScreen> {
               const Text('Dated screening scores and the district\'s band label for each.'),
               const SizedBox(height: 12),
               DropdownButtonFormField<String>(
-                value: _window,
+                initialValue: _window,
                 isExpanded: true,
                 decoration: const InputDecoration(labelText: 'Screening window'),
                 items: [

@@ -159,14 +159,14 @@ class _DrillScheduleScreenState extends State<DrillScheduleScreen> {
                   SectionCard(title: 'Schedule a drill', children: [
                     const Text('Only school leaders see the schedule, so a drill can stay unannounced.'),
                     DropdownButtonFormField<String>(
-                      value: _newKind,
+                      initialValue: _newKind,
                       decoration: const InputDecoration(labelText: 'Drill'),
                       items: [for (final e in drillKind.entries) DropdownMenuItem(value: e.key, child: Text(e.value))],
                       onChanged: (v) => setState(() => _newKind = v ?? _newKind),
                     ),
                     if (sup)
                       DropdownButtonFormField<String?>(
-                        value: school,
+                        initialValue: school,
                         isExpanded: true,
                         decoration: const InputDecoration(labelText: 'School'),
                         items: [
@@ -350,7 +350,7 @@ class _SchoolPlansScreenState extends State<SchoolPlansScreen> {
                       : 'What to do in each kind of alert at your school. School leaders write and approve these.'),
                   if (app.me?.role == 'superintendent')
                     DropdownButtonFormField<String>(
-                      value: _school,
+                      initialValue: _school,
                       isExpanded: true,
                       decoration: const InputDecoration(labelText: 'School'),
                       items: [for (final s in schools) DropdownMenuItem(value: str(s['id']), child: Text(str(s['name'], 'School')))],

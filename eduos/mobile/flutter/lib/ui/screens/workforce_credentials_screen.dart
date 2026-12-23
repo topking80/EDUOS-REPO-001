@@ -148,7 +148,7 @@ class _RecordsScreenState extends State<_RecordsScreen> {
         return ListView(padding: const EdgeInsets.all(16), children: [
           SectionCard(children: [
             DropdownButtonFormField<String>(
-              value: _year,
+              initialValue: _year,
               isExpanded: true,
               decoration: const InputDecoration(labelText: 'School year'),
               items: [

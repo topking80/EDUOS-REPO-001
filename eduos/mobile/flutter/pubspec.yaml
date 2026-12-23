@@ -5,7 +5,9 @@ version: 37.7.4+370704
 
 environment:
   sdk: '>=3.3.0 <4.0.0'
-  flutter: '>=3.19.0'
+  # 3.47.8 is the first with Dart 3.13.7, whose HTTPS offers the quantum-safe
+  # key exchange (SEC-09). ci.yml proves it with tool/quantum_safe_tls.mjs.
+  flutter: '>=3.47.8'
 
 dependencies:
   flutter:

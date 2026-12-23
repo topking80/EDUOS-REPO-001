@@ -110,7 +110,7 @@ class _EmployeeChecklistsScreenState extends State<EmployeeChecklistsScreen> {
                 const EmptyState('No staff accounts are available for review.'),
               if (people.isNotEmpty) ...[
                 DropdownButtonFormField<String>(
-                  value: selected,
+                  initialValue: selected,
                   isExpanded: true,
                   decoration: const InputDecoration(labelText: 'Staff member'),
                   items: [
@@ -123,7 +123,7 @@ class _EmployeeChecklistsScreenState extends State<EmployeeChecklistsScreen> {
                   onChanged: _busy ? null : (value) => setState(() => _userId = value),
                 ),
                 DropdownButtonFormField<String>(
-                  value: _kind,
+                  initialValue: _kind,
                   decoration: const InputDecoration(labelText: 'Checklist type'),
                   items: const [
                     DropdownMenuItem(value: 'onboarding', child: Text('Onboarding')),

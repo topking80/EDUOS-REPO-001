@@ -535,7 +535,7 @@ class _RestrictionFormState extends State<_RestrictionForm> {
       Text('Add a restriction', style: Theme.of(context).textTheme.titleSmall),
       _LearnerPicker(students: widget.students, label: 'Learner', onChanged: (s) => _student = s == null ? null : str(s['id'])),
       DropdownButtonFormField<String>(
-        value: _kind,
+        initialValue: _kind,
         decoration: const InputDecoration(labelText: 'Type'),
         items: const [
           DropdownMenuItem(value: 'do_not_release', child: Text('Do not release to')),

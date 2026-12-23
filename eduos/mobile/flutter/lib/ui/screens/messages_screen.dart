@@ -342,7 +342,7 @@ class _ComposeScreenState extends State<ComposeScreen> {
             const EmptyState('There\'s nobody you can message yet.')
           else ...[
             DropdownButtonFormField<Contact>(
-              value: _to,
+              initialValue: _to,
               isExpanded: true,
               decoration: const InputDecoration(labelText: 'To'),
               items: [

@@ -144,7 +144,7 @@ class _GrantsScreenState extends State<GrantsScreen> {
           TextField(controller: _filter, onSubmitted: (_) => _apply(),
               decoration: InputDecoration(labelText: 'Fiscal year', helperText: 'YYYY-YY or blank for all years', errorText: _error)),
           DropdownButtonFormField<String>(
-            value: _status,
+            initialValue: _status,
             decoration: const InputDecoration(labelText: 'Status'),
             items: [for (final s in _statuses.entries) DropdownMenuItem(value: s.key, child: Text(s.value))],
             onChanged: (value) => _status = value ?? '',

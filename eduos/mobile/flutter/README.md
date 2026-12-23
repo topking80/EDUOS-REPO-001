@@ -94,7 +94,8 @@ link without following the redirect, then loads the image without any EduOS
 credentials, so the session token never reaches the storage host.
 
 **Platforms:** `android/`, `ios/` (bundle id `org.eduos.app`, with the
-sign-in URL scheme) and `windows/`. CI builds Android. iOS needs a Mac
+sign-in URL scheme) and `windows/`. The app needs Android 6 or iOS 15, or
+later. CI builds Android. iOS needs a Mac
 with Xcode (`flutter build ios`), and Windows needs a Windows machine
 (`flutter build windows`). Windows sign-in arrives with device sign-in
 ("sign in with your phone"), because the system-browser redirect flow

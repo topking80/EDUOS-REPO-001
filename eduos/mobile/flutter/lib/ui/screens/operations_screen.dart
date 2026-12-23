@@ -196,7 +196,7 @@ class _OperationsScreenState extends State<OperationsScreen> {
             SectionCard(title: 'New work item', children: [
               if (creatable.length > 1)
                 DropdownButtonFormField<String>(
-                  value: _area,
+                  initialValue: _area,
                   decoration: const InputDecoration(labelText: 'Area'),
                   items: [for (final a in creatable) DropdownMenuItem(value: a, child: Text(_domainText[a]!))],
                   onChanged: (v) => setState(() {
@@ -206,13 +206,13 @@ class _OperationsScreenState extends State<OperationsScreen> {
                 ),
               DropdownButtonFormField<String>(
                 key: ValueKey('kind-$_area'),
-                value: _kind,
+                initialValue: _kind,
                 decoration: const InputDecoration(labelText: 'Kind'),
                 items: [for (final k in _kinds[_area]!) DropdownMenuItem(value: k, child: Text(_words(k)))],
                 onChanged: (v) => setState(() => _kind = v ?? _kind),
               ),
               DropdownButtonFormField<String>(
-                value: _priority,
+                initialValue: _priority,
                 decoration: const InputDecoration(labelText: 'Priority'),
                 items: [
                   for (final p in const ['normal', 'low', 'high', 'urgent']) DropdownMenuItem(value: p, child: Text(p))

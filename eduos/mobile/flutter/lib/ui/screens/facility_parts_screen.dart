@@ -218,7 +218,7 @@ class _FacilityPartsScreenState extends State<FacilityPartsScreen> {
           title: Text('Assign ${str(w['summary'])}'),
           content: Column(mainAxisSize: MainAxisSize.min, children: [
             DropdownButtonFormField<String>(
-              value: person,
+              initialValue: person,
               decoration: const InputDecoration(labelText: 'Assign to'),
               items: [for (final e in crew.entries) DropdownMenuItem(value: e.key, child: Text(e.value))],
               onChanged: (v) => setDialogState(() => person = v),
@@ -275,13 +275,13 @@ class _FacilityPartsScreenState extends State<FacilityPartsScreen> {
           if (keeper && d.parts.isNotEmpty)
             SectionCard(title: 'Record stock', children: [
               DropdownButtonFormField<String>(
-                value: _part ?? str(d.parts.first['id']),
+                initialValue: _part ?? str(d.parts.first['id']),
                 decoration: const InputDecoration(labelText: 'Part'),
                 items: [for (final p in d.parts) DropdownMenuItem(value: str(p['id']), child: Text('${str(p['name'])} (${integer(p['on_hand'])} on hand)'))],
                 onChanged: _busy ? null : (v) => setState(() => _part = v),
               ),
               DropdownButtonFormField<String>(
-                value: _reason,
+                initialValue: _reason,
                 decoration: const InputDecoration(labelText: 'What happened'),
                 items: [for (final e in _reasons.entries) DropdownMenuItem(value: e.key, child: Text(e.value))],
                 onChanged: _busy ? null : (v) => setState(() => _reason = v ?? _reason),
@@ -295,7 +295,7 @@ class _FacilityPartsScreenState extends State<FacilityPartsScreen> {
                 d.work.isEmpty
                     ? const Text('No open facilities work orders.')
                     : DropdownButtonFormField<String>(
-                        value: _order ?? str(d.work.first['id']),
+                        initialValue: _order ?? str(d.work.first['id']),
                         decoration: const InputDecoration(labelText: 'Work order'),
                         items: [for (final w in d.work) DropdownMenuItem(value: str(w['id']), child: Text(str(w['summary'])))],
                         onChanged: _busy ? null : (v) => setState(() => _order = v),

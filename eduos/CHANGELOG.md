@@ -76,6 +76,7 @@ and Flutter app versions remain 37.7.4 and 37.7.4+370704 respectively.
 - SAFE-08: a contact check now lapses when a custody restriction expires by the school's date and midnight, not the database's UTC date (`db/279`). Before, between UTC midnight and the school's midnight the lapse and the custody block disagreed, and the SAFE-08 integration test failed in CI every night for hours after 00:00 UTC.
 
 ### Changed
+- SEC-09 slice 2: the phone, tablet and Windows app is built with Flutter 3.47.9 (was 3.24.5), so its connection to the server uses quantum-safe key exchange whenever the server offers it. Installed apps get this with their next update. The app now needs iOS 15 or later (was iOS 12); Android stays at 6.
 - SEC-09 slice 1: the API, Master Control, school nodes and CI run Node 24 (was Node 22, whose support ends on 30 April 2027). Node 24 has the quantum-safe signing and key-exchange methods later slices need. No signature or key changes yet. The plan is `docs/SEC-09-QUANTUM-SAFE-REQUIREMENTS.md`.
 - Audit: `docs/AUDIT-2026-12-12.md` (ENG-02): one finding fixed in #629, branch hygiene noted, and what was not checked. Docs only.
 - DESIGN.md: text size floor of 11px for the web app (labels only; reading text 13px or more), with a test that fails if a smaller size is added to `app.css`. Matches what ships; pages outside the app are not covered yet.

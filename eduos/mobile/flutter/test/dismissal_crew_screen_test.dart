@@ -50,7 +50,7 @@ void main() {
     expect(find.text('Everyone at your school who can be named is on the crew.'), findsOneWidget);
 
     expect(tester.getSemantics(find.bySemanticsLabel('Remove Sam Officer from the crew')),
-        containsSemantics(isButton: true, isEnabled: true, hasTapAction: true));
+        isSemantics(isButton: true, isEnabled: true, hasTapAction: true));
     await tester.tap(find.widgetWithText(OutlinedButton, 'Remove').first);
     await tester.pumpAndSettle();
     expect(find.text('Remove Sam Officer from the crew?'), findsOneWidget);
