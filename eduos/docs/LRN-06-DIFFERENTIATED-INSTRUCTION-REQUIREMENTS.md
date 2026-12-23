@@ -3,7 +3,7 @@
 Status: **requirements agreed (23 December 2026).** The backlog marks LRN-06
 "ENG-04 first: scope and privacy review with the owner before any code"
 (`docs/MASTER-ROADMAP-PR-BACKLOG.md`, row 8.6). The owner reviewed this brief
-and chose every suggested answer ("Go with all six"). Slice 1 is next.
+and chose every suggested answer ("Go with all six"). Slice 1 (server) is built; slice 2 is next.
 
 ## 1. Problem
 
@@ -125,7 +125,13 @@ their assignment.
 ## 11. Slice plan
 
 1. **Server:** groups, versions, and every read path in section 3 filtered to
-   the learner's own version, with negative tests for each path.
+   the learner's own version, with negative tests for each path. **Built:**
+   `db/375_lrn06_course_groups.sql`, `src/course-group-routes.js`, the read
+   paths in `src/learning-routes.js`, `src/learning-service.js`,
+   `src/server.js` and `src/home-routes.js`, and
+   `test/integration/lrn06-course-groups.test.js`. EduOS has no course-end or
+   year-close job, so the course's teacher deletes the groups at course end
+   (`DELETE /api/learning/courses/:id/groups`).
 2. **Web:** teacher screens for groups and versions; learner and family see
    their version.
 3. **Flutter:** learner and family see their version; teacher groups screen.
