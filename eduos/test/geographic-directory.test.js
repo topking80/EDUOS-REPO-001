@@ -3,9 +3,10 @@ import assert from "node:assert/strict";
 import {authorizedBoundaryProvider,geographicQuery,candidateResponse,candidatePreview} from "../src/master-control/geographic-directory.js";
 const releaseId="00000000-0000-4000-8000-000000000001";
 const q={releaseId,latitude:1,longitude:1};
-test("requires exact numeric coordinates and explicit release",()=>{
+test("requires exact numeric coordinates and validates an optional release",()=>{
  assert.deepEqual(geographicQuery(q),q);
- for(const body of [null,[],{}, {...q,latitude:"1"},{...q,longitude:181},{...q,latitude:NaN},{...q,releaseId:"latest"},{...q,address:"extra"}])assert.throws(()=>geographicQuery(body),/invalid_query/);
+ assert.deepEqual(geographicQuery({latitude:1,longitude:1}),{...q,releaseId:undefined});
+ for(const body of [null,[],{}, {...q,latitude:"1"},{...q,longitude:181},{...q,latitude:NaN},{...q,releaseId:null},{...q,releaseId:"latest"},{...q,address:"extra"}])assert.throws(()=>geographicQuery(body),/invalid_query/);
 });
 test("returns overlapping candidates without coordinates or authority",()=>{
  const feature=(id,kind)=>({properties:{ncesLeaId:id,jurisdiction:"AL",boundaryKind:kind,privateField:"not returned"},geometry:{type:"Polygon",coordinates:[[[0,0],[2,0],[2,2],[0,2],[0,0]]]}});
