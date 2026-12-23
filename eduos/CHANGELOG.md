@@ -9,6 +9,8 @@ and Flutter app versions remain 37.7.4 and 37.7.4+370704 respectively.
 
 ### Added
 
+- LRN-01 lets district catalog managers import four proposed National Archives resources as drafts. Staff and learners can see the agent source check, rights page and proposed use on resources already visible to them on the web and in Flutter. Transcripts show “Rights not stated (link only)” and the images show “Public domain”. District licence reviews stay private to catalog managers.
+
 - TRN-04 slice 1 adds audited route handoffs for assigned substitute drivers. Migration 344 limits substitute access to the service day and preserves permanent driver and GPS assignments.
 - FIN-11 slice 2. Principals, vice principals and district superintendents can review grants and record active grant spending on the web and in Flutter. Principals and district superintendents can create drafts. Only a district superintendent can activate another person's draft or close an active grant.
 - SAFE-06 slice 4 (`db/331`). Creating a snow-day or in-service notice now sends one neutral in-app notice ("Please check EduOS" / "Open EduOS to see a calendar update.") to the audience groups the superintendent set for that kind, at the chosen schools only. Families are reached only where custody is not blocked. Assumed: students are notified as a group only where the superintendent included them.

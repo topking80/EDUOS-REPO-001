@@ -73,3 +73,52 @@ The original free-text standards array remains available.
 
 The licence review records what a district reviewer checked. It isn't a legal opinion, and EduOS
 makes no claim that a resource complies with any licence or law beyond what the reviewer recorded.
+
+## Social studies manifest import (LRN-01)
+
+A superintendent or district IT manager can send `POST /api/resources/manifests/import`
+with a session, CSRF token and only `{"manifestId":"social-studies"}`. Import is
+API-only. The server reads its own `src/social-studies.json`. It accepts no
+uploads or district records and never requests a source URL or copies content.
+
+The manifest records `manifestId`, `subject`, `source`, `checked`, `note`,
+`status` and 1–50 `entries` within 64 KiB of compact JSON. Each entry has a
+unique `id` (1–80 lowercase letters, digits or hyphens), `title`, `url`,
+`rights`, `rightsUrl`, `use` and `license`. Unknown fields are rejected.
+Both URLs must start with the exact HTTPS host www.archives.gov and a slash,
+with optional port 443. Credentials, whitespace and control characters are
+forbidden. National Archives is the only source. The three transcripts are
+`link_only` because their pages carry no rights statement. Their licence name is
+`Rights not stated (link only)`. The recorded rights wording stays
+`none on the page`. Only `Public domain`
+is allowed for `redistributable`, here limited to the high-resolution images
+on the downloads page. Credit the National Archives as the original source.
+
+All four entries are **proposed**. An agent checked the sources on 2026-12-23.
+No human review has happened. Import creates unreviewed reference drafts under
+the importing manager, with editable K–12 defaults and the check date as the
+version label. A different manager reviews the licence. Only the superintendent
+can publish. Migration 171 still requires a checksum. Link-only drafts have no
+file and stay drafts unless a checksum is recorded. Changing the checksum
+requires another licence review.
+
+The manager catalog, `GET /api/resources` and `GET /api/resources/:id` include
+optional `provenance` on imported resources the viewer can already see.
+District edits leave this snapshot intact. Drafts and district licence review
+details remain restricted to managers. The proposal status and agent note
+describe the original source check and carry no district approval.
+
+Web **Digital resources** and Flutter **School resources** show the original
+source, check date, recorded rights, HTTPS rights page and proposed use
+(**Link only** or **Redistributable**). School selection and audience rules
+still apply. Migration 377 requires a proposed status, a real calendar date
+in YYYY-MM-DD form and a supported use for each imported row.
+
+A successful import returns `data` with three arrays of entry IDs. `created`
+lists new drafts, `skipped` lists matching original proposals and `changed`
+lists existing IDs whose shipped proposal differs. Neither kind of existing
+row is updated, even after retirement. Import and its audit event share one
+transaction. Invalid requests return 400 `unknown_manifest`. Invalid proposals
+return 400 `invalid_manifest` with a problem and the offending ID when available.
+Validation finishes before any insert. Insufficient authority or missing CSRF
+returns 403. The catalog write limit applies per account.

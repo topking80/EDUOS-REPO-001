@@ -5,6 +5,7 @@ import { PG_URL, ID, USERS, startIdp, baseEnv, run, createDatabase, seed, startS
 
 const actors = {
   ...USERS,
+  lib: ["a0000000-0000-4000-8000-000000000044", "Library", "lib@d1.test", [["d1", "s1", "librarian"]]],
   it: ["a0000000-0000-4000-8000-000000000040", "District IT", "it@d1.test", [["d1", null, "it_admin"]]],
   chief: ["a0000000-0000-4000-8000-000000000041", "Chief", "chief@d1.test", [["d1", null, "chief_of_staff"]]],
   coach: ["a0000000-0000-4000-8000-000000000043", "Coach", "coach@d1.test", [["d1", "s1", "coach"]]],
@@ -38,7 +39,7 @@ describe("LRN-01 catalog resource alignments", { skip: !PG_URL && "set EDUOS_TES
     await runtime.connect();
     local = await districtStandard(ID.d1, "local");
     foreign = await districtStandard(ID.d2, "foreign");
-    for (const name of ["it", "chief", "volunteer", "coach"]) {
+    for (const name of ["lib", "it", "chief", "volunteer", "coach"]) {
       const [id, display, email, [[district, school, role]]] = actors[name];
       await admin.query(`INSERT INTO users (id,oidc_issuer,oidc_subject,display_name,email) VALUES ($1,$2,$3,$4,$5)`,
         [id, idp.issuer, name, display, email]);
@@ -46,7 +47,7 @@ describe("LRN-01 catalog resource alignments", { skip: !PG_URL && "set EDUOS_TES
         [id, ID[district], ID[school] ?? null, role]);
     }
     server = await startServer({ ...env, DATABASE_URL: db.appUrl });
-    for (const name of ["supt1", "supt1b", "it", "supt2", "t1", "p2", "pa", "pu", "chief", "volunteer", "coach", "p1", "vp1"]) {
+    for (const name of ["supt1", "supt1b", "lib", "it", "supt2", "t1", "p2", "pa", "pu", "chief", "volunteer", "coach", "p1", "vp1"]) {
       sessions[name] = await login(server.base, idp, name, { email_verified: true, email: actors[name][2] });
       assert.equal(sessions[name].status, 303, name);
     }
@@ -346,5 +347,96 @@ describe("LRN-01 catalog resource alignments", { skip: !PG_URL && "set EDUOS_TES
     for (let i = 0; i < 30; i++) await api("p1", "POST", list(ID.draft), 403, proposal(local));
     await api("p1", "POST", list(ID.draft), 429, proposal(local));
     await api("vp1", "POST", list(ID.draft), 403, proposal(local));
+  });
+
+  it("rejects an invalid final entry before importing any proposals", async () => {
+    // Preload the JSON in this child process only. The shipped file stays untouched.
+    const url = new URL("../../src/social-studies.json", import.meta.url);
+    const preload = `import m from "${url}" with { type: "json" }; m.entries.at(-1).rightsUrl = "http://example.org";`;
+    const bad = await startServer(baseEnv({ OIDC_ISSUER: idp.issuer, DATABASE_URL: db.appUrl,
+      NODE_OPTIONS: `--import=data:text/javascript,${encodeURIComponent(preload)}` }));
+    try {
+      const session = await login(bad.base, idp, "it", { email_verified: true, email: actors.it[2] });
+      const reply = await client(bad.base, session)("POST", "/api/resources/manifests/import", { manifestId: "social-studies" });
+      assert.equal(reply.status, 400);
+      assert.equal(reply.body.error, "invalid_manifest");
+      assert.equal((await admin.query("SELECT 1 FROM learning_resources WHERE manifest_id IS NOT NULL")).rowCount, 0);
+    } finally { await bad.stop(); }
+  });
+
+  it("imports only shipped proposals and preserves independent district decisions", async () => {
+    const path = "/api/resources/manifests/import", body = { manifestId: "social-studies" };
+    const catalog = async actor => (await api(actor, "GET", "/api/resources/catalog", 200)).resources.filter(r => r.provenance);
+    for (const actor of ["p1", "t1", "pa", "pu", "lib"]) await api(actor, "POST", path, 403, body, "catalog_managers_only");
+    assert.equal((await client(server.base, { ...sessions.it, csrf: null })("POST", path, body)).status, 403);
+    for (const invalid of [{ manifestId: "unknown" }, { ...body, entries: [{ url: "file:///x" }] }]) {
+      await api("it", "POST", path, 400, invalid, "unknown_manifest");
+    }
+    assert.deepEqual(await catalog("it"), []);
+    const first = await api("it", "POST", path, 200, body);
+    const drafts = await catalog("it");
+    assert.equal(drafts.length, 4);
+    assert.equal(first.created.length, 4);
+    for (const r of drafts) {
+      assert.ok(r.yours && r.status === "draft" && r.license.status === "unreviewed" && !r.sha256);
+      assert.equal(r.license.name, r.provenance.use === "link_only" ? "Rights not stated (link only)" : "Public domain");
+      assert.equal(r.provenance.checked, "2026-12-23");
+      assert.equal(r.provenance.status, "proposed");
+      assert.equal(r.provenance.rightsUrl, r.license.url);
+      assert.deepEqual((await api("supt1", "GET", `/api/resources/${r.id}`, 200)).provenance, r.provenance);
+    }
+    assert.deepEqual(await catalog("supt2"), []);
+    const [a, b, c] = drafts.map(r => `/api/resources/${r.id}`);
+    for (const actor of ["supt2", "t1", "pu", "pa"]) {
+      await api(actor, "GET", a, 404);
+      assert.ok(!(await api(actor, "GET", "/api/resources", 200)).some(r => drafts.some(d => d.id === r.id)));
+    }
+    const review = { decision: "approved", note: "Test district decision" };
+    await api("it", "POST", a + "/license-review", 409, review, "someone_else_reviews_the_licence");
+    await api("supt1", "POST", a + "/license-review", 200, review);
+    await api("supt1", "POST", a + "/publish", 409, {}, "checksum_required");
+    await api("supt1", "POST", b + "/license-review", 200, { ...review, decision: "rejected" });
+    await api("it", "PATCH", b, 200, { title: "District title" });
+    await api("it", "POST", c + "/retire", 200, { reason: "District choice" });
+    const before = await catalog("it");
+    assert.deepEqual(await api("supt1", "POST", path, 200, body), { created: [], skipped: first.created, changed: [] });
+    assert.deepEqual(await catalog("it"), before);
+    assert.equal((await admin.query("SELECT 1 FROM audit_events WHERE resource_type='learning_resource_manifest' AND action='import'")).rowCount, 2);
+
+    const insert = `INSERT INTO learning_resources (district_id,created_by,title,resource_type,source_name,source_url,
+      license_name,grade_min,grade_max,version,manifest_id,entry_id,provenance)
+      SELECT $1,eduos_ctx_user(),title,resource_type,source_name,source_url,license_name,grade_min,grade_max,version,
+        manifest_id,$2,$3 FROM learning_resources WHERE id=$4`;
+    const { id, provenance } = drafts[0];
+    await assert.rejects(sql("it", insert, [ID.d1, provenance.id, provenance, id]), { code: "23505" });
+    await assert.rejects(sql("it", insert, [ID.d2, "other", provenance, id]), { code: "42501" });
+    await assert.rejects(sql("it", insert, [ID.d1, "other", { ...provenance, use: "redistributable", license: "Restricted" }, id]), { code: "23514" });
+    for (const invalid of [{ status: undefined }, { use: undefined }, { use: "other" }, { checked: "2026-02-29" }, { checked: "2026-1-1" }, { checked: null }]) {
+      await assert.rejects(sql("it", insert, [ID.d1, "other", { ...provenance, ...invalid }, id]), { code: "23514" });
+    }
+    await assert.rejects(sql("it", "UPDATE learning_resources SET provenance=NULL WHERE id=$1", [id]), { code: "42501" });
+    await api("it", "PATCH", a, 200, { sha256: "a".repeat(64) });
+    await api("supt1", "POST", a + "/license-review", 200, review);
+    await api("supt1", "POST", a + "/publish", 200);
+    const collection = await api("supt1", "POST", "/api/resource-collections", 201, { name: "Archives" });
+    const pathToCollection = `/api/resource-collections/${collection.id}`;
+    await api("supt1", "POST", pathToCollection + "/items", 201, { resourceId: id });
+    await api("supt1", "POST", pathToCollection + "/publish", 200);
+    await api("pu", "GET", a, 404);
+    await api("p1", "POST", pathToCollection + "/select", 200);
+    for (const actor of ["pu", "t1"]) {
+      const visible = (await api(actor, "GET", "/api/resources", 200)).filter(r => r.provenance);
+      assert.equal(visible.length, 1);
+      assert.equal(visible[0].id, id);
+      for (const r of [visible[0], await api(actor, "GET", a, 200)]) {
+        assert.deepEqual(r.provenance, provenance);
+        assert.deepEqual(r.license, { name: drafts[0].license.name, url: provenance.rightsUrl });
+      }
+    }
+    await api("p2", "GET", a, 404);
+    await admin.query("UPDATE learning_resources SET provenance=provenance || $2::jsonb WHERE id=$1", [id, { title: "Earlier proposal" }]);
+    const rerun = await api("it", "POST", path, 200, body);
+    assert.deepEqual(rerun.changed, [provenance.id]);
+    assert.equal((await api("it", "GET", a, 200)).provenance.title, "Earlier proposal");
   });
 });

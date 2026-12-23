@@ -12358,9 +12358,18 @@ async function questionBankCard() {
 async function digitalResourcesCard() {
   const role = state.me.role, box = h("section", { class: "card", "aria-label": "Digital resources" });
   const act = async (fn, okMsg) => { try { await fn(); toast(okMsg); load(); } catch (e) { toast(LR_ERRORS[e.body?.error] || (e.body?.fields ? `Check: ${e.body.fields.join(", ")}` : "That didn't work.")); } };
+  const provenance = r => {
+    const p = r.provenance;
+    if (!p) return null;
+    return h("span", { class: "small" }, h("br"),
+      `Proposed by an agent source check, not a district approval · ${p.source} · Checked ${p.checked} · ${p.use === "redistributable" ? "Redistributable" : "Link only"} · ${p.rights}`,
+      r.status === "draft" && r.license.status === "unreviewed" ? " · Pending district licence review" : "",
+      URL.canParse(p.rightsUrl) && new URL(p.rightsUrl).protocol === "https:" &&
+        h("a", { class: "btn small secondary", href: p.rightsUrl, target: "_blank", rel: "noopener noreferrer", "aria-label": `Rights page for ${r.title}` }, "Rights page"));
+  };
   const browse = async (q = "") => {
     const list = (await safe(api.get(`/api/resources${q ? `?q=${encodeURIComponent(q)}` : ""}`)))?.data || [];
-    return list.length ? h("ul", { class: "list" }, list.map(r => h("li", { class: "row wrap" }, h("span", { class: "grow" }, h("b", {}, r.title), h("br"), h("span", { class: "muted small" }, `${lrLine(r)} · ${r.source.name}`)),
+    return list.length ? h("ul", { class: "list" }, list.map(r => h("li", { class: "row wrap" }, h("span", { class: "grow" }, h("b", {}, r.title), h("br"), h("span", { class: "muted small" }, `${lrLine(r)} · ${r.source.name}`), provenance(r)),
       h("a", { class: "btn small secondary", href: r.source.url, target: "_blank", rel: "noopener noreferrer", "aria-label": `Open ${r.title}` }, "Open")))) : empty("No digital resources here yet.");
   };
   const manage = async () => {
@@ -12384,7 +12393,8 @@ async function digitalResourcesCard() {
       const stds = h("div", { class: "stack", "aria-live": "polite" });
       slot.append(h("button", { class: "btn small secondary", type: "button", "aria-expanded": "false", "aria-label": `Standards for ${r.title}`, onclick: async e => { const b = e.currentTarget, open = b.getAttribute("aria-expanded") === "true";
         b.setAttribute("aria-expanded", String(!open)); if (open) stds.replaceChildren(); else await resourceAlignmentsPanel(stds, r); } }, "Standards"));
-      return h("li", { class: "row wrap" }, h("span", { class: "grow" }, h("b", {}, r.title), h("br"), h("span", { class: "muted small" }, `${lrLine(r)} · licence ${r.license.status}${r.missing.length ? ` · needs ${r.missing.join(" and ")}` : ""}`)),
+      return h("li", { class: "row wrap" }, h("span", { class: "grow" }, h("b", {}, r.title), h("br"), h("span", { class: "muted small" }, `${lrLine(r)} · licence ${r.license.status}${r.missing.length ? ` · needs ${r.missing.join(" and ")}` : ""}`),
+        provenance(r)),
         chip(r.status === "published" ? "present" : r.status === "retired" ? "absent" : "expected", r.status[0].toUpperCase() + r.status.slice(1)), slot, stds); };
     const published = resources.filter(r => r.status !== "retired");
     const kRow = k => { const add = h("select", { class: "field", "aria-label": `Add a resource to ${k.name}` }, h("option", { value: "" }, "Add a resource…"), published.filter(r => !k.items.includes(r.id)).map(r => h("option", { value: r.id }, r.title)));
