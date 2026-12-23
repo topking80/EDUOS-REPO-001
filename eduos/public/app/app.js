@@ -200,8 +200,8 @@ const ROLE_TABS = {
   lunch_staff: [["meals", "Meal service", "utensils"], ["staffing", "Staffing", "people"], ["messages", "Messages", "chat"], ["schoolnotices", "School notices", "calendar"]],
   // TC-13: gift accounts once the superintendent designates them (db/140).
   school_secretary: [["gifts", "Gift accounts", "check"], ["staffing", "Staffing", "people"], ["crew", "Dismissal", "car"], ["messages", "Messages", "chat"], ["schoolnotices", "School notices", "calendar"]],
-  principal: [["overview", "School", "grid"], ["apps", "Apps", "apps"], ["capsules", "Time Capsules", "spark"], ["history", "Student history", "book"], ["staffing", "Staffing", "people"], ["library", "Library", "book"], ["courses", "Courses", "book"], ["pickup", "Pick-up", "car"], ["transport", "Transport", "bus"], ["activities", "Clubs & Sports", "trophy"], ["budgets", "Budgets", "ledger"], ["payables", "Payables", "ledger"], ["grants", "Grants", "ledger"], ["purchasing", "Purchasing", "ledger"], ["messages", "Messages", "chat"], ["network", "Colleagues", "people"], ["devices", "Rooms & devices", "server"], ["alerts", "Alerts", "bell"], ["schoolnotices", "School notices", "calendar"]],
-  superintendent: [["overview", "District", "grid"], ["apps", "Apps", "apps"], ["capsules", "Time Capsules", "spark"], ["history", "Student history", "book"], ["staffing", "Staffing", "people"], ["library", "Library", "book"], ["alerts", "Alerts", "bell"], ["transport", "Transport", "bus"], ["budgets", "Budgets", "ledger"], ["payables", "Payables", "ledger"], ["grants", "Grants", "ledger"], ["purchasing", "Purchasing", "ledger"], ["standards", "Curriculum", "book"], ["nodes", "Nodes", "server"], ["integrations", "Data links", "link"], ["followups", "Follow-ups", "check"], ["schoolnotices", "School notices", "calendar"]],
+  principal: [["overview", "School", "grid"], ["apps", "Apps", "apps"], ["capsules", "Time Capsules", "spark"], ["history", "Student history", "book"], ["staffing", "Staffing", "people"], ["library", "Library", "book"], ["meals", "Meal counts", "utensils"], ["courses", "Courses", "book"], ["pickup", "Pick-up", "car"], ["transport", "Transport", "bus"], ["activities", "Clubs & Sports", "trophy"], ["budgets", "Budgets", "ledger"], ["payables", "Payables", "ledger"], ["grants", "Grants", "ledger"], ["purchasing", "Purchasing", "ledger"], ["messages", "Messages", "chat"], ["network", "Colleagues", "people"], ["devices", "Rooms & devices", "server"], ["alerts", "Alerts", "bell"], ["schoolnotices", "School notices", "calendar"]],
+  superintendent: [["overview", "District", "grid"], ["apps", "Apps", "apps"], ["capsules", "Time Capsules", "spark"], ["history", "Student history", "book"], ["staffing", "Staffing", "people"], ["library", "Library", "book"], ["meals", "Meal counts", "utensils"], ["alerts", "Alerts", "bell"], ["transport", "Transport", "bus"], ["budgets", "Budgets", "ledger"], ["payables", "Payables", "ledger"], ["grants", "Grants", "ledger"], ["purchasing", "Purchasing", "ledger"], ["standards", "Curriculum", "book"], ["nodes", "Nodes", "server"], ["integrations", "Data links", "link"], ["followups", "Follow-ups", "check"], ["schoolnotices", "School notices", "calendar"]],
   driver: [["route", "Route", "bus"], ["handoffs", "Handoffs", "people"], ["messages", "Messages", "chat"], ["alerts", "Alerts", "bell"], ["schoolnotices", "School notices", "calendar"]],
   sro: [["safety", "Safety", "shield"], ["reunification", "Handoffs", "people"], ["crew", "Dismissal", "car"], ["alerts", "Alerts", "bell"], ["schoolnotices", "School notices", "calendar"]],
   coach: [["teams", "My teams", "trophy"], ["alerts", "Alerts", "bell"], ["schoolnotices", "School notices", "calendar"]],
@@ -209,7 +209,7 @@ const ROLE_TABS = {
   athletic_trainer: [["travel", "Traveling teams", "heart-pulse"], ["alerts", "Alerts", "bell"]],
   // COS-01: the district Chief of Staff, coordination only (db/186).
   chief_of_staff: [["cos", "District", "grid"], ["followups", "Follow-ups", "check"], ["alerts", "Alerts", "bell"]],
-  it_admin: [["apps", "Apps", "apps"], ["devices", "Classroom devices", "server"], ["nodes", "Nodes", "server"], ["integrations", "Data links", "link"], ["staffing", "Staffing", "people"], ["library", "Library", "book"]]
+  it_admin: [["apps", "Apps", "apps"], ["devices", "Classroom devices", "server"], ["nodes", "Nodes", "server"], ["integrations", "Data links", "link"], ["staffing", "Staffing", "people"], ["library", "Library", "book"], ["meals", "Meal counts", "utensils"]]
 };
 const APP_NAME = { chief_of_staff: "Chief of Staff", coach: "Coach", pupil: "Student", teacher: "Teacher", parent: "Family", principal: "School leader", superintendent: "District leader", driver: "Driver", sro: "School Resource Officer", librarian: "Librarian", vice_principal: "Vice Principal", counselor: "Guidance Counselor", nurse: "School Nurse", maintenance: "Maintenance", lunch_staff: "Lunch Staff", school_secretary: "School Secretary", it_admin: "District IT" };
 const state = { me: null, brand: null, tab: null, prevTab: null, unread: 0, home: null, safety: [], safetySig: "", payablesAsOf: "", budgetsYear: "", budgetId: null, grantsYear: "", grantsStatus: "", grantId: null, purchaseId: null };
@@ -6109,6 +6109,9 @@ const DAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Satu
 const PLAN_CHIP = { proposed: ["expected", "Waiting for approval"], approved: ["present", "Approved"], declined: ["absent", "Declined"], withdrawn: ["none", "Withdrawn"] };
 const GAP_TEXT = { no_driver: "has riders and no driver", no_outline: "has riders and no approved plan for that day", stop_without_time: "has a stop with riders and no time" };
 const DRIVER_ERRORS = {
+  invalid_handoff: "Check the assigned shift and remove any student details from notes.",
+  handoff_exists: "This route already has a handoff for that day.",
+  handoff_not_closable: "The handoff may have closed or a run is under way. Reload and check.",
   run_in_progress: "Today's run is under way. Change the driver after it ends.",
   driver_change_refused: "Today's run is under way. Change the driver after it ends.",
   driver_not_in_school: "That person isn't an active driver at this school.",
@@ -6124,9 +6127,11 @@ const driverError = (e, fallback) => e.body?.error === "coverage_gaps"
   : DRIVER_ERRORS[e.body?.error] || fallback;
 async function driverPanels(schoolNames) {
   const role = state.me.role;
-  const [routes, plans, users] = await Promise.all([
+  const [routes, plans, handoffs, shifts, users] = await Promise.all([
     safe(api.get("/api/transport/routes"), { data: [] }),
     safe(api.get("/api/transport/driver-schedules"), { data: [] }),
+    safe(api.get("/api/transport/substitute-handoffs")),
+    safe(api.get("/api/substitute-coverage/shifts?mode=all")),
     // shortcut: one page of 1,000 drivers, enough for a district; page it if a district outgrows that.
     safe(api.get("/api/users?role=driver&limit=1000"), { data: [] })]);
   const active = (routes.data || []).filter(r => r.status === "active");
@@ -6152,6 +6157,44 @@ async function driverPanels(schoolNames) {
         catch (e) { toast(driverError(e, "Couldn't save the driver. Try again.")); }
       } }, "Save driver")));
   })) : empty(role === "principal" ? "Add a route before choosing its driver." : "No routes are active yet.");
+
+  const routeLabel = r => [schoolNames.get(r.school_id), r.bus_label, r.name, r.direction === "am" ? "Morning" : "Afternoon"].filter(Boolean).join(" · ");
+  const route = h("select", { required: true }, h("option", { value: "" }, "Choose a route"),
+    active.map(r => h("option", { value: r.id }, routeLabel(r))));
+  const shift = h("select", { required: true }, h("option", { value: "" }, "Choose a route first"));
+  const notes = h("textarea", { maxlength: 500, rows: 2 });
+  route.addEventListener("change", () => {
+    const school = active.find(r => r.id === route.value)?.school_id;
+    const options = shifts?.data.filter(s => school && s.schoolId === school && s.roleNeeded === "bus_driver" && s.status === "assigned") || [];
+    shift.replaceChildren(h("option", { value: "" }, !school ? "Choose a route first" : options.length ? "Choose a shift" : "Assign a bus driver in Staffing first"),
+      ...options.map(s => {
+        const time = s.shiftWindow === "custom" ? `${fmtTime(s.startsAt)}–${fmtTime(s.endsAt)}` : s.shiftWindow.replaceAll("_", " ");
+        return h("option", { value: s.id }, [s.shiftDate.slice(0, 10), nameOf(s.substituteUserId), time, s.locationLabel].filter(Boolean).join(" · "));
+      }));
+  });
+  const saveHandoff = async (path, body, message) => {
+    try { await api.post(path, body); toast(message); refresh(); }
+    catch (e) { toast(driverError(e, "Couldn't save the handoff. Try again.")); }
+  };
+  const handoffPanel = h("section", { class: "card stack", "aria-label": "Substitute drivers" }, h("h2", {}, "Substitute drivers"),
+    h("p", {}, "Coverage lasts for the shift’s school day. The regular driver stays assigned."),
+    shifts && active.length ? h("form", { class: "stack", onsubmit: e => {
+      e.preventDefault();
+      const text = notes.value.trim();
+      saveHandoff(`/api/transport/routes/${route.value}/substitute-handoff`, { shiftId: shift.value, ...(text ? { notes: text } : {}) }, "Handoff created.");
+    } }, h("label", {}, "Route to cover", route), h("label", {}, "Assigned bus driver shift", shift),
+    h("label", {}, "Notes (optional, no student details)", notes), h("button", { class: "btn", type: "submit" }, "Create handoff"))
+      : !shifts ? empty("Couldn't load shifts. Reload to try again.") : null,
+    !handoffs ? empty("Couldn't load handoffs. Reload to try again.") : !handoffs.data.length ? empty("No handoffs yet.") :
+      h("ul", { class: "list" }, handoffs.data.map(item => {
+        const r = routes.data.find(x => x.id === item.route_id);
+        return h("li", { class: "stack" }, h("b", {}, r ? routeLabel(r) : "Route unavailable"),
+          h("p", {}, `${item.service_date} · ${nameOf(item.substitute_user_id)} · ${item.status}`),
+          item.status === "active" ? h("div", { class: "row wrap" }, ["ended", "revoked"].map(status =>
+            h("button", { class: "btn small", type: "button", onclick: () =>
+              saveHandoff(`/api/transport/substitute-handoffs/${item.id}/end`, { status }, `Handoff ${status}.`) },
+            status === "ended" ? "End handoff" : "Revoke handoff"))) : null);
+      })));
 
   const decide = (p, decision, done) => async () => {
     if (decision === "withdrawn" && !(await ask({ title: "Withdraw this plan?", text: "It stays in the list as withdrawn and can't be used again.", confirm: "Withdraw plan", danger: true }))) return;
@@ -6202,6 +6245,7 @@ async function driverPanels(schoolNames) {
   return [
     h("section", { class: "card stack", "aria-label": "Bus drivers" }, h("h2", {}, "Bus drivers"),
       h("p", { class: "small muted" }, "Choose who drives each route. The driver can't change while today's run is under way."), assign),
+    handoffPanel,
     h("section", { class: "card stack", "aria-label": "Weekly driver plans" }, h("h2", {}, "Weekly driver plans"),
       h("p", { class: "small muted" }, role === "principal" ? "Propose who covers a route on each day. The superintendent approves it. A plan doesn't change today's driver."
         : "Principals propose who covers a route on each day. Approve a plan once the route has no coverage gaps. A plan doesn't change today's driver."),
@@ -6372,12 +6416,15 @@ function vehicleInspection(title) {
 VIEWS.route = async () => {
   const routes = (await api.get("/api/transport/today")).data.routes || [];
   if (!routes.length) return [h("h2", {}, "My route"), empty("No routes are assigned to you.")];
+  const handoffs = await safe(api.get("/api/transport/substitute-handoffs"));
   const pick = routes.find(r => r.id === state.routeId) || routes.find(r => r.run?.status === "in_progress") || routes[0];
   state.routeId = pick.id;
   const r = pick;
   const out = [];
   if (routes.length > 1) out.push(seg(routes.map(x => [x.id, x.direction === "am" ? "Morning" : "Afternoon"]), r.id, id => { state.routeId = id; go("route", { push: false }); }));
   out.push(h("section", { class: "card hero", "aria-label": r.name }, h("p", { class: "muted small" }, r.school_name), h("h2", {}, `${r.bus_label} · ${r.name}`),
+    !handoffs ? h("p", {}, "Couldn't check substitute coverage. Reload to try again.") :
+      handoffs.data.some(x => x.route_id === r.id && x.status === "active") ? h("strong", {}, "You’re covering this route as a substitute for this school day.") : null,
     h("div", { class: "counter" }, stat(r.counts.onBoard, "ON BOARD"), stat(r.counts.expected, "expected"), stat(r.counts.alighted, "dropped off"))));
   if (!r.run) {
     out.push(h("button", { class: "btn primary block big", type: "button", onclick: async () => {
@@ -8148,7 +8195,8 @@ function quizQuestionsEditor(prefix, initial = []) {
 // co-teachers read them. The server decides who reads them; for anyone else the card isn't drawn.
 async function courseGroupsCard(c) {
   const r = (await safe(api.get(`/api/learning/courses/${c.id}/groups`)))?.data;
-  if (!r) return null;
+  // An answer without a groups list (a role the route doesn't serve) draws no card, and never stops the course page.
+  if (!r || !Array.isArray(r.groups)) return null;
   const refresh = () => go("course", { push: false });
   const act = async (fn, ok) => { try { await fn(); toast(ok); refresh(); } catch (e) { toast(lrn06Error(e, "Couldn't save that.")); } };
   const students = c.students || [];
@@ -11766,7 +11814,114 @@ async function healthVisitsSection() {
 VIEWS.healthoffice = async () => state.me.role === "nurse"
   ? [...await healthVisitsSection(), await healthEmergencyReviewCard(), await schoolPhysicalsCard(), await travelCardsCard(), ...[await specializedOpsView()].flat()].filter(Boolean) : specializedOpsView();
 VIEWS.facilities = specializedOpsView;
-VIEWS.meals = specializedOpsView;
+
+async function mealServiceCard() {
+  const staff = state.me.role === "lunch_staff";
+  const district = ["superintendent", "it_admin"].includes(state.me.role);
+  const base = "/api/meal-service";
+  const services = { breakfast: "Breakfast", lunch: "Lunch", snack: "Snack", supper: "Supper" };
+  const options = labels => Object.entries(labels).map(([value, label]) => h("option", { value }, label));
+  const date = h("input", { type: "date", value: district ? localDay() : "", required: district });
+  const school = district ? h("select", {}, h("option", { value: "" }, "All schools"),
+    (await api.get("/api/schools")).data.map(s => h("option", { value: s.id }, s.name))) : null;
+  const service = h("select", {}, options(services));
+  service.value = "lunch";
+  const search = h("input", { type: "search", required: true, maxlength: 64, autocomplete: "off" });
+  const results = h("div", { class: "btns" }), totals = h("div", {}), list = h("ul", { class: "list" });
+  const status = h("p", { role: "status" });
+  const card = h("section", { class: "card", "aria-label": "Meal service" },
+    h("h2", {}, staff ? "Meal register" : "Daily meal counts"));
+  const learner = s => [s.displayName, s.localStudentNumber].filter(Boolean).join(" · ") || "Learner unavailable";
+
+  async function refresh() {
+    const query = new URLSearchParams();
+    if (date.value) query.set("date", date.value);
+    if (school?.value) query.set("schoolId", school.value);
+    const [counts, meals] = await Promise.all([api.get(base + "/counts" + (query.size ? "?" + query : "")),
+      staff ? api.get(base + "/meals") : null]);
+    totals.replaceChildren(...Object.entries(services).map(([key, label]) => {
+      const rows = counts.data.filter(r => r.service === key);
+      const sum = field => rows.reduce((n, r) => n + r[field], 0);
+      return h("p", {}, h("strong", {}, label), ` · ${sum("served")} served · ${sum("voided")} voided`);
+    }));
+    if (!staff) return;
+    const served = meals.data.filter(m => m.status === "served").reverse();
+    list.replaceChildren(...served.map(m => {
+      const label = `${learner(m)} · ${services[m.service]} · ${fmtTime(m.servedAt)}`;
+      return h("li", { class: "row wrap" }, h("span", { class: "grow" }, label),
+        h("button", { class: "btn", type: "button", "aria-label": "Void " + label, onclick: async () => {
+          const reason = await dialogForm("Void " + label, () => {
+            const select = h("select", { required: true }, options({ "": "Choose a reason", duplicate: "Duplicate",
+              wrong_learner: "Wrong learner", not_taken: "Meal not taken", other: "Other" }));
+            return { fields: [h("label", {}, "Reason", select)], value: () => select.value };
+          }, "Void meal");
+          if (reason) save("/meals/" + encodeURIComponent(m.id) + "/void", { reason }, "Meal voided.");
+        } }, "Void"));
+    }));
+    if (!served.length) list.append(h("li", {}, empty("No meals served today. Search for a learner to record one.")));
+  }
+
+  async function run(action) {
+    if (card.inert) return;
+    card.inert = true;
+    status.textContent = "";
+    try { await action(); }
+    catch (e) {
+      if (e.status === 401) {
+        if (!card.isConnected) throw e;
+        return renderSignIn();
+      }
+      status.textContent = ({ already_served: "This learner already received this meal today.",
+        already_voided: "This meal was already voided.", not_school_day: "Only today’s meals can be voided.",
+        learner_not_found: "Learner unavailable. Search again." })[e.message] ||
+        ({ 400: "Check the details and try again.", 403: "You don’t have access to this action.",
+          409: "The record changed. Refresh and check it.", 429: "Too many requests. Try again in a minute." })[e.status] ||
+        "Could not verify the register. Refresh before trying again.";
+    } finally { card.inert = false; }
+  }
+
+  function save(path, body, message) {
+    return run(async () => {
+      await api.post(base + path, body);
+      search.value = "";
+      results.replaceChildren();
+      status.textContent = message;
+      try { await refresh(); }
+      catch (e) {
+        totals.replaceChildren();
+        list.replaceChildren();
+        if (e.status === 401) throw e;
+        status.textContent += " Refresh to see updated totals and meals.";
+      }
+    }).then(() => search.focus());
+  }
+
+  if (staff) card.append(h("form", { class: "stack", onsubmit: e => {
+    e.preventDefault();
+    run(async () => {
+      results.replaceChildren();
+      const { data } = await api.get(base + "/learners?q=" + encodeURIComponent(search.value.trim()));
+      status.textContent = data.length ? "Choose a learner to record the meal." : "No match. Try another name or number.";
+      results.append(...data.map(s => h("button", { type: "button", class: "btn primary",
+        onclick: () => save("/meals", { service: service.value, studentId: s.id }, "Meal recorded.") },
+      "Record " + service.value + " for " + learner(s))));
+    }).then(() => (results.firstChild || search).focus());
+  }, oninput: () => { results.replaceChildren(); status.textContent = ""; } },
+  h("label", {}, "Meal service", service), h("label", {}, "Learner name or school number", search),
+  h("button", { class: "btn", type: "submit" }, "Search")), results, h("h3", {}, "Today’s counts"));
+  card.append(h("form", { class: "row wrap", onsubmit: e => {
+    e.preventDefault();
+    run(async () => { await refresh(); status.textContent = "Counts updated."; }).then(() => e.submitter?.focus());
+  }, oninput: () => { totals.replaceChildren(); status.textContent = ""; } },
+  school && h("label", { class: "grow" }, "School", school), !staff && h("label", {}, district ? "Date" : "Date (blank for today)", date),
+  h("button", { type: "submit", class: "btn" }, "Refresh counts")), status, totals);
+  if (staff) card.append(h("h3", {}, "Meals served today"), list);
+  await run(refresh);
+  return card;
+}
+
+VIEWS.meals = async () => state.me.role === "lunch_staff"
+  ? [await mealServiceCard(), ...await specializedOpsView()] : mealServiceCard();
 // ----- 37.6.0 Well-being check-ins (opt-in) and crisis support -----
 // Learners tell a counselor how they are doing; nothing is scored or ranked.
 // Crisis words always show the 988 Lifeline (here and in Christie).

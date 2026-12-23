@@ -53,3 +53,5 @@ goal/acceptance criterion; base/head; fixture and role; observed state;
 authorized action; result or unknown outcome; reconciliation; independent
 postcondition; commands/results; explicitly unverified behavior. Never
 include secret, private, or student data.
+
+For the owner’s three-agent developer PR workflow, use the [ENG-06 review handoff](../../../eduos/docs/ENG-06-AGENT-REVIEW-HANDOFF.md) and its optional structural checker. It refuses stale commit or failed required-job claims; independently verify actual GitHub evidence and obtain human approval separately. Never import agent session histories.

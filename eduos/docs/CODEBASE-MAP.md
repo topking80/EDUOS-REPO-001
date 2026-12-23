@@ -27,6 +27,7 @@ session reaches only `/api/viewer`. A viewer buys stream passes through the dist
 | Roku channel | `eduos/clients/roku/` | Look-only TV app for Time Capsules |
 | School node (EDEN) | `eduos/src/eden/`, `eduos/deploy/school-node/` | A full EduOS for one school that keeps working offline |
 | Master Control | `eduos/src/master-control/` | Separate server that runs the federation across districts |
+| Private staging | `eduos/docker-compose.staging.yml`, `eduos/scripts/private-staging-preflight.js` | Opt-in loopback-only synthetic rehearsal; [operator guide](PRIVATE-STAGING.md) |
 | School device OS | `eduos/edge-platform/eduos/` | Fedora CoreOS-based OS for school devices: enrollment, update and health agents |
 | Tests and CI | `eduos/test/`, `.github/workflows/` | Unit, integration on real PostgreSQL, browser, Flutter and security checks |
 | Rules and plans | `AGENTS.md`, `DESIGN.md`, `eduos/docs/`, `skills/` | How work is done and what comes next |
@@ -93,6 +94,7 @@ vice principal, teacher, coach, counselor, nurse, librarian, school secretary, S
 lunch staff, volunteer, athletic trainer, parent and pupil. The volunteer and the athletic trainer are closed
 by default in the database (db/259, db/347). A vice principal acts with the principal's authority
 (`authorityRole` in `src/auth.js`).
+The district office’s existing `/api/cos/overview` also derives a read-only Morning Brief in `src/school-morning-brief.js`; it adds no permissions.
 
 Handlers share helpers from `src/role-app-util.js`: input checks (`validId`, `cleanText`), `audit`, `one`,
 `rows` and `HttpError`.
@@ -101,6 +103,7 @@ Handlers share helpers from `src/role-app-util.js`: input checks (`validId`, `cl
 | --- | --- |
 | `ai/` | The AI gateway; outside AI is off unless the district allows it |
 | `christie/` | The Christie tutor, approved content only |
+| `agent-day-closeout.js` | Pure ENG-06 school-agent end-of-day review model; no runtime scheduler, persistence or dispatch |
 | `integrations/` | SIS sync: OneRoster, PowerSchool, Ed-Fi, Canvas, a scheduler |
 | `commerce/`, `wallet/`, `marketplace/` | Payments, credentials wallet, app catalog |
 | `sports-adapters/` | Links to outside sports systems |
@@ -157,11 +160,13 @@ The web app's `VIEWS.curriculum` and the Flutter `curriculum_screen.dart` open f
 `assessment-bank-routes.js` handles district assessment item review and copying approved items into managed quizzes.
 Migration `309_lrn05_assessment_item_bank.sql` retains item history and links quiz copies to their source.
 
-`course-group-routes.js` (LRN-06 slice 1) handles course groups and assignment versions: the course's teacher names groups and places enrolled learners by hand, one group per learner per course (`/api/learning/courses/:id/groups`, `/api/learning/groups/:id`, `/api/learning/groups/:id/members`), and the assignment's managers give an assignment a version per group with its own instructions, due date or quiz questions (`/api/learning/assignments/:id/versions`, `/api/learning/versions/:id`); input checks are in `course-groups.js`. Slice 2 draws them on the web: see the web app's course and assignment screens below.
+`course-group-routes.js` (LRN-06 slice 1) handles course groups and assignment versions: the course's teacher names groups and places enrolled learners by hand, one group per learner per course (`/api/learning/courses/:id/groups`, `/api/learning/groups/:id`, `/api/learning/groups/:id/members`), and the assignment's managers give an assignment a version per group with its own instructions, due date or quiz questions (`/api/learning/assignments/:id/versions`, `/api/learning/versions/:id`); input checks are in `course-groups.js`. Slice 2 draws them on the web and slice 3 in Flutter: see the web app's course and assignment screens and the Flutter app below.
 Migration `374_lrn06_course_groups.sql` adds `course_groups`, `course_group_members` and `assignment_versions` (staff-only reads), a version column on quiz questions, submissions and attempts (stamped by a trigger with the version the work was made on), and `eduos_learner_version_of`, through which every learner and family read in `learning-routes.js`, `learning-service.js`, `server.js` and `home-routes.js` shows only the learner's own version. Learners and families never get a group, its name or its id. Migration `376_lrn06_followups.sql` adds `eduos_course_version_dues`, which gives `courseGradeData` (the gradebook and progress) every learner's own version due dates for a course in one query.
 
 `counselor-interventions-routes.js` handles MTSS teams, referrals, support plans, session logs and progress monitoring.
 Migration `310_lrn08_intervention_progress_monitoring.sql` links measurable goals and dated observations to the plans from migration 219.
+
+`support-request-routes.js` (HD-02) holds a person's own Help Desk requests and replies (`/api/support/requests`), text only and with no screens yet. Migration `375_hd02_support_requests.sql` limits both tables to the requester in the school context the request was made in; the support staff queue is HD-04.
 
 `cte-program-routes.js` handles district CTE programs, their ordered course sequences and student participation.
 Migration `311_lrn10_cte_programs_of_study.sql` links programs to existing courses and preserves publication and retirement history.
@@ -313,6 +318,12 @@ as the web app.
 
 - **Tabs:** `lib/app/role_tabs.dart` keeps the same tabs, order and labels as `ROLE_TABS` in the web app.
   `phase7_reliability_test.dart` checks that every role tab has a native screen.
+- **Course groups and versions (LRN-06 slice 3):** `course_groups_screen.dart`. On the course screen
+  (`courses_screen.dart`), its managers get a Groups card: the course's teacher makes, renames and archives groups and
+  ticks each learner (`GroupMembersScreen`); a principal reads them. On the assignment screen its managers get a
+  Versions card to make, change and delete a group's instructions and due date (`VersionFormScreen`). A version's own
+  quiz questions and new assignments are made on the web. Learner and family screens read no group or version; never
+  queued.
 - **Athletic association memberships (ATH-03):** `association_memberships_screen.dart`, reached from the
   School and District overviews and, for the school's athletic director, the Dashboard or Operations tab. On
   the web they're cards on Clubs & Sports and the superintendent's Data links.
@@ -482,7 +493,7 @@ The rules for changing the code sit at the top of the repo, and the plan for wha
 | `eduos/docs/MASTER-ROADMAP-PR-BACKLOG.md` | The remaining work as one pull request per row, with dependencies and tests |
 | `eduos/docs/ENG-04` to `ENG-07` | Requirements, roadmap delivery, reproduce-first bug diagnosis, release evidence |
 | `eduos/docs/ENG-06-AGENT-EVALUATION.md`, `eduos/scripts/score-agent-evaluation.js` | Offline comparison of synthetic school-agent behavior, requiring fixed safety invariants and independent human review |
-| `skills/` | Eight optional agent skills: accessibility, API work, architecture audit, CI repair, Flutter, release readiness, security review, UI design |
+| `skills/` | Nine optional agent skills: accessibility, API work, architecture audit, CI repair, Flutter, release readiness, security review, UI design, risk review |
 | `docs/` (top level) | Federation architecture, the Time Capsule roadmap and its threat model |
 
 Many files in `eduos/docs/` are feature write-ups and release notes kept as history. The `RELEASE-*`,

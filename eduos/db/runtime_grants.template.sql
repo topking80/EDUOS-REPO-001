@@ -2146,5 +2146,13 @@ GRANT EXECUTE ON FUNCTION eduos_course_group_teacher(uuid), eduos_course_group_r
   eduos_assignment_version_group_ok(uuid, uuid), eduos_attempt_item_version(uuid), eduos_learner_version_of(uuid, uuid, boolean),
   eduos_quiz_item_visible(uuid, uuid), eduos_assignment_version_has_work(uuid), eduos_assignment_version_remove(uuid, boolean) TO eduos_app;
 
+-- 375 (HD-02): support requests. A requester writes their own, then only closes
+-- one or replies to it; nothing is edited or deleted.
+REVOKE ALL ON support_requests, support_request_replies FROM eduos_app;
+GRANT SELECT ON support_requests, support_request_replies TO eduos_app;
+-- By column: status, reference and times are always the database's own on insert.
+GRANT INSERT (district_id, school_id, requester_user_id, category, impact, subject, description) ON support_requests TO eduos_app;
+GRANT INSERT (district_id, request_id, author_user_id, body) ON support_request_replies TO eduos_app;
+GRANT UPDATE (status, updated_at) ON support_requests TO eduos_app;
 -- 376 (LRN-06 follow-ups): a course's learners' own version due dates in one query, for the gradebook.
 GRANT EXECUTE ON FUNCTION eduos_course_version_dues(uuid, uuid[]) TO eduos_app;

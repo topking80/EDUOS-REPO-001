@@ -3,7 +3,7 @@
 Status: **requirements agreed (23 December 2026).** The backlog marks LRN-06
 "ENG-04 first: scope and privacy review with the owner before any code"
 (`docs/MASTER-ROADMAP-PR-BACKLOG.md`, row 8.6). The owner reviewed this brief
-and chose every suggested answer ("Go with all six"). Slices 1 (server) and 2 (web) are built; slice 3 (Flutter) is next.
+and chose every suggested answer ("Go with all six"). Slices 1 (server), 2 (web) and 3 (Flutter) are built.
 
 ## 1. Problem
 
@@ -141,7 +141,13 @@ their assignment.
    existing `PATCH /api/assignments/:id`); on the assignment page a Versions card
    for its managers. Learner and family screens are unchanged: the server already
    sends them only their own version. Covered in `test/browser/app-smoke.test.js`.
-3. **Flutter:** learner and family see their version; teacher groups screen.
+3. **Flutter:** learner and family see their version; teacher groups screen. **Built**
+   in `mobile/flutter/lib/ui/screens/course_groups_screen.dart`: on the course screen a Groups card for its
+   managers (the course's teacher makes, renames and archives groups and ticks each learner; a principal reads
+   them), and on the assignment screen a Versions card for its managers (make, change and delete a group's
+   instructions and due date). A version's own quiz questions and a new assignment are made on the web; the phone
+   never sends a version's questions, so they stay as they are. Learner and family screens are unchanged: the
+   server already sends them only their own version. Covered in `mobile/flutter/test/course_groups_test.dart`.
 
 Follow-ups to slice 1 (server, `test/integration/lrn06-followups.test.js`):
 

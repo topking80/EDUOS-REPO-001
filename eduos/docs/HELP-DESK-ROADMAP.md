@@ -66,6 +66,12 @@ Walkthroughs are instructional. They must not initiate financial approvals, chan
 
 The roadmap keeps HD-06A's provider/privacy review and the existing dedicated Help Desk Agent contract intact. A preview is never an action approval and must not become a background or Drive mode.
 
+## HD-02 as built
+
+`/api/support/requests` (`src/support-request-routes.js`, `db/375`, `test/integration/support-requests.test.js`): create, list, read, reply and close, for one's **own** requests in the school context they were made in. Category is `account`, `accessibility`, `teaching`, `family`, `school_operations`, `finance`, `technical` or `other`; impact is `blocked`, `degraded` or `question`. Every adult role except volunteer, chief of staff and athletic trainer (closed by default); never pupils. District accounts only: homeschool and private-school contexts are not covered. Text only; at most 200 replies a request and the newest 100 requests listed.
+
+Left for later slices: support staff reading and answering, statuses other than `new` and `closed`, and reopening a resolved request (HD-04); screens, including sending anyone who reports immediate danger to the emergency process (HD-03); notifications, retention and legal holds (HD-05). **Until HD-04, nobody but the requester can read a request, so do not offer it to users.**
+
 ## Support request lifecycle
 
 `new → triaged → assigned → waiting_on_requester | in_progress → resolved → closed`

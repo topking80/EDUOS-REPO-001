@@ -85,6 +85,7 @@ void main() {
     testWidgets('ON BOARD sends an idempotent check-in for that rider and stop', (tester) async {
       var ben = 'expected';
       final fake = FakeServer('driver', {
+        'GET /api/transport/substitute-handoffs': (_) => {'data': [{'route_id': 'r1', 'status': 'active'}]},
         'GET /api/transport/today': (_) => routeJson(benStatus: ben),
         'POST /api/transport/runs/$run/checkins': (r) {
           ben = 'boarded';
@@ -92,6 +93,7 @@ void main() {
         },
       });
       await launch(tester, fake);
+      expect(find.textContaining('as a substitute for this school day'), findsOneWidget);
       expect(find.text('Bus 4 · North loop'), findsOneWidget);
       await tester.tap(find.bySemanticsLabel('Ben Okafor: on board'));
       await tester.pumpAndSettle();
@@ -101,12 +103,15 @@ void main() {
       expect(post.headers['x-eduos-queued-at'], isNotNull);
       expect(find.bySemanticsLabel('Ben Okafor: on board'), findsNothing, reason: 'reloaded from the server');
       // Cy and Ben are both on board now, so both can be dropped off at school.
+      await tester.dragUntilVisible(find.bySemanticsLabel('Ben Okafor: off the bus'), find.byType(ListView), const Offset(0, -200));
+      await tester.pumpAndSettle();
       expect(find.bySemanticsLabel('Cy Ramos: off the bus'), findsOneWidget);
       expect(find.bySemanticsLabel('Ben Okafor: off the bus'), findsOneWidget);
     });
 
     testWidgets('with no signal the check-in is saved on the phone, shown, and sent later with the same key', (tester) async {
       final fake = FakeServer('driver', {
+        'GET /api/transport/substitute-handoffs': (_) => {'data': []},
         'GET /api/transport/today': (_) => routeJson(),
         'POST /api/transport/runs/$run/checkins': (_) => {'data': {'id': 'c1'}},
       });
@@ -133,6 +138,7 @@ void main() {
     testWidgets('pre-trip inspection gates run start; Finish run explains riders still on board', (tester) async {
       var started = false;
       final fake = FakeServer('driver', {
+        'GET /api/transport/substitute-handoffs': (_) => {'data': []},
         'GET /api/transport/today': (_) => routeJson(runStatus: started ? 'in_progress' : null),
         'POST /api/transport/routes/r1/inspections': (_) => {'data': {'result': 'pass'}},
         'POST /api/transport/runs': (r) {
