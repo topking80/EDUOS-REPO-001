@@ -3,7 +3,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
-import { BUNDLE_FORMAT, bundleKeys, signBundle, verifyBundle } from "../src/federation/policy-bundle.js";
+import { BUNDLE_FORMAT, bundleKeys, signBundle, verifyBundle, OLDER_SIGNATURE_ENDS } from "../src/federation/policy-bundle.js";
 import { parseKeyRing, verifyWithRing } from "../src/federation/key-ring.js";
 
 const key = () => bundleKeys(crypto.randomBytes(24).toString("hex"));
@@ -24,7 +24,8 @@ test("PEM blocks work too", () => {
   assert.deepEqual(parseKeyRing(`${pem(a)}\n${pem(b)}`).fingerprints, [a.fingerprint, b.fingerprint]);
 });
 
-test("SEC-09: once a signer's pair is listed it wins over the Ed25519 key alone, and either form of the fingerprint revokes it", () => {
+test("SEC-09: once a signer's pair is listed it wins over the Ed25519 key alone, and either form of the fingerprint revokes it", t => {
+  t.mock.timers.enable({ apis: ["Date"], now: OLDER_SIGNATURE_ENDS - 1 }); // while the older signature still counts
   const a = key(), old = a.public.split(".")[0];
   const oneSignature = bundle(a); delete oneSignature.signature.pq;
   assert.equal(verifyWithRing(verifyBundle, oneSignature, parseKeyRing(old)).ok, true, "the pair isn't known yet");

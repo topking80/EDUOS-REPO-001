@@ -1,7 +1,7 @@
 // TEACH-05: a teacher's package is hashed and signed; any change is caught.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { FORMAT, signingKeys, seal, check, itemText, toFile, fromFile } from "../src/portfolio-package.js";
+import { FORMAT, signingKeys, seal, check, itemText, toFile, fromFile, olderSignatureEnded } from "../src/portfolio-package.js";
 import OLDER from "./fixtures/sec-09-older-files.json" with { type: "json" };
 
 const manifest = () => ({ format: FORMAT, owner: { name: "Teacher S1" }, issuedBy: { district: "D1" }, issuedAt: "2026-11-23T15:00:00.000Z",
@@ -48,4 +48,13 @@ test("unsigned when the deployment has no key; short secrets are refused", () =>
 test("item text covers what a student's name could be in", () => {
   assert.match(itemText({ kind: "unit", title: "U", body: { summary: "S", lessons: [{ title: "L", objective: "O", content: "Alice's turn" }] } }), /Alice/);
   assert.match(itemText({ kind: "coaching_plan", title: "P", body: { items: [{ title: "Drill", description: "Bob in goal" }] } }), /Bob/);
+});
+
+test("SEC-09: after 31 December 2027 a package from outside with only the older signature is refused; signed both ways or unsigned isn't affected", t => {
+  const older = check(OLDER.manifest, OLDER.seal), both = check(manifest(), seal(manifest(), signingKeys("s".repeat(40)))), unsigned = check(manifest(), seal(manifest(), null));
+  assert.deepEqual([older, both, unsigned].map(v => v.ok), [true, true, true]);
+  t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2027-12-31T23:59:59-08:00") });
+  assert.deepEqual([older, both, unsigned].map(olderSignatureEnded), [false, false, false]);
+  t.mock.timers.setTime(Date.parse("2028-01-01T12:00:00Z"));
+  assert.deepEqual([older, both, unsigned].map(olderSignatureEnded), [true, false, false]);
 });

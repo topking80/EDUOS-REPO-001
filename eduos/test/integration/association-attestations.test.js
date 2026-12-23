@@ -97,10 +97,9 @@ describe("SPORT-05 eligibility attestations for an athletic association", { skip
     const d = (await list.json()).data;
     assert.deepEqual(d.attestations.map(x => [x.id, x.athletes, x.activity]), [[attestation.attestation_id, 1, "Falcons Basketball"]]);
     const file = await (await assoc(`/${attestation.attestation_id}`)).json();
-    const v = verifyAttestation(file, parsePublicKey(d.signingKey.publicKey), today());
-    assert.equal(v.ok, true, v.reason);
     const pair = parsePublicKey(`${d.signingKey.publicKey}.${d.signingKey.quantumSafe.publicKey}`);
-    assert.equal(verifyAttestation(file, pair, today()).ok, true, "SEC-09: the two keys, joined, check both signatures");
+    const v = verifyAttestation(file, pair, today());
+    assert.equal(v.ok, true, "SEC-09: the two keys, joined, check both signatures");
     const altered = structuredClone(file); altered.athletes[0].status = "not_eligible";
     assert.equal(verifyAttestation(altered, parsePublicKey(d.signingKey.publicKey), today()).reason, "altered");
     const { rows } = await admin.query("SELECT action, outcome, reason FROM association_reads ORDER BY id");

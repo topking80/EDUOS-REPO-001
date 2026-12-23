@@ -123,7 +123,7 @@ describe("TC-06b receiving history transfers against real PostgreSQL", { skip },
 
   it("a later file doesn't add the same item twice; another school can't see or take a file received elsewhere", async () => {
     const stripped = structuredClone(pkg2); delete stripped.signature.pq;
-    assert.equal((await as("supt2")("POST", "/api/history-imports", stripped)).body.error, "missing_quantum_safe_signature", "SEC-09: this sender's two keys were confirmed with the first file");
+    assert.match((await as("supt2")("POST", "/api/history-imports", stripped)).body.error, /^(missing_quantum_safe_signature|older_signature_ended)$/, "SEC-09: this sender's two keys were confirmed with the first file");
     const i2 = ok(await as("supt2")("POST", "/api/history-imports", pkg2), 201);
     ok(await as("supt2")("POST", `/api/history-imports/${i2.id}/confirm`, { fingerprint: genuineFp, studentId: ALICE2 }));
     const d = ok(await as("supt2")("GET", `/api/history-imports/${i2.id}`));

@@ -9632,6 +9632,7 @@ const XR_ERRORS = { exchange_signing_not_configured: "This server has no exchang
   malformed: "The terms file is damaged or not in the expected format.", not_for_this_district: "Those terms are for another district.",
   consent_reference_required: "The district's rules need a recorded consent or authorization, and this agreement has none. Approve it again in Master Control with one.",
   recipient_outside_residency: "The district's residency rule doesn't allow sending data to this recipient.",
+  older_signature_ended: "This server knows only Master Control's older key, which stopped being accepted at the end of 2027. Ask your administrator to add Master Control's two-part key (MC_POLICY_PUBLIC_KEY).",
   missing_quantum_safe_signature: "The terms are missing Master Control's quantum-safe signature. Download them again from Master Control.",
   key_revoked: "The terms were signed with a Master Control key that has been revoked. Download them again from Master Control.",
   agreement_not_started: "This agreement hasn't started yet.", agreement_ended: "This agreement has ended." };
@@ -9664,6 +9665,7 @@ const PB_ERRORS = { not_a_policy_bundle: "That isn't a policy bundle file.", mal
   altered: "The file was changed after Master Control signed it.", wrong_key: "It wasn't signed with the key this server trusts.",
   bad_signature: "The signature doesn't check out.", not_for_this_district: "That bundle is for another district.",
   older_than_received: "A newer bundle has already been received.", policy_key_not_configured: "This server has no Master Control key (MC_POLICY_PUBLIC_KEY).",
+  older_signature_ended: "This server knows only Master Control's older key, which stopped being accepted at the end of 2027. Ask your administrator to add Master Control's two-part key (MC_POLICY_PUBLIC_KEY).",
   missing_quantum_safe_signature: "It's missing Master Control's quantum-safe signature. Ask Master Control to issue it again.",
   key_revoked: "It was signed with a Master Control key that has been revoked (MC_POLICY_REVOKED_KEYS)." };
 // FED-07: the jurisdiction rules EduOS follows, from the newest policy bundle in effect.
@@ -13942,6 +13944,7 @@ async function openPackageFile() {
   try { const r = (await api.post("/api/portfolio/files/open", v)).data;
     toast(`Opened: ${r.items} item${r.items === 1 ? "" : "s"}${r.signed ? ", signature checked" : ", not signed"}. Bring it into this district below.`); go("mywork", { push: false }); }
   catch (e) { toast({ wrong_code_or_damaged_file: "Wrong unlock code, or the file is damaged.", package_failed_its_check: "This package failed its check.",
+    older_signature_ended: "This file is signed only with the older method, which stopped being accepted at the end of 2027. Ask the district that made it for a new package.",
     missing_quantum_safe_signature: "This file has only an older signature, and it isn't one of the packages kept here. Make a new package instead." }[e.body?.error] || (e.status === 429 ? "Too many tries. Wait a few minutes." : "Couldn't open it.")); }
 }
 async function storageReviewCard() {
@@ -14370,6 +14373,7 @@ async function familyTransferCard(studentId) {
 const IMPORT_STATUS = { received: ["expected", "Check & choose student"], reviewing: ["expected", "Choosing items"], completed: ["present", "Done"], rejected: ["absent", "Rejected"] };
 const IMPORT_ERRORS = { not_a_transfer_package: "That isn't a history transfer file.", malformed: "The file is damaged or not in the expected format.",
   altered: "The file was changed after it was signed. Ask the sending district for a new copy.", bad_signature: "The signature doesn't check out. Ask the sending district for a new copy.",
+  older_signature_ended: "This file is signed only with the older method, which stopped being accepted at the end of 2027. Ask the sending district for a new copy.",
   missing_quantum_safe_signature: "This district's earlier files had a quantum-safe signature and this one doesn't. Don't use it. Ask the sending district for a new copy.",
   received_elsewhere: "Another school in your district has already received this file." };
 async function incomingTransfersCard() {
@@ -14433,7 +14437,7 @@ VIEWS.historyimport = async () => {
       d.knownFingerprints.length ? h("p", { class: "small" }, d.knownFingerprints.some(k => k.fingerprint === d.fingerprint)
         ? `You confirmed this same fingerprint for ${d.from.district} on ${fmtDay(d.knownFingerprints.find(k => k.fingerprint === d.fingerprint).confirmedAt)}.`
         : `Careful: earlier files from ${d.from.district} had a different fingerprint. Check with them before going on.`) : null,
-      d.olderSignature ? h("p", { class: "small" }, "This file is signed with the older method, which a future quantum computer could forge. If the sending district has updated EduOS, ask them for a new copy.") : null,
+      d.olderSignature ? h("p", { class: "small" }, "This file is signed with the older method, which a future quantum computer could forge. EduOS stops accepting these files after December 31, 2027. If the sending district has updated EduOS, ask them for a new copy.") : null,
       h("label", { for: "hi-fp" }, "Fingerprint from the sending district"), fp],
       h("h3", {}, "2. Choose the student"), pickBox,
       h("div", { class: "btns" }, h("button", { class: "btn primary", type: "button", onclick: async () => {
