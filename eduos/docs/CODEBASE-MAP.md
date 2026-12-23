@@ -488,7 +488,7 @@ the owner. That's what catches a row policy that's too open. How to run them loc
 | unit | `eduos/test/*.test.js` | Server logic, route inventory, limiter order, migration grants |
 | integration | `eduos/test/integration/` | Routes and row policies against real PostgreSQL |
 | e2e | `dev/browser-smoke.mjs`, `scripts/smoke.sh` | The whole stack in Docker, each role's screens in headless Chrome, accessibility (axe) and the security policy |
-| flutter-mobile | `mobile/flutter/test/` | `flutter analyze` and `flutter test` |
+| flutter-mobile | `mobile/flutter/test/`, `mobile/flutter/tool/` | `flutter analyze`, `flutter test`, that the app connects with quantum-safe key exchange, and the Android build |
 | edge, roku-channel | `edge-platform/`, `clients/roku/` | The school device OS (enrollment, update agents, container images) and the Roku channel |
 | ios-simulator | CI only | Runs only when iOS files change |
 | directory-boundary-verifier | CI only | Synthetic TIGER archive, conversion, inventory and offline staging tests; no release publication |
