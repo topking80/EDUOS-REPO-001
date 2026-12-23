@@ -105,6 +105,7 @@ describe("EduOS against real PostgreSQL", { skip }, () => {
       "custody_scope_settings",
       // HO-01 (migration 192): clinical records have no table grants at all; definer functions are the only way in.
       "ho_physical_forms", "ho_physical_links", // ATH-07C: school medical staff redeem logged links through definers.
+      "ho_rtp_holds", "ho_rtp_steps", "ho_rtp_notes", // ATH-07D: return-to-play holds, definer-only.
       "ho_settings", "ho_visits", "ho_visit_versions", "ho_read_log",
       // HO-02 (migration 193): care plans, definer-only like visits.
       "ho_care_plans", "ho_care_plan_versions",
