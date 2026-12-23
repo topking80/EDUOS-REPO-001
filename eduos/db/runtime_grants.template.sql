@@ -2201,3 +2201,7 @@ GRANT EXECUTE ON FUNCTION eduos_trn_elig_learner(uuid), eduos_trn_elig_rules(), 
   eduos_trn_elig_unmatched(uuid), eduos_trn_elig_unmatched_counts() TO eduos_app;
 REVOKE ALL ON FUNCTION eduos_trn_valid_limits(jsonb), eduos_trn_elig_guard(), eduos_trn_elig_manager(uuid), eduos_trn_elig_current(uuid,uuid),
   eduos_retention_feature_trn_eligibility(jsonb) FROM eduos_app;
+
+-- 388 (TRN-06 slice 2): the learner's home address, a closed record. The table has no grants; these definers are the only way in.
+GRANT EXECUTE ON FUNCTION eduos_trn_addr_get(uuid), eduos_trn_addr_set(uuid,text,text,text,text) TO eduos_app;
+REVOKE ALL ON FUNCTION eduos_trn_addr_school(uuid), eduos_trn_addr_on_leave() FROM eduos_app;
