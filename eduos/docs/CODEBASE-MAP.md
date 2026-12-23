@@ -471,6 +471,7 @@ The rules for changing the code sit at the top of the repo, and the plan for wha
 | `eduos/docs/COX-DIR-ROADMAP.md` | Classroom Exchange (COX) and National District Directory (DIR) slices, with status |
 | `eduos/docs/MASTER-ROADMAP-PR-BACKLOG.md` | The remaining work as one pull request per row, with dependencies and tests |
 | `eduos/docs/ENG-04` to `ENG-07` | Requirements, roadmap delivery, reproduce-first bug diagnosis, release evidence |
+| `eduos/docs/ENG-06-AGENT-EVALUATION.md`, `eduos/scripts/score-agent-evaluation.js` | Offline comparison of synthetic school-agent behavior, requiring fixed safety invariants and independent human review |
 | `skills/` | Eight optional agent skills: accessibility, API work, architecture audit, CI repair, Flutter, release readiness, security review, UI design |
 | `docs/` (top level) | Federation architecture, the Time Capsule roadmap and its threat model |
 
