@@ -48,6 +48,24 @@ All authorization is enforced server-side. Client filters are presentation only.
 
 Walkthroughs are instructional. They must not initiate financial approvals, change grades, send messages, alter custody or health records, or perform other consequential actions automatically. The user performs and confirms each real action.
 
+## HD-01 follow-up: preview a walkthrough before starting
+
+**Status:** Planned; one bounded follow-up to [#861](https://github.com/topking80/EDUOS-REPO-001/pull/861), the merged synthetic accessibility-settings walkthrough. That prototype is not production-enabled and does not establish Flutter parity.
+
+**Reference:** [Freefall](https://github.com/walidboulanouar/freefall#safety), reviewed 22 December 2026. Adapt its preview-before-action, visible guidance and immediate stop pattern, not its desktop controller. The upstream app can capture and send screen/audio/accessibility data to model providers; it is not an approved dependency, installer or provider for EduOS.
+
+**Next reviewable PR (HD-01, preview slice):** In the existing synthetic teacher Account → Help → Show me how → Find accessibility settings journey, offer **Preview steps** before starting. Show the published guide title/version, ordered manual steps, target labels, and what the guide will not do. The person chooses Start or Cancel; no target highlighting, navigation, or setting change occurs in the preview. The same reviewed guide is then used by the existing player, with a visible Stop and keyboard-accessible Escape. If the role, school, district, guide version or live-incident context changes between preview and Start, discard the preview and refuse stale Start. No new route, data store, provider or permissions in the synthetic slice.
+
+**Acceptance:** One browser journey through the actual Account/Help entry on desktop and 390px phone:
+
+- Preview lists the same registered steps as the active guide; Cancel preserves current screen, focus and preferences.
+- Start requires a fresh explicit user click and current role/school/district/catalog context; denied pupil/guardian, stale profile/version and active safety incident cannot start.
+- No click simulation, arbitrary selectors, external navigation, capture, microphone, clipboard, desktop access, background clicking, provider requests, local/session storage writes or save-setting calls; the user performs normal EduOS actions.
+- Visible Stop/Escape, keyboard and axe checks, reduced-motion/high-contrast text fallback, missing-target behavior and no late callbacks after stop/route change; preserve existing pupil safety Help.
+- Verify actual changed paths and exact-head CI; label synthetic-only until reviewed. Flutter adaptation, physical accessibility verification, authorized published catalog and production enablement remain separate gates.
+
+The roadmap keeps HD-06A's provider/privacy review and the existing dedicated Help Desk Agent contract intact. A preview is never an action approval and must not become a background or Drive mode.
+
 ## Support request lifecycle
 
 `new → triaged → assigned → waiting_on_requester | in_progress → resolved → closed`
