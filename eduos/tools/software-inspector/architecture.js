@@ -6,11 +6,12 @@ import { adder } from "./sourcemap.js";
 
 const ROUTE = /\b(?:app|router)\s*\.\s*(get|post|put|patch|delete)\(\s*(["'`])(\/[^"'`]*)\2/g;
 const GATE = /\b(require[A-Z]\w*|\w*[Ll]imit(?:er)?\w*|only\w*|nodeAuth)\b/g;
+// A statement starts a line or follows another on it.
 const SQL = [
-  ["table", /^[ \t]*CREATE TABLE\s+(?:IF NOT EXISTS\s+)?(?:public\.)?(\w+)/gim],
-  ["rls", /^[ \t]*ALTER TABLE\s+(?:IF EXISTS\s+)?(?:ONLY\s+)?(?:public\.)?(\w+)\s+(ENABLE|FORCE|DISABLE|NO FORCE)\s+ROW LEVEL SECURITY/gim],
-  ["policy", /^[ \t]*(CREATE|DROP|ALTER) POLICY\s+(?:IF EXISTS\s+)?(\w+)\s+ON\s+(?:public\.)?(\w+)/gim],
-  ["grant", /^[ \t]*(GRANT|REVOKE)\s+([^;]+?)\s+(?:TO|FROM)\s+([\w, "]+);/gim],
+  ["table", /(?<=^|;)[ \t]*CREATE TABLE\s+(?:IF NOT EXISTS\s+)?(?:public\.)?(\w+)/gim],
+  ["rls", /(?<=^|;)[ \t]*ALTER TABLE\s+(?:IF EXISTS\s+)?(?:ONLY\s+)?(?:public\.)?(\w+)\s+(ENABLE|FORCE|DISABLE|NO FORCE)\s+ROW LEVEL SECURITY/gim],
+  ["policy", /(?<=^|;)[ \t]*(CREATE|DROP|ALTER) POLICY\s+(?:IF EXISTS\s+)?(\w+)\s+ON\s+(?:public\.)?(\w+)/gim],
+  ["grant", /(?<=^|;)[ \t]*(GRANT|REVOKE)\s+([^;]+?)\s+(?:TO|FROM)\s+([\w, "]+);/gim],
   ["dynamic-sql", /\bformat\(\s*'(?=[^']*%I)(?=[^']*(?:POLICY|ROW LEVEL SECURITY|GRANT))/gim],
 ];
 
@@ -30,7 +31,7 @@ const lineAt = (text, i) => text.slice(0, i).split("\n").length;
 const blank = s => s.replace(/[^\n]/g, " ");
 const withoutComments = (text, language) => language === "sql"
   ? text.replace(/--[^\n]*/g, blank).replace(/\/\*[\s\S]*?\*\//g, blank)
-  : text.replace(/^[ \t]*\/\/[^\n]*/gm, blank);
+  : text.replace(/(?<=^|;)[ \t]*\/\/[^\n]*/gm, blank);
 const escape = s => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 export const isTest = p => /(^|\/)(test|tests|__tests__)\/|\.(test|spec)\.[cm]?js$|_test\.dart$/.test(p);
