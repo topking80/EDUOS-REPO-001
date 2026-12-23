@@ -1861,7 +1861,8 @@ const EXPORT_SHAPED=new Set(["attendance_events","assignment_submissions","stude
 // notes, audit logs, redaction tokens, and staff continuing education completions.
 // LRN-06 course group memberships stay out too: an export can reach the family, and
 // families never see a group or its id (owner, 23 December 2026, "Leave them out").
-const EXPORT_NEVER=/^(ho_|audit_events$|family_audit_events$|private_school_audit_events$|ps_invoice_lines$|student_redact_tokens$|counselor_case_notes$|staff_continuing_education_completions$|course_group_members$)/;
+// TRN-06 (db/388): the home address stays out too; the guardian gave it and holds it (requirements section 9).
+const EXPORT_NEVER=/^(ho_|audit_events$|family_audit_events$|private_school_audit_events$|ps_invoice_lines$|student_redact_tokens$|counselor_case_notes$|staff_continuing_education_completions$|course_group_members$|transport_home_addresses$)/;
 const EXPORT_SECRET_COLUMN=/(hash|token|secret|password|storage_key|object_key)$/i;
 async function otherLearnerRecords(client,studentId){
   const cols=(await client.query(`SELECT c.table_name::text AS t,c.column_name::text AS col FROM information_schema.columns c

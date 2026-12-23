@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { normalizeEligibilityRules, normalizeEligibilityDecision } from "../src/transport-eligibility.js";
+import { normalizeEligibilityRules, normalizeEligibilityDecision, normalizeHomeAddress } from "../src/transport-eligibility.js";
 
 const RULES = { distanceLimits: { K: 1.5, "1": 1.5, "5": 1.5, "9": 2.25 }, hazards: [" Route 9 "], programs: ["Career Center"], courtesyAllowed: false, riderCheck: "warn" };
 
@@ -58,4 +58,43 @@ test("migration 385: forced RLS on both tables, definers only, append-only decis
   const grants = fs.readFileSync(new URL("../db/runtime_grants.template.sql", import.meta.url), "utf8");
   assert.ok(!/eduos_app/.test(code), "grants only in the template");
   assert.match(grants, /385 \(TRN-06 slice 1\)/);
+});
+
+const HOME = { street: " 12 Elm Street ", unit: "Apt 4", city: "Hilltop", postalCode: "05001-1234" };
+
+test("home address: street, optional unit, city and postal code, one line each, no markup, no location", () => {
+  assert.deepEqual(normalizeHomeAddress(HOME), { street: "12 Elm Street", unit: "Apt 4", city: "Hilltop", postalCode: "05001-1234" });
+  for (const unit of [undefined, null, "", "  "]) assert.equal(normalizeHomeAddress({ ...HOME, unit }).unit, null, String(unit));
+  assert.equal(normalizeHomeAddress({ ...HOME, postalCode: "SW1A 1AA" }).postalCode, "SW1A 1AA");
+  assert.ok(normalizeHomeAddress({ ...HOME, street: "x".repeat(120) }));
+  for (const bad of [
+    null, [], {}, "12 Elm Street", { ...HOME, street: "" }, { ...HOME, street: "   " }, { ...HOME, street: "x".repeat(121) },
+    { ...HOME, street: "12 Elm\nStreet" }, { ...HOME, street: "12 Elm\rStreet" }, { ...HOME, city: "Hill\u0007top" }, { ...HOME, city: "Hill\u0085top" },
+    { ...HOME, street: "<b>12 Elm</b>" }, { ...HOME, unit: "<script>" }, { ...HOME, unit: "x".repeat(41) }, { ...HOME, unit: 4 },
+    { ...HOME, city: "x".repeat(81) }, { ...HOME, city: undefined }, { ...HOME, postalCode: "0" }, { ...HOME, postalCode: "1234567890123" },
+    { ...HOME, postalCode: "05001;1" }, { ...HOME, postalCode: 5001 }, { ...HOME, street: 12 },
+    // No coordinates or any other key, ever.
+    { ...HOME, lat: 40.1, lng: -75.2 }, { ...HOME, latitude: 40.1 }, { ...HOME, state: "VT" }
+  ]) assert.equal(normalizeHomeAddress(bad), null, JSON.stringify(bad));
+});
+
+test("migration 388: one closed address table, definers only, delete on replace and on leaving, no location, grants in the template", () => {
+  const sql = fs.readFileSync(new URL("../db/388_trn06_home_addresses.sql", import.meta.url), "utf8");
+  const code = sql.replace(/--.*$/gm, "");
+  const ddl = code.split("CREATE FUNCTION")[0];
+  assert.ok(!/\b(latitude|longitude|lat|lng|geography|geometry|gps|coords|distance)\b/i.test(ddl), "no location columns");
+  assert.ok(!/ON CONFLICT/i.test(code), "no INSERT ... ON CONFLICT");
+  assert.match(code, /UNIQUE \(district_id,student_id\)/, "one current address per learner");
+  for (const policy of ["ENABLE ROW LEVEL SECURITY", "FORCE ROW LEVEL SECURITY", "tenant_isolation", "definers_only", "eduos_close_to_chief_of_staff"])
+    assert.ok(code.includes(policy), policy);
+  assert.match(code, /AFTER UPDATE OF school_id, records_deleted_at ON students/);
+  for (const fn of sql.matchAll(/CREATE (?:OR REPLACE )?FUNCTION (\w+)[\s\S]*?\$\$;?/g))
+    if (/SECURITY DEFINER/.test(fn[0])) assert.match(fn[0], /SET search_path = public, pg_temp/, fn[1]);
+  assert.ok(!/eduos_is_table_owner\(\)\s*(OR|AND)|eduos_transport_manager\(|eduos_safety_lead\(|eduos_is_linked_student\(/.test(code.split("SELECT eduos_close_to_chief_of_staff")[1]),
+    "the definers test roles themselves and call no owner-trusting helper");
+  assert.ok(!/eduos_app/.test(code), "grants only in the template");
+  const grants = fs.readFileSync(new URL("../db/runtime_grants.template.sql", import.meta.url), "utf8");
+  assert.match(grants, /388 \(TRN-06 slice 2\)[\s\S]*GRANT EXECUTE ON FUNCTION eduos_trn_addr_get\(uuid\), eduos_trn_addr_set\(uuid,text,text,text,text\) TO eduos_app;/);
+  assert.match(grants, /REVOKE ALL ON FUNCTION eduos_trn_addr_school\(uuid\), eduos_trn_addr_on_leave\(\) FROM eduos_app;/);
+  assert.ok(!/ON transport_home_addresses/.test(grants), "no table grant");
 });
