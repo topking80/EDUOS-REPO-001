@@ -5358,11 +5358,31 @@ VIEWS.budgets = async () => {
             })()))))))
         : empty(state.budgetsYear ? `No budgets for ${state.budgetsYear}.` : "No budgets yet."));
 
+    // OPS-15: the district-wide rollup, for the year in the filter.
+    let districtCard = null;
+    if (canDecide) {
+      const report = state.budgetsYear
+        ? (await safe(api.get(`/api/finance/district-budget-report?fiscalYear=${encodeURIComponent(state.budgetsYear)}`)))?.data : null;
+      const columns = [["Budgeted", "budgetedCents"], ["Committed", "committedCents"], ["Invoiced", "invoicedCents"], ["Remaining", "remainingCents"]];
+      const amounts = row => columns.map(([, key]) => h("td", {}, budgetMoney(row[key])));
+      districtCard = h("section", { class: "card", "aria-label": "District report" }, h("h3", {}, "District report"),
+        !state.budgetsYear ? h("p", { class: "muted" }, "Enter a fiscal year above to compare every school.")
+          : !report ? empty("Couldn't load the district report. Try again.")
+          : !report.schools.length ? empty("No schools in this district yet.")
+          : h("div", { class: "tablewrap", role: "region", "aria-label": `District budget ${report.fiscalYear}`, tabindex: 0 },
+            h("table", {}, h("caption", { class: "sr" }, `Budget by school for ${report.fiscalYear}`),
+              h("thead", {}, h("tr", {}, ["School", ...columns.map(([label]) => label), "Status"].map(x => h("th", { scope: "col" }, x)))),
+              h("tbody", {}, report.schools.map(r => h("tr", {}, h("th", { scope: "row" }, r.schoolName), amounts(r),
+                h("td", {}, Object.entries(r.budgetStatusCounts).filter(([, n]) => n).map(([status, n]) => `${n} ${status}`).join(", ") || "No budget")))),
+              h("tfoot", {}, h("tr", {}, h("th", { scope: "row" }, "District total"), amounts(report.districtTotal), h("td", {}))))));
+    }
+
     const nodes = [
       h("h2", {}, "Budgets"),
       h("p", { class: "muted" }, "School budgets by fiscal year. Amounts are shown in USD."),
       h("section", { class: "card", "aria-label": "Fiscal year filter" }, yearForm),
       createCard(),
+      districtCard,
       listCard
     ];
 
