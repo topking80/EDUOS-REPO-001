@@ -789,7 +789,7 @@ class AssignmentRef {
 class CourseDetail {
   const CourseDetail({required this.id, required this.title, required this.subject, required this.gradeLevel, required this.term,
       required this.teacher, required this.grade, required this.mastery, required this.standards, required this.units, required this.assignments,
-      this.hasLearner = true, this.canManage = false});
+      this.hasLearner = true, this.canManage = false, this.students = const []});
   factory CourseDetail.fromJson(Json j) => CourseDetail(
         id: str(j['id']),
         title: str(j['title']),
@@ -804,10 +804,13 @@ class CourseDetail {
         assignments: objs(j['assignments']).map(AssignmentRef.fromJson).toList(),
         hasLearner: !boolean(j['canManage']), // the server sends learner data exactly when the viewer doesn't manage the course
         canManage: boolean(j['canManage']),
+        students: objs(j['students']),
       );
   /// A learner's own view (grade and standards mastery), not a staff view.
   final bool hasLearner;
   final bool canManage;
+  /// Staff view: the learners enrolled in the course (student_id, display_name).
+  final List<Json> students;
   final String id, title, subject, gradeLevel, term, teacher;
   final Grade grade;
   final CourseMastery mastery;
@@ -874,7 +877,7 @@ class AssignmentDetail {
   const AssignmentDetail({required this.id, required this.title, required this.kind, required this.points, this.instructions, this.dueAt,
       required this.status, required this.standards, required this.itemCount, required this.maxAttempts, required this.retakePolicy,
       this.timeLimit, this.effectiveMinutes, required this.extraTimePct, this.readAloud = false, required this.attempts, this.submission,
-      this.canManage = false, this.submissions = const []});
+      this.canManage = false, this.submissions = const [], this.courseId, this.versions = const []});
   factory AssignmentDetail.fromJson(Json j) {
     final acc = obj(j['accommodations']);
     return AssignmentDetail(
@@ -897,6 +900,8 @@ class AssignmentDetail {
       submission: j['submission'] is Map ? obj(j['submission']) : null,
       canManage: boolean(j['canManage']),
       submissions: objs(j['submissions']),
+      courseId: strOrNull(j['courseId']),
+      versions: objs(j['versions']),
     );
   }
   final String id, title, kind, status, retakePolicy;
@@ -912,6 +917,9 @@ class AssignmentDetail {
   /// Staff view: every learner's attempts (quiz) or hand-ins (classwork).
   final bool canManage;
   final List<Json> submissions;
+  final String? courseId;
+  /// Managers only (LRN-06): each group's version. Learners and families never get this.
+  final List<Json> versions;
   AttemptSummary? get open => attempts.where((a) => a.status == 'in_progress').firstOrNull;
   int get left => maxAttempts - attempts.length;
 }

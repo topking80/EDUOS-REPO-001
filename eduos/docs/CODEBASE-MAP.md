@@ -142,7 +142,7 @@ Slice 3 (`359_ath14_association_officials.sql`, the same two routes files and `f
 ATH-13 sanctions, slice 1 (`369_ath13_association_sanctions.sql`, `state-association-routes.js`, `athletic-contest-routes.js` and `federation/challenge.js`): the superintendent sends the signed `association_members` list for a link (`POST /api/district/association-links/:associationId/members`: member schools, sports and teams, names only, kept in owner-only `state_association_members`; unlinking deletes it). The association's athletics and admin groups issue, amend (a new version), rescind and close sanctions and mark fines (`/api/viewer/associations/:id/sanctions...`; owner-only `state_association_sanctions` with append-only versions and events); each change goes to the district as the signed kind `association_sanction`, kept in definer-only `athletic_sanctions_received` and append-only `athletic_sanction_messages_received`, with in-app notices naming only the school. `GET /api/athletics/association-notices` answers the superintendent, the school's principal and athletic director, and the named coach. An ATH-10 correction may carry `sanctionRef` (`athletic_contest_results.sanction_ref`, checked by `eduos_athletic_contest_result_sanction_guard`). Record only: nothing changes eligibility or entries.
 Lesson Studio keeps original classroom samples in `public/app/lesson-media/`. The offline exporter `scripts/export-lesson-motion.js` builds the `motion-sample/` bundle. See [offline authoring](../scripts/lesson-media/README.md). Python tools are not used at runtime. Teacher-reviewed text and editable RTF downloads share the same content projection in `public/app/lesson-export.js`; teacher-only source collections contain citations and reuse notes, not imported source content.
 
-Classroom Exchange (COX-01): `src/classroom-exchange-routes.js`, `db/358_classroom_exchange.sql`, and the teacher, principal and superintendent browser views in `public/app/app.js`. Separate from vendor apps in `marketplace-routes.js`. Free physical lots are local to opted-in schools by default. Cross-district exchange requires both schools to opt in and uses fixed resource labels, never local titles or student information. See [COX-01](COX-01-CLASSROOM-EXCHANGE.md).
+Classroom Exchange (COX-01): `src/classroom-exchange-routes.js`, `db/358_classroom_exchange.sql`, `db/378_cox_saved.sql` (account favorites and saved searches), and the teacher, principal and superintendent browser views in `public/app/app.js`. Separate from vendor apps in `marketplace-routes.js`. Free physical lots are local to opted-in schools by default. Cross-district exchange requires both schools to opt in and uses fixed resource labels, never local titles or student information. See [COX-01](COX-01-CLASSROOM-EXCHANGE.md).
 `athletic-participation-report-routes.js` reads existing athletics records under runtime RLS and returns school and district aggregates with participant suppression.
 `learning-standards-mapping-routes.js` handles state standards sets, independent mapping approval and district coverage.
 Migration `305_lrn02_state_standards_mapping.sql` links the state catalog to the district catalog from migration 014.
@@ -160,11 +160,13 @@ The web app's `VIEWS.curriculum` and the Flutter `curriculum_screen.dart` open f
 `assessment-bank-routes.js` handles district assessment item review and copying approved items into managed quizzes.
 Migration `309_lrn05_assessment_item_bank.sql` retains item history and links quiz copies to their source.
 
-`course-group-routes.js` (LRN-06 slice 1) handles course groups and assignment versions: the course's teacher names groups and places enrolled learners by hand, one group per learner per course (`/api/learning/courses/:id/groups`, `/api/learning/groups/:id`, `/api/learning/groups/:id/members`), and the assignment's managers give an assignment a version per group with its own instructions, due date or quiz questions (`/api/learning/assignments/:id/versions`, `/api/learning/versions/:id`); input checks are in `course-groups.js`.
-Migration `374_lrn06_course_groups.sql` adds `course_groups`, `course_group_members` and `assignment_versions` (staff-only reads), a version column on quiz questions, submissions and attempts (stamped by a trigger with the version the work was made on), and `eduos_learner_version_of`, through which every learner and family read in `learning-routes.js`, `learning-service.js`, `server.js` and `home-routes.js` shows only the learner's own version. Learners and families never get a group, its name or its id.
+`course-group-routes.js` (LRN-06 slice 1) handles course groups and assignment versions: the course's teacher names groups and places enrolled learners by hand, one group per learner per course (`/api/learning/courses/:id/groups`, `/api/learning/groups/:id`, `/api/learning/groups/:id/members`), and the assignment's managers give an assignment a version per group with its own instructions, due date or quiz questions (`/api/learning/assignments/:id/versions`, `/api/learning/versions/:id`); input checks are in `course-groups.js`. Slice 2 draws them on the web and slice 3 in Flutter: see the web app's course and assignment screens and the Flutter app below.
+Migration `374_lrn06_course_groups.sql` adds `course_groups`, `course_group_members` and `assignment_versions` (staff-only reads), a version column on quiz questions, submissions and attempts (stamped by a trigger with the version the work was made on), and `eduos_learner_version_of`, through which every learner and family read in `learning-routes.js`, `learning-service.js`, `server.js` and `home-routes.js` shows only the learner's own version. Learners and families never get a group, its name or its id. Migration `376_lrn06_followups.sql` adds `eduos_course_version_dues`, which gives `courseGradeData` (the gradebook and progress) every learner's own version due dates for a course in one query.
 
 `counselor-interventions-routes.js` handles MTSS teams, referrals, support plans, session logs and progress monitoring.
 Migration `310_lrn08_intervention_progress_monitoring.sql` links measurable goals and dated observations to the plans from migration 219.
+
+`support-request-routes.js` (HD-02) holds a person's own Help Desk requests and replies (`/api/support/requests`), text only and with no screens yet. Migration `375_hd02_support_requests.sql` limits both tables to the requester in the school context the request was made in; the support staff queue is HD-04.
 
 `cte-program-routes.js` handles district CTE programs, their ordered course sequences and student participation.
 Migration `311_lrn10_cte_programs_of_study.sql` links programs to existing courses and preserves publication and retirement history.
@@ -183,6 +185,8 @@ Migration `317_lrn13_continuing_education.sql` enforces district staff scope, ca
 approval, plus OPS-15's read-only district budget report for one fiscal year (district superintendent only)
 and FIN-05's read-only accounts-payable aging report and CSV export (open vendor invoices by age, scoped by
 forced RLS to the caller's district and school).
+`private-school-finance-routes.js` reports tuition receivables by billing account for private-school finance
+and school administrators. Both aging reports share date checks, buckets and currency totals in `invoice-aging.js`.
 Migration `320_fin02_school_budgets.sql` keeps budgets school-scoped, refuses self-approval and locks approved lines.
 `purchase-request-routes.js` handles FIN-13-backed purchasing requests and, with migration
 `321_fin04_purchase_budget_lines.sql`, links each request to one approved same-school budget line under a
@@ -208,7 +212,8 @@ downloads it from `GET /mc/api/directory/releases/:id/file` in `src/master-contr
 uploads it; every state's Select a District screen lists and searches that state's districts, linking only websites
 the list published as https.
 
-Some work runs as jobs, not routes, started by `package.json` scripts: database migrations, retention,
+Some work runs as jobs, not routes, started by `package.json` scripts: database migrations, the synthetic
+[restore rehearsal](MIGRATIONS.md#restore-rehearsal-inf-05) (`scripts/restore-drill.js`), retention,
 webhook delivery, SIS sync, donation charges, arrival escalations and history preservation.
 
 The API starts `src/cox-reminders.js` for Classroom Exchange. It also queues command notices from
@@ -256,6 +261,11 @@ installs on a phone from `/app/`.
   messages.
 - **Styles:** `app.css` plus the design tokens in `eduos-tokens.css` and `eduos-visual-system.css`, following
   `DESIGN.md`.
+- **Course groups and versions (LRN-06 slice 2):** on `VIEWS.course`, `courseGroupsCard` lets the course's teacher make,
+  rename and archive groups and place enrolled learners by hand (principals and co-teachers read them), and
+  `newAssignmentCard` makes classwork or a quiz through `POST /api/learning/assignments`; a draft gets a Publish
+  button (`PATCH /api/assignments/:id`). On `VIEWS.quiz`, `assignmentVersionsCard` shows the assignment's managers
+  each group's version with make, change and delete. Learner and family screens read no group or version.
 - **Operations counts (OPS-16):** `VIEWS.opsanalytics`, opened from the School and District overview, and
   `operations_analytics_screen.dart` in Flutter show principals, vice principals and the superintendent the
   counts `GET /api/operations-analytics` returns, and nothing more.
@@ -311,6 +321,12 @@ as the web app.
 
 - **Tabs:** `lib/app/role_tabs.dart` keeps the same tabs, order and labels as `ROLE_TABS` in the web app.
   `phase7_reliability_test.dart` checks that every role tab has a native screen.
+- **Course groups and versions (LRN-06 slice 3):** `course_groups_screen.dart`. On the course screen
+  (`courses_screen.dart`), its managers get a Groups card: the course's teacher makes, renames and archives groups and
+  ticks each learner (`GroupMembersScreen`); a principal reads them. On the assignment screen its managers get a
+  Versions card to make, change and delete a group's instructions and due date (`VersionFormScreen`). A version's own
+  quiz questions and new assignments are made on the web. Learner and family screens read no group or version; never
+  queued.
 - **Athletic association memberships (ATH-03):** `association_memberships_screen.dart`, reached from the
   School and District overviews and, for the school's athletic director, the Dashboard or Operations tab. On
   the web they're cards on Clubs & Sports and the superintendent's Data links.

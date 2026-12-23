@@ -3,7 +3,7 @@
 Status: **requirements agreed (23 December 2026).** The backlog marks LRN-06
 "ENG-04 first: scope and privacy review with the owner before any code"
 (`docs/MASTER-ROADMAP-PR-BACKLOG.md`, row 8.6). The owner reviewed this brief
-and chose every suggested answer ("Go with all six"). Slice 1 (server) is built; slice 2 is next.
+and chose every suggested answer ("Go with all six"). Slices 1 (server), 2 (web) and 3 (Flutter) are built.
 
 ## 1. Problem
 
@@ -133,8 +133,40 @@ their assignment.
    year-close job, so the course's teacher deletes the groups at course end
    (`DELETE /api/learning/courses/:id/groups`).
 2. **Web:** teacher screens for groups and versions; learner and family see
-   their version.
-3. **Flutter:** learner and family see their version; teacher groups screen.
+   their version. **Built** in `public/app/app.js`: on the course page a Groups
+   card (the course's teacher makes, renames and archives groups and ticks each
+   learner; principals and co-teachers read them) and a New assignment card
+   (classwork or a quiz with multiple-choice, short-answer and number questions,
+   saved as a draft or published; a draft gets a Publish button through the
+   existing `PATCH /api/assignments/:id`); on the assignment page a Versions card
+   for its managers. Learner and family screens are unchanged: the server already
+   sends them only their own version. Covered in `test/browser/app-smoke.test.js`.
+3. **Flutter:** learner and family see their version; teacher groups screen. **Built**
+   in `mobile/flutter/lib/ui/screens/course_groups_screen.dart`: on the course screen a Groups card for its
+   managers (the course's teacher makes, renames and archives groups and ticks each learner; a principal reads
+   them), and on the assignment screen a Versions card for its managers (make, change and delete a group's
+   instructions and due date). A version's own quiz questions and a new assignment are made on the web; the phone
+   never sends a version's questions, so they stay as they are. Learner and family screens are unchanged: the
+   server already sends them only their own version. Covered in `mobile/flutter/test/course_groups_test.dart`.
+
+Follow-ups to slice 1 (server, `test/integration/lrn06-followups.test.js`):
+
+- The legacy `GET /api/assignments` list gives a family whose children at the
+  school get different versions one row per child, each with that child's own
+  instructions and due date and labelled with the child (`student_id`,
+  `student_name`); otherwise one row, as before. A child the family is kept
+  from by a custody restriction is never listed.
+- The learner records export (`POST /api/students/:id/records-export`) gives
+  each submission and quiz attempt the instructions and due date of the version
+  it was made on, never a group or version id or a group's name.
+- The gradebook (`courseGradeData`) reads every learner's own version due
+  dates for the course in one query, `eduos_course_version_dues`
+  (`db/376_lrn06_followups.sql`), with the same results and access checks as
+  one `eduos_learner_version_of` call per learner per assignment. On a course
+  of 30 learners and 40 assignments: about 0.1 s instead of about 12 s.
+- The teacher dashboard (`src/teacher-dashboard-routes.js`) and class plans
+  (`src/class-plan-routes.js`) compute no per-learner due, overdue or missing
+  work, so nothing there changes. Class plans show staff the base assignment.
 
 ## Owner's answers (23 December 2026)
 

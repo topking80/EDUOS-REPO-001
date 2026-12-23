@@ -180,6 +180,7 @@ import { registerFacilityPartsRoutes } from "./facility-parts-routes.js";
 import { registerSchoolAssetRoutes } from "./school-asset-routes.js";
 import { registerProgramRoutes } from "./program-routes.js";
 import { registerProgramFeeRoutes } from "./program-fee-routes.js";
+import { registerSupportRequestRoutes } from "./support-request-routes.js";
 import { registerVolunteerRoutes } from "./volunteer-routes.js";
 import { registerEmployeeChecklistRoutes } from "./employee-checklist-routes.js";
 import { registerStaffCredentialRoutes } from "./staff-credential-routes.js";
@@ -1298,17 +1299,22 @@ app.get("/api/assignments",requireSession,requirePermission("assignments","read"
   const pgn=pageOf(req);
   try {
     const result=await withTenantTransaction(req.actor,client=>client.query(
-      // LRN-06 (db/374): a learner or family sees their own learner's version (a family with
-      // several children at the school: the first child, by id, whose version differs from the base).
+      // LRN-06 (db/374): a learner's own version; a family gets one row per child, named, when their versions differ.
       `SELECT a.id,a.title,coalesce(lv.instructions,a.instructions) AS instructions,coalesce(lv.due_at,a.due_at) AS due_at,a.status,a.school_id,sc.name AS school_name,
+              lv.student_id,lv.student_name,
               (SELECT COUNT(*)::int FROM assignment_submissions sub WHERE sub.assignment_id=a.id) AS submission_count,
               eduos_can_manage_assignment(a.id) AS can_grade,eduos_owns_assignment(a.id) AS is_owner
          FROM assignments a JOIN schools sc ON sc.id=a.school_id AND sc.district_id=a.district_id
-         LEFT JOIN LATERAL (SELECT v.instructions,v.due_at FROM student_user_links l JOIN students st ON st.id=l.student_id
-             CROSS JOIN LATERAL eduos_learner_version_of(a.id,l.student_id,false) v
-            WHERE $1 IN ('parent','pupil') AND st.school_id=a.school_id AND l.user_id=$3 AND l.status='active'
-              AND (($1='parent' AND l.relationship IN ('parent','guardian')) OR ($1='pupil' AND l.relationship='pupil'))
-            ORDER BY l.student_id LIMIT 1) lv ON true
+         LEFT JOIN LATERAL (WITH c AS (SELECT l.student_id,st.display_name,coalesce(v.instructions,a.instructions) AS instructions,coalesce(v.due_at,a.due_at) AS due_at
+               FROM student_user_links l JOIN students st ON st.id=l.student_id
+               LEFT JOIN LATERAL eduos_learner_version_of(a.id,l.student_id,false) v ON true
+              WHERE $1 IN ('parent','pupil') AND st.school_id=a.school_id AND l.user_id=$3 AND l.status='active'
+                AND (($1='parent' AND l.relationship IN ('parent','guardian')) OR ($1='pupil' AND l.relationship='pupil'))
+                AND eduos_is_linked_student(l.student_id)),   -- never a child the family is kept from (custody)
+             split AS (SELECT count(*)>1 AS yes FROM (SELECT DISTINCT instructions,due_at FROM c) d)
+           SELECT c.student_id,c.display_name AS student_name,c.instructions,c.due_at FROM c,split WHERE split.yes
+           UNION ALL (SELECT NULL,NULL,c.instructions,c.due_at FROM c,split WHERE NOT split.yes LIMIT 1)
+           ORDER BY 2,1) lv ON true
         WHERE $1='superintendent'
            OR ($1 IN ('teacher','principal') AND a.school_id=$2)
            OR ($1 IN ('parent','pupil') AND a.status='published' AND EXISTS (
@@ -1316,7 +1322,7 @@ app.get("/api/assignments",requireSession,requirePermission("assignments","read"
               WHERE st.school_id=a.school_id AND l.user_id=$3 AND l.status='active'
                 AND (($1='parent' AND l.relationship IN ('parent','guardian')) OR ($1='pupil' AND l.relationship='pupil'))
            ))
-        ORDER BY a.created_at DESC ${pageSql(pgn)}`,
+        ORDER BY a.created_at DESC,a.id,lv.student_name,lv.student_id ${pageSql(pgn)}`,
       [req.actor.role,req.actor.schoolId,req.actor.userId]
     ));
     res.json(paged(result.rows,pgn));
@@ -1880,6 +1886,11 @@ async function otherLearnerRecords(client,studentId){
     healthOffice:"Health office records are clinical records, exported separately by the health office (HO-00), never in this export."};
 }
 
+// Instructions and due date of the LRN-06 version a submission or attempt (alias w) was made on,
+// with its version joined as v: the base assignment's where it was made on the base.
+const workVersionSql=w=>`CASE WHEN ${w}.assignment_version_id IS NULL THEN a.instructions WHEN v.id IS NOT NULL THEN coalesce(v.instructions,a.instructions) END AS instructions,
+  CASE WHEN ${w}.assignment_version_id IS NULL THEN a.due_at WHEN v.id IS NOT NULL THEN coalesce(v.due_at,a.due_at) END AS due_at`;
+
 // ---- 32.0.53: FERPA record requests (export / delete) ----
 // Export: superintendent (any school) or principal (own school). Delete:
 // superintendent only, with the student number re-typed as confirmation.
@@ -1894,7 +1905,9 @@ app.post("/api/students/:studentId/records-export",requireSession,requireCsrf,as
       const q=(sql)=>client.query(sql,[id]).then(r=>r.rows);
       const out={exportedAt:new Date().toISOString(),student:student.rows[0],
         attendance:await q(`SELECT id,event_date,status,family_acknowledged_at FROM attendance_events WHERE student_id=$1 ORDER BY event_date`),
-        submissions:await q(`SELECT sub.id,a.title,sub.response_text,sub.submitted_at,sub.score,sub.feedback,sub.graded_at FROM assignment_submissions sub JOIN assignments a ON a.id=sub.assignment_id WHERE sub.student_id=$1 ORDER BY sub.submitted_at`),
+        // LRN-06 (db/374): the instructions and due date of the version the work was made on (never a
+        // group or version id). A version this office can't read (another school's) exports them as null.
+        submissions:await q(`SELECT sub.id,a.title,${workVersionSql("sub")},sub.response_text,sub.submitted_at,sub.score,sub.feedback,sub.graded_at FROM assignment_submissions sub JOIN assignments a ON a.id=sub.assignment_id LEFT JOIN assignment_versions v ON v.id=sub.assignment_version_id WHERE sub.student_id=$1 ORDER BY sub.submitted_at`),
         cases:await q(`SELECT id,category,priority,status,title,summary,support_plan,family_visible,follow_up_at,created_at,closed_at FROM student_intervention_cases WHERE student_id=$1 ORDER BY created_at`),
         caseNotes:await q(`SELECT id,case_id,note,family_visible,created_at FROM student_case_notes WHERE student_id=$1 ORDER BY created_at`),
         familyMessages:await q(`SELECT id,sender_user_id,recipient_user_id,body,created_at,read_at FROM family_messages WHERE student_id=$1 ORDER BY created_at`),
@@ -1919,7 +1932,7 @@ app.post("/api/students/:studentId/records-export",requireSession,requireCsrf,as
           FROM transport_handoffs WHERE student_id=$1 ORDER BY boarded_at`),
         // 32.6.0: learning core (courses, quizzes, mastery evidence, final grades, credentials, EDAL records about the learner).
         courseEnrollments:await q(`SELECT e.course_id,c.title,e.status,e.enrolled_at FROM course_enrollments e JOIN courses c ON c.id=e.course_id WHERE e.student_id=$1 ORDER BY e.enrolled_at`),
-        quizAttempts:await q(`SELECT q.id,a.title,q.attempt_no,q.status,q.started_at,q.submitted_at,q.late,q.total_points,q.possible_points,coalesce((SELECT json_agg(json_build_object('item',r.item_id,'response',r.response,'auto',r.auto_points,'teacher',r.teacher_points,'comment',r.teacher_comment)) FROM quiz_responses r WHERE r.attempt_id=q.id),'[]'::json) AS responses FROM quiz_attempts q JOIN assignments a ON a.id=q.assignment_id WHERE q.student_id=$1 ORDER BY q.started_at`),
+        quizAttempts:await q(`SELECT q.id,a.title,${workVersionSql("q")},q.attempt_no,q.status,q.started_at,q.submitted_at,q.late,q.total_points,q.possible_points,coalesce((SELECT json_agg(json_build_object('item',r.item_id,'response',r.response,'auto',r.auto_points,'teacher',r.teacher_points,'comment',r.teacher_comment)) FROM quiz_responses r WHERE r.attempt_id=q.id),'[]'::json) AS responses FROM quiz_attempts q JOIN assignments a ON a.id=q.assignment_id LEFT JOIN assignment_versions v ON v.id=q.assignment_version_id WHERE q.student_id=$1 ORDER BY q.started_at`),
         accommodations:await q(`SELECT extra_time_pct,read_aloud,notes,updated_at FROM student_accommodations WHERE student_id=$1`),
         masteryEvidence:await q(`SELECT e.standard_id,ls.code,e.source,e.label,e.score,e.weight,e.observed_at FROM mastery_evidence e JOIN learning_standards ls ON ls.id=e.standard_id WHERE e.student_id=$1 ORDER BY e.observed_at`),
         standardMastery:await q(`SELECT m.standard_id,ls.code,m.mastery,m.level,m.evidence_count,m.mastered_at FROM standard_mastery m JOIN learning_standards ls ON ls.id=m.standard_id WHERE m.student_id=$1 ORDER BY ls.code`),
@@ -2440,7 +2453,7 @@ registerOperationsAnalyticsRoutes(app);
 registerFacilityInspectionRoutes(app);
 registerFacilityPartsRoutes(app);
 registerSchoolAssetRoutes(app);
-registerProgramRoutes(app);registerProgramFeeRoutes(app);registerVolunteerRoutes(app);
+registerProgramRoutes(app);registerProgramFeeRoutes(app);registerVolunteerRoutes(app);registerSupportRequestRoutes(app);
 registerEmployeeChecklistRoutes(app);
 registerStaffCredentialRoutes(app);
 registerSigningRoutes(app);

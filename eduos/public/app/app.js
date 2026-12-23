@@ -200,8 +200,8 @@ const ROLE_TABS = {
   lunch_staff: [["meals", "Meal service", "utensils"], ["staffing", "Staffing", "people"], ["messages", "Messages", "chat"], ["schoolnotices", "School notices", "calendar"]],
   // TC-13: gift accounts once the superintendent designates them (db/140).
   school_secretary: [["gifts", "Gift accounts", "check"], ["staffing", "Staffing", "people"], ["crew", "Dismissal", "car"], ["messages", "Messages", "chat"], ["schoolnotices", "School notices", "calendar"]],
-  principal: [["overview", "School", "grid"], ["apps", "Apps", "apps"], ["capsules", "Time Capsules", "spark"], ["history", "Student history", "book"], ["staffing", "Staffing", "people"], ["library", "Library", "book"], ["courses", "Courses", "book"], ["pickup", "Pick-up", "car"], ["transport", "Transport", "bus"], ["activities", "Clubs & Sports", "trophy"], ["budgets", "Budgets", "ledger"], ["payables", "Payables", "ledger"], ["grants", "Grants", "ledger"], ["purchasing", "Purchasing", "ledger"], ["messages", "Messages", "chat"], ["network", "Colleagues", "people"], ["devices", "Rooms & devices", "server"], ["alerts", "Alerts", "bell"], ["schoolnotices", "School notices", "calendar"]],
-  superintendent: [["overview", "District", "grid"], ["apps", "Apps", "apps"], ["capsules", "Time Capsules", "spark"], ["history", "Student history", "book"], ["staffing", "Staffing", "people"], ["library", "Library", "book"], ["alerts", "Alerts", "bell"], ["transport", "Transport", "bus"], ["budgets", "Budgets", "ledger"], ["payables", "Payables", "ledger"], ["grants", "Grants", "ledger"], ["purchasing", "Purchasing", "ledger"], ["standards", "Curriculum", "book"], ["nodes", "Nodes", "server"], ["integrations", "Data links", "link"], ["followups", "Follow-ups", "check"], ["schoolnotices", "School notices", "calendar"]],
+  principal: [["overview", "School", "grid"], ["apps", "Apps", "apps"], ["capsules", "Time Capsules", "spark"], ["history", "Student history", "book"], ["staffing", "Staffing", "people"], ["library", "Library", "book"], ["meals", "Meal counts", "utensils"], ["courses", "Courses", "book"], ["pickup", "Pick-up", "car"], ["transport", "Transport", "bus"], ["activities", "Clubs & Sports", "trophy"], ["budgets", "Budgets", "ledger"], ["payables", "Payables", "ledger"], ["grants", "Grants", "ledger"], ["purchasing", "Purchasing", "ledger"], ["messages", "Messages", "chat"], ["network", "Colleagues", "people"], ["devices", "Rooms & devices", "server"], ["alerts", "Alerts", "bell"], ["schoolnotices", "School notices", "calendar"]],
+  superintendent: [["overview", "District", "grid"], ["apps", "Apps", "apps"], ["capsules", "Time Capsules", "spark"], ["history", "Student history", "book"], ["staffing", "Staffing", "people"], ["library", "Library", "book"], ["meals", "Meal counts", "utensils"], ["alerts", "Alerts", "bell"], ["transport", "Transport", "bus"], ["budgets", "Budgets", "ledger"], ["payables", "Payables", "ledger"], ["grants", "Grants", "ledger"], ["purchasing", "Purchasing", "ledger"], ["standards", "Curriculum", "book"], ["nodes", "Nodes", "server"], ["integrations", "Data links", "link"], ["followups", "Follow-ups", "check"], ["schoolnotices", "School notices", "calendar"]],
   driver: [["route", "Route", "bus"], ["handoffs", "Handoffs", "people"], ["messages", "Messages", "chat"], ["alerts", "Alerts", "bell"], ["schoolnotices", "School notices", "calendar"]],
   sro: [["safety", "Safety", "shield"], ["reunification", "Handoffs", "people"], ["crew", "Dismissal", "car"], ["alerts", "Alerts", "bell"], ["schoolnotices", "School notices", "calendar"]],
   coach: [["teams", "My teams", "trophy"], ["alerts", "Alerts", "bell"], ["schoolnotices", "School notices", "calendar"]],
@@ -209,7 +209,7 @@ const ROLE_TABS = {
   athletic_trainer: [["travel", "Traveling teams", "heart-pulse"], ["alerts", "Alerts", "bell"]],
   // COS-01: the district Chief of Staff, coordination only (db/186).
   chief_of_staff: [["cos", "District", "grid"], ["followups", "Follow-ups", "check"], ["alerts", "Alerts", "bell"]],
-  it_admin: [["apps", "Apps", "apps"], ["devices", "Classroom devices", "server"], ["nodes", "Nodes", "server"], ["integrations", "Data links", "link"], ["staffing", "Staffing", "people"], ["library", "Library", "book"]]
+  it_admin: [["apps", "Apps", "apps"], ["devices", "Classroom devices", "server"], ["nodes", "Nodes", "server"], ["integrations", "Data links", "link"], ["staffing", "Staffing", "people"], ["library", "Library", "book"], ["meals", "Meal counts", "utensils"]]
 };
 const APP_NAME = { chief_of_staff: "Chief of Staff", coach: "Coach", pupil: "Student", teacher: "Teacher", parent: "Family", principal: "School leader", superintendent: "District leader", driver: "Driver", sro: "School Resource Officer", librarian: "Librarian", vice_principal: "Vice Principal", counselor: "Guidance Counselor", nurse: "School Nurse", maintenance: "Maintenance", lunch_staff: "Lunch Staff", school_secretary: "School Secretary", it_admin: "District IT" };
 const state = { me: null, brand: null, tab: null, prevTab: null, unread: 0, home: null, safety: [], safetySig: "", payablesAsOf: "", budgetsYear: "", budgetId: null, grantsYear: "", grantsStatus: "", grantId: null, purchaseId: null };
@@ -8117,6 +8117,204 @@ async function classShareSettingsCard() {
       h("p", { class: "small muted" }, "Programs, scripts, installers and archives are always refused. The log keeps names, sizes and checksums, never the files."),
       h("button", { class: "btn primary", type: "submit" }, "Save")));
 }
+// ---------------- LRN-06 slice 2: groups, new assignments and versions (db/374) ----------------
+// Staff screens only. A group's name, a group id or a version id is never drawn
+// on a learner's or a family's screen: they read their own version through the
+// assignment's ordinary fields (instructions, due date, questions).
+const LRN06_ERRORS = { invalid_group: "Give the group a name of up to 60 characters.", already_exists: "This course already has a group with that name.",
+  course_teacher_only: "Only the course's teacher can change its groups.", group_archived: "That group is archived.", group_not_found: "That group isn't there any more.",
+  student_not_enrolled: "Only learners enrolled in this course can be in a group.", invalid_student_ids: "Choose up to 300 learners.",
+  invalid_version: "Check the version: instructions up to 10,000 characters and a real due date.", invalid_version_update: "Check the version: instructions up to 10,000 characters and a real due date.",
+  invalid_version_items: "A version can have up to 50 questions, and only a quiz has questions.", version_not_found: "That version isn't there any more.",
+  version_has_work: "Work is already recorded on this version, so its questions can't be changed and it can't be deleted.",
+  group_not_in_course: "Choose an active group of this course.", not_course_work: "Only course work can have versions.", not_your_assignment: "You can't change this assignment.",
+  invalid_assignment: "Check the assignment: a title, points above 0 for classwork, and 1 to 50 questions for a quiz.", not_your_course: "You can't add work to this course.",
+  assignment_has_submissions: "Work is already handed in for this assignment.", source_not_approved: "A question's primary source isn't approved.", unknown_standard: "A question's standard isn't known.",
+  invalid_value: "Check the values." };
+const lrn06Error = (e, fallback) => e?.body?.error === "invalid_quiz_item" ? `Check question ${e.body.seq}: its question, choices, answer and points.` : LRN06_ERRORS[e?.body?.error] || fallback;
+// A stored time as the value of a datetime-local input (this device's time zone), and back.
+const localInputValue = iso => iso ? new Date(new Date(iso).getTime() - new Date(iso).getTimezoneOffset() * 60000).toISOString().slice(0, 16) : "";
+const fromLocalInput = v => v ? new Date(v).toISOString() : null;
+
+// Questions in the shape POST /api/learning/assignments takes. Multiple choice,
+// short answer and number questions are written here; one with a primary source
+// (made through the API) is kept as it is.
+// shortcut: no primary-source or standard picker for new questions; add them when teachers ask.
+function quizQuestionsEditor(prefix, initial = []) {
+  const list = h("div", { class: "stack" }), rows = [];
+  let made = 0;
+  const renumber = () => rows.forEach((r, i) => { r.legend.textContent = `Question ${i + 1}`; r.remove.setAttribute("aria-label", `Remove question ${i + 1}`); });
+  const add = (it = null, focus = false) => {
+    const n = ++made, id = k => `${prefix}-${n}-${k}`;
+    const legend = h("legend", {}), remove = h("button", { class: "btn small", type: "button" }, "Remove");
+    const row = { legend, remove, kept: it && !BANK_KINDS[it.kind] ? it : null };
+    let fields;
+    if (row.kept) fields = [h("p", { class: "small" }, `${it.prompt} (a question with a primary source, kept as it is)`)];
+    else {
+      const key = it?.answerKey || {};
+      row.kind = h("select", { id: id("kind") }, Object.entries(BANK_KINDS).map(([v, t]) => h("option", { value: v, selected: (it?.kind || "mc") === v }, t)));
+      row.prompt = h("textarea", { id: id("prompt"), required: true, maxlength: 1000, rows: 2 }); row.prompt.value = it?.prompt || "";
+      row.choices = h("textarea", { id: id("choices"), rows: 3 }); row.choices.value = (it?.choices || []).join("\n");
+      row.answer = h("input", { id: id("answer"), required: true, maxlength: 200,
+        value: it ? (it.kind === "mc" ? (Number.isInteger(key.index) ? String(key.index + 1) : "") : it.kind === "short" ? (key.accepted || []).join(", ") : String(key.value ?? "")) : "" });
+      row.tolerance = h("input", { id: id("tol"), type: "number", min: 0, step: "any", value: key.tolerance ?? "" });
+      row.points = h("input", { id: id("points"), type: "number", min: 0.01, max: 100, step: 0.01, value: it?.points ?? 1, required: true });
+      row.standardId = it?.standardId || null;
+      const hint = h("span", { class: "muted small" });
+      const lab = (el, text, more) => h("label", { for: el.id, class: "stack small" }, text, el, more || null);
+      const choicesLabel = lab(row.choices, "Choices, one per line"), tolLabel = lab(row.tolerance, "Allowed difference (optional)");
+      const sync = () => { const k = row.kind.value; choicesLabel.hidden = k !== "mc"; tolLabel.hidden = k !== "numeric";
+        hint.textContent = k === "mc" ? "The number of the right choice, counting from 1." : k === "short" ? "Accepted answers, separated by commas." : "The right number."; };
+      row.kind.addEventListener("change", sync); sync();
+      fields = [lab(row.kind, "Kind of question"), lab(row.prompt, "Question"), choicesLabel, lab(row.answer, "Answer", hint), tolLabel, lab(row.points, "Points")];
+    }
+    const box = h("fieldset", { class: "caps" }, legend, ...fields, remove);
+    remove.addEventListener("click", () => { rows.splice(rows.indexOf(row), 1); box.remove(); renumber(); addBtn.focus(); });
+    rows.push(row); list.append(box); renumber();
+    if (focus) (row.kind || remove).focus();
+  };
+  const addBtn = h("button", { class: "btn small", type: "button", onclick: () => add(null, true) }, "Add a question");
+  initial.forEach(it => add(it));
+  // The questions as the API takes them; throws a message for the person when one is incomplete.
+  const items = () => rows.map((r, i) => {
+    if (r.kept) return { kind: r.kept.kind, prompt: r.kept.prompt, points: r.kept.points, sourceId: r.kept.source?.id, key: r.kept.answerKey || {}, ...(r.kept.standardId ? { standardId: r.kept.standardId } : {}) };
+    const kind = r.kind.value, a = r.answer.value.trim(), choices = r.choices.value.split("\n").map(x => x.trim()).filter(Boolean);
+    const key = kind === "mc" ? { index: Number(a) - 1 } : kind === "short" ? { accepted: a.split(",").map(x => x.trim()).filter(Boolean) }
+      : { value: Number(a), ...(r.tolerance.value ? { tolerance: Number(r.tolerance.value) } : {}) };
+    if (!r.prompt.value.trim()) throw new Error(`Write question ${i + 1}.`);
+    if (kind === "mc" && choices.length < 2) throw new Error(`Give question ${i + 1} at least two choices.`);
+    if (kind === "mc" && !(Number.isInteger(key.index) && key.index >= 0 && key.index < choices.length)) throw new Error(`Give the number of the right choice for question ${i + 1}.`);
+    if (kind === "numeric" && (a === "" || !Number.isFinite(key.value))) throw new Error(`The answer to question ${i + 1} has to be a number.`);
+    return { kind, prompt: r.prompt.value.trim(), points: Number(r.points.value), key, ...(kind === "mc" ? { choices } : {}), ...(r.standardId ? { standardId: r.standardId } : {}) };
+  });
+  return { el: h("div", { class: "stack" }, list, addBtn), items, count: () => rows.length, add };
+}
+
+// The course's groups: its teacher makes, renames and archives them and places
+// each learner by hand (one group per learner in a course). The principal and
+// co-teachers read them. The server decides who reads them; for anyone else the card isn't drawn.
+async function courseGroupsCard(c) {
+  const r = (await safe(api.get(`/api/learning/courses/${c.id}/groups`)))?.data;
+  // An answer without a groups list (a role the route doesn't serve) draws no card, and never stops the course page.
+  if (!r || !Array.isArray(r.groups)) return null;
+  const refresh = () => go("course", { push: false });
+  const act = async (fn, ok) => { try { await fn(); toast(ok); refresh(); } catch (e) { toast(lrn06Error(e, "Couldn't save that.")); } };
+  const students = c.students || [];
+  const groupOf = new Map(r.groups.flatMap(g => g.members.map(m => [m.studentId, g])));
+  const groupRow = g => {
+    const names = g.members.map(m => m.name || "A learner").join(", ");
+    const tools = [];
+    if (r.canPlace && !g.archivedAt) {
+      const name = h("input", { id: `grp-name-${g.id}`, required: true, maxlength: 60, value: g.name });
+      tools.push(h("details", {}, h("summary", { class: "tap" }, `Rename ${g.name}`),
+        h("form", { class: "row wrap", onsubmit: e => { e.preventDefault(); act(() => api.patch(`/api/learning/groups/${g.id}`, { name: name.value.trim() }), "Renamed."); } },
+          h("label", { for: name.id, class: "stack small grow" }, "New name", name), h("button", { class: "btn small", type: "submit" }, "Save name"))));
+      const boxes = students.map(s => h("input", { type: "checkbox", id: `grp-${g.id}-${s.student_id}`, value: s.student_id, checked: groupOf.get(s.student_id)?.id === g.id }));
+      tools.push(h("details", {}, h("summary", { class: "tap" }, `Choose learners for ${g.name}`),
+        students.length ? h("form", { class: "stack", onsubmit: e => { e.preventDefault();
+          act(() => api.put(`/api/learning/groups/${g.id}/members`, { studentIds: boxes.filter(b => b.checked).map(b => b.value) }), `Saved who is in ${g.name}.`); } },
+          h("fieldset", { class: "caps" }, h("legend", {}, `Learners in ${g.name}`),
+            students.map((s, i) => { const other = groupOf.get(s.student_id); return h("label", { class: "check", for: boxes[i].id }, boxes[i],
+              h("span", {}, s.display_name, other && other.id !== g.id ? h("span", { class: "muted small" }, ` · now in ${other.name}`) : null)); })),
+          h("p", { class: "small muted" }, "A learner is in one group in this course. Ticking a learner who is in another group moves them here."),
+          h("button", { class: "btn small", type: "submit" }, "Save learners")) : empty("No learners are enrolled in this course yet.")));
+      tools.push(h("button", { class: "btn small", type: "button", "aria-label": `Archive group: ${g.name}`, onclick: async () => {
+        if (!await ask({ title: `Archive ${g.name}?`, text: "Its learners go back to the assignment as it is. Work already handed in stays on the version it was made on.", confirm: "Archive", danger: true })) return;
+        act(() => api.patch(`/api/learning/groups/${g.id}`, { archived: true }), "Archived."); } }, "Archive"));
+    }
+    return h("li", { class: "stack" }, h("h3", {}, g.name), h("p", { class: "small muted" }, g.archivedAt ? `Archived ${fmtDay(g.archivedAt)}` : names || "No learners yet."), tools);
+  };
+  const active = r.groups.filter(g => !g.archivedAt), archived = r.groups.filter(g => g.archivedAt);
+  const newName = h("input", { id: `grp-new-${c.id}`, required: true, maxlength: 60 });
+  return h("section", { class: "card", "aria-label": "Groups" }, h("h2", {}, "Groups"),
+    h("p", { class: "small muted" }, "Groups let you give different learners different versions of the same work. Only staff see groups and their names; learners and families see only the work meant for them."
+      + (r.canPlace ? " You choose every learner yourself." : "")),
+    active.length ? h("ul", { class: "list" }, active.map(groupRow)) : empty(r.canPlace ? "No groups yet. Make one below, then choose its learners." : "No groups yet."),
+    archived.length ? h("details", {}, h("summary", { class: "tap" }, `Archived groups (${archived.length})`), h("ul", { class: "list" }, archived.map(groupRow))) : null,
+    r.canPlace ? h("form", { class: "row wrap", onsubmit: e => { e.preventDefault(); act(() => api.post(`/api/learning/courses/${c.id}/groups`, { name: newName.value.trim() }), "Group made."); } },
+      h("label", { for: newName.id, class: "stack small grow" }, "New group name", newName), h("button", { class: "btn", type: "submit" }, "Make group")) : null,
+    // Owner's answer 6: groups are deleted when the course ends (no course-end job yet, src/course-group-routes.js).
+    r.canPlace && r.groups.length ? h("button", { class: "btn small", type: "button", onclick: async () => {
+      if (!await ask({ title: "Delete all of this course's groups?", text: "Do this when the course ends or the school year closes. The groups and who was in them are deleted. Versions and the work made on them stay.", confirm: "Delete groups", danger: true })) return;
+      act(() => api.del(`/api/learning/courses/${c.id}/groups`), "Groups deleted."); } }, "Course ended: delete all groups") : null);
+}
+
+// A new piece of classwork or a quiz for the course (POST /api/learning/assignments).
+function newAssignmentCard(c) {
+  const id = k => `na-${k}-${c.id}`;
+  const f = { kind: h("select", { id: id("kind") }, h("option", { value: "work" }, "Classwork"), h("option", { value: "quiz" }, "Quiz")),
+    title: h("input", { id: id("title"), required: true, maxlength: 180 }), instructions: h("textarea", { id: id("instructions"), maxlength: 10000, rows: 4 }),
+    due: h("input", { id: id("due"), type: "datetime-local" }), points: h("input", { id: id("points"), type: "number", min: 0.01, step: "any", value: 10 }),
+    category: h("input", { id: id("category"), maxlength: 40 }),
+    status: h("select", { id: id("status") }, h("option", { value: "draft" }, "Draft: only staff see it"), h("option", { value: "published" }, "Published: learners and families see it")) };
+  const questions = quizQuestionsEditor(id("q"));
+  const lab = (el, text, hint) => h("label", { for: el.id, class: "stack small" }, text, el, hint ? h("span", { class: "muted" }, hint) : null);
+  const pointsLabel = lab(f.points, "Points"), qBox = h("fieldset", { class: "caps" }, h("legend", {}, "Questions"), h("p", { class: "small muted" }, "The quiz's points are the sum of its questions' points."), questions.el);
+  const sync = () => { const quiz = f.kind.value === "quiz"; pointsLabel.hidden = quiz; f.points.required = !quiz; qBox.hidden = !quiz; if (quiz && !questions.count()) questions.add(); };
+  f.kind.addEventListener("change", sync); sync();
+  const form = h("form", { class: "stack", onsubmit: async e => { e.preventDefault();
+    const kind = f.kind.value;
+    let items;
+    try { items = kind === "quiz" ? questions.items() : undefined; } catch (err) { return toast(err.message); }
+    if (kind === "quiz" && !items.length) return toast("Add at least one question.");
+    const body = { courseId: c.id, kind, title: f.title.value.trim(), instructions: f.instructions.value, dueAt: fromLocalInput(f.due.value), status: f.status.value,
+      ...(f.category.value.trim() ? { category: f.category.value.trim() } : {}), ...(kind === "quiz" ? { items } : { pointsPossible: Number(f.points.value) }) };
+    try { await api.post("/api/learning/assignments", body); toast(body.status === "draft" ? "Saved as a draft. Add versions for groups, then publish it." : "Published."); go("course", { push: false }); }
+    catch (err) { toast(lrn06Error(err, "Couldn't make the assignment.")); } } },
+    lab(f.kind, "Kind"), lab(f.title, "Title"), lab(f.instructions, "Instructions"), lab(f.due, "Due (optional)"), pointsLabel,
+    lab(f.category, "Grade category (optional)", "Empty: Classwork, or Quizzes for a quiz."), qBox, lab(f.status, "Who sees it"),
+    h("button", { class: "btn primary", type: "submit" }, "Make assignment"));
+  return h("section", { class: "card", "aria-label": "New assignment" }, h("h2", {}, "New assignment"),
+    h("details", {}, h("summary", { class: "tap" }, "Make classwork or a quiz"), form));
+}
+
+// An assignment's versions for groups, for the people who manage it. Points and
+// grade category stay the assignment's; a version changes instructions, due date
+// and a quiz's questions. Learners in no group with a version get the assignment as it is.
+async function assignmentVersionsCard(a) {
+  const groups = a.courseId ? ((await safe(api.get(`/api/learning/courses/${a.courseId}/groups`)))?.data?.groups || []).filter(g => !g.archivedAt) : [];
+  const taken = new Set((a.versions || []).map(v => v.groupId)), free = groups.filter(g => !taken.has(g.id));
+  const quiz = a.kind === "quiz", refresh = () => go("quiz", { push: false });
+  const versionForm = (key, v, submitText, send) => {
+    const id = k => `ver-${k}-${key}`;
+    const group = v ? null : h("select", { id: id("group"), required: true }, free.map(g => h("option", { value: g.id }, g.name)));
+    const text = h("textarea", { id: id("instructions"), maxlength: 10000, rows: 3 }); text.value = v?.instructions || "";
+    const due = h("input", { id: id("due"), type: "datetime-local", value: localInputValue(v?.dueAt) });
+    const editor = quiz ? quizQuestionsEditor(id("q"), v?.items || []) : null;
+    // Editing: the questions are sent only when asked, so a version with work can still get new instructions or a new date.
+    const change = quiz && v ? h("input", { type: "checkbox", id: id("change") }) : null;
+    const qBox = quiz ? h("fieldset", { class: "caps", hidden: Boolean(change) }, h("legend", {}, "This group's questions"),
+      h("p", { class: "small muted" }, "No questions here: the group answers the quiz's own questions."), editor.el) : null;
+    change?.addEventListener("change", () => { qBox.hidden = !change.checked; });
+    const lab = (el, t) => h("label", { for: el.id, class: "stack small" }, t, el);
+    return h("form", { class: "stack", onsubmit: async e => { e.preventDefault();
+      let items;
+      try { items = quiz && (!v || change.checked) ? editor.items() : undefined; } catch (err) { return toast(err.message); }
+      const body = { instructions: text.value.trim() ? text.value : null, dueAt: fromLocalInput(due.value),
+        ...(v ? (items !== undefined ? { items } : {}) : { groupId: group.value, ...(items?.length ? { items } : {}) }) };
+      try { await send(body); toast(v ? "Version saved." : "Version made."); refresh(); } catch (err) { toast(lrn06Error(err, "Couldn't save the version.")); } } },
+      group ? lab(group, "Group") : null,
+      lab(text, "Instructions for this group (empty: the assignment's)"), lab(due, "Due for this group (empty: the assignment's)"),
+      change ? h("label", { class: "inline", for: change.id }, change, " Change this group's questions") : null, qBox,
+      h("button", { class: "btn small", type: "submit" }, submitText));
+  };
+  const row = v => {
+    const name = v.groupName || (v.groupId ? "A group" : "No group (the course's groups were deleted)");
+    return h("li", { class: "stack" }, h("h3", {}, name),
+      h("p", { class: "small" }, v.instructions || h("span", { class: "muted" }, "The assignment's instructions")),
+      h("p", { class: "small muted" }, [v.dueAt ? `Due ${fmtDay(v.dueAt)}` : "The assignment's due date",
+        quiz ? (v.ownQuestions ? `${v.items.length} question${v.items.length === 1 ? "" : "s"} of its own` : "The quiz's own questions") : null].filter(Boolean).join(" · ")),
+      h("details", {}, h("summary", { class: "tap" }, `Change the version for ${name}`), versionForm(v.id, v, "Save version", body => api.patch(`/api/learning/versions/${v.id}`, body))),
+      h("button", { class: "btn small", type: "button", "aria-label": `Delete the version for ${name}`, onclick: async () => {
+        if (!await ask({ title: `Delete the version for ${name}?`, text: "Its learners get the assignment as it is.", confirm: "Delete", danger: true })) return;
+        try { await api.del(`/api/learning/versions/${v.id}`); toast("Version deleted."); refresh(); } catch (err) { toast(lrn06Error(err, "Couldn't delete the version.")); } } }, "Delete"));
+  };
+  return h("section", { class: "card", "aria-label": "Versions" }, h("h2", {}, "Versions"),
+    h("p", { class: "small muted" }, `A version gives one group its own instructions, due date${quiz ? " or questions" : ""}. Points and grade category stay the same for everyone. Learners in no group with a version get the assignment as it is. Only staff see group names.`),
+    a.versions?.length ? h("ul", { class: "list" }, a.versions.map(row)) : empty("No versions yet: everyone gets the assignment as it is."),
+    free.length ? h("details", {}, h("summary", { class: "tap" }, "Make a version for a group"), versionForm("new", null, "Make version", body => api.post(`/api/learning/assignments/${a.id}/versions`, body)))
+      : h("p", { class: "small muted" }, groups.length ? "Every group in this course has a version." : "Make groups on the course page first."));
+}
 VIEWS.course = async () => {
   if (!state.courseId) return VIEWS.courses();
   const c = (await api.get(`/api/learning/courses/${state.courseId}${learnerQuery()}`)).data;
@@ -8224,9 +8422,18 @@ VIEWS.course = async () => {
   out.push(h("section", { class: "card", "aria-label": "Assignments and quizzes" }, h("h2", {}, "Assignments & quizzes"),
     c.assignments.length ? h("ul", { class: "list" }, c.assignments.map(a => h("li", {}, h("div", { class: "row" }, h("div", { class: "grow" }, h("h3", {}, a.title),
       h("p", { class: "small muted" }, `${kindText[a.kind]} · ${a.points} pts${a.due_at ? ` · due ${fmtDay(a.due_at)}` : ""}${a.time_limit_minutes ? ` · ${a.time_limit_minutes} min` : ""}`)),
-      a.mine ? chip(a.mine.missing ? "absent" : a.mine.status === "graded" ? "present" : "not_started", a.mine.missing ? "Missing" : a.mine.status === "graded" ? `${a.mine.earned}/${a.points}` : statusText[a.mine.status]) : null),
-      a.kind === "quiz" || state.me.role !== "teacher" ? h("button", { class: `btn${a.kind === "quiz" && state.me.role === "pupil" ? " primary" : ""}`, type: "button", "aria-label": `${a.kind === "quiz" ? "Open quiz" : "Details"}: ${a.title}`, onclick: () => openView("quiz", { assignmentId: a.id }) }, a.kind === "quiz" ? "Open quiz" : "Details") : null,
+      a.mine ? chip(a.mine.missing ? "absent" : a.mine.status === "graded" ? "present" : "not_started", a.mine.missing ? "Missing" : a.mine.status === "graded" ? `${a.mine.earned}/${a.points}` : statusText[a.mine.status]) : null,
+      c.canManage && a.status === "draft" ? chip("expected", "Draft") : null),
+      // A teacher opens classwork too: its Details page holds the versions for groups (LRN-06).
+      h("button", { class: `btn${a.kind === "quiz" && state.me.role === "pupil" ? " primary" : ""}`, type: "button", "aria-label": `${a.kind === "quiz" ? "Open quiz" : "Details"}: ${a.title}`, onclick: () => openView("quiz", { assignmentId: a.id }) }, a.kind === "quiz" ? "Open quiz" : "Details"),
+      // A draft is published with the existing PATCH /api/assignments/:id (status), once its versions are ready.
+      c.canManage && a.status === "draft" && ["teacher", "principal"].includes(state.me.role) ? h("button", { class: "btn", type: "button", "aria-label": `Publish: ${a.title}`, onclick: async () => {
+        if (!await ask({ title: `Publish ${a.title}?`, text: "Learners in the course and their families can see it from now on, each with their own version.", confirm: "Publish" })) return;
+        try { await api.patch(`/api/assignments/${a.id}`, { status: "published" }); toast("Published."); go("course", { push: false }); } catch (e) { toast(lrn06Error(e, "Couldn't publish it.")); } } }, "Publish") : null,
       toolsFor(a), bankPickFor(a)))) : empty("Nothing assigned yet.")));
+  // LRN-06: the course's managers make work here; groups for staff only (the server decides who reads them).
+  if (c.canManage && ["teacher", "principal"].includes(state.me.role)) out.push(newAssignmentCard(c));
+  if (!["parent", "pupil"].includes(state.me.role)) { const groups = await courseGroupsCard(c); if (groups) out.push(groups); }
   if ((c.canManage && state.me.role !== "superintendent") || ["parent", "pupil"].includes(state.me.role)) {
     out.push(seatingChartPanel(c.id));
     const acc = await safe(api.get(`/api/learning/accommodations?courseId=${c.id}`));
@@ -8279,9 +8486,11 @@ VIEWS.quiz = async () => {
     const rubricCard = s?.rubric_scores ? h("section", { class: "card", "aria-label": "Rubric" }, h("h2", {}, `Rubric: ${s.points_earned}/${a.points}`),
       h("ul", { class: "list" }, s.rubric_scores.map(r => h("li", {}, h("div", { class: "row" }, h("h3", { class: "grow" }, r.title), h("span", {}, `${r.points}/${r.max}`)), h("p", { class: "small muted" }, r.label)))),
       s.feedback ? h("p", { class: "feedback" }, h("b", {}, "Teacher: "), s.feedback) : null) : null;
+    // The people who manage classwork see its versions here, not a learner's hand-in (LRN-06).
+    if (a.canManage) return [...head, await assignmentVersionsCard(a)];
     return [...head, rubricCard || h("section", { class: "card" }, empty(s ? (s.graded ? "Graded: your teacher will return it soon." : "Handed in. Waiting for your teacher.") : "Not handed in yet."))];
   }
-  if (a.canManage) return [...head, h("section", { class: "card", "aria-label": "Attempts" }, h("h2", {}, "Attempts"), a.submissions.length ? h("ul", { class: "list" }, a.submissions.map(x => h("li", { class: "row" },
+  if (a.canManage) return [...head, await assignmentVersionsCard(a), h("section", { class: "card", "aria-label": "Attempts" }, h("h2", {}, "Attempts"), a.submissions.length ? h("ul", { class: "list" }, a.submissions.map(x => h("li", { class: "row" },
     h("span", { class: "grow" }, `${x.display_name} · attempt ${x.attempt_no}${x.extra_time_pct ? ` · +${x.extra_time_pct}% time` : ""}`),
     chip(x.status === "needs_review" ? "expected" : "present", x.status === "needs_review" ? "Review" : `${x.total}/${x.possible}`),
     x.status === "needs_review" ? h("button", { class: "btn", type: "button", "aria-label": `Review ${x.display_name}`, onclick: () => openView("review", { attemptId: x.id }) }, "Review") : null))) : empty("No attempts yet."))];
@@ -8748,9 +8957,7 @@ const exchangeActivity = school => {
 VIEWS.classroomexchange = async () => {
   const base = "/api/classroom-exchange", actor = state.me, view = h("div", {});
   let data, selected = "Browse", category = "", condition = "", search = "", edit = null, busy = false;
-  // Temporary shortcuts belong only to this view instance, never browser storage.
-  const favorites = new Set();
-  let favoritesOnly = false, savedSearch = null;
+  let favoritesOnly = false;
   const active = () => state.me === actor && state.tab === "classroomexchange";
   const load = async () => {
     try { data = (await api.get(base)).data; }
@@ -8761,20 +8968,23 @@ VIEWS.classroomexchange = async () => {
     if (!active() || busy) return;
     busy = true;
     // Keep controls in place while the request is pending.
-    for (const control of view.querySelectorAll("button, input, select")) control.disabled = true;
+    const enabled = view.querySelectorAll("button:enabled, input:enabled, select:enabled");
+    for (const control of enabled) control.disabled = true;
     try {
       await api[method](base + path, method === "post" ? { commandId: crypto.randomUUID(), ...body } : body);
       if (active()) { toast(success); edit = null; await load(); }
     } catch (e) {
       if (active()) {
-        toast(e.status === 409 ? "That item or request changed. Check its current status."
+        toast(e.status === 409 && path.startsWith("/favorites/") ? "You have 100 favorites, including hidden lots. Remove a favorite first."
+          : e.status === 400 && path === "/saved-search" ? "Check your filters and use up to 100 characters."
+          : e.status === 409 ? "That item or request changed. Check its current status."
           : e.status === 400 ? "Enter an item name and quantity. Leave out contact details and links."
           : "Couldn’t save. Check that your school still participates.", "error");
         if (e.status === 409 || e.status === 403 || e.status === 404) await load();
       }
     } finally {
       busy = false;
-      if (active()) for (const control of view.querySelectorAll("button, input, select")) control.disabled = false;
+      if (active()) for (const control of enabled) control.disabled = false;
     }
   };
   const btn = (label, f, primary = false, extra = {}) => h("button", {
@@ -8878,17 +9088,15 @@ VIEWS.classroomexchange = async () => {
         }, false, { "aria-label": `${school.networkEnabled ? "Stop" : "Allow"} cross-district sharing for ${school.name}` })))), "No schools in this district.")));
     }
     if (!data.enabled) {
-      favorites.clear(); savedSearch = null; favoritesOnly = false;
+      favoritesOnly = false;
       return add(card("Your school isn’t participating", h("p", {}, "Ask your district office whether it plans to enable Classroom Exchange.")));
     }
-    const visibleIds = new Set(data.catalog.map(l => l.id));
-    for (const id of favorites) if (!visibleIds.has(id)) favorites.delete(id);
-
     const tabs = ["Browse", "My listings", "Requests", ...(actor.role === "principal" ? ["Review"] : [])];
     add(h("nav", { class: "row wrap", "aria-label": "Classroom Exchange sections" }, tabs.map(t =>
       btn(t, () => { selected = t; edit = null; render(t); }, t === selected, { "aria-pressed": String(t === selected), "data-exchange-tab": t }))));
     if (focus) [...view.querySelectorAll("[data-exchange-tab]")].find(b => b.dataset.exchangeTab === focus)?.focus();
     if (selected === "Browse") {
+      const favorites = new Set(data.favorites), savedSearch = data.savedSearch;
       const cat = select("filter", "Filter by category", { "": "All categories", ...EXCHANGE_CATEGORIES }, category);
       const cond = select("conditionFilter", "Filter by condition", { "": "All conditions", ...EXCHANGE_CONDITIONS }, condition);
       const input = h("input", { name: "exchangeSearch", type: "search", maxlength: 100, value: search });
@@ -8903,11 +9111,9 @@ VIEWS.classroomexchange = async () => {
         count.textContent = matches.length + " of " + data.catalog.length + " loaded lots";
         results.replaceChildren(list(matches.map(l =>
           row(l.title, meta(l), h("p", {}, `Pickup: ${l.school}${l.district ? " · " + l.district : ""}`),
-            btn(favorites.has(l.id) ? "Remove favorite" : "Add favorite", () => {
-              if (!active() || busy) return;
-              if (favorites.has(l.id)) favorites.delete(l.id); else favorites.add(l.id);
-              update();
-              ([...results.querySelectorAll("[data-favorite]")].find(b => b.dataset.favorite === l.id) || favoriteToggle).focus();
+            btn(favorites.has(l.id) ? "Remove favorite" : "Add favorite", async () => {
+              await command(`/favorites/${l.id}`, {}, favorites.has(l.id) ? "del" : "put");
+              if (active()) (view.querySelector(`[data-favorite="${l.id}"]`) || view.querySelector("[data-favorites-only]"))?.focus();
             }, false, { "data-favorite": l.id, "aria-pressed": String(favorites.has(l.id)), "aria-label": (favorites.has(l.id) ? "Remove favorite: " : "Add favorite: ") + l.title }),
             l.canRequest ? lotAction(l, "request", "Request lot", "Request sent. The lot is not reserved yet.") : h("p", {}, "Already requested."))),
           "No available items match these filters."));
@@ -8922,19 +9128,23 @@ VIEWS.classroomexchange = async () => {
       });
       const favoriteToggle = btn("Favorites only", () => {
         favoritesOnly = !favoritesOnly; favoriteToggle.setAttribute("aria-pressed", String(favoritesOnly)); update();
-      }, false, { "aria-pressed": String(favoritesOnly) });
+      }, false, { "data-favorites-only": true, "aria-pressed": String(favoritesOnly) });
       const restore = btn("Restore saved search", () => {
         if (!savedSearch) return;
         ({ search, category, condition } = savedSearch);
         input.value = search; cat.querySelector("select").value = category; cond.querySelector("select").value = condition;
         update(); input.focus();
       });
-      const forget = btn("Forget saved search", () => { savedSearch = null; syncSaved(); save.focus(); });
-      const save = btn("Save current search", () => { savedSearch = { search, category, condition }; syncSaved(); });
-      const syncSaved = () => { restore.disabled = forget.disabled = !savedSearch; };
-      syncSaved(); update();
+      const saveSearch = async method => {
+        await command("/saved-search", { search, category, condition }, method);
+        if (active()) view.querySelector("[data-save-search]")?.focus();
+      };
+      const forget = btn("Forget saved search", () => saveSearch("del"));
+      const save = btn("Save current search", () => saveSearch("put"), false, { "data-save-search": true });
+      restore.disabled = forget.disabled = !savedSearch;
+      update();
       return add(card("Available lots", h("label", {}, "Search loaded lots by item or school", input), cat, cond, clear,
-        controls(favoriteToggle, save, restore, forget), h("p", { class: "muted" }, "Favorites and one saved search last only while this Exchange view stays open."),
+        controls(favoriteToggle, save, restore, forget), h("p", { class: "muted" }, "Your account keeps up to 100 favorites and one saved search in this district. Only available favorites appear."),
         h("p", { class: "muted" }, "Filters apply only to the loaded catalog."), count, results));
     }
     if (selected === "My listings") return add(draftForm(), card("Your listings", list(data.listings.filter(l => l.mine).map(l =>
@@ -11605,7 +11815,114 @@ async function healthVisitsSection() {
 VIEWS.healthoffice = async () => state.me.role === "nurse"
   ? [...await healthVisitsSection(), await healthEmergencyReviewCard(), await schoolPhysicalsCard(), await travelCardsCard(), ...[await specializedOpsView()].flat()].filter(Boolean) : specializedOpsView();
 VIEWS.facilities = specializedOpsView;
-VIEWS.meals = specializedOpsView;
+
+async function mealServiceCard() {
+  const staff = state.me.role === "lunch_staff";
+  const district = ["superintendent", "it_admin"].includes(state.me.role);
+  const base = "/api/meal-service";
+  const services = { breakfast: "Breakfast", lunch: "Lunch", snack: "Snack", supper: "Supper" };
+  const options = labels => Object.entries(labels).map(([value, label]) => h("option", { value }, label));
+  const date = h("input", { type: "date", value: district ? localDay() : "", required: district });
+  const school = district ? h("select", {}, h("option", { value: "" }, "All schools"),
+    (await api.get("/api/schools")).data.map(s => h("option", { value: s.id }, s.name))) : null;
+  const service = h("select", {}, options(services));
+  service.value = "lunch";
+  const search = h("input", { type: "search", required: true, maxlength: 64, autocomplete: "off" });
+  const results = h("div", { class: "btns" }), totals = h("div", {}), list = h("ul", { class: "list" });
+  const status = h("p", { role: "status" });
+  const card = h("section", { class: "card", "aria-label": "Meal service" },
+    h("h2", {}, staff ? "Meal register" : "Daily meal counts"));
+  const learner = s => [s.displayName, s.localStudentNumber].filter(Boolean).join(" · ") || "Learner unavailable";
+
+  async function refresh() {
+    const query = new URLSearchParams();
+    if (date.value) query.set("date", date.value);
+    if (school?.value) query.set("schoolId", school.value);
+    const [counts, meals] = await Promise.all([api.get(base + "/counts" + (query.size ? "?" + query : "")),
+      staff ? api.get(base + "/meals") : null]);
+    totals.replaceChildren(...Object.entries(services).map(([key, label]) => {
+      const rows = counts.data.filter(r => r.service === key);
+      const sum = field => rows.reduce((n, r) => n + r[field], 0);
+      return h("p", {}, h("strong", {}, label), ` · ${sum("served")} served · ${sum("voided")} voided`);
+    }));
+    if (!staff) return;
+    const served = meals.data.filter(m => m.status === "served").reverse();
+    list.replaceChildren(...served.map(m => {
+      const label = `${learner(m)} · ${services[m.service]} · ${fmtTime(m.servedAt)}`;
+      return h("li", { class: "row wrap" }, h("span", { class: "grow" }, label),
+        h("button", { class: "btn", type: "button", "aria-label": "Void " + label, onclick: async () => {
+          const reason = await dialogForm("Void " + label, () => {
+            const select = h("select", { required: true }, options({ "": "Choose a reason", duplicate: "Duplicate",
+              wrong_learner: "Wrong learner", not_taken: "Meal not taken", other: "Other" }));
+            return { fields: [h("label", {}, "Reason", select)], value: () => select.value };
+          }, "Void meal");
+          if (reason) save("/meals/" + encodeURIComponent(m.id) + "/void", { reason }, "Meal voided.");
+        } }, "Void"));
+    }));
+    if (!served.length) list.append(h("li", {}, empty("No meals served today. Search for a learner to record one.")));
+  }
+
+  async function run(action) {
+    if (card.inert) return;
+    card.inert = true;
+    status.textContent = "";
+    try { await action(); }
+    catch (e) {
+      if (e.status === 401) {
+        if (!card.isConnected) throw e;
+        return renderSignIn();
+      }
+      status.textContent = ({ already_served: "This learner already received this meal today.",
+        already_voided: "This meal was already voided.", not_school_day: "Only today’s meals can be voided.",
+        learner_not_found: "Learner unavailable. Search again." })[e.message] ||
+        ({ 400: "Check the details and try again.", 403: "You don’t have access to this action.",
+          409: "The record changed. Refresh and check it.", 429: "Too many requests. Try again in a minute." })[e.status] ||
+        "Could not verify the register. Refresh before trying again.";
+    } finally { card.inert = false; }
+  }
+
+  function save(path, body, message) {
+    return run(async () => {
+      await api.post(base + path, body);
+      search.value = "";
+      results.replaceChildren();
+      status.textContent = message;
+      try { await refresh(); }
+      catch (e) {
+        totals.replaceChildren();
+        list.replaceChildren();
+        if (e.status === 401) throw e;
+        status.textContent += " Refresh to see updated totals and meals.";
+      }
+    }).then(() => search.focus());
+  }
+
+  if (staff) card.append(h("form", { class: "stack", onsubmit: e => {
+    e.preventDefault();
+    run(async () => {
+      results.replaceChildren();
+      const { data } = await api.get(base + "/learners?q=" + encodeURIComponent(search.value.trim()));
+      status.textContent = data.length ? "Choose a learner to record the meal." : "No match. Try another name or number.";
+      results.append(...data.map(s => h("button", { type: "button", class: "btn primary",
+        onclick: () => save("/meals", { service: service.value, studentId: s.id }, "Meal recorded.") },
+      "Record " + service.value + " for " + learner(s))));
+    }).then(() => (results.firstChild || search).focus());
+  }, oninput: () => { results.replaceChildren(); status.textContent = ""; } },
+  h("label", {}, "Meal service", service), h("label", {}, "Learner name or school number", search),
+  h("button", { class: "btn", type: "submit" }, "Search")), results, h("h3", {}, "Today’s counts"));
+  card.append(h("form", { class: "row wrap", onsubmit: e => {
+    e.preventDefault();
+    run(async () => { await refresh(); status.textContent = "Counts updated."; }).then(() => e.submitter?.focus());
+  }, oninput: () => { totals.replaceChildren(); status.textContent = ""; } },
+  school && h("label", { class: "grow" }, "School", school), !staff && h("label", {}, district ? "Date" : "Date (blank for today)", date),
+  h("button", { type: "submit", class: "btn" }, "Refresh counts")), status, totals);
+  if (staff) card.append(h("h3", {}, "Meals served today"), list);
+  await run(refresh);
+  return card;
+}
+
+VIEWS.meals = async () => state.me.role === "lunch_staff"
+  ? [await mealServiceCard(), ...await specializedOpsView()] : mealServiceCard();
 // ----- 37.6.0 Well-being check-ins (opt-in) and crisis support -----
 // Learners tell a counselor how they are doing; nothing is scored or ranked.
 // Crisis words always show the 988 Lifeline (here and in Christie).
