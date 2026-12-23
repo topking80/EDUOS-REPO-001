@@ -596,7 +596,7 @@ Commerce tables are definer-only with RLS not forced (`db/078`), a reviewed exce
 | INF-15 | Incident response exercises | Planned / Missing (unverified) | — |
 | INF-16 | Deployment rollback | Planned / Missing (unverified) | — |
 | INF-17 | Production monitoring and service-level objectives | Partial | `eduos/monitoring/` |
-| INF-18 | Read-only source inspection and feature reconstruction tooling | Partial | Slices A and B: `eduos/tools/software-inspector/` (read-only inventory and import map), `eduos/test/software-inspector.test.js`. Slices C–E not built. Scope: `eduos/docs/EDUOS-SOFTWARE-INSPECTOR.md` |
+| INF-18 | Read-only source inspection and feature reconstruction tooling | Partial | Slices A–C: `eduos/tools/software-inspector/` (read-only inventory, import map, route and SQL map), `eduos/test/software-inspector.test.js`. Slices D–E not built. Scope: `eduos/docs/EDUOS-SOFTWARE-INSPECTOR.md` |
 
 ### Definition of finished
 
