@@ -46,7 +46,7 @@ Going back to a Master Control version from before SEC-09 means going back to th
 
 ## A district's exchange key
 
-The producing district's sharer can replace the EduOS key on an agreement (`POST /mc/api/exchange-agreements/:id/rotate-key`, with the new public key and a reason). From then on, reports signed with the old key are refused (`wrong_key`). Deliveries already accepted stay valid. A district does this after changing `EXCHANGE_SIGNING_SECRET`, on a schedule or after a compromise.
+The producing district's sharer can replace the EduOS key on an agreement (`POST /mc/api/exchange-agreements/:id/rotate-key`, with the new public key and a reason). From then on, reports signed with the old key are refused (`wrong_key`). Deliveries already accepted stay valid. A district does this after changing `EXCHANGE_SIGNING_SECRET`, on a schedule or after a compromise, and once after upgrading to SEC-09 to add the quantum-safe half. That half can't be taken away again without a new secret.
 
 ## Incidents
 

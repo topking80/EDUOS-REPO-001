@@ -78,7 +78,8 @@ describe("FED-03 Master Control against real PostgreSQL", { skip }, () => {
     env = { PATH: process.env.PATH, HOME: process.env.HOME, NODE_ENV: "development", MC_DATABASE_URL: mcUrl, MC_PUBLIC_ORIGIN: "http://localhost",
       MC_OIDC_ISSUER: idp.issuer, MC_OIDC_CLIENT_ID: "eduos-it", MC_OIDC_CLIENT_SECRET: "it-secret", MC_OIDC_REDIRECT_URI: "http://localhost/mc/auth/callback",
       MC_IDP_SECRET_TX: "it-secret", MC_IDP_SECRET_D1: "it-secret", MC_POLICY_SIGNING_SECRET: crypto.randomBytes(24).toString("hex"),
-      MC_METRICS_TOKEN: crypto.randomBytes(24).toString("hex") };
+      MC_METRICS_TOKEN: crypto.randomBytes(24).toString("hex"),
+      MC_RATE_LIMIT_PER_MINUTE: "600" }; // on a fast machine this suite passes the default 300 a minute
     const m = await run(["src/master-control/migrate.js"], { ...env, MC_MIGRATE_DATABASE_URL: db.ownerUrl, MC_APP_ROLE: mcRole });
     assert.equal(m.code, 0, m.out);
     const b = await run(["src/master-control/bootstrap.js", "--subject", "op", "--name", "Platform Operator", "--approval", "board-2026-01"], env);
@@ -130,8 +131,7 @@ describe("FED-03 Master Control against real PostgreSQL", { skip }, () => {
     const lookup=ok(await as("op")("GET","/directory/districts/6600002?releaseId="+release));
     assert.equal(lookup.record.jurisdiction,"GU");
     assert.equal((await as("op")("GET","/directory/districts?limit=101")).status,400);
-    // DIST-LINKS 03: the release as the signed file a district's superintendent uploads. One request only:
-    // this suite runs close to Master Control's per-address limit (MC_RATE_LIMIT_PER_MINUTE).
+    // DIST-LINKS 03: the release as the signed file a district's superintendent uploads.
     const fileRes=await as("op")("GET","/directory/releases/"+release+"/file");
     assert.equal(fileRes.status,200,JSON.stringify(fileRes.body));
     const checked=verifyDirectory(fileRes.body,parsePublicKey(bundleKeys(env.MC_POLICY_SIGNING_SECRET).public));
@@ -586,7 +586,13 @@ describe("FED-03 Master Control against real PostgreSQL", { skip }, () => {
     const next = exchangeKeys(crypto.randomBytes(24).toString("hex"));
     assert.equal((await as("tea")("POST", `/exchange-agreements/${ids.xconsent}/rotate-key`, { publicKey: next.public, reason: "planned rotation" })).status, 403, "only the producer's sharer");
     assert.equal((await as("sup1")("POST", `/exchange-agreements/${ids.xconsent}/rotate-key`, { publicKey: ids.xkeys.public, reason: "same key" })).status, 422);
-    ok(await as("sup1")("POST", `/exchange-agreements/${ids.xconsent}/rotate-key`, { publicKey: next.public, reason: "planned yearly rotation" }));
+    const rotate = (publicKey, reason) => as("sup1")("POST", `/exchange-agreements/${ids.xconsent}/rotate-key`, { publicKey, reason });
+    const old = next.public.split(".")[0];
+    ok(await rotate(old, "planned yearly rotation"));
+    ok(await rotate(next.public, "SEC-09: add the quantum-safe half"));
+    assert.equal((await rotate(old, "take it away again")).status, 422);
+    const oneSignature = resign(ids.xenv(), { agreement_id: ids.xconsent }, next); delete oneSignature.signature.pq;
+    assert.equal((await as("sup1")("POST", `/exchange-agreements/${ids.xconsent}/deliveries`, oneSignature)).body.error, "missing_quantum_safe_signature");
     assert.equal((await as("sup1")("POST", `/exchange-agreements/${ids.xconsent}/deliveries`, resign(ids.xenv(), { agreement_id: ids.xconsent }, ids.xkeys))).body.error, "wrong_key");
     ids.xdnew = ok(await as("sup1")("POST", `/exchange-agreements/${ids.xconsent}/deliveries`, resign(ids.xenv(), { agreement_id: ids.xconsent }, next)), 201).id;
     ids.xnext = next;

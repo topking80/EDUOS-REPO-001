@@ -9641,7 +9641,7 @@ async function exchangeCard() {
   const file = h("input", { id: "xr-terms", type: "file", accept: ".json,application/json" });
   return h("section", { class: "card", "aria-label": "Share aggregates" }, h("h2", {}, "Share aggregates (exchange gateway)"),
     h("p", { class: "small muted" }, "For an exchange agreement the district approved in Master Control: download its terms file there, then build the report here. The report uses exactly the agreed fields, purpose and smallest count, and counts what the district holds today. Only school-level counts leave; counts under the minimum are hidden, plus one more where needed so they can't be worked out. No student records are included."),
-    d.configured ? h("p", { class: "small" }, "This server's exchange key fingerprint ", h("code", {}, d.fingerprint), ". When approving an agreement in Master Control, give it this public key: ",
+    d.configured ? h("p", { class: "small" }, "This server's exchange key fingerprint ", h("code", { class: "wrap" }, d.fingerprint), ". When approving an agreement in Master Control, give it this whole public key: ",
       h("code", { class: "wrap" }, d.publicKey)) : h("p", { class: "notice" }, XR_ERRORS.exchange_signing_not_configured),
     d.termsKeyConfigured === false ? h("p", { class: "notice" }, XR_ERRORS.policy_key_not_configured) : null,
     d.configured && d.termsKeyConfigured !== false ? h("form", { class: "row wrap", onsubmit: async e => { e.preventDefault();

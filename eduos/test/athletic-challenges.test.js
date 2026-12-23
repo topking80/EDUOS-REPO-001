@@ -31,6 +31,7 @@ test("a signed message verifies, and a tampered one is refused", () => {
   assert.equal(verifyChallengeMessage({ ...signed, signature: { ...signed.signature, value: signChallengeMessage({ ...acceptance, startsAt: "2027-01-10T19:00:00Z" }, keys).signature.value } },
     keys.public).reason, "bad_signature");
   assert.equal(verifyChallengeMessage(signed, other.public).reason, "wrong_key");
+  assert.equal(verifyChallengeMessage({ ...signed, signature: { ...signed.signature, pq: undefined } }, keys.public).reason, "missing_quantum_safe_signature");
   assert.equal(verifyChallengeMessage({ ...signed, signature: undefined }, keys.public).reason, "malformed");
 });
 

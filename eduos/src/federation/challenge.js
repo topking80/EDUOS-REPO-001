@@ -22,8 +22,7 @@
 // withdrawn (with a reason); and association_appeal_update, back to the
 // district: hearing_set (the hearing date), decided (upheld, reduced or
 // overturned, with a reason) or superseded by an amendment. None names a student.
-import crypto from "node:crypto";
-import { canonical, sha256, parsePublicKey } from "./policy-bundle.js";
+import { parsePublicKey, signBody, checkBody } from "./policy-bundle.js";
 
 export const CHALLENGE_FORMAT = "eduos-athletic-challenge-1";
 
@@ -117,33 +116,25 @@ export function shapeError(body, kind) {
   return null;
 }
 
-/** Sign a message with the exchange keys ({private, fingerprint}). */
+/** Sign a message with the exchange keys (exchangeKeys). */
 export function signChallengeMessage(body, keys) {
   const bad = shapeError(body);
   if (bad) throw new TypeError(bad);
   if (!keys) throw new Error("exchange_signing_not_configured");
-  const text = canonical(body);
-  return { ...body, signature: { alg: "Ed25519", keyFingerprint: keys.fingerprint, sha256: sha256(text),
-    value: crypto.sign(null, Buffer.from(text), keys.private).toString("base64") } };
+  return signBody(body, keys);
 }
 
 /**
- * Check a message against a public key (base64 SPKI or PEM) and, when given,
+ * Check a message against a public key (parsePublicKey) and, when given,
  * the kind it must be. Returns {ok, body, sha256, fingerprint} or {ok:false, reason}:
  * not_a_challenge_message, wrong_kind, field_not_allowed, missing_field,
- * malformed, altered, wrong_key, bad_signature.
+ * or checkBody's.
  */
 export function verifyChallengeMessage(pkg, publicKey, kind) {
   if (!pkg || typeof pkg !== "object" || Array.isArray(pkg)) return { ok: false, reason: "not_a_challenge_message" };
   const { signature, ...body } = pkg;
   const bad = shapeError(body, kind);
   if (bad) return { ok: false, reason: bad };
-  if (!signature || signature.alg !== "Ed25519" || typeof signature.value !== "string") return { ok: false, reason: "malformed" };
-  let text; try { text = canonical(body); } catch { return { ok: false, reason: "malformed" }; }
-  if (sha256(text) !== signature.sha256) return { ok: false, reason: "altered" };
-  const key = parsePublicKey(publicKey || "");
-  if (!key || signature.keyFingerprint !== key.fingerprint) return { ok: false, reason: "wrong_key" };
-  let good = false; try { good = crypto.verify(null, Buffer.from(text), key.key, Buffer.from(signature.value, "base64")); } catch { good = false; }
-  if (!good) return { ok: false, reason: "bad_signature" };
-  return { ok: true, body, sha256: signature.sha256, fingerprint: key.fingerprint };
+  const key = parsePublicKey(publicKey || ""), v = checkBody(pkg, key);
+  return v.ok ? { ...v, fingerprint: key.fingerprint } : v;
 }

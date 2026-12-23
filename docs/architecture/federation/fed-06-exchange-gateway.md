@@ -50,12 +50,12 @@ On **Data links**, the superintendent builds a report for an agreement:
 2. EduOS counts from its own data for **this district only**, keeps only the agreed fields, and hides small counts:
    - **Primary suppression:** any count below the minimum is hidden.
    - **Secondary suppression:** within each school, if exactly one count would be hidden, the next-smallest is hidden too, so the hidden one can't be worked out from a known school total.
-3. EduOS signs the result (`eduos-exchange-1`, Ed25519; the key is derived from `EXCHANGE_SIGNING_SECRET` or `EXCHANGE_SIGNING_SECRET_FILE`, at least 32 characters).
+3. EduOS signs the result (`eduos-exchange-1`, Ed25519 and, since SEC-09, ML-DSA-65; both keys are derived from `EXCHANGE_SIGNING_SECRET` or `EXCHANGE_SIGNING_SECRET_FILE`, at least 32 characters).
 4. EduOS returns the report as a file and audits that it was built.
 
 **Reports are snapshots.** EduOS counts what it holds now; it doesn't keep history to count a past period from. So every report is labelled with the day it was built: `snapshot: true`, `as_of` that day, and a period of that one day. A report can't claim an earlier period, and Master Control refuses one that does (`not_a_snapshot`) or that is dated in the future. Historical (as-of) reporting would need dated enrollment and roster history first.
 
-The page shows the public key to give Master Control when approving.
+The page shows the public key to give Master Control when approving. It has two parts joined by a dot, and Master Control needs both signatures once it has both. For an agreement approved before SEC-09, use **Replace key** with the two-part key.
 
 ## Delivering and reading (Master Control)
 
