@@ -104,7 +104,7 @@ class _LearnerSharingState extends State<_LearnerSharing> {
       SectionCard(title: 'Share your history', children: [
         const Notice('You hold the rights to your records. Your family sees only what you share, until the date you pick.'),
         DropdownButtonFormField<String>(
-          value: _grantee,
+          initialValue: _grantee,
           decoration: const InputDecoration(labelText: 'With'),
           items: [for (final g in guardians) DropdownMenuItem(value: str(g['id']), child: Text(str(g['name'])))],
           onChanged: (v) => setState(() => _grantee = v),
@@ -118,7 +118,7 @@ class _LearnerSharingState extends State<_LearnerSharing> {
             onChanged: (v) => setState(() => v == true ? _classes.add(e.key) : _classes.remove(e.key)),
           ),
         DropdownButtonFormField<int>(
-          value: _days,
+          initialValue: _days,
           decoration: const InputDecoration(labelText: 'For'),
           items: const [
             DropdownMenuItem(value: 7, child: Text('1 week')),

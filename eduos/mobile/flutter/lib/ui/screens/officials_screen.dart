@@ -199,14 +199,14 @@ class _OfficialsScreenState extends State<OfficialsScreen> {
     final official = fit.any((o) => str(o['id']) == _officialPick) ? _officialPick! : str(fit.first['id']);
     return SectionCard(title: 'Ask for an official', children: [
       DropdownButtonFormField<String>(
-        value: official,
+        initialValue: official,
         isExpanded: true,
         decoration: const InputDecoration(labelText: 'Official'),
         items: [for (final o in fit) DropdownMenuItem(value: str(o['id']), child: Text('${str(o['displayName'])} (${str(o['registrationRef'])})', overflow: TextOverflow.ellipsis))],
         onChanged: (v) => setState(() => _officialPick = v),
       ),
       DropdownButtonFormField<String>(
-        value: _rolePick,
+        initialValue: _rolePick,
         decoration: const InputDecoration(labelText: 'Role'),
         items: [for (final e in _roles.entries) DropdownMenuItem(value: e.key, child: Text(e.value))],
         onChanged: (v) => setState(() => _rolePick = v ?? 'referee'),
@@ -241,7 +241,7 @@ class _OfficialsScreenState extends State<OfficialsScreen> {
           if (d.games.isNotEmpty) ...[
             const SizedBox(height: 12),
             DropdownButtonFormField<String>(
-              value: d.gameId,
+              initialValue: d.gameId,
               isExpanded: true,
               decoration: const InputDecoration(labelText: 'Game'),
               items: [for (final g in d.games) DropdownMenuItem(value: str(g['id']), child: Text(_game(g), overflow: TextOverflow.ellipsis))],

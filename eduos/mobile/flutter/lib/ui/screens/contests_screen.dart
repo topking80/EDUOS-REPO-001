@@ -261,7 +261,7 @@ class _ScoreDialogState extends State<_ScoreDialog> {
             TextField(controller: _home, keyboardType: TextInputType.number, inputFormatters: [FilteringTextInputFormatter.digitsOnly], decoration: const InputDecoration(labelText: 'Host team\'s score')),
             TextField(controller: _away, keyboardType: TextInputType.number, inputFormatters: [FilteringTextInputFormatter.digitsOnly], decoration: const InputDecoration(labelText: 'Opponent\'s score')),
             DropdownButtonFormField<String>(
-              value: _outcome,
+              initialValue: _outcome,
               isExpanded: true,
               decoration: const InputDecoration(labelText: 'Outcome'),
               items: [for (final e in _outcomes.entries) DropdownMenuItem(value: e.key, child: Text(e.value))],

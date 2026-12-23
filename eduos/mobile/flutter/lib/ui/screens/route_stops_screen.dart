@@ -234,7 +234,7 @@ class _RouteStopsScreenState extends State<RouteStopsScreen> {
               SectionCard(title: 'Add a route', children: [
                 if (superintendent)
                   DropdownButtonFormField<String>(
-                    value: school,
+                    initialValue: school,
                     decoration: const InputDecoration(labelText: 'School'),
                     items: [for (final s in schools) DropdownMenuItem(value: str(s['id']), child: Text(str(s['name'])))],
                     onChanged: _busy ? null : (v) => setState(() => _school = v),
@@ -242,7 +242,7 @@ class _RouteStopsScreenState extends State<RouteStopsScreen> {
                 TextField(controller: _name, maxLength: 80, decoration: const InputDecoration(labelText: 'Route name')),
                 TextField(controller: _bus, maxLength: 40, decoration: const InputDecoration(labelText: 'Bus')),
                 DropdownButtonFormField<String>(
-                  value: _direction,
+                  initialValue: _direction,
                   decoration: const InputDecoration(labelText: 'Time of day'),
                   items: const [DropdownMenuItem(value: 'am', child: Text('Morning')), DropdownMenuItem(value: 'pm', child: Text('Afternoon'))],
                   onChanged: _busy ? null : (v) => setState(() => _direction = v ?? _direction),

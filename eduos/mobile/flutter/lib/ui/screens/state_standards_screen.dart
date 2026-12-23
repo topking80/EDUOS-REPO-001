@@ -146,7 +146,7 @@ class _StateStandardsScreenState extends State<StateStandardsScreen> {
             if (d.sets.isNotEmpty) ...[
               const SizedBox(height: 12),
               DropdownButtonFormField<String>(
-                value: set == null ? null : str(set['id']),
+                initialValue: set == null ? null : str(set['id']),
                 isExpanded: true,
                 decoration: const InputDecoration(labelText: 'State standard set'),
                 items: [

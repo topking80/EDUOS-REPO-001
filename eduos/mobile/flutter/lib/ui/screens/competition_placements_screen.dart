@@ -364,7 +364,7 @@ class _CompetitionPlacementsScreenState extends State<CompetitionPlacementsScree
     final team = teams.contains(_team) ? _team! : teams.first;
     return SectionCard(title: 'Place a team', children: [
       DropdownButtonFormField<String>(
-        value: str(g['id']),
+        initialValue: str(g['id']),
         isExpanded: true,
         decoration: const InputDecoration(labelText: 'Conference, league or other grouping'),
         items: [for (final x in open) DropdownMenuItem(value: str(x['id']), child: Text('${_title(x)} · ${d.associations[str(x['associationRef'])] ?? ''}', overflow: TextOverflow.ellipsis))],
@@ -374,7 +374,7 @@ class _CompetitionPlacementsScreenState extends State<CompetitionPlacementsScree
         }),
       ),
       DropdownButtonFormField<String>(
-        value: team,
+        initialValue: team,
         isExpanded: true,
         decoration: const InputDecoration(labelText: 'Team'),
         items: [for (final id in teams) DropdownMenuItem(value: id, child: Text(_teamName(d, id)))],
@@ -383,7 +383,7 @@ class _CompetitionPlacementsScreenState extends State<CompetitionPlacementsScree
       _dateField(_from, 'Starts on', 'Pick the start date'),
       _dateField(_to, 'Ends on', 'Pick the end date'),
       DropdownButtonFormField<String>(
-        value: _basisPick,
+        initialValue: _basisPick,
         decoration: const InputDecoration(labelText: 'Why the team is placed here'),
         items: [for (final e in _basis.entries) DropdownMenuItem(value: e.key, child: Text(e.value))],
         onChanged: (v) => setState(() => _basisPick = v ?? 'alignment'),
@@ -413,7 +413,7 @@ class _CompetitionPlacementsScreenState extends State<CompetitionPlacementsScree
           if (supt && d.schools.isNotEmpty) ...[
             const SizedBox(height: 12),
             DropdownButtonFormField<String>(
-              value: d.schoolId,
+              initialValue: d.schoolId,
               decoration: const InputDecoration(labelText: 'School'),
               items: [for (final s in d.schools) DropdownMenuItem(value: str(s['id']), child: Text(str(s['name'])))],
               onChanged: (v) => setState(() {

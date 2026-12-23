@@ -125,7 +125,7 @@ class _ParticipationReportScreenState extends State<ParticipationReportScreen> {
           const Text('Counts only, never names. A participant count under 10 isn\'t shown, so no student can be picked out.'),
           const SizedBox(height: 12),
           DropdownButtonFormField<String>(
-            value: _year,
+            initialValue: _year,
             decoration: const InputDecoration(labelText: 'School year'),
             items: [for (final y in years) DropdownMenuItem(value: y, child: Text(y))],
             onChanged: (v) => setState(() {

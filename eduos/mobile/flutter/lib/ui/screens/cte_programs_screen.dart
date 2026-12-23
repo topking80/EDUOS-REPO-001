@@ -144,7 +144,7 @@ class _ProgramScreenState extends State<_ProgramScreen> {
           else ...[
             SectionCard(children: [
               DropdownButtonFormField<String>(
-                value: _filter,
+                initialValue: _filter,
                 isExpanded: true,
                 decoration: const InputDecoration(labelText: 'Participation status'),
                 items: [
