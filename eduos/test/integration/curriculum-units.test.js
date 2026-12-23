@@ -17,7 +17,9 @@ describe("LRN-04 curriculum units", { skip: !PG_URL && "set EDUOS_TEST_PG_URL" }
   const sessions = {};
   const extra = {
     chief: [randomUUID(), "d1", null, "chief_of_staff"],
-    volunteer: [randomUUID(), "d1", "s1", "volunteer"]
+    volunteer: [randomUUID(), "d1", "s1", "volunteer"],
+    foreignTeacher: [randomUUID(), "d2", "sd2", "teacher"],
+    otherSchoolTeacher: [randomUUID(), "d1", "s2", "teacher"]
   };
   const uid = actor => extra[actor]?.[0] ?? USERS[actor][0];
 
@@ -44,7 +46,7 @@ describe("LRN-04 curriculum units", { skip: !PG_URL && "set EDUOS_TEST_PG_URL" }
         VALUES ($1,$2,$3,$4,true,'active')`, [user, ID[district], ID[school] ?? null, role]);
     }
     server = await startServer({ ...env, DATABASE_URL: db.appUrl });
-    for (const actor of ["supt1", "supt1b", "supt2", "t1", "tp", "p1", "p2", "vp1", "pa", "pu", "chief", "volunteer"]) {
+    for (const actor of ["supt1", "supt1b", "supt2", "t1", "tp", "p1", "p2", "vp1", "pa", "pu", "chief", "volunteer", "foreignTeacher", "otherSchoolTeacher"]) {
       sessions[actor] = await login(server.base, idp, actor, { email_verified: true, email: USERS[actor]?.[2] ?? `${actor}@d1.test` });
       assert.equal(sessions[actor].status, 303);
     }
@@ -313,10 +315,35 @@ describe("LRN-04 curriculum units", { skip: !PG_URL && "set EDUOS_TEST_PG_URL" }
     assert.match(u.body, /Atlas · Library · Link only · Page 5\nhttps:\/\/example.org/);
     assert.deepEqual(u.omitted, ["interactive fraction model"]);
     await api("pu", "GET", unit(u.id), 403);
-    assert.equal((await api("tp", "PATCH", unit(u.id), 200, { title: "Equal parts" })).title, "Equal parts");
+    assert.match(u.revision, /^\d+$/);
+    const updatePath = unit(u.id, "from-lesson");
+    const reviewed = { ...input, kind: "unit", lesson: { ...lesson, title: "Equal parts", student: "Draw equal parts" }, revision: u.revision };
+    for (const actor of ["p1", "supt1b", "pu", "pa"]) await api(actor, "PATCH", updatePath, 403, reviewed);
+    for (const actor of ["t1", "foreignTeacher", "otherSchoolTeacher"]) {
+      const result = await client(server.base, sessions[actor])("PATCH", updatePath, reviewed);
+      assert.ok([403, 404].includes(result.status), JSON.stringify(result.body));
+    }
+    assert.equal((await client(server.base, { ...sessions.tp, csrf: "" })("PATCH", updatePath, reviewed)).status, 403);
+    await api("tp", "PATCH", updatePath, 400, { ...reviewed, confirm: false });
+    await api("tp", "PATCH", updatePath, 409, { ...reviewed, kind: "outline" }, "curriculum_unit_kind_changed");
+    const write = () => client(server.base, sessions.tp)("PATCH", updatePath, reviewed);
+    const [updated, stale] = (await Promise.all([write(), write()])).sort((a, b) => a.status - b.status);
+    assert.equal(updated.status, 200, JSON.stringify(updated.body));
+    assert.equal(stale.status, 409);
+    assert.equal(stale.body.error, "stale_curriculum_unit");
+    const revised = updated.body.data;
+    assert.deepEqual([revised.id, revised.course_id, revised.kind, revised.title, revised.status], [u.id, own, "unit", "Equal parts", "draft"]);
+    assert.notEqual(revised.revision, u.revision);
+    assert.match(revised.body, /Draw equal parts/);
+    assert.match(revised.body, /Private rubric/);
+    assert.deepEqual(revised.omitted, u.omitted);
+    assert.equal((await api("tp", "PATCH", unit(u.id), 200, { title: "Edited in Curriculum" })).title, "Edited in Curriculum");
+    await api("tp", "PATCH", updatePath, 409, { ...reviewed, revision: revised.revision }, "stale_curriculum_unit");
+    assert.equal((await api("tp", "GET", unit(u.id), 200)).title, "Edited in Curriculum");
     await api("tp", "POST", unit(u.id, "submit"), 200, {});
-    await api("tp", "POST", path, 409, input, "lesson_already_handed_off");
+    await api("tp", "POST", path, 409, { confirm: true, kind: "unit", lesson: reviewed.lesson }, "lesson_already_handed_off");
     await api("tp", "PATCH", unit(u.id), 409, { title: "Stale edit" }, "curriculum_unit_not_draft");
+    await api("tp", "PATCH", updatePath, 409, { ...reviewed, revision: revised.revision }, "curriculum_unit_not_draft");
     await api("p1", "POST", unit(u.id, "school-review"), 200, {});
     assert.equal((await api("supt1b", "POST", unit(u.id, "publish"), 200, {})).status, "published");
     for (const actor of ["pu", "pa"]) {
