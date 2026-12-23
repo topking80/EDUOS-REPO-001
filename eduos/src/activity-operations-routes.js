@@ -1,5 +1,10 @@
 // Clubs & sports operations (db/152): attendance at an activity's meetings,
-// practices and games, and athletic physical clearance status (dates only).
+// practices and games, and athletic physical clearance dates and forms.
+import crypto from "node:crypto";
+import express from "express";
+import { sha256 } from "./oidc.js";
+import { detectKind } from "./class-share-files.js";
+import { historyMedia } from "./history-media-routes.js";
 import { rateLimit } from "express-rate-limit";
 import { physicalExpiry } from "./sports-eligibility.js";
 import { requireSession, requireCsrf } from "./auth.js";
@@ -115,13 +120,86 @@ export function registerActivityOperationsRoutes(app) {
     return { activityId: act.id, students, summary };
   }));
 
+  const formLimit = rateLimit({ windowMs: 60_000, limit: 30, standardHeaders: true, legacyHeaders: false,
+    keyGenerator: req => req.actor.userId });
+  const missing = () => new HttpError(404, "form_not_found");
+  const key = (actor, id) => `health/${actor.districtId}/physicals/${id}`;
+  async function checkStudent(c, req, uploading) {
+    if (!validId(req.params.id) ||
+      !(await one(c, "SELECT eduos_physical_form_school($1,$2) AS school", [req.params.id, uploading])).school) throw missing();
+  }
+
+  app.get("/api/students/:id/physical-forms", requireSession, formLimit, wrap(async (c, req) => {
+    await checkStudent(c, req, false);
+    return rows(c, `SELECT id, scanned_at AS "scannedAt", mime_type AS "mimeType", size_bytes AS "sizeBytes", credential, waiting
+      FROM eduos_physical_forms($1)`, [req.params.id]);
+  }));
+
+  const parseFile = express.raw({ type: () => true, limit: "10mb", inflate: false });
+  app.post("/api/students/:id/physical-forms", requireSession, requireCsrf, formLimit, async (req, res, next) => {
+    try {
+      await withTenantTransaction(req.actor, c => checkStudent(c, req, true));
+      const { storage, scanner } = historyMedia();
+      if (!storage) throw new HttpError(503, "file_storage_not_configured");
+      if (!scanner) throw new HttpError(503, "scanning_not_configured");
+      const credential = req.get("X-Clinician-Credential") ?? null;
+      if (credential !== null && !["MD", "DO", "NP", "PA", "other"].includes(credential)) throw new HttpError(400, "invalid_credential");
+      const blocked = async (status, code) => {
+        await withTenantTransaction(req.actor, c => audit(c, req, "blocked", "physical_form", null, null, "failure"));
+        res.status(status).json({ error: code });
+      };
+      const error = await new Promise(resolve => parseFile(req, res, resolve));
+      if (error?.status === 413) return await blocked(413, "file_too_large");
+      const body = req.body;
+      if (error || Array.isArray(body) || !Buffer.isBuffer(body) || !body.length) return await blocked(400, "file_required");
+      const mime = ["pdf", "png", "jpg"].map(ext => detectKind(body, "form." + ext)?.mime).find(Boolean);
+      if (!mime) return await blocked(400, "file_type_not_allowed");
+      const scan = await scanner.scan(body).catch(() => null);
+      if (scan?.verdict === "infected") return await blocked(422, "file_failed_virus_scan");
+      if (scan?.verdict !== "clean") return await blocked(503, "scanning_unavailable");
+      const data = await withTenantTransaction(req.actor, async c => {
+        const form = await one(c, "SELECT * FROM eduos_add_physical_form($1,$2,$3,$4,$5)",
+          [req.params.id, mime, body.length, sha256(body), credential]);
+        if (!form) throw missing();
+        await audit(c, req, "upload", "physical_form", form.id);
+        await storage.put(key(req.actor, form.id), body, mime).catch(() => { throw new HttpError(503, "storage_unavailable"); });
+        return form;
+      });
+      res.set("Cache-Control", "no-store").status(201).json({ data });
+    } catch (e) {
+      if (e.code === "P0001" && e.message === "retention_not_set") return res.status(409).json({ error: e.message });
+      sendError(res, next, e);
+    }
+  });
+
+  app.post("/api/physical-forms/:id/link", requireSession, requireCsrf, formLimit, wrap(async (c, req) => {
+    const token = crypto.randomBytes(32).toString("base64url");
+    if (!validId(req.params.id) || !(await one(c, "SELECT eduos_physical_link($1,$2) AS id", [req.params.id, sha256(token)])).id) throw missing();
+    return { url: `/api/physical-forms/files/${token}`, expiresInSeconds: 60 };
+  }));
+
+  app.get("/api/physical-forms/files/:token", requireSession, formLimit, async (req, res, next) => {
+    res.set("Cache-Control", "no-store");
+    try {
+      if (!/^[A-Za-z0-9_-]{43}$/.test(req.params.token)) throw missing();
+      const f = await withTenantTransaction(req.actor, c => one(c, "SELECT * FROM eduos_open_physical_form($1)", [sha256(req.params.token)]));
+      if (!f) throw missing();
+      const { storage } = historyMedia();
+      if (!storage) throw new HttpError(503, "file_storage_not_configured");
+      const body = await storage.get(key(req.actor, f.id), f.size_bytes).catch(() => null);
+      if (!body || body.length !== f.size_bytes || sha256(body) !== f.sha256) throw new HttpError(503, "file_unavailable");
+      res.set({ "Content-Type": f.mime_type, "Content-Disposition": "attachment; filename=physical." + (f.mime_type === "application/pdf" ? "pdf" : f.mime_type.slice(6)),
+        "X-Content-Type-Options": "nosniff" }).send(body);
+    } catch (e) { sendError(res, next, e); }
+  });
+
   const limiter = rateLimit({ windowMs: 60_000, limit: 60, standardHeaders: true, legacyHeaders: false,
     keyGenerator: req => req.actor.userId });
   app.post("/api/students/:id/physical-clearance", requireSession, requireCsrf, limiter, async (req, res, next) => {
-    const a = req.actor, { clearedOn, expiresOn } = req.body || {};
+    const a = req.actor, { clearedOn, expiresOn, formId } = req.body || {};
     if (!recorder(a.role)) return res.status(403).json({ error: "physical_recorder_required" });
     const explicit = expiresOn != null && expiresOn !== "";
-    if (!validId(req.params.id) || !validDate(clearedOn) || (explicit && (!validDate(expiresOn) || expiresOn <= clearedOn)))
+    if (!validId(req.params.id) || (formId !== undefined && !validId(formId)) || !validDate(clearedOn) || (explicit && (!validDate(expiresOn) || expiresOn <= clearedOn)))
       return res.status(400).json({ error: "invalid_physical_clearance" });
     try {
       const data = await withTenantTransaction(a, async c => {
@@ -131,6 +209,7 @@ export function registerActivityOperationsRoutes(app) {
         if (!r) throw new HttpError(404, "student_not_found");
         // The event names the clearance record, which only clearance readers can tie to a learner;
         // the audit log itself carries no student ID (2026-11-29 audit).
+        if (formId && !(await one(c, "SELECT eduos_review_physical_form($1,$2) AS id", [formId, r.id])).id) throw missing();
         await audit(c, req, "record", "physical_clearance", r.id, `expires=${physicalStatus(r).expiresOn}`);
         return { id: r.id, studentId: req.params.id, ...physicalStatus(r) };
       });
@@ -138,7 +217,7 @@ export function registerActivityOperationsRoutes(app) {
     } catch (e) { if (e?.code === "23514") return res.status(400).json({ error: "invalid_physical_clearance" }); sendError(res, next, e); }
   });
 
-  // Family view: their learner's clearance status (no medical details exist).
+  // Family view: their learner's clearance status without the form.
   app.get("/api/students/:id/physical-clearance", requireSession, wrap(async (c, req) => {
     const a = req.actor; if (!validId(req.params.id)) throw new HttpError(400, "invalid_student_id");
     const latest = await one(c, "SELECT * FROM eduos_physical_status($1)", [req.params.id]);
