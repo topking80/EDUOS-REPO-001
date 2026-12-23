@@ -171,12 +171,12 @@ class _SupportRequestScreenState extends State<SupportRequestScreen> {
 
   String get _path => '/api/support/requests/${Uri.encodeComponent(widget.id)}';
 
-  Future<void> _send(String action, Map<String, Object?> body, String done, Future<void> Function() reload) async {
+  Future<void> _send(String path, Map<String, Object?> body, String done, Future<void> Function() reload) async {
     setState(() => _sending = true);
     try {
-      await AppScope.read(context).api.post('$_path/$action', body);
+      await AppScope.read(context).api.post(path, body);
       if (!mounted) return;
-      if (action == 'replies') _reply.clear();
+      if (body.containsKey('body')) _reply.clear();
       toast(context, done);
       await reload();
     } on ApiException catch (e) {
@@ -222,7 +222,7 @@ class _SupportRequestScreenState extends State<SupportRequestScreen> {
                       ? null
                       : () {
                           final body = _reply.text.trim();
-                          if (body.isNotEmpty) _send('replies', {'body': body}, 'Reply sent.', reload);
+                          if (body.isNotEmpty) _send('$_path/replies', {'body': body}, 'Reply sent.', reload);
                         },
                   child: const Text('Send reply'),
                 ),
@@ -230,7 +230,7 @@ class _SupportRequestScreenState extends State<SupportRequestScreen> {
             ]),
             if (canAct && status == 'resolved')
               OutlinedButton(
-                onPressed: _sending ? null : () => _send('reopen', const {}, 'Reopened.', reload),
+                onPressed: _sending ? null : () => _send('$_path/reopen', const {}, 'Reopened.', reload),
                 child: const Text('Still not fixed: reopen'),
               ),
             if (canAct)
@@ -239,7 +239,7 @@ class _SupportRequestScreenState extends State<SupportRequestScreen> {
                     ? null
                     : () async {
                         if (await confirm(context, title: 'Close this request?', text: "You can't reply to a closed request.", action: 'Close request') && mounted) {
-                          await _send('close', const {}, 'Closed.', reload);
+                          await _send('$_path/close', const {}, 'Closed.', reload);
                         }
                       },
                 child: const Text('Close request'),
