@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {geographicQuery,candidateResponse,candidatePreview} from "../src/master-control/geographic-directory.js";
+import {authorizedBoundaryProvider,geographicQuery,candidateResponse,candidatePreview} from "../src/master-control/geographic-directory.js";
 const releaseId="00000000-0000-4000-8000-000000000001";
 const q={releaseId,latitude:1,longitude:1};
 test("requires exact numeric coordinates and explicit release",()=>{
@@ -31,4 +31,30 @@ test("preview includes only matching geometry and strips private properties",()=
  assert.deepEqual(r.preview[0].geometry,a.geometry);
  assert.deepEqual(candidatePreview(snapshot,{...q,latitude:3}).preview,[]);
  assert.equal(candidatePreview({releaseId,features:Array(101).fill(a)},q).preview,null);
+});
+
+test("provider distinguishes no active releases from a missing requested release",async()=>{
+ for(const count of [0,1]){
+  const c={query:async(sql,params)=>{
+   assert.match(sql,/r\.sealed AND p\.withdrawn_at IS NULL/);
+   if(params)assert.deepEqual(params,[releaseId]);
+   return {rowCount:params?0:count};
+  }};
+  assert.equal(await authorizedBoundaryProvider(c,releaseId,q),count?null:undefined);
+ }
+});
+
+test("provider filters bounds in longitude-latitude order and preserves empty snapshots",async()=>{
+ const feature={properties:{ncesLeaId:"0100001",jurisdiction:"AL",boundaryKind:"unified"},
+  geometry:{type:"Polygon",coordinates:[[[0,0],[3,0],[3,3],[0,3],[0,0]]]}};
+ for(const features of [[feature],[]]){
+  const c={query:async(sql,params)=>{
+   if(params.length===1)return {rowCount:1};
+   assert.deepEqual(params,[releaseId,2,1]);
+   assert.match(sql,/boundary_release_id=\$1 AND bounds @> point\(\$2, \$3\)/);
+   assert.match(sql,/ORDER BY nces_lea_id COLLATE "C", boundary_kind/);
+   return {rows:features};
+  }};
+  assert.deepEqual(await authorizedBoundaryProvider(c,releaseId,{...q,longitude:2}),{releaseId,features});
+ }
 });
