@@ -1932,7 +1932,7 @@ app.post("/api/students/:studentId/records-export",requireSession,requireCsrf,as
           FROM reunification_records r JOIN reunification_events e ON e.id=r.event_id WHERE r.student_id=$1 ORDER BY r.accounted_at`),
         transportHandoffs:await q(`SELECT id,route_id,service_date,status,boarded_at,released_at,returned_at
           FROM transport_handoffs WHERE student_id=$1 ORDER BY boarded_at`),
-        // TRN-06 (db/385): bus eligibility decisions as school year, outcome and basis only (requirements section 9).
+        // TRN-06 (db/386): bus eligibility decisions as school year, outcome and basis only (requirements section 9).
         transportEligibility:await q(`SELECT school_year,outcome,basis FROM eduos_trn_elig_history($1) ORDER BY decided_at,id`),
         // 32.6.0: learning core (courses, quizzes, mastery evidence, final grades, credentials, EDAL records about the learner).
         courseEnrollments:await q(`SELECT e.course_id,c.title,e.status,e.enrolled_at FROM course_enrollments e JOIN courses c ON c.id=e.course_id WHERE e.student_id=$1 ORDER BY e.enrolled_at`),

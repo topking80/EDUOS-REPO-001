@@ -1,4 +1,4 @@
-// TRN-06 slice 1: input checks for bus eligibility rules and decisions (db/385 holds the same rules).
+// TRN-06 slice 1: input checks for bus eligibility rules and decisions (db/386 holds the same rules).
 // No location is accepted anywhere: the distance is the walk a person measured, in miles.
 import { keysOnly } from "./role-app-util.js";
 

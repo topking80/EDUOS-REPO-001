@@ -44,7 +44,7 @@ test("decisions: outcome, basis, a listed name for hazard or program, and a meas
 });
 
 test("migration 385: forced RLS on both tables, definers only, append-only decisions, no location, no upsert", () => {
-  const sql = fs.readFileSync(new URL("../db/385_trn06_eligibility_rules.sql", import.meta.url), "utf8");
+  const sql = fs.readFileSync(new URL("../db/386_trn06_eligibility_rules.sql", import.meta.url), "utf8");
   const ddl = sql.split("CREATE FUNCTION eduos_trn_elig_guard")[0].replace(/--.*$/gm, "");
   assert.ok(!/\b(latitude|longitude|lat|lng|geography|geometry|gps|coords|address)\b/i.test(ddl), "no location or address columns");
   const code = sql.replace(/--.*$/gm, "");

@@ -60,7 +60,7 @@ export async function bootstrapDistrict({ databaseUrl, issuer, district, sub, na
     await q("SELECT set_config('app.district_id',$1,true)", [districtId]);
     if (createdDistrict) {
       await q("INSERT INTO districts(id,name) VALUES($1,$2)", [districtId, district.trim()]);
-      // TRN-06 (db/385): a new district starts on "require"; districts without a row (those already on EduOS) warn.
+      // TRN-06 (db/386): a new district starts on "require"; districts without a row (those already on EduOS) warn.
       await q("INSERT INTO transport_eligibility_rules(district_id,rider_check) VALUES($1,'require')", [districtId]);
     }
     // Location and time zone: required until the district has them; given again, they're updated.

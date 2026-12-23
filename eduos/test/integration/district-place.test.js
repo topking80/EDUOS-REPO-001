@@ -46,7 +46,7 @@ describe("district location, time zone and the server clock", { skip }, () => {
       const ok = await boot(["--location", "Hilltop, VT, US", "--time-zone", "America/New_York", "--time-server", right.server], ownerEnv);
       assert.equal(ok.code, 0, ok.out); assert.match(ok.out, /The clock is right/);
       assert.deepEqual([(await hilltop()).location, (await hilltop()).time_zone], ["Hilltop, VT, US", "America/New_York"]);
-      // TRN-06 (db/385): a new district starts on "require"; the seeded districts have no row and warn.
+      // TRN-06 (db/386): a new district starts on "require"; the seeded districts have no row and warn.
       assert.deepEqual((await admin.query("SELECT rider_check FROM transport_eligibility_rules WHERE district_id=$1", [(await hilltop()).id])).rows, [{ rider_check: "require" }]);
       // Run again without them: the district keeps its place.
       const again = await boot(["--time-server", "off"], ownerEnv);
