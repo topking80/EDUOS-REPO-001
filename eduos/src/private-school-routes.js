@@ -48,7 +48,7 @@ export function psAudit(c, req, action, type, id = null, detail = null) {
   return c.query("INSERT INTO private_school_audit_events(school_id, actor_user_id, actor_role, action, resource_type, resource_id, detail) VALUES ($1,$2,$3,$4,$5,$6,$7)",
     [req.actor.privateSchoolId, req.actor.userId, req.actor.privateSchoolRole, action, type, id, detail]);
 }
-export const school = (fn, status = 200) => async (req, res, next) => {
+export const school = (fn, status = 200, send) => async (req, res, next) => {
   try {
     if (req.actor?.tenantKind !== "private_school") throw new HttpError(403, "private_school_context_required");
     const data = await withPrivateSchoolTransaction(req.actor, async c => {
@@ -57,6 +57,7 @@ export const school = (fn, status = 200) => async (req, res, next) => {
       return fn(c, req);
     });
     res.setHeader("Cache-Control", "no-store");
+    if (send) return send(res, data);
     res.status(status).json({ data });
   } catch (e) {
     if (e.code === "23514" && /school administrator/.test(e.message)) return sendError(res, next, new HttpError(409, "school_needs_an_admin"));
