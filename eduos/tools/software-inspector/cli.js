@@ -1,0 +1,16 @@
+#!/usr/bin/env node
+// Usage: node tools/software-inspector/cli.js <repository> --out <report directory>
+// Exit: 0 complete, 3 partial coverage (see the report's warnings), 2 refused.
+import { parseArgs } from "node:util";
+import { inventory, writeReports } from "./inventory.js";
+
+try {
+  const { values, positionals } = parseArgs({ allowPositionals: true, options: { out: { type: "string" } } });
+  if (positionals.length !== 1 || !values.out) throw new Error("usage: cli.js <repository> --out <report directory>");
+  const report = inventory(positionals[0]);
+  for (const file of writeReports(report, values.out)) console.log(file);
+  process.exitCode = report.coverage.status === "complete" ? 0 : 3;
+} catch (e) {
+  console.error(`software-inspector: ${e.message}`);
+  process.exitCode = 2;
+}
