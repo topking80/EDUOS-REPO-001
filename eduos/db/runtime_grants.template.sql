@@ -2181,6 +2181,10 @@ GRANT UPDATE (status, updated_at) ON support_requests TO eduos_app;
 -- 376 (LRN-06 follow-ups): a course's learners' own version due dates in one query, for the gradebook.
 GRANT EXECUTE ON FUNCTION eduos_course_version_dues(uuid, uuid[]) TO eduos_app;
 
+-- 379 FIN-05 purchase order receiving
+GRANT SELECT ON purchase_order_receipts TO eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_purchase_order_receipt_record(uuid,integer,integer,text,uuid,text) TO eduos_app;
+
 -- 380 (HD-04): the support queue. resolved_at is set only by the guard trigger.
 GRANT UPDATE (priority, assignee_user_id, escalated_at) ON support_requests TO eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_support_staff(uuid, timestamptz) TO eduos_app;
