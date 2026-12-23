@@ -4,6 +4,11 @@
 import { createHash } from "node:crypto";
 import path from "node:path";
 
+export const adder = findings => (type, file, line, status, statement, rationale, extra = {}, end = line) => findings.push({
+  id: createHash("sha256").update(`${type}\0${file}\0${line}\0${statement}`).digest("hex").slice(0, 16),
+  type, status, statement, rationale, evidence: { path: file, lines: [line, end] }, ...extra,
+});
+
 const COMMENT = /^\s*(\/\/|\/\*|\*|#)/;
 // Each pattern captures the module named; `js` and `dart` read one line at a time.
 const JS = [
@@ -50,10 +55,7 @@ export function sourceMap(files, contents) {
     if (name) pubs.set(name, path.posix.dirname(f.path));
   }
   const findings = [], covered = {}, skipped = {};
-  const add = (type, file, line, status, statement, rationale, extra = {}) => findings.push({
-    id: createHash("sha256").update(`${type}\0${file}\0${line}\0${statement}`).digest("hex").slice(0, 16),
-    type, status, statement, rationale, evidence: { path: file, lines: [line, line] }, ...extra,
-  });
+  const add = adder(findings);
   for (const f of files) {
     const read = specifiers[f.language];
     if (!read) { skipped[f.language] = (skipped[f.language] ?? 0) + 1; continue; }
