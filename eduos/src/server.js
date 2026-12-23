@@ -1887,6 +1887,11 @@ async function otherLearnerRecords(client,studentId){
     healthOffice:"Health office records are clinical records, exported separately by the health office (HO-00), never in this export."};
 }
 
+// Instructions and due date of the LRN-06 version a submission or attempt (alias w) was made on,
+// with its version joined as v: the base assignment's where it was made on the base.
+const workVersionSql=w=>`CASE WHEN ${w}.assignment_version_id IS NULL THEN a.instructions WHEN v.id IS NOT NULL THEN coalesce(v.instructions,a.instructions) END AS instructions,
+  CASE WHEN ${w}.assignment_version_id IS NULL THEN a.due_at WHEN v.id IS NOT NULL THEN coalesce(v.due_at,a.due_at) END AS due_at`;
+
 // ---- 32.0.53: FERPA record requests (export / delete) ----
 // Export: superintendent (any school) or principal (own school). Delete:
 // superintendent only, with the student number re-typed as confirmation.
@@ -1901,7 +1906,9 @@ app.post("/api/students/:studentId/records-export",requireSession,requireCsrf,as
       const q=(sql)=>client.query(sql,[id]).then(r=>r.rows);
       const out={exportedAt:new Date().toISOString(),student:student.rows[0],
         attendance:await q(`SELECT id,event_date,status,family_acknowledged_at FROM attendance_events WHERE student_id=$1 ORDER BY event_date`),
-        submissions:await q(`SELECT sub.id,a.title,sub.response_text,sub.submitted_at,sub.score,sub.feedback,sub.graded_at FROM assignment_submissions sub JOIN assignments a ON a.id=sub.assignment_id WHERE sub.student_id=$1 ORDER BY sub.submitted_at`),
+        // LRN-06 (db/374): the instructions and due date of the version the work was made on (never a
+        // group or version id). A version this office can't read (another school's) exports them as null.
+        submissions:await q(`SELECT sub.id,a.title,${workVersionSql("sub")},sub.response_text,sub.submitted_at,sub.score,sub.feedback,sub.graded_at FROM assignment_submissions sub JOIN assignments a ON a.id=sub.assignment_id LEFT JOIN assignment_versions v ON v.id=sub.assignment_version_id WHERE sub.student_id=$1 ORDER BY sub.submitted_at`),
         cases:await q(`SELECT id,category,priority,status,title,summary,support_plan,family_visible,follow_up_at,created_at,closed_at FROM student_intervention_cases WHERE student_id=$1 ORDER BY created_at`),
         caseNotes:await q(`SELECT id,case_id,note,family_visible,created_at FROM student_case_notes WHERE student_id=$1 ORDER BY created_at`),
         familyMessages:await q(`SELECT id,sender_user_id,recipient_user_id,body,created_at,read_at FROM family_messages WHERE student_id=$1 ORDER BY created_at`),
@@ -1926,7 +1933,7 @@ app.post("/api/students/:studentId/records-export",requireSession,requireCsrf,as
           FROM transport_handoffs WHERE student_id=$1 ORDER BY boarded_at`),
         // 32.6.0: learning core (courses, quizzes, mastery evidence, final grades, credentials, EDAL records about the learner).
         courseEnrollments:await q(`SELECT e.course_id,c.title,e.status,e.enrolled_at FROM course_enrollments e JOIN courses c ON c.id=e.course_id WHERE e.student_id=$1 ORDER BY e.enrolled_at`),
-        quizAttempts:await q(`SELECT q.id,a.title,q.attempt_no,q.status,q.started_at,q.submitted_at,q.late,q.total_points,q.possible_points,coalesce((SELECT json_agg(json_build_object('item',r.item_id,'response',r.response,'auto',r.auto_points,'teacher',r.teacher_points,'comment',r.teacher_comment)) FROM quiz_responses r WHERE r.attempt_id=q.id),'[]'::json) AS responses FROM quiz_attempts q JOIN assignments a ON a.id=q.assignment_id WHERE q.student_id=$1 ORDER BY q.started_at`),
+        quizAttempts:await q(`SELECT q.id,a.title,${workVersionSql("q")},q.attempt_no,q.status,q.started_at,q.submitted_at,q.late,q.total_points,q.possible_points,coalesce((SELECT json_agg(json_build_object('item',r.item_id,'response',r.response,'auto',r.auto_points,'teacher',r.teacher_points,'comment',r.teacher_comment)) FROM quiz_responses r WHERE r.attempt_id=q.id),'[]'::json) AS responses FROM quiz_attempts q JOIN assignments a ON a.id=q.assignment_id LEFT JOIN assignment_versions v ON v.id=q.assignment_version_id WHERE q.student_id=$1 ORDER BY q.started_at`),
         accommodations:await q(`SELECT extra_time_pct,read_aloud,notes,updated_at FROM student_accommodations WHERE student_id=$1`),
         masteryEvidence:await q(`SELECT e.standard_id,ls.code,e.source,e.label,e.score,e.weight,e.observed_at FROM mastery_evidence e JOIN learning_standards ls ON ls.id=e.standard_id WHERE e.student_id=$1 ORDER BY e.observed_at`),
         standardMastery:await q(`SELECT m.standard_id,ls.code,m.mastery,m.level,m.evidence_count,m.mastered_at FROM standard_mastery m JOIN learning_standards ls ON ls.id=m.standard_id WHERE m.student_id=$1 ORDER BY ls.code`),

@@ -99,4 +99,29 @@ describe("LRN-06 follow-ups against real PostgreSQL", { skip }, () => {
     await admin.query("DELETE FROM custody_scope_settings WHERE district_id=$1", [ID.d1]);
     assert.equal(ok(await as("pa")("GET", "/api/assignments")).filter(x => x.id === work.id).length, 2);
   });
+
+  it("the records export gives each piece of work the version it was made on, never another group's or a group's name", async () => {
+    ok(await as("pu")("POST", `/api/assignments/${work.id}/submit`, { studentId: ID.alice, responseText: "My short reading" }));
+    const attempt = ok(await as("pu")("POST", `/api/learning/quizzes/${quiz.id}/attempts`), 201).attempt;
+    // Alice then moves to the stretch group: her work keeps version A.
+    ok(await as("t1")("PUT", `/api/learning/groups/${groupB.id}/members`, { studentIds: [ID.bob, ID.alice] }));
+    for (const officer of ["p1", "supt1"]) {
+      const out = ok(await as(officer)("POST", `/api/students/${ID.alice}/records-export`, {}));
+      assert.deepEqual(out.submissions.map(x => [x.title, x.instructions, new Date(x.due_at).toISOString()]), [["Essay", "Short reading A", dueA]], officer);
+      assert.deepEqual(out.quizAttempts.map(x => [x.id, x.instructions, x.due_at]), [[attempt.id, "", null]], `${officer}: the quiz's version keeps the base instructions`);
+      const t = JSON.stringify(out);
+      for (const x of ["Extra support", "Stretch group", "Challenge essay B", vWorkA.id, vWorkB.id, vQuizA.id]) assert.ok(!t.includes(x), `${officer} export: leaks ${x}`);
+      for (const x of [...out.submissions, ...out.quizAttempts]) assert.ok(!("assignment_version_id" in x) && !("group_id" in x));
+    }
+    // Bob's work, made on version B, which keeps the base due date.
+    await admin.query("BEGIN");
+    await admin.query("SELECT set_config('app.district_id',$1,true)", [ID.d1]);   // the stamp reads the district's groups
+    await admin.query("INSERT INTO assignment_submissions(district_id,assignment_id,student_id,response_text) VALUES($1,$2,$3,'My challenge')", [ID.d1, work.id, ID.bob]);
+    await admin.query("COMMIT");
+    const bob = ok(await as("p1")("POST", `/api/students/${ID.bob}/records-export`, {}));
+    assert.deepEqual(bob.submissions.map(x => [x.instructions, new Date(x.due_at).toISOString()]), [["Challenge essay B", baseDue]]);
+    assert.ok(!JSON.stringify(bob).includes("Short reading A"));
+    // Another school's principal gets no export.
+    assert.equal((await as("p2")("POST", `/api/students/${ID.alice}/records-export`, {})).status, 404);
+  });
 });

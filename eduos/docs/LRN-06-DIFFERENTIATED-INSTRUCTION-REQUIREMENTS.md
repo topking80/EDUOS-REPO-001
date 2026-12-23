@@ -150,6 +150,9 @@ Follow-ups to slice 1 (server, `test/integration/lrn06-followups.test.js`):
   instructions and due date and labelled with the child (`student_id`,
   `student_name`); otherwise one row, as before. A child the family is kept
   from by a custody restriction is never listed.
+- The learner records export (`POST /api/students/:id/records-export`) gives
+  each submission and quiz attempt the instructions and due date of the version
+  it was made on, never a group or version id or a group's name.
 
 ## Owner's answers (23 December 2026)
 
