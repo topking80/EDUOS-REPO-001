@@ -13264,6 +13264,86 @@ VIEWS.support = async () => {
         h("button", { class: "btn primary", type: "submit" }, "Send request")))];
 };
 
+// HD-04: the staff queue. Row security decides which requests arrive; the
+// status steps mirror db/380 so only changes it accepts are offered.
+const SUPPORT_NEXT = { new: ["triaged"], triaged: ["assigned", "in_progress", "resolved"], assigned: ["in_progress", "waiting_on_requester", "resolved"],
+  in_progress: ["assigned", "waiting_on_requester", "resolved"], waiting_on_requester: ["in_progress", "resolved"], resolved: ["in_progress", "closed"], closed: [] };
+const SUPPORT_PRIORITY = { low: "Low", normal: "Normal", high: "High", urgent: "Urgent" };
+const supportStaff = () => ["superintendent", "it_admin"].includes(state.me.role) || (state.me.role === "principal" && Boolean(state.me.schoolId));
+const queueLabel = status => status === "new" ? "New" : status === "waiting_on_requester" ? "Waiting for requester" : SUPPORT_STATUS[status]?.[1] || status;
+const queueChip = status => chip(SUPPORT_STATUS[status]?.[0] || "none", queueLabel(status));
+const QUEUE_ERR = { invalid_transition: "That step isn't allowed from this status. Reload the request.", invalid_assignee: "That person can't work this request.",
+  priority_required: "Set a priority first.", request_closed: "This request is closed.", reason_required: "Say why you're reopening it." };
+
+VIEWS.supportqueue = async () => {
+  if (!supportStaff()) return (VIEWS[tabsFor()[0]?.[0]] || VIEWS.me)();
+  const show = queueId => openView("supportqueue", { queueId });
+  const send = async (path, body, message) => {
+    try { await api.post(path, body); toast(message); show(state.queueId); }
+    catch (e) { toast(QUEUE_ERR[e.body?.error] || supportError(e)); }
+  };
+  const select = (id, options, value = "") => {
+    const el = h("select", { id }, options.map(([v, label]) => h("option", { value: v }, label)));
+    el.value = value;
+    return el;
+  };
+
+  if (state.queueId) {
+    const one = (await api.get(`/api/support/queue/${encodeURIComponent(state.queueId)}`)).data;
+    const path = `/api/support/queue/${one.id}`;
+    const open = one.status !== "closed";
+    const status = select("queue-status", [["", `Leave as ${queueLabel(one.status)}`], ...SUPPORT_NEXT[one.status].map(x => [x, queueLabel(x)])]);
+    const priority = select("queue-priority", [["", "Not set"], ...Object.entries(SUPPORT_PRIORITY)], one.priority || "");
+    const assignee = select("queue-assignee", [["", "No one"], ...one.assignees.map(a => [a.userId, a.name])], one.assigneeUserId || "");
+    const reason = h("textarea", { id: "queue-reason", rows: 2, maxlength: 4000 });
+    const reply = h("textarea", { id: "queue-reply", rows: 4, maxlength: 4000, required: true });
+    return [back("me", "Account"), h("h2", {}, "Support queue"),
+      h("button", { class: "btn small", type: "button", onclick: () => show(null) }, "Back to the queue"),
+      h("section", { class: "card stack", "aria-label": "Request" }, h("h3", {}, one.subject),
+        h("p", { class: "small muted" }, `${one.reference} · ${SUPPORT_CATEGORY[one.category] || one.category} · ${SUPPORT_IMPACT[one.impact] || one.impact}`),
+        h("p", { class: "small muted" }, `From ${one.requesterName} · sent ${fmtDay(one.createdAt)}${one.escalatedAt ? " · sent to the district" : ""}`),
+        h("p", {}, queueChip(one.status)), h("p", {}, one.description)),
+      h("section", { class: "card stack", "aria-label": "Replies" }, h("h3", {}, "Replies"),
+        one.replies.length ? h("ul", { class: "list" }, one.replies.map(r => h("li", {}, h("b", {}, r.mine ? "You" : r.authorName),
+          h("span", { class: "small muted" }, ` · ${fmtDay(r.createdAt)} ${fmtTime(r.createdAt)}`), h("p", {}, r.body)))) : empty("No replies yet."),
+        open ? h("form", { class: "stack", onsubmit: e => { e.preventDefault(); send(`${path}/replies`, { body: reply.value.trim() }, "Reply sent."); } },
+          h("label", { for: "queue-reply" }, "Reply to the requester"), reply, h("button", { class: "btn primary", type: "submit" }, "Send reply")) : h("p", { class: "muted" }, "This request is closed.")),
+      open ? h("section", { class: "card stack", "aria-label": "Work on it" }, h("h3", {}, "Work on it"),
+        h("form", { class: "stack", onsubmit: e => {
+          e.preventDefault();
+          const change = {};
+          if (status.value) change.status = status.value;
+          if (priority.value && priority.value !== one.priority) change.priority = priority.value;
+          if (assignee.value && assignee.value !== one.assigneeUserId) change.assigneeUserId = assignee.value;
+          if (one.status === "resolved" && change.status === "in_progress") {
+            if (!reason.value.trim()) return toast("Say why you're reopening it.");
+            change.reason = reason.value.trim();
+          }
+          if (!Object.keys(change).length) return toast("Nothing to change.");
+          send(path, change, "Saved.");
+        } }, h("label", { for: "queue-priority" }, "Priority"), priority, h("label", { for: "queue-assignee" }, "Assigned to"), assignee,
+          h("label", { for: "queue-status" }, "Status"), status,
+          one.status === "resolved" ? [h("label", { for: "queue-reason" }, "Why reopen? The requester sees this."), reason] : null,
+          h("button", { class: "btn primary", type: "submit" }, "Save changes")),
+        state.me.role === "principal" && !one.escalatedAt ? h("button", { class: "btn", type: "button", onclick: async () => {
+          if (await ask({ title: "Send to the district?", text: "The superintendent and IT admin will be able to read and work this request. This can't be undone.", confirm: "Send to district" }))
+            send(path, { escalate: true }, "Sent to the district.");
+        } }, "Send to the district") : null) : null];
+  }
+
+  const filter = state.queueFilter || "";
+  const list = (await api.get(`/api/support/queue${filter ? `?status=${filter}` : ""}`)).data;
+  const pick = select("queue-filter", [["", "All"], ...Object.keys(SUPPORT_NEXT).map(x => [x, queueLabel(x)])], filter);
+  pick.addEventListener("change", () => openView("supportqueue", { queueFilter: pick.value }));
+  return [back("me", "Account"), h("h2", {}, "Support queue"),
+    h("label", { for: "queue-filter" }, "Show"), pick,
+    h("section", { class: "card", "aria-label": "Requests" }, list.length ? h("ul", { class: "list" }, list.map(item => h("li", {},
+      h("button", { class: "row linkrow", type: "button", onclick: () => show(item.id) },
+        h("span", { class: "grow" }, h("b", {}, item.subject), h("p", { class: "small muted" },
+          `${item.reference} · ${item.requesterName} · ${fmtDay(item.createdAt)}${item.priority ? ` · ${SUPPORT_PRIORITY[item.priority]} priority` : ""}`)),
+        queueChip(item.status))))) : empty("No requests here."))];
+};
+
 // HD-01: only the synthetic /api/me fixture supplies this catalog version.
 const accessibilityGuide = {
   id: "accessibility", version: 1,
@@ -13394,6 +13474,7 @@ VIEWS.me = async () => {
     ["principal", "vice_principal", "superintendent"].includes(state.me.role) ? h("button", { class: "btn block", type: "button", onclick: () => openView("rankings", { rankSchool: null }) }, icon("grid"), "U.S. News indicators") : null,
     ["counselor", "nurse", "sro"].includes(state.me.role) ? h("button", { class: "btn block", type: "button", onclick: () => go("emergencyrecords") }, icon("shield"), "Emergency access to a student's records") : null,
     SUPPORT_NO_ACCESS.includes(state.me.membershipRole || state.me.role) ? null : h("button", { class: "btn block", type: "button", onclick: () => openView("support", { supportId: null }) }, icon("chat"), "Help requests"),
+    supportStaff() ? h("button", { class: "btn block", type: "button", onclick: () => openView("supportqueue", { queueId: null }) }, icon("people"), "Support queue") : null,
     h("button", { class: "btn block", type: "button", onclick: () => go("districtpages") }, icon("book"), "District and school pages"),
     h("button", { class: "btn block", type: "button", onclick: () => go("states") }, icon("book"), "State index"),
     ["superintendent", "principal"].includes(state.me.role) ? h("button", { class: "btn block", type: "button", onclick: () => go("licenses") }, icon("people"), "Staff licenses") : null,
