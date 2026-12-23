@@ -1,6 +1,6 @@
 # ATH-07 physical and medical clearance: requirements (ENG-04)
 
-Status: **requirements agreed (22 December 2026).** The owner chose every suggested default in the open questions ("Yes, use all 12", covering this brief and ATH-13). Slices 1 and 2 are built. Slice 3 covers form uploads.
+Status: **requirements agreed (22 December 2026).** The owner chose every suggested default in the open questions ("Yes, use all 12", covering this brief and ATH-13). Slices 1 to 3 are built.
 
 ## 1. Problem
 
@@ -337,9 +337,17 @@ the PR reports what was run locally separately.
    the rule. Two nulls restore days. The first cutoff on or after clearance
    applies, with February 29 falling on February 28 in non-leap years.
    Explicit expiries and existing records are preserved.
-3. **The form.** Upload (nurse, trainer; guardian as waiting for review),
-   ClamAV, private storage, one-use link, `ho_read_log`, retention setting and
-   purge. Web first; status on the phone.
+3. **The form (built, db/373).** Web uploads use raw PDF, PNG or JPEG
+   (up to 10 MiB) at `POST /api/students/:id/physical-forms` with optional
+   `X-Clinician-Credential`. ClamAV checks the file before private storage.
+   Nurses and trainers list metadata with GET at the same path. They request
+   a one-minute link with `POST /api/physical-forms/:id/link`. Redemption
+   rechecks the reader and logs the open in `ho_read_log`. Guardian uploads
+   wait until staff select that form (`formId`) when recording dates.
+   The superintendent sets `physicalFormRetentionDays` through
+   `PUT /api/health/settings/physical-forms` before uploads. The nightly
+   job counts days from upload, including for superseded forms. Existing
+   clearance dates and phone status are unchanged.
 4. **Return-to-play holds.** Place (nurse, trainer; coach "removed from play"),
    Not cleared everywhere, eligibility counts it, concussion steps (Q4), lift
    with the clinician's note (Q6), notices.
