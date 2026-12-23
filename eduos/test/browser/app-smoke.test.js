@@ -14,6 +14,7 @@ import http from "node:http";
 import path from "node:path";
 import { CHROME, startChrome, Page } from "./cdp.js";
 import { METHODS, PROCESSORS } from "../../src/commerce/catalog.js";
+import { prepareSchoolMorningBrief } from "../../src/school-morning-brief.js";
 
 const APP_DIR = new URL("../../public/app/", import.meta.url);
 const ui = fs.readFileSync(new URL("app.js", APP_DIR), "utf8");
@@ -1138,10 +1139,15 @@ function mockApi(role, pathname, failWebhookLoads = false) {
       counts: { present: 17, tardy: 1, absent: 1, excused: 1, other: 0, marked: 20 },
       marks: [{ date: now.slice(0, 10), status: "present" }, { date: "2026-11-20", status: "tardy" }, { date: "2026-11-19", status: "absent" }] } };
     // COS-01: the Chief of Staff's overview and tracker (counts only; staff owners).
-    case "/api/cos/overview": return { data: { generatedAt: now, followups: { open: 2, overdue: 1, dueThisWeek: 1, doneThisWeek: 0 },
-      district: { waiting: { access_request: { count: 1, oldestDays: 3 } } },
-      schools: [{ schoolId: "s1", name: "Maple", day: now.slice(0, 10), attendance: { marked: 120, present: 112, absent: 6, tardy: null },
-        activeSafetyIncidents: 0, openServiceWork: 3, coverageNeeded: 1, waiting: { app_request: { count: 2, oldestDays: 5 } } }] } };
+    case "/api/cos/overview": {
+      const overview = { generatedAt: now, followups: { open: 2, overdue: 1, dueThisWeek: 1, doneThisWeek: 0 },
+        district: { waiting: { access_request: { count: 1, oldestDays: 3 } } },
+        schools: [{ schoolId: "11111111-1111-4111-8111-111111111111", name: "Maple", day: now.slice(0, 10), attendance: { marked: 120, present: 112, absent: 6, tardy: null },
+          activeSafetyIncidents: 1, openServiceWork: 3, coverageNeeded: 1, openReferrals: 0, activeSupportPlans: 0, waiting: { app_request: { count: 2, oldestDays: 5 } } },
+          { schoolId: "22222222-2222-4222-8222-222222222222", name: "Oak", day: now.slice(0, 10), attendance: { marked: null, present: null, absent: null, tardy: null },
+            activeSafetyIncidents: 0, openServiceWork: 0, coverageNeeded: 0, openReferrals: 0, activeSupportPlans: 0, waiting: {} }] };
+      return { data: { ...overview, morningBrief: prepareSchoolMorningBrief(overview) } };
+    }
     case "/api/cos/staff": return { data: [{ userId: "u-t1", name: "Teacher S1", role: "teacher", schoolId: "s1", schoolName: "Maple" }] };
     case "/api/cos/followups": return { data: [
       { id: "f1", title: "Send the volunteer schedule to the board", detail: "Due before Friday's meeting.", schoolId: "s1", schoolName: "Maple", ownerUserId: "u-t1", ownerName: "Teacher S1",
@@ -1204,6 +1210,14 @@ function startServer() {
   const state = { role: "parent", calendarRequests: [], calendarError: false, endpointOps: { issued: 0, revoked: 0, urls: [] } };
   const server = http.createServer((req, res) => {
     const { pathname, searchParams } = new URL(req.url, "http://x");
+    if (pathname === "/api/cos/overview" && state.cosTest) {
+      state.cosTest.requests.push({ role: state.role, method: req.method });
+      const authorized = ["chief_of_staff", "superintendent"].includes(state.role);
+      const data = mockApi(state.role, pathname).data;
+      if (state.cosTest.invalid) data.morningBrief = { status: "unavailable", generatedAt: null, schools: [], district: null };
+      res.writeHead(authorized ? 200 : 403, { "content-type": "application/json", "cache-control": "no-store" });
+      return res.end(JSON.stringify(authorized ? { data } : { error: "chief_of_staff_office_only" }));
+    }
     if (pathname === "/api/district-calendar-notices") {
       state.calendarRequests.push({ role: state.role, method: req.method, from: searchParams.get("from"), to: searchParams.get("to") });
       const notices = state.calendarNotices ?? (state.role === "parent" ? [{ kind: "snow_day", startDate: "2026-12-12", endDate: "2026-12-13" }]
@@ -5449,6 +5463,61 @@ test("OPS-09: lunch staff search, serve and void while leaders see counts only",
   }
 });
 
+test("COS-01 district morning brief renders authorized counts, unavailable counts, and real navigation", { skip: !CHROME && !required && "Chrome not installed", timeout: 90000 }, async t => {
+  const { server, state, port } = await startServer();
+  t.after(() => { server.closeAllConnections?.(); server.close(); });
+  state.cosTest = { requests: [] };
+  state.role = "chief_of_staff";
+  const chrome = await startChrome(t);
+  const page = await Page.open(chrome.port);
+  t.after(() => page.close());
+  await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/cos` });
+  const first = await page.mainText();
+  assert.match(first, /Morning brief.*Partial snapshot.*Active safety alerts.*Maple.*District review/s);
+  const brief = () => page.eval(`document.querySelector('[aria-label="Morning brief"]')?.innerText || ""`);
+  assert.match(await brief(), /Oak.*Not available.*Attendance marked/s);
+  assert.doesNotMatch(await brief(), /open referrals|active support plans/i);
+  assert.match(first, /1 of 2 open follow-ups are overdue/);
+  assert.equal(await page.eval(`document.querySelector('meter[aria-label="Overdue share of open follow-ups"]').value`), 1);
+  assert.deepEqual(page.errors, []);
+  const a11y = [];
+  await axeScan(page, "COS morning brief", a11y);
+  await layoutScan(page, "COS morning brief", a11y);
+  await focusScan(page, "COS morning brief", a11y);
+  await motionScan(page, "COS morning brief", a11y);
+  await page.eval('Object.assign(document.documentElement.dataset, { appearance: "light", contrast: "more", text: "larger", spacing: "more", motion: "reduce" })');
+  await axeScan(page, "COS morning brief light/accessibility", a11y);
+  await page.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+  assert.equal(await page.eval('document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1'), true);
+  await page.send("Emulation.setEmulatedMedia", { features: [{ name: "forced-colors", value: "active" }] });
+  assert.match(await brief(), /Active safety alerts/);
+  await page.send("Emulation.setEmulatedMedia", { features: [] });
+  await page.send("Emulation.clearDeviceMetricsOverride");
+  await page.eval('Object.assign(document.documentElement.dataset, { appearance: "dark", contrast: "normal", text: "normal", spacing: "normal", motion: "reduce" })');
+  const waitForBrief = async expression => {
+    for (let i = 0; i < 60; i++) { if (await page.eval(expression)) return; await new Promise(resolve => setTimeout(resolve, 100)); }
+    assert.fail(`Timed out: ${expression}`);
+  };
+  const refresh = 'Array.from(document.querySelectorAll("button")).find(b => b.textContent.trim() === "Refresh brief")';
+  state.cosTest.invalid = true;
+  await page.eval(refresh + '.focus()');
+  assert.equal(await page.eval(refresh + ' === document.activeElement'), true);
+  await page.eval(refresh + '.click()');
+  await waitForBrief('document.querySelector(".cos-brief")?.innerText.includes("Morning brief unavailable")');
+  assert.match(await brief(), /Morning brief unavailable/);
+  assert.doesNotMatch(await brief(), /Active safety alerts/);
+  await page.eval('Array.from(document.querySelectorAll("button")).find(b => b.textContent.includes("Open the follow-up tracker")).click()');
+  await waitForBrief('document.querySelector("main")?.innerText.includes("Send the volunteer schedule")');
+  assert.equal(state.cosTest.requests.every(r => r.method === "GET" && r.role === "chief_of_staff"), true);
+  assert.ok(state.cosTest.requests.length >= 2);
+  const denied = await Page.open(chrome.port);
+  t.after(() => denied.close());
+  state.role = "teacher";
+  await denied.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/cos` });
+  assert.doesNotMatch(await denied.mainText(), /Morning brief/);
+  assert.equal(state.cosTest.requests.some(r => r.role === "teacher"), false);
+  assert.deepEqual(a11y.map(v => `${v.screen}: ${v.id} ${v.nodes.join(" | ")}`), []);
+});
 test("OPS-16: operations counts open for school and district leaders only, as the API returns them", { skip: !CHROME && !required && "Chrome not installed" }, async t => {
   const { server, state, port } = await startServer();
   t.after(() => { server.closeAllConnections?.(); server.close(); });

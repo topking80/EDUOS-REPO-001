@@ -1,7 +1,7 @@
 // HD-02 (docs/HELP-DESK-ROADMAP.md): support requests. An adult makes, reads,
 // replies to and closes their own requests in the school context they are in.
-// Nobody else reads them until the support queue (HD-04), pupils have none, and
-// db/375 refuses the same on direct SQL as the runtime role.
+// Who else reads them is the queue's business (support-queue.test.js), pupils have
+// none, and db/375 refuses the same on direct SQL as the runtime role.
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import pg from "pg";
@@ -22,7 +22,7 @@ describe("HD-02 support requests", { skip, concurrency: false }, () => {
       return await appDb.query(sql, params);
     } finally { await appDb.query("ROLLBACK"); }
   };
-  const T1 = ["teacher", USERS.t1[0], ID.s1], P1 = ["principal", USERS.p1[0], ID.s1];
+  const T1 = ["teacher", USERS.t1[0], ID.s1];
   const insert = `INSERT INTO support_requests(district_id,school_id,requester_user_id,category,impact,subject,description)
     VALUES($1,$2,$3,'other','question','s','d')`;
 
@@ -68,7 +68,7 @@ describe("HD-02 support requests", { skip, concurrency: false }, () => {
       assert.equal((await as(who)("POST", `/api/support/requests/${open}/close`, {})).status, 404, who);
       assert.ok(!(await as(who)("GET", "/api/support/requests")).body.data.some(r => r.id === open), who);
     }
-    for (const who of [P1, ["superintendent", USERS.supt1[0], ""], ["teacher", USERS.t1[0], ID.s2], ["teacher", USERS.t1[0], ID.s1, ID.d2]]) {
+    for (const who of [["principal", USERS.p2[0], ID.s2], ["superintendent", USERS.supt1[0], ""], ["teacher", USERS.t1[0], ID.s2], ["teacher", USERS.t1[0], ID.s1, ID.d2]]) {
       assert.equal((await asRole(who, "SELECT 1 FROM support_requests WHERE id=$1", [open])).rowCount, 0, who.join());
       assert.equal((await asRole(who, "SELECT 1 FROM support_request_replies")).rowCount, 0, who.join());
       assert.equal((await asRole(who, "UPDATE support_requests SET status='closed' WHERE id=$1", [open])).rowCount, 0, who.join());
