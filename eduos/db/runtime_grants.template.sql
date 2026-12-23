@@ -2128,6 +2128,11 @@ REVOKE ALL ON classroom_exchange_reminders FROM eduos_app;
 REVOKE ALL ON FUNCTION eduos_cox_staff(uuid,uuid,uuid) FROM eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_cox_event_notices(uuid,uuid,uuid), eduos_cox_stage_reminders(timestamptz) TO eduos_app;
 
+GRANT EXECUTE ON FUNCTION eduos_ho_form_retention(integer), eduos_physical_form_school(uuid,boolean),
+  eduos_add_physical_form(uuid,text,integer,text,text), eduos_physical_forms(uuid), eduos_review_physical_form(uuid,uuid),
+  eduos_physical_link(uuid,text), eduos_open_physical_form(text) TO eduos_app;
+REVOKE ALL ON FUNCTION eduos_retention_feature_physical_forms(jsonb) FROM eduos_app;
+
 -- 374 (LRN-06 slice 1): course groups and assignment versions. Learners and
 -- families never read these tables; they get their own version's values from
 -- eduos_learner_version_of. Quiz questions are removed only by the definer.

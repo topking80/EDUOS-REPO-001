@@ -3205,21 +3205,73 @@ async function schoolPhysicalsCard() {
       : empty("No published sports teams."), detail);
 }
 
+function physicalUpload(id, name, refresh) {
+  const file = h("input", { type: "file", required: true, accept: ".pdf,.png,.jpg,.jpeg", "aria-label": `Physical form for ${name}` });
+  const credential = h("select", { "aria-label": `Clinician credential for ${name}` },
+    h("option", { value: "" }, "Credential (optional)"), ["MD", "DO", "NP", "PA", "other"].map(v => h("option", { value: v }, v)));
+  const save = h("button", { class: "btn", type: "submit" }, "Upload physical form");
+  return h("form", { class: "stack", onsubmit: async e => {
+    e.preventDefault();
+    save.disabled = true;
+    try {
+      if (!api.csrf) api.csrf = (await api.req("GET", "/api/csrf")).csrfToken;
+      const headers = { "content-type": "application/octet-stream", "x-csrf-token": api.csrf };
+      if (credential.value) headers["X-Clinician-Credential"] = credential.value;
+      const res = await fetch(`/api/students/${id}/physical-forms`, { method: "POST", headers, body: file.files[0] });
+      const result = await res.json();
+      if (!res.ok) {
+        toast(result.error === "retention_not_set" ? "The district must set how long to keep forms. Contact the school." :
+          res.status === 503 ? "Uploads are unavailable. Try again later." : "Couldn't upload. Check the file type and size or contact the school.");
+        return;
+      }
+      file.value = "";
+      credential.value = "";
+      toast(result.data.waiting ? "Uploaded. Waiting for review." : "Physical form uploaded.");
+      refresh?.();
+    } catch { toast("Couldn't upload. Check your connection."); }
+    finally { save.disabled = false; }
+  } }, h("label", {}, "Physical form (PDF, PNG or JPEG, up to 10 MB)", file), credential, save);
+}
+
+function physicalFiles(st, review) {
+  const list = h("div", { class: "stack" });
+  const load = async () => {
+    const r = await safe(api.get(`/api/students/${st.studentId}/physical-forms`));
+    review.replaceChildren(h("option", { value: "" }, "Record dates only"));
+    list.replaceChildren(h("p", {}, r ? "No forms uploaded." : "Couldn't load forms. Try again."));
+    if (!r?.data?.length) return;
+    list.replaceChildren(...r.data.map(f => {
+      const title = [new Date(f.scannedAt).toLocaleString(), f.credential, f.waiting ? "Waiting for review" : "Reviewed"].filter(Boolean).join(" · ");
+      if (f.waiting) review.append(h("option", { value: f.id }, title));
+      return h("button", { type: "button", class: "btn", onclick: async () => {
+        try {
+          const link = await api.post(`/api/physical-forms/${f.id}/link`, {});
+          window.location.assign(link.data.url);
+        } catch { toast("Couldn't open this form. Request a new link."); }
+      } }, `Open form · ${title}`);
+    }));
+  };
+  return h("div", { class: "stack" }, h("button", { class: "btn", type: "button", onclick: load }, "List physical forms"),
+    list, physicalUpload(st.studentId, st.name, load));
+}
+
 function physicalsPanel(activity) {
   const canRecord = ["nurse", "athletic_trainer"].includes(state.me.role);
   const box = h("div", { class: "stack" }, h("p", { class: "muted small" }, "Loading physicals…"));
   const load = () => api.get(`/api/activities/${activity.id}/physicals`).then(r => {
     const d = r.data || {}, sm = d.summary || {};
     box.replaceChildren(
-      h("p", { class: "small muted" }, `${sm.cleared ?? 0} on file · ${sm.expiring ?? 0} expiring in 30 days · ${sm.expired ?? 0} expired · ${sm.missing ?? 0} missing. Dates only; no medical details are kept.`),
+      h("p", { class: "small muted" }, `${sm.cleared ?? 0} on file · ${sm.expiring ?? 0} expiring in 30 days · ${sm.expired ?? 0} expired · ${sm.missing ?? 0} missing.`),
       d.countsOnly ? h("p", {}, "Counts cover the whole school.") : actList(d.students).length ? h("ul", { class: "list" }, actList(d.students).map(st => {
         const cleared = h("input", { type: "date", "aria-label": `Cleared on: ${st.name}` }), expires = h("input", { type: "date", "aria-label": `Expires on (optional, use district rule if empty): ${st.name}` });
+        const review = h("select", { "aria-label": `Form reviewed for ${st.name}` }, h("option", { value: "" }, "Record dates only"));
         const record = async () => {
-          try { await api.post(`/api/students/${st.studentId}/physical-clearance`, { clearedOn: cleared.value, ...(expires.value ? { expiresOn: expires.value } : {}) }); toast("Physical dates recorded."); load(); }
+          try { await api.post(`/api/students/${st.studentId}/physical-clearance`, { clearedOn: cleared.value, ...(review.value ? { formId: review.value } : {}), ...(expires.value ? { expiresOn: expires.value } : {}) }); toast("Physical dates recorded."); load(); }
           catch { toast("Check the dates: cleared on must be today or earlier and before the expiry."); }
         };
         return h("li", { class: "stack" }, h("div", { class: "row wrap" }, h("span", { class: "grow" }, h("b", {}, st.name), st.expiresOn ? h("span", { class: "small muted" }, ` · expires ${st.expiresOn}`) : null), chip(...PHYS_TEXT[st.status])),
-          canRecord ? h("div", { class: "row wrap" }, h("label", {}, "Cleared on", cleared), h("label", {}, "Expires on (optional)", expires), h("button", { class: "btn", type: "button", "aria-label": `Record dates for ${st.name}`, onclick: record }, "Record")) : null);
+          canRecord ? physicalFiles(st, review) : null,
+          canRecord ? h("div", { class: "row wrap" }, h("label", {}, "Form reviewed", review), h("label", {}, "Cleared on", cleared), h("label", {}, "Expires on (optional)", expires), h("button", { class: "btn", type: "button", "aria-label": `Record dates for ${st.name}`, onclick: record }, "Record")) : null);
       })) : h("p", { class: "muted" }, "No one is on the active roster yet."));
   }).catch(() => box.replaceChildren(h("p", { class: "muted small" }, "Couldn't load physicals.")));
   load();
@@ -3551,6 +3603,8 @@ async function activitiesLiveView() {
     role === "teacher" && coachOf.size ? h("button", { class: "btn primary block", type: "button", onclick: () => go("teams") }, icon("trophy"), "My teams") : null,
     ["principal", "teacher"].includes(role) && state.me.schoolId ? await associationNoticesCard({ mine: role === "teacher" && !my.athleticDirector }) : null,
     family ? familySlipsCard(actList(slips?.data), role === "parent") : null,
+    role === "parent" ? state.family?.kids.map(k => h("section", { class: "card" },
+      h("h3", {}, `Sports physical · ${k.display_name}`), physicalUpload(k.id, k.display_name))) : null,
     role === "parent" ? await familySportsSlipCard() : null,
     family ? familyClubApprovalsCard(actList(clubApprovals?.data), role === "parent") : null,
     role === "parent" ? await familySharingCard() : null,
@@ -7908,10 +7962,19 @@ async function healthSettingsCard() {
   if (state.me.role !== "superintendent") return null;
   const r = (await safe(api.get("/api/health/settings")))?.data;
   if (!r) return null;
+  const forms = h("input", { id: "hos-forms", type: "number", min: 30, max: 36500, value: r.physicalFormRetentionDays ?? "", required: true });
   const days = h("input", { id: "hos-days", type: "number", min: 30, max: 36500, value: r.visitRetentionDays ?? "", required: true });
   const notify = h("select", { id: "hos-notify" }, [["every_visit", "After every visit"], ["sent_home_or_emergency", "Only when sent home or emergency services are called"], ["none", "Never"]]
     .map(([v, t]) => h("option", { value: v, selected: r.notifyGuardians === v }, t)));
   return h("section", { class: "card", "aria-label": "Health office" }, h("h3", {}, "Health office"),
+    h("form", { class: "stack", onsubmit: async e => {
+      e.preventDefault();
+      try {
+        await api.req("PUT", "/api/health/settings/physical-forms", { physicalFormRetentionDays: Number(forms.value) });
+        toast("Physical form retention saved.");
+      } catch { toast("Couldn't save. Enter 30 to 36,500 days."); }
+    } }, h("label", { for: forms.id }, "Days to keep sports physical forms after upload"), forms,
+      h("button", { type: "submit", class: "btn" }, "Save physical form retention")),
     r.retentionSet ? null : h("p", { class: "notice" }, "Nurses can't record visits until you set how long they're kept. Check your state's requirements and district policy."),
     h("form", { class: "stack", onsubmit: async e => { e.preventDefault();
       try { await api.req("PUT", "/api/health/settings", { visitRetentionDays: Number(days.value), notifyGuardians: notify.value, reasonCategories: r.reasonCategories });

@@ -787,6 +787,7 @@ function mockApi(role, pathname, failWebhookLoads = false) {
       unmatchedTeachers: [{ externalId: "tch-2", reason: "no_matching_eduos_teacher", name: "New Hire", email: "new.hire@d1.test" }] } };
     // 37.7.0 commerce (sandbox) screens.
     // COACH-01: a team the teacher coaches; the coach workspace; its staff list.
+    case "/api/students/s1/physical-forms": return { data: [{ id: "f1", waiting: true, scannedAt: "2026-12-01T12:00:00Z" }] };
     case "/api/sports/physical-teams": return { data: [{ id: "a1", title: "Falcons Soccer" }] };
     case "/api/activities/a1/physicals": return { data: { students: [{ studentId: "s1", name: "Gia Hart", status: "missing" }], summary: { missing: 1 } } };
     case "/api/activities": return { data: [{ id: "a1", school_id: "s1", schoolId: "s1", kind: "sport", title: "Falcons Soccer", description: "", grade_min: null, grade_max: null, meeting_details: "Mon/Wed 3:30", status: "published", member_count: 2, school_name: "Maple", ...(role === "pupil" ? { myStatus: "active" } : {}) }] };
@@ -3409,17 +3410,18 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
         for (const w of ["Question bank", "Waiting for approval", "Approved", "Multiple choice · Math grade 3 · 2 pts · 1/2 / 1/3 · Answer: 1/2", "Number · Math grade 3 · 1 pt · Answer: 42", "Write a question"])
           if (!t.includes(w)) failures.push(`superintendent question bank: "${w}" is missing`);
         await axeScan(page, "superintendent: question bank", a11y);
-        await page.eval(`document.querySelector('button[aria-label="Approve question: What is 6 × 7?"]').click()`);
+        await page.eval(`window.__bankFormBefore = document.getElementById("qb-prompt"); document.querySelector('button[aria-label="Approve question: What is 6 × 7?"]').click()`);
         await sentCount(1);
         if (JSON.stringify(bankSent[0]) !== JSON.stringify({ path: "/api/assessment-bank/items/q1/approve" })) failures.push(`superintendent approve question: ${JSON.stringify(bankSent[0])}`);
-        await waitFor(`!!document.querySelector('button[aria-label="Retire question: Which fraction is bigger?"]')`);
+        assert.ok(await waitFor(`!!document.getElementById("qb-prompt") && document.getElementById("qb-prompt") !== window.__bankFormBefore && !!document.querySelector('button[aria-label="Retire question: Which fraction is bigger?"]')`), "question bank reload after approval");
         await page.eval(`document.querySelector('button[aria-label="Retire question: Which fraction is bigger?"]').click()`);
         await waitFor(`!!document.querySelector('input[aria-label="Why retire the question: Which fraction is bigger?"]')`);
+        await page.eval(`window.__bankFormBefore = document.getElementById("qb-prompt")`);
         await page.eval(confirm("Why retire the question: Which fraction is bigger?", "Replaced by a new item"));
         await sentCount(2);
         if (JSON.stringify(bankSent[1]) !== JSON.stringify({ path: "/api/assessment-bank/items/q2/retire", retire_reason: "Replaced by a new item" }))
           failures.push(`superintendent retire question: ${JSON.stringify(bankSent[1])}`);
-        await waitFor(`!!document.getElementById("qb-prompt")`);
+        assert.ok(await waitFor(`!!document.getElementById("qb-prompt") && document.getElementById("qb-prompt") !== window.__bankFormBefore`), "question bank reload after retirement");
         const fill = `(() => { document.getElementById("qb-prompt").closest("details").open = true; for (const [id, v] of [["qb-subject", "Math"], ["qb-grade", "3"], ["qb-kind", "mc"], ["qb-prompt", "Alice cuts a pizza. Which piece is bigger?"],
           ["qb-choices", "1/2\\n1/3"], ["qb-answer", "1"], ["qb-points", "2"], ["qb-standard", "ls1"]]) document.getElementById(id).value = v;
           document.getElementById("qb-kind").dispatchEvent(new Event("change")); document.getElementById("qb-prompt").form.querySelector("button[type=submit]").click(); })()`;
@@ -6052,6 +6054,13 @@ test("ATH-07B: only nurses and trainers get the recording controls", { skip: !CH
       await new Promise(r => setTimeout(r, 50));
     assert.equal(await page.eval('document.querySelector("main").innerText.includes("Gia Hart")'), true, role);
     assert.equal(await page.eval('!!document.querySelector(\'button[aria-label="Record dates for Gia Hart"]\')'), role !== "principal", role);
+    assert.equal(await page.eval('!!document.querySelector("main input[type=file][accept*=pdf]")'), role !== "principal", role);
+    if (role !== "principal") {
+      await page.eval('[...document.querySelectorAll("main button")].find(b => b.textContent === "List physical forms").click()');
+      for (let i = 0; i < 50 && !await page.eval('document.querySelector("main").innerText.includes("Waiting for review")'); i++)
+        await new Promise(r => setTimeout(r, 50));
+      assert.equal(await page.eval('document.querySelector("main").innerText.includes("Waiting for review")'), true);
+    }
     await axeScan(page, role, issues);
     await layoutScan(page, role, issues);
     await motionScan(page, role, issues);
@@ -6060,6 +6069,18 @@ test("ATH-07B: only nurses and trainers get the recording controls", { skip: !CH
     await axeScan(page, role + " large text", issues);
     await page.send("Emulation.setEmulatedMedia", { features: [{ name: "forced-colors", value: "active" }] });
     await focusScan(page, role, issues);
+  }
+  appearance = "dark";
+  for (const role of ["parent", "pupil"]) {
+    state.role = role;
+    const page = await Page.open(chrome.port);
+    t.after(() => page.close());
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/activities` });
+    await page.mainText();
+    assert.equal(await page.eval('!!document.querySelector("main input[type=file][accept*=pdf]")'), role === "parent", role);
+    assert.equal(await page.eval('document.querySelector("main").innerText.includes("List physical forms")'), false);
+    await axeScan(page, role, issues);
+    await layoutScan(page, role, issues);
   }
   assert.deepEqual([...issues], []);
 });
