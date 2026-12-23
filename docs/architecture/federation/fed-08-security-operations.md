@@ -30,7 +30,7 @@ Master Control signs policy bundles (FED-05) and exchange terms (FED-06) with th
 5. After the overlap, remove the old key from `MC_POLICY_PUBLIC_KEY`. Bundles already received stay as they were.
 
 **Revoking** (the secret was exposed):
-1. A platform operator revokes the key (`POST /mc/api/signing-keys/:fingerprint/revoke`, with a reason). Master Control refuses to sign with it from then on, even if its secret is configured again (`policy_key_revoked`). The answer says how many bundles it signed.
+1. A platform operator revokes the key (`POST /mc/api/signing-keys/:fingerprint/revoke`, with a reason). Master Control refuses to sign anything with it from then on (policy bundles, exchange terms and the federal district list), even if its secret is configured again (`policy_key_revoked`). The answer says how many bundles it signed.
 2. Configure a new secret in Master Control, add its public key to each EduOS, and add the revoked fingerprint to each EduOS's `MC_POLICY_REVOKED_KEYS`.
 3. EduOS then refuses any bundle or terms signed with that key (`key_revoked`), even if it's still listed as trusted. It also **stops following bundles it already received under it**: the jurisdiction rules (FED-07) fall back to the newest bundle signed with a key it still trusts. Data links marks such bundles.
 4. Re-issue each district's policies (a new release) so they are signed with the new key.
