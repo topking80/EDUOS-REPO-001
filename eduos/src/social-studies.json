@@ -1,0 +1,46 @@
+{
+  "manifestId": "social-studies",
+  "subject": "Social studies",
+  "source": "National Archives",
+  "checked": "2026-12-23",
+  "note": "Agent source check 2026-12-23, not a district approval",
+  "status": "proposed",
+  "entries": [
+    {
+      "id": "nara-bill-of-rights-transcript",
+      "title": "The Bill of Rights: A Transcription",
+      "url": "https://www.archives.gov/founding-docs/bill-of-rights-transcript",
+      "rights": "none on the page",
+      "rightsUrl": "https://www.archives.gov/global-pages/privacy.html",
+      "use": "link_only",
+      "license": "Rights not stated (link only)"
+    },
+    {
+      "id": "nara-declaration-transcript",
+      "title": "Declaration of Independence: A Transcription",
+      "url": "https://www.archives.gov/founding-docs/declaration-transcript",
+      "rights": "none on the page",
+      "rightsUrl": "https://www.archives.gov/global-pages/privacy.html",
+      "use": "link_only",
+      "license": "Rights not stated (link only)"
+    },
+    {
+      "id": "nara-constitution-transcript",
+      "title": "The Constitution of the United States: A Transcription",
+      "url": "https://www.archives.gov/founding-docs/constitution-transcript",
+      "rights": "none on the page",
+      "rightsUrl": "https://www.archives.gov/global-pages/privacy.html",
+      "use": "link_only",
+      "license": "Rights not stated (link only)"
+    },
+    {
+      "id": "nara-founding-docs-hires-downloads",
+      "title": "America's Founding Documents High Resolution Downloads",
+      "url": "https://www.archives.gov/founding-docs/downloads",
+      "rights": "These images are in the public domain and no permission is required to use them. Please credit the National Archives as the original source.",
+      "rightsUrl": "https://www.archives.gov/founding-docs/downloads",
+      "use": "redistributable",
+      "license": "Public domain"
+    }
+  ]
+}

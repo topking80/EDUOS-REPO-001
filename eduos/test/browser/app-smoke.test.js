@@ -897,11 +897,18 @@ function mockApi(role, pathname, failWebhookLoads = false) {
       { id: "lr1", title: "Fractions picture book", type: "ebook", source: { name: "Open Library", url: "https://example.org/f" }, license: { name: "CC BY 4.0", url: null, status: "approved" },
         grades: ["2", "4"], subjects: ["Math"], audience: "everyone", version: "1", status: "published", yours: false, missing: [] },
       { id: "lr2", title: "Evacuation procedures", type: "pdf", source: { name: "State OEM", url: "https://example.org/e" }, license: { name: "Public domain", url: null, status: "unreviewed" },
-        grades: ["k", "12"], subjects: [], audience: "emergency_staff", version: "2026", status: "draft", yours: false, missing: ["licence approval"] }],
+        grades: ["k", "12"], subjects: [], audience: "emergency_staff", version: "2026", status: "draft", yours: false, missing: ["licence approval"] },
+      { id: "lr3", title: "The Bill of Rights: A Transcription", type: "reference", source: { name: "National Archives" },
+        license: { name: "Rights not stated (link only)", status: "unreviewed" }, grades: ["k", "12"], subjects: ["Social studies"], audience: "everyone",
+        version: "Checked 2026-12-23", status: "draft", yours: true, missing: ["licence approval", "checksum"],
+        provenance: { source: "National Archives", checked: "2026-12-23", use: "link_only", rights: "none on the page", rightsUrl: "http://example.org/unsafe" } }],
       collections: [{ id: "lk1", name: "Grade 3 math", description: null, reviewBy: "2027-06-30", status: "draft", items: ["lr1"], schools: 0 }] } };
     case "/api/resource-collections/available": return { data: [{ id: "lk1", name: "Grade 3 math", description: "Picture books", reviewBy: null, items: 1, selected: false }] };
     case "/api/resources": return { data: [{ id: "lr1", title: "Fractions picture book", type: "ebook", source: { name: "Open Library", url: "https://example.org/f" }, license: { name: "CC BY 4.0", url: null },
-      grades: ["2", "4"], subjects: ["Math"], audience: "everyone", version: "1", status: "published" }] };
+      grades: ["2", "4"], subjects: ["Math"], audience: "everyone", version: "1", status: "published" },
+      { id: "lr4", title: "Archive images", type: "reference", source: { name: "National Archives", url: "https://example.org/images" },
+        license: { name: "Public domain" }, grades: ["k", "12"], audience: "everyone", status: "published",
+        provenance: { source: "National Archives", checked: "2026-12-23", use: "redistributable", rights: "Credit <em>Archives</em>", rightsUrl: "https://example.org/rights" } }] };
     // HSP-06 part 3: districts in the learner transfer workflow.
     case "/api/transfers/settings": return { data: { enabled: true } };
     case "/api/transfers": return { data: [] };
@@ -3316,7 +3323,7 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
         await page.eval(`document.querySelector('button[aria-label="Standards for Fractions picture book"]').click()`);
         if (!(await waitFor(`(document.querySelector("main").innerText || "").includes("Add fractions")`))) failures.push("superintendent: resource standards didn't open");
         const t = await page.eval(`document.querySelector("main").innerText`);
-        for (const w of ["Standards for Fractions picture book", "D.2.9", "Chapter 2", "Waiting for approval", "Approve D.2.9", "Retire D.2.9", "Propose", "Find resources by state standard"])
+        for (const w of ["Proposed by an agent source check, not a district approval · National Archives · Checked 2026-12-23 · Link only · none on the page · Pending district licence review", "Standards for Fractions picture book", "D.2.9", "Chapter 2", "Waiting for approval", "Approve D.2.9", "Retire D.2.9", "Propose", "Find resources by state standard"])
           if (!t.includes(w)) failures.push(`superintendent resource standards: "${w}" is missing`);
         await axeScan(page, "superintendent: resource standards", a11y);
         await page.eval(`[...document.querySelectorAll("main button")].find(b => b.textContent === "Approve D.2.9").click()`);
@@ -4552,6 +4559,10 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       let text = await page.mainText();
       for (const end = Date.now() + 5000; Date.now() < end && !text.includes("Fractions picture book"); await new Promise(r => setTimeout(r, 50))) text = await page.mainText();
       for (const w of wants) if (!text.includes(w)) failures.push(`${role} digital resources: "${w}" is missing`);
+      if (!text.includes("Proposed by an agent source check, not a district approval · National Archives · Checked 2026-12-23 · Redistributable · Credit <em>Archives</em>"))
+        failures.push(`${role}: missing or unescaped browse provenance`);
+      if (!(await page.eval(`!!document.querySelector('a[aria-label="Rights page for Archive images"][href="https://example.org/rights"][rel="noopener noreferrer"][target="_blank"]') && !document.querySelector('a[href="http://example.org/unsafe"]')`)))
+        failures.push(`${role}: incorrect rights links`);
       await axeScan(page, `${role}: digital resources`, a11y);
       if (page.errors.length) failures.push(`${role} digital resources: ${page.errors[0].split("\n")[0]}`);
     } finally { page.close(); }

@@ -148,6 +148,7 @@ Classroom Exchange (COX-01): `src/classroom-exchange-routes.js`, `db/358_classro
 Migration `305_lrn02_state_standards_mapping.sql` links the state catalog to the district catalog from migration 014.
 
 `learning-resource-routes.js` handles the resource catalog, independent alignment review and resource lookup by state standard.
+Migration `377_lrn01_resource_manifest.sql` stores original proposals on catalog rows. `resource-manifest.js` validates the shipped `social-studies.json` before import.
 Migration `306_lrn01_resource_standard_alignments.sql` links catalog resources from migration 171 to district learning standards.
 
 `course-curriculum-alignment-routes.js` handles course targets and reports state standard coverage from published lessons and published or closed assignments.
