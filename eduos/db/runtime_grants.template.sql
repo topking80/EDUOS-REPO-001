@@ -2096,6 +2096,10 @@ REVOKE ALL ON classroom_exchange_schools, classroom_exchange_lots,
   classroom_exchange_claims, classroom_exchange_events FROM eduos_app;
 REVOKE ALL ON FUNCTION eduos_cox_actor(), eduos_cox_enabled(uuid,uuid),
   eduos_cox_sync_school(), eduos_cox_network_label(text), eduos_cox_pair(uuid,uuid,uuid,uuid,text) FROM eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_cox_can_save(), eduos_cox_catalog_ids() TO eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_cox_remove_favorite(uuid) TO eduos_app;
+GRANT SELECT, INSERT ON classroom_exchange_favorites TO eduos_app;
+GRANT SELECT, INSERT, UPDATE (search, category, condition), DELETE ON classroom_exchange_saved_searches TO eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_cox_dashboard(), eduos_cox_set_school(uuid,boolean,boolean),
   eduos_cox_command(text,uuid,uuid,jsonb) TO eduos_app;
 -- COX-03C1: only the guarded district review command; no raw access.

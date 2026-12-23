@@ -354,7 +354,7 @@ Every money movement keeps initiate, approve and reconcile with different people
 | 9.3 | FIN-02 | School budgets (web and Flutter screens) | Agent. API/DB slice 1 done; slice 2 added the web Budgets tab and slice 3 adds the native Flutter Budgets tab for principals, vice principals and the superintendent (list/detail, create, lines, submit, approve/return, first-5 line availability). |
 | 9.4 | FIN-03 | Vendor management completion | Agent |
 | 9.5 | FIN-04 | Purchase orders and approvals (API/DB slice 2: approved budget line required before a school purchase order) | Agent. Slice 2 in this PR: `db/323` and the API 409 make the budget-line link mandatory for school purchase orders; district-level requests stay exempt. Slice 2 screens in review: web and Flutter purchasing screens link the budget line and issue the order. |
-| 9.6 | FIN-05 | Accounts payable and receivable (API/DB slices 1-2 and web/Flutter screens) | Agent. Slice 1 records vendor invoices; slice 2 adds the open-invoice aging report and CSV export; slice 3 adds the web and Flutter Payables screens. Accounts receivable already exists in commerce; accounts receivable aging remains. Migration 379 adds server-side receipt matching. Screens and the owner decision on blocking payment remain. |
+| 9.6 | FIN-05 | Accounts payable and receivable (slices 1–4 and receipt matching) | Agent. Slice 1 records vendor invoices; slice 2 adds the open-invoice aging report and CSV export; slice 3 adds the web and Flutter Payables screens. Slice 4 adds private-school tuition receivables aging via API and CSV. Migration 379 adds server-side receipt matching (#22). Web and Flutter receivables and receiving screens remain. The owner must decide whether to block payment. District family aging depends on a dated receivables ledger. |
 | 9.7 | FIN-06 | Tuition and payment processing completion | Owner (payment vendor) |
 | 9.8 | FIN-07 | School store completion | Agent |
 | 9.9 | FIN-08 | Event tickets | Agent |
@@ -368,7 +368,7 @@ Every money movement keeps initiate, approve and reconcile with different people
 
 | # | ID | PR scope | Who |
 |---|---|---|---|
-| 10.1 | INF-05 | Automated backup verification and restore drill | Agent (scripts), Owner (environment) |
+| 10.1 | INF-05 | Synthetic [restore rehearsal](MIGRATIONS.md#restore-rehearsal-inf-05) delivered, real-environment drill pending | Owner (environment and evidence) |
 | 10.2 | INF-16 | Deployment rollback procedure and test | Agent (scripts), Owner (environment) |
 | 10.3 | INF-11 | Performance and load tests | Agent |
 | 10.4 | INF-17 | Monitoring and SLOs completion | Agent |

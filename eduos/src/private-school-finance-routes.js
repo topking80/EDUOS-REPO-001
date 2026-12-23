@@ -18,6 +18,8 @@
 //
 // No card or bank details are kept: providers are account references and
 // payments record a method and reference. Money is in US cents.
+import { validAsOf, agingBucket, addAging, totalsText, INVOICE_LIST_LIMIT } from "./invoice-aging.js";
+import { csv } from "./sports-sharing.js";
 import rateLimit from "express-rate-limit";
 import { requireSession, requireCsrf } from "./auth.js";
 import { rows, one, validId, cleanText, HttpError, sendError } from "./role-app-util.js";
@@ -54,6 +56,50 @@ const invoiceOut = (f, finance = true) => ({ id: f.i.id, accountId: f.i.account_
     ...(finance ? { needsVerification: ["aid", "discount"].includes(l.kind) && !l.verified_at, verified: !!l.verified_at } : {}) })),
   payments: f.payments.map(p => ({ id: p.id, amountCents: Number(p.amount_cents), method: p.method, reference: p.reference, receivedOn: ymd(p.received_on), receiptNumber: p.receipt_number })),
   refunds: f.refunds.map(r => ({ id: r.id, paymentId: r.payment_id, amountCents: Number(r.amount_cents), reason: r.reason, status: r.status, reconciled: !!r.reconciled_at })) });
+
+const agingColumns = ["invoiceId", "invoiceNumber", "accountId", "accountName", "issuedOn", "dueOn",
+  "totalCents", "paidCents", "refundedCents", "balanceCents", "currency", "ageDays", "bucket", "agedFrom"];
+
+async function receivables(c, req, action) {
+  const { asOf = req.today } = req.query;
+  if (!validAsOf(asOf)) throw new HttpError(400, "invalid_receivables_aging_query");
+  // Sum separately so multiple refund decisions never multiply a payment.
+  const open = await rows(c, `WITH paid AS (
+      SELECT invoice_id, sum(amount_cents) AS cents FROM ps_payments
+      WHERE received_on <= $1::date GROUP BY invoice_id
+    ), refunded AS (
+      SELECT p.invoice_id, sum(r.amount_cents) AS cents FROM ps_refunds r JOIN ps_payments p ON p.id=r.payment_id
+      WHERE r.status='approved' AND (r.decided_at AT TIME ZONE $2)::date <= $1::date GROUP BY p.invoice_id
+    ), balances AS (
+      SELECT i.id, i.number, i.account_id, a.name, (i.issued_at AT TIME ZONE $2)::date AS issued, i.due_on,
+        i.total_cents, coalesce(p.cents,0) AS paid, coalesce(r.cents,0) AS refunded
+      FROM ps_invoices i JOIN ps_billing_accounts a ON a.id=i.account_id
+      LEFT JOIN paid p ON p.invoice_id=i.id LEFT JOIN refunded r ON r.invoice_id=i.id
+      WHERE (i.issued_at AT TIME ZONE $2)::date <= $1::date
+        AND (i.voided_at IS NULL OR (i.voided_at AT TIME ZONE $2)::date > $1::date)
+    )
+    SELECT id, number, account_id, name, total_cents, paid, refunded, issued::text AS issued_on,
+      due_on::text AS due, $1::date - coalesce(due_on,issued) AS age_days
+    FROM balances WHERE total_cents - paid + refunded > 0 ORDER BY age_days DESC, id`, [asOf, req.timeZone]);
+  const totals = {}, accounts = new Map();
+  const invoices = open.map(r => {
+    const totalCents = Number(r.total_cents), paidCents = Number(r.paid), refundedCents = Number(r.refunded);
+    const balanceCents = totalCents - paidCents + refundedCents, bucket = agingBucket(r.age_days);
+    const account = accounts.get(r.account_id) || { accountId: r.account_id, accountName: r.name, totals: {} };
+    accounts.set(r.account_id, account);
+    addAging(account.totals, bucket, balanceCents, "USD");
+    addAging(totals, bucket, balanceCents, "USD");
+    return { invoiceId: r.id, invoiceNumber: r.number, accountId: r.account_id, accountName: r.name,
+      issuedOn: r.issued_on, ...(r.due ? { dueOn: r.due } : {}), totalCents, paidCents, refundedCents,
+      balanceCents, currency: "USD", ageDays: r.age_days, bucket, agedFrom: r.due ? "due_on" : "issued" };
+  });
+  await psAudit(c, req, action, "receivables_aging", null,
+    `as_of=${asOf};invoice_count=${invoices.length};account_count=${accounts.size};totals=${totalsText(totals)}`);
+  if (action === "export") return { asOf, body: csv([...agingColumns, "asOf"],
+    invoices.map(i => [...agingColumns.map(key => i[key]), asOf])) };
+  return { asOf, totals, accounts: [...accounts.values()], invoices: invoices.slice(0, INVOICE_LIST_LIMIT),
+    invoicesTruncated: invoices.length > INVOICE_LIST_LIMIT };
+}
 
 // Period totals for reconciliation: issued invoices, payments received, approved refunds, by method.
 async function periodTotals(c, from, to, tz) {
@@ -94,6 +140,15 @@ function checkTransition(error) {
 export function registerPrivateSchoolFinanceRoutes(app) {
   const limiter = rateLimit({ windowMs: 60_000, limit: 120, standardHeaders: true, legacyHeaders: false, keyGenerator: req => `psf:${req.actor?.userId}` });
   const B = "/api/private-school/billing";
+
+  const financeOnly = (req, res, next) => {
+    try { needFinance(req); next(); } catch (e) { sendError(res, next, e); }
+  };
+  app.get(`${B}/receivables/aging`, requireSession, limiter, financeOnly,
+    school((c, req) => receivables(c, req, "read")));
+  app.get(`${B}/receivables/aging.csv`, requireSession, limiter, financeOnly,
+    school((c, req) => receivables(c, req, "export"), 200, (res, { asOf, body }) =>
+      res.set("Content-Disposition", `attachment; filename="ar-aging-${asOf}.csv"`).type("text/csv").send(body)));
 
   // ---------- providers ----------
   app.get(`${B}/providers`, requireSession, school(async (c, req) => {
