@@ -50,7 +50,7 @@ export async function assignmentFor(client, id) {
   if (!a) throw new HttpError(404, "assignment_not_found");
   return a;
 }
-// versionId: the item is one of an LRN-06 version's own questions (db/375).
+// versionId: the item is one of an LRN-06 version's own questions (db/374).
 export async function insertQuizItem(client, districtId, assignmentId, seq, item, bankItemId = null, versionId = null) {
   const row = await one(client, `INSERT INTO quiz_items
       (district_id,assignment_id,seq,kind,prompt,choices,points,standard_id,source_id,bank_item_id,assignment_version_id)
@@ -104,13 +104,13 @@ export async function standardsById(client, ids) {
 /** Item view for learners: never includes the key. */
 const itemView = i => ({ id: i.id, seq: i.seq, kind: i.kind, prompt: i.prompt, choices: i.choices, points: Number(i.points),
   standardId: i.standard_id, standardCode: i.standard_code || null, source: i.source_id ? { id: i.source_id, title: i.source_title, url: i.source_url, archive: i.source_archive, excerpt: i.source_excerpt } : null });
-// itemsVersion: whose questions (an LRN-06 version's own, db/375); null = the base questions.
+// itemsVersion: whose questions (an LRN-06 version's own, db/374); null = the base questions.
 export async function quizItems(client, assignmentId, itemsVersion = null) {
   return rows(client, `SELECT i.*,ls.code AS standard_code,ps.title AS source_title,ps.archive_url AS source_url,ps.archive AS source_archive,ps.excerpt AS source_excerpt
       FROM quiz_items i LEFT JOIN learning_standards ls ON ls.id=i.standard_id LEFT JOIN primary_sources ps ON ps.id=i.source_id
       WHERE i.assignment_id=$1 AND i.assignment_version_id IS NOT DISTINCT FROM $2::uuid ORDER BY i.seq`, [assignmentId, itemsVersion]);
 }
-/** A learner's own version of an assignment (db/375): instructions, due date, quiz questions. newWork: for a new submission or attempt. */
+/** A learner's own version of an assignment (db/374): instructions, due date, quiz questions. newWork: for a new submission or attempt. */
 export async function learnerVersion(client, assignment, studentId, newWork = false) {
   const v = await one(client, `SELECT instructions,due_at,items_version FROM eduos_learner_version_of($1,$2,$3)`, [assignment.id, studentId, newWork]);
   return { instructions: v?.instructions ?? assignment.instructions, dueAt: v?.due_at ?? assignment.due_at, itemsVersion: v?.items_version ?? null };
@@ -363,7 +363,7 @@ export function registerLearningRoutes(app) {
     const sources = await rows(client, `SELECT ps.*,x.prompts FROM lesson_sources x JOIN primary_sources ps ON ps.id=x.source_id WHERE x.lesson_id=$1 AND ps.status='approved' ORDER BY x.seq`, [l.id]);
     const skills = await rows(client, `SELECT id,title,code FROM christie_skills WHERE lesson_id=$1 AND status='approved' ORDER BY sequence`, [l.id]);
     const learner = !l.can_manage && ["pupil", "parent"].includes(req.actor.role) ? await resolveLearner(client, req.actor, req.query.studentId) : null;
-    // A learner and their family see the learner's own version's due date (LRN-06, db/375).
+    // A learner and their family see the learner's own version's due date (LRN-06, db/374).
     const due = learner ? "coalesce(v.due_at,a.due_at)" : "a.due_at";
     const work = await rows(client, `SELECT a.id,a.title,a.kind,${due} AS due_at,a.status FROM assignments a
         ${learner ? "LEFT JOIN LATERAL eduos_learner_version_of(a.id,$2,false) v ON true" : ""}
@@ -429,7 +429,7 @@ export function registerLearningRoutes(app) {
         out.itemCount = items.length;
         out.items = await withKeys(items);
       }
-      // LRN-06 (db/375): the versions for groups. The group's name only for those who read the course's groups.
+      // LRN-06 (db/374): the versions for groups. The group's name only for those who read the course's groups.
       const versions = await rows(client, `SELECT v.id,v.group_id,g.name AS group_name,v.instructions,v.due_at,v.updated_at FROM assignment_versions v
           LEFT JOIN course_groups g ON g.id=v.group_id WHERE v.assignment_id=$1 ORDER BY g.name NULLS LAST,v.created_at`, [a.id]);
       out.versions = [];
@@ -445,7 +445,7 @@ export function registerLearningRoutes(app) {
             FROM assignment_submissions x JOIN students s ON s.id=x.student_id WHERE x.assignment_id=$1 ORDER BY s.display_name`, [a.id]);
     } else {
       const learner = await resolveLearner(client, req.actor, req.query.studentId);
-      // The learner's own version only (LRN-06, db/375): never another group's instructions, due date or questions.
+      // The learner's own version only (LRN-06, db/374): never another group's instructions, due date or questions.
       const mine = await learnerVersion(client, a, learner.id);
       out.instructions = mine.instructions; out.dueAt = mine.dueAt;
       if (a.kind === "quiz") {
@@ -523,7 +523,7 @@ export function registerLearningRoutes(app) {
     if (a.kind !== "quiz" || a.status !== "published") throw new HttpError(409, "quiz_not_open");
     const learner = await enrolledLearner(client, req.actor, a.course_id);
     await lockQuizContent(client, a.id);
-    // The learner's own version's due date; the attempt records that version (db/375 trigger).
+    // The learner's own version's due date; the attempt records that version (db/374 trigger).
     const mine = await learnerVersion(client, a, learner.id, true);
     if (mine.dueAt && new Date(mine.dueAt) < Date.now()) throw new HttpError(409, "quiz_past_due");
     // SEC-07: starts for one learner and quiz take turns, so a double tap or a

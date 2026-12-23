@@ -1,4 +1,4 @@
-// LRN-06 (db/375): input checks for course groups and assignment versions,
+// LRN-06 (db/374): input checks for course groups and assignment versions,
 // shared by src/course-group-routes.js and its unit tests.
 import { validId, cleanText } from "./role-app-util.js";
 

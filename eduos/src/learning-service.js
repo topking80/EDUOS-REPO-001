@@ -82,7 +82,7 @@ export async function courseGradeData(client, courseId, studentIds, { learnerVie
       FROM assignment_submissions WHERE assignment_id=ANY($1::uuid[]) AND student_id=ANY($2::uuid[])`, [ids, studentIds]) : [];
   const atts = ids.length ? await rows(client, `SELECT assignment_id,student_id,attempt_no,status,total_points::float8 AS total,possible_points::float8 AS possible
       FROM quiz_attempts WHERE assignment_id=ANY($1::uuid[]) AND student_id=ANY($2::uuid[]) ORDER BY attempt_no`, [ids, studentIds]) : [];
-  // LRN-06 (db/375): each learner's own version's due date. Points and category stay the base assignment's.
+  // LRN-06 (db/374): each learner's own version's due date. Points and category stay the base assignment's.
   const dues = ids.length && studentIds.length ? new Map((await rows(client, `SELECT x.id AS assignment_id,s.id AS student_id,v.due_at
       FROM unnest($1::uuid[]) x(id) CROSS JOIN unnest($2::uuid[]) s(id) CROSS JOIN LATERAL eduos_learner_version_of(x.id,s.id,false) v
       WHERE v.due_at IS NOT NULL`, [ids, studentIds])).map(d => [`${d.assignment_id}:${d.student_id}`, d.due_at])) : new Map();

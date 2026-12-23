@@ -1,4 +1,4 @@
-// LRN-06 slice 1 (db/375): input checks for course groups and versions, and
+// LRN-06 slice 1 (db/374): input checks for course groups and versions, and
 // the contracts the routes and migration keep (full behaviour:
 // test/integration/lrn06-course-groups.test.js).
 import { test } from "node:test";
@@ -48,7 +48,7 @@ test("routes: session, per-account limiter, then CSRF on writes; staff-only read
 });
 
 test("migration 375: forced row security, staff-only group reads, grants only in the template", () => {
-  const sql = read("db/375_lrn06_course_groups.sql");
+  const sql = read("db/374_lrn06_course_groups.sql");
   for (const t of ["course_groups", "course_group_members", "assignment_versions"]) {
     assert.ok(sql.includes(`'${t}'`), `${t} in the row-security loop`);
     assert.match(sql, new RegExp(`eduos_close_to_chief_of_staff\\('${t}'\\)`));

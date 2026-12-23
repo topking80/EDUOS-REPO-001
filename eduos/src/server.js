@@ -431,7 +431,7 @@ app.get("/api/family/children/:studentId/summary",requireSession,requireGuardian
           [req.actor.districtId,req.params.studentId]
         ),
         ()=>client.query(
-          // LRN-06 (db/375): the child's own version's due date.
+          // LRN-06 (db/374): the child's own version's due date.
           `SELECT a.id,a.title,coalesce(v.due_at,a.due_at) AS due_at,a.status AS assignment_status,
                   sub.submitted_at,
                   -- A grade the teacher is holding back (db/174) isn't shown to the family yet.
@@ -1298,7 +1298,7 @@ app.get("/api/assignments",requireSession,requirePermission("assignments","read"
   const pgn=pageOf(req);
   try {
     const result=await withTenantTransaction(req.actor,client=>client.query(
-      // LRN-06 (db/375): a learner or family sees their own learner's version (a family with
+      // LRN-06 (db/374): a learner or family sees their own learner's version (a family with
       // several children at the school: the first child, by id, whose version differs from the base).
       `SELECT a.id,a.title,coalesce(lv.instructions,a.instructions) AS instructions,coalesce(lv.due_at,a.due_at) AS due_at,a.status,a.school_id,sc.name AS school_name,
               (SELECT COUNT(*)::int FROM assignment_submissions sub WHERE sub.assignment_id=a.id) AS submission_count,
@@ -1451,7 +1451,7 @@ app.post("/api/assignments/:assignmentId/submit",requireSession,requireCsrf,requ
       );
       if(!link.rowCount)return {status:403};
       // 32.6.0: quizzes are taken through /api/learning/quizzes (timed, auto-scored).
-      // LRN-06 (db/375): the learner's own version's due date (the submission records that version).
+      // LRN-06 (db/374): the learner's own version's due date (the submission records that version).
       const assignment=await client.query(`SELECT a.id,a.school_id,a.status,coalesce(v.due_at,a.due_at) AS due_at FROM assignments a
         LEFT JOIN LATERAL eduos_learner_version_of(a.id,$2,true) v ON true WHERE a.id=$1 AND a.kind='work'`,[req.params.assignmentId,studentId]);
       if(!assignment.rowCount||assignment.rows[0].status!=="published"||

@@ -2125,7 +2125,7 @@ REVOKE ALL ON classroom_exchange_reminders FROM eduos_app;
 REVOKE ALL ON FUNCTION eduos_cox_staff(uuid,uuid,uuid) FROM eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_cox_event_notices(uuid,uuid,uuid), eduos_cox_stage_reminders(timestamptz) TO eduos_app;
 
--- 375 (LRN-06 slice 1): course groups and assignment versions. Learners and
+-- 374 (LRN-06 slice 1): course groups and assignment versions. Learners and
 -- families never read these tables; they get their own version's values from
 -- eduos_learner_version_of. Quiz questions are removed only by the definer.
 GRANT SELECT, INSERT, DELETE ON course_groups, course_group_members TO eduos_app;

@@ -1,4 +1,4 @@
-// LRN-06 slice 1 (db/375): course groups and assignment versions against real
+// LRN-06 slice 1 (db/374): course groups and assignment versions against real
 // PostgreSQL, as the runtime role. The course's teacher places learners by
 // hand; every learner and family read path shows only the learner's own
 // version, and no learner or family route returns a group, its name or its id.

@@ -1,4 +1,4 @@
-// LRN-06 slice 1: course groups and assignment versions (db/375,
+// LRN-06 slice 1: course groups and assignment versions (db/374,
 // docs/LRN-06-DIFFERENTIATED-INSTRUCTION-REQUIREMENTS.md).
 //
 // GET    /api/learning/courses/:id/groups          the course's groups and who is in each (staff who read them)

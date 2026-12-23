@@ -126,7 +126,7 @@ their assignment.
 
 1. **Server:** groups, versions, and every read path in section 3 filtered to
    the learner's own version, with negative tests for each path. **Built:**
-   `db/375_lrn06_course_groups.sql`, `src/course-group-routes.js`, the read
+   `db/374_lrn06_course_groups.sql`, `src/course-group-routes.js`, the read
    paths in `src/learning-routes.js`, `src/learning-service.js`,
    `src/server.js` and `src/home-routes.js`, and
    `test/integration/lrn06-course-groups.test.js`. EduOS has no course-end or
