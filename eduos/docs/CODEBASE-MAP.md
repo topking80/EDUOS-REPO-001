@@ -476,6 +476,9 @@ the owner. That's what catches a row policy that's too open. How to run them loc
 | security | `source-and-container-security`, `dependency-security`, `eduos-semgrep-gates`, `codeql.yml` | Code scanning, dependency audit, container checks |
 | prometheus-rules | `monitoring/` | Monitoring alert and SLO rules |
 
+`eduos/tools/software-inspector/` is a developer command-line tool (INF-18), outside the server: a read-only
+inventory of a source tree, written as reports outside it.
+
 Other workflows build the Android APK (`android-apk.yml`) and the Windows package (`windows-msix.yml`).
 
 For local work, `eduos/dev/` has `seed-demo.js` (demo data), `dev-idp.js` (a fake sign-in provider), the
