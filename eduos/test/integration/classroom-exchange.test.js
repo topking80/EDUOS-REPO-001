@@ -537,6 +537,8 @@ describe("COX-01 Classroom Exchange", { skip: !PG_URL, concurrency: false }, () 
     await wait("Reference books","Reference books");
     assert.doesNotMatch(await page.mainText(),/Fictional Atlas Book Set/);
     await inRow("Add favorite","Reference books");
+    await wait("Remove favorite","Reference books");
+    assert.equal(await page.eval("document.activeElement.getAttribute('aria-pressed')"),"true");
     await click("Favorites only"); await wait("Reference books","Reference books");
     await inRow("Remove favorite","Reference books");
     await wait("No available items match these filters.");
@@ -548,11 +550,23 @@ describe("COX-01 Classroom Exchange", { skip: !PG_URL, concurrency: false }, () 
     assert.equal(await page.eval("document.querySelector('[name=exchangeSearch]').value"),"REFERENCE BOOKS");
     await click("Forget saved search");
     await click("Clear filters");
+    await filter("exchangeSearch","x".repeat(101),"input");
+    await click("Save current search");
+    await click("Clear filters");
+    assert.match(await page.eval("document.querySelector('#toast').textContent"),/100 characters/);
+    assert.equal(await page.eval("[...document.querySelectorAll('#main button')].find(b=>b.textContent==='Restore saved search').disabled"),true);
     await inRow("Add favorite","Reference books");
-    await open("p1");
+    await wait("Remove favorite","Reference books");
+    await filter("exchangeSearch","REFERENCE BOOKS","input");
+    await click("Save current search");
+    await click("Clear filters");
+    await open("p1"); await wait("Available lots");
     assert.doesNotMatch(await page.mainText(),/Remove favorite/);
+    assert.equal(await page.eval("[...document.querySelectorAll('#main button')].find(b=>b.textContent==='Restore saved search').disabled"),true);
     await open("outside"); await wait("Reference books","Reference books");
-    await wait("Add favorite","Reference books");
+    await wait("Remove favorite","Reference books");
+    await click("Restore saved search");
+    assert.equal(await page.eval("document.querySelector('[name=exchangeSearch]').value"),"REFERENCE BOOKS");
     await inRow("Request lot","Reference books"); await wait("Already requested.","Reference books");
     await open("p1"); await click("Requests"); await wait("Reference books");
     await inRow("Reserve requested lot","Reference books"); await wait("within 48 hours","Reference books");
@@ -584,5 +598,165 @@ describe("COX-01 Classroom Exchange", { skip: !PG_URL, concurrency: false }, () 
     await wait("No pickups awaiting confirmation.");
     assert.equal((await custody(id)).claim,"cancelled");
     assert.deepEqual(page.errors,[]);
+  });
+
+  it("COX-06B keeps private filters and favorites across logins and rechecks catalog visibility", async () => {
+    const { rows: [lotRow] } = await admin.query(`INSERT INTO classroom_exchange_lots
+      (district_id,school_id,created_by,title,category,condition,ownership,quantity,status,reviewed_by)
+      VALUES ($1,$2,$3,'Favorite reading set','books','good','school',1,'available',$4) RETURNING id`,
+    [ID.d1,ID.s1,USERS.t1[0],USERS.p1[0]]);
+    const lot = lotRow.id;
+    const path = BASE + "/favorites/" + lot;
+    const search = BASE + "/saved-search";
+    const filters = { search: "reading", category: "books", condition: "good" };
+    const principal = as("p2");
+    const manager = await home("supt1b");
+    assert.ok(!("favorites" in manager) && !("savedSearch" in manager));
+    for (const url of [path, search]) {
+      for (const method of ["PUT", "DELETE"]) {
+        assert.equal((await fetch(server.base + url, { method, headers: { cookie: sessions.p2.cookie } })).status, 403);
+        for (const who of ["supt1b", "pa", "pu"]) assert.equal((await as(who)(method, url, filters)).status, 403);
+      }
+    }
+    for (const bad of [{ extra: true }, { category: "other" }, { condition: "bad" }, { search: "x".repeat(101) }, { search: 3 }]) {
+      assert.equal((await principal("PUT", search, { ...filters, ...bad })).status, 400);
+    }
+    ok(await principal("PUT", search, { search: "", category: "", condition: "" }));
+    assert.deepEqual(ok(await principal("PUT", search, { ...filters, search: "  reading " })), filters);
+    ok(await principal("PUT", path));
+    ok(await principal("PUT", path));
+    const other = await home("t2");
+    assert.deepEqual(other.favorites, []);
+    assert.equal(other.savedSearch, null);
+    ok(await as("t2")("DELETE", path));
+    ok(await as("t2")("DELETE", search));
+    const fresh = await login(server.base, idp, "p2", { email: USERS.p2[2], email_verified: true });
+    const restored = ok(await client(server.base, fresh)("GET", BASE));
+    assert.deepEqual(restored.favorites, [lot]);
+    assert.deepEqual(restored.savedSearch, filters);
+    const missing = await principal("PUT", BASE + "/favorites/" + randomUUID());
+    assert.equal(missing.status, 404);
+    const hidden = async () => {
+      const data = await home("p2");
+      assert.deepEqual(data.favorites, []);
+      assert.equal(get(data, "catalog", lot), undefined);
+      const refused = await principal("PUT", path);
+      assert.equal(refused.status, 404);
+      assert.deepEqual(refused.body, missing.body);
+    };
+    const request = ok(await advance("t2", lot, "request"), 201).id;
+    ok(await claim("p1", request, "reserve"));
+    await hidden();
+    ok(await claim("t2", request, "cancel"));
+    assert.deepEqual((await home("p2")).favorites, [lot]);
+    ok(await setup("supt1", ID.s1, false));
+    try { await hidden(); } finally { ok(await setup("supt1", ID.s1)); }
+    ok(await setup("supt1", ID.s2, false));
+    try {
+      assert.deepEqual(await home("p2"), { enabled: false });
+      assert.equal((await principal("PUT", search, filters)).status, 403);
+      assert.equal((await principal("PUT", path)).status, 403);
+    } finally { ok(await setup("supt1", ID.s2)); }
+    assert.deepEqual((await home("p2")).favorites, [lot]);
+    for (let i = 0; i < 2; i++) {
+      ok(await principal("DELETE", path));
+      ok(await principal("DELETE", search));
+    }
+    const cleared = await home("p2");
+    assert.equal(cleared.savedSearch, null);
+    assert.deepEqual(cleared.favorites, []);
+    ok(await principal("PUT", path));
+    await admin.query("UPDATE classroom_exchange_lots SET status='withdrawn' WHERE id=$1", [lot]);
+    await hidden();
+  });
+
+  it("COX-06B enforces own rows, live membership, district and visible lots in runtime SQL", async () => {
+    const runtime = new pg.Client(db.appUrl);
+    await runtime.connect();
+    const context = (user, role, school, district = ID.d1) => runtime.query(`SELECT
+      set_config('app.user_id',$1,false), set_config('app.role',$2,false), set_config('app.membership_role',$2,false),
+      set_config('app.school_id',$3,false), set_config('app.district_id',$4,false)`, [user, role, school, district]);
+    const lot = (await home("t2")).catalog[0].id;
+    const add = (user, district = ID.d1, id = lot) => runtime.query(
+      "INSERT INTO classroom_exchange_favorites VALUES ($1,$2,$3)", [district,user,id]);
+    const save = (user, district = ID.d1) => runtime.query(
+      "INSERT INTO classroom_exchange_saved_searches VALUES ($1,$2,'private','','')", [district,user]);
+    const denied = async (user, district) => {
+      for (const sql of ["SELECT * FROM classroom_exchange_favorites", "SELECT * FROM classroom_exchange_saved_searches",
+        "DELETE FROM classroom_exchange_saved_searches",
+        "UPDATE classroom_exchange_saved_searches SET search='changed'"]) {
+        assert.equal((await runtime.query(sql)).rowCount, 0, sql);
+      }
+      await assert.rejects(runtime.query("DELETE FROM classroom_exchange_favorites"), { code: "42501" });
+      await runtime.query("SELECT eduos_cox_remove_favorite($1)", [lot]);
+      await assert.rejects(add(user, district), { code: "42501" });
+      await assert.rejects(save(user, district), { code: "42501" });
+    };
+    try {
+      await context(t2, "teacher", ID.s2);
+      await add(t2);
+      await save(t2);
+      const withdrawn = await admin.query("SELECT id FROM classroom_exchange_lots WHERE status='withdrawn' LIMIT 1");
+      for (const id of [withdrawn.rows[0].id, randomUUID()]) {
+        await assert.rejects(add(t2, ID.d1, id), { code: "42501" });
+      }
+      await assert.rejects(runtime.query("UPDATE classroom_exchange_favorites SET lot_id=gen_random_uuid()"), { code: "42501" });
+      await assert.rejects(runtime.query("UPDATE classroom_exchange_saved_searches SET user_id=gen_random_uuid()"), { code: "42501" });
+      await context(USERS.p2[0], "principal", ID.s2);
+      await denied(t2);
+      for (const who of ["supt1", "pu", "pa"]) {
+        const [user,,, [[,school,role]]] = USERS[who];
+        await context(user, role, ID[school] || "");
+        await denied(user);
+      }
+      await admin.query("INSERT INTO memberships(user_id,district_id,school_id,role) VALUES ($1,$2,$3,'teacher')", [t2,ID.d2,ID.sd2]);
+      await context(t2, "teacher", ID.sd2, ID.d2);
+      await denied(t2, ID.d1);
+      await context(t2, "teacher", ID.s2);
+      await admin.query("UPDATE memberships SET status='disabled' WHERE user_id=$1 AND district_id=$2", [t2,ID.d1]);
+      try { await denied(t2); }
+      finally { await admin.query("UPDATE memberships SET status='active' WHERE user_id=$1 AND district_id=$2", [t2,ID.d1]); }
+      assert.deepEqual((await runtime.query("SELECT lot_id FROM classroom_exchange_favorites")).rows, [{ lot_id: lot }]);
+      assert.equal((await runtime.query("SELECT search FROM classroom_exchange_saved_searches")).rows[0].search, "private");
+    } finally { await runtime.end(); }
+  });
+
+  it("COX-06B accepts duplicates at the limit and frees a slot when all 100 favorites are hidden", async () => {
+    const [first, second] = (await home("t3")).catalog;
+    await admin.query(`WITH hidden AS (
+      INSERT INTO classroom_exchange_lots (district_id,school_id,created_by,title,category,condition,ownership,quantity,status)
+      SELECT $1,$2,$3,'Old books','books','good','school',1,'withdrawn' FROM generate_series(1,99) RETURNING id
+    ) INSERT INTO classroom_exchange_favorites SELECT $1,$4,id FROM hidden`, [ID.d1,ID.s1,USERS.t1[0],t3]);
+    const add = lot => as("t3")("PUT", BASE + "/favorites/" + lot.id);
+    const results = await Promise.all([add(first), add(second)]);
+    assert.deepEqual(results.map(r => r.status).sort(), [200,409]);
+    assert.equal(results.find(r => r.status === 409).body.error, "exchange_favorite_limit");
+    const winner = results[0].status === 200 ? first : second;
+    ok(await add(winner));
+    assert.deepEqual((await home("t3")).favorites, [winner.id]);
+
+    await admin.query("UPDATE classroom_exchange_lots SET status='withdrawn' WHERE id=$1", [winner.id]);
+    assert.deepEqual((await home("t3")).favorites, []);
+    const runtime = new pg.Client(db.appUrl);
+    await runtime.connect();
+    try {
+      await runtime.query(`SELECT set_config('app.user_id',$1,false), set_config('app.role','teacher',false),
+        set_config('app.membership_role','teacher',false), set_config('app.school_id',$2,false),
+        set_config('app.district_id',$3,false)`, [t3, s3, ID.d1]);
+      assert.deepEqual((await runtime.query("SELECT lot_id FROM classroom_exchange_favorites")).rows, []);
+    } finally { await runtime.end(); }
+    const remaining = winner === first ? second : first;
+    assert.equal((await add(remaining)).status, 409);
+    const path = BASE + "/favorites/" + winner.id;
+    const stored = async () => (await admin.query(
+      "SELECT 1 FROM classroom_exchange_favorites WHERE district_id=$1 AND user_id=$2 AND lot_id=$3",
+      [ID.d1, t3, winner.id])).rowCount;
+    ok(await as("p2")("DELETE", path));
+    assert.equal(await stored(), 1);
+    const removed = ok(await as("t3")("DELETE", path));
+    assert.equal(await stored(), 0);
+    assert.equal(removed, null);
+    assert.deepEqual(ok(await as("t3")("DELETE", path)), removed);
+    ok(await add(remaining));
   });
 });

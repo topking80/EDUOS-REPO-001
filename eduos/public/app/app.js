@@ -8957,9 +8957,7 @@ const exchangeActivity = school => {
 VIEWS.classroomexchange = async () => {
   const base = "/api/classroom-exchange", actor = state.me, view = h("div", {});
   let data, selected = "Browse", category = "", condition = "", search = "", edit = null, busy = false;
-  // Temporary shortcuts belong only to this view instance, never browser storage.
-  const favorites = new Set();
-  let favoritesOnly = false, savedSearch = null;
+  let favoritesOnly = false;
   const active = () => state.me === actor && state.tab === "classroomexchange";
   const load = async () => {
     try { data = (await api.get(base)).data; }
@@ -8970,20 +8968,23 @@ VIEWS.classroomexchange = async () => {
     if (!active() || busy) return;
     busy = true;
     // Keep controls in place while the request is pending.
-    for (const control of view.querySelectorAll("button, input, select")) control.disabled = true;
+    const enabled = view.querySelectorAll("button:enabled, input:enabled, select:enabled");
+    for (const control of enabled) control.disabled = true;
     try {
       await api[method](base + path, method === "post" ? { commandId: crypto.randomUUID(), ...body } : body);
       if (active()) { toast(success); edit = null; await load(); }
     } catch (e) {
       if (active()) {
-        toast(e.status === 409 ? "That item or request changed. Check its current status."
+        toast(e.status === 409 && path.startsWith("/favorites/") ? "You have 100 favorites, including hidden lots. Remove a favorite first."
+          : e.status === 400 && path === "/saved-search" ? "Check your filters and use up to 100 characters."
+          : e.status === 409 ? "That item or request changed. Check its current status."
           : e.status === 400 ? "Enter an item name and quantity. Leave out contact details and links."
           : "Couldn’t save. Check that your school still participates.", "error");
         if (e.status === 409 || e.status === 403 || e.status === 404) await load();
       }
     } finally {
       busy = false;
-      if (active()) for (const control of view.querySelectorAll("button, input, select")) control.disabled = false;
+      if (active()) for (const control of enabled) control.disabled = false;
     }
   };
   const btn = (label, f, primary = false, extra = {}) => h("button", {
@@ -9087,17 +9088,15 @@ VIEWS.classroomexchange = async () => {
         }, false, { "aria-label": `${school.networkEnabled ? "Stop" : "Allow"} cross-district sharing for ${school.name}` })))), "No schools in this district.")));
     }
     if (!data.enabled) {
-      favorites.clear(); savedSearch = null; favoritesOnly = false;
+      favoritesOnly = false;
       return add(card("Your school isn’t participating", h("p", {}, "Ask your district office whether it plans to enable Classroom Exchange.")));
     }
-    const visibleIds = new Set(data.catalog.map(l => l.id));
-    for (const id of favorites) if (!visibleIds.has(id)) favorites.delete(id);
-
     const tabs = ["Browse", "My listings", "Requests", ...(actor.role === "principal" ? ["Review"] : [])];
     add(h("nav", { class: "row wrap", "aria-label": "Classroom Exchange sections" }, tabs.map(t =>
       btn(t, () => { selected = t; edit = null; render(t); }, t === selected, { "aria-pressed": String(t === selected), "data-exchange-tab": t }))));
     if (focus) [...view.querySelectorAll("[data-exchange-tab]")].find(b => b.dataset.exchangeTab === focus)?.focus();
     if (selected === "Browse") {
+      const favorites = new Set(data.favorites), savedSearch = data.savedSearch;
       const cat = select("filter", "Filter by category", { "": "All categories", ...EXCHANGE_CATEGORIES }, category);
       const cond = select("conditionFilter", "Filter by condition", { "": "All conditions", ...EXCHANGE_CONDITIONS }, condition);
       const input = h("input", { name: "exchangeSearch", type: "search", maxlength: 100, value: search });
@@ -9112,11 +9111,9 @@ VIEWS.classroomexchange = async () => {
         count.textContent = matches.length + " of " + data.catalog.length + " loaded lots";
         results.replaceChildren(list(matches.map(l =>
           row(l.title, meta(l), h("p", {}, `Pickup: ${l.school}${l.district ? " · " + l.district : ""}`),
-            btn(favorites.has(l.id) ? "Remove favorite" : "Add favorite", () => {
-              if (!active() || busy) return;
-              if (favorites.has(l.id)) favorites.delete(l.id); else favorites.add(l.id);
-              update();
-              ([...results.querySelectorAll("[data-favorite]")].find(b => b.dataset.favorite === l.id) || favoriteToggle).focus();
+            btn(favorites.has(l.id) ? "Remove favorite" : "Add favorite", async () => {
+              await command(`/favorites/${l.id}`, {}, favorites.has(l.id) ? "del" : "put");
+              if (active()) (view.querySelector(`[data-favorite="${l.id}"]`) || view.querySelector("[data-favorites-only]"))?.focus();
             }, false, { "data-favorite": l.id, "aria-pressed": String(favorites.has(l.id)), "aria-label": (favorites.has(l.id) ? "Remove favorite: " : "Add favorite: ") + l.title }),
             l.canRequest ? lotAction(l, "request", "Request lot", "Request sent. The lot is not reserved yet.") : h("p", {}, "Already requested."))),
           "No available items match these filters."));
@@ -9131,19 +9128,23 @@ VIEWS.classroomexchange = async () => {
       });
       const favoriteToggle = btn("Favorites only", () => {
         favoritesOnly = !favoritesOnly; favoriteToggle.setAttribute("aria-pressed", String(favoritesOnly)); update();
-      }, false, { "aria-pressed": String(favoritesOnly) });
+      }, false, { "data-favorites-only": true, "aria-pressed": String(favoritesOnly) });
       const restore = btn("Restore saved search", () => {
         if (!savedSearch) return;
         ({ search, category, condition } = savedSearch);
         input.value = search; cat.querySelector("select").value = category; cond.querySelector("select").value = condition;
         update(); input.focus();
       });
-      const forget = btn("Forget saved search", () => { savedSearch = null; syncSaved(); save.focus(); });
-      const save = btn("Save current search", () => { savedSearch = { search, category, condition }; syncSaved(); });
-      const syncSaved = () => { restore.disabled = forget.disabled = !savedSearch; };
-      syncSaved(); update();
+      const saveSearch = async method => {
+        await command("/saved-search", { search, category, condition }, method);
+        if (active()) view.querySelector("[data-save-search]")?.focus();
+      };
+      const forget = btn("Forget saved search", () => saveSearch("del"));
+      const save = btn("Save current search", () => saveSearch("put"), false, { "data-save-search": true });
+      restore.disabled = forget.disabled = !savedSearch;
+      update();
       return add(card("Available lots", h("label", {}, "Search loaded lots by item or school", input), cat, cond, clear,
-        controls(favoriteToggle, save, restore, forget), h("p", { class: "muted" }, "Favorites and one saved search last only while this Exchange view stays open."),
+        controls(favoriteToggle, save, restore, forget), h("p", { class: "muted" }, "Your account keeps up to 100 favorites and one saved search in this district. Only available favorites appear."),
         h("p", { class: "muted" }, "Filters apply only to the loaded catalog."), count, results));
     }
     if (selected === "My listings") return add(draftForm(), card("Your listings", list(data.listings.filter(l => l.mine).map(l =>
