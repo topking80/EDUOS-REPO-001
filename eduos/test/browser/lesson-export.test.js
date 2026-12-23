@@ -19,12 +19,19 @@ test("editable exports and curriculum handoff use the reviewed lesson and keep t
   const server = http.createServer(async (req, res) => {
     if (req.url === "/api/learning/courses") return res.end(JSON.stringify({ data: { courses: [{ id: "math", title: "Math" }] } }));
     if (req.url === "/api/csrf") return res.end(JSON.stringify({ csrfToken: "test-token" }));
-    if (req.method === "POST" && req.url === "/api/learning/courses/math/curriculum-units/from-lesson") {
+    const create = req.method === "POST" && req.url === "/api/learning/courses/math/curriculum-units/from-lesson";
+    const update = req.method === "PATCH" && req.url === "/api/learning/curriculum-units/unit-1/from-lesson";
+    if (create || update) {
       let body = "";
       for await (const chunk of req) body += chunk;
-      posts.push({ token: req.headers["x-csrf-token"], body: JSON.parse(body) });
-      res.writeHead(201);
-      return res.end(JSON.stringify({ data: { status: "draft", omitted: ["interactive practice checks"] } }));
+      posts.push({ token: req.headers["x-csrf-token"], method: req.method, url: req.url, body: JSON.parse(body) });
+      if (update && posts.length === 3) {
+        res.writeHead(409);
+        return res.end(JSON.stringify({ error: "stale_curriculum_unit" }));
+      }
+      res.writeHead(create ? 201 : 200);
+      return res.end(JSON.stringify({ data: { id: "unit-1", course_id: "math", kind: "unit",
+        revision: create ? "42" : "43", status: "draft", omitted: ["interactive practice checks"] } }));
     }
     const file = files.get(req.url);
     if (!file) { res.writeHead(404); return res.end(); }
@@ -142,5 +149,40 @@ test("editable exports and curriculum handoff use the reviewed lesson and keep t
   assert.equal(posts[0].body.confirm, true);
   assert.equal(posts[0].body.lesson.student, "Unreviewed change");
   assert.equal(posts[0].body.lesson.sources[0].id, undefined);
+  async function previewAgain(text) {
+    await page.eval(`document.querySelector('#back').click();
+      document.querySelector('[name=student]').value = ${JSON.stringify(text)};
+      document.querySelector('#showPreview').click();`);
+    for (let i = 0; i < 100 && !await page.eval("document.querySelector('#draftCourse')?.value === 'math'"); i++) await sleep(30);
+    assert.equal(await page.eval("document.querySelector('#draftCourse').disabled && document.querySelector('#draftKind').disabled"), true);
+    assert.equal(await page.eval("document.querySelector('#saveDraft').textContent"), "Update draft");
+    assert.equal(await page.eval("document.querySelector('#reviewCheck').checked"), false);
+    assert.equal(await page.eval("document.querySelector('#saveDraft').disabled"), true);
+  }
+  const submit = () => page.eval("document.querySelector('#reviewCheck').click(); document.querySelector('#saveDraft').click()");
+  await previewAgain("Revised directions");
+  await page.eval("document.querySelector('#saveDraft').click()");
+  assert.equal(posts.length, 1);
+  await submit();
+  for (let i = 0; i < 100 && !await page.eval("document.querySelector('#draftStatus').textContent.includes('Draft updated')"); i++) await sleep(30);
+  assert.match(await page.eval("document.querySelector('#draftStatus').textContent"), /Draft updated/);
+  assert.equal(posts.length, 2);
+  assert.equal(posts[1].method, "PATCH");
+  assert.equal(posts[1].url, "/api/learning/curriculum-units/unit-1/from-lesson");
+  assert.equal(posts[1].token, "test-token");
+  assert.equal(posts[1].body.revision, "42");
+  assert.equal(posts[1].body.lesson.student, "Revised directions");
+  await previewAgain("Third version");
+  await submit();
+  for (let i = 0; i < 100 && !await page.eval("document.querySelector('#draftStatus').textContent.includes('did not overwrite')"); i++) await sleep(30);
+  assert.equal(posts.length, 3);
+  assert.equal(posts[2].body.revision, "43");
+  assert.match(await page.eval("document.querySelector('#draftStatus').textContent"), /did not overwrite/);
+  assert.equal(await page.eval("document.querySelector('#reviewCheck').disabled && document.querySelector('#saveDraft').disabled"), true);
+  await page.eval("document.querySelector('#back').click(); window.confirm=()=>true; document.querySelector('#fresh').click(); document.querySelector('#editor [name=title]').value='Fresh'; document.querySelector('[name=student]').value='Fresh directions'; document.querySelector('#showPreview').click()");
+  for (let i = 0; i < 100 && !await page.eval("document.querySelector('#draftCourse')?.options.length > 1"); i++) await sleep(30);
+  assert.equal(await page.eval("document.querySelector('#saveDraft')?.textContent"), "Save draft");
+  assert.equal(await page.eval("document.querySelector('#draftCourse').disabled"), false);
+  assert.equal(posts.length, 3);
   assert.deepEqual(page.errors, []);
 });

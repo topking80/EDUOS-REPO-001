@@ -327,6 +327,7 @@ let sources = [],
   activeId = null,
   reviewed = null;
 let versions = [];
+let savedDraft = null, blockedHandoff = false;
 function node(tag, text = "") {
   const n = document.createElement(tag);
   n.textContent = text;
@@ -498,6 +499,8 @@ function useAlternative(option) {
   copyAlternative({ target, option, value });
 }
 function loadDraft(d) {
+  savedDraft = null;
+  blockedHandoff = false;
   form.reset();
   clearAlternativeChoice();
   by("alternatives").open = false;
@@ -620,71 +623,123 @@ function download(d, teacher, editable = false) {
 }
 async function handoff(snapshot) {
   by("preview").append(by("handoffTemplate").content.cloneNode(true));
-  const course = by("draftCourse"), kind = by("draftKind"), check = by("reviewCheck"),
+  const panel = by("handoff"), course = by("draftCourse"), kind = by("draftKind"), check = by("reviewCheck"),
     save = by("saveDraft"), status = by("draftStatus"), label = by("reviewLabel");
+  const previous = savedDraft;
+  const active = () => snapshot === reviewed && panel.isConnected;
+  const revision = value => typeof value === "string" && /^\d{1,10}$/.test(value) && Number(value) <= 4294967295;
   const omissions = items => {
     const list = versions.length ? [...items, "session checkpoints"] : items;
     return list.length ? "Left out: " + list.join(", ") + "." : "";
   };
+  const showCourses = () => {
+    const link = node("a", "Open Courses");
+    link.href = "/app/#/courses";
+    link.target = "_blank";
+    link.rel = "noopener";
+    status.append(" ", link, " in a new tab and choose Curriculum.");
+  };
   by("omissions").textContent = omissions(lessonOmissions(snapshot));
+  save.textContent = previous ? "Update draft" : "Save draft";
   function reset() {
     check.checked = false;
-    check.disabled = !course.value;
+    check.disabled = blockedHandoff || !course.value;
     save.disabled = true;
-    label.textContent = "I reviewed this lesson and want to save it as a curriculum draft for " +
-      (course.value ? course.selectedOptions[0].text : "the selected course") + ".";
+    label.textContent = "I reviewed this lesson and want to " + (previous ? "update the existing curriculum draft for " :
+      "save it as a curriculum draft for ") + (course.value ? course.selectedOptions[0].text : "the selected course") + ".";
   }
   reset();
   course.onchange = kind.onchange = reset;
-  check.onchange = () => { save.disabled = !course.value || !check.checked; };
+  check.onchange = () => { save.disabled = blockedHandoff || !course.value || !check.checked; };
+  if (blockedHandoff) {
+    course.disabled = kind.disabled = true;
+    status.textContent = "The draft may have changed or a previous save could not be confirmed. Check Curriculum before starting a new working copy.";
+    showCourses();
+    return;
+  }
   status.textContent = "Loading courses…";
   try {
     const response = await fetch("/api/learning/courses");
     if (!response.ok) throw response;
     const { data } = await response.json();
+    if (!active()) return;
     for (const c of data.courses) course.add(new Option([c.title, c.term].filter(Boolean).join(" · "), c.id));
+    if (previous) {
+      course.value = previous.course;
+      kind.value = previous.kind;
+      course.disabled = kind.disabled = true;
+      if (!course.value) {
+        status.textContent = "The saved draft's course is no longer available in Studio.";
+        showCourses();
+        return;
+      }
+      reset();
+    }
     status.textContent = data.courses.length ? "" : "You have no courses available for a draft.";
   } catch {
-    status.textContent = "Could not load courses. Return to the draft and preview again to retry.";
+    if (active()) status.textContent = "Could not load courses. Return to the draft and preview again to retry.";
     return;
   }
   save.onclick = async () => {
-    if (snapshot !== reviewed || !check.checked || !course.value || save.disabled) return;
+    if (!active() || blockedHandoff || !check.checked || !course.value || save.disabled) return;
+    const selectedCourse = course.value, selectedKind = kind.value;
+    if (previous && (savedDraft !== previous || selectedCourse !== previous.course || selectedKind !== previous.kind)) return;
+    const navigation = [by("back"), by("goLibrary"), by("goDraft")];
+    for (const control of navigation) control.disabled = true;
     course.disabled = kind.disabled = check.disabled = save.disabled = true;
-    status.textContent = "Saving draft…";
+    status.textContent = previous ? "Updating draft…" : "Saving draft…";
+    let attempted = false;
     try {
       const token = await fetch("/api/csrf");
       if (!token.ok) throw token;
       const { csrfToken } = await token.json();
-      if (snapshot !== reviewed) return;
+      if (!active()) return;
       const sources = snapshot.sources.map(({ title, url, org, rights, note = "", policy }) =>
         ({ title, url, org, rights, note, policy }));
-      const response = await fetch("/api/learning/courses/" + encodeURIComponent(course.value) + "/curriculum-units/from-lesson", {
-        method: "POST", headers: { "Content-Type": "application/json", "X-CSRF-Token": csrfToken },
-        body: JSON.stringify({ confirm: true, kind: kind.value, lesson: { ...snapshot, sources } }),
+      const path = previous ? "/api/learning/curriculum-units/" + encodeURIComponent(previous.id) + "/from-lesson" :
+        "/api/learning/courses/" + encodeURIComponent(selectedCourse) + "/curriculum-units/from-lesson";
+      const payload = { confirm: true, kind: selectedKind, lesson: { ...snapshot, sources } };
+      if (previous) payload.revision = previous.revision;
+      attempted = true;
+      const response = await fetch(path, {
+        method: previous ? "PATCH" : "POST", headers: { "Content-Type": "application/json", "X-CSRF-Token": csrfToken },
+        body: JSON.stringify(payload),
       });
       const result = await response.json();
       if (!response.ok) throw Object.assign(new Error(result.error), { status: response.status });
-      status.textContent = "Draft saved. It awaits the normal review process. " + omissions(result.data.omitted);
-      const link = node("a", "Open Courses");
-      link.href = "/app/#/courses";
-      link.target = "_blank";
-      link.rel = "noopener";
-      status.append(" ", link, " in a new tab and choose Curriculum for " + course.selectedOptions[0].text + ".");
+      const data = result.data;
+      if (!data || data.status !== "draft" || typeof data.id !== "string" || !data.id || !revision(data.revision) ||
+          data.course_id !== selectedCourse || data.kind !== selectedKind || (previous && data.id !== previous.id) ||
+          !Array.isArray(data.omitted)) throw new Error("invalid_save_receipt");
+      if (!active()) return;
+      savedDraft = { id: data.id, revision: data.revision, course: selectedCourse, kind: selectedKind };
+      status.textContent = (previous ? "Draft updated." : "Draft saved.") +
+        " It awaits the normal review process. " + omissions(data.omitted);
+      showCourses();
     } catch (error) {
+      if (!active()) return;
       const messages = {
-        full_units_required: "Choose Full curriculum unit for this district.",
+        full_units_required: "This district requires a full curriculum unit.",
         lesson_already_handed_off: "You already have this lesson in a draft or submitted unit.",
+        stale_curriculum_unit: "This draft changed in Curriculum. Studio did not overwrite it.",
+        curriculum_unit_not_draft: "This unit is no longer a draft. Studio did not overwrite it.",
+        curriculum_unit_kind_changed: "This draft type changed. Studio did not overwrite it.",
         400: "Check the lesson fields and links. Use at most 40 sources and 50,000 characters of text.",
         403: "You do not have permission to save this draft. Check your sign-in.",
-        404: "Course unavailable. Choose another course.",
+        404: "Course or draft unavailable. Check Curriculum.",
       };
+      blockedHandoff = attempted && (!Number.isInteger(error.status) || error.status >= 500 ||
+        ["stale_curriculum_unit", "curriculum_unit_not_draft", "curriculum_unit_kind_changed", "lesson_already_handed_off"].includes(error.message) ||
+        (previous && [403, 404].includes(error.status)));
       status.textContent = messages[error.message] || messages[error.status] ||
         "Could not verify the save. Check Courses before trying again.";
-      course.disabled = kind.disabled = false;
+      course.disabled = kind.disabled = Boolean(previous) || blockedHandoff;
       reset();
+      if (blockedHandoff) showCourses();
+    } finally {
+      for (const control of navigation) control.disabled = false;
+      if (active()) status.focus();
     }
-    status.focus();
   };
 }
 
