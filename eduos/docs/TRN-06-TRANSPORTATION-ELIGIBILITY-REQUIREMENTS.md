@@ -315,6 +315,15 @@ One slice per PR, branched from `main`.
    assignment answer warns or refuses per the setting; the "riding without
    current eligibility" list. No address yet: the manager types the distance
    they measured. Negative tests as section 8.
+   **Built (db/385):** `transport_eligibility_rules` and
+   `transport_eligibility_decisions`; `GET`/`PUT /api/transport/eligibility/rules`,
+   `GET`/`POST /api/transport/eligibility/students/:studentId/decisions`,
+   `GET /api/transport/eligibility/riders-without-current`; the warning or
+   `eligibility_required` at `POST /api/transport/routes/:routeId/riders`, also
+   held by the db/231 guard. Limits are stored per grade (a band is the grades
+   that share one). A decision is for this school year or the next. Guardians
+   read nothing yet (slice 3). Acceptance:
+   `test/integration/transport-eligibility.test.js`.
 2. **Home address (server).** The closed address table; the guardian and
    managers give, change and read it; replace deletes the old one; records
    deletion removes it; the export leaves it out.
