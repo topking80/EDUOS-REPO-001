@@ -296,6 +296,12 @@ describe("LRN-04 curriculum units", { skip: !PG_URL && "set EDUOS_TEST_PG_URL" }
     for (const id of [foreignCourse, await makeCourse(ID.d1, ID.s2, uid("p2"))]) {
       await api("tp", "POST", units(id) + "/from-lesson", 404, input);
     }
+    await api("supt1b", "PUT", "/api/learning/curriculum-settings", 200, { full_units_required: true });
+    try {
+      await api("tp", "POST", path, 409, { ...input, kind: "outline" }, "full_units_required");
+    } finally {
+      await api("supt1b", "PUT", "/api/learning/curriculum-settings", 200, { full_units_required: false });
+    }
     const post = () => client(server.base, sessions.tp)("POST", path, input);
     const [saved, repeat] = (await Promise.all([post(), post()])).sort((a, b) => a.status - b.status);
     assert.equal(saved.status, 201, JSON.stringify(saved.body));
@@ -306,6 +312,8 @@ describe("LRN-04 curriculum units", { skip: !PG_URL && "set EDUOS_TEST_PG_URL" }
     assert.match(u.body, /Teacher answer key or rubric \(teacher only\)\nPrivate rubric/);
     assert.match(u.body, /Atlas · Library · Link only · Page 5\nhttps:\/\/example.org/);
     assert.deepEqual(u.omitted, ["interactive fraction model"]);
+    await api("pu", "GET", unit(u.id), 403);
+    assert.equal((await api("tp", "PATCH", unit(u.id), 200, { title: "Equal parts" })).title, "Equal parts");
     await api("tp", "POST", unit(u.id, "submit"), 200, {});
     await api("tp", "POST", path, 409, input, "lesson_already_handed_off");
     await api("tp", "PATCH", unit(u.id), 409, { title: "Stale edit" }, "curriculum_unit_not_draft");
