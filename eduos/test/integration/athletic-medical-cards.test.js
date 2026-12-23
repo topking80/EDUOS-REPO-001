@@ -12,7 +12,7 @@ import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import pg from "pg";
-import { PG_URL, ID, USERS, startIdp, baseEnv, run, createDatabase, seed, startServer, login, client } from "./harness.js";
+import { PG_URL, ID, USERS, startIdp, baseEnv, run, createDatabase, seed, startServer, login, client, verifySigning } from "./harness.js";
 
 const skip = PG_URL ? false : "set EDUOS_TEST_PG_URL to a PostgreSQL 15+ superuser URL to run";
 const CLINICAL = "SECRET-CLINICAL-TEXT epinephrine dose history";
@@ -30,6 +30,8 @@ describe("ATH-14C medical action cards for traveling teams", { skip, concurrency
     nurse2: [randomUUID(), "d2", "sd2", "nurse"], parent2: [randomUUID(), "d2", "sd2", "parent"], chief2: [randomUUID(), "d2", null, "chief_of_staff"],
   };
   const uid = n => extra[n]?.[0] ?? USERS[n][0];
+  // SIGN-01 (db/372): a guardian's yes on the district sports slip carries a fresh sign-in made for it.
+  const slipProof = async (who, studentId) => (await verifySigning(server.base, idp, s[who], who, { kind: "district_sports_slip", subject: { slipId: slip.id, studentId } })).id;
   const as = n => async (...a) => { const r = await client(server.base, s[n])(...a); bodies.push(JSON.stringify(r.body)); return r; };
   const ok = async (p, code = 200) => { const r = await p; assert.equal(r.status, code, JSON.stringify(r.body)); return r.body.data; };
   const err = async (p, codes, error) => { const r = await p; assert.ok([codes].flat().includes(r.status), `${r.status} ${JSON.stringify(r.body)}`); if (error) assert.equal(r.body.error, error); };
@@ -131,7 +133,7 @@ describe("ATH-14C medical action cards for traveling teams", { skip, concurrency
     await err(send("nurse1", [ID.alice]), 409, "slip_not_signed");
     slip = await ok(as("supt1")("POST", "/api/district/sports-slips", { seasonName: "Winter", startsOn: day(-5), endsOn: day(60),
       statement: "Your child's action card may travel to the host school of a game in another district." }), 201);
-    await ok(as("pa")("POST", `/api/family/sports-slips/${slip.id}/sign`, { studentId: ID.alice, decision: "granted", signedName: "Parent A", consent: true, statementSha256: slip.statementSha256 }), 201);
+    await ok(as("pa")("POST", `/api/family/sports-slips/${slip.id}/sign`, { studentId: ID.alice, decision: "granted", signedName: "Parent A", consent: true, statementSha256: slip.statementSha256, verificationId: await slipProof("pa", ID.alice) }), 201);
     const athletes = await ok(as("nurse1")("GET", `/api/athletics/cross-district-games/${homeGame}/medical-cards/athletes`));
     assert.deepEqual(athletes.map(a => [a.name, a.slipSigned, a.cards]), [["Alice A", true, 2], ["Bob B", false, 1]]);
     await err(send("nurse1", [ID.bob]), 409, "slip_not_signed");
@@ -194,7 +196,7 @@ describe("ATH-14C medical action cards for traveling teams", { skip, concurrency
     assert.equal((await ok(cardsAt("ad2"))).length, 1);
     await ok(as("pa")("POST", `/api/family/sports-slips/${slip.id}/sign`, { studentId: ID.alice, decision: "declined", signedName: "Parent A", consent: true, statementSha256: slip.statementSha256 }), 201);
     assert.deepEqual(await ok(cardsAt("trainer2")), []);
-    await ok(as("pa")("POST", `/api/family/sports-slips/${slip.id}/sign`, { studentId: ID.alice, decision: "granted", signedName: "Parent A", consent: true, statementSha256: slip.statementSha256 }), 201);
+    await ok(as("pa")("POST", `/api/family/sports-slips/${slip.id}/sign`, { studentId: ID.alice, decision: "granted", signedName: "Parent A", consent: true, statementSha256: slip.statementSha256, verificationId: await slipProof("pa", ID.alice) }), 201);
     sentCards = await ok(cardsAt("trainer2"));
     assert.deepEqual(sentCards.map(c => c.conditionName), ["Bee sting allergy"]);
   });
@@ -218,7 +220,7 @@ describe("ATH-14C medical action cards for traveling teams", { skip, concurrency
 
   it("the purge removes untreated cards after the game day and keeps treated ones until the log is updated", async () => {
     // Send Bob's card too, once his guardian signs.
-    await ok(as("pb")("POST", `/api/family/sports-slips/${slip.id}/sign`, { studentId: ID.bob, decision: "granted", signedName: "Parent Bob", consent: true, statementSha256: slip.statementSha256 }), 201);
+    await ok(as("pb")("POST", `/api/family/sports-slips/${slip.id}/sign`, { studentId: ID.bob, decision: "granted", signedName: "Parent Bob", consent: true, statementSha256: slip.statementSha256, verificationId: await slipProof("pb", ID.bob) }), 201);
     assert.deepEqual((await ok(send("trainer1", [ID.bob]), 201)).sent, [{ studentId: ID.bob, cards: 1 }]);
     assert.equal((await ok(cardsAt("ad2"))).length, 2);
     // The day after the game.

@@ -143,7 +143,8 @@ describe("37.6.0 sports eligibility, athletic directors and permission slips aga
     });
 
     it("block, warn and off change the coach's result; the words name no condition", async () => {
-      await physical(-400, -1);
+      // Three days past, not one: the database's current_date is UTC, and eligibility uses the district's own date, which can still be yesterday.
+      await physical(-400, -3);
       let a = await alice();
       assert.deepEqual([a.status, a.reasons, a.warnings], ["not_eligible", [{ rule: "physical", text: "Physical expired" }], []]);
       const audit = await admin.query("SELECT detail FROM audit_events WHERE action='view' AND resource_type='sports_eligibility' ORDER BY occurred_at DESC LIMIT 1");
