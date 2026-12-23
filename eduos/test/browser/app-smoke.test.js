@@ -3368,17 +3368,18 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
         for (const w of ["Question bank", "Waiting for approval", "Approved", "Multiple choice · Math grade 3 · 2 pts · 1/2 / 1/3 · Answer: 1/2", "Number · Math grade 3 · 1 pt · Answer: 42", "Write a question"])
           if (!t.includes(w)) failures.push(`superintendent question bank: "${w}" is missing`);
         await axeScan(page, "superintendent: question bank", a11y);
-        await page.eval(`document.querySelector('button[aria-label="Approve question: What is 6 × 7?"]').click()`);
+        await page.eval(`window.__bankFormBefore = document.getElementById("qb-prompt"); document.querySelector('button[aria-label="Approve question: What is 6 × 7?"]').click()`);
         await sentCount(1);
         if (JSON.stringify(bankSent[0]) !== JSON.stringify({ path: "/api/assessment-bank/items/q1/approve" })) failures.push(`superintendent approve question: ${JSON.stringify(bankSent[0])}`);
-        await waitFor(`!!document.querySelector('button[aria-label="Retire question: Which fraction is bigger?"]')`);
+        assert.ok(await waitFor(`!!document.getElementById("qb-prompt") && document.getElementById("qb-prompt") !== window.__bankFormBefore && !!document.querySelector('button[aria-label="Retire question: Which fraction is bigger?"]')`), "question bank reload after approval");
         await page.eval(`document.querySelector('button[aria-label="Retire question: Which fraction is bigger?"]').click()`);
         await waitFor(`!!document.querySelector('input[aria-label="Why retire the question: Which fraction is bigger?"]')`);
+        await page.eval(`window.__bankFormBefore = document.getElementById("qb-prompt")`);
         await page.eval(confirm("Why retire the question: Which fraction is bigger?", "Replaced by a new item"));
         await sentCount(2);
         if (JSON.stringify(bankSent[1]) !== JSON.stringify({ path: "/api/assessment-bank/items/q2/retire", retire_reason: "Replaced by a new item" }))
           failures.push(`superintendent retire question: ${JSON.stringify(bankSent[1])}`);
-        await waitFor(`!!document.getElementById("qb-prompt")`);
+        assert.ok(await waitFor(`!!document.getElementById("qb-prompt") && document.getElementById("qb-prompt") !== window.__bankFormBefore`), "question bank reload after retirement");
         const fill = `(() => { document.getElementById("qb-prompt").closest("details").open = true; for (const [id, v] of [["qb-subject", "Math"], ["qb-grade", "3"], ["qb-kind", "mc"], ["qb-prompt", "Alice cuts a pizza. Which piece is bigger?"],
           ["qb-choices", "1/2\\n1/3"], ["qb-answer", "1"], ["qb-points", "2"], ["qb-standard", "ls1"]]) document.getElementById(id).value = v;
           document.getElementById("qb-kind").dispatchEvent(new Event("change")); document.getElementById("qb-prompt").form.querySelector("button[type=submit]").click(); })()`;
