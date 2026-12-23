@@ -3,7 +3,7 @@
 Status: **requirements agreed (23 December 2026).** The backlog marks LRN-06
 "ENG-04 first: scope and privacy review with the owner before any code"
 (`docs/MASTER-ROADMAP-PR-BACKLOG.md`, row 8.6). The owner reviewed this brief
-and chose every suggested answer ("Go with all six"). Slice 1 (server) is built; slice 2 is next.
+and chose every suggested answer ("Go with all six"). Slices 1 (server) and 2 (web) are built; slice 3 (Flutter) is next.
 
 ## 1. Problem
 
@@ -133,7 +133,14 @@ their assignment.
    year-close job, so the course's teacher deletes the groups at course end
    (`DELETE /api/learning/courses/:id/groups`).
 2. **Web:** teacher screens for groups and versions; learner and family see
-   their version.
+   their version. **Built** in `public/app/app.js`: on the course page a Groups
+   card (the course's teacher makes, renames and archives groups and ticks each
+   learner; principals and co-teachers read them) and a New assignment card
+   (classwork or a quiz with multiple-choice, short-answer and number questions,
+   saved as a draft or published; a draft gets a Publish button through the
+   existing `PATCH /api/assignments/:id`); on the assignment page a Versions card
+   for its managers. Learner and family screens are unchanged: the server already
+   sends them only their own version. Covered in `test/browser/app-smoke.test.js`.
 3. **Flutter:** learner and family see their version; teacher groups screen.
 
 ## Owner's answers (23 December 2026)
