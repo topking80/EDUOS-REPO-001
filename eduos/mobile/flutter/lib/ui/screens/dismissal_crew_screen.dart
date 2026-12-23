@@ -98,7 +98,7 @@ class _DismissalCrewScreenState extends State<DismissalCrewScreen> {
                   : 'Principals name each school\'s crew. You can see who is on it.'),
               if (!principal)
                 DropdownButtonFormField<String?>(
-                  value: schools.any((s) => s['id'] == _school) ? _school : null,
+                  initialValue: schools.any((s) => s['id'] == _school) ? _school : null,
                   decoration: const InputDecoration(labelText: 'School'),
                   items: [
                     const DropdownMenuItem<String?>(value: null, child: Text('Choose a school')),
@@ -129,7 +129,7 @@ class _DismissalCrewScreenState extends State<DismissalCrewScreen> {
                   const Text('Everyone at your school who can be named is on the crew.')
                 else ...[
                   DropdownButtonFormField<int>(
-                    value: pick,
+                    initialValue: pick,
                     decoration: const InputDecoration(labelText: 'Person'),
                     items: [
                       for (var i = 0; i < open.length; i++)

@@ -89,7 +89,7 @@ on approval of the architecture and a licence review (`docs/PROJECT-NOMAD-CAPABI
 - **Database tests:** `EDUOS_TEST_PG_URL=postgres://<superuser>@<host>/postgres npm run test:integration` runs the
   suite against real PostgreSQL as the runtime role.
 - **Browser tests:** `make smoke-browser` (axe accessibility scans included).
-- **Mobile app:** in `mobile/flutter`, run `flutter analyze` and `flutter test` (Flutter 3.24.5, as in CI).
+- **Mobile app:** in `mobile/flutter`, run `flutter analyze` and `flutter test` (Flutter 3.47.9, as in CI).
 - **Deploying:** see "Deploy with Docker Compose" and "Without Docker" below.
 
 ## Release history

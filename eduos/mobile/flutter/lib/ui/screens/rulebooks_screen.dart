@@ -251,7 +251,7 @@ class _RulebooksScreenState extends State<RulebooksScreen> {
           if (d.teams.isNotEmpty) ...[
             const SizedBox(height: 12),
             DropdownButtonFormField<String>(
-              value: d.teamId,
+              initialValue: d.teamId,
               isExpanded: true,
               decoration: const InputDecoration(labelText: 'Team'),
               items: [for (final t in d.teams) DropdownMenuItem(value: str(t['id']), child: Text(str(t['label']), overflow: TextOverflow.ellipsis))],

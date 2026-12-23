@@ -31,7 +31,9 @@ class QueueOwner {
     final server = json['server'], user = json['userId'], district = json['districtId'], role = json['role'], school = json['schoolId'];
     final kind = json['tenantKind'] ?? 'district', context = json['contextId'];
     if (server is! String || user is! String || district is! String || role is! String ||
-        (school != null && school is! String) || kind is! String || (context != null && context is! String)) return null;
+        (school != null && school is! String) || kind is! String || (context != null && context is! String)) {
+      return null;
+    }
     return QueueOwner(server: server, userId: user, districtId: district, role: role, schoolId: school as String?,
       tenantKind: kind, contextId: context as String?);
   }

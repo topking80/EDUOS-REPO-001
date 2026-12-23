@@ -172,14 +172,14 @@ class _FacilityInspectionsScreenState extends State<FacilityInspectionsScreen> {
             const Text('Record a check of an area. Needs work opens a facilities work order.'),
             TextField(controller: _area, maxLength: 120, decoration: const InputDecoration(labelText: 'Area checked, like Gym or Room 12')),
             DropdownButtonFormField<String>(
-              value: _result,
+              initialValue: _result,
               decoration: const InputDecoration(labelText: 'Result'),
               items: const [DropdownMenuItem(value: 'pass', child: Text('Pass')), DropdownMenuItem(value: 'needs_work', child: Text('Needs work'))],
               onChanged: _busy ? null : (v) => setState(() => _result = v ?? _result),
             ),
             if (_result == 'needs_work')
               DropdownButtonFormField<String>(
-                value: _workPriority,
+                initialValue: _workPriority,
                 decoration: const InputDecoration(labelText: 'Work order priority'),
                 items: [for (final e in _priorities.entries) DropdownMenuItem(value: e.key, child: Text(e.value))],
                 onChanged: _busy ? null : (v) => setState(() => _workPriority = v ?? _workPriority),
@@ -214,19 +214,19 @@ class _FacilityInspectionsScreenState extends State<FacilityInspectionsScreen> {
           const Text('Repeating facilities jobs. When one is due, create its work order.'),
           TextField(controller: _job, maxLength: 300, decoration: const InputDecoration(labelText: 'Job, like Change HVAC filters')),
           DropdownButtonFormField<String>(
-            value: _kind,
+            initialValue: _kind,
             decoration: const InputDecoration(labelText: 'Kind'),
             items: [for (final e in _kinds.entries) DropdownMenuItem(value: e.key, child: Text(e.value))],
             onChanged: _busy ? null : (v) => setState(() => _kind = v ?? _kind),
           ),
           DropdownButtonFormField<String>(
-            value: _cadence,
+            initialValue: _cadence,
             decoration: const InputDecoration(labelText: 'How often'),
             items: [for (final e in _cadences.entries) DropdownMenuItem(value: e.key, child: Text(e.value))],
             onChanged: _busy ? null : (v) => setState(() => _cadence = v ?? _cadence),
           ),
           DropdownButtonFormField<String>(
-            value: _priority,
+            initialValue: _priority,
             decoration: const InputDecoration(labelText: 'Priority'),
             items: [for (final e in _priorities.entries) DropdownMenuItem(value: e.key, child: Text(e.value))],
             onChanged: _busy ? null : (v) => setState(() => _priority = v ?? _priority),

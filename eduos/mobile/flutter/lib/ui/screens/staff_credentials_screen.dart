@@ -131,7 +131,7 @@ class _StaffCredentialsScreenState extends State<StaffCredentialsScreen> {
               if (canAdd)
                 SectionCard(title: 'Add credential', children: [
                   DropdownButtonFormField<String>(
-                    value: activePeople.any((p) => p['user_id'] == _staffId) ? _staffId : null,
+                    initialValue: activePeople.any((p) => p['user_id'] == _staffId) ? _staffId : null,
                     isExpanded: true,
                     decoration: const InputDecoration(labelText: 'Staff member'),
                     items: [for (final p in activePeople)
@@ -139,7 +139,7 @@ class _StaffCredentialsScreenState extends State<StaffCredentialsScreen> {
                     onChanged: _busy ? null : (v) => setState(() => _staffId = v),
                   ),
                   DropdownButtonFormField<String>(
-                    value: _kind,
+                    initialValue: _kind,
                     decoration: const InputDecoration(labelText: 'Credential type'),
                     items: [for (final e in _credentialKinds.entries)
                       DropdownMenuItem(value: e.key, child: Text(e.value))],

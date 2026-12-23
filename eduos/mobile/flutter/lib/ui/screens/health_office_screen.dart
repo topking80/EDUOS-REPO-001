@@ -84,7 +84,7 @@ class _HealthOfficeScreenState extends State<HealthOfficeScreen> {
                 Row(children: [
                   Expanded(
                     child: DropdownButtonFormField<String>(
-                      value: reason,
+                      initialValue: reason,
                       decoration: const InputDecoration(labelText: 'Reason'),
                       items: [for (final c in cats) DropdownMenuItem(value: c, child: Text(hoWords(c)))],
                       onChanged: (v) => setState(() => _reason = v),
@@ -249,7 +249,7 @@ class _HealthVisitScreenState extends State<HealthVisitScreen> {
                 Text('${hoOutcomes[str(v['outcome'])] ?? 'Done'} at ${fmtTime(date(v['leftAt']))}')
               else ...[
                 DropdownButtonFormField<String>(
-                  value: _outcome,
+                  initialValue: _outcome,
                   decoration: const InputDecoration(labelText: 'Outcome'),
                   items: [for (final e in hoOutcomes.entries) DropdownMenuItem(value: e.key, child: Text(e.value))],
                   onChanged: (o) => setState(() => _outcome = o ?? _outcome),
@@ -407,7 +407,7 @@ class _CarePlanEditorState extends State<CarePlanEditor> {
         appBar: AppBar(title: Text(widget.plan == null ? 'New care plan' : 'Edit care plan')),
         body: ListView(padding: const EdgeInsets.all(16), children: [
           DropdownButtonFormField<String>(
-            value: _type,
+            initialValue: _type,
             decoration: const InputDecoration(labelText: 'Plan type'),
             items: [for (final t in hoPlanTypes) DropdownMenuItem(value: t, child: Text(hoWords(t)))],
             onChanged: (v) => setState(() => _type = v ?? _type),
@@ -550,7 +550,7 @@ class EmergencyAccessButton extends StatelessWidget {
           content: Column(mainAxisSize: MainAxisSize.min, children: [
             const Text('Only when the nurse isn\'t there. You\'ll see what to do and who to call for 30 minutes. The nurse and your school leaders are told.'),
             DropdownButtonFormField<String>(
-              value: who,
+              initialValue: who,
               decoration: const InputDecoration(labelText: 'Learner'),
               items: [for (final l in learners) DropdownMenuItem(value: str(l['id']), child: Text(str(l['name'])))],
               onChanged: (v) => set(() => who = v ?? who),

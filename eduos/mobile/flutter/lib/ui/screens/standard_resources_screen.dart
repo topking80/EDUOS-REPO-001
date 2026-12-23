@@ -83,7 +83,7 @@ class _StandardResourcesScreenState extends State<StandardResourcesScreen> {
           if (d.set != null) ...[
             const SizedBox(height: 12),
             DropdownButtonFormField<String>(
-              value: str(d.set!['id']),
+              initialValue: str(d.set!['id']),
               isExpanded: true,
               decoration: const InputDecoration(labelText: 'State standard set'),
               items: [
@@ -98,7 +98,7 @@ class _StandardResourcesScreenState extends State<StandardResourcesScreen> {
             ),
             const SizedBox(height: 12),
             DropdownButtonFormField<String>(
-              value: d.standard == null ? null : str(d.standard!['id']),
+              initialValue: d.standard == null ? null : str(d.standard!['id']),
               isExpanded: true,
               decoration: const InputDecoration(labelText: 'State standard'),
               items: [

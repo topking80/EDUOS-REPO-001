@@ -365,7 +365,7 @@ class _ReturnToPlayScreenState extends State<ReturnToPlayScreen> {
           return ListView(padding: const EdgeInsets.all(16), children: [
             SectionCard(title: 'Place a hold', children: [
               DropdownButtonFormField<String>(
-                value: _reason,
+                initialValue: _reason,
                 decoration: const InputDecoration(labelText: 'Reason'),
                 items: [
                   for (final r in const ['injury', 'concussion', 'illness']) DropdownMenuItem(value: r, child: Text(rtpReasons[r]!)),

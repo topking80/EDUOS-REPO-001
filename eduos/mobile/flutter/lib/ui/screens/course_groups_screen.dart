@@ -453,7 +453,7 @@ class _VersionFormScreenState extends State<VersionFormScreen> {
         SectionCard(children: [
           if (!_editing)
             DropdownButtonFormField<String>(
-              value: _group,
+              initialValue: _group,
               decoration: const InputDecoration(labelText: 'Group'),
               items: [for (final g in widget.freeGroups) DropdownMenuItem(value: str(g['id']), child: Text(str(g['name'])))],
               onChanged: _busy ? null : (v) => setState(() => _group = v),

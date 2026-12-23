@@ -247,7 +247,7 @@ class _RegisterState extends State<_Register> {
           ValueChanged<String> select) =>
       DropdownButtonFormField<String>(
         isExpanded: true,
-        value: value,
+        initialValue: value,
         decoration: InputDecoration(labelText: label),
         items: [
           for (final e in options.entries)

@@ -263,17 +263,21 @@ class _SafetyCenterScreenState extends State<SafetyCenterScreen> {
     final body = ListView(padding: const EdgeInsets.all(16), children: [
         if (app.canInitiateSafety)
           SectionCard(title: 'Start an alert', children: [
-            for (final k in kindText.keys)
-              Card(
-                color: k == _kind ? Theme.of(context).colorScheme.errorContainer : null,
-                child: RadioListTile<String>(
-                  value: k,
-                  groupValue: _kind,
-                  onChanged: (v) => setState(() => _kind = v ?? _kind),
-                  title: Text(kindText[k]!, style: const TextStyle(fontWeight: FontWeight.w800)),
-                  subtitle: Text(kindHelp[k]!),
-                ),
-              ),
+            RadioGroup<String>(
+              groupValue: _kind,
+              onChanged: (v) => setState(() => _kind = v ?? _kind),
+              child: Column(children: [
+                for (final k in kindText.keys)
+                  Card(
+                    color: k == _kind ? Theme.of(context).colorScheme.errorContainer : null,
+                    child: RadioListTile<String>(
+                      value: k,
+                      title: Text(kindText[k]!, style: const TextStyle(fontWeight: FontWeight.w800)),
+                      subtitle: Text(kindHelp[k]!),
+                    ),
+                  ),
+              ]),
+            ),
             const SizedBox(height: 8),
             SegmentedButton<bool>(
               segments: const [ButtonSegment(value: true, label: Text('Drill')), ButtonSegment(value: false, label: Text('Real emergency'))],
@@ -284,7 +288,7 @@ class _SafetyCenterScreenState extends State<SafetyCenterScreen> {
               InlineLoader<List<Json>>(
                 load: () async => objs((await app.api.get('/api/schools'))['data']).where((s) => s['status'] != 'inactive').toList(),
                 builder: (context, schools) => DropdownButtonFormField<String>(
-                  value: _schoolId,
+                  initialValue: _schoolId,
                   isExpanded: true,
                   decoration: const InputDecoration(labelText: 'School'),
                   items: [for (final s in schools) DropdownMenuItem(value: str(s['id']), child: Text(str(s['name'])))],
@@ -440,7 +444,7 @@ class _SroStatusCardState extends State<SroStatusCard> {
             style: Theme.of(context).textTheme.bodySmall,
           ),
           DropdownButtonFormField<String>(
-            value: _status,
+            initialValue: _status,
             decoration: const InputDecoration(labelText: 'SRO status'),
             items: [for (final e in sroStatuses.entries) DropdownMenuItem(value: e.key, child: Text(e.value))],
             onChanged: (v) => setState(() => _status = v ?? _status),
