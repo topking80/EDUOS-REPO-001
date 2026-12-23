@@ -1,6 +1,6 @@
 # ATH-07 physical and medical clearance: requirements (ENG-04)
 
-Status: **requirements agreed (22 December 2026).** The owner chose every suggested default in the open questions ("Yes, use all 12", covering this brief and ATH-13). Slices 1 to 3 are built.
+Status: **requirements agreed (22 December 2026).** The owner chose every suggested default in the open questions ("Yes, use all 12", covering this brief and ATH-13). Slices 1 to 5 are built (slice 5 without the learner's own phone view).
 
 ## 1. Problem
 
@@ -351,8 +351,41 @@ the PR reports what was run locally separately.
 4. **Return-to-play holds.** Place (nurse, trainer; coach "removed from play"),
    Not cleared everywhere, eligibility counts it, concussion steps (Q4), lift
    with the clinician's note (Q6), notices.
+   **Slice 4 (built, db/384):** `384_ath07d_return_to_play_holds.sql` keeps holds,
+   append-only concussion steps and clearance notes in definer-only `ho_rtp_*`
+   tables. The nurse and trainer place a hold (injury, concussion, illness) with
+   `POST /api/students/:id/return-to-play`; a coach of one of the athlete's
+   teams may only send `removed_by_coach`. `GET` at the same path gives the
+   nurse and trainer the reasons and steps (logged as `rtp_hold`), a guardian
+   without a custody restriction a plain step list (logged as `rtp_steps`), and
+   coaches, directors, leaders and the learner only `cleared`. Steps go to
+   `POST /api/return-to-play/:id/steps` (in the district's order, at most one a
+   day). `POST /api/return-to-play/:id/lift` takes a raw PDF, PNG or JPEG with
+   `X-Clinician-Credential`, checks every step first for a concussion, refuses
+   `AT` for a concussion, and stores the ClamAV-passed note in private storage;
+   the note opens through a one-minute link (`rtp_note` in the read log). The
+   superintendent sets the steps and credentials with
+   `PUT /api/health/settings/return-to-play`. An open hold is "Not medically
+   cleared" under the physical rule and shows as Not cleared on every physicals
+   list; rosters to other districts and the association carry only `eligible`.
+   Lifted holds follow the physical form retention period, counted from the lift.
+   Phone screens are slice 5.
 5. **Phone screens** for the trainer's holds and the guardian's view, and any
    web-only parts left.
+   **Slice 5 (built, Flutter only):** `lib/ui/screens/activity_ops_screens.dart`.
+   The coach's team physicals show "Not cleared" for a held athlete and
+   "Expires on 12 Aug 2027", and a "Removed from play" button (after a
+   confirmation) for their own athletes who aren't already not cleared; no
+   reason, steps or place button. The nurse (Health office) and the trainer
+   (Traveling teams) get "Sports physicals and return to play": a team's
+   physicals, then an athlete's holds with the concussion step list, Place
+   hold (injury, concussion, illness) and Record step with a date. Lifting
+   needs the clinician's note file, so the phone points to the web. A
+   guardian's Forms tab shows each athlete's status, expiry and, while a hold
+   is open, the plain step list. Writes are never queued offline. Not built:
+   the learner's own status, because the phone has no way to learn its own
+   student ID (`/api/me` carries none and there is no self route); it needs a
+   server change.
 
 One slice per PR, branched from `main`.
 

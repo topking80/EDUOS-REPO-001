@@ -48,7 +48,8 @@ function commitOf(root) {
   return /^[0-9a-f]{40,64}$/.test(value ?? "") ? value : null;
 }
 
-export function inventory(target, limits = {}) {
+// `contents`, when given, is filled with path → bytes for the analyzers; it never enters the report.
+export function inventory(target, limits = {}, contents = null) {
   const max = { ...LIMITS, ...limits };
   const root = fs.realpathSync(target);
   if (!fs.statSync(root).isDirectory()) throw new Error("target is not a directory");
@@ -87,6 +88,7 @@ export function inventory(target, limits = {}) {
         else if (bytes + read.data.length > max.maxTotalBytes) { full = true; reached.add("maxTotalBytes"); }
         else {
           bytes += read.data.length;
+          contents?.set(rel, read.data);
           files.push({ path: rel, bytes: read.data.length, language: LANGUAGES[path.extname(e.name).toLowerCase()] ?? "other", sha256: sha256(read.data) });
         }
       }
@@ -114,7 +116,7 @@ export function inventory(target, limits = {}) {
 }
 
 // A file name from the target must not be able to add lines or markup to the report.
-const code = s => `\`${String(s).replace(/[\x00-\x1f\x7f`]/g, "?")}\``;
+export const code = s => `\`${String(s).replace(/[\x00-\x1f\x7f`]/g, "?")}\``;
 const table = (title, rows) => [`## ${title}`, "", "| Item | Count |", "|---|---|", ...Object.entries(rows).map(([k, v]) => `| ${k} | ${v} |`), ""];
 const list = (title, items) => [`## ${title}`, "", ...(items.length ? items.map(i => `- ${i}`) : ["None."]), ""];
 
@@ -125,11 +127,15 @@ export function toMarkdown(r) {
     ...table("Files by language", r.totals.languages),
     ...table("Excluded paths", r.excluded),
     ...list("Manifests", r.manifests.map(code)),
+    ...(r.sourceMap ? [
+      ...table("Source map findings", r.sourceMap.findings.reduce((n, f) => ({ ...n, [f.type]: (n[f.type] ?? 0) + 1 }), {})),
+      ...list("Unresolved (first 100)", r.sourceMap.findings.filter(f => f.status === "unknown").slice(0, 100).map(f => `${code(`${f.evidence.path}:${f.evidence.lines[0]}`)} ${code(f.statement)}`)),
+    ] : []),
     ...list("Warnings", r.warnings)].join("\n");
 }
 
 // Reports go outside the target, so inspecting never changes it.
-export function writeReports(report, out) {
+export function writeReports(report, out, extra = []) {
   const wanted = path.resolve(out);
   let existing = wanted;
   while (!fs.existsSync(existing)) existing = path.dirname(existing);
@@ -137,7 +143,7 @@ export function writeReports(report, out) {
   const inside = path.relative(report.target.root, real);
   if (inside !== ".." && !inside.startsWith(`..${path.sep}`) && !path.isAbsolute(inside)) throw new Error("the report directory must be outside the target");
   fs.mkdirSync(real, { recursive: true });
-  return [["report.json", `${JSON.stringify(report, null, 2)}\n`], ["report.md", toMarkdown(report)]].map(([name, text]) => {
+  return [["report.json", `${JSON.stringify(report, null, 2)}\n`], ["report.md", toMarkdown(report)], ...extra].map(([name, text]) => {
     const file = path.join(real, name);
     fs.rmSync(file, { force: true });      // removes a link itself, never what it points to
     fs.writeFileSync(file, text, { flag: "wx" });

@@ -105,6 +105,7 @@ describe("EduOS against real PostgreSQL", { skip }, () => {
       "custody_scope_settings",
       // HO-01 (migration 192): clinical records have no table grants at all; definer functions are the only way in.
       "ho_physical_forms", "ho_physical_links", // ATH-07C: school medical staff redeem logged links through definers.
+      "ho_rtp_holds", "ho_rtp_steps", "ho_rtp_notes", // ATH-07D: return-to-play holds, definer-only.
       "ho_settings", "ho_visits", "ho_visit_versions", "ho_read_log",
       // HO-02 (migration 193): care plans, definer-only like visits.
       "ho_care_plans", "ho_care_plan_versions",
@@ -145,6 +146,8 @@ describe("EduOS against real PostgreSQL", { skip }, () => {
       // ATH-13 sanctions slice 1 (db/369): member lists and sanctions, and each district's received copies, definers only.
       "state_association_members", "state_association_sanctions", "state_association_sanction_versions", "state_association_sanction_events",
       "athletic_sanctions_received", "athletic_sanction_messages_received",
+      // ATH-13 appeals slice 2 (db/383): each appeal and its history on both sides, definers only.
+      "state_association_sanction_appeals", "state_association_sanction_appeal_events", "athletic_sanction_appeals", "athletic_sanction_appeal_messages",
       // WATCH-01 slice 7 (db/360): the crew's blur flags, set and read only through eduos_stream_blur_* definers.
       "event_stream_blur_flags", "event_stream_recordings", "event_show_ratings", "viewer_refund_delegates", "viewer_refund_requests"];
     // COX-01 (migration 358): cross-district exchange is accessible only through guarded definers.

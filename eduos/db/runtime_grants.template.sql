@@ -1500,7 +1500,9 @@ REVOKE ALL ON FUNCTION eduos_meal_price_guard() FROM eduos_app;
 -- 234 (OPS-10 slice 3a): meal accounts are an append-only ledger. Runtime
 -- inserts deposits and district corrections; charges come from the serve and
 -- void trigger. Nothing is updated or deleted at runtime.
-GRANT SELECT, INSERT ON meal_account_entries TO eduos_app;
+-- Internal notes are write-only for the runtime role, including family sessions.
+GRANT SELECT (id, district_id, school_id, student_id, kind, amount_cents, meal_record_id, recorded_by, recorded_at),
+  INSERT ON meal_account_entries TO eduos_app;
 REVOKE UPDATE, DELETE, TRUNCATE ON meal_account_entries FROM eduos_app;
 REVOKE ALL ON FUNCTION eduos_meal_account_guard(), eduos_meal_charge() FROM eduos_app;
 
@@ -2089,8 +2091,23 @@ REVOKE ALL ON FUNCTION eduos_athletic_sanction_history_fixed(), eduos_athletic_s
 GRANT EXECUTE ON FUNCTION eduos_district_association_members_preview(uuid,text),
   eduos_district_association_members_send(uuid,text,jsonb), eduos_athletic_association_notices(), eduos_state_association_sanctions(uuid,uuid),
   eduos_state_association_sanction_issue(uuid,uuid,uuid,uuid,text,uuid,uuid,text,text,jsonb,jsonb),
-  eduos_state_association_sanction_amend(uuid,uuid,uuid,jsonb,text,jsonb),
+  eduos_state_association_sanction_amend(uuid,uuid,uuid,jsonb,text,jsonb,jsonb),
   eduos_state_association_sanction_change(uuid,uuid,uuid,text,text,jsonb) TO eduos_app;
+-- ATH-13 appeals, slice 2 (db/383): each appeal and its history on the association's side
+-- (owner-only) and on the district's (district tenant, definer-only). No table access.
+-- The district definers check the superintendent or the sanctioned school's principal
+-- (filing and withdrawing) and answer every other reader through slice 1's notices rule;
+-- the staff definers take the viewer's id and check the athletics or admin group
+-- (hearing date) or the admin group, never the version's issuer (decision). db/383
+-- replaces the slice 1 amend with one more argument (the superseded appeal's message).
+REVOKE ALL ON state_association_sanction_appeals, state_association_sanction_appeal_events,
+  athletic_sanction_appeals, athletic_sanction_appeal_messages FROM eduos_app;
+REVOKE ALL ON FUNCTION eduos_athletic_sanction_appeal_filer(uuid), eduos_athletic_sanction_appeal_message(uuid,uuid,text,text),
+  eduos_athletic_sanction_appeal_target(uuid), eduos_athletic_sanction_appeal_send(uuid,text,text,jsonb),
+  eduos_state_association_appeal_message(uuid,text,text), eduos_state_association_appeal_deliver(uuid,uuid,text,text,jsonb,uuid) FROM eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_athletic_sanction_appeal_file(uuid,uuid,text,jsonb), eduos_athletic_sanction_appeal_withdraw(uuid,text,jsonb),
+  eduos_athletic_sanction_appeals(), eduos_state_association_appeals(uuid,uuid), eduos_state_association_appeal_hearing(uuid,uuid,uuid,date,jsonb),
+  eduos_state_association_appeal_decide(uuid,uuid,uuid,text,text,jsonb,jsonb,jsonb) TO eduos_app;
 -- 356 (WATCH-01 slice 6): the livestream credentials of one live stream in the caller's district, to sign its playback address.
 GRANT EXECUTE ON FUNCTION eduos_stream_playback_secret(uuid) TO eduos_app;
 
@@ -2164,6 +2181,16 @@ GRANT UPDATE (status, updated_at) ON support_requests TO eduos_app;
 -- 376 (LRN-06 follow-ups): a course's learners' own version due dates in one query, for the gradebook.
 GRANT EXECUTE ON FUNCTION eduos_course_version_dues(uuid, uuid[]) TO eduos_app;
 
+-- 379 FIN-05 purchase order receiving
+GRANT SELECT ON purchase_order_receipts TO eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_purchase_order_receipt_record(uuid,integer,integer,text,uuid,text) TO eduos_app;
+
 -- 380 (HD-04): the support queue. resolved_at is set only by the guard trigger.
 GRANT UPDATE (priority, assignee_user_id, escalated_at) ON support_requests TO eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_support_staff(uuid, timestamptz) TO eduos_app;
+
+-- 384 (ATH-07D): return-to-play holds. The ho_rtp_* tables have no grants; these definers are the only way in.
+GRANT EXECUTE ON FUNCTION eduos_rtp_rules(), eduos_rtp_save_rules(text[],text[]), eduos_rtp_place(uuid,text), eduos_rtp_holds(uuid),
+  eduos_rtp_family(uuid), eduos_rtp_held(uuid), eduos_rtp_step(uuid,date), eduos_rtp_lift(uuid,text,text,integer,text),
+  eduos_rtp_note_link(uuid,text), eduos_open_rtp_note(text), eduos_rtp_notice_targets(uuid) TO eduos_app;
+REVOKE ALL ON FUNCTION eduos_rtp_guard(), eduos_rtp_coach_of(uuid), eduos_retention_feature_rtp_holds(jsonb) FROM eduos_app;

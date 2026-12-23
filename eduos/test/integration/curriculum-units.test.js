@@ -1,5 +1,4 @@
 import { describe, it, before, after } from "node:test";
-import { lessonText } from "../../public/app/lesson-export.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import pg from "pg";
@@ -18,7 +17,9 @@ describe("LRN-04 curriculum units", { skip: !PG_URL && "set EDUOS_TEST_PG_URL" }
   const sessions = {};
   const extra = {
     chief: [randomUUID(), "d1", null, "chief_of_staff"],
-    volunteer: [randomUUID(), "d1", "s1", "volunteer"]
+    volunteer: [randomUUID(), "d1", "s1", "volunteer"],
+    foreignTeacher: [randomUUID(), "d2", "sd2", "teacher"],
+    otherSchoolTeacher: [randomUUID(), "d1", "s2", "teacher"]
   };
   const uid = actor => extra[actor]?.[0] ?? USERS[actor][0];
 
@@ -45,7 +46,7 @@ describe("LRN-04 curriculum units", { skip: !PG_URL && "set EDUOS_TEST_PG_URL" }
         VALUES ($1,$2,$3,$4,true,'active')`, [user, ID[district], ID[school] ?? null, role]);
     }
     server = await startServer({ ...env, DATABASE_URL: db.appUrl });
-    for (const actor of ["supt1", "supt1b", "supt2", "t1", "tp", "p1", "p2", "vp1", "pa", "pu", "chief", "volunteer"]) {
+    for (const actor of ["supt1", "supt1b", "supt2", "t1", "tp", "p1", "p2", "vp1", "pa", "pu", "chief", "volunteer", "foreignTeacher", "otherSchoolTeacher"]) {
       sessions[actor] = await login(server.base, idp, actor, { email_verified: true, email: USERS[actor]?.[2] ?? `${actor}@d1.test` });
       assert.equal(sessions[actor].status, 303);
     }
@@ -103,39 +104,6 @@ describe("LRN-04 curriculum units", { skip: !PG_URL && "set EDUOS_TEST_PG_URL" }
     assert.equal(publicExecuteBeforeGrants, false);
     const { rows: [after] } = await admin.query("SELECT has_function_privilege('public', $1, 'EXECUTE') AS allowed", [guard]);
     assert.equal(after.allowed, false);
-  });
-
-  it("hands off only teacher drafts and rejects stale copies under the runtime role", async () => {
-    const targetCourse = await makeCourse(ID.d1, ID.s1, uid("tp"));
-    const body = lessonText({ title: draft.title, subject: "Math", objective: "", student: draft.body,
-      exit: "", plan: "Private plan", key: "Private answer", sources: [] }, false).trim();
-    const lesson = { lesson_studio: true, title: draft.title, body };
-    const otherSchool = await makeCourse(ID.d1, ID.s2, uid("p2"));
-    const { courses } = await api("tp", "GET", learning + "/courses", 200);
-    assert.ok(courses.some(c => c.id === targetCourse));
-    assert.ok(!courses.some(c => [course, otherSchool, foreignCourse].includes(c.id)));
-    for (const target of [otherSchool, foreignCourse]) await api("tp", "POST", units(target), 404, lesson);
-    await api("t1", "POST", units(targetCourse), 404, lesson);
-    for (const actor of ["p1", "supt1", "pa", "pu"]) await api(actor, "POST", units(targetCourse), 403, lesson);
-    const saved = await api("tp", "POST", units(targetCourse), 201, lesson);
-    assert.equal(saved.status, "draft");
-    assert.ok(saved.body.includes(draft.body));
-    assert.doesNotMatch(saved.body, /Private/);
-    assert.equal(saved.authored_by, uid("tp"));
-    const update = { ...lesson, revision: saved.revision, title: "Revised" };
-    await api("t1", "PATCH", unit(saved.id), 404, update);
-    const edited = await api("tp", "PATCH", unit(saved.id), 200, update);
-    assert.equal(edited.status, "draft");
-    await api("tp", "PATCH", unit(saved.id), 409, { ...update, title: "Stale" }, "stale_curriculum_unit");
-    assert.equal((await api("tp", "GET", unit(saved.id), 200)).title, "Revised");
-    await api("tp", "POST", unit(saved.id, "submit"), 200, {});
-    await api("tp", "PATCH", unit(saved.id), 409, { ...lesson, revision: edited.revision }, "curriculum_unit_not_draft");
-    await api("p1", "POST", unit(saved.id, "school-review"), 200, {});
-    await api("supt1", "POST", unit(saved.id, "publish"), 200, {});
-    for (const actor of ["pa", "pu"]) {
-      await api(actor, "GET", unit(saved.id), 403);
-      assert.equal(await visible(actor, saved.id), 0);
-    }
   });
 
   it("authors, returns, publishes independently and supersedes the published version", async () => {
@@ -310,5 +278,80 @@ describe("LRN-04 curriculum units", { skip: !PG_URL && "set EDUOS_TEST_PG_URL" }
     assert.equal(csrf.status, 403);
     assert.equal((await fetch(`${server.base}${units(course)}`)).status, 401);
     await api("t1", "GET", unit("bad"), 400);
+  });
+
+  it("hands off a reviewed lesson once under the ordinary course and review policies", async () => {
+    const own = await makeCourse(ID.d1, ID.s1, uid("tp"));
+    const path = units(own) + "/from-lesson";
+    const lesson = { title: " Parts ", subject: "Math", grade: "3", minutes: "45", standard: "Fractions",
+      objective: " Compare ", plan: "Model", student: "Draw", exit: "Explain", key: "Private rubric",
+      activity: "fractions", activityChoice: "thirds", practice: null, storyboard: [],
+      sources: [{ title: "Atlas", org: "Library", rights: "Link only", note: "Page 5", url: "https://example.org/" }] };
+    const input = { confirm: true, lesson };
+    for (const patch of [{ confirm: undefined }, { confirm: false }, { authored_by: uid("t1") },
+      { lesson: { ...lesson, district_id: ID.d2 } }, { status: "published" }]) {
+      await api("tp", "POST", path, 400, { ...input, ...patch });
+    }
+    assert.equal((await client(server.base, { ...sessions.tp, csrf: "" })("POST", path, input)).status, 403);
+    for (const actor of ["pu", "pa"]) await api(actor, "POST", path, 403, input);
+    for (const actor of ["t1", "p2", "supt2"]) await api(actor, "POST", path, 404, input);
+    for (const id of [foreignCourse, await makeCourse(ID.d1, ID.s2, uid("p2"))]) {
+      await api("tp", "POST", units(id) + "/from-lesson", 404, input);
+    }
+    await api("supt1b", "PUT", "/api/learning/curriculum-settings", 200, { full_units_required: true });
+    try {
+      await api("tp", "POST", path, 409, { ...input, kind: "outline" }, "full_units_required");
+    } finally {
+      await api("supt1b", "PUT", "/api/learning/curriculum-settings", 200, { full_units_required: false });
+    }
+    const post = () => client(server.base, sessions.tp)("POST", path, input);
+    const [saved, repeat] = (await Promise.all([post(), post()])).sort((a, b) => a.status - b.status);
+    assert.equal(saved.status, 201, JSON.stringify(saved.body));
+    assert.equal(repeat.status, 409);
+    assert.equal(repeat.body.error, "lesson_already_handed_off");
+    const u = saved.body.data;
+    assert.deepEqual([u.authored_by, u.status, u.kind, u.title, u.summary], [uid("tp"), "draft", "unit", "Parts", "Compare"]);
+    assert.match(u.body, /Teacher answer key or rubric \(teacher only\)\nPrivate rubric/);
+    assert.match(u.body, /Atlas · Library · Link only · Page 5\nhttps:\/\/example.org/);
+    assert.deepEqual(u.omitted, ["interactive fraction model"]);
+    await api("pu", "GET", unit(u.id), 403);
+    assert.match(u.revision, /^\d+$/);
+    const updatePath = unit(u.id, "from-lesson");
+    const reviewed = { ...input, kind: "unit", lesson: { ...lesson, title: "Equal parts", student: "Draw equal parts" }, revision: u.revision };
+    for (const actor of ["p1", "supt1b", "pu", "pa"]) await api(actor, "PATCH", updatePath, 403, reviewed);
+    for (const actor of ["t1", "foreignTeacher", "otherSchoolTeacher"]) {
+      const result = await client(server.base, sessions[actor])("PATCH", updatePath, reviewed);
+      assert.ok([403, 404].includes(result.status), JSON.stringify(result.body));
+    }
+    assert.equal((await client(server.base, { ...sessions.tp, csrf: "" })("PATCH", updatePath, reviewed)).status, 403);
+    await api("tp", "PATCH", updatePath, 400, { ...reviewed, confirm: false });
+    await api("tp", "PATCH", updatePath, 409, { ...reviewed, kind: "outline" }, "curriculum_unit_kind_changed");
+    const write = () => client(server.base, sessions.tp)("PATCH", updatePath, reviewed);
+    const [updated, stale] = (await Promise.all([write(), write()])).sort((a, b) => a.status - b.status);
+    assert.equal(updated.status, 200, JSON.stringify(updated.body));
+    assert.equal(stale.status, 409);
+    assert.equal(stale.body.error, "stale_curriculum_unit");
+    const revised = updated.body.data;
+    assert.deepEqual([revised.id, revised.course_id, revised.kind, revised.title, revised.status], [u.id, own, "unit", "Equal parts", "draft"]);
+    assert.notEqual(revised.revision, u.revision);
+    assert.match(revised.body, /Draw equal parts/);
+    assert.match(revised.body, /Private rubric/);
+    assert.deepEqual(revised.omitted, u.omitted);
+    assert.equal((await api("tp", "PATCH", unit(u.id), 200, { title: "Edited in Curriculum" })).title, "Edited in Curriculum");
+    await api("tp", "PATCH", updatePath, 409, { ...reviewed, revision: revised.revision }, "stale_curriculum_unit");
+    assert.equal((await api("tp", "GET", unit(u.id), 200)).title, "Edited in Curriculum");
+    await api("tp", "POST", unit(u.id, "submit"), 200, {});
+    await api("tp", "POST", path, 409, { confirm: true, kind: "unit", lesson: reviewed.lesson }, "lesson_already_handed_off");
+    await api("tp", "PATCH", unit(u.id), 409, { title: "Stale edit" }, "curriculum_unit_not_draft");
+    await api("tp", "PATCH", updatePath, 409, { ...reviewed, revision: revised.revision }, "curriculum_unit_not_draft");
+    await api("p1", "POST", unit(u.id, "school-review"), 200, {});
+    assert.equal((await api("supt1b", "POST", unit(u.id, "publish"), 200, {})).status, "published");
+    for (const actor of ["pu", "pa"]) {
+      await api(actor, "GET", unit(u.id), 403);
+      assert.equal(await visible(actor, u.id), 0);
+    }
+    for (const actor of ["p1", "supt1b"]) {
+      assert.equal((await api(actor, "POST", path, 201, input)).authored_by, uid(actor));
+    }
   });
 });

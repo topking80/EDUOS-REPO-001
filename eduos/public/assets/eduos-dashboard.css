@@ -18,7 +18,7 @@
 .dashboard-task.is-urgent .dashboard-priority{background:#fff0ee;color:#a63e37}
 .dashboard-task h3{margin:7px 0 3px;color:var(--eduos-ink);font-size:13px;line-height:1.3}
 .dashboard-task p{margin:0;color:#5e7180;font-size:11px;line-height:1.45}
-.dashboard-task small{display:block;margin-top:7px;color:#718694;font-size:11px;font-weight:700}
+.dashboard-task small{display:block;margin-top:7px;color:#647987;font-size:11px;font-weight:700}
 .dashboard-task .btn{flex:none;white-space:nowrap}
 .dashboard-empty{display:flex;flex-direction:column;gap:3px;padding:18px;border:1px dashed #cbdde3;border-radius:12px;color:var(--eduos-ocean);font-size:12px}
 .dashboard-empty span{color:var(--eduos-muted);font-size:11px}

@@ -35,6 +35,7 @@
 .flow-step.active{background:#102b50;color:#fff;border-color:#2b7995;box-shadow:0 10px 26px #0b284122}
 .flow-step.done{border-color:#70bdb4;background:#eff9f7}
 .flow-step .step-num{font:800 22px Manrope,system-ui,sans-serif;color:var(--amber)}
+.flow-step:not(.active) .step-num,.layers i{color:#bc7915}
 .flow-step b{font:700 13px Manrope,system-ui,sans-serif}
 .flow-step small{font-size:10px;color:var(--muted)}
 .flow-step.active small{color:#c4d6e8}

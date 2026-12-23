@@ -16,7 +16,12 @@
 // to: each member school's id, name, sports and teams (sport, level, season
 // dates), names only; and association_sanction, from the association to the
 // sanctioned district: the sanction's target (a school, team or adult coach),
-// kind, terms, reason code and summary, and the change. Neither names a student.
+// kind, terms, reason code and summary, and the change; and ATH-13 slice 2's
+// association_appeal, from the sanctioned district to the association: the
+// appeal's reference, the sanction and version, filed (with its grounds) or
+// withdrawn (with a reason); and association_appeal_update, back to the
+// district: hearing_set (the hearing date), decided (upheld, reduced or
+// overturned, with a reason) or superseded by an amendment. None names a student.
 import crypto from "node:crypto";
 import { canonical, sha256, parsePublicKey } from "./policy-bundle.js";
 
@@ -39,11 +44,17 @@ export const KINDS = {
     "targetKind", "schoolRef", "schoolName", "sanctionKind", "reasonCode", "summary", "appealBy"],
   ["note", "teamRef", "teamSport", "teamLevel", "teamFrom", "teamTo", "coachName", "startsOn", "endsOn", "games", "fineAmountCents", "fineDueOn",
     "fineStatus", "gameOn", "gameOpponent", "gameRef"]],
+  association_appeal: [["format", "kind", "appealRef", "sanctionRef", "associationId", "fromDistrictId", "version", "change", "sentAt"], ["grounds", "note"]],
+  association_appeal_update: [["format", "kind", "appealRef", "sanctionRef", "associationId", "toDistrictId", "version", "change", "sentAt"],
+    ["hearingOn", "decision", "note"]],
 };
 export const SANCTION_KINDS = ["warning", "fine", "probation", "forfeit", "postseason_ban", "coach_suspension"];
 export const SANCTION_REASONS = ["ineligible_participant", "conduct", "rule_violation", "administrative", "other"];
 export const SANCTION_CHANGES = ["issued", "amended", "rescinded", "closed", "fine_paid", "fine_waived"];
 export const SANCTION_TARGETS = ["school", "team", "coach"];
+export const APPEAL_CHANGES = ["filed", "withdrawn"];
+export const APPEAL_UPDATES = ["hearing_set", "decided", "superseded"];
+export const APPEAL_DECISIONS = ["upheld", "reduced", "overturned"];
 export const MEMBER_SCHOOL_KEYS = ["name", "schoolRef", "sports", "teams"];
 export const MEMBER_TEAM_KEYS = ["from", "level", "sport", "teamRef", "to"];
 export const OFFICIAL_ROLES = ["referee", "umpire", "judge", "line", "other"];
@@ -93,6 +104,15 @@ export function shapeError(body, kind) {
   if (body.kind === "association_sanction" && (!SANCTION_KINDS.includes(body.sanctionKind) || !SANCTION_REASONS.includes(body.reasonCode)
       || !SANCTION_CHANGES.includes(body.change) || !SANCTION_TARGETS.includes(body.targetKind) || !Number.isInteger(body.version)
       || !text(body.summary, 500) || (body.note !== undefined && !text(body.note, 500)))) return "malformed";
+  // A filing carries its grounds and a withdrawal its reason; a decision its outcome and reason; a hearing its date.
+  if (body.kind === "association_appeal" && (!APPEAL_CHANGES.includes(body.change) || !Number.isInteger(body.version)
+      || (body.change === "filed") !== (body.grounds !== undefined) || (body.change === "withdrawn") !== (body.note !== undefined)
+      || (body.grounds !== undefined && !text(body.grounds, 2000)) || (body.note !== undefined && !text(body.note, 500)))) return "malformed";
+  if (body.kind === "association_appeal_update" && (!APPEAL_UPDATES.includes(body.change) || !Number.isInteger(body.version)
+      || (body.change === "decided") !== (body.decision !== undefined) || (body.change === "decided") !== (body.note !== undefined)
+      || (body.change === "hearing_set" && body.hearingOn === undefined)
+      || (body.decision !== undefined && !APPEAL_DECISIONS.includes(body.decision)) || (body.note !== undefined && !text(body.note, 500))
+      || (body.hearingOn !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(body.hearingOn)))) return "malformed";
   if (body.kind === "decision" && !["confirm", "decline"].includes(body.decision)) return "malformed";
   return null;
 }

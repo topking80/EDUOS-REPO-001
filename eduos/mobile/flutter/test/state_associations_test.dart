@@ -8,6 +8,9 @@
 // superintendent and the school's principal read them, a coach only a
 // suspension naming them on My teams; a teacher the server answers with none
 // sees no card. Nothing is written.
+// ATH-13 slice 2: every reader sees each notice's appeals; the superintendent
+// (or the school's principal) files one with its grounds and withdraws it; a
+// coach and the athletic director read the appeal and get no button.
 import 'dart:convert';
 
 import 'package:eduos_mobile_branding/ui/screens/state_associations_screen.dart';
@@ -258,6 +261,62 @@ void main() {
     expect(find.text('Coach suspension: Casey Coach, Soccer Varsity, Maple Elementary'), findsOneWidget);
     expect(find.textContaining('Fine:'), findsNothing);
     expect(find.textContaining('Pay the association directly'), findsNothing);
+  });
+
+  Map<String, Object?> openAppeal() => {'appealRef': 'ap1', 'version': 1, 'status': 'open', 'grounds': 'The official\'s report names another coach.',
+      'hearingOn': '2099-03-08', 'decision': null, 'filedAt': '2026-12-21T15:00:00Z', 'updatedAt': '2026-12-21T15:00:00Z',
+      'history': [{'direction': 'sent', 'change': 'filed', 'note': null, 'hearingOn': null, 'decision': null, 'at': '2026-12-21T15:00:00Z'},
+        {'direction': 'received', 'change': 'hearing_set', 'note': null, 'hearingOn': '2099-03-08', 'decision': null, 'at': '2026-12-22T15:00:00Z'}]};
+
+  testWidgets('the superintendent files an appeal with its grounds, on one line', (tester) async {
+    final fake = FakeServer({
+      ...server(),
+      'GET $noticesPath': (_) => {'data': [{...fine(), 'appeals': [], 'canAppeal': true, 'canWithdraw': true}]},
+      'POST $noticesPath/sn1/appeal': (_) => {'data': {'appealRef': 'ap9', 'version': 1}},
+    }, role: 'superintendent');
+    await launch(tester, fake);
+    await tester.scrollUntilVisible(find.text('Appeal'), 300, scrollable: find.byType(Scrollable).first);
+    expect(find.text('Withdraw appeal'), findsNothing, reason: 'nothing open to withdraw');
+    await tapIt(tester, find.text('Appeal'));
+    expect(find.text('Appeal this sanction?'), findsOneWidget);
+    await tester.enterText(find.byType(TextField).last, 'The entry forms were\nsent on time.');
+    await tester.tap(find.widgetWithText(FilledButton, 'Appeal'));
+    await tester.pumpAndSettle();
+    expect(jsonDecode(fake.sent('POST', '$noticesPath/sn1/appeal').single.body), {'grounds': 'The entry forms were sent on time.'});
+    expect(find.text('Appeal filed. The association has it now.'), findsOneWidget);
+    expect(fake.sent('GET', noticesPath).length, greaterThanOrEqualTo(2), reason: 'the card reloads');
+  });
+
+  testWidgets('the principal withdraws the open appeal with a reason, and sees its hearing date', (tester) async {
+    final fake = FakeServer({
+      ...server(),
+      'GET $noticesPath': (_) => {'data': [{...suspension(), 'appeals': [openAppeal()], 'canAppeal': false, 'canWithdraw': true}]},
+      'POST $noticesPath/sn2/appeal/withdraw': (_) => {'data': {'appealRef': 'ap1', 'status': 'withdrawn'}},
+    }, role: 'principal');
+    await launch(tester, fake);
+    await tester.scrollUntilVisible(find.text('Withdraw appeal'), 300, scrollable: find.byType(Scrollable).first);
+    expect(find.text('Appeal open'), findsOneWidget);
+    expect(find.textContaining('Hearing on'), findsOneWidget);
+    expect(find.text('Appeal'), findsNothing);
+    await tapIt(tester, find.text('Withdraw appeal'));
+    await tester.enterText(find.byType(TextField).last, 'The coach accepts the suspension');
+    await tester.tap(find.widgetWithText(FilledButton, 'Withdraw'));
+    await tester.pumpAndSettle();
+    expect(jsonDecode(fake.sent('POST', '$noticesPath/sn2/appeal/withdraw').single.body), {'reason': 'The coach accepts the suspension'});
+  });
+
+  testWidgets('a coach reads their own suspension\'s appeal and gets no button', (tester) async {
+    final fake = FakeServer({
+      'GET /api/coach/teams': (_) => {'data': {'teams': [{'id': 'a1', 'kind': 'sport', 'title': 'Soccer', 'role': 'coach', 'events': [], 'results': [], 'roster': []}], 'elsewhere': []}},
+      'GET $noticesPath': (_) => {'data': [{...suspension(), 'appeals': [openAppeal()], 'canAppeal': false, 'canWithdraw': false}]},
+    }, role: 'coach');
+    await launch(tester, fake);
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('Appeal open'), 300, scrollable: find.byType(Scrollable).first);
+    expect(find.textContaining('another coach'), findsOneWidget);
+    expect(find.text('Appeal'), findsNothing);
+    expect(find.text('Withdraw appeal'), findsNothing);
+    expect(fake.requests.where((r) => r.method != 'GET'), isEmpty);
   });
 
   testWidgets('a teacher the server answers with no notices sees no card', (tester) async {

@@ -128,6 +128,10 @@ Migration `304_ath12_national_championships.sql` checks ATH-11 qualification, ac
 ATH-07 slice 2 (`370_ath07_trainer_recorder_auth.sql`) scopes clearance recording to active school nurses and trainers. `activity-operations-routes.js` uses definer functions for the school sports list, team and student status, and recording. Trainers can access only active athletes on published sports teams. `sports-eligibility-routes.js` accepts an optional annual cutoff for new clearances.
 
 ATH-07 slice 3 (`373_ath07c_physical_form_files.sql`) keeps scanned forms and one-use links in definer-only Health Office tables. `activity-operations-routes.js` handles upload, review and logged download. `health-office-routes.js` sets retention. The feature sweep in `retention.js` commits purges before draining `storage_deletions`.
+
+ATH-07 slice 4 (`384_ath07d_return_to_play_holds.sql`) keeps return-to-play holds, concussion steps and clearance notes in definer-only Health Office tables. `activity-operations-routes.js` places, reads, steps and lifts holds (the lift reuses slice 3's scan and storage path) and sends the plain notices; `health-office-routes.js` sets the district's steps and credentials; `sports-eligibility.js` counts an open hold as "Not medically cleared".
+
+ATH-07 slice 5 (Flutter): `mobile/flutter/lib/ui/screens/activity_ops_screens.dart` holds the team physicals list (the coach's "Removed from play"), the nurse's and trainer's team list and `ReturnToPlayScreen` (place a hold, record a step; lifting is web only), and the guardian's `SportsClearanceCard`, shown in Health office, Traveling teams and Family Forms.
 `athletic-challenge-routes.js` handles open challenges and games with other districts on the same deployment (ATH-14 part B); `federation/challenge.js` signs and checks each message between districts.
 Migration `345_ath14b_cross_district_challenges.sql` keeps each district's challenges and games under its own RLS, delivers signed messages only between opted-in districts and holds no student data.
 Migration `346_ath14b_cross_district_rosters.sql` (slice 3) adds the superintendent's eligibility-sharing switch and the latest roster another district sent for an agreed game, each athlete as only `name` and `eligible`, readable by the receiving school's athletic director alone; `POST`/`GET /api/athletics/cross-district-games/:id/roster` send and read it.
@@ -140,6 +144,7 @@ Slice 2 (`357_ath14_association_oversight.sql`, the same routes file and `athlet
 Slice 3 (`359_ath14_association_officials.sql`, the same two routes files and `federation/challenge.js`) adds playoff officials: the host's oversight mark takes `playoff` (default false; `playoff` on both game rows and on `state_association_games`), the association's Officials and admin groups keep its officials in owner-only `state_association_officials` (`/api/viewer/associations/:id/officials`, retire with a reason) and assign active officials certified on the game day to the playoff games it oversees (`.../playoff-games`, `.../playoff-games/:gameRef/assignments`, remove with a reason; owner-only `state_association_official_assignments`). Each change goes to both districts as the signed kind `association_official` (game, official's name, role, assigned or removed), kept in each district's definer-only `athletic_association_officials_received` and read by either side's athletic director, principal or superintendent (`/api/athletics/cross-district-games/:id/association-officials`). On such a game the ATH-08 assignment guard refuses the district's own request or approval for its contest (`playoff_officials_by_association`, via `eduos_official_contest_playoff`). Assignments and both copies go with the association's game (unlink, or the day-after-game purge).
 
 ATH-13 sanctions, slice 1 (`369_ath13_association_sanctions.sql`, `state-association-routes.js`, `athletic-contest-routes.js` and `federation/challenge.js`): the superintendent sends the signed `association_members` list for a link (`POST /api/district/association-links/:associationId/members`: member schools, sports and teams, names only, kept in owner-only `state_association_members`; unlinking deletes it). The association's athletics and admin groups issue, amend (a new version), rescind and close sanctions and mark fines (`/api/viewer/associations/:id/sanctions...`; owner-only `state_association_sanctions` with append-only versions and events); each change goes to the district as the signed kind `association_sanction`, kept in definer-only `athletic_sanctions_received` and append-only `athletic_sanction_messages_received`, with in-app notices naming only the school. `GET /api/athletics/association-notices` answers the superintendent, the school's principal and athletic director, and the named coach. An ATH-10 correction may carry `sanctionRef` (`athletic_contest_results.sanction_ref`, checked by `eduos_athletic_contest_result_sanction_guard`). Record only: nothing changes eligibility or entries.
+ATH-13 appeals, slice 2 (`383_ath13_sanction_appeals.sql`, the same routes file and `federation/challenge.js`): the superintendent or the sanctioned school's principal files an appeal on the current version by its appeal date (`POST /api/athletics/association-notices/:sanctionRef/appeal`) and withdraws it (`.../appeal/withdraw`), signed as the kind `association_appeal`; the association's athletics and admin groups set the hearing date and only its admin group, never the version's issuer, decides (`/api/viewer/associations/:id/appeals/:appealId/hearing` and `/decide`), signed back as `association_appeal_update`. A decision applies through slice 1's amend or rescind definer; `eduos_state_association_sanction_amend` takes the superseded appeal's message too. Kept in district-tenant definer-only `athletic_sanction_appeals` and append-only `athletic_sanction_appeal_messages`, and owner-only `state_association_sanction_appeals` and append-only `state_association_sanction_appeal_events`.
 Lesson Studio keeps original classroom samples in `public/app/lesson-media/`. The offline exporter `scripts/export-lesson-motion.js` builds the `motion-sample/` bundle. See [offline authoring](../scripts/lesson-media/README.md). Python tools are not used at runtime. Teacher-reviewed text and editable RTF downloads share the same content projection in `public/app/lesson-export.js`; teacher-only source collections contain citations and reuse notes, not imported source content.
 
 Classroom Exchange (COX-01): `src/classroom-exchange-routes.js`, `db/358_classroom_exchange.sql`, `db/378_cox_saved.sql` (account favorites and saved searches), and the teacher, principal and superintendent browser views in `public/app/app.js`. Separate from vendor apps in `marketplace-routes.js`. Free physical lots are local to opted-in schools by default. Cross-district exchange requires both schools to opt in and uses fixed resource labels, never local titles or student information. See [COX-01](COX-01-CLASSROOM-EXCHANGE.md).
@@ -155,6 +160,7 @@ Migration `306_lrn01_resource_standard_alignments.sql` links catalog resources f
 Migration `307_lrn03_course_curriculum_alignments.sql` links courses to state standards sets and preserves independent approval and retirement history.
 
 `curriculum-unit-routes.js` handles course curriculum units: course managers write drafts, the school's principal can review or send them back, and the district curriculum lead has the final say: only they publish or retire, and publishing a new version retires the old one.
+Lesson Studio's reviewed preview posts to the course's `curriculum-units/from-lesson` route. `src/lesson-handoff.js` validates the snapshot and uses the teacher text exporter to create an ordinary curriculum draft. Checkpoints stay in the browser. During the same working session, the teacher can re-preview and confirm a revision-checked PATCH to `/api/learning/curriculum-units/:id/from-lesson` for that same draft. Student exports remain separate; a stale or submitted draft must be handled through Curriculum.
 Migrations `332_lrn04_curriculum_units.sql`, `334_lrn04_principal_curriculum_publishing.sql` `335_lrn04_curriculum_unit_standards.sql` (standards tags from the course's approved LRN-03 sets) and `341_lrn04_curriculum_syllabus_outlines.sql` (a syllabus or unit outline is enough unless the district asks for full units) keep every version, block deletes and edits after submission, and require a publisher other than the author.
 The web app's `VIEWS.curriculum` and the Flutter `curriculum_screen.dart` open from each course card: authors write units, tag them with standards from the course's approved sets and send them for review, principals approve them for the district, and the district publishes or retires them.
 
@@ -199,6 +205,8 @@ Migration
 `322_fin05_vendor_invoices.sql` and the same route file record accounts-payable vendor invoices against an
 issued purchase order, creating the matching FIN-13 `vendor_payment` action and refusing invoices whose
 live total exceeds the order total.
+Migration `379_fin05_purchase_order_receipts.sql` adds line receipts and reasoned reversals. The same routes
+report net received value and invoice coverage without changing FIN-13 decisions.
 `grants-routes.js` and `330_fin11_grants_administration.sql` handle district and school grants,
 independent approval, expenditure limits and closure. The Grants tab in `public/app/app.js`
 and `mobile/flutter/lib/ui/screens/grants_screen.dart` uses those routes for school and district leaders.
@@ -214,7 +222,9 @@ uploads it; every state's Select a District screen lists and searches that state
 the list published as https.
 
 Some work runs as jobs, not routes, started by `package.json` scripts: database migrations, the synthetic
-[restore rehearsal](MIGRATIONS.md#restore-rehearsal-inf-05) (`scripts/restore-drill.js`), retention,
+[restore rehearsal](MIGRATIONS.md#restore-rehearsal-inf-05) (`scripts/restore-drill.js`), the [rollback rehearsal](ROLLBACK.md)
+(`test/integration/rollback.test.js`, skipped unless given the previous release's commit), the
+[load run](PERFORMANCE.md#load-many-sessions-at-once) (`test/integration/load.test.js`, skipped unless asked for), retention,
 webhook delivery, SIS sync, donation charges, arrival escalations and history preservation.
 
 The API starts `src/cox-reminders.js` for Classroom Exchange. It also queues command notices from
@@ -270,6 +280,11 @@ installs on a phone from `/app/`.
 - **Operations counts (OPS-16):** `VIEWS.opsanalytics`, opened from the School and District overview, and
   `operations_analytics_screen.dart` in Flutter show principals, vice principals and the superintendent the
   counts `GET /api/operations-analytics` returns, and nothing more.
+- **Meal service (OPS-09 and OPS-10):** Web `VIEWS.meals` and Flutter `cafeteria_screen.dart` use `src/meal-service-routes.js`.
+  Lunch staff record and void meals at their school and can open the existing operations queue.
+  Principals (including vice principals), superintendents and IT administrators see daily counts.
+  Web `VIEWS.mealaccounts` and the same Flutter screen show school prices and learner accounts.
+  Families see only linked accounts. Lunch staff and district leads can deposit, and only district leads can correct entries.
 - **Payables (FIN-05):** `VIEWS.payables` in the principal and superintendent tabs shows the accounts-payable
   aging report with an as-of date, per-currency bucket totals and a CSV download. `payables_screen.dart` in
   Flutter shows the same report and points CSV download to the web app.
@@ -311,7 +326,9 @@ installs on a phone from `/app/`.
   suspension naming them) reads `/api/athletics/association-notices`; nobody else gets a card. The superintendent's
   link sends the member list with its reference (`.../members`). A score correction can choose an in-force forfeit
   notice (`sanctionRef`). On `/association/`, the Athletics and admin groups issue, amend, rescind and close sanctions
-  and mark fines, each with a reason (`/api/viewer/associations/:id/sanctions`).
+  and mark fines, each with a reason (`/api/viewer/associations/:id/sanctions`). Slice 2: each notice shows its appeals;
+  the superintendent and the school's principal file one (grounds) and withdraw it (reason); on `/association/` the
+  Athletics and admin groups set the hearing date and an admin who didn't issue the version decides it.
 
 `public/index.html` and the `eduos-vision.*` files are the older landing and vision pages.
 
@@ -432,7 +449,8 @@ as the web app.
 - **State association notices (ATH-13 sanctions, slice 1, phone):** `AssociationNoticesEntry` in
   `state_associations_screen.dart`, on the overview (superintendent, principal), the teacher dashboard (athletic
   director, a teacher who coaches) and My teams (coach), reads `/api/athletics/association-notices` and shows nothing
-  when the server answers with none. Read only; never queued.
+  when the server answers with none. Slice 2: each notice's appeals; the superintendent and the school's principal
+  file and withdraw one (straight to the server, never queued); everyone else reads only.
 - **Traveling teams (ATH-14 part C):** `travel_cards_screen.dart`, the athletic trainer's tab. The trainer the host
   athletic director assigned to a game reads the visiting team's medical action cards and marks an athlete treated
   (never queued); under "Our athletes" it reads its own school's athletes' shared action cards. Sending cards, assigning the trainer and the nurse's log update are on the web; the guardian declines

@@ -14,10 +14,7 @@ const { parseCurriculumUnitInput: parse, registerCurriculumUnitRoutes } =
 
 it("validates curriculum unit request bodies", () => {
   const draft = { title: "Fractions", body: "Week 1: halves and quarters." };
-  const lesson = { ...draft, lesson_studio: true };
   for (const [action, valid, invalid] of [
-    ["create", lesson, [{ ...lesson, key: "private" }, { ...lesson, status: "submitted" }, { ...lesson, summary: null }]],
-    ["edit", { ...lesson, revision: "23" }, [lesson, { ...lesson, revision: null }, { ...lesson, revision: 23 }]],
     ["create", { ...draft, kind: "syllabus" }, [{ ...draft, kind: "lesson" }, { ...draft, kind: null }]],
     ["settings", { full_units_required: true }, [{}, { full_units_required: "yes" }, { full_units_required: true, other: 1 }]],
     ["create", draft, [{}, { title: "x" }, { ...draft, title: " " }, { ...draft, title: "x".repeat(201) },
@@ -38,14 +35,35 @@ it("validates curriculum unit request bodies", () => {
   }
 });
 
+it("requires reviewed structured lesson and a bounded opaque revision for Studio updates", () => {
+  const lesson = { title: "Parts", subject: "Math", grade: "3", minutes: "45", standard: "",
+    objective: "Compare", plan: "Teacher plan", student: "Draw", exit: "", key: "Teacher key",
+    activity: "", activityChoice: "", practice: null, storyboard: [], sources: [] };
+  const input = { confirm: true, kind: "unit", lesson, revision: "42" };
+  const output = parse("edit_from_lesson", input);
+  assert.equal(output.revision, "42");
+  assert.equal(output.kind, "unit");
+  assert.match(output.body, /Teacher key/);
+  assert.doesNotMatch(JSON.stringify(output), /lesson_studio/);
+  for (const edit of [{ revision: undefined }, { revision: 42 }, { revision: "-1" }, { revision: "4294967296" },
+    { confirm: false }, { kind: undefined }, { status: "published" }, { authored_by: "teacher" },
+    { lesson: { ...lesson, district_id: "foreign" } }]) {
+    assert.throws(() => parse("edit_from_lesson", { ...input, ...edit }), { status: 400 });
+  }
+  for (const invalid of [null, [], 1]) assert.throws(() => parse("edit_from_lesson", invalid), { status: 400 });
+  assert.throws(() => parse("edit", { revision: "42" }), { status: 400 });
+});
+
 it("registers curriculum unit routes with session-first account limiting and write CSRF", () => {
   const routes = [];
   const capture = method => (path, ...handlers) => routes.push({ method, path, handlers });
   registerCurriculumUnitRoutes({ get: capture("GET"), post: capture("POST"), patch: capture("PATCH"), put: capture("PUT") });
   assert.deepEqual(routes.map(r => `${r.method} ${r.path}`), [
     "POST /api/learning/courses/:id/curriculum-units",
+    "POST /api/learning/courses/:id/curriculum-units/from-lesson",
     "POST /api/learning/curriculum-units/:id/versions",
     "PATCH /api/learning/curriculum-units/:id",
+    "PATCH /api/learning/curriculum-units/:id/from-lesson",
     "POST /api/learning/curriculum-units/:id/submit",
     "POST /api/learning/curriculum-units/:id/return",
     "POST /api/learning/curriculum-units/:id/school-review",

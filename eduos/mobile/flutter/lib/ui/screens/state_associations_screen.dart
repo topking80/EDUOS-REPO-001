@@ -328,14 +328,44 @@ const _sanctionChanges = {
   'fine_waived': 'Fine waived',
 };
 const _levels = {'varsity': 'Varsity', 'junior_varsity': 'Junior varsity', 'freshman': 'Freshman', 'middle_school': 'Middle school'};
+const _appealStatus = {
+  'open': ('expected', 'Appeal open'),
+  'withdrawn': ('absent', 'Appeal withdrawn'),
+  'decided': ('present', 'Appeal decided'),
+  'superseded': ('absent', 'Appeal closed by an amendment'),
+};
+const _appealDecisions = {
+  'upheld': 'Upheld: the sanction stands',
+  'reduced': 'Reduced: the association sent a new version',
+  'overturned': 'Overturned: the sanction is rescinded',
+};
+const _appealChanges = {
+  'filed': 'Appeal filed',
+  'withdrawn': 'Appeal withdrawn',
+  'hearing_set': 'Hearing set',
+  'decided': 'Decided',
+  'superseded': 'Closed by an amendment',
+};
+const _appealErrors = {
+  'appeal_deadline_passed': 'The appeal date has passed, so it can\'t be appealed in EduOS.',
+  'already_appealed': 'This version already has an appeal.',
+  'not_in_force': 'That sanction was rescinded or closed, so it can\'t be appealed.',
+  'link_not_found': 'Your district no longer links to that association.',
+  'appeal_not_open': 'That appeal isn\'t open any more. Pull down to refresh.',
+  'invalid_appeal': 'Give the grounds in 3 to 2,000 characters.',
+  'appeal_filer_required': 'Only the superintendent or the school\'s principal can do this.',
+};
 const _fineStatus = {'unpaid': 'not paid', 'paid': 'paid', 'waived': 'waived'};
 
 /// ATH-13 sanctions, slice 1 (GET /api/athletics/association-notices): the
 /// district's state association notices, read only. The server answers each
 /// reader with what they may read: the superintendent every notice, the
 /// school's principal and athletic director their school's, a coach only a
-/// suspension naming them. Everyone else gets none, so nothing shows. Nothing
-/// is written from the phone and nothing goes in the offline queue.
+/// suspension naming them. Everyone else gets none, so nothing shows.
+/// Slice 2: every reader sees each notice's appeals; the superintendent, or
+/// the sanctioned school's principal, files one with its grounds and
+/// withdraws it (the server's canAppeal and canWithdraw, checked again there).
+/// Those two writes go straight to the server: nothing goes in the offline queue.
 class AssociationNoticesEntry extends StatefulWidget {
   const AssociationNoticesEntry({super.key});
 
@@ -345,6 +375,63 @@ class AssociationNoticesEntry extends StatefulWidget {
 
 class _AssociationNoticesEntryState extends State<AssociationNoticesEntry> {
   Future<List<Json>>? _notices;
+  bool _busy = false;
+
+  Future<void> _send(String path, Map<String, Object?> body, String done) async {
+    setState(() => _busy = true);
+    try {
+      await AppScope.read(context).api.post(path, body);
+      if (!mounted) return;
+      toast(context, done);
+      setState(() {
+        _notices = _load();
+      });
+    } on ApiException catch (e) {
+      if (mounted) toast(context, _appealErrors[e.error] ?? (e.isOffline ? 'You\'re offline. Nothing was sent.' : 'Couldn\'t send it. Try again.'));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  // One line: the server takes the grounds and the reason without line breaks.
+  static String _line(String v) => v.replaceAll(RegExp(r'\s+'), ' ').trim();
+
+  Future<void> _appeal(Json n) async {
+    final grounds = await promptText(context,
+        title: 'Appeal this sanction?',
+        text: 'The association gets your grounds at once and sets a hearing date. Don\'t name a student.',
+        label: 'Grounds for the appeal',
+        action: 'Appeal',
+        maxLength: 2000);
+    if (grounds == null || !mounted) return;
+    await _send('/api/athletics/association-notices/${str(n['sanctionRef'])}/appeal', {'grounds': _line(grounds)}, 'Appeal filed. The association has it now.');
+  }
+
+  Future<void> _withdraw(Json n) async {
+    final reason = await promptText(context, title: 'Withdraw the appeal?', text: 'The association is told at once.', label: 'Reason', action: 'Withdraw');
+    if (reason == null || !mounted) return;
+    await _send('/api/athletics/association-notices/${str(n['sanctionRef'])}/appeal/withdraw', {'reason': _line(reason)}, 'Appeal withdrawn. The association is told.');
+  }
+
+  Widget _appealView(BuildContext context, Json a) {
+    final (chip, chipText) = _appealStatus[str(a['status'])] ?? ('expected', str(a['status']));
+    final small = Theme.of(context).textTheme.bodySmall;
+    return Padding(
+      padding: const EdgeInsets.only(top: 6),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text('Appeal of version ${integer(a['version'])}', style: Theme.of(context).textTheme.labelLarge),
+        Align(alignment: Alignment.centerLeft, child: StatusChip(chip, text: chipText)),
+        Text('Grounds: ${str(a['grounds'])}'),
+        if (a['hearingOn'] != null) Text('Hearing on ${_day(a['hearingOn'])}', style: small),
+        if (a['decision'] != null) Text(_appealDecisions[str(a['decision'])] ?? str(a['decision']), style: small),
+        for (final h in objs(a['history']))
+          Text('${_appealChanges[str(h['change'])] ?? str(h['change'])}'
+              '${h['decision'] == null ? '' : ': ${_appealDecisions[str(h['decision'])] ?? str(h['decision'])}'}'
+              '${str(h['change']) == 'hearing_set' && h['hearingOn'] != null ? ' for ${_day(h['hearingOn'])}' : ''}, ${_day(h['at'])}'
+              '${h['note'] == null ? '' : ': ${str(h['note'])}'}', style: small),
+      ]),
+    );
+  }
 
   @override
   void didChangeDependencies() {
@@ -401,6 +488,20 @@ class _AssociationNoticesEntryState extends State<AssociationNoticesEntry> {
         for (final h in objs(n['history']))
           Text('${_sanctionChanges[str(h['change'])] ?? str(h['change'])}, version ${integer(h['version'])}, ${_day(h['receivedAt'])}'
               '${h['note'] == null ? '' : ': ${str(h['note'])}'}', style: small),
+        for (final a in objs(n['appeals'])) _appealView(context, a),
+        if (n['canAppeal'] == true || (n['canWithdraw'] == true && objs(n['appeals']).any((a) => str(a['status']) == 'open')))
+          Wrap(spacing: 8, children: [
+            if (n['canAppeal'] == true)
+              OutlinedButton(
+                onPressed: _busy ? null : () => _appeal(n),
+                child: Text('Appeal', semanticsLabel: 'Appeal ${_sanctionKinds[str(n['kind'])] ?? str(n['kind'])}: ${_target(n)}'),
+              ),
+            if (n['canWithdraw'] == true && objs(n['appeals']).any((a) => str(a['status']) == 'open'))
+              OutlinedButton(
+                onPressed: _busy ? null : () => _withdraw(n),
+                child: Text('Withdraw appeal', semanticsLabel: 'Withdraw appeal: ${_sanctionKinds[str(n['kind'])] ?? str(n['kind'])}: ${_target(n)}'),
+              ),
+          ]),
       ]),
     );
   }
