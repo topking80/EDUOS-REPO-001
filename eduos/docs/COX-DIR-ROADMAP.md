@@ -22,7 +22,7 @@ Pilot scope and data rules: [COX-01](COX-01-CLASSROOM-EXCHANGE.md).
 | COX-04 | Staff notifications and reminders | In review. Migration 371 adds neutral notices for listing, claim and pickup changes. The first confirmation alerts district leads. After 24 hours the outstanding side and superintendents without a local decision receive reminders. Unconfirmed reservations trigger reminders in their last 12 hours. |
 | COX-05 | Search, categories and filters | Merged #854: browser search and combined category/condition filters over the authorized loaded catalog; server pagination and native parity remain separate. |
 | COX-06 | Saved searches and favorites | Web and API (COX-06B) persist favorites and one filter set per account and district. Native parity remains for COX-09. |
-| COX-07 | School asset-release authorization | Planned |
+| COX-07 | School asset-release authorization | Web and API use independent publication review for release. School refusals require an audited reason. Native parity remains for COX-09. |
 | COX-08 | Inventory integration | Planned |
 | COX-09A | Flutter teacher screens | Planned |
 | COX-09B | Flutter principal screens | Planned |

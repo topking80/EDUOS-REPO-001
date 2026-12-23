@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { after, before, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -219,11 +220,26 @@ describe("COX-01 Classroom Exchange", { skip: !PG_URL, concurrency: false }, () 
     assert.equal((await advance("t1",created,"withdraw",{commandId:key})).status,409);
     assert.equal((await advance("t1",created,"approve")).status,409);
     assert.equal((await advance("p2",created,"approve")).status,404);
-    ok(await advance("p1",created,"reject"));
+    // Keep the review and browser commands off the shared principal’s account limit.
+    const reviewer = randomUUID();
+    await admin.query("INSERT INTO users(id,oidc_issuer,oidc_subject,display_name,email) VALUES($1,$2,'reviewer','Release reviewer','reviewer@test.invalid')",[reviewer,idp.issuer]);
+    await admin.query("INSERT INTO memberships(user_id,district_id,school_id,role,is_default) VALUES($1,$2,$3,'principal',true)",[reviewer,ID.d1,ID.s1]);
+    sessions.reviewer = await login(server.base,idp,"reviewer",{email:"reviewer@test.invalid",email_verified:true});
+    for (const reason of [undefined, null, "   ", "no", "x".repeat(501), 12])
+      assert.equal((await advance("reviewer",created,"reject",{reason})).status,400);
+    const refusal = {commandId:randomUUID(),reason:"Still needed in class"};
+    ok(await advance("reviewer",created,"reject",refusal));
+    ok(await advance("reviewer",created,"reject",refusal));
+    assert.equal((await advance("reviewer",created,"reject",{...refusal,reason:"Changed reason"})).status,409);
+    assert.equal((await advance("reviewer",created,"approve")).status,409);
+    assert.equal((await advance("t2",created,"request")).status,404);
+    assert.equal(get(await home("t1"),"listings",created).refusalReason,refusal.reason);
+    assert.ok(!("refusalReason" in get(await home("reviewer"),"listings",created)));
     assert.equal(get(await home("t2"),"catalog",created),undefined);
     ok(await advance("t1",created,"edit",{lot:{...lotData,title:"Updated classroom book set"}}));
     ok(await advance("t1",created,"submit"));
-    ok(await advance("p1",created,"approve"));
+    ok(await advance("reviewer",created,"approve"));
+    assert.ok(!("refusalReason" in get(await home("t1"),"listings",created)));
     const visible=get(await home("t2"),"catalog",created);
     assert.equal(visible.title,"Updated classroom book set");
     assert.deepEqual(Object.keys(visible).sort(),["canRequest","category","condition","district","id","ownership","quantity","school","title"]);
@@ -232,7 +248,9 @@ describe("COX-01 Classroom Exchange", { skip: !PG_URL, concurrency: false }, () 
     const own = ok(await make("p1"),201).id;
     ok(await advance("p1",own,"submit"));
     assert.equal((await advance("p1",own,"approve")).status,409);
-    const events=await admin.query("SELECT action FROM classroom_exchange_events WHERE result_id=$1 ORDER BY id",[created]);
+    ok(await advance("p1",own,"withdraw"));
+    const events=await admin.query("SELECT action,refusal_reason FROM classroom_exchange_events WHERE result_id=$1 ORDER BY id",[created]);
+    assert.equal(events.rows[2].refusal_reason,refusal.reason);
     assert.deepEqual(events.rows.map(e=>e.action),["create","submit","reject","edit","submit","approve"]);
   });
 
@@ -272,7 +290,7 @@ describe("COX-01 Classroom Exchange", { skip: !PG_URL, concurrency: false }, () 
     assert.equal((await home("t2")).schools,undefined);
 
     assert.equal(get(await home(who),"requests",winning).status,"reserved");
-    assert.equal(get(await home(who),"requests",winning).expiresAt,null,"a partly acknowledged pickup must not expire");
+    assert.ok(!("expiresAt" in get(await home(who),"requests",winning)),"a partly acknowledged pickup must not expire");
     assert.equal((await claim("p1",winning,"acknowledge")).status,409);
     assert.equal((await claim(who,winning,"cancel")).status,409);
     ok(await claim(who,winning,"acknowledge"));
@@ -516,10 +534,30 @@ describe("COX-01 Classroom Exchange", { skip: !PG_URL, concurrency: false }, () 
       assert.ok(found,`${name} not found for ${title}`);
     };
     await inRow("Send for review"); await wait("In review","Fictional Atlas Book Set");
-    await open("p1"); await click("Review"); await wait("Fictional Atlas Book Set");
+    await open("reviewer"); await click("Review"); await wait("Fictional Atlas Book Set");
     await wait("Cross-district label: Reference books","Fictional Atlas Book Set");
-    await inRow("Publish free lot"); await wait("No listings are waiting");
+    await inRow("Refuse release");
+    assert.equal(await page.eval("document.activeElement.getAttribute('aria-label')"), "Reason for the lister (3–500 characters)");
+    assert.ok(await page.eval("document.documentElement.scrollWidth <= innerWidth"));
+    if (process.env.EDUOS_AXE_PATH) {
+      await page.send("Runtime.evaluate", {expression:readFileSync(process.env.EDUOS_AXE_PATH,"utf8")});
+      assert.deepEqual(await page.eval(`axe.run(document,{runOnly:{type:"tag",values:["wcag2a","wcag2aa","wcag21a","wcag21aa","wcag22a","wcag22aa"]}}).then(r=>r.violations.map(v=>v.id))`),[]);
+    }
+    await page.send("Input.insertText",{text:"Check inventory first"});
+    for (const [key, windowsVirtualKeyCode] of [["Tab",9],["Enter",13]]) {
+      for (const type of ["keyDown","keyUp"]) await page.send("Input.dispatchKeyEvent",{type,key,code:key,windowsVirtualKeyCode,text:key==="Enter"?"\r":""});
+    }
+    await wait("No listings are waiting");
+    assert.equal(await page.eval("document.activeElement.dataset.exchangeTab"),"Review");
+    await open("t1"); await click("My listings"); await wait("Check inventory first");
+    await inRow("Edit draft"); await wait("Save changes");
+    await page.eval("document.querySelector('#main form').elements.authorized.checked=true");
+    await click("Save changes"); await wait("Send for review","Fictional Atlas Book Set");
+    await inRow("Send for review"); await wait("In review","Fictional Atlas Book Set");
+    await open("reviewer"); await click("Review"); await wait("Fictional Atlas Book Set");
+    await inRow("Approve release and publish"); await wait("No listings are waiting");
     await open("outside"); await wait("Reference books");
+    await wait("Release approved","Reference books");
     assert.doesNotMatch(await page.mainText(),/Fictional Atlas Book Set/);
     const filter = async (name,value,event) => page.callFunction("function(name,value,event){const e=document.querySelector('#main [name='+name+']');e.value=value;e.dispatchEvent(new Event(event,{bubbles:true}));}",name,value,event);
     await filter("exchangeSearch","Fictional Atlas Book Set","input");
@@ -560,7 +598,7 @@ describe("COX-01 Classroom Exchange", { skip: !PG_URL, concurrency: false }, () 
     await filter("exchangeSearch","REFERENCE BOOKS","input");
     await click("Save current search");
     await click("Clear filters");
-    await open("p1"); await wait("Available lots");
+    await open("reviewer"); await wait("Available lots");
     assert.doesNotMatch(await page.mainText(),/Remove favorite/);
     assert.equal(await page.eval("[...document.querySelectorAll('#main button')].find(b=>b.textContent==='Restore saved search').disabled"),true);
     await open("outside"); await wait("Reference books","Reference books");
@@ -568,7 +606,8 @@ describe("COX-01 Classroom Exchange", { skip: !PG_URL, concurrency: false }, () 
     await click("Restore saved search");
     assert.equal(await page.eval("document.querySelector('[name=exchangeSearch]').value"),"REFERENCE BOOKS");
     await inRow("Request lot","Reference books"); await wait("Already requested.","Reference books");
-    await open("p1"); await click("Requests"); await wait("Reference books");
+    await open("reviewer"); await click("Requests"); await wait("Reference books");
+    await wait("Release approved at publication","Reference books");
     await inRow("Reserve requested lot","Reference books"); await wait("within 48 hours","Reference books");
     await inRow("Confirm pickup","Reference books"); await click("Confirm pickup","dialog[open]");
     await wait("One side has confirmed pickup","Reference books");
@@ -670,12 +709,63 @@ describe("COX-01 Classroom Exchange", { skip: !PG_URL, concurrency: false }, () 
     await hidden();
   });
 
+  const actorContext = runtime => (user, role, school, district = ID.d1) => runtime.query(`SELECT
+      set_config('app.user_id',$1,false), set_config('app.role',$2,false), set_config('app.membership_role',$2,false),
+      set_config('app.school_id',$3,false), set_config('app.district_id',$4,false)`, [user, role, school, district]);
+
+  it("COX-07 guards decisions and pickup through the runtime command", async () => {
+    const runtime = new pg.Client(db.appUrl);
+    await runtime.connect();
+    const context = actorContext(runtime);
+    const act = async (action, id, body) => (await runtime.query(
+      "SELECT eduos_cox_command($1,$2,gen_random_uuid(),$3) AS id", [action,id,body])).rows[0].id;
+    const principal = USERS.p1[0];
+    try {
+      await context(principal,"principal",ID.s1);
+      const own = await act("create",null,lotData);
+      await act("submit",own);
+      for (const action of ["approve","reject"])
+        await assert.rejects(act(action,own,action === "reject" ? {reason:"Still needed"} : null),{code:"55000"});
+      await context(USERS.t1[0],"teacher",ID.s1);
+      const lot = await act("create",null,lotData);
+      await act("submit",lot);
+      await assert.rejects(act("approve",lot),{code:"55000"});
+      await context(USERS.p2[0],"principal",ID.s2);
+      await assert.rejects(act("approve",lot),{code:"P0002"});
+      await context(outside,"teacher",ID.sd2,ID.d2);
+      await assert.rejects(act("reject",lot,{reason:"Still needed"}),{code:"P0002"});
+      await context(principal,"principal",ID.s1);
+      await admin.query("UPDATE memberships SET status='disabled' WHERE user_id=$1",[principal]);
+      try { await assert.rejects(act("approve",lot),{code:"42501"}); }
+      finally { await admin.query("UPDATE memberships SET status='active' WHERE user_id=$1",[principal]); }
+      for (const body of [null, {reason:"  "}, {reason:42}, {reason:"x".repeat(501)}])
+        await assert.rejects(act("reject",lot,body),{code:"23514"});
+      await act("reject",lot,{reason:"Still needed"});
+      await assert.rejects(act("approve",lot),{code:"55000"});
+      await assert.rejects(runtime.query("UPDATE classroom_exchange_events SET refusal_reason=NULL"),{code:"42501"});
+      // Simulate a stale claim that cannot be created through the API.
+      const {rows:[request]} = await admin.query(`INSERT INTO classroom_exchange_claims
+        (district_id,lot_id,receiving_district_id,school_id,requested_by) VALUES ($1,$2,$1,$3,$4) RETURNING id`,
+      [ID.d1,lot,ID.s2,t2]);
+      assert.equal((await claim("reviewer",request.id,"reserve")).status,409);
+      await assert.rejects(act("reserve",request.id),{code:"55000"});
+      await admin.query("UPDATE classroom_exchange_claims SET status='reserved',expires_at=now()+interval '1 hour' WHERE id=$1",[request.id]);
+      await assert.rejects(act("acknowledge",request.id),{code:"55000"});
+      await context(t2,"teacher",ID.s2);
+      assert.equal(get(await home("t2"),"requests",request.id),undefined);
+      assert.equal((await claim("t2",request.id,"acknowledge")).status,409);
+      await assert.rejects(act("acknowledge",request.id),{code:"55000"});
+      const personal = await act("create",null,{...lotData,ownership:"teacher"});
+      await act("submit",personal);
+      await context(USERS.p2[0],"principal",ID.s2);
+      await act("reject",personal);
+    } finally { await runtime.end(); }
+  });
+
   it("COX-06B enforces own rows, live membership, district and visible lots in runtime SQL", async () => {
     const runtime = new pg.Client(db.appUrl);
     await runtime.connect();
-    const context = (user, role, school, district = ID.d1) => runtime.query(`SELECT
-      set_config('app.user_id',$1,false), set_config('app.role',$2,false), set_config('app.membership_role',$2,false),
-      set_config('app.school_id',$3,false), set_config('app.district_id',$4,false)`, [user, role, school, district]);
+    const context = actorContext(runtime);
     const lot = (await home("t2")).catalog[0].id;
     const add = (user, district = ID.d1, id = lot) => runtime.query(
       "INSERT INTO classroom_exchange_favorites VALUES ($1,$2,$3)", [district,user,id]);

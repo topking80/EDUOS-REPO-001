@@ -9096,10 +9096,16 @@ VIEWS.classroomexchange = async () => {
     for (const control of enabled) control.disabled = true;
     try {
       await api[method](base + path, method === "post" ? { commandId: crypto.randomUUID(), ...body } : body);
-      if (active()) { toast(success); edit = null; await load(); }
+      if (active()) {
+        toast(success);
+        edit = null;
+        await load();
+        if (selected === "Review") view.querySelector('[data-exchange-tab="Review"]')?.focus();
+      }
     } catch (e) {
       if (active()) {
         toast(e.status === 409 && path.startsWith("/favorites/") ? "You have 100 favorites, including hidden lots. Remove a favorite first."
+          : e.status === 400 && path.endsWith("/reject") ? "Enter a reason of 3 to 500 characters."
           : e.status === 400 && path === "/saved-search" ? "Check your filters and use up to 100 characters."
           : e.status === 409 ? "That item or request changed. Check its current status."
           : e.status === 400 ? "Enter an item name and quantity. Leave out contact details and links."
@@ -9119,6 +9125,15 @@ VIEWS.classroomexchange = async () => {
   const row = (title, ...content) => h("li", {}, h("h3", {}, title), ...content.filter(Boolean));
   const list = (items, empty) => items.length ? h("ul", { class: "list" }, items) : h("p", { class: "muted" }, empty);
   const meta = lot => h("p", { class: "muted" }, `${lot.quantity} items · ${EXCHANGE_CATEGORIES[lot.category]} · ${EXCHANGE_CONDITIONS[lot.condition]} · ${EXCHANGE_OWNERS[lot.ownership]}`);
+  function reviewActions(lot) {
+    if (lot.ownership === "teacher") return controls(
+      lotAction(lot, "approve", "Publish free lot", "Listing published."),
+      lotAction(lot, "reject", "Return for changes", "Returned to the owner."));
+    const refuse = btn("Refuse release", () => reasonForm(slot, "Reason for the lister (3–500 characters)",
+      reason => command(`/lots/${lot.id}/reject`, { reason }, "post", "Release refused."), 500, refuse));
+    const slot = controls(lotAction(lot, "approve", "Approve release and publish", "Release approved."), refuse);
+    return h("div", {}, h("p", {}, "The lister will see your reason for refusal. Leave out names and contact details."), slot);
+  }
   const lotAction = (lot, action, label, success) => btn(label, () => command(`/lots/${lot.id}/${action}`, {}, "post", success));
   const claimAction = (claim, action, label, success) => btn(label, () => command(`/claims/${claim.id}/${action}`, {}, "post", success));
   const select = (name, label, choices, current) => h("label", {}, label,
@@ -9129,7 +9144,7 @@ VIEWS.classroomexchange = async () => {
       const f = form.elements, current = edit;
       await command(current ? `/lots/${current.id}/edit` : "/lots", { lot: {
         title: f.title.value.trim(), category: f.category.value, condition: f.condition.value,
-        ownership: f.ownership.value, quantity: Number(f.quantity.value), authorized: f.authorized.checked, networkKind: f.networkKind.value || null
+        ownership: f.ownership.value, quantity: Number(f.quantity.value), authorized: f.authorized.checked, ...(f.networkKind.value && { networkKind: f.networkKind.value })
       } }, "post", "Draft saved. Send it for review when it’s ready.");
     } },
     h("label", {}, "Item name", h("input", { name: "title", required: true, minlength: 3, maxlength: 100, value: edit?.title ?? "",
@@ -9234,7 +9249,7 @@ VIEWS.classroomexchange = async () => {
           (!query || [l.title, l.school, l.district].some(v => String(v ?? "").toLowerCase().includes(query))));
         count.textContent = matches.length + " of " + data.catalog.length + " loaded lots";
         results.replaceChildren(list(matches.map(l =>
-          row(l.title, meta(l), h("p", {}, `Pickup: ${l.school}${l.district ? " · " + l.district : ""}`),
+          row(l.title, meta(l), l.ownership === "school" && h("p", {}, "Release approved"), h("p", {}, `Pickup: ${l.school}${l.district ? " · " + l.district : ""}`),
             btn(favorites.has(l.id) ? "Remove favorite" : "Add favorite", async () => {
               await command(`/favorites/${l.id}`, {}, favorites.has(l.id) ? "del" : "put");
               if (active()) (view.querySelector(`[data-favorite="${l.id}"]`) || view.querySelector("[data-favorites-only]"))?.focus();
@@ -9272,21 +9287,23 @@ VIEWS.classroomexchange = async () => {
         h("p", { class: "muted" }, "Filters apply only to the loaded catalog."), count, results));
     }
     if (selected === "My listings") return add(draftForm(), card("Your listings", list(data.listings.filter(l => l.mine).map(l =>
-      row(l.title, meta(l), h("p", {}, EXCHANGE_STATUS[l.status]), controls(
+      row(l.title, meta(l), h("p", {}, EXCHANGE_STATUS[l.status]),
+        l.ownership === "school" && h("p", {}, ({ review: "Release pending", rejected: "Release refused",
+          available: "Release approved", reserved: "Release approved", transferred: "Release approved" })[l.status] || "Release inactive"),
+        l.refusalReason && h("p", {}, l.refusalReason), controls(
         ["draft", "rejected"].includes(l.status) && btn("Edit draft", () => { edit = l; render(); view.querySelector('[name="title"]')?.focus(); }),
         l.status === "draft" && lotAction(l, "submit", "Send for review", "Sent for school review."),
         l.canWithdraw && lotAction(l, "withdraw", "Withdraw lot", "Listing withdrawn.")))),
     "You haven’t listed any items yet.")));
     if (selected === "Review") return add(card("Listings to review", h("p", {}, "Confirm that the items may leave your school and that the listing contains no student or contact information."),
       list(data.listings.filter(l => l.canReview).map(l => row(l.title, meta(l),
-        l.networkKind && h("p", {}, `Cross-district label: ${EXCHANGE_NETWORK[l.category]?.[l.networkKind]}`), controls(
-        lotAction(l, "approve", "Publish free lot", "Listing published."),
-        lotAction(l, "reject", "Return for changes", "Returned to the owner.")))), "No listings are waiting for your review.")),
+        l.networkKind && h("p", {}, `Cross-district label: ${EXCHANGE_NETWORK[l.category]?.[l.networkKind]}`), reviewActions(l))), "No listings are waiting for your review.")),
       card("Available and reserved school lots", list(data.listings.filter(l => !l.mine && ["available", "reserved"].includes(l.status)).map(l =>
         row(l.title, meta(l), h("p", {}, EXCHANGE_STATUS[l.status]),
           l.canWithdraw && lotAction(l, "withdraw", "Withdraw lot", "Listing withdrawn."))), "No listed lots from other staff.")));
     add(card("Requests and school pickup", list(data.requests.map(c => row(c.title,
       h("p", {}, `${EXCHANGE_STATUS[c.status]} · ${c.quantity} items · ${c.outgoing ? "Pickup at " + c.pickupSchool : "Requested by " + c.receivingSchool}`),
+      c.ownership === "school" && c.status !== "closed" && h("p", {}, "Release approved at publication"),
       c.status === "reserved" && h("p", { class: "muted" }, c.expiresAt ? "Arrange pickup with the offering school within 48 hours of reservation. Both schools confirm after pickup." :
         "One side has confirmed pickup. The lot stays reserved until the other side confirms."),
       controls(c.canReserve && claimAction(c, "reserve", "Reserve requested lot", "Lot reserved for 48 hours."),
