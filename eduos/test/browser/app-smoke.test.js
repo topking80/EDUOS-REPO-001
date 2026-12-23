@@ -27,7 +27,7 @@ const required = process.env.EDUOS_REQUIRE_BROWSER === "1";
 const AXE_PATH = process.env.EDUOS_AXE_PATH && fs.existsSync(process.env.EDUOS_AXE_PATH) ? process.env.EDUOS_AXE_PATH : null;
 const AXE_SOURCE = AXE_PATH ? fs.readFileSync(AXE_PATH, "utf8") : null;
 // UI-03: the widths every screen is checked at (Hallmark's lint set): small phones to a wide desktop.
-const WIDTHS = [320, 375, 414, 768, 1024, 1280, 1440, 1920];
+const WIDTHS = [320, 360, 375, 414, 768, 1024, 1280, 1440, 1920];
 // WCAG 2.0, 2.1 and 2.2, levels A and AA.
 export const AXE_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22a", "wcag22aa"];
 // Keyboard focus, for checks axe can't make: every focusable control shows a
@@ -725,8 +725,8 @@ function mockApi(role, pathname, failWebhookLoads = false) {
       { id: "shift1", staff_user_id: "u1", display_name: "Smoke Test", shift_date: today(), starts_at: "08:00", ends_at: "09:00", department: "library", assignment: "Morning library check-in", status: "scheduled" }
     ] : [], coverage: [], staffing: [] } };
     case "/api/transport/substitute-handoffs": return { data: [{ id: "h1", route_id: "rt1", service_date: "2026-12-22", substitute_user_id: "u-driver", status: "active" }] };
-    case "/api/transport/today": return { data: { routes: role === "driver" ? [
-      { id: "rt1", name: "North", bus_label: "Bus 12", direction: "am", school_name: "Maple", stops: [], counts: { onBoard: 0, expected: 0, alighted: 0 } }
+    case "/api/transport/today": return { data: { routes: role === "driver" || role === "superintendent" ? [
+      { id: "rt1", name: "North", bus_label: "Bus 12", direction: "am", school_id: "s1", school_name: "Maple", stops: [], counts: { onBoard: 0, expected: 12, alighted: 0, notRiding: 2 } }
     ] : [], riders: role === "teacher" ? [
       { display_name: "Alice A", bus_label: "Bus 12", route_name: "North", direction: "am", stop_name: "Oak St", status: "boarded" }
     ] : [] } };
@@ -805,6 +805,7 @@ function mockApi(role, pathname, failWebhookLoads = false) {
     case "/api/students/s1/physical-forms": return { data: [{ id: "f1", waiting: true, scannedAt: "2026-12-01T12:00:00Z" }] };
     case "/api/sports/physical-teams": return { data: [{ id: "a1", title: "Falcons Soccer" }] };
     case "/api/activities/a1/physicals": return { data: { students: [{ studentId: "s1", name: "Gia Hart", status: "missing" }], summary: { missing: 1 } } };
+    case "/api/schools/s1/athletic-directors": return { data: { directors: [], candidates: [{ userId: "u9", name: "Tess Teacher", role: "teacher" }] } };
     case "/api/activities": return { data: [{ id: "a1", school_id: "s1", schoolId: "s1", kind: "sport", title: "Falcons Soccer", description: "", grade_min: null, grade_max: null, meeting_details: "Mon/Wed 3:30", status: "published", member_count: 2, school_name: "Maple", ...(role === "pupil" ? { myStatus: "active" } : {}) }] };
     // Student app Phase D: a learner's own loans for the Today card.
     // APP-09 (1.2a, 1.2b): the desk's holds, overdue books and the notices sent.
@@ -1785,9 +1786,11 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
         if (problem) failures.push(`${role} #/${tab}: ${problem}`);
         if (!problem && role === "principal" && tab === "staffing" && !text.includes("Employee onboarding and offboarding"))
           failures.push("principal #/staffing: employee checklist workspace is missing");
+        if (!problem && role === "principal" && tab === "activities" && !text.includes("Name athletic director"))
+          failures.push("principal #/activities: athletic director picker is missing");
         const driverExpect = { "driver/route": ["Bus 12 · North", "as a substitute for this school day"],
           "principal/transport": ["Bus drivers", "Create handoff", "End handoff", "Revoke handoff", "Save driver", "Weekly driver plans", "Monday · Bus 12 · North", "Waiting for approval", "Propose a weekly plan", "Check coverage"],
-          "superintendent/transport": ["Bus drivers", "Weekly driver plans", "Approve", "Decline", "Withdraw", "Check coverage"] }[`${role}/${tab}`];
+          "superintendent/transport": ["not riding", "Bus drivers", "Weekly driver plans", "Approve", "Decline", "Withdraw", "Check coverage"] }[`${role}/${tab}`];
         if (!problem) for (const want of driverExpect || []) if (!text.includes(want)) failures.push(`${role} #/${tab}: "${want}" is missing`);
         if (!problem && role === "principal" && tab === "transport" && text.includes("Approve")) failures.push("principal #/transport: only the superintendent approves driver plans");
         const crewExpect = { "principal/transport": ["Dismissal and transport crew", "Sam Officer", "School resource officer", "Remove", "Add to crew"],

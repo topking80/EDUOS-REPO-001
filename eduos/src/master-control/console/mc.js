@@ -66,7 +66,7 @@ async function nodePanel(id) {
   const out = [h("section", { class: "card", "aria-label": "Node" }, h("h2", {}, n.name),
     h("p", { class: "muted" }, `${kindLabel(n.kind)}${n.jurisdiction_id ? ` · ${n.jurisdiction_id}` : ""}${n.tenant_ref ? ` · tenant ${n.tenant_ref}` : ""} · from ${n.effective_from}${n.effective_to ? ` to ${n.effective_to}` : ""} · `, h("code", {}, n.id)))];
   if (d.assignments) out.push(h("section", { class: "card", "aria-label": "Roles here" }, h("h3", {}, "Roles here"),
-    d.assignments.length ? h("table", {}, h("tr", {}, h("th", {}, "Who"), h("th", {}, "Role"), h("th", {}, "Period"), h("th", {}, "")),
+    d.assignments.length ? h("table", {}, h("tr", {}, h("th", {}, "Who"), h("th", {}, "Role"), h("th", {}, "Period"), h("th", {}, "Action")),
       d.assignments.map(a => h("tr", {}, h("td", {}, a.name || a.principal_id), h("td", {}, a.role), h("td", {}, `${a.effective_from}${a.effective_to ? ` – ${a.effective_to}` : ""} ${a.status}`),
         h("td", {}, a.status === "active" ? h("button", { class: "link", type: "button", onclick: () => revokeRole(a) }, "Revoke") : "")))) : h("p", { class: "muted" }, "No roles yet.")));
   const roleCap = n.kind === "district" || n.kind === "school" ? "tenant.roles.assign" : "federation.roles.assign";
