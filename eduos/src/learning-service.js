@@ -82,7 +82,7 @@ export async function courseGradeData(client, courseId, studentIds, { learnerVie
       FROM assignment_submissions WHERE assignment_id=ANY($1::uuid[]) AND student_id=ANY($2::uuid[])`, [ids, studentIds]) : [];
   const atts = ids.length ? await rows(client, `SELECT assignment_id,student_id,attempt_no,status,total_points::float8 AS total,possible_points::float8 AS possible
       FROM quiz_attempts WHERE assignment_id=ANY($1::uuid[]) AND student_id=ANY($2::uuid[]) ORDER BY attempt_no`, [ids, studentIds]) : [];
-  // LRN-06 (db/374, db/375): each learner's own version's due date, for the whole course in one query.
+  // LRN-06 (db/374, db/376): each learner's own version's due date, for the whole course in one query.
   // Points and category stay the base assignment's.
   const dues = ids.length && studentIds.length ? new Map((await rows(client, `SELECT assignment_id,student_id,due_at FROM eduos_course_version_dues($1,$2::uuid[])`,
       [courseId, studentIds])).map(d => [`${d.assignment_id}:${d.student_id}`, d.due_at])) : new Map();

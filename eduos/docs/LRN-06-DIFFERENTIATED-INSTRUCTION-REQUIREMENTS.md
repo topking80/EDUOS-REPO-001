@@ -155,7 +155,7 @@ Follow-ups to slice 1 (server, `test/integration/lrn06-followups.test.js`):
   it was made on, never a group or version id or a group's name.
 - The gradebook (`courseGradeData`) reads every learner's own version due
   dates for the course in one query, `eduos_course_version_dues`
-  (`db/375_lrn06_followups.sql`), with the same results and access checks as
+  (`db/376_lrn06_followups.sql`), with the same results and access checks as
   one `eduos_learner_version_of` call per learner per assignment. On a course
   of 30 learners and 40 assignments: about 0.1 s instead of about 12 s.
 - The teacher dashboard (`src/teacher-dashboard-routes.js`) and class plans

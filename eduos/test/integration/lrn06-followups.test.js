@@ -1,4 +1,4 @@
-// LRN-06 follow-ups (db/374, db/375) against real PostgreSQL, as the runtime
+// LRN-06 follow-ups (db/374, db/376) against real PostgreSQL, as the runtime
 // role: a family with two children in different groups sees each child's own
 // version in the legacy assignments list; the records export carries the
 // version a learner's work was made on; the gradebook's set-based due dates
@@ -11,7 +11,7 @@ import { PG_URL, ID, USERS, startIdp, baseEnv, run, createDatabase, seed, startS
 const skip = PG_URL ? false : "set EDUOS_TEST_PG_URL to a PostgreSQL 15+ superuser URL to run";
 const DAY = 86_400_000;
 const iso = days => new Date(Date.now() + days * DAY).toISOString();
-// The per-learner, per-assignment query courseGradeData ran before db/375.
+// The per-learner, per-assignment query courseGradeData ran before db/376.
 const OLD_DUES = `SELECT x.id AS assignment_id,s.id AS student_id,v.due_at FROM unnest($1::uuid[]) x(id) CROSS JOIN unnest($2::uuid[]) s(id)
   CROSS JOIN LATERAL eduos_learner_version_of(x.id,s.id,false) v WHERE v.due_at IS NOT NULL`;
 const NEW_DUES = "SELECT assignment_id,student_id,due_at FROM eduos_course_version_dues($1,$2::uuid[])";
