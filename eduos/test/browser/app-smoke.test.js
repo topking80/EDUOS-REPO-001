@@ -27,7 +27,7 @@ const required = process.env.EDUOS_REQUIRE_BROWSER === "1";
 const AXE_PATH = process.env.EDUOS_AXE_PATH && fs.existsSync(process.env.EDUOS_AXE_PATH) ? process.env.EDUOS_AXE_PATH : null;
 const AXE_SOURCE = AXE_PATH ? fs.readFileSync(AXE_PATH, "utf8") : null;
 // UI-03: the widths every screen is checked at (Hallmark's lint set): small phones to a wide desktop.
-const WIDTHS = [320, 375, 414, 768, 1024, 1280, 1440, 1920];
+const WIDTHS = [320, 360, 375, 414, 768, 1024, 1280, 1440, 1920];
 // WCAG 2.0, 2.1 and 2.2, levels A and AA.
 export const AXE_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22a", "wcag22aa"];
 // Keyboard focus, for checks axe can't make: every focusable control shows a
@@ -197,7 +197,15 @@ const AT13_FINE = { sanctionRef: "sn1", associationId: "sa2", associationName: "
   receivedAt: "2026-12-20T15:00:00Z", updatedAt: "2026-12-20T15:00:00Z", history: [{ version: 1, change: "issued", note: null, receivedAt: "2026-12-20T15:00:00Z" }], resultCorrection: null };
 const AT13_SUSPENSION = { ...AT13_FINE, sanctionRef: "sn2", kind: "coach_suspension", targetKind: "coach", teamSport: "Falcons Soccer", teamLevel: "varsity", coachName: "Casey Coach",
   reasonCode: "conduct", summary: "Conduct toward an official.", fineAmountCents: null, fineDueOn: null, fineStatus: null, startsOn: "2099-02-01", games: 2 };
-const ath13Notices = role => role === "superintendent" || role === "principal" ? [AT13_FINE, AT13_SUSPENSION] : role === "coach" ? [AT13_SUSPENSION] : [];
+// ATH-13 appeals (slice 2): the suspension has an open appeal with a hearing date; the superintendent and the principal may
+// appeal the fine and withdraw the suspension's appeal; the coach reads their own appeal with no button.
+const AT13_APPEAL = { appealRef: "ap1", version: 1, status: "open", grounds: "The official's report names another coach.", hearingOn: "2099-03-08", decision: null,
+  filedAt: "2026-12-21T15:00:00Z", updatedAt: "2026-12-22T15:00:00Z", history: [{ direction: "sent", change: "filed", note: null, hearingOn: null, decision: null, at: "2026-12-21T15:00:00Z" },
+    { direction: "received", change: "hearing_set", note: null, hearingOn: "2099-03-08", decision: null, at: "2026-12-22T15:00:00Z" }] };
+let at13Sent = [];
+const ath13Notices = role => role === "superintendent" || role === "principal"
+  ? [{ ...AT13_FINE, appeals: [], canAppeal: true, canWithdraw: true }, { ...AT13_SUSPENSION, appeals: [AT13_APPEAL], canAppeal: false, canWithdraw: true }]
+  : role === "coach" ? [{ ...AT13_SUSPENSION, appeals: [AT13_APPEAL], canAppeal: false, canWithdraw: false }] : [];
 const MC_ANA = "a1111111-0000-4000-8000-000000000001", MC_BEN = "b2222222-0000-4000-8000-000000000002", MC_CARA = "c3333333-0000-4000-8000-000000000003";
 const MC_TRAINER = "d4444444-0000-4000-8000-000000000004", SS_ID = "5a000001-0000-4000-8000-000000000005", SS_CHILD = "c1000001-0000-4000-8000-000000000006",
   SS_PROOF = "5f000001-0000-4000-8000-000000000007";
@@ -717,8 +725,8 @@ function mockApi(role, pathname, failWebhookLoads = false) {
       { id: "shift1", staff_user_id: "u1", display_name: "Smoke Test", shift_date: today(), starts_at: "08:00", ends_at: "09:00", department: "library", assignment: "Morning library check-in", status: "scheduled" }
     ] : [], coverage: [], staffing: [] } };
     case "/api/transport/substitute-handoffs": return { data: [{ id: "h1", route_id: "rt1", service_date: "2026-12-22", substitute_user_id: "u-driver", status: "active" }] };
-    case "/api/transport/today": return { data: { routes: role === "driver" ? [
-      { id: "rt1", name: "North", bus_label: "Bus 12", direction: "am", school_name: "Maple", stops: [], counts: { onBoard: 0, expected: 0, alighted: 0 } }
+    case "/api/transport/today": return { data: { routes: role === "driver" || role === "superintendent" ? [
+      { id: "rt1", name: "North", bus_label: "Bus 12", direction: "am", school_id: "s1", school_name: "Maple", stops: [], counts: { onBoard: 0, expected: 12, alighted: 0, notRiding: 2 } }
     ] : [], riders: role === "teacher" ? [
       { display_name: "Alice A", bus_label: "Bus 12", route_name: "North", direction: "am", stop_name: "Oak St", status: "boarded" }
     ] : [] } };
@@ -797,6 +805,7 @@ function mockApi(role, pathname, failWebhookLoads = false) {
     case "/api/students/s1/physical-forms": return { data: [{ id: "f1", waiting: true, scannedAt: "2026-12-01T12:00:00Z" }] };
     case "/api/sports/physical-teams": return { data: [{ id: "a1", title: "Falcons Soccer" }] };
     case "/api/activities/a1/physicals": return { data: { students: [{ studentId: "s1", name: "Gia Hart", status: "missing" }], summary: { missing: 1 } } };
+    case "/api/schools/s1/athletic-directors": return { data: { directors: [], candidates: [{ userId: "u9", name: "Tess Teacher", role: "teacher" }] } };
     case "/api/activities": return { data: [{ id: "a1", school_id: "s1", schoolId: "s1", kind: "sport", title: "Falcons Soccer", description: "", grade_min: null, grade_max: null, meeting_details: "Mon/Wed 3:30", status: "published", member_count: 2, school_name: "Maple", ...(role === "pupil" ? { myStatus: "active" } : {}) }] };
     // Student app Phase D: a learner's own loans for the Today card.
     // APP-09 (1.2a, 1.2b): the desk's holds, overdue books and the notices sent.
@@ -1439,6 +1448,13 @@ function startServer() {
           const data = /^\/api\/athletics\/cross-district-games\/[^/]+\/medical-cards$/.test(pathname) ? { sent: (b.studentIds || []).map(studentId => ({ studentId, cards: 1 })), refused: [] } : { id: "x6" };
           res.writeHead(201, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify({ data })); });
       }
+      if (ath13 && pathname.startsWith("/api/athletics/association-notices/") && req.method === "POST") {
+        let raw = ""; req.on("data", c => { raw += c; });
+        return req.on("end", () => { at13Sent.push({ path: pathname, ...JSON.parse(raw || "{}") });
+          const withdraw = pathname.endsWith("/withdraw");
+          res.writeHead(withdraw ? 200 : 201, { "content-type": "application/json", "cache-control": "no-store" });
+          res.end(JSON.stringify({ data: withdraw ? { appealRef: "ap1", status: "withdrawn" } : { appealRef: "ap9", version: 1 } })); });
+      }
       if (pathname.startsWith("/api/district/association-links") && req.method === "POST") {
         let raw = ""; req.on("data", c => { raw += c; });
         return req.on("end", () => { saSent.push({ path: pathname, ...JSON.parse(raw || "{}") });
@@ -1770,9 +1786,11 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
         if (problem) failures.push(`${role} #/${tab}: ${problem}`);
         if (!problem && role === "principal" && tab === "staffing" && !text.includes("Employee onboarding and offboarding"))
           failures.push("principal #/staffing: employee checklist workspace is missing");
+        if (!problem && role === "principal" && tab === "activities" && !text.includes("Name athletic director"))
+          failures.push("principal #/activities: athletic director picker is missing");
         const driverExpect = { "driver/route": ["Bus 12 · North", "as a substitute for this school day"],
           "principal/transport": ["Bus drivers", "Create handoff", "End handoff", "Revoke handoff", "Save driver", "Weekly driver plans", "Monday · Bus 12 · North", "Waiting for approval", "Propose a weekly plan", "Check coverage"],
-          "superintendent/transport": ["Bus drivers", "Weekly driver plans", "Approve", "Decline", "Withdraw", "Check coverage"] }[`${role}/${tab}`];
+          "superintendent/transport": ["not riding", "Bus drivers", "Weekly driver plans", "Approve", "Decline", "Withdraw", "Check coverage"] }[`${role}/${tab}`];
         if (!problem) for (const want of driverExpect || []) if (!text.includes(want)) failures.push(`${role} #/${tab}: "${want}" is missing`);
         if (!problem && role === "principal" && tab === "transport" && text.includes("Approve")) failures.push("principal #/transport: only the superintendent approves driver plans");
         const crewExpect = { "principal/transport": ["Dismissal and transport crew", "Sam Officer", "School resource officer", "Remove", "Add to crew"],
@@ -3065,7 +3083,7 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
     const waitFor = async js => { for (let i = 0; i < 100; i++) { if (await page.eval(js)) return true; await new Promise(r => setTimeout(r, 100)); } return false; };
     const card = `document.querySelector('main section[aria-label="State association notices"]')`;
     const sendLabel = "Send member list to University Interscholastic League (UIL), Texas";
-    ath13 = true; ath14sa = true; saSent = [];
+    ath13 = true; ath14sa = true; saSent = []; at13Sent = [];
     try {
       state.role = "superintendent"; mockSchool = null; page = await Page.open(chrome.port);
       await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/integrations` });
@@ -3087,6 +3105,23 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       for (let i = 0; i < 50 && !saSent.length; i++) await new Promise(r => setTimeout(r, 100));
       if (JSON.stringify(saSent[0]) !== JSON.stringify({ path: "/api/district/association-links/sa2/members", associationRef: "us-tx-uil" })) failures.push(`superintendent member list: ${JSON.stringify(saSent[0])}`);
       if (!(await waitFor(`(document.getElementById("toast")?.textContent || "").includes("Sent 2 schools and 3 teams")`))) failures.push("superintendent member list: no count sent");
+      // Slice 2: the superintendent appeals the fine with its grounds; the suspension's open appeal shows its hearing.
+      const t2 = await page.eval(`${card}?.innerText || ""`);
+      for (const w of ["Appeal of version 1", "Appeal open", "Grounds: The official's report names another coach.", "Hearing on", "Hearing set"])
+        if (!t2.includes(w)) failures.push(`superintendent appeals: "${w}" is missing`);
+      const appealLabel = "Appeal Fine: Maple Elementary";
+      if (!(await page.eval(`!!document.querySelector(${jsLiteral(`button[aria-label="${appealLabel}"]`)})`))) failures.push("superintendent: no Appeal on the fine");
+      if (await page.eval(`!!document.querySelector(${jsLiteral(`button[aria-label^="Appeal Coach suspension"]`)})`)) failures.push("superintendent: Appeal on a version already appealed");
+      await page.eval(`document.querySelector(${jsLiteral(`button[aria-label="${appealLabel}"]`)})?.click()`);
+      const groundsLabel = "Grounds for the appeal (no student names)";
+      if (!(await waitFor(`!!document.querySelector(${jsLiteral(`input[aria-label="${groundsLabel}"]`)})`))) failures.push("superintendent: appealing asks for no grounds");
+      if ((await page.eval(`document.querySelector(${jsLiteral(`input[aria-label="${groundsLabel}"]`)})?.maxLength`)) !== 2000) failures.push("superintendent: grounds aren't up to 2,000 characters");
+      await axeScan(page, "superintendent: appeal grounds", a11y);
+      await page.eval(confirmJs(groundsLabel, "The entry forms were sent on time."));
+      for (let i = 0; i < 50 && !at13Sent.length; i++) await new Promise(r => setTimeout(r, 100));
+      if (JSON.stringify(at13Sent[0]) !== JSON.stringify({ path: "/api/athletics/association-notices/sn1/appeal", grounds: "The entry forms were sent on time." }))
+        failures.push(`superintendent appeal: ${JSON.stringify(at13Sent[0])}`);
+      if (!(await waitFor(`(document.getElementById("toast")?.textContent || "").includes("Appeal filed")`))) failures.push("superintendent appeal: no confirmation");
       if (page.errors.length) failures.push(`superintendent notices: ${page.errors[0].split("\n")[0]}`);
       page.close(); mockSchool = "s1";
 
@@ -3095,6 +3130,15 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       await page.mainText();
       if (!(await waitFor(`(${card}?.innerText || "").includes("Fine: Maple Elementary")`))) failures.push("principal: no state association notices on Clubs & Sports");
       await axeScan(page, "principal: state association notices", a11y);
+      // Slice 2: the principal withdraws the suspension's open appeal with a reason.
+      const withdrawLabel = "Withdraw appeal: Coach suspension: Casey Coach, Falcons Soccer Varsity, Maple Elementary";
+      if (!(await page.eval(`!!document.querySelector(${jsLiteral(`button[aria-label="${withdrawLabel}"]`)})`))) failures.push("principal: no Withdraw appeal");
+      await page.eval(`document.querySelector(${jsLiteral(`button[aria-label="${withdrawLabel}"]`)})?.click()`);
+      if (!(await waitFor(`!!document.querySelector('input[aria-label="Why withdraw the appeal?"]')`))) failures.push("principal: withdrawing asks for no reason");
+      await page.eval(confirmJs("Why withdraw the appeal?", "The coach accepts it"));
+      for (let i = 0; i < 50 && at13Sent.length < 2; i++) await new Promise(r => setTimeout(r, 100));
+      if (JSON.stringify(at13Sent[1]) !== JSON.stringify({ path: "/api/athletics/association-notices/sn2/appeal/withdraw", reason: "The coach accepts it" }))
+        failures.push(`principal withdraw: ${JSON.stringify(at13Sent[1])}`);
       page.close();
 
       state.role = "coach"; page = await Page.open(chrome.port);
@@ -3103,6 +3147,8 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       if (!(await waitFor(`(${card}?.innerText || "").includes("Coach suspension: Casey Coach")`))) failures.push("coach: no own suspension on My teams");
       if ((await page.eval(`${card}?.innerText || ""`)).includes("Fine:")) failures.push("coach: reads a school's fine");
       if (!(await page.eval(`(${card}?.innerText || "").includes("Your state association notices")`))) failures.push("coach: the card isn't headed as their own");
+      if (!(await page.eval(`(${card}?.innerText || "").includes("Appeal open")`))) failures.push("coach: can't read their own suspension's appeal");
+      if (await page.eval(`!!${card}?.querySelector('button[aria-label^="Appeal "], button[aria-label^="Withdraw the appeal"]')`)) failures.push("coach: can file or withdraw an appeal");
       await axeScan(page, "coach: own suspension", a11y);
       page.close();
 
@@ -3115,6 +3161,7 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
         page.close();
       }
       if (saSent.length !== 1) failures.push(`state association notices: ${saSent.length} writes sent, expected 1`);
+      if (at13Sent.length !== 2) failures.push(`state association appeals: ${at13Sent.length} writes sent, expected 2`);
     } finally { page?.close(); ath13 = false; ath14sa = false; mockSchool = "s1"; }
   }
   // ATH-11: the athletic director enters a team in a state championship; the superintendent records a championship,
@@ -5485,7 +5532,15 @@ test("COS-01 district morning brief renders authorized counts, unavailable count
   await layoutScan(page, "COS morning brief", a11y);
   await focusScan(page, "COS morning brief", a11y);
   await motionScan(page, "COS morning brief", a11y);
-  await page.eval('Object.assign(document.documentElement.dataset, { appearance: "light", contrast: "more", text: "larger", spacing: "more", motion: "reduce" })');
+  // Branding recalculates the accent for light surfaces. Setting the dataset alone skips that.
+  const reloadBrief = async () => {
+    await page.eval('document.getElementById("main").replaceChildren()'); // Keep mainText from matching the previous page.
+    await page.send("Page.reload");
+    await page.mainText();
+  };
+  appearance = "light";
+  try { await reloadBrief(); } finally { appearance = "dark"; }
+  await page.eval('Object.assign(document.documentElement.dataset, { contrast: "more", text: "larger", spacing: "more", motion: "reduce" })');
   await axeScan(page, "COS morning brief light/accessibility", a11y);
   await page.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
   assert.equal(await page.eval('document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1'), true);
@@ -5493,7 +5548,8 @@ test("COS-01 district morning brief renders authorized counts, unavailable count
   assert.match(await brief(), /Active safety alerts/);
   await page.send("Emulation.setEmulatedMedia", { features: [] });
   await page.send("Emulation.clearDeviceMetricsOverride");
-  await page.eval('Object.assign(document.documentElement.dataset, { appearance: "dark", contrast: "normal", text: "normal", spacing: "normal", motion: "reduce" })');
+  await reloadBrief();
+  await page.eval('Object.assign(document.documentElement.dataset, { contrast: "normal", text: "normal", spacing: "normal", motion: "reduce" })');
   const waitForBrief = async expression => {
     for (let i = 0; i < 60; i++) { if (await page.eval(expression)) return; await new Promise(resolve => setTimeout(resolve, 100)); }
     assert.fail(`Timed out: ${expression}`);

@@ -6,6 +6,7 @@ import '../app/app_scope.dart';
 import '../app/role_tabs.dart';
 import 'profile_switcher.dart';
 import 'screens/account_screen.dart';
+import 'screens/cafeteria_screen.dart';
 import 'screens/alerts_screen.dart';
 import 'screens/arrival_screen.dart';
 import 'screens/children_screen.dart';
@@ -145,10 +146,11 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
       'safety' when role != 'sro' => const SafetyCenterScreen(embedded: true),
       'safety' => const SafetyScreen(),
       'operations' => const OperationsScreen(),
+      'meals' => const CafeteriaScreen(),
       // HO-01: the nurse's Health office has visits; others keep the operations queue.
       'healthoffice' when role == 'nurse' => HealthOfficeScreen(key: ValueKey(tab.id)),
       'guidance' when role == 'counselor' => const StudentSupportScreen(),
-      'guidance' || 'healthoffice' || 'facilities' || 'meals' => OperationsScreen(key: ValueKey(tab.id), domain: opsTabDomains[tab.id]),
+      'guidance' || 'healthoffice' || 'facilities' => OperationsScreen(key: ValueKey(tab.id), domain: opsTabDomains[tab.id]),
       'attendance' => const AttendanceTodayScreen(),
       'transport' => const TransportScreen(),
       'budgets' => const BudgetsScreen(),

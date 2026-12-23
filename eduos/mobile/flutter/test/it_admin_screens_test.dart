@@ -45,7 +45,7 @@ void main() {
   }
 
   test('only district IT gets the Apps, Classroom devices and Data links tabs', () {
-    expect([for (final t in roleTabs['it_admin']!) t.id], ['apps', 'devices', 'nodes', 'integrations', 'staffing', 'library']);
+    expect([for (final t in roleTabs['it_admin']!) t.id], ['apps', 'devices', 'nodes', 'integrations', 'staffing', 'library', 'meals']);
     for (final role in roleTabs.keys.where((r) => r != 'it_admin')) {
       final ids = [for (final t in roleTabs[role]!) t.id];
       expect(ids, isNot(anyOf(contains('apps'), contains('devices'), contains('integrations'))), reason: role);

@@ -41,6 +41,7 @@ it("registers curriculum unit routes with session-first account limiting and wri
   registerCurriculumUnitRoutes({ get: capture("GET"), post: capture("POST"), patch: capture("PATCH"), put: capture("PUT") });
   assert.deepEqual(routes.map(r => `${r.method} ${r.path}`), [
     "POST /api/learning/courses/:id/curriculum-units",
+    "POST /api/learning/courses/:id/curriculum-units/from-lesson",
     "POST /api/learning/curriculum-units/:id/versions",
     "PATCH /api/learning/curriculum-units/:id",
     "POST /api/learning/curriculum-units/:id/submit",

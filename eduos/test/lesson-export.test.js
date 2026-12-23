@@ -1,3 +1,4 @@
+import { lessonDraft } from "../src/lesson-handoff.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { lessonText, sourceCollectionText, editableRtf } from "../public/app/lesson-export.js";
@@ -50,4 +51,24 @@ test("RTF handles CRLF, CR, tabs, non-ASCII, emoji, and removes raw control byte
   const rtf = editableRtf("a\r\nb\rc\td café 漢 😀\u0000\u001b");
   assert.ok(rtf.includes("a\\par\nb\\par\nc\\tab d caf\\u233? \\u28450? \\u-10179?\\u-8704?"));
   assert.doesNotMatch(rtf, /[^\x20-\x7e\n]/);
+});
+
+test("handoff validates the snapshot and preserves teacher-only text and source policy", () => {
+  const parse = lesson => lessonDraft({ confirm: true, lesson });
+  const unit = parse(draft);
+  assert.match(unit.body, /^Math · Grade 4 · 45 min/);
+  assert.match(unit.body, /Visual cue \(teacher only\): PRIVATE CUE/);
+  assert.match(unit.body, /Practice answer \(teacher only\): B\nPRIVATE EXPLANATION/);
+  assert.match(unit.body, /Rights: https:\/\/example.org\/rights/);
+  assert.equal(parse({ ...draft, objective: " " }).summary, undefined);
+  const source = draft.sources[0];
+  for (const patch of [{ title: " " }, { plan: "x".repeat(8001) }, { minutes: "181" },
+    { activityChoice: "unknown" }, { practice: { ...draft.practice, role: "teacher" } },
+    { practice: { ...draft.practice, key: ["3"] } }, { storyboard: [{ ...draft.storyboard[0], seconds: 61 }] },
+    { storyboard: [{ ...draft.storyboard[0], status: "draft" }] }, { sources: [{ ...source, school_id: "x" }] },
+    { sources: [{ ...source, url: "javascript:bad" }] }, { sources: Array(41).fill(source) },
+    { sources: Array(40).fill({ ...source, rights: "x".repeat(500), url: "https://example.org/" + "x".repeat(550),
+      policy: "https://example.org/" + "x".repeat(550) }) }]) {
+    assert.throws(() => parse({ ...draft, ...patch }), { status: 400 });
+  }
 });

@@ -362,7 +362,9 @@ jobs:
 
   ios-simulator:
     needs: detect-ios-changes
-    if: needs.detect-ios-changes.outputs.ios == 'true'
+    # Owner-approved temporary deferral; set repository variable EDUOS_IOS_SIMULATOR_ENABLED=true to restore.
+    # A skipped simulator build is not iOS release evidence.
+    if: vars.EDUOS_IOS_SIMULATOR_ENABLED == 'true' && needs.detect-ios-changes.outputs.ios == 'true'
     runs-on: macos-15
     timeout-minutes: 35
     defaults:

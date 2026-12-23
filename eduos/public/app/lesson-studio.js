@@ -1,4 +1,4 @@
-import { sourceLabel, lessonText, sourceCollectionText, editableRtf } from "./lesson-export.js";
+import { lessonOmissions, sourceLabel, lessonText, sourceCollectionText, editableRtf } from "./lesson-export.js";
 import { storyboardEditor, renderStoryboard, stopStoryboard, disposeStoryboard } from "./lesson-storyboard.js";
 import { practiceEditor, renderPractice } from "./lesson-practice.js";
 import { activities, activityText, renderActivity, stopActivityAudio } from "./lesson-activities.js";
@@ -618,7 +618,78 @@ function downloadFile(text, basename, editable) {
 function download(d, teacher, editable = false) {
   downloadFile(lessonText(d, teacher), teacher ? "EduOS-teacher-copy" : "EduOS-student-handout", editable);
 }
+async function handoff(snapshot) {
+  by("preview").append(by("handoffTemplate").content.cloneNode(true));
+  const course = by("draftCourse"), kind = by("draftKind"), check = by("reviewCheck"),
+    save = by("saveDraft"), status = by("draftStatus"), label = by("reviewLabel");
+  const omissions = items => {
+    const list = versions.length ? [...items, "session checkpoints"] : items;
+    return list.length ? "Left out: " + list.join(", ") + "." : "";
+  };
+  by("omissions").textContent = omissions(lessonOmissions(snapshot));
+  function reset() {
+    check.checked = false;
+    check.disabled = !course.value;
+    save.disabled = true;
+    label.textContent = "I reviewed this lesson and want to save it as a curriculum draft for " +
+      (course.value ? course.selectedOptions[0].text : "the selected course") + ".";
+  }
+  reset();
+  course.onchange = kind.onchange = reset;
+  check.onchange = () => { save.disabled = !course.value || !check.checked; };
+  status.textContent = "Loading courses…";
+  try {
+    const response = await fetch("/api/learning/courses");
+    if (!response.ok) throw response;
+    const { data } = await response.json();
+    for (const c of data.courses) course.add(new Option([c.title, c.term].filter(Boolean).join(" · "), c.id));
+    status.textContent = data.courses.length ? "" : "You have no courses available for a draft.";
+  } catch {
+    status.textContent = "Could not load courses. Return to the draft and preview again to retry.";
+    return;
+  }
+  save.onclick = async () => {
+    if (snapshot !== reviewed || !check.checked || !course.value || save.disabled) return;
+    course.disabled = kind.disabled = check.disabled = save.disabled = true;
+    status.textContent = "Saving draft…";
+    try {
+      const token = await fetch("/api/csrf");
+      if (!token.ok) throw token;
+      const { csrfToken } = await token.json();
+      if (snapshot !== reviewed) return;
+      const sources = snapshot.sources.map(({ title, url, org, rights, note = "", policy }) =>
+        ({ title, url, org, rights, note, policy }));
+      const response = await fetch("/api/learning/courses/" + encodeURIComponent(course.value) + "/curriculum-units/from-lesson", {
+        method: "POST", headers: { "Content-Type": "application/json", "X-CSRF-Token": csrfToken },
+        body: JSON.stringify({ confirm: true, kind: kind.value, lesson: { ...snapshot, sources } }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw Object.assign(new Error(result.error), { status: response.status });
+      status.textContent = "Draft saved. It awaits the normal review process. " + omissions(result.data.omitted);
+      const link = node("a", "Open Courses");
+      link.href = "/app/#/courses";
+      link.target = "_blank";
+      link.rel = "noopener";
+      status.append(" ", link, " in a new tab and choose Curriculum for " + course.selectedOptions[0].text + ".");
+    } catch (error) {
+      const messages = {
+        full_units_required: "Choose Full curriculum unit for this district.",
+        lesson_already_handed_off: "You already have this lesson in a draft or submitted unit.",
+        400: "Check the lesson fields and links. Use at most 40 sources and 50,000 characters of text.",
+        403: "You do not have permission to save this draft. Check your sign-in.",
+        404: "Course unavailable. Choose another course.",
+      };
+      status.textContent = messages[error.message] || messages[error.status] ||
+        "Could not verify the save. Check Courses before trying again.";
+      course.disabled = kind.disabled = false;
+      reset();
+    }
+    status.focus();
+  };
+}
+
 function editView(focus) {
+  by("handoff")?.remove();
   clearAlternativeChoice();
   disposeStoryboard();
   stopActivityAudio();
@@ -706,6 +777,9 @@ F("activity").onchange = () => updateActivityChoices();
 const practice = practiceEditor(by("practiceEditor"), notice);
 const storyboard = storyboardEditor(by("storyboardEditor"), notice);
 document.addEventListener("visibilitychange", () => { if (document.hidden) stopStoryboard(); });
+by("studio").addEventListener("input", () => {
+  if (reviewed) editView("showPreview");
+});
 by("showPreview").onclick = () => {
   if (!storyboard.validate() || !form.reportValidity() || !practice.validate()) return;
   if (!F("title").value.trim() || !F("student").value.trim()) {
@@ -716,6 +790,7 @@ by("showPreview").onclick = () => {
   clearAlternativeChoice();
   reviewed = draft();
   makeHandout(reviewed);
+  handoff(reviewed);
   by("preview").hidden = false;
   by("studio").hidden = true;
   notice("");

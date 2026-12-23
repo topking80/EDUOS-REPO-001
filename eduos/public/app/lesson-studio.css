@@ -378,3 +378,44 @@ summary {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
+#handoff {
+  overflow-wrap: anywhere;
+}
+#handoff label.buttons {
+  flex-wrap: nowrap;
+  margin: 10px 0;
+}
+#reviewCheck {
+  width: 24px;
+  flex: none;
+  margin: 0;
+}
+#handoff :is(select, button) {
+  border-color: currentColor;
+}
+#handoff button:disabled {
+  color: var(--dim);
+  cursor: default;
+}
+#draftStatus {
+  margin-top: 12px;
+}
+@media (prefers-color-scheme: dark) {
+  #handoff {
+    color-scheme: dark;
+    background: Canvas;
+    color: CanvasText;
+    padding: 16px;
+  }
+  #handoff :is(select, button) {
+    background: ButtonFace;
+    color: ButtonText;
+  }
+  #handoff a {
+    color: LinkText;
+  }
+  #handoff :focus-visible {
+    outline-color: CanvasText;
+  }
+}
