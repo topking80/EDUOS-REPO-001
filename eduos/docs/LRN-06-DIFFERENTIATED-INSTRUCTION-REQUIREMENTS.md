@@ -149,6 +149,25 @@ their assignment.
    never sends a version's questions, so they stay as they are. Learner and family screens are unchanged: the
    server already sends them only their own version. Covered in `mobile/flutter/test/course_groups_test.dart`.
 
+Follow-ups to slice 1 (server, `test/integration/lrn06-followups.test.js`):
+
+- The legacy `GET /api/assignments` list gives a family whose children at the
+  school get different versions one row per child, each with that child's own
+  instructions and due date and labelled with the child (`student_id`,
+  `student_name`); otherwise one row, as before. A child the family is kept
+  from by a custody restriction is never listed.
+- The learner records export (`POST /api/students/:id/records-export`) gives
+  each submission and quiz attempt the instructions and due date of the version
+  it was made on, never a group or version id or a group's name.
+- The gradebook (`courseGradeData`) reads every learner's own version due
+  dates for the course in one query, `eduos_course_version_dues`
+  (`db/376_lrn06_followups.sql`), with the same results and access checks as
+  one `eduos_learner_version_of` call per learner per assignment. On a course
+  of 30 learners and 40 assignments: about 0.1 s instead of about 12 s.
+- The teacher dashboard (`src/teacher-dashboard-routes.js`) and class plans
+  (`src/class-plan-routes.js`) compute no per-learner due, overdue or missing
+  work, so nothing there changes. Class plans show staff the base assignment.
+
 ## Owner's answers (23 December 2026)
 
 The owner answered "Go with all six". The rule that only the teacher places

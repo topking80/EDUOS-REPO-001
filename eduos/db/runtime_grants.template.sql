@@ -2154,3 +2154,5 @@ GRANT SELECT ON support_requests, support_request_replies TO eduos_app;
 GRANT INSERT (district_id, school_id, requester_user_id, category, impact, subject, description) ON support_requests TO eduos_app;
 GRANT INSERT (district_id, request_id, author_user_id, body) ON support_request_replies TO eduos_app;
 GRANT UPDATE (status, updated_at) ON support_requests TO eduos_app;
+-- 376 (LRN-06 follow-ups): a course's learners' own version due dates in one query, for the gradebook.
+GRANT EXECUTE ON FUNCTION eduos_course_version_dues(uuid, uuid[]) TO eduos_app;
