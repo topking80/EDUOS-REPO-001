@@ -3128,7 +3128,7 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       if (!(await waitFor(`(${card}?.innerText || "").includes("Fine: Maple Elementary")`))) failures.push("principal: no state association notices on Clubs & Sports");
       await axeScan(page, "principal: state association notices", a11y);
       // Slice 2: the principal withdraws the suspension's open appeal with a reason.
-      const withdrawLabel = "Withdraw the appeal of Coach suspension: Casey Coach, Falcons Soccer Varsity, Maple Elementary";
+      const withdrawLabel = "Withdraw appeal: Coach suspension: Casey Coach, Falcons Soccer Varsity, Maple Elementary";
       if (!(await page.eval(`!!document.querySelector(${jsLiteral(`button[aria-label="${withdrawLabel}"]`)})`))) failures.push("principal: no Withdraw appeal");
       await page.eval(`document.querySelector(${jsLiteral(`button[aria-label="${withdrawLabel}"]`)})?.click()`);
       if (!(await waitFor(`!!document.querySelector('input[aria-label="Why withdraw the appeal?"]')`))) failures.push("principal: withdrawing asks for no reason");

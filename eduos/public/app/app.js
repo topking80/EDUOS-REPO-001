@@ -11180,7 +11180,7 @@ function noticeAppeals(n) {
       n.canAppeal ? h("span", {}, h("button", { class: "btn small", type: "button", "aria-label": `Appeal ${label}`,
         onclick: e => reasonForm(e.target.parentNode, "Grounds for the appeal (no student names)", grounds =>
           send("/appeal", { grounds }, "Appeal filed. The association has it now."), 2000, e.target) }, "Appeal")) : null,
-      open && n.canWithdraw ? h("span", {}, h("button", { class: "btn small", type: "button", "aria-label": `Withdraw the appeal of ${label}`,
+      open && n.canWithdraw ? h("span", {}, h("button", { class: "btn small", type: "button", "aria-label": `Withdraw appeal: ${label}`,
         onclick: e => reasonForm(e.target.parentNode, "Why withdraw the appeal?", reason =>
           send("/appeal/withdraw", { reason }, "Appeal withdrawn. The association is told."), 500, e.target) }, "Withdraw appeal")) : null) : null];
 }

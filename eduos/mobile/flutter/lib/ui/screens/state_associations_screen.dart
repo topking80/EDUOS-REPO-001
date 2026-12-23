@@ -499,7 +499,7 @@ class _AssociationNoticesEntryState extends State<AssociationNoticesEntry> {
             if (n['canWithdraw'] == true && objs(n['appeals']).any((a) => str(a['status']) == 'open'))
               OutlinedButton(
                 onPressed: _busy ? null : () => _withdraw(n),
-                child: Text('Withdraw appeal', semanticsLabel: 'Withdraw the appeal of ${_sanctionKinds[str(n['kind'])] ?? str(n['kind'])}: ${_target(n)}'),
+                child: Text('Withdraw appeal', semanticsLabel: 'Withdraw appeal: ${_sanctionKinds[str(n['kind'])] ?? str(n['kind'])}: ${_target(n)}'),
               ),
           ]),
       ]),
