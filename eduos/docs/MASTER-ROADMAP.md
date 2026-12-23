@@ -583,7 +583,7 @@ Commerce tables are definer-only with RLS not forced (`db/078`), a reviewed exce
 | INF-02 | Automated district provisioning | Planned / Missing (unverified) | — |
 | INF-03 | National configuration management | Planned / Missing (unverified) | — |
 | INF-04 | Disaster recovery | Partial | `eduos/db/master-control/007_restore_events.sql` |
-| INF-05 | Database backup verification | Planned / Missing (unverified) | — |
+| INF-05 | Database backup verification | Partial — synthetic restore rehearsal delivered, owner environment drill pending | [Procedure](MIGRATIONS.md#restore-rehearsal-inf-05), `test/integration/restore-drill.test.js` |
 | INF-06 | Regional failover | Planned / Missing (unverified) | — |
 | INF-07 | EDEN hardware validation | Partial | `eduos/edge-platform/` |
 | INF-08 | Android production signing | Planned / Missing (unverified) | `.github/workflows/android-apk.yml` |

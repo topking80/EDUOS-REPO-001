@@ -368,7 +368,7 @@ Every money movement keeps initiate, approve and reconcile with different people
 
 | # | ID | PR scope | Who |
 |---|---|---|---|
-| 10.1 | INF-05 | Automated backup verification and restore drill | Agent (scripts), Owner (environment) |
+| 10.1 | INF-05 | Synthetic [restore rehearsal](MIGRATIONS.md#restore-rehearsal-inf-05) delivered, real-environment drill pending | Owner (environment and evidence) |
 | 10.2 | INF-16 | Deployment rollback procedure and test | Agent (scripts), Owner (environment) |
 | 10.3 | INF-11 | Performance and load tests | Agent |
 | 10.4 | INF-17 | Monitoring and SLOs completion | Agent |
