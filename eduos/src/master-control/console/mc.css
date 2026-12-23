@@ -16,4 +16,4 @@ form { display: grid; gap: .45rem; max-width: 34rem; } label { display: grid; ga
 input, select { font: inherit; padding: .3rem .4rem; border: 1px solid var(--line); border-radius: 4px; }
 button.btn { font: inherit; padding: .35rem .8rem; border: 1px solid var(--accent); background: var(--accent); color: #fff; border-radius: 4px; cursor: pointer; justify-self: start; }
 button.link { background: none; border: 0; color: var(--accent); cursor: pointer; font: inherit; padding: 0; text-decoration: underline; }
-code { font-size: .85em; }
+code { font-size: .85em; overflow-wrap: anywhere; }

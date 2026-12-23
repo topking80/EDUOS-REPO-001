@@ -16,7 +16,7 @@ test("a signed bundle checks out against the public key, as base64 or PEM", () =
   const trusted = parsePublicKey(keys.public);
   assert.equal(trusted.fingerprint, keys.fingerprint);
   assert.deepEqual(verifyBundle(pkg, trusted).body, body);
-  const pem = crypto.createPublicKey({ key: Buffer.from(keys.public, "base64"), format: "der", type: "spki" }).export({ type: "spki", format: "pem" });
+  const pem = crypto.createPublicKey({ key: Buffer.from(keys.public.split(".")[0], "base64"), format: "der", type: "spki" }).export({ type: "spki", format: "pem" });
   assert.equal(verifyBundle(pkg, parsePublicKey(pem)).ok, true);
   assert.equal(bundleKeys(""), null);
   assert.throws(() => bundleKeys("short"), /at least 32/);
@@ -37,6 +37,47 @@ test("altered, re-signed, foreign and malformed bundles are refused", () => {
   assert.equal(verifyBundle(noPolicies, trusted).reason, "malformed");
   assert.equal(parsePublicKey("not a key"), null);
   assert.equal(parsePublicKey(crypto.generateKeyPairSync("ec", { namedCurve: "P-256" }).publicKey.export({ type: "spki", format: "pem" })), null, "Ed25519 only");
+});
+
+// Signed by EduOS before SEC-09, with the fixed secret below.
+const FIXED = "sec-09-fixed-test-secret-not-used-anywhere";
+const OLD_FILE = {"format":"eduos-policy-bundle-1","bundle_id":"pb-old","release_id":"rel-old","kind":"release","version":1,"previous_sha256":null,"issued_at":"2026-12-01","effective_from":"2026-12-01","district":{"node_id":"dist-1","name":"Lakeside","tenant_ref":"tenant-1","jurisdiction_id":"US-TX"},"issuer":{"node_id":"sea-tx","name":"TEA"},"catalog_version":"0.6.0","policies":[],"signature":{"alg":"Ed25519","keyFingerprint":"5210ad9c02a2311f581294a29fe7b9ef","sha256":"dbb2c6e428ec55beba9ccb7a4956f1567d9583a18c3550cc020ed1258cd61bd8","value":"bxIQQdhh9MR61k5KyGYOyTYutcjfIptD4edQJi5uJE5gRyGNJtu/W9e9kFhPuauanUmEyQsJKaxNn/eLmGfzCg=="}};
+
+test("SEC-09: one secret always gives the same two keys, so no new secret is needed", () => {
+  assert.equal(bundleKeys(FIXED).fullFingerprint, "5210ad9c02a2311f581294a29fe7b9ef.2e4d36a763842b11ebcabd2ccf488118");
+});
+
+test("SEC-09: a file from before still opens with the old key, and what older versions read hasn't changed", () => {
+  const keys = bundleKeys(FIXED), oldKey = parsePublicKey(keys.public.split(".")[0]);
+  assert.equal(verifyBundle(OLD_FILE, oldKey).ok, true);
+  assert.equal(verifyBundle(OLD_FILE, parsePublicKey(keys.public)).reason, "missing_quantum_safe_signature");
+  const { signature, ...old } = OLD_FILE, now = signBundle(old, keys).signature;
+  const { pq, ...rest } = now;
+  assert.deepEqual(rest, signature, "Ed25519 gives the same signature for the same body and key");
+  assert.equal(pq.alg, "ML-DSA-65");
+});
+
+test("SEC-09: with the pair known, both signatures must pass", () => {
+  const keys = bundleKeys(secret), trusted = parsePublicKey(keys.public), pkg = signBundle(body, keys);
+  const other = signBundle(body, bundleKeys(FIXED)).signature, later = signBundle({ ...body, version: 4 }, keys).signature;
+  const withPq = pq => ({ ...pkg, signature: { ...pkg.signature, pq } });
+  assert.equal(verifyBundle(pkg, trusted).ok, true);
+  assert.equal(verifyBundle(withPq(undefined), trusted).reason, "missing_quantum_safe_signature");
+  assert.equal(verifyBundle(withPq(null), trusted).reason, "missing_quantum_safe_signature");
+  assert.equal(verifyBundle(withPq(later.pq), trusted).reason, "bad_signature", "the ML-DSA-65 signature of another file");
+  assert.equal(verifyBundle(withPq(other.pq), trusted).reason, "wrong_key", "another signer's ML-DSA-65 signature");
+  assert.equal(verifyBundle(withPq({ ...other.pq, keyFingerprint: keys.pq.fingerprint }), trusted).reason, "bad_signature");
+  assert.equal(verifyBundle(withPq({ ...pkg.signature.pq, alg: "none" }), trusted).reason, "malformed");
+  assert.equal(verifyBundle(withPq({ ...pkg.signature.pq, value: 7 }), trusted).reason, "malformed");
+  assert.equal(verifyBundle({ ...pkg, signature: { ...pkg.signature, value: later.value } }, trusted).reason, "bad_signature", "the Ed25519 half still counts");
+});
+
+test("SEC-09: a public key pair is an Ed25519 key, a dot and an ML-DSA-65 key, and nothing else", () => {
+  const keys = bundleKeys(secret), [ed, pq] = keys.public.split(".");
+  assert.equal(parsePublicKey(keys.public).spki, keys.public);
+  assert.equal(parsePublicKey(keys.public).fullFingerprint, keys.fullFingerprint);
+  const smaller = crypto.generateKeyPairSync("ml-dsa-44").publicKey.export({ type: "spki", format: "der" }).toString("base64");
+  for (const bad of [pq, `${pq}.${ed}`, `${ed}.${ed}`, `${ed}.${smaller}`, `${ed}.`, `${ed}.${pq}.${pq}`, `${ed}.not-a-key`]) assert.equal(parsePublicKey(bad), null);
 });
 
 test("missing signing keys and unsigned bundles are refused", () => {
