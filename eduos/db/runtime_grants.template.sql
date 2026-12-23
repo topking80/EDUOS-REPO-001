@@ -2127,3 +2127,16 @@ GRANT EXECUTE ON FUNCTION eduos_viewer_refund_delegate_set(uuid, uuid, timestamp
 REVOKE ALL ON classroom_exchange_reminders FROM eduos_app;
 REVOKE ALL ON FUNCTION eduos_cox_staff(uuid,uuid,uuid) FROM eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_cox_event_notices(uuid,uuid,uuid), eduos_cox_stage_reminders(timestamptz) TO eduos_app;
+
+-- 374 (LRN-06 slice 1): course groups and assignment versions. Learners and
+-- families never read these tables; they get their own version's values from
+-- eduos_learner_version_of. Quiz questions are removed only by the definer.
+GRANT SELECT, INSERT, DELETE ON course_groups, course_group_members TO eduos_app;
+GRANT UPDATE (name, archived_at, updated_at) ON course_groups TO eduos_app;
+GRANT SELECT, INSERT ON assignment_versions TO eduos_app;
+GRANT UPDATE (instructions, due_at, updated_at) ON assignment_versions TO eduos_app;
+REVOKE TRUNCATE ON course_groups, course_group_members, assignment_versions FROM eduos_app;
+REVOKE ALL ON FUNCTION eduos_assignment_current_version(uuid, uuid), eduos_quiz_items_of(uuid), eduos_assignment_version_stamp() FROM eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_course_group_teacher(uuid), eduos_course_group_reader(uuid), eduos_course_group_member_ok(uuid, uuid, uuid),
+  eduos_assignment_version_group_ok(uuid, uuid), eduos_attempt_item_version(uuid), eduos_learner_version_of(uuid, uuid, boolean),
+  eduos_quiz_item_visible(uuid, uuid), eduos_assignment_version_has_work(uuid), eduos_assignment_version_remove(uuid, boolean) TO eduos_app;
