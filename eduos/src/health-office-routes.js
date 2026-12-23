@@ -29,6 +29,7 @@
 //   GET  /api/health/school/cards              principal/VP, nurse; incident leads while an incident is open (logged)
 //   GET  /api/health/my-cards                  a learner, when the district allows (logged)
 //   PUT  /api/health/settings/physical-forms    superintendent {physicalFormRetentionDays}
+//   PUT  /api/health/settings/return-to-play    superintendent {concussionSteps, clearanceCredentials} (ATH-07 slice 4)
 //   PUT  /api/health/settings/cards            superintendent {staffSharingNeedsGuardian, learnerSeesCard}
 //   HO-03, emergency access when the nurse isn't there (db/194):
 //   POST /api/health/students/:id/emergency-access   a teacher of the learner, principal/VP; superintendent during an incident {reason}
@@ -114,7 +115,10 @@ export function registerHealthOfficeRoutes(app) {
   };
 
   // The SQL returns the row only to superintendents, nurses and principals/VPs; others see the defaults.
-  app.get("/api/health/settings", requireSession, limiter, run(async c => settingsView(await one(c, "SELECT * FROM eduos_ho_settings()"))));
+  // ATH-07 slice 4: the district's concussion steps and clearing credentials (db/384) are district rules, not health data.
+  const rulesView = r => ({ concussionSteps: r.steps, clearanceCredentials: r.credentials });
+  app.get("/api/health/settings", requireSession, limiter, run(async c => ({ ...settingsView(await one(c, "SELECT * FROM eduos_ho_settings()")),
+    ...rulesView(await one(c, "SELECT * FROM eduos_rtp_rules()")) })));
   app.put("/api/health/settings", requireSession, limiter, requireCsrf, run(async (c, req) => {
     if (req.actor.role !== "superintendent") throw new HttpError(403, "superintendent_only");
     const b = req.body || {};
@@ -287,6 +291,20 @@ export function registerHealthOfficeRoutes(app) {
     await c.query("SELECT eduos_ho_form_retention($1)", [days]);
     await audit(c, req, "update", "ho_settings", req.actor.districtId, `days=${days}`);
     return settingsView(await one(c, "SELECT * FROM eduos_ho_settings()"));
+  }));
+
+  app.put("/api/health/settings/return-to-play", requireSession, limiter, requireCsrf, run(async (c, req) => {
+    if (req.actor.role !== "superintendent") throw new HttpError(403, "superintendent_only");
+    const { concussionSteps, clearanceCredentials } = req.body || {};
+    if (!Array.isArray(concussionSteps) || concussionSteps.length < 1 || concussionSteps.length > 10) throw new HttpError(400, "steps_1_to_10");
+    const steps = concussionSteps.map(v => text(typeof v === "string" ? v.replace(/\s+/g, " ") : v, 80));
+    if (steps.some(v => !v)) throw new HttpError(400, "steps_1_to_10");
+    if (!Array.isArray(clearanceCredentials) || clearanceCredentials.length < 1 || clearanceCredentials.length > 12
+      || clearanceCredentials.some(v => typeof v !== "string" || !/^[A-Z]{2,8}$/.test(v)) || new Set(clearanceCredentials).size !== clearanceCredentials.length)
+      throw new HttpError(400, "invalid_credentials");
+    await c.query("SELECT eduos_rtp_save_rules($1,$2)", [steps, clearanceCredentials]);
+    await audit(c, req, "update", "ho_settings", req.actor.districtId, `steps=${steps.length};credentials=${clearanceCredentials.length}`);
+    return rulesView(await one(c, "SELECT * FROM eduos_rtp_rules()"));
   }));
 
   app.put("/api/health/settings/cards", requireSession, limiter, requireCsrf, run(async (c, req) => {

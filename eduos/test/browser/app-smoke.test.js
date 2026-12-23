@@ -803,6 +803,13 @@ function mockApi(role, pathname, failWebhookLoads = false) {
     // 37.7.0 commerce (sandbox) screens.
     // COACH-01: a team the teacher coaches; the coach workspace; its staff list.
     case "/api/students/s1/physical-forms": return { data: [{ id: "f1", waiting: true, scannedAt: "2026-12-01T12:00:00Z" }] };
+    // ATH-07 slice 4: the nurse's and trainer's hold list, and a guardian's plain step list.
+    case "/api/students/s1/return-to-play": return { data: { cleared: false, credentials: ["MD", "DO", "NP", "PA"],
+      steps: ["Light aerobic activity", "Moderate activity", "Heavy non-contact activity", "Full-contact practice", "Return to competition"],
+      holds: [{ id: "h1", reason: "concussion", placedAt: "2026-12-18T15:00:00Z", placedBy: "Nora Nurse", liftedAt: null, liftedBy: null, credential: null,
+        steps: [{ stepNo: 1, name: "Light aerobic activity", doneOn: "2026-12-20" }] }] } };
+    case "/api/students/c1/return-to-play": return { data: { cleared: false, holds: [{ placedOn: "2026-12-18",
+      steps: [{ name: "Light aerobic activity", doneOn: "2026-12-20" }, { name: "Moderate activity", doneOn: null }] }] } };
     case "/api/sports/physical-teams": return { data: [{ id: "a1", title: "Falcons Soccer" }] };
     case "/api/activities/a1/physicals": return { data: { students: [{ studentId: "s1", name: "Gia Hart", status: "missing" }], summary: { missing: 1 } } };
     case "/api/schools/s1/athletic-directors": return { data: { directors: [], candidates: [{ userId: "u9", name: "Tess Teacher", role: "teacher" }] } };
@@ -6299,7 +6306,16 @@ test("ATH-07B: only nurses and trainers get the recording controls", { skip: !CH
       for (let i = 0; i < 50 && !await page.eval('document.querySelector("main").innerText.includes("Waiting for review")'); i++)
         await new Promise(r => setTimeout(r, 50));
       assert.equal(await page.eval('document.querySelector("main").innerText.includes("Waiting for review")'), true);
+      // ATH-07 slice 4: place, record a step and lift with a picked file (never the camera).
+      await page.eval('document.querySelector(\'button[aria-label="Show holds for Gia Hart"]\').click()');
+      for (let i = 0; i < 50 && !await page.eval('document.querySelector("main").innerText.includes("Light aerobic activity: done 2026-12-20")'); i++)
+        await new Promise(r => setTimeout(r, 50));
+      assert.equal(await page.eval('document.querySelector("main").innerText.includes("Concussion")'), true, role);
+      assert.equal(await page.eval('!!document.querySelector(\'button[aria-label="Record step for Gia Hart"]\')'), true, role);
+      assert.equal(await page.eval('!!document.querySelector(\'input[type=file][aria-label="Clearance note for Gia Hart"]:not([capture])\')'), true, role);
     }
+    assert.equal(await page.eval('!!document.querySelector(\'button[aria-label="Place hold for Gia Hart"]\')'), role !== "principal", role);
+    assert.equal(await page.eval('!!document.querySelector(\'button[aria-label="Removed from play: Gia Hart"]\')'), false, "only a coach marks removed from play");
     await axeScan(page, role, issues);
     await layoutScan(page, role, issues);
     await motionScan(page, role, issues);
@@ -6318,9 +6334,26 @@ test("ATH-07B: only nurses and trainers get the recording controls", { skip: !CH
     await page.mainText();
     assert.equal(await page.eval('!!document.querySelector("main input[type=file][accept*=pdf]")'), role === "parent", role);
     assert.equal(await page.eval('document.querySelector("main").innerText.includes("List physical forms")'), false);
+    assert.equal(await page.eval('document.querySelector("main").innerText.includes("Moderate activity: not yet")'), role === "parent", role);
+    assert.equal(await page.eval('/concussion|injur|illness/i.test(document.querySelector("main").innerText)'), false, role);
     await axeScan(page, role, issues);
     await layoutScan(page, role, issues);
   }
+  // A coach gets one button and sees no reason, step or note.
+  state.role = "teacher";
+  const coach = await Page.open(chrome.port);
+  t.after(() => coach.close());
+  await coach.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/activities` });
+  await coach.mainText();
+  await coach.eval('document.querySelector(\'button[aria-label="Physicals: Falcons Soccer"]\').click()');
+  for (let i = 0; i < 50 && !await coach.eval('document.querySelector("main").innerText.includes("Gia Hart")'); i++)
+    await new Promise(r => setTimeout(r, 50));
+  assert.equal(await coach.eval('!!document.querySelector(\'button[aria-label="Removed from play: Gia Hart"]\')'), true);
+  assert.equal(await coach.eval('!!document.querySelector(\'button[aria-label="Place hold for Gia Hart"]\') || !!document.querySelector("main input[type=file]")'), false);
+  assert.equal(await coach.eval('/concussion|injur|illness|aerobic/i.test(document.querySelector("main").innerText)'), false);
+  await axeScan(coach, "coach", issues);
+  await layoutScan(coach, "coach", issues);
+  await focusScan(coach, "coach", issues);
   assert.deepEqual([...issues], []);
 });
 
