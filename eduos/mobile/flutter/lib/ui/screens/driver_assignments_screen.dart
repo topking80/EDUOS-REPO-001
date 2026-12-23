@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../app/app_scope.dart';
 import '../../core/api_client.dart';
+import '../../core/format.dart';
 import '../../core/models.dart';
 import '../widgets.dart';
 
@@ -18,6 +19,9 @@ const _gapText = {
   'stop_without_time': 'has a stop with riders and no time',
 };
 const _errors = {
+  'invalid_handoff': 'Check the assigned shift and remove any student details from notes.',
+  'handoff_exists': 'This route already has a handoff for that day.',
+  'handoff_not_closable': 'The handoff may have closed or a run is under way. Reload and check.',
   'run_in_progress': 'Today\'s run is under way. Change the driver after it ends.',
   'driver_change_refused': 'Today\'s run is under way. Change the driver after it ends.',
   'driver_not_in_school': 'That person isn\'t an active driver at this school.',
@@ -37,7 +41,8 @@ String _day(Object? weekday) {
 }
 
 class _Data {
-  const _Data(this.routes, this.plans, this.drivers, this.schools);
+  const _Data(this.routes, this.plans, this.drivers, this.schools, this.handoffs, this.shifts, this.allRoutes);
+  final List<Json> handoffs, shifts, allRoutes;
   final List<Json> routes;
   final List<Json> plans;
   final List<Json> drivers;
@@ -58,6 +63,9 @@ class _DriverAssignmentsScreenState extends State<DriverAssignmentsScreen> {
   Key _key = UniqueKey();
   bool _busy = false;
   final Map<String, String?> _picked = {}; // route id -> chosen driver (null: none)
+  String? _handoffRoute, _shift;
+  final _notes = TextEditingController();
+
   String? _planRoute;
   int _planDay = 1;
   String? _planDriver;
@@ -65,6 +73,12 @@ class _DriverAssignmentsScreenState extends State<DriverAssignmentsScreen> {
   int _coverageDay = 1;
   Json? _coverage;
   bool _coverageFailed = false;
+
+  @override
+  void dispose() {
+    _notes.dispose();
+    super.dispose();
+  }
 
   String? get _role => AppScope.read(context).me?.role;
 
@@ -76,12 +90,18 @@ class _DriverAssignmentsScreenState extends State<DriverAssignmentsScreen> {
       // shortcut: one page of 1,000 drivers, enough for a district; page it if a district outgrows that.
       api.get('/api/users?role=driver&limit=1000'),
       api.get('/api/transport/today'),
+      api.get('/api/transport/substitute-handoffs'),
+      api.get('/api/substitute-coverage/shifts?mode=all'),
     ]);
+    final routes = objs(results[0]['data']);
     return _Data(
-      objs(results[0]['data']).where((r) => r['status'] == 'active').toList(),
+      routes.where((r) => r['status'] == 'active').toList(),
       objs(results[1]['data']),
       objs(results[2]['data']).where((u) => u['status'] == 'active').toList(),
       {for (final r in objs(obj(results[3]['data'])['routes'])) str(r['school_id']): str(r['school_name'], 'School')},
+      objs(results[4]['data']),
+      objs(results[5]['data']),
+      routes,
     );
   }
 
@@ -101,6 +121,8 @@ class _DriverAssignmentsScreenState extends State<DriverAssignmentsScreen> {
       if (!mounted) return;
       toast(context, success);
       _picked.clear();
+      _notes.clear();
+      _shift = null;
       _refresh();
     } on ApiException catch (e) {
       if (mounted) toast(context, e.isOffline ? 'You\'re offline. Nothing was changed.' : _errors[e.error] ?? fallback);
@@ -188,6 +210,16 @@ class _DriverAssignmentsScreenState extends State<DriverAssignmentsScreen> {
         load: _load,
         builder: (context, d, _) {
           final names = {for (final u in d.drivers) str(u['id']): str(u['displayName'])};
+          final api = AppScope.read(context).api;
+          String routeLabel(Json r) => [
+            if (superintendent) d.schools[r['school_id']] ?? 'School',
+            str(r['bus_label']), str(r['name']), _when(r['direction']),
+          ].join(' · ');
+          final labels = {for (final r in d.allRoutes) r['id']: routeLabel(r)};
+          final route = d.routes.where((r) => r['id'] == _handoffRoute).firstOrNull;
+          final shifts = d.shifts.where((s) => route != null && s['schoolId'] == route['school_id'] &&
+              s['roleNeeded'] == 'bus_driver' && s['status'] == 'assigned').toList();
+          final shiftId = shifts.any((s) => s['id'] == _shift) ? _shift : null;
           final schools = [for (final id in {for (final r in d.routes) str(r['school_id'])}) id];
           final planRoute = d.routes.where((r) => str(r['id']) == _planRoute).firstOrNull ?? d.routes.firstOrNull;
           final coverageSchool = schools.contains(_coverageSchool) ? _coverageSchool : schools.firstOrNull;
@@ -310,6 +342,72 @@ class _DriverAssignmentsScreenState extends State<DriverAssignmentsScreen> {
                               '${_gapText[str(g['gap'])] ?? 'has a gap'}: ${integer(g['riders'])} rider${integer(g['riders']) == 1 ? '' : 's'}.'),
                     ]),
                   ),
+              ]),
+            if (principal || superintendent)
+              SectionCard(title: 'Substitute drivers', children: [
+                const Text('Coverage lasts for the shift’s school day. The regular driver stays assigned.'),
+                if (d.routes.isNotEmpty) ...[
+                  DropdownButtonFormField<String>(
+                    isExpanded: true,
+                    itemHeight: null,
+                    value: strOrNull(route?['id']),
+                    decoration: const InputDecoration(labelText: 'Route to cover'),
+                    items: [for (final r in d.routes) DropdownMenuItem(value: str(r['id']), child: Text(routeLabel(r)))],
+                    onChanged: _busy ? null : (id) => setState(() {
+                      _handoffRoute = id;
+                      _shift = null;
+                    }),
+                  ),
+                  if (route != null && shifts.isEmpty) const Text('Assign a bus driver in Staffing first.'),
+                  if (shifts.isNotEmpty) ...[
+                    DropdownButtonFormField<String>(
+                      key: ValueKey(_handoffRoute),
+                      isExpanded: true,
+                      itemHeight: null,
+                      value: shiftId,
+                      decoration: const InputDecoration(labelText: 'Assigned bus driver shift'),
+                      items: [
+                        for (final s in shifts)
+                          DropdownMenuItem(value: str(s['id']), child: Text([
+                            str(s['shiftDate']).split('T').first,
+                            names[s['substituteUserId']] ?? 'Driver unavailable',
+                            s['shiftWindow'] == 'custom'
+                                ? '${fmtTime(date(s['startsAt']))}–${fmtTime(date(s['endsAt']))}'
+                                : str(s['shiftWindow']).replaceAll('_', ' '),
+                            if (s['locationLabel'] != null) str(s['locationLabel']),
+                          ].join(' · '))),
+                      ],
+                      onChanged: _busy ? null : (id) => setState(() => _shift = id),
+                    ),
+                    TextField(controller: _notes, maxLength: 500,
+                        decoration: const InputDecoration(labelText: 'Notes (optional)', helperText: 'Leave out student details.')),
+                    FilledButton(
+                      onPressed: _busy || shiftId == null ? null : () {
+                        final notes = _notes.text.trim();
+                        _run(() => api.post('/api/transport/routes/$_handoffRoute/substitute-handoff',
+                            {'shiftId': shiftId, if (notes.isNotEmpty) 'notes': notes}),
+                            'Handoff created.', 'Couldn’t create the handoff. Try again.');
+                      },
+                      child: const Text('Create handoff'),
+                    ),
+                  ],
+                ],
+                if (d.handoffs.isEmpty) const EmptyState('No handoffs yet.'),
+                for (final h in d.handoffs) ...[
+                  const Divider(),
+                  Text(labels[h['route_id']] ?? 'Route unavailable'),
+                  Text('${h['service_date']} · ${names[h['substitute_user_id']] ?? 'Driver unavailable'} · ${h['status']}'),
+                  if (h['status'] == 'active')
+                    Wrap(spacing: 8, children: [
+                      for (final status in ['ended', 'revoked'])
+                        OutlinedButton(
+                          onPressed: _busy ? null : () => _run(
+                              () => api.post('/api/transport/substitute-handoffs/${h['id']}/end', {'status': status}),
+                              'Handoff $status.', 'Couldn’t close the handoff. Try again.'),
+                          child: Text(status == 'ended' ? 'End handoff' : 'Revoke handoff'),
+                        ),
+                    ]),
+                ],
               ]),
           ]);
         },

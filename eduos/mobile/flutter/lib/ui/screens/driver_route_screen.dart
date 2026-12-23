@@ -42,10 +42,19 @@ class _DriverRouteScreenState extends State<DriverRouteScreen> {
   @override
   Widget build(BuildContext context) {
     final app = AppScope.read(context);
-    return Loader<List<DriverRoute>>(
+    return Loader<(List<DriverRoute>, Set<String>?)>(
       key: _loaderKey,
-      load: () async => objs(obj((await app.api.get('/api/transport/today'))['data'])['routes']).map(DriverRoute.fromJson).toList(),
-      builder: (context, routes, reload) {
+      load: () async {
+        final routes = objs(obj((await app.api.get('/api/transport/today'))['data'])['routes']).map(DriverRoute.fromJson).toList();
+        try {
+          final handoffs = objs((await app.api.get('/api/transport/substitute-handoffs'))['data']);
+          return (routes, {for (final h in handoffs) if (h['status'] == 'active') str(h['route_id'])});
+        } on ApiException {
+          return (routes, null);
+        }
+      },
+      builder: (context, data, reload) {
+        final (routes, substitutes) = data;
         if (routes.isEmpty) return ListView(children: const [EmptyState('No routes are assigned to you.')]);
         final route = routes.where((r) => r.id == _routeId).firstOrNull ??
             routes.where((r) => r.run?.live ?? false).firstOrNull ??
@@ -53,6 +62,7 @@ class _DriverRouteScreenState extends State<DriverRouteScreen> {
         return _RouteView(
           key: ValueKey(route.id),
           route: route,
+          substitute: substitutes?.contains(route.id),
           routes: routes,
           pending: _pending,
           onPickRoute: (id) => setState(() => _routeId = id),
@@ -65,9 +75,10 @@ class _DriverRouteScreenState extends State<DriverRouteScreen> {
 }
 
 class _RouteView extends StatelessWidget {
-  const _RouteView({super.key, required this.route, required this.routes, required this.pending,
+  const _RouteView({super.key, required this.route, required this.substitute, required this.routes, required this.pending,
       required this.onPickRoute, required this.onChanged, required this.onPending});
 
+  final bool? substitute;
   final DriverRoute route;
   final List<DriverRoute> routes;
   final Map<String, String> pending;
@@ -122,6 +133,8 @@ class _RouteView extends StatelessWidget {
           ),
         ),
       SectionCard(children: [
+        if (substitute == null) const Text('Couldn’t check substitute coverage. Reload to try again.'),
+        if (substitute == true) const Text('You’re covering this route as a substitute for this school day.'),
         Text(route.schoolName, style: Theme.of(context).textTheme.bodySmall),
         Semantics(header: true, child: Text('${route.busLabel} · ${route.name}', style: Theme.of(context).textTheme.titleLarge)),
         const SizedBox(height: 12),

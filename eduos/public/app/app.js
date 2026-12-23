@@ -6109,6 +6109,9 @@ const DAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Satu
 const PLAN_CHIP = { proposed: ["expected", "Waiting for approval"], approved: ["present", "Approved"], declined: ["absent", "Declined"], withdrawn: ["none", "Withdrawn"] };
 const GAP_TEXT = { no_driver: "has riders and no driver", no_outline: "has riders and no approved plan for that day", stop_without_time: "has a stop with riders and no time" };
 const DRIVER_ERRORS = {
+  invalid_handoff: "Check the assigned shift and remove any student details from notes.",
+  handoff_exists: "This route already has a handoff for that day.",
+  handoff_not_closable: "The handoff may have closed or a run is under way. Reload and check.",
   run_in_progress: "Today's run is under way. Change the driver after it ends.",
   driver_change_refused: "Today's run is under way. Change the driver after it ends.",
   driver_not_in_school: "That person isn't an active driver at this school.",
@@ -6124,9 +6127,11 @@ const driverError = (e, fallback) => e.body?.error === "coverage_gaps"
   : DRIVER_ERRORS[e.body?.error] || fallback;
 async function driverPanels(schoolNames) {
   const role = state.me.role;
-  const [routes, plans, users] = await Promise.all([
+  const [routes, plans, handoffs, shifts, users] = await Promise.all([
     safe(api.get("/api/transport/routes"), { data: [] }),
     safe(api.get("/api/transport/driver-schedules"), { data: [] }),
+    safe(api.get("/api/transport/substitute-handoffs")),
+    safe(api.get("/api/substitute-coverage/shifts?mode=all")),
     // shortcut: one page of 1,000 drivers, enough for a district; page it if a district outgrows that.
     safe(api.get("/api/users?role=driver&limit=1000"), { data: [] })]);
   const active = (routes.data || []).filter(r => r.status === "active");
@@ -6152,6 +6157,44 @@ async function driverPanels(schoolNames) {
         catch (e) { toast(driverError(e, "Couldn't save the driver. Try again.")); }
       } }, "Save driver")));
   })) : empty(role === "principal" ? "Add a route before choosing its driver." : "No routes are active yet.");
+
+  const routeLabel = r => [schoolNames.get(r.school_id), r.bus_label, r.name, r.direction === "am" ? "Morning" : "Afternoon"].filter(Boolean).join(" · ");
+  const route = h("select", { required: true }, h("option", { value: "" }, "Choose a route"),
+    active.map(r => h("option", { value: r.id }, routeLabel(r))));
+  const shift = h("select", { required: true }, h("option", { value: "" }, "Choose a route first"));
+  const notes = h("textarea", { maxlength: 500, rows: 2 });
+  route.addEventListener("change", () => {
+    const school = active.find(r => r.id === route.value)?.school_id;
+    const options = shifts?.data.filter(s => school && s.schoolId === school && s.roleNeeded === "bus_driver" && s.status === "assigned") || [];
+    shift.replaceChildren(h("option", { value: "" }, !school ? "Choose a route first" : options.length ? "Choose a shift" : "Assign a bus driver in Staffing first"),
+      ...options.map(s => {
+        const time = s.shiftWindow === "custom" ? `${fmtTime(s.startsAt)}–${fmtTime(s.endsAt)}` : s.shiftWindow.replaceAll("_", " ");
+        return h("option", { value: s.id }, [s.shiftDate.slice(0, 10), nameOf(s.substituteUserId), time, s.locationLabel].filter(Boolean).join(" · "));
+      }));
+  });
+  const saveHandoff = async (path, body, message) => {
+    try { await api.post(path, body); toast(message); refresh(); }
+    catch (e) { toast(driverError(e, "Couldn't save the handoff. Try again.")); }
+  };
+  const handoffPanel = h("section", { class: "card stack", "aria-label": "Substitute drivers" }, h("h2", {}, "Substitute drivers"),
+    h("p", {}, "Coverage lasts for the shift’s school day. The regular driver stays assigned."),
+    shifts && active.length ? h("form", { class: "stack", onsubmit: e => {
+      e.preventDefault();
+      const text = notes.value.trim();
+      saveHandoff(`/api/transport/routes/${route.value}/substitute-handoff`, { shiftId: shift.value, ...(text ? { notes: text } : {}) }, "Handoff created.");
+    } }, h("label", {}, "Route to cover", route), h("label", {}, "Assigned bus driver shift", shift),
+    h("label", {}, "Notes (optional, no student details)", notes), h("button", { class: "btn", type: "submit" }, "Create handoff"))
+      : !shifts ? empty("Couldn't load shifts. Reload to try again.") : null,
+    !handoffs ? empty("Couldn't load handoffs. Reload to try again.") : !handoffs.data.length ? empty("No handoffs yet.") :
+      h("ul", { class: "list" }, handoffs.data.map(item => {
+        const r = routes.data.find(x => x.id === item.route_id);
+        return h("li", { class: "stack" }, h("b", {}, r ? routeLabel(r) : "Route unavailable"),
+          h("p", {}, `${item.service_date} · ${nameOf(item.substitute_user_id)} · ${item.status}`),
+          item.status === "active" ? h("div", { class: "row wrap" }, ["ended", "revoked"].map(status =>
+            h("button", { class: "btn small", type: "button", onclick: () =>
+              saveHandoff(`/api/transport/substitute-handoffs/${item.id}/end`, { status }, `Handoff ${status}.`) },
+            status === "ended" ? "End handoff" : "Revoke handoff"))) : null);
+      })));
 
   const decide = (p, decision, done) => async () => {
     if (decision === "withdrawn" && !(await ask({ title: "Withdraw this plan?", text: "It stays in the list as withdrawn and can't be used again.", confirm: "Withdraw plan", danger: true }))) return;
@@ -6202,6 +6245,7 @@ async function driverPanels(schoolNames) {
   return [
     h("section", { class: "card stack", "aria-label": "Bus drivers" }, h("h2", {}, "Bus drivers"),
       h("p", { class: "small muted" }, "Choose who drives each route. The driver can't change while today's run is under way."), assign),
+    handoffPanel,
     h("section", { class: "card stack", "aria-label": "Weekly driver plans" }, h("h2", {}, "Weekly driver plans"),
       h("p", { class: "small muted" }, role === "principal" ? "Propose who covers a route on each day. The superintendent approves it. A plan doesn't change today's driver."
         : "Principals propose who covers a route on each day. Approve a plan once the route has no coverage gaps. A plan doesn't change today's driver."),
@@ -6372,12 +6416,15 @@ function vehicleInspection(title) {
 VIEWS.route = async () => {
   const routes = (await api.get("/api/transport/today")).data.routes || [];
   if (!routes.length) return [h("h2", {}, "My route"), empty("No routes are assigned to you.")];
+  const handoffs = await safe(api.get("/api/transport/substitute-handoffs"));
   const pick = routes.find(r => r.id === state.routeId) || routes.find(r => r.run?.status === "in_progress") || routes[0];
   state.routeId = pick.id;
   const r = pick;
   const out = [];
   if (routes.length > 1) out.push(seg(routes.map(x => [x.id, x.direction === "am" ? "Morning" : "Afternoon"]), r.id, id => { state.routeId = id; go("route", { push: false }); }));
   out.push(h("section", { class: "card hero", "aria-label": r.name }, h("p", { class: "muted small" }, r.school_name), h("h2", {}, `${r.bus_label} · ${r.name}`),
+    !handoffs ? h("p", {}, "Couldn't check substitute coverage. Reload to try again.") :
+      handoffs.data.some(x => x.route_id === r.id && x.status === "active") ? h("strong", {}, "You’re covering this route as a substitute for this school day.") : null,
     h("div", { class: "counter" }, stat(r.counts.onBoard, "ON BOARD"), stat(r.counts.expected, "expected"), stat(r.counts.alighted, "dropped off"))));
   if (!r.run) {
     out.push(h("button", { class: "btn primary block big", type: "button", onclick: async () => {
