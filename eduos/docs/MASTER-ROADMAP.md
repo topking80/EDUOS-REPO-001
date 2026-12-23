@@ -589,7 +589,7 @@ Commerce tables are definer-only with RLS not forced (`db/078`), a reviewed exce
 | INF-08 | Android production signing | Planned / Missing (unverified) | `.github/workflows/android-apk.yml` |
 | INF-09 | iOS production builds | Planned / Missing (unverified) | `.github/workflows/ci.yml` |
 | INF-10 | Flutter device testing | Planned / Missing (unverified) | `eduos/mobile/flutter/` |
-| INF-11 | Performance and load testing | Planned / Missing (unverified) | — |
+| INF-11 | Performance and load testing | Partial: single-school load run; not yet run at district size or on production-like hardware | `test/integration/load.test.js` (`npm run test:load`), `test/integration/performance-paths.test.js`, `docs/PERFORMANCE.md` |
 | INF-12 | Accessibility certification evidence | Planned / Missing (unverified) | `eduos/test/browser/app-smoke.test.js` (axe smoke only) |
 | INF-13 | Security penetration testing | Planned / Missing (unverified) | — |
 | INF-14 | Independent architecture review | Planned / Missing (unverified) | — |
