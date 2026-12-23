@@ -101,6 +101,7 @@ Handlers share helpers from `src/role-app-util.js`: input checks (`validId`, `cl
 | --- | --- |
 | `ai/` | The AI gateway; outside AI is off unless the district allows it |
 | `christie/` | The Christie tutor, approved content only |
+| `agent-day-closeout.js` | Pure ENG-06 school-agent end-of-day review model; no runtime scheduler, persistence or dispatch |
 | `integrations/` | SIS sync: OneRoster, PowerSchool, Ed-Fi, Canvas, a scheduler |
 | `commerce/`, `wallet/`, `marketplace/` | Payments, credentials wallet, app catalog |
 | `sports-adapters/` | Links to outside sports systems |
