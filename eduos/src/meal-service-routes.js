@@ -10,7 +10,7 @@
 // at most one reimbursable meal per service per school day (API and database).
 // Readers: lunch staff and principals at their school; superintendent and IT
 // admin across the district (schoolId, or a date for district-wide counts).
-// No prices or accounts here. Audit rows carry ids only.
+// Register audit rows carry ids only.
 //
 // OPS-10 slice 1: a learner's confidential meal-price category (db/230).
 //   GET /api/meal-service/eligibility/:studentId   district (superintendent, IT admin), or the learner's principal
@@ -24,10 +24,11 @@
 // A free meal is always 0. A change ends the current price on the school's day
 // and starts the new one; no row means no price is set.
 //
-// OPS-10 slice 3a: meal accounts, an append-only ledger per learner (db/234).
+// OPS-10 slice 3a: meal accounts, an append-only ledger per learner (db/234, db/385).
+//   GET  /api/meal-service/account-learners?q=&schoolId=   school readers and district
 //   GET  /api/meal-service/accounts/:studentId               the school's lunch staff and leaders, the district, the learner's family
-//   POST /api/meal-service/accounts/:studentId/deposits      the school's lunch staff or the district: { amountCents } 1-100000
-//   POST /api/meal-service/accounts/:studentId/corrections   the district only: { amountCents } signed, not 0
+//   POST /api/meal-service/accounts/:studentId/deposits      the school's lunch staff or the district: { amountCents, note? } 1-100000
+//   POST /api/meal-service/accounts/:studentId/corrections   the district only: { amountCents, reason? } signed, not 0
 // A served meal is charged by the database at the current price for the
 // learner's category, and a void charges it back. The balance may go negative.
 // When a served meal takes the balance below zero, the learner's parents and
@@ -130,8 +131,13 @@ async function accountLearner(c, req, roles = ACCOUNT_READERS) {
   if (!s) throw new HttpError(404, "learner_not_found");
   return s;
 }
-const ledgerAmount = (b, deposit) => onlyKeys(b, ["amountCents"]) && Number.isInteger(b.amountCents)
-  && (deposit ? b.amountCents >= 1 && b.amountCents <= 100000 : b.amountCents !== 0 && Math.abs(b.amountCents) <= 100000);
+function validEntry(body, deposit) {
+  const field = deposit ? "note" : "reason";
+  if (!onlyKeys(body, ["amountCents", field])) return false;
+  const text = body[field], cents = body.amountCents;
+  if (text !== undefined && (typeof text !== "string" || !text.trim() || text.length > 200)) return false;
+  return Number.isInteger(cents) && Math.abs(cents) <= 100000 && (deposit ? cents > 0 : cents !== 0);
+}
 
 export function registerMealServiceRoutes(app) {
   // After requireSession: the key is the account.
@@ -139,18 +145,23 @@ export function registerMealServiceRoutes(app) {
     keyGenerator: req => `meal-service:${req.actor?.userId}` });
   const lunchStaff = req => { if (req.actor?.role !== "lunch_staff" || !req.actor.schoolId) throw new HttpError(403, "forbidden"); };
 
-  app.get("/api/meal-service/learners", requireSession, limit, wrap(async (c, req) => {
-    lunchStaff(req);
+  const findLearners = async (c, req) => {
+    const school = readScope(req);
     if (!validNumber(req.query.q)) throw new HttpError(400, "invalid_search");
     const q = req.query.q.trim();
     const learners = await rows(c, `SELECT id, display_name AS "displayName", local_student_number AS "localStudentNumber"
         FROM students WHERE district_id=$1 AND school_id=$2 AND records_deleted_at IS NULL
           AND (strpos(lower(display_name), lower($3)) > 0 OR starts_with(local_student_number, $3))
         ORDER BY (local_student_number=$3) DESC, display_name, id LIMIT 20`,
-      [req.actor.districtId, req.actor.schoolId, q]);
-    await audit(c, req, "read", "meal_service_learners", req.actor.schoolId, `count=${learners.length}`);
+      [req.actor.districtId, school, q]);
+    await audit(c, req, "read", "meal_service_learners", school, `count=${learners.length}`);
     return learners;
+  };
+  app.get("/api/meal-service/learners", requireSession, limit, wrap((c, req) => {
+    lunchStaff(req);
+    return findLearners(c, req);
   }));
+  app.get("/api/meal-service/account-learners", requireSession, limit, wrap(findLearners));
 
   app.post("/api/meal-service/meals", requireSession, limit, requireCsrf, wrap(async (c, req) => {
     lunchStaff(req);
@@ -275,7 +286,8 @@ export function registerMealServiceRoutes(app) {
 
   app.get("/api/meal-service/accounts/:studentId", requireSession, limit, wrap(async (c, req) => {
     const s = await accountLearner(c, req);
-    const list = await rows(c, `SELECT * FROM meal_account_entries WHERE district_id=$1 AND student_id=$2
+    const list = await rows(c, `SELECT id, kind, amount_cents, meal_record_id, recorded_by, recorded_at
+        FROM meal_account_entries WHERE district_id=$1 AND student_id=$2
         ORDER BY recorded_at DESC, id DESC`, [req.actor.districtId, s.id]);
     await audit(c, req, "read", "meal_account", s.id, `entries=${list.length}`);
     // shortcut: the whole ledger in one response; page it once accounts run past a school year of entries.
@@ -285,11 +297,13 @@ export function registerMealServiceRoutes(app) {
   for (const [path, kind, roles] of [["deposits", "deposit", ["lunch_staff", ...ELIGIBILITY_MANAGERS]], ["corrections", "correction", ELIGIBILITY_MANAGERS]]) {
     app.post(`/api/meal-service/accounts/:studentId/${path}`, requireSession, limit, requireCsrf, wrap(async (c, req) => {
       if (!roles.includes(req.actor.role)) throw new HttpError(403, "forbidden");
-      if (!ledgerAmount(req.body, kind === "deposit"))
+      if (!validEntry(req.body, kind === "deposit"))
         throw new HttpError(400, `invalid_${kind}`, { hint: kind === "deposit" ? "amountCents: whole cents 1-100000" : "amountCents: whole cents, not 0, at most 100000 either way" });
       const s = await accountLearner(c, req, roles);
-      const row = await one(c, `INSERT INTO meal_account_entries(district_id, school_id, student_id, kind, amount_cents, recorded_by)
-          VALUES($1, $2, $3, $4, $5, $6) RETURNING *`, [req.actor.districtId, s.school_id, s.id, kind, req.body.amountCents, req.actor.userId]);
+      const row = await one(c, `INSERT INTO meal_account_entries(district_id, school_id, student_id, kind, amount_cents, recorded_by, note)
+          VALUES($1, $2, $3, $4, $5, $6, $7)
+          RETURNING id, kind, amount_cents, meal_record_id, recorded_by, recorded_at`,
+        [req.actor.districtId, s.school_id, s.id, kind, req.body.amountCents, req.actor.userId, (req.body.note ?? req.body.reason)?.trim()]);
       await audit(c, req, kind, "meal_account", s.id, null);
       return entryResult(row);
     }));

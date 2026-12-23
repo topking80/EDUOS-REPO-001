@@ -190,7 +190,7 @@ function applyBranding(b) {
 const ROLE_TABS = {
   pupil: [["home", "Home", "home"], ["schedule", "Schedule", "calendar"], ["progress", "Grades", "check"], ["portfolio", "My history", "book"], ["capsules", "Time Capsules", "spark"], ["library", "My library", "book"], ["courses", "Courses", "book"], ["christie", "Christie", "spark"], ["path", "My path", "path"], ["activities", "Clubs & Sports", "trophy"], ["news", "News", "news"], ["help", "Help", "shield"], ["schoolnotices", "School notices", "calendar"]],
   teacher: [["dashboard", "Dashboard", "home"], ["classes", "Classes", "grid"], ["schoolday", "School day", "bus"], ["staffing", "Staffing", "people"], ["courses", "Courses", "book"], ["contributions", "History items", "book"], ["grading", "Grading", "check"], ["copilot", "Christie", "spark"], ["activities", "Clubs & Sports", "trophy"], ["messages", "Messages", "chat"], ["network", "Colleagues", "people"], ["schoolnotices", "School notices", "calendar"]],
-  parent: [["children", "Children", "child"], ["capsules", "Time Capsules", "spark"], ["library", "Library books", "book"], ["arrival", "Arrival", "bus"], ["pickup", "Pick-up", "car"], ["activities", "Clubs & Sports", "trophy"], ["messages", "Messages", "chat"], ["alerts", "Alerts", "bell"], ["schoolnotices", "School notices", "calendar"]],
+  parent: [["children", "Children", "child"], ["mealaccounts", "Meal accounts", "utensils"], ["capsules", "Time Capsules", "spark"], ["library", "Library books", "book"], ["arrival", "Arrival", "bus"], ["pickup", "Pick-up", "car"], ["activities", "Clubs & Sports", "trophy"], ["messages", "Messages", "chat"], ["alerts", "Alerts", "bell"], ["schoolnotices", "School notices", "calendar"]],
   librarian: [["library", "Library desk", "book"], ["mediacenter", "Media center", "check"], ["messages", "Messages", "chat"], ["schoolnotices", "School notices", "calendar"]],
   // A vice principal gets this plus every principal tab (tabsFor).
   vice_principal: [["operations", "Operations", "grid"]],
@@ -1148,6 +1148,7 @@ const SUBVIEWS = ["staffing", "course", "lesson", "quiz", "attempt", "mastery", 
 function parentTab(tab) {
   if (!SUBVIEWS.includes(tab) || tabsFor().some(t => t[0] === tab)) return tab;
   if (["review", "rubric"].includes(tab)) return "grading";
+  if (tab === "mealaccounts") return "meals";
   if (tab === "history") return "history";
   if (tab === "capsule") return "capsules";
   if (tab === "draft") return "network";
@@ -11977,6 +11978,108 @@ VIEWS.healthoffice = async () => state.me.role === "nurse"
   ? [...await healthVisitsSection(), await healthEmergencyReviewCard(), await schoolPhysicalsCard(), await travelCardsCard(), ...[await specializedOpsView()].flat()].filter(Boolean) : specializedOpsView();
 VIEWS.facilities = specializedOpsView;
 
+SUBVIEWS.push("mealaccounts");
+VIEWS.mealaccounts = async () => {
+  const role = state.me.role, family = role === "parent", district = ["superintendent", "it_admin"].includes(role);
+  const base = "/api/meal-service";
+  const status = h("p", { role: "status", tabindex: -1 });
+  const results = h("div", { class: "btns" }), account = h("div", {}), prices = h("div", {});
+  const card = h("section", { class: "card", "aria-label": "Meal accounts" },
+    h("h2", {}, "Meal accounts"), h("p", {}, "Meals are served regardless of the account balance."));
+  const clear = () => { results.replaceChildren(); account.replaceChildren(); status.textContent = ""; };
+  const school = district ? h("select", { required: true, onchange: () => { clear(); prices.replaceChildren(); } },
+    h("option", { value: "" }, "Choose a school"),
+    (await api.get("/api/schools")).data.map(s => h("option", { value: s.id }, s.name))) : null;
+  const scope = () => school ? { schoolId: school.value } : {};
+
+  async function run(action) {
+    if (card.inert) return;
+    card.inert = true;
+    status.textContent = "";
+    try { await action(); }
+    catch (e) {
+      if (e.status === 401) return renderSignIn();
+      status.textContent = e.status === 400 ? "Check the details and try again." :
+        "Could not verify the account. Check the latest entries before trying again.";
+    } finally {
+      card.inert = false;
+      (status.textContent ? status : account.querySelector("h3") || results.firstChild || status).focus();
+    }
+  }
+
+  function choice(s) {
+    const name = [s.displayName || s.display_name, s.localStudentNumber || s.school_name].filter(Boolean).join(" · ");
+    const path = base + "/accounts/" + encodeURIComponent(s.id);
+    async function load() {
+      account.replaceChildren();
+      prices.replaceChildren();
+      const { data } = await api.get(path);
+      const kinds = { charge: "Meal charge", charge_void: "Meal void", deposit: "Deposit", correction: "Correction" };
+      account.append(h("h3", { tabindex: -1 }, name + " · Balance " + money(data.balanceCents)));
+      if (district || role === "lunch_staff") account.append(entry(false));
+      if (district) account.append(entry(true));
+      account.append(h("h3", {}, "Account activity"), data.entries.length ? h("ul", { class: "list" },
+        data.entries.map(e => h("li", {}, kinds[e.kind] + " · " + money(e.amountCents) + " · " +
+          new Date(e.recordedAt).toLocaleString()))) : empty("No entries yet. Meals and payments will appear here."));
+    }
+    function entry(correction) {
+      const label = correction ? "Correction" : "Deposit";
+      const amount = h("input", { type: "number", step: "0.01", min: correction ? -1000 : 0.01, max: 1000, required: true });
+      const note = h("input", { maxlength: 200, required: correction, autocomplete: "off" });
+      return h("form", { class: "row wrap", onsubmit: e => {
+        e.preventDefault();
+        run(async () => {
+          const amountCents = Math.round(amount.valueAsNumber * 100);
+          if (!amountCents || (correction && !note.value.trim())) {
+            status.textContent = "Enter a nonzero correction and a reason.";
+            return;
+          }
+          await api.post(path + (correction ? "/corrections" : "/deposits"),
+            { amountCents, [correction ? "reason" : "note"]: note.value.trim() || undefined });
+          status.textContent = label + " recorded.";
+          try { await load(); }
+          catch (error) {
+            if (error.status === 401) throw error;
+            status.textContent += " Select the learner again to refresh the balance.";
+          }
+        });
+      } }, h("label", {}, label + " in dollars" + (correction ? " (use − to subtract)" : ""), amount),
+      h("label", {}, correction ? "Reason" : "Note (optional)", note),
+      h("button", { class: "btn", type: "submit" }, "Record " + label.toLowerCase()));
+    }
+    return h("button", { class: "btn", onclick: () => run(load) }, name);
+  }
+
+  if (family) {
+    const { data } = await api.get("/api/family/children");
+    results.append(...data.map(choice));
+    if (!data.length) status.textContent = "No linked learners. Contact your school for help.";
+  } else {
+    const search = h("input", { type: "search", required: true, maxlength: 64, autocomplete: "off", oninput: clear });
+    if (school) card.append(h("label", {}, "School", school));
+    card.append(h("form", { class: "row wrap", onsubmit: e => {
+        e.preventDefault();
+        if (school && !school.reportValidity()) return;
+        clear();
+        run(async () => {
+          const { data } = await api.get(base + "/account-learners?" + new URLSearchParams({ q: search.value.trim(), ...scope() }));
+          results.append(...data.map(choice));
+          if (!data.length) status.textContent = "No match. Try another name or number.";
+        });
+      } }, h("label", {}, "Learner name or school number", search), h("button", { class: "btn" }, "Find account")),
+      h("button", { class: "btn", onclick: () => {
+        if (school && !school.reportValidity()) return;
+        run(async () => {
+          const { data } = await api.get(base + "/prices?" + new URLSearchParams(scope()));
+          prices.replaceChildren(h("h3", {}, "School meal prices"), ...data.current.map(p => h("p", {}, p.service + " · " + p.category + " · " + money(p.priceCents))));
+          status.textContent = data.current.length ? "Current prices loaded." : "No prices set for this school.";
+        });
+      } }, "School meal prices"));
+  }
+  card.append(status, prices, results, account);
+  return family ? card : [back("meals", "Meal service"), card];
+};
+
 async function mealServiceCard() {
   const staff = state.me.role === "lunch_staff";
   const district = ["superintendent", "it_admin"].includes(state.me.role);
@@ -11992,7 +12095,8 @@ async function mealServiceCard() {
   const results = h("div", { class: "btns" }), totals = h("div", {}), list = h("ul", { class: "list" });
   const status = h("p", { role: "status" });
   const card = h("section", { class: "card", "aria-label": "Meal service" },
-    h("h2", {}, staff ? "Meal register" : "Daily meal counts"));
+    h("h2", {}, staff ? "Meal register" : "Daily meal counts"),
+    h("button", { class: "btn", onclick: () => go("mealaccounts") }, "Meal accounts"));
   const learner = s => [s.displayName, s.localStudentNumber].filter(Boolean).join(" · ") || "Learner unavailable";
 
   async function refresh() {
