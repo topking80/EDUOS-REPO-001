@@ -82,24 +82,29 @@ export async function courseGradeData(client, courseId, studentIds, { learnerVie
       FROM assignment_submissions WHERE assignment_id=ANY($1::uuid[]) AND student_id=ANY($2::uuid[])`, [ids, studentIds]) : [];
   const atts = ids.length ? await rows(client, `SELECT assignment_id,student_id,attempt_no,status,total_points::float8 AS total,possible_points::float8 AS possible
       FROM quiz_attempts WHERE assignment_id=ANY($1::uuid[]) AND student_id=ANY($2::uuid[]) ORDER BY attempt_no`, [ids, studentIds]) : [];
+  // LRN-06 (db/374, db/376): each learner's own version's due date, for the whole course in one query.
+  // Points and category stay the base assignment's.
+  const dues = ids.length && studentIds.length ? new Map((await rows(client, `SELECT assignment_id,student_id,due_at FROM eduos_course_version_dues($1,$2::uuid[])`,
+      [courseId, studentIds])).map(d => [`${d.assignment_id}:${d.student_id}`, d.due_at])) : new Map();
   const now = Date.now();
   const byStudent = new Map();
   for (const sid of studentIds) {
     const cells = work.map(w => {
       let earned = null, status = "not_started";
+      const due = dues.get(`${w.id}:${sid}`) ?? w.due_at;
       if (w.kind === "quiz") {
         const mine = atts.filter(a => a.assignment_id === w.id && a.student_id === sid);
         const eff = effectiveAttempt(mine.filter(a => ["scored", "returned"].includes(a.status)), w.retake_policy);
         if (eff != null) { earned = Math.round(eff * w.points * 100) / 100; status = "graded"; }
         else if (mine.some(a => a.status === "needs_review")) status = "needs_review";
         else if (mine.some(a => a.status === "in_progress")) status = "in_progress";
-        return { assignmentId: w.id, earned, status, attempts: mine.length, missing: status === "not_started" && w.due_at && new Date(w.due_at) < now };
+        return { assignmentId: w.id, dueAt: due, earned, status, attempts: mine.length, missing: status === "not_started" && due && new Date(due) < now };
       }
       const s = subs.find(x => x.assignment_id === w.id && x.student_id === sid);
       const hidden = learnerView && s?.held_at;
       if (s?.graded_at && !hidden) { earned = s.points_earned ?? (s.score != null ? Math.round(s.score * w.points) / 100 : null); status = "graded"; }
       else if (s) status = "submitted";
-      return { assignmentId: w.id, earned, status, feedback: hidden ? null : s?.feedback || null, missing: !s && w.due_at && new Date(w.due_at) < now,
+      return { assignmentId: w.id, dueAt: due, earned, status, feedback: hidden ? null : s?.feedback || null, missing: !s && due && new Date(due) < now,
         ...(!learnerView && s?.held_at ? { held: true } : {}) };
     });
     const grade = courseGrade(work.map((w, i) => ({ id: w.id, category: w.category, points: w.points, earned: cells[i].earned })), course.grade_weights);

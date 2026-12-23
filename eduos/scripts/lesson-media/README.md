@@ -84,3 +84,25 @@ or delete files, decode media, detect malicious payloads, approve a license,
 create catalog records or authorize publication. Any success is byte-integrity
 evidence only. Use canonical absolute paths and keep the staging directory immutable during review. The checks do not provide isolation against concurrent filesystem mutation. The existing
 district catalog, content controls and authorization remain authoritative.
+
+## Offline motion sample
+
+From the repository root, use Node 22 and local FFmpeg with libx264. Use a
+private, empty staging directory with no concurrent writers.
+
+```sh
+out=$(mktemp -d)
+node eduos/scripts/export-lesson-motion.js "$out"
+node eduos/scripts/verify-lesson-asset-manifest.js "$out" "$out/asset-manifest.json"
+sample=eduos/public/app/lesson-media/motion-sample
+node eduos/scripts/verify-lesson-asset-manifest.js "$sample" "$sample/asset-manifest.json"
+node --test eduos/test/lesson-motion-export.test.js
+```
+
+The quarters fixture adds private teacher cues to the shared lesson text.
+The silent preview uses 12 frames per second. End frames are exclusive.
+The timing hash covers compact JSON rows of start and end seconds followed
+by start and end frames. The 200 KiB limit includes both manifests. The
+verifier accepts three additional root files for this export, named
+`motion-manifest.json`, `captions.vtt` and `transcript.txt`. Teacher review
+is pending. The export does not publish or assign the lesson.

@@ -5,7 +5,9 @@
 // group only), and choose what of your own contact the public page shows. Slice 2: the
 // Eligibility and admin groups read the rosters districts sent for games the association
 // oversees (name, school, grade, eligible; nothing else). Slice 3: the Officials and admin groups keep the
-// association's officials list and assign them to the playoff games it oversees. State stays in memory.
+// association's officials list and assign them to the playoff games it oversees. ATH-13 slice 1: the Athletics and admin
+// groups issue, amend, rescind and close sanctions against member schools, teams and adult coaches from the member lists
+// linked districts sent, and mark a fine paid or waived (a record only; no money moves). State stays in memory.
 const $ = id => document.getElementById(id);
 const hasPasskeys = typeof window.PublicKeyCredential === "function" && !!navigator.credentials;
 const bytes = s => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(s.length / 4) * 4, "=")), c => c.charCodeAt(0));
@@ -44,7 +46,10 @@ const ERRORS = { last_admin: "The association needs at least one active admin. M
   forbidden: "Only the association's admins can do this.", invite_not_found: "That invitation isn't for the email you signed in with.",
   not_playoff: "That game isn't a playoff game any more, so the host school assigns its officials.",
   official_not_certified: "That official isn't active and certified on the game's day. Check their certified dates.",
-  already_assigned: "That official is already assigned to this game." };
+  already_assigned: "That official is already assigned to this game.",
+  target_not_member: "That school or team isn't on the district's member list any more. Reload the page.", invalid_terms: "Check the terms for this kind of sanction and the appeal date.",
+  invalid_sanction: "Check who the sanction is against: a coach suspension names a coach, and a forfeit or postseason ban names a team.",
+  not_in_force: "That sanction was rescinded or closed, so it can't change.", already_marked: "That fine is already marked.", sanction_not_found: "That sanction wasn't found. Reload the page." };
 const refused = (res, fallback) => ERRORS[res.body?.error] || fallback;
 const https = v => /^https:\/\/[^\s]+$/i.test(v);
 const outLink = (href, text) => https(href || "") ? el("a", { href, target: "_blank", rel: "noopener noreferrer nofollow" }, text, el("span", { class: "sr" }, " (opens in a new tab)")) : null;
@@ -59,6 +64,15 @@ const ROSTER_GROUPS = new Set(["eligibility", "admin"]);
 const OFFICIALS_GROUPS = new Set(["officials", "admin"]);
 const ROLES = { referee: "Referee", umpire: "Umpire", judge: "Judge", line: "Line judge", other: "Other" };
 const OFFICIAL_STATUS = { active: "Active", retired: "Retired" };
+// ATH-13 slice 1: the groups that issue and change sanctions.
+const SANCTION_GROUPS = new Set(["athletics", "admin"]);
+const SANCTION_KINDS = { warning: "Warning", fine: "Fine (recorded only)", probation: "Probation", forfeit: "Forfeit of one game", postseason_ban: "Postseason ban", coach_suspension: "Coach suspension" };
+const SANCTION_TARGETS = { school: "The school", team: "A team", coach: "A coach on a team" };
+const SANCTION_REASONS = { ineligible_participant: "Ineligible participant", conduct: "Conduct", rule_violation: "Rule violation", administrative: "Administrative", other: "Other" };
+const SANCTION_STATUS = { in_force: "In force", rescinded: "Rescinded", closed: "Closed" };
+const SANCTION_CHANGES = { issued: "Issued", amended: "Amended", rescinded: "Rescinded", closed: "Closed", fine_paid: "Fine marked paid", fine_waived: "Fine waived" };
+const FINE_STATUS = { unpaid: "Not paid", paid: "Paid", waived: "Waived" };
+const money = cents => (cents / 100).toLocaleString(undefined, { style: "currency", currency: "USD" });
 
 // ---------- public side ----------
 async function showList() {
@@ -135,8 +149,10 @@ function membership(m, p) {
   const admin = m.admin ? el("div", { id: `${p}-admin`, tabindex: "-1" }) : null;
   const games = ROSTER_GROUPS.has(m.roleGroup) ? el("div", { id: `${p}-games` }) : null;
   const officials = OFFICIALS_GROUPS.has(m.roleGroup) ? el("div", { id: `${p}-officials`, tabindex: "-1" }) : null;
+  const sanctions = SANCTION_GROUPS.has(m.roleGroup) ? el("div", { id: `${p}-sanctions`, tabindex: "-1" }) : null;
   const contact = el("div", { id: `${p}-contact` });
-  section.append(...[games, officials, admin, contact].filter(Boolean));
+  section.append(...[games, officials, sanctions, admin, contact].filter(Boolean));
+  if (sanctions) sanctionsArea(sanctions, m, p).catch(() => say("You're offline. Try again when you're connected."));
   if (games) overseenGames(games, m, p).catch(() => say("You're offline. Try again when you're connected."));
   if (officials) officialsArea(officials, m, p).catch(() => say("You're offline. Try again when you're connected."));
   if (admin) adminArea(admin, m, p).catch(() => say("You're offline. Try again when you're connected."));
@@ -311,6 +327,127 @@ async function officialsArea(box, m, p) {
     !games ? el("p", { class: "note" }, "Couldn't load the playoff games.")
       : games.length ? el("ul", { class: "list" }, games.map(gameItem))
         : el("p", { class: "note" }, "No playoff games. A host school's athletic director marks a game between districts as a playoff game your association oversees."));
+}
+
+// ATH-13 slice 1: sanctions against member schools, teams and adult coaches. Never a student. Each change is signed and
+// sent to the district at once; a fine is a record only.
+function termsFields(q, kind, cur = {}) {
+  const f = {}, rows = [];
+  const add = (key, label, input) => { f[key] = input; rows.push(field(`${q}-${key}`, label, input)); };
+  if (kind === "fine") {
+    add("amount", "Amount in dollars", el("input", { id: `${q}-amount`, type: "number", min: "0.01", step: "0.01", required: true, value: cur.fineAmountCents ? (cur.fineAmountCents / 100).toFixed(2) : "" }));
+    add("due", "Due on", el("input", { id: `${q}-due`, type: "date", required: true, value: cur.fineDueOn || "" }));
+  }
+  if (["probation", "coach_suspension"].includes(kind)) add("starts", "Starts on", el("input", { id: `${q}-starts`, type: "date", required: true, value: cur.startsOn || "" }));
+  if (kind === "probation") add("ends", "Ends on", el("input", { id: `${q}-ends`, type: "date", required: true, value: cur.endsOn || "" }));
+  if (kind === "coach_suspension") {
+    add("ends", "Ends on (or give a number of games)", el("input", { id: `${q}-ends`, type: "date", value: cur.endsOn || "" }));
+    add("games", "Number of games (or give an end date)", el("input", { id: `${q}-games`, type: "number", min: 1, max: 100, step: 1, value: cur.games ?? "" }));
+  }
+  if (kind === "forfeit") {
+    add("gameOn", "Game day", el("input", { id: `${q}-gameOn`, type: "date", required: true, value: cur.gameOn || "" }));
+    add("opponent", "Opponent", el("input", { id: `${q}-opponent`, required: true, maxlength: 200, value: cur.gameOpponent || "" }));
+  }
+  add("reason", "Reason", el("select", { id: `${q}-reason` }, Object.entries(SANCTION_REASONS).map(([v, t]) => el("option", { value: v, selected: v === cur.reasonCode }, t))));
+  add("summary", "Summary (no student names)", el("textarea", { id: `${q}-summary`, required: true, minlength: 3, maxlength: 500, rows: 3 }, cur.summary || ""));
+  add("appealBy", "Appeal by", el("input", { id: `${q}-appealBy`, type: "date", required: true, value: cur.appealBy || "" }));
+  // The terms the kind takes, or null after saying what's missing.
+  const read = () => {
+    const t = { reasonCode: f.reason.value, summary: f.summary.value.trim(), appealBy: f.appealBy.value };
+    if (t.summary.length < 3 || !t.appealBy) { say("Give a summary of at least 3 characters and an appeal date."); return null; }
+    if (f.amount) { const c = Math.round(Number(f.amount.value) * 100); if (!(c >= 1)) { say("Give the fine's amount."); return null; } t.fineAmountCents = c; t.fineDueOn = f.due.value; }
+    if (f.starts) t.startsOn = f.starts.value;
+    if (f.ends?.value) t.endsOn = f.ends.value;
+    if (f.games?.value) t.games = Number(f.games.value);
+    if (kind === "coach_suspension" && Boolean(t.endsOn) === Boolean(t.games)) { say("Give either an end date or a number of games."); return null; }
+    if (f.gameOn) { t.gameOn = f.gameOn.value; t.gameOpponent = f.opponent.value.trim(); }
+    return t;
+  };
+  return { rows, read };
+}
+const sanctionTarget = s => s.targetKind === "coach" ? `${s.coachName}, ${s.teamSport} ${LEVELS[s.teamLevel] || s.teamLevel}, ${s.schoolName}`
+  : s.targetKind === "team" ? `${s.schoolName} ${s.teamSport}, ${LEVELS[s.teamLevel] || s.teamLevel}` : s.schoolName;
+const sanctionTerms = s => [s.startsOn ? `From ${day(s.startsOn)}` : null, s.endsOn ? `to ${day(s.endsOn)}` : null, s.games ? `${s.games} game${s.games === 1 ? "" : "s"}` : null,
+  s.fineAmountCents ? `${money(s.fineAmountCents)} due ${day(s.fineDueOn)}, ${FINE_STATUS[s.fineStatus] || s.fineStatus}` : null,
+  s.gameOn ? `Game on ${day(s.gameOn)} against ${s.gameOpponent}` : null].filter(Boolean).join(" · ");
+
+async function sanctionsArea(box, m, p) {
+  const d = await getData(`/api/viewer/associations/${enc(m.associationId)}/sanctions`);
+  const post = (path, body, done, failed) => adminPost(box, m, p, path, body, done, failed, sanctionsArea);
+  if (!d) { box.replaceChildren(el("h3", {}, "Sanctions"), el("p", { class: "note" }, "Couldn't load the sanctions.")); return; }
+  const schools = d.members.flatMap(x => x.schools.map(s => ({ ...s, districtId: x.districtId })));
+
+  const f = { school: el("select", { id: `${p}-ns-school`, required: true }, schools.map((s, n) => el("option", { value: n }, s.name))),
+    target: el("select", { id: `${p}-ns-target` }, Object.entries(SANCTION_TARGETS).map(([v, t]) => el("option", { value: v }, t))),
+    team: el("select", { id: `${p}-ns-team` }), coach: el("input", { id: `${p}-ns-coach`, maxlength: 160, autocomplete: "off" }),
+    kind: el("select", { id: `${p}-ns-kind` }, Object.entries(SANCTION_KINDS).map(([v, t]) => el("option", { value: v }, t))) };
+  const teamRow = el("div", { class: "stack" }, field(`${p}-ns-team`, "Team", f.team)), coachRow = el("div", { class: "stack" }, field(`${p}-ns-coach`, "Coach's name", f.coach));
+  const termsBox = el("div", { class: "stack" });
+  let terms = null;
+  const redraw = () => {
+    const sc = schools[Number(f.school.value)];
+    f.team.replaceChildren(...(sc?.teams || []).map(t => el("option", { value: t.teamRef }, `${t.sport}, ${LEVELS[t.level] || t.level}`)));
+    teamRow.hidden = f.target.value === "school"; coachRow.hidden = f.target.value !== "coach";
+    terms = termsFields(`${p}-ns`, f.kind.value); termsBox.replaceChildren(...terms.rows.flat());
+  };
+  for (const x of [f.school, f.target, f.kind]) x.addEventListener("change", redraw);
+  const issueForm = schools.length ? el("form", { class: "stack", onsubmit: submitting(async () => {
+      const sc = schools[Number(f.school.value)], kind = f.kind.value, target = f.target.value, t = terms.read();
+      if (!t) return;
+      if ((kind === "coach_suspension") !== (target === "coach")) return say("A coach suspension names a coach, and only a suspension can.");
+      if (["forfeit", "postseason_ban"].includes(kind) && target !== "team") return say("A forfeit or postseason ban names a team.");
+      if (target !== "school" && !f.team.value) return say("Choose the team.");
+      if (target === "coach" && !f.coach.value.trim()) return say("Type the coach's name.");
+      await post("/sanctions", { districtId: sc.districtId, targetKind: target, schoolRef: sc.schoolRef, ...(target !== "school" ? { teamRef: f.team.value } : {}),
+        ...(target === "coach" ? { coachName: f.coach.value.trim() } : {}), kind, terms: t }, `Issued. ${sc.name}'s district has it now.`, "Couldn't issue the sanction. Check the fields.");
+    }) },
+    el("h4", {}, "Issue a sanction"), field(`${p}-ns-school`, "Member school", f.school), field(`${p}-ns-target`, "Against", f.target), teamRow, coachRow,
+    field(`${p}-ns-kind`, "Kind", f.kind), termsBox,
+    el("p", { class: "note" }, "A fine is recorded only: the school pays the association directly. Never name a student."), el("button", { type: "submit" }, "Issue"))
+    : el("p", { class: "note" }, "No member schools yet. A linked district's superintendent sends its member list from EduOS.");
+  if (schools.length) redraw();
+
+  const withReason = (slot, label, confirm, onReason) => inlineConfirm(slot, { label, reason: true, confirm }, reason => {
+    if (reason.length < 3) { say("Give a reason of at least 3 characters."); return undefined; }
+    return onReason(reason);
+  });
+  const amendForm = (slot, s, n) => {
+    const back = [...slot.childNodes], q = `${p}-am${n}`, tf = termsFields(q, s.sanctionKind, s);
+    const why = el("input", { id: `${q}-why`, required: true, minlength: 3, maxlength: 500 });
+    slot.replaceChildren(el("form", { class: "stack", onsubmit: submitting(async () => {
+        const t = tf.read();
+        if (!t) return;
+        if (why.value.trim().length < 3) { say("Give a reason of at least 3 characters."); return why.focus(); }
+        await post(`/sanctions/${enc(s.id)}/amend`, { terms: t, reason: why.value.trim() }, "Amended. The district has the new version.", "Couldn't amend the sanction. Check the fields.");
+      }) }, el("h4", {}, "Amend"), ...tf.rows, field(`${q}-why`, "Why amend it", why), el("button", { type: "submit" }, "Save new version"),
+      el("button", { type: "button", class: "secondary", onclick: () => { slot.replaceChildren(...back); back[0]?.focus?.(); } }, "Cancel")));
+    slot.querySelector("select, input, textarea")?.focus();
+  };
+  const item = (s, n) => {
+    const label = `${SANCTION_KINDS[s.sanctionKind] || s.sanctionKind}: ${sanctionTarget(s)}`, path = `/sanctions/${enc(s.id)}`;
+    const act = (text, aria, onclick) => el("button", { type: "button", class: "secondary", "aria-label": `${aria} ${label}`, onclick }, text);
+    return el("li", { class: "block" }, el("h4", {}, label),
+      el("p", { class: "when" }, [SANCTION_STATUS[s.status] || s.status, SANCTION_REASONS[s.reasonCode] || s.reasonCode, `Version ${s.version}`, `Appeal by ${day(s.appealBy)}`,
+        s.delivering ? null : "The district unlinked, so changes no longer reach it"].filter(Boolean).join(" · ")),
+      el("p", {}, s.summary), sanctionTerms(s) ? el("p", { class: "note" }, sanctionTerms(s)) : null,
+      el("ul", { class: "list" }, (s.history || []).map(x => el("li", {}, `${SANCTION_CHANGES[x.change] || x.change}, version ${x.version}, ${when(x.at)}${x.note ? `: ${x.note}` : ""}`))),
+      s.status === "in_force" ? el("div", { class: "row" },
+        el("span", {}, act("Amend", "Amend", e => amendForm(e.currentTarget.closest("li"), s, n))),
+        el("span", {}, act("Rescind", "Rescind", e => withReason(e.currentTarget.parentNode, "Why rescind it?", "Rescind",
+          reason => post(`${path}/rescind`, { reason }, "Rescinded. The district is told.", "Couldn't rescind it.")))),
+        el("span", {}, act("Close", "Close", e => withReason(e.currentTarget.parentNode, "Why close it? For example, served", "Close",
+          reason => post(`${path}/close`, { reason }, "Closed. The district is told.", "Couldn't close it.")))),
+        s.sanctionKind === "fine" && s.fineStatus === "unpaid" ? [
+          el("span", {}, act("Mark paid", "Mark paid:", e => withReason(e.currentTarget.parentNode, "How was it paid? For example, check number", "Mark paid",
+            reason => post(`${path}/fine`, { mark: "paid", reason }, "Marked paid. The district is told.", "Couldn't mark it.")))),
+          el("span", {}, act("Waive", "Waive", e => withReason(e.currentTarget.parentNode, "Why waive it?", "Waive",
+            reason => post(`${path}/fine`, { mark: "waived", reason }, "Waived. The district is told.", "Couldn't waive it."))))] : null) : null);
+  };
+
+  box.replaceChildren(el("h3", {}, "Sanctions"),
+    el("p", { class: "note" }, "Sanctions against member schools, their teams and adult coaches, from the member lists linked districts sent (names only). Each change is signed and sent to that district at once. EduOS records them only: nothing changes eligibility or entries."),
+    d.sanctions.length ? el("ul", { class: "list" }, d.sanctions.map(item)) : el("p", { class: "note" }, "No sanctions recorded."),
+    issueForm);
 }
 
 async function myContact(box, m, p) {

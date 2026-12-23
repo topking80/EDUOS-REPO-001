@@ -48,6 +48,42 @@ All authorization is enforced server-side. Client filters are presentation only.
 
 Walkthroughs are instructional. They must not initiate financial approvals, change grades, send messages, alter custody or health records, or perform other consequential actions automatically. The user performs and confirms each real action.
 
+## HD-01 follow-up: preview a walkthrough before starting
+
+**Status:** Planned; one bounded follow-up to [#861](https://github.com/topking80/EDUOS-REPO-001/pull/861), the merged synthetic accessibility-settings walkthrough. That prototype is not production-enabled and does not establish Flutter parity.
+
+**Reference:** [Freefall](https://github.com/walidboulanouar/freefall#safety), reviewed 22 December 2026. Adapt its preview-before-action, visible guidance and immediate stop pattern, not its desktop controller. The upstream app can capture and send screen/audio/accessibility data to model providers; it is not an approved dependency, installer or provider for EduOS.
+
+**Next reviewable PR (HD-01, preview slice):** In the existing synthetic teacher Account → Help → Show me how → Find accessibility settings journey, offer **Preview steps** before starting. Show the published guide title/version, ordered manual steps, target labels, and what the guide will not do. The person chooses Start or Cancel; no target highlighting, navigation, or setting change occurs in the preview. The same reviewed guide is then used by the existing player, with a visible Stop and keyboard-accessible Escape. If the role, school, district, guide version or live-incident context changes between preview and Start, discard the preview and refuse stale Start. No new route, data store, provider or permissions in the synthetic slice.
+
+**Acceptance:** One browser journey through the actual Account/Help entry on desktop and 390px phone:
+
+- Preview lists the same registered steps as the active guide; Cancel preserves current screen, focus and preferences.
+- Start requires a fresh explicit user click and current role/school/district/catalog context; denied pupil/guardian, stale profile/version and active safety incident cannot start.
+- No click simulation, arbitrary selectors, external navigation, capture, microphone, clipboard, desktop access, background clicking, provider requests, local/session storage writes or save-setting calls; the user performs normal EduOS actions.
+- Visible Stop/Escape, keyboard and axe checks, reduced-motion/high-contrast text fallback, missing-target behavior and no late callbacks after stop/route change; preserve existing pupil safety Help.
+- Verify actual changed paths and exact-head CI; label synthetic-only until reviewed. Flutter adaptation, physical accessibility verification, authorized published catalog and production enablement remain separate gates.
+
+The roadmap keeps HD-06A's provider/privacy review and the existing dedicated Help Desk Agent contract intact. A preview is never an action approval and must not become a background or Drive mode.
+
+## HD-02 as built
+
+`/api/support/requests` (`src/support-request-routes.js`, `db/375`, `test/integration/support-requests.test.js`): create, list, read, reply and close, for one's **own** requests in the school context they were made in. Category is `account`, `accessibility`, `teaching`, `family`, `school_operations`, `finance`, `technical` or `other`; impact is `blocked`, `degraded` or `question`. Every adult role except volunteer, chief of staff and athletic trainer (closed by default); never pupils. District accounts only: homeschool and private-school contexts are not covered. Text only; at most 200 replies a request and the newest 100 requests listed.
+
+## HD-04 as built
+
+`/api/support/queue` (`db/380`, `test/integration/support-queue.test.js`): the school's principal and vice principal triage (with a priority of `low`, `normal`, `high` or `urgent`), assign, reply to, ask for clarification, resolve, reopen (with a reason the requester sees) and close their school's requests. The superintendent and IT admin work district staff's own requests, and a school's only once the school escalates it (one way). Closed is final. A requester's answer moves `waiting_on_requester` back to `in_progress`, and they can reopen for 14 days after it is resolved. Staff reads are audited. There are no internal staff notes.
+
+Defaults chosen here, open to the owner: escalation as the only route from a school to the district, and the 14-day reopen window.
+
+## HD-05 slice 1 as built
+
+In-app (and any configured external) notices of kind `support`: staff hear of a new request, a requester's answer or reopen (the assignee if one can still work it, else everyone who can), an assignment and an escalation; the requester hears of a staff reply and of `waiting_on_requester`, `resolved`, `closed` or a staff reopen. Titles are fixed and carry no request text, and nobody is told of their own action. `GET /api/support/queue/summary` gives counts by status and category of the caller's own queue, nothing else.
+
+Still to do in HD-05: retention and legal holds (needs the owner's retention period), monitoring and a runbook.
+
+Left for later slices: screens, including sending anyone who reports immediate danger to the emergency process (HD-03); retention and legal holds (HD-05).
+
 ## Support request lifecycle
 
 `new → triaged → assigned → waiting_on_requester | in_progress → resolved → closed`

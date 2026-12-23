@@ -104,6 +104,7 @@ describe("EduOS against real PostgreSQL", { skip }, () => {
       "ho_access_grants",
       "custody_scope_settings",
       // HO-01 (migration 192): clinical records have no table grants at all; definer functions are the only way in.
+      "ho_physical_forms", "ho_physical_links", // ATH-07C: school medical staff redeem logged links through definers.
       "ho_settings", "ho_visits", "ho_visit_versions", "ho_read_log",
       // HO-02 (migration 193): care plans, definer-only like visits.
       "ho_care_plans", "ho_care_plan_versions",
@@ -141,11 +142,16 @@ describe("EduOS against real PostgreSQL", { skip }, () => {
       "district_association_links", "state_association_games", "state_association_rosters",
       // ATH-14 state associations slice 3 (db/359): the association's officials and assignments, and each district's received copies, definers only.
       "state_association_officials", "state_association_official_assignments", "athletic_association_officials_received",
+      // ATH-13 sanctions slice 1 (db/369): member lists and sanctions, and each district's received copies, definers only.
+      "state_association_members", "state_association_sanctions", "state_association_sanction_versions", "state_association_sanction_events",
+      "athletic_sanctions_received", "athletic_sanction_messages_received",
       // WATCH-01 slice 7 (db/360): the crew's blur flags, set and read only through eduos_stream_blur_* definers.
-      "event_stream_blur_flags", "event_stream_recordings", "event_show_ratings"];
+      "event_stream_blur_flags", "event_stream_recordings", "event_show_ratings", "viewer_refund_delegates", "viewer_refund_requests"];
     // COX-01 (migration 358): cross-district exchange is accessible only through guarded definers.
     const exchangeTables = ["classroom_exchange_schools", "classroom_exchange_lots",
-      "classroom_exchange_claims", "classroom_exchange_events"];
+      "classroom_exchange_claims", "classroom_exchange_events",
+      // COX-04 (migration 371): reminder stamps, definer/owner only.
+      "classroom_exchange_reminders"];
     definerOnly.push(...exchangeTables);
     for (const table of exchangeTables) {
       for (const privilege of ["SELECT", "INSERT", "UPDATE", "REFERENCES"])

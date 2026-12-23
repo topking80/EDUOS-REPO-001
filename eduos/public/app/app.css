@@ -61,6 +61,26 @@ main svg:not(.ring svg) { width: 22px; height: 22px; flex: none; }
 .stat span { font-size: 13px; color: var(--muted); }
 .stat.alert b { color: var(--warn); }
 
+/* COS-01 district snapshot: existing theme surfaces, no animated safety states. */
+.cos-brief-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; margin-bottom: 10px; }
+.cos-brief-heading h3 { font-size: 20px; margin: 0; }
+.cos-brief-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 12px; }
+.cos-brief-panel { background: var(--surface-2); border: 1px solid var(--line); border-radius: 14px; padding: 12px; min-width: 0; overflow-wrap: anywhere; }
+.cos-brief-panel h4 { margin: 0 0 8px; font-size: 16px; }
+.cos-marked b { font-size: 20px; font-variant-numeric: tabular-nums; }
+.cos-attention { list-style: none; padding: 0; margin: 0 0 8px; }
+.cos-attention li { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; border-top: 1px solid var(--line); padding: 8px 0; }
+.cos-attention li:first-child { border-top: 0; }
+.cos-attention b { font-variant-numeric: tabular-nums; flex: none; }
+.cos-safety, .cos-safety-summary { color: var(--danger); }
+.cos-safety-summary { border: 2px solid currentColor; border-radius: 14px; padding: 12px; margin-bottom: 12px; overflow-wrap: anywhere; }
+.cos-safety-summary .cos-attention { margin: 4px 0 0; }
+.cos-detail .stats { grid-template-columns: repeat(auto-fit, minmax(min(100%, 128px), 1fr)); }
+.cos-detail .stat { min-width: 0; overflow-wrap: anywhere; }
+.cos-detail .stat b { font-size: clamp(16px, 4vw, 26px); }
+.cos-meter { margin-bottom: 14px; }
+.cos-meter meter { display: block; width: 100%; height: 16px; }
+
 .chip { display: inline-flex; align-items: center; gap: 6px; border-radius: 999px; padding: 3px 10px; font-size: 13px; font-weight: 600; background: var(--surface-2); color: var(--text); border: 1px solid var(--line); }
 .chip.boarded { background: #12392a; color: var(--ok); border-color: #1f5c43; }
 .chip.alighted { background: #13253f; color: #9cc3ff; border-color: #24406b; }
@@ -260,6 +280,8 @@ pre.mono { background: var(--surface-2); padding: 10px; border-radius: 12px; mar
 /* 32.7.0: offline bar, EDEN nodes screens */
 .netbar { position: sticky; top: calc(64px + env(safe-area-inset-top)); z-index: 5; margin: 0 16px 8px; padding: 10px 14px; border-radius: 12px; background: #3a2a00; color: #ffe8a3; border: 1px solid #8a6500; font-size: 14px; font-weight: 600; }
 .netbar[hidden] { display: none; }
+/* label {display:block} would otherwise show a hidden label (the quiz question forms hide fields by kind). */
+label[hidden], fieldset[hidden] { display: none; }
 .card.alertcard { border-color: #b3261e; box-shadow: 0 0 0 1px #b3261e inset; }
 .card.hero.alertcard { background: #5c1410; }
 .card.hero.alertcard, .card.hero.alertcard .muted { color: #fff; }
@@ -517,3 +539,17 @@ html { scrollbar-color: var(--line) var(--bg); }
 .art-tile-label { flex: 1 1 auto; font-weight: 700; }
 .prewrap { white-space: pre-wrap; overflow-wrap: anywhere; }
 video.stream-video{display:block;width:100%;max-height:60vh;background:#000;border-radius:12px;margin:8px 0}
+
+.guide-controls:not(:empty) {
+  position: fixed;
+  inset-inline: 0;
+  bottom: calc(var(--tab-h) + env(safe-area-inset-bottom));
+  z-index: 9;
+  width: fit-content;
+  margin: auto;
+  padding: 6px;
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+html:has(.guide-controls:not(:empty)) { scroll-padding-bottom: calc(var(--tab-h) + 88px + env(safe-area-inset-bottom)); }
+.guide-target { border: 3px solid var(--ink); }

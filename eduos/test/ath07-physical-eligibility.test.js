@@ -4,7 +4,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { evaluateStudent, evaluateTeam, physicalCheck } from "../src/sports-eligibility.js";
+import { evaluateStudent, evaluateTeam, physicalCheck, physicalExpiry, validPhysicalCutoff } from "../src/sports-eligibility.js";
 import { ruleVersion } from "../src/federation/eligibility.js";
 
 const root = new URL("../", import.meta.url);
@@ -77,4 +77,22 @@ test("db/364 adds the setting to the superintendent's table and the dates to the
   assert.match(sql, /IF NOT eduos_can_see_eligibility\(p_activity\)/);
   assert.match(sql, /'physical', \(SELECT jsonb_build_object\('clearedOn', p\.cleared_on, 'expiresOn', p\.expires_on\)/);
   assert.doesNotMatch(sql, /CREATE TABLE|GRANT|eduos_app/);
+});
+
+test("annual expiry includes the cutoff and clamps leap day in the target year", () => {
+  const june = { month: 6, day: 30 };
+  assert.equal(physicalExpiry("2026-06-30", june), "2026-06-30");
+  assert.equal(physicalExpiry("2026-07-01", june), "2027-06-30");
+  const leap = { month: 2, day: 29 };
+  assert.equal(physicalExpiry("2023-02-28", leap), "2023-02-28");
+  assert.equal(physicalExpiry("2023-03-01", leap), "2024-02-29");
+  assert.equal(physicalExpiry("2024-03-01", leap), "2025-02-28");
+  assert.equal(physicalExpiry("2024-02-29"), "2025-02-28");
+  assert.equal(physicalExpiry("2026-01-01", { days: 30 }), "2026-01-31");
+});
+
+test("annual expiry accepts a real month/day pair, omission or explicit clear", () => {
+  for (const pair of [[], [null, null], [2, 29], [12, 31]]) assert.ok(validPhysicalCutoff(...pair));
+  for (const pair of [[null], [6], [null, 1], [2, 30], [4, 31], [13, 1], [1, 0], ["6", 30], [1, 1.5]])
+    assert.equal(validPhysicalCutoff(...pair), false);
 });

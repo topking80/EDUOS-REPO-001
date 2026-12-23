@@ -1,5 +1,12 @@
 // Clubs & sports operations (db/152): attendance at an activity's meetings,
-// practices and games, and athletic physical clearance status (dates only).
+// practices and games, and athletic physical clearance dates and forms.
+import crypto from "node:crypto";
+import express from "express";
+import { sha256 } from "./oidc.js";
+import { detectKind } from "./class-share-files.js";
+import { historyMedia } from "./history-media-routes.js";
+import { rateLimit } from "express-rate-limit";
+import { physicalExpiry } from "./sports-eligibility.js";
 import { requireSession, requireCsrf } from "./auth.js";
 import { withTenantTransaction } from "./db.js";
 import { audit, rows, one, validId, HttpError, sendError, dayIn } from "./role-app-util.js";
@@ -7,6 +14,8 @@ import { ATTENDANCE_STATUSES, physicalStatus, validMarks } from "./activity-oper
 
 const DISTRICT = role => ["superintendent", "it_admin"].includes(role);
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+const validDate = v => typeof v === "string" && DATE.test(v) && v >= "0001-01-01" && Number.isFinite(Date.parse(v)) && new Date(v).toISOString().startsWith(v);
 
 const wrap = fn => async (req, res, next) => {
   try {
@@ -73,55 +82,147 @@ export function registerActivityOperationsRoutes(app) {
     } catch (e) { sendError(res, next, e); }
   });
 
-  // Coach / athletic director / school lead: physical clearance status for a team.
+  const recorder = role => ["nurse", "athletic_trainer"].includes(role);
+  const statusFor = (role, row) => {
+    const dates = physicalStatus(row.cleared_on ? row : null);
+    return recorder(role) || ["parent", "pupil"].includes(role) ? dates : { status: dates.status, expiresOn: dates.expiresOn };
+  };
+  app.get("/api/sports/physical-teams", requireSession, wrap(async (c, req) => {
+    if (!(await one(c, "SELECT eduos_can_record_physical($1) AS ok", [req.actor.schoolId])).ok) throw new HttpError(403, "school_staff_required");
+    return rows(c, "SELECT * FROM eduos_physical_teams()");
+  }));
+
   app.get("/api/activities/:id/physicals", requireSession, wrap(async (c, req) => {
     const a = req.actor; if (!validId(req.params.id)) throw new HttpError(400, "invalid_activity_id");
-    const act = await one(c, "SELECT id,school_id,kind FROM school_activities WHERE id=$1 AND district_id=$2 AND ($3::uuid IS NULL OR school_id=$3)", [req.params.id, a.districtId, DISTRICT(a.role) ? null : a.schoolId]);
-    if (!act) throw new HttpError(404, "activity_not_found");
-    if (!(await one(c, "SELECT (eduos_can_manage_roster($1,$2) OR eduos_can_record_physical($2)) AS ok", [act.id, act.school_id]))?.ok) throw new HttpError(404, "activity_not_found");
-    if (act.kind !== "sport") throw new HttpError(400, "physicals_require_sport_team");
-    const list = await rows(c, `SELECT r.student_id,s.display_name,s.grade_level,r.jersey_number,p.cleared_on,p.expires_on
-        FROM activity_roster_entries r JOIN students s ON s.id=r.student_id AND s.district_id=r.district_id
-        LEFT JOIN LATERAL (SELECT cleared_on,expires_on FROM student_physical_clearances x WHERE x.district_id=r.district_id AND x.student_id=r.student_id ORDER BY recorded_at DESC LIMIT 1) p ON true
-       WHERE r.district_id=$1 AND r.activity_id=$2 AND r.status='active' ORDER BY s.display_name LIMIT 500`, [a.districtId, act.id]);
-    const students = list.map(r => ({ studentId: r.student_id, name: r.display_name, grade: r.grade_level, jersey: r.jersey_number, ...physicalStatus(r.cleared_on ? r : null) }));
+    let act, list;
+    if (recorder(a.role)) {
+      act = await one(c, "SELECT id FROM eduos_physical_teams() WHERE id=$1", [req.params.id]);
+      if (!act) throw new HttpError(404, "activity_not_found");
+      list = await rows(c, "SELECT * FROM eduos_team_physicals($1)", [act.id]);
+    } else {
+      act = await one(c, "SELECT id,school_id,kind FROM school_activities WHERE id=$1 AND district_id=$2 AND ($3::uuid IS NULL OR school_id=$3)", [req.params.id, a.districtId, DISTRICT(a.role) ? null : a.schoolId]);
+      if (!act) throw new HttpError(404, "activity_not_found");
+      if (!(await one(c, "SELECT eduos_can_manage_roster($1,$2) AS ok", [act.id, act.school_id]))?.ok) throw new HttpError(404, "activity_not_found");
+      if (act.kind !== "sport") throw new HttpError(400, "physicals_require_sport_team");
+      if (a.role === "superintendent") {
+        const summary = await one(c, "SELECT * FROM eduos_school_physical_counts($1)", [act.school_id]);
+        await audit(c, req, "view", "physical_clearance_status", act.school_id, "school totals");
+        return { activityId: act.id, countsOnly: true, students: [], summary };
+      }
+      list = await rows(c, `SELECT r.student_id,s.display_name,s.grade_level,r.jersey_number,p.cleared_on,p.expires_on
+          FROM activity_roster_entries r JOIN students s ON s.id=r.student_id AND s.district_id=r.district_id AND s.school_id=r.school_id
+          LEFT JOIN LATERAL (SELECT cleared_on,expires_on FROM student_physical_clearances x WHERE x.district_id=r.district_id AND x.student_id=r.student_id AND x.school_id=r.school_id ORDER BY recorded_at DESC LIMIT 1) p ON true
+         WHERE r.district_id=$1 AND r.activity_id=$2 AND r.status='active' ORDER BY s.display_name LIMIT 500`, [a.districtId, act.id]);
+    }
+    const students = list.map(r => ({ studentId: r.student_id, name: r.display_name, grade: r.grade_level, jersey: r.jersey_number, ...statusFor(a.role, r) }));
     const summary = Object.fromEntries(["cleared", "expiring", "expired", "missing"].map(s => [s, students.filter(x => x.status === s).length]));
     await audit(c, req, "view", "physical_clearance_status", act.id, Object.entries(summary).map(([k, v]) => `${k}=${v}`).join(";"));
     return { activityId: act.id, students, summary };
   }));
 
-  // School lead or athletic director records the dates from a signed physical form.
-  app.post("/api/students/:id/physical-clearance", requireSession, requireCsrf, async (req, res, next) => {
-    const a = req.actor, b = req.body || {};
-    // ATH-07: expiresOn may be left out; the district's physical length (365 days to start) fills it in.
-    if (!validId(req.params.id) || !DATE.test(b.clearedOn || "") || (b.expiresOn != null && !DATE.test(b.expiresOn))) return res.status(400).json({ error: "invalid_physical_clearance" });
-    if (b.expiresOn != null && b.expiresOn <= b.clearedOn) return res.status(400).json({ error: "invalid_physical_clearance" });
+  const formLimit = rateLimit({ windowMs: 60_000, limit: 30, standardHeaders: true, legacyHeaders: false,
+    keyGenerator: req => req.actor.userId });
+  const missing = () => new HttpError(404, "form_not_found");
+  const key = (actor, id) => `health/${actor.districtId}/physicals/${id}`;
+  async function checkStudent(c, req, uploading) {
+    if (!validId(req.params.id) ||
+      !(await one(c, "SELECT eduos_physical_form_school($1,$2) AS school", [req.params.id, uploading])).school) throw missing();
+  }
+
+  app.get("/api/students/:id/physical-forms", requireSession, formLimit, wrap(async (c, req) => {
+    await checkStudent(c, req, false);
+    return rows(c, `SELECT id, scanned_at AS "scannedAt", mime_type AS "mimeType", size_bytes AS "sizeBytes", credential, waiting
+      FROM eduos_physical_forms($1)`, [req.params.id]);
+  }));
+
+  const parseFile = express.raw({ type: () => true, limit: "10mb", inflate: false });
+  app.post("/api/students/:id/physical-forms", requireSession, requireCsrf, formLimit, async (req, res, next) => {
+    try {
+      await withTenantTransaction(req.actor, c => checkStudent(c, req, true));
+      const { storage, scanner } = historyMedia();
+      if (!storage) throw new HttpError(503, "file_storage_not_configured");
+      if (!scanner) throw new HttpError(503, "scanning_not_configured");
+      const credential = req.get("X-Clinician-Credential") ?? null;
+      if (credential !== null && !["MD", "DO", "NP", "PA", "other"].includes(credential)) throw new HttpError(400, "invalid_credential");
+      const blocked = async (status, code) => {
+        await withTenantTransaction(req.actor, c => audit(c, req, "blocked", "physical_form", null, null, "failure"));
+        res.status(status).json({ error: code });
+      };
+      const error = await new Promise(resolve => parseFile(req, res, resolve));
+      if (error?.status === 413) return await blocked(413, "file_too_large");
+      const body = req.body;
+      if (error || Array.isArray(body) || !Buffer.isBuffer(body) || !body.length) return await blocked(400, "file_required");
+      const mime = ["pdf", "png", "jpg"].map(ext => detectKind(body, "form." + ext)?.mime).find(Boolean);
+      if (!mime) return await blocked(400, "file_type_not_allowed");
+      const scan = await scanner.scan(body).catch(() => null);
+      if (scan?.verdict === "infected") return await blocked(422, "file_failed_virus_scan");
+      if (scan?.verdict !== "clean") return await blocked(503, "scanning_unavailable");
+      const data = await withTenantTransaction(req.actor, async c => {
+        const form = await one(c, "SELECT * FROM eduos_add_physical_form($1,$2,$3,$4,$5)",
+          [req.params.id, mime, body.length, sha256(body), credential]);
+        if (!form) throw missing();
+        await audit(c, req, "upload", "physical_form", form.id);
+        await storage.put(key(req.actor, form.id), body, mime).catch(() => { throw new HttpError(503, "storage_unavailable"); });
+        return form;
+      });
+      res.set("Cache-Control", "no-store").status(201).json({ data });
+    } catch (e) {
+      if (e.code === "P0001" && e.message === "retention_not_set") return res.status(409).json({ error: e.message });
+      sendError(res, next, e);
+    }
+  });
+
+  app.post("/api/physical-forms/:id/link", requireSession, requireCsrf, formLimit, wrap(async (c, req) => {
+    const token = crypto.randomBytes(32).toString("base64url");
+    if (!validId(req.params.id) || !(await one(c, "SELECT eduos_physical_link($1,$2) AS id", [req.params.id, sha256(token)])).id) throw missing();
+    return { url: `/api/physical-forms/files/${token}`, expiresInSeconds: 60 };
+  }));
+
+  app.get("/api/physical-forms/files/:token", requireSession, formLimit, async (req, res, next) => {
+    res.set("Cache-Control", "no-store");
+    try {
+      if (!/^[A-Za-z0-9_-]{43}$/.test(req.params.token)) throw missing();
+      const f = await withTenantTransaction(req.actor, c => one(c, "SELECT * FROM eduos_open_physical_form($1)", [sha256(req.params.token)]));
+      if (!f) throw missing();
+      const { storage } = historyMedia();
+      if (!storage) throw new HttpError(503, "file_storage_not_configured");
+      const body = await storage.get(key(req.actor, f.id), f.size_bytes).catch(() => null);
+      if (!body || body.length !== f.size_bytes || sha256(body) !== f.sha256) throw new HttpError(503, "file_unavailable");
+      res.set({ "Content-Type": f.mime_type, "Content-Disposition": "attachment; filename=physical." + (f.mime_type === "application/pdf" ? "pdf" : f.mime_type.slice(6)),
+        "X-Content-Type-Options": "nosniff" }).send(body);
+    } catch (e) { sendError(res, next, e); }
+  });
+
+  const limiter = rateLimit({ windowMs: 60_000, limit: 60, standardHeaders: true, legacyHeaders: false,
+    keyGenerator: req => req.actor.userId });
+  app.post("/api/students/:id/physical-clearance", requireSession, requireCsrf, limiter, async (req, res, next) => {
+    const a = req.actor, { clearedOn, expiresOn, formId } = req.body || {};
+    if (!recorder(a.role)) return res.status(403).json({ error: "physical_recorder_required" });
+    const explicit = expiresOn != null && expiresOn !== "";
+    if (!validId(req.params.id) || (formId !== undefined && !validId(formId)) || !validDate(clearedOn) || (explicit && (!validDate(expiresOn) || expiresOn <= clearedOn)))
+      return res.status(400).json({ error: "invalid_physical_clearance" });
     try {
       const data = await withTenantTransaction(a, async c => {
-        const st = await one(c, "SELECT id,school_id FROM students WHERE id=$1 AND district_id=$2 AND school_id=$3", [req.params.id, a.districtId, a.schoolId]);
-        if (!st) throw new HttpError(404, "student_not_found");
-        const ok = await one(c, "SELECT eduos_can_record_physical($1) AS ok", [st.school_id]);
-        if (!ok?.ok) throw new HttpError(403, "physical_recorder_required");
-        if (b.clearedOn > dayIn((await one(c, "SELECT timezone FROM schools WHERE id=$1", [st.school_id]))?.timezone)) throw new HttpError(400, "cleared_on_in_future");
-        const r = await one(c, `INSERT INTO student_physical_clearances(district_id,school_id,student_id,cleared_on,expires_on,recorded_by)
-            VALUES($1,$2,$3,$4,coalesce($5::date,$4::date+coalesce((SELECT physical_days FROM sports_eligibility_policy WHERE district_id=$1),365)),$6)
-            RETURNING id,cleared_on,expires_on`, [a.districtId, st.school_id, st.id, b.clearedOn, b.expiresOn ?? null, a.userId]);
+        if (clearedOn > dayIn((await one(c, "SELECT timezone FROM schools WHERE id=$1", [a.schoolId]))?.timezone)) throw new HttpError(400, "cleared_on_in_future");
+        const expiry = explicit ? expiresOn : physicalExpiry(clearedOn, await one(c, "SELECT * FROM eduos_physical_length()") ?? {});
+        const r = await one(c, "SELECT * FROM eduos_record_physical($1,$2,$3)", [req.params.id, clearedOn, expiry]);
+        if (!r) throw new HttpError(404, "student_not_found");
         // The event names the clearance record, which only clearance readers can tie to a learner;
         // the audit log itself carries no student ID (2026-11-29 audit).
+        if (formId && !(await one(c, "SELECT eduos_review_physical_form($1,$2) AS id", [formId, r.id])).id) throw missing();
         await audit(c, req, "record", "physical_clearance", r.id, `expires=${physicalStatus(r).expiresOn}`);
-        return { id: r.id, studentId: st.id, ...physicalStatus(r) };
+        return { id: r.id, studentId: req.params.id, ...physicalStatus(r) };
       });
       res.status(201).json({ data });
     } catch (e) { if (e?.code === "23514") return res.status(400).json({ error: "invalid_physical_clearance" }); sendError(res, next, e); }
   });
 
-  // Family view: their learner's clearance status (no medical details exist).
+  // Family view: their learner's clearance status without the form.
   app.get("/api/students/:id/physical-clearance", requireSession, wrap(async (c, req) => {
     const a = req.actor; if (!validId(req.params.id)) throw new HttpError(400, "invalid_student_id");
-    const st = await one(c, "SELECT id,school_id FROM students WHERE id=$1 AND district_id=$2", [req.params.id, a.districtId]);
-    if (!st || !(await one(c, "SELECT eduos_can_read_physical($1,$2) AS ok", [st.school_id, st.id]))?.ok) throw new HttpError(404, "student_not_found");
-    const latest = await one(c, "SELECT cleared_on,expires_on FROM student_physical_clearances WHERE district_id=$1 AND student_id=$2 ORDER BY recorded_at DESC LIMIT 1", [a.districtId, st.id]);
-    return { studentId: st.id, ...physicalStatus(latest) };
+    const latest = await one(c, "SELECT * FROM eduos_physical_status($1)", [req.params.id]);
+    if (!latest) throw new HttpError(404, "student_not_found");
+    return { studentId: req.params.id, ...statusFor(a.role, latest) };
   }));
 
   // Guardian consent for clubs below high school (db/051, db/152).

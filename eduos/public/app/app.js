@@ -69,6 +69,7 @@ const api = {
     let res;
     try { res = await fetch(path, { method, headers, credentials: "same-origin", body: body === undefined ? undefined : JSON.stringify(body) }); }
     catch (e) { if (queueable) { await OQ.enqueue(path, body, headers); return { queued: true, data: null }; } throw e; }
+    if (res.status === 401 || res.status === 403) state.discardGuide?.();
     if (queueable && [502, 503, 504].includes(res.status)) { await OQ.enqueue(path, body, headers); return { queued: true, data: null }; }
     const text = await res.text(); let json = null; try { json = text ? JSON.parse(text) : null; } catch { json = null; }
     if (!res.ok) throw new ApiError(res.status, json);
@@ -199,8 +200,8 @@ const ROLE_TABS = {
   lunch_staff: [["meals", "Meal service", "utensils"], ["staffing", "Staffing", "people"], ["messages", "Messages", "chat"], ["schoolnotices", "School notices", "calendar"]],
   // TC-13: gift accounts once the superintendent designates them (db/140).
   school_secretary: [["gifts", "Gift accounts", "check"], ["staffing", "Staffing", "people"], ["crew", "Dismissal", "car"], ["messages", "Messages", "chat"], ["schoolnotices", "School notices", "calendar"]],
-  principal: [["overview", "School", "grid"], ["apps", "Apps", "apps"], ["capsules", "Time Capsules", "spark"], ["history", "Student history", "book"], ["staffing", "Staffing", "people"], ["library", "Library", "book"], ["courses", "Courses", "book"], ["pickup", "Pick-up", "car"], ["transport", "Transport", "bus"], ["activities", "Clubs & Sports", "trophy"], ["budgets", "Budgets", "ledger"], ["payables", "Payables", "ledger"], ["grants", "Grants", "ledger"], ["purchasing", "Purchasing", "ledger"], ["messages", "Messages", "chat"], ["network", "Colleagues", "people"], ["devices", "Rooms & devices", "server"], ["alerts", "Alerts", "bell"], ["schoolnotices", "School notices", "calendar"]],
-  superintendent: [["overview", "District", "grid"], ["apps", "Apps", "apps"], ["capsules", "Time Capsules", "spark"], ["history", "Student history", "book"], ["staffing", "Staffing", "people"], ["library", "Library", "book"], ["alerts", "Alerts", "bell"], ["transport", "Transport", "bus"], ["budgets", "Budgets", "ledger"], ["payables", "Payables", "ledger"], ["grants", "Grants", "ledger"], ["purchasing", "Purchasing", "ledger"], ["standards", "Curriculum", "book"], ["nodes", "Nodes", "server"], ["integrations", "Data links", "link"], ["followups", "Follow-ups", "check"], ["schoolnotices", "School notices", "calendar"]],
+  principal: [["overview", "School", "grid"], ["apps", "Apps", "apps"], ["capsules", "Time Capsules", "spark"], ["history", "Student history", "book"], ["staffing", "Staffing", "people"], ["library", "Library", "book"], ["meals", "Meal counts", "utensils"], ["courses", "Courses", "book"], ["pickup", "Pick-up", "car"], ["transport", "Transport", "bus"], ["activities", "Clubs & Sports", "trophy"], ["budgets", "Budgets", "ledger"], ["payables", "Payables", "ledger"], ["grants", "Grants", "ledger"], ["purchasing", "Purchasing", "ledger"], ["messages", "Messages", "chat"], ["network", "Colleagues", "people"], ["devices", "Rooms & devices", "server"], ["alerts", "Alerts", "bell"], ["schoolnotices", "School notices", "calendar"]],
+  superintendent: [["overview", "District", "grid"], ["apps", "Apps", "apps"], ["capsules", "Time Capsules", "spark"], ["history", "Student history", "book"], ["staffing", "Staffing", "people"], ["library", "Library", "book"], ["meals", "Meal counts", "utensils"], ["alerts", "Alerts", "bell"], ["transport", "Transport", "bus"], ["budgets", "Budgets", "ledger"], ["payables", "Payables", "ledger"], ["grants", "Grants", "ledger"], ["purchasing", "Purchasing", "ledger"], ["standards", "Curriculum", "book"], ["nodes", "Nodes", "server"], ["integrations", "Data links", "link"], ["followups", "Follow-ups", "check"], ["schoolnotices", "School notices", "calendar"]],
   driver: [["route", "Route", "bus"], ["handoffs", "Handoffs", "people"], ["messages", "Messages", "chat"], ["alerts", "Alerts", "bell"], ["schoolnotices", "School notices", "calendar"]],
   sro: [["safety", "Safety", "shield"], ["reunification", "Handoffs", "people"], ["crew", "Dismissal", "car"], ["alerts", "Alerts", "bell"], ["schoolnotices", "School notices", "calendar"]],
   coach: [["teams", "My teams", "trophy"], ["alerts", "Alerts", "bell"], ["schoolnotices", "School notices", "calendar"]],
@@ -208,7 +209,7 @@ const ROLE_TABS = {
   athletic_trainer: [["travel", "Traveling teams", "heart-pulse"], ["alerts", "Alerts", "bell"]],
   // COS-01: the district Chief of Staff, coordination only (db/186).
   chief_of_staff: [["cos", "District", "grid"], ["followups", "Follow-ups", "check"], ["alerts", "Alerts", "bell"]],
-  it_admin: [["apps", "Apps", "apps"], ["devices", "Classroom devices", "server"], ["nodes", "Nodes", "server"], ["integrations", "Data links", "link"], ["staffing", "Staffing", "people"], ["library", "Library", "book"]]
+  it_admin: [["apps", "Apps", "apps"], ["devices", "Classroom devices", "server"], ["nodes", "Nodes", "server"], ["integrations", "Data links", "link"], ["staffing", "Staffing", "people"], ["library", "Library", "book"], ["meals", "Meal counts", "utensils"]]
 };
 const APP_NAME = { chief_of_staff: "Chief of Staff", coach: "Coach", pupil: "Student", teacher: "Teacher", parent: "Family", principal: "School leader", superintendent: "District leader", driver: "Driver", sro: "School Resource Officer", librarian: "Librarian", vice_principal: "Vice Principal", counselor: "Guidance Counselor", nurse: "School Nurse", maintenance: "Maintenance", lunch_staff: "Lunch Staff", school_secretary: "School Secretary", it_admin: "District IT" };
 const state = { me: null, brand: null, tab: null, prevTab: null, unread: 0, home: null, safety: [], safetySig: "", payablesAsOf: "", budgetsYear: "", budgetId: null, grantsYear: "", grantsStatus: "", grantId: null, purchaseId: null };
@@ -1085,6 +1086,7 @@ async function switchProfile(m) {
   catch { toast("Couldn't switch profile."); }
 }
 function openProfiles() {
+  state.discardGuide?.();
   const dlg = h("dialog", { class: "dialog", "aria-labelledby": "prof-t" });
   const close = () => { dlg.close(); dlg.remove(); };
   dlg.append(h("h2", { id: "prof-t" }, "Switch profile"),
@@ -1096,6 +1098,7 @@ function openProfiles() {
   (dlg.querySelector("button.profile") || dlg.querySelector("button")).focus();
 }
 async function useMembership(m, message) {
+  state.discardGuide?.();
   const r = await api.post("/api/session/membership", { membershipId: m.id });
   api.csrf = r.csrfToken;
   toast(message);
@@ -1190,6 +1193,7 @@ function viewFromHash(hash) {
   return tab;
 }
 async function go(tab, { push = true } = {}) {
+  state.discardGuide?.();
   const profile = state.me;
   state.navSeq = (state.navSeq || 0) + 1;
   const navSeq = state.navSeq;
@@ -1241,6 +1245,7 @@ async function checkSafety({ rerender = true } = {}) {
   const r = await safe(api.get("/api/safety/status"));
   if (!r) return;
   state.safety = r.data.incidents || [];
+  if (liveIncidents().length) state.discardGuide?.();
   state.safetyCaps = { canInitiate: r.data.canInitiate, canLead: r.data.canLead };
   // SAFE-04: National Weather Service warnings waiting for a leader's decision.
   const wx = r.data.weather || [], wsig = wx.map(w => w.id).join("|");
@@ -3191,22 +3196,84 @@ function attendancePanel(activity) {
   return h("section", { class: "card" }, h("h3", {}, `Attendance · ${activity.title}`), box);
 }
 const PHYS_TEXT = { cleared: ["present", "Physical on file", "cleared"], expiring: ["expected", "Physical expiring", "expiring-soon"], expired: ["absent", "Physical expired", "expired"], missing: ["absent", "No physical on file", "action-required"] };
-function physicalsPanel(activity, canRecord) {
+async function schoolPhysicalsCard() {
+  const result = await safe(api.get("/api/sports/physical-teams"));
+  const detail = h("div", { class: "stack", "aria-live": "polite" });
+  return h("section", { class: "card stack" }, h("h2", {}, "Sports physicals"),
+    !result ? empty("Couldn't load teams.") : result.data.length ? result.data.map(team =>
+      h("button", { class: "btn", type: "button", onclick: () => detail.replaceChildren(physicalsPanel(team)) }, team.title))
+      : empty("No published sports teams."), detail);
+}
+
+function physicalUpload(id, name, refresh) {
+  const file = h("input", { type: "file", required: true, accept: ".pdf,.png,.jpg,.jpeg", "aria-label": `Physical form for ${name}` });
+  const credential = h("select", { "aria-label": `Clinician credential for ${name}` },
+    h("option", { value: "" }, "Credential (optional)"), ["MD", "DO", "NP", "PA", "other"].map(v => h("option", { value: v }, v)));
+  const save = h("button", { class: "btn", type: "submit" }, "Upload physical form");
+  return h("form", { class: "stack", onsubmit: async e => {
+    e.preventDefault();
+    save.disabled = true;
+    try {
+      if (!api.csrf) api.csrf = (await api.req("GET", "/api/csrf")).csrfToken;
+      const headers = { "content-type": "application/octet-stream", "x-csrf-token": api.csrf };
+      if (credential.value) headers["X-Clinician-Credential"] = credential.value;
+      const res = await fetch(`/api/students/${id}/physical-forms`, { method: "POST", headers, body: file.files[0] });
+      const result = await res.json();
+      if (!res.ok) {
+        toast(result.error === "retention_not_set" ? "The district must set how long to keep forms. Contact the school." :
+          res.status === 503 ? "Uploads are unavailable. Try again later." : "Couldn't upload. Check the file type and size or contact the school.");
+        return;
+      }
+      file.value = "";
+      credential.value = "";
+      toast(result.data.waiting ? "Uploaded. Waiting for review." : "Physical form uploaded.");
+      refresh?.();
+    } catch { toast("Couldn't upload. Check your connection."); }
+    finally { save.disabled = false; }
+  } }, h("label", {}, "Physical form (PDF, PNG or JPEG, up to 10 MB)", file), credential, save);
+}
+
+function physicalFiles(st, review) {
+  const list = h("div", { class: "stack" });
+  const load = async () => {
+    const r = await safe(api.get(`/api/students/${st.studentId}/physical-forms`));
+    review.replaceChildren(h("option", { value: "" }, "Record dates only"));
+    list.replaceChildren(h("p", {}, r ? "No forms uploaded." : "Couldn't load forms. Try again."));
+    if (!r?.data?.length) return;
+    list.replaceChildren(...r.data.map(f => {
+      const title = [new Date(f.scannedAt).toLocaleString(), f.credential, f.waiting ? "Waiting for review" : "Reviewed"].filter(Boolean).join(" · ");
+      if (f.waiting) review.append(h("option", { value: f.id }, title));
+      return h("button", { type: "button", class: "btn", onclick: async () => {
+        try {
+          const link = await api.post(`/api/physical-forms/${f.id}/link`, {});
+          window.location.assign(link.data.url);
+        } catch { toast("Couldn't open this form. Request a new link."); }
+      } }, `Open form · ${title}`);
+    }));
+  };
+  return h("div", { class: "stack" }, h("button", { class: "btn", type: "button", onclick: load }, "List physical forms"),
+    list, physicalUpload(st.studentId, st.name, load));
+}
+
+function physicalsPanel(activity) {
+  const canRecord = ["nurse", "athletic_trainer"].includes(state.me.role);
   const box = h("div", { class: "stack" }, h("p", { class: "muted small" }, "Loading physicals…"));
   const load = () => api.get(`/api/activities/${activity.id}/physicals`).then(r => {
     const d = r.data || {}, sm = d.summary || {};
     box.replaceChildren(
-      h("p", { class: "small muted" }, `${sm.cleared ?? 0} on file · ${sm.expiring ?? 0} expiring in 30 days · ${sm.expired ?? 0} expired · ${sm.missing ?? 0} missing. Dates only; no medical details are kept.`),
-      actList(d.students).length ? h("ul", { class: "list" }, actList(d.students).map(st => {
-        const cleared = h("input", { type: "date", "aria-label": `Cleared on: ${st.name}` }), expires = h("input", { type: "date", "aria-label": `Expires on (optional, the district's length if empty): ${st.name}` });
+      h("p", { class: "small muted" }, `${sm.cleared ?? 0} on file · ${sm.expiring ?? 0} expiring in 30 days · ${sm.expired ?? 0} expired · ${sm.missing ?? 0} missing.`),
+      d.countsOnly ? h("p", {}, "Counts cover the whole school.") : actList(d.students).length ? h("ul", { class: "list" }, actList(d.students).map(st => {
+        const cleared = h("input", { type: "date", "aria-label": `Cleared on: ${st.name}` }), expires = h("input", { type: "date", "aria-label": `Expires on (optional, use district rule if empty): ${st.name}` });
+        const review = h("select", { "aria-label": `Form reviewed for ${st.name}` }, h("option", { value: "" }, "Record dates only"));
         const record = async () => {
-          try { await api.post(`/api/students/${st.studentId}/physical-clearance`, { clearedOn: cleared.value, ...(expires.value ? { expiresOn: expires.value } : {}) }); toast("Physical dates recorded."); load(); }
+          try { await api.post(`/api/students/${st.studentId}/physical-clearance`, { clearedOn: cleared.value, ...(review.value ? { formId: review.value } : {}), ...(expires.value ? { expiresOn: expires.value } : {}) }); toast("Physical dates recorded."); load(); }
           catch { toast("Check the dates: cleared on must be today or earlier and before the expiry."); }
         };
         return h("li", { class: "stack" }, h("div", { class: "row wrap" }, h("span", { class: "grow" }, h("b", {}, st.name), st.expiresOn ? h("span", { class: "small muted" }, ` · expires ${st.expiresOn}`) : null), chip(...PHYS_TEXT[st.status])),
-          canRecord ? h("div", { class: "row wrap" }, cleared, expires, h("button", { class: "btn small", type: "button", onclick: record }, "Record")) : null);
+          canRecord ? physicalFiles(st, review) : null,
+          canRecord ? h("div", { class: "row wrap" }, h("label", {}, "Form reviewed", review), h("label", {}, "Cleared on", cleared), h("label", {}, "Expires on (optional)", expires), h("button", { class: "btn", type: "button", "aria-label": `Record dates for ${st.name}`, onclick: record }, "Record")) : null);
       })) : h("p", { class: "muted" }, "No one is on the active roster yet."));
-  }).catch(() => box.replaceChildren(h("p", { class: "muted small" }, "Physicals are visible to the coach, the athletic director and school leaders.")));
+  }).catch(() => box.replaceChildren(h("p", { class: "muted small" }, "Couldn't load physicals.")));
   load();
   return h("section", { class: "card" }, h("h3", {}, `Physicals · ${activity.title}`), box);
 }
@@ -3290,9 +3357,15 @@ async function familySportsSlipCard() {
       const sign = async decision => {
         if (name.value.trim().length < 2 || !ok.checked) return toast("Type your full name and tick the box to sign.");
         try {
-          await api.post(`/api/family/sports-slips/${s.id}/sign`, { studentId: s.studentId, decision, signedName: name.value.trim(), consent: true, statementSha256: s.statementSha256 });
+          const send = extra => api.post(`/api/family/sports-slips/${s.id}/sign`, { studentId: s.studentId, decision, signedName: name.value.trim(), consent: true, statementSha256: s.statementSha256, ...extra });
+          // A yes is a signing (SIGN-01, db/372) and carries the fresh sign-in made for it; declining never waits on one.
+          if (decision === "granted") await withSigning("district_sports_slip", { slipId: s.id, studentId: s.studentId }, "activities", verificationId => send({ verificationId }));
+          else await send({});
           toast(decision === "granted" ? "Signed." : "Declined."); go("activities", { push: false });
-        } catch (e) { toast(e?.body?.error === "sports_slip_text_changed" || e?.body?.error === "sports_slip_closed" ? "The district changed this slip. Read it again." : "Couldn't save your answer."); go("activities", { push: false }); }
+        } catch (e) {
+          const err = e?.body?.error;
+          toast(err === "sports_slip_text_changed" || err === "sports_slip_closed" ? "The district changed this slip. Read it again." : ACT_ERRORS[err] || "Couldn't save your answer."); go("activities", { push: false });
+        }
       };
       return h("li", { class: "stack" },
         h("div", { class: "row wrap" }, h("span", { class: "grow" }, h("b", {}, `${s.seasonName}: ${s.studentName}`),
@@ -3458,7 +3531,8 @@ VIEWS.teams = async () => {
       : h("p", { class: "small muted" }, "Plans you write are yours: drills, plays and notes. Share them with coaches across the district, or write one together."),
     h("div", { class: "btns" }, h("button", { class: "btn primary", type: "button", onclick: () => openView("coachplan", { coachPlanId: null, coachPlanEdit: null }) }, "New plan"),
       h("button", { class: "btn", type: "button", onclick: () => go("coachlib") }, "Coaching library")));
-  return [isTab ? null : back("activities", "Clubs & Sports"), h("h2", {}, "My teams"), planCard,
+  const notices = d.teams.length ? await associationNoticesCard({ mine: true }) : null;
+  return [isTab ? null : back("activities", "Clubs & Sports"), h("h2", {}, "My teams"), notices, planCard,
     d.teams.length ? null : h("section", { class: "card" }, empty(d.elsewhere.length ? "You don't coach a team at this school." : "You aren't a coach or advisor yet. A principal assigns coaches.")),
     elsewhere.length ? h("div", { class: "stack" }, elsewhere) : null,
     d.teams.map(t => h("section", { class: "card", "aria-label": t.title },
@@ -3479,7 +3553,7 @@ VIEWS.teams = async () => {
         t.kind === "sport" ? h("button", { class: "btn", type: "button", "aria-label": `Eligibility: ${t.title}`, onclick: e => e.target.closest("section").append(eligibilityPanel({ id: t.id, title: t.title, kind: t.kind })) }, "Eligibility") : null,
         h("button", { class: "btn", type: "button", "aria-label": `Permission slips: ${t.title}`, onclick: e => e.target.closest("section").append(staffSlipsPanel({ id: t.id, title: t.title, kind: t.kind })) }, "Permission slips"),
         h("button", { class: "btn", type: "button", "aria-label": `Attendance: ${t.title}`, onclick: e => e.target.closest("section").append(attendancePanel({ id: t.id, title: t.title, kind: t.kind })) }, "Attendance"),
-        t.kind === "sport" ? h("button", { class: "btn", type: "button", "aria-label": `Physicals: ${t.title}`, onclick: e => e.target.closest("section").append(physicalsPanel({ id: t.id, title: t.title, kind: t.kind }, false)) }, "Physicals") : null),
+        t.kind === "sport" ? h("button", { class: "btn", type: "button", "aria-label": `Physicals: ${t.title}`, onclick: e => e.target.closest("section").append(physicalsPanel({ id: t.id, title: t.title, kind: t.kind })) }, "Physicals") : null),
       t.kind === "sport" ? h("p", { class: "small muted" }, "Eligibility is worked out now from the district's rules and isn't stored. Only you and the athletic director see it.") : null))];
 };
 // Game scheduling and officials assigning happen in Arbiter, which many
@@ -3507,8 +3581,7 @@ async function activitiesLiveView() {
   const canSeeEligibility = a => a.kind === "sport" && (coachOf.has(a.id) || my.athleticDirector);
   const canRunSlips = a => role === "principal" || role === "superintendent" || coachOf.has(a.id) || (my.athleticDirector && a.kind === "sport");
   const detail = h("div", { class: "stack", id: "activity-detail" });
-  const canRecordPhysicals = role === "principal" || role === "superintendent" || Boolean(my.athleticDirector);
-  const open = (a, what) => detail.replaceChildren(what === "eligibility" ? eligibilityPanel(a) : what === "attendance" ? attendancePanel(a) : what === "physicals" ? physicalsPanel(a, canRecordPhysicals) : staffSlipsPanel(a));
+  const open = (a, what) => detail.replaceChildren(what === "eligibility" ? eligibilityPanel(a) : what === "attendance" ? attendancePanel(a) : what === "physicals" ? physicalsPanel(a) : staffSlipsPanel(a));
   const card = a => h("article", { class: "card", "aria-label": a.title },
     h("div", { class: "row" }, h("span", { class: "grow" }, h("span", { class: "small muted" }, a.kind === "sport" ? "SPORT" : "CLUB"), h("h3", {}, a.title)), h("span", { "aria-hidden": "true" }, a.kind === "sport" ? "🏅" : "🎨")),
     a.description ? h("p", { class: "muted small" }, a.description) : null,
@@ -3518,7 +3591,7 @@ async function activitiesLiveView() {
     canSeeEligibility(a) ? h("button", { class: "btn block", type: "button", onclick: () => open(a, "eligibility") }, "Eligibility") : null,
     staff && canRunSlips(a) ? h("button", { class: "btn block", type: "button", onclick: () => open(a, "slips") }, "Permission slips") : null,
     staff && canRunSlips(a) ? h("button", { class: "btn block", type: "button", "aria-label": `Attendance: ${a.title}`, onclick: () => open(a, "attendance") }, "Attendance") : null,
-    staff && a.kind === "sport" && (canRunSlips(a) || canRecordPhysicals) ? h("button", { class: "btn block", type: "button", "aria-label": `Physicals: ${a.title}`, onclick: () => open(a, "physicals") }, "Physicals") : null,
+    staff && a.kind === "sport" && canRunSlips(a) ? h("button", { class: "btn block", type: "button", "aria-label": `Physicals: ${a.title}`, onclick: () => open(a, "physicals") }, "Physicals") : null,
     ["principal", "superintendent"].includes(role) ? h("button", { class: "btn block", type: "button", "aria-label": `${a.kind === "sport" ? "Coaches" : "Advisors"}: ${a.title}`, onclick: () => manageCoaches(a) }, a.kind === "sport" ? "Coaches" : "Advisors") : null,
     a.kind === "sport" ? h("button", { class: "btn block", type: "button", "aria-label": `MaxPreps & Hudl: ${a.title}`,
       onclick: () => sportsShareDialog(a, role === "principal" || role === "vice_principal" || coachOf.has(a.id)) }, "MaxPreps & Hudl") : null);
@@ -3528,7 +3601,10 @@ async function activitiesLiveView() {
     my.athleticDirector ? h("p", { class: "notice" }, "You're this school's athletic director.") : null,
     (role === "principal" || my.athleticDirector) && state.me.schoolId ? await athleticDashboardCard(activities.filter(a => a.kind === "sport"), Boolean(my.athleticDirector)) : null,
     role === "teacher" && coachOf.size ? h("button", { class: "btn primary block", type: "button", onclick: () => go("teams") }, icon("trophy"), "My teams") : null,
+    ["principal", "teacher"].includes(role) && state.me.schoolId ? await associationNoticesCard({ mine: role === "teacher" && !my.athleticDirector }) : null,
     family ? familySlipsCard(actList(slips?.data), role === "parent") : null,
+    role === "parent" ? state.family?.kids.map(k => h("section", { class: "card" },
+      h("h3", {}, `Sports physical · ${k.display_name}`), physicalUpload(k.id, k.display_name))) : null,
     role === "parent" ? await familySportsSlipCard() : null,
     family ? familyClubApprovalsCard(actList(clubApprovals?.data), role === "parent") : null,
     role === "parent" ? await familySharingCard() : null,
@@ -6033,6 +6109,9 @@ const DAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Satu
 const PLAN_CHIP = { proposed: ["expected", "Waiting for approval"], approved: ["present", "Approved"], declined: ["absent", "Declined"], withdrawn: ["none", "Withdrawn"] };
 const GAP_TEXT = { no_driver: "has riders and no driver", no_outline: "has riders and no approved plan for that day", stop_without_time: "has a stop with riders and no time" };
 const DRIVER_ERRORS = {
+  invalid_handoff: "Check the assigned shift and remove any student details from notes.",
+  handoff_exists: "This route already has a handoff for that day.",
+  handoff_not_closable: "The handoff may have closed or a run is under way. Reload and check.",
   run_in_progress: "Today's run is under way. Change the driver after it ends.",
   driver_change_refused: "Today's run is under way. Change the driver after it ends.",
   driver_not_in_school: "That person isn't an active driver at this school.",
@@ -6048,9 +6127,11 @@ const driverError = (e, fallback) => e.body?.error === "coverage_gaps"
   : DRIVER_ERRORS[e.body?.error] || fallback;
 async function driverPanels(schoolNames) {
   const role = state.me.role;
-  const [routes, plans, users] = await Promise.all([
+  const [routes, plans, handoffs, shifts, users] = await Promise.all([
     safe(api.get("/api/transport/routes"), { data: [] }),
     safe(api.get("/api/transport/driver-schedules"), { data: [] }),
+    safe(api.get("/api/transport/substitute-handoffs")),
+    safe(api.get("/api/substitute-coverage/shifts?mode=all")),
     // shortcut: one page of 1,000 drivers, enough for a district; page it if a district outgrows that.
     safe(api.get("/api/users?role=driver&limit=1000"), { data: [] })]);
   const active = (routes.data || []).filter(r => r.status === "active");
@@ -6076,6 +6157,44 @@ async function driverPanels(schoolNames) {
         catch (e) { toast(driverError(e, "Couldn't save the driver. Try again.")); }
       } }, "Save driver")));
   })) : empty(role === "principal" ? "Add a route before choosing its driver." : "No routes are active yet.");
+
+  const routeLabel = r => [schoolNames.get(r.school_id), r.bus_label, r.name, r.direction === "am" ? "Morning" : "Afternoon"].filter(Boolean).join(" · ");
+  const route = h("select", { required: true }, h("option", { value: "" }, "Choose a route"),
+    active.map(r => h("option", { value: r.id }, routeLabel(r))));
+  const shift = h("select", { required: true }, h("option", { value: "" }, "Choose a route first"));
+  const notes = h("textarea", { maxlength: 500, rows: 2 });
+  route.addEventListener("change", () => {
+    const school = active.find(r => r.id === route.value)?.school_id;
+    const options = shifts?.data.filter(s => school && s.schoolId === school && s.roleNeeded === "bus_driver" && s.status === "assigned") || [];
+    shift.replaceChildren(h("option", { value: "" }, !school ? "Choose a route first" : options.length ? "Choose a shift" : "Assign a bus driver in Staffing first"),
+      ...options.map(s => {
+        const time = s.shiftWindow === "custom" ? `${fmtTime(s.startsAt)}–${fmtTime(s.endsAt)}` : s.shiftWindow.replaceAll("_", " ");
+        return h("option", { value: s.id }, [s.shiftDate.slice(0, 10), nameOf(s.substituteUserId), time, s.locationLabel].filter(Boolean).join(" · "));
+      }));
+  });
+  const saveHandoff = async (path, body, message) => {
+    try { await api.post(path, body); toast(message); refresh(); }
+    catch (e) { toast(driverError(e, "Couldn't save the handoff. Try again.")); }
+  };
+  const handoffPanel = h("section", { class: "card stack", "aria-label": "Substitute drivers" }, h("h2", {}, "Substitute drivers"),
+    h("p", {}, "Coverage lasts for the shift’s school day. The regular driver stays assigned."),
+    shifts && active.length ? h("form", { class: "stack", onsubmit: e => {
+      e.preventDefault();
+      const text = notes.value.trim();
+      saveHandoff(`/api/transport/routes/${route.value}/substitute-handoff`, { shiftId: shift.value, ...(text ? { notes: text } : {}) }, "Handoff created.");
+    } }, h("label", {}, "Route to cover", route), h("label", {}, "Assigned bus driver shift", shift),
+    h("label", {}, "Notes (optional, no student details)", notes), h("button", { class: "btn", type: "submit" }, "Create handoff"))
+      : !shifts ? empty("Couldn't load shifts. Reload to try again.") : null,
+    !handoffs ? empty("Couldn't load handoffs. Reload to try again.") : !handoffs.data.length ? empty("No handoffs yet.") :
+      h("ul", { class: "list" }, handoffs.data.map(item => {
+        const r = routes.data.find(x => x.id === item.route_id);
+        return h("li", { class: "stack" }, h("b", {}, r ? routeLabel(r) : "Route unavailable"),
+          h("p", {}, `${item.service_date} · ${nameOf(item.substitute_user_id)} · ${item.status}`),
+          item.status === "active" ? h("div", { class: "row wrap" }, ["ended", "revoked"].map(status =>
+            h("button", { class: "btn small", type: "button", onclick: () =>
+              saveHandoff(`/api/transport/substitute-handoffs/${item.id}/end`, { status }, `Handoff ${status}.`) },
+            status === "ended" ? "End handoff" : "Revoke handoff"))) : null);
+      })));
 
   const decide = (p, decision, done) => async () => {
     if (decision === "withdrawn" && !(await ask({ title: "Withdraw this plan?", text: "It stays in the list as withdrawn and can't be used again.", confirm: "Withdraw plan", danger: true }))) return;
@@ -6126,6 +6245,7 @@ async function driverPanels(schoolNames) {
   return [
     h("section", { class: "card stack", "aria-label": "Bus drivers" }, h("h2", {}, "Bus drivers"),
       h("p", { class: "small muted" }, "Choose who drives each route. The driver can't change while today's run is under way."), assign),
+    handoffPanel,
     h("section", { class: "card stack", "aria-label": "Weekly driver plans" }, h("h2", {}, "Weekly driver plans"),
       h("p", { class: "small muted" }, role === "principal" ? "Propose who covers a route on each day. The superintendent approves it. A plan doesn't change today's driver."
         : "Principals propose who covers a route on each day. Approve a plan once the route has no coverage gaps. A plan doesn't change today's driver."),
@@ -6296,12 +6416,15 @@ function vehicleInspection(title) {
 VIEWS.route = async () => {
   const routes = (await api.get("/api/transport/today")).data.routes || [];
   if (!routes.length) return [h("h2", {}, "My route"), empty("No routes are assigned to you.")];
+  const handoffs = await safe(api.get("/api/transport/substitute-handoffs"));
   const pick = routes.find(r => r.id === state.routeId) || routes.find(r => r.run?.status === "in_progress") || routes[0];
   state.routeId = pick.id;
   const r = pick;
   const out = [];
   if (routes.length > 1) out.push(seg(routes.map(x => [x.id, x.direction === "am" ? "Morning" : "Afternoon"]), r.id, id => { state.routeId = id; go("route", { push: false }); }));
   out.push(h("section", { class: "card hero", "aria-label": r.name }, h("p", { class: "muted small" }, r.school_name), h("h2", {}, `${r.bus_label} · ${r.name}`),
+    !handoffs ? h("p", {}, "Couldn't check substitute coverage. Reload to try again.") :
+      handoffs.data.some(x => x.route_id === r.id && x.status === "active") ? h("strong", {}, "You’re covering this route as a substitute for this school day.") : null,
     h("div", { class: "counter" }, stat(r.counts.onBoard, "ON BOARD"), stat(r.counts.expected, "expected"), stat(r.counts.alighted, "dropped off"))));
   if (!r.run) {
     out.push(h("button", { class: "btn primary block big", type: "button", onclick: async () => {
@@ -7886,10 +8009,19 @@ async function healthSettingsCard() {
   if (state.me.role !== "superintendent") return null;
   const r = (await safe(api.get("/api/health/settings")))?.data;
   if (!r) return null;
+  const forms = h("input", { id: "hos-forms", type: "number", min: 30, max: 36500, value: r.physicalFormRetentionDays ?? "", required: true });
   const days = h("input", { id: "hos-days", type: "number", min: 30, max: 36500, value: r.visitRetentionDays ?? "", required: true });
   const notify = h("select", { id: "hos-notify" }, [["every_visit", "After every visit"], ["sent_home_or_emergency", "Only when sent home or emergency services are called"], ["none", "Never"]]
     .map(([v, t]) => h("option", { value: v, selected: r.notifyGuardians === v }, t)));
   return h("section", { class: "card", "aria-label": "Health office" }, h("h3", {}, "Health office"),
+    h("form", { class: "stack", onsubmit: async e => {
+      e.preventDefault();
+      try {
+        await api.req("PUT", "/api/health/settings/physical-forms", { physicalFormRetentionDays: Number(forms.value) });
+        toast("Physical form retention saved.");
+      } catch { toast("Couldn't save. Enter 30 to 36,500 days."); }
+    } }, h("label", { for: forms.id }, "Days to keep sports physical forms after upload"), forms,
+      h("button", { type: "submit", class: "btn" }, "Save physical form retention")),
     r.retentionSet ? null : h("p", { class: "notice" }, "Nurses can't record visits until you set how long they're kept. Check your state's requirements and district policy."),
     h("form", { class: "stack", onsubmit: async e => { e.preventDefault();
       try { await api.req("PUT", "/api/health/settings", { visitRetentionDays: Number(days.value), notifyGuardians: notify.value, reasonCategories: r.reasonCategories });
@@ -7984,6 +8116,204 @@ async function classShareSettingsCard() {
         h("div", {}, h("label", { for: keep.id }, "Keep student files (days)"), keep)),
       h("p", { class: "small muted" }, "Programs, scripts, installers and archives are always refused. The log keeps names, sizes and checksums, never the files."),
       h("button", { class: "btn primary", type: "submit" }, "Save")));
+}
+// ---------------- LRN-06 slice 2: groups, new assignments and versions (db/374) ----------------
+// Staff screens only. A group's name, a group id or a version id is never drawn
+// on a learner's or a family's screen: they read their own version through the
+// assignment's ordinary fields (instructions, due date, questions).
+const LRN06_ERRORS = { invalid_group: "Give the group a name of up to 60 characters.", already_exists: "This course already has a group with that name.",
+  course_teacher_only: "Only the course's teacher can change its groups.", group_archived: "That group is archived.", group_not_found: "That group isn't there any more.",
+  student_not_enrolled: "Only learners enrolled in this course can be in a group.", invalid_student_ids: "Choose up to 300 learners.",
+  invalid_version: "Check the version: instructions up to 10,000 characters and a real due date.", invalid_version_update: "Check the version: instructions up to 10,000 characters and a real due date.",
+  invalid_version_items: "A version can have up to 50 questions, and only a quiz has questions.", version_not_found: "That version isn't there any more.",
+  version_has_work: "Work is already recorded on this version, so its questions can't be changed and it can't be deleted.",
+  group_not_in_course: "Choose an active group of this course.", not_course_work: "Only course work can have versions.", not_your_assignment: "You can't change this assignment.",
+  invalid_assignment: "Check the assignment: a title, points above 0 for classwork, and 1 to 50 questions for a quiz.", not_your_course: "You can't add work to this course.",
+  assignment_has_submissions: "Work is already handed in for this assignment.", source_not_approved: "A question's primary source isn't approved.", unknown_standard: "A question's standard isn't known.",
+  invalid_value: "Check the values." };
+const lrn06Error = (e, fallback) => e?.body?.error === "invalid_quiz_item" ? `Check question ${e.body.seq}: its question, choices, answer and points.` : LRN06_ERRORS[e?.body?.error] || fallback;
+// A stored time as the value of a datetime-local input (this device's time zone), and back.
+const localInputValue = iso => iso ? new Date(new Date(iso).getTime() - new Date(iso).getTimezoneOffset() * 60000).toISOString().slice(0, 16) : "";
+const fromLocalInput = v => v ? new Date(v).toISOString() : null;
+
+// Questions in the shape POST /api/learning/assignments takes. Multiple choice,
+// short answer and number questions are written here; one with a primary source
+// (made through the API) is kept as it is.
+// shortcut: no primary-source or standard picker for new questions; add them when teachers ask.
+function quizQuestionsEditor(prefix, initial = []) {
+  const list = h("div", { class: "stack" }), rows = [];
+  let made = 0;
+  const renumber = () => rows.forEach((r, i) => { r.legend.textContent = `Question ${i + 1}`; r.remove.setAttribute("aria-label", `Remove question ${i + 1}`); });
+  const add = (it = null, focus = false) => {
+    const n = ++made, id = k => `${prefix}-${n}-${k}`;
+    const legend = h("legend", {}), remove = h("button", { class: "btn small", type: "button" }, "Remove");
+    const row = { legend, remove, kept: it && !BANK_KINDS[it.kind] ? it : null };
+    let fields;
+    if (row.kept) fields = [h("p", { class: "small" }, `${it.prompt} (a question with a primary source, kept as it is)`)];
+    else {
+      const key = it?.answerKey || {};
+      row.kind = h("select", { id: id("kind") }, Object.entries(BANK_KINDS).map(([v, t]) => h("option", { value: v, selected: (it?.kind || "mc") === v }, t)));
+      row.prompt = h("textarea", { id: id("prompt"), required: true, maxlength: 1000, rows: 2 }); row.prompt.value = it?.prompt || "";
+      row.choices = h("textarea", { id: id("choices"), rows: 3 }); row.choices.value = (it?.choices || []).join("\n");
+      row.answer = h("input", { id: id("answer"), required: true, maxlength: 200,
+        value: it ? (it.kind === "mc" ? (Number.isInteger(key.index) ? String(key.index + 1) : "") : it.kind === "short" ? (key.accepted || []).join(", ") : String(key.value ?? "")) : "" });
+      row.tolerance = h("input", { id: id("tol"), type: "number", min: 0, step: "any", value: key.tolerance ?? "" });
+      row.points = h("input", { id: id("points"), type: "number", min: 0.01, max: 100, step: 0.01, value: it?.points ?? 1, required: true });
+      row.standardId = it?.standardId || null;
+      const hint = h("span", { class: "muted small" });
+      const lab = (el, text, more) => h("label", { for: el.id, class: "stack small" }, text, el, more || null);
+      const choicesLabel = lab(row.choices, "Choices, one per line"), tolLabel = lab(row.tolerance, "Allowed difference (optional)");
+      const sync = () => { const k = row.kind.value; choicesLabel.hidden = k !== "mc"; tolLabel.hidden = k !== "numeric";
+        hint.textContent = k === "mc" ? "The number of the right choice, counting from 1." : k === "short" ? "Accepted answers, separated by commas." : "The right number."; };
+      row.kind.addEventListener("change", sync); sync();
+      fields = [lab(row.kind, "Kind of question"), lab(row.prompt, "Question"), choicesLabel, lab(row.answer, "Answer", hint), tolLabel, lab(row.points, "Points")];
+    }
+    const box = h("fieldset", { class: "caps" }, legend, ...fields, remove);
+    remove.addEventListener("click", () => { rows.splice(rows.indexOf(row), 1); box.remove(); renumber(); addBtn.focus(); });
+    rows.push(row); list.append(box); renumber();
+    if (focus) (row.kind || remove).focus();
+  };
+  const addBtn = h("button", { class: "btn small", type: "button", onclick: () => add(null, true) }, "Add a question");
+  initial.forEach(it => add(it));
+  // The questions as the API takes them; throws a message for the person when one is incomplete.
+  const items = () => rows.map((r, i) => {
+    if (r.kept) return { kind: r.kept.kind, prompt: r.kept.prompt, points: r.kept.points, sourceId: r.kept.source?.id, key: r.kept.answerKey || {}, ...(r.kept.standardId ? { standardId: r.kept.standardId } : {}) };
+    const kind = r.kind.value, a = r.answer.value.trim(), choices = r.choices.value.split("\n").map(x => x.trim()).filter(Boolean);
+    const key = kind === "mc" ? { index: Number(a) - 1 } : kind === "short" ? { accepted: a.split(",").map(x => x.trim()).filter(Boolean) }
+      : { value: Number(a), ...(r.tolerance.value ? { tolerance: Number(r.tolerance.value) } : {}) };
+    if (!r.prompt.value.trim()) throw new Error(`Write question ${i + 1}.`);
+    if (kind === "mc" && choices.length < 2) throw new Error(`Give question ${i + 1} at least two choices.`);
+    if (kind === "mc" && !(Number.isInteger(key.index) && key.index >= 0 && key.index < choices.length)) throw new Error(`Give the number of the right choice for question ${i + 1}.`);
+    if (kind === "numeric" && (a === "" || !Number.isFinite(key.value))) throw new Error(`The answer to question ${i + 1} has to be a number.`);
+    return { kind, prompt: r.prompt.value.trim(), points: Number(r.points.value), key, ...(kind === "mc" ? { choices } : {}), ...(r.standardId ? { standardId: r.standardId } : {}) };
+  });
+  return { el: h("div", { class: "stack" }, list, addBtn), items, count: () => rows.length, add };
+}
+
+// The course's groups: its teacher makes, renames and archives them and places
+// each learner by hand (one group per learner in a course). The principal and
+// co-teachers read them. The server decides who reads them; for anyone else the card isn't drawn.
+async function courseGroupsCard(c) {
+  const r = (await safe(api.get(`/api/learning/courses/${c.id}/groups`)))?.data;
+  // An answer without a groups list (a role the route doesn't serve) draws no card, and never stops the course page.
+  if (!r || !Array.isArray(r.groups)) return null;
+  const refresh = () => go("course", { push: false });
+  const act = async (fn, ok) => { try { await fn(); toast(ok); refresh(); } catch (e) { toast(lrn06Error(e, "Couldn't save that.")); } };
+  const students = c.students || [];
+  const groupOf = new Map(r.groups.flatMap(g => g.members.map(m => [m.studentId, g])));
+  const groupRow = g => {
+    const names = g.members.map(m => m.name || "A learner").join(", ");
+    const tools = [];
+    if (r.canPlace && !g.archivedAt) {
+      const name = h("input", { id: `grp-name-${g.id}`, required: true, maxlength: 60, value: g.name });
+      tools.push(h("details", {}, h("summary", { class: "tap" }, `Rename ${g.name}`),
+        h("form", { class: "row wrap", onsubmit: e => { e.preventDefault(); act(() => api.patch(`/api/learning/groups/${g.id}`, { name: name.value.trim() }), "Renamed."); } },
+          h("label", { for: name.id, class: "stack small grow" }, "New name", name), h("button", { class: "btn small", type: "submit" }, "Save name"))));
+      const boxes = students.map(s => h("input", { type: "checkbox", id: `grp-${g.id}-${s.student_id}`, value: s.student_id, checked: groupOf.get(s.student_id)?.id === g.id }));
+      tools.push(h("details", {}, h("summary", { class: "tap" }, `Choose learners for ${g.name}`),
+        students.length ? h("form", { class: "stack", onsubmit: e => { e.preventDefault();
+          act(() => api.put(`/api/learning/groups/${g.id}/members`, { studentIds: boxes.filter(b => b.checked).map(b => b.value) }), `Saved who is in ${g.name}.`); } },
+          h("fieldset", { class: "caps" }, h("legend", {}, `Learners in ${g.name}`),
+            students.map((s, i) => { const other = groupOf.get(s.student_id); return h("label", { class: "check", for: boxes[i].id }, boxes[i],
+              h("span", {}, s.display_name, other && other.id !== g.id ? h("span", { class: "muted small" }, ` · now in ${other.name}`) : null)); })),
+          h("p", { class: "small muted" }, "A learner is in one group in this course. Ticking a learner who is in another group moves them here."),
+          h("button", { class: "btn small", type: "submit" }, "Save learners")) : empty("No learners are enrolled in this course yet.")));
+      tools.push(h("button", { class: "btn small", type: "button", "aria-label": `Archive group: ${g.name}`, onclick: async () => {
+        if (!await ask({ title: `Archive ${g.name}?`, text: "Its learners go back to the assignment as it is. Work already handed in stays on the version it was made on.", confirm: "Archive", danger: true })) return;
+        act(() => api.patch(`/api/learning/groups/${g.id}`, { archived: true }), "Archived."); } }, "Archive"));
+    }
+    return h("li", { class: "stack" }, h("h3", {}, g.name), h("p", { class: "small muted" }, g.archivedAt ? `Archived ${fmtDay(g.archivedAt)}` : names || "No learners yet."), tools);
+  };
+  const active = r.groups.filter(g => !g.archivedAt), archived = r.groups.filter(g => g.archivedAt);
+  const newName = h("input", { id: `grp-new-${c.id}`, required: true, maxlength: 60 });
+  return h("section", { class: "card", "aria-label": "Groups" }, h("h2", {}, "Groups"),
+    h("p", { class: "small muted" }, "Groups let you give different learners different versions of the same work. Only staff see groups and their names; learners and families see only the work meant for them."
+      + (r.canPlace ? " You choose every learner yourself." : "")),
+    active.length ? h("ul", { class: "list" }, active.map(groupRow)) : empty(r.canPlace ? "No groups yet. Make one below, then choose its learners." : "No groups yet."),
+    archived.length ? h("details", {}, h("summary", { class: "tap" }, `Archived groups (${archived.length})`), h("ul", { class: "list" }, archived.map(groupRow))) : null,
+    r.canPlace ? h("form", { class: "row wrap", onsubmit: e => { e.preventDefault(); act(() => api.post(`/api/learning/courses/${c.id}/groups`, { name: newName.value.trim() }), "Group made."); } },
+      h("label", { for: newName.id, class: "stack small grow" }, "New group name", newName), h("button", { class: "btn", type: "submit" }, "Make group")) : null,
+    // Owner's answer 6: groups are deleted when the course ends (no course-end job yet, src/course-group-routes.js).
+    r.canPlace && r.groups.length ? h("button", { class: "btn small", type: "button", onclick: async () => {
+      if (!await ask({ title: "Delete all of this course's groups?", text: "Do this when the course ends or the school year closes. The groups and who was in them are deleted. Versions and the work made on them stay.", confirm: "Delete groups", danger: true })) return;
+      act(() => api.del(`/api/learning/courses/${c.id}/groups`), "Groups deleted."); } }, "Course ended: delete all groups") : null);
+}
+
+// A new piece of classwork or a quiz for the course (POST /api/learning/assignments).
+function newAssignmentCard(c) {
+  const id = k => `na-${k}-${c.id}`;
+  const f = { kind: h("select", { id: id("kind") }, h("option", { value: "work" }, "Classwork"), h("option", { value: "quiz" }, "Quiz")),
+    title: h("input", { id: id("title"), required: true, maxlength: 180 }), instructions: h("textarea", { id: id("instructions"), maxlength: 10000, rows: 4 }),
+    due: h("input", { id: id("due"), type: "datetime-local" }), points: h("input", { id: id("points"), type: "number", min: 0.01, step: "any", value: 10 }),
+    category: h("input", { id: id("category"), maxlength: 40 }),
+    status: h("select", { id: id("status") }, h("option", { value: "draft" }, "Draft: only staff see it"), h("option", { value: "published" }, "Published: learners and families see it")) };
+  const questions = quizQuestionsEditor(id("q"));
+  const lab = (el, text, hint) => h("label", { for: el.id, class: "stack small" }, text, el, hint ? h("span", { class: "muted" }, hint) : null);
+  const pointsLabel = lab(f.points, "Points"), qBox = h("fieldset", { class: "caps" }, h("legend", {}, "Questions"), h("p", { class: "small muted" }, "The quiz's points are the sum of its questions' points."), questions.el);
+  const sync = () => { const quiz = f.kind.value === "quiz"; pointsLabel.hidden = quiz; f.points.required = !quiz; qBox.hidden = !quiz; if (quiz && !questions.count()) questions.add(); };
+  f.kind.addEventListener("change", sync); sync();
+  const form = h("form", { class: "stack", onsubmit: async e => { e.preventDefault();
+    const kind = f.kind.value;
+    let items;
+    try { items = kind === "quiz" ? questions.items() : undefined; } catch (err) { return toast(err.message); }
+    if (kind === "quiz" && !items.length) return toast("Add at least one question.");
+    const body = { courseId: c.id, kind, title: f.title.value.trim(), instructions: f.instructions.value, dueAt: fromLocalInput(f.due.value), status: f.status.value,
+      ...(f.category.value.trim() ? { category: f.category.value.trim() } : {}), ...(kind === "quiz" ? { items } : { pointsPossible: Number(f.points.value) }) };
+    try { await api.post("/api/learning/assignments", body); toast(body.status === "draft" ? "Saved as a draft. Add versions for groups, then publish it." : "Published."); go("course", { push: false }); }
+    catch (err) { toast(lrn06Error(err, "Couldn't make the assignment.")); } } },
+    lab(f.kind, "Kind"), lab(f.title, "Title"), lab(f.instructions, "Instructions"), lab(f.due, "Due (optional)"), pointsLabel,
+    lab(f.category, "Grade category (optional)", "Empty: Classwork, or Quizzes for a quiz."), qBox, lab(f.status, "Who sees it"),
+    h("button", { class: "btn primary", type: "submit" }, "Make assignment"));
+  return h("section", { class: "card", "aria-label": "New assignment" }, h("h2", {}, "New assignment"),
+    h("details", {}, h("summary", { class: "tap" }, "Make classwork or a quiz"), form));
+}
+
+// An assignment's versions for groups, for the people who manage it. Points and
+// grade category stay the assignment's; a version changes instructions, due date
+// and a quiz's questions. Learners in no group with a version get the assignment as it is.
+async function assignmentVersionsCard(a) {
+  const groups = a.courseId ? ((await safe(api.get(`/api/learning/courses/${a.courseId}/groups`)))?.data?.groups || []).filter(g => !g.archivedAt) : [];
+  const taken = new Set((a.versions || []).map(v => v.groupId)), free = groups.filter(g => !taken.has(g.id));
+  const quiz = a.kind === "quiz", refresh = () => go("quiz", { push: false });
+  const versionForm = (key, v, submitText, send) => {
+    const id = k => `ver-${k}-${key}`;
+    const group = v ? null : h("select", { id: id("group"), required: true }, free.map(g => h("option", { value: g.id }, g.name)));
+    const text = h("textarea", { id: id("instructions"), maxlength: 10000, rows: 3 }); text.value = v?.instructions || "";
+    const due = h("input", { id: id("due"), type: "datetime-local", value: localInputValue(v?.dueAt) });
+    const editor = quiz ? quizQuestionsEditor(id("q"), v?.items || []) : null;
+    // Editing: the questions are sent only when asked, so a version with work can still get new instructions or a new date.
+    const change = quiz && v ? h("input", { type: "checkbox", id: id("change") }) : null;
+    const qBox = quiz ? h("fieldset", { class: "caps", hidden: Boolean(change) }, h("legend", {}, "This group's questions"),
+      h("p", { class: "small muted" }, "No questions here: the group answers the quiz's own questions."), editor.el) : null;
+    change?.addEventListener("change", () => { qBox.hidden = !change.checked; });
+    const lab = (el, t) => h("label", { for: el.id, class: "stack small" }, t, el);
+    return h("form", { class: "stack", onsubmit: async e => { e.preventDefault();
+      let items;
+      try { items = quiz && (!v || change.checked) ? editor.items() : undefined; } catch (err) { return toast(err.message); }
+      const body = { instructions: text.value.trim() ? text.value : null, dueAt: fromLocalInput(due.value),
+        ...(v ? (items !== undefined ? { items } : {}) : { groupId: group.value, ...(items?.length ? { items } : {}) }) };
+      try { await send(body); toast(v ? "Version saved." : "Version made."); refresh(); } catch (err) { toast(lrn06Error(err, "Couldn't save the version.")); } } },
+      group ? lab(group, "Group") : null,
+      lab(text, "Instructions for this group (empty: the assignment's)"), lab(due, "Due for this group (empty: the assignment's)"),
+      change ? h("label", { class: "inline", for: change.id }, change, " Change this group's questions") : null, qBox,
+      h("button", { class: "btn small", type: "submit" }, submitText));
+  };
+  const row = v => {
+    const name = v.groupName || (v.groupId ? "A group" : "No group (the course's groups were deleted)");
+    return h("li", { class: "stack" }, h("h3", {}, name),
+      h("p", { class: "small" }, v.instructions || h("span", { class: "muted" }, "The assignment's instructions")),
+      h("p", { class: "small muted" }, [v.dueAt ? `Due ${fmtDay(v.dueAt)}` : "The assignment's due date",
+        quiz ? (v.ownQuestions ? `${v.items.length} question${v.items.length === 1 ? "" : "s"} of its own` : "The quiz's own questions") : null].filter(Boolean).join(" · ")),
+      h("details", {}, h("summary", { class: "tap" }, `Change the version for ${name}`), versionForm(v.id, v, "Save version", body => api.patch(`/api/learning/versions/${v.id}`, body))),
+      h("button", { class: "btn small", type: "button", "aria-label": `Delete the version for ${name}`, onclick: async () => {
+        if (!await ask({ title: `Delete the version for ${name}?`, text: "Its learners get the assignment as it is.", confirm: "Delete", danger: true })) return;
+        try { await api.del(`/api/learning/versions/${v.id}`); toast("Version deleted."); refresh(); } catch (err) { toast(lrn06Error(err, "Couldn't delete the version.")); } } }, "Delete"));
+  };
+  return h("section", { class: "card", "aria-label": "Versions" }, h("h2", {}, "Versions"),
+    h("p", { class: "small muted" }, `A version gives one group its own instructions, due date${quiz ? " or questions" : ""}. Points and grade category stay the same for everyone. Learners in no group with a version get the assignment as it is. Only staff see group names.`),
+    a.versions?.length ? h("ul", { class: "list" }, a.versions.map(row)) : empty("No versions yet: everyone gets the assignment as it is."),
+    free.length ? h("details", {}, h("summary", { class: "tap" }, "Make a version for a group"), versionForm("new", null, "Make version", body => api.post(`/api/learning/assignments/${a.id}/versions`, body)))
+      : h("p", { class: "small muted" }, groups.length ? "Every group in this course has a version." : "Make groups on the course page first."));
 }
 VIEWS.course = async () => {
   if (!state.courseId) return VIEWS.courses();
@@ -8092,9 +8422,18 @@ VIEWS.course = async () => {
   out.push(h("section", { class: "card", "aria-label": "Assignments and quizzes" }, h("h2", {}, "Assignments & quizzes"),
     c.assignments.length ? h("ul", { class: "list" }, c.assignments.map(a => h("li", {}, h("div", { class: "row" }, h("div", { class: "grow" }, h("h3", {}, a.title),
       h("p", { class: "small muted" }, `${kindText[a.kind]} · ${a.points} pts${a.due_at ? ` · due ${fmtDay(a.due_at)}` : ""}${a.time_limit_minutes ? ` · ${a.time_limit_minutes} min` : ""}`)),
-      a.mine ? chip(a.mine.missing ? "absent" : a.mine.status === "graded" ? "present" : "not_started", a.mine.missing ? "Missing" : a.mine.status === "graded" ? `${a.mine.earned}/${a.points}` : statusText[a.mine.status]) : null),
-      a.kind === "quiz" || state.me.role !== "teacher" ? h("button", { class: `btn${a.kind === "quiz" && state.me.role === "pupil" ? " primary" : ""}`, type: "button", "aria-label": `${a.kind === "quiz" ? "Open quiz" : "Details"}: ${a.title}`, onclick: () => openView("quiz", { assignmentId: a.id }) }, a.kind === "quiz" ? "Open quiz" : "Details") : null,
+      a.mine ? chip(a.mine.missing ? "absent" : a.mine.status === "graded" ? "present" : "not_started", a.mine.missing ? "Missing" : a.mine.status === "graded" ? `${a.mine.earned}/${a.points}` : statusText[a.mine.status]) : null,
+      c.canManage && a.status === "draft" ? chip("expected", "Draft") : null),
+      // A teacher opens classwork too: its Details page holds the versions for groups (LRN-06).
+      h("button", { class: `btn${a.kind === "quiz" && state.me.role === "pupil" ? " primary" : ""}`, type: "button", "aria-label": `${a.kind === "quiz" ? "Open quiz" : "Details"}: ${a.title}`, onclick: () => openView("quiz", { assignmentId: a.id }) }, a.kind === "quiz" ? "Open quiz" : "Details"),
+      // A draft is published with the existing PATCH /api/assignments/:id (status), once its versions are ready.
+      c.canManage && a.status === "draft" && ["teacher", "principal"].includes(state.me.role) ? h("button", { class: "btn", type: "button", "aria-label": `Publish: ${a.title}`, onclick: async () => {
+        if (!await ask({ title: `Publish ${a.title}?`, text: "Learners in the course and their families can see it from now on, each with their own version.", confirm: "Publish" })) return;
+        try { await api.patch(`/api/assignments/${a.id}`, { status: "published" }); toast("Published."); go("course", { push: false }); } catch (e) { toast(lrn06Error(e, "Couldn't publish it.")); } } }, "Publish") : null,
       toolsFor(a), bankPickFor(a)))) : empty("Nothing assigned yet.")));
+  // LRN-06: the course's managers make work here; groups for staff only (the server decides who reads them).
+  if (c.canManage && ["teacher", "principal"].includes(state.me.role)) out.push(newAssignmentCard(c));
+  if (!["parent", "pupil"].includes(state.me.role)) { const groups = await courseGroupsCard(c); if (groups) out.push(groups); }
   if ((c.canManage && state.me.role !== "superintendent") || ["parent", "pupil"].includes(state.me.role)) {
     out.push(seatingChartPanel(c.id));
     const acc = await safe(api.get(`/api/learning/accommodations?courseId=${c.id}`));
@@ -8147,9 +8486,11 @@ VIEWS.quiz = async () => {
     const rubricCard = s?.rubric_scores ? h("section", { class: "card", "aria-label": "Rubric" }, h("h2", {}, `Rubric: ${s.points_earned}/${a.points}`),
       h("ul", { class: "list" }, s.rubric_scores.map(r => h("li", {}, h("div", { class: "row" }, h("h3", { class: "grow" }, r.title), h("span", {}, `${r.points}/${r.max}`)), h("p", { class: "small muted" }, r.label)))),
       s.feedback ? h("p", { class: "feedback" }, h("b", {}, "Teacher: "), s.feedback) : null) : null;
+    // The people who manage classwork see its versions here, not a learner's hand-in (LRN-06).
+    if (a.canManage) return [...head, await assignmentVersionsCard(a)];
     return [...head, rubricCard || h("section", { class: "card" }, empty(s ? (s.graded ? "Graded: your teacher will return it soon." : "Handed in. Waiting for your teacher.") : "Not handed in yet."))];
   }
-  if (a.canManage) return [...head, h("section", { class: "card", "aria-label": "Attempts" }, h("h2", {}, "Attempts"), a.submissions.length ? h("ul", { class: "list" }, a.submissions.map(x => h("li", { class: "row" },
+  if (a.canManage) return [...head, await assignmentVersionsCard(a), h("section", { class: "card", "aria-label": "Attempts" }, h("h2", {}, "Attempts"), a.submissions.length ? h("ul", { class: "list" }, a.submissions.map(x => h("li", { class: "row" },
     h("span", { class: "grow" }, `${x.display_name} · attempt ${x.attempt_no}${x.extra_time_pct ? ` · +${x.extra_time_pct}% time` : ""}`),
     chip(x.status === "needs_review" ? "expected" : "present", x.status === "needs_review" ? "Review" : `${x.total}/${x.possible}`),
     x.status === "needs_review" ? h("button", { class: "btn", type: "button", "aria-label": `Review ${x.display_name}`, onclick: () => openView("review", { attemptId: x.id }) }, "Review") : null))) : empty("No attempts yet."))];
@@ -8615,7 +8956,8 @@ const exchangeActivity = school => {
 
 VIEWS.classroomexchange = async () => {
   const base = "/api/classroom-exchange", actor = state.me, view = h("div", {});
-  let data, selected = "Browse", category = "", edit = null, busy = false;
+  let data, selected = "Browse", category = "", condition = "", search = "", edit = null, busy = false;
+  let favoritesOnly = false;
   const active = () => state.me === actor && state.tab === "classroomexchange";
   const load = async () => {
     try { data = (await api.get(base)).data; }
@@ -8626,20 +8968,23 @@ VIEWS.classroomexchange = async () => {
     if (!active() || busy) return;
     busy = true;
     // Keep controls in place while the request is pending.
-    for (const control of view.querySelectorAll("button, input, select")) control.disabled = true;
+    const enabled = view.querySelectorAll("button:enabled, input:enabled, select:enabled");
+    for (const control of enabled) control.disabled = true;
     try {
       await api[method](base + path, method === "post" ? { commandId: crypto.randomUUID(), ...body } : body);
       if (active()) { toast(success); edit = null; await load(); }
     } catch (e) {
       if (active()) {
-        toast(e.status === 409 ? "That item or request changed. Check its current status."
+        toast(e.status === 409 && path.startsWith("/favorites/") ? "You have 100 favorites, including hidden lots. Remove a favorite first."
+          : e.status === 400 && path === "/saved-search" ? "Check your filters and use up to 100 characters."
+          : e.status === 409 ? "That item or request changed. Check its current status."
           : e.status === 400 ? "Enter an item name and quantity. Leave out contact details and links."
           : "Couldn’t save. Check that your school still participates.", "error");
         if (e.status === 409 || e.status === 403 || e.status === 404) await load();
       }
     } finally {
       busy = false;
-      if (active()) for (const control of view.querySelectorAll("button, input, select")) control.disabled = false;
+      if (active()) for (const control of enabled) control.disabled = false;
     }
   };
   const btn = (label, f, primary = false, extra = {}) => h("button", {
@@ -8690,6 +9035,25 @@ VIEWS.classroomexchange = async () => {
       const schools = new Map(data.schools.map(school => [school.id, school.name]));
       const localName = id => id ? (schools.get(id) || "Local school (inactive or unavailable)") : "Other district school";
       const pending = Array.isArray(data.pickupReview) ? data.pickupReview : null;
+      const decisions = { contact_schools: "Contact schools", disputed: "Mark disputed", awaiting_evidence: "Awaiting evidence" };
+      const resolutions = { release_lot: "Release lot", withdraw_lot: "Withdraw lot" };
+      const pickupAction = (item, choice) => {
+        const resolve = Object.hasOwn(resolutions, choice);
+        const label = resolve ? resolutions[choice] : decisions[choice];
+        const schools = localName(item.offeringSchoolId) + " to " + localName(item.receivingSchoolId);
+        return btn(label, async () => {
+          const effect = choice === "release_lot" ? "Cancel the reservation and make the lot available again."
+            : "Cancel the reservation and remove the lot from the catalog.";
+          const text = resolve ? effect + (item.crossDistrict ? " This takes effect only when both districts agree." : "")
+            : "Record this decision for your district. The reservation stays in place.";
+          if (await ask({ title: label + "?", text: schools + ". " + text, confirm: label })) {
+            await command(`/pickup-reviews/${item.claimId}` + (resolve ? "/resolve" : ""),
+              resolve ? { resolution: choice } : { decision: choice });
+            if (active()) (view.querySelector(`[data-pickup="${item.claimId}"]`) || view.querySelector("[data-refresh-pickups]"))?.focus();
+          }
+        }, false, { "aria-label": label + " for pickup from " + schools,
+          "data-pickup": item.claimId });
+      };
       add(card("Pending pickup review",
         h("p", {}, "One side has confirmed pickup. Review with the schools before taking any action; a pending confirmation is not proof of a dispute."),
         pending === null ? h("p", {}, "Pickup review is unavailable. Try refreshing.") :
@@ -8698,9 +9062,14 @@ VIEWS.classroomexchange = async () => {
             h("p", {}, "Receiving: " + localName(item.receivingSchoolId)),
             h("p", {}, item.confirmedSide === "offering" ? "Offering school confirmed" : "Receiving school confirmed"),
             h("p", {}, item.crossDistrict ? "Cross-district exchange" : "Within-district exchange"),
-            item.participationPaused && h("p", {}, "Participation paused — district review needed"))), "No pickups awaiting confirmation."),
+            item.participationPaused && h("p", {}, "Participation paused — district review needed"),
+            item.latestDecision && h("p", {}, "Your district’s decision: " + (item.latestDecision === "disputed" ? "Disputed" : decisions[item.latestDecision])),
+            item.ownResolution && h("p", {}, "Your district’s choice: " + resolutions[item.ownResolution] +
+              (item.awaitingOtherDistrict ? ". Waiting for the other district to agree." : ".")),
+            controls(...Object.keys(decisions).map(choice => pickupAction(item, choice))),
+            item.latestDecision === "disputed" && controls(...Object.keys(resolutions).map(choice => pickupAction(item, choice))))), "No pickups awaiting confirmation."),
         pending?.length === 100 && h("p", {}, "Showing up to 100 pickups. Additional records may exist."),
-        btn("Refresh pickup review", load)));
+        btn("Refresh pickup review", load, false, { "data-refresh-pickups": true })));
       return add(card("School participation", h("p", {}, "Schools are off by default. To share resource listings across districts, enable that option separately for each school."),
       list(data.schools.map(school => row(school.name, h("p", { class: "muted" }, school.networkEnabled ? "Cross-district enabled" : school.enabled ? "Within district only" : "Off"),
         exchangeActivity(school), controls(
@@ -8718,18 +9087,65 @@ VIEWS.classroomexchange = async () => {
           await command(`/schools/${school.id}`, { enabled: true, networkEnabled: !school.networkEnabled }, "put");
         }, false, { "aria-label": `${school.networkEnabled ? "Stop" : "Allow"} cross-district sharing for ${school.name}` })))), "No schools in this district.")));
     }
-    if (!data.enabled) return add(card("Your school isn’t participating", h("p", {}, "Ask your district office whether it plans to enable Classroom Exchange.")));
-
+    if (!data.enabled) {
+      favoritesOnly = false;
+      return add(card("Your school isn’t participating", h("p", {}, "Ask your district office whether it plans to enable Classroom Exchange.")));
+    }
     const tabs = ["Browse", "My listings", "Requests", ...(actor.role === "principal" ? ["Review"] : [])];
     add(h("nav", { class: "row wrap", "aria-label": "Classroom Exchange sections" }, tabs.map(t =>
       btn(t, () => { selected = t; edit = null; render(t); }, t === selected, { "aria-pressed": String(t === selected), "data-exchange-tab": t }))));
     if (focus) [...view.querySelectorAll("[data-exchange-tab]")].find(b => b.dataset.exchangeTab === focus)?.focus();
     if (selected === "Browse") {
+      const favorites = new Set(data.favorites), savedSearch = data.savedSearch;
       const cat = select("filter", "Filter by category", { "": "All categories", ...EXCHANGE_CATEGORIES }, category);
-      cat.querySelector("select").addEventListener("change", e => { category = e.target.value; render(); view.querySelector('[name="filter"]')?.focus(); });
-      return add(card("Available lots", cat, list(data.catalog.filter(l => !category || l.category === category).map(l =>
-        row(l.title, meta(l), h("p", {}, `Pickup: ${l.school}${l.district ? " · " + l.district : ""}`), l.canRequest ? lotAction(l, "request", "Request lot", "Request sent. The lot is not reserved yet.") : h("p", {}, "Already requested."))),
-      "No available items match this category.")));
+      const cond = select("conditionFilter", "Filter by condition", { "": "All conditions", ...EXCHANGE_CONDITIONS }, condition);
+      const input = h("input", { name: "exchangeSearch", type: "search", maxlength: 100, value: search });
+      const count = h("p", { role: "status", "aria-live": "polite" });
+      const results = h("div", {});
+      const update = () => {
+        // Search only the authorized, already projected catalog fields. Never query hidden titles.
+        const query = search.trim().toLowerCase();
+        const matches = data.catalog.filter(l => (!favoritesOnly || favorites.has(l.id)) && (!category || l.category === category) &&
+          (!condition || l.condition === condition) &&
+          (!query || [l.title, l.school, l.district].some(v => String(v ?? "").toLowerCase().includes(query))));
+        count.textContent = matches.length + " of " + data.catalog.length + " loaded lots";
+        results.replaceChildren(list(matches.map(l =>
+          row(l.title, meta(l), h("p", {}, `Pickup: ${l.school}${l.district ? " · " + l.district : ""}`),
+            btn(favorites.has(l.id) ? "Remove favorite" : "Add favorite", async () => {
+              await command(`/favorites/${l.id}`, {}, favorites.has(l.id) ? "del" : "put");
+              if (active()) (view.querySelector(`[data-favorite="${l.id}"]`) || view.querySelector("[data-favorites-only]"))?.focus();
+            }, false, { "data-favorite": l.id, "aria-pressed": String(favorites.has(l.id)), "aria-label": (favorites.has(l.id) ? "Remove favorite: " : "Add favorite: ") + l.title }),
+            l.canRequest ? lotAction(l, "request", "Request lot", "Request sent. The lot is not reserved yet.") : h("p", {}, "Already requested."))),
+          "No available items match these filters."));
+      };
+      input.addEventListener("input", () => { search = input.value; update(); });
+      cat.querySelector("select").addEventListener("change", e => { category = e.target.value; update(); });
+      cond.querySelector("select").addEventListener("change", e => { condition = e.target.value; update(); });
+      const clear = btn("Clear filters", () => {
+        search = category = condition = "";
+        input.value = cat.querySelector("select").value = cond.querySelector("select").value = "";
+        update(); input.focus();
+      });
+      const favoriteToggle = btn("Favorites only", () => {
+        favoritesOnly = !favoritesOnly; favoriteToggle.setAttribute("aria-pressed", String(favoritesOnly)); update();
+      }, false, { "data-favorites-only": true, "aria-pressed": String(favoritesOnly) });
+      const restore = btn("Restore saved search", () => {
+        if (!savedSearch) return;
+        ({ search, category, condition } = savedSearch);
+        input.value = search; cat.querySelector("select").value = category; cond.querySelector("select").value = condition;
+        update(); input.focus();
+      });
+      const saveSearch = async method => {
+        await command("/saved-search", { search, category, condition }, method);
+        if (active()) view.querySelector("[data-save-search]")?.focus();
+      };
+      const forget = btn("Forget saved search", () => saveSearch("del"));
+      const save = btn("Save current search", () => saveSearch("put"), false, { "data-save-search": true });
+      restore.disabled = forget.disabled = !savedSearch;
+      update();
+      return add(card("Available lots", h("label", {}, "Search loaded lots by item or school", input), cat, cond, clear,
+        controls(favoriteToggle, save, restore, forget), h("p", { class: "muted" }, "Your account keeps up to 100 favorites and one saved search in this district. Only available favorites appear."),
+        h("p", { class: "muted" }, "Filters apply only to the loaded catalog."), count, results));
     }
     if (selected === "My listings") return add(draftForm(), card("Your listings", list(data.listings.filter(l => l.mine).map(l =>
       row(l.title, meta(l), h("p", {}, EXCHANGE_STATUS[l.status]), controls(
@@ -9690,21 +10106,28 @@ const CONTEST_ERRORS = { contest_not_found: "That game wasn't found. Reload to s
   contest_event_not_ended: "Report the score once the game has ended.", contest_result_not_reported: "It was already verified or corrected. Reload to see it.",
   contest_result_not_current: "That result was already corrected. Reload to see it.", contest_self_verification: "Someone other than the person who reported it verifies a result.",
   invalid_contest: "Check the fields: the event, your team, the opponent and the kind of game.", invalid_contest_result: "Scores are whole numbers from 0 to 999.",
-  contest_action_forbidden: "You can't change this game." };
+  contest_action_forbidden: "You can't change this game.",
+  contest_sanction_not_found: "That state association notice isn't an in-force forfeit. Reload to see it.", contest_sanction_mismatch: "That notice names another game or team.",
+  contest_sanction_outcome: "Choose the forfeit by the sanctioned team as the outcome." };
 const conErr = (e, fallback) => toast(CONTEST_ERRORS[e?.body?.error] || fallback);
 function contestsPanel(box, { teams = new Map(), writer = false } = {}) {
   const supt = state.me.role === "superintendent", path = "/api/athletics/contests", results = "/api/athletics/contest-results";
   const post = async (url, body, done, failed) => { try { await api.post(url, body); toast(done); load(); } catch (err) { conErr(err, failed); } };
-  const scoreForm = (id, label, onSend, withReason) => {
+  // ATH-13: a correction can apply an in-force state association forfeit (the server checks the game and the outcome).
+  const scoreForm = (id, label, onSend, withReason, forfeits = []) => {
     const f = { home: h("input", { id: `${id}-home`, type: "number", min: 0, max: 999, required: true }), away: h("input", { id: `${id}-away`, type: "number", min: 0, max: 999, required: true }),
       outcome: h("select", { id: `${id}-outcome` }, Object.entries(CONTEST_OUTCOMES).map(([v, t]) => h("option", { value: v }, t))),
-      reason: withReason ? h("input", { id: `${id}-reason`, required: true, minlength: 3, maxlength: 500 }) : null };
+      reason: withReason ? h("input", { id: `${id}-reason`, required: true, minlength: 3, maxlength: 500 }) : null,
+      sanction: withReason && forfeits.length ? h("select", { id: `${id}-sanction` }, h("option", { value: "" }, "None"),
+        forfeits.map(n => h("option", { value: n.sanctionRef }, `${n.associationName}: ${sanctionTarget(n)}, game on ${fullDay(n.gameOn)}`))) : null };
     return h("form", { class: "stack", onsubmit: e => { e.preventDefault();
-        const homeScore = Number(f.home.value), awayScore = Number(f.away.value);
+        const homeScore = Number(f.home.value), awayScore = Number(f.away.value), sanctionRef = f.sanction?.value || null;
         if (![homeScore, awayScore].every(n => Number.isInteger(n) && n >= 0 && n <= 999)) return toast("Scores are whole numbers from 0 to 999.");
-        onSend({ homeScore, awayScore, outcome: f.outcome.value, ...(withReason ? { reason: f.reason.value.trim() } : {}) }); } },
+        if (sanctionRef && !f.outcome.value.startsWith("forfeit_")) return toast("A state association forfeit needs a forfeit outcome.");
+        onSend({ homeScore, awayScore, outcome: f.outcome.value, ...(withReason ? { reason: f.reason.value.trim() } : {}), ...(sanctionRef ? { sanctionRef } : {}) }); } },
       h("h4", {}, label), h("label", { for: `${id}-home` }, "Host team's score"), f.home, h("label", { for: `${id}-away` }, "Opponent's score"), f.away,
       h("label", { for: `${id}-outcome` }, "Outcome"), f.outcome, withReason ? [h("label", { for: `${id}-reason` }, "Why correct it"), f.reason] : null,
+      f.sanction ? [h("label", { for: `${id}-sanction` }, "State association forfeit it applies (optional)"), f.sanction] : null,
       h("button", { class: "btn small", type: "submit" }, label));
   };
   const scheduleForm = (events, regs) => {
@@ -9720,7 +10143,9 @@ function contestsPanel(box, { teams = new Map(), writer = false } = {}) {
       h("label", { for: "ct-opponent" }, "Opponent"), f.opponent, h("label", { for: "ct-kind" }, "Kind of game"), f.kind, h("button", { class: "btn", type: "submit" }, "Schedule game"));
   };
   const load = async () => {
-    const [r, ev, rg] = await Promise.all([safe(api.get(path)), safe(api.get("/api/events?kind=sport"), { data: [] }), safe(api.get("/api/athletics/team-registrations"), { data: [] })]);
+    const [r, ev, rg, no] = await Promise.all([safe(api.get(path)), safe(api.get("/api/events?kind=sport"), { data: [] }), safe(api.get("/api/athletics/team-registrations"), { data: [] }),
+      writer ? safe(api.get("/api/athletics/association-notices"), { data: [] }) : null]);
+    const forfeits = actList(no?.data).filter(n => n.kind === "forfeit" && n.status === "in_force");
     if (!r || !Array.isArray(r.data)) return box.replaceChildren(h("p", { class: "muted small" }, "Couldn't load games and results."));
     const events = actList(ev?.data), regs = actList(rg?.data), eventById = new Map(events.map(e => [e.id, e])), regById = new Map(regs.map(x => [x.id, x]));
     const item = g => { const ev = eventById.get(g.eventId), host = teams.get(regById.get(g.hostRegistrationId)?.activityId) || "The host team";
@@ -9736,7 +10161,7 @@ function contestsPanel(box, { teams = new Map(), writer = false } = {}) {
             onclick: e => reasonForm(e.target.parentNode, "Verification evidence (official scorebook or report)", text => post(`${results}/${x.id}/verify`, { verificationEvidence: text }, "Verified.", "Couldn't verify it.")) }, "Verify")) : null))) : null,
         g.status === "scheduled" && (supt || writer) && current?.status !== "verified" ? h("div", { class: "btns" }, h("span", {}, h("button", { class: "btn small", type: "button", "aria-label": `Cancel game: ${title}`,
           onclick: e => reasonForm(e.target.parentNode, "Why cancel this game?", reason => post(`${path}/${g.id}/cancel`, { reason }, "Cancelled.", "Couldn't cancel it.")) }, "Cancel game"))) : null,
-        g.status === "scheduled" && writer ? (current ? scoreForm(sid, "Correct the score", v => post(`${results}/${current.id}/correct`, v, "Corrected.", "Couldn't correct it."), true)
+        g.status === "scheduled" && writer ? (current ? scoreForm(sid, "Correct the score", v => post(`${results}/${current.id}/correct`, v, "Corrected.", "Couldn't correct it."), true, forfeits)
           : ev && new Date(ev.ends_at) <= new Date() ? scoreForm(sid, "Report the score", v => post(`${path}/${g.id}/results`, v, "Reported. The superintendent verifies it.", "Couldn't report it."), false) : null) : null); };
     box.replaceChildren(r.data.length ? h("ul", { class: "list" }, r.data.map(item)) : empty("No games scheduled yet."), writer ? scheduleForm(events, regs) : null);
   };
@@ -10556,7 +10981,7 @@ async function homeAthleteCardsCard() {
       : empty("No shared action cards for this school's athletes."));
 }
 VIEWS.travel = async () => [(await travelCardsCard()) || h("section", { class: "card" }, h("h2", {}, "Traveling teams"), empty("No games with other districts for you right now.")),
-  ...(state.me.role === "athletic_trainer" ? [await homeAthleteCardsCard()] : [])];
+  ...(state.me.role === "athletic_trainer" ? [await schoolPhysicalsCard(), await homeAthleteCardsCard()] : [])];
 // ATH-07 slice 1: the superintendent's physical rule (block, warn or off) and
 // how long a physical lasts. The other district rules are kept as they are.
 async function districtSportsEligibilityCard() {
@@ -10564,17 +10989,25 @@ async function districtSportsEligibilityCard() {
   if (!d) return null;
   const f = { rule: h("select", { id: "se-physical-rule" }, h("option", { value: "block" }, "Block: not eligible without a current physical"),
       h("option", { value: "warn" }, "Warn: eligible, with a warning to the coach"), h("option", { value: "off" }, "Off: physicals don't count")),
+    month: h("input", { id: "se-physical-month", type: "number", min: 1, max: 12, value: d.physicalExpiryMonth ?? "" }),
+    day: h("input", { id: "se-physical-day", type: "number", min: 1, max: 31, value: d.physicalExpiryDay ?? "" }),
     days: h("input", { id: "se-physical-days", type: "number", min: 30, max: 800, step: 1, required: true, value: d.physicalDays ?? 365 }) };
   f.rule.value = d.physicalRule || "block";
   const form = h("form", { class: "stack", onsubmit: async e => { e.preventDefault();
       const days = Number(f.days.value);
       if (!Number.isInteger(days) || days < 30 || days > 800) return toast("Type a whole number of days from 30 to 800.");
-      try { await api.put("/api/sports/eligibility-policy", { minCoursePercent: d.minCoursePercent, minAttendancePercent: d.minAttendancePercent, windowDays: d.windowDays,
-          minRecords: d.minRecords, physicalRule: f.rule.value, physicalDays: days });
+      const month = Number(f.month.value), day = Number(f.day.value);
+      if ((month || day) && (!month || !day || day > new Date(Date.UTC(2000, month, 0)).getUTCDate()))
+        return toast("Enter a valid month and day, or leave both blank.");
+      try { await api.patch("/api/sports/eligibility/policy", { physicalRule: f.rule.value, physicalDays: days,
+          ...(month || d.physicalExpiryMonth ? { physicalExpiryMonth: month || null, physicalExpiryDay: day || null } : {}) });
         toast("Saved. Eligibility uses the new physical rule now."); go(state.tab, { push: false }); }
       catch { toast("Couldn't save. Check the values."); } } },
     h("label", { for: "se-physical-rule" }, "When an athlete's physical is missing or expired"), f.rule,
     h("label", { for: "se-physical-days" }, "How long a physical lasts, in days (when the recorder gives no expiry date)"), f.days,
+    h("p", {}, "To use an annual expiry instead of days, enter both numbers. Leave both blank to use days. February 29 becomes February 28 in other years."),
+    h("label", { for: "se-physical-month" }, "Expiry month (1 to 12)"), f.month,
+    h("label", { for: "se-physical-day" }, "Day of month (1 to 31)"), f.day,
     h("p", { class: "small muted" }, "A physical that expires within 30 days shows as a warning either way. Coaches and athletic directors see only the result and the expiry date, never a medical detail. EduOS starts at 365 days and doesn't say what your state's rule is."),
     h("button", { class: "btn", type: "submit" }, "Save physical rule"));
   return h("section", { class: "card", "aria-label": "Sports eligibility" }, h("h2", {}, "Sports eligibility"),
@@ -10614,7 +11047,9 @@ const SA_STATUS = { pending: ["pending", "Waiting for vouches"], active: ["prese
 const SA_ERRORS = { already_vouched: "Your district already vouched for it.", not_pending: "It is already active, so it needs no more vouches.", association_not_found: "That association wasn't found. Reload to see the list.",
   forbidden: "Only the superintendent or district IT can do this.", already_linked: "Your district is already linked to it." };
 // Slice 2: only the superintendent links and unlinks.
-const SA_LINK_ERRORS = { ...SA_ERRORS, forbidden: "Only the superintendent can link or unlink the district." };
+const SA_LINK_ERRORS = { ...SA_ERRORS, forbidden: "Only the superintendent can link or unlink the district.",
+  invalid_members: "Use the reference from your school memberships: lowercase letters, numbers and dashes.", link_not_found: "Your district isn't linked to it any more. Reload to see the list.",
+  exchange_signing_not_configured: "This server has no signing key (EXCHANGE_SIGNING_SECRET), so nothing can be sent." };
 const SA_STATES = [...DISTRICT_PICK_STATES, { code: "DC", name: "District of Columbia" }].sort((a, b) => a.name.localeCompare(b.name));
 const SA_STATE_NAME = Object.fromEntries(SA_STATES.map(s => [s.code, s.name]));
 function stateAssociationsPanel(box) {
@@ -10631,7 +11066,13 @@ function stateAssociationsPanel(box) {
   const linkItem = l => { const label = `${l.name} (${l.shortName}), ${SA_STATE_NAME[l.state] || l.state}`;
     return h("li", {}, h("div", { class: "row wrap" }, h("b", { class: "grow" }, label), chip("present", "Linked")),
       h("p", { class: "small muted" }, `Linked ${fullDay(l.linkedAt)}`),
-      h("div", { class: "btns" }, h("span", {}, h("button", { class: "btn small", type: "button", "aria-label": `Unlink ${label}`,
+      h("p", { class: "small muted" }, l.membersSentAt ? `Member list sent ${fullDay(l.membersSentAt)} for ${l.membersRef}` : "No member list sent yet. Without one it can't record sanctions for your schools."),
+      h("div", { class: "btns" }, h("span", {}, h("button", { class: "btn small", type: "button", "aria-label": `Send member list to ${label}`,
+        onclick: e => reasonForm(e.target.parentNode, "Its reference in your school memberships, like us-tx-uil", async ref => {
+          try { const r = (await api.post(`/api/district/association-links/${l.associationId}/members`, { associationRef: ref })).data;
+            toast(`Sent ${r.schools} school${r.schools === 1 ? "" : "s"} and ${r.teams} team${r.teams === 1 ? "" : "s"}: names only.`); load(); }
+          catch (e2) { toast(SA_LINK_ERRORS[e2?.body?.error] || "Couldn't send the member list. Try again."); } }, 80) }, l.membersSentAt ? "Send member list again" : "Send member list")),
+        h("span", {}, h("button", { class: "btn small", type: "button", "aria-label": `Unlink ${label}`,
         onclick: e => reasonForm(e.target.parentNode, `Why unlink ${l.shortName || l.name}?`, async reason => {
           try { const r = await api.post(`/api/district/association-links/${l.associationId}/remove`, { reason }); const n = r?.data?.removedRosters ?? 0;
             toast(`Unlinked. ${n} roster cop${n === 1 ? "y" : "ies"} deleted from ${l.shortName || l.name}.`); load(); }
@@ -10691,6 +11132,37 @@ function stateAssociationsPanel(box) {
 const districtStateAssociationsCard = () => h("section", { class: "card", "aria-label": "State associations" }, h("h2", {}, "State associations"),
   h("p", { class: "small muted" }, "A state athletic association, like UIL or FHSAA, gets its own page in EduOS. Its account opens when superintendents or district IT from three different districts vouch for it. It never reads your district's records."),
   stateAssociationsPanel(h("div", { class: "stack", "aria-live": "polite" })));
+// ATH-13 slice 1: the district's state association notices (sanctions). The server answers each reader with what they may
+// read: the superintendent every one, the school's principal and athletic director their school's, a coach only a
+// suspension naming them. Everyone else gets none, so the card isn't shown. Record only: nothing here changes eligibility.
+const SANCTION_KIND = { warning: "Warning", fine: "Fine", probation: "Probation", forfeit: "Forfeit", postseason_ban: "Postseason ban", coach_suspension: "Coach suspension" };
+const SANCTION_REASON = { ineligible_participant: "Ineligible participant", conduct: "Conduct", rule_violation: "Rule violation", administrative: "Administrative", other: "Other" };
+const SANCTION_STATUS = { in_force: ["expected", "In force"], rescinded: ["absent", "Rescinded"], closed: ["present", "Closed"] };
+const SANCTION_CHANGE = { issued: "Issued", amended: "Amended", rescinded: "Rescinded", closed: "Closed", fine_paid: "Fine marked paid", fine_waived: "Fine waived" };
+const FINE_STATUS = { unpaid: "not paid", paid: "paid", waived: "waived" };
+const sanctionMoney = cents => (cents / 100).toLocaleString(undefined, { style: "currency", currency: "USD" });
+const sanctionTarget = n => n.targetKind === "coach" ? `${n.coachName}, ${n.teamSport} ${TEAM_LEVELS[n.teamLevel] || n.teamLevel}, ${n.schoolName}`
+  : n.targetKind === "team" ? `${n.schoolName} ${n.teamSport}, ${TEAM_LEVELS[n.teamLevel] || n.teamLevel}` : n.schoolName;
+const sanctionLabel = n => `${SANCTION_KIND[n.kind] || n.kind}: ${sanctionTarget(n)}`;
+const sanctionTerms = n => [n.startsOn ? `From ${fullDay(n.startsOn)}` : null, n.endsOn ? `to ${fullDay(n.endsOn)}` : null, n.games ? `${n.games} game${n.games === 1 ? "" : "s"}` : null,
+  n.kind === "fine" ? `${sanctionMoney(n.fineAmountCents)} due ${fullDay(n.fineDueOn)}, ${FINE_STATUS[n.fineStatus] || n.fineStatus}` : null,
+  n.gameOn ? `Game on ${fullDay(n.gameOn)} against ${n.gameOpponent}` : null].filter(Boolean).join(" · ");
+async function associationNoticesCard({ mine = false } = {}) {
+  const list = actList((await safe(api.get("/api/athletics/association-notices")))?.data);
+  if (!list.length) return null;
+  const correction = n => n.resultCorrection ? `Result corrected to ${CONTEST_OUTCOMES[n.resultCorrection.outcome] || n.resultCorrection.outcome}${n.resultCorrection.status === "verified" ? ", verified." : ", waiting for the superintendent to verify."}`
+    : "To apply it, the school corrects the game's score under Games and results and chooses this notice. The superintendent verifies it.";
+  return h("section", { class: "card", "aria-label": "State association notices" }, h("h2", {}, mine ? "Your state association notices" : "State association notices"),
+    h("p", { class: "small muted" }, "Sanctions your state association recorded. EduOS only records them: nothing here changes eligibility, rosters or entries."),
+    list.some(n => n.kind === "fine") ? h("p", { class: "notice" }, "A fine is recorded only. Pay the association directly.") : null,
+    h("ul", { class: "list" }, list.map(n => h("li", {},
+      h("div", { class: "row wrap" }, h("b", { class: "grow" }, sanctionLabel(n)), chip(...(SANCTION_STATUS[n.status] || ["expected", n.status]))),
+      h("p", { class: "small muted" }, [n.associationName, SANCTION_REASON[n.reasonCode] || n.reasonCode, `Version ${n.version}`, `Appeal by ${fullDay(n.appealBy)}`].join(" · ")),
+      h("p", {}, n.summary), sanctionTerms(n) ? h("p", { class: "small" }, sanctionTerms(n)) : null,
+      n.kind === "forfeit" && !mine ? h("p", { class: "small muted" }, correction(n)) : null,
+      h("ul", { class: "list small", "aria-label": `History: ${sanctionLabel(n)}` }, actList(n.history).map(x =>
+        h("li", {}, `${SANCTION_CHANGE[x.change] || x.change}, version ${x.version}, ${fullDay(x.receivedAt)}${x.note ? `: ${x.note}` : ""}`)))))));
+}
 VIEWS.integrations = async () => {
   const r = await api.get("/api/integrations/connectors");
   const { enabled, connectors = [], schools = [], teachers = [] } = r.data;
@@ -10717,6 +11189,7 @@ VIEWS.integrations = async () => {
     state.me.role === "superintendent" ? await districtSportsEligibilityCard() : null,
     state.me.role === "superintendent" ? await districtCrossDistrictGamesCard() : null,
     ["superintendent", "it_admin"].includes(state.me.role) ? districtStateAssociationsCard() : null,
+    state.me.role === "superintendent" ? await associationNoticesCard() : null,
     state.me.role === "superintendent" && !state.me.schoolId ? await districtSportsSlipCard() : null];
   if (!enabled) return [...out, h("p", { class: "notice" }, "Data links are off on this server. District IT turns them on by setting INTEGRATIONS_KEY.")];
   const results = new Map(); // connector id -> last preview/apply result (this page view)
@@ -11340,9 +11813,116 @@ async function healthVisitsSection() {
   return [card];
 }
 VIEWS.healthoffice = async () => state.me.role === "nurse"
-  ? [...await healthVisitsSection(), await healthEmergencyReviewCard(), await travelCardsCard(), ...[await specializedOpsView()].flat()].filter(Boolean) : specializedOpsView();
+  ? [...await healthVisitsSection(), await healthEmergencyReviewCard(), await schoolPhysicalsCard(), await travelCardsCard(), ...[await specializedOpsView()].flat()].filter(Boolean) : specializedOpsView();
 VIEWS.facilities = specializedOpsView;
-VIEWS.meals = specializedOpsView;
+
+async function mealServiceCard() {
+  const staff = state.me.role === "lunch_staff";
+  const district = ["superintendent", "it_admin"].includes(state.me.role);
+  const base = "/api/meal-service";
+  const services = { breakfast: "Breakfast", lunch: "Lunch", snack: "Snack", supper: "Supper" };
+  const options = labels => Object.entries(labels).map(([value, label]) => h("option", { value }, label));
+  const date = h("input", { type: "date", value: district ? localDay() : "", required: district });
+  const school = district ? h("select", {}, h("option", { value: "" }, "All schools"),
+    (await api.get("/api/schools")).data.map(s => h("option", { value: s.id }, s.name))) : null;
+  const service = h("select", {}, options(services));
+  service.value = "lunch";
+  const search = h("input", { type: "search", required: true, maxlength: 64, autocomplete: "off" });
+  const results = h("div", { class: "btns" }), totals = h("div", {}), list = h("ul", { class: "list" });
+  const status = h("p", { role: "status" });
+  const card = h("section", { class: "card", "aria-label": "Meal service" },
+    h("h2", {}, staff ? "Meal register" : "Daily meal counts"));
+  const learner = s => [s.displayName, s.localStudentNumber].filter(Boolean).join(" · ") || "Learner unavailable";
+
+  async function refresh() {
+    const query = new URLSearchParams();
+    if (date.value) query.set("date", date.value);
+    if (school?.value) query.set("schoolId", school.value);
+    const [counts, meals] = await Promise.all([api.get(base + "/counts" + (query.size ? "?" + query : "")),
+      staff ? api.get(base + "/meals") : null]);
+    totals.replaceChildren(...Object.entries(services).map(([key, label]) => {
+      const rows = counts.data.filter(r => r.service === key);
+      const sum = field => rows.reduce((n, r) => n + r[field], 0);
+      return h("p", {}, h("strong", {}, label), ` · ${sum("served")} served · ${sum("voided")} voided`);
+    }));
+    if (!staff) return;
+    const served = meals.data.filter(m => m.status === "served").reverse();
+    list.replaceChildren(...served.map(m => {
+      const label = `${learner(m)} · ${services[m.service]} · ${fmtTime(m.servedAt)}`;
+      return h("li", { class: "row wrap" }, h("span", { class: "grow" }, label),
+        h("button", { class: "btn", type: "button", "aria-label": "Void " + label, onclick: async () => {
+          const reason = await dialogForm("Void " + label, () => {
+            const select = h("select", { required: true }, options({ "": "Choose a reason", duplicate: "Duplicate",
+              wrong_learner: "Wrong learner", not_taken: "Meal not taken", other: "Other" }));
+            return { fields: [h("label", {}, "Reason", select)], value: () => select.value };
+          }, "Void meal");
+          if (reason) save("/meals/" + encodeURIComponent(m.id) + "/void", { reason }, "Meal voided.");
+        } }, "Void"));
+    }));
+    if (!served.length) list.append(h("li", {}, empty("No meals served today. Search for a learner to record one.")));
+  }
+
+  async function run(action) {
+    if (card.inert) return;
+    card.inert = true;
+    status.textContent = "";
+    try { await action(); }
+    catch (e) {
+      if (e.status === 401) {
+        if (!card.isConnected) throw e;
+        return renderSignIn();
+      }
+      status.textContent = ({ already_served: "This learner already received this meal today.",
+        already_voided: "This meal was already voided.", not_school_day: "Only today’s meals can be voided.",
+        learner_not_found: "Learner unavailable. Search again." })[e.message] ||
+        ({ 400: "Check the details and try again.", 403: "You don’t have access to this action.",
+          409: "The record changed. Refresh and check it.", 429: "Too many requests. Try again in a minute." })[e.status] ||
+        "Could not verify the register. Refresh before trying again.";
+    } finally { card.inert = false; }
+  }
+
+  function save(path, body, message) {
+    return run(async () => {
+      await api.post(base + path, body);
+      search.value = "";
+      results.replaceChildren();
+      status.textContent = message;
+      try { await refresh(); }
+      catch (e) {
+        totals.replaceChildren();
+        list.replaceChildren();
+        if (e.status === 401) throw e;
+        status.textContent += " Refresh to see updated totals and meals.";
+      }
+    }).then(() => search.focus());
+  }
+
+  if (staff) card.append(h("form", { class: "stack", onsubmit: e => {
+    e.preventDefault();
+    run(async () => {
+      results.replaceChildren();
+      const { data } = await api.get(base + "/learners?q=" + encodeURIComponent(search.value.trim()));
+      status.textContent = data.length ? "Choose a learner to record the meal." : "No match. Try another name or number.";
+      results.append(...data.map(s => h("button", { type: "button", class: "btn primary",
+        onclick: () => save("/meals", { service: service.value, studentId: s.id }, "Meal recorded.") },
+      "Record " + service.value + " for " + learner(s))));
+    }).then(() => (results.firstChild || search).focus());
+  }, oninput: () => { results.replaceChildren(); status.textContent = ""; } },
+  h("label", {}, "Meal service", service), h("label", {}, "Learner name or school number", search),
+  h("button", { class: "btn", type: "submit" }, "Search")), results, h("h3", {}, "Today’s counts"));
+  card.append(h("form", { class: "row wrap", onsubmit: e => {
+    e.preventDefault();
+    run(async () => { await refresh(); status.textContent = "Counts updated."; }).then(() => e.submitter?.focus());
+  }, oninput: () => { totals.replaceChildren(); status.textContent = ""; } },
+  school && h("label", { class: "grow" }, "School", school), !staff && h("label", {}, district ? "Date" : "Date (blank for today)", date),
+  h("button", { type: "submit", class: "btn" }, "Refresh counts")), status, totals);
+  if (staff) card.append(h("h3", {}, "Meals served today"), list);
+  await run(refresh);
+  return card;
+}
+
+VIEWS.meals = async () => state.me.role === "lunch_staff"
+  ? [await mealServiceCard(), ...await specializedOpsView()] : mealServiceCard();
 // ----- 37.6.0 Well-being check-ins (opt-in) and crisis support -----
 // Learners tell a counselor how they are doing; nothing is scored or ranked.
 // Crisis words always show the 988 Lifeline (here and in Christie).
@@ -11779,9 +12359,18 @@ async function questionBankCard() {
 async function digitalResourcesCard() {
   const role = state.me.role, box = h("section", { class: "card", "aria-label": "Digital resources" });
   const act = async (fn, okMsg) => { try { await fn(); toast(okMsg); load(); } catch (e) { toast(LR_ERRORS[e.body?.error] || (e.body?.fields ? `Check: ${e.body.fields.join(", ")}` : "That didn't work.")); } };
+  const provenance = r => {
+    const p = r.provenance;
+    if (!p) return null;
+    return h("span", { class: "small" }, h("br"),
+      `Proposed by an agent source check, not a district approval · ${p.source} · Checked ${p.checked} · ${p.use === "redistributable" ? "Redistributable" : "Link only"} · ${p.rights}`,
+      r.status === "draft" && r.license.status === "unreviewed" ? " · Pending district licence review" : "",
+      URL.canParse(p.rightsUrl) && new URL(p.rightsUrl).protocol === "https:" &&
+        h("a", { class: "btn small secondary", href: p.rightsUrl, target: "_blank", rel: "noopener noreferrer", "aria-label": `Rights page for ${r.title}` }, "Rights page"));
+  };
   const browse = async (q = "") => {
     const list = (await safe(api.get(`/api/resources${q ? `?q=${encodeURIComponent(q)}` : ""}`)))?.data || [];
-    return list.length ? h("ul", { class: "list" }, list.map(r => h("li", { class: "row wrap" }, h("span", { class: "grow" }, h("b", {}, r.title), h("br"), h("span", { class: "muted small" }, `${lrLine(r)} · ${r.source.name}`)),
+    return list.length ? h("ul", { class: "list" }, list.map(r => h("li", { class: "row wrap" }, h("span", { class: "grow" }, h("b", {}, r.title), h("br"), h("span", { class: "muted small" }, `${lrLine(r)} · ${r.source.name}`), provenance(r)),
       h("a", { class: "btn small secondary", href: r.source.url, target: "_blank", rel: "noopener noreferrer", "aria-label": `Open ${r.title}` }, "Open")))) : empty("No digital resources here yet.");
   };
   const manage = async () => {
@@ -11805,7 +12394,8 @@ async function digitalResourcesCard() {
       const stds = h("div", { class: "stack", "aria-live": "polite" });
       slot.append(h("button", { class: "btn small secondary", type: "button", "aria-expanded": "false", "aria-label": `Standards for ${r.title}`, onclick: async e => { const b = e.currentTarget, open = b.getAttribute("aria-expanded") === "true";
         b.setAttribute("aria-expanded", String(!open)); if (open) stds.replaceChildren(); else await resourceAlignmentsPanel(stds, r); } }, "Standards"));
-      return h("li", { class: "row wrap" }, h("span", { class: "grow" }, h("b", {}, r.title), h("br"), h("span", { class: "muted small" }, `${lrLine(r)} · licence ${r.license.status}${r.missing.length ? ` · needs ${r.missing.join(" and ")}` : ""}`)),
+      return h("li", { class: "row wrap" }, h("span", { class: "grow" }, h("b", {}, r.title), h("br"), h("span", { class: "muted small" }, `${lrLine(r)} · licence ${r.license.status}${r.missing.length ? ` · needs ${r.missing.join(" and ")}` : ""}`),
+        provenance(r)),
         chip(r.status === "published" ? "present" : r.status === "retired" ? "absent" : "expected", r.status[0].toUpperCase() + r.status.slice(1)), slot, stds); };
     const published = resources.filter(r => r.status !== "retired");
     const kRow = k => { const add = h("select", { class: "field", "aria-label": `Add a resource to ${k.name}` }, h("option", { value: "" }, "Add a resource…"), published.filter(r => !k.items.includes(r.id)).map(r => h("option", { value: r.id }, r.title)));
@@ -12001,11 +12591,7 @@ async function reminderSettingsCard() {
       h("p", { class: "small muted" }, "In quiet hours, at each school's own time, nothing goes to email, text or push; students see it in the app."),
       h("button", { class: "btn primary", type: "submit" }, "Save")));
 }
-VIEWS.help = async () => {
-  const [wb, courses, resources] = await Promise.all([safe(api.get("/api/wellbeing/status")), safe(api.get("/api/learning/courses")), safe(api.get("/api/resources"))]);
-  const crisis = wb?.data?.crisis;
-  const teachers = [...new Map((courses?.data?.courses || []).map(c => [c.teacher_name, c.title])).entries()];
-  const res = Array.isArray(resources?.data) ? resources.data.slice(0, 6) : [];
+function displaySettings() {
   const p = state.brand?.preferences || {};
   const size = ["standard", "large", "larger"].map(v => h("input", { type: "radio", name: "pref-size", id: `pref-size-${v}`, value: v, checked: (p.textSize || "standard") === v }));
   const contrast = h("input", { type: "checkbox", id: "pref-contrast", checked: p.theme === "high_contrast" });
@@ -12021,6 +12607,23 @@ VIEWS.help = async () => {
       applyDisplayPrefs(r); toast("Saved. These settings follow you to every device you sign in on.");
     } catch { toast("Couldn't save your settings."); }
   };
+  return h("section", { class: "card", "aria-label": "Make EduOS easier to read" }, h("h3", {}, "Make EduOS easier to read"),
+      h("form", { class: "stack", onsubmit: save },
+        h("fieldset", {}, h("legend", {}, "Text size"), h("div", { class: "row wrap" }, size.map((x, i) => h("label", { class: "inline", for: x.id }, x, ` ${["Standard", "Large", "Larger"][i]}`)))),
+        h("label", { class: "inline", for: contrast.id }, contrast, " High contrast"),
+        h("label", { class: "inline", for: motion.id }, motion, " Reduce motion"),
+        h("label", { class: "inline", for: spacing.id }, spacing, " More space between lines and letters"),
+        h("label", { class: "inline", for: aloud.id }, aloud, " Show Read aloud buttons"),
+        h("p", { class: "small muted" }, "Read aloud uses a voice on this device only. What it reads is never sent anywhere."),
+        h("p", { class: "small muted" }, "Saved with your account, so they follow you to every device. Your device's own reduce-motion and contrast settings are respected too."),
+        h("button", { class: "btn primary", type: "submit" }, "Save settings")));
+}
+
+VIEWS.help = async () => {
+  const [wb, courses, resources] = await Promise.all([safe(api.get("/api/wellbeing/status")), safe(api.get("/api/learning/courses")), safe(api.get("/api/resources"))]);
+  const crisis = wb?.data?.crisis;
+  const teachers = [...new Map((courses?.data?.courses || []).map(c => [c.teacher_name, c.title])).entries()];
+  const res = Array.isArray(resources?.data) ? resources.data.slice(0, 6) : [];
   return [h("h2", {}, "Help"),
     h("section", { class: "card", "aria-label": "If you need help right now" }, h("h3", {}, "If you need help right now"),
       h("ul", { class: "list help-list" }, h("li", {}, "Tell a teacher, a counselor or any adult at school straight away."), h("li", {}, "If someone is in danger, call 911.")),
@@ -12042,16 +12645,7 @@ VIEWS.help = async () => {
         h("a", { class: "btn small secondary", href: r.source.url, target: "_blank", rel: "noopener noreferrer", "aria-label": `Open: ${r.title}` }, "Open")))) : h("p", { class: "small muted" }, "Your school hasn't chosen digital resources yet."),
       h("button", { class: "btn", type: "button", onclick: () => go("library") }, icon("book"), "My library")),
     await remindersCard(),
-    h("section", { class: "card", "aria-label": "Make EduOS easier to read" }, h("h3", {}, "Make EduOS easier to read"),
-      h("form", { class: "stack", onsubmit: save },
-        h("fieldset", {}, h("legend", {}, "Text size"), h("div", { class: "row wrap" }, size.map((x, i) => h("label", { class: "inline", for: x.id }, x, ` ${["Standard", "Large", "Larger"][i]}`)))),
-        h("label", { class: "inline", for: contrast.id }, contrast, " High contrast"),
-        h("label", { class: "inline", for: motion.id }, motion, " Reduce motion"),
-        h("label", { class: "inline", for: spacing.id }, spacing, " More space between lines and letters"),
-        h("label", { class: "inline", for: aloud.id }, aloud, " Show Read aloud buttons"),
-        h("p", { class: "small muted" }, "Read aloud uses a voice on this device only. What it reads is never sent anywhere."),
-        h("p", { class: "small muted" }, "Saved with your account, so they follow you to every device. Your device's own reduce-motion and contrast settings are respected too."),
-        h("button", { class: "btn primary", type: "submit" }, "Save settings"))),
+    displaySettings(),
     h("p", { class: "notice" }, "There's no student-to-student messaging in EduOS. If anything here worries you, tell an adult at school.")];
 };
 
@@ -12205,24 +12799,71 @@ for (const v of ["apps", "courses"]) { const base = VIEWS[v];
 // ---------------- COS-01: Chief of Staff (coordination only) ----------------
 const COS_WAITING = { access_request: "Access requests", app_request: "App requests", enrollment_review: "Enrollment reviews", coverage_request: "Coverage requests", coverage_shift: "Open coverage shifts" };
 const COS_STATUS = { open: "Open", in_progress: "In progress", done: "Done", cancelled: "Cancelled" };
-const cosCount = n => (n === null || n === undefined ? "fewer than 5" : String(n));
+const cosCount = n => n === null ? "fewer than 5" : cosValidCount(n) ? String(n) : "unavailable";
 const cosWaiting = w => Object.entries(w || {}).map(([k, v]) => h("li", {}, `${COS_WAITING[k] || k}: ${v.count}${v.oldestDays ? ` (oldest ${v.oldestDays} day${v.oldestDays === 1 ? "" : "s"})` : ""}`));
+const COS_BRIEF_LABELS = { ...COS_WAITING, activeSafetyIncidents: "Active safety alerts", coverageNeeded: "Coverage needed",
+  openServiceWork: "Open work orders", overdueFollowups: "Overdue follow-ups", attendanceMarked: "Attendance marked", waiting: "Waiting counts", other_waiting: "Other waiting counts" };
+const cosValidCount = n => Number.isSafeInteger(n) && n >= 0;
+function cosMetric(n, label, alert = false) {
+  return h("div", { class: `stat${alert && cosValidCount(n) && n > 0 ? " alert" : ""}` },
+    h("b", {}, cosValidCount(n) ? n : "Unavailable"), h("span", {}, label));
+}
+function cosBriefRows(scope) {
+  const attention = (scope.attention || []).filter(x => Object.hasOwn(COS_BRIEF_LABELS, x.kind) && cosValidCount(x.count) && x.count > 0);
+  const unavailable = (scope.unavailable || []).map(k => Object.hasOwn(COS_BRIEF_LABELS, k) ? COS_BRIEF_LABELS[k] : "Other count");
+  return [
+    attention.length ? h("ul", { class: "cos-attention" }, attention.map(x => h("li", { class: x.kind === "activeSafetyIncidents" ? "cos-safety" : "" },
+      h("span", {}, COS_BRIEF_LABELS[x.kind]), h("b", {}, x.count)))) : h("p", { class: "small muted" }, "No positive review counts reported."),
+    unavailable.length ? h("p", { class: "small muted" }, `Not available: ${[...new Set(unavailable)].join(", ")}.`) : null
+  ];
+}
+function cosMorningBrief(o) {
+  const b = o.morningBrief;
+  const schools = new Map((o.schools || []).map(x => [x.schoolId, x.name]));
+  const validScope = x => x && Array.isArray(x.attention) && x.attention.every(row => row && typeof row.kind === "string") && Array.isArray(x.unavailable);
+  const ready = b && ["available", "partial"].includes(b.status) && validScope(b.district) && Array.isArray(b.schools) &&
+    b.schools.length === schools.size && b.schools.every(x => validScope(x) && schools.has(x.schoolId)) &&
+    new Set(b.schools.map(x => x.schoolId)).size === schools.size && Number.isFinite(Date.parse(b.generatedAt));
+  return h("section", { class: "card cos-brief", "aria-label": "Morning brief" },
+    h("div", { class: "cos-brief-heading" }, h("h3", {}, "Morning brief"),
+      h("button", { class: "btn small", type: "button", onclick: () => go("cos", { push: false }) }, "Refresh brief")),
+    !ready ? h("p", { class: "small muted", role: "status" }, "Morning brief unavailable. Refresh to try again; the detailed counts below are separate.") : [
+      h("p", { class: "small" }, b.status === "partial" ? "Partial snapshot: some counts are not available." : "Snapshot available.",
+        " Updated ", h("time", { datetime: b.generatedAt }, new Date(b.generatedAt).toLocaleString()), " (device time)."),
+      h("p", { class: "small muted" }, "Review counts may overlap. No positive count does not mean an all-clear. Follow SafetyOS for active incidents."),
+      b.schools.some(x => x.attention.some(row => row.kind === "activeSafetyIncidents" && cosValidCount(row.count) && row.count > 0)) ?
+        h("div", { class: "cos-safety-summary" }, h("strong", {}, "Active safety alerts"),
+          h("ul", { class: "cos-attention" }, b.schools.flatMap(x => x.attention.filter(row => row.kind === "activeSafetyIncidents" && cosValidCount(row.count) && row.count > 0)
+            .map(row => h("li", {}, h("span", {}, schools.get(x.schoolId)), h("b", {}, row.count)))))) : null,
+      h("div", { class: "cos-brief-grid" },
+        h("section", { class: "cos-brief-panel", "aria-label": "District review" }, h("h4", {}, "District review"), cosBriefRows(b.district)),
+        b.schools.map(x => h("section", { class: "cos-brief-panel", "aria-label": `${schools.get(x.schoolId)} morning brief` },
+          h("h4", {}, schools.get(x.schoolId)), h("p", { class: "small muted" }, fmtDay(x.day)),
+          h("p", { class: "cos-marked" }, h("b", {}, cosValidCount(x.attendanceMarked) && x.attendanceMarked >= 5 ? x.attendanceMarked : "Not available"), " Attendance marked"),
+          cosBriefRows(x))),
+      !b.schools.length ? h("p", { class: "small muted" }, "No schools are listed in this snapshot.") : null)
+    ]);
+}
 VIEWS.cos = async () => {
   const o = (await api.get("/api/cos/overview")).data;
   const f = o.followups;
   const district = cosWaiting(o.district?.waiting);
+  const overdueShare = cosValidCount(f.open) && f.open > 0 && cosValidCount(f.overdue) && f.overdue <= f.open;
   return [h("h2", {}, "District at a glance"),
     h("p", { class: "small muted" }, "Counts only. Attendance totals under 5 are withheld. Decisions stay with the superintendent and school leaders."),
-    h("section", { class: "card", "aria-label": "Follow-ups" }, h("h3", {}, "Follow-ups"),
-      h("div", { class: "stats" }, stat(f.open, "open"), stat(f.overdue, "overdue", true), stat(f.dueThisWeek, "due this week"), stat(f.doneThisWeek, "done this week")),
+    cosMorningBrief(o),
+    h("section", { class: "card cos-detail", "aria-label": "Follow-ups" }, h("h3", {}, "Follow-ups"),
+      h("div", { class: "stats" }, cosMetric(f.open, "open"), cosMetric(f.overdue, "overdue", true), cosMetric(f.dueThisWeek, "due this week"), cosMetric(f.doneThisWeek, "done this week")),
+      overdueShare ? h("div", { class: "cos-meter" }, h("p", { class: "small" }, `${f.overdue} of ${f.open} open follow-ups are overdue`),
+        h("meter", { min: 0, max: f.open, value: f.overdue, "aria-label": "Overdue share of open follow-ups" })) : null,
       h("button", { class: "btn block", type: "button", onclick: () => go("followups") }, icon("check"), "Open the follow-up tracker")),
     district.length ? h("section", { class: "card", "aria-label": "Waiting at the district" }, h("h3", {}, "Waiting for a decision at the district"), h("ul", {}, district)) : null,
     ...(o.schools || []).map(x => {
       const waiting = cosWaiting(x.waiting);
-      return h("section", { class: "card", "aria-label": x.name },
+      return h("section", { class: "card cos-detail", "aria-label": x.name },
         h("h3", {}, x.name),
-        h("div", { class: "stats" }, stat(x.activeSafetyIncidents, "active safety alerts", true), stat(x.openServiceWork, "open work orders"), stat(x.coverageNeeded, "coverage needed", true), stat(x.openReferrals, "open referrals"), stat(x.activeSupportPlans, "active support plans")),
-        h("p", { class: "small" }, `Attendance today: ${cosCount(x.attendance.marked)} marked · ${cosCount(x.attendance.present)} present · ${cosCount(x.attendance.absent)} absent · ${cosCount(x.attendance.tardy)} tardy`),
+        h("div", { class: "stats" }, cosMetric(x.activeSafetyIncidents, "active safety alerts", true), cosMetric(x.openServiceWork, "open work orders"), cosMetric(x.coverageNeeded, "coverage needed", true), cosMetric(x.openReferrals, "open referrals"), cosMetric(x.activeSupportPlans, "active support plans")),
+        h("p", { class: "small" }, `Attendance today: ${cosCount(x.attendance?.marked)} marked · ${cosCount(x.attendance?.present)} present · ${cosCount(x.attendance?.absent)} absent · ${cosCount(x.attendance?.tardy)} tardy`),
         waiting.length ? h("div", {}, h("h4", {}, "Waiting for a decision"), h("ul", {}, waiting)) : h("p", { class: "small muted" }, "Nothing waiting for a decision."));
     })];
 };
@@ -12286,10 +12927,120 @@ async function cosMineCard() {
     h("p", { class: "small muted" }, "Assigned by the superintendent's office."),
     h("button", { class: "btn block", type: "button", onclick: () => go("followups") }, icon("check"), "Open my follow-ups"));
 }
+// HD-01: only the synthetic /api/me fixture supplies this catalog version.
+const accessibilityGuide = {
+  id: "accessibility", version: 1,
+  steps: [
+    { id: "open-help", target: "help", text: "Open Help in Account." },
+    { id: "open-display", target: "display", text: "Choose Display to find text size, contrast and motion settings." }
+  ]
+};
+let sessionGeneration = 0;
+
+function staffHelp() {
+  const { me } = state;
+  if (!me?.helpGuideVersion) return null;
+  const { schoolId, districtId } = me;
+  const allowed = () => state.tab === "me" && state.me === me && me.role === "teacher" &&
+    me.membershipRole === "teacher" && schoolId && me.schoolId === schoolId && districtId && me.districtId === districtId &&
+    me.helpGuideVersion === accessibilityGuide.version && !liveIncidents().length;
+  return allowed() ? guidePanel(allowed) : null;
+}
+
+function guidePanel(allowed) {
+  let guideId = null, stepId = null;
+  const status = h("div", { role: "status", "aria-live": "polite" });
+  const controls = h("div", { class: "row guide-controls" });
+  const settings = h("div", { hidden: true }, displaySettings());
+  const display = h("button", { class: "btn", type: "button", "aria-expanded": "false", onclick: () => {
+    settings.hidden = !settings.hidden;
+    display.setAttribute("aria-expanded", String(!settings.hidden));
+    if (!settings.hidden && stepId === "open-display") show("complete");
+  } }, "Display");
+  const start = h("button", { class: "btn", type: "button", onclick: () => {
+    if (!start.isConnected) return;
+    if (!allowed()) return state.discardGuide?.();
+    settings.hidden = true;
+    display.setAttribute("aria-expanded", "false");
+    menu.hidden = true;
+    help.setAttribute("aria-expanded", "false");
+    guideId = "accessibility";
+    show("open-help");
+  } }, "Find accessibility settings");
+  const menu = h("div", { hidden: true }, display,
+    h("details", {}, h("summary", { class: "btn" }, "Show me how"), start), settings);
+  const help = h("button", { class: "btn", type: "button", "aria-expanded": "false", onclick: () => {
+    menu.hidden = !menu.hidden;
+    help.setAttribute("aria-expanded", String(!menu.hidden));
+    if (!menu.hidden && stepId === "open-help") show("open-display");
+    else if (menu.hidden && stepId === "open-display") show("open-help");
+  } }, "Help");
+  const targets = new Map([["help", help], ["display", display]]);
+  const panel = h("section", { class: "card", "aria-label": "Help", tabindex: "-1" }, status, help, menu);
+  const escape = e => { if (e.key === "Escape") stop(); };
+  function clear() {
+    sessionGeneration++;
+    controls.replaceChildren();
+    status.replaceChildren();
+    for (const target of targets.values()) target.classList.remove("guide-target");
+    document.removeEventListener("keydown", escape);
+  }
+  function stop() {
+    clear();
+    guideId = stepId = null;
+    (help.isConnected ? help : panel).focus();
+  }
+  state.discardGuide = () => {
+    clear();
+    guideId = stepId = null;
+    panel.remove();
+    controls.remove();
+    delete state.discardGuide;
+  };
+  function show(id) {
+    const { steps } = accessibilityGuide;
+    const paused = id.startsWith("paused-");
+    const index = steps.findIndex(step => step.id === (paused ? id.slice(7) : id));
+    const step = steps[index];
+    if (!allowed() || guideId !== accessibilityGuide.id || (id !== "complete" && !targets.has(step?.target))) {
+      return state.discardGuide?.();
+    }
+    clear();
+    stepId = id;
+    const generation = sessionGeneration;
+    document.addEventListener("keydown", escape);
+    const cancel = h("button", { class: "btn", type: "button", onclick: () => {
+      if (generation === sessionGeneration) stop();
+    } }, "Stop");
+    controls.append(cancel);
+    if (id === "complete") {
+      status.textContent = "Guide complete. Display is open.";
+      cancel.focus();
+      return;
+    }
+    const toggle = h("button", { class: "btn", type: "button", onclick: () => {
+      if (generation !== sessionGeneration) return;
+      if (paused) show(menu.hidden ? "open-help" : "open-display");
+      else show("paused-" + id);
+    } }, paused ? "Resume" : "Pause");
+    controls.append(toggle);
+    status.textContent = (paused ? "Paused. " : "") + `Step ${index + 1} of ${steps.length}. ${step.text}`;
+    const target = targets.get(step.target);
+    if (!target.isConnected || matchMedia("(prefers-reduced-motion: reduce)").matches || document.documentElement.dataset.motion === "reduce") {
+      status.append(h("ol", {}, steps.map(s => h("li", { text: s.text }))));
+    } else if (!paused) target.classList.add("guide-target");
+    (paused ? toggle : target.isConnected ? target : cancel).focus();
+  }
+  return [controls, panel];
+}
+
 VIEWS.me = async () => {
+  const navSeq = state.navSeq;
   await loadProfiles();
+  if (navSeq !== state.navSeq) return [];
   const memberships = state.profiles;
   return [h("h2", {}, "Account"), h("section", { class: "card" }, h("h3", {}, state.me.displayName), h("p", { class: "muted" }, `${roleName()} · ${state.brand?.school?.name || state.brand?.districtName || ""}`)),
+    staffHelp(),
     memberships.length > 1 ? h("section", { class: "card", "aria-label": "Switch profile" }, h("h3", {}, "Switch profile"), profileList(switchProfile)) : null,
     await districtPlaceCard(),
     await languageCard(),
@@ -12310,6 +13061,7 @@ VIEWS.me = async () => {
     ["superintendent", "principal"].includes(state.me.role) ? h("button", { class: "btn block", type: "button", onclick: () => go("licenses") }, icon("people"), "Staff licenses") : null,
     h("a", { class: "btn block", href: "/" }, "Open the full EduOS site"),
     h("button", { class: "btn danger block", type: "button", onclick: async () => { if (OQ.count && !(await ask({ title: "Sign out with unsent changes?", text: `${OQ.count} saved change${OQ.count > 1 ? "s have" : " has"} not been sent yet. Signing out deletes them from this phone.`, confirm: "Sign out and delete", danger: true }))) return;
+      state.discardGuide?.();
       await safe(api.post("/auth/logout")); await OQ.clear(); api.csrf = null; renderSignIn(); } }, "Sign out"),
     h("p", { class: "notice" }, "EduOS Mobile keeps school data on the server. This phone stores only the app's design files and your school's colours and logo so it opens quickly, plus, while you're offline, up to 200 encrypted roll call, bus check-in or attendance marks for at most 24 hours. Signing out deletes them.")];
 };
@@ -13910,6 +14662,7 @@ window.addEventListener("online", () => { renderNetBar(); OQ.flush(); });
 window.addEventListener("offline", renderNetBar);
 
 function renderSignIn() {
+  state.discardGuide?.();
   document.getElementById("top").replaceChildren();
   document.getElementById("tabs").replaceChildren();
   put(h("section", { class: "signin" }, h("div", {}, h("div", { class: "logo", "aria-hidden": "true" }), h("h1", {}, "EduOS Mobile"),
@@ -14135,7 +14888,9 @@ SUBVIEWS.push("tickets", "receipt", "commerce", "payments");
 const money = (c, cur = "USD") => `${c < 0 ? "-" : ""}${cur === "USD" ? "$" : cur + " "}${(Math.abs(Number(c)) / 100).toFixed(2)}`;
 const CM_LINE = { gross: "Paid", processing_fee: "Payment processing", sales_tax: "Sales tax", network_fee: "EduOS network fee", school_share: "School",
   district_share: "District", state_share: "State fund", marketplace_fee: "Marketplace fee", vendor_payable: "Vendor" };
-const CM_ERR = { student_not_at_school: "That student isn't at this event's school.", stream_crew_required: "Only this event's crew sees the list.",
+const CM_ERR = { refund_helper_not_eligible: "Only a vice principal, teacher or school secretary at this school can be named.",
+  refund_helper_expiry_invalid: "Pick a day within the next 90 days.", refund_already_requested: "A refund is already waiting for the principal.",
+  refund_confirm_not_allowed: "You can't confirm this request.", refund_request_not_found: "That request was already decided.", student_not_at_school: "That student isn't at this event's school.", stream_crew_required: "Only this event's crew sees the list.",
   event_not_over: "The event isn't over yet. Offer the recording after it ends.", recording_not_found: "The school has taken this recording down.",
   invalid_recording: "Check the playback ID (letters and numbers only) and the last day.",
   media_consent_masking_required: "Some students in it don't have media consent. Hide them in the recording, then tick that they're hidden.",
@@ -14413,6 +15168,11 @@ VIEWS.commerce = async () => {
       report.payments.length ? h("ul", { class: "list" }, report.payments.map(p => h("li", { class: "row wrap" },
         h("span", { class: "grow" }, `${p.title || "Purchase"}${p.quantity ? ` × ${p.quantity}` : ""} · ${money(p.amountCents, p.currency)}`, h("span", { class: "small muted" }, ` · ${p.payer} · ${fmtDay(p.createdAt)}`)),
         chip(p.status === "succeeded" ? "present" : "expected", p.status),
+        // WATCH-01 answer 5: each sale's own breakdown record, from its ledger lines.
+        p.breakdown?.length ? h("details", { class: "small" }, h("summary", {}, "Breakdown"),
+          h("ul", { class: "list" }, p.breakdown.filter(l => l.line !== "gross").map(l => h("li", { class: "row" },
+            h("span", { class: "grow" }, `${l.kind === "refund" ? "Refund: " : ""}${l.line === "state_share" ? set.stateFundLabel : CM_LINE[l.line] || l.line.replace(/_/g, " ")}`),
+            h("span", {}, money(l.amountCents, p.currency)))))) : null,
         p.refundable ? h("button", { class: "btn", type: "button", onclick: async () => {
           if (!(await ask({ title: "Refund this payment?", text: `Refund ${money(p.amountCents, p.currency)} to ${p.payer}? Their tickets stop working.`, confirm: "Refund", danger: true }))) return;
           try { const rr = (await api.post(`/api/commerce/payments/${p.id}/refund`, {})).data;
@@ -14578,6 +15338,80 @@ VIEWS.commerce = async () => {
         h("label", { for: "cm-rc-until" }, "Last day to watch (optional)"), rcUntil,
         h("label", { class: "row" }, rcMask, h("span", {}, "Students without media consent are hidden in this recording")),
         h("button", { class: "btn primary", type: "submit" }, "Offer recording"), rcOff)));
+  }
+
+  // WATCH-01 slice 9 (db/368): refund helpers for viewer passes. The owner chose "Helper asks, principal confirms".
+  if (["principal", "superintendent"].includes(state.me.role)) {
+    const schools = supt ? ((await safe(api.get("/api/schools")))?.data || []).filter(x => x.status !== "inactive") : [];
+    const rhSchool = supt ? h("select", { id: "cm-rh-school", "aria-label": "School" }, schools.map(x => h("option", { value: x.id }, x.name))) : null;
+    const qs = () => supt ? `?schoolId=${encodeURIComponent(rhSchool.value)}` : "";
+    const body = b => supt ? { ...b, schoolId: rhSchool.value } : b;
+    const rhList = h("ul", { class: "list", "aria-live": "polite" }), rqList = h("ul", { class: "list", "aria-live": "polite" });
+    const rhQ = h("input", { id: "cm-rh-q", type: "search", autocomplete: "off", placeholder: "Staff name or email" });
+    const rhPick = h("select", { id: "cm-rh-pick", "aria-label": "Staff member to name" });
+    const rhUntil = h("input", { id: "cm-rh-until", type: "date", required: true,
+      min: localDay(1), max: localDay(89) });
+    const loadHelpers = async () => {
+      const [helpers, queue] = await Promise.all([safe(api.get(`/api/commerce/viewer-refund-helpers${qs()}`), { data: [] }),
+        safe(api.get(`/api/commerce/viewer-refund-requests${qs()}`), { data: [] })]);
+      rhList.replaceChildren(...(helpers.data || []).map(x => h("li", { class: "row wrap" },
+        h("span", { class: "grow" }, h("b", {}, x.name), h("span", { class: "small muted" }, ` · until ${fmtDay(x.expiresAt)}`)),
+        h("button", { class: "btn small", type: "button", "aria-label": `Remove ${x.name} as a refund helper`, onclick: async () => {
+          try { await api.post("/api/commerce/viewer-refund-helpers/remove", body({ userId: x.userId })); toast("Helper removed"); loadHelpers(); }
+          catch (err) { cmErr(err, "Couldn't remove the helper."); }
+        } }, "Remove"))));
+      if (!(helpers.data || []).length) rhList.replaceChildren(h("li", { class: "small muted" }, "No refund helpers named."));
+      rqList.replaceChildren(...(queue.data || []).map(x => h("li", { class: "row wrap" },
+        h("span", { class: "grow" }, `${x.title} · ${money(x.amountCents, x.currency)} · ${x.payer}`,
+          h("span", { class: "small muted" }, ` · asked by ${x.requestedBy}, ${fmtDay(x.requestedAt)}`)),
+        h("button", { class: "btn small primary", type: "button", "aria-label": `Refund ${x.payer} for ${x.title}`, onclick: async () => {
+          if (!(await ask({ title: "Refund this pass?", text: `Refund ${money(x.amountCents, x.currency)} to ${x.payer}? Their pass stops working.`, confirm: "Refund", danger: true }))) return;
+          try { await api.post(`/api/commerce/viewer-refund-requests/${x.id}/decision`, { decision: "approved" }); toast("Refunded"); reload(); }
+          catch (err) { cmErr(err, "Couldn't refund."); }
+        } }, "Refund"),
+        h("button", { class: "btn small", type: "button", "aria-label": `Decline the refund for ${x.payer}`, onclick: async () => {
+          try { await api.post(`/api/commerce/viewer-refund-requests/${x.id}/decision`, { decision: "declined" }); toast("Request declined"); loadHelpers(); }
+          catch (err) { cmErr(err, "Couldn't decline the request."); }
+        } }, "Decline"))));
+      if (!(queue.data || []).length) rqList.replaceChildren(h("li", { class: "small muted" }, "No refund requests waiting."));
+    };
+    rhSchool?.addEventListener("change", loadHelpers);
+    loadHelpers();
+    out.push(h("section", { class: "card", "aria-label": "Viewer refund helpers" }, h("h2", {}, "Viewer refunds"),
+      h("p", { class: "small muted" }, "Staff you name can ask for a viewer's stream pass to be refunded. You confirm each refund here."),
+      rhSchool ? [h("label", { for: "cm-rh-school" }, "School"), rhSchool] : null,
+      h("h3", {}, "Waiting for you"), rqList,
+      h("h3", {}, "Helpers"), rhList,
+      h("form", { class: "stack", onsubmit: async e => {
+        e.preventDefault();
+        if (!rhPick.value) return toast("Find a staff member first.");
+        try { await api.put("/api/commerce/viewer-refund-helpers", body({ userId: rhPick.value, expiresAt: new Date(`${rhUntil.value}T23:59:59`).toISOString() }));
+          toast("Helper named"); rhPick.replaceChildren(); rhQ.value = ""; loadHelpers(); }
+        catch (err) { cmErr(err, "Couldn't name the helper."); }
+      } }, h("label", { for: "cm-rh-q" }, "Find a vice principal, teacher or school secretary"), rhQ,
+        h("button", { class: "btn", type: "button", onclick: async () => {
+          const q = rhQ.value.trim();
+          if (!q) return toast("Type a name or email.");
+          const school = supt ? rhSchool.value : state.me.schoolId;
+          const found = ((await safe(api.get(`/api/users?q=${encodeURIComponent(q)}${supt ? `&schoolId=${encodeURIComponent(school)}` : ""}`), { data: [] })).data || [])
+            .filter(u => (u.memberships || []).some(m => ["vice_principal", "teacher", "school_secretary"].includes(m.role) && (!school || m.schoolId === school)));
+          rhPick.replaceChildren(...found.map(u => h("option", { value: u.id }, u.displayName)));
+          if (!found.length) toast("No staff member found.");
+        } }, "Find"),
+        h("label", { for: "cm-rh-pick" }, "Staff member"), rhPick,
+        h("label", { for: "cm-rh-until" }, "Until (90 days at most)"), rhUntil,
+        h("button", { class: "btn primary", type: "submit" }, "Name helper"))));
+  } else if (["vice_principal", "teacher", "school_secretary"].includes(state.me.role)) {
+    // A named helper sees this school's viewer sales and asks for refunds; anyone else sees nothing here.
+    const sales = await safe(api.get("/api/commerce/viewer-sales"));
+    if (sales?.data) out.push(h("section", { class: "card", "aria-label": "Viewer refunds" }, h("h2", {}, "Viewer refunds"),
+      h("p", { class: "small muted" }, "Ask for a viewer's stream pass to be refunded. Your principal confirms each one."),
+      sales.data.length ? h("ul", { class: "list" }, sales.data.map(x => h("li", { class: "row wrap" },
+        h("span", { class: "grow" }, `${x.title} · ${money(x.amountCents, x.currency)} · ${x.payer}`, h("span", { class: "small muted" }, ` · ${fmtDay(x.createdAt)}`)),
+        x.canRequest ? h("button", { class: "btn small", type: "button", "aria-label": `Ask to refund ${x.payer} for ${x.title}`, onclick: async () => {
+          try { await api.post(`/api/commerce/viewer-sales/${x.paymentId}/refund-request`, {}); toast("Refund requested"); reload(); }
+          catch (err) { cmErr(err, "Couldn't ask for the refund."); }
+        } }, "Ask for refund") : chip("expected", x.refundRequested ? "Requested" : x.status === "succeeded" ? "Pass used" : x.status.replace(/_/g, " "))))) : empty("No viewer sales yet.")));
   }
 
   if (supt || state.me.role === "it_admin") {
@@ -14822,6 +15656,7 @@ async function webhookOperations() {
 }
 
 async function boot() {
+  state.discardGuide?.();
   try {
     state.me = await api.get("/api/me");
   } catch (e) { if (e.status === 401) { await OQ.clear().catch(() => {}); return renderSignIn(); } put(empty(navigator.onLine ? "EduOS is unavailable right now." : "You're offline.")); return; }
@@ -14874,7 +15709,9 @@ window.addEventListener("popstate", () => {
   const t = viewFromHash(location.hash);
   if (t) go(t, { push: false });
 });
+window.addEventListener("pagehide", () => state.discardGuide?.());
 window.addEventListener("hashchange", () => {
+  state.discardGuide?.();
   if (takeScanLink() && state.me) return go("scan", { push: false });
   if (!state.me) return;
   const previous = viewHash(state.tab);

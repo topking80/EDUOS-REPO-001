@@ -24,6 +24,7 @@ import 'safety_board.dart';
 import 'standard_resources_screen.dart';
 import 'staff_pickup_screen.dart';
 import 'staffing_screen.dart';
+import 'state_associations_screen.dart';
 import 'teacher_connections_screen.dart';
 import 'teacher_screens.dart';
 import 'team_registrations_screen.dart';
@@ -645,6 +646,8 @@ class TeacherDashboardScreen extends StatelessWidget {
               // ATH-14: last, so the athletics entries above keep their place in the list.
               const AthleticDashboardEntry(),
               const CrossDistrictGamesEntry(),
+              // ATH-13: the school's athletic director reads its notices; a coach only a suspension naming them.
+              const AssociationNoticesEntry(),
             ],
           );
         },

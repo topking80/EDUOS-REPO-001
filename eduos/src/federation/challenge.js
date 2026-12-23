@@ -11,7 +11,12 @@
 // association_roster, from a district to the association overseeing a game:
 // each athlete as exactly {name, school, grade, eligible}; and slice 3's
 // association_official, from the association to both districts of a playoff
-// game it oversees: one official's name, role, and assigned or removed.
+// game it oversees: one official's name, role, and assigned or removed; and
+// ATH-13's association_members, from a district to an association it links
+// to: each member school's id, name, sports and teams (sport, level, season
+// dates), names only; and association_sanction, from the association to the
+// sanctioned district: the sanction's target (a school, team or adult coach),
+// kind, terms, reason code and summary, and the change. Neither names a student.
 import crypto from "node:crypto";
 import { canonical, sha256, parsePublicKey } from "./policy-bundle.js";
 
@@ -29,7 +34,18 @@ export const KINDS = {
   medical_card: [[...ROUTE, "cardRef", "athleteName", "conditionName", "whatToDo"], ["medicineLocation", "whoToCall"]],
   association_roster: [["format", "kind", "gameRef", "fromDistrictId", "associationId", "sentAt", "school", "athletes"], []],
   association_official: [["format", "kind", "gameRef", "associationId", "sentAt", "officialName", "role", "change"], []],
+  association_members: [["format", "kind", "associationId", "fromDistrictId", "sentAt", "associationRef", "schools"], []],
+  association_sanction: [["format", "kind", "sanctionRef", "associationId", "associationName", "toDistrictId", "version", "change", "sentAt",
+    "targetKind", "schoolRef", "schoolName", "sanctionKind", "reasonCode", "summary", "appealBy"],
+  ["note", "teamRef", "teamSport", "teamLevel", "teamFrom", "teamTo", "coachName", "startsOn", "endsOn", "games", "fineAmountCents", "fineDueOn",
+    "fineStatus", "gameOn", "gameOpponent", "gameRef"]],
 };
+export const SANCTION_KINDS = ["warning", "fine", "probation", "forfeit", "postseason_ban", "coach_suspension"];
+export const SANCTION_REASONS = ["ineligible_participant", "conduct", "rule_violation", "administrative", "other"];
+export const SANCTION_CHANGES = ["issued", "amended", "rescinded", "closed", "fine_paid", "fine_waived"];
+export const SANCTION_TARGETS = ["school", "team", "coach"];
+export const MEMBER_SCHOOL_KEYS = ["name", "schoolRef", "sports", "teams"];
+export const MEMBER_TEAM_KEYS = ["from", "level", "sport", "teamRef", "to"];
 export const OFFICIAL_ROLES = ["referee", "umpire", "judge", "line", "other"];
 export const OFFICIAL_CHANGES = ["assigned", "removed"];
 /** Each medical_card text field and its longest length (the HO-02 card's own limits). */
@@ -41,6 +57,11 @@ const validAthlete = a => a !== null && typeof a === "object" && !Array.isArray(
   && a.name.length <= 200 && typeof a.eligible === "boolean";
 export const ASSOCIATION_ATHLETE_KEYS = ["eligible", "grade", "name", "school"];
 const text = (v, max) => typeof v === "string" && v.trim().length > 0 && v.length <= max;
+const keysAre = (o, keys) => o !== null && typeof o === "object" && !Array.isArray(o) && Object.keys(o).sort().join() === keys.join();
+const validMemberSchool = s => keysAre(s, MEMBER_SCHOOL_KEYS) && typeof s.schoolRef === "string" && text(s.name, 200)
+  && Array.isArray(s.sports) && s.sports.every(x => text(x, 160)) && Array.isArray(s.teams) && s.teams.length <= 200
+  && s.teams.every(t => keysAre(t, MEMBER_TEAM_KEYS) && typeof t.teamRef === "string" && text(t.sport, 160) && typeof t.level === "string"
+    && typeof t.from === "string" && typeof t.to === "string");
 const validAssociationAthlete = a => a !== null && typeof a === "object" && !Array.isArray(a)
   && Object.keys(a).sort().join() === ASSOCIATION_ATHLETE_KEYS.join() && text(a.name, 200) && text(a.school, 200)
   && (a.grade === null || text(a.grade, 40)) && typeof a.eligible === "boolean";
@@ -61,12 +82,17 @@ export function shapeError(body, kind) {
     if (!Array.isArray(body.athletes) || body.athletes.length > 500) return "malformed";
     if (!body.athletes.every(body.kind === "association_roster" ? validAssociationAthlete : validAthlete)) return "field_not_allowed";
   }
-  for (const [k, v] of Object.entries(body)) if (k !== "contact" && k !== "athletes" && v !== null && typeof v === "object") return "malformed";
+  if (body.kind === "association_members" && (!Array.isArray(body.schools) || body.schools.length > 500 || !body.schools.every(validMemberSchool))) return "field_not_allowed";
+  for (const [k, v] of Object.entries(body))
+    if (k !== "contact" && k !== "athletes" && !(k === "schools" && body.kind === "association_members") && v !== null && typeof v === "object") return "malformed";
   if (body.kind === "medical_card" && Object.entries(CARD_TEXT).some(([k, max]) => Object.hasOwn(body, k)
       && (typeof body[k] !== "string" || body[k].trim().length === 0 || body[k].length > max))) return "malformed";
   if (body.kind === "association_roster" && (typeof body.school !== "string" || body.school.trim().length === 0 || body.school.length > 200)) return "malformed";
   if (body.kind === "association_official" && (!text(body.officialName, 200) || !OFFICIAL_ROLES.includes(body.role)
       || !OFFICIAL_CHANGES.includes(body.change))) return "malformed";
+  if (body.kind === "association_sanction" && (!SANCTION_KINDS.includes(body.sanctionKind) || !SANCTION_REASONS.includes(body.reasonCode)
+      || !SANCTION_CHANGES.includes(body.change) || !SANCTION_TARGETS.includes(body.targetKind) || !Number.isInteger(body.version)
+      || !text(body.summary, 500) || (body.note !== undefined && !text(body.note, 500)))) return "malformed";
   if (body.kind === "decision" && !["confirm", "decline"].includes(body.decision)) return "malformed";
   return null;
 }

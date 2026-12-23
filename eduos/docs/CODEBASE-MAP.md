@@ -16,7 +16,7 @@ and desktop app, and a Roku TV channel. Everything that runs lives in `eduos/`. 
 school through one sign-in: districts, homeschool families and private schools. The database keeps each one
 apart. People outside all three (a grandparent watching a school stream) get a viewer account (WATCH-01,
 `src/viewer-auth.js`): they sign in with Google, Apple or Microsoft, or a passkey (`src/webauthn.js`), at `/watch/`, and a viewer
-session reaches only `/api/viewer`. A viewer buys stream passes through the district's own checkout (`src/viewer-passes.js`, db/350) and watches with it through the district's own stream gate (`src/viewer-watch.js`, db/351), both from the same `/watch/` page. The phone app signs a viewer in through the system browser and a single-use handoff (db/354), then shows the same events, passes and Watch in `mobile/flutter/lib/ui/viewer_home_screen.dart`. When the district connects Mux, the stream gate's answer carries Mux's signed playback address (`src/stream-playback.js`, db/356), for families and viewers alike, and the web pages play it in the browser's own video player, the phone app with `video_player` (`mobile/flutter/lib/ui/stream_player.dart`). A principal flags students the stream crew must blur or keep off camera by hand (db/360); EduOS never looks at faces. After the event, the principal can offer the service's recording of it (db/361); it is watched with the same passes through the same gate until withdrawn or its last day, from Recorded shows on `/watch/`, the family Tickets page and both phone screens. Pass holders give a show 1 to 5 stars (db/365), from `/watch/`, the family Tickets page and both phone screens; viewers see averages and New and Popular lists.
+session reaches only `/api/viewer`. A viewer buys stream passes through the district's own checkout (`src/viewer-passes.js`, db/350) and watches with it through the district's own stream gate (`src/viewer-watch.js`, db/351), both from the same `/watch/` page. The phone app signs a viewer in through the system browser and a single-use handoff (db/354), then shows the same events, passes and Watch in `mobile/flutter/lib/ui/viewer_home_screen.dart`. When the district connects Mux, the stream gate's answer carries Mux's signed playback address (`src/stream-playback.js`, db/356), for families and viewers alike, and the web pages play it in the browser's own video player, the phone app with `video_player` (`mobile/flutter/lib/ui/stream_player.dart`). A principal flags students the stream crew must blur or keep off camera by hand (db/360); EduOS never looks at faces. After the event, the principal can offer the service's recording of it (db/361); it is watched with the same passes through the same gate until withdrawn or its last day, from Recorded shows on `/watch/`, the family Tickets page and both phone screens. Pass holders give a show 1 to 5 stars (db/365), from `/watch/`, the family Tickets page and both phone screens; viewers see averages and New and Popular lists. A principal names refund helpers who ask for a viewer's refund, which the principal confirms (db/368).
 
 | Part | Where | What it does |
 | --- | --- | --- |
@@ -27,6 +27,7 @@ session reaches only `/api/viewer`. A viewer buys stream passes through the dist
 | Roku channel | `eduos/clients/roku/` | Look-only TV app for Time Capsules |
 | School node (EDEN) | `eduos/src/eden/`, `eduos/deploy/school-node/` | A full EduOS for one school that keeps working offline |
 | Master Control | `eduos/src/master-control/` | Separate server that runs the federation across districts |
+| Private staging | `eduos/docker-compose.staging.yml`, `eduos/scripts/private-staging-preflight.js` | Opt-in loopback-only synthetic rehearsal; [operator guide](PRIVATE-STAGING.md) |
 | School device OS | `eduos/edge-platform/eduos/` | Fedora CoreOS-based OS for school devices: enrollment, update and health agents |
 | Tests and CI | `eduos/test/`, `.github/workflows/` | Unit, integration on real PostgreSQL, browser, Flutter and security checks |
 | Rules and plans | `AGENTS.md`, `DESIGN.md`, `eduos/docs/`, `skills/` | How work is done and what comes next |
@@ -93,6 +94,7 @@ vice principal, teacher, coach, counselor, nurse, librarian, school secretary, S
 lunch staff, volunteer, athletic trainer, parent and pupil. The volunteer and the athletic trainer are closed
 by default in the database (db/259, db/347). A vice principal acts with the principal's authority
 (`authorityRole` in `src/auth.js`).
+The district office’s existing `/api/cos/overview` also derives a read-only Morning Brief in `src/school-morning-brief.js`; it adds no permissions.
 
 Handlers share helpers from `src/role-app-util.js`: input checks (`validId`, `cleanText`), `audit`, `one`,
 `rows` and `HttpError`.
@@ -101,6 +103,7 @@ Handlers share helpers from `src/role-app-util.js`: input checks (`validId`, `cl
 | --- | --- |
 | `ai/` | The AI gateway; outside AI is off unless the district allows it |
 | `christie/` | The Christie tutor, approved content only |
+| `agent-day-closeout.js` | Pure ENG-06 school-agent end-of-day review model; no runtime scheduler, persistence or dispatch |
 | `integrations/` | SIS sync: OneRoster, PowerSchool, Ed-Fi, Canvas, a scheduler |
 | `commerce/`, `wallet/`, `marketplace/` | Payments, credentials wallet, app catalog |
 | `sports-adapters/` | Links to outside sports systems |
@@ -121,24 +124,31 @@ Migration `303_ath11_state_championships.sql` enforces qualification, district c
 `athletic-national-championship-routes.js` handles published national championships, school entries and final placements.
 Migration `304_ath12_national_championships.sql` checks ATH-11 qualification, active staff membership and entry limits.
 `sports-eligibility.js` decides each athlete's eligibility by district rule on every read (`sports-eligibility-routes.js`, the coach workspace, association attestations and both roster senders use it). Migration `364_ath07_physical_in_eligibility.sql` (ATH-07 slice 1) adds the superintendent's physical rule (block, warn or off) and physical length to `sports_eligibility_policy` and the latest physical clearance dates to `eduos_sports_eligibility_inputs()`; a missing or expired physical is a "Current physical" reason or warning, and leaves the district only as `eligible: false`.
+
+ATH-07 slice 2 (`370_ath07_trainer_recorder_auth.sql`) scopes clearance recording to active school nurses and trainers. `activity-operations-routes.js` uses definer functions for the school sports list, team and student status, and recording. Trainers can access only active athletes on published sports teams. `sports-eligibility-routes.js` accepts an optional annual cutoff for new clearances.
+
+ATH-07 slice 3 (`373_ath07c_physical_form_files.sql`) keeps scanned forms and one-use links in definer-only Health Office tables. `activity-operations-routes.js` handles upload, review and logged download. `health-office-routes.js` sets retention. The feature sweep in `retention.js` commits purges before draining `storage_deletions`.
 `athletic-challenge-routes.js` handles open challenges and games with other districts on the same deployment (ATH-14 part B); `federation/challenge.js` signs and checks each message between districts.
 Migration `345_ath14b_cross_district_challenges.sql` keeps each district's challenges and games under its own RLS, delivers signed messages only between opted-in districts and holds no student data.
 Migration `346_ath14b_cross_district_rosters.sql` (slice 3) adds the superintendent's eligibility-sharing switch and the latest roster another district sent for an agreed game, each athlete as only `name` and `eligible`, readable by the receiving school's athletic director alone; `POST`/`GET /api/athletics/cross-district-games/:id/roster` send and read it.
-`district-sports-slip-routes.js` and `athletic-medical-card-routes.js` handle ATH-14 part C. Migration `347_ath14c_athletic_trainer_role.sql` adds the `athletic_trainer` school role, closed by default; `348_ath14c_district_sports_slips.sql` holds the superintendent's season district sports slip and each guardian's signature per child (definer-only); `349_ath14c_traveling_medical_cards.sql` lets the traveling school's nurse or trainer send the HO-02 action card's four plain fields (signed kind `medical_card`) for an agreed game, only for athletes with a signed slip, to the host athletic director and the trainer that director assigns, deleted the day after the game unless marked treated, then when the home nurse marks the log updated. `353_ath14c_home_athlete_cards.sql` lets a trainer read the same four fields of its own school's athletes' shared cards (active sports rosters there, active trainer membership; `GET /api/athletics/medical-cards/home`, logged).
+`district-sports-slip-routes.js` and `athletic-medical-card-routes.js` handle ATH-14 part C. Migration `347_ath14c_athletic_trainer_role.sql` adds the `athletic_trainer` school role, closed by default; `348_ath14c_district_sports_slips.sql` holds the superintendent's season district sports slip and each guardian's signature per child (definer-only), and `372_sports_slip_signing_verification.sql` makes a guardian's yes carry a SIGN-01 fresh sign-in proof (signing kind `district_sports_slip`; declining needs none); `349_ath14c_traveling_medical_cards.sql` lets the traveling school's nurse or trainer send the HO-02 action card's four plain fields (signed kind `medical_card`) for an agreed game, only for athletes with a signed slip, to the host athletic director and the trainer that director assigns, deleted the day after the game unless marked treated, then when the home nurse marks the log updated. `353_ath14c_home_athlete_cards.sql` lets a trainer read the same four fields of its own school's athletes' shared cards (active sports rosters there, active trainer membership; `GET /api/athletics/medical-cards/home`, logged).
 
 `state-association-routes.js` handles ATH-14 state association accounts (slice 1). Migration `355_ath14_state_associations.sql` keeps associations (UIL, TAPPS...) outside every district tenant in owner-only tables reached only through `eduos_state_association*` definers: a district's superintendent or district IT proposes one (`/api/district/associations`) and vouches, the third district's vouch or `scripts/activate-state-association.js` (run as the owner) activates it, its staff are viewer accounts under `/api/viewer/associations` (admin group: page, titles mapped to the fixed role groups, staff invites, district chairs), and the public page (`/api/associations/:id`) shows a contact only once that person turns it on. No student data.
 
 Slice 2 (`357_ath14_association_oversight.sql`, the same routes file and `athletic-challenge-routes.js`) adds state-overseen games: the superintendent links the district to active associations (`/api/district/association-links`, district-tenant `district_association_links`; unlinking deletes the association's copies of that district's rosters at once), the host school's athletic director marks a scheduled game between districts overseen by an association both link to (`/api/athletics/cross-district-games/:id/oversight`, `overseen_by` on both game rows), and each side's athletic director sends its own team's roster (`.../send-association-roster`) as the signed kind `association_roster`: each athlete exactly name, school, grade and eligible, only athletes whose guardian granted the district sports slip (db/348), pending ones left out. The association keeps them in owner-only `state_association_games` and `state_association_rosters`; its Eligibility and admin groups read them (`/api/viewer/associations/:id/overseen-games`), and `eduos_retention_feature_association_rosters` deletes them the day after the game.
 
 Slice 3 (`359_ath14_association_officials.sql`, the same two routes files and `federation/challenge.js`) adds playoff officials: the host's oversight mark takes `playoff` (default false; `playoff` on both game rows and on `state_association_games`), the association's Officials and admin groups keep its officials in owner-only `state_association_officials` (`/api/viewer/associations/:id/officials`, retire with a reason) and assign active officials certified on the game day to the playoff games it oversees (`.../playoff-games`, `.../playoff-games/:gameRef/assignments`, remove with a reason; owner-only `state_association_official_assignments`). Each change goes to both districts as the signed kind `association_official` (game, official's name, role, assigned or removed), kept in each district's definer-only `athletic_association_officials_received` and read by either side's athletic director, principal or superintendent (`/api/athletics/cross-district-games/:id/association-officials`). On such a game the ATH-08 assignment guard refuses the district's own request or approval for its contest (`playoff_officials_by_association`, via `eduos_official_contest_playoff`). Assignments and both copies go with the association's game (unlink, or the day-after-game purge).
-Lesson Studio media: `public/app/lesson-media/` holds original classroom samples; see [offline authoring](../scripts/lesson-media/README.md). Python tools are not used at runtime.
 
-Classroom Exchange (COX-01): `src/classroom-exchange-routes.js`, `db/358_classroom_exchange.sql`, and the teacher, principal and superintendent browser views in `public/app/app.js`. Separate from vendor apps in `marketplace-routes.js`. Free physical lots are local to opted-in schools by default. Cross-district exchange requires both schools to opt in and uses fixed resource labels, never local titles or student information. See [COX-01](COX-01-CLASSROOM-EXCHANGE.md).
+ATH-13 sanctions, slice 1 (`369_ath13_association_sanctions.sql`, `state-association-routes.js`, `athletic-contest-routes.js` and `federation/challenge.js`): the superintendent sends the signed `association_members` list for a link (`POST /api/district/association-links/:associationId/members`: member schools, sports and teams, names only, kept in owner-only `state_association_members`; unlinking deletes it). The association's athletics and admin groups issue, amend (a new version), rescind and close sanctions and mark fines (`/api/viewer/associations/:id/sanctions...`; owner-only `state_association_sanctions` with append-only versions and events); each change goes to the district as the signed kind `association_sanction`, kept in definer-only `athletic_sanctions_received` and append-only `athletic_sanction_messages_received`, with in-app notices naming only the school. `GET /api/athletics/association-notices` answers the superintendent, the school's principal and athletic director, and the named coach. An ATH-10 correction may carry `sanctionRef` (`athletic_contest_results.sanction_ref`, checked by `eduos_athletic_contest_result_sanction_guard`). Record only: nothing changes eligibility or entries.
+Lesson Studio keeps original classroom samples in `public/app/lesson-media/`. The offline exporter `scripts/export-lesson-motion.js` builds the `motion-sample/` bundle. See [offline authoring](../scripts/lesson-media/README.md). Python tools are not used at runtime. Teacher-reviewed text and editable RTF downloads share the same content projection in `public/app/lesson-export.js`; teacher-only source collections contain citations and reuse notes, not imported source content.
+
+Classroom Exchange (COX-01): `src/classroom-exchange-routes.js`, `db/358_classroom_exchange.sql`, `db/378_cox_saved.sql` (account favorites and saved searches), and the teacher, principal and superintendent browser views in `public/app/app.js`. Separate from vendor apps in `marketplace-routes.js`. Free physical lots are local to opted-in schools by default. Cross-district exchange requires both schools to opt in and uses fixed resource labels, never local titles or student information. See [COX-01](COX-01-CLASSROOM-EXCHANGE.md).
 `athletic-participation-report-routes.js` reads existing athletics records under runtime RLS and returns school and district aggregates with participant suppression.
 `learning-standards-mapping-routes.js` handles state standards sets, independent mapping approval and district coverage.
 Migration `305_lrn02_state_standards_mapping.sql` links the state catalog to the district catalog from migration 014.
 
 `learning-resource-routes.js` handles the resource catalog, independent alignment review and resource lookup by state standard.
+Migration `377_lrn01_resource_manifest.sql` stores original proposals on catalog rows. `resource-manifest.js` validates the shipped `social-studies.json` before import.
 Migration `306_lrn01_resource_standard_alignments.sql` links catalog resources from migration 171 to district learning standards.
 
 `course-curriculum-alignment-routes.js` handles course targets and reports state standard coverage from published lessons and published or closed assignments.
@@ -151,8 +161,13 @@ The web app's `VIEWS.curriculum` and the Flutter `curriculum_screen.dart` open f
 `assessment-bank-routes.js` handles district assessment item review and copying approved items into managed quizzes.
 Migration `309_lrn05_assessment_item_bank.sql` retains item history and links quiz copies to their source.
 
+`course-group-routes.js` (LRN-06 slice 1) handles course groups and assignment versions: the course's teacher names groups and places enrolled learners by hand, one group per learner per course (`/api/learning/courses/:id/groups`, `/api/learning/groups/:id`, `/api/learning/groups/:id/members`), and the assignment's managers give an assignment a version per group with its own instructions, due date or quiz questions (`/api/learning/assignments/:id/versions`, `/api/learning/versions/:id`); input checks are in `course-groups.js`. Slice 2 draws them on the web and slice 3 in Flutter: see the web app's course and assignment screens and the Flutter app below.
+Migration `374_lrn06_course_groups.sql` adds `course_groups`, `course_group_members` and `assignment_versions` (staff-only reads), a version column on quiz questions, submissions and attempts (stamped by a trigger with the version the work was made on), and `eduos_learner_version_of`, through which every learner and family read in `learning-routes.js`, `learning-service.js`, `server.js` and `home-routes.js` shows only the learner's own version. Learners and families never get a group, its name or its id. Migration `376_lrn06_followups.sql` adds `eduos_course_version_dues`, which gives `courseGradeData` (the gradebook and progress) every learner's own version due dates for a course in one query.
+
 `counselor-interventions-routes.js` handles MTSS teams, referrals, support plans, session logs and progress monitoring.
 Migration `310_lrn08_intervention_progress_monitoring.sql` links measurable goals and dated observations to the plans from migration 219.
+
+`support-request-routes.js` (HD-02) holds a person's own Help Desk requests and replies (`/api/support/requests`) and the staff queue that answers them (`/api/support/queue`), text only and with no screens yet. Migration `375_hd02_support_requests.sql` limits both tables to the requester in the school context the request was made in; `380_hd04_support_queue.sql` adds the queue: the school's leads work their school's requests, and the district sees its own staff's and those a school escalates. `381_hd05_support_notices.sql` adds the `support` notice kind; notices carry no request text.
 
 `cte-program-routes.js` handles district CTE programs, their ordered course sequences and student participation.
 Migration `311_lrn10_cte_programs_of_study.sql` links programs to existing courses and preserves publication and retirement history.
@@ -171,6 +186,8 @@ Migration `317_lrn13_continuing_education.sql` enforces district staff scope, ca
 approval, plus OPS-15's read-only district budget report for one fiscal year (district superintendent only)
 and FIN-05's read-only accounts-payable aging report and CSV export (open vendor invoices by age, scoped by
 forced RLS to the caller's district and school).
+`private-school-finance-routes.js` reports tuition receivables by billing account for private-school finance
+and school administrators. Both aging reports share date checks, buckets and currency totals in `invoice-aging.js`.
 Migration `320_fin02_school_budgets.sql` keeps budgets school-scoped, refuses self-approval and locks approved lines.
 `purchase-request-routes.js` handles FIN-13-backed purchasing requests and, with migration
 `321_fin04_purchase_budget_lines.sql`, links each request to one approved same-school budget line under a
@@ -196,8 +213,12 @@ downloads it from `GET /mc/api/directory/releases/:id/file` in `src/master-contr
 uploads it; every state's Select a District screen lists and searches that state's districts, linking only websites
 the list published as https.
 
-Some work runs as jobs, not routes, started by `package.json` scripts: database migrations, retention,
+Some work runs as jobs, not routes, started by `package.json` scripts: database migrations, the synthetic
+[restore rehearsal](MIGRATIONS.md#restore-rehearsal-inf-05) (`scripts/restore-drill.js`), retention,
 webhook delivery, SIS sync, donation charges, arrival escalations and history preservation.
+
+The API starts `src/cox-reminders.js` for Classroom Exchange. It also queues command notices from
+`src/classroom-exchange-routes.js`. Migration 371 selects active recipients and records reminder delivery.
 
 ## The database
 
@@ -241,6 +262,11 @@ installs on a phone from `/app/`.
   messages.
 - **Styles:** `app.css` plus the design tokens in `eduos-tokens.css` and `eduos-visual-system.css`, following
   `DESIGN.md`.
+- **Course groups and versions (LRN-06 slice 2):** on `VIEWS.course`, `courseGroupsCard` lets the course's teacher make,
+  rename and archive groups and place enrolled learners by hand (principals and co-teachers read them), and
+  `newAssignmentCard` makes classwork or a quiz through `POST /api/learning/assignments`; a draft gets a Publish
+  button (`PATCH /api/assignments/:id`). On `VIEWS.quiz`, `assignmentVersionsCard` shows the assignment's managers
+  each group's version with make, change and delete. Learner and family screens read no group or version.
 - **Operations counts (OPS-16):** `VIEWS.opsanalytics`, opened from the School and District overview, and
   `operations_analytics_screen.dart` in Flutter show principals, vice principals and the superintendent the
   counts `GET /api/operations-analytics` returns, and nothing more.
@@ -280,6 +306,12 @@ installs on a phone from `/app/`.
   association's assigned officials, name and role (`/association-officials`). On `/association/`, the Officials and
   admin groups keep the association's officials (`/api/viewer/associations/:id/officials`, retire with a reason) and
   assign them to the playoff games it oversees (`playoff-games/:gameRef/assignments`, remove with a reason). Not in Flutter.
+- **State association notices (ATH-13 sanctions, slice 1):** a "State association notices" card on Data links (the
+  superintendent), Clubs & Sports (the school's principal and athletic director) and My teams (a coach, only a
+  suspension naming them) reads `/api/athletics/association-notices`; nobody else gets a card. The superintendent's
+  link sends the member list with its reference (`.../members`). A score correction can choose an in-force forfeit
+  notice (`sanctionRef`). On `/association/`, the Athletics and admin groups issue, amend, rescind and close sanctions
+  and mark fines, each with a reason (`/api/viewer/associations/:id/sanctions`).
 
 `public/index.html` and the `eduos-vision.*` files are the older landing and vision pages.
 
@@ -290,6 +322,12 @@ as the web app.
 
 - **Tabs:** `lib/app/role_tabs.dart` keeps the same tabs, order and labels as `ROLE_TABS` in the web app.
   `phase7_reliability_test.dart` checks that every role tab has a native screen.
+- **Course groups and versions (LRN-06 slice 3):** `course_groups_screen.dart`. On the course screen
+  (`courses_screen.dart`), its managers get a Groups card: the course's teacher makes, renames and archives groups and
+  ticks each learner (`GroupMembersScreen`); a principal reads them. On the assignment screen its managers get a
+  Versions card to make, change and delete a group's instructions and due date (`VersionFormScreen`). A version's own
+  quiz questions and new assignments are made on the web. Learner and family screens read no group or version; never
+  queued.
 - **Athletic association memberships (ATH-03):** `association_memberships_screen.dart`, reached from the
   School and District overviews and, for the school's athletic director, the Dashboard or Operations tab. On
   the web they're cards on Clubs & Sports and the superintendent's Data links.
@@ -391,10 +429,14 @@ as the web app.
   playoff game each side's athletic director sees "Playoff", a line that the association assigns the officials, and the
   association's officials as name and role (`/cross-district-games/:id/association-officials`). Association staff manage
   officials and assignments on the web page. Never queued.
+- **State association notices (ATH-13 sanctions, slice 1, phone):** `AssociationNoticesEntry` in
+  `state_associations_screen.dart`, on the overview (superintendent, principal), the teacher dashboard (athletic
+  director, a teacher who coaches) and My teams (coach), reads `/api/athletics/association-notices` and shows nothing
+  when the server answers with none. Read only; never queued.
 - **Traveling teams (ATH-14 part C):** `travel_cards_screen.dart`, the athletic trainer's tab. The trainer the host
   athletic director assigned to a game reads the visiting team's medical action cards and marks an athlete treated
-  (never queued); under "Our athletes" it reads its own school's athletes' shared action cards. Sending cards, assigning the trainer and the nurse's log update are on the web; the guardian signs
-  the district sports slip in `family_forms_screen.dart`.
+  (never queued); under "Our athletes" it reads its own school's athletes' shared action cards. Sending cards, assigning the trainer and the nurse's log update are on the web; the guardian declines
+  the district sports slip in `family_forms_screen.dart` (a yes needs a SIGN-01 fresh sign-in, so it is signed on the web until the native return is built).
 - **Screens:** `lib/ui/screens/`, such as `safety_screen.dart`, `library_desk_screen.dart` and
   `facility_parts_screen.dart`. District IT's Apps, Classroom devices and Data links tabs are in
   `it_admin_screens.dart`: they approve what's waiting and turn a data link off, and link to the web for setup.
@@ -454,7 +496,8 @@ The rules for changing the code sit at the top of the repo, and the plan for wha
 | `eduos/docs/COX-DIR-ROADMAP.md` | Classroom Exchange (COX) and National District Directory (DIR) slices, with status |
 | `eduos/docs/MASTER-ROADMAP-PR-BACKLOG.md` | The remaining work as one pull request per row, with dependencies and tests |
 | `eduos/docs/ENG-04` to `ENG-07` | Requirements, roadmap delivery, reproduce-first bug diagnosis, release evidence |
-| `skills/` | Eight optional agent skills: accessibility, API work, architecture audit, CI repair, Flutter, release readiness, security review, UI design |
+| `eduos/docs/ENG-06-AGENT-EVALUATION.md`, `eduos/scripts/score-agent-evaluation.js` | Offline comparison of synthetic school-agent behavior, requiring fixed safety invariants and independent human review |
+| `skills/` | Nine optional agent skills: accessibility, API work, architecture audit, CI repair, Flutter, release readiness, security review, UI design, risk review |
 | `docs/` (top level) | Federation architecture, the Time Capsule roadmap and its threat model |
 
 Many files in `eduos/docs/` are feature write-ups and release notes kept as history. The `RELEASE-*`,

@@ -23,8 +23,17 @@ describe("COX-01 Classroom Exchange", { skip: !PG_URL, concurrency: false }, () 
   const advance = (who, lot, action, extra) => command(who, `/lots/${lot}/${action}`, extra);
   const claim = (who, id, action) => command(who, `/claims/${id}/${action}`);
   const setup = (who, school, enabled = true) => as(who)("PUT", `${BASE}/schools/${school}`, { enabled });
-  async function publish(title) {
-    const { id } = ok(await make("t1", { ...lotData, title }), 201);
+  const toggle = (who, school, networkEnabled = true) =>
+    as(who)("PUT", `${BASE}/schools/${school}`, { enabled:true, networkEnabled });
+  const review = (actor, id, decision, commandId=randomUUID()) =>
+    command(actor, `/pickup-reviews/${id}`, {decision,commandId});
+  const resolve = (actor, id, resolution="release_lot", commandId=randomUUID()) =>
+    command(actor, `/pickup-reviews/${id}/resolve`, {resolution,commandId});
+  const pendingPickup = async (actor, id) => (await home(actor)).pickupReview.find(x => x.claimId === id);
+  const custody = async id => (await admin.query(`SELECT c.status AS claim, l.status AS lot, c.sender_ack, c.receiver_ack
+    FROM classroom_exchange_claims c JOIN classroom_exchange_lots l ON l.id=c.lot_id WHERE c.id=$1`,[id])).rows[0];
+  async function publish(title, networkKind) {
+    const { id } = ok(await make("t1", { ...lotData, title, networkKind }), 201);
     ok(await advance("t1", id, "submit"));
     ok(await advance("p1", id, "approve"));
     return id;
@@ -34,7 +43,7 @@ describe("COX-01 Classroom Exchange", { skip: !PG_URL, concurrency: false }, () 
   before(async () => {
     db = await createDatabase();
     idp = await startIdp();
-    const env = baseEnv({ OIDC_ISSUER: idp.issuer, EDUOS_APP_ROLE: db.names.app });
+    const env = baseEnv({ COX_REMINDER_INTERVAL_SECONDS: "0", OIDC_ISSUER: idp.issuer, EDUOS_APP_ROLE: db.names.app });
     const m = await run(["src/migrate.js"], { ...env, DATABASE_URL: db.ownerUrl });
     assert.equal(m.code, 0, m.out);
     await seed(db.adminUrl, idp.issuer);
@@ -45,7 +54,7 @@ describe("COX-01 Classroom Exchange", { skip: !PG_URL, concurrency: false }, () 
       await admin.query("INSERT INTO memberships(user_id,district_id,school_id,role,is_default) VALUES($1,$2,$3,'teacher',true)",[id,district,school]);
     }
     server = await startServer({ ...env, DATABASE_URL: db.appUrl });
-    for (const name of ["supt1","supt2","p1","p2","t1","pa","pu","vp1","t2","t3","outside"]) {
+    for (const name of ["supt1","supt1b","supt2","p1","p2","t1","pa","pu","vp1","t2","t3","outside"]) {
       sessions[name] = await login(server.base,idp,name, { email: USERS[name]?.[2] ?? `${name}@test.invalid`, email_verified:true });
       assert.equal(sessions[name].status,303,name);
     }
@@ -64,6 +73,107 @@ describe("COX-01 Classroom Exchange", { skip: !PG_URL, concurrency: false }, () 
     const cs = await fetch(server.base+BASE+"/lots", { method:"POST", headers:{ cookie:sessions.t1.cookie, "content-type":"application/json" },
       body:JSON.stringify({ commandId:randomUUID(), lot:lotData }) });
     assert.equal(cs.status,403);
+  });
+
+  it("COX-04 routes once per command and reminds only eligible staff at each threshold", async () => {
+    Object.assign(process.env, baseEnv({ DATABASE_URL: db.appUrl }));
+    const { runCoxReminders } = await import("../../src/cox-reminders.js");
+    const runtime = new pg.Pool({ connectionString: db.appUrl });
+    const runAt = asOf => runCoxReminders({ db: runtime, asOf });
+    const notices = async () => (await admin.query(`SELECT district_id,school_id,recipient_user_id,title,body,ref_id
+      FROM notification_outbox WHERE ref_type='classroom_exchange' AND channel='in_app' ORDER BY created_at,id`)).rows;
+    let seen = 0;
+    async function expectRecipients(...ids) {
+      const rows = (await notices()).slice(seen);
+      seen += rows.length;
+      assert.deepEqual(rows.map(r => r.recipient_user_id).sort(), ids.sort());
+      for (const r of rows) {
+        const remote = [outside,USERS.supt2[0]].includes(r.recipient_user_id);
+        assert.equal(r.district_id, remote ? ID.d2 : ID.d1);
+        assert.equal(r.school_id, idsOfLeaders.includes(r.recipient_user_id) ? null : remote ? ID.sd2 : ID.s1);
+        assert.equal(r.title, "Classroom Exchange");
+        assert.equal(r.body, "Open Classroom Exchange in EduOS for an update.");
+        assert.equal(r.ref_id, null);
+      }
+    }
+    const idsOfLeaders = [USERS.supt1[0],USERS.supt1b[0],USERS.supt2[0]];
+    const principal = USERS.p1[0];
+    try {
+      ok(await toggle("supt1",ID.s1)); ok(await toggle("supt2",ID.sd2));
+      const lot = ok(await make("t1",{ ...lotData, title: "Private local title", networkKind: "reading_books" }),201).id;
+      const commandId = randomUUID();
+      for (const result of await Promise.all([1,2].map(() => advance("t1",lot,"submit",{ commandId })))) ok(result);
+      await expectRecipients(principal);
+      ok(await advance("p1",lot,"approve"));
+      await expectRecipients(USERS.t1[0]);
+      const id = ok(await advance("outside",lot,"request"),201).id;
+      await expectRecipients(principal);
+      ok(await claim("p1",id,"reserve"));
+      await expectRecipients(outside);
+      const expiry = new Date("2040-01-03T00:00:00Z");
+      await admin.query("UPDATE classroom_exchange_claims SET expires_at=$2 WHERE id=$1",[id,expiry]);
+      const due = new Date(+expiry - 12*3600000);
+      await runAt(new Date(+due-1)); await runAt(expiry);
+      ok(await toggle("supt2",ID.sd2,false));
+      await runAt(due);
+      await expectRecipients();
+      ok(await toggle("supt2",ID.sd2));
+      await Promise.all([runAt(due),runAt(due)]);
+      await runAt(due);
+      await expectRecipients(principal,outside);
+      ok(await claim("p1",id,"acknowledge"));
+      await expectRecipients(outside,...idsOfLeaders);
+      const { rows: [ack] } = await admin.query(`SELECT ceil(extract(epoch FROM at)*1000)::bigint AS ms
+        FROM classroom_exchange_events WHERE target_id=$1 AND action='acknowledge'`,[id]);
+      const stalled = Number(ack.ms)+24*3600000;
+      await runAt(new Date(stalled-1));
+      await expectRecipients();
+      ok(await review("supt1",id,"contact_schools"));
+      await expectRecipients(principal);
+      await admin.query("UPDATE memberships SET status='disabled' WHERE user_id=$1",[outside]);
+      try {
+        await runAt(new Date(stalled));
+        await expectRecipients(USERS.supt2[0]);
+      } finally { await admin.query("UPDATE memberships SET status='active' WHERE user_id=$1",[outside]); }
+      await runAt(new Date(stalled)); await runAt(new Date(stalled));
+      await expectRecipients(outside);
+      ok(await claim("outside",id,"acknowledge"));
+      await expectRecipients(principal);
+      await runAt(expiry);
+      await expectRecipients();
+
+      const second = await publish("More books","reading_books");
+      const request = ok(await advance("outside",second,"request"),201).id;
+      ok(await claim("p1",request,"reserve"));
+      await expectRecipients(principal,USERS.t1[0],principal,outside);
+      ok(await claim("outside",request,"cancel"));
+      await expectRecipients(principal);
+      const { rows: [cancelled] } = await admin.query("SELECT expires_at FROM classroom_exchange_claims WHERE id=$1",[request]);
+      await runAt(new Date(+cancelled.expires_at-3600000));
+      await expectRecipients();
+      ok(await advance("outside",second,"request"),201);
+      ok(await advance("p1",second,"withdraw"));
+      await expectRecipients(principal,USERS.t1[0],outside);
+    } finally {
+      await runtime.end();
+      ok(await toggle("supt1",ID.s1,false)); ok(await toggle("supt2",ID.sd2,false));
+    }
+  });
+
+  it("COX-04 denies direct runtime access to stamps, dispatch and staff lookup", async () => {
+    const runtime = new pg.Client(db.appUrl);
+    await runtime.connect();
+    try {
+      for (const name of ["pu","pa","supt2","p1"]) {
+        await runtime.query("SELECT set_config('app.role',$1,false),set_config('app.user_id',$2,false),set_config('app.district_id',$3,false)",
+          [USERS[name][3][0][2],USERS[name][0],name==="supt2" ? ID.d2 : ID.d1]);
+        for (const sql of ["SELECT * FROM classroom_exchange_reminders","INSERT INTO classroom_exchange_reminders DEFAULT VALUES",
+          "SELECT * FROM eduos_cox_staff(NULL,NULL,NULL)", "SELECT * FROM eduos_cox_stage_reminders(now())",
+          "SELECT * FROM eduos_cox_event_notices(NULL,NULL,NULL)"]) {
+          await assert.rejects(runtime.query(sql),{ code: "42501" });
+        }
+      }
+    } finally { await runtime.end(); }
   });
 
   it("COX-02 reports every offering-school metric through the full lot lifecycle", async () => {
@@ -144,9 +254,20 @@ describe("COX-01 Classroom Exchange", { skip: !PG_URL, concurrency: false }, () 
     const pending = queue.find(x => x.claimId === winning);
     assert.deepEqual(pending, {claimId:winning, offeringSchoolId:ID.s1,
       receivingSchoolId:who==="t2"?ID.s2:s3, confirmedSide:"offering",
-      crossDistrict:false, participationPaused:false});
+      crossDistrict:false, participationPaused:false, latestDecision:null, ownResolution:null, awaitingOtherDistrict:false});
     assert.ok(!(await home("supt2")).pickupReview.some(x=>x.claimId===winning));
     assert.equal((await home(who)).pickupReview,undefined);
+    const reviewKey = randomUUID();
+    assert.equal((await review("p1",winning,"disputed")).status,403);
+    assert.equal((await review("supt2",winning,"disputed")).status,404);
+    assert.equal((await review("supt1",winning,"release_lot")).status,400);
+    ok(await review("supt1",winning,"disputed",reviewKey));
+    ok(await review("supt1",winning,"disputed",reviewKey));
+    assert.equal((await review("supt1",winning,"awaiting_evidence",reviewKey)).status,409);
+    assert.equal((await review("supt1",losing,"disputed")).status,409);
+    const reviewEvents = (await admin.query("SELECT action FROM classroom_exchange_events WHERE target_id=$1 AND action LIKE 'pickup_review_%'",[winning])).rows;
+    assert.deepEqual(reviewEvents,[{action:"pickup_review_disputed"}]);
+    assert.equal(get(await home(who),"requests",winning).status,"reserved");
     assert.equal(get(await home("supt2"),"schools",ID.s1),undefined);
     assert.equal((await home("t2")).schools,undefined);
 
@@ -157,6 +278,8 @@ describe("COX-01 Classroom Exchange", { skip: !PG_URL, concurrency: false }, () 
     ok(await claim(who,winning,"acknowledge"));
     assert.equal(get(await home(who),"requests",winning).status,"transferred");
     assert.ok(!(await home("supt1")).pickupReview.some(x=>x.claimId===winning));
+    assert.equal((await review("supt1",winning,"awaiting_evidence")).status,409);
+    assert.equal((await resolve("supt1b",winning)).status,409);
     assert.equal((await claim("p1",losing,"reserve")).status,409);
     const row=(await admin.query("SELECT sender_ack,receiver_ack FROM classroom_exchange_claims WHERE id=$1",[winning])).rows[0];
     assert.notEqual(row.sender_ack,row.receiver_ack);
@@ -192,13 +315,64 @@ describe("COX-01 Classroom Exchange", { skip: !PG_URL, concurrency: false }, () 
     try {
       for (const table of ["classroom_exchange_schools","classroom_exchange_lots","classroom_exchange_claims","classroom_exchange_events"])
         await assert.rejects(runtime.query(`SELECT * FROM ${table}`),{code:"42501"});
+      await assert.rejects(runtime.query("SELECT eduos_cox_resolve_pickup(gen_random_uuid(),gen_random_uuid(),'release_lot')"),{code:"42501"});
       await assert.rejects(runtime.query("SELECT eduos_cox_command('create',NULL,gen_random_uuid(),NULL)"),{code:"42501"});
     } finally { await runtime.end(); }
   });
 
+  async function reserveLocal() {
+    const lot = await publish("District reading set");
+    const id = ok(await advance("t2",lot,"request"),201).id;
+    ok(await claim("p1",id,"reserve"));
+    return {lot,id};
+  }
+
+  it("COX-03C2 restricts resolution and releases a disputed lot exactly once", async () => {
+    const {lot,id} = await reserveLocal();
+    assert.equal((await resolve("supt1b",id)).status,409);
+    ok(await claim("p1",id,"acknowledge"));
+    for (const actor of ["t1","p1"]) assert.equal((await resolve(actor,id)).status,403);
+    assert.equal((await resolve("supt2",id)).status,404);
+    assert.equal((await resolve("supt1b",id,"transfer")).status,400);
+    assert.equal((await resolve("supt1b",id)).status,409);
+    const key = randomUUID();
+    ok(await review("supt1",id,"disputed"));
+    const first = await resolve("supt1b",id,"release_lot",key);
+    assert.deepEqual(ok(first),{id});
+    assert.equal(first.headers.get("cache-control"),"no-store");
+    assert.deepEqual(ok(await resolve("supt1b",id,"release_lot",key)),{id});
+    assert.equal((await resolve("supt1b",id,"withdraw_lot",key)).status,409);
+    assert.equal((await resolve("supt1b",randomUUID(),"release_lot",key)).status,409);
+    assert.equal((await admin.query("SELECT id FROM classroom_exchange_events WHERE command_id=$1",[key])).rowCount,1);
+    assert.deepEqual(await custody(id),{claim:"cancelled",lot:"available",sender_ack:USERS.p1[0],receiver_ack:null});
+    assert.equal(await pendingPickup("supt1b",id),undefined);
+    const next = ok(await advance("t2",lot,"request"),201).id;
+    ok(await claim("p1",next,"reserve"));
+  });
+
+  it("COX-03C2 withdraws a disputed lot and preserves the receiving acknowledgment", async () => {
+    const {lot,id} = await reserveLocal();
+    ok(await claim("t2",id,"acknowledge"));
+    ok(await review("supt1b",id,"disputed"));
+    ok(await resolve("supt1b",id,"withdraw_lot"));
+    assert.deepEqual(await custody(id),{claim:"cancelled",lot:"withdrawn",sender_ack:null,receiver_ack:t2});
+    assert.equal(await pendingPickup("supt1b",id),undefined);
+    assert.equal(get(await home("t2"),"catalog",lot),undefined);
+  });
+
+  it("COX-03C2 serializes resolution with the second school confirmation", async () => {
+    const {id} = await reserveLocal();
+    ok(await claim("p1",id,"acknowledge"));
+    ok(await review("supt1b",id,"disputed"));
+    const results = await Promise.all([resolve("supt1b",id),claim("t2",id,"acknowledge")]);
+    assert.deepEqual(results.map(r=>r.status).sort(),[200,409]);
+    assert.equal(results.find(r=>r.status===409).body.error,"exchange_action_unavailable");
+    assert.deepEqual(await custody(id),results[0].status===200
+      ? {claim:"cancelled",lot:"available",sender_ack:USERS.p1[0],receiver_ack:null}
+      : {claim:"transferred",lot:"transferred",sender_ack:USERS.p1[0],receiver_ack:t2});
+  });
+
   it("shares only structured resource details when both schools opt in", async () => {
-    const toggle = (who, school, networkEnabled = true) =>
-      as(who)("PUT", `${BASE}/schools/${school}`, { enabled:true, networkEnabled });
     const other = ok(await make("t1", { ...lotData, title:"Teacher draft title is private" }), 201).id;
     const { id } = ok(await make("t1", { ...lotData, title:"Teacher draft with local class nickname", networkKind:"reading_books" }), 201);
     ok(await advance("t1",other,"submit")); ok(await advance("p1",other,"approve"));
@@ -235,11 +409,56 @@ describe("COX-01 Classroom Exchange", { skip: !PG_URL, concurrency: false }, () 
       ok(await toggle("supt2",ID.sd2));
       ok(await claim("p1",requested,"reserve"));
       ok(await claim("outside",requested,"acknowledge"));
+      ok(await toggle("supt2",ID.sd2,false));
+      try {
+        for (const actor of ["supt1","supt2"])
+          ok(await command(actor,`/pickup-reviews/${requested}`,{decision:"awaiting_evidence"}));
+        const reviews=(await admin.query("SELECT district_id,action FROM classroom_exchange_events WHERE target_id=$1 AND action='pickup_review_awaiting_evidence'",[requested])).rows;
+        assert.deepEqual(reviews.map(r=>r.district_id).sort(),[ID.d1,ID.d2].sort());
+        assert.equal((await admin.query("SELECT status FROM classroom_exchange_claims WHERE id=$1",[requested])).rows[0].status,"reserved");
+      } finally { await toggle("supt2",ID.sd2); }
       assert.equal(get(await home("p1"),"requests",requested).status,"reserved");
       ok(await claim("p1",requested,"acknowledge"));
       assert.equal(get(await home("outside"),"requests",requested).status,"transferred");
       const row = (await admin.query("SELECT district_id,receiving_district_id FROM classroom_exchange_claims WHERE id=$1",[requested])).rows[0];
       assert.deepEqual(row,{district_id:ID.d1,receiving_district_id:ID.d2});
+
+    } finally {
+      ok(await toggle("supt1",ID.s1,false)); ok(await toggle("supt2",ID.sd2,false));
+    }
+  });
+
+  it("COX-03C2 requires matching district choices even while sharing is paused", async () => {
+    ok(await toggle("supt1b",ID.s1));
+    ok(await toggle("supt2",ID.sd2));
+    try {
+      const lot = await publish("Shared reading set","reading_books");
+      const dispute = ok(await advance("outside",lot,"request"),201).id;
+      ok(await claim("p1",dispute,"reserve"));
+      ok(await claim("outside",dispute,"acknowledge"));
+      ok(await toggle("supt2",ID.sd2,false));
+      ok(await review("supt1b",dispute,"disputed"));
+      // A superseded choice must not match the other district's later proposal.
+      ok(await resolve("supt1b",dispute,"withdraw_lot"));
+      ok(await resolve("supt1b",dispute));
+      const reserved = {claim:"reserved",lot:"available",sender_ack:null,receiver_ack:outside};
+      assert.deepEqual(await custody(dispute),reserved);
+      const own = await pendingPickup("supt1b",dispute);
+      assert.equal(own.latestDecision,"disputed");
+      assert.equal(own.ownResolution,"release_lot");
+      assert.equal(own.awaitingOtherDistrict,true);
+      assert.equal(own.participationPaused,true);
+      const otherSide = await pendingPickup("supt2",dispute);
+      assert.equal(otherSide.latestDecision,null);
+      assert.equal(otherSide.ownResolution,null);
+      assert.equal(otherSide.awaitingOtherDistrict,false);
+      assert.equal((await resolve("supt2",dispute)).status,409);
+      ok(await review("supt2",dispute,"disputed"));
+      ok(await resolve("supt2",dispute,"withdraw_lot"));
+      assert.deepEqual(await custody(dispute),reserved);
+      ok(await resolve("supt2",dispute));
+      assert.deepEqual(await custody(dispute),{...reserved,claim:"cancelled"});
+      for (const actor of ["supt1b","supt2"]) assert.equal(await pendingPickup(actor,dispute),undefined);
     } finally {
       ok(await toggle("supt1",ID.s1,false)); ok(await toggle("supt2",ID.sd2,false));
     }
@@ -248,6 +467,10 @@ describe("COX-01 Classroom Exchange", { skip: !PG_URL, concurrency: false }, () 
   it("web: opted-in districts publish and transfer a resource without sharing its local title", { skip: !CHROME }, async t => {
     const chrome = await startChrome(t);
     const page = await Page.open(chrome.port); t.after(() => page.close());
+    page.ws.addEventListener("message", event => {
+      const {method,params} = JSON.parse(event.data);
+      if (method === "Runtime.consoleAPICalled" && params.type === "error") page.errors.push(params.args);
+    });
     await page.send("Network.enable");
     await page.send("Emulation.setDeviceMetricsOverride",{width:390,height:844,deviceScaleFactor:1,mobile:true});
     const root=server.base+"/app/#/classroomexchange";
@@ -298,6 +521,52 @@ describe("COX-01 Classroom Exchange", { skip: !PG_URL, concurrency: false }, () 
     await inRow("Publish free lot"); await wait("No listings are waiting");
     await open("outside"); await wait("Reference books");
     assert.doesNotMatch(await page.mainText(),/Fictional Atlas Book Set/);
+    const filter = async (name,value,event) => page.callFunction("function(name,value,event){const e=document.querySelector('#main [name='+name+']');e.value=value;e.dispatchEvent(new Event(event,{bubbles:true}));}",name,value,event);
+    await filter("exchangeSearch","Fictional Atlas Book Set","input");
+    await wait("No available items match these filters.");
+    await filter("exchangeSearch","REFERENCE BOOKS","input");
+    await wait("Reference books","Reference books");
+    await filter("filter","furniture","change");
+    await wait("No available items match these filters.");
+    await filter("filter","books","change");
+    await filter("conditionFilter","new","change");
+    await wait("No available items match these filters.");
+    await filter("conditionFilter","good","change");
+    await wait("Reference books","Reference books");
+    await click("Clear filters");
+    await wait("Reference books","Reference books");
+    assert.doesNotMatch(await page.mainText(),/Fictional Atlas Book Set/);
+    await inRow("Add favorite","Reference books");
+    await wait("Remove favorite","Reference books");
+    assert.equal(await page.eval("document.activeElement.getAttribute('aria-pressed')"),"true");
+    await click("Favorites only"); await wait("Reference books","Reference books");
+    await inRow("Remove favorite","Reference books");
+    await wait("No available items match these filters.");
+    await click("Favorites only");
+    await filter("exchangeSearch","REFERENCE BOOKS","input");
+    await click("Save current search");
+    await click("Clear filters");
+    await click("Restore saved search");
+    assert.equal(await page.eval("document.querySelector('[name=exchangeSearch]').value"),"REFERENCE BOOKS");
+    await click("Forget saved search");
+    await click("Clear filters");
+    await filter("exchangeSearch","x".repeat(101),"input");
+    await click("Save current search");
+    await click("Clear filters");
+    assert.match(await page.eval("document.querySelector('#toast').textContent"),/100 characters/);
+    assert.equal(await page.eval("[...document.querySelectorAll('#main button')].find(b=>b.textContent==='Restore saved search').disabled"),true);
+    await inRow("Add favorite","Reference books");
+    await wait("Remove favorite","Reference books");
+    await filter("exchangeSearch","REFERENCE BOOKS","input");
+    await click("Save current search");
+    await click("Clear filters");
+    await open("p1"); await wait("Available lots");
+    assert.doesNotMatch(await page.mainText(),/Remove favorite/);
+    assert.equal(await page.eval("[...document.querySelectorAll('#main button')].find(b=>b.textContent==='Restore saved search').disabled"),true);
+    await open("outside"); await wait("Reference books","Reference books");
+    await wait("Remove favorite","Reference books");
+    await click("Restore saved search");
+    assert.equal(await page.eval("document.querySelector('[name=exchangeSearch]').value"),"REFERENCE BOOKS");
     await inRow("Request lot","Reference books"); await wait("Already requested.","Reference books");
     await open("p1"); await click("Requests"); await wait("Reference books");
     await inRow("Reserve requested lot","Reference books"); await wait("within 48 hours","Reference books");
@@ -318,6 +587,176 @@ describe("COX-01 Classroom Exchange", { skip: !PG_URL, concurrency: false }, () 
     await wait("No pickups awaiting confirmation.");
     assert.doesNotMatch(await page.mainText(),/Fictional Atlas Book Set/);
     assert.equal(await page.eval("document.documentElement.scrollWidth <= innerWidth"),true);
+    const {id} = await reserveLocal();
+    ok(await claim("p1",id,"acknowledge"));
+    await open("supt1b"); await wait("Offering school confirmed");
+    assert.doesNotMatch(await page.mainText(),/Release lot|Withdraw lot/);
+    await click("Mark disputed"); await click("Mark disputed","dialog[open]");
+    await wait("Your district’s decision: Disputed");
+    assert.equal(await page.eval("document.documentElement.scrollWidth <= innerWidth"),true);
+    await click("Release lot"); await click("Release lot","dialog[open]");
+    await wait("No pickups awaiting confirmation.");
+    assert.equal((await custody(id)).claim,"cancelled");
     assert.deepEqual(page.errors,[]);
+  });
+
+  it("COX-06B keeps private filters and favorites across logins and rechecks catalog visibility", async () => {
+    const { rows: [lotRow] } = await admin.query(`INSERT INTO classroom_exchange_lots
+      (district_id,school_id,created_by,title,category,condition,ownership,quantity,status,reviewed_by)
+      VALUES ($1,$2,$3,'Favorite reading set','books','good','school',1,'available',$4) RETURNING id`,
+    [ID.d1,ID.s1,USERS.t1[0],USERS.p1[0]]);
+    const lot = lotRow.id;
+    const path = BASE + "/favorites/" + lot;
+    const search = BASE + "/saved-search";
+    const filters = { search: "reading", category: "books", condition: "good" };
+    const principal = as("p2");
+    const manager = await home("supt1b");
+    assert.ok(!("favorites" in manager) && !("savedSearch" in manager));
+    for (const url of [path, search]) {
+      for (const method of ["PUT", "DELETE"]) {
+        assert.equal((await fetch(server.base + url, { method, headers: { cookie: sessions.p2.cookie } })).status, 403);
+        for (const who of ["supt1b", "pa", "pu"]) assert.equal((await as(who)(method, url, filters)).status, 403);
+      }
+    }
+    for (const bad of [{ extra: true }, { category: "other" }, { condition: "bad" }, { search: "x".repeat(101) }, { search: 3 }]) {
+      assert.equal((await principal("PUT", search, { ...filters, ...bad })).status, 400);
+    }
+    ok(await principal("PUT", search, { search: "", category: "", condition: "" }));
+    assert.deepEqual(ok(await principal("PUT", search, { ...filters, search: "  reading " })), filters);
+    ok(await principal("PUT", path));
+    ok(await principal("PUT", path));
+    const other = await home("t2");
+    assert.deepEqual(other.favorites, []);
+    assert.equal(other.savedSearch, null);
+    ok(await as("t2")("DELETE", path));
+    ok(await as("t2")("DELETE", search));
+    const fresh = await login(server.base, idp, "p2", { email: USERS.p2[2], email_verified: true });
+    const restored = ok(await client(server.base, fresh)("GET", BASE));
+    assert.deepEqual(restored.favorites, [lot]);
+    assert.deepEqual(restored.savedSearch, filters);
+    const missing = await principal("PUT", BASE + "/favorites/" + randomUUID());
+    assert.equal(missing.status, 404);
+    const hidden = async () => {
+      const data = await home("p2");
+      assert.deepEqual(data.favorites, []);
+      assert.equal(get(data, "catalog", lot), undefined);
+      const refused = await principal("PUT", path);
+      assert.equal(refused.status, 404);
+      assert.deepEqual(refused.body, missing.body);
+    };
+    const request = ok(await advance("t2", lot, "request"), 201).id;
+    ok(await claim("p1", request, "reserve"));
+    await hidden();
+    ok(await claim("t2", request, "cancel"));
+    assert.deepEqual((await home("p2")).favorites, [lot]);
+    ok(await setup("supt1", ID.s1, false));
+    try { await hidden(); } finally { ok(await setup("supt1", ID.s1)); }
+    ok(await setup("supt1", ID.s2, false));
+    try {
+      assert.deepEqual(await home("p2"), { enabled: false });
+      assert.equal((await principal("PUT", search, filters)).status, 403);
+      assert.equal((await principal("PUT", path)).status, 403);
+    } finally { ok(await setup("supt1", ID.s2)); }
+    assert.deepEqual((await home("p2")).favorites, [lot]);
+    for (let i = 0; i < 2; i++) {
+      ok(await principal("DELETE", path));
+      ok(await principal("DELETE", search));
+    }
+    const cleared = await home("p2");
+    assert.equal(cleared.savedSearch, null);
+    assert.deepEqual(cleared.favorites, []);
+    ok(await principal("PUT", path));
+    await admin.query("UPDATE classroom_exchange_lots SET status='withdrawn' WHERE id=$1", [lot]);
+    await hidden();
+  });
+
+  it("COX-06B enforces own rows, live membership, district and visible lots in runtime SQL", async () => {
+    const runtime = new pg.Client(db.appUrl);
+    await runtime.connect();
+    const context = (user, role, school, district = ID.d1) => runtime.query(`SELECT
+      set_config('app.user_id',$1,false), set_config('app.role',$2,false), set_config('app.membership_role',$2,false),
+      set_config('app.school_id',$3,false), set_config('app.district_id',$4,false)`, [user, role, school, district]);
+    const lot = (await home("t2")).catalog[0].id;
+    const add = (user, district = ID.d1, id = lot) => runtime.query(
+      "INSERT INTO classroom_exchange_favorites VALUES ($1,$2,$3)", [district,user,id]);
+    const save = (user, district = ID.d1) => runtime.query(
+      "INSERT INTO classroom_exchange_saved_searches VALUES ($1,$2,'private','','')", [district,user]);
+    const denied = async (user, district) => {
+      for (const sql of ["SELECT * FROM classroom_exchange_favorites", "SELECT * FROM classroom_exchange_saved_searches",
+        "DELETE FROM classroom_exchange_saved_searches",
+        "UPDATE classroom_exchange_saved_searches SET search='changed'"]) {
+        assert.equal((await runtime.query(sql)).rowCount, 0, sql);
+      }
+      await assert.rejects(runtime.query("DELETE FROM classroom_exchange_favorites"), { code: "42501" });
+      await runtime.query("SELECT eduos_cox_remove_favorite($1)", [lot]);
+      await assert.rejects(add(user, district), { code: "42501" });
+      await assert.rejects(save(user, district), { code: "42501" });
+    };
+    try {
+      await context(t2, "teacher", ID.s2);
+      await add(t2);
+      await save(t2);
+      const withdrawn = await admin.query("SELECT id FROM classroom_exchange_lots WHERE status='withdrawn' LIMIT 1");
+      for (const id of [withdrawn.rows[0].id, randomUUID()]) {
+        await assert.rejects(add(t2, ID.d1, id), { code: "42501" });
+      }
+      await assert.rejects(runtime.query("UPDATE classroom_exchange_favorites SET lot_id=gen_random_uuid()"), { code: "42501" });
+      await assert.rejects(runtime.query("UPDATE classroom_exchange_saved_searches SET user_id=gen_random_uuid()"), { code: "42501" });
+      await context(USERS.p2[0], "principal", ID.s2);
+      await denied(t2);
+      for (const who of ["supt1", "pu", "pa"]) {
+        const [user,,, [[,school,role]]] = USERS[who];
+        await context(user, role, ID[school] || "");
+        await denied(user);
+      }
+      await admin.query("INSERT INTO memberships(user_id,district_id,school_id,role) VALUES ($1,$2,$3,'teacher')", [t2,ID.d2,ID.sd2]);
+      await context(t2, "teacher", ID.sd2, ID.d2);
+      await denied(t2, ID.d1);
+      await context(t2, "teacher", ID.s2);
+      await admin.query("UPDATE memberships SET status='disabled' WHERE user_id=$1 AND district_id=$2", [t2,ID.d1]);
+      try { await denied(t2); }
+      finally { await admin.query("UPDATE memberships SET status='active' WHERE user_id=$1 AND district_id=$2", [t2,ID.d1]); }
+      assert.deepEqual((await runtime.query("SELECT lot_id FROM classroom_exchange_favorites")).rows, [{ lot_id: lot }]);
+      assert.equal((await runtime.query("SELECT search FROM classroom_exchange_saved_searches")).rows[0].search, "private");
+    } finally { await runtime.end(); }
+  });
+
+  it("COX-06B accepts duplicates at the limit and frees a slot when all 100 favorites are hidden", async () => {
+    const [first, second] = (await home("t3")).catalog;
+    await admin.query(`WITH hidden AS (
+      INSERT INTO classroom_exchange_lots (district_id,school_id,created_by,title,category,condition,ownership,quantity,status)
+      SELECT $1,$2,$3,'Old books','books','good','school',1,'withdrawn' FROM generate_series(1,99) RETURNING id
+    ) INSERT INTO classroom_exchange_favorites SELECT $1,$4,id FROM hidden`, [ID.d1,ID.s1,USERS.t1[0],t3]);
+    const add = lot => as("t3")("PUT", BASE + "/favorites/" + lot.id);
+    const results = await Promise.all([add(first), add(second)]);
+    assert.deepEqual(results.map(r => r.status).sort(), [200,409]);
+    assert.equal(results.find(r => r.status === 409).body.error, "exchange_favorite_limit");
+    const winner = results[0].status === 200 ? first : second;
+    ok(await add(winner));
+    assert.deepEqual((await home("t3")).favorites, [winner.id]);
+
+    await admin.query("UPDATE classroom_exchange_lots SET status='withdrawn' WHERE id=$1", [winner.id]);
+    assert.deepEqual((await home("t3")).favorites, []);
+    const runtime = new pg.Client(db.appUrl);
+    await runtime.connect();
+    try {
+      await runtime.query(`SELECT set_config('app.user_id',$1,false), set_config('app.role','teacher',false),
+        set_config('app.membership_role','teacher',false), set_config('app.school_id',$2,false),
+        set_config('app.district_id',$3,false)`, [t3, s3, ID.d1]);
+      assert.deepEqual((await runtime.query("SELECT lot_id FROM classroom_exchange_favorites")).rows, []);
+    } finally { await runtime.end(); }
+    const remaining = winner === first ? second : first;
+    assert.equal((await add(remaining)).status, 409);
+    const path = BASE + "/favorites/" + winner.id;
+    const stored = async () => (await admin.query(
+      "SELECT 1 FROM classroom_exchange_favorites WHERE district_id=$1 AND user_id=$2 AND lot_id=$3",
+      [ID.d1, t3, winner.id])).rowCount;
+    ok(await as("p2")("DELETE", path));
+    assert.equal(await stored(), 1);
+    const removed = ok(await as("t3")("DELETE", path));
+    assert.equal(await stored(), 0);
+    assert.equal(removed, null);
+    assert.deepEqual(ok(await as("t3")("DELETE", path)), removed);
+    ok(await add(remaining));
   });
 });

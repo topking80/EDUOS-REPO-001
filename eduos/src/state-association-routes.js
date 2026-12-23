@@ -26,6 +26,16 @@
 //   GET  /api/viewer/associations/:id/playoff-games     the playoff games it oversees, with their assignments
 //   POST /api/viewer/associations/:id/playoff-games/:gameRef/assignments  {officialId, role}; signed to both districts
 //   POST /api/viewer/associations/:id/playoff-games/:gameRef/assignments/:assignmentId/remove  {reason}; signed to both districts
+// ATH-13 sanctions, slice 1 (db/369):
+//   POST /api/district/association-links/:associationId/members  {associationRef} superintendent: the signed member list (schools, sports, teams; names only)
+//   GET  /api/athletics/association-notices      the district's received sanctions: superintendent all; the school's principal and athletic
+//                                                director that school's; a coach only a suspension naming them; everyone else none
+//   GET  /api/viewer/associations/:id/sanctions  athletics and admin groups: linked districts' member lists and the association's sanctions
+//   POST /api/viewer/associations/:id/sanctions  {districtId, targetKind, schoolRef, teamRef?, coachName?, kind, terms}; signed to the district
+//   POST /api/viewer/associations/:id/sanctions/:sanctionId/amend    {terms, reason}  a new version
+//   POST /api/viewer/associations/:id/sanctions/:sanctionId/rescind  {reason}
+//   POST /api/viewer/associations/:id/sanctions/:sanctionId/close    {reason}
+//   POST /api/viewer/associations/:id/sanctions/:sanctionId/fine     {mark: paid|waived, reason}  a record only; no money moves
 //
 // Input is checked here first; who may do what is checked again in the definers.
 import rateLimit from "express-rate-limit";
@@ -34,7 +44,8 @@ import { pool, withTenantTransaction } from "./db.js";
 import { audit, HttpError, keysOnly, sendError, validId } from "./role-app-util.js";
 import { JURISDICTIONS } from "./state-index-data.js";
 import { exchangeKeys } from "./federation/exchange.js";
-import { CHALLENGE_FORMAT, OFFICIAL_ROLES, signChallengeMessage, verifyChallengeMessage } from "./federation/challenge.js";
+import { randomUUID } from "node:crypto";
+import { CHALLENGE_FORMAT, OFFICIAL_ROLES, SANCTION_KINDS, SANCTION_REASONS, SANCTION_TARGETS, signChallengeMessage, verifyChallengeMessage } from "./federation/challenge.js";
 import { exchangeSecret } from "./exchange-routes.js";
 
 export const ROLE_GROUPS = ["admin", "athletics", "officials", "eligibility", "staff"];
@@ -124,8 +135,73 @@ export function parseReason(b) {
   return r;
 }
 
+// ATH-13 slice 1: the member list's association_ref, a sanction and its terms.
+const REF = /^[a-z0-9][a-z0-9-]{1,79}$/;
+export function parseMembers(b) {
+  if (!keysOnly(b, ["associationRef"]) || typeof b.associationRef !== "string" || !REF.test(b.associationRef)) bad("invalid_members");
+  return b.associationRef;
+}
+const TERM_KEYS = ["reasonCode", "summary", "startsOn", "endsOn", "games", "fineAmountCents", "fineDueOn", "gameOn", "gameOpponent", "gameRef", "appealBy"];
+const between = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
+/** The terms each kind takes (the same rule as eduos_state_association_sanction_version_add). */
+export function termsFit(kind, t) {
+  const has = k => t[k] !== undefined, only = (...keys) => Object.keys(t).every(k => ["reasonCode", "summary", "appealBy", ...keys].includes(k));
+  switch (kind) {
+    case "warning": case "postseason_ban": return only();
+    case "fine": return has("fineAmountCents") && has("fineDueOn") && only("fineAmountCents", "fineDueOn");
+    case "probation": return has("startsOn") && has("endsOn") && only("startsOn", "endsOn");
+    case "forfeit": return has("gameOn") && has("gameOpponent") && only("gameOn", "gameOpponent", "gameRef");
+    case "coach_suspension": return has("startsOn") && has("endsOn") !== has("games") && only("startsOn", "endsOn", "games");
+    default: return false;
+  }
+}
+/** Terms with only the keys given; no student field exists to give. */
+export function parseTerms(t) {
+  if (!t || typeof t !== "object" || Array.isArray(t) || !keysOnly(t, TERM_KEYS)) bad("invalid_terms");
+  const out = {};
+  for (const [k, v] of Object.entries(t)) if (v != null) out[k] = v;
+  const v = { reasonCode: SANCTION_REASONS.includes(out.reasonCode) ? out.reasonCode : null, summary: text(out.summary, 500), appealBy: day(out.appealBy) };
+  if (Object.values(v).some(x => x === null) || [...v.summary].length < 3) bad("invalid_terms");
+  for (const k of ["startsOn", "endsOn", "fineDueOn", "gameOn"]) if (out[k] !== undefined) { v[k] = day(out[k]); if (!v[k]) bad("invalid_terms"); }
+  if (out.games !== undefined) { if (!between(out.games, 1, 100)) bad("invalid_terms"); v.games = out.games; }
+  if (out.fineAmountCents !== undefined) { if (!between(out.fineAmountCents, 1, 100_000_000)) bad("invalid_terms"); v.fineAmountCents = out.fineAmountCents; }
+  if (out.gameOpponent !== undefined) { v.gameOpponent = text(out.gameOpponent, 200); if (!v.gameOpponent) bad("invalid_terms"); }
+  if (out.gameRef !== undefined) { if (!validId(out.gameRef)) bad("invalid_terms"); v.gameRef = out.gameRef.toLowerCase(); }
+  if (v.startsOn && v.endsOn && v.endsOn < v.startsOn) bad("invalid_terms");
+  return v;
+}
+export function parseSanction(b) {
+  if (!keysOnly(b, ["districtId", "targetKind", "schoolRef", "teamRef", "coachName", "kind", "terms"]) || !validId(b.districtId) || !validId(b.schoolRef)
+      || !SANCTION_TARGETS.includes(b.targetKind) || !SANCTION_KINDS.includes(b.kind)
+      || (b.targetKind === "school") !== (b.teamRef == null) || (b.teamRef != null && !validId(b.teamRef))
+      || (b.targetKind === "coach") !== (b.coachName != null) || (b.coachName != null && !text(b.coachName, 160))
+      || (b.targetKind === "coach") !== (b.kind === "coach_suspension")
+      || (["forfeit", "postseason_ban"].includes(b.kind) && b.targetKind !== "team")) bad("invalid_sanction");
+  const terms = parseTerms(b.terms);
+  if (!termsFit(b.kind, terms)) bad("invalid_terms");
+  return { districtId: b.districtId.toLowerCase(), targetKind: b.targetKind, schoolRef: b.schoolRef.toLowerCase(), teamRef: b.teamRef?.toLowerCase() ?? null,
+    coachName: b.coachName == null ? null : text(b.coachName, 160), kind: b.kind, terms };
+}
+export function parseAmend(b) {
+  if (!keysOnly(b, ["terms", "reason"])) bad("invalid_terms");
+  return { terms: parseTerms(b.terms), reason: parseReason({ reason: b.reason }) };
+}
+export function parseFineMark(b) {
+  if (!keysOnly(b, ["mark", "reason"]) || !["paid", "waived"].includes(b.mark)) bad("invalid_fine_mark");
+  return { mark: b.mark, reason: parseReason({ reason: b.reason }) };
+}
+// The signed message's sanction keys, as eduos_state_association_sanction_message builds them (nulls left out).
+const SANCTION_FIELDS = ["sanctionRef", "associationId", "associationName", "toDistrictId", "version", "targetKind", "schoolRef", "schoolName", "teamRef",
+  "teamSport", "teamLevel", "teamFrom", "teamTo", "coachName", "sanctionKind", "fineStatus", ...TERM_KEYS];
+export function sanctionMessage(s, change, note) {
+  const out = { format: CHALLENGE_FORMAT, kind: "association_sanction", change, ...(note ? { note } : {}) };
+  for (const k of SANCTION_FIELDS) if (s[k] != null) out[k] = s[k];
+  return { ...out, sentAt: new Date().toISOString() };
+}
+
 const listOut = a => ({ id: a.id, name: a.name, shortName: a.short_name, state: a.state, website: a.website });
-const linkOut = l => ({ associationId: l.association_id, name: l.name, shortName: l.short_name, state: l.state, linkedAt: l.linked_at });
+const linkOut = l => ({ associationId: l.association_id, name: l.name, shortName: l.short_name, state: l.state, linkedAt: l.linked_at,
+  membersRef: l.members_ref, membersSentAt: l.members_sent_at });
 const districtOut = a => ({ id: a.id, name: a.name, shortName: a.short_name, state: a.state, status: a.status, vouches: a.vouches,
   vouchedByUs: a.vouched_by_us, proposedByUs: a.proposed_by_us });
 
@@ -197,6 +273,28 @@ export function registerStateAssociationRoutes(app, { keys = () => exchangeKeys(
     await audit(c, req, "association_unlinked", "state_association", req.params.associationId, `rosters_removed=${n};reason=${reason}`);
     return { removedRosters: n };
   }));
+
+  // ATH-13 slice 1: the member list the association may sanction from (names only), signed and sent in one transaction.
+  app.post("/api/district/association-links/:associationId/members", requireSession, limiter, requireCsrf, superintendent(parseMembers, async (c, req, ref) => {
+    const k = keys();
+    if (!k) throw new HttpError(503, "exchange_signing_not_configured");
+    const id = req.params.associationId.toLowerCase();
+    const { schools } = (await c.query("SELECT eduos_district_association_members_preview($1,$2) AS r", [id, ref])).rows[0].r;
+    const signed = signChallengeMessage({ format: CHALLENGE_FORMAT, kind: "association_members", associationId: id, fromDistrictId: req.actor.districtId.toLowerCase(),
+      sentAt: new Date().toISOString(), associationRef: ref, schools }, k);
+    if (!verifyChallengeMessage(signed, k.public, "association_members").ok) throw new HttpError(500, "message_check_failed");
+    const out = (await c.query("SELECT eduos_district_association_members_send($1,$2,$3) AS r", [id, ref, signed])).rows[0].r;
+    await audit(c, req, "association_members_sent", "state_association", id, `ref=${ref};schools=${out.schools};teams=${out.teams};sha256=${signed.signature.sha256}`);
+    return out;
+  }));
+  // Every district role may ask; the definer answers each with what it may read, and nothing for the rest.
+  app.get("/api/athletics/association-notices", requireSession, limiter, async (req, res, next) => {
+    try {
+      if (req.actor.tenantKind !== "district" || !req.actor.districtId) throw new HttpError(403, "district_membership_required");
+      res.setHeader("Cache-Control", "no-store");
+      res.json({ data: await withTenantTransaction(req.actor, async c => (await c.query("SELECT eduos_athletic_association_notices() AS r")).rows[0].r) });
+    } catch (e) { answerError(res, next, e); }
+  });
 
   // ---- Association staff (viewer accounts) ----------------------------------
   const viewer = (parse, handle, status = 200) => async (req, res, next) => {
@@ -277,6 +375,54 @@ export function registerStateAssociationRoutes(app, { keys = () => exchangeKeys(
       await call("SELECT eduos_state_association_official_unassign($1,$2,$3,$4,$5,$6) AS r", [v, p.id, p.gameRef, p.assignmentId, reason, signed]);
       return done;
     }));
+  // ---- Athletics and admin groups: sanctions (ATH-13 slice 1) -----------------
+  const sanctions = (v, p) => call("SELECT eduos_state_association_sanctions($1,$2) AS r", [v, p.id]);
+  const signSanction = (body, change, note) => {
+    const k = keys();
+    if (!k) throw new HttpError(503, "exchange_signing_not_configured");
+    const signed = signChallengeMessage(sanctionMessage(body, change, note), k);
+    if (!verifyChallengeMessage(signed, k.public, "association_sanction").ok) throw new HttpError(500, "message_check_failed");
+    return signed;
+  };
+  const current = async (v, p) => {
+    const s = ((await sanctions(v, p))?.sanctions ?? []).find(x => x.id === p.sanctionId.toLowerCase());
+    if (!s) throw new HttpError(404, "sanction_not_found");
+    return s;
+  };
+  app.get("/api/viewer/associations/:id/sanctions", requireSession, limiter, viewer(() => null, async (v, p) =>
+    (await sanctions(v, p)) ?? { associationName: null, members: [], sanctions: [] }));
+  app.post("/api/viewer/associations/:id/sanctions", requireSession, limiter, requireCsrf, viewer(parseSanction, async (v, p, b) => {
+    const read = await sanctions(v, p);
+    const school = read?.members.find(m => m.districtId === b.districtId)?.schools.find(x => x.schoolRef === b.schoolRef);
+    const team = b.teamRef ? school?.teams.find(t => t.teamRef === b.teamRef) : null;
+    if (!school || (b.teamRef && !team)) throw new HttpError(404, "target_not_member");
+    const id = randomUUID();
+    const signed = signSanction({ sanctionRef: id, associationId: p.id.toLowerCase(), associationName: read.associationName, toDistrictId: b.districtId, version: 1,
+      targetKind: b.targetKind, schoolRef: b.schoolRef, schoolName: school.name, teamRef: team?.teamRef, teamSport: team?.sport, teamLevel: team?.level,
+      teamFrom: team?.from, teamTo: team?.to, coachName: b.coachName, sanctionKind: b.kind, fineStatus: b.kind === "fine" ? "unpaid" : null, ...b.terms }, "issued");
+    return call("SELECT eduos_state_association_sanction_issue($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) AS r",
+      [v, p.id, id, b.districtId, b.targetKind, b.schoolRef, b.teamRef, b.coachName, b.kind, b.terms, signed]);
+  }, 201));
+  app.post("/api/viewer/associations/:id/sanctions/:sanctionId/amend", requireSession, limiter, requireCsrf, viewer(parseAmend, async (v, p, b) => {
+    const s = await current(v, p);
+    if (!termsFit(s.sanctionKind, b.terms)) throw new HttpError(400, "invalid_terms");
+    if (s.status !== "in_force") throw new HttpError(409, "not_in_force");
+    const kept = Object.fromEntries(Object.entries(s).filter(([k]) => !TERM_KEYS.includes(k)));
+    const signed = signSanction({ ...kept, ...b.terms, version: s.version + 1 }, "amended", b.reason);
+    return call("SELECT eduos_state_association_sanction_amend($1,$2,$3,$4,$5,$6) AS r", [v, p.id, s.id, b.terms, b.reason, signed]);
+  }));
+  for (const [path, change] of [["rescind", "rescinded"], ["close", "closed"]])
+    app.post(`/api/viewer/associations/:id/sanctions/:sanctionId/${path}`, requireSession, limiter, requireCsrf, viewer(parseReason, async (v, p, reason) => {
+      const s = await current(v, p);
+      const signed = signSanction({ ...s }, change, reason);
+      return call("SELECT eduos_state_association_sanction_change($1,$2,$3,$4,$5,$6) AS r", [v, p.id, s.id, change, reason, signed]);
+    }));
+  app.post("/api/viewer/associations/:id/sanctions/:sanctionId/fine", requireSession, limiter, requireCsrf, viewer(parseFineMark, async (v, p, b) => {
+    const s = await current(v, p);
+    const change = `fine_${b.mark}`;
+    const signed = signSanction({ ...s, fineStatus: s.sanctionKind === "fine" ? b.mark : s.fineStatus }, change, b.reason);
+    return call("SELECT eduos_state_association_sanction_change($1,$2,$3,$4,$5,$6) AS r", [v, p.id, s.id, change, b.reason, signed]);
+  }));
   app.get("/api/viewer/associations/:id/my-contact", requireSession, limiter, viewer(() => null, (v, p) =>
     call("SELECT eduos_state_association_my_contact($1,$2) AS r", [v, p.id])));
   app.post("/api/viewer/associations/:id/my-contact", requireSession, limiter, requireCsrf, viewer(parseContact, async (v, p, b) => {

@@ -20,7 +20,7 @@ const STAFF = ["superintendent", "principal", "teacher"];
 const LEADS = ["superintendent", "principal"];
 const GRACE_MS = 60_000;
 const isStaff = a => STAFF.includes(a.role);
-const wrap = fn => async (req, res, next) => {
+export const wrap = fn => async (req, res, next) => {
   try {
     const out = await withTenantTransaction(req.actor, client => fn(client, req));
     res.setHeader("Cache-Control", "no-store");
@@ -31,7 +31,7 @@ const wrap = fn => async (req, res, next) => {
     sendError(res, next, e);
   }
 };
-const created = data => ({ __status: 201, data });
+export const created = data => ({ __status: 201, data });
 const sourceView = s => ({ id: s.id, title: s.title, creator: s.creator, date: s.created_date, kind: s.media_kind, archive: s.archive,
   url: s.archive_url, rights: s.rights, excerpt: s.excerpt, description: s.description, status: s.status, prompts: s.prompts || undefined });
 const numberOr = (v, d = null) => (v === null || v === undefined || v === "" ? d : Number(v));
@@ -50,12 +50,13 @@ export async function assignmentFor(client, id) {
   if (!a) throw new HttpError(404, "assignment_not_found");
   return a;
 }
-export async function insertQuizItem(client, districtId, assignmentId, seq, item, bankItemId = null) {
+// versionId: the item is one of an LRN-06 version's own questions (db/374).
+export async function insertQuizItem(client, districtId, assignmentId, seq, item, bankItemId = null, versionId = null) {
   const row = await one(client, `INSERT INTO quiz_items
-      (district_id,assignment_id,seq,kind,prompt,choices,points,standard_id,source_id,bank_item_id)
-      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`,
+      (district_id,assignment_id,seq,kind,prompt,choices,points,standard_id,source_id,bank_item_id,assignment_version_id)
+      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id`,
     [districtId, assignmentId, seq, item.kind, item.prompt.trim(), item.choices ?? null, Number(item.points ?? 1),
-      item.standardId ?? null, item.sourceId || null, bankItemId]);
+      item.standardId ?? null, item.sourceId || null, bankItemId, versionId]);
   await client.query(`INSERT INTO quiz_item_keys(item_id,district_id,answer_key) VALUES($1,$2,$3)`,
     [row.id, districtId, JSON.stringify(item.key || {})]);
   return row;
@@ -68,13 +69,32 @@ export function lockQuizContent(client, assignmentId, editing = false) {
     : client.query("SELECT pg_advisory_xact_lock_shared(hashtext('quiz_content'), hashtext($1))", [assignmentId]);
 }
 
+/** Shape checks for new quiz questions (an assignment's or a version's). */
+export function checkQuizItems(items) {
+  for (const it of items) {
+    if (!["mc", "short", "numeric", "source"].includes(it?.kind) || !cleanText(it.prompt, 1000) || !(Number(it.points ?? 1) > 0 && Number(it.points ?? 1) <= 100) ||
+        (it.kind === "mc" ? !(Array.isArray(it.choices) && it.choices.length >= 2 && it.choices.length <= 6 && it.choices.every(ch => cleanText(ch, 200))) : it.choices != null) ||
+        (it.kind === "source" && !validId(it.sourceId)) || !validKey(it.kind, it.kind === "source" ? (it.key || {}) : it.key, it.choices) ||
+        (it.standardId != null && !validId(it.standardId)))
+      throw new HttpError(400, "invalid_quiz_item", { seq: items.indexOf(it) + 1 });
+  }
+}
+/** Insert checked questions in order; a primary source must be approved. */
+export async function addQuizItems(client, districtId, assignmentId, items, versionId = null) {
+  let seq = 1;
+  for (const it of items) {
+    if (it.sourceId && !(await one(client, `SELECT 1 FROM primary_sources WHERE id=$1 AND status='approved'`, [it.sourceId]))) throw new HttpError(400, "source_not_approved");
+    await insertQuizItem(client, districtId, assignmentId, seq++, it, null, versionId);
+  }
+}
+
 async function enrolledLearner(client, actor, courseId) {
   const learner = await resolveLearner(client, actor);
   const e = await one(client, `SELECT 1 FROM course_enrollments WHERE course_id=$1 AND student_id=$2 AND status='active'`, [courseId, learner.id]);
   if (!e) throw new HttpError(403, "not_enrolled");
   return learner;
 }
-async function standardsById(client, ids) {
+export async function standardsById(client, ids) {
   if (!Array.isArray(ids) || ids.length > 12 || !ids.every(validId)) throw new HttpError(400, "invalid_standard_ids");
   const found = await rows(client, `SELECT id FROM learning_standards WHERE id=ANY($1::uuid[])`, [ids]);
   if (found.length !== new Set(ids).size) throw new HttpError(400, "unknown_standard");
@@ -84,16 +104,23 @@ async function standardsById(client, ids) {
 /** Item view for learners: never includes the key. */
 const itemView = i => ({ id: i.id, seq: i.seq, kind: i.kind, prompt: i.prompt, choices: i.choices, points: Number(i.points),
   standardId: i.standard_id, standardCode: i.standard_code || null, source: i.source_id ? { id: i.source_id, title: i.source_title, url: i.source_url, archive: i.source_archive, excerpt: i.source_excerpt } : null });
-async function quizItems(client, assignmentId) {
+// itemsVersion: whose questions (an LRN-06 version's own, db/374); null = the base questions.
+export async function quizItems(client, assignmentId, itemsVersion = null) {
   return rows(client, `SELECT i.*,ls.code AS standard_code,ps.title AS source_title,ps.archive_url AS source_url,ps.archive AS source_archive,ps.excerpt AS source_excerpt
       FROM quiz_items i LEFT JOIN learning_standards ls ON ls.id=i.standard_id LEFT JOIN primary_sources ps ON ps.id=i.source_id
-      WHERE i.assignment_id=$1 ORDER BY i.seq`, [assignmentId]);
+      WHERE i.assignment_id=$1 AND i.assignment_version_id IS NOT DISTINCT FROM $2::uuid ORDER BY i.seq`, [assignmentId, itemsVersion]);
+}
+/** A learner's own version of an assignment (db/374): instructions, due date, quiz questions. newWork: for a new submission or attempt. */
+export async function learnerVersion(client, assignment, studentId, newWork = false) {
+  const v = await one(client, `SELECT instructions,due_at,items_version FROM eduos_learner_version_of($1,$2,$3)`, [assignment.id, studentId, newWork]);
+  return { instructions: v?.instructions ?? assignment.instructions, dueAt: v?.due_at ?? assignment.due_at, itemsVersion: v?.items_version ?? null };
 }
 
 /** Mastery evidence from a scored attempt: one piece per standard, from the points scored so far. */
 async function evidenceFromAttempt(client, actor, attempt, assignment, onlyItems = null) {
   const items = await rows(client, `SELECT i.id,i.standard_id,i.points::float8 AS points,r.auto_points::float8 AS auto_points,r.teacher_points::float8 AS teacher_points
-      FROM quiz_items i LEFT JOIN quiz_responses r ON r.item_id=i.id AND r.attempt_id=$2 WHERE i.assignment_id=$1 AND i.standard_id IS NOT NULL`,
+      FROM quiz_items i LEFT JOIN quiz_responses r ON r.item_id=i.id AND r.attempt_id=$2 WHERE i.assignment_id=$1 AND i.standard_id IS NOT NULL
+        AND i.assignment_version_id IS NOT DISTINCT FROM eduos_attempt_item_version($2)`,
     [assignment.id, attempt.id]);
   const per = new Map();
   for (const it of items) {
@@ -116,7 +143,7 @@ async function evidenceFromAttempt(client, actor, attempt, assignment, onlyItems
 async function attemptView(client, actor, attemptId) {
   const a = await one(client, `SELECT q.*,x.title,x.max_attempts,x.retake_policy,x.time_limit_minutes,x.course_id FROM quiz_attempts q JOIN assignments x ON x.id=q.assignment_id WHERE q.id=$1`, [attemptId]);
   if (!a) throw new HttpError(404, "attempt_not_found");
-  const items = await quizItems(client, a.assignment_id);
+  const items = await quizItems(client, a.assignment_id, (await one(client, `SELECT eduos_attempt_item_version($1) AS v`, [a.id])).v);
   const resp = new Map((await rows(client, `SELECT * FROM quiz_responses WHERE attempt_id=$1`, [a.id])).map(r => [r.item_id, r]));
   const used = (await one(client, `SELECT count(*)::int AS n FROM quiz_attempts WHERE assignment_id=$1 AND student_id=$2`, [a.assignment_id, a.student_id])).n;
   const finished = a.status !== "in_progress";
@@ -204,10 +231,11 @@ export function registerLearningRoutes(app) {
       c.mastery = courseMastery(stds.map(s => s.id), await learnerStandardMastery(client, learner.id, stds.map(s => s.id)));
       const g = await courseGradeData(client, c.id, [learner.id], { learnerView: ["pupil", "parent"].includes(req.actor.role) });
       c.grade = g.byStudent.get(learner.id).grade;
-      const next = await one(client, `SELECT a.id,a.title,a.kind,a.due_at FROM assignments a WHERE a.course_id=$1 AND a.status='published'
+      const next = await one(client, `SELECT a.id,a.title,a.kind,coalesce(v.due_at,a.due_at) AS due_at FROM assignments a
+          LEFT JOIN LATERAL eduos_learner_version_of(a.id,$2,false) v ON true WHERE a.course_id=$1 AND a.status='published'
           AND NOT EXISTS(SELECT 1 FROM assignment_submissions s WHERE s.assignment_id=a.id AND s.student_id=$2)
           AND NOT EXISTS(SELECT 1 FROM quiz_attempts q WHERE q.assignment_id=a.id AND q.student_id=$2 AND q.status<>'in_progress')
-          ORDER BY a.due_at NULLS LAST LIMIT 1`, [c.id, learner.id]);
+          ORDER BY 4 NULLS LAST LIMIT 1`, [c.id, learner.id]);
       c.next = next;
     }
     await audit(client, req, "read", "courses", learner.id, `n=${list.length}`);
@@ -248,7 +276,7 @@ export function registerLearningRoutes(app) {
       const g = await courseGradeData(client, c.id, [learner.id], { learnerView: ["pupil", "parent"].includes(req.actor.role) });
       const mine = g.byStudent.get(learner.id);
       out.grade = mine.grade;
-      out.assignments = work.map(w => ({ ...w, mine: mine.cells.find(x => x.assignmentId === w.id) || null }));
+      out.assignments = work.map(w => { const cell = mine.cells.find(x => x.assignmentId === w.id) || null; return { ...w, due_at: cell ? cell.dueAt : w.due_at, mine: cell }; });
     } else out.students = await rows(client, `SELECT * FROM eduos_course_students($1)`, [c.id]);
     await audit(client, req, "read", "course", c.id);
     return out;
@@ -334,10 +362,14 @@ export function registerLearningRoutes(app) {
     const standards = await rows(client, `SELECT ls.id,ls.framework,ls.code,ls.description,ls.source_url FROM lesson_standards x JOIN learning_standards ls ON ls.id=x.standard_id WHERE x.lesson_id=$1 ORDER BY ls.code`, [l.id]);
     const sources = await rows(client, `SELECT ps.*,x.prompts FROM lesson_sources x JOIN primary_sources ps ON ps.id=x.source_id WHERE x.lesson_id=$1 AND ps.status='approved' ORDER BY x.seq`, [l.id]);
     const skills = await rows(client, `SELECT id,title,code FROM christie_skills WHERE lesson_id=$1 AND status='approved' ORDER BY sequence`, [l.id]);
-    const work = await rows(client, `SELECT id,title,kind,due_at,status FROM assignments WHERE lesson_id=$1 ${l.can_manage ? "" : "AND status IN ('published','closed')"} ORDER BY coalesce(due_at,created_at)`, [l.id]);
+    const learner = !l.can_manage && ["pupil", "parent"].includes(req.actor.role) ? await resolveLearner(client, req.actor, req.query.studentId) : null;
+    // A learner and their family see the learner's own version's due date (LRN-06, db/374).
+    const due = learner ? "coalesce(v.due_at,a.due_at)" : "a.due_at";
+    const work = await rows(client, `SELECT a.id,a.title,a.kind,${due} AS due_at,a.status FROM assignments a
+        ${learner ? "LEFT JOIN LATERAL eduos_learner_version_of(a.id,$2,false) v ON true" : ""}
+        WHERE a.lesson_id=$1 ${l.can_manage ? "" : "AND a.status IN ('published','closed')"} ORDER BY coalesce(${due},a.created_at)`, learner ? [l.id, learner.id] : [l.id]);
     let mastery = null;
-    if (!l.can_manage && ["pupil", "parent"].includes(req.actor.role)) {
-      const learner = await resolveLearner(client, req.actor, req.query.studentId);
+    if (learner) {
       const m = await learnerStandardMastery(client, learner.id, standards.map(s => s.id));
       mastery = Object.fromEntries(standards.map(s => [s.id, m.get(s.id) ? { mastery: m.get(s.id).mastery, level: m.get(s.id).level } : null]));
     }
@@ -365,13 +397,7 @@ export function registerLearningRoutes(app) {
         (kind === "quiz" && (!Array.isArray(items) || items.length < 1 || items.length > 50)) ||
         (kind === "work" && b.rubric == null && !(Number(b.pointsPossible) > 0)))
       throw new HttpError(400, "invalid_assignment");
-    for (const it of items) {
-      if (!["mc", "short", "numeric", "source"].includes(it?.kind) || !cleanText(it.prompt, 1000) || !(Number(it.points ?? 1) > 0 && Number(it.points ?? 1) <= 100) ||
-          (it.kind === "mc" ? !(Array.isArray(it.choices) && it.choices.length >= 2 && it.choices.length <= 6 && it.choices.every(ch => cleanText(ch, 200))) : it.choices != null) ||
-          (it.kind === "source" && !validId(it.sourceId)) || !validKey(it.kind, it.kind === "source" ? (it.key || {}) : it.key, it.choices) ||
-          (it.standardId != null && !validId(it.standardId)))
-        throw new HttpError(400, "invalid_quiz_item", { seq: items.indexOf(it) + 1 });
-    }
+    checkQuizItems(items);
     const standardIds = [...new Set([...(b.standardIds || []), ...items.map(i => i.standardId).filter(Boolean), ...(b.rubric || []).map(r => r.standardId).filter(Boolean)])];
     await standardsById(client, standardIds);
     if (b.lessonId && !(await one(client, `SELECT 1 FROM lessons WHERE id=$1 AND course_id=$2`, [b.lessonId, c.id]))) throw new HttpError(400, "lesson_not_in_course");
@@ -382,11 +408,7 @@ export function registerLearningRoutes(app) {
       [req.actor.districtId, c.school_id, req.actor.userId, b.title.trim(), b.instructions || "", b.dueAt || null, b.status ?? "published", c.id, b.lessonId || null, kind, points,
        b.category || (kind === "quiz" ? "Quizzes" : "Classwork"), b.rubric ? JSON.stringify(b.rubric) : null, b.maxAttempts ?? 1, b.retakePolicy ?? "highest", b.timeLimitMinutes ?? null]);
     for (const s of standardIds) await client.query(`INSERT INTO assignment_standards(assignment_id,standard_id,district_id) VALUES($1,$2,$3)`, [a.id, s, req.actor.districtId]);
-    let seq = 1;
-    for (const it of items) {
-      if (it.sourceId && !(await one(client, `SELECT 1 FROM primary_sources WHERE id=$1 AND status='approved'`, [it.sourceId]))) throw new HttpError(400, "source_not_approved");
-      await insertQuizItem(client, req.actor.districtId, a.id, seq++, it);
-    }
+    await addQuizItems(client, req.actor.districtId, a.id, items);
     await audit(client, req, "create", "assignment", a.id, `kind=${kind};items=${items.length}`);
     return created(a);
   }));
@@ -397,23 +419,37 @@ export function registerLearningRoutes(app) {
     const out = { id: a.id, courseId: a.course_id, lessonId: a.lesson_id, title: a.title, instructions: a.instructions, kind: a.kind, category: a.category,
       points: Number(a.points_possible), dueAt: a.due_at, status: a.status, rubric: a.rubric, maxAttempts: a.max_attempts, retakePolicy: a.retake_policy,
       timeLimitMinutes: a.time_limit_minutes, standards, canManage: a.can_manage };
-    if (a.kind === "quiz") {
-      const items = await quizItems(client, a.id);
-      out.itemCount = items.length;
-      if (a.can_manage) {
-        const keys = new Map((await rows(client, `SELECT item_id,answer_key FROM quiz_item_keys WHERE item_id=ANY($1::uuid[])`, [items.map(i => i.id)])).map(k => [k.item_id, k.answer_key]));
-        out.items = items.map(i => ({ ...itemView(i), answerKey: keys.get(i.id) }));
-      }
-    }
+    const withKeys = async items => {
+      const keys = new Map((await rows(client, `SELECT item_id,answer_key FROM quiz_item_keys WHERE item_id=ANY($1::uuid[])`, [items.map(i => i.id)])).map(k => [k.item_id, k.answer_key]));
+      return items.map(i => ({ ...itemView(i), answerKey: keys.get(i.id) }));
+    };
     if (a.can_manage) {
+      if (a.kind === "quiz") {
+        const items = await quizItems(client, a.id);
+        out.itemCount = items.length;
+        out.items = await withKeys(items);
+      }
+      // LRN-06 (db/374): the versions for groups. The group's name only for those who read the course's groups.
+      const versions = await rows(client, `SELECT v.id,v.group_id,g.name AS group_name,v.instructions,v.due_at,v.updated_at FROM assignment_versions v
+          LEFT JOIN course_groups g ON g.id=v.group_id WHERE v.assignment_id=$1 ORDER BY g.name NULLS LAST,v.created_at`, [a.id]);
+      out.versions = [];
+      for (const v of versions) {
+        const own = a.kind === "quiz" ? await quizItems(client, a.id, v.id) : [];
+        out.versions.push({ id: v.id, groupId: v.group_id, groupName: v.group_name ?? null, instructions: v.instructions, dueAt: v.due_at, updatedAt: v.updated_at,
+          ...(a.kind === "quiz" ? { ownQuestions: own.length > 0, items: await withKeys(own) } : {}) });
+      }
       out.submissions = a.kind === "quiz"
-        ? await rows(client, `SELECT q.id,q.student_id,s.display_name,q.attempt_no,q.status,q.total_points::float8 AS total,q.possible_points::float8 AS possible,q.late,q.submitted_at,q.extra_time_pct
+        ? await rows(client, `SELECT q.id,q.student_id,s.display_name,q.attempt_no,q.status,q.total_points::float8 AS total,q.possible_points::float8 AS possible,q.late,q.submitted_at,q.extra_time_pct,q.assignment_version_id AS version_id
             FROM quiz_attempts q JOIN students s ON s.id=q.student_id WHERE q.assignment_id=$1 ORDER BY s.display_name,q.attempt_no`, [a.id])
-        : await rows(client, `SELECT x.id,x.student_id,s.display_name,x.response_text,x.submitted_at,x.score::float8 AS score,x.points_earned::float8 AS points_earned,x.rubric_scores,x.feedback,x.graded_at,x.returned_at,x.held_at
+        : await rows(client, `SELECT x.id,x.student_id,s.display_name,x.response_text,x.submitted_at,x.score::float8 AS score,x.points_earned::float8 AS points_earned,x.rubric_scores,x.feedback,x.graded_at,x.returned_at,x.held_at,x.assignment_version_id AS version_id
             FROM assignment_submissions x JOIN students s ON s.id=x.student_id WHERE x.assignment_id=$1 ORDER BY s.display_name`, [a.id]);
     } else {
       const learner = await resolveLearner(client, req.actor, req.query.studentId);
+      // The learner's own version only (LRN-06, db/374): never another group's instructions, due date or questions.
+      const mine = await learnerVersion(client, a, learner.id);
+      out.instructions = mine.instructions; out.dueAt = mine.dueAt;
       if (a.kind === "quiz") {
+        out.itemCount = (await quizItems(client, a.id, mine.itemsVersion)).length;
         out.attempts = await rows(client, `SELECT id,attempt_no,status,total_points::float8 AS total,possible_points::float8 AS possible,submitted_at,late FROM quiz_attempts
             WHERE assignment_id=$1 AND student_id=$2 ORDER BY attempt_no`, [a.id, learner.id]);
         const acc = await one(client, `SELECT extra_time_pct,read_aloud FROM student_accommodations WHERE student_id=$1`, [learner.id]);
@@ -485,9 +521,11 @@ export function registerLearningRoutes(app) {
   app.post("/api/learning/quizzes/:id/attempts", ...write("learn"), wrap(async (client, req) => {
     const a = await assignmentFor(client, req.params.id);
     if (a.kind !== "quiz" || a.status !== "published") throw new HttpError(409, "quiz_not_open");
-    if (a.due_at && new Date(a.due_at) < Date.now()) throw new HttpError(409, "quiz_past_due");
     const learner = await enrolledLearner(client, req.actor, a.course_id);
     await lockQuizContent(client, a.id);
+    // The learner's own version's due date; the attempt records that version (db/374 trigger).
+    const mine = await learnerVersion(client, a, learner.id, true);
+    if (mine.dueAt && new Date(mine.dueAt) < Date.now()) throw new HttpError(409, "quiz_past_due");
     // SEC-07: starts for one learner and quiz take turns, so a double tap or a
     // retry resumes the attempt the first one opened instead of failing on the
     // one-open-attempt index, and the attempt count can't be raced past the limit.
@@ -520,7 +558,8 @@ export function registerLearningRoutes(app) {
     const at = await one(client, `SELECT q.id,q.assignment_id,q.deadline_at FROM quiz_attempts q WHERE q.id=$1 AND eduos_my_open_attempt(q.id)`, [req.params.id]);
     if (!at) throw new HttpError(409, "attempt_not_open");
     if (at.deadline_at && Date.now() > new Date(at.deadline_at).getTime() + GRACE_MS) throw new HttpError(409, "time_up");
-    const item = await one(client, `SELECT id FROM quiz_items WHERE id=$1 AND assignment_id=$2`, [req.params.itemId, at.assignment_id]);
+    const item = await one(client, `SELECT id FROM quiz_items WHERE id=$1 AND assignment_id=$2 AND assignment_version_id IS NOT DISTINCT FROM eduos_attempt_item_version($3)`,
+      [req.params.itemId, at.assignment_id, at.id]);
     if (!item) throw new HttpError(404, "item_not_in_quiz");
     await client.query(`INSERT INTO quiz_responses(attempt_id,item_id,district_id,response) VALUES($1,$2,$3,$4)
         ON CONFLICT(attempt_id,item_id) DO UPDATE SET response=$4,saved_at=now()`, [at.id, item.id, req.actor.districtId, response]);
@@ -533,7 +572,8 @@ export function registerLearningRoutes(app) {
     if (!sub) throw new HttpError(409, "attempt_not_open");
     const attempt = await one(client, `SELECT * FROM quiz_attempts WHERE id=$1`, [req.params.id]);
     const assignment = await one(client, `SELECT * FROM assignments WHERE id=$1`, [attempt.assignment_id]);
-    const items = await rows(client, `SELECT id,kind,points FROM quiz_items WHERE assignment_id=$1 ORDER BY seq`, [assignment.id]);
+    const items = await rows(client, `SELECT id,kind,points FROM quiz_items WHERE assignment_id=$1 AND assignment_version_id IS NOT DISTINCT FROM eduos_attempt_item_version($2) ORDER BY seq`,
+      [assignment.id, attempt.id]);
     const keys = new Map((await rows(client, `SELECT item_id,answer_key FROM eduos_quiz_keys($1)`, [attempt.id])).map(k => [k.item_id, k.answer_key]));
     const resp = new Map((await rows(client, `SELECT item_id,response FROM quiz_responses WHERE attempt_id=$1`, [attempt.id])).map(r => [r.item_id, r.response]));
     const scores = items.map(i => { const s = scoreItem(i, keys.get(i.id), resp.get(i.id)); return { itemId: i.id, correct: s.correct, points: s.points }; });
@@ -564,7 +604,8 @@ export function registerLearningRoutes(app) {
     const assignment = await one(client, `SELECT * FROM assignments WHERE id=$1 AND eduos_can_manage_assignment(id)`, [attempt.assignment_id]);
     if (!assignment) throw new HttpError(403, "not_your_quiz");
     if (attempt.status === "in_progress") throw new HttpError(409, "attempt_in_progress");
-    const items = new Map((await rows(client, `SELECT id,points::float8 AS points FROM quiz_items WHERE assignment_id=$1`, [assignment.id])).map(i => [i.id, i]));
+    const items = new Map((await rows(client, `SELECT id,points::float8 AS points FROM quiz_items WHERE assignment_id=$1
+        AND assignment_version_id IS NOT DISTINCT FROM eduos_attempt_item_version($2)`, [assignment.id, attempt.id])).map(i => [i.id, i]));
     const reviewed = new Set();
     for (const s of scores) {
       const it = items.get(s.itemId);
@@ -575,8 +616,9 @@ export function registerLearningRoutes(app) {
     }
     const t = await one(client, `SELECT count(*) FILTER (WHERE r.auto_correct IS NULL AND r.teacher_points IS NULL)::int AS pending,
         coalesce(sum(coalesce(r.teacher_points,r.auto_points)),0)::float8 AS total FROM quiz_items i LEFT JOIN quiz_responses r ON r.item_id=i.id AND r.attempt_id=$1
-        WHERE i.assignment_id=$2`, [attempt.id, assignment.id]);
+        WHERE i.assignment_id=$2 AND i.assignment_version_id IS NOT DISTINCT FROM eduos_attempt_item_version($1)`, [attempt.id, assignment.id]);
     const missingRows = (await one(client, `SELECT count(*)::int AS n FROM quiz_items i WHERE i.assignment_id=$1 AND i.kind IN ('short','source')
+        AND i.assignment_version_id IS NOT DISTINCT FROM eduos_attempt_item_version($2)
         AND NOT EXISTS(SELECT 1 FROM quiz_responses r WHERE r.attempt_id=$2 AND r.item_id=i.id)`, [assignment.id, attempt.id])).n;
     if (t.pending > 0 || missingRows > 0) throw new HttpError(409, "items_still_need_points", { pending: t.pending + missingRows });
     const status = returnToStudent ? "returned" : "scored";
@@ -694,7 +736,7 @@ export function registerLearningRoutes(app) {
       // so ungraded and missing work is shown without counting as zero.
       c.work = g.work.map((w, i) => {
         const x = mine.cells[i];
-        return { id: w.id, title: w.title, kind: w.kind, category: w.category || "Classwork", points: w.points, dueAt: w.due_at, status: x.status, earned: x.earned,
+        return { id: w.id, title: w.title, kind: w.kind, category: w.category || "Classwork", points: w.points, dueAt: x.dueAt, status: x.status, earned: x.earned,
           feedback: x.feedback ?? null, missing: Boolean(x.missing), counted: x.earned != null,
           ...(w.kind === "quiz" ? { attempts: x.attempts, maxAttempts: w.max_attempts, retakePolicy: w.retake_policy || "highest",
             canRetake: x.attempts < (w.max_attempts || 1) && x.status !== "in_progress" } : {}) };

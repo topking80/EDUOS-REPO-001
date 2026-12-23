@@ -58,7 +58,12 @@ test("a district sports slip has a season of at most a year and a real statement
   assert.deepEqual(parseSlip(slip), { seasonName: "Winter", startsOn: "2026-12-01", endsOn: "2027-03-01", statement: "The action card travels to the host school." });
   for (const b of [{ ...slip, endsOn: "2026-11-30" }, { ...slip, endsOn: "2028-01-01" }, { ...slip, startsOn: "2026-02-31" }, { ...slip, statement: "short" },
     { ...slip, seasonName: "W" }, { ...slip, version: 3 }]) bad(() => parseSlip(b));
-  const sig = { studentId: id, decision: "granted", signedName: "Parent A", consent: true, statementSha256: "a".repeat(64) };
+  const sig = { studentId: id, decision: "granted", signedName: "Parent A", consent: true, statementSha256: "a".repeat(64), verificationId: id };
   assert.equal(parseSignature(sig).signedName, "Parent A");
-  for (const b of [{ ...sig, consent: false }, { ...sig, decision: "maybe" }, { ...sig, signedName: "P" }, { ...sig, statementSha256: "x" }, { ...sig, studentId: "x" }]) bad(() => parseSignature(b));
+  // SIGN-01 (db/372): a yes carries the fresh sign-in; a no carries none.
+  assert.equal(parseSignature(sig).verificationId, id);
+  const { verificationId, ...no } = { ...sig, decision: "declined" };
+  assert.equal(parseSignature(no).verificationId, null);
+  for (const b of [{ ...sig, consent: false }, { ...sig, decision: "maybe" }, { ...sig, signedName: "P" }, { ...sig, statementSha256: "x" }, { ...sig, studentId: "x" },
+    { ...sig, verificationId: undefined }, { ...sig, verificationId: "x" }, { ...no, verificationId }]) bad(() => parseSignature(b));
 });
