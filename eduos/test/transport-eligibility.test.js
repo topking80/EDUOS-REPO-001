@@ -78,7 +78,7 @@ test("home address: street, optional unit, city and postal code, one line each, 
   ]) assert.equal(normalizeHomeAddress(bad), null, JSON.stringify(bad));
 });
 
-test("migration 386: one closed address table, definers only, delete on replace and on leaving, no location, grants in the template", () => {
+test("migration 388: one closed address table, definers only, delete on replace and on leaving, no location, grants in the template", () => {
   const sql = fs.readFileSync(new URL("../db/388_trn06_home_addresses.sql", import.meta.url), "utf8");
   const code = sql.replace(/--.*$/gm, "");
   const ddl = code.split("CREATE FUNCTION")[0];
@@ -94,7 +94,7 @@ test("migration 386: one closed address table, definers only, delete on replace 
     "the definers test roles themselves and call no owner-trusting helper");
   assert.ok(!/eduos_app/.test(code), "grants only in the template");
   const grants = fs.readFileSync(new URL("../db/runtime_grants.template.sql", import.meta.url), "utf8");
-  assert.match(grants, /386 \(TRN-06 slice 2\)[\s\S]*GRANT EXECUTE ON FUNCTION eduos_trn_addr_get\(uuid\), eduos_trn_addr_set\(uuid,text,text,text,text\) TO eduos_app;/);
+  assert.match(grants, /388 \(TRN-06 slice 2\)[\s\S]*GRANT EXECUTE ON FUNCTION eduos_trn_addr_get\(uuid\), eduos_trn_addr_set\(uuid,text,text,text,text\) TO eduos_app;/);
   assert.match(grants, /REVOKE ALL ON FUNCTION eduos_trn_addr_school\(uuid\), eduos_trn_addr_on_leave\(\) FROM eduos_app;/);
   assert.ok(!/ON transport_home_addresses/.test(grants), "no table grant");
 });
