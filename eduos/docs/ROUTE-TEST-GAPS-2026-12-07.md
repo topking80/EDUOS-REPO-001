@@ -6,6 +6,8 @@ Covered on this date by `test/integration/server-controls.test.js` (eight `src/s
 
 75 paths remain.
 
+**Update, 23 December 2026.** The list below is the 7 December snapshot; many paths have been tested since (the private-school ones among them). Re-match before picking one. `POST /api/emergency-access/:id/close`, `GET /api/classroom-media/courses/:courseId/roster` and `GET`/`PUT /api/admin/sro-policy` are now covered in `history-privacy`, `classroom-media-consent` and `server-controls` tests; no fault was found in them.
+
 ## By file
 
 ### `src/master-control/app.js` (6)
