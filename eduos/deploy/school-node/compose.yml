@@ -5,7 +5,7 @@
 #   cp node.env.example node.env   # fill in (0600); see README.md
 #   docker compose up -d
 # Memory caps total about 640 MB (db 384 MB, app 192 MB, edge 64 MB).
-# STATUS: the image is multi-arch-friendly (node:22-alpine, no native addons)
+# STATUS: the image is multi-arch-friendly (node:24-alpine, no native addons)
 # but 32.7.0 was built and tested on x86_64 only; arm64 is untested.
 name: eduos-school-node
 services:

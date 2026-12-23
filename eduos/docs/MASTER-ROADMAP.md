@@ -88,7 +88,7 @@ Exit gate: no unresolved critical security findings, broken migrations, or unver
 
 | Area | Count / location |
 |---|---|
-| API server | `eduos/src/server.js` (Express 5, Node 22); Master Control server `eduos/src/master-control/server.js` |
+| API server | `eduos/src/server.js` (Express 5, Node 24); Master Control server `eduos/src/master-control/server.js` |
 | Route modules mounted in `server.js` | **92** (`*-routes.js` plus `integrations/routes.js`, `ai/routes.js`) |
 | Web app | `eduos/public/app/` (plain JavaScript), browser smoke with axe `eduos/test/browser/app-smoke.test.js` |
 | Flutter | one project, `eduos/mobile/flutter/` (Android, iOS, Windows); **19** test files in `test/` |
@@ -597,6 +597,7 @@ Commerce tables are definer-only with RLS not forced (`db/078`), a reviewed exce
 | INF-16 | Deployment rollback | Partial: procedure and schema-compatibility rehearsal; not yet exercised on a real deployment | `docs/ROLLBACK.md`, `test/integration/rollback.test.js` (`npm run rollback:rehearsal`) |
 | INF-17 | Production monitoring and service-level objectives | Partial | `eduos/monitoring/` |
 | INF-18 | Read-only source inspection and feature reconstruction tooling | Partial | Slices A–D: `eduos/tools/software-inspector/` (read-only inventory, import map, route and SQL map, feature report), `eduos/test/software-inspector.test.js`. Slice E not built. Scope: `eduos/docs/EDUOS-SOFTWARE-INSPECTOR.md` |
+| SEC-09 | Quantum-safe signatures and key exchange | Partial: plan and slice 1 (Node 24); no EduOS signature or key has changed yet | [Plan](SEC-09-QUANTUM-SAFE-REQUIREMENTS.md), `eduos/Dockerfile` |
 
 ### Definition of finished
 

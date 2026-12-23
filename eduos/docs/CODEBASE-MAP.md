@@ -20,7 +20,7 @@ session reaches only `/api/viewer`. A viewer buys stream passes through the dist
 
 | Part | Where | What it does |
 | --- | --- | --- |
-| API server | `eduos/src/` | Node 22 and Express 5. Signs people in, checks roles, reads and writes the database |
+| API server | `eduos/src/` | Node 24 and Express 5. Signs people in, checks roles, reads and writes the database |
 | Database | `eduos/db/` | Numbered PostgreSQL migrations plus the grants template |
 | Web app | `eduos/public/app/` | Plain JavaScript, installable on a phone at `/app/`; includes artwork-backed state/territory picker, territory home and Select a District screens (sheets 132-144) routed to closest real pages |
 | Flutter app | `eduos/mobile/flutter/` | Native app for Android, iOS and Windows |
