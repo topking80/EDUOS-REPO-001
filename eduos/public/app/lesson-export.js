@@ -6,8 +6,20 @@ export function sourceLabel(s) {
   return s.title + " · " + s.org + " · " + s.rights + (s.note ? " · " + s.note : "");
 }
 export function lessonText(d, teacher) {
+  return (d.title.trim() || "Untitled lesson") + "\n\n" + lessonBody(d, teacher);
+}
+
+export function lessonOmissions(d) {
+  const omitted = [];
+  if (d.activity) omitted.push({ fractions: d.activityChoice === "thirds" ? "interactive fraction model" : "interactive fraction model and video", sound: "interactive tones and audio",
+    seasons: "interactive seasons model" }[d.activity]);
+  if (d.storyboard.length) omitted.push("storyboard visuals and playback");
+  if (d.practice) omitted.push("interactive practice checks");
+  return omitted;
+}
+
+export function lessonBody(d, teacher) {
   const body = [
-    d.title.trim() || "Untitled lesson",
     [d.subject, d.grade ? "Grade " + d.grade : "", d.minutes ? d.minutes + " min" : ""]
       .filter(Boolean)
       .join(" · "),
@@ -19,7 +31,7 @@ export function lessonText(d, teacher) {
         ["Teacher plan", "plan"],
         ["Student directions", "student"],
         ["Exit ticket", "exit"],
-        ["Teacher answer key or rubric", "key"],
+        ["Teacher answer key or rubric (teacher only)", "key"],
       ]
     : [
         ["Learning objective", "objective"],

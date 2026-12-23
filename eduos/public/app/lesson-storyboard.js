@@ -37,7 +37,7 @@ export function storyboardCopy(scenes, teacher) {
   if (!clean?.length) return "";
   return ["Storyboard transcript", ...clean.map((s, i) => [
     "Scene " + (i + 1) + " · " + s.title + " · " + s.seconds + " seconds",
-    teacher && s.cue ? "Visual cue: " + s.cue : "",
+    teacher && s.cue ? "Visual cue (teacher only): " + s.cue : "",
     "Narration: " + s.narration,
     "Caption: " + s.caption,
   ].filter(Boolean).join("\n"))].join("\n\n");

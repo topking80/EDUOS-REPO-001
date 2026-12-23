@@ -6,7 +6,7 @@
     <title>Lesson Studio · EduOS</title>
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'none'; script-src 'self'; style-src 'self'; media-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'"
+      content="default-src 'none'; connect-src 'self'; script-src 'self'; style-src 'self'; media-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'"
     />
     <link rel="stylesheet" href="/app/lesson-studio.css" />
   </head>
@@ -57,8 +57,8 @@
             <span class="pill">Not published</span>
           </div>
           <p class="fine">
-            Drafts and checkpoints last only while this page is open. Download a copy before leaving. Do
-            not enter student information.
+            The working lesson and checkpoints last only while this page is open. Download a copy or
+            save a curriculum draft from preview before leaving. Do not enter student information.
           </p>
           <form id="editor" method="post">
             <div class="grid">
@@ -194,7 +194,7 @@
           <h2 id="preview-title" tabindex="-1">Student handout preview</h2>
           <button id="back">Back to draft</button>
         </div>
-        <p class="fine no-print">Preview only. No students or classes are connected.</p>
+        <p class="fine no-print">This preview is not shared with students.</p>
         <article id="handout"></article>
         <div class="buttons sep no-print">
           <button id="exportStudent">Download student copy</button
@@ -202,6 +202,25 @@
           ><button id="print">Print handout</button>
         </div>
       </section>
+      <template id="handoffTemplate">
+        <section class="sep no-print" id="handoff" aria-labelledby="handoffTitle">
+          <h2 id="handoffTitle">Save as curriculum draft</h2>
+          <p>Copy the teacher text, including answers, visual cues, paper activities and source citations.
+            Only authorized staff can read the draft. Nothing is published.</p>
+          <p id="omissions"></p>
+          <div class="grid">
+            <label>Course<select id="draftCourse"><option value="">Choose a course</option></select></label>
+            <label>Draft type<select id="draftKind">
+              <option value="unit">Full curriculum unit</option>
+              <option value="outline">Unit outline</option><option value="syllabus">Syllabus</option>
+            </select></label>
+          </div>
+          <label class="buttons"><input type="checkbox" id="reviewCheck" disabled />
+            <span id="reviewLabel"></span></label>
+          <button id="saveDraft" disabled>Save draft</button>
+          <p id="draftStatus" tabindex="-1" role="status" aria-live="polite"></p>
+        </section>
+      </template>
       <p class="feedback no-print" id="feedback" role="status"></p>
     </main>
     <script type="module" src="/app/lesson-studio.js"></script>
