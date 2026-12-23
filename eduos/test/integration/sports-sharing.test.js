@@ -93,4 +93,13 @@ describe("SPORTS-01 MaxPreps and Hudl against real PostgreSQL", { skip }, () => 
     assert.deepEqual(log.map(l => [l.service, l.kind, l.included, l.withheld]).reverse(),
       [["maxpreps", "roster", 1, 1], ["hudl", "roster", 0, 2], ["maxpreps", "roster", 0, 2], ["maxpreps", "schedule", 1, 0]]);
   });
+
+  it("only the team's managers remove a link", async () => {
+    const path = `/api/activities/${team.id}/links/maxpreps/remove`;
+    for (const who of ["tp", "pa", "pu", "p2", "supt1"]) assert.ok([403, 404].includes((await as(who)("POST", path, {})).status), who);
+    assert.equal((await as("t1")("POST", `/api/activities/${team.id}/links/other/remove`, {})).status, 404);
+    ok(await as("t1")("POST", path, {}));
+    assert.equal((await as("t1")("POST", path, {})).body.error, "link_not_found");
+    assert.deepEqual(ok(await as("pu")("GET", `/api/activities/${team.id}/links`)).map(l => l.name), ["Hudl"]);
+  });
 });

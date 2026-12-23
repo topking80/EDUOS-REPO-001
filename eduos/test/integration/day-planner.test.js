@@ -190,4 +190,14 @@ describe("Student app Phase B: day planner", { skip }, () => {
     await admin.query("UPDATE student_user_links SET status='disabled' WHERE user_id=$1 AND student_id=$2", [USERS.pu[0], ID.alice]);
     assert.equal((await as("pu")("GET", "/api/learning/schedule")).status, 403);
   });
+
+  it("a class change is withdrawn only by those who run the course", async () => {
+    const id = ok(await as("t1")("POST", `/api/courses/${C1}/changes`, { day: "2027-04-05", kind: "cancelled" }), 201).id;
+    const path = `/api/course-meeting-changes/${id}/withdraw`;
+    for (const who of ["pa", "pu"]) assert.ok([403, 404].includes((await as(who)("POST", path, {})).status), who);
+    assert.equal((await as("t1")("POST", "/api/course-meeting-changes/x/withdraw", {})).status, 400);
+    assert.equal((await admin.query("SELECT withdrawn_at FROM course_meeting_changes WHERE id=$1", [id])).rows[0].withdrawn_at, null);
+    ok(await as("t1")("POST", path, {}));
+    assert.equal((await as("t1")("POST", path, {})).status, 404);
+  });
 });

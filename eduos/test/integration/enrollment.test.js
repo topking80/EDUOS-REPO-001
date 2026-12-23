@@ -247,4 +247,31 @@ describe("37.6.0 enrollment funnel against real PostgreSQL", { skip }, () => {
     assert.equal(r.code, 0, r.out);
     assert.equal((await admin.query("SELECT count(*)::int AS n FROM enrollment_applications WHERE id=$1", [appB])).rows[0].n, 0);
   });
+
+  it("the office records an inquiry and reviews a document; families, teachers and other schools cannot", async () => {
+    const fresh = await startServer({ ...env, DATABASE_URL: db.appUrl }); // the enrollment rate limit is per server
+    const sessions = {};
+    for (const who of ["pa", "t1", "pu", "p1", "p2", "supt1", "supt2"]) sessions[who] = await login(fresh.base, idp, who, { email_verified: true });
+    const as = who => client(fresh.base, sessions[who]);
+    const inquiry = { schoolId: ID.s2, schoolYear: YEAR, gradeLevel: "2", childFirstName: "Ivy", childLastName: "Inquirer", guardianName: "Gail" };
+    for (const who of ["pa", "t1", "pu"]) assert.equal((await as(who)("POST", "/api/enrollment/inquiries", inquiry)).status, 403, who);
+    assert.equal((await as("p1")("POST", "/api/enrollment/inquiries", { ...inquiry, guardianEmail: "nope" })).status, 400);
+    assert.equal((await as("supt1")("POST", "/api/enrollment/inquiries", { ...inquiry, schoolId: "x" })).status, 400);
+    const foreign = await as("supt2")("POST", "/api/enrollment/inquiries", inquiry);
+    assert.ok(foreign.status >= 400 && foreign.status < 500, `another district's school: ${foreign.status} ${JSON.stringify(foreign.body)}`);
+    const made = await as("p1")("POST", "/api/enrollment/inquiries", inquiry);
+    assert.equal(made.status, 201, JSON.stringify(made.body));
+    assert.equal((await admin.query("SELECT school_id FROM enrollment_applications WHERE id=$1", [made.body.data.id])).rows[0].school_id, ID.s1, "a principal records it for their own school");
+
+    const doc = (await admin.query(`INSERT INTO enrollment_documents(district_id,school_id,application_id,kind,filename,mime,bytes,sha256,content,uploaded_by,scanned_at)
+      SELECT district_id,school_id,id,'other','r.pdf','application/pdf',$2,$3,$4,$5,now() FROM enrollment_applications WHERE id=$1 RETURNING id`, [made.body.data.id, PDF.byteLength, sha(PDF), PDF, USERS.pa[0]])).rows[0].id;
+    const path = `/api/enrollment/documents/${doc}/review`;
+    for (const who of ["pa", "t1"]) assert.equal((await as(who)("POST", path, { status: "verified" })).status, 403, who);
+    for (const who of ["p2", "supt2"]) assert.equal((await as(who)("POST", path, { status: "verified" })).status, 404, who);
+    assert.equal((await as("p1")("POST", path, { status: "maybe" })).status, 400);
+    assert.equal((await as("p1")("POST", "/api/enrollment/documents/x/review", { status: "verified" })).status, 400);
+    assert.equal((await as("p1")("POST", path, { status: "verified" })).status, 200);
+    assert.equal((await admin.query("SELECT status FROM enrollment_documents WHERE id=$1", [doc])).rows[0].status, "verified");
+    await fresh.stop();
+  });
 });

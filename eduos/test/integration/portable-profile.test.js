@@ -15,7 +15,7 @@ const L1 = "c0000000-0000-4000-8000-0000000000f1", L2 = "c0000000-0000-4000-8000
 const C2 = "c0000000-0000-4000-8000-0000000000c2", U2 = "c0000000-0000-4000-8000-0000000000e3";
 
 describe("TEACH-05 portable teacher profile against real PostgreSQL", { skip }, () => {
-  let db, idp, server, admin, s = {}, claim, pkg, inD2, imp, library;
+  let env, db, idp, server, admin, s = {}, claim, pkg, inD2, imp, library;
   const as = name => client(server.base, s[name]);
   const D2 = () => client(server.base, inD2);
   const ok = (r, code = 200) => { assert.equal(r.status, code, JSON.stringify(r.body)); return r.body.data; };
@@ -23,7 +23,7 @@ describe("TEACH-05 portable teacher profile against real PostgreSQL", { skip }, 
   before(async () => {
     db = await createDatabase();
     idp = await startIdp();
-    const env = baseEnv({ OIDC_ISSUER: idp.issuer, EDUOS_APP_ROLE: db.names.app, PORTFOLIO_SIGNING_SECRET: "p".repeat(40) });
+    env = baseEnv({ OIDC_ISSUER: idp.issuer, EDUOS_APP_ROLE: db.names.app, PORTFOLIO_SIGNING_SECRET: "p".repeat(40) });
     const migrated = await run(["src/migrate.js"], { ...env, DATABASE_URL: db.ownerUrl });
     assert.equal(migrated.code, 0, migrated.out);
     await seed(db.adminUrl, idp.issuer);
@@ -122,4 +122,25 @@ describe("TEACH-05 portable teacher profile against real PostgreSQL", { skip }, 
       assert.equal((await admin.query(`SELECT count(*)::int AS n FROM portfolio_packages`)).rows[0].n, 0, "packages are the owner's only");
     } finally { await admin.query("RESET ROLE"); }
   });
+  it("only the owner withdraws a pending claim or archives a library item, once", async () => {
+    const id = (await admin.query(`INSERT INTO teacher_work_claims(district_id,school_id,owner_user_id,item_kind,item_id,title,claim_type,registration,statement)
+      VALUES($1,$2,$3,'unit',gen_random_uuid(),'Decimals','copyright','TX1','I wrote this before joining the district.') RETURNING id`, [ID.d1, ID.s1, USERS.t1[0]])).rows[0].id;
+    const fresh = await startServer({ ...env, DATABASE_URL: db.appUrl }); // the portfolio rate limit is per server
+    const on = async who => client(fresh.base, await login(fresh.base, idp, who, { email_verified: true }));
+    const by = { t1: await on("t1"), tp: await on("tp"), pa: await on("pa"), p1: await on("p1") };
+    const claimPath = `/api/portfolio/claims/${id}/withdraw`, itemPath = `/api/portfolio/library/${library[0].id}/archive`;
+    for (const who of ["pa", "p1"]) assert.equal((await by[who]("POST", claimPath, {})).status, 403, who);
+    for (const who of ["pa", "p1"]) assert.equal((await by[who]("POST", itemPath, {})).status, 403, who);
+    assert.equal((await by.tp("POST", claimPath, {})).status, 404, "another teacher");
+    assert.equal((await by.tp("POST", itemPath, {})).status, 404);
+    assert.equal((await by.t1("POST", "/api/portfolio/claims/x/withdraw", {})).status, 400);
+    assert.equal((await by.t1("POST", "/api/portfolio/library/x/archive", {})).status, 400);
+    ok(await by.t1("POST", claimPath, {}));
+    assert.equal((await by.t1("POST", claimPath, {})).status, 404);
+    const d2 = client(fresh.base, inD2); // the same teacher, working in the second district
+    ok(await d2("POST", itemPath, {}));
+    assert.equal((await d2("POST", itemPath, {})).status, 404);
+    await fresh.stop();
+  });
+
 });
