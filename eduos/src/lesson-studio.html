@@ -84,6 +84,8 @@
               <h3 id="attached-title">Lesson sources</h3>
               <p class="fine">Use the note to point to a passage, object detail, or timestamp.</p>
               <ul class="attached" id="attached"></ul>
+              <button type="button" id="exportSources">Download source collection (RTF)</button>
+              <p class="fine">An editable citation list, not a copy of the source material. Check reuse terms before adapting.</p>
             </section>
             <div class="buttons">
               <button type="button" id="template">Fill empty sections</button
@@ -177,6 +179,7 @@
               <button class="primary" type="button" id="showPreview">Preview student handout</button
               ><button type="button" id="save">Keep a checkpoint</button
               ><button type="button" id="exportTeacher">Download teacher copy</button
+              ><button type="button" id="exportTeacherEditable">Editable teacher copy (RTF)</button
               ><button type="button" id="fresh">New draft</button>
             </div>
           </form>
@@ -195,6 +198,7 @@
         <article id="handout"></article>
         <div class="buttons sep no-print">
           <button id="exportStudent">Download student copy</button
+          ><button id="exportStudentEditable">Editable student copy (RTF)</button
           ><button id="print">Print handout</button>
         </div>
       </section>
