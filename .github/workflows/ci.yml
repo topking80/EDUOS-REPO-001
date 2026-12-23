@@ -83,7 +83,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with: { node-version: 22, cache: npm, cache-dependency-path: eduos/package-lock.json }
+        with: { node-version: 24, cache: npm, cache-dependency-path: eduos/package-lock.json }
       - name: Verify lockfile and package registry policy
         run: npm run verify:dependencies
       - name: Install from lockfile
@@ -125,7 +125,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with: { node-version: 22, cache: npm, cache-dependency-path: eduos/package-lock.json }
+        with: { node-version: 24, cache: npm, cache-dependency-path: eduos/package-lock.json }
       - run: npm ci
       # CMP-02: axe-core for the accessibility scan. Pinned, installed outside the
       # project (like playwright-core in e2e), scripts disabled.
@@ -159,7 +159,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with: { node-version: 22, cache: npm, cache-dependency-path: eduos/package-lock.json }
+        with: { node-version: 24, cache: npm, cache-dependency-path: eduos/package-lock.json }
       - run: npm ci
       - run: npm run test:integration
         env:
@@ -206,7 +206,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with: { node-version: 22 }
+        with: { node-version: 24 }
       - name: Start the stack (make up)
         run: make up
       - name: HTTP smoke test
@@ -320,7 +320,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with: { node-version: 22, cache: npm, cache-dependency-path: eduos/clients/roku/package-lock.json }
+        with: { node-version: 24, cache: npm, cache-dependency-path: eduos/clients/roku/package-lock.json }
       - run: npm ci --ignore-scripts
       - name: Lint the channel (brighterscript + bslint)
         run: npm run lint
@@ -436,7 +436,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with: { persist-credentials: false }
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with: { node-version: 22 }
+        with: { node-version: 24 }
       - name: Install and identify the CI-only GDAL converter
         run: |
           sudo apt-get update -qq

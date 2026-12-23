@@ -1,6 +1,6 @@
 # Working on EduOS (people and coding agents)
 
-EduOS is a school-district platform: a Node 22 / Express 5 API on PostgreSQL 16 with forced row-level security, a plain-JavaScript web app (`eduos/public/app/`), and Flutter apps (`eduos/mobile/flutter/`). Its users are children, families and school staff. Treat every change as one that could expose a child's data.
+EduOS is a school-district platform: a Node 24 / Express 5 API on PostgreSQL 16 with forced row-level security, a plain-JavaScript web app (`eduos/public/app/`), and Flutter apps (`eduos/mobile/flutter/`). Its users are children, families and school staff. Treat every change as one that could expose a child's data.
 
 This file is ENG-01 (the minimal-change standard). `eduos/docs/AUDIT-TEMPLATE.md` is ENG-02 (audits); the pull-request template's headings are ENG-03 (reviews). The "Smallest complete change" and "Reviewing" sections adapt [Ponytail](https://github.com/DietrichGebert/ponytail)'s rules (MIT, see `eduos/docs/THIRD-PARTY-NOTICES.md`).
 

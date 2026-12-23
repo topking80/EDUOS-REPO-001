@@ -87,7 +87,7 @@ district catalog, content controls and authorization remain authoritative.
 
 ## Offline motion sample
 
-From the repository root, use Node 22 and local FFmpeg with libx264. Use a
+From the repository root, use Node 24 and local FFmpeg with libx264. Use a
 private, empty staging directory with no concurrent writers.
 
 ```sh
