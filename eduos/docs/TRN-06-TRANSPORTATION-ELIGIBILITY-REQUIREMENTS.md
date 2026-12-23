@@ -327,6 +327,14 @@ One slice per PR, branched from `main`.
 2. **Home address (server).** The closed address table; the guardian and
    managers give, change and read it; replace deletes the old one; records
    deletion removes it; the export leaves it out.
+   **Built (db/386):** `transport_home_addresses`, one current address per learner (street, unit, city,
+   postal code), behind definers; `GET`/`PUT /api/transport/eligibility/students/:studentId/home-address`
+   for the linked parent or guardian, the principal or vice principal at the learner's school and the
+   superintendent, 404 for everyone else. A guardian under a custody restriction gets nothing, whatever
+   the school's custody scope. Replacing deletes the old row; a change of the learner's school, records
+   deletion (db/203) or `records_deleted_at` removes it. The records export leaves it out; audit rows
+   carry IDs only. Nothing geocodes or measures from it. Acceptance:
+   `test/integration/transport-home-address.test.js`.
 3. **Guardian requests and second look (server).** Requests with the address
    and a note; the manager's decision answers the request; one second look,
    decided by the superintendent; neutral notices.

@@ -23,7 +23,7 @@ import { queuedAt, idempotencyKey, claimReplay } from "./offline-replay.js";
 import { groupTransportEvents } from "./transport-rider-events.js";
 import { normalizeVehicleInspection } from "./transport-inspections.js";
 import { crewOr } from "./dismissal-crew-routes.js";
-import { normalizeEligibilityRules, normalizeEligibilityDecision } from "./transport-eligibility.js";
+import { normalizeEligibilityRules, normalizeEligibilityDecision, normalizeHomeAddress } from "./transport-eligibility.js";
 
 const EVENTS = ["boarded", "alighted", "not_riding"];
 
@@ -911,5 +911,46 @@ export function registerTransportRoutes(app) {
       });
       res.json({ data });
     } catch (e) { sendError(res, next, e); }
+  });
+
+  // ---- TRN-06 slice 2: the learner's home address, a closed record (db/386) ----
+  // The linked parent or guardian (no custody restriction), the principal or vice principal at the
+  // learner's school, and the superintendent. Everyone else gets 404. Audit rows carry IDs only.
+  const addressOut = (studentId, a) => ({ studentId, address: a.street === null ? null
+    : { street: a.street, unit: a.unit, city: a.city, postalCode: a.postal_code, givenAt: a.given_at } });
+
+  app.get("/api/transport/eligibility/students/:studentId/home-address", requireSession, eligibilityLimiter, eligibilityRoles("parent", "principal", "superintendent"), async (req, res, next) => {
+    const studentId = req.params.studentId;
+    if (!validId(studentId)) return res.status(400).json({ error: "invalid_student_id" });
+    res.setHeader("Cache-Control", "no-store");
+    try {
+      const data = await withTenantTransaction(req.actor, async client => {
+        const a = await one(client, "SELECT * FROM eduos_trn_addr_get($1)", [studentId]);
+        if (!a) throw new HttpError(404, "student_not_found");
+        await audit(client, req, "read", "transport_home_address", studentId, `on_file=${a.street !== null}`);
+        return addressOut(studentId, a);
+      });
+      res.json({ data });
+    } catch (e) { sendError(res, next, e); }
+  });
+
+  app.put("/api/transport/eligibility/students/:studentId/home-address", requireSession, eligibilityLimiter, requireCsrf, eligibilityRoles("parent", "principal", "superintendent"), async (req, res, next) => {
+    const studentId = req.params.studentId;
+    if (!validId(studentId)) return res.status(400).json({ error: "invalid_student_id" });
+    const addr = normalizeHomeAddress(req.body);
+    if (!addr) return res.status(400).json({ error: "invalid_address" });
+    res.setHeader("Cache-Control", "no-store");
+    try {
+      const data = await withTenantTransaction(req.actor, async client => {
+        const r = await one(client, "SELECT eduos_trn_addr_set($1,$2,$3,$4,$5) AS n", [studentId, addr.street, addr.unit, addr.city, addr.postalCode]);
+        if (r?.n == null) throw new HttpError(404, "student_not_found");
+        await audit(client, req, r.n ? "update" : "create", "transport_home_address", studentId, `replaced=${r.n}`);
+        return { studentId, address: addr, replaced: r.n === 1 };
+      });
+      res.json({ data });
+    } catch (e) {
+      if (e?.code === "23514") return res.status(400).json({ error: "invalid_address" }); // db/386's CHECKs, the same rules
+      sendError(res, next, e);
+    }
   });
 }
