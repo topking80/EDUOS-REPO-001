@@ -94,6 +94,7 @@ vice principal, teacher, coach, counselor, nurse, librarian, school secretary, S
 lunch staff, volunteer, athletic trainer, parent and pupil. The volunteer and the athletic trainer are closed
 by default in the database (db/259, db/347). A vice principal acts with the principal's authority
 (`authorityRole` in `src/auth.js`).
+The district office’s existing `/api/cos/overview` also derives a read-only Morning Brief in `src/school-morning-brief.js`; it adds no permissions.
 
 Handlers share helpers from `src/role-app-util.js`: input checks (`validId`, `cleanText`), `audit`, `one`,
 `rows` and `HttpError`.
