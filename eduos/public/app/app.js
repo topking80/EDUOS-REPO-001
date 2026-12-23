@@ -13192,6 +13192,74 @@ async function cosMineCard() {
     h("p", { class: "small muted" }, "Assigned by the superintendent's office."),
     h("button", { class: "btn block", type: "button", onclick: () => go("followups") }, icon("check"), "Open my follow-ups"));
 }
+// HD-03: a person's own support requests (src/support-request-routes.js). The
+// server keeps them to this person and school; this only lays them out.
+const SUPPORT_CATEGORY = { account: "Signing in or my account", accessibility: "Accessibility", teaching: "Teaching", family: "Family",
+  school_operations: "School operations", finance: "Finance", technical: "Something is broken", other: "Something else" };
+const SUPPORT_IMPACT = { blocked: "I can't do my work", degraded: "I can, but with difficulty", question: "I have a question" };
+const SUPPORT_STATUS = { new: ["expected", "Sent"], triaged: ["expected", "Being looked at"], assigned: ["expected", "Assigned"],
+  in_progress: ["expected", "In progress"], waiting_on_requester: ["absent", "Waiting for your answer"], resolved: ["present", "Resolved"], closed: ["none", "Closed"] };
+const SUPPORT_NO_ACCESS = ["pupil", "volunteer", "chief_of_staff", "athletic_trainer"];
+const SUPPORT_ERR = { request_closed: "This request is closed. Start a new one if you still need help.", not_resolved: "Only a resolved request can be reopened.",
+  too_many_replies: "This request has too many replies. Start a new one.", request_not_found: "That request isn't here any more." };
+const supportError = e => SUPPORT_ERR[e.body?.error] || (e.status === 429 ? "Too many tries. Wait a minute." : e.status === 409 ? "That can't be done now. Reload to see the request." : "Couldn't save that. Try again.");
+
+VIEWS.support = async () => {
+  if (SUPPORT_NO_ACCESS.includes(state.me.membershipRole || state.me.role)) return (VIEWS[tabsFor()[0]?.[0]] || VIEWS.me)();
+  const show = supportId => openView("support", { supportId });
+  const statusChip = status => chip(...(SUPPORT_STATUS[status] || ["none", status]));
+  const send = async (path, body, message, then) => {
+    try { const r = await api.post(path, body); toast(message); then(r); }
+    catch (e) { toast(supportError(e)); }
+  };
+  const heading = [back("me", "Account"), h("h2", {}, "Help requests"),
+    h("p", { class: "notice" }, "This is not for emergencies. If someone is in danger, call 911 and follow your school's emergency plan.")];
+
+  if (state.supportId) {
+    const one = (await api.get(`/api/support/requests/${encodeURIComponent(state.supportId)}`)).data;
+    const path = `/api/support/requests/${one.id}`;
+    const reply = h("textarea", { id: "support-reply", rows: 4, maxlength: 4000, required: true });
+    return [...heading,
+      h("button", { class: "btn small", type: "button", onclick: () => show(null) }, "All my requests"),
+      h("section", { class: "card stack", "aria-label": "Request" }, h("h3", {}, one.subject),
+        h("p", { class: "small muted" }, `${one.reference} · ${SUPPORT_CATEGORY[one.category] || one.category} · sent ${fmtDay(one.createdAt)}`),
+        h("p", {}, statusChip(one.status)), h("p", {}, one.description)),
+      h("section", { class: "card stack", "aria-label": "Replies" }, h("h3", {}, "Replies"),
+        one.replies.length ? h("ul", { class: "list" }, one.replies.map(r => h("li", {}, h("b", {}, r.mine ? "You" : "Support"),
+          h("span", { class: "small muted" }, ` · ${fmtDay(r.createdAt)} ${fmtTime(r.createdAt)}`), h("p", {}, r.body)))) : empty("No replies yet."),
+        one.status === "closed" ? h("p", { class: "muted" }, "This request is closed.") : h("form", { class: "stack", onsubmit: e => {
+          e.preventDefault();
+          send(`${path}/replies`, { body: reply.value.trim() }, "Reply sent.", () => show(one.id));
+        } }, h("label", { for: "support-reply" }, "Your reply"), reply, h("button", { class: "btn primary", type: "submit" }, "Send reply"))),
+      one.status === "closed" ? null : h("div", { class: "row wrap" },
+        one.status === "resolved" ? h("button", { class: "btn", type: "button", onclick: () => send(`${path}/reopen`, {}, "Reopened.", () => show(one.id)) }, "Still not fixed: reopen") : null,
+        h("button", { class: "btn", type: "button", onclick: async () => {
+          if (await ask({ title: "Close this request?", text: "You can't reply to a closed request.", confirm: "Close request" })) send(`${path}/close`, {}, "Closed.", () => show(one.id));
+        } }, "Close request"))];
+  }
+
+  const list = (await api.get("/api/support/requests")).data;
+  const select = (id, options) => h("select", { id, required: true }, h("option", { value: "" }, "Choose one"),
+    Object.entries(options).map(([value, label]) => h("option", { value }, label)));
+  const category = select("support-category", SUPPORT_CATEGORY), impact = select("support-impact", SUPPORT_IMPACT);
+  const subject = h("input", { id: "support-subject", required: true, maxlength: 120 });
+  const description = h("textarea", { id: "support-description", rows: 5, required: true, maxlength: 4000 });
+  return [...heading,
+    h("section", { class: "card", "aria-label": "My requests" }, h("h3", {}, "My requests"),
+      list.length ? h("ul", { class: "list" }, list.map(item => h("li", {}, h("button", { class: "row linkrow", type: "button", onclick: () => show(item.id) },
+        h("span", { class: "grow" }, h("b", {}, item.subject), h("p", { class: "small muted" }, `${item.reference} · ${fmtDay(item.createdAt)}`)), statusChip(item.status)))))
+        : empty("You haven't asked for help yet.")),
+    h("section", { class: "card", "aria-label": "Ask for help" }, h("h3", {}, "Ask for help"),
+      h("p", { class: "small muted" }, "Don't include student names, health, discipline or money details."),
+      h("form", { class: "stack", onsubmit: e => {
+        e.preventDefault();
+        send("/api/support/requests", { category: category.value, impact: impact.value, subject: subject.value.trim(), description: description.value.trim() },
+          "Request sent.", r => show(r.data.id));
+      } }, h("label", { for: "support-category" }, "What is it about?"), category, h("label", { for: "support-impact" }, "How much does it stop you?"), impact,
+        h("label", { for: "support-subject" }, "Short title"), subject, h("label", { for: "support-description" }, "What happened?"), description,
+        h("button", { class: "btn primary", type: "submit" }, "Send request")))];
+};
+
 // HD-01: only the synthetic /api/me fixture supplies this catalog version.
 const accessibilityGuide = {
   id: "accessibility", version: 1,
@@ -13321,6 +13389,7 @@ VIEWS.me = async () => {
     ["principal", "superintendent"].includes(state.me.role) ? h("button", { class: "btn block", type: "button", onclick: () => go("portfolioreview") }, icon("check"), "Teachers' work: rights and transfers") : null,
     ["principal", "vice_principal", "superintendent"].includes(state.me.role) ? h("button", { class: "btn block", type: "button", onclick: () => openView("rankings", { rankSchool: null }) }, icon("grid"), "U.S. News indicators") : null,
     ["counselor", "nurse", "sro"].includes(state.me.role) ? h("button", { class: "btn block", type: "button", onclick: () => go("emergencyrecords") }, icon("shield"), "Emergency access to a student's records") : null,
+    SUPPORT_NO_ACCESS.includes(state.me.membershipRole || state.me.role) ? null : h("button", { class: "btn block", type: "button", onclick: () => openView("support", { supportId: null }) }, icon("chat"), "Help requests"),
     h("button", { class: "btn block", type: "button", onclick: () => go("districtpages") }, icon("book"), "District and school pages"),
     h("button", { class: "btn block", type: "button", onclick: () => go("states") }, icon("book"), "State index"),
     ["superintendent", "principal"].includes(state.me.role) ? h("button", { class: "btn block", type: "button", onclick: () => go("licenses") }, icon("people"), "Staff licenses") : null,
