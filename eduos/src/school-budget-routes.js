@@ -1,6 +1,7 @@
 // FIN-02: per-school fiscal-year budgets. The database owns the lifecycle,
 // separation of duties and the approved-budget line lock; these routes add the
 // session, CSRF, role and input checks and a small read model.
+import { validAsOf, agingBucket, addAging, totalsText, INVOICE_LIST_LIMIT } from "./invoice-aging.js";
 import rateLimit from "express-rate-limit";
 import { requireCsrf, requireSession } from "./auth.js";
 import { withTenantTransaction } from "./db.js";
@@ -92,28 +93,6 @@ const DISTRICT_REPORT_SELECT = `SELECT s.id AS school_id, s.name AS school_name,
 // Buckets are current 0-30 days, 31-60, 61-90, and over 90. Forced RLS already
 // limits every row to the caller's district and finance role (and to their own
 // school for a principal or vice principal), so this read needs no migration.
-const validAsOf = value => typeof value === "string" && /^(?!0000)[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(value)
-  && !Number.isNaN(Date.parse(`${value}T00:00:00Z`)) && new Date(`${value}T00:00:00Z`).toISOString().startsWith(value);
-const agingBucket = ageDays => ageDays <= 30 ? "current" : ageDays <= 60 ? "days31To60"
-  : ageDays <= 90 ? "days61To90" : "over90";
-const emptyAging = () => ({ currentCents: 0, days31To60Cents: 0, days61To90Cents: 0, over90Cents: 0,
-  totalCents: 0, invoiceCount: 0 });
-// db/322 and db/294 allow any [A-Z]{3} currency that travels with the request,
-// so cents of different currencies never add up: every aggregate is a map of
-// currency to its own aging totals.
-const addAging = (totals, bucket, amountCents, currency) => {
-  const target = totals[currency] || (totals[currency] = emptyAging());
-  target[`${bucket}Cents`] += amountCents;
-  target.totalCents += amountCents;
-  target.invoiceCount += 1;
-};
-const totalsText = totals => Object.entries(totals)
-  .map(([currency, t]) => `${currency}:${t.totalCents}`).join("+") || "none";
-// shortcut: the JSON invoice list stops at 200 rows, the bound the other
-// finance list routes use; totals, vendors, schools and the CSV export still
-// cover every open invoice. Upgrade to paging when a screen must walk past 200
-// rows (owner keeps screens and paging).
-const INVOICE_LIST_LIMIT = 200;
 // The received date is the district's own day, from the same zone lookup
 // eduos_district_today uses (db/213_district_place.sql): the district's place
 // row, UTC until the district sets one. An invoice whose district-local day is
