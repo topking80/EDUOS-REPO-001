@@ -160,7 +160,7 @@ The web app's `VIEWS.curriculum` and the Flutter `curriculum_screen.dart` open f
 `assessment-bank-routes.js` handles district assessment item review and copying approved items into managed quizzes.
 Migration `309_lrn05_assessment_item_bank.sql` retains item history and links quiz copies to their source.
 
-`course-group-routes.js` (LRN-06 slice 1) handles course groups and assignment versions: the course's teacher names groups and places enrolled learners by hand, one group per learner per course (`/api/learning/courses/:id/groups`, `/api/learning/groups/:id`, `/api/learning/groups/:id/members`), and the assignment's managers give an assignment a version per group with its own instructions, due date or quiz questions (`/api/learning/assignments/:id/versions`, `/api/learning/versions/:id`); input checks are in `course-groups.js`.
+`course-group-routes.js` (LRN-06 slice 1) handles course groups and assignment versions: the course's teacher names groups and places enrolled learners by hand, one group per learner per course (`/api/learning/courses/:id/groups`, `/api/learning/groups/:id`, `/api/learning/groups/:id/members`), and the assignment's managers give an assignment a version per group with its own instructions, due date or quiz questions (`/api/learning/assignments/:id/versions`, `/api/learning/versions/:id`); input checks are in `course-groups.js`. Slice 2 draws them on the web: see the web app's course and assignment screens below.
 Migration `374_lrn06_course_groups.sql` adds `course_groups`, `course_group_members` and `assignment_versions` (staff-only reads), a version column on quiz questions, submissions and attempts (stamped by a trigger with the version the work was made on), and `eduos_learner_version_of`, through which every learner and family read in `learning-routes.js`, `learning-service.js`, `server.js` and `home-routes.js` shows only the learner's own version. Learners and families never get a group, its name or its id.
 
 `counselor-interventions-routes.js` handles MTSS teams, referrals, support plans, session logs and progress monitoring.
@@ -256,6 +256,11 @@ installs on a phone from `/app/`.
   messages.
 - **Styles:** `app.css` plus the design tokens in `eduos-tokens.css` and `eduos-visual-system.css`, following
   `DESIGN.md`.
+- **Course groups and versions (LRN-06 slice 2):** on `VIEWS.course`, `courseGroupsCard` lets the course's teacher make,
+  rename and archive groups and place enrolled learners by hand (principals and co-teachers read them), and
+  `newAssignmentCard` makes classwork or a quiz through `POST /api/learning/assignments`; a draft gets a Publish
+  button (`PATCH /api/assignments/:id`). On `VIEWS.quiz`, `assignmentVersionsCard` shows the assignment's managers
+  each group's version with make, change and delete. Learner and family screens read no group or version.
 - **Operations counts (OPS-16):** `VIEWS.opsanalytics`, opened from the School and District overview, and
   `operations_analytics_screen.dart` in Flutter show principals, vice principals and the superintendent the
   counts `GET /api/operations-analytics` returns, and nothing more.
