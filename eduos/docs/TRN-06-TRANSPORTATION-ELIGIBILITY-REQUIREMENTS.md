@@ -1,6 +1,6 @@
 # TRN-06 transportation eligibility and authorization: requirements (ENG-04)
 
-Status: **requirements drafted (23 December 2026), awaiting the owner.** The
+Status: **requirements agreed (23 December 2026): the owner answered "Use all 12".** The
 backlog marks TRN-06 "ENG-04 first" (`docs/MASTER-ROADMAP-PR-BACKLOG.md`, row
 4.4). The owner reviews scope and privacy before any code. The open questions
 at the end each carry a suggested answer.
@@ -344,6 +344,10 @@ One slice per PR, branched from `main`.
   question 3).
 - No seat count exists, so courtesy riders cannot be limited by EduOS; the
   manager decides by hand.
+
+## Owner's answers (23 December 2026)
+
+The owner answered "Use all 12": every suggested answer in the open questions below is decided as written. The questions stay below as the record of what was asked.
 
 ## Open questions for the owner
 
