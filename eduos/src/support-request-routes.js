@@ -1,7 +1,7 @@
 // HD-02 and HD-04 (docs/HELP-DESK-ROADMAP.md): a requester's own support
 // requests, and the staff queue that answers them. db/375 and db/380 hold the
 // same rules. The school's leads work its queue; the district sees its own
-// staff's requests and those a school escalates.
+// staff's requests and those a school escalates. Notices carry no request text.
 //
 //   GET  /api/support/requests              own, in this school context, newest first
 //   POST /api/support/requests              {category, impact, subject, description}
@@ -10,12 +10,14 @@
 //   POST /api/support/requests/:id/close
 //   POST /api/support/requests/:id/reopen   within 14 days of being resolved
 //   GET  /api/support/queue[?status=]       (staff)
+//   GET  /api/support/queue/summary         counts by status and category
 //   GET  /api/support/queue/:id             with replies and who can be assigned
 //   POST /api/support/queue/:id             {status?, priority?, assigneeUserId?, escalate?, reason?}
 //   POST /api/support/queue/:id/replies     {body}
 import rateLimit from "express-rate-limit";
 import { requireSession, requireCsrf } from "./auth.js";
 import { withTenantTransaction } from "./db.js";
+import { enqueueNotifications, registerNotificationKind } from "./notify.js";
 import { audit, rows, one, validId, trimmedText, keysOnly, HttpError, sendError } from "./role-app-util.js";
 
 const CATEGORIES = ["account", "accessibility", "teaching", "family", "school_operations", "finance", "technical", "other"];
@@ -27,9 +29,13 @@ const REFUSALS = ["invalid_transition", "invalid_assignee", "priority_required"]
 const text = (v, max) => { const t = trimmedText(v, max); return t?.includes("\0") ? null : t; };
 const COLUMNS = `id, reference, category, impact, subject, status, created_at AS "createdAt", updated_at AS "updatedAt"`;
 const QUEUE_COLUMNS = `r.id, r.reference, r.category, r.impact, r.subject, r.status, r.priority, r.school_id AS "schoolId",
-  r.escalated_at AS "escalatedAt", r.created_at AS "createdAt", r.updated_at AS "updatedAt", r.assignee_user_id AS "assigneeUserId",
+  r.escalated_at AS "escalatedAt", r.created_at AS "createdAt", r.updated_at AS "updatedAt", r.assignee_user_id AS "assigneeUserId", r.requester_user_id AS "requesterUserId",
   (SELECT display_name FROM users WHERE id=r.requester_user_id) AS "requesterName",
   (SELECT display_name FROM users WHERE id=r.assignee_user_id) AS "assigneeName"`;
+
+registerNotificationKind("support");
+const ATTENTION = "EduOS Help: a support request needs your attention";
+const UPDATE = "EduOS Help: your support request has an update";
 
 export function registerSupportRequestRoutes(app) {
   // Per account, after requireSession (test/limiter-order.test.js).
@@ -72,11 +78,25 @@ export function registerSupportRequestRoutes(app) {
   };
   const replies = (c, id, userId) => rows(c, `SELECT p.id, p.body, p.author_user_id=$2 AS mine, p.created_at AS "createdAt",
     (SELECT display_name FROM users WHERE id=p.author_user_id) AS "authorName" FROM support_request_replies p WHERE p.request_id=$1 ORDER BY p.created_at`, [id, userId]);
-  const replyRoute = (path, gate, lock) => app.post(path, requireSession, limit, requireCsrf, gate, (req, res, next) => {
+  const replyRoute = (path, gate, lock, tell) => app.post(path, requireSession, limit, requireCsrf, gate, (req, res, next) => {
     const body = text(req.body?.body, 4000);
     if (!keysOnly(req.body, ["body"]) || !body) return res.status(400).json({ error: "invalid_reply" });
-    return handle(201, async c => { await lock(c, req); return addReply(c, req, body); })(req, res, next);
+    return handle(201, async c => { const r = await lock(c, req); const made = await addReply(c, req, body); await tell(c, req, r); return made; })(req, res, next);
   });
+
+  // Who can work a request: the school's leads, and the district for its own or an escalated one.
+  const workers = (c, districtId, schoolId, escalated) => rows(c, `SELECT DISTINCT u.id AS "userId", u.display_name AS name
+    FROM memberships m JOIN users u ON u.id=m.user_id WHERE m.district_id=$1 AND m.status='active'
+      AND ((m.school_id=$2 AND m.role IN ('principal','vice_principal')) OR (($2::uuid IS NULL OR $3) AND m.role IN ('superintendent','it_admin')))
+    ORDER BY u.display_name`, [districtId, schoolId, escalated]);
+  const notify = (c, a, schoolId, id, to, title) => enqueueNotifications(c, { districtId: a.districtId, schoolId,
+    recipients: to.filter(u => u !== a.userId), kind: "support", title, refType: "support_request", refId: id });
+  // The assignee if they can still work it, else everyone who can.
+  const notifyStaff = async (c, a, id) => {
+    const r = await one(c, "SELECT school_id, escalated_at, assignee_user_id FROM support_requests WHERE id=$1", [id]);
+    const all = (await workers(c, a.districtId, r.school_id, Boolean(r.escalated_at))).map(w => w.userId);
+    await notify(c, a, r.school_id, id, all.includes(r.assignee_user_id) ? [r.assignee_user_id] : all, ATTENTION);
+  };
 
   const staff = (req, res, next) => ["superintendent", "it_admin"].includes(req.actor.role) || (req.actor.role === "principal" && req.actor.schoolId)
     ? next() : res.status(403).json({ error: "support_queue_forbidden" });
@@ -106,6 +126,7 @@ export function registerSupportRequestRoutes(app) {
       const made = await one(c, `INSERT INTO support_requests(district_id,school_id,requester_user_id,category,impact,subject,description)
         VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING ${COLUMNS}`, [a.districtId, a.schoolId || null, a.userId, b.category, b.impact, subject, description]);
       await audit(c, req, "create", "support_request", made.id);
+      await notifyStaff(c, a, made.id);
       return made;
     })(req, res, next);
   });
@@ -119,7 +140,8 @@ export function registerSupportRequestRoutes(app) {
 
   // Answering a question puts the request back in progress.
   replyRoute("/api/support/requests/:id/replies", adult, (c, req) =>
-    touch(c, req.actor, req.params.id, "CASE WHEN status='waiting_on_requester' THEN 'in_progress' ELSE status END"));
+    touch(c, req.actor, req.params.id, "CASE WHEN status='waiting_on_requester' THEN 'in_progress' ELSE status END"),
+    (c, req) => notifyStaff(c, req.actor, req.params.id));
 
   app.post("/api/support/requests/:id/close", requireSession, limit, requireCsrf, adult, handle(200, async (c, req) => {
     const closed = await touch(c, req.actor, req.params.id, "'closed'");
@@ -131,6 +153,7 @@ export function registerSupportRequestRoutes(app) {
     if ((await find(c, req.actor, req.params.id)).status !== "resolved") throw new HttpError(409, "not_resolved");
     const reopened = await touch(c, req.actor, req.params.id, "'in_progress'");
     await audit(c, req, "reopen", "support_request", reopened.id);
+    await notifyStaff(c, req.actor, reopened.id);
     return reopened;
   }));
 
@@ -146,12 +169,16 @@ export function registerSupportRequestRoutes(app) {
     })(req, res, next);
   });
 
+  // Before /:id, which would otherwise take "summary" for an id.
+  app.get("/api/support/queue/summary", requireSession, limit, staff, handle(200, async (c, req) => {
+    const counts = await rows(c, "SELECT status, category, count(*)::int AS count FROM support_requests GROUP BY status, category ORDER BY status, category");
+    await audit(c, req, "read", "support_queue", null, "summary");
+    return counts;
+  }));
+
   app.get("/api/support/queue/:id", requireSession, limit, staff, handle(200, async (c, req) => {
     const found = await queued(c, req.params.id);
-    const assignees = await rows(c, `SELECT DISTINCT u.id AS "userId", u.display_name AS name FROM memberships m JOIN users u ON u.id=m.user_id
-      WHERE m.district_id=$1 AND m.status='active' AND ((m.school_id=$2 AND m.role IN ('principal','vice_principal'))
-        OR (($2::uuid IS NULL OR $3) AND m.role IN ('superintendent','it_admin'))) ORDER BY u.display_name`,
-      [req.actor.districtId, found.schoolId, Boolean(found.escalatedAt)]);
+    const assignees = await workers(c, req.actor.districtId, found.schoolId, Boolean(found.escalatedAt));
     await audit(c, req, "read", "support_queue", found.id);
     return { ...found, assignees, replies: await replies(c, found.id, req.actor.userId) };
   }));
@@ -176,12 +203,19 @@ export function registerSupportRequestRoutes(app) {
         [before.id, b.status ?? null, b.priority ?? null, b.assigneeUserId ?? null, b.escalate === true]);
       if (reopening) await addReply(c, req, reason);
       await audit(c, req, "update", "support_request", before.id, ["status", "priority", "escalate"].filter(k => b[k] !== undefined).map(k => `${k}=${b[k]}`).join(" "));
-      return queued(c, before.id);
+      const after = await queued(c, before.id);
+      const tell = (to, title) => notify(c, req.actor, after.schoolId, after.id, to, title);
+      // Triage and hand-offs between staff don't concern the requester.
+      if (before.status !== after.status && (reopening || ["waiting_on_requester", "resolved", "closed"].includes(after.status))) await tell([after.requesterUserId], UPDATE);
+      if (after.assigneeUserId && after.assigneeUserId !== before.assigneeUserId) await tell([after.assigneeUserId], ATTENTION);
+      if (after.escalatedAt && !before.escalatedAt) await tell((await workers(c, req.actor.districtId, null, false)).map(w => w.userId), ATTENTION);
+      return after;
     })(req, res, next);
   });
 
   replyRoute("/api/support/queue/:id/replies", staff, async (c, req) => {
-    await open(c, req.params.id);
+    const found = await open(c, req.params.id);
     await c.query("UPDATE support_requests SET updated_at=clock_timestamp() WHERE id=$1", [req.params.id]);
-  });
+    return found;
+  }, (c, req, r) => notify(c, req.actor, r.schoolId, r.id, [r.requesterUserId], UPDATE));
 }
