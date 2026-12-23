@@ -1466,6 +1466,7 @@ function startServer() {
       }
       // GETs, and a connector sync (preview), answer from the sample data; other writes just succeed.
       const body = req.method === "GET" || /^\/api\/integrations\/connectors\/[^/]+\/sync$/.test(pathname) ? (pathname === "/api/me" ? mockApi(state.role, pathname) : mockApi(state.role === "vice_principal" ? "principal" : state.role, pathname, state.failWebhookLoads)) : { data: {} };
+      if (pathname === "/api/me" && state.helpGuideVersion) body.helpGuideVersion = state.helpGuideVersion;
       res.writeHead(body ? (req.method === "GET" ? 200 : 201) : 404, { "content-type": "application/json", "cache-control": "no-store" });
       return res.end(JSON.stringify(body ?? { error: "not_found" }));
     }
@@ -5914,4 +5915,94 @@ test("ATH-07B: only nurses and trainers get the recording controls", { skip: !CH
     await focusScan(page, role, issues);
   }
   assert.deepEqual([...issues], []);
+});
+
+test("HD-01 teacher finds Display by keyboard without writes or capture", { skip: !CHROME && !required }, async t => {
+  const { server, state, port } = await startServer();
+  t.after(() => { server.closeAllConnections?.(); server.close(); });
+  const chrome = await startChrome(t);
+  state.role = "teacher";
+  state.helpGuideVersion = 1;
+  const violations = [];
+  for (const mode of ["normal", "missing", "reduce"]) {
+    const page = await Page.open(chrome.port);
+    t.after(() => page.close());
+    const key = async (key, windowsVirtualKeyCode, modifiers = 0) => {
+      for (const type of ["keyDown", "keyUp"]) await page.send("Input.dispatchKeyEvent", { type, key, windowsVirtualKeyCode, modifiers, text: key === "Enter" ? "\r" : "" });
+    };
+    const enter = () => key("Enter", 13);
+    const tab = () => key("Tab", 9);
+    const panel = 'document.querySelector("section[aria-label=Help]")';
+    if (mode !== "normal") await page.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+    if (mode === "reduce") await page.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
+    await page.send("Network.setBypassServiceWorker", { bypass: true });
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/me` });
+    assert.match(await page.mainText(), /Account/);
+    if (mode === "reduce") await page.eval('Object.assign(document.documentElement.dataset, { appearance: "light", contrast: "more", spacing: "more", text: "larger" })');
+    await page.eval(`window.helpPanel = ${panel};
+      window.effects = [];
+      Storage.prototype.setItem = () => effects.push("storage");
+      for (const method of ["getUserMedia", "getDisplayMedia"]) navigator.mediaDevices[method] = () => effects.push(method);
+      window.beforePrefs = [...helpPanel.querySelectorAll("input")].map(i => i.checked);
+      helpPanel.querySelector("button").focus()`);
+    const requests = [];
+    await page.send("Network.enable");
+    page.ws.addEventListener("message", ({ data }) => {
+      const event = JSON.parse(data);
+      if (event.method === "Network.requestWillBeSent") requests.push(event.params.request.url);
+    });
+    await enter();
+    await tab();
+    await tab();
+    assert.equal(await page.eval("document.activeElement.textContent"), "Show me how");
+    await enter();
+    await tab();
+    assert.equal(await page.eval("document.activeElement.textContent"), "Find accessibility settings");
+    if (mode === "missing") await page.eval('helpPanel.querySelector("button").remove()');
+    await enter();
+    const progress = () => page.eval('helpPanel.querySelector("[aria-live=polite]").textContent');
+    assert.match(await progress(), /Step 1 of 2/);
+    assert.equal(await page.eval('document.activeElement.textContent'), mode === "missing" ? "Stop" : "Help");
+    const fallback = mode === "missing" || mode === "reduce";
+    assert.equal(await page.eval('!!helpPanel.querySelector(".guide-target")'), !fallback);
+    assert.equal(await page.eval('helpPanel.querySelectorAll("ol li").length'), fallback ? 2 : 0);
+    assert.ok(await page.eval(`[...document.querySelectorAll(".guide-controls button")].some(b => {
+      const r = b.getBoundingClientRect();
+      return b.textContent === "Stop" && r.height >= 44 && r.top >= 0 && r.bottom <= innerHeight;
+    })`));
+    await axeScan(page, mode, violations);
+    if (mode === "normal") {
+      await page.send("Emulation.setEmulatedMedia", { features: [{ name: "forced-colors", value: "active" }] });
+      assert.ok(await page.eval('matchMedia("(forced-colors: active)").matches && getComputedStyle(document.activeElement).outlineStyle !== "none"'));
+      await page.send("Emulation.setEmulatedMedia", { features: [] });
+    }
+    if (mode !== "missing") {
+      await enter();
+      assert.match(await progress(), /Step 2 of 2/);
+      assert.equal(await page.eval("document.activeElement.textContent"), "Display");
+      await enter();
+      assert.match(await progress(), /Guide complete/);
+      assert.equal(await page.eval("document.activeElement.textContent"), "Stop");
+      await axeScan(page, mode + " display", violations);
+    }
+    if (mode === "reduce") await key("Escape", 27);
+    else await enter();
+    assert.equal(await progress(), "");
+    assert.ok(await page.eval(mode === "missing" ? "document.activeElement === helpPanel" : 'document.activeElement === helpPanel.querySelector("button")'));
+    assert.ok(await page.eval('JSON.stringify(beforePrefs) === JSON.stringify([...helpPanel.querySelectorAll("input")].map(i => i.checked))'));
+    assert.deepEqual(await page.eval("[...effects, ...Object.keys(localStorage), ...Object.keys(sessionStorage)]"), []);
+    assert.deepEqual(requests, []);
+    assert.ok(await page.eval("document.documentElement.scrollWidth <= innerWidth"));
+    if (mode === "normal") {
+      await page.eval('helpPanel.querySelector("details button").focus()');
+      await enter();
+      await page.eval('new Promise(resolve => { addEventListener("hashchange", () => resolve(true), { once: true }); location.hash = "#/more"; })');
+      assert.match(await page.mainText(), /More/);
+      assert.equal(await page.eval('!!document.querySelector(".guide-controls")'), false);
+      await axeScan(page, "left Account", violations);
+    }
+    assert.deepEqual(page.errors, []);
+    page.close();
+  }
+  assert.deepEqual([...violations], []);
 });

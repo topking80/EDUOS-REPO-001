@@ -19,7 +19,7 @@ Pilot scope and data rules: [COX-01](COX-01-CLASSROOM-EXCHANGE.md).
 | COX-01 | Free physical goods exchange (browser pilot, off by default) | Merged #807 |
 | COX-02 | District oversight dashboard | Merged [#815](https://github.com/topking80/EDUOS-REPO-001/pull/815) (`362_cox_district_oversight.sql`): per-school counts in the superintendent's web view. Large-district reporting performance not measured. |
 | COX-03 | Disputed and stalled pickup resolution | Partial: COX-03A pending pickup review projection merged [#827](https://github.com/topking80/EDUOS-REPO-001/pull/827) (`363_cox_pickup_review.sql`); COX-03B superintendent review screen merged [#834](https://github.com/topking80/EDUOS-REPO-001/pull/834); COX-03C1 guarded review decisions merged [#846](https://github.com/topking80/EDUOS-REPO-001/pull/846). Resolution itself (relist, transfer or close) not built. |
-| COX-04 | Staff notifications and reminders | Planned |
+| COX-04 | Staff notifications and reminders | In review. Migration 371 adds neutral notices for listing, claim and pickup changes. The first confirmation alerts district leads. After 24 hours the outstanding side and superintendents without a local decision receive reminders. Unconfirmed reservations trigger reminders in their last 12 hours. |
 | COX-05 | Search, categories and filters | Merged #854: browser search and combined category/condition filters over the authorized loaded catalog; server pagination and native parity remain separate. |
 | COX-06 | Saved searches and favorites | Partial slice A in review: temporary view-only favorites and one saved filter set; durable account-scoped persistence and native parity remain planned. |
 | COX-07 | School asset-release authorization | Planned |

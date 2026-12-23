@@ -124,6 +124,7 @@ import { startHistoryPreservationSweep } from "./history-preservation.js";
 import { startDonationScheduleSweep } from "./donation-schedules.js";
 import { startMissingChildSweep } from "./missing-child.js";
 import { startCredentialReminders } from "./credential-reminders.js";
+import { startCoxReminders } from "./cox-reminders.js";
 import { startEmergencyContactCheckReminders } from "./emergency-contact-check-reminders.js";
 import { startStudentPhotoMissingNotices } from "./student-photo-missing-notices.js";
 import { registerHistoryTransferRoutes } from "./history-transfer-routes.js";
@@ -2531,6 +2532,7 @@ if(process.argv[1]&&fileURLToPath(import.meta.url)===path.resolve(process.argv[1
     startDonationScheduleSweep();
     startMissingChildSweep();
     startCredentialReminders();
+    startCoxReminders();
     startEmergencyContactCheckReminders();
     startStudentPhotoMissingNotices();
     if(config.nodeTier==="school"&&process.env.EDEN_AGENT!=="off")startAgent();
