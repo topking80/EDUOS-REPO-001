@@ -8,6 +8,10 @@ Covered on this date by `test/integration/server-controls.test.js` (eight `src/s
 
 **Update, 23 December 2026.** The list below is the 7 December snapshot; many paths have been tested since (the private-school ones among them). Re-match before picking one. `POST /api/emergency-access/:id/close`, `GET /api/classroom-media/courses/:courseId/roster` and `GET`/`PUT /api/admin/sro-policy` are now covered in `history-privacy`, `classroom-media-consent` and `server-controls` tests; no fault was found in them.
 
+**Closed, 23 December 2026.** A re-match found 43 of the paths below still untested. All 43 now have integration tests (most in `test/integration/route-gaps.test.js`, the rest beside their domain's fixtures), so the list is history.
+
+The tests found faults, fixed in the same change: notification preferences and phone verification failed on every request; text messages could not be turned on; due-work notices could not be sent to anyone but the sender; a library policy with 0 overdue grace days (the default) was refused; an enrollment inquiry naming another district's school answered 500, as did malformed ids and dates on several routes; a staff handoff could be acknowledged again, moving its time.
+
 ## By file
 
 ### `src/master-control/app.js` (6)

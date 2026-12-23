@@ -2493,6 +2493,8 @@ app.use((err,req,res,_next)=>{
   if(Number.isInteger(err?.status)&&err.status>=400&&err.status<500&&err.expose)
     return res.status(err.status).json({error:"bad_request",requestId:req.requestId});
   console.error("Request failed", {requestId:req.requestId, message:err.message});
+  // A malformed id or date that reached PostgreSQL is the caller's mistake.
+  if(["22P02","22007","22008"].includes(err?.code))return res.status(400).json({error:"invalid_value",requestId:req.requestId});
   res.status(500).json({error:"internal_server_error",requestId:req.requestId});
 });
 

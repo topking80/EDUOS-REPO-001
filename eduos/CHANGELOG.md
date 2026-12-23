@@ -7,6 +7,15 @@ and Flutter app versions remain 37.7.4 and 37.7.4+370704 respectively.
 
 ## Unreleased
 
+### Fixed
+
+- Saving notification preferences and confirming a phone number failed on every request, and text messages could not be turned on. All three work.
+- Due-work notices for school operations could not be sent to anyone but the person sending them.
+- A library borrowing policy with 0 overdue grace days, the default, was refused.
+- An enrollment inquiry naming a school outside the district, and malformed ids or dates on several routes, answer 4xx instead of 500.
+- A staff handoff is acknowledged once; acknowledging it again no longer moves the time.
+- Integration tests cover the 43 routes that still had none (`docs/ROUTE-TEST-GAPS-2026-12-07.md`).
+
 ### Added
 
 - LRN-04 lets teachers save a reviewed Lesson Studio lesson as a curriculum draft for a course they manage. The draft keeps teacher answers and citations, lists what was left out, and opens in the existing web and Flutter review workflow. Saving does not publish or assign the lesson.

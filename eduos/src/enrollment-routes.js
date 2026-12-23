@@ -183,6 +183,7 @@ export function registerEnrollmentRoutes(app, providers = historyMedia()) {
     need(email == null || /^[^\s@]+@[^\s@]+$/.test(email), 400, "invalid_email");
     const phone = str(b.guardianPhone, 30, { optional: true });
     need(phone == null || /^[0-9 ()+.-]{7,30}$/.test(phone), 400, "invalid_phone");
+    need(await one(client, `SELECT 1 FROM schools WHERE id=$1 AND status='active'`, [schoolId]), 404, "school_not_found");
     const r = await one(client, `INSERT INTO enrollment_applications(district_id,school_id,school_year,grade_level,status,source,child_first_name,child_last_name,
         guardian_name,guardian_email,guardian_phone,created_by) VALUES($1,$2,$3,$4,'inquiry','staff',$5,$6,$7,$8,$9,$10) RETURNING id`,
       [req.actor.districtId, schoolId, b.schoolYear, b.gradeLevel, str(b.childFirstName, 80), str(b.childLastName, 80), str(b.guardianName, 120), email, phone, req.actor.userId]);
