@@ -11,6 +11,7 @@ and Flutter app versions remain 37.7.4 and 37.7.4+370704 respectively.
 
 - LRN-04 lets teachers save a reviewed Lesson Studio lesson as a curriculum draft for a course they manage. The draft keeps teacher answers and citations, lists what was left out, and opens in the existing web and Flutter review workflow. Saving does not publish or assign the lesson.
 
+- FIN-05 adds API support for partial purchase order deliveries, reversals with a reason and invoice match status. Payment controls are unchanged. Web and Flutter receiving screens remain.
 - LRN-01 lets district catalog managers import four proposed National Archives resources as drafts. Staff and learners can see the agent source check, rights page and proposed use on resources already visible to them on the web and in Flutter. Transcripts show “Rights not stated (link only)” and the images show “Public domain”. District licence reviews stay private to catalog managers.
 - OPS-09 brings the meal register to Flutter. Lunch staff can find learners, record meals and void mistakes. School and district leaders can review daily counts.
 - FIN-05 slice 4 adds a private-school tuition receivables aging API and CSV export for finance staff and school administrators. Both report open balances by billing account as of a school-local date.

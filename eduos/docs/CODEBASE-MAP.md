@@ -205,6 +205,8 @@ Migration
 `322_fin05_vendor_invoices.sql` and the same route file record accounts-payable vendor invoices against an
 issued purchase order, creating the matching FIN-13 `vendor_payment` action and refusing invoices whose
 live total exceeds the order total.
+Migration `379_fin05_purchase_order_receipts.sql` adds line receipts and reasoned reversals. The same routes
+report net received value and invoice coverage without changing FIN-13 decisions.
 `grants-routes.js` and `330_fin11_grants_administration.sql` handle district and school grants,
 independent approval, expenditure limits and closure. The Grants tab in `public/app/app.js`
 and `mobile/flutter/lib/ui/screens/grants_screen.dart` uses those routes for school and district leaders.
