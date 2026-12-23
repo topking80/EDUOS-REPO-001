@@ -71,6 +71,7 @@ and Flutter app versions remain 37.7.4 and 37.7.4+370704 respectively.
 - TRN-01: transport managers add, retire, and reorder route stops with append-only history (db/285).
 
 ### Fixed
+- FED-08: after a policy signing key is revoked, Master Control now refuses to sign the federal district list file with it too (`policy_key_revoked`), as it already did for policy bundles and exchange terms.
 - Safety incident status changes (confirm, cancel, reunification, all clear, debrief) now lock the incident row and update only from the expected status, so two taps at once cannot both succeed or send alerts twice. A second request gets `409 incident_status_changed`.
 - Private-school messages: creating a message ran its rate limiter before `requireSession`, so every caller shared one counter (60 a minute for the whole deployment). The limiter now runs after the session check. The same mistake was in two learner-transfer routes (`PUT /api/transfers/settings` and the two `release` routes), which also shared one counter; fixed too. `test/limiter-order.test.js` now also checks routes whose path is a variable and limiters written inline, which it skipped before.
 - SAFE-08: a contact check now lapses when a custody restriction expires by the school's date and midnight, not the database's UTC date (`db/279`). Before, between UTC midnight and the school's midnight the lapse and the custody block disagreed, and the SAFE-08 integration test failed in CI every night for hours after 00:00 UTC.

@@ -138,6 +138,7 @@ describe("FED-03 Master Control against real PostgreSQL", { skip }, () => {
     assert.equal(checked.ok,true,checked.reason);
     assert.deepEqual(checked.body.records.map(r=>[r.nces_lea_id,r.jurisdiction]),[["0100001","AL"],["0100002","AL"],["6600002","GU"]]);
     assert.equal(checked.body.release.id,release);
+    ids.directoryRelease=release;
     const c=new pg.Client(mcUrl);await c.connect();
     try {
       assert.equal((await c.query("SELECT * FROM master_control.district_directory_agencies")).rowCount,0);
@@ -841,6 +842,8 @@ describe("FED-03 Master Control against real PostgreSQL", { skip }, () => {
     assert.equal(rv.stillConfigured, true); assert.ok(rv.bundlesSigned > 0);
     const rel = await as("tea")("POST", "/policy-releases", { nodeId: ids.tx, reason: "after revocation" });
     assert.equal(rel.status, 503); assert.equal(rel.body.error, "policy_key_revoked");
+    const list = await as("op")("GET", `/directory/releases/${ids.directoryRelease}/file`);
+    assert.deepEqual([list.status, list.body], [503, { error: "policy_key_revoked" }], "the district list file is refused too");
     const shown = (await as("op")("GET", "/policy-signing-key")).body.data;
     assert.deepEqual([shown.status, shown.publicKey, shown.fingerprint], ["revoked", configured.public, configured.fullFingerprint]);
     const alerts = ok(await as("op")("GET", "/security/alerts"));
