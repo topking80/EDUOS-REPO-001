@@ -11147,6 +11147,43 @@ const sanctionLabel = n => `${SANCTION_KIND[n.kind] || n.kind}: ${sanctionTarget
 const sanctionTerms = n => [n.startsOn ? `From ${fullDay(n.startsOn)}` : null, n.endsOn ? `to ${fullDay(n.endsOn)}` : null, n.games ? `${n.games} game${n.games === 1 ? "" : "s"}` : null,
   n.kind === "fine" ? `${sanctionMoney(n.fineAmountCents)} due ${fullDay(n.fineDueOn)}, ${FINE_STATUS[n.fineStatus] || n.fineStatus}` : null,
   n.gameOn ? `Game on ${fullDay(n.gameOn)} against ${n.gameOpponent}` : null].filter(Boolean).join(" · ");
+// ATH-13 slice 2: appeals. The superintendent, or the sanctioned school's principal, files one against the current
+// version by its appeal date and may withdraw it; everyone who reads the notice reads its appeals (canAppeal and
+// canWithdraw come from the server, which checks again). The association sets the hearing and decides.
+const APPEAL_STATUS = { open: ["expected", "Appeal open"], withdrawn: ["absent", "Appeal withdrawn"], decided: ["present", "Appeal decided"],
+  superseded: ["absent", "Appeal closed by an amendment"] };
+const APPEAL_DECISION = { upheld: "Upheld: the sanction stands", reduced: "Reduced: the association sent a new version", overturned: "Overturned: the sanction is rescinded" };
+const APPEAL_CHANGE = { filed: "Appeal filed", withdrawn: "Appeal withdrawn", hearing_set: "Hearing set", decided: "Decided", superseded: "Closed by an amendment" };
+const APPEAL_ERRORS = { appeal_deadline_passed: "The appeal date has passed, so it can't be appealed in EduOS.", already_appealed: "This version already has an appeal.",
+  not_in_force: "That sanction was rescinded or closed, so it can't be appealed.", link_not_found: "Your district no longer links to that association.",
+  appeal_not_open: "That appeal isn't open any more. Reload to see it.", invalid_appeal: "Give the grounds in 3 to 2,000 characters, on one line.",
+  appeal_filer_required: "Only the superintendent or the school's principal can do this.", sanction_not_found: "That notice wasn't found. Reload to see it.",
+  exchange_signing_not_configured: "This server has no signing key (EXCHANGE_SIGNING_SECRET), so nothing can be sent." };
+function noticeAppeals(n) {
+  const label = sanctionLabel(n);
+  const send = async (path, body, done) => {
+    try { await api.post(`/api/athletics/association-notices/${n.sanctionRef}${path}`, body); toast(done); go(state.tab, { push: false }); }
+    catch (e) { toast(APPEAL_ERRORS[e?.body?.error] || "Couldn't send it. Try again."); }
+  };
+  const open = actList(n.appeals).find(a => a.status === "open");
+  const item = a => h("li", {},
+    h("div", { class: "row wrap" }, h("b", { class: "grow" }, `Appeal of version ${a.version}`), chip(...(APPEAL_STATUS[a.status] || ["expected", a.status]))),
+    h("p", { class: "small" }, `Grounds: ${a.grounds}`),
+    a.hearingOn ? h("p", { class: "small" }, `Hearing on ${fullDay(a.hearingOn)}`) : a.status === "open" ? h("p", { class: "small muted" }, "No hearing date yet.") : null,
+    a.decision ? h("p", { class: "small" }, APPEAL_DECISION[a.decision] || a.decision) : null,
+    a.decision === "overturned" && n.kind === "forfeit" ? h("p", { class: "small muted" }, "To restore the score, the school corrects the game's result under Games and results.") : null,
+    h("ul", { class: "list small", "aria-label": `Appeal history: ${label}, version ${a.version}` }, actList(a.history).map(x =>
+      h("li", {}, `${APPEAL_CHANGE[x.change] || x.change}${x.decision ? `: ${APPEAL_DECISION[x.decision] || x.decision}` : ""}${x.hearingOn && x.change === "hearing_set" ? ` for ${fullDay(x.hearingOn)}` : ""}, ${fullDay(x.at)}${x.note ? `: ${x.note}` : ""}`))));
+  return [
+    actList(n.appeals).length ? h("ul", { class: "list", "aria-label": `Appeals: ${label}` }, n.appeals.map(item)) : null,
+    n.canAppeal || (open && n.canWithdraw) ? h("div", { class: "btns" },
+      n.canAppeal ? h("span", {}, h("button", { class: "btn small", type: "button", "aria-label": `Appeal ${label}`,
+        onclick: e => reasonForm(e.target.parentNode, "Grounds for the appeal (no student names)", grounds =>
+          send("/appeal", { grounds }, "Appeal filed. The association has it now."), 2000, e.target) }, "Appeal")) : null,
+      open && n.canWithdraw ? h("span", {}, h("button", { class: "btn small", type: "button", "aria-label": `Withdraw appeal: ${label}`,
+        onclick: e => reasonForm(e.target.parentNode, "Why withdraw the appeal?", reason =>
+          send("/appeal/withdraw", { reason }, "Appeal withdrawn. The association is told."), 500, e.target) }, "Withdraw appeal")) : null) : null];
+}
 async function associationNoticesCard({ mine = false } = {}) {
   const list = actList((await safe(api.get("/api/athletics/association-notices")))?.data);
   if (!list.length) return null;
@@ -11161,7 +11198,8 @@ async function associationNoticesCard({ mine = false } = {}) {
       h("p", {}, n.summary), sanctionTerms(n) ? h("p", { class: "small" }, sanctionTerms(n)) : null,
       n.kind === "forfeit" && !mine ? h("p", { class: "small muted" }, correction(n)) : null,
       h("ul", { class: "list small", "aria-label": `History: ${sanctionLabel(n)}` }, actList(n.history).map(x =>
-        h("li", {}, `${SANCTION_CHANGE[x.change] || x.change}, version ${x.version}, ${fullDay(x.receivedAt)}${x.note ? `: ${x.note}` : ""}`)))))));
+        h("li", {}, `${SANCTION_CHANGE[x.change] || x.change}, version ${x.version}, ${fullDay(x.receivedAt)}${x.note ? `: ${x.note}` : ""}`))),
+      noticeAppeals(n)))));
 }
 VIEWS.integrations = async () => {
   const r = await api.get("/api/integrations/connectors");

@@ -197,7 +197,15 @@ const AT13_FINE = { sanctionRef: "sn1", associationId: "sa2", associationName: "
   receivedAt: "2026-12-20T15:00:00Z", updatedAt: "2026-12-20T15:00:00Z", history: [{ version: 1, change: "issued", note: null, receivedAt: "2026-12-20T15:00:00Z" }], resultCorrection: null };
 const AT13_SUSPENSION = { ...AT13_FINE, sanctionRef: "sn2", kind: "coach_suspension", targetKind: "coach", teamSport: "Falcons Soccer", teamLevel: "varsity", coachName: "Casey Coach",
   reasonCode: "conduct", summary: "Conduct toward an official.", fineAmountCents: null, fineDueOn: null, fineStatus: null, startsOn: "2099-02-01", games: 2 };
-const ath13Notices = role => role === "superintendent" || role === "principal" ? [AT13_FINE, AT13_SUSPENSION] : role === "coach" ? [AT13_SUSPENSION] : [];
+// ATH-13 appeals (slice 2): the suspension has an open appeal with a hearing date; the superintendent and the principal may
+// appeal the fine and withdraw the suspension's appeal; the coach reads their own appeal with no button.
+const AT13_APPEAL = { appealRef: "ap1", version: 1, status: "open", grounds: "The official's report names another coach.", hearingOn: "2099-03-08", decision: null,
+  filedAt: "2026-12-21T15:00:00Z", updatedAt: "2026-12-22T15:00:00Z", history: [{ direction: "sent", change: "filed", note: null, hearingOn: null, decision: null, at: "2026-12-21T15:00:00Z" },
+    { direction: "received", change: "hearing_set", note: null, hearingOn: "2099-03-08", decision: null, at: "2026-12-22T15:00:00Z" }] };
+let at13Sent = [];
+const ath13Notices = role => role === "superintendent" || role === "principal"
+  ? [{ ...AT13_FINE, appeals: [], canAppeal: true, canWithdraw: true }, { ...AT13_SUSPENSION, appeals: [AT13_APPEAL], canAppeal: false, canWithdraw: true }]
+  : role === "coach" ? [{ ...AT13_SUSPENSION, appeals: [AT13_APPEAL], canAppeal: false, canWithdraw: false }] : [];
 const MC_ANA = "a1111111-0000-4000-8000-000000000001", MC_BEN = "b2222222-0000-4000-8000-000000000002", MC_CARA = "c3333333-0000-4000-8000-000000000003";
 const MC_TRAINER = "d4444444-0000-4000-8000-000000000004", SS_ID = "5a000001-0000-4000-8000-000000000005", SS_CHILD = "c1000001-0000-4000-8000-000000000006",
   SS_PROOF = "5f000001-0000-4000-8000-000000000007";
@@ -1438,6 +1446,13 @@ function startServer() {
         return req.on("end", () => { const b = JSON.parse(raw || "{}"); mcSent.push({ path: pathname, method: req.method, ...b });
           const data = /^\/api\/athletics\/cross-district-games\/[^/]+\/medical-cards$/.test(pathname) ? { sent: (b.studentIds || []).map(studentId => ({ studentId, cards: 1 })), refused: [] } : { id: "x6" };
           res.writeHead(201, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify({ data })); });
+      }
+      if (ath13 && pathname.startsWith("/api/athletics/association-notices/") && req.method === "POST") {
+        let raw = ""; req.on("data", c => { raw += c; });
+        return req.on("end", () => { at13Sent.push({ path: pathname, ...JSON.parse(raw || "{}") });
+          const withdraw = pathname.endsWith("/withdraw");
+          res.writeHead(withdraw ? 200 : 201, { "content-type": "application/json", "cache-control": "no-store" });
+          res.end(JSON.stringify({ data: withdraw ? { appealRef: "ap1", status: "withdrawn" } : { appealRef: "ap9", version: 1 } })); });
       }
       if (pathname.startsWith("/api/district/association-links") && req.method === "POST") {
         let raw = ""; req.on("data", c => { raw += c; });
@@ -3065,7 +3080,7 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
     const waitFor = async js => { for (let i = 0; i < 100; i++) { if (await page.eval(js)) return true; await new Promise(r => setTimeout(r, 100)); } return false; };
     const card = `document.querySelector('main section[aria-label="State association notices"]')`;
     const sendLabel = "Send member list to University Interscholastic League (UIL), Texas";
-    ath13 = true; ath14sa = true; saSent = [];
+    ath13 = true; ath14sa = true; saSent = []; at13Sent = [];
     try {
       state.role = "superintendent"; mockSchool = null; page = await Page.open(chrome.port);
       await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/integrations` });
@@ -3087,6 +3102,23 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       for (let i = 0; i < 50 && !saSent.length; i++) await new Promise(r => setTimeout(r, 100));
       if (JSON.stringify(saSent[0]) !== JSON.stringify({ path: "/api/district/association-links/sa2/members", associationRef: "us-tx-uil" })) failures.push(`superintendent member list: ${JSON.stringify(saSent[0])}`);
       if (!(await waitFor(`(document.getElementById("toast")?.textContent || "").includes("Sent 2 schools and 3 teams")`))) failures.push("superintendent member list: no count sent");
+      // Slice 2: the superintendent appeals the fine with its grounds; the suspension's open appeal shows its hearing.
+      const t2 = await page.eval(`${card}?.innerText || ""`);
+      for (const w of ["Appeal of version 1", "Appeal open", "Grounds: The official's report names another coach.", "Hearing on", "Hearing set"])
+        if (!t2.includes(w)) failures.push(`superintendent appeals: "${w}" is missing`);
+      const appealLabel = "Appeal Fine: Maple Elementary";
+      if (!(await page.eval(`!!document.querySelector(${jsLiteral(`button[aria-label="${appealLabel}"]`)})`))) failures.push("superintendent: no Appeal on the fine");
+      if (await page.eval(`!!document.querySelector(${jsLiteral(`button[aria-label^="Appeal Coach suspension"]`)})`)) failures.push("superintendent: Appeal on a version already appealed");
+      await page.eval(`document.querySelector(${jsLiteral(`button[aria-label="${appealLabel}"]`)})?.click()`);
+      const groundsLabel = "Grounds for the appeal (no student names)";
+      if (!(await waitFor(`!!document.querySelector(${jsLiteral(`input[aria-label="${groundsLabel}"]`)})`))) failures.push("superintendent: appealing asks for no grounds");
+      if ((await page.eval(`document.querySelector(${jsLiteral(`input[aria-label="${groundsLabel}"]`)})?.maxLength`)) !== 2000) failures.push("superintendent: grounds aren't up to 2,000 characters");
+      await axeScan(page, "superintendent: appeal grounds", a11y);
+      await page.eval(confirmJs(groundsLabel, "The entry forms were sent on time."));
+      for (let i = 0; i < 50 && !at13Sent.length; i++) await new Promise(r => setTimeout(r, 100));
+      if (JSON.stringify(at13Sent[0]) !== JSON.stringify({ path: "/api/athletics/association-notices/sn1/appeal", grounds: "The entry forms were sent on time." }))
+        failures.push(`superintendent appeal: ${JSON.stringify(at13Sent[0])}`);
+      if (!(await waitFor(`(document.getElementById("toast")?.textContent || "").includes("Appeal filed")`))) failures.push("superintendent appeal: no confirmation");
       if (page.errors.length) failures.push(`superintendent notices: ${page.errors[0].split("\n")[0]}`);
       page.close(); mockSchool = "s1";
 
@@ -3095,6 +3127,15 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       await page.mainText();
       if (!(await waitFor(`(${card}?.innerText || "").includes("Fine: Maple Elementary")`))) failures.push("principal: no state association notices on Clubs & Sports");
       await axeScan(page, "principal: state association notices", a11y);
+      // Slice 2: the principal withdraws the suspension's open appeal with a reason.
+      const withdrawLabel = "Withdraw appeal: Coach suspension: Casey Coach, Falcons Soccer Varsity, Maple Elementary";
+      if (!(await page.eval(`!!document.querySelector(${jsLiteral(`button[aria-label="${withdrawLabel}"]`)})`))) failures.push("principal: no Withdraw appeal");
+      await page.eval(`document.querySelector(${jsLiteral(`button[aria-label="${withdrawLabel}"]`)})?.click()`);
+      if (!(await waitFor(`!!document.querySelector('input[aria-label="Why withdraw the appeal?"]')`))) failures.push("principal: withdrawing asks for no reason");
+      await page.eval(confirmJs("Why withdraw the appeal?", "The coach accepts it"));
+      for (let i = 0; i < 50 && at13Sent.length < 2; i++) await new Promise(r => setTimeout(r, 100));
+      if (JSON.stringify(at13Sent[1]) !== JSON.stringify({ path: "/api/athletics/association-notices/sn2/appeal/withdraw", reason: "The coach accepts it" }))
+        failures.push(`principal withdraw: ${JSON.stringify(at13Sent[1])}`);
       page.close();
 
       state.role = "coach"; page = await Page.open(chrome.port);
@@ -3103,6 +3144,8 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       if (!(await waitFor(`(${card}?.innerText || "").includes("Coach suspension: Casey Coach")`))) failures.push("coach: no own suspension on My teams");
       if ((await page.eval(`${card}?.innerText || ""`)).includes("Fine:")) failures.push("coach: reads a school's fine");
       if (!(await page.eval(`(${card}?.innerText || "").includes("Your state association notices")`))) failures.push("coach: the card isn't headed as their own");
+      if (!(await page.eval(`(${card}?.innerText || "").includes("Appeal open")`))) failures.push("coach: can't read their own suspension's appeal");
+      if (await page.eval(`!!${card}?.querySelector('button[aria-label^="Appeal "], button[aria-label^="Withdraw the appeal"]')`)) failures.push("coach: can file or withdraw an appeal");
       await axeScan(page, "coach: own suspension", a11y);
       page.close();
 
@@ -3115,6 +3158,7 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
         page.close();
       }
       if (saSent.length !== 1) failures.push(`state association notices: ${saSent.length} writes sent, expected 1`);
+      if (at13Sent.length !== 2) failures.push(`state association appeals: ${at13Sent.length} writes sent, expected 2`);
     } finally { page?.close(); ath13 = false; ath14sa = false; mockSchool = "s1"; }
   }
   // ATH-11: the athletic director enters a team in a state championship; the superintendent records a championship,

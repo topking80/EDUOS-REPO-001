@@ -7,7 +7,9 @@
 // oversees (name, school, grade, eligible; nothing else). Slice 3: the Officials and admin groups keep the
 // association's officials list and assign them to the playoff games it oversees. ATH-13 slice 1: the Athletics and admin
 // groups issue, amend, rescind and close sanctions against member schools, teams and adult coaches from the member lists
-// linked districts sent, and mark a fine paid or waived (a record only; no money moves). State stays in memory.
+// linked districts sent, and mark a fine paid or waived (a record only; no money moves). ATH-13 slice 2: the same groups read
+// each sanction's appeals and set the hearing date; only the admin group decides (upheld, reduced, overturned), never the
+// staff member who issued the appealed version (the server refuses it, and the buttons aren't shown). State stays in memory.
 const $ = id => document.getElementById(id);
 const hasPasskeys = typeof window.PublicKeyCredential === "function" && !!navigator.credentials;
 const bytes = s => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(s.length / 4) * 4, "=")), c => c.charCodeAt(0));
@@ -49,7 +51,11 @@ const ERRORS = { last_admin: "The association needs at least one active admin. M
   already_assigned: "That official is already assigned to this game.",
   target_not_member: "That school or team isn't on the district's member list any more. Reload the page.", invalid_terms: "Check the terms for this kind of sanction and the appeal date.",
   invalid_sanction: "Check who the sanction is against: a coach suspension names a coach, and a forfeit or postseason ban names a team.",
-  not_in_force: "That sanction was rescinded or closed, so it can't change.", already_marked: "That fine is already marked.", sanction_not_found: "That sanction wasn't found. Reload the page." };
+  not_in_force: "That sanction was rescinded or closed, so it can't change.", already_marked: "That fine is already marked.", sanction_not_found: "That sanction wasn't found. Reload the page.",
+  appeal_not_open: "That appeal isn't open any more. Reload the page.", appeal_not_found: "That appeal wasn't found. Reload the page.",
+  already_set: "The hearing is already on that day.", invalid_hearing: "Choose a hearing date of today or later.", already_decided: "That appeal is already decided.",
+  issuer_cannot_decide: "You issued this version, so another admin decides its appeal.", admin_group_required: "Only the association's admin group decides appeals.",
+  appeal_changed: "The district filed or closed an appeal meanwhile. Reload the page.", invalid_decision: "Choose a decision and give a reason." };
 const refused = (res, fallback) => ERRORS[res.body?.error] || fallback;
 const https = v => /^https:\/\/[^\s]+$/i.test(v);
 const outLink = (href, text) => https(href || "") ? el("a", { href, target: "_blank", rel: "noopener noreferrer nofollow" }, text, el("span", { class: "sr" }, " (opens in a new tab)")) : null;
@@ -72,6 +78,10 @@ const SANCTION_REASONS = { ineligible_participant: "Ineligible participant", con
 const SANCTION_STATUS = { in_force: "In force", rescinded: "Rescinded", closed: "Closed" };
 const SANCTION_CHANGES = { issued: "Issued", amended: "Amended", rescinded: "Rescinded", closed: "Closed", fine_paid: "Fine marked paid", fine_waived: "Fine waived" };
 const FINE_STATUS = { unpaid: "Not paid", paid: "Paid", waived: "Waived" };
+// ATH-13 slice 2: appeals.
+const APPEAL_STATUS = { open: "Open", withdrawn: "Withdrawn by the district", decided: "Decided", superseded: "Closed by an amendment" };
+const APPEAL_DECISIONS = { upheld: "Upheld", reduced: "Reduced (a new version)", overturned: "Overturned (rescinded)" };
+const APPEAL_CHANGES = { filed: "Filed by the district", withdrawn: "Withdrawn by the district", hearing_set: "Hearing set", decided: "Decided", superseded: "Closed by an amendment" };
 const money = cents => (cents / 100).toLocaleString(undefined, { style: "currency", currency: "USD" });
 
 // ---------- public side ----------
@@ -423,6 +433,40 @@ async function sanctionsArea(box, m, p) {
       el("button", { type: "button", class: "secondary", onclick: () => { slot.replaceChildren(...back); back[0]?.focus?.(); } }, "Cancel")));
     slot.querySelector("select, input, textarea")?.focus();
   };
+  // One appeal: its grounds and history; the hearing date for an open one; the decision for an admin who didn't issue that version.
+  const appealItem = (s, label, a, q) => {
+    const path = `/appeals/${enc(a.id)}`, name = `the appeal of ${label}, version ${a.version}`;
+    const decideBy = (decision, reason) => post(`${path}/decide`, { decision, reason }, `Decided: ${APPEAL_DECISIONS[decision]}. The district is told.`, "Couldn't record the decision.");
+    const reduceForm = slot => {
+      const back = [...slot.childNodes], tf = termsFields(`${q}-r`, s.sanctionKind, s);
+      const why = el("input", { id: `${q}-r-why`, required: true, minlength: 3, maxlength: 500 });
+      slot.replaceChildren(el("form", { class: "stack", onsubmit: submitting(async () => {
+          const t = tf.read();
+          if (!t) return;
+          if (why.value.trim().length < 3) { say("Give a reason of at least 3 characters."); return why.focus(); }
+          await post(`${path}/decide`, { decision: "reduced", reason: why.value.trim(), terms: t }, "Reduced. The district has the new version.", "Couldn't record the decision. Check the fields.");
+        }) }, el("h5", {}, "Reduce: the new terms"), ...tf.rows, field(`${q}-r-why`, "Why reduce it", why), el("button", { type: "submit" }, "Save decision"),
+        el("button", { type: "button", class: "secondary", onclick: () => { slot.replaceChildren(...back); back[0]?.focus?.(); } }, "Cancel")));
+      slot.querySelector("select, input, textarea")?.focus();
+    };
+    const hearingOn = el("input", { id: `${q}-hearing`, type: "date", required: true, value: a.hearingOn || "" });
+    const act = (text, aria, onclick) => el("span", {}, el("button", { type: "button", class: "secondary", "aria-label": `${aria} ${name}`, onclick }, text));
+    return el("li", { class: "block" }, el("h5", {}, `Appeal of version ${a.version}`),
+      el("p", { class: "when" }, [APPEAL_STATUS[a.status] || a.status, `Filed ${when(a.filedAt)}`, a.hearingOn ? `Hearing ${day(a.hearingOn)}` : null,
+        a.decision ? APPEAL_DECISIONS[a.decision] || a.decision : null, a.delivering ? null : "The district unlinked, so changes no longer reach it"].filter(Boolean).join(" · ")),
+      el("p", {}, `Grounds: ${a.grounds}`),
+      el("ul", { class: "list" }, (a.history || []).map(x => el("li", {}, `${APPEAL_CHANGES[x.change] || x.change}${x.decision ? `: ${APPEAL_DECISIONS[x.decision] || x.decision}` : ""}`
+        + `${x.change === "hearing_set" && x.hearingOn ? ` for ${day(x.hearingOn)}` : ""}, ${when(x.at)}${x.note ? `: ${x.note}` : ""}`))),
+      a.status === "open" ? el("form", { class: "row", onsubmit: submitting(async () => {
+          if (!hearingOn.value) return hearingOn.focus();
+          await post(`${path}/hearing`, { hearingOn: hearingOn.value }, `Hearing set for ${day(hearingOn.value)}. The district is told.`, "Couldn't set the hearing.");
+        }) }, field(`${q}-hearing`, "Hearing date", hearingOn), el("button", { type: "submit" }, a.hearingOn ? "Move hearing" : "Set hearing")) : null,
+      a.status === "open" && a.canDecide ? el("div", { class: "row" },
+        act("Uphold", "Uphold", e => withReason(e.currentTarget.parentNode, "Why uphold it?", "Uphold", reason => decideBy("upheld", reason))),
+        act("Reduce", "Reduce", e => reduceForm(e.currentTarget.closest("li"))),
+        act("Overturn", "Overturn", e => withReason(e.currentTarget.parentNode, "Why overturn it? The sanction is rescinded", "Overturn", reason => decideBy("overturned", reason))))
+        : a.status === "open" ? el("p", { class: "note" }, a.issuedByYou ? "You issued this version, so another admin decides its appeal." : "The association's admin group decides appeals.") : null);
+  };
   const item = (s, n) => {
     const label = `${SANCTION_KINDS[s.sanctionKind] || s.sanctionKind}: ${sanctionTarget(s)}`, path = `/sanctions/${enc(s.id)}`;
     const act = (text, aria, onclick) => el("button", { type: "button", class: "secondary", "aria-label": `${aria} ${label}`, onclick }, text);
@@ -441,11 +485,13 @@ async function sanctionsArea(box, m, p) {
           el("span", {}, act("Mark paid", "Mark paid:", e => withReason(e.currentTarget.parentNode, "How was it paid? For example, check number", "Mark paid",
             reason => post(`${path}/fine`, { mark: "paid", reason }, "Marked paid. The district is told.", "Couldn't mark it.")))),
           el("span", {}, act("Waive", "Waive", e => withReason(e.currentTarget.parentNode, "Why waive it?", "Waive",
-            reason => post(`${path}/fine`, { mark: "waived", reason }, "Waived. The district is told.", "Couldn't waive it."))))] : null) : null);
+            reason => post(`${path}/fine`, { mark: "waived", reason }, "Waived. The district is told.", "Couldn't waive it."))))] : null) : null,
+      (s.appeals || []).length ? el("ul", { class: "list", "aria-label": `Appeals: ${label}` }, s.appeals.map((a, k) => appealItem(s, label, a, `${p}-ap${n}-${k}`))) : null);
   };
 
   box.replaceChildren(el("h3", {}, "Sanctions"),
     el("p", { class: "note" }, "Sanctions against member schools, their teams and adult coaches, from the member lists linked districts sent (names only). Each change is signed and sent to that district at once. EduOS records them only: nothing changes eligibility or entries."),
+    el("p", { class: "note" }, "A district may appeal each version by its appeal date. Set the hearing date here; only the admin group decides, and never the person who issued that version. Amending a sanction closes its open appeal."),
     d.sanctions.length ? el("ul", { class: "list" }, d.sanctions.map(item)) : el("p", { class: "note" }, "No sanctions recorded."),
     issueForm);
 }
