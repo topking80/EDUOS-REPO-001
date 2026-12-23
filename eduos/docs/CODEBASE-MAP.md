@@ -219,7 +219,8 @@ the list published as https.
 
 Some work runs as jobs, not routes, started by `package.json` scripts: database migrations, the synthetic
 [restore rehearsal](MIGRATIONS.md#restore-rehearsal-inf-05) (`scripts/restore-drill.js`), the [rollback rehearsal](ROLLBACK.md)
-(`test/integration/rollback.test.js`, skipped unless given the previous release's commit), retention,
+(`test/integration/rollback.test.js`, skipped unless given the previous release's commit), the
+[load run](PERFORMANCE.md#load-many-sessions-at-once) (`test/integration/load.test.js`, skipped unless asked for), retention,
 webhook delivery, SIS sync, donation charges, arrival escalations and history preservation.
 
 The API starts `src/cox-reminders.js` for Classroom Exchange. It also queues command notices from
