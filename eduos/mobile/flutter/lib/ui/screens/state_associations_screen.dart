@@ -383,7 +383,9 @@ class _AssociationNoticesEntryState extends State<AssociationNoticesEntry> {
       await AppScope.read(context).api.post(path, body);
       if (!mounted) return;
       toast(context, done);
-      setState(() => _notices = _load());
+      setState(() {
+        _notices = _load();
+      });
     } on ApiException catch (e) {
       if (mounted) toast(context, _appealErrors[e.error] ?? (e.isOffline ? 'You\'re offline. Nothing was sent.' : 'Couldn\'t send it. Try again.'));
     } finally {
