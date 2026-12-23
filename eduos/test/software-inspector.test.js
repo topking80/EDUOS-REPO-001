@@ -143,11 +143,30 @@ describe("software inspector inventory", () => {
     assert.deepEqual([...of("caller"), ...of("test-reference")].map(f => [f.evidence.path, f.status]), [["public/app.js", "inferred"], ["test/r.test.js", "inferred"]]);
   });
 
+  it("traces one feature with a location on every fact and asks about what it did not find", () => {
+    const tree = {
+      "src/pets.js": 'app.get("/api/pets", requireSession, async () => {});\napp.post("/api/pets/:id", requireSession, requireCsrf, async () => {});\n',
+      "db/1_pets.sql": "CREATE TABLE pets (id int);\nALTER TABLE pets ENABLE ROW LEVEL SECURITY;\nCREATE TABLE cars (id int);\n",
+      "db/grants.sql": "GRANT SELECT ON cars, pets TO app;\nGRANT SELECT ON cars TO app;\n", "test/pets.test.js": 'get("/api/pets");\n',
+    };
+    for (const [rel, text] of Object.entries(tree)) put(`feature/${rel}`, text);
+    const out = path.join(base, "traced");
+    execFileSync(process.execPath, [CLI, path.join(base, "feature"), "--out", out, "--feature", "Pets"]);
+    const t = JSON.parse(fs.readFileSync(path.join(out, "feature.json"), "utf8"));
+    assert.deepEqual(t.data.map(f => `${f.type} ${f.evidence.path}:${f.evidence.lines[0]}`), ["table db/1_pets.sql:1", "rls db/1_pets.sql:2", "grant db/grants.sql:1"]);
+    assert.deepEqual(t.routes.map(f => f.route), ["/api/pets", "/api/pets/:id"]);
+    assert.deepEqual(t.tests.map(f => [f.evidence.path, f.status]), [["test/pets.test.js", "inferred"]]);
+    assert.deepEqual(t.questions, ["pets: no literal statement to FORCE row-level security was found; it may be applied by name at run time.", "/api/pets/:id: no test file names this path."]);
+    for (const f of [...t.data, ...t.routes, ...t.callers, ...t.tests, ...t.imports, ...t.unknowns]) assert.ok(f.evidence.path && f.evidence.lines[0] > 0);
+    assert.match(fs.readFileSync(path.join(out, "feature.md"), "utf8"), /## 7\. Open questions/);
+    assert.equal(spawnSync(process.execPath, [CLI, path.join(base, "feature"), "--out", out, "--feature", "ab"]).status, 2);
+  });
+
   it("imports nothing that could reach a network or run a program", () => {
-    for (const file of ["cli.js", "inventory.js", "sourcemap.js", "architecture.js"]) {
+    for (const file of ["cli.js", "inventory.js", "sourcemap.js", "architecture.js", "trace.js"]) {
       const source = fs.readFileSync(new URL(`../tools/software-inspector/${file}`, import.meta.url), "utf8");
       const imports = [...source.matchAll(/from "([^"]+)"/g)].map(m => m[1]);
-      for (const from of imports) assert.ok(["node:crypto", "node:fs", "node:path", "node:util", "./inventory.js", "./sourcemap.js", "./architecture.js"].includes(from), `${file}: ${from}`);
+      for (const from of imports) assert.ok(["node:crypto", "node:fs", "node:path", "node:util", "./inventory.js", "./sourcemap.js", "./architecture.js", "./trace.js"].includes(from), `${file}: ${from}`);
       assert.ok(!/\bimport\("|\brequire\("|\bfetch\(|\beval\(|getBuiltinModule/.test(source), file);
     }
   });

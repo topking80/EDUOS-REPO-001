@@ -48,7 +48,8 @@ export function architecture(files, contents) {
         const clean = m[0].trim().replace(/\s+/g, " ");
         if (type === "dynamic-sql") add(type, f.path, line, "unknown", `${f.path} builds row security or grants for names chosen at run time`, "The table names are not in this statement.", {}, end);
         else add(type, f.path, line, "observed", clean.slice(0, 300), "A statement in a SQL file; later files can change it.",
-          { object: type === "policy" ? m[3] : type === "grant" ? undefined : m[1] }, end);
+          type === "grant" ? { objects: (/\bON\s+(?:TABLE\s+|FUNCTION\s+|SEQUENCE\s+)?([\s\S]*)/i.exec(m[2])?.[1] ?? "").match(/\w+/g) ?? [] }
+            : { object: type === "policy" ? m[3] : m[1] }, end);
       }
     } else if (f.language === "javascript" && !isTest(f.path)) {
       for (const m of text.matchAll(ROUTE)) {
