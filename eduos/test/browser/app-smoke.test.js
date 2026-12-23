@@ -5517,6 +5517,92 @@ test("OPS-09: lunch staff search, serve and void while leaders see counts only",
   }
 });
 
+test("OPS-10 meal accounts respect role boundaries and show signed activity", { skip: !CHROME && !required && "Chrome not installed" }, async t => {
+  const chrome = await startChrome(t);
+  for (const role of ["lunch_staff", "principal", "superintendent", "parent"]) {
+    const { server, state, port } = await startServer();
+    t.after(() => { server.closeAllConnections?.(); server.close(); });
+    state.role = role;
+    const page = await Page.open(chrome.port);
+    t.after(() => page.close());
+    appearance = role === "superintendent" ? "light" : "dark";
+    try {
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/${role === "parent" ? "mealaccounts" : "meals"}` });
+      assert.match(await page.mainText(), /Meal accounts/, role + JSON.stringify(page.errors));
+    } finally { appearance = "dark"; }
+    const view = await page.eval(`(async () => {
+      const original = window.fetch;
+      window.calls = [];
+      let balanceCents = -325;
+      window.fetch = async (path, init) => {
+        if (path === "/api/csrf") return Response.json({ csrfToken: "smoke" });
+        if (path === "/api/schools") return Response.json({ data: [{ id: "s1", name: "Maple" }] });
+        if (!path.startsWith("/api/meal-service/")) return original(path, init);
+        calls.push([path, init.body && JSON.parse(init.body)]);
+        if (path.includes("account-learners?")) return Response.json({ data: [{ id: "c1", displayName: "Alice A" }] });
+        if (path.includes("/prices?")) return Response.json({ data: { current: [{ service: "lunch", category: "paid", priceCents: 325 }] } });
+        if (init.method === "POST") {
+          if (!init.headers["x-csrf-token"]) throw Error("Missing CSRF");
+          balanceCents += JSON.parse(init.body).amountCents;
+        }
+        return Response.json({ data: { balanceCents, entries: [{ kind: "charge", amountCents: -325, recordedAt: "2026-01-01T12:00Z" }] } });
+      };
+      const button = label => [...document.querySelectorAll("main button")].find(b => b.textContent.includes(label));
+      const wait = async fn => {
+        for (let i = 0; i < 100; i++) { if (fn()) return; await new Promise(r => setTimeout(r, 20)); }
+        throw Error(document.querySelector("main").innerText);
+      };
+      if (${role !== "parent"}) {
+        await wait(() => button("Meal accounts"));
+        button("Meal accounts").click();
+        await wait(() => button("Find account"));
+        const school = document.querySelector("main select");
+        if (school) school.value = "s1";
+        button("School meal prices").click();
+        await wait(() => document.querySelector("main").innerText.includes("lunch · paid"));
+        document.querySelector("main input").value = "Alice";
+        button("Find account").click();
+      }
+      await wait(() => button("Alice A"));
+      button("Alice A").click();
+      await wait(() => document.querySelector("main").innerText.includes("Balance"));
+      return document.querySelector("main").innerText;
+    })()`);
+    assert.match(view, /Balance -\$3.25.*Meal charge · -\$3.25/s);
+    assert.equal(view.includes("Record deposit"), ["lunch_staff", "superintendent"].includes(role));
+    assert.equal(view.includes("Record correction"), role === "superintendent");
+    const checks = [];
+    await axeScan(page, role, checks);
+    await focusScan(page, role, checks);
+    await layoutScan(page, role, checks);
+    await page.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+    await page.eval('Object.assign(document.documentElement.dataset, { contrast: "more", text: "larger", spacing: "more", motion: "reduce" })');
+    await axeScan(page, role + " preferences", checks);
+    await page.send("Emulation.setEmulatedMedia", { features: [{ name: "forced-colors", value: "active" }] });
+    assert.equal(await page.eval("document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1"), true);
+    assert.deepEqual([...checks], []);
+    const correction = role === "superintendent";
+    if (role === "lunch_staff" || correction) {
+      await page.eval(`(async () => {
+        const form = [...document.querySelectorAll("main form")].at(-1);
+        form.elements[0].value = "${correction ? "-2.50" : "10.25"}";
+        form.elements[1].value = "Receipt";
+        form.requestSubmit();
+        for (let i = 0; i < 100 && form.closest("section")?.inert; i++) await new Promise(r => setTimeout(r, 10));
+      })()`);
+      const updated = await page.eval('document.querySelector("main").innerText');
+      assert.match(updated, /recorded\./);
+      assert.ok(updated.includes(correction ? "Balance -$5.75" : "Balance $7.00"));
+    }
+    const calls = await page.eval("calls");
+    assert.ok(calls.every(([path]) => !path.includes("eligibility")));
+    assert.deepEqual(calls.filter(([, body]) => body), correction ? [["/api/meal-service/accounts/c1/corrections", { amountCents: -250, reason: "Receipt" }]]
+      : role === "lunch_staff" ? [["/api/meal-service/accounts/c1/deposits", { amountCents: 1025, note: "Receipt" }]] : []);
+    assert.deepEqual(page.errors, []);
+    page.close();
+  }
+});
+
 test("COS-01 district morning brief renders authorized counts, unavailable counts, and real navigation", { skip: !CHROME && !required && "Chrome not installed", timeout: 90000 }, async t => {
   const { server, state, port } = await startServer();
   t.after(() => { server.closeAllConnections?.(); server.close(); });
