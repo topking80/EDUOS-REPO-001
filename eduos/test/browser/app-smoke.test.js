@@ -14,6 +14,7 @@ import http from "node:http";
 import path from "node:path";
 import { CHROME, startChrome, Page } from "./cdp.js";
 import { METHODS, PROCESSORS } from "../../src/commerce/catalog.js";
+import { prepareSchoolMorningBrief } from "../../src/school-morning-brief.js";
 
 const APP_DIR = new URL("../../public/app/", import.meta.url);
 const ui = fs.readFileSync(new URL("app.js", APP_DIR), "utf8");
@@ -122,7 +123,7 @@ const roleTabs = (() => {
   return out;
 })();
 
-const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".mp4": "video/mp4", ".wav": "audio/wav", ".webmanifest": "application/manifest+json" };
+const TYPES = { ".png": "image/png", ".vtt": "text/vtt", ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".mp4": "video/mp4", ".wav": "audio/wav", ".webmanifest": "application/manifest+json" };
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
 
 // LTI-02: when set, the course list holds one course whose assignment has a tool link.
@@ -153,6 +154,9 @@ let lrn01 = false, alignSent = [];
 let lrn03 = false, courseAlignSent = [];
 // LRN-05: when set (with withCourse), the bank has a draft and an approved question, and Math 3 has a quiz.
 let lrn05 = false, bankSent = [];
+// LRN-06 slice 2: when set, Math 3 has two groups (Alice A in "Extra practice", "Extension" empty) and a draft quiz with a version
+// for "Extra practice", which Alice and her family read as the quiz's own instructions. lrn06Trail lists every role that asked for groups.
+let lrn06 = false, lrn06Sent = [], lrn06Trail = [];
 // LRN-12: when set, the district has a draft and a published workforce credential, and the published one has a live and a voided record.
 let lrn12 = false, wfcSent = [];
 // LRN-13: when set, the district has a draft and a published continuing education activity, and the teacher has credits.
@@ -203,7 +207,8 @@ const ath13Notices = role => role === "superintendent" || role === "principal"
   ? [{ ...AT13_FINE, appeals: [], canAppeal: true, canWithdraw: true }, { ...AT13_SUSPENSION, appeals: [AT13_APPEAL], canAppeal: false, canWithdraw: true }]
   : role === "coach" ? [{ ...AT13_SUSPENSION, appeals: [AT13_APPEAL], canAppeal: false, canWithdraw: false }] : [];
 const MC_ANA = "a1111111-0000-4000-8000-000000000001", MC_BEN = "b2222222-0000-4000-8000-000000000002", MC_CARA = "c3333333-0000-4000-8000-000000000003";
-const MC_TRAINER = "d4444444-0000-4000-8000-000000000004", SS_ID = "5a000001-0000-4000-8000-000000000005", SS_CHILD = "c1000001-0000-4000-8000-000000000006";
+const MC_TRAINER = "d4444444-0000-4000-8000-000000000004", SS_ID = "5a000001-0000-4000-8000-000000000005", SS_CHILD = "c1000001-0000-4000-8000-000000000006",
+  SS_PROOF = "5f000001-0000-4000-8000-000000000007";
 // FIN-02: the district budget screen reads the school list; most screens don't ask for it.
 let withSchools = false;
 // UI-02: the school theme the app receives; the light pass switches its appearance.
@@ -317,6 +322,9 @@ function mockApi(role, pathname, failWebhookLoads = false) {
     }
   }
   if (trn01) switch (pathname) {
+    case "/api/substitute-coverage/shifts": return { data: ["s1", "s2"].map(schoolId => ({
+      id: "shift-" + schoolId, schoolId, roleNeeded: "bus_driver", status: "assigned", shiftDate: "2026-12-22", shiftWindow: "full_day", substituteUserId: "u-driver"
+    })) };
     case "/api/transport/routes": return { data: [
       { id: "rt1", name: "North", bus_label: "Bus 12", direction: "am", school_id: "s1", driver_user_id: null, driver_name: null, status: "active", stops: [
         { id: "sp1", seq: 1, name: "Oak St", time: "07:10", is_school: false, riders: [{ studentId: "st1", name: "Alice A", grade: "3", status: "expected", at: null }] },
@@ -338,6 +346,36 @@ function mockApi(role, pathname, failWebhookLoads = false) {
       { id: "ce2", topic_code: "mandated_reporter_training", topic_label: "Mandated reporter training", credit_type: "contact_hours", credit_type_label: "Contact hours", credit_amount: "2", delivery_code: "online_self_paced", delivery_label: "Self-paced online", provider_code: "state_education_agency", provider_label: "State education agency", status: "draft" }] };
     case "/api/staff/continuing-education/activities/ce1/completions": return { data: [
       { id: "cc1", staff_user_id: "u-teacher", activity_id: "ce1", completed_on: "2026-09-12", credit_type: "contact_hours", credit_amount: "3", verification_code: "attendance_roster_verified", verification_label: "Attendance roster verified" }] };
+  }
+  if (lrn06) {
+    if (pathname === "/api/learning/courses/k1/groups") {
+      lrn06Trail.push(role);
+      return role === "teacher" ? { data: { courseId: "k1", canPlace: true, groups: [
+        { id: "g1", name: "Extra practice", archivedAt: null, createdAt: now, members: [{ studentId: "st1", name: "Alice A" }] },
+        { id: "g2", name: "Extension", archivedAt: null, createdAt: now, members: [] }] } } : null;
+    }
+    const learner = role === "pupil" || role === "parent";
+    const quiz = { id: "qz6", courseId: "k1", lessonId: null, title: "Fractions quiz", kind: "quiz", category: "Quizzes", points: 2, dueAt: null, status: learner ? "published" : "draft",
+      rubric: null, maxAttempts: 1, retakePolicy: "highest", timeLimitMinutes: null, standards: [], canManage: !learner, itemCount: 1 };
+    switch (pathname) {
+      case "/api/learning/courses": return { data: { courses: [{ id: "k1", title: "Math 3", subject: "Math", gradeLevel: "3", term: "Fall", teacher: "Teacher S1", teacher_name: "Teacher S1", status: "active",
+        students: 2, lessons: 0, grade: null, mastery: { average: 0, mastered: 0, total: 0 } }] } };
+      case "/api/learning/courses/k1": return { data: { id: "k1", title: "Math 3", subject: "Math", gradeLevel: "3", term: "Fall", teacher: "Teacher S1", canManage: role === "teacher", standards: [], units: [],
+        assignments: [{ id: "qz6", lesson_id: null, title: "Fractions quiz", kind: "quiz", category: "Quizzes", points: 2, due_at: null, status: quiz.status, max_attempts: 1, time_limit_minutes: null }],
+        ...(learner ? { learner: { id: "st1", name: "Alice A" }, grade: null, mastery: { mastered: 0, total: 0 } }
+          : { students: [{ student_id: "st1", display_name: "Alice A", grade_level: "3" }, { student_id: "st2", display_name: "Ben B", grade_level: "3" }] }) } };
+      case "/api/learning/progress": return { data: { children: [{ id: "st1", name: "Alice A" }], learner: { id: "st1", name: "Alice A", grade: "3" }, fundFootnote: null, accommodations: null,
+        courses: [{ id: "k1", title: "Math 3", subject: "Math", term: "Fall", teacher: "Teacher S1", grade: null, mastery: { mastered: 0, total: 0, average: 0 }, standards: [], recent: [],
+          work: [{ id: "qz6", title: "Fractions quiz", kind: "quiz", category: "Quizzes", points: 2, dueAt: now, status: "not_started", earned: null, feedback: null, missing: false, counted: false,
+            attempts: 0, maxAttempts: 1, retakePolicy: "highest", canRetake: false }] }],
+        finalGrades: [], credentials: [], practice: [] } };
+      // The server sends a learner and their family only their own version's instructions and due date, never a group.
+      case "/api/learning/assignments/qz6": return learner
+        ? { data: { ...quiz, instructions: "Use the fraction strips.", dueAt: now, attempts: [], accommodations: { extraTimePct: 0, readAloud: false }, effectiveMinutes: null } }
+        : { data: { ...quiz, instructions: "Cut the shape in half.", items: [{ id: "i0", seq: 1, kind: "numeric", prompt: "Half of 6?", choices: null, points: 2, standardId: null, answerKey: { value: 3 } }],
+          versions: [{ id: "v1", groupId: "g1", groupName: "Extra practice", instructions: "Use the fraction strips.", dueAt: null, updatedAt: now, ownQuestions: true,
+            items: [{ id: "i1", seq: 1, kind: "mc", prompt: "Half of 4?", choices: ["1", "2"], points: 2, standardId: null, answerKey: { index: 1 } }] }], submissions: [] } };
+    }
   }
   if (lrn05) switch (pathname) {
     case "/api/assessment-bank/items": return { data: [
@@ -686,7 +724,10 @@ function mockApi(role, pathname, failWebhookLoads = false) {
     case "/api/staff-management": return { data: { absences: [], shifts: role === "teacher" ? [
       { id: "shift1", staff_user_id: "u1", display_name: "Smoke Test", shift_date: today(), starts_at: "08:00", ends_at: "09:00", department: "library", assignment: "Morning library check-in", status: "scheduled" }
     ] : [], coverage: [], staffing: [] } };
-    case "/api/transport/today": return { data: { routes: [], riders: role === "teacher" ? [
+    case "/api/transport/substitute-handoffs": return { data: [{ id: "h1", route_id: "rt1", service_date: "2026-12-22", substitute_user_id: "u-driver", status: "active" }] };
+    case "/api/transport/today": return { data: { routes: role === "driver" ? [
+      { id: "rt1", name: "North", bus_label: "Bus 12", direction: "am", school_name: "Maple", stops: [], counts: { onBoard: 0, expected: 0, alighted: 0 } }
+    ] : [], riders: role === "teacher" ? [
       { display_name: "Alice A", bus_label: "Bus 12", route_name: "North", direction: "am", stop_name: "Oak St", status: "boarded" }
     ] : [] } };
     // TRN-02 (0.6): driver assignment and weekly plans for principals and the superintendent.
@@ -761,6 +802,9 @@ function mockApi(role, pathname, failWebhookLoads = false) {
       unmatchedTeachers: [{ externalId: "tch-2", reason: "no_matching_eduos_teacher", name: "New Hire", email: "new.hire@d1.test" }] } };
     // 37.7.0 commerce (sandbox) screens.
     // COACH-01: a team the teacher coaches; the coach workspace; its staff list.
+    case "/api/students/s1/physical-forms": return { data: [{ id: "f1", waiting: true, scannedAt: "2026-12-01T12:00:00Z" }] };
+    case "/api/sports/physical-teams": return { data: [{ id: "a1", title: "Falcons Soccer" }] };
+    case "/api/activities/a1/physicals": return { data: { students: [{ studentId: "s1", name: "Gia Hart", status: "missing" }], summary: { missing: 1 } } };
     case "/api/activities": return { data: [{ id: "a1", school_id: "s1", schoolId: "s1", kind: "sport", title: "Falcons Soccer", description: "", grade_min: null, grade_max: null, meeting_details: "Mon/Wed 3:30", status: "published", member_count: 2, school_name: "Maple", ...(role === "pupil" ? { myStatus: "active" } : {}) }] };
     // Student app Phase D: a learner's own loans for the Today card.
     // APP-09 (1.2a, 1.2b): the desk's holds, overdue books and the notices sent.
@@ -861,11 +905,18 @@ function mockApi(role, pathname, failWebhookLoads = false) {
       { id: "lr1", title: "Fractions picture book", type: "ebook", source: { name: "Open Library", url: "https://example.org/f" }, license: { name: "CC BY 4.0", url: null, status: "approved" },
         grades: ["2", "4"], subjects: ["Math"], audience: "everyone", version: "1", status: "published", yours: false, missing: [] },
       { id: "lr2", title: "Evacuation procedures", type: "pdf", source: { name: "State OEM", url: "https://example.org/e" }, license: { name: "Public domain", url: null, status: "unreviewed" },
-        grades: ["k", "12"], subjects: [], audience: "emergency_staff", version: "2026", status: "draft", yours: false, missing: ["licence approval"] }],
+        grades: ["k", "12"], subjects: [], audience: "emergency_staff", version: "2026", status: "draft", yours: false, missing: ["licence approval"] },
+      { id: "lr3", title: "The Bill of Rights: A Transcription", type: "reference", source: { name: "National Archives" },
+        license: { name: "Rights not stated (link only)", status: "unreviewed" }, grades: ["k", "12"], subjects: ["Social studies"], audience: "everyone",
+        version: "Checked 2026-12-23", status: "draft", yours: true, missing: ["licence approval", "checksum"],
+        provenance: { source: "National Archives", checked: "2026-12-23", use: "link_only", rights: "none on the page", rightsUrl: "http://example.org/unsafe" } }],
       collections: [{ id: "lk1", name: "Grade 3 math", description: null, reviewBy: "2027-06-30", status: "draft", items: ["lr1"], schools: 0 }] } };
     case "/api/resource-collections/available": return { data: [{ id: "lk1", name: "Grade 3 math", description: "Picture books", reviewBy: null, items: 1, selected: false }] };
     case "/api/resources": return { data: [{ id: "lr1", title: "Fractions picture book", type: "ebook", source: { name: "Open Library", url: "https://example.org/f" }, license: { name: "CC BY 4.0", url: null },
-      grades: ["2", "4"], subjects: ["Math"], audience: "everyone", version: "1", status: "published" }] };
+      grades: ["2", "4"], subjects: ["Math"], audience: "everyone", version: "1", status: "published" },
+      { id: "lr4", title: "Archive images", type: "reference", source: { name: "National Archives", url: "https://example.org/images" },
+        license: { name: "Public domain" }, grades: ["k", "12"], audience: "everyone", status: "published",
+        provenance: { source: "National Archives", checked: "2026-12-23", use: "redistributable", rights: "Credit <em>Archives</em>", rightsUrl: "https://example.org/rights" } }] };
     // HSP-06 part 3: districts in the learner transfer workflow.
     case "/api/transfers/settings": return { data: { enabled: true } };
     case "/api/transfers": return { data: [] };
@@ -1096,10 +1147,15 @@ function mockApi(role, pathname, failWebhookLoads = false) {
       counts: { present: 17, tardy: 1, absent: 1, excused: 1, other: 0, marked: 20 },
       marks: [{ date: now.slice(0, 10), status: "present" }, { date: "2026-11-20", status: "tardy" }, { date: "2026-11-19", status: "absent" }] } };
     // COS-01: the Chief of Staff's overview and tracker (counts only; staff owners).
-    case "/api/cos/overview": return { data: { generatedAt: now, followups: { open: 2, overdue: 1, dueThisWeek: 1, doneThisWeek: 0 },
-      district: { waiting: { access_request: { count: 1, oldestDays: 3 } } },
-      schools: [{ schoolId: "s1", name: "Maple", day: now.slice(0, 10), attendance: { marked: 120, present: 112, absent: 6, tardy: null },
-        activeSafetyIncidents: 0, openServiceWork: 3, coverageNeeded: 1, waiting: { app_request: { count: 2, oldestDays: 5 } } }] } };
+    case "/api/cos/overview": {
+      const overview = { generatedAt: now, followups: { open: 2, overdue: 1, dueThisWeek: 1, doneThisWeek: 0 },
+        district: { waiting: { access_request: { count: 1, oldestDays: 3 } } },
+        schools: [{ schoolId: "11111111-1111-4111-8111-111111111111", name: "Maple", day: now.slice(0, 10), attendance: { marked: 120, present: 112, absent: 6, tardy: null },
+          activeSafetyIncidents: 1, openServiceWork: 3, coverageNeeded: 1, openReferrals: 0, activeSupportPlans: 0, waiting: { app_request: { count: 2, oldestDays: 5 } } },
+          { schoolId: "22222222-2222-4222-8222-222222222222", name: "Oak", day: now.slice(0, 10), attendance: { marked: null, present: null, absent: null, tardy: null },
+            activeSafetyIncidents: 0, openServiceWork: 0, coverageNeeded: 0, openReferrals: 0, activeSupportPlans: 0, waiting: {} }] };
+      return { data: { ...overview, morningBrief: prepareSchoolMorningBrief(overview) } };
+    }
     case "/api/cos/staff": return { data: [{ userId: "u-t1", name: "Teacher S1", role: "teacher", schoolId: "s1", schoolName: "Maple" }] };
     case "/api/cos/followups": return { data: [
       { id: "f1", title: "Send the volunteer schedule to the board", detail: "Due before Friday's meeting.", schoolId: "s1", schoolName: "Maple", ownerUserId: "u-t1", ownerName: "Teacher S1",
@@ -1162,6 +1218,14 @@ function startServer() {
   const state = { role: "parent", calendarRequests: [], calendarError: false, endpointOps: { issued: 0, revoked: 0, urls: [] } };
   const server = http.createServer((req, res) => {
     const { pathname, searchParams } = new URL(req.url, "http://x");
+    if (pathname === "/api/cos/overview" && state.cosTest) {
+      state.cosTest.requests.push({ role: state.role, method: req.method });
+      const authorized = ["chief_of_staff", "superintendent"].includes(state.role);
+      const data = mockApi(state.role, pathname).data;
+      if (state.cosTest.invalid) data.morningBrief = { status: "unavailable", generatedAt: null, schools: [], district: null };
+      res.writeHead(authorized ? 200 : 403, { "content-type": "application/json", "cache-control": "no-store" });
+      return res.end(JSON.stringify(authorized ? { data } : { error: "chief_of_staff_office_only" }));
+    }
     if (pathname === "/api/district-calendar-notices") {
       state.calendarRequests.push({ role: state.role, method: req.method, from: searchParams.get("from"), to: searchParams.get("to") });
       const notices = state.calendarNotices ?? (state.role === "parent" ? [{ kind: "snow_day", startDate: "2026-12-12", endDate: "2026-12-13" }]
@@ -1330,7 +1394,7 @@ function startServer() {
           res.writeHead(refused ? 409 : 201, { "content-type": "application/json", "cache-control": "no-store" });
           res.end(JSON.stringify(refused ? { error: "purchase_order_requires_budget_line" } : { data: { id: "pr9" } })); });
       }
-      if (trn01 && pathname.startsWith("/api/transport/routes") && ["POST", "PATCH", "PUT"].includes(req.method)) {
+      if (trn01 && (pathname.startsWith("/api/transport/routes") || pathname.startsWith("/api/transport/substitute-handoffs/")) && ["POST", "PATCH", "PUT"].includes(req.method)) {
         let raw = ""; req.on("data", c => { raw += c; });
         return req.on("end", () => { routeEditSent.push({ method: req.method, path: pathname, ...JSON.parse(raw || "{}") });
           res.writeHead(201, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify({ data: { id: "rt9" } })); });
@@ -1339,6 +1403,14 @@ function startServer() {
         let raw = ""; req.on("data", c => { raw += c; });
         return req.on("end", () => { ceSent.push({ path: pathname, ...JSON.parse(raw || "{}") });
           res.writeHead(201, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify({ data: { id: "x11" } })); });
+      }
+      if (lrn06 && /^\/api\/(learning\/(courses\/k1\/groups|groups\/|assignments$|assignments\/qz6\/versions|versions\/)|assignments\/qz6$)/.test(pathname) && ["POST", "PUT", "PATCH", "DELETE"].includes(req.method)) {
+        let raw = ""; req.on("data", c => { raw += c; });
+        return req.on("end", () => { lrn06Sent.push({ method: req.method, path: pathname, ...JSON.parse(raw || "{}") });
+          // Work is already recorded on v1, so the server refuses to delete it (db/374).
+          const refused = req.method === "DELETE" && pathname === "/api/learning/versions/v1";
+          res.writeHead(refused ? 409 : 201, { "content-type": "application/json", "cache-control": "no-store" });
+          res.end(JSON.stringify(refused ? { error: "version_has_work" } : { data: { id: "x06" } })); });
       }
       if ((pathname.startsWith("/api/assessment-bank/") || pathname.endsWith("/quiz-items/from-bank")) && req.method === "POST") {
         let raw = ""; req.on("data", c => { raw += c; });
@@ -1361,6 +1433,13 @@ function startServer() {
         let raw = ""; req.on("data", c => { raw += c; });
         return req.on("end", () => { standardsSent.push({ path: pathname, ...JSON.parse(raw || "{}") });
           res.writeHead(201, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify({ data: { id: "x7" } })); });
+      }
+      // SIGN-01: the mock sign-in sends the guardian straight back to the app with a proof, as the district's provider would.
+      if (ath14c && pathname === "/api/signing/verifications" && req.method === "POST") {
+        let raw = ""; req.on("data", c => { raw += c; });
+        return req.on("end", () => { mcSent.push({ path: pathname, method: req.method, ...JSON.parse(raw || "{}") });
+          res.writeHead(201, { "content-type": "application/json", "cache-control": "no-store" });
+          res.end(JSON.stringify({ data: { authorizeUrl: `http://${req.headers.host}/app/index.html?verification=${SS_PROOF}#/activities`, expiresAt: new Date(Date.now() + 600_000).toISOString() } })); });
       }
       if (ath14c && /medical-cards|\/trainer$|sports-slips/.test(pathname) && req.method !== "GET") {
         let raw = ""; req.on("data", c => { raw += c; });
@@ -1388,7 +1467,7 @@ function startServer() {
           res.writeHead(pathname.endsWith("/vouch") ? 200 : 201, { "content-type": "application/json", "cache-control": "no-store" });
           res.end(JSON.stringify({ data: pathname.endsWith("/vouch") ? { status: "pending", vouches: 2 } : { id: "sa3", status: "pending" } })); });
       }
-      if (pathname === "/api/sports/eligibility-policy" && req.method === "PUT") {
+      if (pathname === "/api/sports/eligibility/policy" && req.method === "PATCH") {
         let raw = ""; req.on("data", c => { raw += c; });
         return req.on("end", () => { physSent.push(JSON.parse(raw || "{}"));
           res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify({ data: { ...JSON.parse(raw || "{}"), set: true } })); });
@@ -1471,6 +1550,7 @@ function startServer() {
       }
       // GETs, and a connector sync (preview), answer from the sample data; other writes just succeed.
       const body = req.method === "GET" || /^\/api\/integrations\/connectors\/[^/]+\/sync$/.test(pathname) ? (pathname === "/api/me" ? mockApi(state.role, pathname) : mockApi(state.role === "vice_principal" ? "principal" : state.role, pathname, state.failWebhookLoads)) : { data: {} };
+      if (pathname === "/api/me" && state.helpGuideVersion) body.helpGuideVersion = state.helpGuideVersion;
       res.writeHead(body ? (req.method === "GET" ? 200 : 201) : 404, { "content-type": "application/json", "cache-control": "no-store" });
       return res.end(JSON.stringify(body ?? { error: "not_found" }));
     }
@@ -1705,7 +1785,8 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
         if (problem) failures.push(`${role} #/${tab}: ${problem}`);
         if (!problem && role === "principal" && tab === "staffing" && !text.includes("Employee onboarding and offboarding"))
           failures.push("principal #/staffing: employee checklist workspace is missing");
-        const driverExpect = { "principal/transport": ["Bus drivers", "Save driver", "Weekly driver plans", "Monday · Bus 12 · North", "Waiting for approval", "Propose a weekly plan", "Check coverage"],
+        const driverExpect = { "driver/route": ["Bus 12 · North", "as a substitute for this school day"],
+          "principal/transport": ["Bus drivers", "Create handoff", "End handoff", "Revoke handoff", "Save driver", "Weekly driver plans", "Monday · Bus 12 · North", "Waiting for approval", "Propose a weekly plan", "Check coverage"],
           "superintendent/transport": ["Bus drivers", "Weekly driver plans", "Approve", "Decline", "Withdraw", "Check coverage"] }[`${role}/${tab}`];
         if (!problem) for (const want of driverExpect || []) if (!text.includes(want)) failures.push(`${role} #/${tab}: "${want}" is missing`);
         if (!problem && role === "principal" && tab === "transport" && text.includes("Approve")) failures.push("principal #/transport: only the superintendent approves driver plans");
@@ -2840,9 +2921,10 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
         await axeScan(page, "superintendent: sports eligibility physical rule", a11y);
         physSent = [];
         await page.eval(`(() => { document.getElementById("se-physical-rule").value = "warn"; document.getElementById("se-physical-days").value = "400";
+          document.getElementById("se-physical-month").value = "6"; document.getElementById("se-physical-day").value = "30";
           document.getElementById("se-physical-days").form.querySelector("button[type=submit]").click(); })()`);
         for (let i = 0; i < 50 && !physSent.length; i++) await new Promise(r => setTimeout(r, 100));
-        if (JSON.stringify(physSent[0]) !== JSON.stringify({ minCoursePercent: 60, minAttendancePercent: 90, windowDays: 30, minRecords: 5, physicalRule: "warn", physicalDays: 400 }))
+        if (JSON.stringify(physSent[0]) !== JSON.stringify({ physicalRule: "warn", physicalDays: 400, physicalExpiryMonth: 6, physicalExpiryDay: 30 }))
           failures.push(`superintendent physical rule: ${JSON.stringify(physSent[0])}`);
       }
       if (page.errors.length) failures.push(`superintendent games with other districts: ${page.errors[0].split("\n")[0]}`);
@@ -3285,7 +3367,7 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
         await page.eval(`document.querySelector('button[aria-label="Standards for Fractions picture book"]').click()`);
         if (!(await waitFor(`(document.querySelector("main").innerText || "").includes("Add fractions")`))) failures.push("superintendent: resource standards didn't open");
         const t = await page.eval(`document.querySelector("main").innerText`);
-        for (const w of ["Standards for Fractions picture book", "D.2.9", "Chapter 2", "Waiting for approval", "Approve D.2.9", "Retire D.2.9", "Propose", "Find resources by state standard"])
+        for (const w of ["Proposed by an agent source check, not a district approval · National Archives · Checked 2026-12-23 · Link only · none on the page · Pending district licence review", "Standards for Fractions picture book", "D.2.9", "Chapter 2", "Waiting for approval", "Approve D.2.9", "Retire D.2.9", "Propose", "Find resources by state standard"])
           if (!t.includes(w)) failures.push(`superintendent resource standards: "${w}" is missing`);
         await axeScan(page, "superintendent: resource standards", a11y);
         await page.eval(`[...document.querySelectorAll("main button")].find(b => b.textContent === "Approve D.2.9").click()`);
@@ -3400,17 +3482,18 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
         for (const w of ["Question bank", "Waiting for approval", "Approved", "Multiple choice · Math grade 3 · 2 pts · 1/2 / 1/3 · Answer: 1/2", "Number · Math grade 3 · 1 pt · Answer: 42", "Write a question"])
           if (!t.includes(w)) failures.push(`superintendent question bank: "${w}" is missing`);
         await axeScan(page, "superintendent: question bank", a11y);
-        await page.eval(`document.querySelector('button[aria-label="Approve question: What is 6 × 7?"]').click()`);
+        await page.eval(`window.__bankFormBefore = document.getElementById("qb-prompt"); document.querySelector('button[aria-label="Approve question: What is 6 × 7?"]').click()`);
         await sentCount(1);
         if (JSON.stringify(bankSent[0]) !== JSON.stringify({ path: "/api/assessment-bank/items/q1/approve" })) failures.push(`superintendent approve question: ${JSON.stringify(bankSent[0])}`);
-        await waitFor(`!!document.querySelector('button[aria-label="Retire question: Which fraction is bigger?"]')`);
+        assert.ok(await waitFor(`!!document.getElementById("qb-prompt") && document.getElementById("qb-prompt") !== window.__bankFormBefore && !!document.querySelector('button[aria-label="Retire question: Which fraction is bigger?"]')`), "question bank reload after approval");
         await page.eval(`document.querySelector('button[aria-label="Retire question: Which fraction is bigger?"]').click()`);
         await waitFor(`!!document.querySelector('input[aria-label="Why retire the question: Which fraction is bigger?"]')`);
+        await page.eval(`window.__bankFormBefore = document.getElementById("qb-prompt")`);
         await page.eval(confirm("Why retire the question: Which fraction is bigger?", "Replaced by a new item"));
         await sentCount(2);
         if (JSON.stringify(bankSent[1]) !== JSON.stringify({ path: "/api/assessment-bank/items/q2/retire", retire_reason: "Replaced by a new item" }))
           failures.push(`superintendent retire question: ${JSON.stringify(bankSent[1])}`);
-        await waitFor(`!!document.getElementById("qb-prompt")`);
+        assert.ok(await waitFor(`!!document.getElementById("qb-prompt") && document.getElementById("qb-prompt") !== window.__bankFormBefore`), "question bank reload after retirement");
         const fill = `(() => { document.getElementById("qb-prompt").closest("details").open = true; for (const [id, v] of [["qb-subject", "Math"], ["qb-grade", "3"], ["qb-kind", "mc"], ["qb-prompt", "Alice cuts a pizza. Which piece is bigger?"],
           ["qb-choices", "1/2\\n1/3"], ["qb-answer", "1"], ["qb-points", "2"], ["qb-standard", "ls1"]]) document.getElementById(id).value = v;
           document.getElementById("qb-kind").dispatchEvent(new Event("change")); document.getElementById("qb-prompt").form.querySelector("button[type=submit]").click(); })()`;
@@ -3451,6 +3534,112 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       else if (await page.eval(`!!${card}.querySelector('button[aria-label^="Approve question"]')`)) failures.push("principal question bank: Approve shows");
       if (page.errors.length) failures.push(`principal question bank: ${page.errors[0].split("\n")[0]}`);
     } finally { page?.close(); lrn05 = false; lrn02 = false; withCourse = false; }
+  }
+  // LRN-06 slice 2: a teacher makes a group, places a learner, makes a quiz, makes and changes a version and is told plainly
+  // that a version with work can't be deleted; a learner and a parent see their version's instructions and never a group.
+  // Every screen passes axe.
+  {
+    let page;
+    const waitFor = async js => { for (let i = 0; i < 100; i++) { if (await page.eval(js)) return true; await new Promise(r => setTimeout(r, 100)); } return false; };
+    const sentCount = async n => { for (let i = 0; i < 50 && lrn06Sent.length < n; i++) await new Promise(r => setTimeout(r, 100)); };
+    const sent = (i, want, what) => { if (JSON.stringify(lrn06Sent[i]) !== JSON.stringify(want)) failures.push(`${what}: ${JSON.stringify(lrn06Sent[i])}`); };
+    const toastSays = text => waitFor(`(document.getElementById("toast")?.textContent || "").includes(${jsLiteral(text)})`);
+    const groups = `document.querySelector('main section[aria-label="Groups"]')`, versions = `document.querySelector('main section[aria-label="Versions"]')`;
+    const click = label => page.eval(`document.querySelector(${jsLiteral(`button[aria-label="${label}"]`)}).click()`);
+    lrn06 = true; lrn06Sent = []; lrn06Trail = [];
+    try {
+      state.role = "teacher"; page = await Page.open(chrome.port);
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/courses` });
+      await page.mainText();
+      await waitFor(`[...document.querySelectorAll("button")].some(b => b.textContent.trim() === "Open course")`);
+      await page.eval(`[...document.querySelectorAll("button")].find(b => b.textContent.trim() === "Open course").click()`);
+      if (!(await waitFor(`(${groups}?.innerText || "").includes("Extra practice")`))) failures.push("teacher: no Groups card on Math 3");
+      else {
+        const text = await page.eval(`${groups}.innerText`);
+        for (const w of ["Only staff see groups", "Alice A", "Extension", "No learners yet.", "Make group"]) if (!text.includes(w)) failures.push(`teacher groups: "${w}" is missing`);
+        if (!(await page.eval(`!!document.querySelector('main section[aria-label="New assignment"]')`))) failures.push("teacher: no New assignment card");
+        if (!(await page.eval(`!!document.querySelector('button[aria-label="Publish: Fractions quiz"]')`))) failures.push("teacher: no Publish on the draft quiz");
+        await page.eval(`document.querySelectorAll('main section[aria-label="Groups"] details, main section[aria-label="New assignment"] details').forEach(d => { d.open = true; })`);
+        await axeScan(page, "teacher: course groups and new assignment", a11y);
+        await page.eval(`(() => { const i = document.getElementById("grp-new-k1"); i.value = "Challenge"; i.form.querySelector("button[type=submit]").click(); })()`);
+        await sentCount(1);
+        sent(0, { method: "POST", path: "/api/learning/courses/k1/groups", name: "Challenge" }, "teacher make group");
+        await toastSays("Group made.");
+        await waitFor(`!!document.getElementById("grp-g1-st2")`);
+        await page.eval(`(() => { const b = document.getElementById("grp-g1-st2"); b.closest("details").open = true; b.checked = true; b.form.querySelector("button[type=submit]").click(); })()`);
+        await sentCount(2);
+        sent(1, { method: "PUT", path: "/api/learning/groups/g1/members", studentIds: ["st1", "st2"] }, "teacher place learners");
+        await toastSays("Saved who is in Extra practice.");
+        await waitFor(`!!document.getElementById("na-kind-k1")`);
+        await page.eval(`(() => { const k = document.getElementById("na-kind-k1"); k.closest("details").open = true; k.value = "quiz"; k.dispatchEvent(new Event("change"));
+          const q = document.getElementById("na-q-k1-1-kind"); q.value = "numeric"; q.dispatchEvent(new Event("change"));
+          for (const [id, v] of [["na-title-k1", "Halves check"], ["na-instructions-k1", "Answer each one."], ["na-q-k1-1-prompt", "Half of 8?"], ["na-q-k1-1-answer", "4"], ["na-q-k1-1-points", "2"]])
+            document.getElementById(id).value = v;
+          document.getElementById("na-title-k1").form.querySelector("button[type=submit]").click(); })()`);
+        await sentCount(3);
+        sent(2, { method: "POST", path: "/api/learning/assignments", courseId: "k1", kind: "quiz", title: "Halves check", instructions: "Answer each one.", dueAt: null, status: "draft",
+          items: [{ kind: "numeric", prompt: "Half of 8?", points: 2, key: { value: 4 } }] }, "teacher make quiz");
+        await toastSays("Saved as a draft.");
+      }
+      if (page.errors.length) failures.push(`teacher course groups: ${page.errors[0].split("\n")[0]}`);
+      await waitFor(`!!document.querySelector('button[aria-label="Open quiz: Fractions quiz"]')`);
+      await click("Open quiz: Fractions quiz");
+      if (!(await waitFor(`(${versions}?.innerText || "").includes("Extra practice")`))) failures.push("teacher: no Versions card on the quiz");
+      else {
+        const text = await page.eval(`${versions}.innerText`);
+        for (const w of ["Use the fraction strips.", "1 question of its own", "The assignment's due date", "Points and grade category stay the same"])
+          if (!text.includes(w)) failures.push(`teacher versions: "${w}" is missing`);
+        await page.eval(`${versions}.querySelectorAll("details").forEach(d => { d.open = true; })`);
+        await axeScan(page, "teacher: assignment versions", a11y);
+        await page.eval(`(() => { const g = document.getElementById("ver-group-new"); g.value = "g2"; document.getElementById("ver-instructions-new").value = "Try the harder set."; g.form.querySelector("button[type=submit]").click(); })()`);
+        await sentCount(4);
+        sent(3, { method: "POST", path: "/api/learning/assignments/qz6/versions", instructions: "Try the harder set.", dueAt: null, groupId: "g2" }, "teacher make version");
+        await toastSays("Version made.");
+        await waitFor(`!!document.getElementById("ver-instructions-v1")`);
+        // Only the instructions change: the questions aren't sent, so a version with work can still be changed.
+        await page.eval(`(() => { const i = document.getElementById("ver-instructions-v1"); i.closest("details").open = true; i.value = "Use strips and a number line."; i.form.querySelector("button[type=submit]").click(); })()`);
+        await sentCount(5);
+        sent(4, { method: "PATCH", path: "/api/learning/versions/v1", instructions: "Use strips and a number line.", dueAt: null }, "teacher change version");
+        await toastSays("Version saved.");
+        await waitFor(`!!document.querySelector('button[aria-label="Delete the version for Extra practice"]')`);
+        await click("Delete the version for Extra practice");
+        await waitFor(`!!document.querySelector("dialog[open] button[type=submit]")`);
+        await page.eval(`document.querySelector("dialog[open] button[type=submit]").click()`);
+        await sentCount(6);
+        sent(5, { method: "DELETE", path: "/api/learning/versions/v1" }, "teacher delete version");
+        if (!(await toastSays("Work is already recorded on this version"))) failures.push("teacher delete version: the 409 isn't shown in plain words");
+      }
+      if (page.errors.length) failures.push(`teacher versions: ${page.errors[0].split("\n")[0]}`);
+      page.close();
+
+      for (const role of ["pupil", "parent"]) {
+        state.role = role; page = await Page.open(chrome.port);
+        // A family opens Grades & progress from Children (they have no Courses tab).
+        await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/${role === "pupil" ? "courses" : "children"}` });
+        await page.mainText();
+        if (role === "pupil") {
+          await waitFor(`[...document.querySelectorAll("button")].some(b => b.textContent.trim() === "Open course")`);
+          await page.eval(`[...document.querySelectorAll("button")].find(b => b.textContent.trim() === "Open course").click()`);
+          if (!(await waitFor(`!!document.querySelector('button[aria-label="Open quiz: Fractions quiz"]')`))) failures.push("pupil: no quiz on Math 3");
+          const text = await page.eval(`document.getElementById("main").innerText`);
+          if (/Extra practice|Extension|Groups|New assignment/.test(text)) failures.push("pupil course: a group or a staff card shows");
+          await click("Open quiz: Fractions quiz");
+        } else {
+          if (await waitFor(`!!document.querySelector('button[aria-label="Grades & progress: Alice A"]')`)) await click("Grades & progress: Alice A");
+          if (!(await waitFor(`!!document.querySelector('button[aria-label="Open: Fractions quiz"]')`))) failures.push("parent: no quiz in Grades & progress");
+          await click("Open: Fractions quiz");
+        }
+        if (!(await waitFor(`(document.getElementById("main")?.innerText || "").includes("Use the fraction strips.")`))) failures.push(`${role}: their version's instructions don't show`);
+        else {
+          const text = await page.eval(`document.getElementById("main").innerText`);
+          if (/Extra practice|Extension|Versions|g1|v1/.test(text)) failures.push(`${role} quiz: a group or version shows`);
+          await axeScan(page, `${role}: their version of a quiz`, a11y);
+        }
+        if (page.errors.length) failures.push(`${role} version: ${page.errors[0].split("\n")[0]}`);
+        page.close();
+      }
+      if (lrn06Trail.some(r => r === "pupil" || r === "parent")) failures.push(`a learner or family screen asked for groups: ${lrn06Trail.join(",")}`);
+    } finally { page?.close(); lrn06 = false; }
   }
   // LRN-13: a teacher reads their own verified credits; the superintendent publishes an activity, records a completion,
   // voids one and adds an activity. Both pass axe.
@@ -4047,7 +4236,8 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
   // ATH-14 part C: the traveling school's nurse ticks only athletes with a signed district sports slip and a shared card and
   // sends their action cards; the host athletic director assigns the game's trainer, reads the cards and marks one treated;
   // that trainer reads them on Traveling teams and marks another treated; the nurse marks the log updated; the district
-  // office's superintendent writes the season's slip; a guardian signs it for a child. No clinical text is shown; a host
+  // office's superintendent writes the season's slip; a guardian signs it for a child after a fresh sign-in (SIGN-01: the
+  // first press asks for the sign-in, the second sends the proof with the signature). No clinical text is shown; a host
   // principal and a coach see no cards and ask for none. All pass axe.
   {
     let page;
@@ -4169,11 +4359,19 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       const gt = await page.eval(`${slipCard}?.innerText || ""`);
       for (const w of ["Fall 2099: Alice A", "Not answered yet", "their action card goes to the host school"]) if (!gt.includes(w)) failures.push(`guardian sports slip: "${w}" is missing`);
       await axeScan(page, "guardian: district sports slip", a11y);
-      await page.eval(`(() => { document.getElementById("${sp}-name").value = "Pat Parent"; document.getElementById("${sp}-ok").checked = true;
+      await page.eval(`(() => { window.beforeSignIn = true; document.getElementById("${sp}-name").value = "Pat Parent"; document.getElementById("${sp}-ok").checked = true;
         document.querySelector('button[aria-label="Sign for Alice A"]').click(); })()`);
       await sentCount(7);
-      same(mcSent[6], { path: `/api/family/sports-slips/${SS_ID}/sign`, method: "POST", studentId: SS_CHILD, decision: "granted", signedName: "Pat Parent", consent: true,
-        statementSha256: "b".repeat(64) }, "guardian sign slip");
+      same(mcSent[6], { path: "/api/signing/verifications", method: "POST", kind: "district_sports_slip", subject: { slipId: SS_ID, studentId: SS_CHILD }, next: "/app/" },
+        "guardian asks for a fresh sign-in");
+      // Back from the sign-in with the proof: the same screen, ready for the second press.
+      if (!(await waitFor(`!window.beforeSignIn && !location.search && !!document.getElementById("${sp}-name")`))) failures.push("guardian: didn't come back to the sports slip after the sign-in");
+      if (mcSent.length !== 7) failures.push("guardian: the signature went before the fresh sign-in");
+      await page.eval(`(() => { document.getElementById("${sp}-name").value = "Pat Parent"; document.getElementById("${sp}-ok").checked = true;
+        document.querySelector('button[aria-label="Sign for Alice A"]').click(); })()`);
+      await sentCount(8);
+      same(mcSent[7], { path: `/api/family/sports-slips/${SS_ID}/sign`, method: "POST", studentId: SS_CHILD, decision: "granted", signedName: "Pat Parent", consent: true,
+        statementSha256: "b".repeat(64), verificationId: SS_PROOF }, "guardian sign slip");
       if (page.errors.length) failures.push(`guardian sports slip: ${page.errors[0].split("\n")[0]}`);
     } finally { page?.close(); ath14c = false; ath03 = false; ath14b = false; mockSchool = "s1"; mcSent = []; mcTrail = []; }
   }
@@ -4273,6 +4471,18 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
         if (JSON.stringify(routeEditSent[7]) !== JSON.stringify({ method: "POST", path: "/api/transport/routes", name: "West", busLabel: "Bus 9", direction: "am", stops: [{ name: "Birch Ct", time: "15:40" }], schoolId: "s2" }))
           failures.push(`superintendent add route: ${JSON.stringify(routeEditSent[7])}`);
         await axeScan(page, "superintendent: routes and stops", a11y);
+        const panel = `document.querySelector('section[aria-label="Substitute drivers"]')`;
+        await act(`(() => {
+          const [route, shift] = ${panel}.querySelectorAll("select");
+          route.value = "rt1"; route.dispatchEvent(new Event("change"));
+          if (shift.options.length !== 2) throw Error("Wrong school shifts");
+          shift.value = "shift-s1"; shift.form.requestSubmit();
+        })()`, 9);
+        assert.deepEqual(routeEditSent[8], { method: "POST", path: "/api/transport/routes/rt1/substitute-handoff", shiftId: "shift-s1" });
+        for (const [i, label, status] of [[10, "End handoff", "ended"], [11, "Revoke handoff", "revoked"]]) {
+          await act(`[...${panel}.querySelectorAll("button")].find(b => b.textContent === "${label}").click()`, i);
+          assert.deepEqual(routeEditSent[i - 1], { method: "POST", path: "/api/transport/substitute-handoffs/h1/end", status });
+        }
       }
       if (page.errors.length) failures.push(`superintendent routes and stops: ${page.errors[0].split("\n")[0]}`);
       page.close();
@@ -4289,7 +4499,7 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
           failures.push("sro: sees route and stop editing");
       }
       if (page.errors.length) failures.push(`sro bus status: ${page.errors[0].split("\n")[0]}`);
-      if (routeEditSent.length !== 8) failures.push(`routes and stops: ${routeEditSent.length} writes, expected 8`);
+      if (routeEditSent.length !== 11) failures.push(`routes and stops: ${routeEditSent.length} writes, expected 11`);
     } finally { page?.close(); trn01 = false; }
   }
   // RANK-01: the superintendent sees every school's coverage, opens one, and can verify; the principal enters figures. Pass axe.
@@ -4393,6 +4603,10 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       let text = await page.mainText();
       for (const end = Date.now() + 5000; Date.now() < end && !text.includes("Fractions picture book"); await new Promise(r => setTimeout(r, 50))) text = await page.mainText();
       for (const w of wants) if (!text.includes(w)) failures.push(`${role} digital resources: "${w}" is missing`);
+      if (!text.includes("Proposed by an agent source check, not a district approval · National Archives · Checked 2026-12-23 · Redistributable · Credit <em>Archives</em>"))
+        failures.push(`${role}: missing or unescaped browse provenance`);
+      if (!(await page.eval(`!!document.querySelector('a[aria-label="Rights page for Archive images"][href="https://example.org/rights"][rel="noopener noreferrer"][target="_blank"]') && !document.querySelector('a[href="http://example.org/unsafe"]')`)))
+        failures.push(`${role}: incorrect rights links`);
       await axeScan(page, `${role}: digital resources`, a11y);
       if (page.errors.length) failures.push(`${role} digital resources: ${page.errors[0].split("\n")[0]}`);
     } finally { page.close(); }
@@ -5209,6 +5423,145 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
   assert.deepEqual(a11y.map(v => `${v.screen}: ${v.id} (${v.impact}) ${v.help} :: ${v.nodes.join(" | ")}`), [], "accessibility violations (WCAG 2.2 A/AA, axe-core)");
 });
 
+test("OPS-09: lunch staff search, serve and void while leaders see counts only", { skip: !CHROME && !required && "Chrome not installed" }, async t => {
+  const { server, state, port } = await startServer();
+  t.after(() => { server.closeAllConnections?.(); server.close(); });
+  const chrome = await startChrome(t);
+  for (const role of ["lunch_staff", "principal", "superintendent", "it_admin"]) {
+    state.role = role;
+    const page = await Page.open(chrome.port);
+    t.after(() => page.close());
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/meals` });
+    assert.match(await page.mainText(), /Lunch · 0 served/);
+    if (role !== "lunch_staff") {
+      assert.equal(await page.eval('!!document.querySelector("main input[type=search], main button[aria-label^=Void]")'), false);
+      assert.equal(await page.eval('!!document.querySelector("main select")'), role !== "principal");
+      continue;
+    }
+    const result = await page.eval(`(async () => {
+      const card = document.querySelector('section[aria-label="Meal service"]');
+      const search = card.querySelector('input[type=search]');
+      const calls = [], original = window.fetch;
+      const student = { id: "s", displayName: "<b>Alice</b>", localStudentNumber: "A1", category: "reduced", priceCents: 123 };
+      let served = false;
+      window.fetch = async (path, init) => {
+        if (path === "/api/csrf") return Response.json({ csrfToken: "smoke" });
+        if (!String(path).startsWith("/api/meal-service/")) return original(path, init);
+        calls.push([path, init.body && JSON.parse(init.body)]);
+        if (path.endsWith("q=bad")) return Response.json({ error: "invalid_search" }, { status: 400 });
+        if (path.endsWith("q=denied")) return Response.json({ error: "forbidden" }, { status: 403 });
+        if (path.endsWith("/learners?q=A%261")) return Response.json({ data: [student] });
+        if (path.endsWith("/counts")) return Response.json({ data: [{ service: "snack", served: +served, voided: 0 }] });
+        if (init.method === "POST") {
+          if (served && path.endsWith("/meals")) return Response.json({ error: "already_served" }, { status: 409 });
+          served = path.endsWith("/meals");
+          return Response.json({ data: {} });
+        }
+        return Response.json({ data: served ? [{ ...student, id: "m", service: "snack", status: "served" }] : [] });
+      };
+      const waitForRegister = async () => {
+        for (let i = 0; i < 100; i++) {
+          await new Promise(resolve => setTimeout(resolve, 10));
+          if (!card.inert) return;
+        }
+        throw new Error("Meal register stayed busy");
+      };
+      card.querySelector("select").value = "snack";
+      const record = async () => {
+        search.value = "A&1";
+        search.form.requestSubmit();
+        await waitForRegister();
+        card.querySelector("button.primary").click();
+        await waitForRegister();
+        return card.textContent;
+      };
+      const first = await record(), duplicate = await record();
+      card.querySelector('button[aria-label^=Void]').click();
+      const reason = document.querySelector("dialog select");
+      const required = !reason.checkValidity();
+      reason.value = "not_taken";
+      reason.form.requestSubmit();
+      await waitForRegister();
+      const last = card.textContent, errors = [];
+      for (const query of ["bad", "denied"]) {
+        search.value = query;
+        search.form.requestSubmit();
+        await waitForRegister();
+        errors.push(card.querySelector('[role="status"]').textContent);
+      }
+      return { calls, first, duplicate, required, last, errors };
+    })()`);
+    assert.match(result.first, /Snack · 1 served.*<b>Alice<\/b>/s);
+    assert.doesNotMatch(result.first, /reduced|123|price|eligibility/i);
+    assert.match(result.duplicate, /already received/);
+    assert.match(result.errors[0], /Check the details/);
+    assert.match(result.errors[1], /access/);
+    assert.ok(result.required);
+    assert.match(result.last, /Meal voided.*Snack · 0 served/s);
+    assert.deepEqual(result.calls.filter(([, body]) => body), [
+      ["/api/meal-service/meals", { service: "snack", studentId: "s" }],
+      ["/api/meal-service/meals", { service: "snack", studentId: "s" }],
+      ["/api/meal-service/meals/m/void", { reason: "not_taken" }]
+    ]);
+    assert.deepEqual(page.errors, []);
+  }
+});
+
+test("COS-01 district morning brief renders authorized counts, unavailable counts, and real navigation", { skip: !CHROME && !required && "Chrome not installed", timeout: 90000 }, async t => {
+  const { server, state, port } = await startServer();
+  t.after(() => { server.closeAllConnections?.(); server.close(); });
+  state.cosTest = { requests: [] };
+  state.role = "chief_of_staff";
+  const chrome = await startChrome(t);
+  const page = await Page.open(chrome.port);
+  t.after(() => page.close());
+  await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/cos` });
+  const first = await page.mainText();
+  assert.match(first, /Morning brief.*Partial snapshot.*Active safety alerts.*Maple.*District review/s);
+  const brief = () => page.eval(`document.querySelector('[aria-label="Morning brief"]')?.innerText || ""`);
+  assert.match(await brief(), /Oak.*Not available.*Attendance marked/s);
+  assert.doesNotMatch(await brief(), /open referrals|active support plans/i);
+  assert.match(first, /1 of 2 open follow-ups are overdue/);
+  assert.equal(await page.eval(`document.querySelector('meter[aria-label="Overdue share of open follow-ups"]').value`), 1);
+  assert.deepEqual(page.errors, []);
+  const a11y = [];
+  await axeScan(page, "COS morning brief", a11y);
+  await layoutScan(page, "COS morning brief", a11y);
+  await focusScan(page, "COS morning brief", a11y);
+  await motionScan(page, "COS morning brief", a11y);
+  await page.eval('Object.assign(document.documentElement.dataset, { appearance: "light", contrast: "more", text: "larger", spacing: "more", motion: "reduce" })');
+  await axeScan(page, "COS morning brief light/accessibility", a11y);
+  await page.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+  assert.equal(await page.eval('document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1'), true);
+  await page.send("Emulation.setEmulatedMedia", { features: [{ name: "forced-colors", value: "active" }] });
+  assert.match(await brief(), /Active safety alerts/);
+  await page.send("Emulation.setEmulatedMedia", { features: [] });
+  await page.send("Emulation.clearDeviceMetricsOverride");
+  await page.eval('Object.assign(document.documentElement.dataset, { appearance: "dark", contrast: "normal", text: "normal", spacing: "normal", motion: "reduce" })');
+  const waitForBrief = async expression => {
+    for (let i = 0; i < 60; i++) { if (await page.eval(expression)) return; await new Promise(resolve => setTimeout(resolve, 100)); }
+    assert.fail(`Timed out: ${expression}`);
+  };
+  const refresh = 'Array.from(document.querySelectorAll("button")).find(b => b.textContent.trim() === "Refresh brief")';
+  state.cosTest.invalid = true;
+  await page.eval(refresh + '.focus()');
+  assert.equal(await page.eval(refresh + ' === document.activeElement'), true);
+  await page.eval(refresh + '.click()');
+  await waitForBrief('document.querySelector(".cos-brief")?.innerText.includes("Morning brief unavailable")');
+  assert.match(await brief(), /Morning brief unavailable/);
+  assert.doesNotMatch(await brief(), /Active safety alerts/);
+  await page.eval('Array.from(document.querySelectorAll("button")).find(b => b.textContent.includes("Open the follow-up tracker")).click()');
+  await waitForBrief('document.querySelector("main")?.innerText.includes("Send the volunteer schedule")');
+  assert.equal(state.cosTest.requests.every(r => r.method === "GET" && r.role === "chief_of_staff"), true);
+  assert.ok(state.cosTest.requests.length >= 2);
+  const denied = await Page.open(chrome.port);
+  t.after(() => denied.close());
+  state.role = "teacher";
+  await denied.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/cos` });
+  assert.doesNotMatch(await denied.mainText(), /Morning brief/);
+  assert.equal(state.cosTest.requests.some(r => r.role === "teacher"), false);
+  assert.deepEqual(a11y.map(v => `${v.screen}: ${v.id} ${v.nodes.join(" | ")}`), []);
+});
 test("OPS-16: operations counts open for school and district leaders only, as the API returns them", { skip: !CHROME && !required && "Chrome not installed" }, async t => {
   const { server, state, port } = await startServer();
   t.after(() => { server.closeAllConnections?.(); server.close(); });
@@ -5405,6 +5758,15 @@ test("Lesson Studio opens from teacher Courses and keeps the key out of the stud
     window.dispatchEvent(new Event('pagehide'));
     return restored && !document.querySelector('#activity').value && !document.querySelector('[name=key]').value && !document.querySelector('#saved button');
   })()`), true);
+  await page.send("Emulation.setEmulatedMedia", {features: [{name: "prefers-reduced-motion", value: "reduce"}]});
+  const external = [];
+  await page.send("Network.enable");
+  page.ws.addEventListener("message", ({data}) => {
+    const event = JSON.parse(data);
+    if (event.method !== "Network.requestWillBeSent") return;
+    const url = new URL(event.params.request.url);
+    if (url.protocol !== "data:" && url.origin !== origin) external.push(url.origin);
+  });
   const media = await page.eval(`(async () => {
     const select = (id, choice) => {
       const activity = document.querySelector('#activity');
@@ -5438,7 +5800,15 @@ test("Lesson Studio opens from teacher Courses and keeps the key out of the stud
     const fallback = document.querySelector('.lesson-media [role=status]').textContent;
     document.querySelector('#back').click();
     select('fractions','thirds');
-    return {video, audio, fallback, unmatched: !document.querySelector('.lesson-media')};
+    const unmatched = !document.querySelector('.lesson-media');
+    document.querySelector('#back').click();
+    select('fractions','quarters');
+    const sample = await open('video');
+    const player = document.querySelector('.lesson-media video');
+    const images = [...document.querySelectorAll('.lesson-stills img')];
+    await Promise.all(images.map(img => img.decode()));
+    return {video, audio, fallback, unmatched, sample, controls: player.controls && player.paused,
+      stills: images.length, first: !!document.querySelector('.lesson-stills + .lesson-media')};
   })()`);
   assert.ok(media.video.idle && media.video.sameOrigin);
   assert.ok(media.video.metadata[0] > 8 && media.video.metadata[0] < 15, JSON.stringify(media.video));
@@ -5448,6 +5818,34 @@ test("Lesson Studio opens from teacher Courses and keeps the key out of the stud
   assert.match(media.audio.text, /1760 Hz: 12.5%/);
   assert.match(media.fallback, /Media unavailable/);
   assert.ok(media.unmatched);
+  assert.ok(media.sample.idle && media.sample.sameOrigin && media.controls && media.first);
+  assert.deepEqual(media.sample.metadata, [11]);
+  assert.match(media.sample.text, /Silent, no audio track/);
+  assert.equal(media.stills, 2);
+  assert.deepEqual(await page.eval(`(async () => {
+    const video = document.querySelector('.lesson-media video');
+    await video.play();
+    video.pause();
+    return [...video.querySelector('track[kind=captions]').track.cues].map(c => [c.startTime, c.endTime]);
+  })()`), [[0, 5], [5, 11]]);
+  for (const width of [320, 390, 1280]) {
+    await page.send("Emulation.setDeviceMetricsOverride", {width, height: 800, deviceScaleFactor: 1, mobile: width < 768});
+    assert.ok(await page.eval("document.documentElement.scrollWidth <= document.documentElement.clientWidth"));
+    await axeScan(page, "Silent fractions " + width, a11y);
+  }
+  assert.deepEqual([...a11y], []);
+  await page.send("Emulation.setEmulatedMedia", { features: [
+    {name: "forced-colors", value: "active"}, {name: "prefers-color-scheme", value: "dark"},
+    {name: "prefers-reduced-motion", value: "reduce"}
+  ] });
+  await focusScan(page, "Silent fractions", focus);
+  assert.deepEqual(focus, []);
+  await page.send("Emulation.setEmulatedMedia", {media: "print"});
+  const printed = await page.eval("document.querySelector('#handout').innerText");
+  assert.match(printed, /3\/4 equals 6\/8/);
+  assert.match(printed, /Caption: Six eighths cover the same length/);
+  assert.doesNotMatch(printed, /Optional animation/);
+  assert.deepEqual(external, []);
   assert.deepEqual(page.errors, []);
 });
 
@@ -5863,4 +6261,143 @@ test("Lesson Studio storyboard is teacher-authored, reorderable, timed and print
   })()`));
   assert.deepEqual([...violations],[]);
   assert.deepEqual(page.errors,[]);
+});
+
+test("ATH-07B: only nurses and trainers get the recording controls", { skip: !CHROME && !required }, async t => {
+  appearance = "light";
+  t.after(() => { appearance = "dark"; });
+  const { server, state, port } = await startServer();
+  t.after(() => { server.closeAllConnections?.(); server.close(); });
+  const chrome = await startChrome(t), issues = [];
+  for (const [role, tab] of [["nurse", "healthoffice"], ["athletic_trainer", "travel"], ["principal", "activities"]]) {
+    state.role = role;
+    const page = await Page.open(chrome.port);
+    t.after(() => page.close());
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/${tab}` });
+    await page.mainText();
+    const label = role === "principal" ? "Physicals" : "Falcons Soccer";
+    await page.eval(`[...document.querySelectorAll("main button")].find(b => b.textContent === "${label}").click()`);
+    for (let i = 0; i < 50 && !await page.eval('document.querySelector("main").innerText.includes("Gia Hart")'); i++)
+      await new Promise(r => setTimeout(r, 50));
+    assert.equal(await page.eval('document.querySelector("main").innerText.includes("Gia Hart")'), true, role);
+    assert.equal(await page.eval('!!document.querySelector(\'button[aria-label="Record dates for Gia Hart"]\')'), role !== "principal", role);
+    assert.equal(await page.eval('!!document.querySelector("main input[type=file][accept*=pdf]")'), role !== "principal", role);
+    if (role !== "principal") {
+      await page.eval('[...document.querySelectorAll("main button")].find(b => b.textContent === "List physical forms").click()');
+      for (let i = 0; i < 50 && !await page.eval('document.querySelector("main").innerText.includes("Waiting for review")'); i++)
+        await new Promise(r => setTimeout(r, 50));
+      assert.equal(await page.eval('document.querySelector("main").innerText.includes("Waiting for review")'), true);
+    }
+    await axeScan(page, role, issues);
+    await layoutScan(page, role, issues);
+    await motionScan(page, role, issues);
+    await page.eval('Object.assign(document.documentElement.dataset, { text: "larger", contrast: "more", spacing: "more", motion: "reduce" }); true');
+    await page.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+    await axeScan(page, role + " large text", issues);
+    await page.send("Emulation.setEmulatedMedia", { features: [{ name: "forced-colors", value: "active" }] });
+    await focusScan(page, role, issues);
+  }
+  appearance = "dark";
+  for (const role of ["parent", "pupil"]) {
+    state.role = role;
+    const page = await Page.open(chrome.port);
+    t.after(() => page.close());
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/activities` });
+    await page.mainText();
+    assert.equal(await page.eval('!!document.querySelector("main input[type=file][accept*=pdf]")'), role === "parent", role);
+    assert.equal(await page.eval('document.querySelector("main").innerText.includes("List physical forms")'), false);
+    await axeScan(page, role, issues);
+    await layoutScan(page, role, issues);
+  }
+  assert.deepEqual([...issues], []);
+});
+
+test("HD-01 teacher finds Display by keyboard without writes or capture", { skip: !CHROME && !required }, async t => {
+  const { server, state, port } = await startServer();
+  t.after(() => { server.closeAllConnections?.(); server.close(); });
+  const chrome = await startChrome(t);
+  state.role = "teacher";
+  state.helpGuideVersion = 1;
+  const violations = [];
+  for (const mode of ["normal", "missing", "reduce"]) {
+    const page = await Page.open(chrome.port);
+    t.after(() => page.close());
+    const key = async (key, windowsVirtualKeyCode, modifiers = 0) => {
+      for (const type of ["keyDown", "keyUp"]) await page.send("Input.dispatchKeyEvent", { type, key, windowsVirtualKeyCode, modifiers, text: key === "Enter" ? "\r" : "" });
+    };
+    const enter = () => key("Enter", 13);
+    const tab = () => key("Tab", 9);
+    const panel = 'document.querySelector("section[aria-label=Help]")';
+    if (mode !== "normal") await page.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+    if (mode === "reduce") await page.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
+    await page.send("Network.setBypassServiceWorker", { bypass: true });
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/me` });
+    assert.match(await page.mainText(), /Account/);
+    if (mode === "reduce") await page.eval('Object.assign(document.documentElement.dataset, { appearance: "light", contrast: "more", spacing: "more", text: "larger" })');
+    await page.eval(`window.helpPanel = ${panel};
+      window.effects = [];
+      Storage.prototype.setItem = () => effects.push("storage");
+      for (const method of ["getUserMedia", "getDisplayMedia"]) navigator.mediaDevices[method] = () => effects.push(method);
+      window.beforePrefs = [...helpPanel.querySelectorAll("input")].map(i => i.checked);
+      helpPanel.querySelector("button").focus()`);
+    const requests = [];
+    await page.send("Network.enable");
+    page.ws.addEventListener("message", ({ data }) => {
+      const event = JSON.parse(data);
+      if (event.method === "Network.requestWillBeSent") requests.push(event.params.request.url);
+    });
+    await enter();
+    await tab();
+    await tab();
+    assert.equal(await page.eval("document.activeElement.textContent"), "Show me how");
+    await enter();
+    await tab();
+    assert.equal(await page.eval("document.activeElement.textContent"), "Find accessibility settings");
+    if (mode === "missing") await page.eval('helpPanel.querySelector("button").remove()');
+    await enter();
+    const progress = () => page.eval('helpPanel.querySelector("[aria-live=polite]").textContent');
+    assert.match(await progress(), /Step 1 of 2/);
+    assert.equal(await page.eval('document.activeElement.textContent'), mode === "missing" ? "Stop" : "Help");
+    const fallback = mode === "missing" || mode === "reduce";
+    assert.equal(await page.eval('!!helpPanel.querySelector(".guide-target")'), !fallback);
+    assert.equal(await page.eval('helpPanel.querySelectorAll("ol li").length'), fallback ? 2 : 0);
+    assert.ok(await page.eval(`[...document.querySelectorAll(".guide-controls button")].some(b => {
+      const r = b.getBoundingClientRect();
+      return b.textContent === "Stop" && r.height >= 44 && r.top >= 0 && r.bottom <= innerHeight;
+    })`));
+    await axeScan(page, mode, violations);
+    if (mode === "normal") {
+      await page.send("Emulation.setEmulatedMedia", { features: [{ name: "forced-colors", value: "active" }] });
+      assert.ok(await page.eval('matchMedia("(forced-colors: active)").matches && getComputedStyle(document.activeElement).outlineStyle !== "none"'));
+      await page.send("Emulation.setEmulatedMedia", { features: [] });
+    }
+    if (mode !== "missing") {
+      await enter();
+      assert.match(await progress(), /Step 2 of 2/);
+      assert.equal(await page.eval("document.activeElement.textContent"), "Display");
+      await enter();
+      assert.match(await progress(), /Guide complete/);
+      assert.equal(await page.eval("document.activeElement.textContent"), "Stop");
+      await axeScan(page, mode + " display", violations);
+    }
+    if (mode === "reduce") await key("Escape", 27);
+    else await enter();
+    assert.equal(await progress(), "");
+    assert.ok(await page.eval(mode === "missing" ? "document.activeElement === helpPanel" : 'document.activeElement === helpPanel.querySelector("button")'));
+    assert.ok(await page.eval('JSON.stringify(beforePrefs) === JSON.stringify([...helpPanel.querySelectorAll("input")].map(i => i.checked))'));
+    assert.deepEqual(await page.eval("[...effects, ...Object.keys(localStorage), ...Object.keys(sessionStorage)]"), []);
+    assert.deepEqual(requests, []);
+    assert.ok(await page.eval("document.documentElement.scrollWidth <= innerWidth"));
+    if (mode === "normal") {
+      await page.eval('helpPanel.querySelector("details button").focus()');
+      await enter();
+      await page.eval('new Promise(resolve => { addEventListener("hashchange", () => resolve(true), { once: true }); location.hash = "#/more"; })');
+      assert.match(await page.mainText(), /More/);
+      assert.equal(await page.eval('!!document.querySelector(".guide-controls")'), false);
+      await axeScan(page, "left Account", violations);
+    }
+    assert.deepEqual(page.errors, []);
+    page.close();
+  }
+  assert.deepEqual([...violations], []);
 });

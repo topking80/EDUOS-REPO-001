@@ -317,10 +317,14 @@ summary {
   border-top: 1px solid var(--line);
   margin: 12px 0 0;
 }
+.lesson-stills img,
 .lesson-media :is(audio, video) {
   display: block;
   width: 100%;
   max-width: 40rem;
+}
+.lesson-stills img {
+  max-width: 30rem;
 }
 .lesson-media video {
   aspect-ratio: 16 / 9;

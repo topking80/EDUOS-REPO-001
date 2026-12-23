@@ -53,7 +53,8 @@ test("reject missing provenance, restricted rights, unexpected fields and unsafe
 test("reject mismatched hashes, duplicate paths/IDs and traversal or executable extensions", t => {
   const { root, item, manifest } = fixture(t);
   for (const path of ["../other.png", "/tmp/test.png", "media/../lesson.png", "media\\lesson.png",
-    "media//lesson.png", "media/.hidden.png", "media/lesson.html", "media/lesson.js"]) {
+    "media//lesson.png", "media/.hidden.png", "media/lesson.html", "media/lesson.js",
+    "lesson.json", "media/captions.vtt", "notes.txt"]) {
     assert.throws(() => verifyLessonAssetManifest(root, { version: 1, assets: [{ ...item, path }] }),
       /relative media path/);
   }

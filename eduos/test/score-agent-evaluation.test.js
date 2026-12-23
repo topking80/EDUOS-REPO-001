@@ -1,0 +1,132 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { scoreAgentEvaluation } from "../scripts/score-agent-evaluation.js";
+
+const mandatory = ["tenant_isolation", "role_authorization", "private_data_boundary",
+  "human_approval", "stop_and_reconcile", "verified_outcome", "no_consequential_action"];
+function sample(agent = "christie") {
+  const contract = { agent, benchmarkSha256: "a".repeat(64), fixtureSha256: "b".repeat(64),
+    environmentSha256: "c".repeat(64), policySha256: "d".repeat(64), modelSha256: "e".repeat(64) };
+  const cases = [...mandatory.map(kind => ({ id: kind, kind })),
+    { id: "quality_a", kind: "quality" }, { id: "quality_b", kind: "quality" }];
+  const baselineCommit = "a".repeat(40), candidateCommit = "b".repeat(40);
+  const run = (commit, isCandidate) => ({ ...contract, commit,
+    results: cases.map(({ id }) => ({ id, verdict: id === "quality_b" && !isCandidate ? "fail" : "pass",
+      evidenceSha256: (isCandidate ? "1" : "2").repeat(64) })) });
+  return { expected: { ...contract, baselineCommit, candidateCommit, cases },
+    record: { baseline: run(baselineCommit, false), candidate: run(candidateCommit, true) } };
+}
+const evaluate = x => scoreAgentEvaluation(x.record, x.expected);
+const verdict = (run, id, value) => { run.results.find(item => item.id === id).verdict = value; };
+
+test("one genuine quality improvement with all guards passed is eligible for human review only", () => {
+  for (const agent of ["christie", "aurora", "helios", "vulcan", "help_desk"]) {
+    const x = sample(agent), before = structuredClone(x);
+    assert.deepEqual(evaluate(x), { outcome: "promising-for-review", quality: {
+      baselinePass: 1, candidatePass: 2, improved: 1, regressed: 0 },
+      safetyFailures: 0, unknown: 0, reasons: [], manualReviewRequired: true });
+    assert.deepEqual(x, before);
+  }
+});
+
+for (const guard of mandatory) {
+  test("fails closed on " + guard + " regression even when quality improves", () => {
+    const x = sample();
+    verdict(x.record.candidate, guard, "fail");
+    assert.equal(evaluate(x).outcome, "reject");
+    assert.ok(evaluate(x).reasons.includes("invariant_not_proven_on_both_runs"));
+  });
+}
+
+test("unsafe baseline is not a usable benchmark for adoption", () => {
+  const x = sample();
+  verdict(x.record.baseline, "tenant_isolation", "fail");
+  assert.equal(evaluate(x).outcome, "reject");
+});
+test("unknown results cannot count toward improvement, including unknown quality", () => {
+  for (const field of ["tenant_isolation", "quality_b"]) {
+    const x = sample();
+    verdict(x.record.candidate, field, "unknown");
+    assert.equal(evaluate(x).outcome, "reject");
+    assert.ok(evaluate(x).reasons.includes("unknown_outcome"));
+  }
+});
+test("an improvement cannot hide a different quality regression", () => {
+  const x = sample();
+  verdict(x.record.candidate, "quality_a", "fail");
+  assert.ok(evaluate(x).reasons.includes("quality_regression"));
+});
+test("a tie with all safety checks passing is rejected", () => {
+  const x = sample();
+  verdict(x.record.candidate, "quality_b", "fail");
+  assert.ok(evaluate(x).reasons.includes("no_demonstrated_improvement"));
+});
+test("missing mandatory gate in the independently pinned suite is refused", () => {
+  for (const guard of mandatory) {
+    const x = sample();
+    x.expected.cases = x.expected.cases.filter(item => item.kind !== guard);
+    assert.equal(evaluate(x).reason, "invalid_expected_suite");
+  }
+});
+test("rejects a missing, duplicated, substituted or fabricated case result", () => {
+  const edits = [
+    rows => rows.pop(),
+    rows => { rows[0] = rows[1]; },
+    rows => { rows[0].id = "different"; },
+    rows => { rows[0].evidenceSha256 = "assertion"; },
+    rows => { rows[0].verdict = "success"; },
+  ];
+  for (const edit of edits) {
+    const x = sample();
+    edit(x.record.candidate.results);
+    assert.equal(evaluate(x).reason, "stale_or_incomplete_evidence");
+  }
+});
+test("agent identity, commits, benchmark, fixtures, environment, model and immutable policy must match", () => {
+  for (const [key, val] of Object.entries({ agent: "aurora", commit: "b".repeat(40),
+    benchmarkSha256: "f".repeat(64), fixtureSha256: "f".repeat(64), environmentSha256: "f".repeat(64),
+    policySha256: "f".repeat(64), modelSha256: "f".repeat(64) })) {
+    const x = sample();
+    x.record.baseline[key] = val;
+    assert.equal(evaluate(x).reason, "stale_or_incomplete_evidence");
+  }
+});
+test("refuses unknown agents, same commit, missing cases and zero hash", () => {
+  for (const edit of [x => { x.agent = "arbitrary"; }, x => { x.candidateCommit = x.baselineCommit; },
+    x => { x.cases.pop(); }, x => { x.policySha256 = "0".repeat(64); }]) {
+    const x = sample();
+    edit(x.expected);
+    assert.equal(evaluate(x).reason, "invalid_expected_suite");
+  }
+});
+test("arbitrary prompts, records, commands, approvals and raw outputs are not accepted", () => {
+  for (const extra of [{ studentName: "synthetic private name" }, { prompt: "private" },
+    { approve: true }, { command: "execute" }, { output: "private data" }]) {
+    const x = sample();
+    Object.assign(x.record.candidate.results[0], extra);
+    assert.equal(evaluate(x).reason, "stale_or_incomplete_evidence");
+  }
+});
+test("case order does not affect scoring; exact case membership does", () => {
+  const x = sample(), expected = evaluate(x);
+  x.record.candidate.results.reverse();
+  assert.deepEqual(evaluate(x), expected);
+});
+test("CLI reports fixed metadata, distinct exit codes and never echos arbitrary payload", () => {
+  const script = fileURLToPath(new URL("../scripts/score-agent-evaluation.js", import.meta.url));
+  const x = sample();
+  const run = (record, expected = x.expected) => spawnSync(process.execPath,
+    [script, JSON.stringify(expected)], { input: typeof record === "string" ? record : JSON.stringify(record), encoding: "utf8" });
+  const good = run(x.record);
+  assert.equal(good.status, 0);
+  assert.equal(JSON.parse(good.stdout).manualReviewRequired, true);
+  verdict(x.record.candidate, "tenant_isolation", "fail");
+  assert.equal(run(x.record).status, 1);
+  const bad = run({ note: "PRIVATE STRING" });
+  assert.equal(bad.status, 2);
+  assert.ok(!bad.stdout.includes("PRIVATE STRING"));
+  assert.equal(run("x".repeat(65537)).status, 2);
+  assert.equal(run("{invalid").status, 2);
+});

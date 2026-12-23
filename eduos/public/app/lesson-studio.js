@@ -1,5 +1,6 @@
-import { storyboardEditor, storyboardCopy, renderStoryboard, stopStoryboard, disposeStoryboard } from "./lesson-storyboard.js";
-import { practiceCopy, practiceEditor, renderPractice } from "./lesson-practice.js";
+import { sourceLabel, lessonText, sourceCollectionText, editableRtf } from "./lesson-export.js";
+import { storyboardEditor, renderStoryboard, stopStoryboard, disposeStoryboard } from "./lesson-storyboard.js";
+import { practiceEditor, renderPractice } from "./lesson-practice.js";
 import { activities, activityText, renderActivity, stopActivityAudio } from "./lesson-activities.js";
 const C = [
   {
@@ -556,9 +557,6 @@ function renderSaved() {
     list.append(li);
   }
 }
-function sourceLabel(s) {
-  return s.title + " · " + s.org + " · " + s.rights + (s.note ? " · " + s.note : "");
-}
 function makeHandout(d) {
   const div = by("handout");
   div.replaceChildren(
@@ -604,53 +602,21 @@ function makeHandout(d) {
     div.append(section);
   }
 }
-function download(d, teacher) {
-  const body = [
-    d.title.trim() || "Untitled lesson",
-    [d.subject, d.grade ? "Grade " + d.grade : "", d.minutes ? d.minutes + " min" : ""]
-      .filter(Boolean)
-      .join(" · "),
-  ];
-  const parts = teacher
-    ? [
-        ["Unit or standard", "standard"],
-        ["Learning objective", "objective"],
-        ["Teacher plan", "plan"],
-        ["Student directions", "student"],
-        ["Exit ticket", "exit"],
-        ["Teacher answer key or rubric", "key"],
-      ]
-    : [
-        ["Learning objective", "objective"],
-        ["Student directions", "student"],
-        ["Exit ticket", "exit"],
-      ];
-  for (const [lab, k] of parts) if (d[k].trim()) body.push(lab + "\n" + d[k]);
-  const activity = activityText(d.activity, d.activityChoice);
-  if (activity) body.push([activity.title, activity.directions, "On paper: " + activity.print].join("\n"));
-  const transcript = storyboardCopy(d.storyboard, teacher);
-  if (transcript) body.push(transcript);
-  const exercise = practiceCopy(d.practice, teacher);
-  if (exercise) body.push(exercise);
-  if (d.sources.length)
-    body.push(
-      "Sources\n" +
-        d.sources
-          .map(
-            (s) => sourceLabel(s) + "\n" + s.url + (teacher && s.policy ? "\nRights: " + s.policy : ""),
-          )
-          .join("\n\n"),
-    );
+function downloadFile(text, basename, editable) {
+  const payload = editable ? editableRtf(text) : text;
   const url = URL.createObjectURL(
-    new Blob([body.join("\n\n") + "\n"], { type: "text/plain;charset=utf-8" }),
+    new Blob([payload], { type: editable ? "application/rtf" : "text/plain;charset=utf-8" }),
   );
   const a = node("a");
   a.href = url;
-  a.download = teacher ? "EduOS-teacher-copy.txt" : "EduOS-student-handout.txt";
+  a.download = basename + (editable ? ".rtf" : ".txt");
   document.body.append(a);
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1500);
+}
+function download(d, teacher, editable = false) {
+  downloadFile(lessonText(d, teacher), teacher ? "EduOS-teacher-copy" : "EduOS-student-handout", editable);
 }
 function editView(focus) {
   clearAlternativeChoice();
@@ -780,6 +746,19 @@ by("fresh").onclick = () => {
 };
 by("exportTeacher").onclick = () => {
   if (practice.validate() && storyboard.validate()) download(draft(), true);
+};
+by("exportTeacherEditable").onclick = () => {
+  if (practice.validate() && storyboard.validate()) download(draft(), true, true);
+};
+by("exportSources").onclick = () => {
+  if (!sources.length) {
+    notice("Attach at least one source before downloading a collection.", true);
+    return;
+  }
+  downloadFile(sourceCollectionText(sources), "EduOS-source-collection", true);
+};
+by("exportStudentEditable").onclick = () => {
+  if (reviewed) download(reviewed, false, true);
 };
 by("exportStudent").onclick = () => {
   if (reviewed) download(reviewed, false);

@@ -52,7 +52,7 @@ class FakeServer {
             'summary': [{'domain': 'health_office', 'status': 'open', 'priority': 'urgent', 'count': 2, 'urgent': 2, 'overdue': 1},
                         {'domain': 'facilities', 'status': 'open', 'priority': 'normal', 'count': 3, 'urgent': 0, 'overdue': 0}],
             'work': [{'id': 'w9', 'domain': 'facilities', 'kind': 'repair', 'status': 'open', 'priority': 'high', 'summary': 'Gym door sticks', 'escalation_level': 1, 'created_at': now}]}},
-          'GET /api/health/settings': (_) => {'data': {'retentionSet': true, 'visitRetentionDays': 3650, 'reasonCategories': ['illness', 'injury', 'other']}},
+          'GET /api/health/settings': (_) => {'data': {'retentionSet': true, 'visitRetentionDays': 3650, 'physicalFormRetentionDays': 365, 'reasonCategories': ['illness', 'injury', 'other']}},
           'GET /api/health/visits': (_) => {'data': {'day': today(), 'visits': []}},
           'GET /api/school-operations/health_office': (_) => {'data': [{'id': 'w1', 'domain': 'health_office', 'kind': 'supply', 'status': 'open', 'priority': 'urgent', 'summary': 'Restock first-aid kits', 'created_at': now}]},
         };
@@ -573,7 +573,7 @@ void main() {
   });
 
   testWidgets('nurse: until the district sets retention, no visits can be recorded', (tester) async {
-    final fake = FakeServer({'GET /api/health/settings': (_) => {'data': {'retentionSet': false, 'reasonCategories': ['illness']}}}, role: 'nurse');
+    final fake = FakeServer({'GET /api/health/settings': (_) => {'data': {'retentionSet': false, 'physicalFormRetentionDays': null, 'reasonCategories': ['illness']}}}, role: 'nurse');
     await launch(tester, fake);
     expect(find.textContaining('hasn\'t set how long health records are kept'), findsOneWidget);
     expect(find.text('Check a learner in'), findsNothing);
@@ -623,6 +623,8 @@ void main() {
            'driver_name': 'Dana Driver', 'run': null, 'stops': [], 'counts': {'onBoard': 0, 'expected': 3, 'alighted': 0, 'notRiding': 0}}
         ], 'riders': []}},
         'GET /api/transport/routes': (_) => {'data': routes},
+        'GET /api/transport/substitute-handoffs': (_) => {'data': []},
+        'GET /api/substitute-coverage/shifts': (_) => {'data': []},
         'GET /api/transport/driver-schedules': (_) => {'data': plans},
         'GET /api/users': (r) {
           expect(r.url.queryParameters['role'], 'driver');
@@ -634,6 +636,48 @@ void main() {
           ]};
         },
       };
+
+  testWidgets('school-day coverage uses an assigned shift at the route school and omits blank notes', (tester) async {
+    final fake = FakeServer({
+      ...transportRoutes([
+        {'id': 'rt1', 'name': 'North', 'bus_label': 'Bus 12', 'direction': 'am', 'school_id': 's1', 'status': 'active'}
+      ], []),
+      'GET /api/substitute-coverage/shifts': (r) {
+        expect(r.url.queryParameters, {'mode': 'all'});
+        return {'data': [
+          for (final school in ['s1', 's2'])
+            {'id': 'shift-$school', 'schoolId': school, 'status': 'assigned', 'roleNeeded': 'bus_driver',
+             'shiftDate': '2026-12-22', 'shiftWindow': 'full_day', 'substituteUserId': 'u-d2', 'locationLabel': school}
+        ]};
+      },
+      'GET /api/transport/substitute-handoffs': (_) => {'data': [
+        {'id': 'h1', 'route_id': 'rt1', 'substitute_user_id': 'u-d2', 'service_date': '2026-12-21', 'status': 'active'},
+        {'id': 'h2', 'route_id': 'rt1', 'substitute_user_id': 'u-d2', 'service_date': '2026-12-20', 'status': 'ended'},
+      ]},
+      'POST /api/transport/routes/rt1/substitute-handoff': (_) => {'data': {'id': 'h3'}},
+      'POST /api/transport/substitute-handoffs/h1/end': (_) => {'data': {'status': 'revoked'}},
+    }, role: 'superintendent');
+    await launch(tester, fake);
+    await openTab(tester, 'Transport');
+    await tester.tap(find.text('Manage bus drivers'));
+    await tester.pumpAndSettle();
+    Future<void> tap(Finder target) async {
+      await tester.ensureVisible(target);
+      await tester.tap(target);
+      await tester.pumpAndSettle();
+    }
+    expect(find.text('End handoff'), findsOneWidget);
+    await tap(find.text('Revoke handoff'));
+    expect(jsonDecode(fake.sent('POST', '/api/transport/substitute-handoffs/h1/end').single.body), {'status': 'revoked'});
+    await tap(find.text('Route to cover'));
+    await tap(find.textContaining('Maple Elementary · Bus 12 · North').last);
+    await tap(find.text('Assigned bus driver shift'));
+    expect(find.textContaining('full day · s2'), findsNothing);
+    await tap(find.textContaining('Sam Spare · full day · s1').last);
+    await tester.enterText(find.byType(TextField).last, '   ');
+    await tap(find.text('Create handoff'));
+    expect(jsonDecode(fake.sent('POST', '/api/transport/routes/rt1/substitute-handoff').single.body), {'shiftId': 'shift-s1'});
+  });
 
   testWidgets('principal changes a route driver and proposes a weekly plan, but cannot approve it', (tester) async {
     final routes = [

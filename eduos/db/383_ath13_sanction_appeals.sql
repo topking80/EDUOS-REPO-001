@@ -390,7 +390,7 @@ BEGIN
 END $$;
 
 -- ---------------------------------------------------------------- slice 1's amend, now closing an open appeal
--- As db/367, then: an open appeal on the amended version is closed as superseded, with its own signed
+-- As db/369, then: an open appeal on the amended version is closed as superseded, with its own signed
 -- association_appeal_update message (p_appeal_envelope, null when no appeal is open).
 DROP FUNCTION eduos_state_association_sanction_amend(uuid,uuid,uuid,jsonb,text,jsonb);
 CREATE FUNCTION eduos_state_association_sanction_amend(p_viewer uuid, p_association uuid, p_sanction uuid, p_terms jsonb, p_note text, p_envelope jsonb,

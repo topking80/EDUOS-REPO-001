@@ -83,6 +83,7 @@ export const NOT_PINNED = {
 
 // B6: tables the runtime role may DELETE from. Everything else keeps its rows (or retires them by status).
 export const DELETE_OK = {
+  classroom_exchange_saved_searches: "exchange participants can forget their own filters",
   cte_program_courses: "draft sequence rows can be replaced; the program trigger freezes published and retired sequences",
   curriculum_unit_standards: "a draft unit's standards tags can be removed; the guard freezes them once the unit is submitted",
   teacher_student_rosters: "a roster link, removed when a teacher stops teaching the learner",
@@ -104,6 +105,8 @@ export const DELETE_OK = {
   ps_billing_account_learners: "a learner taken off a private-school billing account",
   learning_resource_collection_items: "an item removed from a resource collection",
   assignment_co_teachers: "an assignment owner removes a co-teacher",
+  course_groups: "LRN-06 (db/374): the course's teacher deletes its groups when the course ends (the owner's decision); versions and work stay",
+  course_group_members: "LRN-06 (db/374): the course's teacher moves a learner to another group or takes them out; one group per learner per course",
 };
 
 describe("SEC-02 row-security coverage for student records", { skip }, () => {

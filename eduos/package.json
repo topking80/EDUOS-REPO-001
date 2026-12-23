@@ -11,6 +11,7 @@
     "dev": "node --watch src/server.js",
     "test": "node --test",
     "db:migrate": "node src/migrate.js",
+    "db:restore-drill": "node scripts/restore-drill.js",
     "db:retention": "node src/retention.js",
     "history:preserve": "node src/history-preservation.js",
     "donations:charge": "node src/donation-schedules.js",

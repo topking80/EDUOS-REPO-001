@@ -28,6 +28,7 @@
 //   GET  /api/health/courses/:id/cards         the course's teacher, principal/VP: shared cards for its learners (logged)
 //   GET  /api/health/school/cards              principal/VP, nurse; incident leads while an incident is open (logged)
 //   GET  /api/health/my-cards                  a learner, when the district allows (logged)
+//   PUT  /api/health/settings/physical-forms    superintendent {physicalFormRetentionDays}
 //   PUT  /api/health/settings/cards            superintendent {staffSharingNeedsGuardian, learnerSeesCard}
 //   HO-03, emergency access when the nurse isn't there (db/194):
 //   POST /api/health/students/:id/emergency-access   a teacher of the learner, principal/VP; superintendent during an incident {reason}
@@ -80,6 +81,7 @@ export function registerHealthOfficeRoutes(app) {
     }
   };
   const settingsView = r => ({
+    physicalFormRetentionDays: r?.physical_form_retention_days ?? null,
     retentionSet: r?.visit_retention_days != null, visitRetentionDays: r?.visit_retention_days ?? null,
     notifyGuardians: r?.notify_guardians ?? "every_visit", staffSharingNeedsGuardian: r?.staff_sharing_needs_guardian ?? true,
     learnerSeesCard: r?.learner_sees_card ?? false, breakGlassMinutes: r?.break_glass_minutes ?? 30,
@@ -278,6 +280,15 @@ export function registerHealthOfficeRoutes(app) {
     if (req.actor.role !== "pupil") throw new HttpError(403, "learners_only");
     return (await rows(c, "SELECT * FROM eduos_ho_cards(ARRAY[eduos_ho_my_student()]::uuid[], false)")).map(cardView);
   }));
+  app.put("/api/health/settings/physical-forms", requireSession, limiter, requireCsrf, run(async (c, req) => {
+    if (req.actor.role !== "superintendent") throw new HttpError(403, "superintendent_only");
+    const days = req.body?.physicalFormRetentionDays;
+    if (!Number.isInteger(days) || days < 30 || days > 36500) throw new HttpError(400, "retention_days_30_to_36500");
+    await c.query("SELECT eduos_ho_form_retention($1)", [days]);
+    await audit(c, req, "update", "ho_settings", req.actor.districtId, `days=${days}`);
+    return settingsView(await one(c, "SELECT * FROM eduos_ho_settings()"));
+  }));
+
   app.put("/api/health/settings/cards", requireSession, limiter, requireCsrf, run(async (c, req) => {
     if (req.actor.role !== "superintendent") throw new HttpError(403, "superintendent_only");
     const b = req.body || {};

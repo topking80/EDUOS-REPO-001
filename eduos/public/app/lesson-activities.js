@@ -198,7 +198,7 @@ export function renderActivity(id, choice, text) {
   if (id === "fractions") fractions(interactive, text.data);
   if (id === "seasons") seasons(interactive, choice);
   if (id === "sound") sound(interactive, text.data);
-  addLessonMedia(interactive, id, choice);
-  interactive.addEventListener("play", stopSyntheticTone, true);
+  addLessonMedia(section, id, choice);
+  section.addEventListener("play", stopSyntheticTone, true);
   return section;
 }

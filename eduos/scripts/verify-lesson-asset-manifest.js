@@ -11,6 +11,7 @@ const sha256 = /^[a-f0-9]{64}$/;
 const idPattern = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const segment = /^[a-z0-9][a-z0-9._-]{0,127}$/i;
 const formats = new Set([".png", ".jpg", ".jpeg", ".webp", ".mp4", ".wav", ".glb", ".pdf"]);
+const motionFiles = new Set(["motion-manifest.json", "captions.vtt", "transcript.txt"]);
 const rights = new Set(["original", "public-domain", "CC0-1.0", "CC-BY-4.0", "CC-BY-SA-4.0"]);
 class Refused extends Error {}
 const hash = bytes => createHash("sha256").update(bytes).digest("hex");
@@ -54,7 +55,7 @@ function boundedFile(path, limit) {
 function assetPath(root, name) {
   if (typeof name !== "string" || name.length > 240 ||
       !name.split("/").every(part => segment.test(part)) ||
-      !formats.has(extname(name).toLowerCase())) throw new Refused("Unsupported relative media path");
+      (!formats.has(extname(name).toLowerCase()) && !motionFiles.has(name))) throw new Refused("Unsupported relative media path");
   const parts = name.split("/");
   let result = root;
   for (const [i, part] of parts.entries()) {
