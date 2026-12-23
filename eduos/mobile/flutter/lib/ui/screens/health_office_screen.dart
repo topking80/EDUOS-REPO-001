@@ -5,6 +5,7 @@ import '../../core/api_client.dart';
 import '../../core/format.dart';
 import '../../core/models.dart';
 import '../widgets.dart';
+import 'activity_ops_screens.dart' show PhysicalTeamsSection;
 import 'operations_screen.dart';
 
 /// HO-01 (docs/HEALTH-OFFICE-ARCHITECTURE.md): the nurse's Health office.
@@ -128,6 +129,7 @@ class _HealthOfficeScreenState extends State<HealthOfficeScreen> {
               ]),
             ],
             const EmergencyReviewSection(), // HO-03
+            const PhysicalTeamsSection(), // ATH-07 slice 5: physicals and return-to-play holds
             SectionCard(title: 'Supplies and logistics', children: [
               const Text('The health office\'s work queue: supplies, screening logistics, room cover. No student health details go there.'),
               const SizedBox(height: 8),

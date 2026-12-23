@@ -5,6 +5,7 @@ import '../../core/api_client.dart';
 import '../../core/format.dart';
 import '../../core/models.dart';
 import '../widgets.dart';
+import 'activity_ops_screens.dart' show SportsClearanceCard;
 
 /// Parent App phase 7: forms and permissions, one place for everything a family
 /// signs or agrees to. Activity permission slips
@@ -18,6 +19,8 @@ import '../widgets.dart';
 /// eligibility checks), well-being check-in consent and the district sports slip
 /// (ATH-14 part C: GET /api/family/sports-slips, POST /api/family/sports-slips/:id/sign; a yes
 /// needs a fresh sign-in, SIGN-01, so it is signed on the web and the phone only declines).
+/// Last, each athlete's sports physical status, expiry and any return-to-play
+/// step list (ATH-07 slice 5); forms are uploaded on the web.
 /// Learners see slips only.
 class FamilyFormsScreen extends StatelessWidget {
   const FamilyFormsScreen({super.key});
@@ -64,6 +67,9 @@ class FamilyFormsScreen extends StatelessWidget {
               for (final x in objs(d[5]))
                 // Keyed on the statement's hash: a new version always starts a fresh, unticked form.
                 _SportsSlip(key: ValueKey('ss/${str(x['id'])}/${str(x['studentId'])}/${str(x['statementSha256'])}'), slip: x, onChanged: reload),
+              // ATH-07 slice 5: each athlete's physical status and, while a hold is open, the plain step list.
+              for (final k in objs(d[2]).where((k) => k['teams'] is List && (k['teams'] as List).isNotEmpty))
+                SportsClearanceCard(key: ValueKey('sc/${str(k['studentId'])}'), studentId: str(k['studentId']), name: str(k['name'])),
             ],
           ]),
         );
