@@ -58,7 +58,11 @@ export async function bootstrapDistrict({ databaseUrl, issuer, district, sub, na
     if (!districtId) districtId = (await q("SELECT gen_random_uuid() AS id")).rows[0].id;
     // FORCE ROW LEVEL SECURITY applies to the owner too: act inside the district.
     await q("SELECT set_config('app.district_id',$1,true)", [districtId]);
-    if (createdDistrict) await q("INSERT INTO districts(id,name) VALUES($1,$2)", [districtId, district.trim()]);
+    if (createdDistrict) {
+      await q("INSERT INTO districts(id,name) VALUES($1,$2)", [districtId, district.trim()]);
+      // TRN-06 (db/386): a new district starts on "require"; districts without a row (those already on EduOS) warn.
+      await q("INSERT INTO transport_eligibility_rules(district_id,rider_check) VALUES($1,'require')", [districtId]);
+    }
     // Location and time zone: required until the district has them; given again, they're updated.
     const place = (await q("SELECT location, time_zone FROM district_place WHERE district_id=$1", [districtId])).rows[0];
     if (!place && (location === undefined || timeZone === undefined)) throw new Error("--location and --time-zone are required to set up a district");
