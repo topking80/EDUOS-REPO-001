@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { lstatSync, openSync, readSync, closeSync, fstatSync, realpathSync, constants } from "node:fs";
 import { resolve, extname } from "node:path";
 import { fileURLToPath } from "node:url";
+import { inspectVisualAsset, VisualRefused } from "./inspect-visual-asset.js";
 
 const LIMIT = 20 * 1024 * 1024;
 const TOTAL = 128 * 1024 * 1024;
@@ -67,7 +68,7 @@ function assetPath(root, name) {
   return result;
 }
 
-export function verifyLessonAssetManifest(rootPath, manifest) {
+export function verifyLessonAssetManifest(rootPath, manifest, { visual = false } = {}) {
   const root = resolve(rootPath);
   const base = lstatSync(root);
   if (!base.isDirectory() || base.isSymbolicLink() || realpathSync(root) !== root)
@@ -93,7 +94,13 @@ export function verifyLessonAssetManifest(rootPath, manifest) {
     const bytes = boundedFile(assetPath(root, item.path), Math.min(LIMIT, TOTAL - totalBytes));
     if (hash(bytes) !== item.sha256) throw new Refused("Asset checksum does not match reviewed manifest");
     totalBytes += bytes.length;
-    checked.push({ id: item.id, sha256: item.sha256, bytes: bytes.length });
+    const entry = { id: item.id, sha256: item.sha256, bytes: bytes.length };
+    if (visual) entry.visual = inspectVisualAsset(item.path, bytes);
+    checked.push(entry);
+  }
+  if (visual) for (const entry of checked) {
+    if (entry.visual.kind === "static-glb" && !checked.some(still => still.id === entry.id + "-still" && still.visual.kind === "still"))
+      throw new Refused("Each static GLB needs a reviewed still with the model ID plus -still");
   }
   return { version: 1, checked, totalBytes, rightsVerified: false, mediaSafetyVerified: false,
     publicationAuthorized: false };
@@ -101,13 +108,16 @@ export function verifyLessonAssetManifest(rootPath, manifest) {
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
-    if (process.argv.length !== 4) throw new Refused("Usage: node verify-lesson-asset-manifest.js staging-directory manifest.json");
-    const manifest = JSON.parse(boundedFile(resolve(process.argv[3]), 128 * 1024).toString("utf8"));
-    console.log(JSON.stringify(verifyLessonAssetManifest(process.argv[2], manifest)));
+    const args = process.argv.slice(2);
+    const visual = args[0] === "--visual";
+    if (visual) args.shift();
+    if (args.length !== 2) throw new Refused("Usage: node verify-lesson-asset-manifest.js [--visual] staging-directory manifest.json");
+    const manifest = JSON.parse(boundedFile(resolve(args[1]), 128 * 1024).toString("utf8"));
+    console.log(JSON.stringify(verifyLessonAssetManifest(args[0], manifest, { visual })));
   } catch (error) {
     // Do not log local filenames, paths, manifest values or other private content.
     console.error("Lesson asset manifest refused:", error instanceof SyntaxError ? "Invalid JSON" :
-      error instanceof Refused ? error.message : "Local input could not be read safely");
+      error instanceof Refused || error instanceof VisualRefused ? error.message : "Local input could not be read safely");
     process.exitCode = 1;
   }
 }
