@@ -51,7 +51,7 @@ describe("TRN-06 slice 3: guardian requests and the one second look", { skip }, 
     } catch (e) { await admin.query("ROLLBACK"); throw e; }
   };
   const code = c => e => [c].flat().includes(e.code);
-  const request = (extra = {}) => ({ schoolYear: year, address: HOME, ...extra });
+  const requestBody = (extra = {}) => ({ schoolYear: year, address: HOME, ...extra });
   const NEW_REQUEST = "A new bus request is waiting.";
   const SECOND_LOOK = "A bus decision is waiting for a second look.";
   const update = first => `There's an update on your bus request for ${first}. Open EduOS to see it.`;
@@ -94,7 +94,7 @@ describe("TRN-06 slice 3: guardian requests and the one second look", { skip }, 
   after(async () => { await server?.stop(); await appDb?.end(); await admin?.end(); await idp?.close(); await db?.drop?.(); });
 
   it("the guardian asks with the address, a program and a note, sees Received, and the school's managers see it waiting", async () => {
-    const r = await ask("pa", ID.alice, request({ program: "Career Center", note: ` ${NOTE} ` }));
+    const r = await ask("pa", ID.alice, requestBody({ program: "Career Center", note: ` ${NOTE} ` }));
     assert.equal(r.status, 201, JSON.stringify(r.body));
     assert.deepEqual({ ...r.body.data, id: undefined }, { id: undefined, studentId: ID.alice, schoolYear: year, program: "Career Center", note: NOTE, status: "received", words: "Received" });
     assert.equal(r.headers.get("cache-control"), "no-store");
@@ -123,11 +123,11 @@ describe("TRN-06 slice 3: guardian requests and the one second look", { skip }, 
   });
 
   it("one open request per child per school year, also when two arrive at once", async () => {
-    assert.deepEqual([(await ask("pa", ID.alice, request())).status, (await ask("pa", ID.alice, request())).body.error], [409, "request_open"]);
-    const [a, b] = await Promise.all([ask("pb", ID.bob, request()), ask("pb", ID.bob, request())]);
+    assert.deepEqual([(await ask("pa", ID.alice, requestBody())).status, (await ask("pa", ID.alice, requestBody())).body.error], [409, "request_open"]);
+    const [a, b] = await Promise.all([ask("pb", ID.bob, requestBody()), ask("pb", ID.bob, requestBody())]);
     assert.deepEqual([a.status, b.status].sort(), [201, 409]);
     assert.equal(await count(`transport_eligibility_requests WHERE student_id='${ID.bob}' AND school_year='${year}'`), 1);
-    assert.equal((await ask("pa", ID.alice, request({ schoolYear: nextYear }))).status, 201, "next year is its own request");
+    assert.equal((await ask("pa", ID.alice, requestBody({ schoolYear: nextYear }))).status, 201, "next year is its own request");
   });
 
   it("the manager's decision answers it in plain words, with a neutral notice; no rider changes", async () => {
@@ -146,17 +146,17 @@ describe("TRN-06 slice 3: guardian requests and the one second look", { skip }, 
     // A decision for a learner with no request sends nothing; a new request may follow an answer.
     assert.equal((await decide("p1", FERN, { schoolYear: year, outcome: "not_eligible" })).status, 201);
     assert.equal(await count("notification_outbox WHERE title LIKE '%Fern%'"), 0);
-    assert.equal((await ask("pa", ID.alice, request())).status, 201, "asking again after an answer");
+    assert.equal((await ask("pa", ID.alice, requestBody())).status, 201, "asking again after an answer");
     assert.equal((await decide("vp1", ID.alice, { schoolYear: year, outcome: "eligible", basis: "program", name: "Career Center" })).status, 201);
     assert.equal((await view("pa", ID.alice)).body.data.requests[0].words, "Eligible for the bus: attends the Career Center.");
   });
 
   it("the school enters a paper request, marked as entered by the school", async () => {
-    const r = await ask("vp1", FERN, request({ address: { ...HOME, street: "9 Sleet Road" } }));
+    const r = await ask("vp1", FERN, requestBody({ address: { ...HOME, street: "9 Sleet Road" } }));
     assert.equal(r.status, 201, JSON.stringify(r.body));
     assert.equal((await view("p1", FERN)).body.data.requests[0].enteredBySchool, true);
     assert.deepEqual([await inbox(USERS.p1[0], NEW_REQUEST), await inbox(USERS.vp1[0], NEW_REQUEST)], [5, 4], "the other managers hear of it, not the one who entered it");
-    assert.equal((await as("supt1")("POST", `/api/transport/eligibility/students/${ID.carol}/requests`, request({ address: { ...HOME, street: "3 Sleet Road" } }))).status, 201, "the superintendent at any school");
+    assert.equal((await as("supt1")("POST", `/api/transport/eligibility/students/${ID.carol}/requests`, requestBody({ address: { ...HOME, street: "3 Sleet Road" } }))).status, 201, "the superintendent at any school");
   });
 
   it("one second look per 'not eligible' decision, asked by the guardian; only the superintendent decides it, and the answer stands", async () => {
@@ -201,7 +201,7 @@ describe("TRN-06 slice 3: guardian requests and the one second look", { skip }, 
     assert.deepEqual((await as("supt1")("GET", "/api/transport/eligibility/second-looks")).body.data.secondLooks, []);
     // No second look at an eligible decision, a replaced one, or the superintendent's own answer.
     assert.deepEqual([(await secondLook("pb", ID.bob, decided.body.data.decisionId)).body.error], ["not_eligible_only"]);
-    assert.equal((await ask("pa", ID.alice, request({ schoolYear: nextYear }))).body.error, "request_open");
+    assert.equal((await ask("pa", ID.alice, requestBody({ schoolYear: nextYear }))).body.error, "request_open");
     const a1 = await decide("p1", ID.alice, { schoolYear: nextYear, outcome: "not_eligible" });
     const a2 = await decide("p1", ID.alice, { schoolYear: nextYear, outcome: "not_eligible", distanceMiles: 0.9 });
     assert.deepEqual([(await secondLook("pa", ID.alice, a1.body.data.id)).body.error], ["decision_replaced"]);
@@ -218,17 +218,17 @@ describe("TRN-06 slice 3: guardian requests and the one second look", { skip }, 
   it("refuses bad input, without CSRF, and stores nothing", async () => {
     const before = await count("transport_eligibility_requests");
     for (const [body, error, status = 400] of [
-      [{}, "invalid_school_year"], [request({ schoolYear: "2026-2028" }), "invalid_school_year"], [request({ schoolYear: lastYear }), "invalid_school_year", 422],
-      [request({ address: { ...HOME, street: "" } }), "invalid_address"], [request({ address: { ...HOME, street: "12 Elm\nStreet" } }), "invalid_address"],
-      [request({ address: { ...HOME, lat: 40.1, lng: -75.2 } }), "invalid_address"], [{ schoolYear: year }, "invalid_address"],
-      [request({ lat: 40.1, lng: -75.2 }), "invalid_request"], [request({ note: "x".repeat(501) }), "invalid_request"], [request({ note: "a\u0007b" }), "invalid_request"],
-      [request({ program: "x".repeat(81) }), "invalid_request"], [request({ program: "Arts Academy" }), "program_not_listed", 422]]) {
+      [{}, "invalid_school_year"], [requestBody({ schoolYear: "2026-2028" }), "invalid_school_year"], [requestBody({ schoolYear: lastYear }), "invalid_school_year", 422],
+      [requestBody({ address: { ...HOME, street: "" } }), "invalid_address"], [requestBody({ address: { ...HOME, street: "12 Elm\nStreet" } }), "invalid_address"],
+      [requestBody({ address: { ...HOME, lat: 40.1, lng: -75.2 } }), "invalid_address"], [{ schoolYear: year }, "invalid_address"],
+      [requestBody({ lat: 40.1, lng: -75.2 }), "invalid_request"], [requestBody({ note: "x".repeat(501) }), "invalid_request"], [requestBody({ note: "a\u0007b" }), "invalid_request"],
+      [requestBody({ program: "x".repeat(81) }), "invalid_request"], [requestBody({ program: "Arts Academy" }), "program_not_listed", 422]]) {
       const mine = await ask("pa", ID.alice, body);
       assert.deepEqual([mine.status, mine.body.error], [status, error], JSON.stringify(body));
     }
-    assert.equal((await ask("pa", "not-a-uuid", request())).status, 400);
+    assert.equal((await ask("pa", "not-a-uuid", requestBody())).status, 400);
     const noCsrf = await fetch(`${server.base}/api/transport/eligibility/students/${ID.alice}/requests`,
-      { method: "POST", headers: { cookie: s.pa.cookie, "content-type": "application/json" }, body: JSON.stringify(request()) });
+      { method: "POST", headers: { cookie: s.pa.cookie, "content-type": "application/json" }, body: JSON.stringify(requestBody()) });
     assert.equal(noCsrf.status, 403);
     assert.equal(await count("transport_eligibility_requests"), before);
   });
@@ -239,13 +239,13 @@ describe("TRN-06 slice 3: guardian requests and the one second look", { skip }, 
       const r = await view(name, ID.alice);
       assert.equal(r.status, 404, name);
       assert.ok(!JSON.stringify(r.body).includes("quarry"), name);
-      assert.equal((await ask(name, ID.alice, request({ schoolYear: nextYear }))).status, 404, name);
+      assert.equal((await ask(name, ID.alice, requestBody({ schoolYear: nextYear }))).status, 404, name);
     }
     for (const name of ["t1", "pa", "pu", "restricted", "driver", ...Object.keys(EXTRA)])
       assert.equal((await waiting(name)).status, 404, name);
     assert.equal((await view("pb", ID.alice)).status, 404, "another family");
     assert.equal((await view("pa", ID.bob)).status, 404);
-    assert.equal((await ask("pa", ID.bob, request({ schoolYear: nextYear }))).status, 404);
+    assert.equal((await ask("pa", ID.bob, requestBody({ schoolYear: nextYear }))).status, 404);
     assert.equal((await view("p1", ID.carol)).status, 404, "a principal reads nothing at another school");
     assert.equal((await waiting("p1", `?schoolId=${ID.s2}`)).status, 404);
     assert.equal((await view("supt1", ID.xavier)).status, 404, "nor the superintendent in another district");
