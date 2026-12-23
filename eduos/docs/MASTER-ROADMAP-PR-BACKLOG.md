@@ -12,6 +12,118 @@ The [master roadmap](MASTER-ROADMAP.md) says *what* EduOS must do and how far ea
 
 **The sequence numbers are not GitHub PR numbers.** Several rows need their own source audit before a branch is created; "Missing" in the roadmap means "not found", not "proven absent". Historical baseline: `main` at `34f148fc` (merge #480), 7 December 2026 at 07:14 Eastern. Current-main marker: `origin/main` at `a1f8b313` (merge #562), 10 December 2026; reconciled through #562.
 
+
+## Mascot Wars / student arts — owner-requested planning track (23 December 2026)
+
+All rows planned; no implementation or CI evidence claimed. Leo owns arts education at every level; Anna coordinates displays, band and cheer; Plato supplies official mascot identity; David/Bia provide sports events, Juan/Rue assist. Original cartoon assets only. Rule 00: nobody ever dies, no permanent injury, blood or gore; complete recovery, comedy and embarrassment over harm. No administrator or agent override. Cartoon props are fictional, not realistic weapons. Preserve official scores. Teacher approval before public display; district policy, rights, privacy, tenant isolation, accessibility and emergency preemption are prerequisites to any applicable release, not deferred until later hardening rows. No public playback before MSW-51 and applicable safety gates pass. ENG-04 scope and source audit required before sensitive implementation. Existing execution queue unchanged.
+
+### Foundation and governance
+
+| ID | Scope | Status |
+|---|---|---|
+| MSW-01 | Cartoon constitution and Rule 00 | Planned |
+| MSW-02 | Leo and Anna responsibilities | Planned |
+| MSW-03 | Plato mascot identity | Planned |
+| MSW-04 | Character personalities and abilities | Planned |
+| MSW-05 | District policy and approval | Planned |
+| MSW-06 | Artwork rights and attribution | Planned |
+
+### Arts education
+
+| ID | Scope | Status |
+|---|---|---|
+| MSW-07 | Pre-K and kindergarten art | Planned |
+| MSW-08 | Elementary drawing and props | Planned |
+| MSW-09 | Middle school storyboard and 2D animation | Planned |
+| MSW-10 | High school 3D modeling and rigging | Planned |
+| MSW-11 | CTE production | Planned |
+| MSW-12 | College advanced animation | Planned |
+| MSW-13 | Teacher lessons and rubrics | Planned |
+| MSW-14 | Student portfolios and revisions | Planned |
+| MSW-15 | Collaborative projects | Planned |
+| MSW-16 | Teacher review and exhibition approval | Planned |
+
+### Animation engine
+
+| ID | Scope | Status |
+|---|---|---|
+| MSW-17 | 2D and 3D runtime | Planned |
+| MSW-18 | Toon physics and delayed gravity | Planned |
+| MSW-19 | Squash and stretch | Planned |
+| MSW-20 | Original fictional manufacturer | Planned |
+| MSW-21 | Cartoon prop library | Planned |
+| MSW-22 | Malfunction and backfire | Planned |
+| MSW-23 | Impossible portals | Planned |
+| MSW-24 | Immortality and recovery | Planned |
+| MSW-25 | Fourth-wall interaction | Planned |
+| MSW-26 | Procedural comedy | Planned |
+| MSW-27 | Signature moves | Planned |
+| MSW-28 | Mandatory scene validator | Planned |
+
+### Production studio
+
+| ID | Scope | Status |
+|---|---|---|
+| MSW-29 | Character editor | Planned |
+| MSW-30 | Equipment designer | Planned |
+| MSW-31 | Scene builder | Planned |
+| MSW-32 | Timeline and keyframes | Planned |
+| MSW-33 | Sound and music | Planned |
+| MSW-34 | Virtual cameras | Planned |
+| MSW-35 | Leo-assisted storyboards | Planned |
+| MSW-36 | School asset library | Planned |
+| MSW-37 | Approved interschool sharing | Planned |
+| MSW-38 | School branding | Planned |
+
+### Live events
+
+| ID | Scope | Status |
+|---|---|---|
+| MSW-39 | Cross-school sessions | Planned |
+| MSW-40 | David and Bia event integration | Planned |
+| MSW-41 | Juan and Rue coordination | Planned |
+| MSW-42 | Anna event dashboard | Planned |
+| MSW-43 | Band and cheer synchronization | Planned |
+| MSW-44 | Scoreboard renderer | Planned |
+| MSW-45 | Billboard renderer | Planned |
+| MSW-46 | Classroom displays | Planned |
+| MSW-47 | Multi-display synchronization | Planned |
+| MSW-48 | Pregame halftime postgame | Planned |
+| MSW-49 | Score-triggered sequences | Planned |
+| MSW-50 | Manual director controls | Planned |
+| MSW-51 | Emergency override | Planned |
+| MSW-52 | Offline recovery | Planned |
+
+### Exhibitions
+
+| ID | Scope | Status |
+|---|---|---|
+| MSW-53 | School competitions | Planned |
+| MSW-54 | District competitions | Planned |
+| MSW-55 | Regional competitions | Planned |
+| MSW-56 | State competitions | Planned |
+| MSW-57 | National competitions | Planned |
+| MSW-58 | Educational divisions | Planned |
+| MSW-59 | Independent judging | Planned |
+| MSW-60 | Exhibitions and festivals | Planned |
+| MSW-61 | Awards and credits | Planned |
+| MSW-62 | Interschool productions | Planned |
+
+### Production readiness
+
+| ID | Scope | Status |
+|---|---|---|
+| MSW-63 | Student privacy | Planned |
+| MSW-64 | Accessibility and reduced motion | Planned |
+| MSW-65 | Upload security and moderation | Planned |
+| MSW-66 | Tenant isolation | Planned |
+| MSW-67 | Web Flutter display clients | Planned |
+| MSW-68 | Rendering performance | Planned |
+| MSW-69 | Agent evaluation | Planned |
+| MSW-70 | End-to-end acceptance and reconciliation | Planned |
+
+Each row requires a separate scoped PR, dependency audit and named positive/negative acceptance tests before implementation; no status advancement without main CI evidence. MSW-01 is the first implementation prerequisite. Later safety rows consolidate verification, not permission to defer safeguards.
+
 ## Next execution queue — 22 December 2026
 
 Status of the 21 December queue, checked against `main` at `f88b44eb` (merge #848); scope and evidence are in [Current priorities](MASTER-ROADMAP.md#current-priorities--22-december-2026). The order below keeps the 21 December queue's rows. A longer 30-item order proposed in the owner's 22 December audit is not adopted here, since it hasn't been approved.
