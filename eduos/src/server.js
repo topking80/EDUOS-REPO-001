@@ -148,6 +148,7 @@ import { registerEnrollmentRoutes } from "./enrollment-routes.js";
 import { registerArrivalRoutes } from "./arrival-routes.js";
 import { registerArrivalExceptionRoutes } from "./arrival-exception-routes.js";
 import { registerLearningRoutes } from "./learning-routes.js";
+import { registerCourseGroupRoutes } from "./course-group-routes.js";
 import { registerLearningStandardsMappingRoutes } from "./learning-standards-mapping-routes.js";
 import { registerCourseCurriculumAlignmentRoutes } from "./course-curriculum-alignment-routes.js";
 import { registerCurriculumUnitRoutes } from "./curriculum-unit-routes.js";
@@ -430,7 +431,8 @@ app.get("/api/family/children/:studentId/summary",requireSession,requireGuardian
           [req.actor.districtId,req.params.studentId]
         ),
         ()=>client.query(
-          `SELECT a.id,a.title,a.due_at,a.status AS assignment_status,
+          // LRN-06 (db/375): the child's own version's due date.
+          `SELECT a.id,a.title,coalesce(v.due_at,a.due_at) AS due_at,a.status AS assignment_status,
                   sub.submitted_at,
                   -- A grade the teacher is holding back (db/174) isn't shown to the family yet.
                   CASE WHEN sub.held_at IS NULL THEN sub.score END AS score,CASE WHEN sub.held_at IS NULL THEN sub.feedback END AS feedback,
@@ -438,8 +440,9 @@ app.get("/api/family/children/:studentId/summary",requireSession,requireGuardian
              FROM assignments a
              LEFT JOIN assignment_submissions sub
                ON sub.assignment_id=a.id AND sub.student_id=$2 AND sub.district_id=a.district_id
+             LEFT JOIN LATERAL eduos_learner_version_of(a.id,$2,false) v ON true
             WHERE a.district_id=$1 AND a.school_id=$3 AND a.status='published'
-            ORDER BY a.due_at DESC NULLS LAST,a.created_at DESC LIMIT 100`,
+            ORDER BY coalesce(v.due_at,a.due_at) DESC NULLS LAST,a.created_at DESC LIMIT 100`,
           [req.actor.districtId,req.params.studentId,linked.rows[0].school_id]
         )
       ]);
@@ -1295,10 +1298,17 @@ app.get("/api/assignments",requireSession,requirePermission("assignments","read"
   const pgn=pageOf(req);
   try {
     const result=await withTenantTransaction(req.actor,client=>client.query(
-      `SELECT a.id,a.title,a.instructions,a.due_at,a.status,a.school_id,sc.name AS school_name,
+      // LRN-06 (db/375): a learner or family sees their own learner's version (a family with
+      // several children at the school: the first child, by id, whose version differs from the base).
+      `SELECT a.id,a.title,coalesce(lv.instructions,a.instructions) AS instructions,coalesce(lv.due_at,a.due_at) AS due_at,a.status,a.school_id,sc.name AS school_name,
               (SELECT COUNT(*)::int FROM assignment_submissions sub WHERE sub.assignment_id=a.id) AS submission_count,
               eduos_can_manage_assignment(a.id) AS can_grade,eduos_owns_assignment(a.id) AS is_owner
          FROM assignments a JOIN schools sc ON sc.id=a.school_id AND sc.district_id=a.district_id
+         LEFT JOIN LATERAL (SELECT v.instructions,v.due_at FROM student_user_links l JOIN students st ON st.id=l.student_id
+             CROSS JOIN LATERAL eduos_learner_version_of(a.id,l.student_id,false) v
+            WHERE $1 IN ('parent','pupil') AND st.school_id=a.school_id AND l.user_id=$3 AND l.status='active'
+              AND (($1='parent' AND l.relationship IN ('parent','guardian')) OR ($1='pupil' AND l.relationship='pupil'))
+            ORDER BY l.student_id LIMIT 1) lv ON true
         WHERE $1='superintendent'
            OR ($1 IN ('teacher','principal') AND a.school_id=$2)
            OR ($1 IN ('parent','pupil') AND a.status='published' AND EXISTS (
@@ -1441,7 +1451,9 @@ app.post("/api/assignments/:assignmentId/submit",requireSession,requireCsrf,requ
       );
       if(!link.rowCount)return {status:403};
       // 32.6.0: quizzes are taken through /api/learning/quizzes (timed, auto-scored).
-      const assignment=await client.query(`SELECT id,school_id,status,due_at FROM assignments WHERE id=$1 AND kind='work'`,[req.params.assignmentId]);
+      // LRN-06 (db/375): the learner's own version's due date (the submission records that version).
+      const assignment=await client.query(`SELECT a.id,a.school_id,a.status,coalesce(v.due_at,a.due_at) AS due_at FROM assignments a
+        LEFT JOIN LATERAL eduos_learner_version_of(a.id,$2,true) v ON true WHERE a.id=$1 AND a.kind='work'`,[req.params.assignmentId,studentId]);
       if(!assignment.rowCount||assignment.rows[0].status!=="published"||
          (assignment.rows[0].due_at && new Date(assignment.rows[0].due_at).getTime()<Date.now()))return {status:404};
       const student=await client.query(`SELECT id FROM students WHERE id=$1 AND school_id=$2`,
@@ -1633,7 +1645,7 @@ app.get("/api/student-360/:studentId",requireSession,requirePermission("students
       const studentId=req.params.studentId;
       const [attendance,assignments,cases,timeline]=await inSequence([
         ()=>client.query(`SELECT id,event_date,status,family_acknowledged_at FROM attendance_current WHERE student_id=$1 ORDER BY event_date DESC LIMIT 100`,[studentId]),
-        ()=>client.query(`SELECT a.id,a.title,a.due_at,a.status,CASE WHEN sub.held_at IS NOT NULL AND $3 IN ('parent','pupil') THEN NULL ELSE sub.score END AS score,CASE WHEN sub.held_at IS NOT NULL AND $3 IN ('parent','pupil') THEN NULL ELSE sub.feedback END AS feedback,sub.submitted_at FROM assignments a LEFT JOIN assignment_submissions sub ON sub.assignment_id=a.id AND sub.student_id=$1 WHERE a.school_id=$2 AND (a.status<>'draft' OR $3 IN ('superintendent','principal','teacher')) ORDER BY a.created_at DESC LIMIT 100`,[studentId,profile.rows[0].school_id,req.actor.role]),
+        ()=>client.query(`SELECT a.id,a.title,coalesce(v.due_at,a.due_at) AS due_at,a.status,CASE WHEN sub.held_at IS NOT NULL AND $3 IN ('parent','pupil') THEN NULL ELSE sub.score END AS score,CASE WHEN sub.held_at IS NOT NULL AND $3 IN ('parent','pupil') THEN NULL ELSE sub.feedback END AS feedback,sub.submitted_at FROM assignments a LEFT JOIN assignment_submissions sub ON sub.assignment_id=a.id AND sub.student_id=$1 LEFT JOIN LATERAL eduos_learner_version_of(a.id,$1,false) v ON true WHERE a.school_id=$2 AND (a.status<>'draft' OR $3 IN ('superintendent','principal','teacher')) ORDER BY a.created_at DESC LIMIT 100`,[studentId,profile.rows[0].school_id,req.actor.role]),
         ()=>client.query(`SELECT c.id,c.category,c.priority,c.status,c.title,c.summary,c.family_visible,c.follow_up_at,c.created_at,c.updated_at,owner.display_name AS owner_name
            FROM student_intervention_cases c LEFT JOIN users owner ON owner.id=c.owner_user_id
           WHERE c.student_id=$1 AND ($2 IN ('superintendent','principal','teacher') OR ($2='parent' AND c.family_visible=true))
@@ -2390,6 +2402,7 @@ registerEnrollmentRoutes(app);
 registerArrivalRoutes(app);
 registerArrivalExceptionRoutes(app);
 registerLearningRoutes(app);
+registerCourseGroupRoutes(app);
 registerLearningStandardsMappingRoutes(app);
 registerCourseCurriculumAlignmentRoutes(app);
 registerCurriculumUnitRoutes(app);

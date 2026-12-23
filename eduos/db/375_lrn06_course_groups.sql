@@ -135,22 +135,26 @@ CREATE FUNCTION eduos_quiz_items_of(p_version uuid) RETURNS uuid
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
   SELECT CASE WHEN p_version IS NOT NULL AND EXISTS (SELECT 1 FROM quiz_items i WHERE i.assignment_version_id = p_version) THEN p_version END
 $$;
--- The same, for a version of an assignment the caller can see (NULL otherwise).
-CREATE FUNCTION eduos_quiz_item_set(p_version uuid) RETURNS uuid
+-- The questions an attempt uses (its version's own, or NULL for the base
+-- questions), for anyone who can see the attempt.
+CREATE FUNCTION eduos_attempt_item_version(p_attempt uuid) RETURNS uuid
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
-  SELECT eduos_quiz_items_of(v.id) FROM assignment_versions v
-   WHERE v.id = p_version AND v.district_id = eduos_ctx_district() AND eduos_can_see_assignment(v.assignment_id)
+  SELECT eduos_quiz_items_of(a.assignment_version_id) FROM quiz_attempts a
+   WHERE a.id = p_attempt AND a.district_id = eduos_ctx_district() AND eduos_can_see_learning(a.school_id, a.student_id)
 $$;
 
 -- What a learner (or their family, or staff who teach them) sees of the
--- learner's own version: its instructions and due date, NULL where the version
--- keeps the base assignment's. No row: the base assignment. Work already
--- submitted stays on the version it was submitted on.
-CREATE FUNCTION eduos_learner_version_of(p_assignment uuid, p_student uuid) RETURNS TABLE(instructions text, due_at timestamptz)
+-- learner's own version: its instructions and due date (NULL where the version
+-- keeps the base assignment's) and the version whose quiz questions it uses
+-- (NULL: the base questions). No row: the base assignment. Work already
+-- submitted stays on the version it was submitted on; p_new_work asks for the
+-- version new work (a submission or resubmission, a new attempt) would take.
+CREATE FUNCTION eduos_learner_version_of(p_assignment uuid, p_student uuid, p_new_work boolean)
+RETURNS TABLE(instructions text, due_at timestamptz, items_version uuid)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
-  SELECT v.instructions, v.due_at FROM assignments a
+  SELECT v.instructions, v.due_at, eduos_quiz_items_of(v.id) FROM assignments a
     JOIN assignment_versions v ON v.id = CASE
-      WHEN a.kind = 'work' AND EXISTS (SELECT 1 FROM assignment_submissions s WHERE s.assignment_id = a.id AND s.student_id = p_student)
+      WHEN NOT p_new_work AND a.kind = 'work' AND EXISTS (SELECT 1 FROM assignment_submissions s WHERE s.assignment_id = a.id AND s.student_id = p_student)
         THEN (SELECT s.assignment_version_id FROM assignment_submissions s WHERE s.assignment_id = a.id AND s.student_id = p_student)
       ELSE eduos_assignment_current_version(a.id, p_student) END
    WHERE a.id = p_assignment AND a.district_id = eduos_ctx_district()
@@ -293,8 +297,8 @@ CREATE POLICY version_scope ON quiz_items AS RESTRICTIVE FOR SELECT
 
 DO $$ BEGIN
   REVOKE ALL ON FUNCTION eduos_course_group_teacher(uuid), eduos_course_group_reader(uuid), eduos_course_group_member_ok(uuid, uuid, uuid),
-    eduos_assignment_version_group_ok(uuid, uuid), eduos_assignment_current_version(uuid, uuid), eduos_quiz_items_of(uuid), eduos_quiz_item_set(uuid),
-    eduos_learner_version_of(uuid, uuid), eduos_quiz_item_visible(uuid, uuid), eduos_assignment_version_has_work(uuid),
+    eduos_assignment_version_group_ok(uuid, uuid), eduos_assignment_current_version(uuid, uuid), eduos_quiz_items_of(uuid), eduos_attempt_item_version(uuid),
+    eduos_learner_version_of(uuid, uuid, boolean), eduos_quiz_item_visible(uuid, uuid), eduos_assignment_version_has_work(uuid),
     eduos_assignment_version_remove(uuid, boolean), eduos_assignment_version_stamp() FROM PUBLIC;
   IF to_regprocedure('eduos_close_to_chief_of_staff(regclass)') IS NOT NULL THEN
     PERFORM eduos_close_to_chief_of_staff('course_groups');

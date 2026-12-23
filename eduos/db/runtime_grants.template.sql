@@ -2135,5 +2135,5 @@ GRANT UPDATE (instructions, due_at, updated_at) ON assignment_versions TO eduos_
 REVOKE TRUNCATE ON course_groups, course_group_members, assignment_versions FROM eduos_app;
 REVOKE ALL ON FUNCTION eduos_assignment_current_version(uuid, uuid), eduos_quiz_items_of(uuid), eduos_assignment_version_stamp() FROM eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_course_group_teacher(uuid), eduos_course_group_reader(uuid), eduos_course_group_member_ok(uuid, uuid, uuid),
-  eduos_assignment_version_group_ok(uuid, uuid), eduos_quiz_item_set(uuid), eduos_learner_version_of(uuid, uuid),
+  eduos_assignment_version_group_ok(uuid, uuid), eduos_attempt_item_version(uuid), eduos_learner_version_of(uuid, uuid, boolean),
   eduos_quiz_item_visible(uuid, uuid), eduos_assignment_version_has_work(uuid), eduos_assignment_version_remove(uuid, boolean) TO eduos_app;
