@@ -310,6 +310,9 @@ function mockApi(role, pathname, failWebhookLoads = false) {
     }
   }
   if (trn01) switch (pathname) {
+    case "/api/substitute-coverage/shifts": return { data: ["s1", "s2"].map(schoolId => ({
+      id: "shift-" + schoolId, schoolId, roleNeeded: "bus_driver", status: "assigned", shiftDate: "2026-12-22", shiftWindow: "full_day", substituteUserId: "u-driver"
+    })) };
     case "/api/transport/routes": return { data: [
       { id: "rt1", name: "North", bus_label: "Bus 12", direction: "am", school_id: "s1", driver_user_id: null, driver_name: null, status: "active", stops: [
         { id: "sp1", seq: 1, name: "Oak St", time: "07:10", is_school: false, riders: [{ studentId: "st1", name: "Alice A", grade: "3", status: "expected", at: null }] },
@@ -679,7 +682,10 @@ function mockApi(role, pathname, failWebhookLoads = false) {
     case "/api/staff-management": return { data: { absences: [], shifts: role === "teacher" ? [
       { id: "shift1", staff_user_id: "u1", display_name: "Smoke Test", shift_date: today(), starts_at: "08:00", ends_at: "09:00", department: "library", assignment: "Morning library check-in", status: "scheduled" }
     ] : [], coverage: [], staffing: [] } };
-    case "/api/transport/today": return { data: { routes: [], riders: role === "teacher" ? [
+    case "/api/transport/substitute-handoffs": return { data: [{ id: "h1", route_id: "rt1", service_date: "2026-12-22", substitute_user_id: "u-driver", status: "active" }] };
+    case "/api/transport/today": return { data: { routes: role === "driver" ? [
+      { id: "rt1", name: "North", bus_label: "Bus 12", direction: "am", school_name: "Maple", stops: [], counts: { onBoard: 0, expected: 0, alighted: 0 } }
+    ] : [], riders: role === "teacher" ? [
       { display_name: "Alice A", bus_label: "Bus 12", route_name: "North", direction: "am", stop_name: "Oak St", status: "boarded" }
     ] : [] } };
     // TRN-02 (0.6): driver assignment and weekly plans for principals and the superintendent.
@@ -1326,7 +1332,7 @@ function startServer() {
           res.writeHead(refused ? 409 : 201, { "content-type": "application/json", "cache-control": "no-store" });
           res.end(JSON.stringify(refused ? { error: "purchase_order_requires_budget_line" } : { data: { id: "pr9" } })); });
       }
-      if (trn01 && pathname.startsWith("/api/transport/routes") && ["POST", "PATCH", "PUT"].includes(req.method)) {
+      if (trn01 && (pathname.startsWith("/api/transport/routes") || pathname.startsWith("/api/transport/substitute-handoffs/")) && ["POST", "PATCH", "PUT"].includes(req.method)) {
         let raw = ""; req.on("data", c => { raw += c; });
         return req.on("end", () => { routeEditSent.push({ method: req.method, path: pathname, ...JSON.parse(raw || "{}") });
           res.writeHead(201, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify({ data: { id: "rt9" } })); });
@@ -1702,7 +1708,8 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
         if (problem) failures.push(`${role} #/${tab}: ${problem}`);
         if (!problem && role === "principal" && tab === "staffing" && !text.includes("Employee onboarding and offboarding"))
           failures.push("principal #/staffing: employee checklist workspace is missing");
-        const driverExpect = { "principal/transport": ["Bus drivers", "Save driver", "Weekly driver plans", "Monday · Bus 12 · North", "Waiting for approval", "Propose a weekly plan", "Check coverage"],
+        const driverExpect = { "driver/route": ["Bus 12 · North", "as a substitute for this school day"],
+          "principal/transport": ["Bus drivers", "Create handoff", "End handoff", "Revoke handoff", "Save driver", "Weekly driver plans", "Monday · Bus 12 · North", "Waiting for approval", "Propose a weekly plan", "Check coverage"],
           "superintendent/transport": ["Bus drivers", "Weekly driver plans", "Approve", "Decline", "Withdraw", "Check coverage"] }[`${role}/${tab}`];
         if (!problem) for (const want of driverExpect || []) if (!text.includes(want)) failures.push(`${role} #/${tab}: "${want}" is missing`);
         if (!problem && role === "principal" && tab === "transport" && text.includes("Approve")) failures.push("principal #/transport: only the superintendent approves driver plans");
@@ -4251,6 +4258,18 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
         if (JSON.stringify(routeEditSent[7]) !== JSON.stringify({ method: "POST", path: "/api/transport/routes", name: "West", busLabel: "Bus 9", direction: "am", stops: [{ name: "Birch Ct", time: "15:40" }], schoolId: "s2" }))
           failures.push(`superintendent add route: ${JSON.stringify(routeEditSent[7])}`);
         await axeScan(page, "superintendent: routes and stops", a11y);
+        const panel = `document.querySelector('section[aria-label="Substitute drivers"]')`;
+        await act(`(() => {
+          const [route, shift] = ${panel}.querySelectorAll("select");
+          route.value = "rt1"; route.dispatchEvent(new Event("change"));
+          if (shift.options.length !== 2) throw Error("Wrong school shifts");
+          shift.value = "shift-s1"; shift.form.requestSubmit();
+        })()`, 9);
+        assert.deepEqual(routeEditSent[8], { method: "POST", path: "/api/transport/routes/rt1/substitute-handoff", shiftId: "shift-s1" });
+        for (const [i, label, status] of [[10, "End handoff", "ended"], [11, "Revoke handoff", "revoked"]]) {
+          await act(`[...${panel}.querySelectorAll("button")].find(b => b.textContent === "${label}").click()`, i);
+          assert.deepEqual(routeEditSent[i - 1], { method: "POST", path: "/api/transport/substitute-handoffs/h1/end", status });
+        }
       }
       if (page.errors.length) failures.push(`superintendent routes and stops: ${page.errors[0].split("\n")[0]}`);
       page.close();
@@ -4267,7 +4286,7 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
           failures.push("sro: sees route and stop editing");
       }
       if (page.errors.length) failures.push(`sro bus status: ${page.errors[0].split("\n")[0]}`);
-      if (routeEditSent.length !== 8) failures.push(`routes and stops: ${routeEditSent.length} writes, expected 8`);
+      if (routeEditSent.length !== 11) failures.push(`routes and stops: ${routeEditSent.length} writes, expected 11`);
     } finally { page?.close(); trn01 = false; }
   }
   // RANK-01: the superintendent sees every school's coverage, opens one, and can verify; the principal enters figures. Pass axe.
