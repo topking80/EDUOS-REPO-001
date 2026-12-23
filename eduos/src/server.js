@@ -1298,17 +1298,24 @@ app.get("/api/assignments",requireSession,requirePermission("assignments","read"
   const pgn=pageOf(req);
   try {
     const result=await withTenantTransaction(req.actor,client=>client.query(
-      // LRN-06 (db/374): a learner or family sees their own learner's version (a family with
-      // several children at the school: the first child, by id, whose version differs from the base).
+      // LRN-06 (db/374): a learner or family sees their own learner's version. When a family's
+      // children at the school get different versions, one row per child, labelled with the
+      // child (student_id, student_name); otherwise one row, as before.
       `SELECT a.id,a.title,coalesce(lv.instructions,a.instructions) AS instructions,coalesce(lv.due_at,a.due_at) AS due_at,a.status,a.school_id,sc.name AS school_name,
+              lv.student_id,lv.student_name,
               (SELECT COUNT(*)::int FROM assignment_submissions sub WHERE sub.assignment_id=a.id) AS submission_count,
               eduos_can_manage_assignment(a.id) AS can_grade,eduos_owns_assignment(a.id) AS is_owner
          FROM assignments a JOIN schools sc ON sc.id=a.school_id AND sc.district_id=a.district_id
-         LEFT JOIN LATERAL (SELECT v.instructions,v.due_at FROM student_user_links l JOIN students st ON st.id=l.student_id
-             CROSS JOIN LATERAL eduos_learner_version_of(a.id,l.student_id,false) v
-            WHERE $1 IN ('parent','pupil') AND st.school_id=a.school_id AND l.user_id=$3 AND l.status='active'
-              AND (($1='parent' AND l.relationship IN ('parent','guardian')) OR ($1='pupil' AND l.relationship='pupil'))
-            ORDER BY l.student_id LIMIT 1) lv ON true
+         LEFT JOIN LATERAL (WITH c AS (SELECT l.student_id,st.display_name,coalesce(v.instructions,a.instructions) AS instructions,coalesce(v.due_at,a.due_at) AS due_at
+               FROM student_user_links l JOIN students st ON st.id=l.student_id
+               LEFT JOIN LATERAL eduos_learner_version_of(a.id,l.student_id,false) v ON true
+              WHERE $1 IN ('parent','pupil') AND st.school_id=a.school_id AND l.user_id=$3 AND l.status='active'
+                AND (($1='parent' AND l.relationship IN ('parent','guardian')) OR ($1='pupil' AND l.relationship='pupil'))
+                AND eduos_is_linked_student(l.student_id)),   -- never a child the family is kept from (custody)
+             split AS (SELECT count(*)>1 AS yes FROM (SELECT DISTINCT instructions,due_at FROM c) d)
+           SELECT c.student_id,c.display_name AS student_name,c.instructions,c.due_at FROM c,split WHERE split.yes
+           UNION ALL (SELECT NULL,NULL,c.instructions,c.due_at FROM c,split WHERE NOT split.yes LIMIT 1)
+           ORDER BY 2,1) lv ON true
         WHERE $1='superintendent'
            OR ($1 IN ('teacher','principal') AND a.school_id=$2)
            OR ($1 IN ('parent','pupil') AND a.status='published' AND EXISTS (
@@ -1316,7 +1323,7 @@ app.get("/api/assignments",requireSession,requirePermission("assignments","read"
               WHERE st.school_id=a.school_id AND l.user_id=$3 AND l.status='active'
                 AND (($1='parent' AND l.relationship IN ('parent','guardian')) OR ($1='pupil' AND l.relationship='pupil'))
            ))
-        ORDER BY a.created_at DESC ${pageSql(pgn)}`,
+        ORDER BY a.created_at DESC,a.id,lv.student_name,lv.student_id ${pageSql(pgn)}`,
       [req.actor.role,req.actor.schoolId,req.actor.userId]
     ));
     res.json(paged(result.rows,pgn));

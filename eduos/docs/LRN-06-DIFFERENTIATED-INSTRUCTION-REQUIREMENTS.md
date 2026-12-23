@@ -143,6 +143,14 @@ their assignment.
    sends them only their own version. Covered in `test/browser/app-smoke.test.js`.
 3. **Flutter:** learner and family see their version; teacher groups screen.
 
+Follow-ups to slice 1 (server, `test/integration/lrn06-followups.test.js`):
+
+- The legacy `GET /api/assignments` list gives a family whose children at the
+  school get different versions one row per child, each with that child's own
+  instructions and due date and labelled with the child (`student_id`,
+  `student_name`); otherwise one row, as before. A child the family is kept
+  from by a custody restriction is never listed.
+
 ## Owner's answers (23 December 2026)
 
 The owner answered "Go with all six". The rule that only the teacher places
