@@ -2,10 +2,13 @@
 // crypto and no extra dependency. EduOS asks for no attestation ("none"), so
 // the attestation statement is never trusted or verified: a registration is
 // checked for the challenge, origin, relying party, user presence and
-// verification, and the credential's public key. Keys: ES256 (P-256) and RS256.
+// verification, and the credential's public key. Keys: ML-DSA-65 and ML-DSA-44
+// (SEC-09, quantum-safe), ES256 (P-256) and RS256.
 import crypto from "node:crypto";
 
-export const COSE_ALGS = [-7, -257];
+/** In order of preference: a passkey provider makes the first kind it can. */
+export const COSE_ALGS = [-49, -48, -7, -257];
+const ML_DSA = { "-49": ["ML-DSA-65", 1952], "-48": ["ML-DSA-44", 1312] };
 const b64url = buf => Buffer.from(buf).toString("base64url");
 const sha256 = buf => crypto.createHash("sha256").update(buf).digest();
 
@@ -62,7 +65,7 @@ export function parseAuthData(buf) {
   return out;
 }
 
-/** A COSE public key as a JWK and its algorithm. Only P-256/ES256 and RSA/RS256. */
+/** A COSE public key as a JWK and its algorithm: ML-DSA (RFC 9964), P-256/ES256 or RSA/RS256. */
 export function coseToJwk(cose) {
   if (!(cose instanceof Map)) throw new Error("credential public key");
   const kty = cose.get(1), alg = cose.get(3);
@@ -70,6 +73,8 @@ export function coseToJwk(cose) {
     return { alg, jwk: { kty: "EC", crv: "P-256", x: b64url(cose.get(-2)), y: b64url(cose.get(-3)) } };
   if (kty === 3 && alg === -257 && Buffer.isBuffer(cose.get(-1)) && cose.get(-1).length >= 256 && Buffer.isBuffer(cose.get(-2)))
     return { alg, jwk: { kty: "RSA", n: b64url(cose.get(-1)), e: b64url(cose.get(-2)) } };
+  const [name, size] = kty === 7 && ML_DSA[alg] || [];
+  if (name && cose.get(-1)?.length === size && Buffer.isBuffer(cose.get(-1))) return { alg, jwk: { kty: "AKP", alg: name, pub: b64url(cose.get(-1)) } };
   throw new Error("passkey key type not supported");
 }
 
@@ -118,14 +123,15 @@ export function verifyAssertion(credential, passkey, expected) {
   const r = credential?.response || {};
   const clientDataJSON = fromB64url(r.clientDataJSON, "client data");
   const authData = fromB64url(r.authenticatorData, "authenticator data");
-  const signature = fromB64url(r.signature, "signature", 2048);
+  const signature = fromB64url(r.signature, "signature", 4500);
   checkClientData(clientDataJSON, "webauthn.get", expected);
   const auth = parseAuthData(authData);
   checkAuthData(auth, expected);
   const key = crypto.createPublicKey({ key: passkey.jwk, format: "jwk" });
   const signed = Buffer.concat([authData, sha256(clientDataJSON)]);
   const ok = passkey.alg === -7 ? crypto.verify("sha256", signed, { key, dsaEncoding: "der" }, signature)
-    : passkey.alg === -257 ? crypto.verify("sha256", signed, { key, padding: crypto.constants.RSA_PKCS1_PADDING }, signature) : false;
+    : passkey.alg === -257 ? crypto.verify("sha256", signed, { key, padding: crypto.constants.RSA_PKCS1_PADDING }, signature)
+    : ML_DSA[passkey.alg] ? crypto.verify(null, signed, key, signature) : false;
   if (!ok) throw new Error("signature");
   // A counter that doesn't go up (when either side counts) means a copied key.
   if ((auth.signCount > 0 || passkey.signCount > 0) && auth.signCount <= passkey.signCount) throw new Error("counter");

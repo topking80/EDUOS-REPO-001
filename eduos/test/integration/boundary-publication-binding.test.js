@@ -26,7 +26,7 @@ const stage=(change={})=>{
  return Buffer.from(JSON.stringify({...a,inventoryEvidence:proof,archiveIntegrityVerified:true,conversionVerified:true,
   sourceInventoryMatchVerified:true,sourceCompletenessVerified:false,sourceAuthenticityVerified:false,productionAuthorized:false,...change}));
 };
-const {privateKey,publicKey}=generateKeyPairSync("ed25519");
+const {privateKey,publicKey}=generateKeyPairSync("ml-dsa-65");
 const pem=publicKey.export({type:"spki",format:"pem"});
 const now=Date.now();
 const approve=(databaseUrl,scope)=>{
