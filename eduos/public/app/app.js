@@ -9632,6 +9632,7 @@ const XR_ERRORS = { exchange_signing_not_configured: "This server has no exchang
   malformed: "The terms file is damaged or not in the expected format.", not_for_this_district: "Those terms are for another district.",
   consent_reference_required: "The district's rules need a recorded consent or authorization, and this agreement has none. Approve it again in Master Control with one.",
   recipient_outside_residency: "The district's residency rule doesn't allow sending data to this recipient.",
+  missing_quantum_safe_signature: "The terms are missing Master Control's quantum-safe signature. Download them again from Master Control.",
   key_revoked: "The terms were signed with a Master Control key that has been revoked. Download them again from Master Control.",
   agreement_not_started: "This agreement hasn't started yet.", agreement_ended: "This agreement has ended." };
 async function exchangeCard() {
@@ -9663,6 +9664,7 @@ const PB_ERRORS = { not_a_policy_bundle: "That isn't a policy bundle file.", mal
   altered: "The file was changed after Master Control signed it.", wrong_key: "It wasn't signed with the key this server trusts.",
   bad_signature: "The signature doesn't check out.", not_for_this_district: "That bundle is for another district.",
   older_than_received: "A newer bundle has already been received.", policy_key_not_configured: "This server has no Master Control key (MC_POLICY_PUBLIC_KEY).",
+  missing_quantum_safe_signature: "It's missing Master Control's quantum-safe signature. Ask Master Control to issue it again.",
   key_revoked: "It was signed with a Master Control key that has been revoked (MC_POLICY_REVOKED_KEYS)." };
 // FED-07: the jurisdiction rules EduOS follows, from the newest policy bundle in effect.
 const RESIDENCY_SCOPE = { any: "No restriction", us: "In the United States", in_state: "In the district's state" };
@@ -10734,7 +10736,7 @@ async function masterControlPoliciesCard() {
   return h("section", { class: "card", "aria-label": "Policies from Master Control" }, h("h2", {}, "Policies from Master Control"),
     h("p", { class: "small muted" }, "Signed policy bundles issued for this district, kept as received. EduOS follows the jurisdiction rules in the newest one in effect (below); nothing else in the district's settings changes."),
     d.configured ? h("p", { class: "small" }, (d.fingerprints || [d.fingerprint]).length > 1 ? "Trusted signing key fingerprints (a rotation is under way) " : "Trusted signing key fingerprint ",
-        (d.fingerprints || [d.fingerprint]).map((f, i) => [i ? ", " : "", h("code", {}, f)]), ". Check they match what Master Control shows.",
+        (d.fingerprints || [d.fingerprint]).map((f, i) => [i ? ", " : "", h("code", { class: "wrap" }, f)]), ". Check they match what Master Control shows.",
         d.revokedFingerprints?.length ? [" Revoked: ", d.revokedFingerprints.map((f, i) => [i ? ", " : "", h("code", {}, f)]), "."] : null)
       : h("p", { class: "notice" }, PB_ERRORS.policy_key_not_configured),
     latest ? h("div", {}, h("h3", {}, `Version ${latest.version}${latest.kind === "rollback" ? " (rollback)" : ""}`),
