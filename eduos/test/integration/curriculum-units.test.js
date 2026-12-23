@@ -1,4 +1,5 @@
 import { describe, it, before, after } from "node:test";
+import { lessonText } from "../../public/app/lesson-export.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import pg from "pg";
@@ -102,6 +103,39 @@ describe("LRN-04 curriculum units", { skip: !PG_URL && "set EDUOS_TEST_PG_URL" }
     assert.equal(publicExecuteBeforeGrants, false);
     const { rows: [after] } = await admin.query("SELECT has_function_privilege('public', $1, 'EXECUTE') AS allowed", [guard]);
     assert.equal(after.allowed, false);
+  });
+
+  it("hands off only teacher drafts and rejects stale copies under the runtime role", async () => {
+    const targetCourse = await makeCourse(ID.d1, ID.s1, uid("tp"));
+    const body = lessonText({ title: draft.title, subject: "Math", objective: "", student: draft.body,
+      exit: "", plan: "Private plan", key: "Private answer", sources: [] }, false).trim();
+    const lesson = { lesson_studio: true, title: draft.title, body };
+    const otherSchool = await makeCourse(ID.d1, ID.s2, uid("p2"));
+    const { courses } = await api("tp", "GET", learning + "/courses", 200);
+    assert.ok(courses.some(c => c.id === targetCourse));
+    assert.ok(!courses.some(c => [course, otherSchool, foreignCourse].includes(c.id)));
+    for (const target of [otherSchool, foreignCourse]) await api("tp", "POST", units(target), 404, lesson);
+    await api("t1", "POST", units(targetCourse), 404, lesson);
+    for (const actor of ["p1", "supt1", "pa", "pu"]) await api(actor, "POST", units(targetCourse), 403, lesson);
+    const saved = await api("tp", "POST", units(targetCourse), 201, lesson);
+    assert.equal(saved.status, "draft");
+    assert.ok(saved.body.includes(draft.body));
+    assert.doesNotMatch(saved.body, /Private/);
+    assert.equal(saved.authored_by, uid("tp"));
+    const update = { ...lesson, revision: saved.revision, title: "Revised" };
+    await api("t1", "PATCH", unit(saved.id), 404, update);
+    const edited = await api("tp", "PATCH", unit(saved.id), 200, update);
+    assert.equal(edited.status, "draft");
+    await api("tp", "PATCH", unit(saved.id), 409, { ...update, title: "Stale" }, "stale_curriculum_unit");
+    assert.equal((await api("tp", "GET", unit(saved.id), 200)).title, "Revised");
+    await api("tp", "POST", unit(saved.id, "submit"), 200, {});
+    await api("tp", "PATCH", unit(saved.id), 409, { ...lesson, revision: edited.revision }, "curriculum_unit_not_draft");
+    await api("p1", "POST", unit(saved.id, "school-review"), 200, {});
+    await api("supt1", "POST", unit(saved.id, "publish"), 200, {});
+    for (const actor of ["pa", "pu"]) {
+      await api(actor, "GET", unit(saved.id), 403);
+      assert.equal(await visible(actor, saved.id), 0);
+    }
   });
 
   it("authors, returns, publishes independently and supersedes the published version", async () => {

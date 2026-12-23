@@ -14,7 +14,10 @@ const { parseCurriculumUnitInput: parse, registerCurriculumUnitRoutes } =
 
 it("validates curriculum unit request bodies", () => {
   const draft = { title: "Fractions", body: "Week 1: halves and quarters." };
+  const lesson = { ...draft, lesson_studio: true };
   for (const [action, valid, invalid] of [
+    ["create", lesson, [{ ...lesson, key: "private" }, { ...lesson, status: "submitted" }, { ...lesson, summary: null }]],
+    ["edit", { ...lesson, revision: "23" }, [lesson, { ...lesson, revision: null }, { ...lesson, revision: 23 }]],
     ["create", { ...draft, kind: "syllabus" }, [{ ...draft, kind: "lesson" }, { ...draft, kind: null }]],
     ["settings", { full_units_required: true }, [{}, { full_units_required: "yes" }, { full_units_required: true, other: 1 }]],
     ["create", draft, [{}, { title: "x" }, { ...draft, title: " " }, { ...draft, title: "x".repeat(201) },

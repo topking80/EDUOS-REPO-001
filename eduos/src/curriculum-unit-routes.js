@@ -17,6 +17,15 @@ const validContent = (body, required) => content.every(key => body[key] === unde
   ? !(required && key !== "summary") : validText(body[key], { title: 200, summary: 2000, body: 50000 }[key]));
 
 export function parseCurriculumUnitInput(action, body = {}) {
+  if (body?.lesson_studio === true && (action === "create" || action === "edit")) {
+    const keys = ["lesson_studio", "title", "body"];
+    if (action === "edit") keys.push("revision");
+    if (!keysOnly(body, keys) || !validContent(body, true) ||
+        (action === "edit" && (typeof body.revision !== "string" || !/^\d{1,10}$/.test(body.revision)))) {
+      throw new HttpError(400, "invalid_curriculum_unit_input");
+    }
+    return body;
+  }
   const valid = action === "create"
     ? keysOnly(body, [...content, "kind"]) && validContent(body, true) && (body.kind === undefined || KINDS.includes(body.kind))
     : action === "edit"
@@ -49,7 +58,7 @@ async function schoolReviewer(client, unit) {
 }
 
 async function lockUnit(client, id) {
-  const unit = await one(client, "SELECT * FROM curriculum_units WHERE id = $1 FOR UPDATE", [id]);
+  const unit = await one(client, "SELECT *, xmin::text AS revision FROM curriculum_units WHERE id = $1 FOR UPDATE", [id]);
   if (!unit) throw new HttpError(404, "curriculum_unit_not_found");
   return unit;
 }
@@ -67,6 +76,7 @@ export function registerCurriculumUnitRoutes(app) {
       if (!req.actor.districtId) throw new HttpError(403, "forbidden");
       if (!validId(req.params.id)) throw new HttpError(400, "invalid_id");
       const body = action ? parseCurriculumUnitInput(action, req.body) : undefined;
+      if (body?.lesson_studio && req.actor.role !== "teacher") throw new HttpError(403, "teachers_only");
       const data = await withTenantTransaction(req.actor, async client => {
         if (!await access(client, false)) throw new HttpError(403, "forbidden");
         const result = await handler(client, req, body);
@@ -93,7 +103,7 @@ export function registerCurriculumUnitRoutes(app) {
     if (body.kind && body.kind !== "unit" && await fullUnitsRequired(client)) throw new HttpError(409, "full_units_required");
     return one(client, `INSERT INTO curriculum_units
       (district_id, course_id, version, title, summary, body, authored_by, kind)
-      VALUES ($1,$2,1,$3,$4,$5,$6,$7) RETURNING *`,
+      VALUES ($1,$2,1,$3,$4,$5,$6,$7) RETURNING *, xmin::text AS revision`,
     [req.actor.districtId, course.id, body.title.trim(), body.summary?.trim() ?? null, body.body, req.actor.userId, body.kind ?? "unit"]);
   }, "create", 201));
 
@@ -121,8 +131,9 @@ export function registerCurriculumUnitRoutes(app) {
     const unit = await lockUnit(client, req.params.id);
     if (unit.authored_by !== req.actor.userId) throw new HttpError(403, "author_only");
     if (unit.status !== "draft") throw new HttpError(409, "curriculum_unit_not_draft");
+    if (body.lesson_studio && body.revision !== unit.revision) throw new HttpError(409, "stale_curriculum_unit");
     const next = Object.fromEntries(content.map(key => [key, body[key] === undefined ? unit[key] : body[key].trim()]));
-    return one(client, `UPDATE curriculum_units SET title = $2, summary = $3, body = $4 WHERE id = $1 RETURNING *`,
+    return one(client, `UPDATE curriculum_units SET title = $2, summary = $3, body = $4 WHERE id = $1 RETURNING *, xmin::text AS revision`,
       [unit.id, next.title, next.summary, next.body]);
   }, "edit"));
 

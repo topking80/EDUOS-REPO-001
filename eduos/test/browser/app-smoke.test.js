@@ -5678,6 +5678,21 @@ test("Lesson Studio opens from teacher Courses and keeps the key out of the stud
   assert.match(out.handout, /Page 2/);
   assert.match(out.audio, /1760 Hz/);
   assert.match(out.winter, /Southern Hemisphere tilts toward the Sun/);
+  await page.eval(`(() => {
+    const original = window.fetch;
+    window.writes = [];
+    window.fetch = async (url, options) => {
+      if (url === "/api/learning/courses") return Response.json({ data: { courses: [{ id: "k1", title: "Math" }] } });
+      if (url === "/api/csrf") return Response.json({ csrfToken: "smoke" });
+      if (!options?.method) return original(url, options);
+      writes.push([url, options.method, options.headers["x-csrf-token"], JSON.parse(options.body)]);
+      return Response.json({ data: { id: "u1", status: "draft", revision: "42" } });
+    };
+    document.querySelector("#handoff summary").click();
+  })()`);
+  for (let i = 0; i < 100 && !await page.eval("draftCourse.options.length > 1"); i++) await new Promise(r => setTimeout(r, 20));
+  assert.equal(await page.eval("draftCourse.options[1].value"), "k1");
+  await page.eval("draftCourse.value = 'k1'");
   for (const width of [320, 390, 1280]) {
     await page.send("Emulation.setDeviceMetricsOverride", {width, height: 800, deviceScaleFactor: 1, mobile: width < 768});
     assert.equal(await page.eval("document.documentElement.scrollWidth <= document.documentElement.clientWidth"), true, `student preview reflows at ${width}px`);
@@ -5686,6 +5701,18 @@ test("Lesson Studio opens from teacher Courses and keeps the key out of the stud
   assert.deepEqual([...a11y], []);
   const focus = [];
   await focusScan(page, "Lesson Studio seasons preview", focus);
+  const payload = await page.eval(`(async () => {
+    await saveUnit.onclick();
+    await saveUnit.onclick();
+    return { writes, text: unitText.textContent, title: document.querySelector("#editor [name=title]").value };
+  })()`);
+  assert.match(payload.text, /On paper: Sketch/);
+  assert.doesNotMatch(payload.text, /TEACHER ONLY ANSWER|Teacher plan|Southern Hemisphere tilts toward the Sun/);
+  const lesson = { title: payload.title, body: payload.text, lesson_studio: true };
+  assert.deepEqual(payload.writes, [
+    ["/api/learning/courses/k1/curriculum-units", "POST", "smoke", lesson],
+    ["/api/learning/curriculum-units/u1", "PATCH", "smoke", { ...lesson, revision: "42" }],
+  ]);
   assert.deepEqual(focus, []);
   await page.send("Emulation.setEmulatedMedia", {media: "print"});
   assert.equal(await page.eval("getComputedStyle(document.querySelector('.activity-model')).display"), "none");

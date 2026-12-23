@@ -498,6 +498,10 @@ function useAlternative(option) {
   copyAlternative({ target, option, value });
 }
 function loadDraft(d) {
+  savedUnit = null;
+  course.disabled = false;
+  course.replaceChildren(new Option("Choose a course", ""));
+  saveUnit.textContent = "Save curriculum draft";
   form.reset();
   clearAlternativeChoice();
   by("alternatives").open = false;
@@ -625,6 +629,8 @@ function editView(focus) {
   by("studio").hidden = false;
   by("preview").hidden = true;
   reviewed = null;
+  by("handoff").open = false;
+  by("unitText").textContent = "";
   if (focus) by(focus).focus();
 }
 const putOptions = (el, blank, opts) => {
@@ -706,6 +712,54 @@ F("activity").onchange = () => updateActivityChoices();
 const practice = practiceEditor(by("practiceEditor"), notice);
 const storyboard = storyboardEditor(by("storyboardEditor"), notice);
 document.addEventListener("visibilitychange", () => { if (document.hidden) stopStoryboard(); });
+const course = by("draftCourse"), saveUnit = by("saveUnit");
+let savedUnit;
+by("handoff").ontoggle = async () => {
+  if (!by("handoff").open || course.options.length > 1) return;
+  const lesson = reviewed;
+  try {
+    const response = await fetch("/api/learning/courses");
+    if (!response.ok) throw new Error();
+    const { courses } = (await response.json()).data;
+    if (lesson !== reviewed || course.options.length > 1) return;
+    for (const c of courses) course.add(new Option([c.title, c.term].filter(Boolean).join(" · "), c.id));
+    if (!courses.length) notice("No courses available. Check your courses with the school.", true);
+  } catch {
+    if (lesson === reviewed) notice("Couldn’t load courses. Close and reopen the review to retry.", true);
+  }
+};
+saveUnit.onclick = async () => {
+  if (!reviewed || !course.reportValidity()) return;
+  const lesson = reviewed;
+  const payload = { lesson_studio: true, title: lesson.title.trim(), body: lessonText(lesson, false).trim() };
+  if (payload.body.length > 50000) return notice("Shorten the handout to 50,000 characters before saving.", true);
+  if (savedUnit) payload.revision = savedUnit.revision;
+  const path = savedUnit ? "curriculum-units/" + savedUnit.id : "courses/" + course.value + "/curriculum-units";
+  const controls = [saveUnit, by("back"), by("goLibrary"), by("goDraft")];
+  for (const control of controls) control.disabled = true;
+  course.disabled = true;
+  try {
+    const { csrfToken } = await (await fetch("/api/csrf")).json();
+    if (!csrfToken || lesson !== reviewed) return notice("Review the lesson again before saving.", true);
+    const response = await fetch("/api/learning/" + path, {
+      method: savedUnit ? "PATCH" : "POST",
+      headers: { "Content-Type": "application/json", "x-csrf-token": csrfToken },
+      body: JSON.stringify(payload),
+    });
+    const { data } = await response.json();
+    if (lesson !== reviewed) return;
+    if (response.status === 409) return notice("Draft changed. Check Curriculum before making more edits.", true);
+    if (!response.ok || data.status !== "draft") throw new Error();
+    savedUnit = { id: data.id, revision: data.revision };
+    saveUnit.textContent = "Update curriculum draft";
+    notice("Draft saved. Open Curriculum to submit it for review.");
+  } catch {
+    notice("Couldn’t confirm the save. Check Curriculum before retrying.", true);
+  } finally {
+    course.disabled = Boolean(savedUnit);
+    for (const control of controls) control.disabled = false;
+  }
+};
 by("showPreview").onclick = () => {
   if (!storyboard.validate() || !form.reportValidity() || !practice.validate()) return;
   if (!F("title").value.trim() || !F("student").value.trim()) {
@@ -716,6 +770,7 @@ by("showPreview").onclick = () => {
   clearAlternativeChoice();
   reviewed = draft();
   makeHandout(reviewed);
+  by("unitText").textContent = lessonText(reviewed, false).trim();
   by("preview").hidden = false;
   by("studio").hidden = true;
   notice("");

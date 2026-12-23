@@ -6,7 +6,7 @@
     <title>Lesson Studio · EduOS</title>
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'none'; script-src 'self'; style-src 'self'; media-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'"
+      content="default-src 'none'; connect-src 'self'; script-src 'self'; style-src 'self'; media-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'"
     />
     <link rel="stylesheet" href="/app/lesson-studio.css" />
   </head>
@@ -57,7 +57,7 @@
             <span class="pill">Not published</span>
           </div>
           <p class="fine">
-            Drafts and checkpoints last only while this page is open. Download a copy before leaving. Do
+            Working copies and checkpoints last only while this page is open. Curriculum drafts stay in Curriculum. Download a copy before leaving. Do
             not enter student information.
           </p>
           <form id="editor" method="post">
@@ -194,8 +194,16 @@
           <h2 id="preview-title" tabindex="-1">Student handout preview</h2>
           <button id="back">Back to draft</button>
         </div>
-        <p class="fine no-print">Preview only. No students or classes are connected.</p>
+        <p class="fine no-print">Preview only. Nothing is assigned.</p>
         <article id="handout"></article>
+        <details id="handoff" class="sep no-print">
+          <summary>Review curriculum draft</summary>
+          <p>Only the text below goes to Curriculum. Teacher plans, answer keys and practice explanations stay out.
+            Check the text before saving. This saves a draft without submitting or publishing it.</p>
+          <p class="plain" id="unitText"></p>
+          <label>Course<select id="draftCourse" required><option value="">Choose a course</option></select></label>
+          <button id="saveUnit">Save curriculum draft</button>
+        </details>
         <div class="buttons sep no-print">
           <button id="exportStudent">Download student copy</button
           ><button id="exportStudentEditable">Editable student copy (RTF)</button
