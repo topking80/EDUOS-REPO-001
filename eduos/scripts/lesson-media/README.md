@@ -106,3 +106,62 @@ by start and end frames. The 200 KiB limit includes both manifests. The
 verifier accepts three additional root files for this export, named
 `motion-manifest.json`, `captions.vtt` and `transcript.txt`. Teacher review
 is pending. The export does not publish or assign the lesson.
+
+## Offline 3D + original artwork intake (APP-03 / MSW-17, MSW-29–32)
+
+Leo can prepare one candidate at a time in a private **local** authoring
+workspace: original concept art → static three-dimensional model → optimized
+GLB → matching PNG/JPEG still → source/rights and teacher review → preflight.
+Plato checks official school mascot identity; Anna checks display context.
+Science/CTE objects additionally need subject-matter and accessibility review.
+For Mascot Wars, original fictional cartoon artwork only and the Rule 00
+safety/release gates in the master PR backlog remain controlling. No model
+or still is published by this tool, nor does it grant student access.
+
+[Meshy](https://docs.meshy.ai/en/webapp/guides/use-cases/game-assets) is an
+optional authoring reference for image-to-3D, retopology, texture and rigging.
+Blender or another local authoring tool can produce the same accepted format.
+Do not send private EdOS artwork, school identity, student or staff imagery,
+district data, credentials or source code to a third party. Work from original,
+non-identifying concepts. Meshy's [community policy](https://help.meshy.ai/en/articles/10225410-what-are-the-community-guidelines-for-meshy)
+distinguishes publicly shared 3D outputs (CC0) from uploaded images
+(CC BY-NC); verify an individual asset's origin, restrictions and attribution,
+rather than assuming that a community post or its illustration is reusable.
+[Free generation](https://help.meshy.ai/en/articles/15696428-what-is-included-on-the-free-plan)
+has restricted downloads and no API access. Do not buy a plan or add an API
+dependency for this workflow. Meshy's [ownership guidance](https://help.meshy.ai/en/articles/10137554-what-is-the-ownership-of-the-generated-models)
+describes the attribution requirement for free-plan output.
+
+Use the existing reviewed manifest (above). Each GLB asset must have a
+separate PNG or JPEG still whose ID equals the model ID followed by
+`-still`. Both have their own checksum, rights, attribution and review
+reference; only the matching IDs are checked automatically. The human
+reviewer must compare teaching information/mascot identity in the model and
+still, write equivalent text and verify print readability. Independently
+review original or properly licensed still-only artwork in the same way.
+
+```sh
+node eduos/scripts/verify-lesson-asset-manifest.js --visual /canonical/staging /canonical/manifest.json
+node --test eduos/test/lesson-asset-manifest.test.js eduos/test/visual-asset-preflight.test.js
+```
+
+Visual mode is deliberately narrow: 5 MiB per static GLB, one basic scene,
+5,000 triangles (including instances), 128 nodes, one embedded binary buffer,
+8 embedded PNG/JPEG textures with at most 4 Mi pixels total. Each still or
+texture is at most 2 MiB, 4,096 pixels per axis and 4 Mi pixels. No external
+or data URIs, extensions, custom extras, animation, skinning, morph targets,
+unknown PNG chunks or JPEG application metadata outside a basic JFIF header.
+Use the [glTF 2.0 specification](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html)
+and [PNG specification](https://www.w3.org/TR/png/) for full format requirements.
+Re-export assets that are outside this initial subset; do not relax the gate.
+The default manifest mode is unchanged.
+
+This is a structural size/resource preflight, not complete glTF schema
+validation, image decoding, CRC/entropy validation, malicious-payload
+recognition, copyright determination, mobile performance testing, a
+renderer or a permission check. A success does not establish that a model
+can safely render or that the still is equivalent. Use a subsequent isolated
+full validator/render and measured low-end-device/keyboard/reduced-motion
+and print checks before any app integration. No renderer, model uploader,
+hosted embed, student-facing gallery, vendor credential, rigging or animation
+integration is added by this slice.
