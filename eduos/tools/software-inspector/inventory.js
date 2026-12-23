@@ -58,8 +58,13 @@ export function inventory(target, limits = {}) {
 
   const walk = (dir, depth) => {
     let entries;
-    try { entries = fs.readdirSync(path.join(root, dir), { withFileTypes: true }).sort(byName); }
-    catch { excluded.unreadable++; return; }
+    try {
+      // shortcut: a folder swapped for a link between this check and the reads would be followed;
+      // inspect a still copy of a tree that someone else can change while you read it.
+      const here = path.join(root, dir);
+      if (fs.realpathSync(here) !== here) throw new Error("moved");
+      entries = fs.readdirSync(here, { withFileTypes: true }).sort(byName);
+    } catch { excluded.unreadable++; return; }
     for (const e of entries) {
       if (full) return;
       const rel = dir ? `${dir}/${e.name}` : e.name;
