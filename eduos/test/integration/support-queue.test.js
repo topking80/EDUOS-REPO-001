@@ -112,6 +112,43 @@ describe("HD-04 support queue", { skip, concurrency: false }, () => {
     assert.equal((await asRole(P1, "SELECT 1 FROM support_requests WHERE id=$1", [id])).rowCount, 1);
   });
 
+  it("tells the right people, in words that say nothing about the request", async () => {
+    await admin.query("DELETE FROM notification_outbox");
+    const sent = async () => {
+      const list = (await admin.query("DELETE FROM notification_outbox WHERE channel='in_app' RETURNING recipient_user_id AS u, kind, title, body, ref_id")).rows;
+      for (const n of list) assert.ok(n.kind === "support" && n.body === null && !/sign in/i.test(n.title), n.title);
+      return list.map(n => Object.keys(USERS).find(k => USERS[k][0] === n.u)).sort();
+    };
+    const id = await make("pa");
+    assert.deepEqual(await sent(), ["p1", "vp1"], "the school's leads, for a family's request");
+    await act("p1", id, { status: "triaged", priority: "low" });
+    assert.deepEqual(await sent(), [], "triage is the queue's own business");
+    await act("p1", id, { status: "assigned", assigneeUserId: USERS.vp1[0] });
+    assert.deepEqual(await sent(), ["vp1"]);
+    await as("p1")("POST", `/api/support/queue/${id}/replies`, { body: "Looking." });
+    assert.deepEqual(await sent(), ["pa"]);
+    await as("pa")("POST", `/api/support/requests/${id}/replies`, { body: "Thanks." });
+    assert.deepEqual(await sent(), ["vp1"], "only the assignee");
+    await act("vp1", id, { status: "resolved" });
+    assert.deepEqual(await sent(), ["pa"]);
+    await as("pa")("POST", `/api/support/requests/${id}/reopen`, {});
+    assert.deepEqual(await sent(), ["vp1"]);
+    await act("p1", id, { escalate: true });
+    assert.deepEqual(await sent(), ["supt1", "supt1b"]);
+    await act("p1", id, { escalate: true });
+    assert.deepEqual(await sent(), [], "already escalated");
+    await make("p1");
+    assert.deepEqual(await sent(), ["vp1"], "nobody is told of their own");
+  });
+
+  it("counts the caller's queue without names or text", async () => {
+    const rows = (await as("p2")("GET", "/api/support/queue/summary")).body.data;
+    assert.deepEqual(rows, [], "another school's queue is empty");
+    const mineOnly = (await as("p1")("GET", "/api/support/queue/summary")).body.data;
+    assert.ok(mineOnly.length && mineOnly.every(r => Object.keys(r).join() === "status,category,count" && r.count > 0));
+    assert.equal((await as("t1")("GET", "/api/support/queue/summary")).status, 403);
+  });
+
   it("bad queue input is refused", async () => {
     const id = await make("t1");
     for (const bad of [{}, { status: "new" }, { priority: "p1" }, { assigneeUserId: "x" }, { escalate: false }, { extra: 1 }, { reason: "only a reason" }])

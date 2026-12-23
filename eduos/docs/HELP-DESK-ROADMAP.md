@@ -76,7 +76,13 @@ The roadmap keeps HD-06A's provider/privacy review and the existing dedicated He
 
 Defaults chosen here, open to the owner: escalation as the only route from a school to the district, and the 14-day reopen window.
 
-Left for later slices: screens, including sending anyone who reports immediate danger to the emergency process (HD-03); notifications, so nobody is told of a new request or reply, plus retention and legal holds (HD-05).
+## HD-05 slice 1 as built
+
+In-app (and any configured external) notices of kind `support`: staff hear of a new request, a requester's answer or reopen (the assignee if one can still work it, else everyone who can), an assignment and an escalation; the requester hears of a staff reply and of `waiting_on_requester`, `resolved`, `closed` or a staff reopen. Titles are fixed and carry no request text, and nobody is told of their own action. `GET /api/support/queue/summary` gives counts by status and category of the caller's own queue, nothing else.
+
+Still to do in HD-05: retention and legal holds (needs the owner's retention period), monitoring and a runbook.
+
+Left for later slices: screens, including sending anyone who reports immediate danger to the emergency process (HD-03); retention and legal holds (HD-05).
 
 ## Support request lifecycle
 

@@ -20,8 +20,8 @@ The runner's historical fixed list ends at
 migration with `shippedMigrations()` and applies the discovered files in
 filename order. The checkout through ATH-14 part C (with its home-school
 cards follow-up), WATCH-01 phone sign-in and playback, TRN-01 route change comments and ATH-14 state
-association accounts (slices 1 to 3), Classroom Exchange, the WATCH-01 crew blur flag, recorded shows, star ratings, ATH-07 slices 1 to 3, COX-03C1, COX-03C2, WATCH-01 refund helpers, ATH-13 sanctions (slice 1), COX-04, HD-02 support requests, the SIGN-01 fresh sign-in for the district sports slip, LRN-06 slice 1 and its follow-ups, COX-06B, and LRN-01 resource manifests contains **370 numbered migration files**, with the highest
-prefix at 380 (`380_hd04_support_queue.sql`). Prefix 379 is reserved for #889. Prefixes 335–378 are contiguous. 369 (ATH-13 sanctions) was reserved while #853 merged at 370; the two touch no common object and migrations apply by name, so an upgraded database applies 369 after 370 with the same result. A database already at 378 or 380 applies 377 by name on its next migration run. Migration 377 changes no object modified by 378 or 380.
+association accounts (slices 1 to 3), Classroom Exchange, the WATCH-01 crew blur flag, recorded shows, star ratings, ATH-07 slices 1 to 3, COX-03C1, COX-03C2, WATCH-01 refund helpers, ATH-13 sanctions (slice 1), COX-04, HD-02 support requests, the SIGN-01 fresh sign-in for the district sports slip, LRN-06 slice 1 and its follow-ups, COX-06B, and LRN-01 resource manifests contains **371 numbered migration files**, with the highest
+prefix at 381 (`381_hd05_support_notices.sql`). Prefix 379 is reserved for #889. Prefixes 335–378 are contiguous. 369 (ATH-13 sanctions) was reserved while #853 merged at 370; the two touch no common object and migrations apply by name, so an upgraded database applies 369 after 370 with the same result. A database already at 378, 380, or 381 applies 377 by name on its next migration run. Migration 377 changes no object modified by 378, 380, or 381.
 Prefixes 084 and 141–149 are
 intentionally unused. Prefixes 083 and 086 each have two historical files;
 do not rename, renumber, fill gaps, or edit an already-applied migration.
@@ -203,6 +203,7 @@ The post-37.7.4 migration additions on this checkout are:
 | `377_lrn01_resource_manifest.sql` | LRN-01 adds nullable manifest and entry IDs and the original proposal to catalog rows. Existing rows need no backfill. |
 | `378_cox_saved.sql` | COX-06B adds private Classroom Exchange favorites and one saved search per account and district. Both tables start empty. |
 | `380_hd04_support_queue.sql` | HD-04, support staff queue (server only). Adds `priority`, `assignee_user_id`, `escalated_at` and `resolved_at` to `support_requests`, `eduos_support_staff`, and a stricter status guard. Replaces 375's `own_requests` policy with read, insert and update policies: the school's principal and vice principal now read and update their school's requests and replies; the superintendent and IT admin read district staff's own and those a school escalated. No backfill. Apply the runtime grants template with the migration. |
+| `381_hd05_support_notices.sql` | HD-05 slice 1. Adds the `support` kind to `notification_outbox`. No new table, grant or backfill. |
 
 These migration names describe schema changes, not proof that every associated
 client workflow or production integration is enabled. In particular, migrations
