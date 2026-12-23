@@ -168,6 +168,20 @@ describe("HSP-01 homeschool family workspace", { skip }, () => {
     assert.equal((await admin.query("SELECT count(*)::int AS n FROM family_audit_events WHERE action IN ('relate','unrelate')")).rows[0].n, 2);
   });
 
+  it("a book's progress is changed only by someone who may teach that learner", async () => {
+    const add = async (learner, title) => { const r = await as("pa")("POST", `/api/homeschool/learners/${learner}/reading`, { title }); assert.equal(r.status, 201, JSON.stringify(r.body)); return r.body.data.id; };
+    const mia = await add(ids.mia, "Charlotte's Web"), leo = await add(ids.leo, "Frog and Toad");
+    const patch = (who, id, body) => as(who)("PATCH", `/api/homeschool/reading/${id}`, body);
+    assert.equal((await patch("pb", leo, { minutes: 5 })).status, 403, "a viewer only reads");
+    assert.equal((await patch("pb", mia, { minutes: 5 })).status, 404, "not their learner");
+    assert.equal((await patch("t1", leo, { minutes: 5 })).status, 404, "not the co-educator's learner");
+    assert.equal((await patch("t1", "x", { minutes: 5 })).status, 400);
+    assert.equal((await patch("t1", mia, { minutes: 0 })).status, 400);
+    const done = await patch("t1", mia, { status: "finished", minutes: 20 });
+    assert.equal(done.status, 200, JSON.stringify(done.body));
+    assert.equal((await admin.query("SELECT minutes FROM family_reading WHERE id=$1", [leo])).rows[0].minutes, 0);
+  });
+
   it("two families are isolated, a forged family ID changes nothing, and the database enforces it as the runtime role", async () => {
     const r = await as("p1")("POST", "/api/homeschool/families", { name: "Nguyen Learning" });
     await switchTo("p1", { kind: "homeschool_family", membershipId: r.body.data.membershipId });

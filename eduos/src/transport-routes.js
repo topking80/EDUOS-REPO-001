@@ -23,6 +23,7 @@ import { queuedAt, idempotencyKey, claimReplay } from "./offline-replay.js";
 import { groupTransportEvents } from "./transport-rider-events.js";
 import { normalizeVehicleInspection } from "./transport-inspections.js";
 import { crewOr } from "./dismissal-crew-routes.js";
+import { normalizeEligibilityRules, normalizeEligibilityDecision } from "./transport-eligibility.js";
 
 const EVENTS = ["boarded", "alighted", "not_riding"];
 
@@ -781,16 +782,19 @@ export function registerTransportRoutes(app) {
         if (!student) throw new HttpError(404, "student_not_in_school");
         const stop = await one(client, `SELECT id FROM transport_stops WHERE id=$1 AND route_id=$2 AND active`, [stopId, route.id]);
         if (!stop) throw new HttpError(400, "stop_not_on_route");
+        // TRN-06 (db/386): without a current eligible decision, "require" refuses and "warn" answers with a warning.
+        const check = (await one(client, "SELECT eduos_trn_elig_rider_check($1,$2) AS c", [studentId, route.school_id]))?.c;
+        if (check === "require") throw new HttpError(409, "eligibility_required");
         const a = await one(client, `INSERT INTO transport_rider_assignments(district_id,school_id,route_id,stop_id,student_id,created_by)
             VALUES($1,$2,$3,$4,$5,$6) RETURNING id`, [req.actor.districtId, route.school_id, route.id, stopId, studentId, req.actor.userId]);
         await audit(client, req, "create", "transport_rider_assignment", a.id, `route=${route.id}`);
-        return a;
+        return check === "warn" ? { ...a, warning: "no_current_eligibility" } : a;
       });
       res.status(201).json({ data: out });
     } catch (e) {
       if (e?.code === "23505") return res.status(409).json({ error: "already_assigned" });
-      // db/231's guard: the route, stop or learner changed between the checks above and the insert.
-      if (e?.code === "23514") return res.status(409).json({ error: "rider_change_refused" });
+      // db/231's guard: the route, stop, learner or eligibility setting changed between the checks above and the insert.
+      if (e?.code === "23514") return res.status(409).json({ error: e.message === "eligibility_required" ? e.message : "rider_change_refused" });
       sendError(res, next, e);
     }
   });
@@ -810,5 +814,102 @@ export function registerTransportRoutes(app) {
       if (e?.code === "23514") return res.status(409).json({ error: "rider_change_refused" });
       sendError(res, next, e);
     }
+  });
+
+  // ---- TRN-06 slice 1: bus eligibility rules and decisions (db/386) ----
+  // Transport managers only: the principal or vice principal at the learner's school, the
+  // superintendent at any school. Everyone else gets 404, and the definers return nothing to
+  // them either. A decision never puts a learner on a route or takes one off (owner's answer 4).
+  const eligibilityLimiter = rateLimit({ windowMs: 60_000, limit: 60, standardHeaders: true, legacyHeaders: false, keyGenerator: req => `trn-elig:${req.actor.userId}` });
+  const eligibilityRoles = (...roles) => (req, res, next) => roles.includes(req.actor?.role) ? next() : res.status(404).json({ error: "not_found" });
+  const RULE_REFUSALS = new Set(["invalid_school_year", "basis_not_listed", "courtesy_not_allowed", "no_limit_for_grade", "distance_within_limit"]);
+  const decisionOut = d => ({ id: d.id, schoolId: d.school_id, schoolYear: d.school_year, outcome: d.outcome, basis: d.basis, name: d.basis_name,
+    distanceMiles: d.distance_miles === null ? null : Number(d.distance_miles), decidedBy: d.decided_by, decidedAt: d.decided_at });
+
+  app.get("/api/transport/eligibility/rules", requireSession, eligibilityLimiter, eligibilityRoles("principal", "superintendent"), async (req, res, next) => {
+    try {
+      const r = await withTenantTransaction(req.actor, client => one(client, "SELECT * FROM eduos_trn_elig_rules()"));
+      if (!r) return res.status(404).json({ error: "not_found" });
+      res.json({ data: { distanceLimits: r.distance_limits, hazards: r.hazards, programs: r.programs,
+        courtesyAllowed: r.courtesy_allowed, riderCheck: r.rider_check, updatedAt: r.updated_at } });
+    } catch (e) { sendError(res, next, e); }
+  });
+
+  app.put("/api/transport/eligibility/rules", requireSession, eligibilityLimiter, requireCsrf, eligibilityRoles("superintendent"), async (req, res, next) => {
+    const rules = normalizeEligibilityRules(req.body);
+    if (!rules) return res.status(400).json({ error: "invalid_rules" });
+    try {
+      await withTenantTransaction(req.actor, async client => {
+        await client.query("SELECT eduos_trn_elig_save_rules($1::jsonb,$2::text[],$3::text[],$4,$5)",
+          [JSON.stringify(rules.distanceLimits), rules.hazards, rules.programs, rules.courtesyAllowed, rules.riderCheck]);
+        await audit(client, req, "update", "transport_eligibility_rules", req.actor.districtId,
+          `grades=${Object.keys(rules.distanceLimits).length};hazards=${rules.hazards.length};programs=${rules.programs.length};courtesy=${rules.courtesyAllowed};check=${rules.riderCheck}`);
+      });
+      res.json({ data: rules });
+    } catch (e) {
+      if (e?.code === "23505") return res.status(409).json({ error: "rules_changed" }); // two first saves at once
+      sendError(res, next, e);
+    }
+  });
+
+  app.get("/api/transport/eligibility/students/:studentId/decisions", requireSession, eligibilityLimiter, eligibilityRoles("principal", "superintendent"), async (req, res, next) => {
+    const studentId = req.params.studentId;
+    if (!validId(studentId)) return res.status(400).json({ error: "invalid_student_id" });
+    res.setHeader("Cache-Control", "no-store");
+    try {
+      const data = await withTenantTransaction(req.actor, async client => {
+        const learner = await one(client, "SELECT * FROM eduos_trn_elig_learner($1)", [studentId]);
+        if (!learner) throw new HttpError(404, "student_not_found");
+        const decisions = (await rows(client, "SELECT * FROM eduos_trn_elig_history($1)", [studentId])).map(decisionOut);
+        const current = decisions.find(d => d.schoolId === learner.school_id && d.schoolYear === learner.school_year) || null;
+        await audit(client, req, "read", "transport_eligibility_decisions", studentId, `year=${learner.school_year};count=${decisions.length}`);
+        return { studentId, schoolId: learner.school_id, schoolYear: learner.school_year, current, eligibleNow: current?.outcome === "eligible", decisions };
+      });
+      res.json({ data });
+    } catch (e) { sendError(res, next, e); }
+  });
+
+  app.post("/api/transport/eligibility/students/:studentId/decisions", requireSession, eligibilityLimiter, requireCsrf, eligibilityRoles("principal", "superintendent"), async (req, res, next) => {
+    const studentId = req.params.studentId;
+    if (!validId(studentId)) return res.status(400).json({ error: "invalid_student_id" });
+    const d = normalizeEligibilityDecision(req.body);
+    if (d.error) return res.status(400).json({ error: d.error });
+    try {
+      const data = await withTenantTransaction(req.actor, async client => {
+        const row = await one(client, "SELECT eduos_trn_elig_decide($1,$2,$3,$4,$5,$6) AS id", [studentId, d.schoolYear, d.outcome, d.basis, d.name, d.distanceMiles]);
+        if (!row?.id) throw new HttpError(404, "student_not_found");
+        await audit(client, req, "create", "transport_eligibility_decision", row.id, `student=${studentId};year=${d.schoolYear}`);
+        return { id: row.id, ...d };
+      });
+      res.status(201).json({ data });
+    } catch (e) {
+      if (e?.code === "22023" && RULE_REFUSALS.has(e.message)) return res.status(422).json({ error: e.message });
+      sendError(res, next, e);
+    }
+  });
+
+  // Riding without current eligibility: a principal's own school; the superintendent's counts per
+  // school, or one school's list with ?schoolId=. Managers revoke by hand through the TRN-03 route.
+  app.get("/api/transport/eligibility/riders-without-current", requireSession, eligibilityLimiter, eligibilityRoles("principal", "superintendent"), async (req, res, next) => {
+    const a = req.actor, asked = req.query.schoolId;
+    if (asked !== undefined && !validId(asked)) return res.status(400).json({ error: "invalid_school_id" });
+    if (a.role === "principal" && asked !== undefined && asked !== a.schoolId) return res.status(404).json({ error: "not_found" });
+    const schoolId = a.role === "principal" ? a.schoolId : asked ?? null;
+    res.setHeader("Cache-Control", "no-store");
+    try {
+      const data = await withTenantTransaction(a, async client => {
+        if (!schoolId) {
+          const counts = await rows(client, "SELECT school_id AS \"schoolId\", school_name AS \"schoolName\", riders FROM eduos_trn_elig_unmatched_counts()");
+          await audit(client, req, "read", "transport_eligibility_unmatched", null, `schools=${counts.length}`);
+          return { counts };
+        }
+        if (!(await one(client, "SELECT 1 FROM schools WHERE id=$1 AND district_id=$2", [schoolId, a.districtId]))) throw new HttpError(404, "not_found");
+        const riders = await rows(client, `SELECT student_id AS "studentId", display_name AS name, grade_level AS grade, route_id AS "routeId",
+            route_name AS "routeName", school_year AS "schoolYear", status FROM eduos_trn_elig_unmatched($1)`, [schoolId]);
+        await audit(client, req, "read", "transport_eligibility_unmatched", schoolId, `riders=${riders.length}`);
+        return { schoolId, riders };
+      });
+      res.json({ data });
+    } catch (e) { sendError(res, next, e); }
   });
 }

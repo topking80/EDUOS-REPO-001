@@ -1855,7 +1855,7 @@ const EXPORT_SHAPED=new Set(["attendance_events","assignment_submissions","stude
   "student_user_links","transport_rider_assignments","transport_checkins","christie_sessions","christie_turns","student_skill_mastery",
   "comms_threads","safety_rollcall_entries","pickup_adults","pickup_restrictions","pickup_early_dismissals","pickup_events","course_enrollments",
   "quiz_attempts","student_accommodations","mastery_evidence","standard_mastery","course_final_grades","credentials","edal_entries",
-  "reunification_records","transport_handoffs"]);
+  "reunification_records","transport_handoffs","transport_eligibility_decisions"]);
 // The district learner export skips private-school invoice lines, the billing
 // rows with a learner ID. It also skips clinical records, confidential counselor
 // notes, audit logs, redaction tokens, and staff continuing education completions.
@@ -1932,6 +1932,8 @@ app.post("/api/students/:studentId/records-export",requireSession,requireCsrf,as
           FROM reunification_records r JOIN reunification_events e ON e.id=r.event_id WHERE r.student_id=$1 ORDER BY r.accounted_at`),
         transportHandoffs:await q(`SELECT id,route_id,service_date,status,boarded_at,released_at,returned_at
           FROM transport_handoffs WHERE student_id=$1 ORDER BY boarded_at`),
+        // TRN-06 (db/386): bus eligibility decisions as school year, outcome and basis only (requirements section 9).
+        transportEligibility:await q(`SELECT school_year,outcome,basis FROM eduos_trn_elig_history($1) ORDER BY decided_at,id`),
         // 32.6.0: learning core (courses, quizzes, mastery evidence, final grades, credentials, EDAL records about the learner).
         courseEnrollments:await q(`SELECT e.course_id,c.title,e.status,e.enrolled_at FROM course_enrollments e JOIN courses c ON c.id=e.course_id WHERE e.student_id=$1 ORDER BY e.enrolled_at`),
         quizAttempts:await q(`SELECT q.id,a.title,${workVersionSql("q")},q.attempt_no,q.status,q.started_at,q.submitted_at,q.late,q.total_points,q.possible_points,coalesce((SELECT json_agg(json_build_object('item',r.item_id,'response',r.response,'auto',r.auto_points,'teacher',r.teacher_points,'comment',r.teacher_comment)) FROM quiz_responses r WHERE r.attempt_id=q.id),'[]'::json) AS responses FROM quiz_attempts q JOIN assignments a ON a.id=q.assignment_id LEFT JOIN assignment_versions v ON v.id=q.assignment_version_id WHERE q.student_id=$1 ORDER BY q.started_at`),
@@ -2491,6 +2493,8 @@ app.use((err,req,res,_next)=>{
   if(Number.isInteger(err?.status)&&err.status>=400&&err.status<500&&err.expose)
     return res.status(err.status).json({error:"bad_request",requestId:req.requestId});
   console.error("Request failed", {requestId:req.requestId, message:err.message});
+  // A malformed id or date that reached PostgreSQL is the caller's mistake.
+  if(["22P02","22007","22008"].includes(err?.code))return res.status(400).json({error:"invalid_value",requestId:req.requestId});
   res.status(500).json({error:"internal_server_error",requestId:req.requestId});
 });
 
