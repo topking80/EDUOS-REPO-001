@@ -1,5 +1,6 @@
 // OPS-09 slice 1: meal service at the line (db/228).
 //
+//   GET  /api/meal-service/learners?q=         lunch staff: own school only
 //   POST /api/meal-service/meals              lunch staff: { service, studentId | localStudentNumber }
 //   POST /api/meal-service/meals/:id/void     lunch staff, the school day only: { reason }
 //   GET  /api/meal-service/meals?service=&date=&schoolId=
@@ -52,6 +53,7 @@ const validNumber = v => typeof v === "string" && v.trim().length > 0 && v.lengt
 const mealResult = r => ({
   id: r.id, schoolId: r.school_id, studentId: r.student_id, service: r.meal_service,
   serviceDate: r.service_date, status: r.status, servedBy: r.served_by, servedAt: r.served_at,
+  ...(r.local_student_number ? { localStudentNumber: r.local_student_number } : {}),
   ...(r.display_name ? { displayName: r.display_name } : {}),
   ...(r.voided_at ? { voidedBy: r.voided_by, voidedAt: r.voided_at, voidReason: r.void_reason } : {})
 });
@@ -137,6 +139,19 @@ export function registerMealServiceRoutes(app) {
     keyGenerator: req => `meal-service:${req.actor?.userId}` });
   const lunchStaff = req => { if (req.actor?.role !== "lunch_staff" || !req.actor.schoolId) throw new HttpError(403, "forbidden"); };
 
+  app.get("/api/meal-service/learners", requireSession, limit, wrap(async (c, req) => {
+    lunchStaff(req);
+    if (!validNumber(req.query.q)) throw new HttpError(400, "invalid_search");
+    const q = req.query.q.trim();
+    const learners = await rows(c, `SELECT id, display_name AS "displayName", local_student_number AS "localStudentNumber"
+        FROM students WHERE district_id=$1 AND school_id=$2 AND records_deleted_at IS NULL
+          AND (strpos(lower(display_name), lower($3)) > 0 OR starts_with(local_student_number, $3))
+        ORDER BY (local_student_number=$3) DESC, display_name, id LIMIT 20`,
+      [req.actor.districtId, req.actor.schoolId, q]);
+    await audit(c, req, "read", "meal_service_learners", req.actor.schoolId, `count=${learners.length}`);
+    return learners;
+  }));
+
   app.post("/api/meal-service/meals", requireSession, limit, requireCsrf, wrap(async (c, req) => {
     lunchStaff(req);
     const b = req.body;
@@ -182,10 +197,12 @@ export function registerMealServiceRoutes(app) {
   app.get("/api/meal-service/meals", requireSession, limit, wrap(async (c, req) => {
     const school = readScope(req), date = readDate(req), service = req.query.service;
     if (service !== undefined && !SERVICES.includes(service)) throw new HttpError(400, "invalid_service");
-    const list = await rows(c, `SELECT * FROM meal_service_records
-        WHERE district_id=$1 AND school_id=$2 AND service_date=coalesce($3::date, eduos_school_today($2))
-          AND ($4::text IS NULL OR meal_service=$4) ORDER BY served_at, id LIMIT 5000`, // shortcut: one school-day page, add paging past 5,000 rows
-      [req.actor.districtId, school, date, service ?? null]);
+    const list = await rows(c, `SELECT m.*, s.display_name, s.local_student_number FROM meal_service_records m
+        LEFT JOIN students s ON $5 AND s.district_id=m.district_id AND s.school_id=m.school_id
+          AND s.id=m.student_id AND s.records_deleted_at IS NULL
+        WHERE m.district_id=$1 AND m.school_id=$2 AND service_date=coalesce($3::date, eduos_school_today($2))
+          AND ($4::text IS NULL OR meal_service=$4) ORDER BY served_at, m.id LIMIT 5000`, // shortcut: one school-day page, add paging past 5,000 rows
+      [req.actor.districtId, school, date, service ?? null, date === null && req.actor.role === "lunch_staff"]);
     return list.map(mealResult);
   }));
 

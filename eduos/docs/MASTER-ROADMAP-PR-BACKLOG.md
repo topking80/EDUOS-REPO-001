@@ -202,7 +202,7 @@ Existing Gutenberg, Smithsonian, National Archives, Khan Academy and TED-Ed rema
 | 2.3 | OPS-06 | Equipment and asset inventory | — | `school-assets.test.js` + browser smoke + Flutter widget test | **#434 API/DB and #558 web/Flutter screens merged** (`db/245`); broader inventory workflows and operational acceptance remain |
 | 2.4 | OPS-07 | Purchasing requests and approvals | FIN-13 | `purchase-requests.test.js` with distinct initiator/approver/reconciler, vendor selection, tenant negatives and direct-SQL immutability | Agent (API/DB), Owner (screens) | **#563–#565, #568, #571 and #576 merged; slice 2 screens in review (web `VIEWS.purchasing`, Flutter `purchasing_screen.dart`)** |
 | 2.5 | OPS-08 | School supplies and resource requests | 2.3 | `school-supply-requests.test.js` | Agent (API: request, decide, fulfil, cancel built, `db/270`; active vice-principal delegation `db/275`, **#523**; cost and purchasing link wait for OPS-07), Owner (screens) |
-| 2.6 | OPS-09 | Meal-line web and Flutter screens | #228 | browser + Dart tests | Owner |
+| 2.6 | OPS-09 | Meal-line web register and daily counts implemented. Flutter screens remain | #228 | browser + Dart tests | Owner |
 | 2.7 | OPS-10 | Slice 2: meal prices per school and service, by category, set by the district | 0.2 | `meal-prices.test.js` | Agent (**#421**) |
 | 2.8 | OPS-10 | Slice 3: meal accounts (deposits by lunch staff and district; a charge per served meal; balance may go negative; neutral family notice) | 2.7 | `meal-accounts.test.js` | Agent (3a: ledger, charges and deposits, **#422**; 3b: family notice, **#423**) |
 | 2.9 | OPS-10 | Slice 4: claim counts by category, and how a category was determined | 2.8 | integration test | ENG-04 first |
@@ -436,7 +436,7 @@ This backlog is reconciled to `main` at `fd76fb64` (merge #446). Sequence number
 1. Complete Phase 2 per-ID audit (OPS), including OPS-11 and SIGN-01.
 2. Complete TRN-02 assignment screens, TRN-GPS driver sharing, TRN-ETA guardian screens and TRN-08 crew screens.
 3. Deliver APP-09, APP-13, APP-14 and OPS-06 web/Flutter parity and acceptance evidence.
-4. Complete OPS-09 meal-line screens and OPS-10 slice 4.
+4. Complete OPS-09 Flutter meal-line screens and OPS-10 slice 4.
 5. Resolve remaining ENG-04 discipline/medication questions before implementation.
 6. Continue Phases 3–4 follow-through, then perform per-ID audits of Phases 5–9.
 
