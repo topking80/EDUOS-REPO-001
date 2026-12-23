@@ -11,6 +11,7 @@ import 'district_pages_screen.dart';
 import 'district_place_screen.dart';
 import 'privacy_screen.dart';
 import 'state_artwork_screens.dart';
+import 'support_screen.dart';
 import 'web_fallback_screen.dart';
 
 /// Account: who's signed in, switch profile, send saved changes, sign out.
@@ -84,6 +85,17 @@ class AccountScreen extends StatelessWidget {
               onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const DistrictPagesScreen())),
             ),
           ]),
+          // HD-03: the person's own support requests.
+          if (me != null && !supportClosedRoles.contains(me.membershipRole))
+            SectionCard(title: 'Help', children: [
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.support_agent),
+                title: const Text('Help requests'),
+                subtitle: const Text('Ask for help with EduOS and follow the answer'),
+                onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const SupportScreen())),
+              ),
+            ]),
           SectionCard(title: 'State and territory artwork', children: [
             ListTile(
               contentPadding: EdgeInsets.zero,
