@@ -10,6 +10,7 @@ class RoleTab {
   final bool native;
 }
 
+const _mealCounts = RoleTab('meals', 'Meal counts', Icons.restaurant, native: true);
 const _schoolNotices = RoleTab('school-notices', 'School notices', Icons.event_note_outlined, native: true);
 
 /// Same tabs, order and labels as ROLE_TABS in public/app/app.js.
@@ -112,6 +113,7 @@ const roleTabs = <String, List<RoleTab>>{
     RoleTab('capsules', 'Time Capsules', Icons.hourglass_bottom, native: true),
     _schoolNotices,
     RoleTab('purchasing', 'Purchasing', Icons.shopping_cart_outlined, native: true),
+    _mealCounts,
   ],
   'superintendent': [
     RoleTab('overview', 'District', Icons.grid_view, native: true),
@@ -126,6 +128,7 @@ const roleTabs = <String, List<RoleTab>>{
     RoleTab('capsules', 'Time Capsules', Icons.hourglass_bottom, native: true),
     _schoolNotices,
     RoleTab('purchasing', 'Purchasing', Icons.shopping_cart_outlined, native: true),
+    _mealCounts,
   ],
   'driver': [RoleTab('route', 'Route', Icons.directions_bus, native: true), RoleTab('handoffs', 'Handoffs', Icons.diversity_3_outlined, native: true), RoleTab('messages', 'Messages', Icons.chat_bubble_outline, native: true), RoleTab('alerts', 'Alerts', Icons.notifications_none, native: true), _schoolNotices],
   'sro': [RoleTab('safety', 'Safety', Icons.shield_outlined, native: true), RoleTab('reunification', 'Handoffs', Icons.diversity_3_outlined, native: true), RoleTab('crew', 'Dismissal', Icons.directions_car_outlined, native: true), RoleTab('alerts', 'Alerts', Icons.notifications_none, native: true), _schoolNotices],
@@ -136,7 +139,7 @@ const roleTabs = <String, List<RoleTab>>{
   // TC-13 / TRN-08: the school office. Gift accounts (refunds and period sign-offs) stay on the web.
   'school_secretary': [RoleTab('staffing', 'Staffing', Icons.groups_outlined, native: true), RoleTab('crew', 'Dismissal', Icons.directions_car_outlined, native: true), RoleTab('messages', 'Messages', Icons.chat_bubble_outline, native: true), _schoolNotices],
   // APP-14: district IT approves apps, classroom devices and data links on the phone; setup stays on the web.
-  'it_admin': [RoleTab('apps', 'Apps', Icons.apps, native: true), RoleTab('devices', 'Classroom devices', Icons.devices_outlined, native: true), RoleTab('nodes', 'Nodes', Icons.dns_outlined, native: true), RoleTab('integrations', 'Data links', Icons.link, native: true), RoleTab('staffing', 'Staffing', Icons.groups_outlined, native: true), RoleTab('library', 'Library', Icons.menu_book, native: true)],
+  'it_admin': [RoleTab('apps', 'Apps', Icons.apps, native: true), RoleTab('devices', 'Classroom devices', Icons.devices_outlined, native: true), RoleTab('nodes', 'Nodes', Icons.dns_outlined, native: true), RoleTab('integrations', 'Data links', Icons.link, native: true), RoleTab('staffing', 'Staffing', Icons.groups_outlined, native: true), RoleTab('library', 'Library', Icons.menu_book, native: true), _mealCounts],
 };
 
 const roleNames = {
