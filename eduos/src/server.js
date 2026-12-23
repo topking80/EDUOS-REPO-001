@@ -1298,9 +1298,7 @@ app.get("/api/assignments",requireSession,requirePermission("assignments","read"
   const pgn=pageOf(req);
   try {
     const result=await withTenantTransaction(req.actor,client=>client.query(
-      // LRN-06 (db/374): a learner or family sees their own learner's version. When a family's
-      // children at the school get different versions, one row per child, labelled with the
-      // child (student_id, student_name); otherwise one row, as before.
+      // LRN-06 (db/374): a learner's own version; a family gets one row per child, named, when their versions differ.
       `SELECT a.id,a.title,coalesce(lv.instructions,a.instructions) AS instructions,coalesce(lv.due_at,a.due_at) AS due_at,a.status,a.school_id,sc.name AS school_name,
               lv.student_id,lv.student_name,
               (SELECT COUNT(*)::int FROM assignment_submissions sub WHERE sub.assignment_id=a.id) AS submission_count,
