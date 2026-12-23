@@ -1,9 +1,9 @@
 # LRN-06 differentiated instruction: requirements (ENG-04)
 
-Status: **draft, waiting on the owner's scope and privacy review.** The backlog
-marks LRN-06 "ENG-04 first: scope and privacy review with the owner before any
-code" (`docs/MASTER-ROADMAP-PR-BACKLOG.md`, row 8.6). No code is written until
-the open questions at the end are answered.
+Status: **requirements agreed (23 December 2026).** The backlog marks LRN-06
+"ENG-04 first: scope and privacy review with the owner before any code"
+(`docs/MASTER-ROADMAP-PR-BACKLOG.md`, row 8.6). The owner reviewed this brief
+and chose every suggested answer ("Go with all six"). Slice 1 is next.
 
 ## 1. Problem
 
@@ -130,7 +130,21 @@ their assignment.
    their version.
 3. **Flutter:** learner and family see their version; teacher groups screen.
 
-## Open questions for the owner
+## Owner's answers (23 December 2026)
+
+The owner answered "Go with all six". The rule that only the teacher places
+learners, by hand, holds in every slice.
+
+1. Group names are shown to staff only. Learners and families never see them.
+2. A version can change the instructions, the due date and the quiz questions.
+   Points and grade category stay the base assignment's.
+3. A learner is in at most one group per course at a time.
+4. Work already submitted stays on the version it was made on; unsubmitted work
+   follows the learner to the new group's version.
+5. Slice 2 adds a web screen to create an assignment, with versions in it.
+6. Groups are deleted when the course ends or the school year closes.
+
+## Open questions for the owner (answered above)
 
 1. **Group names:** staff only (suggested), or also shown to learners and
    families? A name like "Extra support" can work as a label on a child.
